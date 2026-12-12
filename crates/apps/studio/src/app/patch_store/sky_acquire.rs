@@ -321,7 +321,7 @@ mod tests {
     }
 
     fn part(shader: &str) -> SurveyPart {
-        SurveyPart { shader: shader.into(), directions: Vec::new(), colour: [0.5; 3], coverage: 1.0, drawn: Vec::new() }
+        SurveyPart { shader: shader.into(), directions: Vec::new(), colour: [0.5; 3], coverage: 1.0, drawn: Vec::new(), bitmap: None }
     }
 
     fn never_sky(_: &str) -> Result<(String, String), String> {

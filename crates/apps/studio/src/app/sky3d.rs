@@ -264,7 +264,7 @@ pub(super) fn held_parts(app: &App) -> Option<Vec<SurveyPart>> {
     Some(
         sky.parts
             .iter()
-            .map(|p| SurveyPart { shader: p.shader.clone(), directions: Vec::new(), colour: [0.5; 3], coverage: 0.0, drawn: Vec::new() })
+            .map(|p| SurveyPart { shader: p.shader.clone(), directions: Vec::new(), colour: [0.5; 3], coverage: 0.0, drawn: Vec::new(), bitmap: None })
             .collect(),
     )
 }
@@ -667,6 +667,8 @@ pub fn json(app: &App) -> Value {
             v
         })
         .collect();
+    let sky_of = |d: &env::EnvDoc| env::EnvDoc { sky: d.sky, preset: d.preset.clone(), edits: d.edits.clone(), resolved: d.resolved, bodies: d.bodies.clone(), ..Default::default() };
+    let dirty = !saved.map(sky_of).unwrap_or_default().same_file(&sky_of(&e.draft));
     json!({
         "choice": e.draft.sky.name(),
         "preset": e.draft.preset,
@@ -674,11 +676,7 @@ pub fn json(app: &App) -> Value {
         "resolved": e.draft.resolved,
         "presets": preset_list(app),
         "bodies": bodies,
-        "dirty": {
-            let sky_of = |d: &env::EnvDoc| env::EnvDoc { sky: d.sky, preset: d.preset.clone(), edits: d.edits.clone(), resolved: d.resolved, bodies: d.bodies.clone(), ..Default::default() };
-            let was = saved.map(sky_of).unwrap_or_default();
-            !was.same_file(&sky_of(&e.draft))
-        },
+        "dirty": dirty,
         "drawn": native_render::day_cycle::sky_3d(),
     })
 }

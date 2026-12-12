@@ -714,7 +714,8 @@ impl super::App {
         // (or none) start empty, even when a recording there is named alike.
         let map = self.loaded_map().map(str::to_owned);
         if curves.map != map {
-            curves = crate::app::cinematics::curves::CurveState { map, ..Default::default() };
+            curves = crate::app::cinematics::curves::CurveState::default();
+            curves.map = map;
         }
         let (seek, scrubbing, restoring, play_released) = {
             let t = &mut self.cinematics;

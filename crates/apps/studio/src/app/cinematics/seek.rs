@@ -556,7 +556,7 @@ pub struct Done {
 }
 
 fn run_job(session: &mut Session, job: &Job) -> Outcome {
-    let mut client = Client::connect_with_timeout(&job.endpoint, Some(Duration::from_secs(5)))
+    let client = Client::connect_with_timeout(&job.endpoint, Some(Duration::from_secs(5)))
         .map_err(|e| format!("connecting to the game: {e}"))?;
     client
         .set_timeout(Some(JOB_TIMEOUT))
