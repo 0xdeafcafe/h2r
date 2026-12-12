@@ -96,12 +96,10 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
   (`workspace::serve::mark_preview_map`, the `studio-package-map` file the
   game's rewrite reads at boot: `PackageRewrite::with_preview_map`). The game's
   `edit.map` checksum is then the copy's header checksum, which `game.status`
-  `edits_blocked` compares (`edits::map_refusal`). A Halo 3 or Halo 1 store
-  level is the same, with one difference in the file's name: the game opens a
-  store multiplayer level by its scenario's basename (`guardian.map` for
-  `halo3_guardian`, `sandbox::StoreLevel::open_scenario`), so the copy is
-  written under that name (`launch::served_stem`) and `--level` still names the
-  level (`halo3_guardian`). The VFS's level backend serves the store's own
+  `edits_blocked` compares (`edits::map_refusal`). For a store level,
+  `sandbox::StoreLevel::open_scenario` preserves the source game in the
+  basename. Both `--level halo3_guardian` and the play copy
+  (`halo3_guardian.map`, `launch::served_stem`) use that name. The VFS's level backend serves the store's own
   image for a name the override dir does not hold.
 - The disc is the open image or the extracted disc containing the open
   `maps` folder or file. Otherwise Play uses `H2_DISC` or the repository's

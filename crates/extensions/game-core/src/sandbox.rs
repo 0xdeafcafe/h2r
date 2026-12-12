@@ -330,18 +330,13 @@ impl StoreLevel {
         &self.map
     }
 
-    /// The scenario path the game is asked to open the level by (a start
-    /// record's, the options'): the game opens `d:\maps\<basename>.map`, so
-    /// a campaign level's is its scenario's folders and [`StoreLevel::map`]
-    /// (`levels\a30\halo1_a30`). A multiplayer level's is its scenario's own,
-    /// as the VFS resolves that basename to the level.
+    /// The game opens d:\maps\<basename>.map from the start record or
+    /// options. Keep the scenario folders but qualify the filename for both
+    /// modes so another game's level with the same basename cannot win.
     pub fn open_scenario(&self) -> String {
-        match self.kind {
-            crate::level_boot::Kind::Campaign => match self.scenario.rsplit_once('\\') {
-                Some((dir, _)) => format!("{dir}\\{}", self.map),
-                None => self.map.clone(),
-            },
-            crate::level_boot::Kind::Multiplayer => self.scenario.clone(),
+        match self.scenario.rsplit_once('\\') {
+            Some((dir, _)) => format!("{dir}\\{}", self.map),
+            None => self.map.clone(),
         }
     }
 
@@ -644,13 +639,11 @@ mod tests {
         let community: Vec<&str> =
             levels.iter().filter(|l| l.community).map(|l| l.stem.as_str()).collect();
         assert_eq!(community, ["island_v2"]);
-        // A campaign level is asked for by its prefixed name's file; a
-        // multiplayer level by its scenario's own.
         let open: Vec<String> = levels.iter().map(StoreLevel::open_scenario).collect();
         assert_eq!(open, [
                 r"halo1\levels\a10\halo1_a10",
-                r"halo3\levels\multi\guardian\guardian",
-                r"halo1\levels\ce\island"
+                r"halo3\levels\multi\guardian\halo3_guardian",
+                r"halo1\levels\ce\halo1_island_v2"
             ]);
     }
 }

@@ -9,6 +9,8 @@ The default covers all three sandboxes on 11 Halo 3 and two older maps.
 import argparse
 import json
 import math
+from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -39,7 +41,24 @@ def check_walk(report, sandbox):
     return z, distance
 
 
-def run(call, case):
+def check_scenario(call, level, actual):
+    source, sep, stem = level.partition("/")
+    if not sep:
+        source, sep, stem = level.partition("_")
+        if not sep or source not in ("halo1", "halo3"):
+            source, stem = "halo2", level
+    if actual not in (stem, f"{source}_{stem}"):
+        raise ValueError(f"loaded {actual}, expected {level}")
+    index = call("edit.tags", group="scnr", limit=16)
+    path = next((t["name"] for t in index["tags"] if t["tag"] == index["scenario"]), None)
+    # The map name alone cannot distinguish Last Resort from Zanzibar.
+    prefix = {"halo1": "halo1\\", "halo2": "scenarios\\", "halo3": "halo3\\"}[source]
+    if not path or not path.lower().startswith(prefix) or path.lower().split("\\")[-1] != stem:
+        raise ValueError(f"loaded scenario {path!r}, expected {source}/{stem}")
+    return path
+
+
+def run(call, case, captures=None):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
@@ -50,9 +69,7 @@ def run(call, case):
         raise ValueError(f"load refused: {load}")
     state = call("session.wait", until={"phase": "gameplay", "map_ticks": 150},
                  timeout_ms=80000)
-    actual = state["at"]["map"]
-    if actual != level.removeprefix("halo3_").removeprefix("halo1_"):
-        raise ValueError(f"loaded {actual}")
+    path = check_scenario(call, level, state["at"]["map"])
     rules = call("rules.state")
     if not rules["running"] or rules.get("script", "").lower() != "slayer":
         raise ValueError(f"expected Slayer, got {rules.get('refused') or rules.get('script')}")
@@ -62,6 +79,14 @@ def run(call, case):
         raise ValueError("no live player at spawn")
     if not player.get("ammo"):
         raise ValueError("no starting weapon at spawn")
+    if captures:
+        captures.mkdir(parents=True, exist_ok=True)
+        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
+        camera = call("render.view.current")
+        frame = call("render.capture")
+        shutil.copyfile(frame["path"], captures / f"{name}.png")
+        info = dict(case=case, scenario=path, camera=camera, player=player, frame=frame)
+        (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
     return check_walk(report, sandbox)
@@ -70,6 +95,7 @@ def run(call, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
+    parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*", default=CASES)
     args = parser.parse_args()
@@ -86,7 +112,7 @@ def main():
     failed = 0
     for case in args.cases:
         try:
-            z, distance = run(call, case)
+            z, distance = run(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)
         except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
             failed += 1
