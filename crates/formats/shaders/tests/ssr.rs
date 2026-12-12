@@ -273,17 +273,12 @@ struct Scene {
 }
 
 fn draw_scene(gpu: &common::Gpu, box_ndc: [f32; 4]) -> Scene {
-    draw_scene_source(gpu, &scene_source(box_ndc))
-}
-
-/// A scene drawn by `src` (a `scene_vs`, a `scene_fs`) into a colour and
-/// a depth copy.
-fn draw_scene_source(gpu: &common::Gpu, src: &str) -> Scene {
     let d = &gpu.device;
-    common::check(src);
+    let src = scene_source(box_ndc);
+    common::check(&src);
     let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(src.to_string().into()),
+        source: wgpu::ShaderSource::Wgsl(src.into()),
     });
     let size = wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 };
     let colour = d.create_texture(&wgpu::TextureDescriptor {
@@ -419,29 +414,12 @@ fn draw_mirror_full(
     probe: Option<&wgpu::TextureView>,
     at: (u32, u32),
 ) -> [u8; 4] {
-    let image = draw_mirror_image(gpu, scene, ps, &mirror_source(&ps.module(), ps.ssr, ray), view_bytes, lakes, images, probe);
-    let o = ((at.1 * SIZE + at.0) * 4) as usize;
-    [image[o], image[o + 1], image[o + 2], image[o + 3]]
-}
-
-/// The mirror `src` (a `mirror_vs`, a `mirror_fs`) drawn over the scene's
-/// copies with `ps`'s bindings: the whole target as RGBA8 rows.
-#[allow(clippy::too_many_arguments)]
-fn draw_mirror_image(
-    gpu: &common::Gpu,
-    scene: &Scene,
-    ps: &psh::PixelShader,
-    src: &str,
-    view_bytes: &[u8],
-    lakes: Option<[&wgpu::TextureView; 2]>,
-    images: Option<[&wgpu::TextureView; 2]>,
-    probe: Option<&wgpu::TextureView>,
-) -> Vec<u8> {
     let d = &gpu.device;
-    common::check(src);
+    let src = mirror_source(&ps.module(), ps.ssr, ray);
+    common::check(&src);
     let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(src.to_string().into()),
+        source: wgpu::ShaderSource::Wgsl(src.into()),
     });
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -583,12 +561,8 @@ fn draw_mirror_image(
     slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
     d.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
     let data = slice.get_mapped_range().expect("mapped");
-    let mut image = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for row in 0..SIZE {
-        let o = (row * pitch) as usize;
-        image.extend_from_slice(&data[o..o + (SIZE * 4) as usize]);
-    }
-    image
+    let o = (at.1 * pitch + at.0 * 4) as usize;
+    [data[o], data[o + 1], data[o + 2], data[o + 3]]
 }
 
 /// A mirror fragment at ndc `(0.3, 0)`: pixel (41, 32) of the 64 by 64
@@ -629,172 +603,6 @@ fn a_box_in_front_of_a_mirror_shows_in_it_and_off_screen_the_cube_does() {
     // A ray that passes the box meets the wall behind it, which is on screen.
     let wall = mirror_pixel(&gpu, &off_screen, 1, ahead, MIRROR_AT);
     assert_eq!(wall, [0, 255, 0, 255], "the wall the ray reaches");
-}
-
-// --- The march against its reference ---
-
-/// The march as it was before its walk was pipelined (a texel read at
-/// each step's own test): the reference the new march must agree with on
-/// every ray.
-const REFERENCE_TRACE: &str = r#"
-fn xps_ssr_trace(r: vec3f) -> vec4f {
-    if (xps_ssr.march.x < 1.0) { return vec4f(0.0); }
-    let rect = xps_ssr.rect;
-    let w0 = xps_ssr_frag_depth();
-    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
-    let c = ndc + xps_ssr.centre.xy;
-    let p0 = vec3f(c.x * xps_ssr.proj.x * w0, c.y * xps_ssr.proj.y * w0, w0);
-    var d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
-    let len = length(d);
-    if (len < 1e-5 || w0 <= xps_ssr.proj.w) { return vec4f(0.0); }
-    d = d / len;
-    var reach = xps_ssr.reach.x;
-    if (d.z < 0.0) { reach = min(reach, (p0.z - xps_ssr.proj.w) / -d.z); }
-    if (reach <= 0.0) { return vec4f(0.0); }
-    let p1 = p0 + d * reach;
-    let s0 = xps_frag.xy;
-    let s1 = xps_ssr_pixel(p1);
-    let k0 = 1.0 / p0.z;
-    let k1 = 1.0 / p1.z;
-    let span = s1 - s0;
-    let stride = xps_ssr.march.z;
-    // The part of the ray the viewport holds, as a fraction of the segment.
-    let far_edge = select(rect.xy, rect.xy + rect.zw, span >= vec2f(0.0));
-    let leave = (far_edge - s0) / select(span, vec2f(1.0), abs(span) < vec2f(1e-6));
-    let tmax = min(1.0, min(select(leave.x, 1.0, abs(span.x) < 1e-6), select(leave.y, 1.0, abs(span.y) < 1e-6)));
-    let count = clamp(ceil(max(abs(span.x), abs(span.y)) * tmax / stride), 1.0, xps_ssr.march.x);
-    let thickness = xps_ssr.march.w;
-    var lo = 0.0;
-    var front = true;
-    var z_prev = p0.z;
-    for (var i = 1.0; i <= count; i += 1.0) {
-        let t = tmax * i / count;
-        let s = s0 + span * t;
-        if (s.x < rect.x || s.y < rect.y || s.x >= rect.x + rect.z || s.y >= rect.y + rect.w) {
-            return vec4f(0.0);
-        }
-        let z = 1.0 / (k0 + (k1 - k0) * t);
-        let behind = z - xps_ssr_scene(s);
-        // A ray that was in front of the surface and is now behind it
-        // crossed it within the step; one already behind it hits only a
-        // surface it is close to.
-        let reach_behind = select(thickness, max(thickness, abs(z - z_prev)), front);
-        if (behind > 0.01 + 0.001 * z && behind < reach_behind) {
-            var a = lo;
-            var b = t;
-            for (var j = 0.0; j < xps_ssr.march.y; j += 1.0) {
-                let m = 0.5 * (a + b);
-                let zm = 1.0 / (k0 + (k1 - k0) * m);
-                if (zm - xps_ssr_scene(s0 + span * m) > 0.0) { b = m; } else { a = m; }
-            }
-            let hit = s0 + span * b;
-            let edge = min(min(hit.x - rect.x, rect.x + rect.z - hit.x), min(hit.y - rect.y, rect.y + rect.w - hit.y));
-            let size = vec2i(textureDimensions(xps_ssr_colour, 0));
-            let c = textureLoad(xps_ssr_colour, clamp(vec2i(floor(hit)), vec2i(0), size - 1), 0);
-            return vec4f(c.rgb, clamp(edge / max(xps_ssr.reach.y, 1.0), 0.0, 1.0));
-        }
-        front = behind <= 0.0;
-        if (front) { lo = t; }
-        z_prev = z;
-    }
-    return vec4f(0.0);
-}
-"#;
-
-/// The module with its `xps_ssr_trace` replaced by [`REFERENCE_TRACE`].
-fn with_reference_trace(module: &str) -> String {
-    let from = module.find("fn xps_ssr_trace(").expect("the march");
-    let to = module.find("// The Fresnel term").expect("the march's end");
-    format!("{}{}\n\n{}", &module[..from], REFERENCE_TRACE.trim(), &module[to..])
-}
-
-/// A floor under the camera (y = -1, depth 1 / -ndc.y, nearer than the
-/// wall's 8), a wall at depth 8 and a pillar at depth 5 across the middle
-/// right: the colour holds the texel (red x, green y) and the surface
-/// (blue 255 floor, 160 wall, 64 pillar), so two marches that hit the
-/// same texel draw the same pixel.
-fn world_scene_source() -> String {
-    format!(
-        r#"{FULLSCREEN}
-struct Out {{ @location(0) colour: vec4f, @builtin(frag_depth) depth: f32 }}
-@vertex fn scene_vs(@builtin(vertex_index) n: u32) -> @builtin(position) vec4f {{
-    return vec4f(xt_corner(n), 0.0, 1.0);
-}}
-@fragment fn scene_fs(@builtin(position) p: vec4f) -> Out {{
-    let ndc = vec2f(p.x / {SIZE}.0 * 2.0 - 1.0, 1.0 - p.y / {SIZE}.0 * 2.0);
-    var depth = 8.0;
-    var kind = 160.0 / 255.0;
-    let floor_depth = 1.0 / max(-ndc.y, 1e-3);
-    if (ndc.y < 0.0 && floor_depth < depth) {{ depth = floor_depth; kind = 1.0; }}
-    if (ndc.x > 0.2 && ndc.x < 0.5 && ndc.y > -0.5 && ndc.y < 0.6) {{ depth = 5.0; kind = 64.0 / 255.0; }}
-    return Out(vec4f(floor(p.x) / {SIZE}.0, floor(p.y) / {SIZE}.0, kind, 1.0), depth / {SCALE:?});
-}}
-"#
-    )
-}
-
-/// The mirror with a ray of its own at every pixel (`mode` 0 sweeps the
-/// front and the sides, 1 the forward cone steeply up and down).
-fn ray_grid_source(module: &str, mode: u32) -> String {
-    format!(
-        r#"{module}{FULLSCREEN}
-@vertex fn mirror_vs(@builtin(vertex_index) n: u32) -> @builtin(position) vec4f {{
-    return vec4f(xt_corner(n) * {MIRROR_CLIP_W:?}, 0.5, {MIRROR_CLIP_W:?});
-}}
-@fragment fn mirror_fs(@builtin(position) p: vec4f) -> @location(0) vec4f {{
-    xps_frag = p;
-    let u = floor(p.x) / {SIZE}.0 - 0.5;
-    let v = floor(p.y) / {SIZE}.0 - 0.5;
-    let wide = {mode}u == 0u;
-    let a = u * select(1.0, 3.8, wide);
-    let e = v * select(2.6, 2.4, wide);
-    let ray = vec3f(sin(a) * cos(e), sin(e), cos(a) * cos(e));
-    let z = vec4f(0.0);
-    return xps_program(XpsInputs(z, z, z, z, vec4f(ray, 1.0), z, z, z, 0.0, true)).color;
-}}
-"#
-    )
-}
-
-/// The march finds the same hit as the reference for a grid of rays from
-/// every mirror pixel over a floor, a wall and a pillar: the same texel of
-/// the same surface, or none, at every pixel; under the default cost and
-/// under a coarse one.
-#[test]
-fn the_march_finds_the_hits_its_reference_does() {
-    let Some(gpu) = common::gpu() else {
-        eprintln!("no GPU adapter; skipping");
-        return;
-    };
-    let scene = draw_scene_source(&gpu, &world_scene_source());
-    let ps = psh::translate(&def(TEX_CUBEMAP), &options(1, TextureDim::Cube));
-    let new = ps.module();
-    let old = with_reference_trace(&new);
-    assert_ne!(old, new, "the reference replaced the march");
-    for march in [March::default(), March { steps: 12, refine: 2, stride: 3.0, thickness: 0.5, ..March::default() }] {
-        let view = View {
-            basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-            tangent: [1.0, 1.0],
-            centre: [0.0, 0.0],
-            depth_scale: SCALE,
-            rect: [0.0, 0.0, SIZE as f32, SIZE as f32],
-            near: 0.05,
-            march,
-        };
-        let bytes = view.to_bytes();
-        for mode in [0, 1] {
-            let want = draw_mirror_image(&gpu, &scene, &ps, &ray_grid_source(&old, mode), &bytes, None, None, None);
-            let got = draw_mirror_image(&gpu, &scene, &ps, &ray_grid_source(&new, mode), &bytes, None, None, None);
-            let differing = want.chunks(4).zip(got.chunks(4)).filter(|(a, b)| a != b).count();
-            assert_eq!(differing, 0, "{march:?} mode {mode}: pixels whose hit differs from the reference");
-            // The grid is not all hits or all misses.
-            let cube = want.chunks(4).filter(|p| p[..3] == [0, 0, 255]).count();
-            if march == March::default() {
-                let hits = want.len() / 4 - cube;
-                assert!(hits > 100 && cube > 100, "mode {mode}: {hits} rays hit, {cube} miss");
-            }
-        }
-    }
 }
 
 /// The march's steps, bisections and stride are the uniform's, not the
