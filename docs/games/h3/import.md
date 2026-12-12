@@ -210,7 +210,7 @@ The campaign entry keeps `halo3\levels\solo\010_jungle\010_jungle.scnr`, the `ha
 
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
-This is an experimental level export. Mission scripting, AI encounters, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
+The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). Encounter scripting, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
 
 `read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
 It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.

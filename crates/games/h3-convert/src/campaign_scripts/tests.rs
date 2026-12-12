@@ -180,7 +180,7 @@ fn h2_compiler_receives_remapped_volume_rows_and_exact_intervals() {
 
 #[test]
 fn difficulty_comparisons_rebind_the_enum_and_keep_the_two_queries_distinct() {
-    let mut volumes = BTreeMap::new();
+    let volumes = BTreeMap::new();
     for (op, query) in [
         ("=", "game_difficulty_get_real"),
         ("<=", "game_difficulty_get"),
@@ -194,7 +194,7 @@ fn difficulty_comparisons_rebind_the_enum_and_keep_the_two_queries_distinct() {
             vec![],
         );
         let mut root = expr(0, Kind::Builtin, op, "boolean", vec![get, value]);
-        let text = node(&root, &all(&root), &[], &mut volumes)
+        let text = node(&root, &all(&root), &[], &mut BTreeMap::new())
             .expression()
             .unwrap();
         assert_eq!(text, format!("({op} ({query}) heroic)"));
@@ -214,7 +214,7 @@ fn difficulty_comparisons_rebind_the_enum_and_keep_the_two_queries_distinct() {
         for raw in [0x0001_ffff, 0x0004_ffff] {
             root.args[1].kind = Kind::Literal(raw);
             assert!(
-                node(&root, &all(&root), &[], &mut volumes)
+                node(&root, &all(&root), &[], &mut BTreeMap::new())
                     .expression()
                     .is_err()
             );

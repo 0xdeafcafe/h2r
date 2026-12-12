@@ -45,6 +45,8 @@ weapon-glyph.workspace = true
 [dev-dependencies]
 # Check lowered campaign expressions against the H2 compiler on invented tables.
 hs = { workspace = true, features = ["fixture"] }
+# Validate the campaign startup against the player’s Xbox executable in the disc test.
+xbe.workspace = true
 tag-defs-data.workspace = true
 # The disc tier's offline picture of Guardian through the Halo 3 family
 # (render_tests.rs).

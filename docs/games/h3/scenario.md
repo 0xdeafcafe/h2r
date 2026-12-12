@@ -32,7 +32,8 @@ The caller supplies the converted BSPs in zone order and resolves direct loose t
 | `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
 | `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
 | `+0x1d8` scripting data | A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
-| `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer. The insertion script still needs to apply it after teleport. |
+| `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer at slot zero, followed by the opening transition. The insertion script still needs to apply pitch after teleport. |
+| `+0x1b0` string data and `+0x1b8` scripts | A single startup releases cinematic control and fades in the direct crater start. |
 | `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
 | `+0x48` object names and placement blocks | Names retain script indices. Selected placements link back to their names and use direct palettes. Unselected names have no placement. |
 | `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
@@ -48,6 +49,20 @@ Starts, scripting points and object origins from either member address section 0
 The opt-in `disc_sierra_117_campaign_scenario` and `disc_sierra_117_composed_scenario` tests check the two representations and their loose tag references.
 The latter rejects swapped members and overlapping or incomplete cluster ranges.
 Runtime work remains for encounter execution, navigation and zone switching.
+
+### Opening display transition
+
+Halo 2 enters a campaign with a held fade. For a direct start in the crater, `scenario/campaign_fade.rs` schedules the visual portion of `md_cc_fade_in` once at startup. Sierra's full encounter wakes this dormant script from `enc_chief_crater`. The direct start uses its relative timing without scheduling the encounter.
+
+| Source | H2 Xbox operation and descriptor index |
+|---|---|
+| `md_cc_fade_in`, then `cinematic_fade_to_title` | `begin` (0), two `sleep` (19) calls of 15 ticks each |
+| `cinematic_fade_to_title` | `cinematic_stop` (555) clears the cinematic and letterbox flags. `camera_control false` (449) returns the camera to the player. |
+| Same script | Two one-tick waits, `fade_in` (552) from black over 15 ticks, then a 15-tick wait |
+
+The exporter checks the call chain and reads the durations and colour from the source. The title's temporary bars and the later release through `md_cc_johnson_move_out → chapter_walk → cinematic_title_to_gameplay` stay together outside this direct start. The transition does not advance objectives, trigger dialogue or request a save.
+
+The opt-in test `disc_sierra_camera_release_and_fade_run_once_on_the_h2_vm` checks the emitted tables against the Halo 2 disc's executable and records the calls from the H2 VM.
 
 ### Opening ally squads
 

@@ -4782,6 +4782,7 @@ dependencies = [
  "thiserror 2.0.21",
  "weapon-glyph",
  "wgpu",
+ "xbe",
  "xiso",
 ]
 

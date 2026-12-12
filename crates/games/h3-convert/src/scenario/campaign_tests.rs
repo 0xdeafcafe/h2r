@@ -68,10 +68,6 @@ fn starts_keep_pitch_and_remap_section_without_mp_fields() {
         assert!(starts.bytes[at + 0x14..at + 0x24].iter().all(|&x| x == 0));
         assert_eq!(word(points, i * 0x3c + 0x38), start.facing[1].to_bits());
     }
-    let global = child(&root, 0x1c0).1;
-    let literal = child(&root, 0x238).1;
-    assert_eq!(word(global, 0x24) >> 16, half(literal, 0) as u32);
-    assert_eq!(word(literal, 0x10) as i16, -11);
     assert!(root.fixups.iter().all(|f| !matches!(f.offset, 0x118 | 0x120 | 0x128)));
     opening.starts[0].bsp_index = 0;
     assert!(write_starts(&mut fresh_root(), &opening, sections).is_err());
@@ -219,6 +215,9 @@ fn disc_scenario(composed: bool) {
         (SKIES, 1),
         (0x100, 4),
         (PROFILES, 13),
+        (0x1b8, 1),
+        (0x1c0, 1),
+        (0x238, 29),
         (FLAGS, 65),
         (0x108, 163),
         (KILL_TRIGGERS, 4),

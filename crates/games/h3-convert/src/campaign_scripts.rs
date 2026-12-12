@@ -1,7 +1,8 @@
 //! Lower the selected Sierra startup branches to H2 HaloScript expressions.
 //! Script, global and expression IDs below still identify source records.
 //! A partial branch, unsupported argument or unbound volume blocks emission
-//! of its enclosing expression. No fragment is scheduled independently.
+//! of its enclosing expression. The direct crater export separately selects
+//! the verified display transition in scenario/campaign_fade.rs.
 //! See docs/games/h3/import.md, "Campaign reader".
 
 use std::collections::BTreeMap;
@@ -40,6 +41,8 @@ pub enum Op<'a> {
     Void,
     FadeIn,
     FadeOut,
+    CinematicStop,
+    CameraControl,
     /// H2 tests the volume against a fresh (players) list on every poll.
     VolumeTestObjects,
     Save,
@@ -202,6 +205,8 @@ fn builtin(e: &Expr) -> Op<'_> {
         ("print", "void", [s]) if s.ty == "string" => Print,
         ("players", "object_list", []) => Players,
         ("game_is_cooperative", "boolean", []) => IsCooperative,
+        ("cinematic_stop", "void", []) => CinematicStop,
+        ("camera_control", "void", [on]) if boolean(on) => CameraControl,
         ("game_difficulty_get", "game_difficulty", []) => Difficulty,
         ("game_difficulty_get_real", "game_difficulty", []) => RealDifficulty,
         (name @ ("fade_in" | "fade_out"), "void", [r, g, b, ticks])
@@ -287,6 +292,8 @@ impl Node<'_> {
             IsCooperative => "game_is_cooperative",
             Difficulty => "game_difficulty_get",
             RealDifficulty => "game_difficulty_get_real",
+            CinematicStop => "cinematic_stop",
+            CameraControl => "camera_control",
             FadeIn => "fade_in",
             FadeOut => "fade_out",
             ListCount => "list_count",
