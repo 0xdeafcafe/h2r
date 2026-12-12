@@ -105,26 +105,33 @@ impl Program {
         let mut read = || -> tags::Result<Self> {
             let mut lib = ShaderLibrary::read(map)?;
             let graph = lib.template(stem)?.compiled()?.clone();
-            let color_pass = graph
-                .layer_passes(0, 1)
-                .filter(|p| p.len() == 1)
-                .map(|p| p[0].pass.id)
-                .ok_or(tags::Error::Invalid(
-                    "terrain template has no single colour pass",
-                ))?;
-            let pass = lib.pass(color_pass)?.compiled()?;
-            let [imp] = pass.implementations.as_slice() else {
-                return Err(tags::Error::Invalid(
-                    "terrain colour pass is not a single implementation",
-                ));
-            };
-            Ok(Self {
-                graph,
-                color_pass,
-                vertex_shader: imp.vertex_shader.id,
-            })
+            Self::from_graph(graph, |id| Ok(lib.pass(id)?.compiled()?.clone()))
         };
         read().map_err(|e| Error::Textures(format!("terrain detail program: {e}")))
+    }
+
+    pub(super) fn from_graph(
+        graph: TemplatePostprocess,
+        pass: impl FnOnce(TagId) -> tags::Result<tags::shader::PassPostprocess>,
+    ) -> tags::Result<Self> {
+        let color_pass = graph
+            .layer_passes(0, 1)
+            .filter(|p| p.len() == 1)
+            .map(|p| p[0].pass.id)
+            .ok_or(tags::Error::Invalid(
+                "terrain template has no single colour pass",
+            ))?;
+        let pass = pass(color_pass)?;
+        let [imp] = pass.implementations.as_slice() else {
+            return Err(tags::Error::Invalid(
+                "terrain colour pass is not a single implementation",
+            ));
+        };
+        Ok(Self {
+            graph,
+            color_pass,
+            vertex_shader: imp.vertex_shader.id,
+        })
     }
 
     pub(crate) fn install(&self, set: &mut TagSet, ops: [Option<DetailBlend>; 2]) -> Result<TagId> {

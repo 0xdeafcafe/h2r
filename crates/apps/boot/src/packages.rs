@@ -4,13 +4,10 @@
 //! `<data>/packages/set.toml`, with a package whose game feature is off left
 //! out whole (`workspace::GameSet`).
 //!
-//! The per-map items reach the game through one `vfs::Rewrite`,
-//! `workspace::PackageRewrite`, cached under `<data>/packages/cache/`;
-//! `packages.list` on the agent lists the set and each map read. With the
-//! maps served from the tag store (`store-maps`), they reach it as level
-//! images instead (`workspace::level::StoreLevels`, under
-//! `<data>/store/images/`; docs/tools/workspace/asset-store.md, "Runtime assembly"),
-//! and the rewrite rebuilds no map.
+//! Sandbox multiplayer images include their per-map items. Other maps
+//! take them through `workspace::PackageRewrite` or, with `store-maps`,
+//! `workspace::level::StoreLevels`. All paths report to `packages.list`
+//! (docs/tools/workspace/asset-store.md, "Runtime assembly").
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -108,7 +105,8 @@ pub struct Packages {
 pub struct BootSet {
     pub loaded: Vec<workspace::Loaded>,
     summary: serde_json::Value,
-    strict: BTreeSet<String>,
+    pub(crate) strict: BTreeSet<String>,
+    pub(crate) served: Served,
     refusal: Option<String>,
 }
 
@@ -137,6 +135,7 @@ pub fn read_set(data_root: &Path, feature_on: &dyn Fn(&str) -> bool) -> BootSet 
     let strict = workspace::serve::strict(&set);
     BootSet {
         summary: set.list(&Served::default()),
+        served: Served::default(),
         refusal: set.network_refusal(),
         strict,
         loaded: set.on.into_iter().map(|entry| entry.loaded).collect(),
@@ -158,7 +157,8 @@ pub fn at_boot(data_root: &Path, set: BootSet, kits: KitInputs, store: Option<&P
     game::community_variants::install_registry(workspace::script_registry(&set.loaded));
     game::map_variant::install_packaged(&workspace::map_variants(&set.loaded));
     let loaded: Arc<[workspace::Loaded]> = set.loaded.into();
-    let mut rewrite = workspace::serve::rewrite(Arc::clone(&loaded), set.strict.clone(), kits);
+    let mut rewrite = workspace::serve::rewrite(Arc::clone(&loaded), set.strict.clone(), kits)
+        .with_served(set.served);
     if store.is_some() {
         rewrite = rewrite.levels_from_store();
     } else {

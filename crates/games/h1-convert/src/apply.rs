@@ -1,11 +1,6 @@
-//! Writing a [`Plan`] into a Halo 2 base map's scenario, through the
-//! scenario editor (`scenario-edit`): every starting location, netgame flag
-//! and netgame equipment entry of the base is replaced by the plan's.
-//!
-//! Each new entry starts as a copy of the base's first entry of its block,
-//! so fields this converter doesn't set (player type, equipment respawn
-//! mode, ...) keep retail values; then position, facing, team, kind and item
-//! are written.
+//! Write a [`Plan`] through the scenario editor. The store passes an
+//! empty multiplayer scenario. Cache comparisons clear existing placements
+//! before using the same editor defaults and source data for each record.
 
 use scenario_edit::{BlockKind, Scenario, Value};
 

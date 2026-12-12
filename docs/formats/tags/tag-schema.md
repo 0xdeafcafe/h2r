@@ -365,8 +365,9 @@ let (bytes, _) = set.build()?;
 `transplant` closes over tag references and datums from `root`. A tag the
 destination already has (same group and name) is reused, not copied, and
 not followed. The whole tree is checked first. If any tag is refused, the
-set is left unchanged and the refusals come back with their place. Each
-copied tag becomes a depth-first tree (`to_built`, shared arrays copied
+set is left unchanged and the refusals come back with their place.
+
+Each copied tag becomes a depth-first tree (`to_built`, shared arrays copied
 in), rewritten by `remap`:
 
 - tag references and datums go to the destination datums;
@@ -441,8 +442,10 @@ conversion:
 **The scenario from scratch.** The root is the base `scnr` root (`0x3e0`
 bytes) with every schema block field zeroed. Each block is then attached
 from `Relocator::block_field`, a depth-first copy of that one field,
-checked on its own. The scenario editor grew some blocks into metadata
-that belongs to no tag. Those come back `OutOfBounds`. When their layout
+checked on its own.
+
+Blocks the scenario editor grew into unowned metadata come back
+`OutOfBounds`. When their layout
 has no block or raw fields, they are copied flat from the file (Blood
 Gulch: the netgame flags at `0x118`). The BSP descriptor block (`0x210`,
 one element) points at the converted section through `FixupKind::Bsp`.
@@ -517,10 +520,11 @@ above has not been run).
 - Generic schema transplantation needs a caller to merge sound gestalts.
   The Halo 1 conversions use `h1_assets::sounds::transplant` for
   this, including native promotion rules.
-- The remaining layouts include `scnr` blocks grown outside every tag
-  that hold pointers, the last 0.2% of `coll`, `prt3`, `spas`, `stem` and
-  `jmad`, and BSP-region tags (`sbsp`, `ltmp`) which need the builder's
-  BSP sections.
+- The metadata relocator leaves BSP regions to the [loose tag
+  builder](tag-repo.md), which walks each `sbsp` and `ltmp` in its own
+  address space and rebuilds BSP sections from scenario descriptors.
+  A scenario block grown outside every tag still needs its own layout
+  when it contains pointers.
 - Raw sizes: `bitm` level 0 unpaired, noisy pairs in one-instance groups.
 - The 8 maps at the bound move only in place (slot order). Real movement
   there needs a placement that does not fragment the freed space.

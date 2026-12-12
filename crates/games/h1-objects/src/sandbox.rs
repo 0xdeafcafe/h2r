@@ -16,6 +16,7 @@ use crate::convert::{Converter, Tree, local};
 /// Converts Halo 1 objects on demand, keeping every tag they need.
 pub struct Objects<'a> {
     conv: Converter<'a>,
+    for_store: bool,
 }
 
 impl<'a> Objects<'a> {
@@ -24,7 +25,14 @@ impl<'a> Objects<'a> {
     pub fn new(h1: &'a H1Map, base: &'a Base) -> Self {
         Self {
             conv: Converter::new(h1, base),
+            for_store: false,
         }
+    }
+
+    /// The store resolves audio by key and applies the selected sandbox's
+    /// damage table when the scenario is built.
+    pub fn for_store(h1: &'a H1Map, base: &'a Base) -> Self {
+        Self { for_store: true, ..Self::new(h1, base) }
     }
 
     /// What has been converted so far ([`Halo1Objects::take`] hands it
@@ -112,7 +120,12 @@ impl Halo1Objects for Objects<'_> {
             })
             .collect();
         let (tags, sounds, loops) = (tree.tags, tree.sounds, tree.loops);
-        let player_damage_scales = tree.player_damage_scales;
+        let for_store = self.for_store;
+        let player_damage_scales = if for_store {
+            Default::default()
+        } else {
+            tree.player_damage_scales
+        };
         let tag = |id: map::TagId| match crate::convert::local_index(id) {
             Some(k) => HudTag::Added(k),
             None => HudTag::Base(id),
@@ -139,12 +152,16 @@ impl Halo1Objects for Objects<'_> {
                 .map_err(|e| e.to_string())
             }),
             after: Box::new(move |set, ids| {
-                Tree {
+                let mut audio = Tree {
                     sounds: sounds.clone(),
                     loops: loops.clone(),
                     ..Tree::default()
+                };
+                if for_store {
+                    audio.install_audio_keys(set, ids)
+                } else {
+                    audio.install_audio_for(set, ids)
                 }
-                .install_audio_for(set, ids)
                 .map_err(|e| e.to_string())
             }),
             notes,

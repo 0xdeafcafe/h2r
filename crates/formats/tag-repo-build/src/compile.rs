@@ -401,7 +401,27 @@ pub fn prepare(
                 by_stem.insert(m.stem.as_str(), m);
                 sets.insert(m.stem.clone(), m.set);
             }
-            (Input::Disc, identity(root, &maps, &mut hashed)?)
+            let mut ident = identity(root, &maps, &mut hashed)?;
+            // The game disc may be only part of an installation. A Map
+            // Pack's ISO stamp, for instance, cannot detect a new BSP
+            // layout. Include installed exports in the same layout plan.
+            // A full reset removes their backing files, so only reuse them
+            // for incremental updates. Explicit selections stay disc-only.
+            if opts.wanted.is_none() && !opts.force
+                && let Some(record) = repo.extract_record()?
+                && record.extractor == extract::EXTRACT_VERSION
+                && record.format == tags::repo::format::VERSION
+            {
+                for (stem, entry) in record.maps {
+                    if !by_stem.contains_key(stem.as_str())
+                        && repo.has_manifest(&stem) && StoreFile::exists(root, &stem)
+                    {
+                        sets.insert(stem.clone(), entry.set);
+                        ident.push((stem, entry.file));
+                    }
+                }
+            }
+            (Input::Disc, ident)
         }
         None => {
             let ident: Vec<_> = store_identity(root)?

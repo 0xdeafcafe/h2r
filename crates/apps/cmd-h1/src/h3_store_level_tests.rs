@@ -1,5 +1,5 @@
 use super::*;
-use map::build::FixupKind;
+use tags::repo::TagRepo;
 use tags::repo::{Body, Node, Region, Tree};
 
 fn content() -> std::path::PathBuf {
@@ -15,9 +15,8 @@ fn key(group: &[u8; 4], path: &str) -> TagKey {
 }
 
 #[test]
-fn guardian_s_content_is_beavercreek_and_an_authored_fog() {
+fn guardian_authors_its_fog_and_sky() {
     let c = content_of(&content(), "guardian").unwrap();
-    assert_eq!(c.base, "beavercreek");
     let fog = c.fog.expect("Guardian authors its Halo 2 fog");
     assert!(fog.max_density > 0.0 && fog.start_distance < fog.opaque_distance);
     assert!(c.sky_fallback.iter().all(|c| (0.0..=1.0).contains(c)) && c.sky_fallback != [0.0; 3]);
@@ -26,28 +25,27 @@ fn guardian_s_content_is_beavercreek_and_an_authored_fog() {
 }
 
 #[test]
-fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
+fn level_content_reads_a_fog_and_a_sky_and_refuses_the_rest() {
     const FOG: &str = "[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n";
-    let good = format!("base = 'Lockout'\n{FOG}[sky]\nfallback_color = [0.25, 0.5, 1]\n");
+    let good = format!("{FOG}[sky]\nfallback_color = [0.25, 0.5, 1]\n");
     let c = parse_content(&good).unwrap();
-    assert_eq!(c.base, "lockout");
     assert_eq!(c.sky_fallback, [0.25, 0.5, 1.0]);
     let fog = c.fog.unwrap();
     assert_eq!(fog.color, [0.5, 0.5, 1.0]);
     assert_eq!((fog.max_density, fog.start_distance, fog.opaque_distance), (0.4, 2.0, 50.0));
     // No [fog]: Halo 3's own atmosphere (docs/games/h3/scenario.md).
-    let bare = parse_content("base = 'x'\n[sky]\nfallback_color = [0.25, 0.5, 1]\n").unwrap();
+    let bare = parse_content("[sky]\nfallback_color = [0.25, 0.5, 1]\n").unwrap();
     assert_eq!(bare.fog, None);
     for (bad, says) in [
-        ("[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "no base"),
-        ("base = 'x'\nfog = 1\n[sky]\nfallback_color = [0, 0, 0]\n", "[fog] is a table"),
-        ("base = 'x'\nfar = 1\n[fog]\n", "unknown key far"),
-        ("base = 'x'\n[fog]\ncolor = [0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "three numbers"),
-        ("base = 'x'\n[fog]\ncolor = [0,0,2]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "channel"),
-        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0\nstart = 2\nopaque = 50\n", "density"),
-        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 60\nopaque = 50\n", "not below"),
-        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\n", "opaque"),
-        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\nfar = 1\n", "unknown key far"),
+        ("base = 'lockout'\n", "unknown key base"),
+        ("fog = 1\n[sky]\nfallback_color = [0, 0, 0]\n", "[fog] is a table"),
+        ("far = 1\n[fog]\n", "unknown key far"),
+        ("[fog]\ncolor = [0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "three numbers"),
+        ("[fog]\ncolor = [0,0,2]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "channel"),
+        ("[fog]\ncolor = [0,0,0]\ndensity = 0\nstart = 2\nopaque = 50\n", "density"),
+        ("[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 60\nopaque = 50\n", "not below"),
+        ("[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\n", "opaque"),
+        ("[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\nfar = 1\n", "unknown key far"),
     ] {
         let e = parse_content(bad).unwrap_err();
         assert!(e.contains(says), "{bad:?}: {e}");
@@ -59,7 +57,7 @@ fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
         ("[sky]\nfallback_color = [0, 0, 1.5]\n", "channel"),
         ("[sky]\nfallback_color = [0, 0, 0]\nmodel = 'x'\n", "unknown key model"),
     ] {
-        let e = parse_content(&format!("base = 'x'\n{FOG}{sky}")).unwrap_err();
+        let e = parse_content(&format!("{FOG}{sky}")).unwrap_err();
         assert!(e.contains(says), "{sky:?}: {e}");
     }
 }
@@ -69,7 +67,7 @@ fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
 /// no clouds. Valhalla's content has a layer; Guardian's has none.
 #[test]
 fn level_content_reads_an_optional_cloud_layer() {
-    const BASE: &str = "base = 'x'\n[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n[sky]\nfallback_color = [0.25, 0.5, 1]\n";
+    const BASE: &str = "[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n[sky]\nfallback_color = [0.25, 0.5, 1]\n";
     assert_eq!(parse_content(BASE).unwrap().clouds, None);
     let c = parse_content(&format!("{BASE}[clouds]\ncoverage = 0.5\nwind = [1, 2]\n")).unwrap().clouds.unwrap();
     assert_eq!((c.coverage, c.wind), (0.5, [1.0, 2.0]));
@@ -278,107 +276,6 @@ fn node(size: u32, count: u32, fields: Vec<(u32, Value)>) -> Node {
     Node { bytes: vec![0x11; (size * count) as usize], count, size, align: 4, fields }
 }
 
-fn scenario_tag(start: Node, flag: Node, item: Node) -> LooseTag {
-    let mut root = node(0x3e0, 1, vec![(0x100, Value::Block(1)), (0x118, Value::Block(2)), (0x120, Value::Block(3))]);
-    root.bytes = vec![0; 0x3e0];
-    LooseTag {
-        key: key(b"scnr", "scenarios\\multi\\x\\x"),
-        body: Body::Tree(Tree {
-            region: Region::Metadata,
-            format: Default::default(),
-            nodes: vec![root, start, flag, item],
-            raws: Vec::new(),
-            losses: Vec::new(),
-        }),
-    }
-}
-
-#[test]
-fn the_bases_are_the_first_elements_with_their_string_ids() {
-    let tag = scenario_tag(
-        node(0x34, 2, Vec::new()),
-        node(0x20, 3, vec![(0x18, Value::String("flag_name".into())), (0x38, Value::String("second".into()))]),
-        node(0x90, 1, vec![(0x5c, Value::Ref(key(b"itmc", "x")))]),
-    );
-    let b = bases_of(&tag).unwrap();
-    assert_eq!(b.start.bytes, vec![0x11; 0x34]);
-    assert_eq!(b.flag.bytes.len(), 0x20);
-    assert_eq!(b.item.bytes.len(), 0x90);
-    assert_eq!(b.flag.fixups.len(), 1, "the first element's only");
-    assert!(matches!(&b.flag.fixups[0].kind, FixupKind::StringId(s) if s == "flag_name"));
-    assert_eq!(b.flag.fixups[0].offset, 0x18);
-    assert!(b.item.fixups.is_empty(), "the item reference is the conversion's to write");
-
-    // A base that names a tag elsewhere, or has no element, is refused.
-    let e = bases_of(&scenario_tag(
-        node(0x34, 1, vec![(0x20, Value::Ref(key(b"weap", "w")))]),
-        node(0x20, 1, Vec::new()),
-        node(0x90, 1, Vec::new()),
-    ))
-    .unwrap_err();
-    assert!(e.contains("starting location") && e.contains("+0x20"), "{e}");
-    let e = bases_of(&scenario_tag(node(0x34, 1, Vec::new()), node(0x20, 0, Vec::new()), node(0x90, 1, Vec::new())))
-        .unwrap_err();
-    assert!(e.contains("netgame flag"), "{e}");
-}
-
-#[test]
-fn a_missing_base_level_names_the_extract() {
-    let dir = tempfile::tempdir().unwrap();
-    let e = read_bases(dir.path(), "beavercreek").unwrap_err();
-    assert!(e.contains("beavercreek") && e.contains("h2 tags extract"), "{e}");
-}
-
-/// A tag of one element holding `marker`, naming nothing.
-fn marked(k: &TagKey, marker: u8) -> LooseTag {
-    LooseTag {
-        key: k.clone(),
-        body: Body::Tree(Tree {
-            region: Region::Metadata,
-            format: Default::default(),
-            nodes: vec![Node { bytes: vec![marker; 4], ..node(4, 1, Vec::new()) }],
-            raws: Vec::new(),
-            losses: Vec::new(),
-        }),
-    }
-}
-
-#[test]
-fn the_entry_reads_the_base_map_s_copies_not_the_menu_s_main_files() {
-    use tags::repo::store::{Manifest, Stored};
-    let dir = tempfile::tempdir().unwrap();
-    let mut repo = TagRepo::create(dir.path()).unwrap();
-    let globals = key(b"matg", "globals\\globals");
-    let mulg = key(b"mulg", "multiplayer\\multiplayer_globals");
-    let hud = key(b"nhdt", "ui\\hud\\masterchief");
-    // The main files are the menu's copies (first in extraction order).
-    for k in [&globals, &mulg, &hud] {
-        repo.put(&marked(k, 1)).unwrap();
-    }
-    let variant = |repo: &mut TagRepo, k: &TagKey, m: u8| match repo.put(&marked(k, m)).unwrap() {
-        Stored::Variant(v) => v,
-        other => panic!("{other:?}"),
-    };
-    let (g, h) = (variant(&mut repo, &globals, 2), variant(&mut repo, &hud, 2));
-    repo.write_manifest(&Manifest {
-        map: "beavercreek".into(),
-        cache_type: 1,
-        name: "beavercreek".into(),
-        // The base's multiplayer globals are the main file's copy.
-        tags: vec![(globals.clone(), Some(g.clone())), (mulg.clone(), None), (hud.clone(), Some(h))],
-        ..Manifest::default()
-    })
-    .unwrap();
-    // The import's own variant of a key wins over the base's.
-    let own = BTreeMap::from([(hud.clone(), "0123456789ab".to_owned())]);
-    let v = entry_variants(dir.path(), "beavercreek", &own).unwrap();
-    assert_eq!(v.get(&globals), Some(&g), "the base's globals, not the menu's");
-    assert_eq!(v.get(&mulg), None, "the base reads the main file");
-    assert_eq!(v.get(&hud).map(String::as_str), Some("0123456789ab"));
-    let e = entry_variants(dir.path(), "nomap", &own).unwrap_err();
-    assert!(e.contains("nomap"), "{e}");
-}
-
 /// A collection of `items`, each entry a weight and a reference.
 fn collection(k: &TagKey, items: &[&TagKey]) -> LooseTag {
     collection_with(k, items, "")
@@ -540,4 +437,27 @@ fn the_object_methods_are_the_rmsh_keys_render_method_paths_not_the_placeholders
     .collect();
     let methods = object_methods(&keys);
     assert_eq!(methods, [banner.to_owned(), rifle.to_owned()].into_iter().collect::<BTreeSet<_>>());
+}
+
+#[test]
+fn unlisted_items_export_once_without_adding_their_materials_to_the_level() {
+    let rows = Rows::read(&content()).unwrap();
+    let extra = weap(r"test\library_only");
+    let listed = rows.halo3.roles.values().find_map(|row| match row {
+        Row::Tag(p) if p.key.group == FourCC(*b"weap") => Some(&p.key),
+        _ => None,
+    }).unwrap();
+    let prefix = Game::Halo3.prefix();
+    let duplicate = weap(listed.path.strip_prefix(prefix).unwrap());
+    let items = item_exports(&rows, BTreeSet::from([duplicate, extra.clone()]));
+    assert_eq!(items.iter().filter(|(_, k, _)| k == listed).count(), 1);
+    assert!(items.iter().any(|(_, k, used)| k == listed && *used));
+    let (_, k, used) = items.last().unwrap();
+    assert_eq!(k, &extra.key(prefix));
+    assert!(!*used);
+    let mut objects = Objects::default();
+    let key = h3_convert::shader::chart_key(prefix, r"test\unused", h3_convert::shader::Chart::None);
+    objects.item_materials(*used).insert(key.clone());
+    assert!(objects.library_materials.contains(&key));
+    assert!(object_methods(&objects.materials).is_empty());
 }

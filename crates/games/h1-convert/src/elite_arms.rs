@@ -14,12 +14,18 @@ mod tests;
 
 pub const NAME: &str = r"characters\elite\fp\fp";
 pub const SOURCE: &str = r"characters\elite\elite";
-/// The material the biped and the multiplayer arm import resolve from a10.
+/// The material the biped and the multiplayer arm import resolve by key.
 pub const ARM_SHADER: &str = r"characters\elite\shaders\elite arms";
 
-/// Read the model named by the campaign biped. Its first-person derivative
-/// goes through the same Xbox vertex decode and render model writer.
-pub fn build(map: &H1Map, target_nodes: &[h1::Node]) -> Result<Built, String> {
+/// Decoded once at asset export. No cache or map-local lookup is needed
+/// when fitting these arms to a multiplayer skeleton.
+pub struct Arms {
+    model: h1::Model,
+    shader: tags::repo::TagKey,
+}
+
+/// Read the biped and resolve its material while the source is open.
+pub fn extract(map: &H1Map) -> Result<Arms, String> {
     let biped = map
         .find(Group::new(b"bipd"), SOURCE)
         .ok_or_else(|| format!("{}: missing {SOURCE}.bipd", map.header().name))?;
@@ -36,6 +42,36 @@ pub fn build(map: &H1Map, target_nodes: &[h1::Node]) -> Result<Built, String> {
     }
     let elite =
         h1::Model::read(map, model_tag.data_address).map_err(|e| format!("{SOURCE}.mode: {e}"))?;
+    let (_, _, _, slot) = surface(&elite)?;
+    let material = map
+        .tag(slot.tag)
+        .map_err(|e| format!("Elite arm shader: {e}"))?;
+    if slot.group != Group::new(b"soso")
+        || material.group != slot.group
+        || material.name != ARM_SHADER
+    {
+        return Err(format!(
+            "{SOURCE}.mode: expected {ARM_SHADER}.soso, found {}.{}",
+            material.name, material.group
+        ));
+    }
+    // Same material key as h1_assets::store::shader_key gives the biped.
+    let group = material.group.0.to_be_bytes();
+    let group = if crate::h1_shaders::is_native(&group) {
+        group
+    } else {
+        *b"shad"
+    };
+    let shader = key::key(FourCC(group), &material.name).map_err(|e| e.to_string())?;
+    Ok(Arms {
+        model: elite,
+        shader,
+    })
+}
+
+fn surface(
+    elite: &h1::Model,
+) -> Result<(&h1::Permutation, &h1::Geometry, &h1::Part, h1::ShaderRef), String> {
     let perm = elite
         .regions
         .iter()
@@ -58,20 +94,15 @@ pub fn build(map: &H1Map, target_nodes: &[h1::Node]) -> Result<Built, String> {
         .shaders
         .get(source.shader as usize)
         .ok_or_else(|| format!("{SOURCE}.mode: missing arm material slot {}", source.shader))?;
-    let material = map
-        .tag(slot.tag)
-        .map_err(|e| format!("Elite arm shader: {e}"))?;
-    if slot.group != Group::new(b"soso")
-        || material.group != slot.group
-        || material.name != ARM_SHADER
-    {
-        return Err(format!(
-            "{SOURCE}.mode: expected {ARM_SHADER}.soso, found {}.{}",
-            material.name, material.group
-        ));
-    }
+    Ok((perm, geo, source, slot))
+}
+
+/// Fit the exported mesh to a converted first-person skeleton.
+pub fn build(asset: &Arms, target_nodes: &[h1::Node]) -> Result<Built, String> {
+    let elite = &asset.model;
+    let (perm, geo, source, slot) = surface(elite)?;
     let mut arms = split_arms(source, &elite.nodes)?;
-    let rig = retarget::Rig::new(&elite, target_nodes, [&arms[0], &arms[1]])?;
+    let rig = retarget::Rig::new(elite, target_nodes, [&arms[0], &arms[1]])?;
     for (side, arm) in arms.iter_mut().enumerate() {
         for v in &mut arm.vertices {
             *v = rig.vertex(side, v)?;
@@ -107,17 +138,9 @@ pub fn build(map: &H1Map, target_nodes: &[h1::Node]) -> Result<Built, String> {
             .collect(),
         shaders: vec![slot],
     };
-    // Same material key as h1_assets::store::shader_key gives the biped.
-    let group = material.group.0.to_be_bytes();
-    let group = if crate::h1_shaders::is_native(&group) {
-        group
-    } else {
-        *b"shad"
-    };
-    let shader = key::key(FourCC(group), &material.name).map_err(|e| e.to_string())?;
     let mut refs = Refs::new();
     let opts = mode::ModelOptions {
-        shaders: vec![refs.id(&shader)],
+        shaders: vec![refs.id(&asset.shader)],
         strips: false,
     };
     let out = mode::convert_model(&model, "fp", &opts).map_err(|e| format!("{NAME}.mode: {e}"))?;

@@ -415,19 +415,15 @@ group matg 0x304 align 16 retail=0x284
       0xa44 u16[128] description_language_8 -- UTF-16 description, language slot 8; content/src/campaign_list.rs:53,526; campaign-picker.md:29
     0x8 block campaign_levels 0xb50 align 4 -- E 0x19c1f0 matches map id; content/src/campaign_list.rs:55; campaign-picker.md:30
       0x0 u32 campaign_id -- E; content/src/campaign_list.rs:57
-      0x4 rawsize raw_size_4 of=0x19c
+      0x4 u32 map_id -- ui_levels.rs
       0x8 tagref picture groups=bitm -- content/src/campaign_list.rs:60; campaign-picker.md:30
       0x10 u16[32] name_english -- UTF-16 name, language slot 0; content/src/campaign_list.rs:61; coop_live.rs:135
       0x50 u16[32] name_japanese -- UTF-16 name, language slot 1; content/src/campaign_list.rs:61; coop_live.rs:135
-      0x90 unknown 0x1c
-      0xac rawsize raw_size_ac of=0x894
-      0xb0 unknown 0x20
+      0x90 u16[32] name_german -- UTF-16 name, language slot 2 (ui_levels.rs)
       0xd0 u16[32] name_french -- UTF-16 name, language slot 3; content/src/campaign_list.rs:61; coop_live.rs:135
       0x110 u16[32] name_spanish -- UTF-16 name, language slot 4; content/src/campaign_list.rs:61; coop_live.rs:135
       0x150 u16[32] name_italian -- UTF-16 name, language slot 5; content/src/campaign_list.rs:61; coop_live.rs:135
-      0x190 unknown 0xc
-      0x19c raw raw_19c
-      0x1a0 unknown 0x30
+      0x190 u16[32] name_korean -- UTF-16 name, language slot 6 (ui_levels.rs)
       0x1d0 u16[32] name_chinese -- UTF-16 name, language slot 7; content/src/campaign_list.rs:61; coop_live.rs:135
       0x210 u16[32] name_language_8 -- UTF-16 name, language slot 8; content/src/campaign_list.rs:61; coop_live.rs:135
       0x250 u16[128] description_english -- UTF-16 description, language slot 0; content/src/campaign_list.rs:62
@@ -436,19 +432,15 @@ group matg 0x304 align 16 retail=0x284
       0x550 u16[128] description_french -- UTF-16 description, language slot 3; content/src/campaign_list.rs:62
       0x650 u16[128] description_spanish -- UTF-16 description, language slot 4; content/src/campaign_list.rs:62
       0x750 u16[128] description_italian -- UTF-16 description, language slot 5; content/src/campaign_list.rs:62
-      0x850 unknown 0x44
-      0x894 raw raw_894
-      0x898 unknown 0xb8
+      0x850 u16[128] description_korean -- UTF-16 description, language slot 6 (ui_levels.rs)
       0x950 u16[128] description_chinese -- UTF-16 description, language slot 7; content/src/campaign_list.rs:62
       0xa50 u16[128] description_language_8 -- UTF-16 description, language slot 8; content/src/campaign_list.rs:62
     0x10 block multiplayer_levels 0xc64 align 4 -- E 0x19c5f0; level_boot.rs:101; live_catalog.rs:40
-      0x0 rawsize raw_size_0 of=0x874
+      0x0 u32 map_id -- ui_levels.rs
       0x4 tagref tagref_4
       0xc u16[32] name_english -- UTF-16 name, language slot 0; hopper-edit/src/catalog.rs:20; live_catalog.rs:62
       0x4c u16[32] name_japanese -- UTF-16 name, language slot 1; hopper-edit/src/catalog.rs:20; live_catalog.rs:62
-      0x8c unknown 0x14
-      0xa0 rawsize raw_size_a0 of=0x8c0
-      0xa4 unknown 0x28
+      0x8c u16[32] name_german -- UTF-16 name, language slot 2 (ui_levels.rs)
       0xcc u16[32] name_french -- UTF-16 name, language slot 3; hopper-edit/src/catalog.rs:20; live_catalog.rs:62
       0x10c u16[32] name_spanish -- UTF-16 name, language slot 4; hopper-edit/src/catalog.rs:20; live_catalog.rs:62
       0x14c u16[32] name_italian -- UTF-16 name, language slot 5; hopper-edit/src/catalog.rs:20; live_catalog.rs:62
@@ -460,19 +452,13 @@ group matg 0x304 align 16 retail=0x284
       0x44c u16[128] description_german -- UTF-16 description, language slot 2; live_catalog.rs:62
       0x54c u16[128] description_french -- UTF-16 description, language slot 3; live_catalog.rs:62
       0x64c u16[128] description_spanish -- UTF-16 description, language slot 4; live_catalog.rs:62
-      0x74c unknown 0xf0
-      0x83c raw raw_83c
-      0x840 unknown 0x34
-      0x874 raw raw_874
-      0x878 unknown 0x48
-      0x8c0 raw raw_8c0
-      0x8c4 unknown 0x88
+      0x74c u16[128] description_italian -- UTF-16 description, language slot 5 (ui_levels.rs)
+      0x84c u16[128] description_korean -- UTF-16 description, language slot 6 (ui_levels.rs)
       0x94c u16[128] description_chinese -- UTF-16 description, language slot 7; live_catalog.rs:62
       0xa4c u16[128] description_language_8 -- UTF-16 description, language slot 8; live_catalog.rs:62
       0xb4c u8[256] scenario_path -- E 0x19c5f0; level_boot.rs:101-104; live_catalog.rs:62
-      0xc4c unknown 0x10
-      0xc5c rawsize raw_size_c5c of=0x83c
-      0xc60 unknown 0x4
+      0xc4c i32 sort_order -- ui_levels.rs
+      0xc50 unknown 0x14
   0x180 tagref tagref_180
   0x188 u32 english_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x18c u32 english_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38

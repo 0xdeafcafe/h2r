@@ -92,7 +92,7 @@ Surface flag bits 0-5 carry over; bit 6 `slip` and bit 7 `plane negated` (Assemb
 
 ### Global materials
 
-Halo 3's global materials come across as themselves. The import reads every material of the map's globals (`h3_convert::materials::read_globals`, `h3-map` `defs/matg.txt`) and indexes them after Halo 2's: Halo 3 material `k` is element `N + k` of a build's globals materials (`matg +0x150`), `N` Halo 2's count from `beavercreek.map`.
+Halo 3's global materials come across as themselves. The import reads every material of the map's globals (`h3_convert::materials::read_globals`, `h3-map` `defs/matg.txt`) and indexes them after Halo 2's. Halo 3 material `k` has export index `N + k`, where `N` is the material count from the exported Halo 2 multiplayer `globals\globals.matg`.
 
 | Step | Rule |
 |---|---|
@@ -100,7 +100,7 @@ Halo 3's global materials come across as themselves. The import reads every mate
 | Index | `materials::index` over `materials::globals` (Halo 2's names, then Halo 3's): Halo 3's own element first, so a name both games have (`hard_metal_thin`) is Halo 3's; a name Halo 3's globals lack (`metal`, `collision`) takes its `materials::TABLE` alias, Halo 2's element |
 | Written | `sbsp+0x0c` collision materials `+0x08`, `hlmt +0x58` materials `+0x10`, vehicle friction points, projectile material responses: `i16` |
 | Unmatched | one error from `to_store` naming all; never index 0 |
-| Names from | `h2 import halo3` reads `beavercreek.map` on the Halo 2 disc (`--disc`, `$H2_DISC`, `halo2.iso` beside the Halo 3 disc, `disc/halo2.iso`) and the map's own globals |
+| Names from | `h2 import halo3` reads the exported Halo 2 multiplayer material names in order and the Halo 3 map’s own globals |
 
 The level step stores the materials as a sheet, `halo3\globals\materials` (`matg`; `h3_store_level::material_step`, `materials::port`, `materials::sheet_out`). Its element is Halo 2's `0xb4` element followed by a `0x60` extension (`h1_convert::materials::sheet`):
 
@@ -111,11 +111,11 @@ The level step stores the materials as a sheet, `halo3\globals\materials` (`matg
                      effect small, medium, large, rolling, grinding, melee, -)
 +0xa8 inheritance flags (0: resolved at import)
 ---- extension, past every retail byte ----
-+0xb4 i16 build index (N + k)   +0xb6 i16 Halo 3 index   +0xb8 alias (Halo 2 name)
++0xb4 i16 export index (N + k)   +0xb6 i16 Halo 3 index   +0xb8 alias (Halo 2 name)
 +0xbc u16 Halo 3 flags          +0xc0 u32 physics flags
 +0xc4 f32 x8 water drag (k, q, e, super floater .. super sinker)
 +0xe4 5 sweeteners: sound melee small, melee large; water ripple small, medium, large
-+0x10c u32 Halo 3 inheritance flags   +0x110 i16 x2 first underwater proxy (build indices)
++0x10c u32 Halo 3 inheritance flags   +0x110 i16 x2 first underwater proxy (export indices)
 * Halo 2's one melee sound takes Halo 3's medium melee
 ```
 
@@ -128,15 +128,17 @@ The level step stores the materials as a sheet, `halo3\globals\materials` (`matg
 | breakable surface (`bsdt`), material effects (`foot`) | not converted, named: the alias's Halo 2 ones stand |
 | water drag and underwater proxies past the first | named |
 
-A build appends the sheet's elements to its globals (`workspace::sandbox_globals::append_materials`, from `sandbox_source`): each new element starts as a copy of its alias's Halo 2 element under the Halo 3 name.
+A build appends the sheet after all `M` native materials in the level's globals (`workspace::sandbox_globals::append_for_level`). Each new element starts as a copy of its Halo 2 alias under the Halo 3 name.
 
-| Build | Appended element `N + k` |
+`SandboxSource::prepare_materials` checks that the first `N` names match the export in order. Map Pack levels such as Turf have an extra native material at index 182, `tough_inorganic_plastic_container`. When `M > N`, `MaterialRemap` moves Halo 3 global references from `N + k` to `M + k` in collision, model materials and damage, units, friction points, projectiles and material effects. Halo 1 and Halo 2 indices, local palettes, Halo 2 aliases and `-1` keep their values.
+
+| Build | Appended element `M + k` |
 |---|---|
 | sandbox naming `materials` (`halo3.sandbox.yaml`) | the alias's bytes with Halo 3's parent, armor names, physics, sweeteners and inheritance flags over them |
 | a Halo 3 level under the Halo 1 or Halo 2 sandbox | the alias's element, renamed: Halo 2's substance under the old mapping |
 | any other level and sandbox | none |
 
-The extension stays in the sheet: the engine strides the block by `0xb4`. A sheet element whose build index is not `N + k`, an alias the globals lack, and a Halo 3 level whose store has no sheet are build errors.
+The extension stays in the sheet: the engine strides the block by `0xb4`. A sheet element whose export index differs from `N + k` or whose Halo 3 index differs from `k`, an alias the globals lack, and a Halo 3 level whose store has no sheet are build errors.
 
 | Limit | Evidence |
 |---|---|

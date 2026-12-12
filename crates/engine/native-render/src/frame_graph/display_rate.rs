@@ -77,6 +77,11 @@ pub struct DisplayRateStats {
     /// Parts' palette rows blended and snapped, as for objects.
     pub parts_blended: u64,
     pub parts_snapped: u64,
+    /// Subset of the part totals for palettes drawn by a native stage.
+    pub native_parts_blended: u64,
+    pub native_parts_snapped: u64,
+    /// Snaps for which the earlier scene had no matching draw.
+    pub native_parts_unmatched: u64,
     /// Lights drawn at the blended position.
     pub lights_blended: u64,
 }
@@ -132,6 +137,9 @@ impl State {
         self.stats.objects_snapped += u64::from(c.instances_snapped);
         self.stats.parts_blended += u64::from(c.parts_blended);
         self.stats.parts_snapped += u64::from(c.parts_snapped);
+        self.stats.native_parts_blended += u64::from(c.native_parts_blended);
+        self.stats.native_parts_snapped += u64::from(c.native_parts_snapped);
+        self.stats.native_parts_unmatched += u64::from(c.native_parts_unmatched);
         self.stats.lights_blended += u64::from(c.lights_blended);
     }
 }
@@ -327,12 +335,14 @@ mod tests {
     #[test]
     fn the_blend_counts_add_into_the_stats() {
         let display = Display::new(|| Rate::Off);
-        let c = BlendCounts { instances_blended: 5, instances_snapped: 2, parts_blended: 7, parts_snapped: 1, lights_blended: 3, ..Default::default() };
+        let c = BlendCounts { instances_blended: 5, instances_snapped: 2, parts_blended: 7, parts_snapped: 1,
+            native_parts_blended: 4, native_parts_snapped: 1, native_parts_unmatched: 1, lights_blended: 3, ..Default::default() };
         display.lock().blended(c);
         display.lock().blended(c);
         let s = display.lock().stats;
         assert_eq!((s.objects_blended, s.objects_snapped), (10, 4));
         assert_eq!((s.parts_blended, s.parts_snapped, s.lights_blended), (14, 2, 6));
+        assert_eq!((s.native_parts_blended, s.native_parts_snapped, s.native_parts_unmatched), (8, 2, 2));
     }
 
     #[test]

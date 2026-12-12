@@ -887,11 +887,11 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
         node.fields.sort_by_key(|f| f.0);
         // Without the whole-tag check nothing says the arrays found cover
         // the tag: count the bytes they miss that are not padding.
-        let mut spans: Vec<(u32, u32)> = self
+        let mut spans: Vec<(u32, u32, u32)> = self
             .seen
-            .keys()
-            .filter(|k| !k.3 && (own_range.0..own_range.1).contains(&k.0))
-            .map(|k| (k.0 - own_range.0, k.1))
+            .iter()
+            .filter(|(k, _)| !k.3 && (own_range.0..own_range.1).contains(&k.0))
+            .map(|(k, &i)| (k.0 - own_range.0, k.1, self.nodes[i as usize].align))
             .collect();
         // The arrays an edit replaced ([`MapSource::add_replaced`]).
         spans.extend(
@@ -899,9 +899,9 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
                 .replaced
                 .iter()
                 .filter(|r| own_range.0 <= r.0 && r.0.saturating_add(r.1) <= own_range.1)
-                .map(|r| (r.0 - own_range.0, r.1)),
+                .map(|r| (r.0 - own_range.0, r.1, 1)),
         );
-        spans.push((0, root.size));
+        spans.push((0, root.size, 1));
         spans.sort_unstable();
         let mem = self.memory.unwrap_or(self.src.rel.memory());
         let tag = mem
@@ -918,13 +918,25 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
                 gaps += 1;
             }
         };
-        for (at, n) in spans {
-            if at > pos {
+        for (at, n, align) in spans {
+            // As in schema::walk, an array can have stale bytes immediately
+            // before its aligned start. BSP palettes use 64-byte alignment.
+            if at > pos
+                && !(self.region == Region::Bsp
+                    && (address + pos).checked_next_multiple_of(align) == Some(address + at))
+            {
                 gap(pos, at);
             }
             pos = pos.max(at + n);
         }
-        if (pos as usize) < tag.len() {
+        // The last member of retail BSP regions includes the unused tail
+        // of its final page. Never excuse an extra page or a failed walk.
+        let page_tail = self.region == Region::Bsp
+            && self.group == FourCC(*b"ltmp")
+            && self.losses.is_empty()
+            && pos > root.size
+            && (address + pos).checked_next_multiple_of(map::build::PAGE) == Some(own_range.1);
+        if (pos as usize) < tag.len() && !page_tail {
             gap(pos, tag.len() as u32);
         }
         if missed > 0 {
@@ -1102,6 +1114,9 @@ fn store_one<R: Read + Seek>(
             return Ok(Err((r.key, r.why)));
         }
     };
+    if tag.key.group == FourCC(*b"matg") {
+        crate::locales::store_keys(repo.root(), &tag, src)?;
+    }
     for (hash, bytes) in src.take_raw() {
         let rr = RawRes {
             origin: Origin::Local,
@@ -1220,6 +1235,9 @@ pub const EXTRACT_VERSION: u32 = 1;
 /// pairs it adds and the groups whose sizes it distrusts.
 fn extractor_extra(group: FourCC) -> String {
     let mut s = String::new();
+    if group == FourCC(*b"matg") {
+        s.push_str("locale key names 1\n");
+    }
     for (g, path, raw, size, mask) in SIZE_OVERRIDES {
         if *g == group.0 {
             s.push_str(&format!(

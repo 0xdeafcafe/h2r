@@ -15,7 +15,8 @@ group coll 0x34 align 4
           0x2 u16 back_child_low -- E bits 0..15 of the 24-bit back child read as i32 at +1 >> 8; bit 23 = leaf, 0xffffff = none (collision.rs Node3d)
           0x4 word back_child_high_front_child -- E byte +4 = bits 16..23 of the back child; bytes +5..+7 = 24-bit front child (i32 at +4 >> 8), chosen when n.p - d >= 0
         0xc block planes 0x10 align 16 -- E, V all unit length within 1e-3
-          0x0 f32[3] normal -- E n.p - d = 0 (collision.rs Plane)
+          0x0 f32[2] normal_xy -- E n.p - d = 0 (collision.rs Plane)
+          0x8 word normal_z_bits -- V the Z float can be subnormal with the bits of a metadata address
           0xc f32 distance -- E plane d
         0x14 block leaves 0x4 align 16 -- E 0x001ddea0
           0x0 u8 flags -- E 0x001de6d0: bit 0 changes the inside/outside classification; bits 1-7 are bits 16-22 of the first 2D reference, zero on retail (collision.rs Leaf, leaf_first)

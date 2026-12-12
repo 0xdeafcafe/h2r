@@ -52,6 +52,7 @@ use tags::{DecodedTag, TagData};
 use crate::{Error, Result};
 
 mod detail;
+mod stored;
 pub mod program;
 
 pub use detail::DetailBlend;

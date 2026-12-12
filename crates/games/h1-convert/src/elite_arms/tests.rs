@@ -6,7 +6,7 @@ use std::io::{BufReader, Cursor};
 
 use h1_assets::models::{h1, mode};
 
-use map::build::{TagPayload, TagSet};
+use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC, Map, ResourceFile};
 use scenario_edit::geometry::RawFiles;
 use tags::defs::{self, Defs, Str, Target, Val};
@@ -108,7 +108,8 @@ fn geometry(built: &h1_store::Built) -> RenderModelGeometry {
         .filter(|k| k != &built.tag.key)
     {
         set.add_group(key.group, None, None);
-        set.add_tag(key.group, &key.path, TagPayload::Empty)
+        // Slot zero anchors ordinary metadata, even in a geometry-only fixture.
+        set.add_tag(key.group, &key.path, TagPayload::Built(Block::zeroed(4)))
             .unwrap();
     }
     let added = tag_repo_build::build::add_closure(
@@ -226,7 +227,8 @@ fn all_first_person_graphs_bind_and_every_serialized_vertex_has_a_unit_weight_su
         &mut repo,
         &TagKey::new(FourCC(*b"mode"), r"halo1\characters\cyborg\fp\fp"),
     );
-    let built = super::build(&donor, &super::target::read(&cyborg).unwrap()).unwrap();
+    let asset = super::extract(&donor).unwrap();
+    let built = super::build(&asset, &super::target::read(&cyborg).unwrap()).unwrap();
     assert_eq!(built.tag.key.path, r"halo1\characters\elite\fp\fp");
     assert_eq!(
         super::target::read(&built.tag).unwrap(),

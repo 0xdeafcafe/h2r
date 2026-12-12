@@ -45,10 +45,7 @@ group prt3 0xbc align 4
       0x38 struct property_38 property
       0x48 struct property_48 property
       0x58 struct property_58 property
-      0x68 raw property_68_inputs -- the property's input and range input (i16 each, E 0x00246cd0); the schema reads this word as raw in prt3
-      0x6c u16 property_68_output_modifier -- E 0x00246cd0: 1 add, 2 multiply
-      0x6e i16 property_68_modifier_input
-      0x70 data property_68_function align 4 -- E 0x0013b390
+      0x68 struct property_68 property
       0x78 u32 emission_shape applies=use -- E 0x00249170 switches on it (jump table 0x00249a74)
       0x7c struct shape_input property applies=use -- E 0x00249170
       0x8c struct velocity_input property applies=use -- E 0x00249170
@@ -65,19 +62,18 @@ group prt3 0xbc align 4
       0x0 u32 color applies=frame -- packed ARGB; E 0x0001717b merges it into PSConstant0/1 or the final-combiner constants per the template binding
     0x14 block vectors 0x10 align 4 -- E 0x00017000 (shader.rs:386)
       0x0 f32[4] vector applies=frame -- E 0x00017039 copies components to vertex defaults or c[18+n] per the template binding
-    0x1c block lods 0x8 align 4 -- V elements of 0x8 in prt3 (the schema), where shad's are 0x6
+    0x1c block lods 0x6 align 4 -- E 0x000174d0 (shader.rs:319)
       0x0 u32 layer_mask -- E 0x000174d9: bit n set when layer n has animation data
       0x4 u16 layers -- E 0x000174f3: range into layers (start low 9 bits, count high 7)
-      0x6 unknown 0x2
     0x24 block layers 0x2 align 4
       0x0 u16 passes -- E 0x00017507: range into passes
-    0x2c block passes 0x4 align 4 -- V elements of 0x4 in prt3 (the schema), where shad's are 0x2
+    0x2c block passes 0x2 align 4
       0x0 u16 implementations -- E 0x00017519: range into implementations
-      0x2 unknown 0x2
     0x34 block implementations 0xa align 4 -- per-implementation animation ranges into animations, E 0x00017532 (shader.rs:328)
       0x0 u16 bitmap_animations -- E 0x00017550: texture-slot fields
       0x2 u16 render_state_animations -- E 0x00017b60
-      0x4 raw stage_and_pixel_constant_animations -- two u16 ranges (stage states E 0x00018560, pixel constants E 0x000176a0); the schema reads this word as raw in prt3
+      0x4 u16 stage_state_animations -- E 0x00018560: texture-stage states
+      0x6 u16 pixel_constant_animations -- E 0x000176a0
       0x8 u16 vertex_constant_animations -- E 0x00017960: vertex constants and vertex defaults
     0x3c block properties 0x14 align 4 -- animated properties, evaluated by E 0x0001b230 (shader.rs:344)
       0x0 string input -- E 0x000175d9: null = driven by game time, else an object function name (V shield_glow_source, hud_elite, ...)

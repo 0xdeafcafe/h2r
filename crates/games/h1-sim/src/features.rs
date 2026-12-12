@@ -15,9 +15,8 @@
 //! Float rule: Halo 1's x87 runs at 53-bit precision, so each chain is an
 //! `f64` local in the executable's operation order, rounded to `f32` only
 //! where the routine stores a dword.
-use sim_collision::queries::features::{
-    FLIP, Gathered, Geometry, H1_PROJECTION, MAX_LIST, dominant_axis,
-};
+use crate::instances::Placement;
+use sim_collision::queries::features::{FLIP, Gathered, Geometry, H1_PROJECTION, MAX_LIST, dominant_axis};
 use sim_collision::{Bail, GuestRead};
 
 /// Vertices a prism holds (`0x68`-byte feature, points from `+0x28`).
@@ -140,16 +139,30 @@ pub fn build(
     height: f32,
 ) -> Result<Features, Error> {
     let mut out = Features::default();
+    append(geo, gathered, radius, height, &mut out, None)?;
+    Ok(out)
+}
+
+/// Transform *before* growing the features so height stays vertical even
+/// when a definition has been rotated or uniformly scaled.
+pub(crate) fn append(
+    geo: &Geometry<'_, impl GuestRead>,
+    gathered: &Gathered,
+    radius: f32,
+    height: f32,
+    out: &mut Features,
+    placement: Option<Placement>,
+) -> Result<(), Error> {
     for &v in &gathered.vertices {
-        vertex(geo, &mut out, v, radius, height)?;
+        vertex(geo, out, v, radius, height, placement)?;
     }
     for &e in &gathered.edges {
-        edge(geo, &mut out, e, radius, height)?;
+        edge(geo, out, e, radius, height, placement)?;
     }
     for &s in &gathered.surfaces {
-        face(geo, &mut out, s, radius, height)?;
+        face(geo, out, s, radius, height, placement)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// `0x86440`: the vertex's first edge's left surface gives the header;
@@ -160,14 +173,22 @@ fn vertex(
     index: u32,
     radius: f32,
     height: f32,
+    placement: Option<Placement>,
 ) -> Result<(), Error> {
     let v = geo.vertex(index)?;
     let left = geo.edge(u32::from(v.edge))?.surface[0];
     if left == NO_SURFACE {
-        return Err(Error::Gap("a vertex whose first edge has no left surface (0x86440 reads one)"));
+        return Err(Error::Gap(
+            "a vertex whose first edge has no left surface (0x86440 reads one)",
+        ));
     }
-    let h = header(geo, u32::from(left))?;
-    sphere(out, h, v.point, radius, height);
+    let mut h = header(geo, u32::from(left))?;
+    let mut point = v.point;
+    if let Some(p) = placement {
+        h.surface = p.surface(h.surface);
+        point = p.point(point);
+    }
+    sphere(out, h, point, radius, height);
     Ok(())
 }
 
@@ -202,6 +223,7 @@ fn edge(
     index: u32,
     radius: f32,
     height: f32,
+    placement: Option<Placement>,
 ) -> Result<(), Error> {
     let e = geo.edge(index)?;
     let [left, right] = e.surface;
@@ -234,7 +256,14 @@ fn edge(
             return Ok(());
         }
     }
-    let h = header(geo, u32::from(left))?;
+    let mut h = header(geo, u32::from(left))?;
+    let (start, d) = if let Some(p) = placement {
+        h.surface = p.surface(h.surface);
+        let (a, b) = (p.point(start), p.point(end));
+        (a, std::array::from_fn(|i| b[i] - a[i]))
+    } else {
+        (start, d)
+    };
     cylinder(out, h, start, d, radius, height);
     Ok(())
 }
@@ -312,10 +341,18 @@ fn face(
     index: u32,
     radius: f32,
     height: f32,
+    placement: Option<Placement>,
 ) -> Result<(), Error> {
-    let points = geo.surface_points(index)?;
-    let plane = geo.signed_plane(geo.surface(index)?.plane)?;
-    let h = header(geo, index)?;
+    let mut points = geo.surface_points(index)?;
+    let mut plane = geo.signed_plane(geo.surface(index)?.plane)?;
+    let mut h = header(geo, index)?;
+    if let Some(p) = placement {
+        h.surface = p.surface(h.surface);
+        plane = p.plane(plane)?;
+        for v in &mut points {
+            *v = p.point(*v);
+        }
+    }
     prism(out, h, &points, plane, radius, height)
 }
 

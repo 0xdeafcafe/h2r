@@ -211,6 +211,24 @@ pub struct Draw {
     /// that frame, a meter its value; empty draws image 0 and the meter's
     /// first value.
     pub functions: frame_scene::FunctionValues,
+    /// Where [`Self::palette`] sits in the scene's rows, when the draw is
+    /// a scene's part (`frame_scene::FrameScene::native_parts`): a display
+    /// frame's blended pose is read from there at every draw
+    /// ([`Draw::bind_rows`]). `None`: the palette is the draw's own.
+    pub scene_rows: Option<std::ops::Range<u32>>,
+}
+
+impl Draw {
+    /// Takes the palette from the scene being drawn (`scene_rows`), the
+    /// blended pose on a display frame. A palette with no scene rows, or
+    /// rows of another length, stays as it is.
+    pub fn bind_rows(&mut self, scene: &[frame_scene::Row]) {
+        let Some(range) = &self.scene_rows else { return };
+        let rows = scene.get(range.start as usize..range.end as usize);
+        if let Some(rows) = rows.filter(|r| r.len() == self.palette.len()) {
+            self.palette.copy_from_slice(rows);
+        }
+    }
 }
 
 /// Steps a meter's value is kept in: a Halo 3 meter draws at one of these
@@ -926,6 +944,12 @@ impl Stage for ObjectStage {
         Some(self.pass)
     }
 
+    fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
+        for draw in &mut self.draws {
+            draw.bind_rows(rows);
+        }
+    }
+
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
         if !native_render::passes::drawn(self.pass) || self.draws.is_empty() {
@@ -1035,6 +1059,37 @@ pub fn alpha_cutout(shader: &h3_tags::shader::Halo3Shader, pack: &Pack) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn draw(palette: Vec<[f32; 4]>, scene_rows: Option<std::ops::Range<u32>>) -> Draw {
+        Draw {
+            key: (1, 0, 0),
+            palette,
+            probe: [[0.0; 4]; 4],
+            change_colours: [[0.0; 3]; 4],
+            functions: Default::default(),
+            scene_rows,
+        }
+    }
+
+    /// A display frame's blended rows reach a scene part's palette at the
+    /// draw; a draw with no scene rows, or rows of another length, keeps
+    /// its own.
+    #[test]
+    fn a_scene_part_takes_the_displayed_rows_at_its_draw() {
+        let scene: Vec<[f32; 4]> = (0..6).map(|i| [i as f32; 4]).collect();
+        let mut part = draw(vec![[9.0; 4]; 3], Some(3..6));
+        part.bind_rows(&scene);
+        assert_eq!(part.palette, scene[3..6]);
+        let mut own = draw(vec![[9.0; 4]; 3], None);
+        own.bind_rows(&scene);
+        assert_eq!(own.palette, vec![[9.0; 4]; 3]);
+        let mut resized = draw(vec![[9.0; 4]; 2], Some(3..6));
+        resized.bind_rows(&scene);
+        assert_eq!(resized.palette, vec![[9.0; 4]; 2]);
+        let mut past_the_end = draw(vec![[9.0; 4]; 3], Some(4..7));
+        past_the_end.bind_rows(&scene);
+        assert_eq!(past_the_end.palette, vec![[9.0; 4]; 3]);
+    }
 
     /// The object caster reads `alpha_test=simple`'s map: its alpha bytes,
     /// the option's transform and the half-alpha reference; no test, a map

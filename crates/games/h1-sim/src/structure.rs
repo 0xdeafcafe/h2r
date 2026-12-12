@@ -18,6 +18,7 @@
 //! takes with [`Structure::take_error`] and logs as a gap; the query
 //! answers as if nothing were there.
 use crate::features::{self, Error, Features};
+use crate::instances::{Instances, Placement};
 use crate::world::{Contact, Feature, Hit, ObjectInfo, RingEdge, Surface, World};
 use sim_collision::bsp::NONE;
 use sim_collision::queries::features::{Geometry, in_sphere};
@@ -47,6 +48,7 @@ pub struct Structure<'a, G> {
     pub world_bounds: ([f32; 3], [f32; 3]),
     /// The vehicle floor and ceiling, 0 for none ([`World::vehicle_limits`]).
     pub vehicle_limits: (f32, f32),
+    instances: std::rc::Rc<Instances>,
     features: Features,
     error: Cell<Option<Error>>,
 }
@@ -69,13 +71,39 @@ impl<'a, G: GuestRead> Structure<'a, G> {
             intact: None,
             world_bounds,
             vehicle_limits: (0.0, 0.0),
+            instances: Default::default(),
             features: Features::default(),
             error: Cell::new(None),
         }
     }
 
+    pub(crate) fn include_instances(&mut self, generation: u64) {
+        match Instances::cached(self.g, self.structure, generation) {
+            Ok(set) => self.instances = set,
+            Err(e) => self.error.set(Some(e.into())),
+        }
+    }
+
+    fn surface_geometry(&self, id: u32) -> Option<(Geometry<'_, G>, u32, Option<Placement>)> {
+        let row = id >> 16;
+        if row == 0 {
+            return Some((self.geometry(), id, None));
+        }
+        if id == NONE {
+            return None;
+        }
+        match self.instances.get(row as usize - 1, self.g, self.bsp) {
+            Ok(Some((p, bsp))) => Some((Geometry { bsp, g: self.g }, id & 0xffff, Some(p))),
+            Ok(None) => None,
+            Err(e) => self.fail(e),
+        }
+    }
+
     fn geometry(&self) -> Geometry<'_, G> {
-        Geometry { bsp: self.bsp, g: self.g }
+        Geometry {
+            bsp: self.bsp,
+            g: self.g,
+        }
     }
 
     /// The last query's error, once.
@@ -104,10 +132,23 @@ impl<'a, G: GuestRead> Structure<'a, G> {
 
     /// Gather and build without the trait's error swallowing.
     pub fn try_gather(&mut self, point: [f32; 3], radius: f32) -> Result<bool, Error> {
-        let walk = (f64::from(radius) + f64::from(GATHER_EPSILON)) as f32;
+        self.gather_at(point, radius, radius, 0.)
+    }
+
+    fn gather_at(&mut self, point: [f32; 3], query: f32, radius: f32, height: f32) -> Result<bool, Error> {
+        let walk = query + GATHER_EPSILON;
         let geo = self.geometry();
         let gathered = in_sphere(&geo, point, walk, self.intact)?;
-        let built = features::build(&geo, &gathered, radius, 0.0)?;
+        let mut built = features::build(&geo, &gathered, radius, height)?;
+        for index in self.instances.nearby(point, walk) {
+            let Some((p, bsp)) = self.instances.get(index, self.g, self.bsp)? else {
+                continue;
+            };
+            let geo = Geometry { bsp, g: self.g };
+            let (local, _) = p.local_ray(point, [0.; 3])?;
+            let gathered = in_sphere(&geo, local, walk / p.scale, None)?;
+            features::append(&geo, &gathered, radius, height, &mut built, Some(p))?;
+        }
         self.features = built;
         let f = &self.features;
         Ok(!(f.spheres.is_empty() && f.cylinders.is_empty() && f.prisms.is_empty()))
@@ -122,38 +163,52 @@ impl<'a, G: GuestRead> Structure<'a, G> {
         if leaf == NONE {
             return Ok((u32::MAX, -1));
         }
-        let cluster = self.leaf_clusters.get(leaf as usize).copied().ok_or(Error::Gap(
-            "a structure leaf past the leaf cluster table",
-        ))?;
+        let cluster = self
+            .leaf_clusters
+            .get(leaf as usize)
+            .copied()
+            .ok_or(Error::Gap("a structure leaf past the leaf cluster table"))?;
         Ok((leaf, cluster))
     }
-}
-
-impl<G: GuestRead> World for Structure<'_, G> {
-    fn ray(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<Hit> {
-        if self.bsp.nodes.is_empty() {
+    fn ray_in(&self, bsp: &Bsp, placement: Option<Placement>, origin: [f32; 3], delta: [f32; 3]) -> Option<Hit> {
+        if bsp.nodes.is_empty() {
             return None;
         }
+        let (local, dir) = match placement {
+            None => (origin, delta),
+            Some(p) => match p.local_ray(origin, delta) {
+                Ok(ray) => ray,
+                Err(e) => return self.fail(e),
+            },
+        };
         let q = Segment {
             flags: FRONT_FACING,
             breakable_count: 0,
             mask: 0,
-            start: origin.map(f32::to_bits),
-            delta: delta.map(f32::to_bits),
+            start: local.map(f32::to_bits),
+            delta: dir.map(f32::to_bits),
             fraction: 1f32.to_bits(),
             listed: 0,
             prev_leaf: NONE,
             prev_kind: 0,
             plane: NONE,
         };
-        let out = match self.bsp.vector_test(self.g, &q, 0, 0, 1f32.to_bits()) {
+        let out = match bsp.vector_test(self.g, &q, 0, 0, 1f32.to_bits()) {
             Ok(o) => o,
             Err(b) => return self.fail(b),
         };
         let hit = out.hit?;
-        let plane = match self.geometry().signed_plane(hit.plane as u16) {
+        let plane = match (Geometry { bsp, g: self.g }).signed_plane(hit.plane as u16) {
             Ok(p) => p,
             Err(b) => return self.fail(b),
+        };
+        let plane = if let Some(p) = placement {
+            match p.plane(plane) {
+                Ok(world) => world,
+                Err(e) => return self.fail(e),
+            }
+        } else {
+            plane
         };
         let t = f32::from_bits(hit.fraction);
         let point = std::array::from_fn(|i| (f64::from(origin[i]) + f64::from(delta[i]) * f64::from(t)) as f32);
@@ -166,6 +221,28 @@ impl<G: GuestRead> World for Structure<'_, G> {
                 material: self.material(hit.material),
             },
         })
+    }
+}
+
+impl<G: GuestRead> World for Structure<'_, G> {
+    fn ray(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<Hit> {
+        let mut best = self.ray_in(self.bsp, None, origin, delta);
+        let center = std::array::from_fn(|i| origin[i] + delta[i] * 0.5);
+        let radius = delta.iter().map(|d| d * d).sum::<f32>().sqrt() * 0.5;
+        for index in self.instances.nearby(center, radius) {
+            match self.instances.get(index, self.g, self.bsp) {
+                Ok(Some((p, bsp))) => {
+                    if let Some(hit) = self.ray_in(bsp, Some(p), origin, delta) {
+                        if best.as_ref().is_none_or(|h| hit.t < h.t) {
+                            best = Some(hit);
+                        }
+                    }
+                }
+                Ok(None) => (),
+                Err(e) => self.error.set(Some(e.into())),
+            }
+        }
+        best
     }
 
     fn gather(&mut self, point: [f32; 3], radius: f32) -> bool {
@@ -184,19 +261,8 @@ impl<G: GuestRead> World for Structure<'_, G> {
     /// `flags` pick object kinds too; objects are Havok's, so the
     /// structure's features are all there is.
     fn gather_move(&mut self, _flags: u32, center: [f32; 3], query: f32, radius: f32, height: f32) -> bool {
-        let built = (|| -> Result<(bool, Features), Error> {
-            let walk = (f64::from(query) + f64::from(GATHER_EPSILON)) as f32;
-            let geo = self.geometry();
-            let gathered = in_sphere(&geo, center, walk, self.intact)?;
-            let built = features::build(&geo, &gathered, radius, height)?;
-            let any = !(built.spheres.is_empty() && built.cylinders.is_empty() && built.prisms.is_empty());
-            Ok((any, built))
-        })();
-        match built {
-            Ok((any, f)) => {
-                self.features = f;
-                any
-            }
+        match self.gather_at(center, query, radius, height) {
+            Ok(any) => any,
             Err(e) => {
                 self.features = Features::default();
                 self.fail::<()>(e);
@@ -228,9 +294,12 @@ impl<G: GuestRead> World for Structure<'_, G> {
     }
 
     fn surface_plane(&self, surface: u32) -> Option<[f32; 4]> {
-        let geo = self.geometry();
+        let (geo, surface, placement) = self.surface_geometry(surface)?;
         let row = geo.surface(surface).ok()?;
-        match geo.signed_plane(row.plane) {
+        match geo
+            .signed_plane(row.plane)
+            .and_then(|plane| placement.map_or(Ok(plane), |p| p.plane(plane)))
+        {
             Ok(p) => Some(p),
             Err(b) => self.fail(b),
         }
@@ -239,7 +308,7 @@ impl<G: GuestRead> World for Structure<'_, G> {
     /// `0x49e90` to `0x4a0e0`'s walk: from the first edge, the side whose
     /// right surface is `surface` takes the reverse edge, else the forward.
     fn surface_ring(&self, surface: u32) -> Option<Vec<RingEdge>> {
-        let geo = self.geometry();
+        let (geo, surface, placement) = self.surface_geometry(surface)?;
         let first = u32::from(geo.surface(surface).ok()?.first_edge);
         let none = |s: u16| if s == u16::MAX { u32::MAX } else { u32::from(s) };
         let mut out = Vec::new();
@@ -257,7 +326,22 @@ impl<G: GuestRead> World for Structure<'_, G> {
                 };
                 let v0 = geo.vertex(u32::from(edge.vertex[0]))?.point;
                 let v1 = geo.vertex(u32::from(edge.vertex[1]))?.point;
-                out.push(RingEdge { v0, v1, other, other_flags, other_plane });
+                let mut row = RingEdge {
+                    v0,
+                    v1,
+                    other,
+                    other_flags,
+                    other_plane,
+                };
+                if let Some(p) = placement {
+                    row.v0 = p.point(v0);
+                    row.v1 = p.point(v1);
+                    if other != NONE {
+                        row.other = p.surface(other);
+                        row.other_plane = p.plane(other_plane)?;
+                    }
+                }
+                out.push(row);
                 e = u32::from(edge.next[usize::from(right)]);
                 if e == first {
                     return Ok(std::mem::take(&mut out));
@@ -348,3 +432,54 @@ impl<G: GuestRead> World for Structure<'_, G> {
 /// The gap of an object owner asked of the structure-only world: the
 /// biped's ride (`0x4a7dd`) and bump (`0x4b720`) on an object.
 pub const NO_OBJECTS: &str = "an object under a Halo 1 biped (the structure world holds no objects)";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_collision::synth::{Builder, CONSTS, Image, SOLID, leaf, surface};
+
+    #[test]
+    fn a_placed_floor_above_the_main_bsp_stops_a_falling_biped() {
+        let mut floor = Builder::default();
+        floor.planes.push([0., 0., 1., 0.]);
+        floor.nodes.push((0, SOLID, leaf(0)));
+        floor.leaves.push((0, 1, 0));
+        floor.refs.push((0, 0));
+        floor.nodes_2d.push(([0., 0., -1.], [surface(0); 2]));
+        let points = [[-4., -4., 0.], [4., -4., 0.], [4., 4., 0.], [-4., 4., 0.]];
+        let first = floor.ring(0, &points, false);
+        floor.surfaces.push((0, first, 0, 0, 0));
+        let mut g = Image::new(0x1000, 0x5000);
+        floor.write(0x1000, |at, bytes| g.put(at, bytes));
+        let bsp = Bsp::decode(&g, 0x1000, Bsp::read_header(&g, 0x1000).unwrap(), &CONSTS).unwrap();
+        let structure = 0x2000;
+        g.word(structure + 0x138, 1);
+        g.word(structure + 0x13c, 0x3000);
+        floor.write(0x3070, |at, bytes| g.put(at, bytes));
+        g.word(structure + 0x140, 1);
+        g.word(structure + 0x144, 0x4000);
+        for off in [0, 4, 20, 36] {
+            g.float(0x4000 + off, 1.);
+        }
+        g.float(0x4030, 3.);
+        g.float(0x4044, 3.);
+        g.float(0x4048, 6.);
+        let mut world = Structure::new(&bsp, &g, structure, &[0], &[Some(7)], ([-10.; 3], [10.; 3]));
+        let origin = [0., 0., 3.2];
+        let down = [0., 0., -0.5];
+        assert!(world.ray(origin, down).is_none());
+        world.include_instances(0);
+        let hit = world.ray(origin, down).unwrap();
+        assert_eq!(hit.point, [0., 0., 3.]);
+        assert_eq!(hit.surface.material, Some(7));
+        assert!(world.gather_move(0, origin, 0.5, 0.1, 0.4));
+        let (hit, feature) = world.sweep_feature(origin, down).unwrap();
+        assert!((hit.point[2] - 3.1).abs() < 1e-5);
+        assert_eq!(feature.surface, 1 << 16);
+        assert_eq!(world.surface_plane(feature.surface).unwrap(), [0., 0., 1., 3.]);
+        let ring = world.surface_ring(feature.surface).unwrap();
+        assert_eq!(ring.len(), 4);
+        assert!(ring.iter().all(|e| e.v0[2] == 3. && e.v1[2] == 3.));
+        assert_eq!(world.take_error(), None);
+    }
+}
