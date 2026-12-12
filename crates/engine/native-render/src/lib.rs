@@ -49,6 +49,7 @@ pub mod contrail_material;
 pub mod cull;
 pub mod cull_snapshot;
 pub mod day_cycle;
+pub mod exposure;
 #[cfg(feature = "gpu")]
 pub mod hot_params;
 #[cfg(feature = "gpu")]
@@ -267,6 +268,7 @@ pub mod local_shadows;
 pub mod sun_world;
 #[cfg(feature = "gpu")]
 pub mod bundle_world;
+pub mod cluster_light;
 #[cfg(feature = "gpu")]
 pub mod sky_draw;
 pub mod sky_shape;

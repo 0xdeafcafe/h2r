@@ -40,25 +40,20 @@ pub fn declare_sun_params(hub: &Hub) {
     hub.declare_param_with("sun.time.speed", 0.0, "clock hours a game second (0: the time stands)", sun_live::set_speed);
     hub.declare_param_with("sun.time.real", 0.0, "1: the clock runs at the world's own day length", |v| sun_live::set_real(v > 0.5));
     use crate::day_cycle;
-    hub.declare_param_with("moon.on", 1.0, "the moon lights the night (1 on, 0 off)", |v| day_cycle::set_night(|n| n.moon = v > 0.5));
-    hub.declare_param_with("moon.strength", f32::NAN, "the moon's strength over the sun's (NaN: the world's, 1/70 a planet's)", |v| {
-        day_cycle::set_night(|n| n.strength = (v.is_finite() && v >= 0.0).then_some(v));
-    });
-    hub.declare_param_with("moon.colour", 1.0, "the moonlight's colour, 0 white to 1 blue-white (2 twice as blue)", |v| {
-        day_cycle::set_night(|n| n.colour = day_cycle::Night::colour_of(v));
-    });
-    hub.declare_param_with("moon.offset", 0.0, "the moon's degrees past the sun's opposite", |v| {
-        day_cycle::set_night(|n| n.offset = if v.is_finite() { v } else { 0.0 });
-    });
     hub.declare_param_with("sun.horizon", 0.0, "the skyline the sun sets behind, degrees over the level horizon all round (0 the sea's)", |v| {
         day_cycle::set_skyline(day_cycle::Skyline::level(if v.is_finite() { v } else { 0.0 }));
     });
-    hub.declare_param_with("ring.shine", 1.0, "the light the 3D sky's sunlit ring sends the level, over its own (0 off)", |v| {
-        day_cycle::set_night(|n| n.ring = if v.is_finite() { v.max(0.0) } else { 1.0 });
-    });
-    hub.declare_param_with("night.floor", 0.03, "the night sky's least light over the authored sky's", |v| {
-        day_cycle::set_night(|n| n.floor = if v.is_finite() { v.max(0.0) } else { 0.03 });
-    });
+    // The night's dials, one table (`sky_light::night::DIALS`): the moon,
+    // the night floor, the hemisphere colours, the fog and the
+    // dusk and dawn blends, each with its preset as the default.
+    for d in sky_light::night::DIALS {
+        let name = d.name;
+        hub.declare_param_with(name, d.default, d.doc, move |v| {
+            day_cycle::set_night(|n| {
+                n.set_dial(name, v);
+            });
+        });
+    }
 }
 
 /// The `lightmap.scale` param (docs/apps/studio/inspect.md, "Values"): a

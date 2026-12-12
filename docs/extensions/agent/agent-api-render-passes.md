@@ -138,7 +138,7 @@ from its own sky.
 | `real` | true: the clock runs at the world's own day length (`day_length_hours`) |
 | `orbit_day` | days since the authored day (null: 0); each midnight the clock runs through adds one. Under the 3D sky the moon goes round the planet by it ([3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md), "3a. Scale and the day") |
 | `moon` | `{on, strength, colour: [r, g, b], offset}`: the moon's dials (`moon.*`); `strength` null is the world's |
-| `night` | `{floor}`: the night sky's least light (`night.floor`) |
+| `night` | `{floor, dials}`: the night sky's least light (`night.floor`) and every night dial by name (`moon.*`, `night.*`, `ring.shine`; `moon.strength` null is the world's) |
 | `scale` | the sun's strength multiplier (default 1) |
 | `sweep` | the yaw runs linearly from `from` to `to` over `seconds` of game time from the call (30 ticks a second, counted from the scene's tick: `sun_live::note_tick`), then holds at `to`; a pause stops it and a replay sweeps the same; the pitch stays the override's or the tag's |
 | `reset` | the tag's direction at scale 1 first, then the other params apply |

@@ -142,3 +142,5 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub(crate) fn invalid(s: impl Into<String>) -> Error {
     Error::Invalid(s.into())
 }
+#[cfg(test)]
+mod night_reference;

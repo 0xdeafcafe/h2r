@@ -1,7 +1,7 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md). The
 //! sky is the page's subject: the day as a bar of sky with the sun on its
 //! arc, the times of day as tiles, then one section at a time behind icon
-//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Sky leads
+//! tabs (Sun, Sky, Clouds, World, Bounce, Bake, More). Sky leads
 //! with the map's **Original sky | 3D sky** choice and the 3D sky's bodies
 //! (`ui::light_sky3d`). Clouds is the
 //! Clouds editor inline (`ui::clouds_editor::inline`). Every value
@@ -51,7 +51,6 @@ pub enum Tab {
     Sky,
     Clouds,
     World,
-    Fog,
     Bounce,
     Bake,
     More,

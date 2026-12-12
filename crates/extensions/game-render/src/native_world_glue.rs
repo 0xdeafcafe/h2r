@@ -136,10 +136,18 @@ pub struct Ready {
     /// The (material, shader level) pairs whose level has no layer-3
     /// pass: a part the guest puts at one draws nothing in layer 3.
     absent_levels: HashSet<(u16, u8)>,
+    /// The cluster constants this load published
+    /// ([`crate::render_cluster_glue`]), withdrawn when it drops.
+    clusters: Option<native_render::cluster_light::SharedClusters>,
 }
 
 impl Drop for Ready {
     fn drop(&mut self) {
+        // This world's cluster constants leave tooling with it (not a newer
+        // world's, published before this one dropped).
+        if let Some(set) = &self.clusters {
+            crate::render_cluster_glue::withdraw_set(set);
+        }
         // Detach the sender first. The empty shell here and the worker's
         // payload both drop normally without queueing another retirement.
         if let Some(send) = self.retire.take() {
@@ -1015,6 +1023,9 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
 
 /// Installs the world host and the other native stages.
 pub fn install() {
+    // Dynamic's cluster constants build from Halo 2's source unless a
+    // game's own (registered at startup) claims the level.
+    crate::native_cluster_glue::register();
     let state: State = Arc::default();
     let switches = hooks::Switches::from_env().unwrap_or_default();
     let glue = Arc::new(Glue {
@@ -1939,6 +1950,7 @@ fn load_ready(
         .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
         .map(|t| (t.owner, t.part))
         .collect();
+    let mut published: Option<native_render::cluster_light::SharedClusters> = None;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2055,6 +2067,29 @@ fn load_ready(
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),
             }
         }
+        // Lighting Dynamic's per-cluster constants (dynamic-cluster-light.md),
+        // from the level's clusters, sky and baked light placements by the
+        // registered game's source; Retail draws none of them.
+        let clusters = crate::native_cluster_glue::install(&mut set, &device, crate::native_cluster_glue::Level {
+            map: &mut map,
+            name: &key.map,
+            bsp_tag,
+            lightmap: bsps.get(index).and_then(|b| b.1),
+            index,
+            halo3: h3_bundle.is_some() || h3_ours.is_some(),
+            bundle_k: bundle.as_ref().and_then(|b| b.manifest.suns.first()).map(|s| s.colour),
+            sky_sun: light.sky_sun,
+        });
+        published = match clusters {
+            Ok((source, shared)) => {
+                logging::debug!(target: "native_world", "{} BSP {}: Dynamic's cluster constants built by the {source} source", key.map, key.index);
+                Some(shared)
+            }
+            Err(why) => {
+                logging::warn!(target: "native_world", "{} BSP {}: no Dynamic cluster constants ({why}); Dynamic draws the sky term", key.map, key.index);
+                None
+            }
+        };
         let rejections = top_rejections(&refused);
         let summary = format!(
             "{} BSP {} at {:#010x}: {} of {} materials native ({} of them drawn by the Halo 1/3 renderers; a material with no layer-3 pass counts: retail draws nothing for it); {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
@@ -2126,6 +2161,7 @@ fn load_ready(
         loader_ended: AtomicBool::new(false),
         lightmaps: lightmap_bitmap.map(|bitmap| (bitmap, lightmap_palettes.clone())),
         absent_levels,
+        clusters: published,
     }))) {
         return Ok(());
     }

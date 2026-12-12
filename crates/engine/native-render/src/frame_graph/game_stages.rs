@@ -60,5 +60,7 @@ pub fn register(stage: Box<dyn FrameStage>) {
 /// The stages every registered source adds to `ops`' frame.
 pub(super) fn plan(ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     let frame = FramePlan { ops, cameras };
-    STAGES.read().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|s| s.plan(&frame)).collect()
+    let mut planned = super::exposure::Measure.plan(&frame);
+    planned.extend(STAGES.read().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|s| s.plan(&frame)));
+    planned
 }

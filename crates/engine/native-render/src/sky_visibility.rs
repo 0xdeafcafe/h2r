@@ -27,6 +27,15 @@ pub fn sky_light() -> [f32; 3] {
     std::array::from_fn(|c| OPEN_SKY[c] * day[c])
 }
 
+/// [`sky_light`] over [`OPEN_SKY`]: how far the open sky is from the
+/// authored one now (`gi.sky`, the time of day, the clouds), a channel. The
+/// per-cluster hemispheres ([`crate::cluster_light`]) are authored at
+/// [`OPEN_SKY`]'s brightness and scaled by it each frame.
+pub fn day_scale() -> [f32; 3] {
+    let sky = sky_light();
+    std::array::from_fn(|c| sky[c] / OPEN_SKY[c])
+}
+
 /// The sun a world with no sun of ours stands in for the sky's own
 /// (dynamic-live-gi.md, "Before the bounce exists"): 50 degrees up. The
 /// sky term is [`OPEN_SKY`] when the live sun stands there, which is where

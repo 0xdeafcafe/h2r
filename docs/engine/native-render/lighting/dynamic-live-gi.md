@@ -296,8 +296,9 @@ into the item.
 | Atmosphere | `atmo.rayleigh` (1), `atmo.mie` (1), `atmo.albedo` (0.3), `atmo.scale` (0.05 km a world unit) | the model's two scales; ground albedo; distance stretch | yes; `atmo.scale` not fitted |
 | No bake | `nobake.sun` (0.9, at most 8), `nobake.sky` (1.4, at most 8) | the no-bake path's sun strength and sky term gain ("No bake"); **Guess** | yes |
 | Day and night | `sun.time` (NaN), `sun.time.speed` (0), `sun.time.real` (0) | the clock hour on the map's world; clock hours a game second; 1 runs at the world's day length ("Day and night") | yes |
-| | `moon.on` (1), `moon.strength` (NaN: a planet's 1/70, a ring's planet-shine 1/150), `moon.colour` (1: blue-white 0.62, 0.74, 1; 0 white, 2 twice as blue), `moon.offset` (0 degrees) | the moon as the night's light | yes |
+| | `moon.on` (1), `moon.strength` (NaN: a planet's 1/25, a ring's planet-shine 1/150), `moon.colour` (1: blue-teal 0.40, 0.52, 1; 0 white, 2 twice as far), `moon.offset` (0 degrees) | the moon as the night's light | yes |
 | | `night.floor` (0.03) | the night sky's least light over the authored sky's open-floor luminance, tinted the moon's colour | yes |
+| | `night.sky.up.r/g/b`, `night.sky.down.r/g/b`, `night.fog.r/g/b`, `night.dusk.day`, `night.dusk.night`, `night.dawn.night`, `night.dawn.day` | the night look's hemisphere colours, fog and the dusk and dawn blends; presets, ranges and references in [day-night.md](day-night.md), "The night look" | yes |
 
 ## Slices
 

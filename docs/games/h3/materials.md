@@ -412,13 +412,13 @@ measure  = blend * log2(1e-5 + sum(w Y) / sum(w)) + (1 - blend) * sum(w log2(Y +
 blend    = cfxs + 0x24 (auto_exposure_blend; Guardian 0.2, the globals' 0)
 ```
 
-Here (`h3_render::exposure`):
+Here (`h3_render::exposure` gives the engine's `native_render::exposure` Halo 3's constants and decode; the game-neutral law, measure, reduction and stage are in [adaptive-exposure.md](../../engine/native-render/lighting/adaptive-exposure.md)):
 
 | Part | Retail | Native |
 |---|---|---|
 | The law | 0x8216b4b8, once a frame at 30 frames a second | `Law::step`, once each 1/30 s of the frames drawn (`Driver::frame`, at most 4 a frame) |
 | Start | not traced | **S**: the settings' `exposure`, clamped (Guardian: 1.25 stops) |
-| The grid | the HDR target's exposed colour, unclamped, through a 4x4 block and two Gaussian downsamples | `exposure.wgsl`: the first game view's part of Halo 2's frame after its last stage and before the HUD (`h3_render::exposure_stage`, a `FrameStage`), each texel's exposed colour back from `h3_to_screen` (`2 sin(asin(v^2) / 3)`, clamped at the LDR target's 1, as `downsample_4x4_block_bloom_ldr` reads), each cell's mean |
+| The grid | the HDR target's exposed colour, unclamped, through a 4x4 block and two Gaussian downsamples | `exposure_reduce.wgsl` with `exposure_decode.wgsl`: the first game view's part of Halo 2's frame after its last stage and before the HUD (the engine's measure stage, `native_render::frame_graph::exposure`), each texel's exposed colour back from `h3_to_screen` (`2 sin(asin(v^2) / 3)`, clamped at the LDR target's 1, as `downsample_4x4_block_bloom_ldr` reads), each cell's mean |
 | The measure | `exposure_downsample` | `exposure::measure` on the CPU over the grid read back, the taps' edges clamped (**S**) |
 | Readback | the half the frame before wrote (8 surfaces in turn) | the newest of 3 buffers mapped once their frame's work is done |
 | Camera | `g_exposure`, `g_alt_exposure` constants | the view group's camera block (`h3_camera`, `H3World::frame_write`) |
