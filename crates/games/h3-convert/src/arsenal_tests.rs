@@ -1448,9 +1448,9 @@ fn a_damage_response_is_a_damage_effect_of_no_damage() {
     assert_eq!(h2_float(&responses[0], "maximum_intensity"), 0.8);
     assert_eq!(h2_float(&r, "duration"), 0.2, "the camera impulse is the effect's");
     assert_eq!(h2_float(&r, "pushback"), 0.1);
-    for zero in ["radius", "damage_lower_bound", "damage_upper_bound"] {
-        assert_eq!(h2_float(&r, zero), 0.0, "{zero}");
-    }
+    assert_eq!(h2_floats(&r, "radius"), [0.0, 0.0], "radius");
+    assert_eq!(h2_float(&r, "damage_lower_bound"), 0.0, "damage_lower_bound");
+    assert_eq!(h2_floats(&r, "damage_upper_bound"), [0.0, 0.0], "damage_upper_bound");
     assert!(lost.is_empty(), "{lost:?}");
 }
 
