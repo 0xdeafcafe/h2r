@@ -182,6 +182,69 @@ pub fn body_on_target(body: f32, k: f32, after_tint: bool) -> f32 {
     if after_tint { body.clamp(0.0, 1.0) } else { (body / k.max(K_MIN)).clamp(0.0, 1.0) * k.max(K_MIN) }
 }
 
+/// The night's bodies through the clouds drawn after them
+/// (`volumes.wgsl`'s `fs_sky_hole`, `fs_sky_bodies_night`; the 3D sky note,
+/// "The night's bodies"). One target channel of a sky pixel at the three
+/// steps: the body's stage cuts a hole, a part drawn after it blends over,
+/// the last stage lays the body.
+///
+/// ```text
+///  hole    rgb = dst x (1 - c)               alpha = c
+///  cloud   rgb = dst x (1 - a) + cloud x a   alpha = alpha x (1 - a)
+///  body    rgb = dst + alpha x body          (the body unpremultiplied, 0 off it)
+/// ```
+///
+/// The sum is `body x c x (1 - a) + k x (cloud x a + dome x (1 - c) x (1 - a))`
+/// for a tint `k` laid between the cloud and the body.
+pub fn hole(dst: f32, alpha: f32, cover: f32, first: bool) -> (f32, f32) {
+    let alpha = if first { cover } else { cover + alpha * (1.0 - cover) };
+    (dst * (1.0 - cover), alpha)
+}
+
+/// A part of alpha `a` drawn over the target at night ([`survive_blend`]'s
+/// `OneMinusSrcAlpha`): the colour as it blends, and the alpha keeping the
+/// body's visibility the part leaves.
+pub fn cloud_over(dst: f32, alpha: f32, cloud: f32, a: f32) -> (f32, f32) {
+    (dst * (1.0 - a) + cloud * a, alpha * (1.0 - a))
+}
+
+/// The body laid last: its unpremultiplied colour added, weighted by the
+/// visibility left in alpha (`BlendFactor::DstAlpha`, `One`), on the 0..1
+/// target.
+pub fn night_body(dst: f32, alpha: f32, body: f32) -> f32 {
+    (dst + alpha * body).clamp(0.0, 1.0)
+}
+
+/// The blend a sky part draws with while the night's bodies are laid last
+/// ([`night_sky_now`]): its colour blend as it was, and an alpha blend that
+/// keeps in the target's alpha the share of the bodies' visibility its colour
+/// blend leaves of the background: `OneMinusSrcAlpha` as it blends, `Zero` for
+/// a replace, `One` for the additive and multiply parts (which leave the
+/// background whole). A part that does not write alpha is left as it was.
+pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites) -> Option<wgpu::BlendState> {
+    use wgpu::BlendFactor as F;
+    if !writes.contains(wgpu::ColorWrites::ALPHA) {
+        return blend;
+    }
+    let replace = wgpu::BlendComponent { src_factor: F::One, dst_factor: F::Zero, operation: wgpu::BlendOperation::Add };
+    let colour = blend.map_or(replace, |b| b.color);
+    let dst = match (colour.operation, colour.dst_factor) {
+        (wgpu::BlendOperation::Add, F::Zero) => F::Zero,
+        (wgpu::BlendOperation::Add, F::OneMinusSrcAlpha) => F::OneMinusSrcAlpha,
+        _ => F::One,
+    };
+    let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: dst, operation: wgpu::BlendOperation::Add };
+    Some(wgpu::BlendState { color: colour, alpha })
+}
+
+/// Whether the sky's parts draw under the night's alpha ([`survive_blend`]):
+/// the 3D sky with bodies and a dome given way (`SkyTint::dome` under 1), the
+/// condition `Volumes::encode_sky` takes for its dusk path (a cut sky, the
+/// last stage laying the bodies).
+pub fn night_sky_now() -> bool {
+    crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && crate::atmosphere::noted_tint().is_some_and(|t| t.dome < 1.0)
+}
+
 /// What the draw threads saw this frame (`render.environment`'s
 /// `compose.seen`): the values the fog and the sky passes read as they ran,
 /// not as the call thread reads them.
@@ -508,5 +571,58 @@ mod tests {
         assert!(s.contains(&format!("const AIR_BOTTOM: f32 = {:?};", model::BOTTOM)));
         assert!(s.contains(&format!("const AIR_EYE: f32 = {:?};", model::EYE_ALTITUDE)));
         assert!(s.contains("const AIR_SPAN: f32 = 100.0;"));
+    }
+
+    /// A cloud over a lit body at night leaves the body's share the cloud does
+    /// not cover plus the cloud at the dome's multiplier; none leaves it whole;
+    /// every step stays on the 0..1 target.
+    #[test]
+    fn a_cloud_after_a_body_lies_over_it_at_night() {
+        let (k, dome, cloud, body) = (0.08f32, 0.6f32, 0.9f32, 0.8f32);
+        for (c, a) in [(1.0f32, 0.0f32), (1.0, 0.5), (1.0, 1.0), (0.5, 0.5), (0.0, 0.7)] {
+            // The sky so far, a hole at the body, the cloud, the tint, the body.
+            let (rgb, alpha) = hole(dome, 0.37, c, true);
+            let (rgb, alpha) = cloud_over(rgb, alpha, cloud, a);
+            let out = night_body(rgb * k, alpha, body);
+            let want = body * c * (1.0 - a) + k * (cloud * a + dome * (1.0 - c) * (1.0 - a));
+            assert!((out - want).abs() < 1e-6, "c {c} a {a}: {out} vs {want}");
+            assert!((0.0..=1.0).contains(&out) && (0.0..=1.0).contains(&alpha) && (0.0..=1.0).contains(&rgb));
+        }
+        let (rgb, alpha) = hole(0.5, 0.9, 1.0, true);
+        let (rgb, alpha) = cloud_over(rgb, alpha, cloud, 0.0);
+        assert_eq!(night_body(rgb * k, alpha, body), body, "no cloud: the body whole");
+        let (rgb, alpha) = hole(0.5, 0.9, 1.0, true);
+        let (rgb, alpha) = cloud_over(rgb, alpha, cloud, 1.0);
+        assert!((night_body(rgb * k, alpha, body) - k * cloud).abs() < 1e-6, "an opaque cloud hides it");
+    }
+
+    /// A second body's hole unions its cover with the visibility the first
+    /// left after the cloud between them.
+    #[test]
+    fn a_later_hole_unions_with_the_first() {
+        let (_, a1) = hole(0.5, 0.0, 0.6, true);
+        let (_, a1) = cloud_over(0.0, a1, 0.9, 0.5);
+        let (_, a2) = hole(0.0, a1, 0.3, false);
+        assert!((a2 - (0.3 + 0.3 * 0.7)).abs() < 1e-6, "{a2}");
+    }
+
+    /// The part blends keep the background's share in alpha.
+    #[test]
+    fn a_part_blend_keeps_the_backgrounds_share_in_alpha() {
+        use wgpu::{BlendComponent as C, BlendFactor as F, BlendState as B};
+        let over = B { color: C { src_factor: F::SrcAlpha, dst_factor: F::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add }, alpha: C::REPLACE };
+        let add = B { color: C { src_factor: F::One, dst_factor: F::One, operation: wgpu::BlendOperation::Add }, alpha: C::REPLACE };
+        let multiply = B { color: C { src_factor: F::Zero, dst_factor: F::Src, operation: wgpu::BlendOperation::Add }, alpha: C::REPLACE };
+        let all = wgpu::ColorWrites::ALL;
+        let factors = |b| {
+            let a = survive_blend(b, all).unwrap().alpha;
+            (a.src_factor, a.dst_factor)
+        };
+        assert_eq!(factors(Some(over)), (F::Zero, F::OneMinusSrcAlpha));
+        assert_eq!(factors(Some(add)), (F::Zero, F::One));
+        assert_eq!(factors(Some(multiply)), (F::Zero, F::One));
+        assert_eq!(factors(None), (F::Zero, F::Zero), "a replace hides the body");
+        assert_eq!(survive_blend(Some(over), all).unwrap().color, over.color, "the colour blend is as it was");
+        assert_eq!(survive_blend(Some(over), wgpu::ColorWrites::COLOR), Some(over), "no alpha write: left as it was");
     }
 }

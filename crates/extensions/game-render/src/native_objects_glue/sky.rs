@@ -535,6 +535,9 @@ pub(super) fn plan(
     // Layer fifteen never binds the layer-one/bloom material constant.
     let entry = ObjectLayerEntry { states: sky_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
     let mut draws = Vec::new();
+    // At night under the 3D sky the bodies are laid last, through the alpha
+    // the sky's parts leave of them (`sky_compose::survive_blend`).
+    let night = native_render::sky_compose::night_sky_now();
     {
         let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("sky GPU geometry is not uploaded")?;
@@ -542,6 +545,9 @@ pub(super) fn plan(
             let planned = lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry)
                 .map_err(|why| format!("sky {:?} pass {}: {why:?}", item.key, item.pass))?;
             draws.extend(planned.into_iter().map(|mut draw| {
+                if night {
+                    draw.state.blend = native_render::sky_compose::survive_blend(draw.state.blend, draw.state.color_writes);
+                }
                 draw.sky_fade = faded.iter().find(|(key, _)| *key == draw.key).map(|&(_, band)| band);
                 (mode.0, draw)
             }));
