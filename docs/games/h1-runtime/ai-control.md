@@ -66,7 +66,7 @@ builtins use their retail evaluator. The hook keeps pending arguments and
 results on the retail interpreter's frame, and the other opcodes sharing
 `0x002ab6c0` run their retail evaluator.
 
-Slots 300 and 241's evaluator `0x002ab6c0` and `0x002a4310` stay on the guest (`engine::hs_runtime::builtins::HOOKED`): a `sim_script::natives` body there would answer before the hook and let the lift prune the entry, and the feature is then off at install (test `no_hooked_evaluator_has_a_rust_body`).
+The evaluators of slots 300 (`0x002ab6c0`) and 241 (`0x002a4310`) stay on the guest (`engine::hs_runtime::builtins::HOOKED`): a `sim_script::natives` body there would answer before the hook and let the lift prune the entry, and the feature is then off at install (test `no_hooked_evaluator_has_a_rust_body`).
 
 | Slot | Retail descriptor | Use in converted maps |
 |---|---|---|
