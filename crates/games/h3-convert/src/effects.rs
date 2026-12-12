@@ -261,6 +261,9 @@ pub fn convert_in(
     if let Some(l) = particles::losses_of(&lost_systems) {
         losses.push(l);
     }
+    if let Some(l) = particles::design_losses_of(&lost_systems) {
+        losses.push(l);
+    }
     if particles > 0 {
         losses.push(format!("{particles} particle systems left out: no Halo 2 particle stems were given to convert Halo 3's prt3 on (no smoke, sparks or flash sprites)"));
     }
