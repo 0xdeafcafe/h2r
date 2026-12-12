@@ -1243,7 +1243,8 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
         alpha = albedo.a + w * (art.a - albedo.a);
     } else {
         let denom = max(l_then, vec3f(L_MIN));
-        rgb = art.rgb * (l_now / denom + w * (vec3f(1.0) - l_then / denom));
+        // Never brighter than the art's own lit side (sky_bodies::GAIN_MAX).
+        rgb = art.rgb * (min(l_now / denom, vec3f(1.0)) + w * (vec3f(1.0) - l_then / denom));
     }
     // Through the air to the eye, the ring's foot gone into the haze.
     let through = body_through(i, d.z);

@@ -456,6 +456,14 @@ pub fn light_at(bodies: &[Placed], d: [f32; 3], to_sun: [f32; 3]) -> Option<(usi
     Some((i, sun.map(|c| c + shine)))
 }
 
+/// The most the light now may brighten a painted texel over its paint: the
+/// art divided by the light it was painted under is an albedo only where that
+/// light was real; where it was a dark side's floor the division blows the
+/// texel up (a dark-side texel at noon, lit by night's sun, went to several
+/// times a lit crescent and clipped). Never brighter than the art's own lit
+/// side, so no channel passes the paint.
+pub const GAIN_MAX: f32 = 1.0;
+
 /// The model against the paint: a painted body's colour is its art times
 /// this (`out = model(now) + w (paint - model(authored))`, the paint taken
 /// as the albedo lit by the sun it was painted under), with `now` the light
@@ -465,7 +473,7 @@ pub fn light_at(bodies: &[Placed], d: [f32; 3], to_sun: [f32; 3]) -> Option<(usi
 pub fn gain(now: [f32; 3], then: [f32; 3], w: f32) -> [f32; 3] {
     [0, 1, 2].map(|k| {
         let ratio = then[k] / then[k].max(L_MIN);
-        now[k] / then[k].max(L_MIN) + w * (1.0 - ratio)
+        (now[k] / then[k].max(L_MIN)).min(GAIN_MAX) + w * (1.0 - ratio)
     })
 }
 
@@ -1183,7 +1191,19 @@ mod tests {
             assert!((gain(night, l, 0.0)[k] - night[k] / l[k]).abs() < 1e-6);
         }
         let dark = [0.05; 3];
-        assert!((gain([0.5; 3], dark, 1.0)[0] - (0.5 / L_MIN + (1.0 - 0.05 / L_MIN))).abs() < 1e-5, "the dark painted side keeps its paint at noon");
+        assert!((gain([0.5; 3], dark, 1.0)[0] - (GAIN_MAX + (1.0 - 0.05 / L_MIN))).abs() < 1e-5, "the dark painted side keeps its paint at noon, and is held to the art's own at most");
+        // Night: a texel the noon sun lit (art 0.9) and the night sun lights
+        // comes out at the noon crescent's value; one that was dark at noon
+        // (art 0.1) is never brighter than the art; no channel passes 1.
+        let (lit_then, lit_now, dark_then) = ([1.03; 3], [1.03; 3], [0.03; 3]);
+        let crescent = 0.9 * gain(lit_then, lit_then, 1.0)[0];
+        let night_lit = 0.9 * gain(lit_now, lit_then, 0.0)[0];
+        assert!(night_lit <= 1.05 * crescent && night_lit >= 0.8 * crescent, "{night_lit} against {crescent}");
+        let was_dark = 0.9 * gain(lit_now, dark_then, 0.0)[0];
+        assert!(was_dark <= 0.9 + 1e-6 && was_dark <= 1.05 * crescent, "no blow-up: {was_dark}");
+        for c in [0.9f32, 1.0] {
+            assert!(c * gain(lit_now, dark_then, 0.0).iter().cloned().fold(0.0, f32::max) <= 1.0 + 1e-6);
+        }
     }
 
     /// The terminator is soft and the sun reddens as it comes: no light at
