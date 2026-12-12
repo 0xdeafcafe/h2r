@@ -10,13 +10,10 @@ use runtime::guest::Permissions;
 use tags::scope_zoom::MAGIC;
 
 // The profile reads native_post shares (src/scope_zoom_hud.rs there).
-use render_bridge::scope_zoom_hud::{CONVOLUTION_RETURN, blur_words, hud_profile, profile, tag_def};
+use render_bridge::scope_zoom_hud::{hud_profile, profile, tag_def};
 
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy, points};
 
-// 0x0002d140 copies all four caller values here. 0x000338bf/0x000338c8
-// supply the first two to the shader as scalar inputs 41 and 42.
-const SCREEN_VALUES: u32 = 0x004c_19b0;
 const PLAYER_CONTROL: u32 = 0x004e_d284;
 const PLAYER_COUNT: u32 = 4;
 const VISION_STATE_SIZE: u32 = 12;
@@ -44,6 +41,9 @@ impl Feature for ScopeZoom {
                 Ok(Flow::Continue)
             },
         ).first().context_only();
+        // The light update's guest body is pruned unless a feature keeps it
+        // (the typed unit update runs it as Rust).
+        sim_bridge::sim_units::keep_guest_body(b, &points::UNIT_LIGHT_UPDATE)?;
         b.raw().before(
             &points::UNIT_LIGHT_UPDATE,
             "update scope night vision",
@@ -68,16 +68,6 @@ impl Feature for ScopeZoom {
                 },
             )
             .first()
-            .context_only();
-        b.raw()
-            .before(
-                &points::SCREEN_CONVOLUTION_BLUR,
-                "set scope blur radius",
-                |c| {
-                    prepare_blur(&mut *c.ctx.memory(), c.cpu.esp);
-                    Ok(Flow::Continue)
-                },
-            )
             .context_only();
         Ok(())
     }
@@ -207,19 +197,6 @@ fn prepare_hud(
     mem.set_u32(esp + 4, scratch).ok()
 }
 
-/// The guest blur's arms of [`blur_words`], for a `d3d-reference` build
-/// whose `0x0002d140` is the guest's.
-fn prepare_blur(mem: &mut dyn GuestMemory, esp: u32) -> Option<()> {
-    if mem.u32(esp).ok()? != CONVOLUTION_RETURN {
-        return None;
-    }
-    let values: [u32; 4] = std::array::from_fn(|i| mem.u32(SCREEN_VALUES + 4 * i as u32).unwrap_or(0));
-    let (steps, scale) = (mem.u32(esp + 4).ok()?, mem.u32(esp + 8).ok()?);
-    let (new_steps, new_scale) = blur_words(values, steps, scale)?;
-    mem.set_u32(esp + 4, new_steps).ok()?;
-    mem.set_u32(esp + 8, new_scale).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn hud_and_blur_hooks_use_the_scoped_view_without_overwriting_hud_values() {
+    fn hud_hook_uses_the_scoped_view_without_overwriting_hud_values() {
         const TAG: u32 = 0xe123_0000;
         const TABLE: u32 = 0x70000;
         const INDEX: u32 = 0x70100;
@@ -316,15 +293,5 @@ mod tests {
         assert_eq!(mem.f32(values + 4).unwrap(), 0.25);
         assert_eq!(mem.f32(values + 8).unwrap(), 6.0);
         assert_eq!(mem.u32(values + 12).unwrap(), MAGIC);
-
-        mem.set_f32(SCREEN_VALUES + 8, 6.0).unwrap();
-        mem.set_u32(SCREEN_VALUES + 12, MAGIC).unwrap();
-        assert!(prepare_blur(&mut mem, ESP).is_none());
-        mem.set_u32(ESP, CONVOLUTION_RETURN).unwrap();
-        assert_eq!(prepare_blur(&mut mem, ESP), Some(()));
-        assert_eq!(mem.f32(ESP + 8).unwrap(), 3.0);
-        mem.set_f32(SCREEN_VALUES + 8, 0.0).unwrap();
-        assert_eq!(prepare_blur(&mut mem, ESP), Some(()));
-        assert_eq!(mem.f32(ESP + 4).unwrap(), 0.0);
     }
 }
