@@ -81,15 +81,15 @@ fn retains_indices_null_choices_and_zero_probabilities() {
     assert_eq!(variants[1].get("name"), Some(&Val::text("alpha")));
     assert!(rows(&variants[1], "regions").is_empty());
     let region = &rows(&variants[0], "regions")[0];
-    assert_eq!(region.get("@0x5"), Some(&Val::Bytes(vec![1])));
+    assert_eq!(region.bytes("@0x5", 1), Some(vec![1]));
     let picks = rows(region, "permutations");
     assert_eq!(picks[0].get("permutation"), Some(&Val::text("")));
-    assert_eq!(picks[0].get("@0x4"), Some(&Val::Bytes(vec![255, 2, 0, 0])));
+    assert_eq!(picks[0].bytes("@0x4", 4), Some(vec![255, 2, 0, 0]));
     let state = &rows(&picks[0], "block_c")[0];
-    assert_eq!(state.get("@0x4"), Some(&Val::Bytes(vec![255, 0, 4, 0])));
+    assert_eq!(state.bytes("@0x4", 4), Some(vec![255, 0, 4, 0]));
     assert_eq!(
-        state.get("@0x14"),
-        Some(&Val::Bytes(0.75f32.to_le_bytes().to_vec()))
+        state.bytes("@0x14", 4),
+        Some(0.75f32.to_le_bytes().to_vec())
     );
     assert_eq!(picks[1].get("permutation"), Some(&Val::text("on")));
     assert_eq!(picks[1].get("probability"), Some(&Val::Float(0.0)));

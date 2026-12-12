@@ -731,6 +731,10 @@ fn campaign_receipt_requires_both_opening_packs_and_their_checksums() {
 #[cfg(unix)]
 #[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted ($H2_TAGS)"]
 fn disc_sierra_opening_imports_into_a_temp_store() {
+    use tags::repo::{Body, Node, TagSource, Value};
+    use workspace::level_sandbox::{build_file, level_ref};
+    use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
+
     let iso = iso().expect("the explicit Sierra test requires a Halo 3 disc (set H3_ISO)");
     let extracted = std::env::var_os("H2_TAGS").map(PathBuf::from)
         .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
@@ -746,7 +750,7 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     let result = &summary.maps[0];
     assert!(result.level.entered, "{:?} {:?}", result.failed, result.level.refused);
     assert_eq!(result.level.report.as_ref().unwrap().starts, 4);
-    let store = Store::open_game(Game::Halo3, &root).unwrap();
+    let mut store = Store::open_game(Game::Halo3, &root).unwrap();
     let entry = store.level("010_jungle").unwrap();
     assert_eq!(entry.kind, LevelKind::Campaign);
     assert_eq!(entry.scenario.path, r"halo3\levels\solo\010_jungle\010_jungle");
@@ -762,11 +766,41 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     }
     let chief = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), h3_convert::characters::CHIEF.biped));
     assert!(store.keys().any(|k| *k == chief));
+    // Check the actual stored tree, including the post-conversion squad pass.
+    let scenario = entry.scenario.clone();
+    let tag = store.repo().read(&scenario).unwrap().unwrap();
+    let Body::Tree(tree) = tag.body else { panic!("expected a loose scenario") };
+    let block = |parent: &Node, offset: u32| {
+        let Some((_, Value::Block(index))) = parent.fields.iter().find(|(at, _)| *at == offset)
+            else { panic!("missing scenario block at {offset:#x}") };
+        &tree.nodes[*index as usize]
+    };
+    let scnr = &tree.nodes[0];
+    let points = block(scnr, 0x1d8);
+    assert_eq!((points.count, points.size), (1, 0x80));
+    assert_eq!(block(scnr, 0x1b8).count, 1);
+    assert_eq!(block(scnr, 0x238).count, 29);
+    let squads = block(scnr, 0x160);
+    assert_eq!((squads.count, squads.size), (3, 0x74));
+    for (i, count) in [4, 1, 4].into_iter().enumerate() {
+        assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
+    }
     let mut set = disc::open_set(|| File::open(&iso).map(BufReader::new), "010_jungle").unwrap();
     for name in structure::bsp_names(&mut set).unwrap().iter().take(2) {
         for group in [*b"sbsp", *b"ltmp"] {
             let key = structure::key(Game::Halo3.prefix(), FourCC(group), name);
             assert!(store.keys().any(|k| *k == key), "missing {key}");
+        }
+    }
+    drop(store);
+    let dirs = checkout_dirs(&crate::repo_root()).unwrap();
+    let sandboxes = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
+    if sandboxes.get("halo1").is_some() {
+        let level = level_ref(&root, "010_jungle").unwrap();
+        let built = build_file(&root, &sandboxes, &level, "halo1").unwrap();
+        let map = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
+        for path in [scenario.path.as_str(), r"halo1\characters\cyborg\cyborg"] {
+            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "missing {path}");
         }
     }
     assert!(import(&req, &mut |_| {}).unwrap().maps[0].skipped);

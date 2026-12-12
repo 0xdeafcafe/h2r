@@ -90,30 +90,7 @@ fn disc_sierra_camera_release_and_fade_run_once_on_the_h2_vm() {
     write(&mut root, scripts.placement.script_pitch, &scripts).unwrap();
     let scenario = decode(&root);
 
-    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let disc = std::env::var_os("H2_DISC")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            [
-                here.join("../../../disc/halo2.iso"),
-                here.join("../../../../../../disc/halo2.iso"),
-            ]
-            .into_iter()
-            .find(|p| p.exists())
-            .expect("set H2_DISC")
-        });
-    let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(disc).unwrap())).unwrap();
-    let entry = iso
-        .entries()
-        .unwrap()
-        .into_iter()
-        .find(|e| {
-            e.path
-                .trim_start_matches(['/', '\\'])
-                .eq_ignore_ascii_case("default.xbe")
-        })
-        .unwrap();
-    let bytes = iso.read(&entry).unwrap();
+    let bytes = crate::tests::disc_halo2_executable();
     let executable = xbe::Xbe::parse(&bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&executable).unwrap();
     catalog.observe(&scenario).unwrap();

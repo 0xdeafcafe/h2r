@@ -262,7 +262,9 @@ H3 type 50 stores the enum in the high half of the word. The converter checks it
 
 `Lowered::checkpoint_body` selects the contiguous statements from the encounter's first wait through its next wait. Each `volume_test_players` lowers to `volume_test_objects` with a fresh `(players)` list. The destination trigger index comes from `Lowered::resolve`. The debug conditional, assignment, save request and both polling periods come from the source tree.
 
-The importer leaves the partial encounter body and the static definition unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals. The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the source's complete static helper without adding a startup.
+The importer leaves the partial encounter body and the static definition unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
+
+The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes. A live game check must verify the encounter and the checkpoint slots together.
 
 ## Import CLI
 

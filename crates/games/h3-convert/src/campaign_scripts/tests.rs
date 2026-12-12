@@ -89,6 +89,16 @@ fn compile(body: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
     compile_source(&src, volumes)
 }
 
+// Catalog::observe validates each fixed-arity call, including the
+// spelling of symbol operands, before it accepts the builtin name.
+fn observe_call(names: &mut Tables, index: u16, name: &str, returns: u16, parameters: &[u16]) {
+    let args: Vec<_> = parameters
+        .iter()
+        .map(|&ty| names.literal(ty, "operand", 0))
+        .collect();
+    names.call(index, name, returns, &args);
+}
+
 fn compile_source(src: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
     let mut exe = Exe::default();
     exe.types = (0..hs::fixture::TYPES)
@@ -123,7 +133,7 @@ fn compile_source(src: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
         ("=", BOOLEAN, 2, vec![]),
         ("<=", BOOLEAN, 2, vec![]),
     ] {
-        names.call(exe.builtins.len() as u16, name, returns, &[]);
+        observe_call(&mut names, exe.builtins.len() as u16, name, returns, &args);
         exe.builtins.push(Builtin {
             returns,
             flags,
@@ -249,7 +259,7 @@ fn neither_unbound_volumes_nor_missing_statements_emit_a_save_sequence() {
 }
 
 #[test]
-#[ignore = "reads disc/halo3.iso (H3_ISO)"]
+#[ignore = "reads the Halo 3 and Halo 2 discs (H3_ISO and H2_DISC)"]
 fn disc_sierra_startup_and_save_are_separate_threads() {
     use h3_map::campaign;
     let Some(path) = crate::tests::iso_path() else {
@@ -278,6 +288,7 @@ fn disc_sierra_startup_and_save_are_separate_threads() {
 (sleep_until (volume_test_objects "tv_cc_02" (players)) 1)"#
     );
     assert_eq!(out.globals[&trace.control_global].op, Op::Short(0));
+    check_saved_wait(&out, &body);
     assert_eq!(out.globals[&trace.insertion_global].op, Op::Short(0));
     // The immediate request is part of a synchronous static call in
     // mission_jungle, before the fade and insertion. It is separate from
@@ -349,4 +360,93 @@ fn disc_sierra_startup_and_save_are_separate_threads() {
         r#"(sleep_until (or (volume_test_objects "tv_enc_jungle_walk" (players)) (>= g_insertion_index 2)) 1)"#
     );
     assert!(mission.expression().is_err());
+}
+
+// Drive just the source interval between the two volume waits. A real
+// encounter must still reach this interval through the placement branch.
+fn check_saved_wait(out: &Lowered<'_>, body: &str) {
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    let mut names = Tables::new();
+    for (index, name, evaluate) in [
+        (0, "begin", 0x207c20),
+        (2, "if", 0x207ef0),
+        (4, "set", 0x208070),
+        (21, "sleep_until", 0x2089b0),
+        (27, "print", 0x2ab6c0),
+        (28, "players", 0x2a0d10),
+        (33, "volume_test_objects", 0x2a0ec0),
+        (588, "game_save", 0x2a9c30),
+    ] {
+        let function = catalog.function(index).unwrap();
+        assert_eq!(function.evaluate(), evaluate);
+        observe_call(
+            &mut names,
+            index,
+            name,
+            function.return_type(),
+            function.parameters(),
+        );
+    }
+    catalog.observe(&names.scenario()).unwrap();
+    let src = format!(
+        "(global boolean debug false) (global short g_cc_obj_control 0) (script startup gate {body})"
+    );
+    let resolve = |_: u16, ty: &str, name: &[u8]| out.resolve(ty, name);
+    let scenario = hs::compile(
+        &Tables::new().scenario(),
+        &catalog,
+        &src,
+        &hs::Options {
+            resolve: Some(&resolve),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .scenario;
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    let mut vm = Vm::new(&scenario, &catalog, &image);
+    let mut host = RecordingEngine::new(Policy::Truthy);
+    // The first gate opens at tick 3. The second remains shut at save.
+    vm.bindings.bind(
+        33,
+        Box::new(|engine, call| {
+            let row = call.arguments[0].short();
+            assert!(matches!(row, 2 | 0));
+            Ok(Cell::from_bool(row == 2 && engine.game_time() >= 3))
+        }),
+    );
+    assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+    for tick in 0..6 {
+        host.time = tick;
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert_eq!(vm.global(1).unwrap().short(), i16::from(tick >= 3));
+    }
+    assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    assert_eq!(host.counts.get(&588), Some(&1));
+    let saved = vm.export_state().encode();
+    let mut restored = Vm::new(&scenario, &catalog, &image);
+    restored
+        .import_state(VmState::decode(&saved).unwrap())
+        .unwrap();
+    // A restart would visit row 2 again or issue a second save.
+    restored.bindings.bind(
+        33,
+        Box::new(|engine, call| {
+            assert_eq!(call.arguments[0].short(), 0);
+            Ok(Cell::from_bool(engine.game_time() >= 8))
+        }),
+    );
+    let players = host.counts[&28];
+    for tick in 6..12 {
+        host.time = tick;
+        assert_eq!(restored.update(&mut host), Pass::Done);
+    }
+    assert!(restored.faults().is_empty(), "{:?}", restored.faults());
+    assert_eq!(restored.global(1).unwrap().short(), 1);
+    assert_eq!(host.counts[&28] - players, 3);
+    assert_eq!(host.counts[&588], 1);
 }
