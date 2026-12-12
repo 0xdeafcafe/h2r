@@ -59,28 +59,39 @@ fn siege(actions: &mut Vec<Action>, e: SiegeEdit) {
     send(actions, SetupAction::Siege(e));
 }
 
+/// The note beside a Save button.
+fn unsaved(row: &mut controls::ActionGroup) {
+    const NOTE: &str = "Unsaved changes";
+    let width = row.ui().calc_text_size(NOTE)[0];
+    row.item(width, |ui| controls::readout(ui, NOTE, None));
+}
+
 /// The Save row: the button, off with the reason when there is no edit
 /// target or nothing to save, and whether the page has unsaved changes.
-fn save_row(ui: &Ui, app: &App, id: &str, dirty: bool, refusal: Option<String>, what: Saved, actions: &mut Vec<Action>) -> bool {
+fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, dirty: bool, refusal: Option<String>, what: Saved, actions: &mut Vec<Action>) -> bool {
     let why = if app.edit_target().is_none() {
         Some(crate::app::edit_target::NO_TARGET.to_owned())
     } else {
         refusal
     };
-    let clicked = {
-        let _off = ui.begin_disabled_with_cond(why.is_some());
-        theme::button(ui, &format!("{} Save###{id}", icon::SAVE), ButtonKind::Primary)
-    };
-    if let Some(why) = &why {
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.set_item_tooltip(why);
+    let label = format!("{} Save###{id}", icon::SAVE);
+    let width = controls::action_width(row.ui(), &label, ButtonKind::Primary);
+    let clicked = row.item(width, |ui| {
+        let clicked = {
+            let _off = ui.begin_disabled_with_cond(why.is_some());
+            theme::button(ui, &label, ButtonKind::Primary)
+        };
+        if let Some(why) = &why {
+            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                ui.set_item_tooltip(why);
+            }
+        } else {
+            ui.set_item_tooltip("Save to the edit target");
         }
-    } else {
-        ui.set_item_tooltip("Save to the edit target");
-    }
+        clicked
+    });
     if dirty {
-        ui.same_line();
-        controls::readout(ui, "Unsaved changes", None);
+        unsaved(row);
     }
     if clicked {
         send(actions, SetupAction::Save(what));
@@ -134,13 +145,14 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     if ui.input_text("##skull-set-name", &mut name).build() && name != page.set.name {
         skulls(actions, SkullsEdit::Name(name));
     }
-    if theme::button(ui, &format!("{} New###skulls-new", icon::PLUS), ButtonKind::Secondary) {
-        skulls(actions, SkullsEdit::New);
-    }
-    ui.same_line();
-    if save_row(ui, app, "skulls-save", page.dirty(), page.set.validate().err().map(|e| e.0), Saved::Skulls, actions) {
-        st.sets = None;
-    }
+    controls::action_group(ui, |row| {
+        if row.button(&format!("{} New###skulls-new", icon::PLUS), ButtonKind::Secondary) {
+            skulls(actions, SkullsEdit::New);
+        }
+        if save_row(row, app, "skulls-save", page.dirty(), page.set.validate().err().map(|e| e.0), Saved::Skulls, actions) {
+            st.sets = None;
+        }
+    });
     if let Some(s) = &page.source {
         controls::readout(ui, &format!("{} in {}", s.path, s.package), None);
     }
@@ -282,13 +294,14 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
             campaign(actions, CampaignEdit::Info(json!({ field: text })));
         }
     }
-    if theme::button(ui, &format!("{} New###campaign-new", icon::PLUS), ButtonKind::Secondary) {
-        campaign(actions, CampaignEdit::New);
-    }
-    ui.same_line();
-    if save_row(ui, app, "campaign-save", e.dirty(), e.refusal(), Saved::Campaign, actions) {
-        st.campaigns = None;
-    }
+    controls::action_group(ui, |row| {
+        if row.button(&format!("{} New###campaign-new", icon::PLUS), ButtonKind::Secondary) {
+            campaign(actions, CampaignEdit::New);
+        }
+        if save_row(row, app, "campaign-save", e.dirty(), e.refusal(), Saved::Campaign, actions) {
+            st.campaigns = None;
+        }
+    });
     theme::section(ui, "Saved campaigns");
     let list = st.campaigns.get_or_insert_with(|| app.campaigns());
     if list.is_empty() {
@@ -409,20 +422,20 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         set(actions, json!({"coop": if n == 0 { serde_json::Value::Null } else { json!(n) }}));
     }
     theme::section(ui, "Skulls");
-    for (k, card) in cards(&content::skull_set::SkullSet::new("")).iter().enumerate() {
-        let on = m.skulls.iter().any(|s| s == card.key);
-        if k % 3 != 0 {
-            ui.same_line();
-        }
-        let glyph = Some((icon::SHIELD, if card.gold { GOLD } else { SILVER }));
-        if controls::filter_chip(ui, glyph, card.name, &format!("mission-skull-{}", card.key), on) {
-            let mut next: Vec<String> = m.skulls.iter().filter(|s| *s != card.key).cloned().collect();
-            if !on {
-                next.push(card.key.to_owned());
+    controls::action_group(ui, |row| {
+        for card in cards(&content::skull_set::SkullSet::new("")).iter() {
+            let on = m.skulls.iter().any(|s| s == card.key);
+            let glyph = Some((icon::SHIELD, if card.gold { GOLD } else { SILVER }));
+            let width = controls::filter_chip_width(row.ui(), Some(icon::SHIELD), card.name);
+            if row.item(width, |ui| controls::filter_chip(ui, glyph, card.name, &format!("mission-skull-{}", card.key), on)) {
+                let mut next: Vec<String> = m.skulls.iter().filter(|s| *s != card.key).cloned().collect();
+                if !on {
+                    next.push(card.key.to_owned());
+                }
+                set(actions, json!({"skulls": if next.is_empty() { serde_json::Value::Null } else { json!(next) }}));
             }
-            set(actions, json!({"skulls": if next.is_empty() { serde_json::Value::Null } else { json!(next) }}));
         }
-    }
+    });
     theme::section(ui, "Start and end");
     let width = ui.content_region_avail()[0];
     let mut start = m.start.unwrap_or(0);
@@ -436,13 +449,15 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         set(actions, json!({"end": if end.is_empty() { serde_json::Value::Null } else { json!(end) }}));
     }
     ui.spacing();
-    if theme::button(ui, &format!("{} Play from here###mission-play", icon::PLAY), ButtonKind::Primary) {
-        send(actions, SetupAction::PlayMission(i));
-    }
-    ui.set_item_tooltip("Open this mission's level, then start the editor's game on it");
-    if theme::button(ui, &format!("{} Remove###mission-remove", icon::TRASH), ButtonKind::Danger) {
-        campaign(actions, CampaignEdit::Remove(i));
-    }
+    controls::action_group(ui, |row| {
+        if row.button(&format!("{} Play from here###mission-play", icon::PLAY), ButtonKind::Primary) {
+            send(actions, SetupAction::PlayMission(i));
+        }
+        row.ui().set_item_tooltip("Open this mission's level, then start the editor's game on it");
+        if row.button(&format!("{} Remove###mission-remove", icon::TRASH), ButtonKind::Danger) {
+            campaign(actions, CampaignEdit::Remove(i));
+        }
+    });
 }
 
 // ---- Game types & modes ----
@@ -481,19 +496,21 @@ fn mode_head(ui: &Ui, app: &App, mode: MapMode, dirty: bool, refusal: Option<Str
         MapMode::Firefight => Saved::Firefight,
         MapMode::Siege => Saved::Siege,
     };
-    save_row(ui, app, &format!("{}-save", mode.word()), false, refusal.clone(), what, actions);
-    ui.same_line();
-    // The test runs what Save would write: refused for the same reason.
-    let test = format!("{} {}", icon::PLAY, mode.playtest_label());
-    if controls::action_off(ui, &test, &format!("{}-playtest", mode.word()), refusal.as_deref()) {
-        send(actions, SetupAction::Playtest(mode));
-    }
-    if refusal.is_none() {
-        ui.set_item_tooltip(controls::tooltip(mode.playtest_note()));
-    }
-    ui.same_line();
-    let mut on = overlay;
-    let flipped = controls::toggle(ui, "Overlay", &format!("{}-overlay", mode.word()), &mut on).then_some(on);
+    let flipped = controls::action_group(ui, |row| {
+        save_row(row, app, &format!("{}-save", mode.word()), false, refusal.clone(), what, actions);
+        // The test runs what Save would write: refused for the same reason.
+        let test = format!("{} {}", icon::PLAY, mode.playtest_label());
+        if row.action_off(&test, &format!("{}-playtest", mode.word()), refusal.as_deref()) {
+            send(actions, SetupAction::Playtest(mode));
+        }
+        if refusal.is_none() {
+            row.ui().set_item_tooltip(controls::tooltip(mode.playtest_note()));
+        }
+        let mut on = overlay;
+        let width = controls::switch_width(row.ui(), "Overlay");
+        row.item(width, |ui| controls::toggle(ui, "Overlay", &format!("{}-overlay", mode.word()), &mut on))
+            .then_some(on)
+    });
     let place = match saved {
         Some((package, path)) => format!("{path} in {package}"),
         None => "Not saved yet: Save writes the map variant to the edit target".to_owned(),
@@ -572,18 +589,19 @@ pub fn modes_hub(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                             (None, false) => "No variant saved for this map".to_owned(),
                         };
                         ui.text_colored(theme::DIM, saved);
-                        if theme::button(ui, &format!("{} Open editor###mode-open-{}", icon::PENCIL_RULER, mode.word()), ButtonKind::Primary) {
-                            send(actions, SetupAction::OpenMode(*mode));
-                            close = true;
-                        }
-                        ui.same_line();
-                        if theme::button(ui, &format!("{} {}###mode-play-{}", icon::PLAY, mode.playtest_label(), mode.word()), ButtonKind::Secondary) {
-                            // In its editor, where the result shows.
-                            send(actions, SetupAction::OpenMode(*mode));
-                            send(actions, SetupAction::Playtest(*mode));
-                            close = true;
-                        }
-                        ui.set_item_tooltip(controls::tooltip(mode.playtest_note()));
+                        controls::action_group(ui, |row| {
+                            if row.button(&format!("{} Open editor###mode-open-{}", icon::PENCIL_RULER, mode.word()), ButtonKind::Primary) {
+                                send(actions, SetupAction::OpenMode(*mode));
+                                close = true;
+                            }
+                            if row.button(&format!("{} {}###mode-play-{}", icon::PLAY, mode.playtest_label(), mode.word()), ButtonKind::Secondary) {
+                                // In its editor, where the result shows.
+                                send(actions, SetupAction::OpenMode(*mode));
+                                send(actions, SetupAction::Playtest(*mode));
+                                close = true;
+                            }
+                            row.ui().set_item_tooltip(controls::tooltip(mode.playtest_note()));
+                        });
                     }
                 }
             }
@@ -709,20 +727,20 @@ fn ff_map_page(
     let place = |actions: &mut Vec<Action>, kind: LabelKind, team: u8| {
         actions.push(Action::PlaceLabelAt { kind, at: focus, facing: 0.0, team, phase: 0 });
     };
-    if theme::button(ui, &format!("{} Drop###ff-place-drop", icon::PLUS), ButtonKind::Secondary) {
-        place(actions, LabelKind::Drop, 0);
-    }
-    ui.set_item_tooltip("A wave drop at the camera's focus: where a wave's squads land");
-    ui.same_line();
-    if theme::button(ui, &format!("{} Defend point###ff-place-base", icon::PLUS), ButtonKind::Secondary) {
-        let team = app.session.scenario().map_or(0, |s| crate::app::ground::next_team_phase(s, LabelKind::Base).0);
-        place(actions, LabelKind::Base, team);
-    }
-    ui.set_item_tooltip("A team's base at the camera's focus, for the team that has fewer");
-    ui.same_line();
-    if theme::button(ui, &format!("{} Cover###ff-place-cover", icon::PLUS), ButtonKind::Secondary) {
-        place(actions, LabelKind::Cover, 0);
-    }
+    controls::action_group(ui, |row| {
+        if row.button(&format!("{} Drop###ff-place-drop", icon::PLUS), ButtonKind::Secondary) {
+            place(actions, LabelKind::Drop, 0);
+        }
+        row.ui().set_item_tooltip("A wave drop at the camera's focus: where a wave's squads land");
+        if row.button(&format!("{} Defend point###ff-place-base", icon::PLUS), ButtonKind::Secondary) {
+            let team = app.session.scenario().map_or(0, |s| crate::app::ground::next_team_phase(s, LabelKind::Base).0);
+            place(actions, LabelKind::Base, team);
+        }
+        row.ui().set_item_tooltip("A team's base at the camera's focus, for the team that has fewer");
+        if row.button(&format!("{} Cover###ff-place-cover", icon::PLUS), ButtonKind::Secondary) {
+            place(actions, LabelKind::Cover, 0);
+        }
+    });
     if places.is_empty() {
         states::empty(ui, "No drop, defend point or cover yet. Aim the camera and add one");
     } else if let Some(_t) = ui.begin_table_with_flags("##ff-marks", 3, theme::table_flags()) {
@@ -771,16 +789,15 @@ fn ff_map_page(
     }
     {
         let _off = ui.begin_disabled_with_cond(pick.is_none());
-        for (n, (kind, label)) in [(SupplyKind::Weapon, "Weapon crate"), (SupplyKind::Ammo, "Ammo crate")].into_iter().enumerate() {
-            if n > 0 {
-                ui.same_line();
+        controls::action_group(ui, |row| {
+            for (kind, label) in [(SupplyKind::Weapon, "Weapon crate"), (SupplyKind::Ammo, "Ammo crate")] {
+                if row.button(&format!("{} {label}###ff-crate-{}", icon::PLUS, kind.word()), ButtonKind::Secondary)
+                    && let Some(item) = pick.clone()
+                {
+                    firefight(actions, FirefightEdit::AddSupply(Supply { kind, item, at: focus, facing: 0.0 }));
+                }
             }
-            if theme::button(ui, &format!("{} {label}###ff-crate-{}", icon::PLUS, kind.word()), ButtonKind::Secondary)
-                && let Some(item) = pick.clone()
-            {
-                firefight(actions, FirefightEdit::AddSupply(Supply { kind, item, at: focus, facing: 0.0 }));
-            }
-        }
+        });
     }
     for (i, s) in t.supplies.iter().enumerate() {
         let short = s.item.rsplit('\\').next().unwrap_or(&s.item);
@@ -789,13 +806,14 @@ fn ff_map_page(
             firefight(actions, FirefightEdit::SelectSupply(Some(i)));
         }
         if on {
-            if theme::button(ui, &format!("Move to focus###ff-crate-move-{i}"), ButtonKind::Ghost) {
-                firefight(actions, FirefightEdit::MoveSupply { index: i, at: focus, facing: None });
-            }
-            ui.same_line();
-            if theme::button(ui, &format!("{} Remove###ff-crate-rm-{i}", icon::TRASH), ButtonKind::Danger) {
-                firefight(actions, FirefightEdit::RemoveSupply(i));
-            }
+            controls::action_group(ui, |row| {
+                if row.button(&format!("Move to focus###ff-crate-move-{i}"), ButtonKind::Ghost) {
+                    firefight(actions, FirefightEdit::MoveSupply { index: i, at: focus, facing: None });
+                }
+                if row.button(&format!("{} Remove###ff-crate-rm-{i}", icon::TRASH), ButtonKind::Danger) {
+                    firefight(actions, FirefightEdit::RemoveSupply(i));
+                }
+            });
         }
     }
 }
@@ -846,19 +864,20 @@ fn app_select(actions: &mut Vec<Action>, flag: usize) {
 
 fn skull_chips(ui: &Ui, id: &str, on: &[firefight::Skull]) -> Option<Vec<firefight::Skull>> {
     let mut out = None;
-    for (k, s) in ff::SKULLS.iter().enumerate() {
-        if k % 4 != 0 {
-            ui.same_line();
-        }
-        let has = on.contains(s);
-        if controls::filter_chip(ui, None, &ff::skull_word(*s), &format!("{id}-{k}"), has) {
-            let mut next: Vec<_> = on.iter().copied().filter(|x| x != s).collect();
-            if !has {
-                next.push(*s);
+    controls::action_group(ui, |row| {
+        for (k, s) in ff::SKULLS.iter().enumerate() {
+            let has = on.contains(s);
+            let word = ff::skull_word(*s);
+            let width = controls::filter_chip_width(row.ui(), None, &word);
+            if row.item(width, |ui| controls::filter_chip(ui, None, &word, &format!("{id}-{k}"), has)) {
+                let mut next: Vec<_> = on.iter().copied().filter(|x| x != s).collect();
+                if !has {
+                    next.push(*s);
+                }
+                out = Some(next);
             }
-            out = Some(next);
         }
-    }
+    });
     out
 }
 
@@ -870,17 +889,25 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Prob
     let def = &t.waves;
     let rounds: Vec<String> = (1..=def.rounds.len()).map(|r| format!("Round {r}")).collect();
     let labels: Vec<&str> = rounds.iter().map(String::as_str).collect();
-    if let Some(r) = controls::segmented(ui, &labels, "ff-round", t.round) {
-        firefight(actions, FirefightEdit::Round(r));
-    }
-    ui.same_line();
-    if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::PLUS), "ff-round-add", "Add a round like the last")) {
-        firefight(actions, FirefightEdit::AddRound);
-    }
-    ui.same_line();
-    if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::TRASH), "ff-round-rm", "Remove this round")) {
-        firefight(actions, FirefightEdit::RemoveRound(t.round));
-    }
+    controls::action_group(ui, |row| {
+        // One round is no choice: no tabs are drawn.
+        if rounds.len() > 1 {
+            let width = controls::segmented_width(row.ui(), &rounds);
+            if let Some(r) = row.item(width, |ui| controls::segmented(ui, &labels, "ff-round", t.round)) {
+                firefight(actions, FirefightEdit::Round(r));
+            }
+        }
+        if row.item(theme::control_h(), |ui| {
+            controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::PLUS), "ff-round-add", "Add a round like the last"))
+        }) {
+            firefight(actions, FirefightEdit::AddRound);
+        }
+        if row.item(theme::control_h(), |ui| {
+            controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::TRASH), "ff-round-rm", "Remove this round"))
+        }) {
+            firefight(actions, FirefightEdit::RemoveRound(t.round));
+        }
+    });
     let Some(round) = def.rounds.get(t.round) else { return };
     let r = t.round;
     ui.text_colored(theme::DIM, "Skulls turning on this round");
@@ -1230,15 +1257,16 @@ fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mu
         return false;
     }
     let mut took = false;
-    for (n, f) in free.iter().enumerate() {
-        if n % 6 != 0 {
-            ui.same_line();
+    controls::action_group(ui, |row| {
+        for f in &free {
+            let text = format!("+ Flag {f}");
+            let width = controls::filter_chip_width(row.ui(), None, &text);
+            if row.item(width, |ui| controls::filter_chip(ui, None, &text, &format!("siege-site-add-{f}"), false)) {
+                siege(actions, SiegeEdit::Site { flag: *f, phase: Some(phase) });
+                took = true;
+            }
         }
-        if controls::filter_chip(ui, None, &format!("+ Flag {f}"), &format!("siege-site-add-{f}"), false) {
-            siege(actions, SiegeEdit::Site { flag: *f, phase: Some(phase) });
-            took = true;
-        }
-    }
+    });
     took
 }
 
@@ -1436,20 +1464,24 @@ pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     };
     theme::section(ui, "Name");
     let mut name = v.name();
-    ui.set_next_item_width(280.0);
-    if ui.input_text("##variant-name", &mut name).build() && name != v.name() {
-        edit_variants(actions, VariantsEdit::Name(name));
-    }
-    ui.same_line();
     let what = script.as_ref().map_or_else(|| v.game_type().label(), |(what, _)| what.clone());
-    controls::readout(ui, &what, None);
-    if let Some((_, Some(starter))) = &script {
-        ui.same_line();
-        if controls::ghost(ui, "Open script", "variants-open-script") {
-            send(actions, SetupAction::OpenScript(starter.clone()));
+    controls::action_group(ui, |row| {
+        let edited = row.item(280.0, |ui| {
+            ui.set_next_item_width(280.0);
+            ui.input_text("##variant-name", &mut name).build()
+        });
+        if edited && name != v.name() {
+            edit_variants(actions, VariantsEdit::Name(name.clone()));
         }
-        ui.set_item_tooltip("Show the script in the Game types editor");
-    }
+        let width = row.ui().calc_text_size(&what)[0];
+        row.item(width, |ui| controls::readout(ui, &what, None));
+        if let Some((_, Some(starter))) = &script {
+            if row.ghost("Open script", "variants-open-script") {
+                send(actions, SetupAction::OpenScript(starter.clone()));
+            }
+            row.ui().set_item_tooltip("Show the script in the Game types editor");
+        }
+    });
     let label_w = 230.0;
     for page in e.schema().pages_for(v.game_type()) {
         theme::section(ui, &page.title);
@@ -1502,31 +1534,31 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         states::empty(ui, "No game variant is open");
         return;
     };
-    if theme::button(ui, &format!("{} Save###variants-save", icon::SAVE), ButtonKind::Primary) {
-        send(actions, SetupAction::Save(Saved::Variants));
-        st.variant_files = None;
-    }
-    ui.set_item_tooltip("Write it to the game's game-variants folder: Custom Games and Launch read it there");
     let changed = e.has_changes();
-    if changed {
-        ui.same_line();
-        controls::readout(ui, "Unsaved changes", None);
-    }
-    if controls::action_off(ui, "Undo", "variants-undo", (!e.can_undo()).then_some("Nothing to undo")) {
-        edit_variants(actions, VariantsEdit::Undo);
-    }
-    ui.same_line();
-    if controls::action_off(ui, "Redo", "variants-redo", (!e.can_redo()).then_some("Nothing to redo")) {
-        edit_variants(actions, VariantsEdit::Redo);
-    }
-    ui.same_line();
-    if controls::action_off(ui, "Revert", "variants-revert", (!changed).then_some("No changes since it was opened or saved")) {
-        edit_variants(actions, VariantsEdit::Revert);
-    }
-    ui.same_line();
-    if controls::ghost(ui, "Close", "variants-close") {
-        edit_variants(actions, VariantsEdit::Close);
-    }
+    controls::action_group(ui, |row| {
+        if row.button(&format!("{} Save###variants-save", icon::SAVE), ButtonKind::Primary) {
+            send(actions, SetupAction::Save(Saved::Variants));
+            st.variant_files = None;
+        }
+        row.ui().set_item_tooltip("Write it to the game's game-variants folder: Custom Games and Launch read it there");
+        if changed {
+            unsaved(row);
+        }
+    });
+    controls::action_group(ui, |row| {
+        if row.action_off("Undo", "variants-undo", (!e.can_undo()).then_some("Nothing to undo")) {
+            edit_variants(actions, VariantsEdit::Undo);
+        }
+        if row.action_off("Redo", "variants-redo", (!e.can_redo()).then_some("Nothing to redo")) {
+            edit_variants(actions, VariantsEdit::Redo);
+        }
+        if row.action_off("Revert", "variants-revert", (!changed).then_some("No changes since it was opened or saved")) {
+            edit_variants(actions, VariantsEdit::Revert);
+        }
+        if row.ghost("Close", "variants-close") {
+            edit_variants(actions, VariantsEdit::Close);
+        }
+    });
     if let Some(file) = &page.file {
         controls::readout(ui, &file.display().to_string(), None);
     }

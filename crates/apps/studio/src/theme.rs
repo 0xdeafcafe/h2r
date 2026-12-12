@@ -1189,6 +1189,16 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
     ui.child_window(id).size(size).build(ui, body);
 }
 
+/// A control column owns one density-aware inset. Nested lists and canvases
+/// use fixed_pane so the edges line up without a second inset.
+pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(space().window_padding));
+    ui.child_window(id)
+        .size(size)
+        .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .build(ui, body);
+}
+
 /// A list with a scroll of its own, in a dialog or popup: `rows` rows of
 /// `row_height`, at most `cap_rows`, and never more than half the
 /// viewport's height.
@@ -1584,16 +1594,27 @@ pub enum ButtonKind {
     Danger,
 }
 
+/// Measure with the same face and insets used for painting a command.
+pub fn action_width(ui: &Ui, label: &str, kind: ButtonKind) -> f32 {
+    let _font = button_font(kind).map(|f| ui.push_font(f));
+    button_size(ui, label, kind).0
+}
+
+fn button_font(kind: ButtonKind) -> Option<FontId> {
+    (kind == ButtonKind::Primary).then(|| MEDIUM_FONT.with(Cell::get)).flatten()
+}
+
+fn button_size(ui: &Ui, label: &str, kind: ButtonKind) -> (f32, f32) {
+    let pad = if kind == ButtonKind::Secondary { space().raised_button_pad } else { space().bar_control_pad };
+    (ui.calc_text_size(shown(label))[0] + 2.0 * pad, pad)
+}
+
 /// A button, `control_h` high (26, or 22 compact), its width the text's and its padding. `label` may
 /// carry a `##` id.
 pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
     let text = shown(label);
-    let pad = if kind == ButtonKind::Secondary { space().raised_button_pad } else { space().bar_control_pad };
-    // The primary label is Medium (body strong); the others keep the body
-    // face, so widths callers measure in it still hold.
-    let medium = (kind == ButtonKind::Primary).then(|| MEDIUM_FONT.with(Cell::get)).flatten();
-    let _font = medium.map(|f| ui.push_font(f));
-    let width = ui.calc_text_size(text)[0] + 2.0 * pad;
+    let _font = button_font(kind).map(|f| ui.push_font(f));
+    let (width, pad) = button_size(ui, label, kind);
     let h = control_h();
     let (clicked, hovered, held) = press_box(ui, label, [width, h]);
     let colour = button_ink(kind, hovered, held);
