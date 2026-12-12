@@ -383,9 +383,32 @@ pub const ENGINE_DATA: &[(FourCC, &[u32], u32)] = &[
     (FourCC(*b"nhdt"), &[0x10], 0x18),
 ];
 
+/// Packed numeric fields whose aligned values can land inside the metadata
+/// window. Keep their typed editor definitions, and cover just the words
+/// containing them in both inferred and definition-derived layouts.
+pub(crate) fn mark_inline_words(group: FourCC, root: &mut Struct) {
+    let (path, offset, stride): (&[u32], u32, u32) = match &group.0 {
+        b"jmad" => (&[0xb4], 4, 0x18),        // second pair of quaternion components
+        b"spas" => (&[0x1c, 0], 0xb0, 0x132), // bytes 0xaa..0xae of the pixel shader
+        b"stem" => (&[0x58, 0], 0, 0xa),      // LOD range and low half of layer mask
+        _ => return,
+    };
+    let mut element = root;
+    for at in path {
+        let Some(Field::Block(child)) = element.fields.get_mut(at) else { return };
+        element = child;
+    }
+    if element.size == stride {
+        element.fields.insert(offset, Field::Word);
+    }
+}
+
 /// Applies [`ENGINE_DATA`] to a schema: the word is no field (copied as
 /// bytes), and no size is paired with it.
 pub fn apply_engine_data(schema: &mut Schema) {
+    for (&group, root) in &mut schema.groups {
+        mark_inline_words(group, root);
+    }
     fn at<'a>(s: &'a mut Struct, path: &[u32]) -> Option<&'a mut Struct> {
         match path.split_first() {
             None => Some(s),

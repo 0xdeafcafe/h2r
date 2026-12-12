@@ -108,7 +108,12 @@ Then, on offsets still free:
    so the field is data. These are `coll`'s BSP 2D references and 2D node
    children (`0x8012000c`, `0x8011800d`: two 16-bit indices with the
    high bit as a leaf flag), and 41 others. Without this, the check took
-   them for undescribed pointers.
+   them for undescribed pointers. The definition and inference paths also
+   mark three aligned values as inline data (`infer::mark_inline_words`).
+   They cover the second pair of static pose quaternion components in
+   `jmad`, a pixel shader word in `spas` and the packed layer range and
+   mask in `stem`. Their typed values can fall inside a campaign map’s
+   metadata range.
 7. **Raw sizes**: after the layouts settle, each raw pointer is paired
    with the free word of its element that, in every instance with a
    non-null pointer, is nonzero and no larger than the distance to the
