@@ -28,12 +28,12 @@ It is a plain client of the game's pose server
 - `POST /knock` to `127.0.0.1:8772` - the app is open and a controller
   button or trigger was pressed while the eye wire is not connected
   (`stream_knock` in `stream.c`, called from the frame loop in `xr.c`): one
-  short request, at most one per 3 s, nothing shown in the headset. With a
-  headset plugged in and VR off, `h2 play` listens on 8772 behind
-  `adb reverse tcp:8772 tcp:8772` and answers by asking "Switch to VR?" on
-  the monitor (`vr.on_headset`); plugging in alone asks nothing. Nobody
-  listening means the request just fails. With the eye wire live the app does
-  not knock.
+  short request, at most one per 3 s. With a headset plugged in and VR off,
+  `h2 play` listens on 8772 behind `adb reverse tcp:8772 tcp:8772`. The
+  headset shows whether the game acknowledged the request. The game's
+  `vr.on_headset` setting decides whether to ask "Switch to VR?" on the
+  monitor. Plugging in alone never asks. With the eye wire live the app
+  does not knock.
 
 Rendering is OpenXR (the vendored Khronos loader in `third_party/openxr`
 finds the Quest's runtime): one projection layer with both eyes drawn
@@ -41,14 +41,18 @@ into a two-eye-wide swapchain, each eye sampling its half of the
 side-by-side frame onto a world-space quad; an `XR_FB_passthrough` layer
 under it puts the screen in the room rather than in a void.
 
-The app has its own UI (`ui.c`; docs/extensions/game/vr-head-look.md,
-"The app's own menu"): the left Menu button's tap opens a menu panel pointed at
-with the laser (Pause or Resume game, Recenter, Reconnect, Stats, Quality,
-Game menu, Back to flat screen, Quit); without a stream a card says the app
-waits for h2 and that any button asks the game to switch to VR; the game is
-paused when the headset comes off or focus is lost, and never resumed but by
-the menu. Its requests are `POST /app` on the pose server (`app_link.c`).
-Host check: `test/ui_test.c` (command in its first line).
+The left Menu button opens the app menu (`ui.c`, "The app's own menu" in
+docs/extensions/game/vr-head-look.md). Point with the laser and squeeze a
+trigger. While offline, press A or select Ask to switch to VR. If the
+picture stops updating for five seconds, check for a level load on the
+Mac. Select Reconnect to restart the video connection.
+
+The menu also offers Pause or Resume game, Recenter, Stats, Quality, Game
+menu, Back to flat screen and Quit. The game pauses when the headset comes
+off or focus is lost. Use Resume game to continue. Menu requests use
+`POST /app` on the pose server (`app_link.c`). For host checks, see the first
+lines of `test/ui_test.c` and `test/stream_link_test.c`.
+
 An immersive frame is drawn by its render record (`record.c`), not by
 halves: each eye's rect is un-warped (foveated encoding) and, when the
 record names insets (inset foveation, the game's default), the eye's

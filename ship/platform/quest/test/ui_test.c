@@ -186,11 +186,43 @@ static void pausing_edge_cases(void) {
     CHECK(!ui_auto_step(&c, true, true, false).open_menu);
 }
 
+static void offline_menu(void) {
+    struct ui_menu m = {.open = true, .offline = true};
+    CHECK(press_row(&m, UI_ROW_PAUSE) == UI_NONE && !m.game_paused);
+    CHECK(press_row(&m, UI_ROW_QUALITY) == UI_NONE && m.quality == UI_Q_AUTO);
+    CHECK(press_row(&m, UI_ROW_FLAT) == UI_NONE && m.open);
+    CHECK(press_row(&m, UI_ROW_GAME_MENU) == UI_NONE && m.open);
+    CHECK(press_row(&m, UI_ROW_STATS) == UI_DO_STATS && m.stats_on);
+    char label[48];
+    ui_row_label(&m, UI_ROW_RECONNECT, label, sizeof label);
+    CHECK(!strcmp(label, "ASK TO SWITCH TO VR"));
+    CHECK(press_row(&m, UI_ROW_RECONNECT) == UI_DO_KNOCK && !m.open);
+}
+
 static void cards(void) {
-    CHECK(ui_card_pick(false, false) == UI_CARD_WAITING);
-    CHECK(ui_card_pick(false, true) == UI_CARD_WAITING);
-    CHECK(ui_card_pick(true, false) == UI_CARD_STARTING);
-    CHECK(ui_card_pick(true, true) == UI_CARD_NONE);
+    struct ui_link link = {0};
+    CHECK(ui_card_pick(&link, 1000000) == UI_CARD_WAITING);
+    CHECK(ui_link_age_ms(&link, 1000000) == 0);
+    link.knock_ms = 1200;
+    CHECK(ui_link_age_ms(&link, 1400) == 200);
+    CHECK(ui_link_age_ms(&link, 1199) == 0);
+    CHECK(ui_knock_ack("HTTP/1.1 204 No Content", 23));
+    CHECK(!ui_knock_ack("HTTP/1.1 204", 12));
+    CHECK(!ui_knock_ack("HTTP/1.1 2040", 13));
+    CHECK(!ui_knock_ack("HTTP/1.1 400 Bad Request", 24));
+
+    link = (struct ui_link){.opened_ns = 9000000000};
+    CHECK(ui_card_pick(&link, 9001) == UI_CARD_STARTING);
+    CHECK(ui_card_pick(&link, 9001 + UI_STALL_MS - 1) == UI_CARD_STARTING);
+    CHECK(ui_card_pick(&link, 9001 + UI_STALL_MS) == UI_CARD_STALLED);
+    // A retained picture from the old connection cannot hide a stalled one.
+    ui_link_shown(&link, link.opened_ns - 1, 15000000000);
+    CHECK(ui_card_pick(&link, 15001) == UI_CARD_STALLED);
+    ui_link_shown(&link, link.opened_ns + 1, 15000000000);
+    CHECK(ui_card_pick(&link, 15001) == UI_CARD_NONE);
+    CHECK(ui_card_pick(&link, 15001 + UI_STALL_MS) == UI_CARD_STALLED);
+    ui_link_shown(&link, 20000000000, 21000000000);
+    CHECK(ui_card_pick(&link, 21001) == UI_CARD_NONE);
 }
 
 static void stats_window(void) {
@@ -262,7 +294,7 @@ static void drawing(void) {
     uint8_t *px = malloc((size_t)UI_PANEL_PX * UI_PANEL_PX * 4);
     struct ui_canvas c = {px, UI_PANEL_PX, UI_PANEL_PX};
     struct ui_menu m = {.open = true, .hover = UI_ROW_STATS, .game_paused = true};
-    struct ui_status st = {.connected = true, .have_picture = true, .knock_age_ms = UI_NO_KNOCK,
+    struct ui_status st = {.card = UI_CARD_NONE,
                            .last_close = "", .app_error = ""};
     ui_draw_menu(&c, &m, &st, false, 0, 0);
     // translucent dark panel, an opaque accent border
@@ -292,17 +324,28 @@ static void drawing(void) {
         }
     CHECK(warn > 50);
     // the cards
-    st.connected = false;
-    st.have_picture = false;
+    st.card = UI_CARD_WAITING;
     st.app_error = "";
-    st.last_close = "cannot reach the game (h2 running, adb reverse up?)";
-    ui_draw_card(&c, UI_CARD_WAITING, &st);
-    CHECK(lit(&c, UI_ROW_X, 130, 560, 22) > 100);   // "waiting for h2 on your mac"
-    CHECK(lit(&c, UI_ROW_X, 330 + 52, 560, 14) == 0); // the error line is the warning colour, not white
-    st.knock_age_ms = 4200;
-    ui_draw_card(&c, UI_CARD_WAITING, &st);
-    st.connected = true;
-    ui_draw_card(&c, UI_CARD_STARTING, &st);
+    st.last_close = "cannot reach the video port";
+    for (int knock = UI_KNOCK_NONE; knock <= UI_KNOCK_UNCONFIRMED; knock++) {
+        st.knock = (enum ui_knock)knock;
+        ui_draw_card(&c, &st);
+        CHECK(lit(&c, UI_ROW_X, 184, UI_ROW_W, 22) > 100);
+        CHECK(lit(&c, UI_ROW_X, 352, UI_ROW_W, 22) > 100);
+        CHECK((lit(&c, UI_ROW_X, 264, UI_ROW_W, 22) > 100) == (knock == UI_KNOCK_ACK));
+    }
+    st.card = UI_CARD_STARTING;
+    ui_draw_card(&c, &st);
+    CHECK(lit(&c, UI_ROW_X, 114, UI_ROW_W, 22) > 100);
+    st.card = UI_CARD_STALLED;
+    st.age_s = 12;
+    ui_draw_card(&c, &st);
+    CHECK(lit(&c, UI_ROW_X, 114, UI_ROW_W, 22) == 0); // title turns amber
+    CHECK(lit(&c, UI_ROW_X, 352, UI_ROW_W, 22) > 100);
+    m.offline = true;
+    ui_draw_menu(&c, &m, &st, false, 0, 0);
+    CHECK(lit(&c, UI_ROW_X, UI_ROW_TOP, UI_ROW_W, UI_ROW_H) == 0);
+    CHECK(lit(&c, UI_ROW_X, UI_ROW_TOP + UI_ROW_RECONNECT * UI_ROW_STEP, UI_ROW_W, UI_ROW_H) > 80);
     // the stats
     uint8_t *spx = malloc((size_t)UI_STATS_W * UI_STATS_H * 4);
     struct ui_canvas sc = {spx, UI_STATS_W, UI_STATS_H};
@@ -324,6 +367,7 @@ int main(void) {
     quality_words_round_trip();
     pausing_for_the_user();
     pausing_edge_cases();
+    offline_menu();
     cards();
     stats_window();
     the_wire();

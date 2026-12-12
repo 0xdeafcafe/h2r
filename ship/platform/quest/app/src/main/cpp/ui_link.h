@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#define UI_KNOCK_GAP_MS 3000u
+
 enum ui_knock {
     UI_KNOCK_NONE,
     UI_KNOCK_SENDING,

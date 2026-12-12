@@ -79,7 +79,7 @@ void ui_draw_menu(struct ui_canvas *c, const struct ui_menu *m, const struct ui_
 // always carries the next action or what the viewer is waiting for.
 void ui_draw_card(struct ui_canvas *c, const struct ui_status *s) {
     const char *title, *first, *second, *action;
-    char elapsed[64] = "";
+    char elapsed[64] = "", retry[48];
     bool warn = false;
     if (s->card == UI_CARD_STALLED) {
         title = "NO NEW PICTURE";
@@ -113,7 +113,13 @@ void ui_draw_card(struct ui_canvas *c, const struct ui_status *s) {
             title = s->knock == UI_KNOCK_UNREACHABLE ? "CANNOT REACH H2" : "NO CONFIRMATION FROM H2";
             first = "CHECK H2 IS OPEN ON YOUR MAC.";
             second = "ALLOW USB DEBUGGING IF ASKED.";
-            action = "PRESS A TO TRY AGAIN";
+            unsigned gap = UI_KNOCK_GAP_MS / 1000;
+            if (s->age_s < gap) {
+                snprintf(retry, sizeof retry, "TRY AGAIN IN %u S", gap - s->age_s);
+                action = retry;
+            } else {
+                action = "PRESS A TO TRY AGAIN";
+            }
             warn = true;
             break;
         default:

@@ -2424,7 +2424,10 @@ the HUD canvas, and the same code runs in the host test.
 |---|---|
 | Menu | The left Menu button's tap (no longer the game's Start) opens and closes a 0.8 m panel, 1.4 m ahead where the head looked, world-locked; the controller laser points, the trigger selects. While it is up the game gets no pad. The hold still recentres |
 | Rows | Pause or Resume game, Recenter, Reconnect, Stats on or off, Quality (Auto, Sharp, Fast), Game menu (the game's own pause menu: a Start edge and `POST /app {op: menu}`, which a game Studio holds takes as its one Start press), Back to flat screen, Quit app |
-| Card | With no `/eyes` connection a card says "Waiting for h2 on your Mac" and "Press any button to ask the game to switch to VR" (the knock), the connection, how long ago the game was asked, and why the last connection ended |
+| Offline | The card shows USB setup and the A button shortcut. Reconnect becomes Ask to switch to VR. The game controls dim and ignore presses. Recenter, Stats and Quit still work |
+| Switch request | A controller press sends the knock. HTTP 204 confirms receipt only. The card points to the Mac for the switch prompt and the Display setting. No route or missing confirmation shows troubleshooting and the retry countdown |
+| Video | The card waits for a new picture on this connection, including video without a pose record. After five seconds with no new picture it suggests checking for a level load or selecting Reconnect. A fresh picture clears the card |
+| Reconnect | Interrupts the selected eye socket even during a silent read. The reader connects again. No reconnect carries over to another socket |
 | Stats | A small head-locked quad: pictures per second, the pose's age at display (one way), the decoder's time, the stream's Mbit/s |
 | Pause | `POST /app {op: pause}` on the pose server (`app_control.rs`, agent method `vr.app`) holds the campaign's pause latch (`CampaignPause`) from a hook before the UI update. The headset coming off or the app losing focus pauses once; the game is resumed only by the Resume row, and coming back opens the menu on it. Outside a campaign there is nothing to hold and the panel says so |
 | Quality | Auto is the shipped `stream` block, Sharp draws at `render_scale` 1.8, Fast at 1.0 with a smaller eye cap and margin (`app_control::Quality::stream`), put in force like `vr.tuning.set` |

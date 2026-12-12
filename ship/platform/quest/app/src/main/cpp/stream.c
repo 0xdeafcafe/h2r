@@ -828,12 +828,21 @@ bool stream_connected(void) { return stream_link_now().opened_ns != 0; }
 // the game on the machine the app is open, as one short
 // `POST /knock` to its knock port (adb reverse routes it, as 8771). The
 // game decides what to do (it may ask the player to switch to VR). One
-// attempt per KNOCK_GAP_MS, on its own detached thread so the render loop
+// attempt per UI_KNOCK_GAP_MS, on its own detached thread so the render loop
 // never waits on a connect.
 #ifndef H2QUEST_KNOCK_PORT
 #define H2QUEST_KNOCK_PORT 8772
 #endif
-#define KNOCK_GAP_MS 3000
+
+static enum ui_knock knock_exchange(int fd) {
+    static const char req[] =
+        "POST /knock HTTP/1.1\r\nhost: localhost\r\ncontent-length: 0\r\n\r\n";
+    if (!send_all(fd, req, sizeof req - 1))
+        return UI_KNOCK_UNCONFIRMED;
+    char reply[sizeof "HTTP/1.1 204 " - 1];
+    ssize_t n = recv(fd, reply, sizeof reply, MSG_WAITALL);
+    return n > 0 && ui_knock_ack(reply, (size_t)n) ? UI_KNOCK_ACK : UI_KNOCK_UNCONFIRMED;
+}
 
 static enum ui_knock knock_once(void) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -846,18 +855,8 @@ static enum ui_knock knock_once(void) {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(H2QUEST_KNOCK_PORT);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    enum ui_knock result = UI_KNOCK_UNREACHABLE;
-    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
-        static const char req[] =
-            "POST /knock HTTP/1.1\r\nhost: localhost\r\ncontent-length: 0\r\n\r\n";
-        result = UI_KNOCK_UNCONFIRMED;
-        if (send_all(fd, req, sizeof req - 1)) {
-            char reply[sizeof "HTTP/1.1 204 " - 1];
-            ssize_t n = recv(fd, reply, sizeof reply, MSG_WAITALL);
-            if (n > 0 && ui_knock_ack(reply, (size_t)n))
-                result = UI_KNOCK_ACK;
-        }
-    }
+    enum ui_knock result = connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0
+                               ? knock_exchange(fd) : UI_KNOCK_UNREACHABLE;
     close(fd);
     return result;
 }
@@ -874,13 +873,14 @@ static void *knock_thread(void *arg) {
 }
 
 void stream_knock(void) {
+    static uint64_t last_ms; // the throttle survives a brief connection
     uint64_t now = view_now_ms();
     pthread_mutex_lock(&g_fb_lock);
-    if (g_link.opened_ns || (g_link.knock_ms && now - g_link.knock_ms < KNOCK_GAP_MS)) {
+    if (g_link.opened_ns || (last_ms && now - last_ms < UI_KNOCK_GAP_MS)) {
         pthread_mutex_unlock(&g_fb_lock);
         return;
     }
-    g_link.knock_ms = now;
+    last_ms = g_link.knock_ms = now;
     g_link.knock = UI_KNOCK_SENDING;
     pthread_t t;
     if (pthread_create(&t, NULL, knock_thread, (void *)(uintptr_t)now) == 0)
