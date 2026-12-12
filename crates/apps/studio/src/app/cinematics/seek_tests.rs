@@ -65,10 +65,30 @@ fn eviction_keeps_the_start_and_spreads_the_rest() {
 
 #[test]
 fn the_playhead_seeks_only_a_held_own_game_that_answers() {
-    assert!(gate(true, false, false).is_ok());
-    assert!(gate(false, false, false).unwrap_err().contains("own game"));
-    assert!(gate(true, true, false).unwrap_err().contains("Stop"));
-    assert!(gate(true, false, true).unwrap_err().contains("paused"));
+    assert!(gate(Stance::Edit).is_ok());
+    assert!(gate(Stance::Foreign("not paired")).unwrap_err().contains("own game"));
+    assert!(gate(Stance::Playing).unwrap_err().contains("Stop"));
+    assert!(gate(Stance::SessionPaused).unwrap_err().contains("paused"));
+}
+
+/// Stop to Warm, P from live Play and a held start all leave the game
+/// unmounted: Edit, which seek accepts. Only a real session pause refuses.
+#[test]
+fn an_unmounted_game_is_seekable_and_only_a_session_pause_is_not() {
+    use crate::play::mode_switch::{Rest, rest_of, stance};
+    use crate::play::warm::PlayState;
+    let seekable = |state, held, sim_paused, session_paused| {
+        let s = stance(Ok(()), rest_of(state, held, sim_paused, session_paused), session_paused);
+        gate(s).is_ok()
+    };
+    assert!(seekable(PlayState::Playing, true, false, false), "a held start");
+    assert!(seekable(PlayState::Playing, false, true, false), "P from live Play");
+    assert!(seekable(PlayState::Warm, true, false, false), "Stop to Warm");
+    assert!(!seekable(PlayState::Playing, false, false, false), "running Play");
+    assert!(!seekable(PlayState::Playing, false, false, true), "a mounted session pause");
+    assert!(!seekable(PlayState::Warm, true, false, true), "an unmounted game that is session-paused");
+    assert_eq!(rest_of(PlayState::Idle, false, false, false), Rest::Gone);
+    assert!(gate(stance(Err("another map"), Rest::Unmounted, false)).unwrap_err().contains("another map"));
 }
 
 /// A game that holds snapshots and a cutscene position.

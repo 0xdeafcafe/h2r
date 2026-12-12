@@ -228,8 +228,22 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 None => false,
                 Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "here is true or false"))?,
             };
-            if want_play && here && !matches!(app.game_at(), crate::app::world::GameAt::Here) {
-                return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
+            if want_play {
+                // Preflight what the switch will do (`play::mode_switch`): a
+                // Walk (explicit `here`, or no Spartan to resume) needs the
+                // level's live view; a paired game that is not Studio's own,
+                // current and writable takes no mode change at all.
+                let view = app.pairing.published.as_ref();
+                let flag = |key: &str| view.is_some_and(|v| v[key] == true);
+                let stance = view.and_then(|v| v["stance"].as_str());
+                let walks = here || !(flag("resumable") || matches!(stance, Some("playing" | "session_paused")));
+                if walks && !matches!(app.game_at(), crate::app::world::GameAt::Here) {
+                    return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
+                }
+                if stance == Some("foreign") && view.is_some_and(|v| v["state"] == "connected") {
+                    let why = view.and_then(|v| v["stance_why"].as_str()).unwrap_or("not Studio's own game");
+                    return Err(err(code::REFUSED, why));
+                }
             }
             enqueue(app, Request::Mode { play: want_play, here })?;
             Ok(json!({"mode": if want_play { "play" } else { "edit" }, "requested": true}))

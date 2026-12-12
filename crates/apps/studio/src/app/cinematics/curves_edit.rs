@@ -50,11 +50,8 @@ fn sorted(mut keys: Vec<Key>) -> Vec<Key> {
 /// inside `0..ticks` and the range, the moved keys winning a tick they
 /// land on. The delta is cut so the whole group stays inside.
 pub fn move_keys(name: &str, keys: &[Key], picked: &BTreeSet<u32>, dt: i64, dv: f32, ticks: u32) -> Vec<Key> {
-    let last = i64::from(ticks.max(1)) - 1;
     let moving: Vec<&Key> = keys.iter().filter(|k| picked.contains(&k.tick)).collect();
-    let lo = moving.iter().map(|k| i64::from(k.tick)).min().unwrap_or(0);
-    let hi = moving.iter().map(|k| i64::from(k.tick)).max().unwrap_or(0);
-    let dt = dt.clamp(-lo, (last - hi).max(-lo));
+    let dt = group_dt(keys, picked, dt, ticks);
     let mut out: Vec<Key> = keys.iter().filter(|k| !picked.contains(&k.tick)).copied().collect();
     out.extend(moving.iter().map(|k| Key {
         tick: (i64::from(k.tick) + dt) as u32,
@@ -66,15 +63,43 @@ pub fn move_keys(name: &str, keys: &[Key], picked: &BTreeSet<u32>, dt: i64, dv: 
     sorted(out)
 }
 
-/// The ticks the moved keys of [`move_keys`] are at: what the drag leaves
-/// selected.
-pub fn moved_ticks(keys: &[Key], picked: &BTreeSet<u32>, dt: i64, ticks: u32) -> BTreeSet<u32> {
+/// The tick shift a move of `picked` by `dt` really makes: cut so the whole
+/// group stays inside `0..ticks`.
+fn group_dt(keys: &[Key], picked: &BTreeSet<u32>, dt: i64, ticks: u32) -> i64 {
     let last = i64::from(ticks.max(1)) - 1;
-    let moving: Vec<i64> = keys.iter().filter(|k| picked.contains(&k.tick)).map(|k| i64::from(k.tick)).collect();
-    let lo = moving.iter().copied().min().unwrap_or(0);
-    let hi = moving.iter().copied().max().unwrap_or(0);
-    let dt = dt.clamp(-lo, (last - hi).max(-lo));
-    moving.into_iter().map(|t| (t + dt) as u32).collect()
+    let moving = keys.iter().filter(|k| picked.contains(&k.tick)).map(|k| i64::from(k.tick));
+    let (lo, hi) = moving.fold((i64::MAX, i64::MIN), |(lo, hi), t| (lo.min(t), hi.max(t)));
+    if lo > hi {
+        return 0;
+    }
+    dt.clamp(-lo, (last - hi).max(-lo))
+}
+
+/// The ticks the picked keys are at after [`move_keys`] by `dt`: the same
+/// cut shift for the whole group, so a pick never names a key that did
+/// not move there. Only keys that exist are named.
+pub fn moved_ticks(keys: &[Key], picked: &BTreeSet<u32>, dt: i64, ticks: u32) -> BTreeSet<u32> {
+    let dt = group_dt(keys, picked, dt, ticks);
+    keys.iter()
+        .filter(|k| picked.contains(&k.tick))
+        .map(|k| (i64::from(k.tick) + dt) as u32)
+        .collect()
+}
+
+/// How far one nudge moves a value on channel `name`: a slot or a flag is
+/// a whole number, an angle a degree, the rest a tenth.
+pub fn value_step(name: &str) -> f32 {
+    match kind(name) {
+        Some(Kind::Slot | Kind::Flag) => 1.0,
+        _ if name.ends_with("_yaw") || name.ends_with("_pitch") => 1.0,
+        _ => 0.1,
+    }
+}
+
+/// Whether the channel's keys interpolate (a curve); a slot or a flag
+/// holds its value (step), so its interpolation is not a choice.
+pub fn interpolates(name: &str) -> bool {
+    kind(name) == Some(Kind::Curve)
 }
 
 /// A key at `tick` (replacing one there), its value held to the range.

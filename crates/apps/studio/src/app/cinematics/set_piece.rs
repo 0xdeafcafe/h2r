@@ -348,12 +348,16 @@ impl Walk<'_> {
     }
 
     /// Each of `args` from the same tick, as `hs::cinematic`'s walk does.
-    fn inside(&mut self, args: &[Form], stmt: bool) {
+    /// Whether any of them moved the clock or the length (a sleep inside).
+    fn inside(&mut self, args: &[Form], stmt: bool) -> bool {
         let (at, reach) = (self.tick, self.reach);
+        let mut moved = false;
         for a in args {
             self.form(a, false, stmt);
+            moved |= (self.tick, self.reach) != (at, reach);
             (self.tick, self.reach) = (at, reach);
         }
+        moved
     }
 
     /// `top`: on the script's own sequence. `stmt`: in a statement's
@@ -389,16 +393,20 @@ impl Walk<'_> {
                 self.inside(args, false);
             }
             "if" | "cond" | "begin_random" => {
-                let before = self.calls.len();
+                let (before, before_open) = (self.calls.len(), self.open);
                 // An `if`'s arms are statements; its test is not.
                 let (test, arms) = match lower.as_str() {
                     "if" => args.split_at(args.len().min(1)),
                     _ => (&args[..0], args),
                 };
-                self.inside(test, false);
-                self.inside(arms, stmt);
-                if self.calls.len() > before {
-                    self.open += 1;
+                let moved_test = self.inside(test, false);
+                // Whatever an arm does may not happen, and any time it takes
+                // is not counted after the join: what it holds, and what
+                // follows, is inferred.
+                self.open += 1;
+                let moved = self.inside(arms, stmt);
+                if !(self.calls.len() > before || moved || moved_test) {
+                    self.open = before_open;
                 }
             }
             _ => {

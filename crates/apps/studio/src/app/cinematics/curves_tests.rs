@@ -224,3 +224,81 @@ fn a_move_leaves_its_keys_selected_and_undo_and_redo_bring_the_selection_back() 
     app.cinematic_curve_step(true).unwrap();
     assert_eq!(app.cinematics.curves.selected, BTreeSet::from([3]));
 }
+
+/// Two recordings on one actor, and one recording on two placements: each
+/// cue is its own, with its own start; the lanes follow the one chosen,
+/// else the last the map holds.
+#[test]
+fn each_recording_cue_is_its_own_with_its_own_start() {
+    let src = "(script static void intro\n  (begin\n    (recording_play chief chief_walk)\n    (sleep 300)\n    \
+        (recording_play chief arrive)\n    (sleep 60)\n    (recording_play chief arrive)))\n";
+    let piece = read(src, "intro", &|_| false).unwrap();
+    let chief = &piece.actors[0];
+    let has = |n: &str| n == "arrive" || n == "chief_walk";
+    let all = recording_cues(chief, &has);
+    assert_eq!(
+        all.iter().map(|c| (c.recording.as_str(), c.start)).collect::<Vec<_>>(),
+        [("chief_walk", 0), ("arrive", 300), ("arrive", 360)],
+        "two recordings, and one of them placed twice"
+    );
+    assert_eq!(all.iter().map(|c| c.cue).collect::<std::collections::BTreeSet<_>>().len(), 3, "three identities");
+    // The default is the last; a choice the map holds wins; one it does not falls back.
+    assert_eq!(recording_cue(chief, None, &has).map(|c| c.cue), Some(all[2].cue));
+    assert_eq!(recording_cue(chief, Some(all[0].cue), &has).map(|c| c.recording), Some("chief_walk".into()));
+    assert_eq!(recording_cue(chief, Some(999), &has).map(|c| c.cue), Some(all[2].cue));
+    assert_eq!(recording_cue(chief, Some(all[0].cue), &|n| n == "arrive").map(|c| c.cue), Some(all[2].cue));
+}
+
+/// Scene and clip ticks map both ways: a flag added at scene 310 of a
+/// 60-tick take cued at 300 is at clip tick 10, not 59.
+#[test]
+fn scene_and_clip_ticks_map_per_cue() {
+    let cue = CueRef { recording: "arrive".into(), cue: 1, start: 300 };
+    assert_eq!(cue.local(310, 60), 10);
+    assert_eq!(cue.scene(10), 310);
+    assert_eq!(cue.local(100, 60), 0, "before the cue: its first tick");
+    assert_eq!(cue.local(5000, 60), 59, "after it: its last");
+    assert_eq!(cue.local(cue.scene(42), 60), 42);
+}
+
+/// Lanes, a channel and its picked keys are a scene's and a cue's: a scene
+/// or map change drops them, a cue change drops the channel and keys.
+#[test]
+fn the_curve_state_belongs_to_its_scene_and_cue() {
+    let t = Temp::new("curves-state");
+    let mut app = open(&t);
+    let c = &mut app.cinematics.curves;
+    c.open.insert("chief".into());
+    c.channel = Some(("arrive".into(), "throttle_x".into()));
+    c.selected.insert(4);
+    app.cinematic_curve_cue("Chief", 2);
+    let c = &app.cinematics.curves;
+    assert!(c.channel.is_none() && c.selected.is_empty(), "another cue's keys are not these");
+    assert!(c.open.contains("chief"), "the lanes stay open");
+    assert_eq!(c.cue.get("chief"), Some(&2));
+    // The same cue again changes nothing.
+    let c = &mut app.cinematics.curves;
+    c.channel = Some(("arrive".into(), "throttle_x".into()));
+    c.selected.insert(4);
+    app.cinematic_curve_cue("chief", 2);
+    assert_eq!(app.cinematics.curves.selected.len(), 1);
+    // A new scene (or map) starts empty.
+    app.cinematic_curves_reset();
+    let c = &app.cinematics.curves;
+    assert!(c.open.is_empty() && c.channel.is_none() && c.selected.is_empty() && c.cue.is_empty() && c.draft.is_none());
+}
+
+/// A pick names only keys the channel still has.
+#[test]
+fn a_pick_is_pruned_to_the_keys_that_exist() {
+    let t = Temp::new("curves-prune");
+    let mut app = open(&t);
+    app.cinematics.curves.channel = Some(("arrive".into(), "throttle_x".into()));
+    app.cinematics.curves.selected.extend([0, 4, 77]);
+    app.cinematic_curves_prune();
+    assert_eq!(app.cinematics.curves.selected.iter().copied().collect::<Vec<_>>(), [0, 4]);
+    // A channel that is gone takes the pick with it.
+    app.cinematics.curves.channel = Some(("absent".into(), "throttle_x".into()));
+    app.cinematic_curves_prune();
+    assert!(app.cinematics.curves.channel.is_none() && app.cinematics.curves.selected.is_empty());
+}
