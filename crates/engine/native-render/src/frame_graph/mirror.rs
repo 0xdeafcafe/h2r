@@ -340,8 +340,13 @@ impl super::Walk<'_, '_> {
         let words = reflected(&request.constants, lake.height);
         self.into_target = Some((colour, depth));
         let mut drew = Drew::default();
+        // The 3D sky's own stages (the bodies, the tint for the sun, the air
+        // and the disc) replay after the sky's runs they follow, under the
+        // mirror's rays, in place of the painted parts of the bodies.
+        let places = super::sky_stage::replay_places(ops, lake.view);
+        let _reflecting = (!places.is_empty()).then(crate::sky_draw::reflect_scope);
         for sky in [false, true] {
-            for op in ops.iter_mut() {
+            for (i, op) in ops.iter_mut().enumerate() {
                 let crate::stage::FrameOp::Stage { slot, stage } = op else { continue };
                 if slot.view != lake.view || !slot.slot.in_game_view() || !stage.mirrors() {
                     continue;
@@ -350,9 +355,14 @@ impl super::Walk<'_, '_> {
                 let take = if sky { is_sky } else { slot.slot == frame_types::Slot::Opaque && !is_sky };
                 if take {
                     let before = self.report.draws;
-                    self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words: &words, height: lake.height, guest: None }));
+                    let replay = Replay::Mirror { words: &words, height: lake.height, guest: None };
+                    self.stage_with(*slot, &mut **stage, inputs, Some(replay));
                     if !sky {
                         drew.add(stage.name(), self.report.draws - before);
+                    } else {
+                        for place in places.iter().filter(|p| p.at == i) {
+                            self.stage_with(*slot, &mut *super::sky_stage::replayed(*place), inputs, Some(replay));
+                        }
                     }
                 }
             }

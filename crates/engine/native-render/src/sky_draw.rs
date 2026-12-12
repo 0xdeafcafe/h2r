@@ -72,6 +72,28 @@ impl SkyCamera {
         Some(Self { eye: camera.position, right, up, forward, proj: [p[0][0], p[1][1], p[2][0], p[2][1]] })
     }
 
+    /// The lens of a view given by its clip rows over world points: `x`, `y`
+    /// and `w` (`c[0]`, `c[1]` and `c[3]` of a view's block). A mirror's or a
+    /// probe face's words are rows, not a camera, and the sky is at infinity:
+    /// the ray through clip position `(nx, ny)` is where `x - nx w` and
+    /// `y - ny w` are both 0 over the directions, `(x - nx w) x (y - ny w)`
+    /// (its sign taken so `w` is positive), which is `forward + right nx + up
+    /// ny` of the three cross products. The eye is not read by the sky
+    /// passes. `None` for rows that make no ray.
+    pub fn of_clip(x: [f32; 4], y: [f32; 4], w: [f32; 4]) -> Option<Self> {
+        let xyz = |r: [f32; 4]| [r[0], r[1], r[2]];
+        let (a, b, c) = (xyz(x), xyz(y), xyz(w));
+        let forward = cross(a, b);
+        let length = dot(forward, forward).sqrt();
+        if !length.is_finite() || length <= 0.0 {
+            return None;
+        }
+        let sign = if dot(c, forward) < 0.0 { -1.0 } else { 1.0 };
+        let k = sign / length;
+        let scaled = |v: [f32; 3]| v.map(|e| e * k);
+        Some(Self { eye: [0.0; 3], right: scaled(cross(b, c)), up: scaled(cross(c, a)), forward: scaled(forward), proj: [1.0, 1.0, 0.0, 0.0] })
+    }
+
     /// The block's five rows: eye, right, up, forward, projection.
     pub fn rows(&self) -> [[f32; 4]; 5] {
         let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
@@ -292,11 +314,10 @@ impl Paint {
         // The one width profile of the ring's band: the visible edges, its
         // triangles, the disc's cover, the shadows and the eclipse all cut by it
         // (`sky_bodies::set_ring_profile`).
-        let ring = worn.parts.iter().flatten().find(|p| p.frame.ring);
-        crate::sky_bodies::set_ring_profile(ring.map(|p| match &p.band {
-            Some(band) => band.table.iter().map(|t| t[0]).collect(),
-            None => vec![0.0; crate::sky_ring::BINS],
-        }));
+        // Published with the placement, ahead of the sun
+        // (`sky_bodies::publish_ring_profile`); here for a draw with no sun
+        // before it.
+        crate::sky_bodies::publish_ring_profile();
         fresh.worn = worn.key;
         fresh.key = self.key + 1;
         *self = fresh;
@@ -414,6 +435,32 @@ pub fn release_paint_everywhere() {
     for (device, volumes) in all {
         volumes.lock().unwrap_or_else(|e| e.into_inner()).release_paint(&device);
     }
+}
+
+static REFLECTING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Held while a mirror's or a probe's replay of a view's sky also replays the
+/// 3D sky's own stages (`frame_graph::sky_stage::replayed`): the painted
+/// parts the bodies replace stay out of that replay, the live bodies stand
+/// in their place ([`reflecting`]).
+pub struct ReflectScope(());
+
+impl Drop for ReflectScope {
+    fn drop(&mut self) {
+        REFLECTING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Holds the 3D sky's reflection ([`ReflectScope`]) while the guard lives.
+pub fn reflect_scope() -> ReflectScope {
+    REFLECTING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ReflectScope(())
+}
+
+/// Whether a replay now draws the live 3D sky: the objects stage leaves out
+/// the painted parts of the bodies ([`reflect_scope`]).
+pub fn reflecting() -> bool {
+    REFLECTING.load(std::sync::atomic::Ordering::Relaxed) > 0
 }
 
 /// Where a stage lays the sky's tint (`fs_sky_tint`, the painted sky
@@ -561,7 +608,7 @@ impl Volumes {
         let key = self.paint.key + 1;
         self.paint = Paint { sampler: self.paint.sampler.clone(), key, ..Paint::new(device) };
         self.sky_groups.clear();
-        crate::sky_bodies::set_ring_profile(None);
+        crate::sky_bodies::forget_ring_profile();
     }
 
     /// The painted sky's tint and the 3D sky's bodies over the scene's sky
@@ -626,7 +673,11 @@ impl Volumes {
         // 0.08 stores 1 and comes back 0.08): so a split sky's bodies are
         // not divided but laid once after the tint, by the last stage, over
         // everything (`sky_compose::body_on_target`).
-        let dusk = split && crate::day_cycle::sky_3d() && crate::sky_compose::bodies_after_tint(&sky_tint);
+        // The sky's planning decided whether its parts take the night's alpha
+        // (`sky_compose::night_planned`); the stage lays the bodies the way
+        // the parts were planned for, not by a tint read again here. With no
+        // plan yet, the tint's own bound.
+        let dusk = split && crate::day_cycle::sky_3d() && crate::sky_compose::night_planned().unwrap_or_else(|| crate::sky_compose::bodies_after_tint(&sky_tint));
         // At dusk each body's stage cuts a hole where the body stands
         // (`hole`, the stage's own `mask`), and the last stage lays every
         // body through what the clouds after it left (`sky_compose::night_body`).
@@ -978,6 +1029,48 @@ mod tests {
             near: 0.05,
             far: 1000.0,
         }
+    }
+
+    /// A view's rays from its clip rows are its camera's: the same unit rays
+    /// across the screen, and a mirror about the water's plane turns them
+    /// over (the sky a reflection shows is the one above, in the direction
+    /// with its z turned).
+    #[test]
+    fn a_views_rays_come_from_its_clip_rows_and_a_mirror_turns_them_over() {
+        let camera = camera();
+        let want = SkyCamera::of(&camera).unwrap();
+        let inputs = crate::program::ViewInputs::from_camera(&camera, (640, 480));
+        let c = inputs.constants;
+        let got = SkyCamera::of_clip(c[0], c[1], c[3]).expect("rays");
+        let ray = |l: &SkyCamera, nx: f32, ny: f32| {
+            let v: [f32; 3] = std::array::from_fn(|i| l.forward[i] + l.right[i] * (nx + l.proj[2]) / l.proj[0] + l.up[i] * (ny + l.proj[3]) / l.proj[1]);
+            unit(v).unwrap()
+        };
+        for (nx, ny) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.5), (0.3, -1.0), (0.9, 0.9), (-0.7, -0.4)] {
+            let (a, b) = (ray(&want, nx, ny), ray(&got, nx, ny));
+            assert!((0..3).all(|i| (a[i] - b[i]).abs() < 2e-3), "({nx}, {ny}): {a:?} against {b:?}");
+        }
+        // The same rows reflected about a plane: z of every ray turned.
+        let words = crate::frame_graph::mirror::reflected(&c, 3.5);
+        let row = |r: usize| -> [f32; 4] { std::array::from_fn(|i| f32::from_bits(words[4 * r + i])) };
+        let mirrored = SkyCamera::of_clip(row(0), row(1), row(3)).expect("rays");
+        for (nx, ny) in [(0.0, 0.0), (0.6, -0.3), (-0.8, 0.8)] {
+            let (a, b) = (ray(&want, nx, ny), ray(&mirrored, nx, ny));
+            assert!((a[0] - b[0]).abs() < 2e-3 && (a[1] - b[1]).abs() < 2e-3 && (a[2] + b[2]).abs() < 2e-3, "({nx}, {ny}): {a:?} against {b:?}");
+        }
+        assert!(SkyCamera::of_clip([0.0; 4], [0.0; 4], [0.0; 4]).is_none(), "rows that make no ray");
+    }
+
+    /// The reflection scope nests and ends with its guard.
+    #[test]
+    fn the_reflection_scope_nests_and_ends() {
+        let outside = reflecting();
+        {
+            let _a = reflect_scope();
+            let _b = reflect_scope();
+            assert!(reflecting());
+        }
+        assert_eq!(reflecting(), outside, "back to what it was");
     }
 
     /// Each pass's entry points are in the module, and the passes' block

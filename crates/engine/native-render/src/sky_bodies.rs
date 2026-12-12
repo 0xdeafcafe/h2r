@@ -799,7 +799,7 @@ pub fn spins() -> bool {
 /// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band, 16 a moon with a painted phase (its albedo at binding 28), 128 a sphere that is the moon by role (never the planet, whatever its radius), 32 a ring whose band has a width profile and 64 a ring worn with none ([`mark_profiles`]: set from what is worn, not what the stage draws) |
 /// | 3 | a sphere's view frame right now ([`Placed::view_frame`]) | a sphere's scale against its part's ([`crate::sky_paint::view_scale`]) |
 /// | 3 | a ring's band ([`crate::sky_ring::BandRows`]): the strip's phi at its left edge, the arc it spans, the arc of one tile period | the `phi` of the tile's column 0 |
-/// | 4 | a sphere's view frame up now; a ring's: [`crate::sky_ring::ACROSS`] (the strip's rows, in half-widths), 0, 0 | 0 |
+/// | 4 | a sphere's view frame up now; a ring's: [`crate::sky_ring::ACROSS`] (the strip's rows, in half-widths, with a band), the painted triangles' across scale ([`crate::sky_ring::painted_across`], 1 as measured), 0 | 0 |
 /// | 5 | the sun its paint was painted under, turned with it | the part's first triangle among the bodies' (`sky_paint::Wear::first`) |
 /// | 6 | its part's combiner tint, rgb (`sky_paint::Look::tint`) | its alpha |
 /// | 7 | the part's own right ([`Placed::frame`]); a ring's: its centre's direction | the part's triangle count (`sky_paint::Wear::count`) |
@@ -852,6 +852,10 @@ pub fn rows(
                 out[at + 3] = [band.strip_phi0, band.strip_arc, band.tile_arc, band.tile_phi0];
                 out[at + 4] = [crate::sky_ring::ACROSS, 0.0, 0.0, 0.0];
             }
+            // Row 4's y: how far the live band's across axis is carried to
+            // the painted triangles' (`sky_ring::painted_across`), so an
+            // edited width moves the art's edges with the band's.
+            out[at + 4][1] = crate::sky_ring::painted_across(p.half_width, b.half_width);
             let e = unit(p.centre);
             out[at + 7] = [e[0], e[1], e[2], w.count as f32];
             out[at + 8] = [p.axis[0], p.axis[1], p.axis[2], w.margin * p.half_width / p.radius.max(1e-9)];
@@ -964,6 +968,50 @@ pub fn set_ring_profile(profile: Option<Vec<f32>>) {
 /// The ring's profile in force ([`set_ring_profile`]).
 pub fn ring_profile() -> Option<std::sync::Arc<Vec<f32>>> {
     RING_PROFILE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The worn parts' key the ring's profile was last published for.
+static PROFILE_FOR: Mutex<Option<u64>> = Mutex::new(None);
+
+/// Publishes the ring's measured width profile for the parts the bodies wear
+/// now ([`crate::sky_paint::worn`]): the placement's own generation, not the
+/// GPU paint sync's, so the sun's eclipse of the first frame after a swap
+/// (`sun_live::light`, which calls this before it takes the live sun's lock)
+/// cuts by the new map's ring and not the last one's. Idempotent: it reads the
+/// parts again only when what is worn changed. Under the original sky it
+/// clears what a 3D sky left, and builds nothing.
+pub fn publish_ring_profile() {
+    let mut at = PROFILE_FOR.lock().unwrap_or_else(|e| e.into_inner());
+    if !crate::day_cycle::sky_3d() {
+        if at.take().is_some() {
+            set_ring_profile(None);
+        }
+        return;
+    }
+    let worn = crate::sky_paint::worn();
+    if *at == Some(worn.key) {
+        return;
+    }
+    *at = Some(worn.key);
+    let ring = worn.parts.iter().flatten().find(|p| p.frame.ring);
+    set_ring_profile(ring.map(|p| profile_of(p.band.as_ref().map(|band| band.table.as_slice()))));
+}
+
+/// The profile a ring part's width table makes (its ratio column), or, for
+/// a part with no band, zeros: it is worn as its triangles alone and casts
+/// no cylinder's shadow.
+pub fn profile_of(table: Option<&[[f32; 2]]>) -> Vec<f32> {
+    match table {
+        Some(table) => table.iter().map(|t| t[0]).collect(),
+        None => vec![0.0; crate::sky_ring::BINS],
+    }
+}
+
+/// Takes the published profile back (a device or a map retired its paint):
+/// the next [`publish_ring_profile`] reads the parts again.
+pub fn forget_ring_profile() {
+    *PROFILE_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    set_ring_profile(None);
 }
 
 /// The profile's half-width ratio at `phi` (radians, `0..2 pi`), between
@@ -1912,6 +1960,34 @@ mod tests {
         assert_eq!(painted[sphere + 7], [0.0; 4]);
         assert_eq!(rows[sphere + 5][..3], [0.0, 0.6, 0.8], "the sun it was painted under");
         assert_eq!(rows[HEADER_ROWS + 2 * BODY_ROWS], [0.0; 4]);
+    }
+
+    /// The profile is the table's ratio column, and a band-less part's is
+    /// zeros all round.
+    #[test]
+    fn a_rings_profile_is_its_tables_ratios_or_zeros() {
+        let table = [[1.0, 0.5], [1.5, 0.0], [0.25, 1.0]];
+        assert_eq!(profile_of(Some(&table)), [1.0, 1.5, 0.25]);
+        let none = profile_of(None);
+        assert_eq!(none.len(), crate::sky_ring::BINS);
+        assert!(none.iter().all(|&r| r == 0.0));
+    }
+
+    /// A ring whose width was edited tells the shader how far to carry the
+    /// painted triangles' across axis (row 4's y), 1 as measured.
+    #[test]
+    fn an_edited_ring_width_is_carried_to_the_painted_triangles() {
+        use crate::sky_paint::{Look, Wear};
+        let part = ring();
+        let worn = Some(Wear { part, look: Look::default(), first: 0, count: 8, margin: 1.5, band: None, phase: false });
+        let as_measured = rows(&[part], 1.0, [1.0; 3], [0.0, 0.6, 0.8], &[worn], true, false);
+        assert_eq!(as_measured[HEADER_ROWS + 4][1], 1.0);
+        let wider = Placed { half_width: part.half_width * 2.0, ..part };
+        let edited = rows(&[wider], 1.0, [1.0; 3], [0.0, 0.6, 0.8], &[worn], true, false);
+        assert!((edited[HEADER_ROWS + 4][1] - 0.5).abs() < 1e-6, "{}", edited[HEADER_ROWS + 4][1]);
+        let narrower = Placed { half_width: part.half_width * 0.5, ..part };
+        let narrow = rows(&[narrower], 1.0, [1.0; 3], [0.0, 0.6, 0.8], &[worn], true, false);
+        assert!((narrow[HEADER_ROWS + 4][1] - 2.0).abs() < 1e-6);
     }
 
     /// With no clock (nothing set, or the sun placed by hand: the unset

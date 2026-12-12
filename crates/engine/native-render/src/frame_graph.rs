@@ -25,7 +25,7 @@ mod ribbons;
 mod shadows;
 mod stereo_run;
 pub mod targets;
-mod sky_stage;
+pub mod sky_stage;
 
 use std::collections::HashMap;
 

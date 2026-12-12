@@ -79,6 +79,28 @@ pub fn coords(b: &Placed, x: [f32; 3]) -> (f32, f32) {
     (phi, dot(q, b.axis))
 }
 
+/// The ratio the painted triangles' across axis is carried by when the
+/// ring's width is not the one the part was measured at: the part's
+/// half-width over the body's now (`rows`' row 4, y). The painted triangles
+/// are laid out at the measured width and the band's edges are
+/// `half_width * ratio`, so a point `z` across the live band is `z * k`
+/// across the painted one: an edited width moves the art's edges with the
+/// band's, and widening never reveals fill nor narrowing crops art. 1 for
+/// either width unusable.
+pub fn painted_across(part_half_width: f32, half_width: f32) -> f32 {
+    if part_half_width > 1e-9 && half_width > 1e-9 { part_half_width / half_width } else { 1.0 }
+}
+
+/// Point `x` (from the eye) of ring `b` carried to where the painted
+/// triangles hold the same art: its distance across the band's middle
+/// scaled by `k` ([`painted_across`]), the angle about the axis kept.
+/// The shader's `ring_across`, which takes the result's direction.
+pub fn across_scaled(b: &Placed, x: [f32; 3], k: f32) -> [f32; 3] {
+    let z = dot([x[0] - b.centre[0], x[1] - b.centre[1], x[2] - b.centre[2]], b.axis);
+    let shift = z * (1.0 - k);
+    [0, 1, 2].map(|c| x[c] - b.axis[c] * shift)
+}
+
 /// The angle off the ring's plane, either side of the band's middle, that
 /// a band of width `w` over the radius (`2 W / R`) shows at in-plane
 /// elevation `e`: `atan(w / 4 sin e)`.
@@ -518,6 +540,30 @@ mod tests {
     /// across: a point goes to its coordinates and back, the eye is
     /// `phi = 0`, overhead `phi = pi`, and a ray at in-plane elevation `e`
     /// meets it at `phi = 2 e`.
+    /// An edited width carries the painted triangles with the band: a point
+    /// at the live band's edge lands on the painted art's edge, the angle
+    /// about the axis and the middle are kept, and an unedited width is the
+    /// identity.
+    #[test]
+    fn the_painted_art_is_carried_across_with_an_edited_width() {
+        let b = ring();
+        // The part was measured at 0.16; the body is widened to 0.32.
+        let k = painted_across(0.16, 0.32);
+        assert_eq!(k, 0.5);
+        let edge = point(&b, 1.0, 0.32);
+        let painted = across_scaled(&b, edge, k);
+        let (phi, z) = coords(&b, painted);
+        assert!(near(z, 0.16, 1e-5), "the live edge is the painted edge: {z}");
+        assert!(near(phi, 1.0, 1e-5), "the angle about the axis is kept: {phi}");
+        let middle = point(&b, 2.0, 0.0);
+        let kept = across_scaled(&b, middle, k);
+        assert!((0..3).all(|c| near(kept[c], middle[c], 1e-6)), "the band's middle stays");
+        assert_eq!(painted_across(0.16, 0.16), 1.0);
+        assert_eq!(across_scaled(&b, edge, 1.0), edge, "unedited: the identity");
+        assert_eq!(painted_across(0.0, 0.3), 1.0, "no measured width: left alone");
+        assert_eq!(painted_across(0.3, 0.0), 1.0);
+    }
+
     /// The ring's edge coverage applies once: opaque art at half coverage is
     /// half, and the fill shows through a thin art by the same law.
     #[test]
