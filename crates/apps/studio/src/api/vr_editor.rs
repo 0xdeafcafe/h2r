@@ -8,6 +8,7 @@
 //! `{requested: true}`, as `vr.bench.*` does; read `vr.editor.status` for the
 //! result. The key map is a file, so its `bind`, `reset`, `save` and
 //! `cancel` need no game; every other control does and is `REFUSED` with none.
+//! `perf` reads saved Performance records and needs no game or window.
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -19,6 +20,7 @@ use crate::App;
 use crate::play::pair::Request;
 use crate::play::vr_bench::{BenchOp, OrbitPatch};
 use crate::play::vr_editor::{EditorOp, KeysOp, RecordOp};
+use crate::play::vr_perf;
 
 /// The VR editor provider.
 #[derive(Default)]
@@ -91,6 +93,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"requested":"boolean"}"#,
         "{}",
     ),
+    def(
+        m::VR_EDITOR_PERF,
+        "Read saved VR Performance records (`<data root>/studio/vr-perf/*.jsonl`, written by the Performance view's Record); needs no game. With no `file`, list them, newest first. With `file` (a name from the list, not a path), analyze the whole record: `view` is shaped as `game.vr {op: perf}` answers it (`latest`, `latency` and `bottleneck` are the record's last sample) and `summary` is the Copy button's text",
+        r#"{"file?":"string"}"#,
+        r#"{"dir?":"string","recordings?":"[{file,bytes}]","truncated?":"boolean","file?":"string","partial_last_line?":"boolean","view?":"object","summary?":"string"}"#,
+        "{}",
+    ),
 ];
 
 impl Provider for VrEditor {
@@ -129,9 +138,36 @@ fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
         .transpose()
 }
 
+/// The saved Performance records, or one of them analyzed.
+fn perf(app: &App, p: &P) -> Reply {
+    let root = app.data_root();
+    let failed = |why: String| err(code::FAILED, why);
+    let Some(file) = p.opt_str("file")? else {
+        let (found, truncated) = vr_perf::recordings(&root).map_err(failed)?;
+        return Ok(json!({
+            "dir": vr_perf::recordings_dir(&root).display().to_string(),
+            "recordings": found.into_iter().map(|(file, bytes)| json!({"file": file, "bytes": bytes})).collect::<Vec<_>>(),
+            "truncated": truncated,
+        }));
+    };
+    if !vr_perf::is_record_name(file) {
+        return Err(err(code::INVALID_PARAMS, "file is a record's name from the list (*.jsonl), not a path"));
+    }
+    let loaded = vr_perf::load(&root, file).map_err(failed)?;
+    Ok(json!({
+        "file": file,
+        "partial_last_line": loaded.partial,
+        "view": loaded.perf.view(),
+        "summary": loaded.perf.summary(),
+    }))
+}
+
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     if method == m::VR_EDITOR_STATUS {
         return status(app);
+    }
+    if method == m::VR_EDITOR_PERF {
+        return perf(app, p);
     }
     // The key map is a file; the rest act on the game.
     let needs_game = |app: &App| -> Result<(), RpcError> {

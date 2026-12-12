@@ -51,6 +51,19 @@ Listening reads the game's pad (`vr.hands`) every 80 ms and takes the first inpu
 
 The game keeps the headset's last samples in a ring while a headset posts. **Save the last minutes** writes it to a file (`vr.record.save`), lists the recordings and picks the new one. In **● Rec**, **Replay** feeds a file through the game's pose path at the chosen speed; the headset, body and hold views follow it, and **Stop** reads the hand ray's aim error ([agent-api-input.md](../../extensions/agent/agent-api-input.md#recording-and-replay-the-owners-headset-motion-through-the-real-game-code)).
 
+## Saved Performance records
+
+The Performance view's **Record** writes one `{"t_ms", "status"}` line a sample to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` (`src/play/vr_perf.rs`). `vr.editor.perf` reads them back with no game and no window:
+
+| Call | Answer |
+|---|---|
+| `vr.editor.perf {}` | `{dir, recordings: [{file, bytes}], truncated}`, newest first, 500 at most |
+| `vr.editor.perf {file}` | `{file, partial_last_line, view, summary}` |
+
+`view` has the shape of `game.vr {op: "perf"}` and covers the whole record: `window_s` is the record's length, and `latest`, `latency` and `bottleneck` are its last sample. `summary` is the Copy button's text.
+
+`file` is a bare name from the list (ASCII letters, digits, `-`, `_`, `.`, ending `.jsonl`, not starting with `.`); a path is `INVALID_PARAMS`. A link or folder, a file over 64 MiB or 14,400 samples, a line that is not a sample, or a `t_ms` that goes backwards is `FAILED` with the line named. A cut-off last line with no newline is left out and sets `partial_last_line`.
+
 ## For agents
 
 `vr.editor.*` drives each section and `vr.editor.status` reads the whole page ([agent-api-pairing.md](agent-api/agent-api-pairing.md)). The controls answer `{requested: true}` and the window acts; the key map's `bind`, `reset`, `cancel` and `save` need no game.

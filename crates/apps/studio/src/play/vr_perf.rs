@@ -9,13 +9,15 @@
 //!   `{"t_ms", "status"}` (the whole `vr.stream.status` reply), to
 //!   `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl`.
 //! * `game.vr {op: "perf"}` answers [`Perf::view`].
+//! * `vr.editor.perf` reads a saved record back with no game ([`recordings`],
+//!   [`load`]): a [`Perf`] that keeps the whole record, not the last 60 s.
 //! * Three frame rates are three figures: the game's stereo draw, the
 //!   stream's units on the socket and the headset's receipts.
 //! * The eye wire's `one_way` starts at the frame's send on the Mac, so it
 //!   overlaps the `send` stage and is never added to the stages.
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -30,6 +32,12 @@ pub const OPEN_POLL: Duration = Duration::from_millis(500);
 const TOUCH_FOR: Duration = Duration::from_millis(1500);
 /// An agent's read keeps the window filling this long.
 const WATCH_FOR: Duration = Duration::from_secs(30);
+/// The largest record [`load`] reads.
+pub const MAX_RECORD_BYTES: u64 = 64 << 20;
+/// The most samples [`load`] takes: two hours at the open view's rate.
+pub const MAX_RECORD_SAMPLES: usize = 14_400;
+/// The most records [`recordings`] lists.
+pub const MAX_LISTED: usize = 500;
 
 /// One charted figure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,6 +353,8 @@ pub struct Perf {
     watched_until: Option<Instant>,
     epoch: Option<Instant>,
     recording: Option<Recording>,
+    /// A record read back ([`load`]): every sample is kept.
+    whole: bool,
     /// What the Record and Copy buttons last did.
     pub line: String,
     pub error: bool,
@@ -400,7 +410,7 @@ impl Perf {
     }
 
     pub(super) fn push_at(&mut self, t_ms: u64, status: &VrStreamStatus) {
-        while self.entries.front().is_some_and(|e| t_ms.saturating_sub(e.t_ms) > WINDOW_MS) {
+        while !self.whole && self.entries.front().is_some_and(|e| t_ms.saturating_sub(e.t_ms) > WINDOW_MS) {
             self.entries.pop_front();
         }
         if let Some(rec) = &mut self.recording {
@@ -410,6 +420,14 @@ impl Perf {
             }
         }
         self.entries.push_back(Entry { t_ms, status: status.clone() });
+    }
+
+    /// From the oldest kept sample to the newest.
+    fn span_ms(&self) -> u64 {
+        match (self.entries.front(), self.entries.back()) {
+            (Some(first), Some(last)) => last.t_ms.saturating_sub(first.t_ms),
+            _ => 0,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -466,7 +484,7 @@ impl Perf {
 
     /// Starts a record under `data_root`; the newest samples follow it.
     pub fn start_recording(&mut self, data_root: &Path, unix_s: u64) -> Result<PathBuf, String> {
-        let dir = data_root.join("studio").join("vr-perf");
+        let dir = recordings_dir(data_root);
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
         let path = dir.join(format!("vr-perf-{unix_s}.jsonl"));
         let file = File::create(&path).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -490,10 +508,14 @@ impl Perf {
     /// The summary the Copy button puts on the clipboard.
     pub fn summary(&self) -> String {
         let Some(latest) = self.latest() else {
+            if self.whole {
+                return "VR performance: the record has no samples".into();
+            }
             return "VR performance: no samples (turn VR on and open the Performance view)".into();
         };
-        let span = self.entries.back().map_or(0, |b| b.t_ms - self.entries.front().map_or(b.t_ms, |f| f.t_ms)) as f32 / 1000.0;
-        let mut out = format!("VR performance, last {span:.0} s ({} samples)\n", self.len());
+        let span = self.span_ms() as f32 / 1000.0;
+        let which = if self.whole { "recorded" } else { "last" };
+        let mut out = format!("VR performance, {which} {span:.0} s ({} samples)\n", self.len());
         for m in Metric::SUMMED {
             match stats(&self.series(m)) {
                 Some(s) => out.push_str(&format!(
@@ -589,7 +611,7 @@ impl Perf {
             })
             .collect();
         json!({
-            "window_s": WINDOW_MS / 1000,
+            "window_s": if self.whole { self.span_ms().div_ceil(1000) } else { WINDOW_MS / 1000 },
             "samples": self.len(),
             "t_ms": self.entries.iter().map(|e| e.t_ms).collect::<Vec<_>>(),
             "series": series,
@@ -604,6 +626,95 @@ impl Perf {
             "recording": self.recording().map(|p| p.display().to_string()),
         })
     }
+}
+
+/// Where the records are kept.
+pub fn recordings_dir(data_root: &Path) -> PathBuf {
+    data_root.join("studio").join("vr-perf")
+}
+
+/// A bare `.jsonl` file name: no folder, no `..`, nothing hidden.
+pub fn is_record_name(name: &str) -> bool {
+    name.len() <= 128
+        && name.ends_with(".jsonl")
+        && !name.starts_with('.')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// The saved records, by name from last to first (the newest first, for the
+/// names Studio gives), with their sizes; `true` when there are more than
+/// [`MAX_LISTED`]. Links and folders are not records.
+pub fn recordings(data_root: &Path) -> Result<(Vec<(String, u64)>, bool), String> {
+    let dir = recordings_dir(data_root);
+    let cannot = |e: std::io::Error| format!("cannot list {}: {e}", dir.display());
+    let read = match std::fs::read_dir(&dir) {
+        Ok(read) => read,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), false)),
+        Err(e) => return Err(cannot(e)),
+    };
+    let mut found = Vec::new();
+    for entry in read {
+        let entry = entry.map_err(cannot)?;
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        // `DirEntry::metadata` does not follow a link.
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_file() && is_record_name(&name) {
+            found.push((name, meta.len()));
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    let more = found.len() > MAX_LISTED;
+    found.truncate(MAX_LISTED);
+    Ok((found, more))
+}
+
+/// A record read back.
+pub struct Loaded {
+    pub perf: Perf,
+    /// The last line was cut off (a record still being written) and left out.
+    pub partial: bool,
+}
+
+/// Reads the record `name` (an [`is_record_name`]) from the records' folder.
+pub fn load(data_root: &Path, name: &str) -> Result<Loaded, String> {
+    if !is_record_name(name) {
+        return Err(format!("{name} is not a record's file name"));
+    }
+    let path = recordings_dir(data_root).join(name);
+    let cannot = |e: std::io::Error| format!("cannot read {name}: {e}");
+    if !std::fs::symlink_metadata(&path).map_err(cannot)?.is_file() {
+        return Err(format!("{name} is not a file"));
+    }
+    let mut bytes = Vec::new();
+    File::open(&path).map_err(cannot)?.take(MAX_RECORD_BYTES + 1).read_to_end(&mut bytes).map_err(cannot)?;
+    if bytes.len() as u64 > MAX_RECORD_BYTES {
+        return Err(format!("{name} is over {} MiB", MAX_RECORD_BYTES >> 20));
+    }
+    let mut perf = Perf { whole: true, ..Default::default() };
+    let mut partial = false;
+    let mut last_t = 0;
+    for (i, line) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
+        let bad = |why: String| format!("{name} line {}: {why}", i + 1);
+        if i >= MAX_RECORD_SAMPLES {
+            return Err(format!("{name} has over {MAX_RECORD_SAMPLES} samples"));
+        }
+        let mut value: Value = match serde_json::from_slice(line) {
+            Ok(value) => value,
+            Err(_) if !line.ends_with(b"\n") => {
+                partial = true;
+                break;
+            }
+            Err(e) => return Err(bad(e.to_string())),
+        };
+        let t_ms = value["t_ms"].as_u64().ok_or_else(|| bad("no t_ms".into()))?;
+        if t_ms < last_t {
+            return Err(bad("t_ms goes backwards".into()));
+        }
+        last_t = t_ms;
+        let status: VrStreamStatus = serde_json::from_value(value["status"].take()).map_err(|e| bad(format!("status: {e}")))?;
+        perf.push_at(t_ms, &status);
+    }
+    Ok(Loaded { perf, partial })
 }
 
 #[cfg(test)]
