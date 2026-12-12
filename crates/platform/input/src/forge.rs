@@ -17,6 +17,12 @@ pub enum Key {
     Fine,
     /// The object menu, or Properties of the thing aimed at or held.
     Objects,
+    Select,
+    Duplicate,
+    /// Area drafts have a separate shape switch.
+    AreaShape,
+    /// Confirm, or close a path instead of starting a drag.
+    Enter,
     Delete,
     Back,
     Accept,

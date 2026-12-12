@@ -73,6 +73,7 @@ struct Bridge {
     /// The table's keys held down (movement and the held controls).
     keys: Vec<Key>,
     mouse: [f32; 2],
+    wheel: f32,
     right_mouse: bool,
     /// Fine movement is on ([`Gesture::Fine`]).
     fine: bool,
@@ -134,6 +135,7 @@ impl Bridge {
         if !was.active || was.monitor != state.monitor || was.screen != state.screen {
             self.keys.clear();
             self.mouse = [0.; 2];
+            self.wheel = 0.;
             self.right_mouse = false;
             self.sampled = None;
         }
@@ -168,6 +170,19 @@ impl Bridge {
         // A screen up takes the keys as the game maps them.
         if !s.active || s.screen {
             return false;
+        }
+        if s.monitor && s.area.is_some() {
+            let area_action = match key {
+                Key::AreaShape => Some(Action::AreaShape),
+                Key::Enter if s.area == Some(AreaMode::Path) => Some(Action::AreaClose),
+                _ => None,
+            };
+            if let Some(action) = area_action {
+                if down && !repeat {
+                    self.push(Event::Action(action));
+                }
+                return true;
+            }
         }
         let Some(row) = bindings::of_key(key) else {
             return false;
@@ -222,7 +237,7 @@ fn pad_down(pad: &HostPadState, p: Pad) -> bool {
         Pad::Down(b) => pad.buttons.contains(b),
         Pad::Trigger(Side::Left) => pad.left_trigger >= bindings::TRIGGER,
         Pad::Trigger(Side::Right) => pad.right_trigger >= bindings::TRIGGER,
-        Pad::Tap(_) | Pad::Hold(_) | Pad::Stick(_) => false,
+        Pad::Tap(_) | Pad::Hold(_) | Pad::Stick(_) | Pad::Chord(_, _) => false,
     }
 }
 
@@ -233,6 +248,7 @@ pub fn release_keys() {
     let mut b = lock();
     b.keys.clear();
     b.mouse = [0.; 2];
+    b.wheel = 0.;
     b.right_mouse = false;
 }
 pub fn mouse_look(dx: f32, dy: f32) -> bool {
@@ -246,6 +262,10 @@ pub fn mouse_look(dx: f32, dy: f32) -> bool {
     }
     true
 }
+pub fn mouse_wheel(notches: f32) {
+    lock().scroll(notches);
+}
+
 pub fn mouse_button(left: bool, down: bool) -> bool {
     let mut b = lock();
     if !b.state.active || !b.state.monitor || b.state.screen {
@@ -270,6 +290,12 @@ pub fn enqueue(input: Input) -> Result<(), String> {
 }
 
 impl Bridge {
+    fn scroll(&mut self, notches: f32) {
+        if self.state.active && self.state.monitor && !self.state.screen && notches.is_finite() {
+            self.wheel += notches;
+        }
+    }
+
     fn enqueue(&mut self, input: Input) -> Result<(), String> {
         let s = self.state;
         if !s.active || (!s.monitor && input.action != Some(Action::Toggle)) {
@@ -310,8 +336,11 @@ impl Bridge {
         let mouse = std::mem::take(&mut self.mouse);
         let pad = self.pad;
         let axis = |v: f32| {
-            if v.is_finite() && v.abs() > 0.12 {
-                v.clamp(-1., 1.)
+            // Remap the usable range continuously so the first movement
+            // outside the dead zone is a nudge, even at full flight speed.
+            const DEAD: f32 = 0.12;
+            if v.is_finite() && v.abs() > DEAD {
+                v.signum() * (v.abs().min(1.) - DEAD) / (1. - DEAD)
             } else {
                 0.
             }
@@ -319,27 +348,22 @@ impl Bridge {
         let key = |k: Key| u8::from(self.keys.contains(&k)) as f32;
         let held = |h: Held| u8::from(self.held(h)) as f32;
         let scale = if self.fine { bindings::FINE } else { 1. };
-        let thrust = if self.held(Held::Thrust) {
-            bindings::THRUST
-        } else {
-            1.
-        };
         let rotating = self.held(Held::Manipulate);
         let stick = [
             (axis(pad.left_stick.0) + key(Key::StrafeRight) - key(Key::StrafeLeft)).clamp(-1., 1.),
             (axis(pad.left_stick.1) + key(Key::Forward) - key(Key::Backward)).clamp(-1., 1.),
         ];
-        // Manipulating, the left stick pushes, pulls and rolls: no thrust.
-        let fly = if rotating { scale } else { scale * thrust };
         let movement = [
-            stick[0] * fly,
-            stick[1] * fly,
-            (held(Held::Rise) - held(Held::Fall)) * fly,
+            stick[0] * scale,
+            stick[1] * scale,
+            (held(Held::Rise) - held(Held::Fall)) * scale,
         ];
         Input {
             action,
             click: None,
             movement,
+            thrust: !rotating && self.held(Held::Thrust),
+            push: std::mem::take(&mut self.wheel) * bindings::WHEEL_STEP * scale,
             dialog: self.state.screen,
             seconds,
             rotating,
@@ -362,6 +386,9 @@ struct Button {
     tap: Option<Does>,
     hold: Option<Does>,
 }
+
+/// The table never changes. Avoid rebuilding and allocating on every pad poll.
+static BUTTONS: LazyLock<Vec<Button>> = LazyLock::new(buttons);
 
 /// The table's tapped and held buttons, each once.
 fn buttons() -> Vec<Button> {
@@ -471,7 +498,7 @@ impl Gate {
             if b.state.area.is_some() {
                 self.area_buttons(b, pressed);
             }
-            for (i, button) in buttons().iter().enumerate() {
+            for (i, button) in BUTTONS.iter().enumerate() {
                 if (b.state.area.is_some() && button.button == H::North)
                     || (b.state.area == Some(AreaMode::Path) && button.button == H::South)
                 {
@@ -488,7 +515,17 @@ impl Gate {
                     continue;
                 };
                 if b.state.monitor || bindings::in_body(g) {
-                    b.gesture(g);
+                    // A chord consumes the tap, including when both arrive in
+                    // one report. Keep area buttons dedicated to the draft.
+                    let chord = BINDINGS.iter().find_map(|binding| match binding {
+                        Binding { does: Does::Act(action), pad: Pad::Chord(side, key), .. }
+                            if b.state.monitor
+                                && b.state.area.is_none()
+                                && *key == button.button
+                                && pad_down(&pad, Pad::Trigger(*side)) => Some(*action),
+                        _ => None,
+                    });
+                    b.gesture(chord.unwrap_or(g));
                 }
             }
         }
@@ -724,10 +761,10 @@ mod tests {
         step(&mut gate, &mut bridge, pad, at(120));
         let input = bridge.sample(at(150));
         assert!(!input.rotating);
-        assert!(
-            (input.movement[1] - bindings::THRUST).abs() < 1e-6,
-            "LT thrusts"
-        );
+        assert!(input.thrust, "LT thrusts");
+        let mut camera = Camera { position: [0.; 3], yaw: 0., pitch: 0. };
+        input.fly(&mut camera, input.movement);
+        assert!((camera.position[0] - 0.54).abs() < 1e-5, "triple speed after normalization");
         pad.left_trigger = 0.;
         pad.left_stick = (0., 0.);
 

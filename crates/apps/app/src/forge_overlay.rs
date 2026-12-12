@@ -10,6 +10,7 @@ pub trait Controller: Send + Sync {
     fn key(&self, key: Key, down: bool, repeat: bool) -> bool;
     fn release_keys(&self);
     fn mouse_look(&self, dx: f32, dy: f32) -> bool;
+    fn mouse_wheel(&self, notches: f32);
     fn mouse_button(&self, left: bool, down: bool) -> bool;
 }
 
@@ -47,9 +48,15 @@ pub(crate) fn key(code: winit::keyboard::KeyCode, command: bool, shift: bool) ->
         K::KeyG => Key::Settings,
         K::KeyH => Key::Overlays,
         K::KeyM => Key::Menu,
-        K::Delete => Key::Delete,
+        K::KeyC => Key::Duplicate,
+        K::KeyV => Key::Select,
+        K::KeyY => Key::AreaShape,
+        K::KeyZ if shift => Key::Redo,
+        K::KeyZ => Key::Undo,
+        K::Delete | K::Backspace => Key::Delete,
         K::Escape => Key::Back,
-        K::Enter | K::NumpadEnter | K::Space => Key::Accept,
+        K::Enter | K::NumpadEnter => Key::Enter,
+        K::Space => Key::Accept,
         _ => return None,
     })
 }

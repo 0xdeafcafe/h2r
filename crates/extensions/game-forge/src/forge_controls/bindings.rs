@@ -32,7 +32,7 @@ pub enum Gesture {
 pub enum Held {
     Rise,
     Fall,
-    /// Flying is faster ([`THRUST`]).
+    /// Flying is faster ([`forge::tool::Input::fly`]).
     Thrust,
     /// The sticks move the held object: the left pushes it away, pulls it
     /// in and rolls it; the right turns it.
@@ -69,6 +69,8 @@ pub enum Pad {
     /// A press of the button. When a matching [`Pad::Hold`] applies,
     /// a release before [`HOLD`].
     Tap(HostButton),
+    /// Tap a button with a trigger held.
+    Chord(Side, HostButton),
     /// The button held for [`HOLD`]; fires once.
     Hold(HostButton),
     /// While the button is down.
@@ -81,7 +83,7 @@ pub enum Pad {
 impl Pad {
     pub const fn button(self) -> Option<HostButton> {
         match self {
-            Pad::Tap(b) | Pad::Hold(b) | Pad::Down(b) => Some(b),
+            Pad::Tap(b) | Pad::Hold(b) | Pad::Down(b) | Pad::Chord(_, b) => Some(b),
             Pad::Trigger(_) | Pad::Stick(_) => None,
         }
     }
@@ -103,8 +105,8 @@ pub struct Binding {
 pub const HOLD: Duration = Duration::from_millis(450);
 /// How far a trigger is pulled before it counts as held.
 pub const TRIGGER: f32 = 0.5;
-/// What thrust multiplies flying by.
-pub const THRUST: f32 = 3.0;
+/// One full mouse-wheel notch changes the carry distance by half a world unit.
+pub const WHEEL_STEP: f32 = 0.5;
 /// What fine movement scales flying, pushing and turning by.
 pub const FINE: f32 = 0.2;
 
@@ -193,22 +195,22 @@ pub const BINDINGS: &[Binding] = &[
         act(Action::Accept),
         "Grab/drop/place",
         Pad::Tap(B::South),
-        &[Key::Accept],
-        "the left mouse button",
+        &[Key::Accept, Key::Enter],
+        "Left click",
     ),
     row(
         act(Action::Select),
         "Select",
         Pad::Hold(B::South),
-        &[],
-        "select in Properties",
+        &[Key::Select],
+        "V",
     ),
     row(
         Does::Hold(Held::Manipulate),
-        "Move a held object",
+        "Turn / push / roll",
         Pad::Trigger(Side::Right),
         &[],
-        "hold the right mouse button",
+        "RMB + mouse / WS / AD",
     ),
     row(
         Does::Act(Gesture::ObjectsOrProperties),
@@ -216,6 +218,13 @@ pub const BINDINGS: &[Binding] = &[
         Pad::Tap(B::West),
         &[Key::Objects],
         "F",
+    ),
+    row(
+        act(Action::Duplicate),
+        "Duplicate",
+        Pad::Chord(Side::Right, B::West),
+        &[Key::Duplicate],
+        "C",
     ),
     row(
         act(Action::Delete),
@@ -257,14 +266,14 @@ pub const BINDINGS: &[Binding] = &[
         "Undo",
         Pad::Tap(B::DpadLeft),
         &[Key::Undo],
-        "Cmd+Z",
+        "Z or Cmd+Z",
     ),
     row(
         act(Action::Redo),
         "Redo",
         Pad::Hold(B::DpadLeft),
         &[Key::Redo],
-        "Shift+Cmd+Z",
+        "Shift+Z or Shift+Cmd+Z",
     ),
     row(
         act(Action::Menu),
@@ -306,6 +315,10 @@ pub const fn button_name(b: HostButton) -> &'static str {
 pub fn pad_name(p: Pad) -> String {
     match p {
         Pad::Tap(b) | Pad::Down(b) => button_name(b).into(),
+        Pad::Chord(side, b) => {
+            let trigger = if side == Side::Left { "LT" } else { "RT" };
+            format!("{trigger} + {}", button_name(b))
+        }
         Pad::Hold(b) => format!("Hold {}", button_name(b)),
         Pad::Trigger(Side::Left) => "Hold LT".into(),
         Pad::Trigger(Side::Right) => "Hold RT".into(),
@@ -329,6 +342,7 @@ pub fn controls() -> Vec<(String, String, String)> {
 pub const PAIRS: &[(Does, Does)] = &[
     (Does::Hold(Held::Rise), Does::Hold(Held::Fall)),
     (act(Action::Accept), act(Action::Select)),
+    (act(Action::Duplicate), act(Action::Delete)),
     (act(Action::Tools), act(Action::Settings)),
     (act(Action::Menu), Does::Game),
 ];
@@ -407,6 +421,7 @@ mod tests {
         Action::Toggle,
         Action::Accept,
         Action::Select,
+        Action::Duplicate,
         Action::Back,
         Action::Delete,
         Action::Undo,
@@ -512,6 +527,9 @@ mod tests {
             Key::Thrust,
             Key::Fine,
             Key::Objects,
+            Key::Select,
+            Key::Duplicate,
+            Key::Enter,
             Key::Delete,
             Key::Back,
             Key::Accept,
@@ -558,8 +576,8 @@ mod tests {
             "Click the right stick".into(),
             "H".into()
         )));
-        assert!(page.contains(&("Undo".into(), "D-pad Left".into(), "Cmd+Z".into())));
-        assert!(page.contains(&("Redo".into(), "Hold D-pad Left".into(), "Shift+Cmd+Z".into())));
+        assert!(page.contains(&("Undo".into(), "D-pad Left".into(), "Z or Cmd+Z".into())));
+        assert!(page.contains(&("Redo".into(), "Hold D-pad Left".into(), "Shift+Z or Shift+Cmd+Z".into())));
     }
 
     #[test]

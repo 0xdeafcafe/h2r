@@ -75,16 +75,21 @@ Black and White buttons.
 | Up, down | RB, LB | E, Q |
 | Thrust | LT (hold) | Shift (hold) |
 | Fine movement, on or off | Click the left stick | Left Ctrl |
-| Pick up, drop, confirm | A | Left click |
-| Select or deselect a free object | Hold A for 450 ms in the Objects tool with nothing held | Select or Deselect in Properties |
-| Manipulate a held object | hold RT: the left stick pushes it away, pulls it in and rolls it; the right stick turns it | hold the right mouse button; the wheel pushes and pulls |
+| Pick up, drop, confirm | A | Left click, Space or Enter |
+| Select or deselect a free object | Hold A for 450 ms in the Objects tool with nothing held | V |
+| Turn a held object | Hold RT and use the right stick | Hold the right mouse button and move the mouse |
+| Push away or pull in | Hold RT and move the left stick forward or back | Scroll the wheel, or hold the right mouse button and press W or S |
+| Roll | Hold RT and move the left stick sideways | Hold the right mouse button and press A or D |
+| Duplicate the aimed or held object | Hold RT and tap X | C |
 | Object menu with nothing aimed at; Properties of the thing aimed at or held | X | F |
-| Delete | hold Y | Delete |
-| Cancel a hold or a started link; back | B | Escape |
+| Delete | Hold Y | Delete or Backspace |
+| Cycle area shape in Edit area | Y | Y |
+| Close and save a path | Start | Enter |
+| Cancel a hold, link or draft, or clear selection | B | Escape |
 | Tools | D-pad Right | T |
 | Tool settings | D-pad Down | G |
 | Overlays | Click the right stick | H |
-| Undo; redo | D-pad Left; hold for redo | Cmd+Z; Shift+Cmd+Z |
+| Undo, redo | D-pad Left, hold for redo | Z, Shift+Z (also Cmd+Z, Shift+Cmd+Z) |
 | Forge menu, in the monitor | Back | M |
 | Game menu | Start | Escape with nothing held |
 
@@ -112,9 +117,12 @@ Black and White buttons.
   Up navigates GAME MENU. After closing it, release and press Up to
   swap bodies. A press that starts in the menu stays with the menu.
 - Thrust triples flying while held; manipulating, it does not apply.
-- On the Controls page, up and down, and Tool settings and Overlays, share
-  a row each (`bindings::PAIRS`), so the page fits the in-game list's
-  sixteen lines.
+- Delete during a new placement cancels its preview and leaves the object
+  behind it untouched.
+- In a path draft, hold the left mouse button or Space to drag a vertex.
+  Enter closes the path.
+- The Controls page pairs related actions (`bindings::PAIRS`) to fit
+  the in-game list's sixteen lines.
 - `forge.input` takes each action by the name `Action::named` gives it
   ([agent-api.md](../agent/agent-api.md), "Local Forge session").
 
@@ -213,7 +221,9 @@ persist and each has a picker.
   the hold distance (`Tool`, `distance`, at `tool::PUSH_RATE`), from
   where the object shows: never past a nearer wall, nor nearer than its
   reach plus `tool::NEAR_GAP` (`Extent::near`). Its sideways axis rolls;
-  the right stick yaws and pitches.
+  the right stick yaws and pitches. A mouse wheel notch moves the object
+  half a world unit, or a tenth in fine mode. Scrolling also works while
+  flying and looking around.
 - **Coordinates** is a screen opened from Properties: X, Y, Z, Yaw,
   Pitch and Roll, each with its value. A on a row opens the game's
   keyboard for a number. Left and right nudge the row by the snap in
@@ -224,7 +234,10 @@ persist and each has a picker.
   the validator's own rule, with its sentence as the HUD notice.
 - **Reset orientation** (Properties) sets pitch and roll to zero and
   rounds yaw to the rotation snap.
-- **Duplicate** (Properties) makes a copy of the thing and holds it; a spawner, starting point, goal or teleporter has the row in a kit session only.
+- **Duplicate** in Properties, RT + X and C make the same copy. The copy
+  keeps the source orientation, including any turn in the held preview,
+  and starts at its own carry distance. The original stays where it was
+  placed. A spawner, starting point, goal or teleporter requires a kit session.
 - **The gizmo** draws the three axes of the basis in force at the held
   or aimed object ([forge-firefight-ui.md](forge-firefight-ui.md),
   "Markers in the world").
