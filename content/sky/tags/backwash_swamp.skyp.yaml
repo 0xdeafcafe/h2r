@@ -1,0 +1,13 @@
+# Backwash swamp fog (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Backwash's sky is a dome (`sky_dome`) with no ring, planet or
+# moon, under heavy swamp fog; the preset holds only the air. A body must
+# never be borrowed from the Delta Halo skies. UNVERIFIED: the map is not on
+# the disc; the sky tag is the coverage review's `multi\backwash\swamp`.
+format: 1
+label: Backwash swamp fog
+about: A bare dome under heavy swamp fog, with no sky bodies.
+seed: 'scenarios\skies\multi\backwash\swamp'
+atmosphere:
+  eye: ground
+  rayleigh: 1.0
+  mie: 3.0

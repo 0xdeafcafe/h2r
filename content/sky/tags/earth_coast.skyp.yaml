@@ -1,17 +1,21 @@
 # Earth coast (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
-# "Presets"): Zanzibar's sky: a moon and low cloud, no ring and no planet.
-# A `sky-preset` item: the moon is the retail sky's own part, placed where
-# the loaded sky paints it (`place: survey`).
+# "Presets"): Zanzibar's sky: a moon and low cloud, no ring and no planet;
+# Foundation and Waterworks reuse its model. A `sky-preset` item: the moon
+# is the retail sky's own part, placed where the loaded sky paints it
+# (`place: survey`). Names read from the disc's zanzibar.map.
 format: 1
 label: Earth coast
 about: A moon over the coast, under a thin low deck of cloud.
-seed: 'scenarios\skies\multi\zanzibar'
+seed: 'scenarios\skies\multi\zanzibar\zanzibar'
 bodies:
   - kind: moon
     art:
       shader: 'scenarios\skies\multi\zanzibar\shaders\moon'
     phase: painted
 layers:
+  horizon:
+    - shader: 'scenarios\skies\multi\zanzibar\shaders\clouds_low'
+      bitmap: 'scenarios\skies\multi\zanzibar\bitmaps\clouds_low_mask'
   cloud: zanzibar
 atmosphere:
   eye: ground

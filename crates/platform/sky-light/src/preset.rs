@@ -46,6 +46,15 @@ pub struct Art {
     pub shader: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bitmap: Option<String>,
+    /// The art is retail's flat card or matte (a city skyline, the orbit's
+    /// Earth), kept as drawn until 3D art exists for it
+    /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "Presets").
+    #[serde(skip_serializing_if = "is_false")]
+    pub flat: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Whether a body's art is painted with a phase (a moon's lit side).
@@ -109,7 +118,7 @@ impl PresetBody {
     pub fn surveyed(kind: BodyKind, shader: Option<&str>) -> Self {
         Self {
             kind: kind.name().to_owned(),
-            art: Art { shader: shader.map(str::to_owned), bitmap: None },
+            art: Art { shader: shader.map(str::to_owned), ..Art::default() },
             phase: Phase::Painted,
             place: Place::Survey,
             yaw: None,
@@ -265,6 +274,18 @@ impl SkyPreset {
         }
     }
 
+    /// Every art the preset names: the bodies', then the layers'.
+    pub fn arts(&self) -> impl Iterator<Item = &Art> {
+        let l = &self.layers;
+        self.bodies.iter().map(|b| &b.art).chain(l.backdrop.iter()).chain(l.stars.iter()).chain(l.horizon.iter())
+    }
+
+    /// Whether any art is a flat card or matte (`Art::flat`): the preset
+    /// stands for a sky whose 3D art does not exist yet.
+    pub fn is_flat(&self) -> bool {
+        self.arts().any(|a| a.flat)
+    }
+
     /// Whether any body is placed from the loaded sky's parts.
     pub fn needs_survey(&self) -> bool {
         self.bodies.iter().any(|b| b.place == Place::Survey)
@@ -331,7 +352,7 @@ impl SkyPreset {
             .iter()
             .map(|b| PresetBody {
                 kind: b.kind.name().to_owned(),
-                art: Art { shader: b.source.clone(), bitmap: None },
+                art: Art { shader: b.source.clone(), ..Art::default() },
                 phase: Phase::Painted,
                 place: Place::Fixed,
                 yaw: Some(b.yaw),
@@ -427,10 +448,11 @@ mod tests {
             about: Some("a ring".into()),
             seed: Some(r"scenarios\skies\multi\halo\coagulation".into()),
             bodies: vec![PresetBody { place: Place::Fixed, phase: Phase::None, yaw: Some(40.0), size: Some(3.0), colour: Some([0.1, 0.2, 0.3]), ..PresetBody::surveyed(BodyKind::Moon, Some("moon")) }],
-            layers: Layers { backdrop: Some(Art { shader: Some("a".into()), bitmap: Some("b".into()) }), stars: None, horizon: vec![Art::default()], cloud: Some("zanzibar".into()) },
+            layers: Layers { backdrop: Some(Art { shader: Some("a".into()), bitmap: Some("b".into()), flat: true }), stars: None, horizon: vec![Art::default()], cloud: Some("zanzibar".into()) },
             atmosphere: Atmosphere { eye: Eye::Above, mie: Some(0.5), ..Atmosphere::default() },
             ..p
         };
+        assert!(full.is_flat() && !delta().is_flat());
         assert_eq!(SkyPreset::parse(&full.to_yaml()), Ok(full));
     }
 

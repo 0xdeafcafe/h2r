@@ -1,0 +1,20 @@
+# Halo 3 Snowbound (`snowbound`; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): an icefield, an aurora and two planet cards (`planet_huge` and
+# `planet_horizon`). Only the huge planet is a body (a preset holds one of
+# each kind, and the size fallback would relabel the other a moon); the
+# horizon card is a layer. UNVERIFIED: no Halo 3 map is on the disc this lane
+# could read; verify the horizon crop and the roles first.
+format: 1
+label: Halo 3 Snowbound
+about: An icefield and an aurora under a huge planet.
+seed: 'halo3\levels\multi\snowbound\sky\sky_snowbound'
+bodies:
+  - kind: planet
+    art:
+      shader: 'planet_huge'
+layers:
+  horizon:
+    - shader: 'planet_horizon'
+atmosphere:
+  eye: ground
+  albedo: 0.85

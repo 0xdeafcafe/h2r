@@ -1,0 +1,30 @@
+# Earth orbit (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): the space station's sky (`spacestation\space`, names from the
+# disc's 01a_tutorial.map): the Earth and the moon as retail's flat mattes,
+# over a star field, with the eye above the air. A whole 3D Earth does not
+# exist, so the mattes ship marked `flat` (N4a). The Earth is the planet
+# body and the moon matte the moon; both are placed by the survey. The
+# Heretic and Gravemind open on High Charity and cut to this sky: they take
+# the High Charity preset and pick this one for the cut.
+format: 1
+label: Earth orbit
+about: The Earth and the moon as flat mattes over the stars, from above the air.
+seed: 'scenarios\skies\solo\spacestation\space'
+bodies:
+  - kind: planet
+    art:
+      shader: 'scenarios\skies\solo\spacestation\shaders\earth_matte'
+      bitmap: 'scenarios\skies\solo\spacestation\bitmaps\earth_matte'
+      flat: true
+  - kind: moon
+    art:
+      shader: 'scenarios\skies\solo\spacestation\shaders\moon_matte'
+      bitmap: 'scenarios\skies\solo\spacestation\bitmaps\moon'
+      flat: true
+    phase: painted
+layers:
+  stars:
+    shader: 'scenarios\skies\solo\spacestation\shaders\space'
+    bitmap: 'scenarios\skies\solo\spacestation\bitmaps\stars'
+atmosphere:
+  eye: above

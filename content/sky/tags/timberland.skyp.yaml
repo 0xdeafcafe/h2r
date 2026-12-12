@@ -1,0 +1,22 @@
+# Timberland dusk (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): `sky_timberland`: the Alpha Halo bodies in Timberland's own
+# shaders and clouds, at dusk. Shader leaves from the coverage review (the
+# Halo 1 maps cannot be read by `h2 tags`).
+format: 1
+label: Timberland dusk
+about: The ring, Threshold and Basis over Timberland's forest at dusk.
+seed: 'sky\sky_timberland\sky_timberland'
+bodies:
+  - kind: ring
+    art:
+      shader: 'timberland_ring_dusk'
+  - kind: planet
+    art:
+      shader: 'timberland_threshold_dusk'
+  - kind: moon
+    art:
+      shader: 'timberland_basis_dusk'
+    phase: painted
+atmosphere:
+  eye: ground
+world: alpha

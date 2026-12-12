@@ -1,0 +1,27 @@
+# Control room cliffs (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Uprising's sky: the ring over the control room's cliffs with
+# stars, a glow, a cloud cover and a fog band. Names from the disc's
+# 08a_deltacliffs.map. The ring is `dcr_ring`; the sky has no planet or moon.
+format: 1
+label: Control room cliffs
+about: The ring over the control room's cliffs, in cloud cover and a glow.
+seed: 'scenarios\skies\solo\deltacontrolroom\deltacontrolroom'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_ring'
+layers:
+  stars:
+    shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_stars'
+    bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_stars'
+  horizon:
+    - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_fogband'
+      bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_fogband'
+    - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_heavenly_glow'
+      bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_heavenly_glow'
+    - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_cloudcover'
+      bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_cloudcover_mask'
+  cloud: delta
+atmosphere:
+  eye: ground
+world: delta

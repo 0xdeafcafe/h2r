@@ -666,3 +666,14 @@ fn a_sky_preset_item_reads_and_has_client_scope() {
     assert_eq!(m.items[0].kind, Kind::SkyPreset);
     assert_eq!(Kind::SkyPreset.scope(), ItemScope::Client);
 }
+
+/// A `sky-preset` may list no map (a pick that is the default of none); any
+/// other item that lists none is refused.
+#[test]
+fn only_a_sky_preset_may_name_no_map() {
+    let head = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n";
+    let preset = format!("{head}[[item]]\nkind = \"sky-preset\"\nsource = \"tags/deep_space.skyp.yaml\"\nmaps = []\n");
+    assert!(Manifest::from_toml(&preset).is_ok());
+    let water = format!("{head}[[item]]\nkind = \"water\"\nsource = \"water/a.water.yaml\"\nmaps = []\n");
+    assert!(Manifest::from_toml(&water).is_err());
+}

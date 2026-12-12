@@ -1,0 +1,22 @@
+# Tombstone ruins (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Tombstone's (`highplains2`) sky: a ruined city skyline and
+# backing, smoke and lightning, with no ring (the `halo` folder implies
+# none). Flat cards under the new atmosphere (N4a). UNVERIFIED names: the
+# map is not on the disc; the cards are Mombasa's smoke and lightning
+# shaders.
+format: 1
+label: Tombstone ruins
+about: A ruined city skyline under smoke and lightning, as flat cards.
+seed: 'scenarios\skies\multi\halo\highplains\highplains'
+layers:
+  horizon:
+    - shader: 'scenarios\skies\solo\earthcity\shaders\skysmoke'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\skysmoke'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\lightning_a'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\lightning_a'
+      flat: true
+atmosphere:
+  eye: ground
+  mie: 2.2
+world: earth

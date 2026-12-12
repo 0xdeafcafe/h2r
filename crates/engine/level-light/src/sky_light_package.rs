@@ -230,7 +230,18 @@ pub fn start_environment_in(data_root: &Path, map: &str, package: Option<&Path>)
             Start::default()
         }
     };
-    put_start(&start, preset_for(&start, &map, package));
+    let preset = preset_for(&start, &map, package);
+    // The preset's layers and air: its atmosphere dials over the map's own
+    // item, the eye, the cloud layer and the cards (`sky_preset_package::hand`).
+    let hand = preset.as_ref().zip(package).map(|((p, own), dir)| {
+        let base = load_dir(dir, &map).item.unwrap_or_default();
+        let hand = crate::sky_preset_package::hand(p, dir, base);
+        for problem in &hand.problems {
+            logging::warn!(target: "environment", "sky preset {:?}: {problem}", p.label);
+        }
+        (hand, *own)
+    });
+    put_start(&start, preset, hand);
     doc
 }
 
@@ -244,9 +255,15 @@ pub fn drop_start_clouds() {
 }
 
 /// Puts one [`Start`] in force.
-fn put_start(start: &Start, preset: Option<(sky_light::preset::SkyPreset, bool)>) {
+fn put_start(
+    start: &Start,
+    preset: Option<(sky_light::preset::SkyPreset, bool)>,
+    hand: Option<(crate::sky_preset_package::Hand, bool)>,
+) {
     #[cfg(not(feature = "gpu"))]
     let _ = &preset;
+    // The preset's layers and air, before the map's saved cloud dials go over the layer.
+    crate::sky_preset_package::apply(hand);
     #[cfg(feature = "gpu")]
     {
         use native_render::sun_live;

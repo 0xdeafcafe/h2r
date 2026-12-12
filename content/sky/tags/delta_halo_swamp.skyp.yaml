@@ -1,0 +1,34 @@
+# Delta Halo swamp, Sentinel HQ (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): the ring through heavy air and Substance, over the mountain
+# range and a low sun, as Sacred Icon and Quarantine Zone paint them. The
+# art is the sentinelhq sky's parts (read from the disc's 06a_sentinelwalls.map).
+# The mist is the preset's atmosphere: more Mie than the open Delta Halo.
+format: 1
+label: Delta Halo swamp
+about: The ring and Substance through swamp mist, a low sun behind the Sentinel HQ ridge.
+seed: 'scenarios\skies\solo\sentinelhq\sentinelhq'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\solo\sentinelhq\shaders\temple_ring'
+  - kind: planet
+    art:
+      shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_planet'
+layers:
+  stars:
+    shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stars'
+  horizon:
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_mountainrange'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_mountainrange'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_gradient_horizon'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_gradient_horizon'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_sunset'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_sunset_grad'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloud'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_layer_mask'
+  cloud: delta
+atmosphere:
+  eye: ground
+  rayleigh: 1.2
+  mie: 2.0
+world: delta
