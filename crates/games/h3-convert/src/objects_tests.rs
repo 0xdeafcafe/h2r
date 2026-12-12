@@ -728,7 +728,7 @@ fn a_static_crate_over_64_cells_keeps_every_cell_in_bodies_of_nearby_cells() {
     assert!(note.is_none(), "nothing is enclosed: {note:?}");
     let (bodies, _) = child(&root, 0x38).expect("rigid bodies");
     let (polys, _) = child(&root, 0x70).expect("polyhedra");
-    assert_eq!((bodies, polys), (3, 150), "150 cells in three bodies of at most 64");
+    assert_eq!((bodies, polys), (4, 150), "150 cells halved at the median twice: four bodies of at most 64");
 }
 
 #[test]
