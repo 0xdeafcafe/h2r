@@ -555,19 +555,20 @@ landing point from the working height ([bots.md](../bots/bots.md)).
 
 ### Exploratory Ascension test
 
-Use a private Superbounce game on Ascension with a live `player.0`.
-These calls take over the pad and teleport the player. They leave the
-verified file alone. This is a test recipe with no assumed launch or
-chain count.
+Use a private game on Ascension with a live `player.0`. These calls
+take over the pad and teleport the player. The explicit point keeps the
+[seam](superbounce-spots.md#the-landing-point) fixed even if the scan
+changes. It needs no scan and writes no verdict.
 
-Check for `scan.status` of `ready`. Confirm the dry run selects one
-[Ascension seam](superbounce-spots.md#the-landing-point) near y = 4.
-If the lookup misses, use `superbounce.spots` to find the stand for
-that edge and substitute its coordinates throughout.
+The [measured trace](notes/2026-11-23-why-bounces-work.md#2026-12-12-ascension-drop-controls)
+shows how to tell a first launch from a successful return.
+
+Check the dry run for one point and three heights. The middle trial
+(index 1) records the contact and the return.
 
 ```sh
 h2 agent superbounce.state
-h2 agent superbounce.verify '{"kind":"drop","near":[[-10.54,4,-3.19]],"nearest_only":true,"heights":[3.45],"across":[-0.05],"carry":0.3,"prime":"set","chain":3,"dry_run":true,"save":false}'
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0.38,"prime":"set","chain":3,"dry_run":true,"save":false}'
 ```
 
 Try a three-launch goal with a small carry. Run the status call again
@@ -575,7 +576,7 @@ while `state` is `running`. Record the final report before starting the
 next batch, as status follows the newest job.
 
 ```sh
-h2 agent superbounce.verify '{"kind":"drop","near":[[-10.54,4,-3.19]],"nearest_only":true,"heights":[3.45],"across":[-0.05],"carry":0.3,"prime":"set","chain":3,"trace":0,"save":false}'
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0.38,"prime":"set","chain":3,"trace":1,"save":false}'
 h2 agent superbounce.verify_status '{"wait_ticks":290}'
 ```
 
@@ -583,12 +584,12 @@ Run each control separately to completion. First remove the prime, then
 restore it and remove the carry. Keep the seat, target and grid fixed.
 
 ```sh
-h2 agent superbounce.verify '{"kind":"drop","near":[[-10.54,4,-3.19]],"nearest_only":true,"heights":[3.45],"across":[-0.05],"carry":0.3,"prime":"none","chain":3,"trace":0,"save":false}'
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0.38,"prime":"none","chain":3,"trace":1,"save":false}'
 h2 agent superbounce.verify_status '{"wait_ticks":290}'
 ```
 
 ```sh
-h2 agent superbounce.verify '{"kind":"drop","near":[[-10.54,4,-3.19]],"nearest_only":true,"heights":[3.45],"across":[-0.05],"carry":0,"prime":"set","chain":3,"trace":0,"save":false}'
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0,"prime":"set","chain":3,"trace":1,"save":false}'
 h2 agent superbounce.verify_status '{"wait_ticks":290}'
 ```
 

@@ -428,3 +428,52 @@ returns to the menu; `game.load {"scenario":"ascension"}` starts another.
 - 60 frames a second: the threshold is a speed and the sweep is one
   tick long, so a 60 Hz tick would change every window here. Not
   measured.
+
+## 2026-12-12 Ascension drop controls
+
+**Trace.** Lab job 0064, commit `97cb0b69b2` before rebase, clang
+image `db548bbb22f53df3`, `H2_OPT=2`, Ascension, local multiplayer,
+30 Hz. The [drop and control calls](../superbounce-landings.md#exploratory-ascension-test)
+ran on `player.0` through the game agent. The Superbounce HUD was off.
+
+These runs measure contact physics and verifier decisions. They do not
+test a walking prime or the presentation of a medal.
+
+Each height uses the same point (−10.457, 3.976, −3.20) and a carry
+of 0.38 units/s in +Y. Each control reached the same contact position
+as its primed trial. Speeds are world units per second.
+
+| Height | Speed in | Peak exit with −3 | Peak exit with 0 | Launches with −3 |
+| --- | ---: | ---: | ---: | ---: |
+| 3.40 | 5.239 | −0.003 | −0.003 | 0 |
+| 3.45 | 5.378 | 13.595 | −0.030 | 1 |
+| 3.50 | 5.378 | 13.475 | −0.038 | 1 |
+
+At 3.45 the trace shows −5.239, −5.378 and +13.595 on ticks 39–41.
+The body rose to Z 19.077 on tick 138. The word remained −3 through
+the return, but tick 237 gave only +0.777.
+
+Both launches stopped at one link with `no_bounce` against a goal of three. All three zero-word
+trials ended with `not_primed`.
+
+With the prime set and carry zero, none of the three heights launched.
+The middle trial passed through the floor. The other two ended in
+`no_bounce` and `too_slow`, respectively.
+
+**Trace.** A separate Monster search on the same point used
+`chain: 1`, prime set, carry 0.38, heights [3.36, 3.40, 3.45, 3.50, 3.56],
+`across` [−0.08, −0.04, 0, 0.04, 0.08] and `along` [−0.10, 0, 0.10].
+The grid varied the point of contact along and across the strip.
+
+| Height | On-target launches | Highest on-target launch |
+| --- | ---: | ---: |
+| 3.36 | 0/15 | none |
+| 3.40 | 0/15 | none |
+| 3.45 | 9/15 | 13.597 |
+| 3.50 | 9/15 | 13.477 |
+| 3.56 | 0/15 | none |
+
+There were 18 on-target launches in 75 drops, with no Monster.
+Three further exits above 13 units/s fell outside the target strip
+(trials 30, 35 and 40, at Y 3.859). Counting upward speeds alone
+would have credited 21 launches to that strip.
