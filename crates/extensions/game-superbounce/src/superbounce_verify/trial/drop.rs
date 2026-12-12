@@ -6,7 +6,7 @@ use superbounce::{Kind, Spot, Status, Vec3};
 
 use super::{Act, Config, Ground, LandingResult, PRIMED, Phase, Read, Run, Target, landing_name};
 use crate::bounce_model::{Chain, Event, Physics, PlayerTick, TELEPORT, landing};
-use crate::superbounce_assist::{Body, aim_at, stand_near};
+use crate::superbounce_assist::{Body, drift_unit, stand_near};
 use crate::superbounce_flight as flight;
 use crate::superbounce_second;
 use crate::superbounce_verify::plan::Prime;
@@ -27,7 +27,68 @@ pub(super) struct DropRun {
     launches: Vec<VerifyLaunch>,
     stop: Option<&'static str>,
     source: Option<usize>,
-    aim: Option<Vec3>,
+    aim: Option<Approach>,
+}
+
+/// On a return the body must cross the edge with sideways speed. A
+/// pursuit of the contact point alone can coast in the stick dead zone
+/// until there is too little time to accelerate.
+#[derive(Clone, Copy, Debug)]
+struct Approach {
+    at: Vec3,
+    drift: [f32; 2],
+}
+
+impl Approach {
+    fn new(spot: &Spot, at: Vec3) -> Self {
+        let drift = drift_unit(spot.drift);
+        // The swept capsule crosses the edge partway through the last
+        // tick. Leave a small lead on unmeasured edges.
+        let back = if spot.landed { 0.0 } else { 0.03 };
+        Self {
+            at: [at[0] - back * drift[0], at[1] - back * drift[1], at[2]],
+            drift,
+        }
+    }
+
+    fn stick(self, p: Vec3, v: Vec3) -> [f32; 2] {
+        let [x, y, z] = self.at;
+        let [dx, dy] = self.drift;
+        let Some(l) = flight::fall(p[2], v[2], z) else {
+            return [0.0; 2];
+        };
+        if self.drift == [0.0; 2] || l.ticks > 48 {
+            return flight::pursue(p, v, [x, y], |_| z).map_or([0.0; 2], |p| p.stick_now);
+        }
+
+        // A dozen steps from rest give 0.42 units/s and cover 0.091
+        // units. Stage the approach that far back, braking to a stop
+        // before pushing across. Re-evaluate from measured position and
+        // velocity on every tick, including after a deflection.
+        const PUSH: u32 = 12;
+        const STEP: f32 = flight::AIR_ACCEL * flight::TICK;
+        const RUN_UP: f32 = (PUSH * (PUSH + 1) / 2) as f32 * STEP * flight::TICK;
+        let to = [x - p[0], y - p[1]];
+        if l.ticks <= PUSH && (to[0] - dx * RUN_UP).hypot(to[1] - dy * RUN_UP) < 0.13 {
+            return self.drift;
+        }
+
+        // If the run-up is out of reach, keep pursuing the strip.
+        let gap = [to[0] - dx * RUN_UP, to[1] - dy * RUN_UP];
+        let distance = gap[0].hypot(gap[1]);
+        let time = l.ticks.saturating_sub(PUSH) as f32 * flight::TICK;
+        if distance > 0.13 + flight::AIR_TOP * time {
+            return flight::pursue(p, v, [x, y], |_| z).map_or([0.0; 2], |p| p.stick_now);
+        }
+        // Braking distance v²/(2a) limits the approach speed. Brake
+        // with a released stick rather than asking for a sub-dead-zone
+        // correction that the game will ignore.
+        let speed = (2.0 * flight::AIR_ACCEL * distance).sqrt();
+        if distance < 0.012 || v[0] * gap[0] + v[1] * gap[1] >= speed * distance {
+            return [0.0; 2];
+        }
+        [gap[0] / distance, gap[1] / distance]
+    }
 }
 
 impl DropRun {
@@ -137,15 +198,17 @@ impl DropRun {
                 .filter_map(|s| superbounce_second::judge(&body, s, ground).map(|r| (s, r)))
                 .min_by(|(_, a), (_, b)| a.cost.total_cmp(&b.cost));
             self.aim = Some(match other {
-                Some((s, ranked)) => {
-                    let [x, y] = aim_at(s, ranked.at);
-                    [x, y, s.stand[2]]
-                }
-                None => [at[0], at[1], floor],
+                Some((spot, ranked)) => Approach::new(spot, ranked.at),
+                None => match source {
+                    Some(spot) => Approach::new(spot, stand_near(spot, [at[0], at[1]])),
+                    None => Approach {
+                        at,
+                        drift: [0.0; 2],
+                    },
+                },
             });
         }
-        let [x, y, z] = self.aim.unwrap();
-        flight::pursue(position, velocity, [x, y], |_| z).map_or([0.0; 2], |p| p.stick_now)
+        self.aim.unwrap().stick(position, velocity)
     }
 }
 

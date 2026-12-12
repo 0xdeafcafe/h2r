@@ -318,3 +318,43 @@ fn the_final_ascent_records_real_samples_without_steering_or_a_second_award() {
     assert_eq!(seat.run.path.last(), Some(&[0.0, 0.0, 1.2]));
     assert_eq!(seat.run.outcome().launches.len(), 1);
 }
+
+#[test]
+fn a_return_builds_sideways_speed_before_touchdown_using_only_the_stick() {
+    // Measured Ascension return. The first launch has carried the player
+    // back behind the strip, with almost no horizontal speed left.
+    for dir in [-1.0, 1.0] {
+        let mut spot = strip(0.0);
+        spot.drift = [dir, 0.0];
+        let mut seat = Seat::released(2, &[spot]);
+        seat.first();
+        let mut v = [0.0; 2];
+        let mut x = -0.099 * dir;
+        let (mut z, mut vz) = (11.332, -9.486);
+        // Continue the ascent in steps small enough to preserve continuity.
+        for i in 1..=11 {
+            seat.step(sample(x, 0.75 + i as f32, 1.0));
+        }
+        loop {
+            let act = seat.step(Read {
+                vel: Some([v[0], v[1], vz]),
+                ..sample(x, z, vz)
+            });
+            assert!(act.carry.is_none() && act.word.is_none() && act.teleport.is_none());
+            vz -= flight::GRAVITY * flight::TICK;
+            if z + vz * flight::TICK <= 0.0 {
+                break;
+            }
+            v = flight::air_step(v, act.pad.walk);
+            x += v[0] * flight::TICK;
+            z += vz * flight::TICK;
+        }
+        assert!(x.abs() < 0.06, "return x={x}");
+        assert!(v[0] * dir >= 0.3, "drift {v:?}");
+        assert_eq!(
+            seat.run.outcome().launches.len(),
+            1,
+            "no award before contact"
+        );
+    }
+}

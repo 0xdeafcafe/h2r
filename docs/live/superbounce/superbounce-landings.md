@@ -484,9 +484,8 @@ During setup and the first descent, `set` primes the level pairs with −3,
 leaves them alone. A write covers all fixed pairs (`havok_agents::set_fixed_pair_words`). A missing or wrong requested
 word before contact is a setup failure.
 
-Use `drift_stick` for pad input or `carry` for signed speed along the
-drift. The default carry is 0.38 units/s unless a stick is specified.
-Use `carry: 0` for a vertical control.
+Set `drift_stick` for pad input or `carry` for speed along the drift
+(default 0.38 units/s). Use `carry: 0` for a vertical control.
 
 A carried drop starts back by its expected travel. Obstruction or
 contact releases the velocity control. The verifier records the speed
@@ -498,19 +497,20 @@ target's catch, attribution to that edge among the batch's spots and a
 bounce from the medal chain. A fast exit alone cannot prove a spot.
 
 `chain` asks for up to six consecutive launches, including the first.
-The same body continues under stick control alone, aiming at another
-reachable strip in the batch or back at the launch point. Each flight
-gets `fall_ticks` (120 by default, 600 for a chain longer than one).
+The same rider aims for another reachable strip or returns to the same seam.
+Each flight gets `fall_ticks` (120 by default, 600 for chains).
+
+On returns `superbounce_verify/trial/drop.rs` steers with the stick alone.
+It lines up behind the strip and pushes across with 12 ticks left if in reach.
+The initial carry and prime are never reapplied.
 
 `ok` records the first launch even if the return fails. `launches` gives
 each confirmed touchdown tick, origin, speed and Monster flag (over 16
 units/s). `stop` explains the ending. With `follow_rise: true`, the last ascent
 stays on screen until vertical speed falls to zero or 600 ticks pass.
 
-Compare `best_chain`, `chains`
-(runs of at least two), `monsters`, `peak` and `stops` across starts.
-`highlight` contains one sampled path, including a miss if no launch
-qualified. Predictions only guide the stick.
+Compare `best_chain`, `chains` (at least two), `monsters`, `peak` and `stops`.
+`highlight` gives one measured path, even if all trials missed.
 
 **Route trials** order a bot's whole bounce route (`bots.bounce_to`) to a
 point `ROUTE_RISE` (6) units straight up from each strip's stand, or to
