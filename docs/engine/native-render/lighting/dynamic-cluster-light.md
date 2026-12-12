@@ -38,9 +38,16 @@ level by the lightmap root's marker word at `+0x38`).
 
 | Game | Source |
 |---|---|
-| Halo 2 | `game-render::native_cluster_glue::Halo2Source`, reading cluster bounds, the scenario sky and baked light placements |
+| Halo 2 | `game-render::native_cluster_glue::Halo2Source` uses the map's bounds, sky and placed lights |
 | Halo 1 | `h1_render::ConvertedClusters` (lower hemisphere half the sky) |
 | Halo 3 | `h3_render::ImportedClusters`, claimed by `h3_render::MARKER` |
+
+The game and the standalone world read those inputs through
+`native_render::level_world::clusters::read`. Both take the first sun of a
+bound bundle or the authored sky sun when the sky groups bind. If the BSP
+cluster tags fail to read, the loader reports the failure and supplies
+open sky at every drawn cluster index. This keeps an unreadable level
+from sampling another level's records on the same device.
 
 ## Tooling
 

@@ -2045,6 +2045,7 @@ fn load_ready(
         // Lighting Dynamic's per-cluster constants (dynamic-cluster-light.md),
         // from the level's clusters, sky and baked light placements by the
         // registered game's source; Retail draws none of them.
+        let sun = light.cluster_sun(baked.as_ref());
         let clusters = crate::native_cluster_glue::install(&mut set, &device, crate::native_cluster_glue::Level {
             map: &mut map,
             name: &key.map,
@@ -2052,8 +2053,7 @@ fn load_ready(
             lightmap: bsps.get(index).and_then(|b| b.1),
             index,
             halo3: h3_bundle.is_some(),
-            bundle_k: bundle.as_ref().and_then(|b| b.manifest.suns.first()).map(|s| s.colour),
-            sky_sun: light.sky_sun,
+            sun,
         });
         published = match clusters {
             Ok((source, shared)) => {
@@ -2062,6 +2062,9 @@ fn load_ready(
             }
             Err(why) => {
                 logging::warn!(target: "native_world", "{} BSP {}: no Dynamic cluster constants ({why}); Dynamic draws the sky term", key.map, key.index);
+                let open = native_render::level_world::clusters::open(&world, sun);
+                let records = native_render::cluster_light::ClusterSet::from_inputs(&open);
+                set.install_clusters(&device, Arc::new(Mutex::new(records)), open.day);
                 None
             }
         };
