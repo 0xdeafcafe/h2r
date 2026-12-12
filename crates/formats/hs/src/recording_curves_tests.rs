@@ -150,3 +150,91 @@ fn interpolation_and_edits() {
     assert_eq!(Interp::parse("Smooth"), Some(Interp::Smooth));
     assert_eq!(kind("flag_32"), None);
 }
+
+/// A take's stream with an animation-state event (type 2) and an aiming
+/// speed event (type 3) put in at ticks 10 and 60, and a marked initial
+/// animation state and grenade.
+fn retail_like() -> Vec<u8> {
+    use crate::recording::{Field, initial_fields};
+    use crate::recording_edit::{Ev, Stream};
+    let (bytes, _) = encode(&take(), 4).unwrap();
+    let mut s = Stream::parse(H2, 4, &bytes).unwrap();
+    let mut at = 0;
+    for (f, len) in initial_fields(H2, 4) {
+        if matches!(f, Field::AnimationState | Field::GrenadeIndex) {
+            s.prologue[at..at + len].fill(0x5a);
+        }
+        at += len;
+    }
+    // Insert by absolute tick, splitting the delay it lands in.
+    for (tick, kind, payload) in [(10u32, 2u8, 7u8), (60, 3, 9)] {
+        let mut t = 0u32;
+        let mut i = 0;
+        while t + u32::from(s.events[i].delay) <= tick && s.events[i].kind != 1 {
+            t += u32::from(s.events[i].delay);
+            i += 1;
+        }
+        let gap = tick - t;
+        s.events[i].delay -= gap as u16;
+        s.events.insert(i, Ev { kind, delay: gap as u16, head_len: 1, payload: vec![payload] });
+    }
+    let bytes = s.encode();
+    let d = decode_stream(H2, 4, &bytes).unwrap();
+    let foreign: Vec<_> = d.events.iter().filter(|e| e.kind == 2 || e.kind == 3).map(|e| e.tick).collect();
+    assert_eq!(foreign, [10, 60]);
+    bytes
+}
+
+#[test]
+fn an_edit_keeps_the_events_the_encoder_never_writes() {
+    let bytes = retail_like();
+    let keys = vec![
+        Key { tick: 0, value: 0.0, interp: Interp::Linear },
+        Key { tick: 20, value: 0.5, interp: Interp::Linear },
+        Key { tick: 119, value: 0.0, interp: Interp::Linear },
+    ];
+    let (out, ticks) = rewrite(H2, 4, &bytes, "throttle_x", keys).unwrap();
+    assert_eq!(ticks, 120);
+    let d = decode_stream(H2, 4, &out).unwrap();
+    assert_eq!(d.ticks, 120);
+    let kept: Vec<_> = d.events.iter().filter(|e| e.kind == 2 || e.kind == 3).map(|e| (e.tick, e.kind, e.payload[0])).collect();
+    assert_eq!(kept, [(10, 2, 7), (60, 3, 9)]);
+    // The initial state's animation state and grenade survive.
+    let before = decode_stream(H2, 4, &bytes).unwrap();
+    for name in ["animation_state", "grenade_index"] {
+        let get = |d: &crate::recording::Decoded| d.initial.fields.iter().find(|f| f.0 == name).map(|f| f.1.clone());
+        assert_eq!(get(&d), get(&before), "{name}");
+    }
+    // The throttle is the edit's.
+    let s = decode_samples(H2, 4, &out).unwrap();
+    assert!((s[20].throttle[0] - 0.5).abs() < 0.011);
+}
+
+#[test]
+fn an_untouched_channel_writes_the_events_it_had() {
+    let bytes = retail_like();
+    let keep = |stream: &[u8]| {
+        decode_stream(H2, 4, stream)
+            .unwrap()
+            .events
+            .into_iter()
+            .filter(|e| e.kind != 6)
+            .map(|e| (e.tick, e.kind, e.payload))
+            .collect::<Vec<_>>()
+    };
+    let keys = vec![Key { tick: 0, value: 0.25, interp: Interp::Linear }];
+    let (out, _) = rewrite(H2, 4, &bytes, "throttle_y", keys).unwrap();
+    // Every event but the throttle's is the same, tick for tick and byte
+    // for byte: the angle deltas, the flags, the weapon, the foreign ones.
+    assert_eq!(keep(&bytes), keep(&out));
+    assert_eq!(decode_samples(H2, 4, &out).unwrap()[100].throttle[1], 0.25);
+}
+
+#[test]
+fn flag_bits_are_named_where_the_executable_reads_them() {
+    assert_eq!(label("flag_1"), "flag_1 (jump)");
+    assert_eq!(label("flag_2"), "flag_2 (flashlight)");
+    assert_eq!(label("flag_21"), "flag_21 (action)");
+    assert_eq!(label("flag_0"), "flag_0");
+    assert_eq!(label("weapon"), "weapon");
+}

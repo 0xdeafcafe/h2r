@@ -250,7 +250,7 @@ flowchart LR
 |---|---|
 | Decode to a sample a tick, reduce to keys within a tolerance (0.01 throttle, 0.5 degrees an angle, exact flags and slots) | `hs::recording_curves::decode_samples`, `curves_of` |
 | A key: tick, value, `step`, `linear` or `smooth` (smoothstep) up to the next key | `hs::recording_curves::Key`, `Channel::value_at` |
-| Keys back to samples, then the stream | `Curves::samples`, `Curves::encode` (`hs::recording_capture::encode`) |
+| Keys back to samples, then the stream | `Curves::samples`, `Curves::encode` (`hs::recording_capture::encode`); a write into an existing recording is `recording_curves::rewrite` |
 | Key and block edits | `crates/apps/studio/src/app/cinematics/curves_edit.rs` |
 | Document: expand, pick, draft, commit | `crates/apps/studio/src/app/cinematics/curves.rs` (`App::cinematic_curves`, `cinematic_recording_set`) |
 | Lanes and the curve editor | `crates/apps/studio/src/ui/cinematic_curves.rs` |
@@ -270,11 +270,22 @@ flowchart LR
 
 A drag is `CurveDraft` frames that write nothing and one `CurveCommit`; every
 other edit is one `CurveSet`. Each write is one step of the Recordings tool's
-undo (the Undo and Redo buttons, `recording.*` undo). The write is the
-encoder's stream: the recording keeps its tick count and unit control
-version, and an event the encoder does not write (the animation state, a
-grenade or zoom change) is not kept. A stream longer than its slot needs
-**Allow growing full blocks**, as a take does.
+undo (the Undo and Redo buttons, `recording.*` undo). A stream longer than
+its slot needs **Allow growing full blocks**, as a take does.
+
+| What a write keeps | How |
+|---|---|
+| Every other channel's events | `hs::recording_curves::rewrite` takes the original's per-tick values for them, so they encode to the events they had |
+| Events the encoder never writes (animation state, aiming speed, any other type) | merged back at their absolute ticks, delays rebuilt |
+| The initial state's animation state, weapon set, grenade, zoom and trigger | copied from the original |
+| The edited channel | the encoder's, from its reduced keys |
+
+| Flag bit | Meaning | Read in |
+|---|---|---|
+| 1 | jump | `unit_update::detach`, `biped::post` |
+| 2 | flashlight | `unit_update::light` |
+| 21 | action | `unit_update::detach` (`ACTION`) |
+| others | not read in this repository: shown as `flag_N` | |
 
 ## The main menu
 

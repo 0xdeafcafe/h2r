@@ -197,7 +197,7 @@ fn lane(
     let is_flag = kind(&c.name) == Some(Kind::Flag);
     let head_bg = if selected { theme::faded(theme::ACCENT, 0.25) } else { theme::PANEL };
     dl.add_rect([g.origin_x, ly], [g.x0, ly + LANE], head_bg).filled(true).build();
-    let label = controls::fit_text(ui, &c.name, g.head - 26.0);
+    let label = controls::fit_text(ui, &hs::recording_curves::label(&c.name), g.head - 26.0);
     dl.add_text([g.origin_x + 20.0, ly + (LANE - ui.text_line_height()) * 0.5], theme::DIM, &label);
     ui.set_cursor_screen_pos([g.origin_x, ly]);
     ui.invisible_button(format!("##cv-head-{}-{}", e.recording, c.name), [g.head, LANE]);

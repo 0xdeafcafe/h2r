@@ -7,8 +7,10 @@
 //! uses ([`App::recording_take`]), so each edit is one step of the
 //! Recordings tool's undo. A drag is many [`App::cinematic_curve_draft`]
 //! calls and one [`App::cinematic_curve_commit`]. The write is the
-//! encoder's stream: an event the encoder does not write (the animation
-//! state, a grenade or zoom change) is not kept.
+//! original stream with that channel's events replaced
+//! ([`recording_curves::rewrite`]): every other channel's events, the
+//! events the encoder never writes (the animation state) and the initial
+//! state's other fields stay as they were.
 
 use std::collections::BTreeSet;
 
@@ -66,7 +68,7 @@ pub fn channel_json(c: &recording_curves::Channel) -> Value {
         Some(recording_curves::Kind::Slot) => "slot",
         _ => "curve",
     };
-    json!({"name": c.name, "kind": kind, "keys": c.keys})
+    json!({"name": c.name, "label": recording_curves::label(&c.name), "kind": kind, "keys": c.keys})
 }
 
 /// A recording's channels as the API shows them.
@@ -114,15 +116,21 @@ impl crate::app::App {
         keys: Vec<Key>,
     ) -> Result<TakeSlot, Refusal> {
         self.sync_scripts();
-        let (mut curves, _) = self.cinematic_curves(name)?;
-        curves.set_keys(channel, keys).map_err(Refusal::Params)?;
-        let exact = self
+        // Reads the stream first: a stream that does not read is refused.
+        self.cinematic_curves(name)?;
+        let (exact, original) = self
             .recordings_loaded()
             .ok()
-            .and_then(|rows| rows.iter().find(|r| r.recorded.name.eq_ignore_ascii_case(name)).map(|r| r.recorded.name.clone()))
-            .unwrap_or_else(|| name.to_owned());
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|r| r.recorded.name.eq_ignore_ascii_case(name))
+                    .map(|r| (r.recorded.name.clone(), r.recorded.stream.clone()))
+            })
+            .ok_or_else(|| Refusal::Params(format!("the map has no recording {name:?}")))?;
         let slot = self
-            .recording_take(&exact, |version| curves.encode(version))
+            .recording_take(&exact, |version| {
+                recording_curves::rewrite(Game::Halo2, version, &original, channel, keys)
+            })
             .map_err(from_recordings)?;
         let c = &mut self.cinematics.curves;
         if c.draft.as_ref().is_some_and(|d| d.recording.eq_ignore_ascii_case(name) && d.channel == channel) {
