@@ -77,7 +77,7 @@ Every other Halo 2 event plays nothing, as in Halo 1.
 | Co-op teleport effect | not copied | `globals_sheet` |
 | Team-coloured announcer lines (red, blue, team names, race, vehicles, hill occupied, countdown end) | no Halo 2 event takes them | `EVENTS` |
 | Grenade HUD (`grhi`) in the grenade rows | Halo 2's slot untouched | `copy_globals` |
-| Player damage scales | not applied in store builds | `sandbox_source` |
+| Player damage scales | Loose campaign and multiplayer levels have no pinned globals. The assembled game uses its existing table. | `h1_objects::convert::Tree::install_tags` |
 
 ## Related
 

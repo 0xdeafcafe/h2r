@@ -591,7 +591,11 @@ impl Tree {
         if let Some(reason) = &self.model_shader_error {
             return Err(Error::Invalid(reason.clone()));
         }
-        crate::player_damage::install(set, &self.player_damage_scales)?;
+        // Store scenarios hold only loose references. Their globals are
+        // selected during assembly, so no in-place matrix exists here.
+        if set.pinned.is_some() {
+            crate::player_damage::install(set, &self.player_damage_scales)?;
+        }
         let first = set.slots.len();
         let ids: Vec<TagId> = (0..self.tags.len())
             .map(|k| {

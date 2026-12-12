@@ -121,11 +121,6 @@ impl Halo1Objects for Objects<'_> {
             .collect();
         let (tags, sounds, loops) = (tree.tags, tree.sounds, tree.loops);
         let for_store = self.for_store;
-        let player_damage_scales = if for_store {
-            Default::default()
-        } else {
-            tree.player_damage_scales
-        };
         let tag = |id: map::TagId| match crate::convert::local_index(id) {
             Some(k) => HudTag::Added(k),
             None => HudTag::Base(id),
@@ -145,7 +140,7 @@ impl Halo1Objects for Objects<'_> {
                 Tree {
                     tags: tags.clone(),
                     model_shader_error: tree.model_shader_error.clone(),
-                    player_damage_scales: player_damage_scales.clone(),
+                    player_damage_scales: tree.player_damage_scales.clone(),
                     ..Tree::default()
                 }
                 .install_tags(set)
