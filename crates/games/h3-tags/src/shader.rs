@@ -189,6 +189,18 @@ pub enum FrameInput {
     /// `shield_vitality`: the object's shield vitality, 0 to 1. A colour
     /// function's input only.
     ShieldVitality = 7,
+    /// `random_glow`: a value 0 to 1 the object keeps (random per object).
+    /// A colour function's input only.
+    RandomGlow = 8,
+    /// `talking`: 1 while the unit speaks a line, else 0. A colour
+    /// function's input only.
+    Talking = 9,
+    /// `driver_seat_power`: how far the driver's seat's power has risen, 0
+    /// to 1. A colour function's input only.
+    DriverSeatPower = 10,
+    /// `occupied_boost`: the driver's seat's power again, which rises with
+    /// the seat occupied. A colour function's input only.
+    OccupiedBoost = 11,
 }
 
 impl FrameInput {
@@ -210,6 +222,10 @@ impl FrameInput {
         match name {
             "body_vitality" => Some(Self::BodyVitality),
             "shield_vitality" => Some(Self::ShieldVitality),
+            "random_glow" => Some(Self::RandomGlow),
+            "talking" => Some(Self::Talking),
+            "driver_seat_power" => Some(Self::DriverSeatPower),
+            "occupied_boost" => Some(Self::OccupiedBoost),
             _ => Self::of_name(name),
         }
     }
@@ -229,6 +245,10 @@ impl FrameInput {
             5 => Some(Self::Ammo),
             6 => Some(Self::BodyVitality),
             7 => Some(Self::ShieldVitality),
+            8 => Some(Self::RandomGlow),
+            9 => Some(Self::Talking),
+            10 => Some(Self::DriverSeatPower),
+            11 => Some(Self::OccupiedBoost),
             _ => None,
         }
     }
@@ -1429,8 +1449,13 @@ mod tests {
         assert_eq!(FrameInput::of_colour_name("shield_vitality"), Some(FrameInput::ShieldVitality));
         assert_eq!(FrameInput::of_colour_name("body_vitality"), Some(FrameInput::BodyVitality));
         assert_eq!(FrameInput::of_colour_name("heat"), Some(FrameInput::Heat));
-        assert_eq!(FrameInput::of_colour_name("random_glow"), None);
-        for raw in 1..=7u16 {
+        assert_eq!(FrameInput::of_name("random_glow"), None);
+        assert_eq!(FrameInput::of_colour_name("random_glow"), Some(FrameInput::RandomGlow));
+        assert_eq!(FrameInput::of_colour_name("talking"), Some(FrameInput::Talking));
+        assert_eq!(FrameInput::of_colour_name("driver_seat_power"), Some(FrameInput::DriverSeatPower));
+        assert_eq!(FrameInput::of_colour_name("occupied_boost"), Some(FrameInput::OccupiedBoost));
+        assert_eq!(FrameInput::of_colour_name("variant"), None);
+        for raw in 1..=11u16 {
             assert_eq!(FrameInput::from_raw(raw).map(|i| i as u16), Some(raw));
         }
         // Image 0 keeps the map's key; the others are their own.

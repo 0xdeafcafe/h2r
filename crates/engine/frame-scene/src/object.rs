@@ -65,6 +65,18 @@ pub const WEAPON_INPUTS: [u32; 4] = [PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION
 pub const BODY_VITALITY: u32 = 0xff00_0001;
 /// See [`BODY_VITALITY`].
 pub const SHIELD_VITALITY: u32 = 0xff00_0002;
+/// A value 0 to 1 every object keeps, from its handle (Halo 3's
+/// `random_glow`, random per object).
+pub const RANDOM_GLOW: u32 = 0xff00_0003;
+/// 1 while a unit speaks a line (its dialogue block's line word is
+/// positive), else 0 (Halo 3's `talking`).
+pub const TALKING: u32 = 0xff00_0004;
+/// A unit's driver's seat's power, 0 to 1 (`UnitPart::SEAT_POWER`, seat 0;
+/// Halo 3's `driver_seat_power`).
+pub const DRIVER_SEAT_POWER: u32 = 0xff00_0005;
+/// The driver's seat's power again (Halo 3's `occupied_boost`, which rises
+/// with the seat occupied).
+pub const OCCUPIED_BOOST: u32 = 0xff00_0006;
 
 impl FunctionValues {
     /// Adds `name`'s value; `false` when the table is full (the name is

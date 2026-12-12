@@ -492,8 +492,23 @@ pub fn light(s: &Struct) -> Result<Light> {
     if s.tag_ref("lens_flare").is_some_and(|t| !t.datum.is_none()) {
         losses.push("lens flare left out".into());
     }
-    if s.data("intensity_function").is_some_and(|f| !f.data.is_empty()) {
-        losses.push("intensity function left out: constant brightness 1".into());
+    if let Some(f) = s.data("intensity_function").filter(|f| !f.data.is_empty()) {
+        // The record's intensity is Halo 2's `intensity_bounds` blended by
+        // the light's weight (1 at its start, falling to 0 over its
+        // duration; `sim_objects::lights::record`), and the renderers scale
+        // the light's colours by it: the function's value at its input 0 is
+        // the upper bound, at 1 the lower.
+        match particles::value_ends(&f.data) {
+            Some([start, end]) => {
+                set(&mut r, "intensity_bounds", Val::floats(&[end, start]))?;
+                if s.int("intensity_input_variable").unwrap_or(0) != 0 {
+                    losses.push(format!("intensity function of an input variable: its value over 0 to 1 ({start} to {end}) is the intensity bounds, blended by the light's weight"));
+                } else if (start - end).abs() > f32::EPSILON {
+                    losses.push(format!("{}the intensity function's shape over the light's life ({start} falling to {end}): Halo 2 blends the bounds by the light's duration fade", particles::BY_DESIGN));
+                }
+            }
+            None => losses.push("intensity function of a kind not read (periodic, transition or linear): constant intensity 1".into()),
+        }
     }
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
     Ok(Light { root, losses })
