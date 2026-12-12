@@ -17,9 +17,6 @@ pub enum Kind {
     Light,
     /// `lens` and `MGS2`: retail draws none; the renderer may.
     Flare,
-    /// `sefc`: an area screen effect (a Halo 3 effect part): the renderer's
-    /// post pass grades the frame while the effect lives.
-    Screen,
 }
 
 /// One visual part.
@@ -64,7 +61,6 @@ impl Queue {
         let (kind, guest_made) = match part.class() {
             PartClass::Decal => (Kind::Decal, true),
             PartClass::Light => (Kind::Light, true),
-            PartClass::Nothing if part.group == group::SEFC => (Kind::Screen, false),
             PartClass::Nothing => (Kind::Flare, false),
             _ => return false,
         };
@@ -136,13 +132,13 @@ mod tests {
     #[test]
     fn only_visual_parts_queue_in_order() {
         let mut q = Queue::new();
-        let groups = [group::DAMAGE, group::DECAL, group::OBJECT, group::LENS, group::LIGHT, group::SOUND, group::SEFC];
+        let groups = [group::DAMAGE, group::DECAL, group::OBJECT, group::LENS, group::LIGHT, group::SOUND];
         let queued: Vec<bool> = groups.iter().enumerate().map(|(t, &g)| q.push(part(t as u32, g))).collect();
-        assert_eq!(queued, [false, true, false, true, true, false, true]);
+        assert_eq!(queued, [false, true, false, true, true, false]);
         let ev = q.take();
         assert_eq!(
             ev.iter().map(|e| (e.seq, e.kind, e.guest_made)).collect::<Vec<_>>(),
-            [(1, Kind::Decal, true), (2, Kind::Flare, false), (3, Kind::Light, true), (4, Kind::Screen, false)]
+            [(1, Kind::Decal, true), (2, Kind::Flare, false), (3, Kind::Light, true)]
         );
         assert!(q.is_empty());
         for t in 0..(CAP as u32 + 10) {

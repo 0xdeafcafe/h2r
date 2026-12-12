@@ -206,6 +206,10 @@ pub fn install(
     physical_history: physical::History,
 ) -> Result<(), BuildError> {
     let records = b.guest_alloc(BYTES, Permissions::RW)?;
+    // The typed unit update runs the dialogue update as Rust and the lift
+    // prunes its guest body: keep it, and the update runs it through the
+    // hook below.
+    sim_bridge::sim_units::keep_guest_body(b, &points::UNIT_DIALOGUE_UPDATE)?;
     b.raw().before(
         &points::HS_CONVERSATION_MAP_DISPOSE,
         "clear Halo 1 search timers",

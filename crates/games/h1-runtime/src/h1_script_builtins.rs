@@ -226,7 +226,7 @@ impl Feature for ScriptBuiltins {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
         action::install(b);
-        flashlight::install(b);
+        flashlight::install(b)?;
         crate::h1_cinematics::hooks(b);
         for point in [
             &points::HS_UNUSED_EVALUATOR,

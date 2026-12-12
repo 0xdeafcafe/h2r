@@ -187,6 +187,22 @@ An authored `[fog]` becomes atmosphere element 0 (`h1_assets::sky::atmosphere::e
 | a level whose content drops `[fog]` | none | Halo 3's atmosphere (setting 0: Guardian's `forest_base`, Valhalla's `haze_level`) |
  BSP descriptors, cluster data and BSP points take one element per BSP as the Halo 1 campaign writes them, one centroid per cluster (middle of its bounds) and the BSP checksum. Cluster background sound and environment (cluster data `+0x08`, `+0x10`) and palettes (`+0x250`, `+0x258`) come from [sound.md](sound.md), "Clusters".
 
+#### Why the camera atmosphere stays Halo 3's
+
+Halo 2's atmosphere element cannot carry a `skya` setting, so the camera-cluster path (`h3_render::camera_atmosphere`, `atmosphere.wgsl` `h3_scatter`) stays part of the Halo 3 look. What an element holds (`h1_assets::sky::atmosphere::layout`, `crates/games/h1-assets/src/sky/atmosphere.rs`) against what `h3_scatter` reads:
+
+| Halo 3 setting | Halo 2 element field |
+|---|---|
+| distance bias, max thickness (`c233.w`, `c234.w`) | none exact: the ramp's start (`FOG_START`) and opaque distance (`FOG_OPAQUE`) are the nearest, and a linear ramp is not `exp2(-tau)` |
+| fog colour | one colour (`FOG_COLOR`); Halo 3 has a colour per channel in the extinction (`beta_m`, `beta_p`) and a separate inscatter colour (the sun's colour times the phase terms) |
+| density | `FOG_DENSITY`, a cap on the ramp, not a rate per unit distance |
+| Rayleigh and Mie height falloff (`c236.w`, `c237.w`, `c238.w`: sea level, two scale heights, Valhalla 150 and 6 units) | none: the element has no height term |
+| sun direction and phase (`c233.xyz`, `c15.x`, `c235.w`) | none: Halo 2's fog does not depend on the view direction |
+| fog on a sky part | not an element: the sky stage draws its material's setting either way |
+| a draw's own setting (`shader_flags`, `custom_fog_setting_index`) | none: an element is per cluster, not per material |
+
+One setting fitted to a colour, start and opaque distance would lose the height falloff, the sun-facing haze and the per-channel extinction, which are the look: Valhalla's `haze_level` is a 6-unit Mie layer under a 150-unit Rayleigh one. Halo 2's own fog block is already what picks the slot (the marked elements above), so the selection is Halo 2's and only the maths is Halo 3's. Nothing is written differently; `[fog]` stays the way to give a level Halo 2's fog.
+
 Halo 3's `skya` is read for each material's atmosphere ([objects.md](objects.md), "The sky's atmosphere"). Guardian's and Valhalla's clusters name no atmosphere, so retail draws every surface without its own setting under setting 0 (Guardian's `forest_base`, Valhalla's `haze_level`), as a level without `[fog]` does here. A change to `[fog]` takes `h2 import halo3 --force`: the import skips a map whose disc bytes and converter are unchanged.
 
 ## The import's level step

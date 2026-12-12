@@ -215,6 +215,15 @@ fn rect_clip(rect: [f32; 4], target: (u32, u32)) -> crate::camera::Mat4 {
     [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [ox, oy, 0.0, 1.0]]
 }
 
+/// A view's `x`, `y` and `w` clip rows over world points as a clip
+/// transform, column-major, its z mid-range (`z = w / 2`): the fixed pass
+/// writes its own depth from `w` (`world.wgsl`'s `w_depth`), so z only has
+/// to keep every point inside.
+fn clip_of_rows(rows: [[f32; 4]; 3]) -> crate::camera::Mat4 {
+    let [x, y, w] = rows;
+    std::array::from_fn(|c| [x[c], y[c], 0.5 * w[c], w[c]])
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct FrameUniform {
@@ -222,6 +231,10 @@ struct FrameUniform {
     depth: [f32; 4],
     /// x: seconds, for the materialising look's shimmer.
     clock: [f32; 4],
+    /// A plane over world points the pass keeps the non-negative side of
+    /// (a mirror's water plane, [`GpuWorld::write_debug_frame_rows`]);
+    /// zero keeps every point.
+    clip: [f32; 4],
 }
 
 #[repr(C)]
@@ -540,9 +553,9 @@ struct SunPass {
     shared: crate::sun_world::SunShared,
     depth_draws: SunDrawer,
     geometry: crate::sun_world::SunGeometry,
-    /// The fit the cascades are drawn with (the rows their static depth is
-    /// kept under, `SunDepth::record`).
-    cascades: [crate::sun_world::Cascade; crate::sun_world::CASCADES],
+    /// What the sun's maps draw this frame and what the block reads of
+    /// them (`SunDepth::plan`).
+    plan: crate::sun_world::SunPlan,
     casters: Vec<crate::sun_tiles_gpu::SunMesh>,
     /// The view's local-light faces and the device that draws them.
     local: Option<(crate::local_shadows::LocalPass, wgpu::Device)>,
@@ -584,28 +597,40 @@ impl SunFrame {
             return;
         }
         if !p.sun_off {
-            p.depth_draws.record(encoder, &p.shared, &p.cascades, &p.geometry, &p.casters);
+            p.depth_draws.record(encoder, &p.shared, &p.plan, &p.geometry, &p.casters);
         }
         if let Some((local, device)) = &p.local {
             local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
         }
     }
 
-    /// Cascade and local-face draws the pass makes (the casters count once
-    /// a cascade or face).
+    /// Sun-map and local-face draws the pass makes (the casters count once
+    /// a map or face).
     pub fn draws(&self) -> usize {
-        let per = usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len();
+        let world = usize::from(!self.pass.geometry.ranges.is_empty());
         let faces = self.pass.local.as_ref().map_or(0, |(l, _)| l.faces());
-        let all = shadow_map_draws(per, faces, self.pass.cascades_drawn);
-        if self.pass.sun_off && !self.pass.cascades_drawn { all - crate::sun_world::CASCADES * per } else { all }
+        shadow_map_draws(world, self.pass.casters.len(), faces, &self.pass.plan, self.pass.sun_off, self.pass.cascades_drawn)
+    }
+
+    /// The render passes the sun's maps take ([`crate::sun_world::SunPlan::passes`]):
+    /// none where an earlier walk of the two-eye draw drew them, or at night.
+    pub fn passes(&self) -> usize {
+        if self.pass.cascades_drawn || self.pass.sun_off { 0 } else { self.pass.plan.passes() }
     }
 }
 
-/// The depth draws a view's sun pass makes: `per` for each cascade and
-/// each of the `faces` local-light faces, none where an earlier walk of
-/// the two-eye draw drew them (`drawn`).
-fn shadow_map_draws(per: usize, faces: usize, drawn: bool) -> usize {
-    if drawn { 0 } else { (crate::sun_world::CASCADES + faces) * per }
+/// The depth draws a view's sun pass makes: the `world` once for the static
+/// map when `plan` draws it (a band or the whole), the `casters` once into
+/// the moving map, and the world and the casters again for each of the
+/// `faces` local-light faces. None where an earlier walk of the two-eye
+/// draw drew them (`drawn`); no map's where the sun is `off` (the faces'
+/// still are).
+fn shadow_map_draws(world: usize, casters: usize, faces: usize, plan: &crate::sun_world::SunPlan, off: bool, drawn: bool) -> usize {
+    if drawn {
+        return 0;
+    }
+    let maps = if off || !plan.casting { 0 } else { usize::from(plan.build.is_some()) * world + casters };
+    maps + faces * (world + casters)
 }
 
 /// The fixed pass's WGSL: `world.wgsl` with the casters' alpha test.
@@ -968,8 +993,8 @@ impl GpuWorld {
                 shared: crate::sun_world::current(&sun.device, &sun.shared),
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
-                // Never drawn: the cascades are the draw's earlier walk's.
-                cascades: Default::default(),
+                // Never drawn: the maps are the draw's earlier walk's.
+                plan: crate::sun_world::SunPlan::night(),
                 casters: Vec::new(),
                 local: None,
                 // Nothing of the cascades is drawn: the pass records the
@@ -1052,7 +1077,9 @@ impl GpuWorld {
             *last = draw;
             drawn
         };
-        let cascades = crate::sun_world::fit(camera, to_light, sun.reach);
+        // A sun that does not cast keeps no map: the shadow pass is skipped
+        // (night). A later walk of a two-eye draw reads the first walk's plan.
+        let plan = sun.depth.plan(camera, to_light, sun.reach, &sun.geometry, !sun_off, !cascades_drawn);
         let boost = crate::glamour::sun_boost();
         let scale = crate::sun_live::scale();
         // The clouds' cover dims the sun's direct light under every lighting
@@ -1098,7 +1125,7 @@ impl GpuWorld {
         // its strength is the light's weight at the live scale, so the moon
         // lights at its share of the sun, not the noon sun's.
         let live_strength = crate::sun_world::live_arm_strength(&light, scale);
-        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint).live_strength(live_strength);
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &plan.maps, to_light)?.static_layer(plan.layer).boosted(boost).scaled(strength).exposed(exposure).tinted(tint).live_strength(live_strength);
         // A multiview pass (docs/engine/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
@@ -1109,7 +1136,7 @@ impl GpuWorld {
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
-            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint).live_strength(live_strength);
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &plan.maps, to_light)?.static_layer(plan.layer).boosted(boost).scaled(strength).exposed(exposure).tinted(tint).live_strength(live_strength);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
             crate::stereo::single_pass::stash_sun(Some((
@@ -1118,7 +1145,7 @@ impl GpuWorld {
                 bytemuck::bytes_of(&swapped).to_vec(),
             )));
         }
-        let mut writes = sun.depth.writes(&cascades);
+        let mut writes = if cascades_drawn { Vec::new() } else { sun.depth.writes(&plan) };
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
         // The no-bake path's sun and sky gain: the dial at the live sun's
         // strength (scale, weight, the clouds' share; the arm reads no
@@ -1199,7 +1226,7 @@ impl GpuWorld {
                 shared,
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
-                cascades,
+                plan,
                 casters,
                 local,
                 cascades_drawn,
@@ -1289,13 +1316,32 @@ impl GpuWorld {
         if !self.draws_debug_view() {
             return false;
         }
+        let view_proj = crate::camera::mul(&rect_clip(rect, target), &camera.view_projection());
+        self.aim_debug_frame(view_proj, camera.far, [0.0; 4]);
+        true
+    }
+
+    /// [`Self::write_debug_frame`] for a view known only by its clip rows
+    /// (a mirror's or a probe face's `c[0..4]`, `frame_graph::mirror`):
+    /// `x`, `y` and `w` over world points, the depth from `w` (the W
+    /// depth against `far`), and `clip` a world plane the pass keeps the
+    /// non-negative side of (the water's side of a mirror; zero for none).
+    pub fn write_debug_frame_rows(&mut self, rows: [[f32; 4]; 3], far: f32, clip: [f32; 4], rect: [f32; 4], target: (u32, u32)) -> bool {
+        if !self.draws_debug_view() {
+            return false;
+        }
+        self.aim_debug_frame(crate::camera::mul(&rect_clip(rect, target), &clip_of_rows(rows)), far, clip);
+        true
+    }
+
+    fn aim_debug_frame(&mut self, view_proj: crate::camera::Mat4, far: f32, clip: [f32; 4]) {
         let depth = DepthRule::D24;
         self.debug_frame = Some(FrameUniform {
-            view_proj: crate::camera::mul(&rect_clip(rect, target), &camera.view_projection()),
-            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
+            view_proj,
+            depth: [depth.full_scale, 1.0 / far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
             clock: [shimmer_clock(), 0.0, 0.0, 0.0],
+            clip,
         });
-        true
     }
 
     /// Writes `image` over material `material`'s base map in the fixed
@@ -2785,6 +2831,7 @@ impl GpuWorld {
             view_proj: camera.view_projection(),
             depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
             clock: [shimmer_clock(), 0.0, 0.0, 0.0],
+            clip: [0.0; 4],
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
     }
@@ -3638,10 +3685,17 @@ mod tests {
     /// eye's walk only: the second eye and a scope ring record none.
     #[test]
     fn a_later_walk_of_a_two_eye_draw_draws_no_shadow_maps() {
-        let cascades = crate::sun_world::CASCADES;
-        assert_eq!(shadow_map_draws(3, 6, false), (cascades + 6) * 3, "the first walk: every cascade and face");
-        assert_eq!(shadow_map_draws(3, 6, true), 0, "a later walk: none, the faces included");
-        assert_eq!(shadow_map_draws(2, 0, false), cascades * 2);
+        let plan = crate::sun_world::SunPlan::whole([crate::sun_world::Cascade::disabled(); crate::sun_world::MAPS]);
+        // The first walk: the world once into the static map, the 2 casters
+        // once into the moving map, and the world and casters per face.
+        assert_eq!(shadow_map_draws(1, 2, 6, &plan, false, false), 1 + 2 + 6 * 3);
+        assert_eq!(shadow_map_draws(1, 2, 6, &plan, false, true), 0, "a later walk: none, the faces included");
+        // A kept static map draws its casters only.
+        let kept = crate::sun_world::SunPlan { build: None, ..plan };
+        assert_eq!(shadow_map_draws(1, 2, 0, &kept, false, false), 2);
+        // Night draws no map; the faces are drawn.
+        assert_eq!(shadow_map_draws(1, 2, 0, &crate::sun_world::SunPlan::night(), true, false), 0);
+        assert_eq!(shadow_map_draws(1, 2, 1, &plan, true, false), 3, "the sun off: faces only");
     }
 
     #[test]
@@ -3771,8 +3825,34 @@ fn complete_owners(parts: &[(Owner, u8)], drawable: impl Fn(&(Owner, u8)) -> Opt
 
 #[cfg(test)]
 mod rect_clip_tests {
-    use super::rect_clip;
+    use super::{clip_of_rows, rect_clip};
     use crate::camera::transform;
+
+    /// A mirror's debug frame from its clip rows lands a point where the
+    /// camera those rows came from does, inside the depth range.
+    #[test]
+    fn a_views_clip_rows_land_points_where_its_camera_does() {
+        let camera = crate::camera::RenderCamera {
+            position: [1.0, 2.0, 3.0],
+            forward: [0.6, 0.8, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 640, 480],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let vp = camera.view_projection();
+        let row = |r: usize| std::array::from_fn(|c| vp[c][r]);
+        let m = clip_of_rows([row(0), row(1), row(3)]);
+        for p in [[10.0, 12.0, 4.0, 1.0], [4.0, 20.0, -2.0, 1.0]] {
+            let (a, b) = (transform(&vp, p), transform(&m, p));
+            for k in [0, 1] {
+                assert!((a[k] / a[3] - b[k] / b[3]).abs() < 1e-5, "{p:?}: {a:?} {b:?}");
+            }
+            assert_eq!(b[2] / b[3], 0.5, "z mid-range");
+        }
+    }
 
     /// A split-screen view's debug frame lands in its own rectangle: the
     /// whole target is no change, and the top-right quarter takes the clip

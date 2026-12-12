@@ -85,7 +85,7 @@ with no lift.
   5 and 95, `sun.pitch` 35, the field and the cliff base, with
   `lightmap.view 2` (the sun term alone).
 - That 2.5 texels off the surface with the receiver's plane keeps steep
-  slopes free of acne in the far cascade, and that the lift clears the
+  slopes free of acne in the static map, and that the lift clears the
   cliff triangles that went dark as a unit.
 - How many of a BSP's charts are mirrored. Storing the tangent sign in
   the bundle would remove the first limit.

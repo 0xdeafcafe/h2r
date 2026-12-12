@@ -108,7 +108,7 @@ struct Apply {
     aerial: vec4f,   // z: 1 when a LUT is bound; w: its share (fog.aerial)
     // The painted sky's tint (atmosphere::SkyTint, volumes.rs ApplyBlock::sky):
     sky_zenith: vec4f,             // rgb the zenith's
-    sky_toward: array<vec4f, 3>,   // rgb the horizon's rows towards the sun, at TINT_Z
+    sky_toward: array<vec4f, 3>,   // rgb the horizon's rows towards the sun, at TINT_Z; [0].w 1 when the sky has a stars part
     sky_away: array<vec4f, 3>,     // rgb the same away from it
     sky_glow: vec4f,               // rgb round the sun
     sky_floor: vec4f,              // rgb the night's floor; w 1 when the tint is drawn
@@ -767,7 +767,11 @@ fn sky_k(d: vec3f) -> vec3f {
         return sky_tint(d);
     }
     let tv = trans_view(d.z);
-    let night = vec3f(STAR_GAIN) * tv * star_twinkle(d, tv);
+    // apply.sky_toward[0].w 1: the sky has a stars part (sky_compose::night_gain).
+    var night = vec3f(DOME_GAIN) * tv;
+    if apply.sky_toward[0].w > 0.5 {
+        night = vec3f(STAR_GAIN) * tv * star_twinkle(d, tv);
+    }
     return max(mix(night, sky_tint(d), w), vec3f(K_MIN));
 }
 
@@ -802,6 +806,27 @@ fn fs_sky_air(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     }
     let d = sky_ray(frag.xy);
     return vec4f((1.0 - w) * (inscatter(d) + NIGHT_AIR * apply.sky_floor.rgb), 0.0);
+}
+
+// The night sky's floor (sky_compose::night_floor): the night's floor
+// colour at NIGHT_FLOOR's luminance, by the share the dome gave up, laid as
+// a max after the air, so a sky already brighter (stars, ringshine, a lit
+// dome) is left as it is and the darkest map's night still reads
+// blue-black. Alpha 0: the max keeps the scene's.
+@fragment
+fn fs_sky_floor(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
+    let w = apply.sky_zenith.w;
+    if stored < apply.depth.y || apply.sky_floor.w < 0.5 || w >= 1.0 {
+        return vec4f(0.0);
+    }
+    let f = apply.sky_floor.rgb;
+    let l = dot(f, vec3f(0.2126, 0.7152, 0.0722));
+    var hue = vec3f(0.86, 1.03, 1.39);
+    if l > 1e-6 {
+        hue = f / l;
+    }
+    return vec4f((1.0 - w) * NIGHT_FLOOR * hue, 0.0);
 }
 
 // The sun's disc over the sky (atmosphere::sun_disc): the sun's light
@@ -1386,8 +1411,7 @@ fn sky_ray(frag: vec2f) -> vec3f {
 // that did not load, or one added in Studio) draws nothing: the bodies come
 // only from the level's own sky model. The CPU mirrors are
 // sky_bodies::seen and sky_bodies::light_at.
-@fragment
-fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+fn sky_bodies_color(frag: vec4f, hole_only: bool) -> vec4f {
     let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
     if stored < apply.depth.y || apply.sky_floor.w < 0.5 || body_count() == 0u {
         return vec4f(0.0);
@@ -1399,7 +1423,10 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     var count = 0u;
     for (var i = 0u; i < body_count(); i++) {
         var layer = BodyLayer(-1.0, vec4f(0.0));
-        if (body_flags(i) & 2u) != 0u {
+        // The night's hole pass draws only the bodies of its stage (row 2's
+        // x, set by volumes_gpu::encode_sky).
+        let wanted = !hole_only || body_row(i, 2u).x > 0.5;
+        if wanted && (body_flags(i) & 2u) != 0u {
             layer = paint_layer(i, d, d_x, d_y);
         }
         if layer.t > 0.0 {
@@ -1423,6 +1450,38 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         out = vec4f(out.rgb / sky_k(d), out.a);
     }
     return out;
+}
+
+@fragment
+fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    return sky_bodies_color(frag, false);
+}
+
+// The night's bodies (sky_compose::night_body): laid once after the tint, with
+// the target's alpha the share of each body the clouds drawn since its stage
+// left (fs_sky_hole). Unpremultiplied, blended (DstAlpha, One), so the colour
+// added is body * cover * (1 - cloud alpha): never divided by the tint's small
+// multiplier.
+@fragment
+fn fs_sky_bodies_night(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    let b = sky_bodies_color(frag, false);
+    if b.a <= 0.0 {
+        return vec4f(0.0);
+    }
+    return vec4f(min(b.rgb / b.a, vec3f(1.0)), b.a);
+}
+
+// The night's hole at a body's own stage: rgb 0 with the body's cover as alpha,
+// blended (SrcAlpha, OneMinusSrcAlpha) so what the sky drew so far is cut away
+// where the body stands, and the alpha channel records how much of the body is
+// visible (sky_compose::hole). A pixel that is not sky is left whole.
+@fragment
+fn fs_sky_hole(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
+    if stored < apply.depth.y || apply.sky_floor.w < 0.5 {
+        discard;
+    }
+    return vec4f(0.0, 0.0, 0.0, sky_bodies_color(frag, true).a);
 }
 
 @fragment

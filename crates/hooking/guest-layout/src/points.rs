@@ -813,6 +813,9 @@ points! { ALL;
     /// and constraint removals, the island and step listener walks
     /// (docs/engine/sim-havok/havok-collide.md).
     HAVOK_PENDING_MERGES @ 0x0030_f6b0: [fn(world: ecx) ret 0], Hot; "docs/engine/sim-havok/havok-collide.md";
+    /// Halo's contact listener: thiscall on the listener, the contact
+    /// event on the stack; returns at once when the event's `+0x20` is 1.
+    HAVOK_CONTACT_LISTENER @ 0x0027_7a00: [fn(listener: ecx, event: stack 0) ret 4], Hot; "docs/engine/sim-havok/havok-runtime.md";
     HAVOK_ENTITY_REMOVALS @ 0x0030_fc30: [fn(world: ecx) ret 0], Hot; "docs/engine/sim-havok/havok-collide.md";
     HAVOK_CONSTRAINT_REMOVALS @ 0x0030_cda0: [fn(world: ecx) ret 0], Hot; "docs/engine/sim-havok/havok-collide.md";
     HAVOK_ISLAND_INTEGRATE @ 0x0031_6a20: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/sim-havok/sim-rewrite-havok.md";

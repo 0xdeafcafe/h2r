@@ -148,6 +148,10 @@ pub fn register(b: &mut Builder) {
             },
         )
         .context_only();
+    // The guest's atlas upload (`0x0001f5c0`, this entry's only caller
+    // chain) is pruned: the overlay's glyph pages fill from the font tag
+    // (`game_render::hud_overlay::fill_glyphs`). The hook never runs there,
+    // so it is optional and the feature's other hooks stay on.
     b.raw()
         .before(
             &HUD_GLYPH_PIXELS,
@@ -175,6 +179,7 @@ pub fn register(b: &mut Builder) {
                 Ok(Flow::Continue)
             },
         )
+        .optional()
         .context_only();
 }
 

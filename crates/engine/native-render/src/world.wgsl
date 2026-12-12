@@ -12,6 +12,9 @@ struct Frame {
     depth: vec4<f32>,
     // x: seconds, for the materialising look.
     clock: vec4<f32>,
+    // A world plane whose non-negative side draws (a mirror's water
+    // plane); zero draws everything.
+    clip: vec4<f32>,
 };
 
 struct Batch {
@@ -136,6 +139,9 @@ fn materialise(v: V, tint: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_main(v: V) -> Out {
     let base = textureSample(base_map, linear, v.uv);
+    if (dot(frame.clip, vec4<f32>(v.world, 1.0)) < 0.0) {
+        discard;
+    }
     // A cut-out material (leaves, grates) keeps its holes, as its program
     // and its sun shadow do.
     if (cut.test.x != 7u && !passes(alpha(v.uv * cut.transform.xy + cut.transform.zw))) {

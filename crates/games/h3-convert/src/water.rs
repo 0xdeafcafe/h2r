@@ -265,6 +265,7 @@ pub fn build(
         // `boolean_constants` by the template's register (**G**: not
         // decoded yet), so a look takes the lights.
         no_dynamic_lights: false,
+        cube_reflection: false,
     };
     let float = |n: &str| floats.iter().find(|(f, _)| f == n).map(|(_, v)| *v);
     let need = |n: &str| float(n).ok_or_else(|| format!("the template gives no {n}"));
