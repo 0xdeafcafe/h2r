@@ -395,6 +395,39 @@ collision listener array is **S**). The callbacks seen (`0x002789f0`,
 `0x00278a70`, vtable `0x0045a768`) mark the owner's physics component
 through property `0x2001`; none reads contact points. **Code**
 
+## Keeping a body off the structure
+
+A game that solves an object's contact with the level itself (Halo 1's
+vehicles, [physics.md](../../games/h1/physics.md), "Havok interplay") keeps
+the object's body in Havok for its contacts with other objects and refuses
+the contacts with the structure. The body stays dynamic: neither its motion
+type nor its collision layer is changed. Layers are retail's pair table,
+which a game cannot cut by one body class (collision.md, "Rigid bodies":
+layer 1, the default of a fixed body, meets almost every other layer, so
+moving the vehicle off it also moves it off the crates and scenery it must
+hit), and a fixed or keyframed motion would stop the host's gravity and
+velocities from moving it.
+
+The seam is the contact listener's. `halo::callback::listener` (the rust
+port of `0x00277a00`) asks the registered filters
+(`halo::contact_filter::ContactFilter`) about the pair before anything
+else it does, and a refused contact has the event's reject word (`+0x20`,
+`commit::event::REJECT`) set: the commit's tail takes the point out of its
+manager (`commit::tail`, the `0x7c` word of its frame), so the solver never
+sees it. A filter gets each body as `Body::Structure` (no owner property
+`0x2001`: the level's bodies of the fixed island) or `Body::Object { kind,
+definition }` (the owner's type byte and its definition's full datum). The
+engine names no game; `h1_sim::contact_filter::Halo1Vehicles` claims a
+vehicle by its definition's format. With no filter registered the listener
+reads nothing extra.
+
+The pair and its agent still exist, so each tick the agent re-adds the
+point and the listener rejects it again. A pair-level filter (a failure at
+`0x00278be6`, "Collision agents") would also skip the narrow phase, and is
+open: it needs the pair-creation code, which is not a Rust port. The lifted
+listener, which runs when the Rust listener declines a call
+(`commit::Fallback`), has no filter.
+
 ## Open
 
 - **Crouch and the shape.** Whether any path leaves a standing biped's

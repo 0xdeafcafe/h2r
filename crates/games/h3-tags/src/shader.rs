@@ -35,6 +35,7 @@
 //! | `0x200` | layer 3 (a terrain's `material_3`), as the others |
 //! | `0x250` | a decal's distance fade (second flags bit 1): the `decs` `distance_fade_range`, start and end (2 `f32`), then 8 zero bytes |
 //! | `0x260` | the atmosphere (second flags bit 0, [`Atmosphere`]): Halo 3's vertex constants `c233`..`c238` and `c15`, 7 x 4 `f32` |
+//! | `0x690` | the camera atmosphere table (second flags bit 2, [`Halo3Shader::camera_atmospheres`]): `u32` slot count (1 to [`CAMERA_SLOTS`]), then [`CAMERA_SLOTS`] x an [`Atmosphere`], the slots past the count zero |
 //! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`; a plasma's `alpha_mask_map`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //! | `0x2f0` | the self-illumination's [`Glow`] (`u32`), its eight scalars ([`SelfIllum::scalars`], 8 `f32`), its two extra colours ([`SelfIllum::colors`], 2 x 4 `f32`) |
 //! | `0x334` | `alpha_test=multiply_map`: the multiply map's transform (4 `f32`), its key (`u64`) |
@@ -56,7 +57,20 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x690;
+pub const ROOT: usize = CAMERA + 16 + CAMERA_SLOTS * 112;
+/// The camera atmosphere table (second flags bit 2): its count, 12 bytes of
+/// padding, then the slots.
+const CAMERA: usize = 0x690;
+/// The most settings a camera selection chooses between: setting 0 and the
+/// settings the level's structure BSPs' atmosphere palettes name
+/// (docs/games/h3/objects.md, "The sky's atmosphere").
+pub const CAMERA_SLOTS: usize = 4;
+/// The fade distance (`+0x10`) of a scenario atmosphere element that stands
+/// for a camera atmosphere slot, not for Halo 2 fog: Halo 2 reads a fade
+/// distance of 0 or less as its default, so the element draws no fog, and
+/// the game reads the mark as "this level draws under Halo 3's atmosphere"
+/// (docs/games/h3/scenario.md, "Fog and the structure").
+pub const CAMERA_ELEMENT_FADE: f32 = -1.0;
 /// The most layers a material has: a terrain's four materials.
 pub const LAYERS: usize = 4;
 const LAYER: usize = 0x30;
@@ -122,6 +136,12 @@ pub const ATMOSPHERE_OFF: Atmosphere = {
     a
 };
 
+/// The slot `slot` of a camera atmosphere table, slot 0 for one past it;
+/// `None` for an empty table.
+pub fn pick_atmosphere(table: &[Atmosphere], slot: u8) -> Option<Atmosphere> {
+    table.get(usize::from(slot)).or_else(|| table.first()).copied()
+}
+
 /// The key of the Halo 3 bitmap at `path` (its Halo 3 tag path, no
 /// `halo3\` prefix): FNV-1a, 64 bits, over the lower-cased path; never 0.
 pub fn map_key(path: &str) -> u64 {
@@ -169,6 +189,18 @@ pub enum FrameInput {
     /// `shield_vitality`: the object's shield vitality, 0 to 1. A colour
     /// function's input only.
     ShieldVitality = 7,
+    /// `random_glow`: a value 0 to 1 the object keeps (random per object).
+    /// A colour function's input only.
+    RandomGlow = 8,
+    /// `talking`: 1 while the unit speaks a line, else 0. A colour
+    /// function's input only.
+    Talking = 9,
+    /// `driver_seat_power`: how far the driver's seat's power has risen, 0
+    /// to 1. A colour function's input only.
+    DriverSeatPower = 10,
+    /// `occupied_boost`: the driver's seat's power again, which rises with
+    /// the seat occupied. A colour function's input only.
+    OccupiedBoost = 11,
 }
 
 impl FrameInput {
@@ -190,6 +222,10 @@ impl FrameInput {
         match name {
             "body_vitality" => Some(Self::BodyVitality),
             "shield_vitality" => Some(Self::ShieldVitality),
+            "random_glow" => Some(Self::RandomGlow),
+            "talking" => Some(Self::Talking),
+            "driver_seat_power" => Some(Self::DriverSeatPower),
+            "occupied_boost" => Some(Self::OccupiedBoost),
             _ => Self::of_name(name),
         }
     }
@@ -209,6 +245,10 @@ impl FrameInput {
             5 => Some(Self::Ammo),
             6 => Some(Self::BodyVitality),
             7 => Some(Self::ShieldVitality),
+            8 => Some(Self::RandomGlow),
+            9 => Some(Self::Talking),
+            10 => Some(Self::DriverSeatPower),
+            11 => Some(Self::OccupiedBoost),
             _ => None,
         }
     }
@@ -810,6 +850,13 @@ pub struct Halo3Shader {
     /// `shader_flags` bit 1 and `custom_fog_setting_index`); `None` for
     /// none.
     pub atmosphere: Option<Atmosphere>,
+    /// The settings a camera selection chooses between when the level's
+    /// structure BSPs have atmosphere palettes: slot `k` is the setting a
+    /// cluster whose slot is `k` draws under ([`Halo3Shader::atmosphere_at`]);
+    /// slot 0 is the setting a cluster naming none takes, and
+    /// [`Self::atmosphere`] holds it too. Empty when the selection does not
+    /// follow the camera's cluster.
+    pub camera_atmospheres: Vec<Atmosphere>,
     /// A decal's distance fade, the `decs` `distance_fade_range`: fully
     /// drawn nearer than the start, gone past the end (world units).
     pub fade: Option<[f32; 2]>,
@@ -861,6 +908,7 @@ impl Default for Halo3Shader {
             fresnel: None,
             edge_fade: None,
             atmosphere: None,
+            camera_atmospheres: Vec::new(),
             fade: None,
             detail_bump: None,
             parallax: None,
@@ -888,6 +936,16 @@ fn key_at(b: &[u8], at: usize) -> Option<u64> {
 }
 
 impl Halo3Shader {
+    /// The atmosphere a draw takes when the camera's cluster is in `slot`:
+    /// that slot's of [`Self::camera_atmospheres`] (slot 0 for a slot past
+    /// the table, as a cluster naming none), else [`Self::atmosphere`].
+    pub fn atmosphere_at(&self, slot: u8) -> Option<Atmosphere> {
+        match self.camera_atmospheres.as_slice() {
+            [] => self.atmosphere,
+            t => pick_atmosphere(t, slot),
+        }
+    }
+
     /// Reads a root of [`ROOT`] bytes; `None` for a short root, an unknown
     /// family or no drawn layer.
     pub fn parse(b: &[u8]) -> Option<Self> {
@@ -955,6 +1013,15 @@ impl Halo3Shader {
             third_transform: vec4_at(b, THIRD),
             atmosphere: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 1 != 0)
                 .then(|| std::array::from_fn(|k| vec4_at(b, ATMOSPHERE + 16 * k))),
+            camera_atmospheres: if u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 4 != 0 {
+                let n = u32::from_le_bytes(b[CAMERA..CAMERA + 4].try_into().ok()?) as usize;
+                if n == 0 || n > CAMERA_SLOTS {
+                    return None;
+                }
+                (0..n).map(|s| std::array::from_fn(|k| vec4_at(b, CAMERA + 16 + 112 * s + 16 * k))).collect()
+            } else {
+                Vec::new()
+            },
             fade: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 2 != 0)
                 .then(|| [f32_at(b, DECAL_FADE), f32_at(b, DECAL_FADE + 4)]),
             detail_bump: (extras & 1 != 0).then(|| DetailBump { transform: vec4_at(b, DETAIL_BUMP), map: key_at(b, DETAIL_BUMP + 0x10) }),
@@ -1104,6 +1171,16 @@ impl Halo3Shader {
             flags2 |= 1;
             for (k, c) in a.iter().enumerate() {
                 put(&mut b, ATMOSPHERE + 16 * k, *c);
+            }
+        }
+        if !self.camera_atmospheres.is_empty() {
+            flags2 |= 4;
+            let n = self.camera_atmospheres.len().min(CAMERA_SLOTS);
+            b[CAMERA..CAMERA + 4].copy_from_slice(&(n as u32).to_le_bytes());
+            for (s, a) in self.camera_atmospheres.iter().take(n).enumerate() {
+                for (k, c) in a.iter().enumerate() {
+                    put(&mut b, CAMERA + 16 + 112 * s + 16 * k, *c);
+                }
             }
         }
         if let Some(f) = &self.fade {
@@ -1372,8 +1449,13 @@ mod tests {
         assert_eq!(FrameInput::of_colour_name("shield_vitality"), Some(FrameInput::ShieldVitality));
         assert_eq!(FrameInput::of_colour_name("body_vitality"), Some(FrameInput::BodyVitality));
         assert_eq!(FrameInput::of_colour_name("heat"), Some(FrameInput::Heat));
-        assert_eq!(FrameInput::of_colour_name("random_glow"), None);
-        for raw in 1..=7u16 {
+        assert_eq!(FrameInput::of_name("random_glow"), None);
+        assert_eq!(FrameInput::of_colour_name("random_glow"), Some(FrameInput::RandomGlow));
+        assert_eq!(FrameInput::of_colour_name("talking"), Some(FrameInput::Talking));
+        assert_eq!(FrameInput::of_colour_name("driver_seat_power"), Some(FrameInput::DriverSeatPower));
+        assert_eq!(FrameInput::of_colour_name("occupied_boost"), Some(FrameInput::OccupiedBoost));
+        assert_eq!(FrameInput::of_colour_name("variant"), None);
+        for raw in 1..=11u16 {
             assert_eq!(FrameInput::from_raw(raw).map(|i| i as u16), Some(raw));
         }
         // Image 0 keeps the map's key; the others are their own.
@@ -1477,6 +1559,28 @@ mod tests {
         // FNV-1a's published value for "a".
         assert_eq!(map_key("a"), 0xaf63_dc4c_8601_ec8c);
         assert_ne!(map_key(""), 0);
+    }
+
+    /// A camera table reads back beside the atmosphere; a slot past the
+    /// table takes slot 0, and a slot that draws none is `None`.
+    #[test]
+    fn a_camera_atmosphere_table_reads_back() {
+        let slot = |v: f32| -> Atmosphere { std::array::from_fn(|k| [v, k as f32, 0.5, 100.0 + k as f32]) };
+        let table = vec![slot(1.0), ATMOSPHERE_OFF, slot(3.0)];
+        let s = Halo3Shader { atmosphere: Some(slot(1.0)), camera_atmospheres: table.clone(), ..Default::default() };
+        let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.camera_atmospheres, table);
+        assert_eq!(back.atmosphere_at(0), Some(slot(1.0)));
+        assert_eq!(back.atmosphere_at(1), Some(ATMOSPHERE_OFF), "a slot whose setting draws none");
+        assert_eq!(back.atmosphere_at(2), Some(slot(3.0)));
+        assert_eq!(back.atmosphere_at(3), Some(slot(1.0)), "past the table: slot 0");
+        assert_eq!(back.atmosphere_at(0xff), Some(slot(1.0)), "a cluster naming none: slot 0");
+        let plain = Halo3Shader { atmosphere: Some(slot(5.0)), ..Default::default() };
+        assert_eq!(plain.atmosphere_at(2), Some(slot(5.0)), "no table: the one atmosphere");
+        let mut b = s.to_bytes();
+        b[CAMERA..CAMERA + 4].copy_from_slice(&(CAMERA_SLOTS as u32 + 1).to_le_bytes());
+        assert_eq!(Halo3Shader::parse(&b), None, "a count past the table");
     }
 
     #[test]

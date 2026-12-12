@@ -1,0 +1,24 @@
+# lens_flare: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Read from retail Riverworld's 55 lens flares (docs/games/h3/weapons.md, "Lens flares"):
+# the fields to +0x30 sit where Halo 2's `lens` has them (near and far fade distances at +0x18 and
+# +0x1c, the bitmap at +0x20); the flare's function blocks after +0x4c are not read.
+group lens 0x4c lens_flare
+  0x0 f32 falloff_angle
+  0x4 f32 cutoff_angle
+  0x8 f32 occlusion_radius
+  0xc enum16 occlusion_offset_direction 0=toward_viewer 1=marker_forward 2=none
+  0xe i16 unknown_e
+  0x18 f32 near_fade_distance
+  0x1c f32 far_fade_distance
+  0x20 tagref bitmap
+  0x30 u16 flags
+  0x32 u16 flags_32
+  0x40 block reflections 0x30
+    0x0 flags16 flags 0=align_rotation_with_screen_center 1=radius_not_scaled_by_distance 2=radius_scaled_by_occlusion_factor 3=occluded_by_solid_objects
+    0x4 i16 bitmap_index
+    0x8 f32 rotation_offset
+    0xc rangef radius_bounds
+    0x14 rangef brightness_bounds
+    0x1c f32 modulation
+    0x20 colorf tint_colour
+    0x2c f32 unknown_2c

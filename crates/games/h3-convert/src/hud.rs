@@ -324,6 +324,27 @@ pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<Chud> {
     Ok(Chud { collections })
 }
 
+impl Chud {
+    /// Whether it is a unit HUD ([`plan_unit`] draws it): it holds the
+    /// shield meter's collection.
+    pub fn is_unit(&self) -> bool {
+        self.collections.iter().any(|c| c.class == "shield")
+    }
+
+    /// Whether it is a weapon HUD ([`plan_weapon`] draws it): it holds a
+    /// weapon's stats or a crosshair (a turret's HUD has the crosshair
+    /// alone).
+    pub fn is_weapon(&self) -> bool {
+        self.collections.iter().any(|c| matches!(c.class.as_str(), "weapon_stats" | "crosshair"))
+    }
+
+    /// Whether the HUD step writes an `nhdt` for a unit's or a weapon's
+    /// `chdt` of this shape (the scoreboard's is told by its name).
+    pub fn is_drawn(&self) -> bool {
+        self.is_unit() || self.is_weapon()
+    }
+}
+
 /// What a piece is drawn as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {

@@ -41,6 +41,10 @@ pub struct LoadedWorld {
     pub palettes: Vec<[u32; 256]>,
     /// Sections that did not decode (left to the D3D path).
     pub failed_sections: u32,
+    /// Each cluster's atmosphere element (`+0x6f`, `0xff` for none): which
+    /// scenario atmosphere element the cluster takes its fog from
+    /// (`h1_assets::sky::atmosphere`).
+    pub cluster_atmospheres: Vec<u8>,
 }
 
 /// The scenario's (BSP, lightmap) pairs: `scnr+0x210`, stride `0x44`, BSP
@@ -77,6 +81,29 @@ pub fn scenario_atmospheres<R: Read + Seek>(map: &mut Map<R>) -> Result<u32, Err
 
 /// `scnr +0x340`: the atmosphere block's count.
 const SCENARIO_ATMOSPHERE: usize = 0x340;
+/// The atmosphere block's element size and the fade distance's offset in
+/// one (`h1_assets::sky::atmosphere::LEN`, `layout::FADE_DISTANCE`).
+const ATMOSPHERE_ELEMENT: usize = 0xf4;
+const ATMOSPHERE_FADE: usize = 0x10;
+/// A structure cluster's atmosphere element index.
+const CLUSTER_ATMOSPHERE: usize = 0x6f;
+
+/// The fade distance of each element of the scenario's atmosphere block,
+/// in order. An import of a Halo 3 level marks the elements that stand for
+/// camera atmosphere slots, not for fog, by it
+/// (`h3_tags::shader::CAMERA_ELEMENT_FADE`).
+pub fn scenario_atmosphere_fades<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<f32>, Error> {
+    let scenario = map.scenario().ok_or("no scenario")?.clone();
+    let location = scenario.location.ok_or("scenario has no payload")?;
+    let bytes = map.read_tag_bytes(scenario.id)?;
+    let view = TagView::new(&bytes, location.address);
+    let root = view.at(0, SCENARIO_ATMOSPHERE + 8)?;
+    Ok(view
+        .block(root, SCENARIO_ATMOSPHERE, ATMOSPHERE_ELEMENT)?
+        .into_iter()
+        .map(|e| f32::from_le_bytes([e[ATMOSPHERE_FADE], e[ATMOSPHERE_FADE + 1], e[ATMOSPHERE_FADE + 2], e[ATMOSPHERE_FADE + 3]]))
+        .collect())
+}
 
 /// The atmosphere block's count in a scenario root's bytes.
 fn atmosphere_count(root: &[u8]) -> u32 {
@@ -387,6 +414,7 @@ pub fn load_world<R: Read + Seek>(
         }).collect(),
         palettes: group.map(|g| g.palettes).unwrap_or_default(),
         failed_sections: failed,
+        cluster_atmospheres: bsp.clusters.iter().map(|c| c.raw.get(CLUSTER_ATMOSPHERE).copied().unwrap_or(0xff)).collect(),
     })
 }
 

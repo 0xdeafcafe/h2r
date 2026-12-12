@@ -7,10 +7,6 @@
 //! tag by tag, is `<store>/halo3/losses.txt` ([`merge_file`]: one `== level ==`
 //! section per level; a run replaces the sections of the levels it
 //! imported). `h2 import halo3 --verbose` prints the full list as well.
-//!
-//! A loss every shader has by construction ([`is_structural`]: its camera
-//! atmosphere follows the camera's cluster, which a stored shader cannot) is
-//! said once as a note and left out of the counts.
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Most example tags shown for a kind.
@@ -72,12 +68,6 @@ const BY_DESIGN: &[&str] = &[
 /// Whether `why` is a by-design difference ([`BY_DESIGN`]).
 pub fn is_by_design(why: &str) -> bool {
     BY_DESIGN.iter().any(|p| why.contains(p))
-}
-
-/// Whether `why` is the loss every shader has: its camera atmosphere
-/// follows the camera's cluster.
-pub fn is_structural(why: &str) -> bool {
-    why.contains("the setting follows the camera's cluster")
 }
 
 /// `why` with what varies between entries of one kind (numbers, bracketed
@@ -191,22 +181,14 @@ fn kinds(rows: &[(&str, &str)], out: &mut Vec<String>) {
     }
 }
 
-/// The console summary of `losses`: the structural note once, one block
-/// per noun for the shader and tag losses (distinct tags per kind), one block
-/// per level for its placement losses. Empty when there are none.
+/// The console summary of `losses`: one block per noun for the shader and
+/// tag losses (distinct tags per kind), one block per level for its
+/// placement losses. Empty when there are none.
 pub fn summary(losses: &[Loss]) -> Vec<String> {
     let mut out = Vec::new();
-    let structural: BTreeSet<&str> =
-        losses.iter().filter(|l| is_structural(&l.why)).map(|l| l.tag.as_str()).collect();
-    if !structural.is_empty() {
-        out.push(format!(
-            "note: the camera atmosphere of every shader ({} here) follows the camera's cluster, which a stored shader cannot; not counted below",
-            structural.len()
-        ));
-    }
     let mut tags: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
     let mut placed: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
-    for l in losses.iter().filter(|l| !is_structural(&l.why)) {
+    for l in losses {
         if is_placement(&l.why) {
             placed.entry(l.level.as_str()).or_default().push((l.tag.as_str(), l.why.as_str()));
         } else {

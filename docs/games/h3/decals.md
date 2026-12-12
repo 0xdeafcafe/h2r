@@ -85,6 +85,8 @@ What is not drawn is named once per system in the import report's structure loss
 | Additive, pre-multiplied | the colour times the fade |
 | Depth | the surface's W-buffer depth less `H3_DECAL_OFFSET` units and `H3_DECAL_SLOPE` times its slope, in the shader (the pass writes `frag_depth`, so a pipeline depth bias does nothing) |
 
+`render_pass=pre_lighting` (every `decs` in the levels) blends the decal into Halo 3's albedo and normal buffers before the one lighting. The decal here shares its surface's lightmap coordinates and the lighting is linear in the albedo, so `multiply`, `double_multiply` and `opaque` come out the same and name no loss. `alpha_blend`, `additive` and `pre_multiplied_alpha` are taken in the frame's tone-mapped gamma space after lighting, where retail mixes in linear albedo; the sorted pass has only a fixed-function blend and cannot read the frame, so a partly transparent decal reads lighter and the import names that (`decals::render_pass_loss`; test `a_pre_lighting_decal_names_a_loss_only_where_the_order_changes_the_pixel`). An exact pass needs a scene-colour copy taken before the first decal part, which the sorted pass does not have.
+
 Blended decals join the sorted transparent list as the other blended materials do ([materials.md](materials.md), "Blend modes").
 
 `specular=modulate` is the decal's alpha scaling the specular of the surface under it. The family draws no specular on any surface ([materials.md](materials.md), "The standard family": "What the family leaves out"), so there is none for a decal to scale and the pick draws as the albedo and bump it names; the import names no loss of its own for it. It follows the surfaces' specular when that is drawn.

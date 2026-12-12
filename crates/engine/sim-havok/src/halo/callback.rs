@@ -21,7 +21,7 @@
 use super::{
     COMPONENTS, Fallback, Fpu, OBJECT_HEADERS, byte, datum, half, put_byte, put_half, put_word, word,
 };
-use super::{activity_hold, activity_pool, contact_effects, object_contacts};
+use super::{activity_hold, activity_pool, contact_effects, contact_filter, object_contacts};
 use crate::fp::{Arith, Exact};
 use crate::jacobian::Fx;
 use crate::mem::Journal;
@@ -105,21 +105,27 @@ fn call_getter(j: &Journal, object: u32, slot: u32) -> Result<u32, Fallback> {
 /// array of `(key, value)` pairs, `+0x34` its count), or `0`
 /// (`0x001cf280` for `0x2001`, `0x001cf300` for `0x2002`).
 pub fn property(j: &Journal, object: u32, key: u32) -> Result<u32, Fallback> {
+    Ok(find_property(j, object, key)?.unwrap_or(0))
+}
+
+/// [`property`], `None` for an object with no such key (so a value of `0`
+/// is told from no property).
+pub fn find_property(j: &Journal, object: u32, key: u32) -> Result<Option<u32>, Fallback> {
     let count = word(j, object.wrapping_add(0x34))?;
     if (count as i32) <= 0 {
-        return Ok(0);
+        return Ok(None);
     }
     let base = word(j, object.wrapping_add(0x30))?;
     for i in 0..count {
         let at = base.wrapping_add(8 * i);
         if word(j, at)? == key {
-            return word(j, at.wrapping_add(4));
+            return word(j, at.wrapping_add(4)).map(Some);
         }
         if i >= 1 << 16 {
             return Err(Fallback::Memory);
         }
     }
-    Ok(0)
+    Ok(None)
 }
 
 /// The root of a collidable: `+0x0c` followed to null.
@@ -243,6 +249,11 @@ pub fn listener(j: &mut Journal, fpu: Fpu, this: u32, event: u32, esp: u32) -> R
     let ent_b = entity(j, root(j, word(j, event.wrapping_add(EVENT_B))?)?)?;
     if ent_a == 0 || ent_b == 0 {
         return Ok(());
+    }
+    // A game's contact filter ([`contact_filter`]): a refused contact is
+    // rejected, and the commit takes it out of its manager.
+    if contact_filter::rejects(j, ent_a, ent_b)? {
+        return put_word(j, event.wrapping_add(EVENT_REJECT), 1);
     }
     let one = word(j, ONE)?;
     let (mut out_1, mut out_2) = (one, one);

@@ -367,17 +367,27 @@ struct Piece {
     /// constant; type 7) of the age, in the order the data stores them.
     coefficients: Vec<f32>,
     /// A type `0xa` piece (Halo 2's spline 2): its cubic is of the piece's
-    /// own age (0 where the piece starts, 1 where it ends), and three more
-    /// words (the input re-parameterisation) follow the cubic.
-    local: bool,
+    /// own age (0 where the piece starts, 1 where it ends) raised to the
+    /// piece's exponent, the three words that follow the cubic.
+    spline2: Option<Spline2>,
+}
+
+/// The three words after a type `0xa` piece's cubic (**D**, read off the
+/// disc's weapon effects, docs/games/h3/notes/2026-12-12-h3-spline2-piece.md):
+/// the age the piece starts at, its span, and the exponent Halo 2's spline 2
+/// raises the piece's own age to before the cubic (Halo 2's `pow(x, e)`).
+#[derive(Clone, Copy)]
+struct Spline2 {
+    start: f32,
+    span: f32,
+    exponent: f32,
 }
 
 /// The pieces of the curve a Halo 3 function holds at `at`: a count, then
 /// per piece a header word (its type in the first byte), the age it holds
 /// up to (`f32::MAX` for the last) and its coefficients. Type 4 has two
 /// coefficients, type 7 four, type `0xa` seven (a cubic of the piece's own
-/// age, then the three words of Halo 2's spline 2 re-parameterisation, which
-/// are not applied: [`has_spline2`]); any other type is not read.
+/// age, then [`Spline2`]'s three words); any other type is not read.
 fn curve_pieces(blob: &[u8], at: usize) -> Option<(Vec<Piece>, usize)> {
     let word = |o: usize| blob.get(o..o + 4).and_then(|w| w.try_into().ok()).map(u32::from_be_bytes);
     let count = word(at)? as usize;
@@ -393,7 +403,8 @@ fn curve_pieces(blob: &[u8], at: usize) -> Option<(Vec<Piece>, usize)> {
         };
         let end = be_f32(blob, o + 4)?;
         let coefficients = (0..n).map(|k| be_f32(blob, o + 8 + 4 * k)).collect::<Option<Vec<_>>>()?;
-        pieces.push(Piece { end, coefficients, local: kind == 0xa });
+        let spline2 = (kind == 0xa).then(|| Spline2 { start: coefficients[4], span: coefficients[5], exponent: coefficients[6] });
+        pieces.push(Piece { end, coefficients, spline2 });
         o += 8 + 4 * n;
     }
     (count > 0 && count <= 8).then_some((pieces, o))
@@ -403,16 +414,16 @@ fn piece_value(pieces: &[Piece], x: f32) -> f32 {
     let at = pieces.iter().position(|p| x <= p.end).or(pieces.len().checked_sub(1));
     let Some(at) = at else { return 0.0 };
     let p = &pieces[at];
-    let x = if p.local {
-        // The piece's own age: from where the previous piece ended (0 for
-        // the first) to where this one ends (1 for the last).
-        let from = if at == 0 { 0.0 } else { pieces[at - 1].end.min(1.0) };
-        let to = p.end.min(1.0);
-        if to > from { ((x - from) / (to - from)).clamp(0.0, 1.0) } else { 1.0 }
-    } else {
-        x
+    let x = match p.spline2 {
+        Some(s) => {
+            // The piece's own age, then Halo 2's `pow(x, e)` of it, clamped
+            // to 0..1 (an exponent that is not a number leaves it as is).
+            let u = if s.span > 0.0 { ((x - s.start) / s.span).clamp(0.0, 1.0) } else { 1.0 };
+            if s.exponent.is_finite() { u.powf(s.exponent).clamp(0.0, 1.0) } else { u }
+        }
+        None => x,
     };
-    let n = if p.local { 4 } else { p.coefficients.len() };
+    let n = if p.spline2.is_some() { 4 } else { p.coefficients.len() };
     let v = p.coefficients[..n].iter().fold(0.0, |acc, c| acc * x + c);
     v.clamp(0.0, 1.0)
 }
@@ -449,6 +460,34 @@ pub fn age_samples(blob: &[u8]) -> Option<[f32; CURVE_KEYS]> {
         *v = ((a + (b - a) * c) / top).clamp(0.0, 1.0);
     }
     out.iter().any(|v| *v < 0.98).then_some(out)
+}
+
+/// The value a Halo 3 function holds at its input 0 and at its input 1, for
+/// a function of a kind read: a constant (type 1, the word at `+4`) or a
+/// curve (type 8, [`age_samples`]'s curve, mapped onto the limits, not as a
+/// fraction of the larger). `None` for any other kind (periodic, transition,
+/// linear), a curve piece of another type, or bytes too short.
+pub fn value_ends(blob: &[u8]) -> Option<[f32; 2]> {
+    match *blob.first()? {
+        1 => be_f32(blob, 4).map(|v| [v, v]),
+        8 => {
+            let (a, b) = (be_f32(blob, 4)?, be_f32(blob, 8)?);
+            let sets = 1 + usize::from(blob.get(1)? & 1);
+            let mut curves = Vec::new();
+            let mut at = 0x20;
+            for _ in 0..sets {
+                let (pieces, next) = curve_pieces(blob, at)?;
+                curves.push(pieces);
+                at = next;
+            }
+            let at = |x: f32| {
+                let c = curves.iter().map(|p| piece_value(p, x)).sum::<f32>() / curves.len() as f32;
+                a + (b - a) * c
+            };
+            Some([at(0.0), at(1.0)])
+        }
+        _ => None,
+    }
 }
 
 /// What a curve function of an emitter reads, as Halo 2's property has it:
@@ -601,25 +640,9 @@ fn curve_readable(blob: &[u8]) -> bool {
     true
 }
 
-/// Whether a Halo 3 function's curve has a type `0xa` piece (Halo 2's spline
-/// 2): its cubic is carried over the piece's age, its three
-/// re-parameterisation words are not applied.
-fn has_spline2(blob: &[u8]) -> bool {
-    let sets = blob.get(1).map_or(0, |f| 1 + usize::from(f & 1));
-    let mut at = 0x20;
-    for _ in 0..sets {
-        let Some((pieces, next)) = curve_pieces(blob, at) else { return false };
-        if pieces.iter().any(|p| p.local) {
-            return true;
-        }
-        at = next;
-    }
-    false
-}
-
 /// What emitter `e` has that Halo 2's particle system does not carry, each
 /// named once: a stage's flags without the stage, a curve with a piece of
-/// type `0xa`, and the differences by design ([`BY_DESIGN`]: the
+/// a type not read, and the differences by design ([`BY_DESIGN`]: the
 /// `breakable_surface` shape, the starting angle, a movement parameter or a
 /// curve input Halo 2 has no slot for).
 pub fn not_carried(e: &Struct) -> Vec<String> {
@@ -648,10 +671,6 @@ pub fn not_carried(e: &Struct) -> Vec<String> {
     let [one, two, alpha] = curves_of(e);
     if [one, two, alpha].contains(&Curved::Piece) {
         out.push("a size or alpha curve with a piece beyond lines, cubics and spline 2 (its range's middle stands)".into());
-    }
-    let spline2 = ["particle_scale_multiple_of_size_function", "particle_scale_multiple_of_size_function_2", "particle_alpha_function"].iter().any(|n| function(e, n).is_some_and(|b| b.first() == Some(&8) && has_spline2(&b)));
-    if spline2 {
-        out.push("a size or alpha curve's spline 2 piece: its cubic is sampled over the piece's age, its three re-parameterisation words are not applied".into());
     }
     if [one, two, alpha].contains(&Curved::Input) || size_curve(one, two).1 {
         out.push(format!("{BY_DESIGN}a size or alpha curve of an input Halo 2's particle does not have, or two size curves of two inputs (Halo 2's size is one function; its range's middle stands)"));

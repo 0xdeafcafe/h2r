@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1_store::Refs;
-use h3_map::biped::{Biped, DamageInformation};
+use h3_map::biped::{Biped, DamageInformation, InstantResponse};
 use h3_map::resource::MapSet;
 use h3_map::{FourCc, TagId as H3Id};
 use h1_assets::models::h1 as h1m;
@@ -635,7 +635,7 @@ pub fn convert_player_with<R: Read + Seek>(
         &[],
         &mut |r| {
             if let Some(i) = &info {
-                damage_losses = damage_information(r, i, &section_names, &damage_materials)?;
+                damage_losses = damage_information(r, i, &section_names, &damage_materials, &|sid| set.main.string_id(sid).unwrap_or("").to_owned())?;
             }
             if let Some(looks) = shield_looks(p) {
                 apply_shield_looks(r, &mut hlmt_refs, looks, info.is_some())?;
@@ -952,12 +952,26 @@ impl DamageMaterials {
 /// Halo 3's numbers (docs/games/h3/bipeds.md, "Shields and damage"). The
 /// materials are written by name and by element (`+0xcc`, `+0xce`, which
 /// Halo 2's damage reads with the globals' damage table), `-1` for none.
-/// The losses name what has no field: the damage reporting types, effects
-/// and the instant responses of the sections.
-pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[String], materials: &DamageMaterials) -> Result<Vec<String>> {
+/// The two damage reporting types take Halo 2's of the same name
+/// ([`reporting_type`]), Halo 3's own number in the extension
+/// (`h3_*_damage_reporting_type`); each section's instant responses are
+/// Halo 2's ([`instant_response`]). The losses name what has no field: the
+/// reporting types Halo 2 has no name for, the shield effects and the
+/// instant responses' effects (a model's own effects are not converted
+/// from here: a player takes Halo 2's shield effects,
+/// [`apply_shield_looks`]) and what an instant response has no field for.
+/// `strings` resolves a string id.
+pub fn damage_information(
+    r: &mut Record,
+    info: &DamageInformation,
+    names: &[String],
+    materials: &DamageMaterials,
+    strings: &dyn Fn(u32) -> String,
+) -> Result<Vec<String>> {
     let d = Defs::builtin().group(FourCC(*b"hlmt")).expect("a Halo 2 definition");
     let nd = d.child("new_damage_info").expect("hlmt damage information");
     let sd = d.child("new_damage_info.damage_sections").expect("hlmt damage sections");
+    let ird = d.child("new_damage_info.damage_sections.instant_responses").expect("hlmt instant responses");
     let put = |r: &mut Record, path: &str, v: Val| r.set(path, v).map_err(|e| invalid(format!("hlmt {path}: {e}")));
     let mut e = defs::default_record(nd);
     put(&mut e, "flags", Val::Flags(info.flags & DAMAGE_FLAGS_RETAIL))?;
@@ -986,10 +1000,28 @@ pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[Str
         }
         put(&mut e, index, Val::Int(material.as_ref().map_or(-1, |(_, i)| i64::from(*i))))?;
     }
-    let mut losses = vec![
-        "damage information: the damage reporting types, Halo 3's shield effects (a player takes Halo 2's, [`apply_shield_looks`]) and each section's instant responses are not carried"
-            .to_owned(),
-    ];
+    let mut losses = Vec::new();
+    for (path, ext, what, v) in [
+        ("collision_damage_reporting_type", "h3_collision_damage_reporting_type", "collision", info.collision_reporting_type),
+        ("response_damage_reporting_type", "h3_response_damage_reporting_type", "response", info.response_reporting_type),
+    ] {
+        let (h2, lost) = reporting_type(v);
+        if let Some(h2) = h2 {
+            put(&mut e, path, Val::Enum(h2 as u32))?;
+        }
+        put(r, ext, Val::Int(i64::from(v)))?;
+        if let Some(name) = lost {
+            losses.push(format!(
+                "damage information: the {what} damage reporting type {name} has no Halo 2 type of that name: Halo 2's field keeps its default, Halo 3's number is in {ext}"
+            ));
+        }
+    }
+    if !info.shield_effects.is_empty() {
+        losses.push(format!(
+            "damage information: {}: a model's own shield effects are not converted from here (by design: a player takes Halo 2's shield effects, [`apply_shield_looks`]; any other model's stay empty, as Halo 2's shield effects play on a biped's shield only)",
+            info.shield_effects.join(", ")
+        ));
+    }
     let mut sections = Vec::new();
     for (k, s) in info.sections.iter().enumerate() {
         let mut x = defs::default_record(sd);
@@ -1002,6 +1034,18 @@ pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[Str
         if s.flags & !SECTION_FLAGS_RETAIL != 0 {
             losses.push(format!("damage section {k}: flag bits {:#x} have no Halo 2 bit", s.flags & !SECTION_FLAGS_RETAIL));
         }
+        let mut responses = Vec::new();
+        for (j, i) in s.instant_responses.iter().enumerate() {
+            let (x, lost) = instant_response(ird, i, strings)?;
+            for why in lost {
+                let line = format!("damage section {k} instant response {j}: {why}");
+                if !losses.contains(&line) {
+                    losses.push(line);
+                }
+            }
+            responses.push(x);
+        }
+        put(&mut x, "instant_responses", Val::Block(responses))?;
         sections.push(x);
     }
     put(&mut e, "damage_sections", Val::Block(sections))?;
@@ -1011,4 +1055,97 @@ pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[Str
         losses.push(format!("damage information: flag bits {:#x} have no field", info.flags >> 15 << 15));
     }
     Ok(losses)
+}
+
+/// Halo 3's damage reporting type names, in its order (`hlmt`
+/// `new_damage_info` `collision_damage_reporting_type`).
+pub const H3_REPORTING_TYPES: [&str; 61] = [
+    "guardians", "falling_damage", "generic_collision_damage", "generic_melee_damage", "generic_explosion", "magnum",
+    "plasma_pistol", "needler", "mauler", "smg", "plasma_rifle", "battle_rifle", "carbine", "shotgun", "sniper_rifle",
+    "beam_rifle", "assault_rifle", "spiker", "fuel_rod_cannon", "missile_pod", "rocket_launcher", "spartan_laser",
+    "brute_shot", "flamethrower", "sentinel_gun", "energy_sword", "gravity_hammer", "frag_grenade", "plasma_grenade",
+    "spike_grenade", "firebomb_grenade", "flag_melee_damage", "bomb_melee_damage", "bomb_explosion_damage",
+    "ball_melee_damage", "machinegun_turret", "plasma_cannon", "plasma_mortar", "plasma_turret", "banshee", "ghost",
+    "mongoose", "scorpion", "scorpion_gunner", "spectre", "spectre_gunner", "warthog", "warthog_gunner",
+    "warthog_gauss_turret", "wraith", "wraith_gunner", "tank", "chopper", "hornet", "mantis", "prowler", "sentinel_beam",
+    "sentinel_rpg", "teleporter", "tripmine", "elephant_turret",
+];
+
+/// Halo 2's damage reporting type names, in its order.
+pub const H2_REPORTING_TYPES: [&str; 42] = [
+    "guardians", "falling_damage", "generic_collision_damage", "generic_melee_damage", "generic_explosion",
+    "magnum_pistol", "plasma_pistol", "needler", "smg", "plasma_rifle", "battle_rifle", "carbine", "shotgun",
+    "sniper_rifle", "beam_rifle", "rocket_launcher", "flak_cannon", "brute_shot", "disintegrator", "brute_plasma_rifle",
+    "energy_sword", "frag_grenade", "plasma_grenade", "flag_melee_damage", "bomb_melee_damage", "bomb_explosion_damage",
+    "ball_melee_damage", "human_turret", "plasma_turret", "banshee", "ghost", "mongoose", "scorpion", "spectre_driver",
+    "spectre_gunner", "warthog_driver", "warthog_gunner", "wraith", "tank", "sentinel_beam", "sentinel_rpg", "teleporter",
+];
+
+/// Halo 2's damage reporting type for Halo 3's `h3` and, when Halo 2 has
+/// no type of that name, Halo 3's name. Halo 3's magnum is Halo 2's magnum
+/// pistol and its spectre and warthog are Halo 2's driver types (the
+/// vehicle's own damage, as Halo 2 reports the driver's seat).
+pub fn reporting_type(h3: u8) -> (Option<i64>, Option<&'static str>) {
+    let Some(name) = H3_REPORTING_TYPES.get(usize::from(h3)).copied() else {
+        return (None, Some("(past Halo 3's list)"));
+    };
+    let h2 = match name {
+        "magnum" => "magnum_pistol",
+        "spectre" => "spectre_driver",
+        "warthog" => "warthog_driver",
+        n => n,
+    };
+    match H2_REPORTING_TYPES.iter().position(|x| *x == h2) {
+        Some(i) => (Some(i as i64), None),
+        None => (None, Some(name)),
+    }
+}
+
+/// Halo 3's instant response flag bits Halo 2's has the same bit for:
+/// 0 to 17 and 19 to 24 (bit 18 is `fires_on_creation` in Halo 3 and
+/// `destroy_all_group_constraints` in Halo 2's list).
+pub const INSTANT_FLAGS_RETAIL: u32 = 0x1ff_ffff & !(1 << 18);
+
+/// One Halo 3 instant response as Halo 2's (`ird` is its definition):
+/// every number, flag and name Halo 2's response holds. Returns what it
+/// has no field for.
+pub fn instant_response(ird: &defs::StructDef, i: &InstantResponse, strings: &dyn Fn(u32) -> String) -> Result<(Record, Vec<String>)> {
+    let put = |x: &mut Record, path: &str, v: Val| x.set(path, v).map_err(|e| invalid(format!("hlmt instant response {path}: {e}")));
+    let text = |sid: u32| if sid == 0 { String::new() } else { strings(sid) };
+    let mut x = defs::default_record(ird);
+    put(&mut x, "response_type", Val::Enum(i.response_type as u32))?;
+    put(&mut x, "constraint_damage_type", Val::Enum(i.constraint_damage_type as u32))?;
+    put(&mut x, "flags", Val::Flags(i.flags & INSTANT_FLAGS_RETAIL))?;
+    put(&mut x, "damage_threshold", Val::Float(i.damage_threshold))?;
+    put(&mut x, "region", Val::text(&text(i.region)))?;
+    put(&mut x, "new_state", Val::Enum(i.new_state as u32))?;
+    put(&mut x, "effect_marker_name", Val::text(&text(i.effect_marker_name)))?;
+    put(&mut x, "damage_effect_marker_name", Val::text(&text(i.damage_effect_marker_name)))?;
+    put(&mut x, "response_delay", Val::Float(i.response_delay))?;
+    put(&mut x, "delay_effect_marker_name", Val::text(&text(i.delay_effect_marker_name)))?;
+    put(&mut x, "constraint_group_name", Val::text(&text(i.constraint_group_name)))?;
+    put(&mut x, "ejecting_seat_label", Val::text(&text(i.ejecting_seat_label)))?;
+    put(&mut x, "skip_fraction", Val::Float(i.skip_fraction))?;
+    put(&mut x, "destroyed_child_object_marker_name", Val::text(&text(i.destroyed_child_object_marker_name)))?;
+    put(&mut x, "total_damage_threshold", Val::Float(i.total_damage_threshold))?;
+    let mut lost = Vec::new();
+    if i.flags & !INSTANT_FLAGS_RETAIL != 0 {
+        lost.push(format!("flag bits {:#x} have no Halo 2 bit", i.flags & !INSTANT_FLAGS_RETAIL));
+    }
+    if !i.references.is_empty() {
+        lost.push(format!(
+            "{}: a response's effects are not converted from a model's damage information (by design: Halo 2's transition, damage and delay effects are tags this step does not convert; the response still changes the region, the state and its marker names)",
+            i.references.join(", ")
+        ));
+    }
+    if i.secondary_region != 0 {
+        lost.push(format!("secondary region {:?} (new state {}) has no Halo 2 field", text(i.secondary_region), i.secondary_new_state));
+    }
+    if i.destroy_instance_group_index > 0 {
+        lost.push(format!("destroy instance group {} has no Halo 2 field", i.destroy_instance_group_index));
+    }
+    if i.custom_response_behavior != 0 || i.custom_response_label != 0 {
+        lost.push("the custom response behavior and label have no Halo 2 field (a response plays always)".to_owned());
+    }
+    Ok((x, lost))
 }

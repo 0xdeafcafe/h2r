@@ -406,13 +406,40 @@ fn damage_information_lands_in_new_damage_info() {
             stun_time: 3.0,
             recharge_time: 4.0,
             runtime_recharge_velocity: 0.1,
-            instant_responses: 2,
+            instant_responses: vec![
+                h3_map::biped::InstantResponse {
+                    response_type: 2,
+                    constraint_damage_type: 1,
+                    flags: 1 | 1 << 18 | 1 << 26,
+                    damage_threshold: 0.5,
+                    region: 11,
+                    new_state: 4,
+                    effect_marker_name: 12,
+                    response_delay: 0.75,
+                    skip_fraction: 0.25,
+                    total_damage_threshold: 9.0,
+                    secondary_region: 13,
+                    references: vec!["generic_transition_effect"],
+                    ..Default::default()
+                },
+                Default::default(),
+            ],
         }],
+        collision_reporting_type: 8,
+        response_reporting_type: 5,
+        shield_effects: vec!["shield_depleted_effect"],
+        ..Default::default()
     };
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
     let mut r = defs::default_record(d);
     let materials = DamageMaterials { shield: Some(("energy_shield_thin".to_owned(), 41)), indirect: None };
-    let losses = damage_information(&mut r, &info, &["head".to_owned()], &materials).unwrap();
+    let losses = damage_information(&mut r, &info, &["head".to_owned()], &materials, &|sid| match sid {
+        11 => "hull".to_owned(),
+        12 => "fx_marker".to_owned(),
+        13 => "other".to_owned(),
+        _ => String::new(),
+    })
+    .unwrap();
     let Some(Val::Block(b)) = r.at("new_damage_info") else { panic!("{:?}", r.at("new_damage_info")) };
     assert_eq!(b.len(), 1);
     let e = &b[0];
@@ -446,6 +473,46 @@ fn damage_information_lands_in_new_damage_info() {
     assert_eq!(r.at("h3_damage_flags"), Some(&Val::Flags(0b101)), "bits 9 and 11, kept from bit 0");
     assert!(losses.iter().any(|l| l.contains("flag bits 0x10000")), "{losses:?}");
     assert!(losses.iter().any(|l| l.contains("damage section 0")), "{losses:?}");
+    // The reporting types: Halo 3's magnum is Halo 2's magnum pistol; the mauler has no Halo 2 name,
+    // so Halo 2's field keeps its default and Halo 3's number is in the extension.
+    assert_eq!(e.at("response_damage_reporting_type"), Some(&Val::Enum(5)));
+    assert_eq!(e.at("collision_damage_reporting_type"), Some(&Val::Enum(0)));
+    assert_eq!(r.at("h3_collision_damage_reporting_type"), Some(&Val::Int(8)));
+    assert_eq!(r.at("h3_response_damage_reporting_type"), Some(&Val::Int(5)));
+    assert!(losses.iter().any(|l| l.contains("collision damage reporting type mauler")), "{losses:?}");
+    assert!(!losses.iter().any(|l| l.contains("response damage reporting type")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("shield_depleted_effect")), "{losses:?}");
+    // The section's instant responses are Halo 2's own.
+    let Some(Val::Block(ir)) = s[0].at("instant_responses") else { panic!("instant responses") };
+    assert_eq!(ir.len(), 2);
+    assert_eq!(ir[0].at("response_type"), Some(&Val::Enum(2)));
+    assert_eq!(ir[0].at("constraint_damage_type"), Some(&Val::Enum(1)));
+    assert_eq!(ir[0].at("new_state"), Some(&Val::Enum(4)));
+    assert_eq!(ir[0].at("flags"), Some(&Val::Flags(1)), "bit 18 and 26 have no Halo 2 bit");
+    assert_eq!(float_at(&ir[0], "damage_threshold"), 0.5);
+    assert_eq!(float_at(&ir[0], "response_delay"), 0.75);
+    assert_eq!(float_at(&ir[0], "skip_fraction"), 0.25);
+    assert_eq!(float_at(&ir[0], "total_damage_threshold"), 9.0);
+    assert!(matches!(ir[0].at("region"), Some(Val::String(Str::Text(n))) if n == "hull"));
+    assert!(matches!(ir[0].at("effect_marker_name"), Some(Val::String(Str::Text(n))) if n == "fx_marker"));
+    let lost = losses.join("\n");
+    assert!(lost.contains("instant response 0: flag bits 0x4040000"), "{lost}");
+    assert!(lost.contains("generic_transition_effect"), "{lost}");
+    assert!(lost.contains("secondary region \"other\""), "{lost}");
+    assert!(!lost.contains("instant response 1"), "an empty response loses nothing: {lost}");
+}
+
+/// Halo 2's damage reporting types are matched to Halo 3's by name.
+#[test]
+fn reporting_types_match_by_name() {
+    use crate::characters::{reporting_type, H2_REPORTING_TYPES, H3_REPORTING_TYPES};
+    assert_eq!(reporting_type(0), (Some(0), None));
+    assert_eq!(reporting_type(5), (Some(5), None), "magnum is the magnum pistol");
+    assert_eq!(reporting_type(8), (None, Some("mauler")));
+    assert_eq!(reporting_type(45), (Some(34), None), "spectre_gunner");
+    assert_eq!(reporting_type(44), (Some(33), None), "spectre is the driver");
+    assert_eq!(reporting_type(200).0, None);
+    assert_eq!((H2_REPORTING_TYPES.len(), H3_REPORTING_TYPES.len()), (42, 61));
 }
 
 /// Both multiplayer bipeds on Guardian: the retail values the research
@@ -632,6 +699,7 @@ fn damage_materials_resolve_to_the_globals_elements() {
         shield_recharge_velocity: 0.0,
         health_recharge_velocity: 0.0,
         sections: Vec::new(),
+        ..Default::default()
     };
     let m = DamageMaterials::of(&info(1, 2), &names, &globals).unwrap();
     // Halo 3's own element (the last match), and the alias of a name only Halo 3's table knows.

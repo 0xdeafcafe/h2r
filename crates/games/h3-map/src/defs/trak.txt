@@ -1,0 +1,11 @@
+# camera_track: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# The unit camera's track: the third-person camera's offsets from the unit's camera marker by look
+# pitch. The layout is Halo 2's `trak` (tag-defs-data/defs/trak.txt) with Halo 3's twelve-byte
+# block header, so the root is 0x10 and each control point 0x1c; Assembly's retail Halo 3 plugin has
+# the same fields. Not yet read from a retail Halo 3 map: the disc tier round-trips it
+# (`disc_typed_groups_round_trip`) and names the layout if it is wrong.
+group trak 0x10 camera_track
+  0x0 flags32 flags
+  0x4 block control_points 0x1c
+    0x0 vector3 position
+    0xc vector4 orientation

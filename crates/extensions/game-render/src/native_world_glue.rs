@@ -500,6 +500,12 @@ impl Host for Glue {
 
     fn draw_scene(&self, mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
         view: &frame_scene::View, placements: &[u16], select: Option<RenderCamera>) {
+        // The main view's camera cluster picks the setting a Halo 3 material
+        // that follows the camera draws under (`h3_render::camera_atmosphere`).
+        if let Some(main) = crate::render_object::main_view(scene).filter(|&i| scene.views[i].key == view.key) {
+            let cluster = scene.cluster_gathers.get(main).and_then(Option::as_ref).and_then(|g| g.start);
+            h3_render::camera_atmosphere::set_camera_cluster(cluster);
+        }
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             // BSP residency is published at the frame boundary. A loading
@@ -1655,13 +1661,18 @@ fn load_ready(
     // A Halo 3 level's fog: Halo 2's where its content authored one (the
     // scenario's atmosphere block), else Halo 3's own (docs/games/h3/scenario.md,
     // "Fog and the structure").
-    let h3_fog = match load::scenario_atmospheres(&mut map) {
-        Ok(n) => h3_render::world::LevelFog::of_scenario(n),
+    let fades = load::scenario_atmosphere_fades(&mut map);
+    let h3_fog = match &fades {
+        Ok(fades) => h3_render::world::LevelFog::of_scenario(fades),
         Err(e) => {
             logging::warn!(target: "native_world", "{}: the scenario's atmosphere block does not read ({e}): halo 3 materials take halo 2's fog", key.map);
             h3_render::world::LevelFog::Halo2
         }
     };
+    // A level whose block holds camera atmosphere slots, not fog: its
+    // clusters' `+0x6f` are the slots a camera-following material's setting
+    // is picked by (`h3_render::camera_atmosphere`).
+    let h3_camera_slots = matches!(&fades, Ok(f) if !f.is_empty() && h3_render::world::LevelFog::camera_slots(f));
     let addresses: Vec<Option<u32>> = bsps
         .iter()
         .map(|(id, _)| map.tag(*id).ok().and_then(|t| t.location).map(|l| l.address))
@@ -1678,6 +1689,7 @@ fn load_ready(
         lightmap_error,
         palettes: lightmap_palettes,
         failed_sections,
+        cluster_atmospheres,
         ..
     } = load::load_world(&mut map, &mut raw, index)?;
     let mut files = raw.0;
@@ -1951,7 +1963,9 @@ fn load_ready(
         if key.current() {
             if h3_looks.is_empty() {
                 h3_render::objects::remove_level();
+                h3_render::camera_atmosphere::remove();
             } else {
+                h3_render::camera_atmosphere::install(if h3_camera_slots { cluster_atmospheres.clone() } else { Vec::new() });
                 // One probe seam for every object (Halo 1, 2 or 3): the
                 // level's own probes and ours, picked by the Lighting row
                 // (h3_render::objects::Level::probes).

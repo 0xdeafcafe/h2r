@@ -1128,11 +1128,15 @@ fn h3_world_a_transparent_part_keys_by_its_centre() {
     assert_eq!(transparent_order(&[near, far], [0.0; 3]), [1, 0]);
 }
 
-/// The scenario's atmosphere block count (`native_render::load::scenario_atmospheres`)
-/// chooses the Halo 3 level's fog: one element is Halo 2's authored fog,
-/// none is Halo 3's own.
+/// The scenario's atmosphere block (`native_render::load::scenario_atmosphere_fades`)
+/// chooses the Halo 3 level's fog: an authored element is Halo 2's fog,
+/// none is Halo 3's own, and elements marked as camera atmosphere slots
+/// are Halo 3's too.
 #[test]
-fn h3_world_the_scenario_s_atmosphere_count_chooses_the_fog() {
-    assert_eq!(LevelFog::of_scenario(0), LevelFog::Halo3);
-    assert_eq!(LevelFog::of_scenario(1), LevelFog::Halo2);
+fn h3_world_the_scenario_s_atmosphere_block_chooses_the_fog() {
+    let mark = h3_tags::shader::CAMERA_ELEMENT_FADE;
+    assert_eq!(LevelFog::of_scenario(&[]), LevelFog::Halo3);
+    assert_eq!(LevelFog::of_scenario(&[0.0]), LevelFog::Halo2);
+    assert_eq!(LevelFog::of_scenario(&[mark, mark]), LevelFog::Halo3);
+    assert_eq!(LevelFog::of_scenario(&[5.0, mark]), LevelFog::Halo2, "an authored element wins");
 }

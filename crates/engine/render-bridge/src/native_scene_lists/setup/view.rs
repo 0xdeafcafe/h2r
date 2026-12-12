@@ -818,6 +818,36 @@ mod tests {
         let f = object_functions(&m, ROOT);
         assert_eq!((f.get(BODY_VITALITY), f.get(SHIELD_VITALITY)), (Some(0.0), Some(0.0)));
     }
+
+    /// Every object has a random glow that one object keeps; a unit also
+    /// gives `talking` (its dialogue block's line word positive) and its
+    /// driver seat's power twice (the seat's power and the occupied
+    /// boost), clamped; a body of another kind gives none of the unit's.
+    #[test]
+    fn a_units_speech_and_seat_power_are_its_body_values() {
+        use frame_scene::object::{DRIVER_SEAT_POWER, OCCUPIED_BOOST, RANDOM_GLOW, TALKING};
+        const BODY: u32 = 0x12000;
+        let mut m = guest();
+        // The dialogue block at body + 0x100, its line word positive.
+        m.put_u16(BODY + 0x12c + 0x216, 0x100).put_u16(BODY + 0x100 + 0x0c, 1).put_f32(BODY + 0x12c + 0x130, 0.5);
+        let f = object_functions(&m, ROOT);
+        assert_eq!((f.get(TALKING), f.get(DRIVER_SEAT_POWER), f.get(OCCUPIED_BOOST)), (Some(1.0), Some(0.5), Some(0.5)));
+        let glow = f.get(RANDOM_GLOW).unwrap();
+        assert!((0.0..1.0).contains(&glow));
+        assert_eq!(object_functions(&m, ROOT).get(RANDOM_GLOW), Some(glow), "one object keeps its value");
+        assert_ne!(object_functions(&m, LAMP).get(RANDOM_GLOW), Some(glow), "another has its own");
+        // A line that has ended, a power above 1 and a NaN.
+        m.put_u16(BODY + 0x100 + 0x0c, 0).put_f32(BODY + 0x12c + 0x130, 3.0);
+        let f = object_functions(&m, ROOT);
+        assert_eq!((f.get(TALKING), f.get(DRIVER_SEAT_POWER)), (Some(0.0), Some(1.0)));
+        m.put_f32(BODY + 0x12c + 0x130, f32::NAN);
+        assert_eq!(object_functions(&m, ROOT).get(DRIVER_SEAT_POWER), Some(0.0));
+        // Not a unit: a scenery body (type 6) gives none of them.
+        m.put_u8(BODY + 0xaa, 6);
+        let f = object_functions(&m, ROOT);
+        assert_eq!((f.get(TALKING), f.get(DRIVER_SEAT_POWER)), (None, None));
+        assert!(f.get(RANDOM_GLOW).is_some());
+    }
 }
 
 // Published on the game thread with the record (frame_world_ratchet: the
@@ -846,7 +876,60 @@ pub(super) fn object_functions(m: &dyn GuestMemory, handle: u32) -> frame_scene:
     for (key, value) in vitalities(m, handle) {
         values.insert(key, value);
     }
+    values.insert(frame_scene::object::RANDOM_GLOW, random_glow(handle));
+    for (key, value) in unit_functions(m, handle) {
+        values.insert(key, value);
+    }
     values
+}
+
+/// Halo 3's `random_glow`: a value 0 to 1 each object keeps, here a hash of
+/// its handle (its slot and salt), so one object holds one value for its
+/// life and two objects differ.
+fn random_glow(handle: u32) -> f32 {
+    let h = handle.wrapping_mul(0x9e37_79b1);
+    let h = (h ^ (h >> 15)).wrapping_mul(0x85eb_ca6b);
+    (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// Where a unit's body part starts (`sim_objects::unit_part::BODY_OFFSET`),
+/// and the fields read from it: the driver's seat's power (seat 0 of
+/// `SEAT_POWER`, `+0x130`) and the offset of the dialogue block (`+0x216`,
+/// a signed distance from the body), whose line word (`+0x0c`) is positive
+/// while the unit speaks a line.
+const UNIT_PART: u32 = 0x12c;
+const SEAT_POWER: u32 = 0x130;
+const DIALOGUE_OFFSET: u32 = 0x216;
+const DIALOGUE_LINE: u32 = 0x0c;
+/// The body's object type byte, 0 for a biped and 1 for a vehicle, the two
+/// kinds that carry a unit part.
+const BODY_KIND: u32 = 0xaa;
+
+/// A unit's function values for Halo 3 materials: `talking` (1 while its
+/// dialogue block holds a line, else 0), and `driver_seat_power` and
+/// `occupied_boost` (the driver's seat's power, which rises while the seat
+/// is occupied and falls when it is not). Nothing for an object that is not
+/// a biped or a vehicle, or a body that does not read.
+fn unit_functions(m: &dyn GuestMemory, handle: u32) -> Vec<(u32, f32)> {
+    use frame_scene::object::{DRIVER_SEAT_POWER, OCCUPIED_BOOST, TALKING};
+    let read = || -> Option<Vec<(u32, f32)>> {
+        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
+        let body = objects.body(m, handle).ok()?;
+        if m.u8(at(body, BODY_KIND).ok()?).ok()? > 1 {
+            return None;
+        }
+        let power = f32::from_bits(m.u32(at(body, UNIT_PART + SEAT_POWER).ok()?).ok()?);
+        let power = if power.is_nan() { 0.0 } else { power.clamp(0.0, 1.0) };
+        let offset = i32::from(m.u16(at(body, UNIT_PART + DIALOGUE_OFFSET).ok()?).ok()? as i16);
+        let talking = (|| -> Option<f32> {
+            let block = body.checked_add_signed(offset).filter(|_| offset > 0)?;
+            let line = m.u16(at(block, DIALOGUE_LINE).ok()?).ok()? as i16;
+            Some(f32::from(line > 0))
+        })()
+        .unwrap_or(0.0);
+        Some(vec![(TALKING, talking), (DRIVER_SEAT_POWER, power), (OCCUPIED_BOOST, power)])
+    };
+    read().unwrap_or_default()
 }
 
 /// The body vitality (`+0xec`) and shield vitality (`+0xf0`) of an object's
