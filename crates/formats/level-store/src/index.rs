@@ -209,6 +209,7 @@ fn disc_read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn exported_copies_follow_mode_and_keep_scenarios_local() {
