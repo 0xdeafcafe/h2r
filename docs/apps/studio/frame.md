@@ -71,6 +71,9 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 
 ### Docking
 
+A tag document with only Inspector above it and a tool rail uses the
+whole panel. The rail menu keeps Float, Dock and Close available.
+
 Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
 `ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
 the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
@@ -220,7 +223,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** in five groups, each under a heading and each row with an id `shell.menus` lists and `shell.menu` runs: **Scenario** (**Scenarios**, **New map...**, **Scenario tags**, **Sky** and **Water** (the open level's [3D sky](light-lens.md#original-sky-or-3d-sky) and the [Water tool](water.md)), **Lightmaps**, which opens the [Lightmaps window](light-lens.md#lightmaps): each BSP's lightmap, the shading views and Bake behind a confirm); **Game types & modes** (**Game types & modes...**, the window that lists every mode, rule and variant ([game-setup.md](game-setup.md#game-types--modes)); **Firefight** and **Siege**, always listed, which open their Map home editor on a multiplayer map and else the window with how to open one; **Forge** (the open level as a map variant)); **Rules & variants** (**Game type scripts** (rules scripts), **Game variants** (a game type's settings as a form), **Playlists**, **Skulls**, **Campaigns**); **Library** (**Tags**, **All** (the Tags browser with its search, type, origin and map filters cleared), **Strings**, **Fonts**, **Films & Screenshots**, **Games**); and **Imports** (**Imports**, the [Imports](imports.md) tab of the bottom drawer); **Engine ▾** (**VR**, **UI**, **HUD**, **Session**, **Rendering**, **Objects**, **Simulations**, **Benchmarking**, **Patches**; UI and HUD leave Home, the repository and the open link for their own pages, and Session, Rendering and Objects open the running game's Session, Render and Objects lenses). Playlists brings the playlist document forward even while a script tab is in front (the rows that need no scenario open, **Scenario tags**, **Simulations** and **Patches** among them, say so in their tooltip when none is); **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
-| Bench header | view tabs, with a picker at narrow widths. A tag's head has its own rows: name and actions, path, edit destination, lens tabs ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
+| Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
 | Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
@@ -407,15 +410,15 @@ tag is one row of it.
 | Part | Behaviour |
 |---|---|
 | Arrangement | **Type**, **Path**, **Related** or **Similar** (`map_tags::Arrange`), shared by the tool and the column. The chips, filter and Find uses apply to all four |
-| Type | One group per tag group, with its type glyph, plural name and count, in name order. The first opens on first use; a path filter opens every group with a match |
+| Type | One group per tag group, with its toned-down type glyph, plural name and count, in name order. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`sidebar_tags.rs` `group_title`). The type shows in the header only; a row has the name and the size. The first opens on first use; a path filter opens every group with a match |
 | Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). A filter opens every folder with a match; one closed under a filter opens again when the words change. A newly active tag has its folders opened and is scrolled to; **Reveal current** does it again |
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
 | Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
-| Chips | **All**, then each common type the map holds: Bitmap, Model, Shader, Biped, Weapon, Vehicle, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision, Structure. Chips are multi-select; none on is All |
+| Chips | One row: **All**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All |
 | Filter | Every word is in the tag's path (either slash) or names its type (group code, kind or file extension). While words filter, each group leads with exact names, then name prefixes, then name parts, then folder matches |
 | Count | While the list is narrowed it says how many of the map's tags show (`map_tags::count_text`) |
-| Row | The path's last part, the group code, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds. A read-only tag's name is dim. Hover shows the [tag hover card](#tag-hover-card) with the size and how far the tag reaches (**shared by 4 maps**) |
+| Row | The path's last part, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds. A list under 400 points wide (the column) drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
 | Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |
 | Click | Opens the tag in its editor on the Bench (`library::open_editor`) in the preview tab ([Opening tags](#opening-tags)); the scenario tag shows its fields. A double-click keeps the tab, Cmd/Ctrl-click opens a tab beside the front one, Alt-click or **Open as Fields** on the row's menu shows the fields |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
@@ -432,7 +435,7 @@ filters, and answers the groups
 While a tag of the open level (not its scenario) is on the Bench, the same
 list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
 `map_tags_column`, the window `bench-map-tags`): **Scenario tags** and the count,
-the path filter, the type chips and the groups, sharing the Scenario tags tool's
+the path filter, the row of type chips and the groups, sharing the Scenario tags tool's
 filters. The tag in front is its selected row. The column narrows, down to
 180 points, to keep 420 points for the tag beside it, and shows while the
 Bench has room for both; its close button or Cmd+L hides it, and

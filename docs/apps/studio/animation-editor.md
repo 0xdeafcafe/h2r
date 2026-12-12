@@ -12,46 +12,49 @@ and every edit is a step of the graph's tab (Cmd+Z, `doc.undo`).
 
 ## Layout
 
+```text
+ Clip [suspension:left:back] Create   Source clip   Preview   Undo Redo  Move Rotate Scale
+ Play  Step  Loop  1x  ────────────●───────────────────────────────────────  frame 8 of 29
+ ┌──────────────────┬───────────────────────────────────────────┬─────────────────────────┐
+ │ Find a node      │                                           │ hull            3 keys │
+ │ All Keyed Moving │                                           │ Frame 8 · root         │
+ │ ▾ hull           │              Posed model                  │ Rotation          Key  │
+ │   bumper         │           and transform gizmo             │  [yaw] [pitch] [roll]  │
+ │   ▾ suspension   │                                           │ Translation       Key  │
+ │      left        │                                           │  [ x ] [ y ] [ z ]    │
+ │      right       │                                           │ Scale            [ s ] │
+ │ 15 nodes         │                                           │ Key node  Branch  More │
+ └──────────────────┴───────────────────────────────────────────┴─────────────────────────┘
+ Timeline   Curves   Checks        Source   Keys
+   hull              ◆───────────────│──────────◆
+   suspension            ◆───────────│───────────────────◆
 ```
-+---------------------------------------------------------------------------+
-| Clip [combat:idle v]  Model [masterchief v]  Name [...]  Length [30]      |
-| New animation  Duplicate  Retarget from...                                |
-| Source clip · a preview: edits stay in this session until saved   (state) |
-| [>] [|<] [>|] Loop [1x]  ===========o---------------  frame 12 of 29     |
-| [undo][redo]  Move Rotate Scale                                           |
-+------------------+--------------------------------------------------------+
-| [Find a node   ] |                                                        |
-| All Keyed Moving |              posed model + bone overlay                |
-| v pelvis   R1 T1 |              gizmo on the selected node                |
-|   v spine  R4    |                                                        |
-|     head   R2    |                                                        |
-| 24 nodes         |                                                        |
-+------------------+--------------------------------------------------------+
-| head · frame 12 · under spine                                             |
-| Rotation    [yaw][pitch][roll]  ◆ Remove   keys                           |
-| Translation [x][y][z]           ◇ Key      model rest                     |
-| Scale       [s]                 ◇ Key      model rest                     |
-| Key node  Key branch  Key pose  Copy pose  Paste pose  Clear node         |
-+---------------------------------------------------------------------------+
-| Timeline | Curves        rows = the skeleton's rows (search, fold)        |
-+---------------------------------------------------------------------------+
-| Checks  [Run checks]  codec · loop seam · feet, each row a jump           |
-+---------------------------------------------------------------------------+
-```
+
+**Clip** searches the graph and open drafts. **Create** holds Name,
+Length, New animation, Duplicate and Retarget. **Preview** chooses a model
+or an overlay base when available. Drafts have a **Placement** menu.
+
+The animation dock reserves space for tracks before sizing the preview.
+The model fits the canvas using its projected bounds. Below 914 points
+**Skeleton** and **Pose** share one column. Below 560 they open as popovers.
+
+**Source** gives reduction tolerances and import notes. **Keys** holds
+copy, paste, delete, time scaling and interpolation. The timeline rows
+scroll independently of the pose.
 
 ## Preview or saved
 
 Nothing the window does writes a file until **Save** (Cmd+S, or
-`anim.save`) puts the document into the edit target package. The line
-under the picker says which it is (`DocStatus`, `app/anim/rig.rs`):
+`anim.save`) puts the document into the edit target package. The status beside the picker gives the state.
+Hover for the package and save details (`DocStatus`, `app/anim/rig.rs`):
 
 | State | Line | Meaning |
 |---|---|---|
-| `source` | Source clip · a preview | the graph's own clip, unedited |
-| `edited` | Edited · in this session only | a source clip with session edits |
-| `new` | New clip · in this session only | made by New, Duplicate, Retarget or Import |
-| `saved` | Saved · package · path | the package item holds these keys |
-| `edited_since_save` | Edited since saved | the package holds older keys |
+| `source` | Source clip | the graph's own clip, unedited |
+| `edited` | Unsaved changes | a source clip with session edits |
+| `new` | New · unsaved | made by New, Duplicate, Retarget or Import |
+| `saved` | Saved | the package item holds these keys |
+| `edited_since_save` | Unsaved changes | the package holds older keys |
 
 A save is recorded with the document's revision; any later edit, undo
 included, makes it `edited_since_save`. The game takes the saved clip
@@ -70,11 +73,19 @@ nodes with a key, or with a channel of two keys or more. A match lists
 its ancestors dimmed, and a search ignores folding so a match always
 shows.
 
+The filters carry counts when space permits. **Show all** clears the
+filters. Deep indentation stops before it crowds the label. Compact rows
+show the total with channel counts on hover.
+
 Each row counts its keys (`R2 T1`). The timeline draws the same
 rows, so a search narrows the timeline too. Picking a node in the
 viewport unfolds its ancestors and scrolls its row into view.
 
 ## Pose inspector
+
+The selected node heads the column with its key count. Select a channel
+name to target its track and gizmo. **Key node** keys the selection.
+**More** holds Copy pose, Paste pose and Clear node.
 
 The selected node's channels at the head, in the document's own
 coordinates (an overlay's are deltas). `channel_value` gives each and

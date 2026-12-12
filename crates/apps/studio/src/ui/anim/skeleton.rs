@@ -7,9 +7,10 @@ use std::collections::BTreeSet;
 
 use anim_edit::AnimDoc;
 use dear_imgui_rs::Ui;
+use tags::anim_keys::Kind;
 
 use crate::app::anim::{NodeFilter, SkeletonRow, parent_of, skeleton_rows};
-use crate::theme::{self, TreeRow};
+use crate::theme::{self, Density, TreeRow};
 use crate::ui::controls;
 
 /// The indent a tree row takes a level, and its chevron's gutter
@@ -45,7 +46,12 @@ impl Skeleton {
         }
     }
 
-    /// The search, filter and tree in `height` points; the node clicked.
+    /// The search, filter and tree in `height` points, laid out for a
+    /// narrow column (about 200 pt) beside the view: the search across the
+    /// column, the filter tabs with their counts where they fit, compact
+    /// rows whose indent stops before the labels are squeezed out, and a
+    /// footer with the count and, while narrowed, Show all. The node
+    /// clicked.
     pub fn panel(
         &mut self,
         ui: &Ui,
@@ -62,7 +68,18 @@ impl Skeleton {
             &mut self.query,
             width,
         );
-        let labels = ["All", "Keyed", "Moving"];
+        let counts = filter_counts(doc);
+        let counted: Vec<String> = ["All", "Keyed", "Moving"]
+            .iter()
+            .zip(counts)
+            .map(|(l, n)| format!("{l} {n}"))
+            .collect();
+        let plain = ["All", "Keyed", "Moving"];
+        let labels: Vec<&str> = if controls::segmented_width(ui, &counted) <= width {
+            counted.iter().map(String::as_str).collect()
+        } else {
+            plain.to_vec()
+        };
         let on = NodeFilter::ALL
             .iter()
             .position(|f| *f == self.filter)
@@ -72,41 +89,57 @@ impl Skeleton {
         }
         let narrowed = !self.query.trim().is_empty() || self.filter != NodeFilter::All;
         let mut picked = None;
-        let footer = ui.text_line_height_with_spacing();
+        let spacing = ui.clone_style().item_spacing()[1];
+        let footer = theme::control_h() + spacing;
         let list_h = (height - ui.cursor_pos()[1] - footer).max(theme::row_h() * 3.0);
         ui.child_window("##anim-skeleton")
             .size([0.0, list_h])
             .build(ui, || {
+                let _compact = theme::density(ui, Density::Compact);
                 if rows.is_empty() {
                     ui.text_disabled("No node matches");
                     return;
                 }
                 let bring = self.shown != Some(selected);
+                let row_w = ui.content_region_avail()[0];
+                let deepest = max_depth(row_w);
                 for row in rows {
                     let x = ui.cursor_screen_pos()[0];
-                    let trailing = key_summary(row.keys);
+                    let depth = row.depth.min(deepest);
+                    let label_room = row_w - GUTTER - depth as f32 * INDENT - 20.0 - 8.0;
+                    let trailing = key_summary(row.keys).map(|full| {
+                        let fits = label_room - ui.calc_text_size(&full)[0] - 8.0 >= MIN_LABEL;
+                        if fits {
+                            full
+                        } else {
+                            row.keys.iter().sum::<usize>().to_string()
+                        }
+                    });
                     let open =
                         (row.children && !narrowed).then(|| !self.collapsed.contains(&row.node));
-                    let note = (!row.matched).then_some("parent");
+                    // An ancestor listed only for a match below reads faint.
+                    let faint = (!row.matched).then(|| theme::tree_label_ink(theme::FAINT));
                     let clicked = theme::tree_row(
                         ui,
                         &format!("anim-node-{}", row.node),
                         TreeRow {
-                            depth: row.depth,
+                            depth,
                             open,
                             selected: row.node == selected,
                             icon: None,
                             label: &row.label,
-                            note,
+                            note: None,
                             trailing: trailing.as_deref(),
                         },
                     );
+                    drop(faint);
+                    ui.set_item_tooltip(row_tip(row, depth < row.depth));
                     if row.node == selected && bring {
                         ui.set_scroll_here_y(0.5);
                     }
                     if clicked {
                         let mouse = ui.io().mouse_pos()[0];
-                        if open.is_some() && on_chevron(mouse, x, row.depth) {
+                        if open.is_some() && on_chevron(mouse, x, depth) {
                             if !self.collapsed.remove(&row.node) {
                                 self.collapsed.insert(row.node);
                             }
@@ -123,9 +156,70 @@ impl Skeleton {
         } else {
             format!("{} nodes", doc.nodes().len())
         };
-        ui.text_disabled(count);
+        let left = ui.cursor_pos()[0];
+        ui.align_text_to_frame_padding();
+        ui.text_colored(theme::FAINT, count);
+        if narrowed {
+            let text = "Show all";
+            let w = ui.calc_text_size(text)[0] + 2.0 * theme::space().bar_control_pad;
+            ui.same_line_with_pos(left + width - w);
+            if controls::ghost(ui, text, "anim-skeleton-show-all") {
+                self.query.clear();
+                self.filter = NodeFilter::All;
+            }
+            ui.set_item_tooltip("Clear the search and filter");
+        }
         picked
     }
+}
+
+/// The narrowest a row's label gets before its indent stops growing.
+const MIN_LABEL: f32 = 64.0;
+
+/// The deepest indent a row of `width` points takes, leaving its label
+/// `MIN_LABEL` points: a deep skeleton in a narrow column keeps its names
+/// readable, and the tooltip carries the true depth.
+pub(super) fn max_depth(width: f32) -> usize {
+    ((width - GUTTER - 20.0 - 8.0 - MIN_LABEL) / INDENT)
+        .floor()
+        .max(1.0) as usize
+}
+
+/// How many nodes each filter keeps: all, keyed (a key on any channel),
+/// moving (a channel with two keys or more), as `app::anim`'s filter.
+pub(super) fn filter_counts(doc: &AnimDoc) -> [usize; 3] {
+    let mut counts = [doc.nodes().len(), 0, 0];
+    for node in 0..doc.nodes().len() {
+        let keys = Kind::ALL.map(|k| doc.keys(node, k).len());
+        counts[1] += usize::from(keys.iter().any(|&n| n > 0));
+        counts[2] += usize::from(keys.iter().any(|&n| n > 1));
+    }
+    counts
+}
+
+/// A row's tooltip: its name and index, its keys a channel, and why it is
+/// listed or drawn shallower than it is.
+pub(super) fn row_tip(row: &SkeletonRow, capped: bool) -> String {
+    let mut tip = format!("{}  #{}", row.label, row.node);
+    let keys: Vec<String> = ["Rotation", "Translation", "Scale"]
+        .iter()
+        .zip(row.keys)
+        .filter(|(_, n)| *n > 0)
+        .map(|(c, n)| format!("{c} {n}"))
+        .collect();
+    tip.push('\n');
+    if keys.is_empty() {
+        tip.push_str("No keys");
+    } else {
+        tip.push_str(&format!("Keys: {}", keys.join(" · ")));
+    }
+    if capped {
+        tip.push_str(&format!("\nDepth {}", row.depth));
+    }
+    if !row.matched {
+        tip.push_str("\nListed for a match below it");
+    }
+    tip
 }
 
 /// Whether a click at `mouse_x` on a row drawn from `row_x` at `depth`
@@ -166,6 +260,78 @@ mod tests {
         );
         assert!(on_chevron(10.0 + GUTTER + 2.0 * INDENT + 8.0, 10.0, 2));
         assert!(!on_chevron(200.0, 10.0, 0), "the label selects");
+    }
+
+    #[test]
+    fn a_200_point_column_keeps_labels_readable() {
+        // 200 pt less the window padding and the scrollbar.
+        let deepest = max_depth(172.0);
+        let label = 172.0 - GUTTER - deepest as f32 * INDENT - 28.0;
+        assert!(label >= MIN_LABEL, "{deepest} levels leave {label}");
+        assert!(deepest >= 4, "a vehicle's suspension reads as a tree");
+        assert_eq!(max_depth(40.0), 1, "an indent is kept however narrow");
+    }
+
+    #[test]
+    fn filter_counts_match_the_filters() {
+        let mut doc = AnimDoc::new(
+            "invented".to_owned(),
+            4,
+            vec![
+                Node {
+                    name: Some("root".into()),
+                    parent: -1,
+                },
+                Node {
+                    name: Some("arm".into()),
+                    parent: 0,
+                },
+                Node {
+                    name: Some("hand".into()),
+                    parent: 1,
+                },
+            ],
+        )
+        .unwrap();
+        let q = [0.0, 0.0, 0.0, 1.0];
+        doc.set_key(1, Kind::Rotation, 0, q, None).unwrap();
+        doc.set_key(2, Kind::Translation, 0, [0.0; 4], None)
+            .unwrap();
+        doc.set_key(2, Kind::Translation, 3, [1.0, 0.0, 0.0, 0.0], None)
+            .unwrap();
+        assert_eq!(filter_counts(&doc), [3, 2, 1]);
+        for (filter, n) in NodeFilter::ALL.into_iter().zip(filter_counts(&doc)) {
+            let rows = skeleton_rows(&doc, "", filter, &BTreeSet::new());
+            assert_eq!(rows.iter().filter(|r| r.matched).count(), n, "{filter:?}");
+        }
+    }
+
+    #[test]
+    fn a_row_tip_names_keys_depth_and_why_it_is_listed() {
+        let row = SkeletonRow {
+            node: 4,
+            depth: 9,
+            label: "lb_tire".into(),
+            children: false,
+            keys: [2, 0, 1],
+            matched: false,
+        };
+        let tip = row_tip(&row, true);
+        assert!(
+            tip.starts_with("lb_tire  #4\nKeys: Rotation 2 · Scale 1"),
+            "{tip}"
+        );
+        assert!(tip.contains("Depth 9"));
+        assert!(tip.contains("match below"));
+        let plain = row_tip(
+            &SkeletonRow {
+                keys: [0; 3],
+                matched: true,
+                ..row
+            },
+            false,
+        );
+        assert_eq!(plain, "lb_tire  #4\nNo keys");
     }
 
     #[test]

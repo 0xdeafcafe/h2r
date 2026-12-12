@@ -26,6 +26,12 @@ pub(super) struct Out {
     pub hovered_id: Option<TagId>,
 }
 
+/// The mark of a tag no other map holds. A narrow row leaves it to the
+/// hover card, which says the same in full.
+fn scope_mark(only_here: bool, narrow: bool) -> Option<&'static str> {
+    (only_here && !narrow).then_some("This scenario only")
+}
+
 /// What every row is drawn against.
 pub(super) struct RowContext<'a> {
     pub index: Option<Arc<Index>>,
@@ -36,6 +42,8 @@ pub(super) struct RowContext<'a> {
     pub placed: &'a HashSet<TagId>,
     /// The tag on the Bench beside the column.
     pub front: Option<TagId>,
+    /// Too narrow for the scope mark and type note: the hover card has both.
+    pub narrow: bool,
 }
 
 pub(super) fn address_of(t: &TagEntry) -> String {
@@ -81,10 +89,8 @@ impl RowContext<'_> {
             Some("Edited")
         } else if let Some(mark) = self.marks.and_then(|m| m.get(&address_of(t)).copied()) {
             Some(mark)
-        } else if self.reach(t).0 {
-            Some("This scenario only")
         } else {
-            None
+            scope_mark(self.reach(t).0, self.narrow)
         };
         (mark, self.placed.contains(&t.id) || self.front == Some(t.id) || relation.is_some())
     }
@@ -318,9 +324,9 @@ impl State {
                                 depth: row.depth,
                                 open: None,
                                 selected: selected || current.is_some_and(|c| c.id == t.id),
-                                icon: Some(theme::type_glyph::tag(t.group)),
+                                icon: Some(super::muted(theme::type_glyph::tag(t.group))),
                                 label: name,
-                                note: Some(&t.group_label()),
+                                note: (!cx.narrow).then_some(&*t.group_label()),
                                 trailing: mark,
                             },
                         );
@@ -435,7 +441,7 @@ impl State {
                                 depth: 0,
                                 open: None,
                                 selected: selected || active == Some(t.id),
-                                icon: Some(theme::type_glyph::tag(t.group)),
+                                icon: Some(super::muted(theme::type_glyph::tag(t.group))),
                                 label: crate::app::tag_tree::leaf(&t.name),
                                 note: Some(about),
                                 trailing: mark,
@@ -467,6 +473,13 @@ mod tests {
             elsewhere: None,
             format: Default::default(),
         }
+    }
+
+    #[test]
+    fn only_a_wide_row_says_this_scenario_only() {
+        assert_eq!(scope_mark(true, false), Some("This scenario only"));
+        assert_eq!(scope_mark(true, true), None);
+        assert_eq!(scope_mark(false, false), None);
     }
 
     #[test]

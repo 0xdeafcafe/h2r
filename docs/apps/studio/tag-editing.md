@@ -416,7 +416,7 @@ head. The head says what is open and where an edit goes; the sheet has the
 fields, editable at once, with the references beside or after them:
 
 ```text
- Scenario tags 212      x | < > [#] battle_rifle      World beside  Ask Agent  New from this  Bring into
+ Scenario tags 212      x | < > [#] battle_rifle                                   More  Ask Agent
  [Filter tags...   ] | weap  objects\weapons\rifle\battle_rifle\battle_rifle [copy]
  All Bitmap Weapon   | Shared - edits reach all 9 maps - saved in street-pass
                      | Fields  VR poses  Bytes  Live  Patches
@@ -434,8 +434,8 @@ The column at the left is the Scenario tags column ([frame.md](frame.md#map-tags
 
 | Part | What it holds |
 |---|---|
-| Bench head | Four parts, in every lens (`ui/frame/tag_header.rs`). Row one: Back and Forward (Cmd+[ and Cmd+], mouse buttons 4 and 5) with the link Back returns to as a crumb, the type glyph and name; at the right **World beside** ([frame.md](frame.md#docking)), **Back to <map>** (**Open <map>** for a browsed map), **Ask Agent** ([studio-chat.md](studio-chat.md)), **New from this** and **Bring into**. In a narrow Bench the first two go under **More**, then the last two move to the destination row |
-| Path | The group code and the whole path, selectable, wrapped at its separators, with a copy button |
+| Bench head | Back and Forward, type and name, **More** and [Ask Agent](studio-chat.md). **More** groups [World beside](frame.md#docking), return to the map or preceding link, **New from this** and **Bring into**. Narrow panes move the actions below the title |
+| Path | The group code and selectable path with Copy share a row with the destination when both fit. Long paths get the whole row and wrap at separators |
 | Destination | What an edit does: **Read-only** and why, **Editable**, or **Shared** with how many maps it reaches, and the package it is saved in. Under it, the lens tabs |
 | Edit line | The sheet's row under the size (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This scenario** or **All scenarios**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This scenario only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it on the same line, and no separate **Read only** pill; the reason is the text's tooltip. The tag's document tab carries the same chip |
 | Size row | The sheet's first row: the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |

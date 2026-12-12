@@ -148,6 +148,8 @@ pub struct PoseModel {
     pub nodes: Vec<Matrix>,
     /// The sphere the posed vertices lie in, for culling.
     pub sphere: ([f32; 3], f32),
+    /// The posed vertices' bounds, reused to fit the interactive canvas.
+    pub bounds: Option<([f32; 3], [f32; 3])>,
     /// The camera that frames the posed model.
     pub camera: Camera,
 }
@@ -483,6 +485,7 @@ impl Loaded {
                 name: user.name.clone(),
                 piece,
                 nodes,
+                bounds,
                 sphere: sphere_of(bounds),
                 camera,
             }),
