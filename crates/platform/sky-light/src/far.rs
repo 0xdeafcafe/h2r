@@ -34,6 +34,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::sky3d::{self, SurveyPart};
 
+mod fit;
+pub use fit::{Anchors, Silhouette};
+
 /// Most far items in a preset.
 pub const MAX_FAR: usize = 8;
 
@@ -265,6 +268,9 @@ pub struct FarItem {
     /// A fixed item's scale; 1 for a surveyed one.
     pub scale: f32,
     pub lod: u8,
+    /// The painted silhouette a survey-placed item is fitted to (`None`: a
+    /// fixed item, or a painted part whose drawn texels are not known).
+    pub anchors: Option<Anchors>,
 }
 
 impl FarItem {
@@ -272,6 +278,16 @@ impl FarItem {
     pub fn direction(&self) -> [f32; 3] {
         let (y, p) = (self.yaw.to_radians(), self.pitch.to_radians());
         [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()]
+    }
+
+    /// This item turned to fit the painted silhouette it replaces
+    /// ([`Anchors::fit`]) for a model that shows `model` broadside: its roll
+    /// is the fit. An item with no anchors is as it is; an unstable fit is
+    /// the refusal, by name.
+    pub fn fitted(&self, model: Silhouette) -> Result<Self, String> {
+        let Some(anchors) = self.anchors else { return Ok(self.clone()) };
+        let roll = anchors.fit(model).map_err(|why| format!("far {}: {why}", name_of(&self.kind)))?;
+        Ok(Self { roll: roll.to_degrees(), ..self.clone() })
     }
 
     /// Whether the painted part with shader `shader` is one it replaces.
@@ -310,6 +326,27 @@ pub fn check(far: &[Far]) -> Result<(), String> {
     Ok(())
 }
 
+/// Studio's check of a preset's far list against the level's sky survey
+/// `parts` at pick: each survey-placed item whose painted parts are in the
+/// sky must have a stable silhouette to fit ([`Anchors::of`]). The first
+/// that has not is the refusal, by name, so the pick fails in Studio and no
+/// map holds a model the game cannot turn to fit. An item whose parts the
+/// sky does not paint, or whose silhouette is not known, is not refused
+/// here.
+pub fn check_anchors(far: &[Far], parts: &[SurveyPart]) -> Result<(), String> {
+    for (i, f) in far.iter().enumerate() {
+        if !matches!(f.place, FarPlace::Survey(_)) {
+            continue;
+        }
+        let held: Vec<&SurveyPart> = parts.iter().filter(|p| f.replaces.iter().any(|r| same_part(r, &p.shader))).collect();
+        if held.is_empty() {
+            continue;
+        }
+        Anchors::of(&held).map_err(|why| format!("far[{i}]: the painted part {}: {why}", f.replaces.join(", ")))?;
+    }
+    Ok(())
+}
+
 /// Whether any far item is placed by survey.
 pub fn needs_survey(far: &[Far]) -> bool {
     far.iter().any(|f| matches!(f.place, FarPlace::Survey(_)))
@@ -333,6 +370,7 @@ pub fn resolve(far: &[Far], parts: &[SurveyPart]) -> (Vec<FarItem>, Vec<String>)
             }
         };
         let lod = f.lod_or_default(&kind);
+        let mut anchors = None;
         let (yaw, pitch, roll, distance, scale) = match f.place {
             FarPlace::Fixed(s) => (s.yaw, s.pitch, s.roll, FarDistance::Km(s.distance_km), s.scale),
             FarPlace::Survey(_) => {
@@ -342,6 +380,13 @@ pub fn resolve(far: &[Far], parts: &[SurveyPart]) -> (Vec<FarItem>, Vec<String>)
                     said.push(format!("far {} {}: the loaded sky paints none of the parts it replaces", kind.name(), name_of(&kind)));
                     continue;
                 }
+                anchors = match Anchors::of(&held) {
+                    Ok(a) => a,
+                    Err(why) => {
+                        said.push(format!("far {} {}: {why}", kind.name(), name_of(&kind)));
+                        continue;
+                    }
+                };
                 let merged = SurveyPart {
                     shader: String::new(),
                     directions: held.iter().flat_map(|p| p.directions.iter().copied()).collect(),
@@ -357,7 +402,7 @@ pub fn resolve(far: &[Far], parts: &[SurveyPart]) -> (Vec<FarItem>, Vec<String>)
             }
         };
         said.push(format!("far {} {}", kind.name(), name_of(&kind)));
-        out.push(FarItem { index, kind, replaces: f.replaces.clone(), yaw, pitch, roll, distance, scale, lod });
+        out.push(FarItem { index, kind, replaces: f.replaces.clone(), yaw, pitch, roll, distance, scale, lod, anchors });
     }
     (out, said)
 }
@@ -480,6 +525,37 @@ mod tests {
         assert_eq!(fixed[0].lod, 2, "a structure drops detail unless told");
         let d = fixed[0].direction();
         assert!((d[2] - 2.0f32.to_radians().sin()).abs() < 1e-5);
+    }
+
+    /// A painted part whose drawn texels are known gives its item anchors,
+    /// which turn the item to the painted ship's angle; an unstable one is
+    /// left out and said, and Studio refuses the pick by name.
+    #[test]
+    fn a_survey_item_is_fitted_to_its_painted_silhouette() {
+        let mut part = quad(CARRIER, 120.0, 25.0, 4.0);
+        // A ship 6 degrees long and 2 wide, level with the horizon.
+        for i in -6..=6 {
+            for j in -2..=2 {
+                part.drawn.push(dir(120.0 + i as f32 / 25.0f32.to_radians().cos(), 25.0 + j as f32));
+            }
+        }
+        let (items, said) = resolve(&[ship()], std::slice::from_ref(&part));
+        assert_eq!(items.len(), 1, "{said:?}");
+        let anchors = items[0].anchors.expect("a known silhouette has anchors");
+        assert!(anchors.angle.abs() < 0.1 && anchors.aspect() > 2.0, "{anchors:?}");
+        let fitted = items[0].fitted(Silhouette { forward: 30.0, up: 8.0 }).unwrap();
+        assert!(fitted.roll.abs() < 6.0, "{}", fitted.roll);
+        // A model of another shape is refused by name.
+        assert!(items[0].fitted(Silhouette { forward: 10.0, up: 10.0 }).unwrap_err().contains("capital_ship"));
+        check_anchors(&[ship()], std::slice::from_ref(&part)).unwrap();
+        // A line of texels is refused at pick and left out at resolve.
+        let mut line = quad(CARRIER, 120.0, 25.0, 4.0);
+        line.drawn = (0..40).map(|i| dir(120.0 + i as f32 * 0.1, 0.0)).collect();
+        let why = check_anchors(&[ship()], std::slice::from_ref(&line)).unwrap_err();
+        assert!(why.contains("far[0]") && why.contains("line"), "{why}");
+        assert!(resolve(&[ship()], &[line]).0.is_empty());
+        // A fixed item has none to fit.
+        assert!(resolve(&[city()], &[]).0[0].anchors.is_none());
     }
 
     /// A sky that paints none of the replaced parts is not the preset's:

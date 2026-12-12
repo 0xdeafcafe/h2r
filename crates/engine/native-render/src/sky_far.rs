@@ -315,7 +315,7 @@ pub fn pose(item: &FarItem, eye: [f32; 3], far_plane: f32, centre: [f32; 3], rad
     let left = cross(up, forward);
     let target = [0, 1, 2].map(|i| eye[i] + dir[i] * distance);
     let position = [0, 1, 2].map(|i| target[i] - (forward[i] * centre[0] + left[i] * centre[1] + up[i] * centre[2]) * scale);
-    Some(FarPose { scale, forward, left, up, position, distance })
+    Some(FarPose { scale, forward, left, up, position, distance, optical: real })
 }
 
 /// A structure cluster's bounding sphere, in the view's space (metres, the
@@ -384,6 +384,7 @@ mod tests {
             distance: FarDistance::Km(10.0),
             scale: 1.0,
             lod: 0,
+            anchors: None,
         }
     }
 
@@ -501,6 +502,10 @@ mod tests {
         near.scale = 2.0;
         let q = pose(&near, [0.0; 3], 3000.0, [0.0; 3], 10.0).unwrap();
         assert!((q.distance - 0.5 * WORLD_UNITS_PER_KM).abs() < 1e-2 && q.scale == 2.0);
+        // The true optical distance is the authored one, whatever the
+        // projection's was brought to: it is never the shrunk one.
+        assert!((q.optical - 0.5 * WORLD_UNITS_PER_KM).abs() < 1e-2);
+        assert!(p.optical > p.distance && (p.optical - radius / 5.0f32.to_radians().sin()).abs() < 1e-1, "{} {}", p.optical, p.distance);
         // Roll turns the item about the line of sight.
         let mut rolled = it.clone();
         rolled.roll = 90.0;

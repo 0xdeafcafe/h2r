@@ -22,11 +22,18 @@
 //!        (the sky model of the draw only)             -> the opaque slot, drawn as an object
 //! ```
 //!
-//! The item is drawn as an ordinary lit object, brought in along its line
+//! The item is drawn as an object on the walk's far layer
+//! (`native_render::sky_far_layer`; the stage says `Stage::far_layer`): a
+//! colour and depth of its own, where it hides only itself, and the sky stage
+//! lays that colour over the pixels the level's depth leaves to the sky,
+//! under the sky's tint and before its air. It is brought in along its line
 //! of sight to [`native_render::sky_far::NEAR_FRACTION`] of the far plane at
-//! most and shrunk by as much (the same angle, inside the depth range), so
-//! level geometry hides it and the live sun lights it
-//! (`LitObjects::set_sun_live`). Its material inputs are the frame's: the
+//! most and shrunk by as much (the same angle, inside its own depth range):
+//! that is the projection only, its true optical distance stays
+//! [`native_render::sky_far::FarPose::optical`]. The sky's sun lights it
+//! ([`native_render::sky_far::sky_sun`], as the placement's light), never
+//! the level's cascades or gameplay light. Its roll is the fit of its
+//! silhouette to the painted part's anchors ([`FarItem::fitted`]). Its material inputs are the frame's: the
 //! inputs' defaults and the render time the sky's own layer reads
 //! (`LayerInputs`); a frame without them names that once and draws no far
 //! model. Its pipelines are built when the map loads
@@ -43,7 +50,7 @@
 use super::*;
 use frame_scene::SceneBuilder;
 use native_render::sky_far::{self, FarCache, MODEL_BUDGET};
-use sky_light::far::{FarItem, FarKind};
+use sky_light::far::{FarItem, FarKind, Silhouette};
 
 /// What a far model's load made: the running map's object, loaded by the
 /// game's loader for a host with no game.
@@ -52,6 +59,9 @@ pub(super) struct Loaded {
     definition: TagId,
     /// The rest model's bounding sphere, in model units.
     sphere: ([f32; 3], f32),
+    /// What it shows broadside, for the fit to its painted silhouette: half
+    /// its box along its forward (x) and up (z) axes.
+    silhouette: Silhouette,
 }
 
 /// One far item that loaded: the sky model it was resolved for, its
@@ -61,6 +71,9 @@ pub(super) struct FarModel {
     /// item: only that sky draws it.
     sky: u32,
     item: FarItem,
+    /// Its roll about the line of sight: the fit of its silhouette to the
+    /// painted part's anchors ([`FarItem::fitted`]).
+    roll: f32,
     loaded: Arc<Loaded>,
 }
 
@@ -82,10 +95,20 @@ pub(super) fn load_wanted(
     let mut out = Vec::new();
     for (sky, item) in sky_far::wanted() {
         match load_one(&mut cache, &item, map, palettes, formats, device, queue) {
-            Ok(loaded) => {
-                logging::info!(target: "native_objects", "3D sky: far {} stands in the sky", item.kind.key());
-                out.push(FarModel { sky, item, loaded });
-            }
+            Ok(loaded) => match item.fitted(loaded.silhouette) {
+                Ok(fitted) => {
+                    logging::info!(target: "native_objects", "3D sky: far {} stands in the sky, rolled {:.1} degrees to its painted silhouette", item.kind.key(), fitted.roll);
+                    out.push(FarModel { sky, roll: fitted.roll, item, loaded });
+                }
+                // Studio refuses an unstable fit it can see at pick; one only
+                // the model's own extent shows is named here, and the item is
+                // not drawn.
+                Err(why) => {
+                    if sky_far::first_time(&why) {
+                        logging::warn!(target: "native_objects", "gap: 3D sky: {why}");
+                    }
+                }
+            },
             Err(why) => {
                 if sky_far::first_time(&why) {
                     logging::warn!(target: "native_objects", "gap: 3D sky: {why}");
@@ -121,6 +144,8 @@ fn load_one(
         return Err(format!("far model {path}: {why}"));
     }
     let sphere = objects.sphere_of(definition).ok_or_else(|| format!("far model {path}: no bounding sphere"))?;
+    let half = objects.half_extent_of(definition).ok_or_else(|| format!("far model {path}: no bounding box"))?;
+    let silhouette = Silhouette { forward: half[0], up: half[2] };
     // The pipelines it draws with, built now with the map's other tags: the
     // variants do not read the inputs' values, so the planning here has
     // zeros for the defaults and time (`draw` has the frame's own).
@@ -129,7 +154,7 @@ fn load_one(
         .prewarm(definition, frame_scene::Defaults::default(), Some(0.0), (device.clone(), COLOUR_FORMAT, DEPTH_FORMAT))
         .map_err(|e| format!("far model {path}: its pipelines: {e}"))?;
     let bytes = objects.geometry_bytes();
-    cache.insert(&key, Loaded { objects, definition, sphere }, bytes, true).map_err(|e| format!("far model {path}: {e}"))
+    cache.insert(&key, Loaded { objects, definition, sphere, silhouette }, bytes, true).map_err(|e| format!("far model {path}: {e}"))
 }
 
 /// The material inputs a far model draws with: the defaults and the render
@@ -139,6 +164,20 @@ fn plan_inputs(inputs: &frame_scene::LayerInputs) -> Result<(frame_scene::Defaul
     let defaults = inputs.defaults.ok_or("the inputs' defaults do not read, so its materials have none")?;
     let time = inputs.time.ok_or("the render time does not read, so its materials have no clock")?;
     Ok((defaults, time))
+}
+
+/// The sky's sun as the record an object's lighting is made from
+/// ([`host::HostPlacement::light`]): colours at half range (0.5 draws the
+/// base map whole), the way the light travels, the dome as the ambient.
+fn sky_light_of(sun: &sky_far::SkySun) -> engine::render::level_light::ObjectLight {
+    let travels = sun.to_sun.map(|c| -c);
+    engine::render::level_light::ObjectLight {
+        ambient: sun.dome.map(|c| c * 0.2),
+        primary: sun.light.map(|c| c * 0.5),
+        primary_direction: travels,
+        secondary: [0.0; 3],
+        secondary_direction: [0.0, 0.0, 1.0],
+    }
 }
 
 /// Pushes each far model of sky model `mode` into the open view of
@@ -156,6 +195,13 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
         return;
     }
     let Some((eye, far_plane, view)) = builder.open().map(|(_, v)| (v.camera.position, v.camera.far, v.key.view)) else { return };
+    // Lit by the sky's sun, as the sky's tint and air are: the level's
+    // gameplay light and cascades do not reach a far model.
+    let Some(sun) = sky_far::sky_sun() else {
+        render_bridge::gap::once(format_args!("one_frame: 3D sky: far models: no sky sun is noted for this map, so they have no light"));
+        return;
+    };
+    let light = Some(sky_light_of(&sun));
     let (defaults, time) = match plan_inputs(inputs) {
         Ok(planned) => planned,
         Err(why) => {
@@ -165,7 +211,9 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
     };
     for fm in far.iter().filter(|f| f.sky == mode.0 && drawing.iter().any(|d| *d == f.item)) {
         let (centre, radius) = fm.loaded.sphere;
-        let Some(pose) = sky_far::pose(&fm.item, eye, far_plane, centre, radius) else {
+        let mut item = fm.item.clone();
+        item.roll = fm.roll;
+        let Some(pose) = sky_far::pose(&item, eye, far_plane, centre, radius) else {
             render_bridge::gap::once(format_args!("one_frame: 3D sky: far {} has no size, the eye is inside it or the view has no depth", fm.item.kind.key()));
             continue;
         };
@@ -173,7 +221,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
             key: KEY_BASE + fm.item.index as u32,
             definition: fm.loaded.definition,
             placement: frame_scene::NodeMatrix { scale: pose.scale, forward: pose.forward, left: pose.left, up: pose.up, position: pose.position },
-            light: None,
+            light: light.clone(),
         };
         match fm.loaded.objects.stage_as(builder, &[placement], Some(defaults), Some(time), crate::native_world_glue::pipeline_target(), true) {
             Ok(drawn) => match drawn.stage {
@@ -201,6 +249,17 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A far model is lit by the sky's sun: the light travels from it, the
+    /// colour is the sky's own sun at half range and nothing is the level's.
+    #[test]
+    fn a_far_model_is_lit_by_the_skys_sun() {
+        let sun = sky_far::SkySun { to_sun: [0.0, 0.6, 0.8], light: [1.0, 0.5, 0.25], dome: [1.0; 3] };
+        let l = sky_light_of(&sun);
+        assert_eq!(l.primary_direction, [0.0, -0.6, -0.8]);
+        assert_eq!(l.primary, [0.5, 0.25, 0.125]);
+        assert_eq!(l.secondary, [0.0; 3]);
+    }
 
     /// The frame's inputs must hold the defaults and the render time: a far
     /// model drawn without them would plan no part (the planner needs the
@@ -268,6 +327,7 @@ mod tests {
             distance: sky_light::far::FarDistance::Subtends(0.05),
             scale: 1.0,
             lod: 0,
+            anchors: None,
         };
         let pose = sky_far::pose(&item, camera.position, camera.far, centre, radius).expect("it has a pose");
         let placement = host::HostPlacement {
