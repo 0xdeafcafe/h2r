@@ -739,7 +739,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
 /// the harness has no sound manager or class rows to answer them, so no case
 /// runs them (`sim_script::natives::tests` checks each call, and
 /// `tick_phases::sound_classes` the class targets against `0x221980`).
-const SOUND_CALLS: [u32; 16] = [
+const SOUND_CALLS: [u32; 18] = [
     0x002a_9db0, 0x002a_9e00, 0x002a_9e60, 0x002a_9ed0, 0x002a_9f30, 0x002a_9f70, 0x002a_9fe0, 0x002a_a020,
     0x002a_a060, 0x002a_a0b0, 0x002a_a0f0, 0x002a_a140, 0x002a_a180, 0x002a_a3a0, 0x002a_a3f0, 0x002a_a1c0,
     0x002a_a2c0, 0x002a_a330,
@@ -750,7 +750,7 @@ const SOUND_CALLS: [u32; 16] = [
 /// scenery start), which this harness's world cannot answer;
 /// `sim_script::natives::tests::calls` checks each call's registers and stack
 /// against the disassembly.
-const CALL_ONLY: [u32; 16] = [
+const CALL_ONLY: [u32; 18] = [
     0x002a_12f0, 0x002a_26c0, 0x002a_2400, 0x002a_c4b0, 0x002a_c500, 0x002a_8c20, 0x002a_3c30, 0x002a_3070,
     0x002a_1170, 0x002a_1340, 0x002a_1390, 0x002a_13e0, 0x002a_1430, 0x002a_1480, 0x002a_14d0, 0x002a_1520,
     0x002a_1570, 0x002a_1590,
