@@ -77,7 +77,7 @@ Studio's screen preview shows the underlying list and its content.
 A picker above a Forge dialog takes the top window. The dialog keeps
 its cursor on the original row. The picker records which Forge screen
 opened it, so a regular pause-menu picker keeps its own layout.
-B and Back close a root list through `dialog_tag::close` at the next UI
+B and Back close a root list through `dialog_tag::close_page` at the next UI
 update, including a list with no earlier screen on its stack.
 
 Each list uses a retail screen tag

@@ -746,7 +746,7 @@ impl Feature for Driver {
                                     Err(e) => Err(e),
                                 }
                             }
-                            Step::Close(s) => dialog_tag::close(&cx, s).await,
+                            Step::Close(s) => dialog_tag::close_page(&cx, s).await,
                             Step::Open(kind) => open_screen(&cx, kind).await,
                             Step::Keyboard(ask) => open_keyboard(&cx, ask).await,
                             Step::Follow => Ok(()),

@@ -348,7 +348,7 @@ impl ForgeScreen {
             Box::pin(async move {
                 if close {
                     eprintln!("{name}: closing");
-                    crate::ui_kit::dialog_tag::close(&cx, screen).await?;
+                    crate::ui_kit::dialog_tag::close_page(&cx, screen).await?;
                 }
                 Ok(())
             })
