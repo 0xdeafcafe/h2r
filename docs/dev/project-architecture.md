@@ -172,13 +172,34 @@ requires a refresh before installation.
 | Rendering | `frame-scene` owns flare and decorator records, vertex classification and transparent sorting. Renderer-only builds omit `scene-extract/frame-step`. |
 | Collision | `sim-collision` owns decoded shapes and queries. `sim-collision-bridge` owns the ABI, guest memory and Havok adapters used from several hosts. Compare whole buffers after hits, misses and declined queries. |
 
-### Remaining dependency cuts
+### Path to zero exceptions
 
-| Owner and output | Edge to remove | Acceptance before removal |
-|---|---|---|
-| UI owners extract screen, settings and skin compilation into guest-free code. Apps supply campaign cards, font transforms, preview paths, limits and observers to `kits`, `onto` and `serve`. | `workspace → game-core` (aliased as `game`) | Compare built tags and kit bytes, preview overrides and the campaign size refusal. A screen-only move leaves this edge live. |
-| Move the remaining globals and staging operations out of converter crates. Apps supply game-specific staging through a `content-kit` trait implemented in game crates. | Remaining `workspace → h1-*`, `content-kit → h1-*`, `firefight-kit → h1-*` | Compare mixed HUD and globals, sound references, campaign and multiplayer images, and a staged kit. Check for cycles before moving each implementation. |
-| Render owners move camera reads and layer walks to extraction, plain draw records to `frame-scene`, and object and layer preparation behind the material family boundary. | `native-render → scene-extract` and `game-render → h1-render, h3-render, h3-tags` | Compare world, object, first-person, flare and water frames on retail and imported content. Verify a mixed scene claims each batch once. |
+A step closes when its last normal or build dependency disappears, the
+corresponding exception is deleted, and the focused checks pass. Keep
+the allowed domain directions and guest-memory restrictions in place.
+Moving an import behind a re-export or a default feature can leave the
+same build dependency.
+
+| Remaining after step | Dependency to remove | Change and proof |
+|---:|---|---|
+| 22 | `content`, `emit` → `timeline` | The remaining calls use `host_clock` for file times and compile timings. Pass time into the resolver's file-touch operation and keep timing in the compiler host. Preserve the browser clock and the no-clock startup case. Test stale eviction, unchanged receipts and wasm builds. |
+| 20 | `level-light`, `native-render` → `logging` | Separate event production and once-per-site suppression from subscriber, file and ring setup. Have the runtime consume the typed events. Check duplicate suppression, named gaps, panic-on-gap tests and the existing agent log. |
+| 18 | `sim-core`, `sim-anim` → `simd` | Share the integer SSE model in a dependency-free arithmetic crate. Keep the generated C interface and hardware comparisons with the recompiler. Compare signed zero, denormals, NaNs, rounding and exception bits in both consumers. |
+| 17 | `sim-core` → `x87` | Separate integer ext80 operations and safe state transitions from exported C shims. Check `det::x87_neg_quotient_under` and `det/guest87.rs` against the ABI oracle, including flags and control words. |
+| 16 | `sim-script` → `sim-world` | Move the section contract (`Store`, `kind`, `RestoreError`) used by `table.rs` into the shared simulation types. Keep the world for integration tests. Check identical saves and refusal of malformed sections. |
+| 14 | `game`, `game-core` → `perf` | Boot supplies the sampler behind the existing feature. Route `sampling.rs`, `presents.rs` and `agent_methods.rs` through that service. Check start, read, stop and unavailable responses with profiling on and off. |
+| 12 | `game-render` → `hud-edit`, `blockout-build` | Share bitmap, font and sprite reads below the editor. Give `instance_draw.rs` resolved starter material records. Compare HUD glyphs, crop bounds and starter surfaces before and after an editor preview. |
+| 11 | `workspace` → `game-core` | Campaign cards are separate. Supply the remaining screen samples, font transforms, preview overrides and limits from the app. Move screen, settings and skin compilation together. Check package bytes, rejected inputs and a warm kit cache. |
+| 10 | `workspace` → `h1-convert` | Move the shared globals, vitality, HUD and camera writers into format code. Pass the stage's keep list from its caller. Compare levels with different sandbox and presentation choices and a package override on the served map. |
+| 8 | `firefight-kit` → `h1-campaign`, `h1-convert` | Pass decoded scenario, AI, script and structure data from game adapters to the builder. Compare the desktop and host package IDs, bytes and missing-input refusals. |
+| 4 | `content-kit` → `h1-assets`, `h1-map`, `h1-objects`, `h1-convert` | Let the app compose a source adapter that reads source tags and builds model, bitmap and object records. Keep package assembly in the tool. Compare a staged level, missing references and the second unchanged build. |
+| 3 | `native-render` → `scene-extract` | Move the remaining layout, layer, HUD, fog and particle reads into extraction. Feed the renderer owned records. Check the standalone dependency graph, frame equivalence and that another view cannot tick the world. |
+| 0 | `game-render` → `h1-render`, `h3-render`, `h3-tags` | Apps register material, object, probe, atmosphere and water providers. Resolve stored shader roots before drawing. Compare world and first-person captures on each source and a mixed level. Require exactly one owner per batch. |
+
+Run both crate graph checks at every step. Check the headless CLI and
+standalone renderer separately to avoid feature unification. At zero,
+remove the final exception table and verify the checker accepts an empty
+list and still rejects a forbidden edge in a disposable fixture.
 
 Land each edge with its last caller, tests and deleted exception in
 `scripts/crate-domains.toml`. Revert that slice as a unit if the check fails.

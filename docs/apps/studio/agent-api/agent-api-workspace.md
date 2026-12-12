@@ -66,7 +66,7 @@ there is a tree and none yet; a finished extraction starts it again.
 ## The disc folder
 
 What Home's Maps page shows ([home.md](../home.md)): the disc folder's
-sources as `h2 ark` finds them, by contents ([ark.md](../../cli/ark.md)).
+sources by content, using the [shared import snapshot](../../cli/import.md#discovery-and-execution).
 The code is `api/content.rs` over `app/content_sources.rs`; the tests are
 `api/tests/content_tests.rs`.
 

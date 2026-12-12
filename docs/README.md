@@ -173,7 +173,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 
 ## Development (`dev/`)
 
-- [project-architecture.md](dev/project-architecture.md) proposes shared imports, runtime boundaries, expansion ownership and a phased migration.
+- [project-architecture.md](dev/project-architecture.md) covers shared imports, runtime boundaries, expansion ownership and the path to zero dependency exceptions.
 - [buck.md](dev/buck.md): the Buck2 build on Linux: the devenv shell, `.buckconfig.local`, the generated BUCK files (`scripts/update-buck.py`), Reindeer fixups, the SteamOS sysroot mode
 - [build-speed.md](dev/build-speed.md): the Rust build and test loop: the dev profile, grouped integration tests (`tests/it.rs`), building many worktrees (target directories, the cache), `cargo xtask` (the affected packages, the test ledger, one nextest run per branch); the measurement plan and what is left
 - [xbe-ci.md](dev/xbe-ci.md): the CI check of the generated C from the retail XBE alone: emit, the clang module at `H2_OPT=0`, emit's disc tests and a boot with no DVD
