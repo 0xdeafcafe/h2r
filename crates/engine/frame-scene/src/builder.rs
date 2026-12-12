@@ -592,15 +592,24 @@ impl SceneBuilder {
     }
 
     /// Adds a native first-person part of the open view, with its palette
-    /// rows ([`crate::NativePart`]). The builder sets `part.view` and
-    /// `part.rows`, and returns the rows' range.
-    pub fn push_native_part(&mut self, part: crate::NativePart, rows: &[Row]) -> Result<std::ops::Range<u32>, BuildError> {
+    /// rows ([`crate::NativePart`]). Returns the range the draw reads.
+    pub fn push_native_part(
+        &mut self,
+        owner: InstanceKey,
+        model: u32,
+        section: u16,
+        part: u8,
+        flags: PartFlags,
+        rows: &[Row],
+    ) -> Result<std::ops::Range<u32>, BuildError> {
         let (scene, open) = self.open_mut()?;
         let r = scene.rows.len() as u32;
         scene.rows.extend_from_slice(rows);
         let view = scene.views[open].key;
         let range = r..scene.rows.len() as u32;
-        scene.native_parts.push(crate::NativePart { view, rows: range.clone(), ..part });
+        scene.native_parts.push(crate::NativePart {
+            view, owner, model, section, part, flags, rows: range.clone(),
+        });
         Ok(range)
     }
 
