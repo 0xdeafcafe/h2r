@@ -20,6 +20,7 @@ pub mod catalogue;
 pub mod compile;
 pub mod extract;
 pub mod laid;
+pub mod locales;
 pub mod normal;
 
 pub use build::{BuildOptions, to_tag_set, to_tag_set_reusing};

@@ -9,28 +9,7 @@
 use sha2::{Digest, Sha256};
 use tags::repo::TagKey;
 
-/// A finished inputs hash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct InputsHash(pub [u8; 32]);
-
-impl InputsHash {
-    /// Lowercase hex.
-    pub fn hex(&self) -> String {
-        tags::repo::hex(&self.0)
-    }
-
-    /// From lowercase hex.
-    pub fn parse(s: &str) -> Option<Self> {
-        if s.len() != 64 || !s.is_ascii() {
-            return None;
-        }
-        let mut out = [0u8; 32];
-        for (i, b) in out.iter_mut().enumerate() {
-            *b = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
-        }
-        Some(Self(out))
-    }
-}
+pub use level_store::index::InputsHash;
 
 /// Builds an [`InputsHash`].
 pub struct Inputs(Sha256);

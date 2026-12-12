@@ -1,14 +1,15 @@
 //! Slice 6 of docs/games/h1/asset-store.md, "Build on load": levels built
 //! from the store for a sandbox, on an invented store. Two invented sandboxes
 //! (`aa`, Halo 2's shape; `bb`, Halo 1's) over invented tags; no game data.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use map::{FourCC, Map};
+use map::build::Block;
+use map::{CacheType, FourCC, Map};
 use tags::defs::{Record, StructDef, Target, Val, default_record, encode};
-use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree, Value};
+use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagRepo, Tree, Value};
 
 use crate::edit::def_of;
 use crate::level_sandbox::*;
@@ -854,6 +855,21 @@ fn level_sandbox_character_palette_takes_the_targets_char() {
 }
 
 #[test]
+fn level_sandbox_multiplayer_with_no_squads_can_clear_an_unused_character() {
+    let fx = fixture("no-squads");
+    let bb = BB.replace(r"elite: { biped: 'b\elite' }", "elite: none");
+    assert_ne!(bb, BB);
+    let set = resolve(
+        vec![Sandbox::parse("aa.sandbox.yaml", AA).unwrap(), Sandbox::parse("bb.sandbox.yaml", &bb).unwrap()],
+        &keys(&fx.root),
+    ).unwrap();
+    let level = level_ref(&fx.root, "a10").unwrap();
+    let image = build_file(&fx.root, &set, &level, "bb").unwrap();
+    let map = Map::from_reader(Cursor::new(image.bytes)).unwrap();
+    assert!(!names(&map).contains(r"a\ai\elite"));
+}
+
+#[test]
 fn level_sandbox_a_role_with_no_row_names_role_and_file() {
     let fx = fixture("norow");
     let why = fx.assemble("mix", "bb").unwrap_err();
@@ -876,6 +892,110 @@ fn level_sandbox_a_missing_key_fails_with_its_name() {
     assert!(unknown.contains("nope"), "{unknown}");
     let sandbox = fx.assemble("a10", "cc").unwrap_err();
     assert!(sandbox.contains("cc"), "{sandbox}");
+}
+
+#[test]
+fn multiplayer_image_applies_package_items_once_and_rebuilds_for_edits() {
+    use crate::tests::{ADD_C, ADD_C_FILE, C, pkg};
+    use vfs::Rewrite as _;
+    use vfs::level_map::LevelBuilds as _;
+    let fx = fixture("mp-package");
+    let package = |path: &str| {
+        pkg(
+            "one",
+            &[],
+            &[("tag", ADD_C_FILE, Some(path), r#"["halo1_a10"]"#)],
+            &[(ADD_C_FILE, ADD_C.as_bytes())],
+        )
+    };
+    let build = |packages: &[crate::Loaded]| {
+        assemble_sandbox(&Request {
+            packages,
+            ..fx.request("halo1/a10", "aa")
+        })
+        .unwrap()
+    };
+    let plain = build(&[]);
+    let first = build(&[package(C)]);
+    assert_ne!(first.id, plain.id);
+    assert!(first.built && names(&fx.map(&first)).contains(C));
+    assert!(!names(&fx.map(&plain)).contains(C));
+    let items = first.entry.as_ref().unwrap().map_items.as_ref().unwrap();
+    assert_eq!(items.packages, ["one"]);
+    assert_eq!(items.added, 1);
+
+    let mut outer = crate::PackageRewrite::new(vec![package(C)]);
+    let served = outer.served();
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(),
+        fx.images.clone(),
+        fx.set.clone(),
+        vec![package(C)],
+    )
+    .package_reports(Default::default(), served.clone());
+    let hit = levels.image("halo1_a10", "aa").unwrap().unwrap();
+    assert_eq!(hit.id, first.id.to_string());
+    // The outer DVD rewrite must leave the already prepared bytes and
+    // their package report alone. Reapplying would mark the item held.
+    let mut bytes = Vec::new();
+    let (_, mut f) = crate::level::open_image(&fx.images, &fx.root.join("raw"), &first.id).unwrap();
+    std::io::Read::read_to_end(&mut f, &mut bytes).unwrap();
+    assert!(
+        outer
+            .rewrite_streamed(r"maps\halo1_a10.map", &mut bytes.as_slice())
+            .unwrap()
+            .is_none()
+    );
+    let record = served.lock().unwrap()["halo1_a10"].clone();
+    assert_eq!(record.hits, 1);
+    assert_eq!(record.packages, ["one"]);
+    assert!(record.held.is_empty());
+
+    let changed = build(&[package(r"invented\dmg\other")]);
+    assert!(changed.built);
+    assert_ne!(changed.id, first.id);
+    let tags = names(&fx.map(&changed));
+    assert!(tags.contains(r"invented\dmg\other") && !tags.contains(C));
+}
+
+#[test]
+fn multiplayer_package_image_does_not_request_the_archived_level() {
+    use vfs::Backend as _;
+    use vfs::level_map::{ActiveSandbox, LevelMapBackend};
+    use vfs::store_map::{LevelImage, Levels, SharedLevels};
+    struct NoArchive;
+    impl Levels for NoArchive {
+        fn image(&mut self, stem: &str) -> Result<Option<LevelImage>, String> {
+            panic!("a sandbox request also tried to assemble {stem} from its archive");
+        }
+    }
+
+    let fx = fixture("mp-no-archive");
+    let repo = TagRepo::open(&fx.root).unwrap();
+    let mut mp = repo.manifest("shared").unwrap();
+    mp.map = "tiny".into();
+    mp.name = "tiny".into();
+    mp.cache_type = 1;
+    mp.scenario = Some(k("scnr", A10));
+    repo.write_manifest(&mp).unwrap();
+    crate::level_tests::put_store(&fx.root, "tiny", &[1; 64], (8, 8));
+    let disc = vfs::HostBackend::new(fx.root.join("disc"), fx.root.join("meta")).unwrap();
+    let archive = vfs::StoreMapBackend::new(disc, &fx.root).with_levels(Some(SharedLevels(
+        Arc::new(std::sync::Mutex::new(NoArchive)),
+    )));
+    let packages = vec![crate::tests::adds_c("one")];
+    let outer = crate::PackageRewrite::new(packages.clone()).levels_from_store();
+    let served = outer.served();
+    let levels = SandboxLevels::new(fx.root.clone(), fx.images.clone(), fx.set.clone(), packages)
+        .package_reports(Default::default(), served.clone());
+    let maps = LevelMapBackend::new(archive, &fx.root, levels.shared(), ActiveSandbox::default());
+    let mut backend = vfs::RewriteBackend::new(maps, outer);
+    let path = r"maps\tiny.map";
+    let mut bytes = vec![0; backend.stat(path).unwrap().end_of_file as usize];
+    assert_eq!(backend.read_at(path, 0, &mut bytes).unwrap(), bytes.len());
+    let map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    assert!(names(&map).contains(crate::tests::C));
+    assert_eq!(served.lock().unwrap()["tiny"].builds, 1);
 }
 
 #[test]
@@ -963,7 +1083,32 @@ fn level_sandbox_sound_gestalt_locale_and_sky_scale_are_made_per_build() {
 }
 
 #[test]
-fn level_sandbox_a_native_retail_level_is_the_discs_bytes() {
+fn multiplayer_builds_from_a_scenario_with_or_without_an_archived_file() {
+    let fx = fixture("mp-scenario");
+    let repo = TagRepo::open(&fx.root).unwrap();
+    let mut mp = repo.manifest("shared").unwrap();
+    mp.map = "tiny".into();
+    mp.name = "tiny".into();
+    mp.cache_type = 1;
+    mp.scenario = Some(k("scnr", A10));
+    repo.write_manifest(&mp).unwrap();
+    let levels = SandboxLevels::new(
+        fx.root.clone(), fx.images.clone(), fx.set.clone(), Vec::<crate::Loaded>::new(),
+    );
+    assert_eq!(levels.built_stem("Tiny", NATIVE).unwrap().as_deref(), Some("tiny"));
+    let native = fx.assemble("tiny", NATIVE).unwrap();
+    assert_eq!(native.entry.as_ref().unwrap().sandbox, "aa");
+    assert!(names(&fx.map(&native)).contains(A10));
+    // Even with an unrelated file in the archive, only the manifest counts.
+    crate::level_tests::put_store(&fx.root, "tiny", &[1; 64], (8, 8));
+    assert_eq!(levels.built_stem("tiny", "aa").unwrap().as_deref(), Some("tiny"));
+    let mixed = fx.assemble("tiny", "bb").unwrap();
+    assert_ne!(native.id, mixed.id);
+    assert!(names(&fx.map(&mixed)).contains(A10));
+}
+
+#[test]
+fn level_sandbox_a_native_file_without_a_manifest_is_the_discs_bytes() {
     let s = crate::level_tests::store("retail-sandbox");
     let set = resolve(
         vec![Sandbox::parse("aa.sandbox.yaml", AA).unwrap()],
@@ -1122,7 +1267,7 @@ fn level_sandbox_the_vfs_builds_serve_store_levels_by_file_name() {
 }
 
 #[test]
-fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
+fn level_sandbox_a_file_without_a_manifest_is_not_built_by_the_vfs() {
     use vfs::level_map::LevelBuilds as _;
     let s = crate::level_tests::store("retail-vfs");
     let own = Sandbox::parse(
@@ -1275,65 +1420,97 @@ fn halo3_guardian_builds_from_the_real_store() {
     }
 }
 
-/// A Halo 3 level entry of `stem`, as `h2 import halo3` writes it, naming
-/// each of `variants` (`group:path` = hash).
-fn halo3_entry(root: &std::path::Path, stem: &str, variants: &[(&str, &str)]) {
-    let dir = root.join("halo3").join("levels");
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut text = format!(
-        "stem = \"{stem}\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\n\
-         scenario = 'scnr:halo3\\levels\\multi\\{stem}\\{stem}'\n\n[variants]\n"
-    );
-    for (k, v) in variants {
-        text.push_str(&format!("'{k}' = \"{v}\"\n"));
+/// Check the HUD's actual list, since a lookup over the entire locale
+/// can succeed on a key outside its range. Use each installed fixture.
+#[test]
+#[ignore = "reads the machine's real tag store"]
+fn imported_levels_resolve_halo2_hud_prompts() {
+    use tags::localization::{Language, Localization, StringId};
+
+    let store = content::store::tags_root(&content::store::default_data_root());
+    let dirs =
+        crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).expect("a checkout");
+    let set =
+        crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
+    for (game, stem) in [("halo3", "guardian"), ("halo1", "bloodgulch")] {
+        if !store
+            .join(game)
+            .join("levels")
+            .join(format!("{stem}.toml"))
+            .is_file()
+        {
+            eprintln!("skipping {stem}, absent from {}", store.display());
+            continue;
+        }
+        let level = level_ref(&store, &format!("{game}/{stem}")).unwrap();
+        let image = build_file(&store, &set, &level, "halo2").unwrap();
+        let mut map = Map::from_reader(Cursor::new(image.bytes)).unwrap();
+        let text = Localization::read(&mut map).unwrap();
+        let hud = map
+            .read_tag_bytes(map::TagQuery::NameInGroup(
+                r"ui\hud\default",
+                FourCC(*b"hudg"),
+            ))
+            .unwrap();
+        let list = text
+            .unic(&mut map, map::TagId(tags::bytes::u32_at(&hud, 0x3fc)))
+            .unwrap();
+        for (group, path, offset) in [
+            (*b"weap", r"objects\weapons\rifle\smg\smg", 0xcc),
+            (*b"vehi", r"objects\vehicles\warthog\warthog", 0x21c),
+        ] {
+            let object = map
+                .read_tag_bytes(map::TagQuery::NameInGroup(path, FourCC(group)))
+                .unwrap();
+            let key = StringId(tags::bytes::u32_at(&object, offset));
+            assert!(
+                text.text_in(&list, key, Language::English)
+                    .unwrap()
+                    .is_some_and(|s| !s.is_empty()),
+                "{stem}: no HUD text for {path} key {key:?}",
+            );
+        }
     }
-    std::fs::write(dir.join(format!("{stem}.toml")), text).unwrap();
 }
 
-/// A level of another game reads Halo 3's own tags at the variant a Halo 3
-/// level converted last, not at the main file the first import left: the
-/// variants of the one level naming the most keys (then the first stem),
-/// whole, a key of its own never replaced, and only keys under Halo 3's
-/// prefix taken.
 #[test]
-fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current_variants() {
+fn foreign_copies_are_selected_by_tag_and_mode() {
+    use level_store::key::Game;
     let root = temp("foreign-variants");
-    let jmad = r"jmad:halo3\objects\characters\masterchief\masterchief";
-    let hud = r"nhdt:halo3\ui\chud\spartan_h3_hud";
-    let bsp = r"sbsp:halo3\levels\multi\a\a";
-    let h2 = r"bipd:objects\characters\masterchief\masterchief_mp";
-    // `zeta` names the most keys; `alpha` and `beta` name the jmad too.
-    let shader = r"rmsh:halo3\objects\shaders\sibling@none";
-    halo3_entry(&root, "alpha", &[(jmad, "aaaaaaaaaaaa"), (hud, "a1a1a1a1a1a1"), (shader, "a5a5a5a5a5a5")]);
-    halo3_entry(&root, "beta", &[(jmad, "bbbbbbbbbbbb")]);
-    halo3_entry(&root, "zeta", &[(jmad, "zzzzzzzzzzzz"), (bsp, "z2z2z2z2z2z2"), (h2, "z3z3z3z3z3z3"), (hud, "z1z1z1z1z1z1"), (r"bitm:halo3\z", "z6z6z6z6z6z6")]);
-    let key = |text: &str| {
-        let (g, p) = text.split_once(':').unwrap();
-        TagKey::new(g.parse::<FourCC>().unwrap(), p)
-    };
-    let game = level_store::key::Game::Halo3;
-    let got = foreign_variants(&root, game, &Default::default());
-    assert_eq!(got.get(&key(jmad)).map(String::as_str), Some("zzzzzzzzzzzz"), "the most complete conversion first");
-    assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
-    assert_eq!(got.get(&key(bsp)).map(String::as_str), Some("z2z2z2z2z2z2"));
-    assert!(!got.contains_key(&key(h2)), "Halo 2's own tag is no Halo 3 tag");
-    // One level's set, whole: a variant another level names (a sibling of
-    // the chosen ones, as a model's shader) is not mixed in; it reads at
-    // the main file, as the chosen level reads it.
-    assert!(!got.contains_key(&key(shader)), "a key only another level names stays at its main file");
-    // The level's own variants stay out of the answer.
-    let own = [(key(jmad), "own".to_owned())].into_iter().collect();
-    let got = foreign_variants(&root, game, &own);
-    assert!(!got.contains_key(&key(jmad)));
-    assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
-    // Another game's store has none.
-    assert!(foreign_variants(&root, level_store::key::Game::Halo1, &Default::default()).is_empty());
-    // A level naming more keys under the prefix outranks the rest.
-    halo3_entry(&root, "eta", &[(jmad, "eeeeeeeeeeee"), (bsp, "e2e2e2e2e2e2"), (hud, "e1e1e1e1e1e1"), (r"bitm:halo3\x", "e4e4e4e4e4e4")]);
-    let got = foreign_variants(&root, game, &Default::default());
-    assert_eq!(got.get(&key(jmad)).map(String::as_str), Some("eeeeeeeeeeee"), "eta ties zeta at four keys under the prefix and has the first stem");
-    assert_eq!(got.get(&key(r"bitm:halo3\x")).map(String::as_str), Some("e4e4e4e4e4e4"));
-    assert!(!got.contains_key(&key(shader)));
+    tags::repo::TagRepo::create(&root).unwrap();
+    let dir = root.join("halo3");
+    std::fs::create_dir_all(dir.join("levels")).unwrap();
+    let graph = k("jmad", r"halo3\objects\graph");
+    let shader = k("rmsh", r"halo3\objects\shader");
+    let bsp = k("sbsp", r"halo3\levels\a");
+    let mut index = String::new();
+    for key in [&graph, &shader, &bsp] {
+        index.push_str(&format!("{}\t{}\t{}\tdisc\tfirst\t1\t-\n", key.group, key.path, "0".repeat(64)));
+    }
+    std::fs::write(dir.join("index"), index).unwrap();
+    for (stem, kind, copies) in [
+        ("one", "multiplayer", vec![(&graph, "aaaaaaaaaaaa"), (&bsp, "bbbbbbbbbbbb")]),
+        ("two", "multiplayer", vec![(&shader, "cccccccccccc")]),
+        ("three", "campaign", vec![(&graph, "dddddddddddd")]),
+    ] {
+        let mut text = format!(
+            "stem = '{stem}'\nkind = '{kind}'\nsource = 'disc'\nsandbox = 'halo3'\n\
+             scenario = 'scnr:halo3\\levels\\{stem}'\n\n[variants]\n"
+        );
+        for (key, hash) in copies {
+            text.push_str(&format!("'{}:{}' = '{hash}'\n", key.group, key.path));
+        }
+        std::fs::write(dir.join("levels").join(format!("{stem}.toml")), text).unwrap();
+    }
+    let get = |mode, own: &BTreeMap<_, _>| foreign_variants(&root, Game::Halo3, mode, own).unwrap();
+    let got = get(CacheType::Multiplayer, &Default::default());
+    assert_eq!(got[&graph], "aaaaaaaaaaaa");
+    assert_eq!(got[&shader], "cccccccccccc");
+    assert!(!got.contains_key(&bsp));
+    let own = [(shader.clone(), "own".to_owned())].into_iter().collect();
+    let got = get(CacheType::Campaign, &own);
+    assert_eq!(got[&graph], "dddddddddddd");
+    assert!(!got.contains_key(&shader));
 }
 
 #[test]
@@ -1401,4 +1578,43 @@ fn a_retail_level_with_a_lossy_tag_is_refused_by_name() {
     assert!(why.contains("levels\\lockout\\lockout.sbsp"), "{why}");
     assert!(why.contains("left empty"), "{why}");
     assert!(why.starts_with("1 of its tags"), "{why}");
+}
+
+/// Re-read every structure descriptor through the public map reader so a
+/// successfully written file with missing region data fails here too.
+#[test]
+#[ignore = "reads the multiplayer exports under H2_DATA"]
+fn multiplayer_exports_rebuild_with_all_structure_pairs() {
+    let store = content::store::tags_root(&content::store::default_data_root());
+    let repo = TagRepo::open(&store).unwrap();
+    let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
+    let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for stem in repo.maps().unwrap() {
+        let m = repo.manifest(&stem).unwrap();
+        if m.cache_type() != CacheType::Multiplayer {
+            continue;
+        }
+        let level = level_ref(&store, &stem).unwrap();
+        let target = target_of(NATIVE, &level, &set).unwrap();
+        let image = match build_file(&store, &set, &level, &target) {
+            Ok(image) => image,
+            Err(why) => {
+                failures.push(why);
+                continue;
+            }
+        };
+        let map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path), "{stem}");
+        assert_eq!(map.globals().unwrap().name.as_ref(), Some(&level.globals.path), "{stem}");
+        for group in [FourCC(*b"sbsp"), FourCC(*b"ltmp")] {
+            let exported = m.tags.iter().filter(|(k, _)| k.group == group).count();
+            let built = map.tags().iter().filter(|t| t.group == group && t.location.is_some()).count();
+            assert!(built > 0 && built == exported, "{stem} {group}: {built} of {exported}");
+        }
+        checked += 1;
+    }
+    assert!(failures.is_empty(), "{checked} built, failures\n{}", failures.join("\n"));
+    assert!(checked > 0, "no multiplayer manifests at {}", store.display());
 }

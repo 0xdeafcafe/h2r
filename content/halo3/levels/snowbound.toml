@@ -2,12 +2,6 @@
 # (docs/games/h3/scenario.md). Every value here is authored for the level,
 # not read from the Halo 3 map.
 
-# The retail Halo 2 multiplayer level whose first starting location, netgame
-# flag and netgame equipment entry each converted one is written on, as for
-# Guardian. A cold, open Covenant-and-Forerunner site: Lockout. It must be
-# extracted into the store (`h2 tags extract`).
-base = "lockout"
-
 # Halo 2 fog, authored. Halo 3 draws Snowbound's surfaces and sky under its
 # atmosphere's one setting (`skya` levels\multi\snowbound\sky\snowbound, an
 # unnamed setting: colour (0.301, 0.337, 0.662), Rayleigh multiplier 0.07 and

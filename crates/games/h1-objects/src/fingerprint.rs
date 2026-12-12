@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::Result;
 
 /// Raised when what a fingerprint covers changes.
-pub const SCHEME: u32 = 2;
+pub const SCHEME: u32 = 3;
 
 /// One map's tags, their references and hashes, each found once.
 pub struct SourceIndex<'a> {
@@ -253,9 +253,8 @@ impl<'a> SourceIndex<'a> {
         Ok(finish(b"asset", converter, route, tag, context, reach))
     }
 
-    /// The fingerprint of converting the object `tag` on the Halo 2 base
-    /// `base` (a hash of the base map's bytes, which the templates and
-    /// tables come from), under the converters' version `converter`.
+    /// The fingerprint of converting `tag` with Halo 2 template and table
+    /// hash `base` under the converters' version `converter`.
     pub fn object(
         &mut self,
         tag: &'a Tag,

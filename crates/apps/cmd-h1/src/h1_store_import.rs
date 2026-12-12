@@ -27,7 +27,6 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use cli_help::Help;
-use h1_convert::convert::{known, structure_mopp};
 use h1_convert::shad::StoreTemplates;
 use h1_convert::store::{Env, h2_group};
 use h1_map::disc::Disc;
@@ -40,7 +39,7 @@ use h1_store::{
 };
 use map::FourCC;
 use sha2::{Digest, Sha256};
-use tags::repo::TagKey;
+use tags::repo::{TagKey, TagRepo};
 use xiso::Xiso;
 
 use crate::h1_cmd;
@@ -61,7 +60,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 27;
+pub const LEVEL_CONVERTER: u32 = 28;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -74,7 +73,7 @@ pub struct Request<'a> {
     pub ce: &'a [PathBuf],
     /// The data root; the store is `<data>/tags`.
     pub data: &'a Path,
-    /// The Halo 2 disc: the bases the templates and the levels are built on.
+    /// The Halo 2 disc for campaign scripting and scene conversion.
     pub h2_disc: &'a Path,
     /// Convert every source again.
     pub force: bool,
@@ -307,22 +306,37 @@ impl AsRef<[u8]> for Shared {
     }
 }
 
-/// The Halo 2 maps read from the disc, once each.
+/// The loose tags for one gameplay mode, and what the object converter
+/// needs from them. The object memo uses the same index as level conversion.
+struct Templates {
+    repo: TagRepo,
+    base: h1_objects::base::Base,
+    fingerprint: [u8; 32],
+}
+
 struct Bases {
+    root: PathBuf,
+    modes: HashMap<LevelKind, Templates>,
     disc: PathBuf,
     files: HashMap<String, Arc<Vec<u8>>>,
-    ids: HashMap<String, [u8; 32]>,
 }
 
 impl Bases {
-    /// SHA-256 of the base `name`'s bytes, read already by [`Bases::map`]:
-    /// what an object fingerprint takes of the templates and tables.
-    fn id(&mut self, name: &str) -> Option<[u8; 32]> {
-        if !self.ids.contains_key(name) {
-            let bytes = self.files.get(name)?;
-            self.ids.insert(name.to_owned(), Sha256::digest(bytes.as_slice()).into());
-        }
-        self.ids.get(name).copied()
+    fn mode(&mut self, level: LevelKind) -> Result<&mut Templates> {
+        let entry = self.modes.entry(level);
+        Ok(match entry {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let kind = match level {
+                    LevelKind::Campaign => map::CacheType::Campaign,
+                    LevelKind::Multiplayer => map::CacheType::Multiplayer,
+                };
+                let mut repo = TagRepo::gameplay(&self.root, kind)?;
+                let base = h1_objects::base::Base::from_repo(&mut repo)?;
+                let fingerprint = base.fingerprint();
+                e.insert(Templates { repo, base, fingerprint })
+            }
+        })
     }
 
     fn map(&mut self, name: &str) -> Result<map::Map<Cursor<Shared>>> {
@@ -336,12 +350,30 @@ impl Bases {
     }
 }
 
-/// The Halo 1 map of a source, its file's bytes and SHA-256.
+/// The Halo 1 map of a source and its file's SHA-256.
 struct Opened {
     h1: H1Map,
     sha: [u8; 32],
     name: String,
-    bytes: Vec<u8>,
+}
+
+impl Opened {
+    fn multiplayer_level(
+        &self,
+        scenario: &str,
+        base: &h1_objects::base::Base,
+    ) -> Result<h1_convert::level::LevelSet> {
+        let mut objects = h1_objects::sandbox::Objects::for_store(&self.h1, base);
+        Ok(h1_convert::convert::multiplayer::level_set(
+            &self.h1,
+            content_hash::Sha256(self.sha),
+            scenario,
+            &base.tags,
+            &base.materials,
+            &base.model_shader,
+            &mut objects,
+        )?)
+    }
 }
 
 /// The disc, opened once.
@@ -374,7 +406,6 @@ fn open_source(
                 sha: Sha256::digest(&bytes).into(),
                 name: format!("{}.map", s.stem),
                 h1,
-                bytes,
             })
         }
         SourceKind::Pc | SourceKind::CustomEdition => {
@@ -389,7 +420,6 @@ fn open_source(
                 sha: Sha256::digest(&bytes).into(),
                 name: format!("{}.map", s.stem),
                 h1,
-                bytes,
             })
         }
     }
@@ -636,7 +666,8 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut bases = Bases {
         disc: r.h2_disc.to_owned(),
         files: HashMap::new(),
-        ids: HashMap::new(),
+        root: root.clone(),
+        modes: HashMap::new(),
     };
     let mut sum = Summary {
         skipped: plan.skipped.clone(),
@@ -649,7 +680,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     } else {
         Arc::new(Vec::new())
     };
-    let mut elite_donor = None;
+    let mut shared_arms = None;
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
     let menu = menu_cards(disc.as_mut(), &stems, &mut say);
     for s in wanted {
@@ -725,7 +756,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             opened: &opened,
             h1_path: h1_path.as_deref(),
             disc: disc.as_mut(),
-            elite_donor: &mut elite_donor,
+            shared_arms: &mut shared_arms,
             menu: &menu,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
@@ -853,7 +884,7 @@ struct Cx<'a> {
     opened: &'a Opened,
     h1_path: Option<&'a Path>,
     disc: Option<&'a mut DiscSource>,
-    elite_donor: &'a mut Option<elite_hands::Donor>,
+    shared_arms: &'a mut Option<elite_hands::SharedArms>,
     /// Halo 1's menu names and descriptions by stem ([`menu_cards`]).
     menu: &'a BTreeMap<String, h1_convert::ui::Card>,
     h2_disc: &'a Path,
@@ -1041,21 +1072,17 @@ impl<'a> Cx<'a> {
         if objects.is_empty() {
             return 0;
         }
-        let base_name = self.base_name();
-        let base = match self
-            .bases
-            .map(&base_name)
-            .and_then(|mut m| h1_objects::base::Base::read(&mut m).map_err(|e| anyhow!("{e}")))
-        {
-            Ok(b) => b,
+        let mode = match self.bases.mode(self.source.level) {
+            Ok(mode) => mode,
             Err(e) => {
                 (self.say)(format!("{}: objects: {e:#}", self.source.stem));
                 return 1;
             }
         };
-        let base_id = self.bases.id(&base_name);
+        let base = &mode.base;
+        let base_id = mode.fingerprint;
         let version = converter_version();
-        let mut templates = h1_objects::to_store::BaseTemplates(&base);
+        let mut templates = h1_objects::to_store::RepoTemplates(&mut mode.repo);
         let mut errors = 0;
         for (tag, o) in &objects {
             if self.source.kind.is_pc_file()
@@ -1066,7 +1093,7 @@ impl<'a> Cx<'a> {
                 self.asset_keys.insert(k);
                 continue;
             }
-            let fp = base_id.map(|b| index.object(tag, &b, &version));
+            let fp = Some(index.object(tag, &base_id, &version));
             let (source, verify) = (self.source, self.verify_memo);
             let put = memoised(
                 self.store,
@@ -1079,7 +1106,7 @@ impl<'a> Cx<'a> {
                 |store| {
                     h1_objects::to_store::to_store_in(
                         index,
-                        &base,
+                        base,
                         &mut templates,
                         store,
                         source,
@@ -1105,7 +1132,7 @@ impl<'a> Cx<'a> {
         // Halo 1's global sounds, grenades and falling damage, and each
         // unit HUD's warning sounds, as sheets a Halo 1 build copies over
         // Halo 2's globals (docs/games/h1/assets/global-sounds.md).
-        match h1_objects::globals_sheet::to_store(h1, &base, &mut templates, self.store, self.source) {
+        match h1_objects::globals_sheet::to_store(h1, base, &mut templates, self.store, self.source) {
             Ok(r) => {
                 for (k, out) in &r.tags {
                     stage.counts.add(out);
@@ -1120,16 +1147,6 @@ impl<'a> Cx<'a> {
             }
         }
         errors
-    }
-
-    /// The Halo 2 map a level is built on.
-    fn base_name(&self) -> String {
-        match self.source.level {
-            LevelKind::Campaign => h1_campaign::base_for(&self.source.stem).to_owned(),
-            LevelKind::Multiplayer => known(&self.source.stem)
-                .map_or("beavercreek", |k| k.1)
-                .to_owned(),
-        }
     }
 
     /// The level's name and description for the map list: Halo 1's own
@@ -1189,6 +1206,18 @@ impl<'a> Cx<'a> {
             let _ = self.store.refuse_level(&stem, &keys);
             return LevelResult::Refused(named);
         }
+        // A Halo PC level reads the disc's copy of its own level kind of
+        // each key the disc holds (`Store::disc_copy`), not the main file.
+        if self.source.kind.is_pc_file() {
+            for (k, v) in self.store.disc_copies(self.source.level) {
+                variants.entry(k).or_insert(v);
+            }
+        }
+        if self.source.level == LevelKind::Multiplayer
+            && let Err(e) = self.elite_hands(counts, variants)
+        {
+            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
+        }
         let set = match catch_unwind(AssertUnwindSafe(|| self.level_set(&scenario))) {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => return self.refuse(&stem, Some(&scenario_key), format!("{e:#}")),
@@ -1231,18 +1260,6 @@ impl<'a> Cx<'a> {
                 let _ = self.store.record_error(&stem, k, why);
                 missing.push(format!("{stem}: {k}: {why}"));
             }
-        }
-        // A Halo PC level reads the disc's copy of its own level kind of
-        // each key the disc holds (`Store::disc_copy`), not the main file.
-        if self.source.kind.is_pc_file() {
-            for (k, v) in self.store.disc_copies(self.source.level) {
-                variants.entry(k).or_insert(v);
-            }
-        }
-        if self.source.level == LevelKind::Multiplayer
-            && let Err(e) = self.elite_hands(counts, variants)
-        {
-            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
         }
         let entry = LevelEntry {
             stem: stem.clone(),
@@ -1299,14 +1316,10 @@ impl<'a> Cx<'a> {
     /// The level's own tags as the conversion makes them.
     fn level_set(&mut self, scenario: &str) -> Result<h1_convert::level::LevelSet> {
         let h1 = &self.opened.h1;
-        let base_name = self.base_name();
         match self.source.level {
             LevelKind::Multiplayer => {
-                let mut base = self.bases.map(&base_name)?;
-                let sha = content_hash::Sha256::of(&self.opened.bytes);
-                let p = h1_cmd::prepare_mp(h1, sha, &mut base, &base_name)?;
-                let mopp = structure_mopp(&p.collision)?;
-                Ok(p.level_set(&mut base, &mopp, scenario)?)
+                let base = &self.bases.mode(self.source.level)?.base;
+                self.opened.multiplayer_level(scenario, base)
             }
             LevelKind::Campaign => {
                 if self.source.kind.is_pc_file() {
@@ -1323,7 +1336,7 @@ impl<'a> Cx<'a> {
                     })
                     .as_ref()
                     .map_err(|e| anyhow!("the scripts' tables: {e}"))?;
-                let mut base = self.bases.map(&base_name)?;
+                let mut base = self.bases.map(h1_campaign::base_for(&self.source.stem))?;
                 let opts = h1_cmd::campaign_options(scripting.as_ref());
                 Ok(h1_campaign::convert_set(h1, &mut base, &opts)?)
             }
@@ -1380,6 +1393,8 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"cont"
                 | b"pphy"
                 | b"ligh"
+                // A fixture with placement lighting has its own machine.
+                | b"mach"
         )
 }
 

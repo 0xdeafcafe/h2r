@@ -29,33 +29,7 @@ use level_store::{LevelEntry, View, group_text, parse_group};
 use crate::sources::{LevelKind, Source, SourceKind};
 use crate::{Error, Result};
 
-/// One line of the index: a stored file of a key.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IndexEntry {
-    /// The inputs hash the file was converted from.
-    pub inputs: InputsHash,
-    /// Where the first map to give it came from.
-    pub source: SourceKind,
-    /// That map's stem.
-    pub map: String,
-    /// The converter version.
-    pub converter: u32,
-    /// The variant's name; `None` for the main file.
-    pub variant: Option<String>,
-}
-
-/// Groups a level conversion builds for itself: the scenario, its BSPs and
-/// their lightmaps (`h1_convert::scratch::BUILT_HERE`). A BSP's and a
-/// lightmap's key is the base map's path, so every level built on one base
-/// (Blood Gulch, Sidewinder and the Halo PC levels on coagulation) puts the
-/// same key. Each is that level's own: it is never the disc's by key, and
-/// no source order applies; other inputs make a variant the level names.
-pub const LEVEL_OWN: [FourCC; 3] = [FourCC(*b"scnr"), FourCC(*b"sbsp"), FourCC(*b"ltmp")];
-
-/// Whether `key` is of a [`LEVEL_OWN`] group.
-pub fn level_own(key: &TagKey) -> bool {
-    LEVEL_OWN.contains(&key.group)
-}
+pub use level_store::index::{IndexEntry, LEVEL_OWN, level_own};
 
 /// What to do with a key before converting it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,7 +157,25 @@ impl Store {
     /// files are in `<root>/<game dir>/`.
     pub fn open_game(game: Game, root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
-        let repo = TagRepo::create(&root)?;
+        Self::open_repo(game, TagRepo::create(&root)?)
+    }
+
+    /// The same repository view supplies the templates at conversion and
+    /// the dependencies checked when the scenario is registered.
+    pub fn open_repo(game: Game, repo: TagRepo) -> Result<Self> {
+        let root = repo.root().to_owned();
+        let mut s = Self::load_game(game, root, repo)?;
+        s.revision = s.compute_revision();
+        Ok(s)
+    }
+
+    /// Read the current per-tag choices without creating a store or
+    /// serializing the entire index again to compute its revision.
+    pub fn exported_copies(game: Game, root: &Path, kind: LevelKind) -> Result<BTreeMap<TagKey, String>> {
+        Ok(level_store::index::exported_copies(game, root, kind)?)
+    }
+
+    fn load_game(game: Game, root: PathBuf, repo: TagRepo) -> Result<Self> {
         let mut s = Store {
             game,
             root,
@@ -199,7 +191,6 @@ impl Store {
             memo: Default::default(),
         };
         s.load()?;
-        s.revision = s.compute_revision();
         Ok(s)
     }
 
@@ -217,40 +208,11 @@ impl Store {
     }
 
     fn load(&mut self) -> Result<()> {
-        let (f_index, f_errors, f_sources) = (
-            self.file_name("index"),
+        let (f_errors, f_sources) = (
             self.file_name("errors.txt"),
             self.file_name("sources.txt"),
         );
-        if let Some(text) = read_opt(&self.dir().join("index"))? {
-            for (n, line) in text.lines().enumerate() {
-                let bad = |w: &str| corrupt(&f_index, format!("line {}: {w}", n + 1));
-                let f: Vec<&str> = line.split('\t').collect();
-                let [g, path, inputs, source, map, conv, var] = f[..] else {
-                    return Err(bad("want 7 fields"));
-                };
-                let key = TagKey::new(parse_group(g).ok_or_else(|| bad("group"))?, path);
-                self.index.entry(key).or_default().push(IndexEntry {
-                    inputs: InputsHash::parse(inputs).ok_or_else(|| bad("inputs hash"))?,
-                    source: SourceKind::parse(source).ok_or_else(|| bad("source"))?,
-                    map: map.into(),
-                    converter: conv.parse().map_err(|_| bad("converter"))?,
-                    variant: (var != "-").then(|| var.to_string()),
-                });
-            }
-        }
-        if let Ok(rd) = std::fs::read_dir(self.dir().join("levels")) {
-            let mut names: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
-            names.sort();
-            for p in names {
-                if p.extension().and_then(|e| e.to_str()) != Some("toml") {
-                    continue;
-                }
-                let file = format!("{}/levels/{}", self.game.dir(), p.file_name().unwrap().to_string_lossy());
-                let e = LevelEntry::from_toml(&file, &std::fs::read_to_string(&p)?)?;
-                self.levels.insert(e.stem.clone(), e);
-            }
-        }
+        (self.index, self.levels) = level_store::index::read(self.game, &self.root)?;
         if let Some(text) = read_opt(&self.dir().join("errors.txt"))? {
             for (n, line) in text.lines().enumerate() {
                 let bad = |w: &str| corrupt(&f_errors, format!("line {}: {w}", n + 1));
@@ -478,53 +440,7 @@ impl Store {
     /// the Banshee's bolt); with no disc level entry at all, the copy of
     /// the key's latest disc line.
     pub fn disc_copy(&self, key: &TagKey, kind: LevelKind) -> Option<String> {
-        let entries = self.entries(key);
-        // A level's own scenario, BSPs and lightmaps are never the disc's.
-        if level_own(key) || !entries.iter().any(|e| e.source == SourceKind::Disc && e.variant.is_none()) {
-            return None;
-        }
-        if let Some(read) = self.disc_read(key, Some(kind)).or_else(|| self.disc_read(key, None)) {
-            return read;
-        }
-        // The latest converter's: the index keeps a line per converter
-        // version a key was put under, and older lines name stale files.
-        entries
-            .iter()
-            .filter(|e| e.source == SourceKind::Disc)
-            .max_by_key(|e| e.converter)
-            .and_then(|e| e.variant.clone())
-    }
-
-    /// The copy of `key` most disc levels (of `kind`, or of any kind for
-    /// `None`) read: per disc level entry, the variant it names, else the
-    /// main file (`None`) when the level put or met the key (an index line
-    /// of its map). A level that reused a copy another map put has no
-    /// line of its own, so its entry, not the index, says what it reads.
-    /// A tie goes to the main file, then to the lowest variant name. The
-    /// outer `None` when no such level reaches the key.
-    fn disc_read(&self, key: &TagKey, kind: Option<LevelKind>) -> Option<Option<String>> {
-        let entries = self.entries(key);
-        let mut read: BTreeMap<Option<&str>, usize> = BTreeMap::new();
-        for level in self
-            .levels
-            .values()
-            .filter(|l| l.source == SourceKind::Disc && kind.is_none_or(|k| l.kind == k))
-        {
-            let met = entries.iter().any(|e| e.source == SourceKind::Disc && e.map == level.stem);
-            let copy = match level.variants.get(key) {
-                Some(v) => Some(v.as_str()),
-                None if met => None,
-                None => continue,
-            };
-            *read.entry(copy).or_default() += 1;
-        }
-        let mut best: Option<(Option<&str>, usize)> = None;
-        for (copy, n) in read {
-            if best.is_none_or(|(_, most)| n > most) {
-                best = Some((copy, n));
-            }
-        }
-        best.map(|(copy, _)| copy.map(str::to_owned))
+        level_store::index::disc_copy(key, kind, self.entries(key), &self.levels)
     }
 
     /// Every key whose disc copy for levels of `kind` is a variant
@@ -677,15 +593,38 @@ impl Store {
     /// whose closure reaches the key is then refused by
     /// [`Store::add_level`].
     pub fn record_error(&mut self, level: &str, key: &TagKey, why: &str) -> Result<()> {
+        self.record_errors(level, [(key, why)])
+    }
+
+    /// Store a conversion pass's diagnostics with one index write. Keep
+    /// the last message per key, as for successive calls to record_error.
+    pub fn record_errors<'a>(
+        &mut self,
+        level: &str,
+        errors: impl IntoIterator<Item = (&'a TagKey, &'a str)>,
+    ) -> Result<()> {
+        let mut batch = Vec::new();
+        let mut latest = BTreeMap::new();
+        for (key, why) in errors {
+            latest.insert(key, batch.len());
+            batch.push((key, why));
+        }
+        if batch.is_empty() {
+            return Ok(());
+        }
         self.errors.retain(
-            |e| !matches!(e, ErrLine::Error { level: l, key: k, .. } if l == level && k == key),
+            |e| !matches!(e, ErrLine::Error { level: l, key, .. } if l == level && latest.contains_key(key)),
         );
-        self.errors.push(ErrLine::Error {
-            level: level.into(),
-            key: key.clone(),
-            why: why.into(),
-            converter: self.run_converter.clone(),
-        });
+        for (index, (key, why)) in batch.into_iter().enumerate() {
+            if latest[key] == index {
+                self.errors.push(ErrLine::Error {
+                    level: level.into(),
+                    key: key.clone(),
+                    why: why.into(),
+                    converter: self.run_converter.clone(),
+                });
+            }
+        }
         self.commit()
     }
 

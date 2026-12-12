@@ -213,6 +213,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
         let mut world =
             Structure::new(view.bsp, &memory, view.structure, view.leaf_clusters, &materials, view.world_bounds);
         world.intact = view.intact;
+        world.include_instances(view.generation);
         world.vehicle_limits = view.vehicle_limits;
         answer = Some(tick(&mut h1o, &read, &head, &control, &markers, &jet, &mut world));
         if let Some(e) = world.take_error() {
@@ -264,6 +265,7 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
         let mut world =
             Structure::new(view.bsp, &memory, view.structure, view.leaf_clusters, &materials, view.world_bounds);
         world.intact = view.intact;
+        world.include_instances(view.generation);
         world.vehicle_limits = view.vehicle_limits;
         answer = Some(crate::host::step_object(&mut h1o, &read, &mut frame, m.difficulty, &mut live, &mut world));
         if let Some(e) = world.take_error() {

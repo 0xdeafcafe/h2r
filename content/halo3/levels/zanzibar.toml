@@ -2,12 +2,6 @@
 # import halo3` (docs/games/h3/scenario.md). Every value here is authored for
 # the level, not read from the Halo 3 map.
 
-# The retail Halo 2 multiplayer level whose first starting location, netgame
-# flag and netgame equipment entry each converted one is written on, as for
-# Guardian. The level Last Resort remakes: Zanzibar. It must be extracted
-# into the store (`h2 tags extract`).
-base = "zanzibar"
-
 # Halo 2 fog, authored. Halo 3 draws Last Resort's surfaces and sky under its
 # atmosphere's first setting (`skya` levels\multi\zanzibar\sky\zanzibar,
 # `haze`: colour (0.384, 0.521, 0.725), intensity 7, Rayleigh multiplier 0.1,

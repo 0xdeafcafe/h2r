@@ -258,7 +258,7 @@ fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {
     }
 }
 
-/// Without a Halo 2 disc the level cannot be built: it is not listed and the
+/// Without exported gameplay tags the level cannot be built. The
 /// import names why, and a second import of the unchanged map converts
 /// nothing again.
 #[test]
@@ -420,6 +420,9 @@ fn a_level_puts_the_collections_its_spawns_name() {
     assert!(level_made(&light, false));
     assert!(!level_made(&light, true));
     assert!(!only_level_made(FourCC(*b"ligh")));
+    let fixture = k(b"mach", r"h1\fixtures\lamp_placed");
+    assert!(level_made(&fixture, false));
+    assert!(!level_made(&fixture, true));
     assert!(level_made(&k(b"effe", "h1\\effects\\explosions\\large explosion no objects"), false));
     assert!(!only_level_made(FourCC(*b"effe")));
 }
@@ -668,4 +671,36 @@ fn a_new_converter_forgets_the_sources_this_run_leaves_alone() {
     let store = Store::open(&root).unwrap();
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
     assert!(!store.source_done(SourceKind::Disc, &[7; 32], &converter_version()), "beta counts as done under the new converter");
+}
+
+/// Exercise the full multiplayer level conversion with only the CE source
+/// disc and extracted gameplay tags. The test never opens a Halo 2 disc.
+#[test]
+#[ignore = "reads H1_ISO and the exported gameplay tags in H2_TAGS"]
+fn bloodgulch_builds_its_level_from_exported_tags() {
+    let path = PathBuf::from(std::env::var_os("H1_ISO").expect("set H1_ISO"));
+    let root = PathBuf::from(std::env::var_os("H2_TAGS").expect("set H2_TAGS"));
+    let mut iso = Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+    let disc = Disc::open(&mut iso).unwrap();
+    let mut disc = DiscSource { path, iso, disc };
+    let opened = open_source(
+        Some(&mut disc),
+        &source("bloodgulch", SourceKind::Disc),
+        &[],
+        &Arc::default(),
+    ).unwrap();
+    let mut repo = tags::repo::TagRepo::gameplay(root, map::CacheType::Multiplayer).unwrap();
+    let base = h1_objects::base::Base::from_repo(&mut repo).unwrap();
+    let path = opened.h1.scenario().name.to_ascii_lowercase();
+    let level = opened.multiplayer_level(&path, &base).unwrap();
+    assert!(level.set.pinned.is_none());
+    let tags = h1_convert::level::to_loose(&level, &|k| only_level_made(k.group)).unwrap();
+    assert_eq!(tags.scenario, k(b"scnr", &path));
+    for group in [b"sbsp", b"ltmp"] {
+        assert!(tags.reaches.contains(&k(group, &path)));
+    }
+    for group in [b"itmc", b"vehc", b"hmt ", b"sky ", b"lsnd", b"snde"] {
+        assert!(tags.reaches.iter().any(|key| key.group == FourCC(*group)), "{group:?}");
+    }
+    assert!(tags.templates.iter().all(|key| !matches!(&key.group.0, b"sbsp" | b"ltmp" | b"scnr")));
 }

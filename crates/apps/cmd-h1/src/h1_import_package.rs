@@ -62,17 +62,8 @@ impl Converter for Halo1 {
                 self.game_disc.display()
             )
         })?;
-        // The bases come from the Halo 2 disc image; a bare default.xbe has
-        // none.
-        let is_iso = File::open(&self.game_disc)
-            .ok()
-            .is_some_and(|f| Xiso::open(BufReader::new(f)).is_ok());
-        if !is_iso {
-            return Err(format!(
-                "{} is not a disc image, and the conversion needs the Halo 2 disc's maps",
-                self.game_disc.display()
-            ));
-        }
+        // Multiplayer resolves its dependencies in the tag store. Campaign
+        // reads the game disc when converting each mission that needs it.
         let (size, mtime) = size_mtime(&h1).map_err(|e| format!("{e:#}"))?;
         let ce = ce_identity(&h1_cmd::default_ce_dirs(&self.game_disc));
         Ok(Input {

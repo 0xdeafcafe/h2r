@@ -823,7 +823,7 @@ fn run_configured(
     // The store's levels: built on open for the sandbox in force, on the
     // disc's map paths and the data partition's level paths
     // (docs/games/h1/asset-store.md, "Build on load").
-    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set.loaded));
+    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set));
     // `sandbox.apply` builds the running level ahead through the same builds.
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
@@ -1135,6 +1135,7 @@ fn run_configured(
     // bots, which the unmounted simulation does not run, and the worker
     // starved the level's own load (docs/apps/studio/notes/2026-12-07-game-boot-timeline.md).
     let nav_at_mount = game::sim_mount::defers_bot_nav(game::level_boot::editor(), game::level_boot::hold_requested(), editor_request.is_some());
+    #[cfg(feature = "gpu")]
     if nav_at_mount {
         // The lighting rebuild's scan and bakes wait for Play the same way.
         game::auto_rebake::wait_for_play();

@@ -1036,7 +1036,7 @@ fn read_page_of_routes_a_local_page_to_its_own_map() {
 
 /// Riverworld's `mortar_blast_large` (and its bump) have a blank zone row in
 /// the level and pixels in `mainmenu.map`, which keeps them resident; they
-/// read as the pixels mainmenu's own tag gives. A set without donors (the
+/// read as the pixels mainmenu's own tag gives. A standalone set (the
 /// shared maps `play` names) leaves Cyberdyne's `ustdamage_old_oil`, which
 /// only the campaign maps hold, `NoData` (docs/games/h3/bitmaps.md, "Empty
 /// resource rows").
@@ -1071,10 +1071,19 @@ fn disc_a_bitmap_the_level_blanks_reads_from_the_main_menu_map() {
     assert!(matches!(read_levels(&mut set, &play, &zone, &mut Pages::default(), &bm, id, 0), Err(Error::NoData(_))));
 }
 
-/// [`disc_set`] with every other map of the disc as a donor.
-fn disc_donor_set(stem: &str) -> Option<crate::resource::MapSet<xiso::FileSlice<std::io::BufReader<std::fs::File>>>> {
+/// Each map opens with only its declared shared files. The export index
+/// outlives them and is shared by all requests in the disc tests.
+fn disc_indexed_set(stem: &str) -> Option<crate::resource::MapSet<xiso::FileSlice<std::io::BufReader<std::fs::File>>>> {
+    type Reader = xiso::FileSlice<std::io::BufReader<std::fs::File>>;
+    static INDEX: std::sync::OnceLock<Arc<crate::resource_index::ResourceIndex<Reader>>> = std::sync::OnceLock::new();
     let path = iso_path()?;
-    Some(crate::disc::open_set_with_donors(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap())
+    let mut set = disc_set(stem)?;
+    let index = INDEX.get_or_init(|| Arc::new(crate::disc::resource_index(
+        || std::fs::File::open(&path).map(std::io::BufReader::new),
+        |warning| eprintln!("{warning}"),
+    ).unwrap()));
+    set.resources = Some(index.clone());
+    Some(set)
 }
 
 /// A bitmap a level's zone blanks reads from another map of the disc that
@@ -1084,7 +1093,7 @@ fn disc_donor_set(stem: &str) -> Option<crate::resource::MapSet<xiso::FileSlice<
 /// `NoData`: Sandtrap's `sand_mound_decal_dif`, `rasterizer\invalid`.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
-fn disc_donor_maps_give_a_blank_row_its_pixels() {
+fn disc_the_bitmap_index_resolves_blank_rows() {
     let group = crate::FourCc::new("bitm").unwrap();
     for (stem, name, found) in [
         ("zanzibar", r"levels\shared\decals\human\damage\decal_damage_cracker_2", true),
@@ -1093,7 +1102,7 @@ fn disc_donor_maps_give_a_blank_row_its_pixels() {
         ("shrine", r"levels\multi\shrine\bitmaps\sand_mound_decal_dif", false),
         ("shrine", r"rasterizer\invalid", false),
     ] {
-        let Some(mut set) = disc_donor_set(stem) else { return };
+        let Some(mut set) = disc_indexed_set(stem) else { return };
         let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
         let id = set.main.find_tag(name, group).unwrap();
         let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
@@ -1122,7 +1131,7 @@ fn disc_2d_pairs_of_two_sizes_read() {
         ("zanzibar", r"shaders\default_bitmaps\bitmaps\reference_grids", [4, 8, 16, 32].as_slice()),
         ("020_base", r"objects\characters\truth\bitmaps\truth_skin_detail_bump", [128, 512].as_slice()),
     ] {
-        let Some(mut set) = disc_donor_set(stem) else { return };
+        let Some(mut set) = disc_indexed_set(stem) else { return };
         let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
         let id = set.main.find_tag(name, group).unwrap();
         let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
@@ -1134,4 +1143,36 @@ fn disc_2d_pairs_of_two_sizes_read() {
             assert!(levels[0].data.windows(2).any(|p| p[0] != p[1]), "{stem} {name} image {i}: a flat picture");
         }
     }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
+    use crate::sound::{Gestalt, samples};
+    let mut set = disc_indexed_set("guardian").expect("set H3_ISO");
+    let zone = set.main.zone().unwrap();
+    let play = set.main.play().unwrap();
+    let gestalt = Gestalt::read(&mut set.main).unwrap();
+    let mut recovered = Vec::new();
+    for id in set.main.tags_of_group(crate::FourCc::new("snd!").unwrap()) {
+        let name = set.main.tag_name(id).unwrap().to_owned();
+        let tag = set.main.read_typed(id).unwrap();
+        let mut sound = gestalt.sound(&set.main, &tag, &name).unwrap();
+        if !zone.resources[(sound.resource & 0xffff) as usize].is_empty() {
+            continue;
+        }
+        let bytes = match samples(&mut set, &zone, &play, id, &sound) {
+            Ok(b) => b,
+            Err(Error::NoSamples(_)) => continue,
+            Err(e) => panic!("{name}: {e}"),
+        };
+        assert!(!bytes.is_empty(), "{name}");
+        for p in sound.ranges.iter().flat_map(|r| &r.permutations) {
+            assert!(!sound.permutation_bytes(&bytes, p).unwrap().is_empty(), "{name}");
+        }
+        sound.codec.compression = 255;
+        assert!(matches!(samples(&mut set, &zone, &play, id, &sound), Err(Error::NoSamples(why)) if why.contains("different codec")));
+        recovered.push(name);
+    }
+    assert!(!recovered.is_empty(), "Guardian has blank sound rows with populated exports elsewhere");
 }

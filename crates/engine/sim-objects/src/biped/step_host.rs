@@ -975,6 +975,17 @@ fn with_kept<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
     }
 }
 
+/// Object handles can repeat on the next map, even on a reload of the
+/// same level. A fresh spawn at rest would otherwise take the old body's
+/// last velocity before its first step. The probe capture guard outlives
+/// the map, but its per-object slide records belong to this map.
+pub(crate) fn clear_history() {
+    with_stepped(Vec::clear);
+    with_slides(Vec::clear);
+    with_placed(Vec::clear);
+    with_kept(Vec::clear);
+}
+
 /// Remembers the velocity `object`'s step left it with (`Some`) or forgets it.
 fn note_velocity(object: u32, velocity: Option<[f32; 3]>) {
     with_kept(|s| {
@@ -1274,6 +1285,34 @@ mod tests {
         set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         near(motion(&f, o, &p).root_motion[0], 6.0 / 30.0, 1e-6);
+    }
+
+    #[test]
+    fn a_reused_handle_starts_the_map_without_the_last_bipeds_fall() {
+        let (mut f, o) = standing(1.0);
+        let falling = [0.0, 0.0, -10.35];
+        // Within the lift tolerance, so stale placement would also move
+        // the new body even though its spawn point is correct.
+        let last = [0.0, 0.0, 0.98];
+        note_velocity(o, Some(falling));
+        note_placed(o, Some(last));
+        mark_stepped_at(o, Some(falling), Some(last));
+        note_slide(o, Slide {
+            delta: scale(falling, TICK),
+            travelled: scale(falling, TICK),
+            hits: Vec::new(),
+            velocity_in: falling,
+            velocity_out: falling,
+        });
+
+        clear_history();
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0; 3]);
+        block_on(undo_lift(&mut f, o));
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::POSITION), [0.0, 0.0, 1.0]);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0; 3]);
+        assert_eq!(take_stepped_at(o), None);
+        assert_eq!(last_slide(o), None);
     }
 
     /// The world's step leaves a stepped biped at rest (the physics

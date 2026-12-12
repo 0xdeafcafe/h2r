@@ -684,13 +684,12 @@ pub enum Gate {
     /// Shown while grenade slot `k` (frag 0, plasma 1, spike 2, firebomb 3)
     /// is selected.
     Grenade(u8),
-    /// Shown on the stowed weapon's pass (word C `0x04`).
-    Backpack,
+    /// A weapon's zoom and slot restrictions in Halo 2's state words.
+    Weapon([u8; 20]),
 }
 
 /// State flags that hold whenever Halo 2 draws the HUD the plan writes
-/// them into: the Spartan, in first person, one weapon in the right hand,
-/// unzoomed, the shield and the sensor there, the binoculars away.
+/// them into. Weapon collections handle zoom and the weapon slot separately.
 /// Halo 3's sensor range flags pick the range's label; Halo 2's sensor has
 /// one range, Halo 3's multiplayer default 25 m. The `game_state` word
 /// lists the modes a widget draws in: a widget for any multiplayer game
@@ -722,8 +721,8 @@ const OVERSHIELD_LAYERS: [&str; 3] =
 /// at every level, so no state word selects a layer.
 pub const OVERSHIELD_REASON: &str = "Halo 2's HUD draws an over shield on its one shield meter (input 16 past 1, shown on word A 0x1000 at every level), so Halo 3's stacked layer has no widget of its own";
 
-/// The fields of the state block that never gate: hidden-state words
-/// (they hide), the flash words (the plugin's notes: a flash word plays an
+/// Fields outside the positive gates: hidden-state words (weapon zoom
+/// is tested separately), the flash words (a flash word plays an
 /// animation, the widget is drawn), and the view (`fullscreen`).
 const NOT_GATES: [&str; 4] = ["hidden_state", "non_weapon_flash", "weapon_flash", "window_state"];
 
@@ -732,8 +731,15 @@ const NOT_GATES: [&str; 4] = ["hidden_state", "non_weapon_flash", "weapon_flash"
 /// does (the plugin's notes: one matching bit per word is enough). A word
 /// none of whose flags Halo 2 can tell is an error naming it.
 pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
+    use h1hud::weapon_word_c::{BACKPACK, OFF_HAND, PRIMARY};
+    let weapon = matches!(c.class.as_str(), "weapon_stats" | "crosshair");
+    let mut slots: Option<u16> = None;
+    let mut zoom = ALL_ZOOM;
     let mut out = Gate::Always;
     for set in [&c.states, &w.states] {
+        if weapon && set.contains("hidden_state.zoomed") {
+            zoom &= UNZOOMED;
+        }
         let mut words: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
         for s in set {
             let (field, _) = s.split_once('.').unwrap_or((s.as_str(), ""));
@@ -741,7 +747,28 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
                 words.entry(field).or_default().push(s.as_str());
             }
         }
-        for flags in words.values() {
+        for (&field, flags) in &words {
+            // A collection and its widget must both pass. Within each
+            // word any listed flag passes. An absent word adds no limit.
+            if weapon && field == "unit_zoom_state" {
+                zoom &= flags.iter().fold(0, |mask, f| mask | match *f {
+                    "unit_zoom_state.unzoomed" => UNZOOMED,
+                    "unit_zoom_state.zoom_lvl_1" => ZOOM_1,
+                    "unit_zoom_state.zoom_lvl_2" => ZOOM_2,
+                    _ => 0,
+                });
+                continue;
+            }
+            if weapon && field == "weapon_armed_state" {
+                let allowed = flags.iter().fold(0, |mask, f| mask | match *f {
+                    "weapon_armed_state.right_hand" => PRIMARY,
+                    "weapon_armed_state.left_hand" => OFF_HAND,
+                    "weapon_armed_state.backpack" => BACKPACK,
+                    _ => 0,
+                });
+                slots = Some(slots.unwrap_or(PRIMARY | OFF_HAND | BACKPACK) & allowed);
+                continue;
+            }
             if flags.iter().any(|f| HOLDS.contains(f)) {
                 continue;
             }
@@ -750,7 +777,6 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
                 "unit_misc_state.plasma_gren_selected" => Some(Gate::Grenade(1)),
                 "unit_misc_state.claymore_gren_selected" => Some(Gate::Grenade(2)),
                 "unit_misc_state.fire_gren_selected" => Some(Gate::Grenade(3)),
-                "weapon_armed_state.backpack" => Some(Gate::Backpack),
                 _ => None,
             });
             match special {
@@ -765,8 +791,30 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
             }
         }
     }
-    Ok(out)
+    if !weapon || out != Gate::Always {
+        return Ok(out);
+    }
+    if zoom == 0 || slots == Some(0) {
+        return Err("no shared visible weapon slot or zoom level".into());
+    }
+    // Halo 2 ORs the show words. A slot match must never defeat a
+    // zoom restriction, so exclude the other zoom levels in hide A.
+    // Keep the active weapon's vehicle pass (no slot bit) for primary
+    // widgets. A left or stowed panel needs an explicit slot match.
+    let mut state = match slots {
+        None | Some(PRIMARY) => h1hud::ACTIVE_WEAPON_STATE,
+        Some(BACKPACK) => BACKPACK_STATE,
+        Some(bits) => words([0, 0, bits, 0], [0; 4]),
+    };
+    state[8..10].copy_from_slice(&(ALL_ZOOM & !zoom).to_le_bytes());
+    Ok(Gate::Weapon(state))
 }
+
+// Word A, as in h1hud::ZOOM_LEVEL_STATES (Halo 2 0x0013a0df..0x0013a127).
+const UNZOOMED: u16 = 0x40;
+const ZOOM_1: u16 = 0x80;
+const ZOOM_2: u16 = 0x100;
+const ALL_ZOOM: u16 = UNZOOMED | ZOOM_1 | ZOOM_2;
 
 /// The state flags of the highlights of grenade slots 2 and 3: Halo 2's own
 /// grenade highlight words with the show bit the engine's seam answers
@@ -927,9 +975,9 @@ pub fn plan_unit(chud: &Chud) -> Plan {
 }
 
 /// A weapon HUD's pieces: the panel's sprites, ammo meters and counts,
-/// the stowed weapon's icon, and the crosshair. Warning flashes, widgets
-/// gated by states Halo 2 has no word for (zoom levels, crosshair
-/// targets, pickups) and the other views are losses.
+/// the stowed weapon's icon, scopes and the crosshair. Warning flashes,
+/// widgets gated by states Halo 2 has no word for (crosshair targets,
+/// pickups) and the other views are losses.
 pub fn plan_weapon(chud: &Chud) -> Plan {
     let mut plan = Plan::default();
     for c in &chud.collections {
@@ -940,14 +988,16 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
             if !in_view(c, w) {
                 continue;
             }
-            // Flash layers are animated warnings (`flashes` sort layer).
-            if w.layer == "flashes" || c.name.starts_with("warning_flashes") {
+            // The meter borders inside some panels also play only on a flash.
+            if w.layer == "flashes"
+                || c.name.starts_with("warning_flash")
+                || w.active_animation.as_deref().is_some_and(|a| a.ends_with("\\invisible"))
+            {
                 lose(&mut plan, c, w, "a warning flash");
                 continue;
             }
             let state = match gate(c, w) {
-                Ok(Gate::Always) => h1hud::ACTIVE_WEAPON_STATE,
-                Ok(Gate::Backpack) => BACKPACK_STATE,
+                Ok(Gate::Weapon(state)) => state,
                 Ok(g) => {
                     lose(&mut plan, c, w, format_args!("{g:?} on a weapon's HUD"));
                     continue;

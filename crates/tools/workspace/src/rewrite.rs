@@ -58,7 +58,7 @@ use crate::load::added_tag;
 use crate::onto::{build_map_streamed, scope_of};
 
 /// What happened to one map.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServedMap {
     /// The map's class, by its header.
     pub scope: String,
@@ -67,9 +67,12 @@ pub struct ServedMap {
     /// Packages for the map that it already holds, left out.
     pub held: Vec<String>,
     /// Packages off for this map, whole, and why (module docs).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<Refusal>,
-    /// [`cache_key`], hex; empty when nothing was applied.
+    /// The inner level backend already applied the set to this image.
+    #[serde(skip)]
+    pub(crate) prepared: bool,
+    /// The rewrite cache key or level image ID, empty when nothing was applied.
     pub key: String,
     /// Reads served from the cache, and builds.
     pub hits: u32,
@@ -312,6 +315,13 @@ impl PackageRewrite {
     /// What happened to each map, as it happens.
     pub fn served(&self) -> Served {
         Arc::clone(&self.served)
+    }
+
+    /// Share the map records with the sandbox images built before the
+    /// DVD rewrite sees them, including images on the data partition.
+    pub fn with_served(mut self, served: Served) -> Self {
+        self.served = served;
+        self
     }
 
     /// Whether the rewrite has anything to add to any map.
@@ -843,7 +853,11 @@ impl vfs::Rewrite for PackageRewrite {
         } else {
             None
         };
-        let out = if self.levels {
+        // A sandbox image is a stream. An explicit override of the same
+        // DVD slot has its own host file and still gets its usual rewrite.
+        let prepared = source.identity().is_none()
+            && lock(&self.served).get(&stem).is_some_and(|m| m.prepared);
+        let out = if self.levels || prepared {
             carded.map(Rewritten::Whole)
         } else {
             let built = match &carded {

@@ -27,6 +27,7 @@ use map::FourCC;
 use tags::repo::TagKey;
 
 use crate::h3_store_import::{CONVERTER, Counts, MapReport};
+use crate::h3_store_level::note_variant;
 
 /// The player's biped, by the last part of its path.
 const PLAYER: &str = "mp_masterchief";
@@ -98,7 +99,7 @@ fn ramp_shader(p: &hud::Piece) -> h3_assets::ramp::Shader {
 
 /// Puts the map's HUDs, as the import's step: failures are named errors of
 /// the report, never a stop.
-pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport) {
+pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport, variants: &mut BTreeMap<TagKey, String>) {
     let prefix = Game::Halo3.prefix();
     let Some(code) = h3_map::FourCc::new("chdt") else { return };
     let mut step = HudStep::default();
@@ -164,6 +165,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 let b = Built::new_in(Game::Halo3, rkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                note_variant(variants, &b.tag.key, &o);
                 step.ramps.add(&o);
                 ramps.insert((bitmap.0, p.sequence, legacy), rkey);
             }
@@ -197,6 +199,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 let b = Built::new_in(Game::Halo3, tkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                note_variant(variants, &b.tag.key, &o);
                 step.tints.add(&o);
                 tints.insert((bitmap.0, p.sequence, tname), tkey);
             }
@@ -219,7 +222,10 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             Ok(Ok(None)) => {}
             Ok(Ok(Some((b, plan, unit)))) => {
                 match store.put_built(source, CONVERTER, &b) {
-                    Ok(o) => step.huds.add(&o),
+                    Ok(o) => {
+                        note_variant(variants, &b.tag.key, &o);
+                        step.huds.add(&o);
+                    }
                     Err(e) => {
                         report.errors.push((key, e.to_string()));
                         continue;

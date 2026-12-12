@@ -551,6 +551,30 @@ pub struct FrameScene {
     /// reads besides the instances and parts
     /// ([`crate::ObjectPlanInputs`]).
     pub object_plans: Vec<crate::ObjectPlanInputs>,
+    /// The first person's parts a native family draws itself, each with
+    /// its palette rows in [`Self::rows`], so a display frame blends them
+    /// as it does the scene's own parts ([`NativePart`]).
+    pub native_parts: Vec<NativePart>,
+}
+
+/// A first-person part a native family (Halo 3's materials) draws outside
+/// the scene's parts and layer items: only its palette rows are the
+/// scene's, so the display loop blends them and the family's stage takes
+/// them again at every draw ([`FrameScene::rows_of_native`]).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NativePart {
+    /// The first-person view the part draws in.
+    pub view: ViewKey,
+    /// The record's owner (the unit for the arms, the weapon for the gun).
+    pub owner: InstanceKey,
+    pub model: u32,
+    pub section: u16,
+    pub part: u8,
+    /// [`PartFlags::AUX_DEPTH`] for a record that moves with the gun: its
+    /// rows are relative to the camera and blend in its space.
+    pub flags: PartFlags,
+    /// The palette rows, into [`FrameScene::rows`].
+    pub rows: Range<u32>,
 }
 
 fn slice<'a, T>(v: &'a [T], r: &Range<u32>) -> &'a [T] {
@@ -594,6 +618,7 @@ impl FrameScene {
         self.overlay.clear();
         self.part_events.clear();
         self.object_plans.clear();
+        self.native_parts.clear();
     }
 
     pub fn view(&self, key: ViewKey) -> Option<&View> {
@@ -639,6 +664,11 @@ impl FrameScene {
     /// A layer item's palette rows (empty for the structure's).
     pub fn rows_of_item(&self, item: &LayerItem) -> &[Row] {
         slice(&self.rows, &item.rows)
+    }
+
+    /// A native first-person part's palette rows.
+    pub fn rows_of_native(&self, part: &NativePart) -> &[Row] {
+        slice(&self.rows, &part.rows)
     }
 
     pub fn lights_of(&self, view: &View) -> &[Light] {
@@ -778,6 +808,12 @@ impl FrameScene {
                 }
                 within(&p.rows, self.rows.len(), &format!("instance {n} part {k} rows"))?;
             }
+        }
+        for (n, part) in self.native_parts.iter().enumerate() {
+            if self.view(part.view).is_none() {
+                return Err(format!("native part {n} names an absent view {}", part.view));
+            }
+            within(&part.rows, self.rows.len(), &format!("native part {n} rows"))?;
         }
         for (n, l) in self.lights.iter().enumerate() {
             within(&l.steps, self.light_steps.len(), &format!("light {n} steps"))?;

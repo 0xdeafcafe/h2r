@@ -325,27 +325,47 @@ impl<R: Read + Seek> H3Map<R> {
 
     /// `len` bytes at `offset` into the resource section.
     pub fn read_resource(&mut self, offset: u64, len: usize) -> Result<Vec<u8>> {
-        let sec = *self.header.section(SectionKind::Resource);
-        if offset.checked_add(len as u64).is_none_or(|e| e > sec.size as u64) {
-            return Err(Error::Bounds {
-                what: "resource range",
-                offset,
-                size: len as u64,
-                limit: sec.size as u64,
-            });
-        }
-        self.read_file(sec.file_start() + offset, len, "resource data")
+        let section = *self.header.section(SectionKind::Resource);
+        read_resource(&mut self.reader, self.len, section, offset, len)
+    }
+
+    /// Keep only the bounded resource stream when indexing source images.
+    pub(crate) fn into_resources(self) -> Resources<R> {
+        Resources { reader: self.reader, len: self.len, section: *self.header.section(SectionKind::Resource) }
     }
 
     fn read_file(&mut self, off: u64, len: usize, what: &'static str) -> Result<Vec<u8>> {
-        if len as u64 > MAX_READ || off.checked_add(len as u64).is_none_or(|e| e > self.len) {
-            return Err(Error::Bounds { what, offset: off, size: len as u64, limit: self.len });
-        }
-        let mut buf = vec![0u8; len];
-        self.reader.seek(SeekFrom::Start(off))?;
-        self.reader.read_exact(&mut buf)?;
-        Ok(buf)
+        read_file(&mut self.reader, self.len, off, len, what)
     }
+}
+
+pub(crate) struct Resources<R> {
+    reader: R,
+    len: u64,
+    section: crate::Section,
+}
+
+impl<R: Read + Seek> Resources<R> {
+    pub(crate) fn read(&mut self, offset: u64, len: usize) -> Result<Vec<u8>> {
+        read_resource(&mut self.reader, self.len, self.section, offset, len)
+    }
+}
+
+fn read_resource<R: Read + Seek>(reader: &mut R, limit: u64, section: crate::Section, offset: u64, len: usize) -> Result<Vec<u8>> {
+    if offset.checked_add(len as u64).is_none_or(|e| e > section.size as u64) {
+        return Err(Error::Bounds { what: "resource range", offset, size: len as u64, limit: section.size as u64 });
+    }
+    read_file(reader, limit, section.file_start() + offset, len, "resource data")
+}
+
+fn read_file<R: Read + Seek>(reader: &mut R, limit: u64, off: u64, len: usize, what: &'static str) -> Result<Vec<u8>> {
+    if len as u64 > MAX_READ || off.checked_add(len as u64).is_none_or(|e| e > limit) {
+        return Err(Error::Bounds { what, offset: off, size: len as u64, limit });
+    }
+    let mut buf = vec![0u8; len];
+    reader.seek(SeekFrom::Start(off))?;
+    reader.read_exact(&mut buf)?;
+    Ok(buf)
 }
 
 /// Where each string-id set starts in the global string table, for the

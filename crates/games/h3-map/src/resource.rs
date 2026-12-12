@@ -441,13 +441,19 @@ impl<R: Read + Seek> H3Map<R> {
     /// they are, Deflate pages inflated. The result is exactly
     /// [`Page::size`] bytes, or this is an error.
     pub fn read_page_here(&mut self, page: &Page) -> Result<Vec<u8>> {
+        page.read(|offset, size| self.read_resource(offset, size))
+    }
+}
+
+impl Page {
+    pub(crate) fn read(&self, read: impl FnOnce(u64, usize) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
         let bad = |m: String| Error::Page(m);
-        let (offset, stored, size) = (page.offset, page.stored_size, page.size);
+        let (offset, stored, size) = (self.offset, self.stored_size, self.size);
         if offset < 0 || stored < 0 || size < 0 || size as u64 > MAX_PAGE {
             return Err(bad(format!("page range {offset}+{stored} -> {size}")));
         }
-        let raw = self.read_resource(offset as u64, stored as usize)?;
-        let out = match page.codec {
+        let raw = read(offset as u64, stored as usize)?;
+        let out = match self.codec {
             Page::STORED => raw,
             Page::DEFLATE => {
                 let mut out = Vec::with_capacity(size as usize);
@@ -473,12 +479,14 @@ pub struct MapSet<R> {
     /// Pages [`MapSet::cached_page`] has inflated, by page index: a level's
     /// geometry and collision share one large page.
     pub cache: HashMap<usize, Arc<Vec<u8>>>,
+    /// Source bitmap and sound records from the same export, shared across levels.
+    pub resources: Option<Arc<crate::resource_index::ResourceIndex<R>>>,
 }
 
 impl<R: Read + Seek> MapSet<R> {
     /// A set of just `main`.
     pub fn new(main: H3Map<R>) -> Self {
-        Self { main, shared: Vec::new(), cache: HashMap::new() }
+        Self { main, shared: Vec::new(), cache: HashMap::new(), resources: None }
     }
 
     /// Adds a shared map under its file name (`shared.map`).

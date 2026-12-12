@@ -15,7 +15,7 @@
 
 use super::orient::UP;
 use super::vector::normalize;
-use crate::physics::{cmp, ld, st};
+use crate::physics::{ld, st};
 use crate::world::{Feature, World};
 
 /// `0x1f0aa0`.

@@ -71,7 +71,7 @@ static HELP_IMPORT: Help = Help {
     options: &[
         ("--ce <DIR>", "a folder of Custom Edition maps (version 609); repeatable"),
         ("--data <DIR>", "the data root, as for `h2 play`"),
-        ("--disc <ISO>", "the Halo 2 disc it builds on (default: $H2_DISC, else beside the Halo 1 disc, else disc/halo2.iso)"),
+        ("--disc <ISO>", "the Halo 2 disc for campaign conversion and menu pictures (default: $H2_DISC, else beside the Halo 1 disc, else disc/halo2.iso)"),
         ("--only <LEVEL>", "import only this level, such as a30; repeatable"),
         ("--force", "convert every source again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
@@ -561,7 +561,7 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
     Ok(a)
 }
 
-/// The Halo 2 disc an import builds on: `--disc`, else `$H2_DISC`, else
+/// The Halo 2 disc for campaigns and menu pictures, from `--disc`, else `$H2_DISC`, else
 /// `halo2.iso` beside the Halo 1 disc, else the repo's `disc/halo2.iso`.
 pub fn import_h2_disc(a: &ImportArgs, env: Option<PathBuf>, repo_disc: PathBuf) -> PathBuf {
     if let Some(d) = a.disc.clone().or(env) {
@@ -682,21 +682,6 @@ pub fn read_h2_map(disc: &Path, name: &str) -> Result<Vec<u8>> {
         })
         .with_context(|| format!("no {name}.map on {}", disc.display()))?;
     Ok(iso.read(&e)?)
-}
-
-/// The first step of a multiplayer level's conversion: `h1` (whose file's
-/// SHA-256 is `sha`) onto `base`, its objects Halo 1's, converted and added
-/// as new tags (docs/games/h1/multiplayer/multiplayer.md, "Halo 1 sandbox").
-pub fn prepare_mp<R: Read + Seek>(
-    h1: &H1Map,
-    sha: content_hash::Sha256,
-    base: &mut map::Map<R>,
-    base_name: &str,
-) -> Result<h1_convert::convert::Prepared> {
-    let templates = h1_objects::base::Base::read(base)
-        .with_context(|| format!("reading {base_name}'s object templates"))?;
-    let mut objects = h1_objects::sandbox::Objects::new(h1, &templates);
-    Ok(h1_convert::convert::halo1::prepare_halo1(h1, sha, base, &mut objects)?)
 }
 
 /// The scripts layer's tables: Halo 1's XBE (from the Halo 1 disc), Halo

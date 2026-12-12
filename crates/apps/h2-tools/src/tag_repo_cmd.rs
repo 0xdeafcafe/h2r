@@ -640,6 +640,14 @@ fn build(args: &[String]) -> Result<()> {
     if let Some(disc) = onto {
         return build_onto(repo_dir, scenario, map, &disc, &out, force);
     }
+    // Imported scenarios also need their converted resources and gameplay
+    // variants settled. A plain build uses the level's native sandbox.
+    if map.is_none() && against.is_none()
+        && let Ok(level) = workspace::level_sandbox::level_ref_of(repo_dir, scenario)
+        && level.game.is_some()
+    {
+        return build_sandbox(repo_dir, scenario, workspace::level_sandbox::NATIVE, sandboxes.as_deref(), &out, force);
+    }
     let (set, report, closure) = tag_repo_build::build::from_repo(repo_dir, scenario, map.as_deref())?;
     let (bytes, layout) = set.build().context("laying out the map")?;
     let name = out

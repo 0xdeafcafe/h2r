@@ -7,14 +7,13 @@
 //! - [`surface_query`]: the engine's vector test with surface lookup over
 //!   either game's BSP, to check a conversion surface for surface.
 //! - [`placements`]: spawn points and netgame flags.
-//! - [`apply`]: a plan written into a base map's scenario.
+//! - [`apply`]: the scenario editor writing a multiplayer plan.
 //! - [`structure`]: the converted structure BSP and lightmap.
 //! - [`clusters`]: Halo 1's clusters, portals and per-cluster lightmaps.
 //! - [`shaders`]: the base shader each Halo 1 shader draws with.
 //! - [`slots`]: tag-index slots a conversion may reuse for new tags.
-//! - [`convert`]: a map's conversion onto a base, short of writing a map.
-//! - [`fresh`]: that conversion as a set with nothing of the base pinned, for
-//!   the tag store ([`level`]).
+//! - [`convert`]: convert a multiplayer level to loose tags ([`level`]).
+//! - [`fresh`]: unpin a cache for campaign and cache comparisons.
 //! - [`scenery_collision`]: placed solid scenery merged into the level's
 //!   collision.
 //!

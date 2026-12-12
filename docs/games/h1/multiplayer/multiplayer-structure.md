@@ -4,12 +4,11 @@ The structure BSP built for a converted map. Part of [multiplayer-sandbox.md](mu
 
 ## The converted structure BSP (**Built** as `h1_convert::structure`)
 
-`Structure::write` writes the `sbsp` and `ltmp` below as `map::build`
-block trees into the base's own `sbsp`/`ltmp` slots (same datums, so
-nothing that names them changes), each cluster's render geometry as a raw
-`blkh` block, and adds a built BSP section; `Prepared::build` then points
-the base scenario's BSP descriptor (file offset, size, address) at it.
-The base's old BSP region stays in the file, unused.
+`convert::multiplayer::level_set` reserves fresh `sbsp` and `ltmp` slots
+under the Halo 1 scenario path. `Structure::write` writes both trees,
+each cluster's render geometry as a raw `blkh` block, and one BSP section.
+The scenario descriptor points to these tags and carries fixups for the
+file offset, size and address that the build supplies.
 
 - **Render geometry.** Each Halo 1 lightmap material is a mesh, split by Halo 1 cluster into one section per cluster, with triangles wound for Halo 2 (decided once per level) and the streams position, texture, frame, lightmap coordinate and incident light direction. Stream formats and limits: [reference](notes/2026-12-05-multiplayer-structure-reference.md#render-geometry).
 
@@ -25,7 +24,7 @@ The base's old BSP region stays in the file, unused.
 
 - **Terrain detail blend and shader image list (Built).** `senv +0xb0` and `+0xf4` pick the detail blend and micro detail operations; non-default ones get their own colour pass, and the rebuild fills the `shad +0x2c` image list. Formulas, the disc survey and tests: [reference](notes/2026-12-05-multiplayer-structure-reference.md#terrain-detail-blend-and-shader-image-list).
 
-- **The sky is Halo 1's** (`h1_convert::sky`). Each converted cluster keeps Halo 1's sky index (`+0x6e`), a cluster with none takes the nearest cluster's through portals, and one no sky reaches names none (`0xff`). Each sky is converted by `h1sky` and the base's skies block names the converted ones, growing past the base's count when Halo 1 has more (Gephyrophobia's two; `sky::install_scenario`, at most 128, the cluster's signed byte); the base map per level is `convert::MAPS` (Coagulation with vehicles, Beaver Creek otherwise). Engine reads and the a10 cryo bay finding: [reference](notes/2026-12-05-multiplayer-structure-reference.md#the-sky-is-halo-1s).
+- **The sky is Halo 1's** (`h1_convert::sky`). Each converted cluster keeps Halo 1's sky index (`+0x6e`), a cluster with none takes the nearest cluster's through portals, and one no sky reaches names none (`0xff`). The scenario references each converted Halo 1 sky in source order, up to 128 (the cluster's signed byte). Engine reads and the a10 cryo bay finding: [reference](notes/2026-12-05-multiplayer-structure-reference.md#the-sky-is-halo-1s).
 
 - **Lightmap** (Halo 1's own). One group and a page of its own per lit cluster, packed from the texels each cluster's charts read (`clusters::lightmap_pages`, `h1bitmaps::atlas`); the pages keep Halo 1's R5G6B5 format and swizzle at half Halo 1's light (`h1bitmaps::atlas::to_halo2_light`), and every texel no lit triangle covers (Halo 1's padding, the pieces' borders, the black between them) takes its nearest covered texel's light (`h1bitmaps::atlas::fill_uncovered`). The packing, the light maths and the page sizes: [reference](notes/2026-12-05-multiplayer-structure-reference.md#lightmap). The `ltmp` root's `+0x38` holds `h1lm` (`structure::LTMP_HALO1_MARKER`), a word Halo 2 never reads (every load through `[0x004e0344]` reads `+0x34`, `+0x80` and `+0x84` only); it tells the engine to light objects Halo 1's way ([h1-shaders.md](../../../engine/native-render/h1-shaders.md)).
 

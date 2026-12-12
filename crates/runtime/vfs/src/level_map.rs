@@ -598,13 +598,9 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
             Loaded::Image(f) => f.len(),
             Loaded::Failed(_) => return Err(self.refuse(path, &key)),
         };
-        match self.inner.stat(path) {
-            Ok(mut m) => {
-                resize(&mut m, len);
-                Ok(m)
-            }
-            Err(_) => Ok(file_meta(len)),
-        }
+        // Querying the shadowed store file would assemble its own level
+        // and apply packages to a second, unrelated set of tags.
+        Ok(file_meta(len))
     }
     fn read_directory(&mut self, path: &str) -> Result<Vec<DirectoryEntry>> {
         let mut entries = self.inner.read_directory(path)?;
