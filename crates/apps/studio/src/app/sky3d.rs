@@ -83,7 +83,10 @@ pub fn put(doc: &env::EnvDoc) {
         native_render::day_cycle::set_sky_3d(on);
     }
     let placed: Vec<_> = doc.bodies.iter().map(native_render::sky_bodies::Placed::of).collect();
-    if native_render::sky_bodies::placed() != placed {
+    // The art a body wears is its source part: a change of that alone is a
+    // change too.
+    let sources: Vec<_> = doc.bodies.iter().take(sky3d::MAX_BODIES).map(|b| (b.kind, b.source.clone())).collect();
+    if native_render::sky_bodies::placed() != placed || native_render::sky_bodies::sources() != sources {
         native_render::sky_bodies::set_bodies(&doc.bodies);
     }
 }
@@ -124,7 +127,7 @@ pub fn presets(app: &App) -> Result<level_light::sky_preset_package::Presets, St
 }
 
 /// The open level's bare name.
-fn open_map(app: &App) -> Result<String, String> {
+pub(super) fn open_map(app: &App) -> Result<String, String> {
     app.session.map_name().map(crate::play::look::bare).ok_or_else(|| "no level open".to_owned())
 }
 
@@ -135,21 +138,46 @@ fn open_map(app: &App) -> Result<String, String> {
 /// level's sky holds. One undo step; live at once.
 pub fn choose_preset(app: &mut App, name: &str) -> Result<String, String> {
     env::ensure(app)?;
-    let map = open_map(app)?;
-    let found = presets(app)?;
-    let (listed, own) = level_light::sky_preset_package::pick_for(&found, &map, Some(name))?.ok_or_else(|| format!("no sky preset {name:?}"))?;
-    let parts = survey_parts(app)?;
-    let (bodies, said) = listed.preset.resolve(&parts, own);
-    if bodies.is_empty() {
-        return Err(format!("preset {:?} draws no body on this level ({})", listed.preset.label, said.join("; ")));
-    }
-    let name = listed.name.clone();
+    let (name, label, bodies, said) = resolve_preset(app, Some(name))?;
     edit(app, |d| {
         d.sky = SkyChoice::Threed;
         d.preset = Some(name);
         d.bodies = bodies;
     });
-    Ok(format!("3D sky, preset {:?}: {}", listed.preset.label, said.join(", ")))
+    Ok(format!("3D sky, preset {label:?}: {}", said.join(", ")))
+}
+
+/// Preset `pick`'s (else the level's own preset's) name, label and bodies
+/// resolved on the open level's sky, and what was said of each.
+fn resolve_preset(app: &App, pick: Option<&str>) -> Result<(String, String, Vec<Body>, Vec<String>), String> {
+    let map = open_map(app)?;
+    let found = presets(app)?;
+    let (listed, own) = level_light::sky_preset_package::pick_for(&found, &map, pick)?
+        .ok_or_else(|| pick.map_or_else(|| "this level has no sky preset of its own: pick one".to_owned(), |n| format!("no sky preset {n:?}")))?;
+    let parts = survey_parts(app)?;
+    let (bodies, said) = listed.preset.resolve(&parts, own);
+    if bodies.is_empty() {
+        return Err(format!("preset {:?} draws no body on this level ({})", listed.preset.label, said.join("; ")));
+    }
+    Ok((listed.name.clone(), listed.preset.label.clone(), bodies, said))
+}
+
+/// The preset the draft's sky is on: the one picked, else the level's own.
+pub fn current_preset(app: &App) -> Option<String> {
+    if let Some(p) = &app.pairing.environment.draft.preset {
+        return Some(p.clone());
+    }
+    let map = open_map(app).ok()?;
+    presets(app).ok()?.default_for(&map).map(|l| l.name.clone())
+}
+
+/// **Reset to preset**: the dials back to the preset the sky is on (the
+/// one picked, else the level's own), over every edit of a body. One undo
+/// step; live at once.
+pub fn reset_to_preset(app: &mut App) -> Result<String, String> {
+    env::ensure(app)?;
+    let name = current_preset(app).ok_or("no preset picked and none is this level's own: pick one")?;
+    choose_preset(app, &name).map(|said| format!("dials back to the preset: {said}"))
 }
 
 /// The seeder: a preset written from the open level's sky (`SkyPreset::
@@ -206,8 +234,30 @@ pub fn set_body(app: &mut App, index: usize, fields: &Value) -> Result<(), Strin
         .cloned()
         .ok_or_else(|| format!("no body {index}: this sky has {}", app.pairing.environment.draft.bodies.len()))?;
     body.edit(fields)?;
+    // The sky as a whole must still hold: a moon moved out until it is the
+    // larger sphere would swap the planet's and the moon's roles in the
+    // renderer, so it is refused, not drawn swapped.
+    let mut bodies = app.pairing.environment.draft.bodies.clone();
+    bodies[index] = body.clone();
+    sky3d::check(&bodies)?;
     edit(app, |d| d.bodies[index] = body);
     Ok(())
+}
+
+/// Whether the draft's sky can be saved: the 3D sky needs bodies to draw,
+/// its own (`resurvey`, a pick) or a preset the level resolves at its load
+/// (a pick, or the level's own). A 3D sky with none would change the fog
+/// and hide the sun's glow with nothing drawn in their place, so it is
+/// refused, as choosing it is ([`choose`]).
+pub fn check_draft(app: &App) -> Result<(), String> {
+    let d = &app.pairing.environment.draft;
+    if d.sky != SkyChoice::Threed || !d.bodies.is_empty() || d.preset.is_some() {
+        return Ok(());
+    }
+    if current_preset(app).is_some() {
+        return Ok(());
+    }
+    Err("the 3D sky has no body to draw and no preset: pick a preset, or read the bodies from the level's sky".to_owned())
 }
 
 /// One draft edit: noted for Cmd+Z, then put in force.
@@ -217,58 +267,21 @@ fn edit(app: &mut App, change: impl FnOnce(&mut env::EnvDoc)) {
     put(&app.pairing.environment.draft);
 }
 
-/// A saved ring whose width is more than this times the painted band's is
-/// from the survey that read the width off the sky's cards (about twice the
-/// painted band), before the drawn-width fit (`sky3d::ring_of_drawn`).
-const STALE_WIDTH: f32 = 1.3;
-
-/// Whether `saved` is a ring of the card-based survey: the same painted part
-/// as `fresh`'s ring and far wider than the drawn band.
-pub fn ring_is_stale(saved: &Body, fresh: &Body) -> bool {
-    saved.kind == sky3d::BodyKind::Ring
-        && fresh.kind == sky3d::BodyKind::Ring
-        && saved.source.is_some()
-        && saved.source == fresh.source
-        && saved.size > fresh.size * STALE_WIDTH
-}
-
-/// A saved environment whose ring predates the drawn-width fit is read
-/// again, its width (and nothing else a hand moved) taking the survey's.
-/// Once the level's sky is there to read; `Some(what was said)` when a ring
-/// changed, `Err` while there is no sky to read. The change is one undo step, live at once.
-pub fn refit_stale(app: &mut App) -> Result<Option<String>, String> {
-    if app.pairing.environment.draft.sky != SkyChoice::Threed || app.pairing.environment.draft.bodies.is_empty() {
-        return Ok(None);
-    }
-    let (fresh, _) = survey(app)?;
-    let mut widths = Vec::new();
-    for (i, saved) in app.pairing.environment.draft.bodies.iter().enumerate() {
-        if let Some(f) = fresh.iter().find(|f| ring_is_stale(saved, f)) {
-            widths.push((i, f.size));
-        }
-    }
-    if widths.is_empty() {
-        return Ok(None);
-    }
-    edit(app, |d| {
-        for (i, w) in &widths {
-            d.bodies[*i].size = *w;
-        }
-    });
-    Ok(Some(format!("3D sky: the saved ring was read from the sky's cards, twice the painted band; its width is refitted to the drawn band ({} ring)", widths.len())))
-}
-
-/// The package's presets for the Sky section's picker: each `name`, its
-/// `label`, whether it is the open level's own sky (`own`) and the body
-/// kinds it holds. Empty when the package does not read.
+/// The package's presets for the Sky section's picker and `env.sky`: each
+/// one's `name`, `label`, `about`, `seed` sky, picker `family`, whether it
+/// is the open level's own sky (`own`), the `bodies` and `layers` it holds
+/// and whether it is the one the sky is on (`picked`). Empty when the
+/// package does not read.
 fn preset_list(app: &App) -> Value {
     let (Ok(found), Ok(map)) = (presets(app), open_map(app)) else { return json!([]) };
-    let list: Vec<Value> = found
-        .items
+    let on = current_preset(app);
+    let list: Vec<Value> = super::sky_presets::entries_of(&found, &map)
         .iter()
-        .map(|l| {
-            let kinds: Vec<&str> = l.preset.bodies.iter().map(|b| b.kind.as_str()).collect();
-            json!({"name": l.name, "label": l.preset.label, "own": level_light::sky_light_package::takes(&l.maps, &map), "bodies": kinds})
+        .map(|e| {
+            json!({
+                "name": e.name, "label": e.label, "about": e.about, "seed": e.seed, "family": e.family.label(),
+                "own": e.own, "bodies": e.bodies, "layers": e.layers, "picked": on.as_deref() == Some(e.name.as_str()),
+            })
         })
         .collect();
     Value::Array(list)
@@ -317,17 +330,18 @@ mod tests {
         assert_eq!(km_text(2_500_000.0), "2.5 million km");
     }
 
-    fn ring(size: f32, source: Option<&str>) -> Body {
-        Body { size, source: source.map(str::to_owned), ..Body::of(BodyKind::Ring) }
-    }
-
+    /// The distance a sphere's bar runs over comes from the radius limits
+    /// at its size, and a moon's keeps it under the planet's radius.
     #[test]
-    fn a_ring_twice_the_drawn_band_is_stale_and_one_near_it_or_by_hand_is_not() {
-        let fresh = ring(4.0, Some("coag_ring"));
-        assert!(ring_is_stale(&ring(8.0, Some("coag_ring")), &fresh), "the card-based width");
-        assert!(!ring_is_stale(&ring(4.4, Some("coag_ring")), &fresh), "within the fit");
-        assert!(!ring_is_stale(&ring(8.0, Some("other")), &fresh), "another part");
-        assert!(!ring_is_stale(&ring(8.0, None), &fresh), "placed by hand");
-        assert!(!ring_is_stale(&Body::of(BodyKind::Planet), &fresh));
+    fn a_moons_distance_bar_stops_short_of_the_planets_radius() {
+        let planet = Body::of(BodyKind::Planet);
+        let moon = Body::of(BodyKind::Moon);
+        let bodies = [planet.clone(), moon.clone()];
+        let (lo, hi) = sky3d::distance_range(&bodies, 1);
+        let (_, (_, own_hi), _) = moon.ranges();
+        assert!(lo > 0.0 && hi < own_hi, "{lo} {hi}");
+        let mut at_hi = moon;
+        at_hi.edit(&json!({"distance_km": hi})).unwrap();
+        assert!(sky3d::check(&[planet, at_hi]).is_ok(), "the top of the bar keeps the roles");
     }
 }
