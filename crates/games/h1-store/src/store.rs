@@ -707,15 +707,38 @@ impl Store {
     /// whose closure reaches the key is then refused by
     /// [`Store::add_level`].
     pub fn record_error(&mut self, level: &str, key: &TagKey, why: &str) -> Result<()> {
+        self.record_errors(level, [(key, why)])
+    }
+
+    /// Store a conversion pass's diagnostics with one index write. Keep
+    /// the last message per key, as for successive calls to record_error.
+    pub fn record_errors<'a>(
+        &mut self,
+        level: &str,
+        errors: impl IntoIterator<Item = (&'a TagKey, &'a str)>,
+    ) -> Result<()> {
+        let mut batch = Vec::new();
+        let mut latest = BTreeMap::new();
+        for (key, why) in errors {
+            latest.insert(key, batch.len());
+            batch.push((key, why));
+        }
+        if batch.is_empty() {
+            return Ok(());
+        }
         self.errors.retain(
-            |e| !matches!(e, ErrLine::Error { level: l, key: k, .. } if l == level && k == key),
+            |e| !matches!(e, ErrLine::Error { level: l, key, .. } if l == level && latest.contains_key(key)),
         );
-        self.errors.push(ErrLine::Error {
-            level: level.into(),
-            key: key.clone(),
-            why: why.into(),
-            converter: self.run_converter.clone(),
-        });
+        for (index, (key, why)) in batch.into_iter().enumerate() {
+            if latest[key] == index {
+                self.errors.push(ErrLine::Error {
+                    level: level.into(),
+                    key: key.clone(),
+                    why: why.into(),
+                    converter: self.run_converter.clone(),
+                });
+            }
+        }
         self.commit()
     }
 

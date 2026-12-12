@@ -65,7 +65,7 @@ A level's `play` names the shared files its pages use. `disc::open_set` opens th
 |---|---|
 | Typed definitions | `H3Map::read_tag`, `tag_group`, `tag_name` |
 | Bitmaps, geometry, sound | `Zone`, `Play`, `MapSet::read_page`, `MapSet::read_resource` |
-| The importer | `disc::list_maps`, `disc::open_set`, `disc::bitmap_index`, `disc::read_file` |
+| The importer | `disc::list_maps`, `disc::open_set`, `disc::resource_index`, `disc::read_file` |
 
 ## Rules and limits
 

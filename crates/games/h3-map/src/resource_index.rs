@@ -1,5 +1,5 @@
-//! The disc's populated bitmap rows. Each record names the raw resource
-//! streams containing its pixels. Once indexed, the source's scenario,
+//! The disc's populated bitmap and sound rows. Each record names the raw resource
+//! streams containing its bytes. Once indexed, the source's scenario,
 //! tag table and resource tables can all be dropped.
 
 use std::collections::HashMap;
@@ -10,12 +10,19 @@ use crate::map::Resources;
 use crate::resource::{Page, PageSource, Play};
 use crate::{Error, FourCc, H3Map, Result};
 
-use super::{Bitmap, Image, Level, Location, Span, same_picture, span_slice};
+use crate::bitmap::{Bitmap, Image, Level, Location, Span, same_picture, span_slice};
+use crate::sound::{Codec, Gestalt, PitchRange, Sound};
 
 struct SourceSpan {
     file: String,
     page: Page,
     offset: usize,
+}
+
+struct Samples {
+    codec: Codec,
+    ranges: Vec<PitchRange>,
+    parts: Vec<(SourceSpan, usize)>,
 }
 
 struct Record {
@@ -27,24 +34,33 @@ struct Record {
 
 /// One shared index per export. Only raw page reads need the stream lock.
 /// Each export worker decompresses and untiles its own requested image.
-pub struct BitmapIndex<R> {
+pub struct ResourceIndex<R> {
     files: HashMap<String, Mutex<Resources<R>>>,
     records: HashMap<String, Vec<Record>>,
+    samples: HashMap<String, Vec<Samples>>,
     errors: HashMap<String, String>,
 }
 
-impl<R> Default for BitmapIndex<R> {
+impl<R> Default for ResourceIndex<R> {
     fn default() -> Self {
         Self {
             files: HashMap::new(),
             records: HashMap::new(),
+            samples: HashMap::new(),
             errors: HashMap::new(),
         }
     }
 }
 
-impl<R: Read + Seek> BitmapIndex<R> {
+impl<R: Read + Seek> ResourceIndex<R> {
     pub(crate) fn add(&mut self, file: String, mut map: H3Map<R>) -> Result<()> {
+        // A shared page may still be readable even when a tag table fails.
+        let result = self.index_tags(&file, &mut map);
+        self.files.insert(file, Mutex::new(map.into_resources()));
+        result
+    }
+
+    fn index_tags(&mut self, file: &str, map: &mut H3Map<R>) -> Result<()> {
         let ids = map.tags_of_group(FourCc::new("bitm").expect("fourcc"));
         if !ids.is_empty() {
             let zone = map.zone()?;
@@ -64,7 +80,7 @@ impl<R: Read + Seek> BitmapIndex<R> {
                 for (i, image) in bitmap.images.iter().enumerate() {
                     let result = bitmap
                         .locate(&zone, &play, id, i)
-                        .and_then(|loc| self.insert(&file, &play, &name, i, image, loc));
+                        .and_then(|loc| self.insert(file, &play, &name, i, image, loc));
                     match result {
                         Ok(()) | Err(Error::NoData(_)) => {}
                         Err(e) => {
@@ -76,8 +92,111 @@ impl<R: Read + Seek> BitmapIndex<R> {
                 }
             }
         }
-        self.files.insert(file, Mutex::new(map.into_resources()));
+        let sounds = map.tags_of_group(FourCc::new("snd!").expect("fourcc"));
+        if !sounds.is_empty() {
+            let zone = map.zone()?;
+            let play = map.play()?;
+            let gestalt = Gestalt::read(map)?;
+            for id in sounds {
+                let Some(name) = map.tag_name(id).map(str::to_owned) else {
+                    continue;
+                };
+                let Ok(sound) = map
+                    .read_typed(id)
+                    .and_then(|tag| gestalt.sound(map, &tag, &name))
+                else {
+                    continue;
+                };
+                let Some(e) = zone.resources.get((sound.resource & 0xffff) as usize) else {
+                    continue;
+                };
+                if e.is_empty() || e.parent != id || e.segment < 0 {
+                    continue;
+                }
+                let Some(seg) = play.segments.get(e.segment as usize) else {
+                    continue;
+                };
+                let mut parts = Vec::new();
+                let mut valid = true;
+                for (page, offset, size) in [
+                    (seg.primary_page, seg.primary_offset, seg.size_indices[0]),
+                    (
+                        seg.secondary_page,
+                        seg.secondary_offset,
+                        seg.size_indices[1],
+                    ),
+                ] {
+                    if page < 0 && !parts.is_empty() {
+                        break;
+                    }
+                    let Some(&len) = play.sizes.get(size as usize) else {
+                        valid = false;
+                        break;
+                    };
+                    let span = Span {
+                        page: page as usize,
+                        offset: offset as usize,
+                    };
+                    let Ok(src) = Self::span(file, &play, span) else {
+                        valid = false;
+                        break;
+                    };
+                    if offset < 0 || i64::from(offset) + i64::from(len) > i64::from(src.page.size) {
+                        valid = false;
+                        break;
+                    }
+                    parts.push((src, len as usize));
+                }
+                if valid {
+                    self.samples.entry(name).or_default().push(Samples {
+                        codec: sound.codec,
+                        ranges: sound.ranges,
+                        parts,
+                    });
+                }
+            }
+        }
         Ok(())
+    }
+
+    fn span(file: &str, play: &Play, s: Span) -> Result<SourceSpan> {
+        let page = *play
+            .pages
+            .get(s.page)
+            .ok_or_else(|| Error::Page(format!("{file}: missing page {}", s.page)))?;
+        let file = match play.source(&page)? {
+            PageSource::Local => file.to_owned(),
+            PageSource::External(name) => name,
+        };
+        Ok(SourceSpan {
+            file,
+            page,
+            offset: s.offset,
+        })
+    }
+
+    /// A matching tag name alone is insufficient. Permutation layout,
+    /// encoded sizes, sample counts and codec must agree as well.
+    pub(crate) fn sound(&self, sound: &Sound) -> Result<Option<Vec<u8>>> {
+        let Some(rows) = self.samples.get(&sound.name) else {
+            return Ok(None);
+        };
+        let Some(row) = rows
+            .iter()
+            .find(|r| r.codec == sound.codec && r.ranges == sound.ranges)
+        else {
+            return Ok(None);
+        };
+        let mut bytes = Vec::new();
+        for (source, len) in &row.parts {
+            let page = self.read(source)?;
+            let part = page
+                .get(source.offset..)
+                .and_then(|tail| tail.get(..*len))
+                .ok_or_else(|| Error::Page(format!("{}: sample part outside page", sound.name)))?;
+            bytes.extend_from_slice(part);
+        }
+        Ok(Some(bytes))
     }
 
     fn insert(
@@ -89,21 +208,7 @@ impl<R: Read + Seek> BitmapIndex<R> {
         image: &Image,
         loc: Location,
     ) -> Result<()> {
-        let source = |s: Span| -> Result<SourceSpan> {
-            let page = *play
-                .pages
-                .get(s.page)
-                .ok_or_else(|| Error::Page(format!("{file}: missing page {}", s.page)))?;
-            let file = match play.source(&page)? {
-                PageSource::Local => file.to_owned(),
-                PageSource::External(name) => name,
-            };
-            Ok(SourceSpan {
-                file,
-                page,
-                offset: s.offset,
-            })
-        };
+        let source = |s: Span| Self::span(file, play, s);
         let record = Record {
             index,
             image: image.clone(),
@@ -121,10 +226,10 @@ impl<R: Read + Seek> BitmapIndex<R> {
         let file = self
             .files
             .get(&source.file)
-            .ok_or_else(|| Error::Page(format!("missing bitmap resource file {}", source.file)))?;
+            .ok_or_else(|| Error::Page(format!("missing resource file {}", source.file)))?;
         source.page.read(|offset, size| {
             file.lock()
-                .map_err(|_| Error::Page("bitmap resource stream poisoned".into()))?
+                .map_err(|_| Error::Page("resource stream poisoned".into()))?
                 .read(offset, size)
         })
     }
@@ -142,7 +247,7 @@ impl<R: Read + Seek> BitmapIndex<R> {
         record.image.levels(pixels(&low)?, pixels(&high)?)
     }
 
-    pub(super) fn levels(
+    pub(crate) fn levels(
         &self,
         name: &str,
         index: usize,
@@ -214,7 +319,7 @@ mod tests {
             H3Map::open(Cursor::new(tag_map(&local, &rows, &[r"maps\shared.map"]))).unwrap();
         let play = tags.play().unwrap();
         let raw = H3Map::open(Cursor::new(shared_map(&external))).unwrap();
-        let mut index = BitmapIndex::default();
+        let mut index = ResourceIndex::default();
         index.add("source.map".into(), tags).unwrap();
         let loc = |page, offset| Location {
             low: Some(Span { page, offset }),

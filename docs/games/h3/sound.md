@@ -58,6 +58,8 @@ A track sound that does not convert is left null; a detail whose sound does not 
 
 A loop sound is whole permutations with no loop points; which follows which is the engine's choice. Guardian's loops carry flag bit 0 and each permutation is a whole number of 64-frame blocks, so ADPCM takes no padding and the seam is the permutation's own end (the disc test checks none pads).
 
+The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). An empty zone slot can use an indexed sound with the same path, codec, pitch ranges, permutations and chunk layout. A resource owned by another tag or a damaged local segment is an error.
+
 ## Sound scenery
 
 A Halo 3 `ssce` (`0x108`: `scen`'s object header, then `distance_bounds` `+0xf8` and `cone_angle_bounds` `+0x100`) has no model and one attachment, the `lsnd` of its own path. It becomes a Halo 2 `ssce` that attaches the converted `lsnd`; each placement becomes a Halo 2 sound scenery placement (`scnr +0xd8`, `0x50`).

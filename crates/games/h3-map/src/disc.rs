@@ -138,14 +138,14 @@ pub fn open_set<R: Read + Seek>(
     Ok(set)
 }
 
-/// Scan the source disc once for bitmap definitions with populated image
+/// Scan the source disc once for bitmap and sound definitions with populated
 /// rows. Page data stays on disc until the exporter requests a specific
-/// image. An unreadable source is reported without blocking other exports.
-pub fn bitmap_index<R: Read + Seek>(
+/// asset. An unreadable source is reported without blocking other exports.
+pub fn resource_index<R: Read + Seek>(
     mut open_image: impl FnMut() -> std::io::Result<R>,
     mut report: impl FnMut(String),
-) -> Result<crate::bitmap::BitmapIndex<FileSlice<R>>> {
-    let mut index = crate::bitmap::BitmapIndex::default();
+) -> Result<crate::resource_index::ResourceIndex<FileSlice<R>>> {
+    let mut index = crate::resource_index::ResourceIndex::default();
     for (file, _) in list_maps(open_image()?)? {
         let key = file.to_ascii_lowercase();
         if !key.ends_with(".map") {
@@ -154,7 +154,7 @@ pub fn bitmap_index<R: Read + Seek>(
         let result = open_map(open_image()?, &format!("{MAPS_DIR}{file}"))
             .and_then(|map| index.add(key, map));
         if let Err(e) = result {
-            report(format!("bitmap index: {file}: {e}"));
+            report(format!("resource index: {file}: {e}"));
         }
     }
     Ok(index)

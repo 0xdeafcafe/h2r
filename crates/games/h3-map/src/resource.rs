@@ -479,14 +479,14 @@ pub struct MapSet<R> {
     /// Pages [`MapSet::cached_page`] has inflated, by page index: a level's
     /// geometry and collision share one large page.
     pub cache: HashMap<usize, Arc<Vec<u8>>>,
-    /// Source bitmap records from the same export, shared across levels.
-    pub bitmaps: Option<Arc<crate::bitmap::BitmapIndex<R>>>,
+    /// Source bitmap and sound records from the same export, shared across levels.
+    pub resources: Option<Arc<crate::resource_index::ResourceIndex<R>>>,
 }
 
 impl<R: Read + Seek> MapSet<R> {
     /// A set of just `main`.
     pub fn new(main: H3Map<R>) -> Self {
-        Self { main, shared: Vec::new(), cache: HashMap::new(), bitmaps: None }
+        Self { main, shared: Vec::new(), cache: HashMap::new(), resources: None }
     }
 
     /// Adds a shared map under its file name (`shared.map`).
