@@ -127,15 +127,18 @@ if [[ "$only" == studio ]]; then
   serve_pid=$!
   wait_for_agent "$H2_STUDIO" || { tail -20 "$scratch/editor.log" >&2; exit 1; }
   # Start indexing while the level loads. The first draw selects World.
-  "$editor" call workspace.status '{}' >/dev/null
-  "$editor" call shell.open '{"map":"03a_oldmombasa"}' >/dev/null
-  capture="$(jq -nc --arg out "$scratch/studio.png" '{out:$out, size:[1600,1000]}')"
-  "$editor" call shell.capture "$capture" >/dev/null
+  studio_call() {
+    "$editor" call "$@" --timeout 600
+  }
+  studio_call workspace.status '{}' >/dev/null
+  studio_call shell.open '{"map":"03a_oldmombasa"}' >/dev/null
+  capture="$(jq -nc --arg out "$scratch/studio.png" '{out:$out, size:[1600,1000], frames:8}')"
+  studio_call shell.capture "$(jq -nc --arg out "$scratch/start.png" '{out:$out, size:[1200,800], frames:2}')" >/dev/null
   tag='jmad:objects\vehicles\warthog\warthog'
-  "$editor" call shell.open "$(jq -nc --arg tag "$tag" '{tag:$tag}')" | jq -e '.tab.front' >/dev/null
-  "$editor" call chain.open "$(jq -nc --arg address "tag:$tag" '{address:$address}')" | jq -e '.link' >/dev/null
-  "$editor" call shell.capture "$capture" | jq -e '.path' >/dev/null
-  "$editor" call chain.get | jq -e --arg address "tag:$tag" '.bench.address == $address' >/dev/null
+  studio_call shell.open "$(jq -nc --arg tag "$tag" '{tag:$tag}')" | jq -e '.tab.front' >/dev/null
+  studio_call chain.open "$(jq -nc --arg address "tag:$tag" '{address:$address}')" | jq -e '.link' >/dev/null
+  studio_call shell.capture "$capture" | jq -e '.path' >/dev/null
+  studio_call chain.get | jq -e --arg address "tag:$tag" '.bench.address == $address' >/dev/null
   cp "$scratch/studio.png" "$dest/studio.png"
   echo "wrote $dest/studio.png"
   exit 0

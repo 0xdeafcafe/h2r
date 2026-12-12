@@ -1,12 +1,12 @@
 # h2recomp · Halo 2 on macOS and Linux
 
-**h2recomp (h2r) is a static recompiler for the original Xbox version of Halo 2.** It turns the executable on your disc into native code, runs it on a Rust runtime and draws the game with wgpu. No Xbox emulator required.
+Halo 2. The original Xbox one, from 2004. Recompiled to run natively on macOS and Linux. Bring your own disc.
 
-Play campaign co-op over [h2 live](docs/live/coop/live-coop.md), bring Halo 1 and Halo 3 maps into Halo 2, edit a level in Studio or play in VR on a Meta Quest 3.
+I wrote a static recompiler that takes `default.xbe` off your Halo 2 disc, lifts all 18,700-odd functions to C and gets Clang to compile the lot into a native library. A Rust runtime stands in for the Xbox underneath it, with a [wgpu renderer](docs/engine/native-render/native-renderer.md). No emulator in sight.
 
-**Bring your own Halo 2 disc image.** The executable and maps come from your copy. The build happens on your machine.
+You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. It's all running in Halo 2.
 
-[Play](#run-it) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
+[Play](#run-it) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [Lighting](#dynamic-lighting-and-day-night-cycles) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
 
 <p align="center">
   <img src="docs/images/readme/coagulation.jpg" alt="Halo 2 on macOS, looking past blue base on Coagulation towards the ring" width="100%">
@@ -14,18 +14,17 @@ Play campaign co-op over [h2 live](docs/live/coop/live-coop.md), bring Halo 1 an
 
 ## What's in it
 
-Play Slayer on Blood Gulch with Halo 2's vehicles. Take Halo 1's health bar to Guardian. Open a map in Studio, move the sun, walk the level and watch the shadows change.
+**Xbox Live.** Microsoft turned it off for the original Xbox in 2010, so I wrote another one. [h2 live](docs/live/live.md) does gamertags, friends, invites, OptiMatch, ranked games, custom games and cloud saves. You can even [play the campaign co-op over Live](docs/live/coop/live-coop.md) (the original only did split screen).
 
-Microsoft shut down Xbox Live for the original Xbox in 2010, so I wrote another. [h2 live](docs/live/live.md) has gamertags, friends, invites, OptiMatch, custom games, cloud saves and [campaign co-op](docs/live/coop/live-coop.md). Watch a match or look up a service record on [h2 Uplink](https://live.forbes.red/games/halo2). You can also [host the service yourself](docs/live/live-server/live-hosting.md).
+[h2 Uplink](https://live.forbes.red/games/halo2) is the stats site. Look someone up, go through their games and watch one back. The whole thing runs on Cloudflare Workers, or you can [host it yourself](docs/live/live-server/live-hosting.md).
 
-| In the game | What you can do |
-|---|---|
-| [Graphics](docs/engine/native-render/post/graphics-options.md) | Pick a resolution, aspect ratio and field of view. Switch between Retail, Evolved and Dynamic lighting, with [day and night](docs/engine/native-render/lighting/day-night.md), 3D skies, clouds and reflections. |
-| [Multiplayer bots](docs/live/bots/bots.md) | Fill a lobby with Clankers. They join as players and leave the local controller slots free. |
-| [Game types](docs/formats/variants/community-gametypes.md) | Play Zombies, SWAT, Gun Game or Siege. Practise [superbounces](docs/live/superbounce/superbounce-guide.md) or write your own [rules script](docs/formats/rules/rules-engine.md). |
-| [Firefight](docs/formats/firefight/firefight.md) | Fight waves of campaign AI on multiplayer maps. |
-| [Forge](docs/extensions/forge/forge-editing.md) and [Theater](docs/live/theater-state/theater.md) | Fly the monitor, place objects and save a map variant. Replay a match through the game renderer with a free camera. |
-| [Controls](docs/platform/input/input.md) | Remap the keyboard, mouse or pad. On a [DualSense](docs/platform/audio/playstation-audio.md), hear your footsteps and shield recharge through the controller speaker. |
+**Clankers.** [Bots](docs/live/bots/bots.md) that join the lobby as players. You can fill a game with them and still have all four controller ports free.
+
+**[Forge](docs/extensions/forge/forge-editing.md), [Firefight](docs/formats/firefight/firefight.md) and [Theater](docs/live/theater-state/theater.md).** Fly about as the monitor, move things around and save your own map variant. Fight waves of campaign AI on a multiplayer map. Watch the whole thing back through the game's renderer, from wherever you like.
+
+**[Game types](docs/formats/variants/community-gametypes.md).** Zombies, SWAT, Gun Game, Siege and quite a few more. Each one's a [script](docs/formats/rules/rules-engine.md), so you can write your own. There's an entire game type for [practising superbounces](docs/live/superbounce/superbounce-guide.md).
+
+**[Controls](docs/platform/input/input.md).** Keyboard and mouse, or a pad. You can remap the lot. If you've got a [DualSense](docs/platform/audio/playstation-audio.md), your footsteps and shields recharging come out of the speaker on the controller.
 
 <p align="center">
   <img src="docs/images/readme/zanzibar.jpg" alt="The beach at Zanzibar with a Warthog and a Ghost below the sea wall" width="49%">
@@ -34,7 +33,7 @@ Microsoft shut down Xbox Live for the original Xbox in 2010, so I wrote another.
 
 ## Run it
 
-Use an original Xbox Halo 2 XISO or full Redump image. Install Git LFS before cloning so Git checks out the media.
+You'll need your own copy of Halo 2 for the original Xbox. An XISO or a full Redump image will do. Install Git LFS before you clone the repo.
 
 ```sh
 git lfs install
@@ -44,7 +43,7 @@ cd h2r
 
 ### macOS on Apple silicon
 
-Install Rust with [rustup](https://rustup.rs/) and put Clang on your path. Replace `~/Downloads/halo2.iso` with the path to your image. Git ignores `disc/`.
+Get Rust via [rustup](https://rustup.rs/) (the repo pins the version) and Clang on your `PATH`. Stick the ISO in `disc/`. It's git-ignored.
 
 ```sh
 mkdir -p disc
@@ -52,9 +51,9 @@ cp ~/Downloads/halo2.iso disc/halo2.iso
 cargo h2 play disc/halo2.iso
 ```
 
-The first run builds the game. Later runs reuse that build. Move with WASD, look with the mouse, press Enter for A, Escape for Start and Cmd+F for fullscreen.
+The first run compiles the game from your disc. You only pay for that once per build. WASD to move, mouse to look, Enter for A, Escape for Start and Cmd+F for fullscreen.
 
-To install `h2` and the offline tools, run these once from the checkout.
+If you'd like `h2` on your `PATH`, install it and the offline tools from the checkout.
 
 ```sh
 cargo install --locked --path crates/apps/cli
@@ -102,7 +101,7 @@ For a Steam Machine in Developer Mode, use [the SteamOS setup](docs/apps/app/ste
 
 ## Halo 1 and Halo 3 in Halo 2
 
-Put the images you own beside `disc/halo2.iso`. The next `h2 play` imports them. [Studio’s Imports tab](docs/apps/studio/imports.md) shows which maps converted, what each conversion left out and how to retry one map.
+Got the other discs? Stick the images next to `disc/halo2.iso`. The next time you run `h2 play` it'll pick them up. [Imports in Studio](docs/apps/studio/imports.md) tells you what converted, what got left out and lets you retry a single map.
 
 | Image | What it adds |
 |---|---|
@@ -110,38 +109,50 @@ Put the images you own beside `disc/halo2.iso`. The next `h2 play` imports them.
 | `halo1.iso` | [Halo: Combat Evolved](docs/games/h1/README.md) for Xbox. All 13 multiplayer maps and ten campaign levels convert, including Blood Gulch and The Silent Cartographer. |
 | `halo3.iso` | [Halo 3 multiplayer maps](docs/games/h3/import.md) from the Xbox 360 disc, including Guardian and Construct. |
 
-Only Halo 2's executable is recompiled. The importers convert the other games' assets into **tags**, the records Halo uses for everything from a texture to a vehicle. Halo 2 runs the simulation. Each map keeps its own materials, textures and sky.
+I've only recompiled Halo 2. The importers take the maps, textures, models, sounds and so on from the other discs and turn them into Halo 2 **tags** (Halo's name for the bits of data that describe everything from a bitmap to a Warthog). Halo 2 runs the game. [Conversion and playthroughs are tracked separately](docs/features.md).
 
 ### Switch sandboxes
 
-The **map** sets where you play. The **sandbox** sets what you play with. Try the same map twice with a different set of rules and equipment.
+Say you want to play Blood Gulch. Which Warthog do you get? That depends on the sandbox.
 
 ```sh
 h2 play disc/halo2.iso --level bloodgulch --set game.sandbox=native
 h2 play disc/halo2.iso --level bloodgulch --set game.sandbox=halo2
 ```
 
-The first command loads Blood Gulch with Halo 1 equipment. The second loads the same canyon with Halo 2 equipment.
+The first one's Halo 1's. Quit and run the second command and you've got Halo 2's Warthog, on exactly the same map.
 
 - **Custom games** → **Game Setup** → **Sandbox**. Choose **Native** to follow the map, pick **Halo 1**, **Halo 2** or **Halo 3**, or select **Custom** to mix the HUD, weapons, vehicles, characters and gameplay [independently](docs/games/h1/asset-store.md#settings).
 - **Campaign** → **Skulls**. Choose the campaign sandbox and gameplay rules separately from multiplayer.
 - **During play**, open the debug menu and choose **Settings → Sandbox → Apply to this game** to [reload the level](docs/extensions/agent/agent-api-sandbox.md) with your choices.
 
+## Dynamic lighting and day-night cycles
+
+You can play at whatever resolution, aspect ratio and field of view you like. There are three ways of [lighting the level](docs/engine/native-render/post/graphics-options.md). **Retail** uses the lightmaps the game shipped with. **Evolved** adds per-pixel lighting, sharper shadows and live bounce from the sun. **Dynamic** lights the whole thing as you play, right down to the light bouncing off the walls.
+
+Set **Video → Graphics → Lighting** to **Dynamic** and try a game of Siege on Zanzibar with **Game Setup → Quick Options → Day-night cycle** set to **On**. The shadows move with the sun. The sky, fog and clouds change colour as it sets and eventually the moon takes over. By default you get a whole day in 24 minutes of game time.
+
+If you want it to be half five in the afternoon every time you load the map, open **Environment** in Studio, pick **Static**, set the time to **17:30** and hit **Save environment**. That's saved locally for that map. **Cycle** lets you pick the start time and how long a day takes.
+
+A game type can turn the clock on with `day_night = true` in its [settings block](docs/formats/variants/rules-variants.md#quick-options-in-the-lobby). **Map default** gives you the [map's own lighting](docs/engine/native-render/lighting/day-night.md#map-and-match-defaults) back.
+
 ## Studio
 
-[Studio](docs/README.md#studio) (`h2-editor`) is a native Halo 2 map and tag editor built with Rust and Dear ImGui. **World** shows the level through the game’s own camera and renderer.
+[Studio](docs/README.md#studio) is the editor. It's a native Rust app (`h2-editor`, built with Dear ImGui) and the level you're looking at in **World** is the actual game.
 
-Open Outskirts and select a Warthog. Follow its tags to the model, the shader and the bitmap. Turn on **World beside** to see a material change on the vehicle, then press **F5** to [play the map](docs/apps/studio/editor-play.md).
+Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Hit **F5** to [play it](docs/apps/studio/editor-play.md).
 
 ```sh
 cargo run --release -p studio -- --disc disc/halo2.iso
 ```
 
-| Work on | In Studio |
+![Studio’s Motion editor showing the Warthog from Outskirts, its suspension rig and the scenario’s tags](docs/images/readme/studio.png)
+
+| In Studio | What you can do |
 |---|---|
 | [Maps](docs/apps/studio/blockout.md) | Start with a top-down sketch or block out a level on a grid. [Shape and paint geometry](docs/apps/studio/bsp-editing.md), edit collision, place spawns and set up [AI encounters](docs/apps/studio/encounters.md). |
 | [Environment](docs/apps/studio/light-lens.md) | Move the sun, set the hour, adjust the ambient light and bounce in individual rooms, tune [clouds](docs/apps/studio/clouds-editor.md), [water](docs/apps/studio/water.md) and local lights. Compare against the original lighting and [bake a custom map](docs/apps/studio/light-bake-background.md) in the background. |
-| [Tags](docs/apps/studio/tag-editing.md) | Search with Cmd+K. Browse by type or path, follow **Related** to see what uses a tag and use **Similar** to find other tags like it. Copy field groups across tags. [Preview edits](docs/apps/studio/live-editors.md) on a stage or in the level. |
+| [Tags](docs/apps/studio/tag-editing.md) | Cmd+K finds a tag by type or path. **Related** shows what uses it. **Similar** finds others like it. Copy field groups across tags. [Preview edits](docs/apps/studio/live-editors.md) on a stage or in the level. |
 | [Art and animation](docs/apps/studio/guide/editor-guide-content.md) | Edit [models](docs/apps/studio/model-editor.md), search a skeleton, key poses on a timeline and check animation loops. Preview [textures](docs/apps/studio/texture-editor.md), shaders, effects, HUDs, fonts and menu screens. |
 | [Audio](docs/apps/studio/rich-editors.md#sounds-and-facial-animation) | Audition sounds, edit loops, time dialogue and lip sync, and turn text into [announcer lines](docs/apps/studio/announcer.md). |
 | [Game setup](docs/apps/studio/game-setup.md) | Arrange campaign missions, skulls, variants and playlists. Edit Halo Script and game type scripts, build a Forge palette, plan Firefight dropship arrivals or stage Siege objectives. |
@@ -152,17 +163,19 @@ cargo run --release -p studio -- --disc disc/halo2.iso
 
 ## Halo 2 in VR
 
-For **Meta Quest 3**, the Mac renders a view for each eye. The [Quest app](ship/platform/quest/README.md#building) displays them through OpenXR and sends head and hand poses back over USB. Install the app, connect the headset, authorise ADB and run the following on the Mac.
+The Mac runs Halo 2 and draws it twice, once per eye. The **Meta Quest 3** displays the two views with OpenXR and sends the position of your head and hands back down the USB cable.
+
+[Build and install the Quest app](ship/platform/quest/README.md#building), plug in the headset, authorise ADB and run this on the Mac.
 
 ```sh
 h2 vr disc/halo2.iso --level ascension
 ```
 
-If the game is already running on your Mac, open the headset app and press a Touch controller button. Confirm the **Switch to VR?** prompt to continue in the headset.
+Already in a game? Open the app on the Quest and press a button on either Touch controller. Halo 2 will ask if you want to switch to VR.
 
-Look and aim independently, point at [menus](docs/extensions/game/vr-menu-panel.md) and use [tracked hands](docs/extensions/game/vr-head-look.md#hand-interactions) to pick things up. In [Studio’s VR editor](docs/apps/studio/vr-editor.md), switch between the headset and body cameras, adjust grips, remap controls and replay recorded motion.
+Look and aim independently, point at [menus](docs/extensions/game/vr-menu-panel.md) and use [tracked hands](docs/extensions/game/vr-head-look.md#hand-interactions) to pick things up. In [Studio's VR editor](docs/apps/studio/vr-editor.md), switch between the headset and body cameras, adjust grips, remap controls and replay recorded motion.
 
-## How it works
+## How static recompilation works
 
 ```text
 Your Halo 2 disc
@@ -170,9 +183,9 @@ Your Halo 2 disc
   └── maps        → tag store + sandbox → level
 ```
 
-The [static recompiler](docs/recompiler/README.md) lifts about 18,700 functions. A [Rust runtime](docs/runtime/boot.md) supplies the Xbox kernel services, XAPI and audio. A function can be replaced at its original address, so the [Rust simulation](docs/engine/sim-rewrite.md) and the remaining recompiled game code run together.
+The handy bit about the [recompiler](docs/recompiler/README.md) is that I can swap out one function at a time. As far as the caller's concerned it's still calling the same address. At the other end it might get the code Clang compiled from the disc, or [a function written in Rust](docs/engine/sim-rewrite.md). That's how the game and the [runtime](docs/runtime/boot.md) fit together.
 
-The [native renderer](docs/engine/native-render/native-renderer.md) draws the scene with wgpu. The simulation ticks at 30 Hz. The [high frame rate work](docs/extensions/game/high-framerate.md) draws intermediate frames for 60 and 120 Hz displays.
+The game still ticks 30 times a second. To get [60 or 120 fps](docs/extensions/game/high-framerate.md) the renderer draws the frames in between. Coverage varies by effect.
 
 The [game API](docs/extensions/agent/agent-api.md) lets you run a headless session with `h2 serve`, wait for a level to load and capture a frame with `h2 agent`. Studio has its own [editor API](docs/apps/studio/agent-api/agent-api.md). The [screenshot script](scripts/readme-screenshots.sh) uses both.
 
