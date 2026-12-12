@@ -755,9 +755,10 @@ pub fn put_stores(held: HeldStores) {
     }
 }
 
-/// Drops every held store and makes each registered kind's again: a map
-/// starts and no object of the last one is left.
+/// Starts a map with fresh stores and no movement history for the object
+/// handles that the new map can reuse.
 pub fn reset_stores() {
+    crate::biped::step_host::clear_history();
     let mut g = slots();
     g.generation += 1;
     for s in &mut g.slots {
@@ -1063,9 +1064,11 @@ mod tests {
         // A map starts: the store is made again, and an entry's stores of
         // the last one are dropped when it gives them back.
         let held = take_stores();
+        crate::biped::step_host::mark_stepped(42, Some([0.0, 0.0, -10.0]));
         reset_stores();
         put_stores(held);
         assert_eq!(proxy.encode(), 0u32.to_le_bytes());
+        assert_eq!(crate::biped::step_host::take_stepped(42), None);
     }
 
     const REPORTED: u16 = 61;
