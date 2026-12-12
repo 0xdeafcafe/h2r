@@ -210,7 +210,7 @@ pub(crate) fn cmd(ws: &Workspace, root: Option<&Path>, dry_run: bool) -> Result<
         }
         let (mut sup, mut inc, mut busy) = (0u64, 0u64, 0usize);
         for p in superseded::profile_dirs(&d) {
-            let r = superseded::prune_profile(&p, &packages, &keep, dry_run);
+            let r = superseded::prune_profile(&p, &packages, &keep, dry_run, superseded::Retention::Normal);
             sup += r.freed;
             busy += r.busy.len();
         }

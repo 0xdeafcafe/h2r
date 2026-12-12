@@ -40,7 +40,7 @@ checking each root's target against the arena range is the next step.
 ## Running it
 
 ```sh
-H2_XBE=/path/to/default.xbe cargo test -p emit --release --test sim_tier_writes -- --ignored --nocapture
+H2_XBE=/path/to/default.xbe cargo test -p emit --release --test it sim_tier_writes:: -- --ignored --nocapture
 ```
 
 ## Output

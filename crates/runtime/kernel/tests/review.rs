@@ -1,6 +1,5 @@
 //! Regression probes from the independent kernel review.
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::{Machine, RunOutcome, status};
 
 fn attach(h: &Harness) -> Machine {

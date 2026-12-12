@@ -1,12 +1,11 @@
 //! Presence for readers who may not see a player's game or session: a
 //! friends-only or invite-only co-op game's id and activity show only to
 //! those allowed to see it; everyone else sees the player in "In a game".
-mod common;
+use crate::common::*;
 use axum::{
     body::Body,
     http::{Method, StatusCode},
 };
-use common::*;
 use live_proto::{
     lxm,
     session::{self, Campaign, NewSession, Slots},

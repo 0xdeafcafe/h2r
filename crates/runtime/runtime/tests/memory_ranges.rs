@@ -1,6 +1,5 @@
 //! Range protection, unmapping, physical reservations and HLE claims.
-mod common;
-use common::*;
+use crate::common::*;
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 use runtime::{
     Event, Runner, TransferAbi, abi,

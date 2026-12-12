@@ -4,8 +4,7 @@
 //! same way loads the snapshot and runs M; the two are compared slice by
 //! slice. One thread reads a read-only file through the VFS at its file
 //! position, so the open file object is part of what must load.
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::snapshot::{Rebuilders, SnapshotError};
 use kernel::{Machine, RunOutcome};
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};

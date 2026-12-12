@@ -32,7 +32,7 @@ a codec (WMA) one-shot's stream, or a one-shot a stream plays because its
 clip decoded late) lists `sounds`: each table sound it plays, with its
 `handle`, `tag` datum, `name` (the tag's path in the loaded map, null when
 the map does not name it), the `range` and `permutation` the table drew,
-`plays` (`buffer`, `stream`), `silent` and, for a loop's sound, its `loop`
+`plays` (`buffer`, `stream`), `output` (`main`, `both` or `side`: the speaker the sound plays on; [playstation-audio.md](../../platform/audio/playstation-audio.md#table-sounds-class-and-owner)), `silent` and, for a loop's sound, its `loop`
 handle and `track` index (both null for a one-shot). `silent` is null for
 a sound the feed plays at its level, else why its voice sits at -10000 mB:
 `"no level"` (the frame gave no channel gain: the sound system is off, or

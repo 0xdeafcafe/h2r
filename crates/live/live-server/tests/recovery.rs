@@ -2,14 +2,13 @@
 //! signed-in device shows the current code; a new device types gamertag
 //! and code and gets its key added.
 
-mod common;
+use crate::common::*;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_proto::recovery::{RecoverRequest, RecoveryInfo, TotpSecret, format_code};
 use live_proto::sign::{AccountRequest, Invite, KeyPair};
 use live_proto::{Xuid, lxm};

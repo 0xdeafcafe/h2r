@@ -3,13 +3,11 @@
 //! preempt word is set, and the loop resumed from there computes exactly
 //! what it computes uninterrupted.
 
-mod common;
-
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
+use crate::common::{self, function};
 use emit::host::{CpuAbi, Ctx, ENTRY, HARNESS_EXIT, JUMP, RESUME, RETURN, TransferAbi};
-use common::function;
 use iced_x86::code_asm::*;
 use ir::IrFunction;
 use ir::interp::FlatMemory;
@@ -128,7 +126,7 @@ fn a_loop_resumed_at_every_back_edge_computes_what_it_computes_uninterrupted() {
 }
 
 /// Cost of the poll in a hot loop: the same function built with and without
-/// its back-edge checks. `cargo test -p emit --release --test preempt --
+/// its back-edge checks. `cargo test -p emit --release --test it preempt:: --
 /// --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]

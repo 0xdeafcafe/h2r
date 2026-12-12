@@ -41,6 +41,68 @@ pub fn ears(m: &dyn GuestMemory) -> Result<[Option<Ear>; 4], MemFault> {
     Ok(ears)
 }
 
+/// `[0x4e8c20] + 0xc`: the four local users' player handles.
+const USERS: u32 = 0x004e_8c20;
+/// `[0x4e8c24] + 0x44`: the player rows, `0x21c` bytes, the unit at `+0x2c`.
+const PLAYERS: u32 = 0x004e_8c24;
+const PLAYER_ROW: u32 = 0x21c;
+/// Parents are followed at most this far.
+const CHAIN: usize = 64;
+
+/// The local players of this frame: every object that is a local player's
+/// unit or holds one in its parent chain (the held weapons), as datums, and
+/// how many local players there are. As `0x18d4f0` reads it, a user counts
+/// for the objects only while its camera follows its unit (first or third
+/// person); a user with a player counts for the player total regardless.
+pub fn locals(m: &dyn GuestMemory) -> Result<(Vec<u32>, u8), MemFault> {
+    let users = m.u32(USERS)?;
+    let rows = m.u32(m.u32(PLAYERS)?.wrapping_add(0x44))?;
+    let mut units = Vec::new();
+    let mut players = 0u8;
+    for user in 0..4u32 {
+        let handle = m.u32(users.wrapping_add(0xc + 4 * user))?;
+        if handle == u32::MAX {
+            continue;
+        }
+        players += 1;
+        if (1u32 << super::listeners::camera_mode(m, user)?) & 3 == 0 {
+            continue;
+        }
+        let unit = m.u32(rows.wrapping_add((handle & 0xffff).wrapping_mul(PLAYER_ROW)).wrapping_add(0x2c))?;
+        if unit != u32::MAX {
+            units.push(unit);
+        }
+    }
+    let mut objects = Vec::new();
+    if units.is_empty() {
+        return Ok((objects, players));
+    }
+    let array = m.u32(points::OBJECTS.base)?;
+    let (count, stride, headers) = (m.u32(array.wrapping_add(0x38))?, m.u32(array.wrapping_add(0x24))?, m.u32(array.wrapping_add(0x44))?);
+    let datum = |index: u32| -> Result<Option<u32>, MemFault> {
+        let header = headers.wrapping_add(stride.wrapping_mul(index));
+        let salt = m.u16(header)?;
+        Ok((salt != 0).then(|| (u32::from(salt) << 16) | index))
+    };
+    for index in 0..count.min(0x10000) {
+        let Some(mut at) = datum(index)? else { continue };
+        let object = at;
+        for _ in 0..CHAIN {
+            if units.contains(&at) {
+                objects.push(object);
+                break;
+            }
+            let data = m.u32(headers.wrapping_add(stride.wrapping_mul(at & 0xffff)).wrapping_add(8))?;
+            let parent = m.u32(data.wrapping_add(0x14))?;
+            if parent == u32::MAX {
+                break;
+            }
+            at = parent;
+        }
+    }
+    Ok((objects, players))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

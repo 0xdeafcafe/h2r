@@ -91,6 +91,8 @@ pub struct SoundTag {
     /// classes): bit 2 sets the source flag `0x80`, bit 5 turns the
     /// chooser's history off.
     pub class_flags: u8,
+    /// Tag `+2`: the sound class ([`crate::class`]).
+    pub class: u8,
     pub playback: Playback,
     /// Tag `+8`: the gestalt index of its first pitch range.
     pub first_range: i16,
@@ -329,6 +331,9 @@ pub struct Request {
     pub attach: Option<Attach>,
     /// The callback table and payload (flag bit 5), classified.
     pub owner: Owner,
+    /// Record `+0x50` (flag bit 3): the object the sound belongs to, when it
+    /// has one. Presentation only: the host decides the speaker from it.
+    pub object: Option<u32>,
     /// The loop and track that hold it (flags 3 and 4).
     pub track: Option<(Handle, u8)>,
     /// Record `+0x94` (flag bit 7): the gain draw's base.
@@ -367,6 +372,7 @@ impl Request {
             source: SourceParams::default(),
             attach: None,
             owner: Owner::None,
+            object: None,
             track: None,
             gain_base: None,
             selection: None,
@@ -402,6 +408,8 @@ pub enum Rejected {
 pub struct Instance {
     pub tag: TagIndex,
     pub owner: Owner,
+    /// The request's object ([`Request::object`]).
+    pub object: Option<u32>,
     /// Range and permutation relative to the tag (`+0x9C`, `+0x9D`). The
     /// chunk is the mixer host's and is always 0 here.
     pub selection: Selection,
@@ -460,6 +468,8 @@ impl Record for Instance {
         let (looping, track) = self.track.unwrap_or((Handle::NONE, 0));
         w.u32(looping.raw());
         w.u8(track);
+        w.u8(u8::from(self.object.is_some()));
+        w.u32(self.object.unwrap_or(u32::MAX));
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -500,9 +510,12 @@ impl Record for Instance {
         let has_track = flag(r)?;
         let looping = Handle::from_raw(r.u32()?);
         let track = r.u8()?;
+        let has_object = flag(r)?;
+        let object = r.u32()?;
         Ok(Self {
             tag,
             owner,
+            object: has_object.then_some(object),
             selection,
             gain,
             pitch,
@@ -669,6 +682,7 @@ impl Sounds {
         let placeholder = Instance {
             tag: request.tag,
             owner: request.owner,
+            object: request.object,
             selection: Selection { range: 0, permutation: 0, chunk: 0 },
             gain,
             pitch: 0.0,
@@ -692,6 +706,9 @@ impl Sounds {
                 self.pending.push(TableEvent::Started {
                     handle,
                     tag: instance.tag,
+                    object: instance.object,
+                    class: tag.class,
+                    announcer: instance.owner == Owner::Announcer,
                     selection: instance.selection,
                     gain: instance.gain,
                     pitch: instance.pitch,
@@ -779,6 +796,7 @@ impl Sounds {
         Ok(Instance {
             tag: request.tag,
             owner: request.owner,
+            object: request.object,
             selection,
             gain,
             pitch,

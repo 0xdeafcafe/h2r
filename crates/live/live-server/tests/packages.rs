@@ -1,10 +1,9 @@
 //! Packages on Live (docs/live/live-server/api/live-api.md, "Packages"): the parity
 //! suite's package cases on the native server. The Worker runs the same
 //! cases on its SQL store (`live-worker`, `worker_packages`).
-mod common;
+use crate::common::*;
 #[path = "support/packages.rs"]
 mod packages;
-use common::*;
 
 #[tokio::test]
 async fn native_packages() {

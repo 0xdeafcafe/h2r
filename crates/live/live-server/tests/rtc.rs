@@ -1,11 +1,10 @@
 //! WebRTC signalling routes: who may signal whom in a session, what each
 //! reader sees, and the caps (docs/live/live-server/api/live-api-social.md, "WebRTC signalling").
-mod common;
+use crate::common::*;
 
 use std::collections::BTreeMap;
 
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_proto::rtc::{INBOX_MAX, Inbox, Sent};
 use live_proto::session::{NewSession, Slots, Visibility};
 use live_proto::{lxm, mailbox};

@@ -3,11 +3,10 @@
 //! in the author's list, and a preview picture is a content blob the
 //! variant names. Run on the native server; the parity suite runs the same
 //! requests on the Worker's SQL store (`live-worker`, `worker_map_variants`).
-mod common;
+use crate::common::*;
 #[path = "support/map_variants.rs"]
 mod parity;
 use axum::{body::Body, http::Method, http::StatusCode};
-use common::*;
 use content_hash::Sha256;
 use live_proto::lxm;
 use live_server::store::{MemoryStore, Store};

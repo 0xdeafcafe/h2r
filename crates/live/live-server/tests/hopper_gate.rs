@@ -4,10 +4,9 @@
 //! `PUT /v1/maps/{map}/census`, and a new census lists the published
 //! entries it blocks. The routes are the ones the Worker serves too.
 
-mod common;
+use crate::common::*;
 
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_proto::hopper::variant::{GameType, VariantRecord};
 use live_proto::hopper::{Entry, HopperFile, set_slot_entry};
 use live_proto::{Author, lxm};

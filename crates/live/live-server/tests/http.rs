@@ -2,11 +2,10 @@
 //! in-memory store; the Postgres variants at the bottom run when
 //! `H2_LIVE_TEST_DB` is set.
 
-mod common;
+use crate::common::*;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
-use common::*;
 use live_proto::sign::{self, AccountRequest, EventBody, Invite, KeyPair, issue_token};
 use live_proto::{Author, lxm, streams, types};
 use live_server::Policy;

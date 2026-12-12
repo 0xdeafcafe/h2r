@@ -1,14 +1,13 @@
 //! Games, outlines, invites, presence pings, the managers and the web app
 //! fallback, through the router.
 
-mod common;
+use crate::common::*;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_proto::sign::{AccountRequest, KeyPair};
 use live_proto::{Author, lxm, streams, types};
 use live_server::store::MemoryStore;

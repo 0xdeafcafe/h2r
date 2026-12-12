@@ -1,10 +1,9 @@
 //! Teams through signed events, the router, mailbox projection and replay.
-mod common;
+use crate::common::*;
 use axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use common::*;
 use http_body_util::BodyExt;
 use live_proto::{
     Xuid,

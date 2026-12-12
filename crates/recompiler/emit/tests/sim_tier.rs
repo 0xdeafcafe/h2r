@@ -5,9 +5,9 @@
 //! every CPU field but MXCSR exactly as the interpreter does. A run it
 //! hands back (a rare event) is counted, and must be the minority.
 //!
-//! `cargo test -p emit --test sim_tier`
+//! `cargo test -p emit --test it sim_tier::`
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;

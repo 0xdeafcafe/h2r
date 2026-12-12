@@ -2,7 +2,7 @@
 //! emit, compiled C) on a synthetic XBE: it is a direct jump for discovery,
 //! the CFG and return propagation, here a tail call into another function.
 
-mod common;
+use crate::common;
 
 use emit::host::{CpuAbi, Ctx, ENTRY, HARNESS_EXIT, JUMP, RETURN, TransferAbi};
 use ir::interp::FlatMemory;

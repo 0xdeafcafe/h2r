@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{FeedKind, FeedVoice, FlatMix, Heard, PlaybackFx, Scene, TableHost};
+use sim_sound::feed::{FeedKind, FeedVoice, FlatMix, Heard, Pad, PlaybackFx, Scene, TableHost, pad_output};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
@@ -381,6 +381,20 @@ struct Voice {
     /// its filter was last drawn at: `None` until the voice plays.
     playback: Option<PlaybackFx>,
     fx_scale: Option<f32>,
+    /// What the speaker rule reads of its sound ([`PadFacts`]), and the
+    /// output the first frame chose for it (`None` until then, or with the
+    /// pad off).
+    pad: PadFacts,
+    output: Option<audio::VoiceOutput>,
+}
+
+/// A sound's class and owner, kept for the speaker rule
+/// ([`sim_sound::feed::pad_output`]), which needs the frame's local objects.
+#[derive(Clone, Copy, Debug, Default)]
+struct PadFacts {
+    class: u8,
+    object: Option<u32>,
+    announcer: bool,
 }
 
 /// One segment waiting to be streamed: its reader and the frames cut from
@@ -521,6 +535,12 @@ pub struct MixerHost<C: Clips> {
     /// The DSP effects voices send to, by their input mix bin
     /// ([`effect_bus`]).
     effects: BTreeMap<u32, audio::MixInId>,
+    /// The controller speaker: `None` is off; `Some(exclusive)` sends the
+    /// sounds the rule picks to the side output only (`true`) or to both.
+    pad: Option<bool>,
+    /// Asked once a frame: the in-game switch. While it says off, a sound
+    /// that has no output yet is left on the main mix.
+    pad_gate: Option<Box<dyn Fn() -> bool + Send>>,
 }
 
 fn lock(m: &Mutex<audio::Mixer>) -> MutexGuard<'_, audio::Mixer> {
@@ -538,7 +558,22 @@ impl<C: Clips> MixerHost<C> {
             next_track: 0,
             counters: FeedCounters::default(),
             effects: BTreeMap::new(),
+            pad: None,
+            pad_gate: None,
         }
+    }
+
+    /// Route the local player's own sounds to the controller speaker
+    /// ([`sim_sound::feed::pad_output`]): `Some(exclusive)` plays them on the
+    /// side output only (`true`) or on it and the main mix; `None` leaves
+    /// every sound on the main mix.
+    pub fn set_pad(&mut self, pad: Option<bool>) {
+        self.pad = pad;
+    }
+
+    /// The in-game on/off switch of the speaker, asked each frame.
+    pub fn set_pad_gate(&mut self, gate: impl Fn() -> bool + Send + 'static) {
+        self.pad_gate = Some(Box::new(gate));
     }
 
     /// Keep the track streams fed from a thread of their own, waking every
@@ -635,13 +670,14 @@ impl<C: Clips> MixerHost<C> {
         track: bool,
         follows: Option<u32>,
         tick: u32,
+        pad: PadFacts,
     ) {
         if self.live() >= MAX_VOICES {
             self.counters.culled += 1;
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None, silent: None, playback: None, fx_scale: None };
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None, silent: None, playback: None, fx_scale: None, pad, output: None };
         // A loop's track, and any codec (WMA) sound: Halo plays those on its
         // sound core's streams, decoded as they play, never from a buffer
         // (docs/platform/dsound/dsound.md, "How Halo feeds its streams").
@@ -784,7 +820,16 @@ impl<C: Clips> MixerHost<C> {
         let mut tracks = lock_tracks(&shared);
         let mut mixer = lock(&self.mixer);
         let axes = listener_axes(mixer.listener());
+        let pad = self.pad.filter(|_| self.pad_gate.as_ref().is_none_or(|on| on()));
         for (handle, v) in self.voices.iter_mut() {
+            if let (Some(exclusive), None) = (pad, v.output) {
+                let owned = v.pad.object.is_some_and(|o| scene.local_objects.contains(&o));
+                v.output = Some(match pad_output(v.pad.class, v.pad.announcer, owned, scene.local_players) {
+                    Pad::Main => audio::VoiceOutput::Main,
+                    Pad::Pad if exclusive => audio::VoiceOutput::Side,
+                    Pad::Pad => audio::VoiceOutput::Both,
+                });
+            }
             if let Some(s) = sources.get(handle) {
                 v.source = *s;
             }
@@ -844,6 +889,9 @@ impl<C: Clips> MixerHost<C> {
                     let (rate, channels) = (b.format().sample_rate(), b.format().channels());
                     b.set_frequency(frequency(rate, v.pitch));
                     b.set_volume(mb);
+                    if let Some(output) = v.output {
+                        b.set_output(output);
+                    }
                     let current = b.params().fx.clone();
                     let fx = playback_change(v, channels, current);
                     let bins = match effect_bins(v, channels) {
@@ -879,6 +927,9 @@ impl<C: Clips> MixerHost<C> {
                         }
                         s.set_frequency(frequency(rate, v.pitch));
                         s.set_volume(mb);
+                        if let Some(output) = v.output {
+                            s.set_output(output);
+                        }
                         s.set_source_3d(None);
                         s.set_mix_bins(bins);
                     }
@@ -992,10 +1043,10 @@ pub const SILENT_FADED: &str = "faded";
 impl<C: Clips> TableHost for MixerHost<C> {
     fn event(&mut self, event: &TableEvent) {
         match *event {
-            TableEvent::Started { handle, tag, selection, pitch, source, distance, submix_distance, track, follows, tick, .. } => {
+            TableEvent::Started { handle, tag, object, class, announcer, selection, pitch, source, distance, submix_distance, track, follows, tick, .. } => {
                 let key = clip_key(tag, selection.range, selection.permutation);
                 let info = (tag.0, track.map(|(l, i)| (l.raw(), i)));
-                self.start(handle.raw(), info, key, pitch, distance, submix_distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
+                self.start(handle.raw(), info, key, pitch, distance, submix_distance, source, track.is_some(), follows.map(|f| f.raw()), tick, PadFacts { class, object, announcer });
             }
             TableEvent::Stopped { handle, fade_ticks, tick } => {
                 if let Some(v) = self.voices.get_mut(&handle.raw()) {
@@ -1086,6 +1137,11 @@ impl<C: Clips> TableHost for MixerHost<C> {
                     permutation: v.selection.1,
                     looping: v.track,
                     silent: v.silent,
+                    output: match v.output {
+                        None | Some(audio::VoiceOutput::Main) => "main",
+                        Some(audio::VoiceOutput::Both) => "both",
+                        Some(audio::VoiceOutput::Side) => "side",
+                    },
                 }
             })
             .collect()

@@ -5,11 +5,11 @@
 //! what the whole handler charges. A loop whose blocks are in different
 //! parts still polls at its header.
 
-mod common;
 mod differential_harness;
 
 use std::sync::atomic::Ordering;
 
+use crate::common;
 use differential_harness::*;
 use emit::c::{OwnerShape, Split};
 use emit::host::{CpuAbi, Ctx, ENTRY, HARNESS_EXIT, JUMP, RESUME, RETURN, TransferAbi};

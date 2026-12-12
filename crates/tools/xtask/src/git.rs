@@ -1,6 +1,6 @@
 //! The git questions xtask asks. Paths are relative to the root.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,7 +16,7 @@ pub fn git(root: &Path, args: &[&str]) -> Result<String> {
     if !out.status.success() {
         bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(crate::proc::output_text(out.stdout))
 }
 
 /// Files that differ between the merge base of `base` and HEAD, and the
@@ -51,58 +51,56 @@ pub fn dirty_files(root: &Path) -> Result<Vec<String>> {
 
 /// The lines naming files outside a crate, for
 /// [`crate::workspace::Workspace::outside_inputs`].
-pub fn outside_grep(root: &Path) -> Result<String> {
+/// With a known test closure, look for readers only in those packages.
+pub fn outside_grep(root: &Path, dirs: &[&str]) -> Result<String> {
+    // Ordinary git pathspecs match '/' in '*', including nested sources.
+    let pathspecs = if dirs.is_empty() || dirs.contains(&"") {
+        vec!["*.rs".to_owned()]
+    } else {
+        dirs.iter().map(|dir| format!("{dir}/*.rs")).collect()
+    };
     let out = Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["grep", "-n", "-I", "-E", "-e", r"include(_str|_bytes)?!\(|#\[path|CARGO_MANIFEST_DIR", "--", "*.rs"])
+        .args(["grep", "-n", "-I", "-E", "-e", r"include(_str|_bytes)?!\(|#\[path|CARGO_MANIFEST_DIR", "--"])
+        .args(pathspecs)
         .output()
         .context("could not run git grep")?;
     // 1 is "no match".
     if !matches!(out.status.code(), Some(0 | 1)) {
         bail!("git grep failed: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(crate::proc::output_text(out.stdout))
 }
 
-/// The object id of `HEAD:<path>`, or None when HEAD has no such path.
-pub fn head_ids(root: &Path, paths: &[String]) -> Result<Vec<Option<String>>> {
-    // One process for all of them: rev-parse prints the name back for one
-    // it cannot resolve, so resolve each with --verify only when needed.
-    let mut out = Vec::with_capacity(paths.len());
-    let listed = git(root, &["ls-tree", "-d", "-r", "--full-tree", "HEAD"]).unwrap_or_default();
-    let mut dirs = std::collections::BTreeMap::new();
-    for line in listed.lines() {
-        if let Some((info, path)) = line.split_once('\t')
-            && let Some(id) = info.split_whitespace().nth(2)
-        {
-            dirs.insert(path.to_owned(), id.to_owned());
-        }
-    }
-    for p in paths {
-        if let Some(id) = dirs.get(p) {
-            out.push(Some(id.clone()));
-            continue;
-        }
-        let spec = format!("HEAD:{p}");
-        let got = Command::new("git").arg("-C").arg(root).args(["rev-parse", "--verify", "--quiet", &spec]).output()?;
-        let id = String::from_utf8_lossy(&got.stdout).trim().to_owned();
-        out.push((got.status.success() && !id.is_empty()).then_some(id));
-    }
-    Ok(out)
+/// One snapshot for the ledger, including the IDs of directories themselves.
+/// Keep children in Git order: the library hash depends on that order.
+#[derive(Default)]
+pub struct HeadTree<'a> {
+    ids: HashMap<&'a str, &'a str>,
+    children: HashMap<&'a str, Vec<(&'a str, &'a str)>>,
 }
 
-/// `git ls-tree HEAD -- <dir>/`: (object id, path) of each entry directly
-/// inside `dir`.
-pub fn ls_tree(root: &Path, dir: &str) -> Result<Vec<(String, String)>> {
-    let listed = git(root, &["ls-tree", "--full-tree", "HEAD", "--", &format!("{dir}/")])?;
-    Ok(listed
-        .lines()
-        .filter_map(|l| {
-            let (info, path) = l.split_once('\t')?;
-            Some((info.split_whitespace().nth(2)?.to_owned(), path.to_owned()))
-        })
-        .collect())
+impl<'a> HeadTree<'a> {
+    pub fn parse(listing: &'a str) -> Result<Self> {
+        let mut tree = Self::default();
+        for entry in listing.split_terminator('\0') {
+            let (info, path) = entry.split_once('\t').context("missing path in git ls-tree output")?;
+            let id = info.split_whitespace().nth(2).context("missing object ID in git ls-tree output")?;
+            tree.ids.insert(path, id);
+            let parent = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+            tree.children.entry(parent).or_default().push((id, path));
+        }
+        Ok(tree)
+    }
+
+    pub fn id(&self, path: &str) -> Option<&str> {
+        self.ids.get(path).copied()
+    }
+
+    pub fn children(&self, dir: &str) -> &[(&str, &str)] {
+        self.children.get(dir).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// The directory holding the disc files: `disc/` beside the main
@@ -111,4 +109,25 @@ pub fn disc_dir(root: &Path) -> Option<PathBuf> {
     let common = git(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).ok()?;
     let main = Path::new(common.trim()).parent()?.join("disc");
     [main, root.join("disc")].into_iter().find(|d| d.is_dir())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tree_preserves_direct_children_in_git_order_and_indexes_nested_paths() {
+        let listing = "040000 tree aa\tc\0\
+                       100644 blob bb\tc/a.rs\0\
+                       040000 tree cc\tc/a\0\
+                       100644 blob dd\tc/a/nested\tname\0\
+                       100644 blob ee\tc/z\0";
+        let tree = HeadTree::parse(listing).unwrap();
+        assert_eq!(tree.id("c"), Some("aa"));
+        assert_eq!(tree.id("c/a/nested\tname"), Some("dd"));
+        assert_eq!(tree.children("c"), &[("bb", "c/a.rs"), ("cc", "c/a"), ("ee", "c/z")]);
+        assert_eq!(tree.id("missing"), None);
+        assert!(tree.children("missing").is_empty());
+        assert!(HeadTree::parse("malformed\0").is_err());
+    }
 }

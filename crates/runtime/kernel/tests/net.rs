@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::{
     Config, ConsoleConfig,
     console::{XC_AUDIO, XC_AUDIO_FLAG_AC3, XC_AUDIO_SURROUND},

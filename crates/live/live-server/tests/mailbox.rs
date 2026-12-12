@@ -1,10 +1,9 @@
 //! Signed game invites, authority, races and replay through the memory router.
-mod common;
+use crate::common::*;
 use axum::{
     body::Body,
     http::{Method, StatusCode},
 };
-use common::*;
 use live_proto::{
     lxm, mailbox,
     session::{NewSession, Slots},

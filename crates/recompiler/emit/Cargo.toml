@@ -3,6 +3,8 @@ name = "emit"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+# tests/it.rs checks that every test file has a target.
+autotests = false
 
 [dependencies]
 timeline = { path = "../../runtime/timeline" }
@@ -47,6 +49,56 @@ runtime = { path = "../../runtime/runtime" }
 # The fast tier's module for tests/prune.rs (clif depends on emit; a
 # dev-dependency cycle is allowed for integration tests).
 clif = { path = "../clif" }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# CI runs these probes individually on the target OS.
+[[test]]
+name = "linux_host_import"
+path = "tests/linux_host_import.rs"
+
+[[test]]
+name = "windows"
+path = "tests/windows.rs"
+
+# xtask also runs these with flat RAM enabled. perf also re-launches
+# itself by exact test name.
+[[test]]
+name = "differential"
+path = "tests/differential.rs"
+
+[[test]]
+name = "fast_copy"
+path = "tests/fast_copy.rs"
+
+[[test]]
+name = "perf"
+path = "tests/perf.rs"
+
+[[test]]
+name = "second_executor"
+path = "tests/second_executor.rs"
+
+# nextest serializes these by binary ID (shared compiler outputs).
+[[test]]
+name = "direct"
+path = "tests/direct.rs"
+
+[[test]]
+name = "native_x87"
+path = "tests/native_x87.rs"
+
+# Timed separately by nextest.
+[[test]]
+name = "opt_bench"
+path = "tests/opt_bench.rs"
+
+# Changes process-wide compiler settings.
+[[test]]
+name = "pgo"
+path = "tests/pgo.rs"
 
 [lints]
 workspace = true

@@ -115,7 +115,7 @@ the interpreter.
 
 ```sh
 # No disc: the tier against the interpreter on synthetic code.
-cargo test -p emit --test sim_tier
+cargo test -p emit --test it sim_tier::
 cargo test -p emit --lib sim::
 
 # The five roots against the interpreter (correctness gate).
@@ -126,7 +126,7 @@ H2_XBE=/path/to/default.xbe cargo test -p engine --release --features differenti
   --test it sim_tier_differential:: -- --ignored --nocapture tier_bench
 
 # The write census (sim-tier-writes.md).
-H2_XBE=/path/to/default.xbe cargo test -p emit --release --test sim_tier_writes -- --ignored --nocapture
+H2_XBE=/path/to/default.xbe cargo test -p emit --release --test it sim_tier_writes:: -- --ignored --nocapture
 ```
 
 Numbers from a run go in a dated note under `docs/engine/notes/`, with
