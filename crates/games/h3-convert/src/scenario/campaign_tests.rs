@@ -306,6 +306,33 @@ fn disc_scenario(composed: bool) {
         })
         .collect();
     assert!(expected.is_subset(&refs));
+
+    // Link the checkpoint against what the H2 writer actually serialized.
+    // Use the name at the start of each row, never its optional node name.
+    let Some((_, Stored::Block(index))) = tree.nodes[0]
+        .fields
+        .iter()
+        .find(|(at, _)| *at == flocks::TRIGGER_VOLUMES)
+    else {
+        panic!("missing trigger volumes")
+    };
+    let volumes = &tree.nodes[*index as usize];
+    assert_eq!(volumes.size as usize, flocks::TRIGGER_VOLUME);
+    let mut names = vec![""; volumes.count as usize];
+    for (offset, field) in &volumes.fields {
+        if offset % volumes.size == 0 {
+            let Stored::String(name) = field else {
+                panic!("trigger name at {offset:#x}")
+            };
+            names[(offset / volumes.size) as usize] = name;
+        }
+    }
+    let scripts = source::scripts::sierra_117_scripts(&set.main, &mission).unwrap();
+    let linked = crate::campaign_scripts::lower(&scripts, &names);
+    assert_eq!(linked.resolve("trigger_volume", b"tv_cc_01"), Some(24));
+    assert_eq!(linked.resolve("trigger_volume", b"tv_cc_02"), Some(25));
+    linked.checkpoint_body().unwrap();
+
     level.bsps = &bsps[..1];
     assert!(convert(&set.main, &mission, &opening, &level).is_err());
     level.bsps = &bsps;
