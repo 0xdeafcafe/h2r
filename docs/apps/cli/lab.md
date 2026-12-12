@@ -277,7 +277,7 @@ omit image features and build variables. Older hosts reject the request.
 
 `h2 lab status` reports the configured Rust wrapper and its source,
 the target and object budgets and the disk floor. For a separate probe
-of the host user's Cargo installation, use `h2 lab kache status`.
+of the host user's installation, use `h2 lab kache status`.
 The probe reports the package version, daemon state, configured local
 size limit and whether an upgrade is supported. An unavailable daemon
 probe or implicit limit appears as `null`.
@@ -289,8 +289,11 @@ h2 lab kache update --host lab-mac
 ```
 
 The last two commands require an idle installed host and no player hold.
-The limit sets the host user's global kache budget in GiB and reads it
-back. The store can take time to shrink.
+Status and budget changes use a client in `~/.cargo/bin`, `~/.local/bin`
+or a standard Homebrew installation. The limit sets the host user's
+global kache budget in GiB and reads it back. The store can take time
+to shrink. A standalone client can report status and set a limit even
+when `update_supported` is false.
 
 An upgrade requires a
 verified Cargo receipt for both crates.io binaries. It runs a locked
