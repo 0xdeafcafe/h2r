@@ -747,7 +747,7 @@ impl GameWorldDraw<'_> {
         let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, meshes, &[]);
         // The sun frame's writes (the block the programs read: the
         // cascades, the sun's colour and strength, the no-bake sky gain; the
-        // cascades' depth rows, the sky term, the cloud shadow, the
+        // cascades' depth rows, the sky term, the
         // atmosphere) run ahead of the packets, as the game's world stage
         // puts them (`native_world_glue::WorldPass::record`). Without them
         // the block stays as made and Dynamic draws no sun.

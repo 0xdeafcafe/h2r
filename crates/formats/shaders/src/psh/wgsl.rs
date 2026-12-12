@@ -449,60 +449,7 @@ pub const LIGHTMAP_ARM_BINDINGS: [u32; 7] = [16, 17, 18, 19, 20, 21, 22];
 pub const LIGHTMAP_REMAP_BINDING: u32 = 27;
 
 /// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds
-/// after [`LIGHTMAP_ARM_BINDINGS`]: the cloud shadow map (`R16Float`, the
-/// cloud layer's optical depth towards the sun over the BSP, read with
-/// `textureLoad`) and its block ([`CLOUD_SHADOW_WGSL`]'s `XpsCloud`,
-/// `native_render::cloud_shadow::CloudBlock`). Under Dynamic the arm's sun
-/// takes the clouds' shadow from it; a block whose strength is 0 (no map
-/// drawn, or any other Lighting value) leaves the sun as it is.
-pub const CLOUD_SHADOW_BINDINGS: [u32; 2] = [23, 24];
-
-/// The cloud shadow map's lookup
-/// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and
-/// shafts": the cloud shadow map), at [`CLOUD_SHADOW_BINDINGS`]. A world
-/// point is carried along the sun to the map's plane (the cloud layer's
-/// base) and the map's optical depth read there, bilinear, as
-/// `exp(-strength * depth)`. Outside the map, or with strength 0, lit.
-/// `native_render::cloud_shadow::wgsl` moves the bindings for the live
-/// bounce's passes and the froxels.
-pub const CLOUD_SHADOW_WGSL: &str = r#"
-struct XpsCloud {
-    // xy: world x, y to the map's u, v scale; zw: the offset.
-    map: vec4f,
-    // xyz: towards the sun; w: the map's plane, world z.
-    sun: vec4f,
-    // x: the shadow's strength (0: none); y: the map's edge in texels.
-    info: vec4f,
-}
-@group(1) @binding(23) var xps_cloud_map: texture_2d<f32>;
-@group(1) @binding(24) var<uniform> xps_cloud: XpsCloud;
-
-fn xps_cloud_lit(p: vec3f) -> f32 {
-    let k = xps_cloud.info.x;
-    if k <= 0.0 {
-        return 1.0;
-    }
-    let s = xps_cloud.sun.xyz;
-    let q = p.xy + s.xy * ((xps_cloud.sun.w - p.z) / max(s.z, 0.05));
-    let uv = q * xps_cloud.map.xy + xps_cloud.map.zw;
-    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
-        return 1.0;
-    }
-    let e = max(xps_cloud.info.y, 1.0);
-    let f = uv * e - 0.5;
-    let i = vec2i(floor(f));
-    let w = fract(f);
-    let n = vec2i(i32(e) - 1);
-    let a = textureLoad(xps_cloud_map, clamp(i, vec2i(0), n), 0).r;
-    let b = textureLoad(xps_cloud_map, clamp(i + vec2i(1, 0), vec2i(0), n), 0).r;
-    let c = textureLoad(xps_cloud_map, clamp(i + vec2i(0, 1), vec2i(0), n), 0).r;
-    let d = textureLoad(xps_cloud_map, clamp(i + vec2i(1, 1), vec2i(0), n), 0).r;
-    return exp(-k * mix(mix(a, b, w.x), mix(c, d, w.x), w.y));
-}
-"#;
-
-/// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds
-/// after [`CLOUD_SHADOW_BINDINGS`]: the static world's sky visibility
+/// after [`LIGHTMAP_ARM_BINDINGS`]: the static world's sky visibility
 /// field (`R32Uint`, each cell the highest static surface's world z as
 /// `f32` bits, read with `textureLoad`) and its block
 /// ([`SKY_VISIBILITY_WGSL`]'s `XpsSky`, `native_render::sky_visibility`).
@@ -2119,7 +2066,6 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             }
             s.push_str(LIGHTMAP_WGSL);
             s.push_str(LIGHTMAP_ARM_WGSL);
-            s.push_str(CLOUD_SHADOW_WGSL);
             s.push_str(SKY_VISIBILITY_WGSL);
         }
     } else if options.sun_receive {
@@ -2493,7 +2439,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
                         };
                         let existing = format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let luv = xps_lm_packed(suv);\n        let page = {};\n        var lm_a: vec4f;\n        if xps_lm.s.y > 0.5 {{\n            lm_a = xps_bicubic(xps_lm_ambient, xps_samp{i}, luv);\n        }} else {{\n            lm_a = {};\n        }}\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = luv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, luv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_sv = xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos);\n        let lm_sg = select(1.0, xps_lm.a.z, xps_lm.a.z > 0.0);\n        let lm_am = select(lm_a, vec4f(lm_sv * select(lm_sg, 1.0, xps_lm.a.y > 0.0), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint() * xps_lm_live_strength(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade, xps_lm.s.x > 0.5);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        var lm_out = xps_lm_encode(select(e, xps_lm_expose(e), live));\n        if live && xps_lm.a.y > 0.0 {{\n            lm_out = mix(lm_out, xps_lm_expose(xps_lm_nobake(lm_sv * lm_sg, lm_s, lm_k, {n}, shade)), min(xps_lm.a.y, 1.0));\n        }}\n        t{i} = select(page, vec4f(lm_out, page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let luv = xps_lm_packed(suv);\n        let page = {};\n        var lm_a: vec4f;\n        if xps_lm.s.y > 0.5 {{\n            lm_a = xps_bicubic(xps_lm_ambient, xps_samp{i}, luv);\n        }} else {{\n            lm_a = {};\n        }}\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = luv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, luv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_sv = xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos);\n        let lm_sg = select(1.0, xps_lm.a.z, xps_lm.a.z > 0.0);\n        let lm_am = select(lm_a, vec4f(lm_sv * select(lm_sg, 1.0, xps_lm.a.y > 0.0), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint() * xps_lm_live_strength(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade, xps_lm.s.x > 0.5);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        var lm_out = xps_lm_encode(select(e, xps_lm_expose(e), live));\n        if live && xps_lm.a.y > 0.0 {{\n            lm_out = mix(lm_out, xps_lm_expose(xps_lm_nobake(lm_sv * lm_sg, lm_s, lm_k, {n}, shade)), min(xps_lm.a.y, 1.0));\n        }}\n        t{i} = select(page, vec4f(lm_out, page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),

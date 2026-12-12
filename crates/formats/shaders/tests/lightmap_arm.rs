@@ -23,7 +23,7 @@ use level_packs::lightmap_bundle::{
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
-    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_REMAP_BINDING, SKY_VISIBILITY_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
+    self, ArmDot, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_REMAP_BINDING, SKY_VISIBILITY_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
     PixelUniforms, Reg, SUN_BINDINGS, TextureDim,
 };
 
@@ -55,10 +55,11 @@ fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
             let ps = psh::translate(&def(), &o);
             assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
             common::check(&ps.module());
-            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]).chain(SUN_BINDINGS[1..].iter().copied()) {
+            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]).chain(SUN_BINDINGS[1..].iter().copied()) {
                 assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
             }
             assert!(!ps.body.contains("var xps_sun_d:") && !ps.body.contains("(xps_sun_d,"), "the arm reads no direct page");
+            assert!(!ps.body.contains("xps_cloud_"), "the world has no cloud shadow bindings");
             assert!(ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2"));
             assert!(ps.body.contains("xps_sun_lit_soft(xps_frag"), "the native compile's check finds the lookup");
             assert_eq!(ps.body.contains("xps_lm_normal(t0.xyz * 2.0 - 1.0)"), arm.bump.is_some());
@@ -462,9 +463,6 @@ fn draw_pass_view(
     );
     let sun_buf = buffer(&sun_block(live), wgpu::BufferUsages::UNIFORM);
     let arm_buf = buffer(&arm.to_bytes(), wgpu::BufferUsages::UNIFORM);
-    // No cloud shadow: a one-texel map and a block of strength 0.
-    let cloud_map = texture_sized(gpu, F::R16Float, 1, 1, &[0, 0]);
-    let cloud_buf = buffer(&[0u8; 48], wgpu::BufferUsages::UNIFORM);
     // No sky field: one cell and a block with none bound.
     let sky_tops = {
         let t = d.create_texture_with_data(
@@ -551,7 +549,6 @@ fn draw_pass_view(
     });
     let [_, block, map, cmp] = SUN_BINDINGS;
     let [la, lr, lg, lb, ls, lshade, lblock] = LIGHTMAP_ARM_BINDINGS;
-    let [cmap, cblock] = CLOUD_SHADOW_BINDINGS;
     let [smap, sblock] = SKY_VISIBILITY_BINDINGS;
     let g1 = d.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
@@ -571,8 +568,6 @@ fn draw_pass_view(
             view(ls, &sun),
             view(lshade, &shade),
             buf(lblock, &arm_buf),
-            view(cmap, &cloud_map),
-            buf(cblock, &cloud_buf),
             view(smap, &sky_tops),
             buf(sblock, &sky_buf),
             view(LIGHTMAP_REMAP_BINDING, &remap),
@@ -1268,7 +1263,10 @@ fn the_dynamic_variant_validates_in_both_entries() {
         common::check(&ps.module());
         assert!(ps.body.contains("xps_dl_stage("));
         assert!(ps.body.contains("xps_sun_lit(xps_frag"), "the one shadow call");
-        assert_eq!(ps.body.contains("dpdx(wpos)"), !explicit_lod);
+        // Both entries declare the bump helper. Only the fragment entry
+        // may call it or take derivatives to build the geometric normal.
+        assert_eq!(ps.body.contains("let dl_g = cross(dpdx(wpos), dpdy(wpos))"), !explicit_lod);
+        assert_eq!(ps.body.contains("let dl_b = xps_dl_bump("), !explicit_lod);
     }
 }
 
@@ -1279,7 +1277,7 @@ fn the_dynamic_variant_binds_no_lightmap_page() {
     // read; its sampler and the bump stage's texture are.
     assert!(!ps.body.contains("var xps_tex1:") && !ps.body.contains("xps_tex1,"), "{}", ps.body);
     assert!(ps.body.contains("var xps_tex0:") && ps.body.contains("var xps_samp1: sampler"));
-    for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]) {
+    for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]) {
         if psh::DYNAMIC_LIGHT_BINDINGS.contains(&binding) {
             assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
         } else {
