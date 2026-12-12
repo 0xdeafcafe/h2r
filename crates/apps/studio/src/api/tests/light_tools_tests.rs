@@ -57,7 +57,7 @@ fn a_dial_set_saves_applies_and_flips() {
     for bad in [
         json!({"action": "apply", "name": "nope"}),
         json!({"action": "slot", "slot": "c", "lighting": "retail"}),
-        json!({"action": "apply", "lighting": "vibey"}),
+        json!({"action": "apply", "lighting": "e3"}),
         json!({"action": "melt"}),
     ] {
         assert_eq!(code_of(api.call(&mut app, m::LIGHT_SETS, bad.clone())), code::INVALID_PARAMS, "{bad}");

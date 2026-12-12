@@ -307,18 +307,18 @@ fn video_walks_into_display_and_back() {
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::None, "two rows");
     assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(GRAPHICS));
     assert_eq!(StackPage::top(&s), Some(GRAPHICS));
-    // Lighting, the second row, offers three values: A opens the picker
-    // (Retail, Evolved, Dynamic), and only choosing one changes it.
+    // Lighting, the second row, offers two values: A opens the picker
+    // (Retail, Dynamic), and only choosing one changes it.
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
     let lighting = || m.line(m.row(video_screen::GRAPHICS_LIST, 1).unwrap());
     assert_eq!(lighting(), "Lighting: Retail");
-    for (choice, line) in [(1, "Lighting: Evolved"), (2, "Lighting: Dynamic"), (0, "Lighting: Retail")] {
+    for (choice, line) in [(1, "Lighting: Dynamic"), (0, "Lighting: Retail")] {
         assert_eq!(
             stack.step(&mut s, Input::A),
             ListEffect::Open(crate::ui_kit::picker::NAME)
         );
         let pick = crate::ui_kit::picker::current().unwrap();
-        assert_eq!(pick.values, ["Retail", "Evolved", "Dynamic"]);
+        assert_eq!(pick.values, ["Retail", "Dynamic"]);
         (pick.set)(choice);
         assert_eq!(lighting(), line);
     }

@@ -10,7 +10,7 @@ use crate::render_agent::private_graph::{DisplayEpoch, GraphRecording};
 use crate::render_agent::DrawInfo;
 use agent_proto_render::{CaptureLighting, CaptureOptions};
 use agent_proto_render::frame_graph::{
-    DisplayStats, FrameGraphStats, GpuTimes, GpuTimingStatus, StageGpuTime, VibeyPass, VibeyPassName, VibeyReport,
+    DisplayStats, FrameGraphStats, GpuTimes, GpuTimingStatus, StageGpuTime,
 };
 use gfx::timing::Timing;
 use frame_scene::SceneId;
@@ -21,7 +21,6 @@ use native_render::frame_graph::{DrawNote, FrameReport, Observe, Snapshot, WalkO
 fn mode(lighting: Lighting) -> CaptureLighting {
     match lighting {
         Lighting::Retail => CaptureLighting::Retail,
-        Lighting::Vibey => CaptureLighting::Vibey,
         Lighting::Dynamic => CaptureLighting::Dynamic,
         Lighting::RelightOn => CaptureLighting::RelightOn,
         Lighting::RelightOff => CaptureLighting::RelightOff,
@@ -47,41 +46,6 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
     }
 }
 
-/// The Vibey section of a report: what the render thread chose and the draws
-/// of the lights beyond the guest's, the object-shadow stage's sun tiles
-/// (`vibey.sun_tiles` its caster draws, `vibey.sun` its receiver draws),
-/// and under Shadows Ultra the cones it shadowed. The guest's own tiles
-/// and the marks have no stage of their own and report no draws.
-fn vibey_report(report: &FrameReport) -> Option<VibeyReport> {
-    let vibey = report.vibey?;
-    let pass = |name, draws| VibeyPass { name, draws, gpu_ns: None };
-    Some(VibeyReport {
-        passes: [
-            pass(VibeyPassName::Tiles, 0),
-            pass(VibeyPassName::SunTiles, vibey.sun_tile_draws),
-            pass(VibeyPassName::Sun, vibey.sun_receiver_draws),
-            pass(VibeyPassName::Marks, 0),
-            pass(VibeyPassName::Lights, vibey.light_draws),
-        ],
-        lights_lit: vibey.lights_lit,
-        lights_shadowed: 0,
-        lights_over_cap: vibey.lights_over_cap,
-        lights_beyond_guest: vibey.lights_beyond_guest,
-        sun_tiles: vibey.sun_tiles,
-        sun_tiles_offscreen: vibey.sun_tiles_offscreen,
-        sun_tiles_redrawn: vibey.sun_tiles_redrawn,
-        atlas_halved: vibey.atlas_halved,
-        tiles_refused: 0,
-        cones_shadowed: vibey.cones_shadowed,
-        cones_flagged_off: vibey.cones_flagged_off,
-        flashlight_shadowed: vibey.flashlight_shadowed,
-        shadows_over_cap: vibey.shadows_over_cap,
-        cones_refused: vibey.cones_refused,
-        cones_drawn: vibey.cones_drawn,
-        cones_kept: vibey.cones_kept,
-    })
-}
-
 fn stats(id: SceneId, present: u64, options: RenderOptions) -> FrameGraphStats {
     FrameGraphStats {
         map_epoch: id.map_epoch,
@@ -99,7 +63,6 @@ fn stats(id: SceneId, present: u64, options: RenderOptions) -> FrameGraphStats {
         render_passes: 0,
         backend_draws: 0,
         submits: 0,
-        vibey: None,
         gpu: None,
     }
 }
@@ -254,7 +217,7 @@ impl WalkObserver for Display {
         let Self { epoch, present, id, options, graph, gpu, .. } = *self;
         if let Some(mut graph) = graph {
             graph.set_gpu(gpu.clone());
-            graph.complete(scene_hash, report.render_passes, report.draws, report.submits, vibey_report(report));
+            graph.complete(scene_hash, report.render_passes, report.draws, report.submits);
         }
         epoch.presented(DisplayStats {
             map_epoch: id.map_epoch,
@@ -263,7 +226,6 @@ impl WalkObserver for Display {
             present,
             lighting: mode(options.lighting),
             options: names(&options),
-            vibey: vibey_report(report),
             render_passes: report.render_passes,
             backend_draws: report.draws,
             submits: report.submits,
@@ -280,7 +242,7 @@ mod tests {
     fn a_walk_publishes_the_displayed_counters_and_an_armed_walk_records() {
         let id = SceneId { map_epoch: 2, frame: 30, tick: 7 };
         let options = RenderOptions::default();
-        let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2, vibey: None };
+        let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2 };
         // Unarmed: counters only.
         let walk = observe(41)(id, options);
         assert!(!walk.recording());
@@ -291,52 +253,6 @@ mod tests {
         // The report names every row the frame was drawn with.
         assert_eq!(shown.options.named().len(), CaptureOptions::VALUES.len());
         assert_eq!(shown.options.shadows.as_deref(), Some("retail"));
-        assert_eq!(shown.vibey, None, "retail reports no Vibey section");
-    }
-
-    #[test]
-    fn an_vibey_walk_reports_its_choice_and_the_draws_of_its_lights() {
-        use native_render::frame_graph::VibeyCounts;
-        let vibey = VibeyCounts {
-            lights_lit: 16,
-            lights_over_cap: 4,
-            lights_beyond_guest: 3,
-            first_person_lights: 8,
-            light_draws: 5,
-            cones_shadowed: 3,
-            cones_flagged_off: 3,
-            flashlight_shadowed: 1,
-            shadows_over_cap: 2,
-            cones_refused: 0,
-            cones_drawn: 3,
-            cones_kept: 1,
-            sun_tiles: 4,
-            sun_tiles_offscreen: 1,
-            sun_tiles_redrawn: 2,
-            atlas_halved: 0,
-            sun_refused: 0,
-            sun_tile_draws: 2,
-            sun_receiver_draws: 6,
-        };
-        let report = FrameReport {
-            id: SceneId::default(),
-            options: RenderOptions { lighting: Lighting::Vibey, ..Default::default() },
-            stages: 1,
-            draws: 5,
-            render_passes: 1,
-            submits: 1,
-            vibey: Some(vibey),
-        };
-        let got = vibey_report(&report).unwrap();
-        assert_eq!((got.lights_lit, got.lights_over_cap, got.lights_beyond_guest), (16, 4, 3));
-        assert_eq!((got.cones_shadowed, got.cones_drawn, got.cones_kept), (3, 3, 1));
-        assert_eq!((got.cones_flagged_off, got.flashlight_shadowed, got.shadows_over_cap), (3, 1, 2));
-        assert_eq!((got.sun_tiles, got.sun_tiles_offscreen, got.sun_tiles_redrawn), (4, 1, 2));
-        let draws = |name| got.passes.iter().find(|p| p.name == name).unwrap().draws;
-        assert_eq!(draws(VibeyPassName::Lights), 5);
-        assert_eq!((draws(VibeyPassName::SunTiles), draws(VibeyPassName::Sun)), (2, 6));
-        assert_eq!(got.passes.iter().map(|p| p.draws).sum::<u32>(), 13, "the guest's tiles and the marks draw nothing here");
-        assert_eq!(vibey_report(&FrameReport { vibey: None, ..report }), None);
     }
 
     /// The names the proto checks capture options against are the

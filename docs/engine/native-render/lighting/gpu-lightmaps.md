@@ -2,7 +2,7 @@
 
 Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is built on the CPU and the GPU tracer: steps 2 (Receivers), 4 (Sun), 5 (Paths, on the GPU with the CPU as its oracle), 6 (Accumulate) and 7 (Finish) of "The bake" run end to end as `light_bake::bake_bsp`, and `h2 lighting lightmaps` writes a BSP's `.h2lm` bundle; step 3 runs as the transport (its rays on the GPU tracer when there is a device), and the solve, fit and fill on the CPU's cores ([live-gi.md](live-gi.md), slice G1). Slice 3 is partly built: the loader, the layer-3 arm under Retail, Vibey and Dynamic, the bump normal per pass, the object query and the Lightmaps row are built and tested on invented passes, walls and bundles; vertex streams and the `render.capture` pairs on three levels are not, and which disc passes take the bump has not been counted on a run. Slice 4 is built and tested on invented packages, light states and bundles: the `lightmap` item and its recipe, the state hash, the loader's order by it, `lighting.state`, `lighting.state`, and the game's record of what each BSP drew with the command that bakes it (the game never bakes). Slices 5 to 8 are not built, and no disc BSP has been baked or timed.
 Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths on the CPU, `gpu_paths.rs` and `gpu_paths.wgsl` the paths on the GPU ([gpu-paths.md](gpu-paths.md)), `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). `crates/formats/level-packs/src/lightmap_bundle.rs` (the `.h2lm` writer and reader, both bases), `crates/formats/level-packs/src/lightmap_bundle/irradiance.rs` and `shaders::psh::LIGHTMAP_WGSL` (the evaluator, `crates/formats/shaders/tests/lightmap.rs`). Layer 3: `crates/engine/level-light/src/relight.rs` (`load_bundle`, the loader), `crates/extensions/game-render/src/relight.rs` (its calls with the data root and the rebake's hold), `crates/extensions/game-render/src/native_world_glue.rs` (its order at BSP load), `shaders::psh::PixelOptions::lightmap_arm` in `crates/formats/shaders/src/psh/wgsl.rs` (the arm, `crates/formats/shaders/tests/lightmap_arm.rs`), `crates/engine/native-render/src/bundle_world.rs` (the layers on the GPU), `program::bundle_scope`, `program::ProgramSet::install_bundle` and `program::lighting_vector_registers` in `crates/engine/native-render/src/program.rs`, `shaders::psh::bump_dot` in `crates/formats/shaders/src/psh/arm.rs` (the bump per pass), `engine::sim_lightmap::bundle` in `crates/engine/engine/src/sim_lightmap/bundle.rs` and `level_light::relight::ObjectLight` (the object query), the Lightmaps row in `crates/engine/native-render/src/options.rs` and `crates/extensions/game-core/src/graphics_options.rs`. Slice 4: `crates/formats/level-packs/src/lightmap_recipe.rs` (the recipe, its resolve over the stack, the state hash), `crates/formats/tags/src/bake_lights.rs` (the light state), `crates/tools/workspace/src/lightmap.rs` (the item's check), `content/lighting` (the built-in item), `crates/extensions/game-render/src/lightmap_state.rs` (`lighting.state`, the bake command a stale or retail BSP logs), `crates/engine/level-light/src/lightmap_state.rs` (`expected_state`, the BSP's state hash). Planned: the compute passes in `crates/tools/light-bake` and `crates/apps/studio/src/api/lighting.rs`.
-Switch: the Lighting row, `graphics.lighting` (`H2_LIGHTING`: `retail` draws retail's lightmaps, `evolved` and `dynamic` ours), and the `lightmap.source` render param over it ([graphics-options.md](../post/graphics-options.md), "Lighting" and "Internal knobs").
+Switch: the Lighting row, `graphics.lighting` (`H2_LIGHTING`: `retail` draws retail's lightmaps, `dynamic` ours), and the `lightmap.source` render param over it ([graphics-options.md](../post/graphics-options.md), "Lighting" and "Internal knobs").
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
 for each structure BSP, drawn by every Lighting mode in place of the
@@ -251,8 +251,8 @@ evaluators. The layer-3 arm calls it with basis 0.
 | Arm | Lighting | Vectors | `ambient` fetch |
 |---|---|---|---|
 | `ARM_RETAIL` | Retail (the Lightmaps row's Rebaked) | linear: `ambient (1 + s dot(vec, n - z))` | one bilinear tap |
-| `ARM_EVOLVED` | Evolved | Hazel's non-linear L1 | four taps, a cubic B-spline (`xps_bicubic`) |
-| `ARM_DYNAMIC` | Dynamic | Hazel's non-linear L1 | as Evolved |
+| `ARM_EVOLVED` | the relight review values | Hazel's non-linear L1 | four taps, a cubic B-spline (`xps_bicubic`) |
+| `ARM_DYNAMIC` | Dynamic | Hazel's non-linear L1 | as the relight values |
 
 Each channel's linear form is `E(n) = r0 + g . n` with `g = ambient s vec`
 and the mean `r0 = ambient - g_z`: the bundle stores `E(z)` and the
@@ -265,7 +265,7 @@ It is never negative, its mean over the sphere is `r0` (the linear form's),
 at `r1 = 0` it is `r0`, and its slope at small `rho` is the linear form's.
 With `r0 <= 0` (a field the linear form takes negative everywhere) the arm
 draws the linear form clamped at zero. The four-tap `ambient` is off where
-the stereo draw runs (`stereo::active()`, read each frame: `ProgramSet::bundle_look_writes` rewrites the Evolved and Dynamic blocks when it changes; `BICUBIC_AMBIENT`);
+the stereo draw runs (`stereo::active()`, read each frame: `ProgramSet::bundle_look_writes` rewrites the Dynamic blocks when it changes; `BICUBIC_AMBIENT`);
 the other layers stay one bilinear tap.
 
 ## The bake
@@ -579,7 +579,7 @@ A converted level of another game bakes through a seam: `light_bake::level::Leve
 | Lighting | Draws on a map with its game's own bake |
 |---|---|
 | Retail | the game's own (Halo 3's converted bundle) |
-| Evolved, Dynamic | ours, else the game's own, logged once with the bake command |
+| Dynamic | ours, else the game's own, logged once with the bake command |
 
 Objects never ask which bundle lit the map. Every bundle answers one probe seam in one form, linear SH and a dominant light (`lightmap_bundle::WorldSh`, `Sample::world_sh`): a Halo 2 texel through its tangent frame, a Halo 3 texel as stored. On a Halo 3 level the Halo 1, 2 and 3 object passes read the picked bundle's probes (`h3_render::objects::Level::probes`, through `engine::render::level_light` for Halo 1 and 2 objects).
 
@@ -954,7 +954,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 | `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
 
 - **The row.** No row of its own: the Lighting row picks the set
-  (Retail: retail's; Evolved and Dynamic: Rebaked; the player setting
+  (Retail: retail's; Dynamic: Rebaked; the player setting
   starts Retail until ours match retail up close, and a host with no
   settings runs Retail). `RenderOptions::lightmaps` is the knob it sets;
   `render.param lightmap.source` forces either set live. `Apply::Live`:
@@ -1033,7 +1033,7 @@ Risks, largest first:
 | Default density | 1x; 2x; 4x | 2x |
 | Chart density | pages scaled whole; charts redrawn at a target texels a metre and repacked on their page; re-unwrapped charts | repacked on their page, the target filling the pages ("Repacked charts") |
 | What travels | the recipe, each machine bakes; bundles too | the recipe |
-| The player's choice | a Lightmaps row; the package's box alone | the Lighting row's Evolved and Dynamic; Retail by default until ours match retail up close |
+| The player's choice | a Lightmaps row; the package's box alone | the Lighting row's Dynamic; Retail by default until ours match retail up close |
 | A player's first bake | Standard in the load (about 2 s), Final from the queue; Final before play | `h2 lighting lightmaps` from a terminal or `lighting.rebake` beside the game: the game's process never bakes |
 | Per-vertex geometry | stays per vertex; new charts for it | stays, with new charts an open follow-up |
 | Final after an idle edit | off; on after 30 s | off |

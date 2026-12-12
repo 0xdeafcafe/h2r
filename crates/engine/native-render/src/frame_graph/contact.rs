@@ -533,7 +533,7 @@ mod tests {
         let mut renderer = crate::renderer::Renderer::new(ctx, SIZE);
         let retail = RenderOptions::default();
         let max = RenderOptions {
-            lighting: Lighting::Vibey,
+            lighting: Lighting::Dynamic,
             shadows: Shadows::Ultra,
             reflections: Reflections::Full,
             anti_aliasing: AntiAliasing::Edge,

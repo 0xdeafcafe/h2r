@@ -17,7 +17,6 @@ The three Lighting values draw a level's ambient three ways:
 | Lighting | Ambient | Built in |
 |---|---|---|
 | Retail | the game's own pages | retail |
-| Evolved | our bake, its first sun's bounce moved with the live sun: `max(0, baked + E_live - E_ref)` | [live-bounce.md](live-bounce.md) |
 | Dynamic | our bounce only: no baked ambient | this page |
 
 ## What Dynamic draws
@@ -120,7 +119,7 @@ Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
 measures it.
 
 ```text
-Evolved    ambient' = max(0, baked + E_live - E_ref)            first sun's bounce only
+Drawn      ambient' = max(0, baked + E_live - E_ref)            first sun's bounce only
 Dynamic    ambient' = max(floor, key * auto * (E_sky + E_bounce + E_lamps + fill * F))
            light(n) = shoulder(X * (ambient' * (1 + s * dot(vec, n - z)) + k' * max(0, dot(sun, n)) * S * cloud))
 ```
@@ -166,7 +165,7 @@ dials are unmeasured.
 | No bounce | interiors are the sky through their openings, the sun through them and the local lights, as "Its limits" above |
 | Bump azimuth | the arm has no baked tangent frame here either: a flat normal's facing is exact, a bumped texel's azimuth is not (as the bundle's Dynamic arm) |
 | Transfer | the no-bake light is linear; a bundle whose fit found Gamma22 encodes its own share, so the fade mixes two encodings for its second |
-| Fade | per world, at its first Dynamic frame; a bundle that arrives under Retail or Evolved and is switched to Dynamic later cuts |
+| Fade | per world, at its first Dynamic frame; a bundle that arrives under Retail and is switched to Dynamic later cuts |
 | Studio | Studio's own World picture (`scenario_edit::native_view`) draws layer 3 through `FogSet` with the retail page and no arm, so it draws none of this; only the game's renderer does. Studio's sun drag writes the Environment draft, not the sky tag, so the background bake (keyed on `bake_dirty::Inputs`) never starts for a drag |
 
 Unverified on screen; no frame of it is measured.
@@ -357,7 +356,7 @@ page units ([gpu-lightmaps.md](gpu-lightmaps.md), "Units").
 | Sun | the arm: `k' * n.l * S * cloud`, `n` the texel's smooth shading normal and `S` the cascades' soft lookup per pixel ([live-sun-facing.md](live-sun-facing.md)) | the solve's sun map, times the cloud map at the surfel | direction, `sun.scale`, `k'` |
 | Sky | `E_sky` in the page | `D_sky` | the sky SH, cloud cover |
 | Placed lights, "lightmaps only" ones too (lightmap mode 2: Coagulation's `mp_sphere_blue`, [note](../notes/2026-12-07-coagulation-interiors-dark.md)) | **lamp taps** in the page: per texel up to 8 of (light, share), the share the bake's exact direct term at unit strength with its traced visibility (`light_bake::placed`) | the traced footprint ([live-gi.md](live-gi.md), "Light sources") | colour, intensity, on or off, the definition's function (flicker) |
-| The same lights' highlights | Vibey's chosen lights for the 16 nearest the eye, diffuse off so nothing counts twice ([vibey-lighting-lights.md](vibey-lighting-lights.md)) | | |
+| The same lights' highlights | the guest's lights, drawn as retail draws them, diffuse off so nothing counts twice | | |
 | Glowing materials (`shad +0x0c`) | the gather: an emitting surfel is a sender | `M_glow`, the fitted scale times the live function value | the material's animation |
 | Glowing and lit objects, attached lights (muzzle, plasma, headlights) | retail's and Vibey's per-light passes | the four strongest through a 128-texel depth cube, the rest by cluster reach (live-gi.md, G5) | the live light array |
 | The fill | `fill * F` in the page | `M_fill` | `gi.fill`, see below |
@@ -446,7 +445,7 @@ apply     one full-size pass at the view's last opaque op: scene * T + L, a tril
 
 | Part | Built |
 |---|---|
-| The stage | `frame_graph/volumes.rs`: one stage a game view, at its last `Opaque`, `AfterOpaque` or `AfterLights` op (the particles' anchor), before particles and transparents. It runs under Evolved and Dynamic with `vol.on` 1 (`volumes::runs`); Retail never builds it ([clouds-sun-fog.md](clouds-sun-fog.md), "One fog"). Passes: tiles and froxels (a column a thread, 8 x 8 columns a group, one compute pass), apply (a full-screen triangle, src One, dst SrcAlpha, the scene's alpha kept). No CPU work runs per froxel; the blocks, buffers and groups are kept across frames |
+| The stage | `frame_graph/volumes.rs`: one stage a game view, at its last `Opaque`, `AfterOpaque` or `AfterLights` op (the particles' anchor), before particles and transparents. It runs under Dynamic with `vol.on` 1 (`volumes::runs`); Retail never builds it ([clouds-sun-fog.md](clouds-sun-fog.md), "One fog"). Passes: tiles and froxels (a column a thread, 8 x 8 columns a group, one compute pass), apply (a full-screen triangle, src One, dst SrcAlpha, the scene's alpha kept). No CPU work runs per froxel; the blocks, buffers and groups are kept across frames |
 | Memory | 16 bytes a froxel: two `Rgba8Unorm` visibility volumes and one `Rgba16Float` integrated volume (R16Float and Rg16Float are not WebGPU storage formats). A 16:9 view's grid (160 x 90 x 64) is 14.7 MB, a two-eye cover's (160 x 150 x 64) 24.6 MB; a grid's tiles 100 KB; the blue noise 64 KB a device; the roof map 4 MB a BSP |
 | Cost (**Estimate**, unmeasured) | a 1080p flat view: tiles about 0.05 ms, froxels 0.3 to 0.8 ms (a fifth to a half of it skipped indoors by the early out; up to about 1.5 ms on a cut, every froxel taking four samples), apply 0.15 to 0.25 ms. A two-eye grid: froxels 0.5 to 1.3 ms once, apply 0.3 to 0.5 ms an eye. `render.frame`'s "volumes grid" and "volumes apply" measure them |
 | Sun shafts | the sun from the view's own `SunBlock` and cascades (`sun_world::registered`); past the cascades, the live solve's 2048 x 2048 whole-BSP sun map (`volumes::FarMap`, noted by `LiveBounce::plan`), so a beam through a doorway or a cloud gap keeps its shape in true depth with the sun off screen |
@@ -568,7 +567,7 @@ into the item.
 | | `gi.sky` (1.5) | the sky term's strength, on texels and surfels | yes |
 | | `gi.bounces` (3, at most 8), `gi.bounce.gain` (1) | bounce passes a burst; the bounce colour's scale, held under 0.95 | yes |
 | | `gi.lamps` (3), `gi.glow` (2.5) | placed lights' and glowing materials' strength | yes |
-| | `gi.water` (1) | the sun's glint and the sky's mirror image that water sends to its surroundings, under Evolved too ([live-bounce.md](live-bounce.md), "Water") | yes |
+| | `gi.water` (1) | the sun's glint and the sky's mirror image that water sends to its surroundings, also in the `Drawn` mode ([live-bounce.md](live-bounce.md), "Water") | yes |
 | | `gi.fill` (1), `gi.floor` (0.03) | the fill emitter's share; the floor, `gi.floor * tint` | yes |
 | | `gi.view` (0) | one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure (`key * auto`) as grey | yes |
 | Exposure | `gi.exposure` (1), `gi.exposure.auto` (1), `gi.shoulder` (0.8; 0 none) | "Staying bright" | yes |
@@ -603,7 +602,7 @@ the cloud map's last redraw are not in it.
 ## Slices
 
 Three slices, one lane each, in order. Every slice ends with a lab sheet of
-close-ups in three columns: Retail, Evolved, Dynamic with
+close-ups in three columns: Retail, Dynamic with
 the slice, at the authored sun and turned 90 degrees, with `profile.gpu` at
 4K. The sheets' pinned cameras: Coagulation under base A's ramp, the cliff
 foot in shade, base A's corridor and lower floor, the field; 05a's landing
@@ -619,7 +618,7 @@ Slice 1 needs no clouds and no new pass; it is the "too dark" fix. Slice
 3 owns the froxel grid; slice 2 adds its aerial haze and cloud shadows
 through the two seams in "Haze and shafts", fed from its own. Slice 2's cloud shadow map
 and slice 3's shafts are the god-rays lane. Glowing and lit objects as
-dynamic lights are [vibey-lighting-lights.md](vibey-lighting-lights.md)'s;
+dynamic lights are [native-lights.md](native-lights.md)'s;
 of those, the attached ones (at most four) light the solve too.
 
 ## Rules and limits
@@ -664,10 +663,9 @@ of version 2's `.h2lb` and pages:
   Dynamic: its world is the Halo 3 family's (`h3_render::bundles`), which
   has no sky term yet.
 - Moving geometry neither blocks nor reflects the bounce, as in live-gi.md.
-- Under Retail nothing here runs. Under Evolved the solve runs in the
-  `Drawn` mode, sun only ([live-bounce.md](live-bounce.md)); the sky,
-  emitters, key, auto and exposure are Dynamic's alone.
-- Slice 1's and 2's limits: one mip of live ambient (Evolved's too); glow
+- Under Retail nothing here runs. The `Drawn` mode, sun only
+  ([live-bounce.md](live-bounce.md)), is reached by no Lighting value.
+- Slice 1's and 2's limits: one mip of live ambient; glow
   at its fitted strength (no animation); the lamps' live colour and state
   only through `set_lamps_live`, which nothing calls yet; auto exposure
   over the whole BSP, not eased; no portal low-pass on the key; exposure on

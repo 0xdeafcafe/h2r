@@ -81,7 +81,7 @@ A stage can join a multiview pass when everything it reads per eye comes from `E
 
 On a `MULTIVIEW` device, `walk_eyes` asks `stereo_run::run` for the runs: each run is a stage of the first game view on the scene targets whose `Stage::stereo` says yes and the stages after it that do too (a bind of the scene targets continues it; a stage this walk does not draw, for another lighting or cone setting, is passed over).
 
-A frame has several runs where stages that stay per eye sit between the stages that join. A run after the first needs `MIN_LATER_RUN` stages, since each run copies both eyes' colour and depth in and out. A cone's bookkeeping (`FrameOp::Cone`) and the cone shadows' ops in a frame that does not shadow cones (`FrameOp::OnCones`, which the walk skips) touch no target, so a run carries on across them; with the decals and layers of the opaque block, the light passes and the after-lights stages joining, the opaque block and the lights are one run and the copies are made once.
+A frame has several runs where stages that stay per eye sit between the stages that join. A run after the first needs `MIN_LATER_RUN` stages, since each run copies both eyes' colour and depth in and out. With the decals and layers of the opaque block, the light passes and the after-lights stages joining, the opaque block and the lights are one run and the copies are made once.
 
 No run means the per-eye walk, the fallback on every device without the feature. The capability picks it; there is no switch.
 

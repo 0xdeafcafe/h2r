@@ -610,7 +610,7 @@ pub struct LightmapArmBlock {
     /// `x`: 1 where the arm evaluates the vectors with Hazel's non-linear
     /// L1 ([`LIGHTMAP_WGSL`]'s `xps_lightmap_halo2_soft`; Evolved and
     /// Dynamic), 0 where it is linear (Retail); `y`: 1 where `ambient` is
-    /// read with [`BICUBIC_WGSL`]'s four taps (Evolved and Dynamic, not VR),
+    /// read with [`BICUBIC_WGSL`]'s four taps (Dynamic, not VR),
     /// 0 where it is one bilinear tap.
     pub s: [f32; 4],
 }
@@ -636,7 +636,7 @@ impl LightmapArmBlock {
 
     /// This block with Hazel's non-linear L1 for the vectors when `soft`
     /// and the smooth four-tap `ambient` when `bicubic`
-    /// (`ProgramSet::install_bundle` sets them for Evolved and Dynamic).
+    /// (`ProgramSet::install_bundle` sets them for Dynamic).
     pub fn with_look(mut self, soft: bool, bicubic: bool) -> Self {
         self.s = [if soft { 1.0 } else { 0.0 }, if bicubic { 1.0 } else { 0.0 }, 0.0, 0.0];
         self

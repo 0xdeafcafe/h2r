@@ -30,8 +30,7 @@ static LOOKS: Mutex<Option<HashMap<u16, Shine>>> = Mutex::new(None);
 /// Whether the Lighting the last walk drew applies looks ([`note_lighting`]).
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// Whether frames drawn under `lighting` draw material looks: Evolved
-/// (`Lighting::Vibey`) and Dynamic, as the glow lights
+/// Whether frames drawn under `lighting` draw material looks: Dynamic, as the glow lights
 /// ([`crate::glow_lights::emits`]). Retail, and the relight review values,
 /// stay retail.
 pub fn applies(lighting: Lighting) -> bool {
@@ -106,8 +105,7 @@ mod tests {
     const GAINS: Shine = Shine { specular: 1500, gloss: 1000, reflection: 1300 };
 
     #[test]
-    fn evolved_and_dynamic_apply_looks_and_retail_does_not() {
-        assert!(applies(Lighting::Vibey));
+    fn dynamic_applies_looks_and_retail_does_not() {
         assert!(applies(Lighting::Dynamic));
         assert!(!applies(Lighting::Retail));
         note_lighting(Lighting::Dynamic);

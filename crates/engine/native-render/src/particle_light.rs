@@ -526,7 +526,6 @@ mod tests {
         assert_eq!(share_for(Lighting::Dynamic, 3.0), 1.0);
         assert_eq!(share_for(Lighting::Dynamic, f32::NAN), 0.0);
         assert_eq!(share_for(Lighting::Retail, 0.6), 0.0);
-        assert_eq!(share_for(Lighting::Vibey, 0.6), 0.0);
     }
 
     #[test]

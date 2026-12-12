@@ -118,7 +118,7 @@ tag = 'sky\world'
 maps = ["01a_tutorial", "01b_spacestation", "04a_gasgiant", "04b_floodlab", "07a_highcharity", "07b_forerunnership", "a10", "c20", "d20", "d40"]
 
 # Per-material looks (docs/engine/native-render/material-look.md): how much
-# shinier named shaders draw under Lighting Evolved and Dynamic; Retail
+# shinier named shaders draw under Lighting Dynamic; Retail
 # draws them as authored.
 # Coagulation's teleporters, Forerunner metal: a little more specular and
 # reflection. The glob is on the shader tag path; confirm the names with
