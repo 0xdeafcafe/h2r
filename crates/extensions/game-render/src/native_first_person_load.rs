@@ -275,7 +275,7 @@ pub fn spawn_worker(
                         objects.remove_model(definition);
                     }
                     if !cpu.h3.is_empty() {
-                        let objects = h3.get_or_insert_with(|| h3_render::objects::H3Objects::new(&device, &queue));
+                        let objects = h3.get_or_insert_with(|| h3_render::objects::H3Objects::new(&device, &queue, crate::native_map::data_root()));
                         for why in objects.add_model(&queue, definition, cpu.h3) {
                             logging::warn!(target: "native_first_person", "{name}: mode {definition:#010x}: halo 3 part not drawn: {why}");
                         }

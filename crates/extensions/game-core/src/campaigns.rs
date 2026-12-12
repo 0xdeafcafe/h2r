@@ -78,25 +78,28 @@ struct StoreScenario {
     open: String,
 }
 
-/// The Halo 1 store's campaign levels, by the basename of their own
-/// scenario (the name a manifest lists them by: `a30`).
-fn store_campaign(data_root: &Path) -> BTreeMap<String, StoreScenario> {
-    crate::sandbox::game_levels(data_root, level_store::key::Game::Halo1)
-        .into_iter()
-        .filter(|l| l.kind == crate::level_boot::Kind::Campaign)
-        .map(|l| {
-            let own = l.scenario.rsplit('\\').next().unwrap_or(&l.stem).to_owned();
-            (own, StoreScenario { open: l.open_scenario(), own: l.scenario })
-        })
-        .collect()
+/// A manifest can mix sources. A level's explicit game wins over the
+/// campaign key. Other keys default to the disc.
+fn level_store(key: &str, level: &cl::LevelInfo) -> Option<&'static str> {
+    level_store::key::Game::from_dir(level.game.as_deref().unwrap_or(key)).map(|g| g.dir())
 }
 
-/// [`cl::build`] over the manifests [`installed`] returns, with each Halo 1
-/// level's start record holding the scenario the game opens its map by
-/// (`levels\a30\halo1_a30`: a store level's map name has its game in it,
-/// `crate::sandbox::StoreLevel::map`). A manifest names a level by its
-/// scenario's basename and keeps the store's scenario path, so its cards,
-/// pictures and progress keep that name.
+type StoreCampaigns = BTreeMap<&'static str, BTreeMap<String, StoreScenario>>;
+
+fn store_campaigns(data_root: &Path) -> StoreCampaigns {
+    let mut campaigns = StoreCampaigns::new();
+    for l in crate::sandbox::store_levels(data_root) {
+        if l.kind == crate::level_boot::Kind::Campaign {
+            let name = l.scenario.rsplit('\\').next().unwrap_or(&l.stem).to_owned();
+            let scenario = StoreScenario { open: l.open_scenario(), own: l.scenario };
+            campaigns.entry(l.folder).or_default().insert(name, scenario);
+        }
+    }
+    campaigns
+}
+
+/// Keep the manifest's map names for pictures and progress. Only start
+/// records use the qualified filenames the VFS opens.
 pub fn build_installed(
     data_root: &Path,
     manifests: &[CampaignManifest],
@@ -104,14 +107,18 @@ pub fn build_installed(
     retail_maps: &[u32],
 ) -> Result<Vec<Built>, content::campaign_list::CampaignError> {
     let mut built = cl::build(manifests, retail_campaigns, retail_maps)?;
-    let stored = store_campaign(data_root);
-    for l in built
-        .iter_mut()
-        .filter(|b| b.key == HALO1_KEY)
-        .flat_map(|b| b.levels.iter_mut())
-    {
-        if let Some(s) = stored.get(&l.map) {
-            l.scenario = s.open.clone();
+    let stored = store_campaigns(data_root);
+    for campaign in &mut built {
+        let manifest = manifests.iter().find(|m| m.campaign.key == campaign.key)
+            .expect("each built campaign comes from one manifest");
+        for (l, source) in campaign.levels.iter_mut().zip(&manifest.levels) {
+            let Some(folder) = level_store(&campaign.key, source) else { continue };
+            let entry = stored.get(folder).and_then(|levels| levels.get(&l.map))
+                .ok_or_else(|| cl::CampaignError(format!("{folder}/{}: campaign level unavailable", l.map)))?;
+            if entry.open.len() >= cl::PATH_LEN || !entry.open.is_ascii() || entry.open.contains('\0') {
+                return Err(cl::CampaignError(format!("{folder}/{}: campaign start path does not fit", l.map)));
+            }
+            l.scenario = entry.open.clone();
         }
     }
     Ok(built)
@@ -119,8 +126,7 @@ pub fn build_installed(
 
 /// The campaigns installed under `<data>/campaigns`: every
 /// `<key>/campaign.toml` that parses, with levels available in the store
-/// for Halo 1 (each starting at the store's scenario path, which the VFS's
-/// level backend builds on open) or on the disc for other campaigns. A campaign
+/// for the named game or on the disc for native levels. A campaign
 /// left with no level is not installed. Lines say what was skipped.
 pub fn installed(
     data_root: &Path,
@@ -135,20 +141,26 @@ pub fn installed(
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_dir())
         .collect();
-    let halo1 = store_campaign(data_root);
-    // The loose-tag importer writes level entries, not a campaign folder.
-    // A user-authored manifest still takes precedence over the built-in order.
-    let default_dir = root.join(HALO1_KEY);
-    if !halo1.is_empty() && !dirs.contains(&default_dir) {
-        dirs.push(default_dir.clone());
+    let stored = store_campaigns(data_root);
+    for key in [HALO1_KEY, "halo3"] {
+        let dir = root.join(key);
+        if stored.contains_key(key) && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
     }
     dirs.sort();
     for dir in dirs {
         let file = dir.join(cl::MANIFEST_FILE);
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir == default_dir
-                && !halo1.is_empty() => cl::HALO1.to_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let Some(key) = dir.file_name().and_then(|v| v.to_str()) else { continue };
+                match key {
+                    HALO1_KEY if stored.contains_key(key) => cl::HALO1.to_owned(),
+                    "halo3" if stored.contains_key(key) => cl::HALO3.to_owned(),
+                    _ => continue,
+                }
+            }
             Err(_) => continue,
         };
         let mut m = match CampaignManifest::parse(&text) {
@@ -172,12 +184,11 @@ pub fn installed(
             m.fill_from(&b);
         }
         let before = m.levels.len();
-        let is_halo1 = m.campaign.key == HALO1_KEY;
         m.levels.retain_mut(|l| {
-            if !is_halo1 {
+            let Some(folder) = level_store(&m.campaign.key, l) else {
                 return disc_has(&l.map);
-            }
-            let Some(scenario) = halo1.get(&l.map) else {
+            };
+            let Some(scenario) = stored.get(folder).and_then(|levels| levels.get(&l.map)) else {
                 return false;
             };
             l.scenario = Some(scenario.own.clone());
@@ -1075,28 +1086,15 @@ pub fn read_disc(disc: &Path) -> anyhow::Result<(Vec<String>, Vec<u32>, Vec<u32>
     Ok((names, campaigns, maps))
 }
 
-fn has_installed_halo1(data_root: &Path) -> bool {
-    let dir = data_root.join("campaigns").join(HALO1_KEY);
-    let text = match std::fs::read_to_string(dir.join(cl::MANIFEST_FILE)) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => cl::HALO1.to_owned(),
-        Err(_) => return false,
-    };
-    let stored = store_campaign(data_root);
-    match CampaignManifest::parse(&text) {
-        Ok(m) => m.campaign.key == HALO1_KEY && m.levels.iter().any(|l| {
-            stored.contains_key(&l.map)
-        }),
-        Err(e) => {
-            logging::warn!(target: "campaigns", "invalid Halo 1 manifest in {}: {e}", dir.display());
-            false
-        }
-    }
+fn has_installed_store_campaign(data_root: &Path) -> bool {
+    // The initial scan needs no disc. Disc-only manifests cannot turn
+    // on the campaign picker by themselves.
+    !installed(data_root, &|_| false).0.is_empty()
 }
 
-/// Only inspect the disc and enable the menus once a Halo 1 mission is installed.
+/// Only inspect the disc and enable the menus once a store mission is installed.
 pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
-    if !has_installed_halo1(data_root) {
+    if !has_installed_store_campaign(data_root) {
         return None;
     }
     let (names, retail_campaigns, retail_maps) = match read_disc(disc) {

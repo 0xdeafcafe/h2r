@@ -15,6 +15,24 @@ fn key(group: &[u8; 4], path: &str) -> TagKey {
 }
 
 #[test]
+fn source_bsp_indices_keep_zone_order_and_refuse_missing_members() {
+    let all = [Some("first"), None, Some("third")];
+    assert_eq!(scenario_bsps(&all, [2, 0]).unwrap(), ["third", "first"]);
+    assert!(scenario_bsps(&all, [0, 1]).unwrap_err().contains("BSP 1"));
+    assert!(scenario_bsps(&all, [0, 3]).unwrap_err().contains("BSP 3"));
+}
+
+#[test]
+fn campaign_item_requires_the_direct_tag_exported_from_this_mission() {
+    let item = weap(r"objects\weapons\rifle\assault_rifle\assault_rifle");
+    let expected = item.key(Game::Halo3.prefix());
+    let mut written = BTreeMap::from([(key(b"itmc", &expected.path), Vec::new())]);
+    assert!(campaign_item(&written, &item).is_err());
+    written.insert(expected.clone(), Vec::new());
+    assert_eq!(campaign_item(&written, &item).unwrap(), expected);
+}
+
+#[test]
 fn guardian_authors_its_fog_and_sky() {
     let c = content_of(&content(), "guardian").unwrap();
     let fog = c.fog.expect("Guardian authors its Halo 2 fog");

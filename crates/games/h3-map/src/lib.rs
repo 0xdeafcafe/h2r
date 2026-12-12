@@ -5,7 +5,8 @@
 //! header, the tag index and the tag names; [`resource`] reads the `zone` tag's
 //! resource table and the `play` tag's pages, and reads a page from the map or
 //! from `shared.map`, `mainmenu.map` or `campaign.map`. [`disc`] opens a map
-//! on the Xbox 360 disc image.
+//! on the Xbox 360 disc image. [`campaign`] reads mission order, zone sets,
+//! structure lighting associations and script roots without installing maps.
 //!
 //! [`def`] holds the typed tag definitions (text files in `src/defs/`) and
 //! [`tag`] reads a tag through one into a tree of named values and writes it
@@ -29,6 +30,7 @@
 
 pub mod biped;
 pub mod bitmap;
+pub mod campaign;
 pub mod def;
 pub mod disc;
 pub mod finder;

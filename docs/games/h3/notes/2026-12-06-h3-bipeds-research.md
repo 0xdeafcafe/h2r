@@ -461,17 +461,15 @@ on all eleven, and the Spartan and Elite agree (**E**):
 | `matg damage_table` | elements, damage groups | `2`, `21` |
 | `jpt!` battle rifle bullet | damage, flags | `6`, `can_cause_headshots`, `ignore_seat_scale_for_direct_damage` |
 
-The `falling_damage` velocities are `√(2 g d)` of their distances with
-`g = 3.2087` world units/s², the same for all three pairs: Halo 3's world
-gravity, which a `gravity_scale` of 0 leaves unscaled (**S** that 0
-means 1).
+The three `falling_damage` pairs give `v² / (2 d) = 3.2087` world units/s²
+for damage thresholds. The [movement build](2026-12-06-h3-bipeds-air-and-dead.md#gravity)
+reads world gravity from the physics globals (`4.1712594` world units/s²).
 
 ## Not traced
 
 | Item | Lead |
 |---|---|
 | The walk from the object update to the mode slot | `0x820e5950` → motor → `0x8236d448` |
-| The writer of the air acceleration `+0x164` and the gravity argument | callers of `0x820e1640` in `0x8236df68` |
 | Death by landing speed, falling damage maths | `0x8235f624`; `0x820e5950` → `0x820f43c8` |
 | `slope_scale`'s compare order | disassembly `0x820e7f60..0x820e7ff0` |
 | The dead step's maths | `0x822dea38` |

@@ -517,6 +517,8 @@ pub struct Piece {
     pub name: String,
     /// The anchor corner.
     pub anchor: Anchor,
+    /// The source group's pivot for fitting the laid-out widget to the view.
+    pub fit: u16,
     /// The offset from the corner, screen directions, Halo 2 pixels.
     pub offset: (i16, i16),
     /// The registration, fractions of the sprite.
@@ -621,11 +623,28 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
     let mirror = u16::from(scale[0] < 0.0) | u16::from(scale[1] < 0.0) << 1;
     let scale = scale.map(f32::abs);
     let off = |v: f32, shift: f32| ((v + shift) * SCALE).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+    let registration = origin.map(|v| (v + 1.0) / 2.0);
+    let mut offset = (off(x, shift[0]), off(y, shift[1]));
+    if role.text() {
+        // Halo 2 justifies the string horizontally, but its y is always
+        // the top of the text rectangle (hud_kit_core::walk::text_rect).
+        // Register the ink at Halo 3's point. The target font metrics
+        // are already in Halo 2 pixels, independent of the virtual frame.
+        let (top, bottom) = h1hud::TEXT_DIGIT_INK;
+        let ink_y = f32::from(top) + registration[1] * f32::from(bottom - top);
+        offset.1 = offset.1.saturating_sub(ink_y.round() as i16);
+    }
     Ok(Piece {
         name: w.name.clone(),
         anchor: corner,
-        offset: (off(x, shift[0]), off(y, shift[1])),
-        registration: [(origin[0] + 1.0) / 2.0, (origin[1] + 1.0) / 2.0],
+        fit: match anchor_name {
+            "top_center" => tags::hud_fit::TOP,
+            "center" | "center2" => tags::hud_fit::CENTRE,
+            "bottom_center" => tags::hud_fit::BOTTOM,
+            _ => 0,
+        },
+        offset,
+        registration,
         scale: [scale[0] * SCALE, scale[1] * SCALE],
         bitmap,
         sequence: w.sequence,
@@ -1335,7 +1354,7 @@ pub fn nhdt<R: Read + Seek>(
                 inputs,
                 state: p.state,
                 anchor: p.anchor,
-                flags,
+                flags: flags | p.fit,
                 shader,
                 string,
                 justification: p.justify,
@@ -1354,20 +1373,23 @@ pub fn nhdt<R: Read + Seek>(
                 }
                 None => ([0; 4], plain, own),
             },
-            Role::Meter(_) | Role::Retail(Retail { kind: RetailKind::Meter, .. }) => match ramp(p, &own) {
-                Some(r) => match p.role {
+            Role::Meter(_) | Role::Retail(Retail { kind: RetailKind::Meter, .. }) => {
+                let Some(r) = ramp(p, &own) else {
+                    skipped.push(format!("{}: no ramp bitmap for the meter", p.name));
+                    continue;
+                };
+                // The source sequence picked a sprite in the atlas. The
+                // derived ramp has one sequence, even for sprite 11.
+                sequence = 0;
+                match p.role {
                     Role::Retail(x) => {
                         special = x.special;
                         (x.inputs, refs.id(&retail_shader(x)), r)
                     }
                     Role::Meter(i) => ([i, 0, 0, 0], meter, r),
                     _ => unreachable!(),
-                },
-                None => {
-                    skipped.push(format!("{}: no ramp bitmap for the meter", p.name));
-                    continue;
                 }
-            },
+            }
             Role::Retail(x) => {
                 special = x.special;
                 (x.inputs, refs.id(&retail_shader(x)), own)
@@ -1378,7 +1400,7 @@ pub fn nhdt<R: Read + Seek>(
             inputs,
             state: p.state,
             anchor: p.anchor,
-            flags: p.flags,
+            flags: p.flags | p.fit,
             bitmap: refs.id(&bitmap),
             shader,
             sequence,

@@ -509,8 +509,19 @@ impl LevelStep {
     }
 }
 
+/// The mission and script-selected zone read from the map being exported.
+pub struct Campaign {
+    pub mission: h3_map::campaign::Mission,
+    pub opening: h3_map::campaign::Opening,
+    pub geometry: h3_convert::structure::zone::Geometry,
+}
+
 /// What the level step is given.
 pub struct LevelInputs<'a> {
+    /// Root for the composed campaign texture pack.
+    pub data: &'a Path,
+    /// Required for campaign and forbidden for multiplayer.
+    pub campaign: Option<&'a Campaign>,
     /// The checkout's `content` folder.
     pub content: &'a Path,
     /// The structure BSPs, in the scenario's order; `None` for one that did
@@ -570,6 +581,23 @@ pub fn level<R: Read + Seek>(
     step
 }
 
+/// Keep source BSP indices through export. Only the scenario projects them
+/// into the active zone, and no absent member can shift the rest down a slot.
+fn scenario_bsps<T: Clone>(all: &[Option<T>], active: impl IntoIterator<Item = usize>) -> Result<Vec<T>, String> {
+    active.into_iter().map(|n| {
+        all.get(n).ok_or_else(|| format!("no structure BSP {n} in the source"))?
+            .clone().ok_or_else(|| format!("structure BSP {n} did not convert (its error is listed)"))
+    }).collect()
+}
+
+fn campaign_item(written: &BTreeMap<TagKey, Vec<u8>>, object: &Object) -> Result<TagKey, String> {
+    let key = object.key(Game::Halo3.prefix());
+    if !written.contains_key(&key) {
+        return Err(format!("campaign item {key} was not exported from this mission"));
+    }
+    Ok(key)
+}
+
 fn convert_and_enter<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
@@ -587,26 +615,41 @@ fn convert_and_enter<R: Read + Seek>(
     let path = m.tag_name(id).ok_or("the scenario has no name")?.to_owned();
     let key = TagKey::new(FourCC(*b"scnr"), format!("{prefix}{}", path.to_ascii_lowercase()));
     step.scenario = Some(key.clone());
-    let scnr = m.read_typed(id).map_err(|e| format!("reading {path}: {e}"))?;
+    let multiplayer;
+    let scnr = match (source.level, inputs.campaign) {
+        (LevelKind::Campaign, Some(campaign)) if campaign.mission.scenario.id == id => &campaign.mission.scenario,
+        (LevelKind::Multiplayer, None) => {
+            multiplayer = m.read_typed(id).map_err(|e| format!("reading {path}: {e}"))?;
+            &multiplayer
+        }
+        _ => return Err(format!("{path}: source kind and campaign mission disagree")),
+    };
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
     scenario::read_flock_params(m, &mut src);
     let env_losses = environment_objects(set, &mut src);
 
-    let content = content_of(inputs.content, &stem)?;
+    let (content, bsps) = if let Some(campaign) = inputs.campaign {
+        if inputs.bsps.len() != campaign.mission.bsps.len() {
+            return Err(format!("{path}: incomplete campaign structure index"));
+        }
+        let active = campaign.opening.members.iter().map(|m| m.bsp_index);
+        // Use the source atmosphere. No authored Halo 2 fog, sky fill or cloud layer.
+        let content = LevelContent { fog: None, sky_fallback: [0.0; 3], clouds: None };
+        (content, scenario_bsps(inputs.bsps, active)?)
+    } else {
+        (content_of(inputs.content, &stem)?, scenario_bsps(inputs.bsps, 0..inputs.bsps.len())?)
+    };
     let rows = Rows::read(inputs.content)?;
-    let mut bsps = Vec::new();
-    for (n, b) in inputs.bsps.iter().enumerate() {
-        bsps.push(
-            b.clone()
-                .ok_or_else(|| format!("structure BSP {n} did not convert (its error is listed)"))?,
-        );
-    }
 
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
     let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
     objects.losses.extend(env_losses);
-    character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step);
+    character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
+    if inputs.campaign.is_some() {
+        objects.losses.push((losses_key(&path),
+            "campaign cast, encounters and mission script execution are not exported".into()));
+    }
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     effect_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
@@ -663,6 +706,18 @@ fn convert_and_enter<R: Read + Seek>(
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
     step.object_methods = object_methods(&objects.materials);
+    if let Some(campaign) = inputs.campaign {
+        let methods: Vec<_> = step.object_methods.iter().cloned().collect();
+        let pack = h3_convert::textures::pack_zone(set, &campaign.geometry, &methods)
+            .map_err(|e| format!("{stem}: opening texture pack: {e}"))?;
+        if pack.pack.structure_checksum != campaign.geometry.structure.checksum {
+            return Err(format!("{stem}: opening texture pack has the wrong structure checksum"));
+        }
+        let path = level_packs::texture_pack::path_for(inputs.data, &stem, 0);
+        pack.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let k = campaign.geometry.structure.ltmp.clone();
+        objects.losses.extend(pack.losses.into_iter().map(|why| (k.clone(), format!("opening texture pack: {why}"))));
+    }
     // Export shaders of unplaced objects without packing them into this
     // level's texture bundle. Another scenario can reach them by key.
     material_keys.append(&mut objects.library_materials);
@@ -679,37 +734,47 @@ fn convert_and_enter<R: Read + Seek>(
 
     store_materials(store, source, set, &material_keys, variants, step)?;
 
-    let mut collections = Collections::read(store.repo())?;
-    // A vehicle Halo 2's multiplayer collections do not hold alone (the
-    // Covenant turret, the Shade's and every turret's Halo 2 stand-in) is
-    // placed through a one-entry collection the import writes for it.
-    let mut wrote = false;
-    for o in vehicle_rows(&src) {
-        let Ok(h2) = rows.halo2(&o) else { continue };
-        if &h2.group.0 != b"vehi" || rows.halo2_variant(&o).is_some() || collections.of(&h2, None).is_ok() {
-            continue;
+    let collections = if inputs.campaign.is_some() {
+        None
+    } else {
+        let mut collections = Collections::read(store.repo())?;
+        // A vehicle Halo 2's multiplayer collections do not hold alone (the
+        // Covenant turret, the Shade's and every turret's Halo 2 stand-in) is
+        // placed through a one-entry collection the import writes for it.
+        let mut wrote = false;
+        for o in vehicle_rows(&src) {
+            let Ok(h2) = rows.halo2(&o) else { continue };
+            if &h2.group.0 != b"vehi" || rows.halo2_variant(&o).is_some() || collections.of(&h2, None).is_ok() {
+                continue;
+            }
+            let out = arsenal::vehicle_collection(Game::Halo3.prefix(), &h2).map_err(|e| format!("{h2}: {e}"))?;
+            let built = out.to_store().map_err(|e| format!("{}: {e}", out.key))?;
+            let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", out.key))?;
+            step.items.add(&put);
+            note_variant(variants, &out.key, &put);
+            wrote = true;
         }
-        let out = arsenal::vehicle_collection(Game::Halo3.prefix(), &h2).map_err(|e| format!("{h2}: {e}"))?;
-        let built = out.to_store().map_err(|e| format!("{}: {e}", out.key))?;
-        let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", out.key))?;
-        step.items.add(&put);
-        note_variant(variants, &out.key, &put);
-        wrote = true;
-    }
-    if wrote {
-        collections = Collections::read(store.repo())?;
-    }
+        if wrote {
+            collections = Collections::read(store.repo())?;
+        }
+        Some(collections)
+    };
     // A deployable has no Halo 2 tag to name: its placement names the collection the item step wrote
     // for it, which a `halo2` build drops and a `halo3` build places.
-    let items = |o: &Object| match rows.halo2(o) {
-        // The spike and firebomb pickups: the Halo 2 row is the plasma grenade, which a `halo2`
-        // build swaps the pickup's collection back to.
-        _ if rows.own_grenade(o) => collections.of(&o.key(Game::Halo3.prefix()), None),
-        Ok(h2) => collections.of(&h2, rows.halo2_variant(o)),
-        Err(why) => match rows.deployable(o) {
-            Some(_) => collections.of(&o.key(Game::Halo3.prefix()), None),
-            None => Err(why),
-        },
+    let items = |o: &Object| {
+        let Some(collections) = &collections else {
+            return campaign_item(&objects.written, o);
+        };
+        match rows.halo2(o) {
+            // The spike and firebomb pickups: the Halo 2 row is the plasma grenade, which a `halo2`
+            // build swaps the pickup's collection back to.
+            _ if rows.own_grenade(o) => collections.of(&o.key(Game::Halo3.prefix()), None),
+            Ok(h2) => collections.of(&h2, rows.halo2_variant(o)),
+            Err(why) => match rows.deployable(o) {
+                Some(_) => collections.of(&o.key(Game::Halo3.prefix()), None),
+                None => Err(why),
+            },
+        }
     };
     let placed = |o: &Object| {
         objects.placed.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
@@ -729,7 +794,10 @@ fn convert_and_enter<R: Read + Seek>(
         skies: &skies,
         sound_scenery: &sounds,
     };
-    let c = scenario::convert(&src, &level).map_err(|e| e.to_string())?;
+    let c = match inputs.campaign {
+        Some(c) => scenario::campaign::convert_composed(&set.main, &c.mission, &c.opening, &src, &level, &c.geometry),
+        None => scenario::convert(&src, &level),
+    }.map_err(|e| e.to_string())?;
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
         .put_built(source, CONVERTER, &built)
@@ -742,7 +810,11 @@ fn convert_and_enter<R: Read + Seek>(
     // object step wrote (a placed scenery object, its model) is one the
     // level reaches: its entries go under the scenario's `objects` key
     // instead, each naming the tag ([`losses_key`]).
-    let (lines, halo1_misses) = item_rows(&rows, &src);
+    let (lines, halo1_misses) = if inputs.campaign.is_some() {
+        (Vec::new(), Vec::new())
+    } else {
+        item_rows(&rows, &src)
+    };
     step.rows = lines;
     let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
     let mut lost: Vec<(TagKey, String)> = Vec::new();
@@ -802,13 +874,17 @@ fn convert_and_enter<R: Read + Seek>(
 
     let entry = LevelEntry {
         stem: stem.clone(),
-        kind: LevelKind::Multiplayer,
+        kind: source.level,
         source: source.kind,
-        sandbox: NATIVE.into(),
+        sandbox: if inputs.campaign.is_some() { "halo3" } else { NATIVE }.into(),
         scenario: key.clone(),
         variants: variants.clone(),
         info: h1_store::LevelInfo {
-            teams: step.report.as_ref().map(|r| r.game_type_teams().to_vec()).unwrap_or_default(),
+            teams: if inputs.campaign.is_some() {
+                Vec::new()
+            } else {
+                step.report.as_ref().map(|r| r.game_type_teams().to_vec()).unwrap_or_default()
+            },
             ..inputs.info.clone()
         },
     };
@@ -918,7 +994,7 @@ pub(crate) fn ai_characters<R: Read + Seek>(
         character_unit_step(
             store, source, set, globals, &mut out, &mut variants, step,
             unit.role, CharacterUnit::Ai(unit), sounds, particles,
-        );
+        )?;
     }
     step.losses.extend(out.losses);
     store_materials(store, source, set, &out.materials, &mut variants, step)
@@ -1018,7 +1094,7 @@ fn item_step<R: Read + Seek>(
                 key,
                 id,
                 inputs.sounds,
-                in_sandbox,
+                in_sandbox || inputs.campaign.is_some(),
                 objects,
                 variants,
                 step,
@@ -1072,7 +1148,7 @@ fn item_step<R: Read + Seek>(
                 note_variant(variants, &t.key, &put);
                 objects.written.insert(t.key.clone(), bytes);
             }
-            objects.item_materials(in_sandbox).extend(c.materials.iter().cloned());
+            objects.item_materials(in_sandbox || inputs.campaign.is_some()).extend(c.materials.iter().cloned());
             losses.extend(c.losses.iter().cloned());
             Ok(())
         });
@@ -1601,12 +1677,26 @@ fn character_step<R: Read + Seek>(
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
-) {
-    use h3_convert::characters::{ELITE, SPARTAN};
-    for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
-        character_unit_step(store, source, set, halo2, out, variants, step, who, CharacterUnit::Player(&p), sounds, particles);
+) -> Result<(), String> {
+    use h3_convert::characters::{CHIEF, ELITE, SPARTAN};
+    let player = match source.level {
+        LevelKind::Campaign => {
+            character_unit_step(store, source, set, halo2, out, variants, step, "the Chief", CharacterUnit::Player(&CHIEF), sounds, particles)
+        }
+        LevelKind::Multiplayer => {
+            for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
+                let _ = character_unit_step(store, source, set, halo2, out, variants, step, who, CharacterUnit::Player(&p), sounds, particles);
+            }
+            Ok(())
+        }
+    };
+    let globals = globals_step(store, source, set, halo2, particles, sounds, out, variants, step);
+    // Both sheets are required to publish the campaign player. Multiplayer
+    // keeps its own per-character losses for alternate sandbox selections.
+    if source.level == LevelKind::Campaign {
+        player.and(globals)?;
     }
-    globals_step(store, source, set, halo2, particles, sounds, out, variants, step);
+    Ok(())
 }
 
 /// The player globals sheet ([`h3_convert::player_globals::convert_globals`]:
@@ -1625,7 +1715,7 @@ fn globals_step<R: Read + Seek>(
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
-) {
+) -> Result<(), String> {
     use h3_convert::player_globals::convert_globals_with;
     let prefix = Game::Halo3.prefix();
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1653,7 +1743,7 @@ fn globals_step<R: Read + Seek>(
         out.losses.extend(o.losses.iter().cloned());
         Ok(())
     });
-    match result {
+    match &result {
         Ok(()) => step.objects_converted += 1,
         Err(why) => {
             step.objects_failed += 1;
@@ -1663,6 +1753,7 @@ fn globals_step<R: Read + Seek>(
             ));
         }
     }
+    result.map_err(|why| format!("the player globals sheet not converted: {why}"))
 }
 
 #[derive(Clone, Copy)]
@@ -1684,7 +1775,7 @@ fn character_unit_step<R: Read + Seek>(
     unit: CharacterUnit<'_>,
     sounds: &BTreeSet<TagKey>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
-) {
+) -> Result<(), String> {
     use h3_convert::characters::{convert_ai_with, convert_player_with, spartan_biped};
     let prefix = Game::Halo3.prefix();
     let (path, template_path) = match unit {
@@ -1759,34 +1850,21 @@ fn character_unit_step<R: Read + Seek>(
         }));
         Ok(())
     });
-    match result {
+    match &result {
         Ok(()) => step.objects_converted += 1,
         Err(why) => {
             step.objects_failed += 1;
             out.losses.push((bipd, format!("{who}'s biped, models and graphs not converted: {why}")));
         }
     }
+    result.map_err(|why| format!("{who} not converted: {why}"))
 }
 
 /// The scenario's view of a converted structure BSP: its keys, checksum,
 /// one centroid per Halo 2 cluster (the middle of the cluster's bounds) and
 /// its ambient sound.
 pub fn bsp_ref(c: &h3_convert::structure::Converted) -> BspRef {
-    BspRef {
-        sbsp: c.sbsp.clone(),
-        ltmp: c.ltmp.clone(),
-        checksum: c.checksum,
-        centroids: c
-            .sections
-            .iter()
-            .map(|s| {
-                let b = s.bounds();
-                [(b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0]
-            })
-            .collect(),
-        acoustics: c.acoustics.clone(),
-        camera_slots: c.camera_slots,
-    }
+    c.into()
 }
 
 /// The stored Halo 3 shader of material key `k` (group `rmsh`, its path

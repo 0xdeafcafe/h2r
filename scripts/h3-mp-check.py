@@ -3,7 +3,7 @@
 
 python3 -I scripts/h3-mp-check.py SOCKET [halo3:halo3_guardian ...]
 
-Each case loads a fresh Slayer game. Use a disposable settings directory.
+Use --campaign with explicit cases for a campaign spawn. Otherwise each case loads Slayer. Use a disposable settings directory.
 The default covers all three sandboxes on 11 Halo 3 and two older maps.
 """
 import argparse
@@ -58,61 +58,103 @@ def check_scenario(call, level, actual):
     return path
 
 
-def run(call, case, captures=None):
+def capture(call, case, path):
+    # At spawn, geometry can be queued behind the level loader. Record
+    # that state and give the loader one bounded interval before capture.
+    early = call("render.first_person")
+    fp = early
+    if early["outcome"] in ("unresident", "pipelines_warming"):
+        call("session.wait", until={"phase": "gameplay", "map_ticks": early["at"]["map_ticks"] + 180},
+             timeout_ms=220000)
+        fp = call("render.first_person")
+    player = call("sim.view", roots=["player"])["player"]["0"]
+    units = call("sim.objects", kinds=["bipd"])["objects"]
+    unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
+    if not unit:
+        raise ValueError("no player biped at capture")
+    camera = call("render.view.current")
+    frame = call("render.capture")
+    info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit,
+                frame=frame, first_person=fp, first_person_at_spawn=early)
+    return info
+
+
+def run(call, case, captures=None, campaign=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
-    call("session.wait", until={"phase": "menu"}, timeout_ms=80000)
+    call("session.wait", until={"phase": "menu"}, timeout_ms=220000)
     call("settings.set", key="game.sandbox", value=sandbox)
     load = call("game.load", scenario=level)
-    if not load["queued"] or load["kind"] != "multiplayer":
+    kind = "campaign" if campaign else "multiplayer"
+    if not load["queued"] or load["kind"] != kind:
         raise ValueError(f"load refused: {load}")
     state = call("session.wait", until={"phase": "gameplay", "map_ticks": 150},
-                 timeout_ms=80000)
+                 timeout_ms=220000)
     path = check_scenario(call, level, state["at"]["map"])
-    rules = call("rules.state")
-    if not rules["running"] or rules.get("script", "").lower() != "slayer":
-        raise ValueError(f"expected Slayer, got {rules.get('refused') or rules.get('script')}")
+    if state["at"]["mode"] != kind:
+        raise ValueError(f"expected {kind}, got {state['at']['mode']}")
+    if not campaign:
+        rules = call("rules.state")
+        if not rules["running"] or rules.get("script", "").lower() != "slayer":
+            raise ValueError(f"expected Slayer, got {rules.get('refused') or rules.get('script')}")
     view = call("sim.view", roots=["player"])
     player = view["player"].get("0") or {}
     if player.get("health", 0) <= 0:
         raise ValueError("no live player at spawn")
     if not player.get("ammo"):
         raise ValueError("no starting weapon at spawn")
-    if captures:
-        captures.mkdir(parents=True, exist_ok=True)
-        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
-        camera = call("render.view.current")
-        frame = call("render.capture")
-        shutil.copyfile(frame["path"], captures / f"{name}.png")
-        info = dict(case=case, scenario=path, camera=camera, player=player, frame=frame)
-        (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
+    info = capture(call, case, path) if captures else None
+    if campaign:
+        units = call("sim.objects", kinds=["bipd"])["objects"]
+        unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
+        if not unit:
+            raise ValueError("no campaign player biped")
+        bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
+        biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
+        source = (biped or "").lower().partition("\\")[0]
+        actual = source if source in ("halo1", "halo3") else "halo2"
+        if not biped or actual != sandbox:
+            raise ValueError(f"expected {sandbox} player, got {biped!r}")
+        if info:
+            info["player_biped"] = biped
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
-    return check_walk(report, sandbox)
+    result = check_walk(report, sandbox)
+    if info:
+        captures.mkdir(parents=True, exist_ok=True)
+        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
+        info["movement"] = report["model"]
+        info["walk_distance"] = result[1]
+        shutil.copyfile(info["frame"]["path"], captures / f"{name}.png")
+        (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
+    parser.add_argument("--campaign", action="store_true", help="check campaign mode and player biped instead of Slayer")
     parser.add_argument("socket")
-    parser.add_argument("cases", nargs="*", default=CASES)
+    parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
+    if args.campaign and not args.cases:
+        parser.error("--campaign requires an explicit sandbox:level")
 
     def call(method, **params):
-        cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", "90",
+        cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", "230",
                method, json.dumps(params)]
-        result = subprocess.run(cmd, text=True, capture_output=True, timeout=95)
+        result = subprocess.run(cmd, text=True, capture_output=True, timeout=235)
         if result.returncode:
             raise RuntimeError(f"{method}: {(result.stderr or result.stdout).strip()}")
         return json.loads(result.stdout)
 
     call("session.methods")
     failed = 0
-    for case in args.cases:
+    for case in args.cases or CASES:
         try:
-            z, distance = run(call, case, args.captures)
+            z, distance = run(call, case, args.captures, args.campaign)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)
         except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
             failed += 1

@@ -25,10 +25,11 @@ health: halo2                 # Halo 3's own health model: not yet
 movement: halo3               # Halo 3 bipeds move by Halo 3's step (docs/games/h3/bipeds.md, "Which objects"); one without its data logs a gap and runs Halo 2's update
 hud: halo3                    # Halo 3's own HUD (docs/games/h3/hud.md): its biped and weapons name it; the style moves the motion sensor
 player:
-  # The Spartan, put by `h2 import halo3` with Guardian
+  # Each source exports the player for its mode
   # (`h3_convert::characters`, docs/games/h3/animation.md "The Spartan").
   multiplayer: { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
-  campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
+  campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\masterchief' }
+  campaign_arms: { group: mode, path: 'halo3\objects\characters\masterchief\fp\fp' }
   # Halo 3's first-person hands (`characters::first_person_hands`): Halo 3's
   # first-person weapon graphs bind its nodes by name.
   arms:        { group: mode, path: 'halo3\objects\characters\masterchief\mp_masterchief\fp\fp' }

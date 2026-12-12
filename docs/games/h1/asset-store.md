@@ -194,6 +194,8 @@ tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
+The resolver checks player dependencies separately for each mode. Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. An absent player model blocks only its own mode.
+
 The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the multiplayer globals ([h3/hud.md](../h3/hud.md#the-scoreboard)).
 
 The `player_globals` row names the globals sheet (`matg`, `h3_convert::player_globals`) whose engine extension a build copies into the globals it builds (`workspace::sandbox_globals::copy_extension`): Halo 3's player information, falling damage effects, the grenade slots past Halo 2's and the biped movement table. The globals then carry that game's format (`matg·h3`), which is what the registered movement step looks for in the match's globals ([h3/bipeds.md](../h3/bipeds.md#the-engine-host)). A store without the sheet does not offer the sandbox. The `starting` row lists the roles a player spawns holding when the level has no starting profile of its own; a sandbox without one spawns the player unarmed on a Halo 1 level.
@@ -217,7 +219,7 @@ from the defaults in the table.
 | Axis | Rows taken |
 |---|---|
 | `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals`; the HUD of each player unit, Elite and weapon, by the role ladder (see below) |
-| `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
+| `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, `player.campaign_arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, the falling-damage and water-sound parts of `globals` |
 | `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `player_globals`, the numbers the movement step reads from the globals; `movement`, whose game's biped and vehicle step and vehicle behaviours the match runs (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; `native` runs each vehicle by its own format, [physics.md](physics.md#which-objects)); `materials`, Halo 3's ported global materials |
@@ -296,7 +298,7 @@ The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton 
 
 A level loads only when every raw file its extents name is in the store at the extent's length (`StoreFile::check_raws`): otherwise the open is refused with one line naming the hash and the range (`Loaded::Failed`), and the game's map copy never meets the gap mid-file. `workspace::level::open_image` applies the same check, so a cached image whose raw file is gone or short is built again (`put_raw` writes a raw file of another length anew). Tests: `level_map_an_image_with_a_raw_file_gone_refuses_the_open`, `an_image_whose_raw_file_is_gone_or_short_is_not_a_hit`.
 
-`workspace::level_sandbox::assemble_sandbox` builds multiplayer images from loose tags in every sandbox, including a Halo 2 level in its native sandbox. Resource caches, native retail campaign and archived files without a scenario manifest still use the file backend.
+`workspace::level_sandbox::assemble_sandbox` builds campaign and multiplayer images from loose tags in every sandbox, including Halo 2 in its native sandbox. Each image gets a fresh header, its scenario dependencies and the package items for its scope. Resource caches and archived files without a scenario manifest use the file backend.
 
 ```text
 scenario and globals, implicit sound and picture keys
@@ -474,7 +476,13 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
 | exit | non-zero when any level is not listed |
 
-Per source the import runs three steps, each recording its named errors:
+`h1_store_import::prefetch` uses `import_workers::ordered` to read, hash
+and open up to two sources at a time while the caller converts a map.
+Each Xbox reader opens the image independently and inflates its own entry.
+The caller handles opening errors, checks the memo and writes the store in
+plan order so disc, Halo PC and community keys keep their precedence.
+
+The import runs three steps per source. Each records its own errors.
 
 | Step | Entry | Puts |
 |---|---|---|

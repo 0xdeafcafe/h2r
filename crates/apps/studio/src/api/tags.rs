@@ -297,7 +297,8 @@ impl Ctx<'_> {
             let off = format!("{o:#x}");
             let w0 = u32_at(self.bytes, p).unwrap_or(0);
             let w1 = u32_at(self.bytes, p + 4).unwrap_or(0);
-            fields.push(match f {
+            let elem = self.bytes.get(at..at + s.size as usize).unwrap_or_default();
+            fields.push(match f.resolve(elem) {
                 Field::Block(child) => {
                     let mut v = json!({
                         "offset": off, "kind": "block", "count": w0,
@@ -330,7 +331,7 @@ impl Ctx<'_> {
                 }
                 Field::Raw => json!({ "offset": off, "kind": "raw", "value": format!("{w0:#010x}") }),
                 Field::RawSize(_) => json!({ "offset": off, "kind": "raw_size", "value": w0 }),
-                Field::Word => json!({ "offset": off, "kind": "word", "value": format!("{w0:#010x}") }),
+                Field::Word | Field::NodeData => json!({ "offset": off, "kind": "word", "value": format!("{w0:#010x}") }),
                 Field::Bsp => json!({ "offset": off, "kind": "bsp" }),
             });
         }

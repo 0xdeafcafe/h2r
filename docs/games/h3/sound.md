@@ -6,6 +6,14 @@ Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-so
 
 `h2 import halo3` visits every `snd!`, `lsnd` and `snde` in each source. It exports a loop's tracks once and visits the remaining standalone sounds independently of the scenario. Each failed conversion is recorded by key.
 
+The importer schedules each sound once per source. A loop’s tracks and details precede the first loop that uses them. Remaining sounds follow in tag order.
+
+The importer reads compressed samples on the calling thread and uses `import_workers::ordered` for up to four concurrent conversions. Each worker decodes, mixes, resamples, encodes and packs one sound. The caller writes tags and records variants and errors in source order, so each loop can reference only the sounds already written successfully.
+
+The run keeps up to 8,192 successful conversions as hashes and report totals, without retaining any audio. A SHA-256 digest covers the converter version, tag path, flags, class, codec, playback and scale, ranges, permutations, chunk metadata and resolved sample bytes. The digest excludes the resource datum because each map assigns its own.
+
+On a match, `Store::decide` checks the output hash for the current source and returns the correct variant. Changed input or an unknown output hash sends the sound through the full conversion.
+
 Objects, effects, palettes and sound scenery resolve references against the successful exports of that source. The map builder includes only sounds reached by the selected scenario and sandbox.
 
 Each XMA2 is decoded by `xma::decode` ([xma.md](../../formats/xma/xma.md); the LGPL code stays in `crates/formats/xma`) and stored as Xbox ADPCM as the Halo 1 import stores sounds. Each cluster names the entry Halo 3 gives it, so the indoor and outdoor ambience changes where Halo 3's does.
@@ -27,8 +35,8 @@ flowchart LR
 | A permutation | `Sound::permutation_bytes` | its chunks joined: one XMA2 stream |
 | Decode | `h3_assets::sounds::convert` | compression 7 (XMA2) only; `xma::decode` per permutation |
 | Encode | `from_pcm` | four channels mixed to stereo (front, rear of each side averaged), 5.1 by the standard downmix (L + 0.707 C + 0.707 Ls, LFE dropped), 48 kHz to 44.1 kHz, Xbox ADPCM, `CHUNK_LEN` chunks |
-| Store a sound | `sound_to_store` | `snd!` header and gestalt rows as H1SD payload; the build joins rows to the gestalt (`h1_assets::sounds::store::place`) |
-| Store a loop | `looping_to_store` | each sound once, then the `lsnd` |
+| Store a sound | `SoundSource::read`, `SoundSource::convert`, `PreparedSound::store` | `snd!` header and gestalt rows as H1SD payload; the build joins rows to the gestalt (`h1_assets::sounds::store::place`) |
+| Store a loop | `LoopSource::read`, `LoopSource::store` | write the `lsnd` after its sound outcomes are known |
 | Store an environment | `environment_to_store` | the `snde`, words swapped |
 | Palettes, clusters | `h3_convert::acoustics::convert` | an entry is a background and an environment element; a cluster names its entry's; an extra cluster its spill parent's |
 

@@ -1100,6 +1100,35 @@ fn shipped_sandboxes_carry_their_movement() {
     assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, Game::Halo2);
 }
 
+#[test]
+fn campaign_and_multiplayer_resolve_independent_player_models() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    let chief = k("bipd", r"halo3\objects\characters\masterchief\masterchief");
+    let arms = k("mode", r"halo3\objects\characters\masterchief\fp\fp");
+    assert_eq!(h3.player_campaign, chief);
+    assert_eq!(h3.player_campaign_arms.as_ref(), Some(&arms));
+    let mp = h3.player_multiplayer.clone();
+    let mp_arms = h3.player_arms.clone().unwrap();
+    let globals = h3.player_globals.clone().unwrap();
+    for (body, hands, campaign) in [(chief, arms, true), (mp, mp_arms, false)] {
+        let mut keys = BTreeSet::from([body, hands.clone(), globals.clone()]);
+        let r = resolve(vec![h3.clone()], &keys).unwrap();
+        assert_eq!(r.get("halo3").is_some(), !campaign);
+        let solo = r.for_cache(map::CacheType::Campaign);
+        assert_eq!(solo.get("halo3").is_some(), campaign);
+        let selected = if campaign { solo } else { &r };
+        for (name, key) in selected.get("halo3").unwrap().named() {
+            if selected.uses_row(&h3, &name) {
+                assert!(keys.contains(&key), "missing {name}: {key}");
+            }
+        }
+        keys.remove(&hands);
+        let r = resolve(vec![h3.clone()], &keys).unwrap();
+        assert!(r.get("halo3").is_none());
+        assert!(r.for_cache(map::CacheType::Campaign).get("halo3").is_none());
+    }
+}
+
 /// Halo 3's sandbox names its player globals sheet as its damage table
 /// (`h3_convert::player_globals`, `halo3\globals\globals`); Halo 2's and
 /// Halo 1's name none.

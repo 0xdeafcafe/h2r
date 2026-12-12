@@ -391,6 +391,49 @@ fn progress_rises_per_difficulty_and_profile_and_persists() {
 }
 
 #[test]
+fn campaign_sources_keep_their_own_start_paths_and_ids() {
+    use crate::new_maps::tests::store_level_in;
+    let dir = std::env::temp_dir().join(format!("h2-campaign-sources-{}", std::process::id()));
+    let root = dir.join("campaigns/halo3");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join(cl::MANIFEST_FILE), r#"format = 1
+[campaign]
+key = "halo3"
+name = "Campaign"
+[[level]]
+map = "010_jungle"
+name = "Sierra 117"
+[[level]]
+map = "a30"
+name = "Halo"
+game = "halo1"
+[[level]]
+map = "01a_tutorial"
+name = "Tutorial"
+game = "halo2"
+"#).unwrap();
+    let jungle = r"halo3\levels\solo\010_jungle\010_jungle";
+    store_level_in(&dir, "halo1", "010_jungle", "campaign", "disc", r"levels\010_jungle\010_jungle");
+    store_level_in(&dir, "halo3", "010_jungle", "multiplayer", "disc", jungle);
+    assert!(!has_installed_store_campaign(&dir));
+    store_level_in(&dir, "halo3", "010_jungle", "campaign", "disc", jungle);
+    assert!(has_installed_store_campaign(&dir), "no other campaign required");
+    store_level_in(&dir, "halo1", "a30", "campaign", "disc", r"levels\a30\a30");
+    let (ms, _) = installed(&dir, &|m| m == "01a_tutorial");
+    assert_eq!(ms[0].levels[0].scenario.as_deref(), Some(jungle));
+    let built = build_installed(&dir, &ms, &[1], &[]).unwrap();
+    let levels = &built[0].levels;
+    assert_eq!(levels.len(), 3);
+    assert_eq!(levels[0].map, "010_jungle");
+    assert_eq!(levels[0].scenario, r"halo3\levels\solo\010_jungle\halo3_010_jungle");
+    assert_eq!(levels[1].scenario, r"levels\a30\halo1_a30");
+    assert_eq!(levels[2].scenario, r"scenarios\solo\01a_tutorial\01a_tutorial");
+    let r = crate::level_boot::campaign_request(&built, "halo3_010_jungle", Default::default()).unwrap();
+    assert_eq!((r.campaign, r.map), (built[0].campaign_id, levels[0].map_id));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn installed_lists_campaigns_with_maps_and_says_why_not() {
     let dir = std::env::temp_dir().join(format!("h2-campaigns-installed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -403,16 +446,16 @@ fn installed_lists_campaigns_with_maps_and_says_why_not() {
     let fixture = root.join("test-only");
     std::fs::create_dir_all(&fixture).unwrap();
     std::fs::write(fixture.join(cl::MANIFEST_FILE), FIXTURE).unwrap();
-    assert!(!has_installed_halo1(&dir));
+    assert!(!has_installed_store_campaign(&dir));
     std::fs::remove_dir_all(fixture).unwrap();
     // Halo 1 with two of its maps converted.
     std::fs::create_dir_all(root.join("halo1")).unwrap();
     std::fs::write(root.join("halo1").join(cl::MANIFEST_FILE), HALO1).unwrap();
-    assert!(!has_installed_halo1(&dir), "a manifest alone is not a campaign");
+    assert!(!has_installed_store_campaign(&dir), "a manifest alone is not a campaign");
     std::fs::write(root.join("halo1/a10.map"), b"x").unwrap();
-    assert!(!has_installed_halo1(&dir), "a loose map is ignored");
+    assert!(!has_installed_store_campaign(&dir), "a loose map is ignored");
     crate::new_maps::tests::store_level(&dir, "a10", "campaign", r"levels\a10\a10");
-    assert!(has_installed_halo1(&dir));
+    assert!(has_installed_store_campaign(&dir));
     crate::new_maps::tests::store_level(&dir, "a30", "campaign", r"levels\a30\a30");
     std::fs::write(
         root.join("halo1/import.stamp"),

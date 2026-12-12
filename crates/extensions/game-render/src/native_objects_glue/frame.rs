@@ -611,11 +611,9 @@ impl Glue {
         if !h3.opaque.is_empty() {
             h1_opaque.push(native_render::stage::FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
-                stage: Box::new(h3_render::objects::ObjectStage {
-                    objects: Arc::clone(&h3_parts),
-                    draws: std::mem::take(&mut h3.opaque),
-                    pass: native_render::passes::Pass::Objects,
-                }),
+                stage: Box::new(h3_render::objects::ObjectStage::new(
+                    Arc::clone(&h3_parts), std::mem::take(&mut h3.opaque), native_render::passes::Pass::Objects, None,
+                )),
             });
         }
         // Every layer is planned where the render thread takes the scene

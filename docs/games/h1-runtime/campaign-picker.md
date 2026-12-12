@@ -4,7 +4,7 @@ Status: **Built.** Level lists, level select and progress are confirmed in a
 game run. The picker flow and checkpoint isolation are covered by tests and
 not yet run in the game.
 Code: `crates/extensions/game-core/src/{campaigns,campaign_menu,campaign_cards,campaign_info,hires}.rs`, `crates/formats/campaign-cards/src/lib.rs`, `crates/formats/content/src/campaign_list.rs`.
-Feature: `campaigns` (with it off, or with no installed Halo 1 mission, Campaign takes the retail path and installs no hook or artwork rewrite).
+Feature: `campaigns` (with it off, or with no installed store mission, Campaign takes the retail path and installs no hook or artwork rewrite).
 Measurements: [notes/campaign-picker.md](notes/campaign-picker.md).
 
 With a Halo CE mission installed, Campaign lists the active profile's saved
@@ -76,7 +76,7 @@ end = "tv_end"                # optional: a trigger volume name, up to 31 bytes
 Studio's Campaigns page writes and validates the optional `game`,
 `difficulty`, `skulls`, `coop`, `start` and `end` fields
 ([game-setup.md](../../apps/studio/game-setup.md#campaigns)). The picker
-parses them and does not use them yet.
+uses `game` for the source. The other optional launch settings are parsed only.
 
 `campaign_list::HALO1` is Halo 1's ten levels (a10, a30, a50, b30, b40, c10,
 c20, c40, d20, d40), with descriptions written for this project.
@@ -88,13 +88,15 @@ picker uses the built-in Halo CE manifest in memory. A manifest on disk takes
 precedence.
 
 A campaign is listed when its manifest parses, its key matches the folder and
-at least one level is available. Halo CE needs a verified store entry. Other
-campaigns use disc maps.
+at least one level is available. Each level uses its explicit `game` or
+the campaign key's store. The `halo1` and `halo3` sources require a campaign
+entry in that game's store. Other campaign keys default to the disc.
 
-`campaigns::boot_state` reads the Halo 2 disc only
-after the Halo 1 manifest passes. A failed level leaves the imported ones
-available, and the log gives the missing count. The picker reads this list,
-not the import stamp.
+`campaigns::boot_state` reads the Halo 2 disc once a manifest names a
+stored mission. Missing levels are counted in the log. The start record
+uses the source game's qualified filename even when another sandbox
+supplies the player. A direct start resolves the same campaign and map IDs
+by that filename.
 
 ### Ids
 

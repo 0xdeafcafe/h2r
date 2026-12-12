@@ -15,6 +15,8 @@
 //! `a = 2k`, `b = 2k + 1`, and the dominant light the same over the two
 //! dominant slices.
 
+pub mod zone;
+
 use std::io::{Read, Seek};
 
 use level_packs::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, ExposureWeights, Feedback, Manifest, Owner, ShLevel, ShPage, SkySun, Stream, StreamData, f16_pack};

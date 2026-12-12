@@ -35,6 +35,11 @@ Another caller is the generic fan path (`Host::draw_quad`). The `hud_input` slot
 
 Each placement takes the UI fit the guest's draw carries at that point in the frame (`d3d::backend::UiFit`), set per HUD group by the anchor rule (`canvas_fit::anchor_fit`, [high-resolution.md](../post/high-resolution.md)); a pass placed from Rust takes the device's fit at its placement (`hud_overlay::place`). No item is placed on its own.
 
+Converted bitmap and text widgets can specify a group pivot in the high byte of the `nhdt` flags at `+0x1e` (`tags::hud_fit`). Values `0xa1` and `0xa2` on the top-left layout corner hold the top midpoint and view centre respectively. Value `0xa3` on the bottom-left corner holds the bottom midpoint.
+
+
+The walk leaves the low byte and the 4:3 offsets intact. Other combinations follow the native anchor, including the tracked reticle.
+
 A menu shader bitmap (type 9) is drawn the same way. Its draw `0x002b11c9` copies the widget's four shader inputs (`+0x74`) through `0x001392f8` to `+0x1c0` of the UI globals `[0x00510c4c]`, then calls `0x0022a664` at `0x002b12ae` with the definition's bitmap (`+0x10`), image (`+0x0a`) and shader (`+0x18`). At the shader quad, `native_hud::hud_overlay::menu_shader_quad` reads those arguments and the UI's inputs into the item's `hud_input` slot.
 
 The quad is drawn at `HUD_QUAD_SETUP` as a HUD widget's is, from its shader's Rust material (`native_hud::setup_quad`, `game::hud_native::draw` with `HudTagQuad::widget` false, placed by `hud_overlay::place_ui`), so the list's shader bitmap draws no guest setup (`0x0001bbf0`). The list's entry stays the game's draw (`ui_overlay::Item::Game`) only for this widget and for entries outside the sort window, which the game culls itself (`menu_shader_quads`).

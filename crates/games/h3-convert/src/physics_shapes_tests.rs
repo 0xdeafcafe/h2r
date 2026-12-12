@@ -389,11 +389,10 @@ fn a_phmo_s_list_reads_as_its_solid_children() {
     assert_eq!(pieces[1].material, -1);
     assert!(!sh.losses.iter().any(|l| l.contains("convex radius")), "a box's radius is inside its extents: {:?}", sh.losses);
     assert!(!sh.losses.iter().any(|l| l.contains("phantom")), "a phantom is a volume, not a loss: {:?}", sh.losses);
-    // The phantom's child is a volume, not a piece: its box is kept apart,
-    // with the type its header names.
+    // The phantom's box stays separate and keeps its material for the force lookup.
     assert_eq!(sh.phantoms.len(), 1);
     assert_eq!(sh.phantoms[0].node, 2);
-    assert_eq!(sh.phantoms[0].type_index, 0);
+    assert_eq!(sh.phantoms[0].pieces[0].material, 0);
     assert_eq!(sh.phantoms[0].pieces.len(), 1);
     assert_eq!(sh.phantoms[0].pieces[0].points, box_points([2.0, 2.0, 2.0], &IDENTITY, [0.0, 0.0, 5.0]));
     assert_eq!(sh.material_phantoms, [0]);

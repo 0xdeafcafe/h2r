@@ -73,8 +73,9 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Parts the pass does not draw | the standard and halogram families draw on an object; a part of another family is named once at its model's load (`halo 3 part not drawn`) and the frame leaves it out as Halo 3's (`H3Objects::unsupported`), never handing it to the Halo 1 family |
 | Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
 | Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
-| Maps | the level's texture pack, installed with the bundle (`h3::objects::install_level`); a material's group is made at its first draw in a level |
+| Maps | The active BSP's pack wins. For missing maps and on Halo 1 or 2 levels, `h3_render::objects::textures` resolves the exact bitmap key in the sandbox's exported packs. A material's group is made at its first draw in a level. |
 | Pass | `H3Objects` in the objects' opaque slot (`ObjectStage`, `Pass::Objects`); the first person's after its layer 3 in the transparents slot (`Pass::FirstPerson`) |
+| First-person depth | `native_first_person_glue::h3_draws` groups parts by the Halo 2 record's bit 11. The arms and held model use the view's auxiliary rows and clip range through `object_program_gpu::aux_for_display`. `ObjectStage::set_aux_depth` follows the blended camera. The look-down body keeps world depth. |
 | Per-draw constants | a draw's palette (storage), probe and atmosphere (uniforms) are one blob in the submission's upload ring (`ExternalAttachments::uploads`, `SubmissionUploads::stage_aligned`), each part on the device's offset alignment; the draw group (group 2) has three dynamic offsets and is made once for a ring buffer and a palette class (`draw_slots::Groups`). A palette is padded to 64, 128, ... 4096 rows (at most twice its size; more is cut and named once). A settled scene creates no buffer or bind group per draw; per view it makes the frame block's buffers and group (`h3 object frame`, about five objects). A transparent view's block copy reads the same ring (`Transparents::encode`) |
 | Fragment | `standard.wgsl`'s, the batch's `params.y` 3: albedo and the probe's irradiance, then the world's exposure and tone curve |
 | Change colours | the object's four, as Halo 2 gives its own objects' shaders ("Change colours"); a material that reads them has a material group per colour set |
@@ -88,6 +89,8 @@ Retail lights an object by `static_sh` (entry point 7): ten pixel constants `c1`
 Guardian's `scenario.probes` block is empty (its instances' policies: 426 per vertex, 51 per pixel, 2 single probe), so the converter has no probe to carry. The stand-in (**S**): `h3::probe::Probes::at_sphere` casts retail's first ray (`0x8215cee8`: from the sphere centre plus `max(R, 0.05)` straight down `10 · max(R, 0.4)`; [dynamic-lighting.md](dynamic-lighting.md), "Object probes") and takes the first Halo 3 lightmapped BSP surface it hits, its page's SH bilinear at the hit or its per-vertex chart's by barycentric weights, the BSP's mean texel when nothing is under it. One probe lights the whole object; the first person's is the owner's centre.
 
 The probes are the bundle's the Lighting row picks, the level's own or ours (`objects::Level::probes`; [lighting.md](lighting.md), "Our bake"), so every object on the level, Halo 1, 2 or 3, is lit by the bundle the level shows.
+
+On a Halo 1 or Halo 2 level, Halo 3 objects use white probe light and the default camera exposure (`objects::object_camera`). The animation clock continues independently of the last Halo 3 world.
 
 The irradiance (`h3::reference::probe_irradiance`, `h3_probe_irradiance`):
 
@@ -111,19 +114,26 @@ The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and th
 
 ## The texture pack
 
+For a composed campaign zone, `h3_convert::textures::pack_zone` collects
+render methods from both structures and the level's objects before decoding
+images. Shared methods are read once. Animated maps keep the union of
+requested frames. The pack uses the combined structure's checksum, matching
+its lighting bundle.
+
 The maps sit outside the built map, one pack per BSP (`level_packs::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
 
 | Piece | Rule |
 |---|---|
 | Path | `<data>/materials/<map>-bsp<N>/textures.h2tp` (`texture_pack::path_for`) |
 | Written by | `h2 import halo3`, `texture packs` step after the level: `h3_convert::textures::pack` over the maps of every BSP material a family draws and of the level's object materials ("Object materials") |
-| Found by | `halo3_textures` in the game glue: first pack under `materials/*-bsp<N>/` with the BSP's structure checksum |
+| BSP lookup | `halo3_textures` in the game glue selects a pack with the BSP's structure checksum |
+| Object lookup | The model loader searches extra packs by map stem and numeric BSP index. `texture_pack::Index` reads headers on first use and seeks to the requested image and its mips. The loader caches hits and misses. All animation frames come from the pack supplying image 0. |
 | Keys | `map_key` of the bitmap path; image `i` of a framed bitmap ("Map frames") `frame_key(map_key, i)` |
 | Formats | `dxt1`, `dxt3`, `dxt5`, `dxn` keep blocks as BC1, BC2, BC3, BC5; others decode to RGBA8 |
 | Levels | contiguous from 0 as the bitmap reader gives |
 | Curve | gamma 2 (`xrgb_gamma_about_2_0`, `gamma_2_0`, `unknown`), linear (`linear`; `offset_log` a named loss), sRGB |
 | In the game | `h3::world::pack_image(pack, key, bc)`: with `bc` (`takes_bc`, the device samples BC) a BC1 to BC3 map whose size is a whole block is kept as its blocks alone, no RGBA decoded (about four times the blocks, on the CPU and, were it uploaded, on the GPU); any other map decodes to RGBA with mips (`texture_pack::decode`) |
-| Uploaded once | one `MapCache` a level (`objects::Level::maps`), shared by the world's install and the object parts' material groups; it is never wiped while the level stands (a part group cap or a new level makes the groups again, not the maps) and is dropped with the level or on another device |
+| Uploaded once | Materials covered by the BSP pack share the world's `MapCache` (`objects::Level::maps`). The object loader keeps a separate GPU cache for materials using extra images and clears it when the level changes. Both caches survive a reset of part groups at the group cap. |
 | Staging | each map is `write_texture`d a level at a time; wgpu holds every staging buffer until the next submit, and a load submits no frame, so the cache submits an empty queue each 64 MiB written (`world::FLUSH_BYTES`) and the staging is freed in turn |
 | Counters | `host.memory.gpu` reads `h3.object_buffers_created`, `h3.object_bind_groups_created` (made by the object path, ever; two readings apart are a frame's share, steady state is the per-view frame block only), `h3.object_draws` and `h3.object_staged_bytes` (draws encoded and bytes staged for their constants, ever), and also reads `h3.map_textures` (textures held), `h3.map_texture_bytes` (bytes written for them: blocks on a BC device, else RGBA), `h3.upload_bytes` (map bytes written to the queue, ever); with `native.decoded_image_bytes` and `metal.current_allocated_bytes` they say whether a load's memory is held maps or transient staging ([agent-api-host.md](../../extensions/agent/agent-api-host.md), "Explain memory growth") |
 
@@ -181,7 +191,9 @@ Which constants a draw takes is its material's (`0x82171968`, objects.md's table
 | no `[fog]` | no atmosphere block, clusters at `0xff` | their material's atmosphere, in the vertex stage (`h3_scatter`) |
 | no `[fog]`, the palettes name several settings | one marked element a camera slot, each cluster naming its slot at `+0x6f` | their material's atmosphere under the camera cluster's slot ("The sky's atmosphere" in objects.md) |
 
-The marked elements draw no Halo 2 fog (density 0) and carry a fade distance of -1 (`h3_tags::shader::CAMERA_ELEMENT_FADE`; Halo 2 reads 0 or less as its default), which is how the game tells them from authored fog; Halo 2's code indexes the block from `+0x6f` unchecked, which is why the slots are elements. The game reads the scenario's atmosphere block at load (`native_render::load::scenario_atmosphere_fades`, `LevelFog::of_scenario`) and hands the choice to the world pass (`H3World::new`: the batch block's `atmosphere`, `h3::world::surface_atmosphere`) and the object parts (`h3::objects::Level::fog`, `atmosphere_of`). A sky part draws under its material's atmosphere either way. Evidence: [notes/2026-12-06-world-atmosphere-evidence.md](notes/2026-12-06-world-atmosphere-evidence.md). CPU reference `h3::reference::atmosphere` and `fogged`; tests `valhalla_s_haze_level_fogs_a_level_path` (Valhalla's `haze_level` at hand-worked points) and `h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level`.
+The marked elements draw no Halo 2 fog (density 0) and carry a fade distance of -1 (`h3_tags::shader::CAMERA_ELEMENT_FADE`; Halo 2 reads 0 or less as its default), which is how the game tells them from authored fog; Halo 2's code indexes the block from `+0x6f` unchecked, which is why the slots are elements. The game reads the scenario's atmosphere block at load (`native_render::load::scenario_atmosphere_fades`, `LevelFog::of_scenario`) and hands the choice to the world pass (`H3World::new`: the batch block's `atmosphere`, `h3::world::surface_atmosphere`) and the object parts (`h3::objects::Level::fog`, `atmosphere_of`). A sky part draws under its material's atmosphere either way.
+
+See [notes/2026-12-06-world-atmosphere-evidence.md](notes/2026-12-06-world-atmosphere-evidence.md). CPU reference `h3::reference::atmosphere` and `fogged`; tests `valhalla_s_haze_level_fogs_a_level_path` (Valhalla's `haze_level` at hand-worked points) and `h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level`.
 
 ### Self-illumination
 
@@ -602,7 +614,7 @@ The converter stores the cube, the tint and each layer's three values (`h3_tags:
 
 ## The decal family
 
-A `decs` decal system holds an `rmd ` render method inline; its scenario decals are geometry projected onto the structure at conversion and drawn by the decal family (4) through the same WGSL ([decals.md](decals.md)). A standalone `rmd ` tag an object model's material names (a barrel's `military_decals`) takes the same family (`shader::family_for`, `shader::native_of`, `shader::find`), its geometry the model's own with no fade.
+A `decs` decal system holds an `rmd ` render method inline; its scenario decals are geometry projected onto the structure at conversion and drawn by the decal family (4) through the same WGSL ([decals.md](decals.md)). A standalone `rmd ` tag an object model's material names (a barrel's `military_decals`) takes the same family (`shader::family_for`, `shader::native_of`, `shader::find`), its geometry the model's own with no fade. The object loader (`h3_render::objects::H3Objects::add_model`) accepts these parts alongside standard and halogram parts. They use the object's palette and change colours in the shared fragment stage.
 
 | Category | Drawn |
 |---|---|

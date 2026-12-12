@@ -1084,14 +1084,23 @@ fn level_sandbox_sound_gestalt_locale_and_sky_scale_are_made_per_build() {
 
 #[test]
 fn multiplayer_builds_from_a_scenario_with_or_without_an_archived_file() {
-    let fx = fixture("mp-scenario");
+    check_scenario_assembly("mp-scenario", 1);
+}
+
+#[test]
+fn native_campaign_builds_from_a_scenario_with_or_without_an_archived_file() {
+    check_scenario_assembly("campaign-scenario", 0);
+}
+
+fn check_scenario_assembly(name: &str, cache_type: u32) {
+    let fx = fixture(name);
     let repo = TagRepo::open(&fx.root).unwrap();
-    let mut mp = repo.manifest("shared").unwrap();
-    mp.map = "tiny".into();
-    mp.name = "tiny".into();
-    mp.cache_type = 1;
-    mp.scenario = Some(k("scnr", A10));
-    repo.write_manifest(&mp).unwrap();
+    let mut manifest = repo.manifest("shared").unwrap();
+    manifest.map = "tiny".into();
+    manifest.name = "tiny".into();
+    manifest.cache_type = cache_type;
+    manifest.scenario = Some(k("scnr", A10));
+    repo.write_manifest(&manifest).unwrap();
     let levels = SandboxLevels::new(
         fx.root.clone(), fx.images.clone(), fx.set.clone(), Vec::<crate::Loaded>::new(),
     );
@@ -1600,6 +1609,16 @@ fn a_retail_level_with_a_lossy_tag_is_refused_by_name() {
 #[test]
 #[ignore = "reads the multiplayer exports under H2_DATA"]
 fn multiplayer_exports_rebuild_with_all_structure_pairs() {
+    check_structure_pairs(CacheType::Multiplayer);
+}
+
+#[test]
+#[ignore = "reads the campaign exports under H2_DATA"]
+fn campaign_exports_rebuild_with_all_structure_pairs() {
+    check_structure_pairs(CacheType::Campaign);
+}
+
+fn check_structure_pairs(kind: CacheType) {
     let store = content::store::tags_root(&content::store::default_data_root());
     let repo = TagRepo::open(&store).unwrap();
     let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
@@ -1608,7 +1627,7 @@ fn multiplayer_exports_rebuild_with_all_structure_pairs() {
     let mut failures = Vec::new();
     for stem in repo.maps().unwrap() {
         let m = repo.manifest(&stem).unwrap();
-        if m.cache_type() != CacheType::Multiplayer {
+        if m.cache_type() != kind {
             continue;
         }
         let level = level_ref(&store, &stem).unwrap();
@@ -1620,9 +1639,16 @@ fn multiplayer_exports_rebuild_with_all_structure_pairs() {
                 continue;
             }
         };
-        let map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let mut map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path), "{stem}");
         assert_eq!(map.globals().unwrap().name.as_ref(), Some(&level.globals.path), "{stem}");
+        let lights: Vec<_> = map.tags().iter()
+            .filter(|t| t.group == FourCC(*b"ltmp") && t.location.is_some())
+            .map(|t| t.id).collect();
+        for id in lights {
+            tags::structure::Lightmap::read(&mut map, id)
+                .unwrap_or_else(|e| panic!("{stem} lightmap {id:?}: {e}"));
+        }
         for group in [FourCC(*b"sbsp"), FourCC(*b"ltmp")] {
             let exported = m.tags.iter().filter(|(k, _)| k.group == group).count();
             let built = map.tags().iter().filter(|t| t.group == group && t.location.is_some()).count();
@@ -1631,5 +1657,5 @@ fn multiplayer_exports_rebuild_with_all_structure_pairs() {
         checked += 1;
     }
     assert!(failures.is_empty(), "{checked} built, failures\n{}", failures.join("\n"));
-    assert!(checked > 0, "no multiplayer manifests at {}", store.display());
+    assert!(checked > 0, "no {kind:?} manifests at {}", store.display());
 }
