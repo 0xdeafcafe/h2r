@@ -274,9 +274,11 @@ fn a_tick_with_no_ground_keeps_the_normal_and_counts_ticks_until_the_mode_leaves
     for tick in 1..=4u16 {
         assert_eq!(biped::step_contacts(&mut o, &mut m, &bipd(), &in_air()), Step::Ran);
         assert_eq!((o.mode, o.no_ground_ticks), (Mode::Ground, tick));
+        assert_eq!(m.ground_normal, Some(UP));
     }
     assert_eq!(biped::step_contacts(&mut o, &mut m, &bipd(), &in_air()), Step::Ran);
     assert_eq!((o.mode, o.grounded, o.no_ground_ticks), (Mode::Airborne, false, 5));
+    assert_eq!(m.ground_normal, None);
 }
 
 #[test]
@@ -322,16 +324,16 @@ fn the_airborne_reaction_time_scale_stretches_the_wait_and_a_fixed_velocity_neve
 #[test]
 fn a_held_jump_launches_once_the_gate_opens_and_a_player_waits_out_the_cooldown() {
     let mut o = standing_object();
-    let mut m = Motion { jump_held: true, velocity: [1.0, 0.0, 0.0], ..Motion::default() };
+    let mut m = Motion { jump_held: true, velocity: [1.0, 0.0, 0.0], world_gravity: Some(4.0), ..Motion::default() };
     assert_eq!(biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor()), Step::Ran);
     // The solve left the velocity; the launch lifts the up speed to 3.
     near(m.velocity[2], 3.0, 1e-6);
     assert_eq!((o.since_jump, m.jump_cooldown), (0, None), "a non-player has no cooldown");
-    // 1/30 s later: under 0.16 s, the gate is shut.
-    let before = m.velocity;
-    biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor());
-    assert_eq!(o.since_jump, 1);
-    assert!(m.velocity[2] < before[2] + 1e-3, "no second launch");
+    assert_eq!((o.mode, o.grounded, m.ground_normal), (Mode::Airborne, false, None));
+    // Even a lingering contact cannot reapply ground adhesion on the next tick.
+    assert_eq!(biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor()), Step::Ran);
+    assert_eq!(o.since_jump, 0, "the gate only runs on the ground");
+    near(m.velocity[2], 3.0 - 4.0 / 30.0, 1e-6);
 
     let mut o = standing_object();
     let mut p = Motion { jump_held: true, jump_cooldown: Some(0), player: true, ..Motion::default() };
@@ -343,6 +345,54 @@ fn a_held_jump_launches_once_the_gate_opens_and_a_player_waits_out_the_cooldown(
     biped::step_contacts(&mut o, &mut blocked, &bipd(), &on_floor());
     assert!(blocked.velocity[2] < 0.0, "under the cooldown: no launch, only the adhesion push");
     assert_eq!(o.since_jump, COUNT_MAX);
+    assert_eq!((o.mode, blocked.ground_normal), (Mode::Ground, Some(UP)));
+}
+
+#[test]
+fn a_slayer_jump_takes_the_full_arc_from_launch_to_floor_contact() {
+    // Retail Slayer, no stun or ground motion. See the air note, "Gravity".
+    const G: f32 = f32::from_bits(0x4085_7af5);
+    let mut b = bipd();
+    b.jump_velocity = 3.08;
+    b.radius = 0.175;
+    b.height_standing = 0.725;
+    let mut o = standing_object();
+    let mut m = Motion {
+        player: true,
+        jump_held: true,
+        jump_hook: true,
+        jump_cooldown: Some(0),
+        world_gravity: Some(G),
+        player_gravity: Some(1.0),
+        ..Motion::default()
+    };
+    let hulls = [floor()];
+    let mut p = Pill::upright([0.0; 3], b.height_standing, b.radius);
+    let mut peak = (0, 0.0);
+    for tick in 1..=46 {
+        let c = contacts_of(&hulls, &p);
+        assert_eq!(biped::step_contacts(&mut o, &mut m, &b, &c), Step::Ran);
+        assert_eq!((o.mode, o.grounded, m.ground_normal), (Mode::Airborne, false, None));
+        // The launch moves at full speed. Gravity first acts on tick two.
+        let n = tick as f32;
+        near(m.velocity[2], b.jump_velocity - (n - 1.0) * G / 30.0, 1e-5);
+        p = pill::slide(&hulls, &p, m.velocity.map(|v| v * crate::ground::DT)).pill;
+        let z = p.bottom[2] - p.radius;
+        let expected = n * (b.jump_velocity - (n - 1.0) * G / 60.0) / 30.0;
+        near(z, expected.max(0.0), 2e-4);
+        if z > peak.1 {
+            peak = (tick, z);
+        }
+    }
+    assert_eq!(peak.0, 23);
+    near(peak.1, 1.188_746, 1e-5);
+    let landed = contacts_of(&hulls, &p);
+    assert_eq!(ground_normal(b.radius, &landed), Some(UP));
+    m.landing_speed = Some(-m.velocity[2]);
+    m.velocity[2] = 0.0;
+    m.jump_held = false;
+    assert_eq!(biped::step_contacts(&mut o, &mut m, &b, &landed), Step::Ran);
+    assert_eq!((o.mode, o.grounded), (Mode::Ground, true));
 }
 
 fn carried(tick: u32) -> Motion {
@@ -403,8 +453,8 @@ fn a_players_kept_jump_cooldown_holds_the_gate_and_a_launch_sets_it() {
     assert_eq!(o.jump_cooldown, 9);
     // Idle ticks count it down to 0 and stop.
     for _ in 0..12 {
-        let mut idle = Motion { jump_cooldown: Some(0), player: true, ..Motion::default() };
-        biped::step_contacts(&mut o, &mut idle, &bipd(), &on_floor());
+        let mut idle = Motion { jump_cooldown: Some(0), player: true, world_gravity: Some(4.0), ..Motion::default() };
+        assert_eq!(biped::step_contacts(&mut o, &mut idle, &bipd(), &in_air()), Step::Ran);
     }
     assert_eq!(o.jump_cooldown, 0);
     // A non-player keeps none.
@@ -432,6 +482,7 @@ fn a_jump_is_not_taken_without_the_button_or_after_a_hard_landing() {
     let mut m = Motion { jump_held: true, landing_speed: Some(6.0), ..Motion::default() };
     biped::step_contacts(&mut o, &mut m, &b, &on_floor());
     assert_eq!(o.landing_kind, crate::state::LandingKind::Hard);
+    assert_eq!((o.mode, m.ground_normal), (Mode::Ground, Some(UP)));
     assert!(m.velocity[2] < 1.0, "{:?}", m.velocity);
     assert_eq!(o.since_jump, COUNT_MAX);
 }

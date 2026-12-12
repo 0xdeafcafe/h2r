@@ -4769,17 +4769,20 @@ dependencies = [
  "h3-map",
  "h3-render",
  "h3-tags",
+ "hs",
  "level-light",
  "level-packs",
  "map",
  "mopp",
  "native-render",
+ "pathfind",
  "png",
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "weapon-glyph",
  "wgpu",
+ "xbe",
  "xiso",
 ]
 
@@ -4788,6 +4791,7 @@ name = "h3-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "font",
  "level-sources",
  "thiserror 2.0.21",
  "xenos-ucode",

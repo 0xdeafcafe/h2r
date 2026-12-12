@@ -84,12 +84,16 @@ The full active Cairo payload is compared against the ISO after every injected
 failure and after recovery; the recovered tutorial payload is also compared.
 This pause/reopen test does not terminate and relaunch the whole runner.
 
-## Converted Halo 1 campaign slots
+## Converted campaign slots
 
-At boot an installed converted level larger than 280 MiB increases the
-capacity of slots 4 and 5. Both the allocator and the selector read the
+At boot any installed store campaign reserves 520 MiB each for slots 4
+and 5. This includes direct loads without a campaign menu manifest.
+Loose converted Halo 1 campaigns reserve the largest required size
+rounded up to a MiB, between 280 and 520 MiB.
+
+Both the allocator and the selector read the
 campaign row at `0x448fc8`. The header validator reads the new capacity
-for Halo 1 campaign headers, bounded by its own 520 MiB check. The VFS
+for registered campaign stems and converted Halo 1 headers. The VFS
 adds two slots' worth of growth to each selectable utility partition and
 accounts for the extra space in the synthetic disk geometry. The size
 lookup, slot selection and source inventory are documented with the
@@ -125,7 +129,7 @@ rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 | shared | `0x448fa4` | 0 | `0x0b400000` | the same |
 | single-player shared | `0x448fb0` | 1 | `0x20800000` | the same |
 | multiplayer | `0x448fbc` | 3 | `0x05000000` | `0x0c800000`, or `0x20800000` with a store multiplayer level |
-| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x20800000` ([above](#converted-halo-1-campaign-slots)) |
+| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x20800000` ([above](#converted-campaign-slots)) |
 
 | Limit | Where | Multiplayer |
 |---|---|---|

@@ -154,13 +154,12 @@ fn a_cube_face_smaller_than_a_tile_untiles() {
     }
 }
 
-/// An image without the tiled flag is plain rows in a resource of exactly its
-/// size, whatever its size or format (a 256 x 1 strip tiled would need 28 KB).
+/// Without either layout flag the rows are tightly packed.
 #[test]
 fn an_image_without_the_tiled_flag_is_plain_rows() {
     for (format, w, h) in [(Format::A8R8G8B8, 256u32, 1u32), (Format::A8R8G8B8, 32, 31), (Format::Dxt1, 256, 1), (Format::Dxt5, 64, 32), (Format::Dxt5, 148, 20)] {
         let mut img = image(Kind::D2, format, w, h, 0);
-        img.more_flags &= !MORE_TILED;
+        img.more_flags &= !(MORE_TILED | MORE_PITCH);
         assert!(!img.is_tiled());
         let s = format.shape();
         let len = (w.div_ceil(s.block) * h.div_ceil(s.block)) as usize * s.bytes;
@@ -175,6 +174,29 @@ fn an_image_without_the_tiled_flag_is_plain_rows() {
     }
     // With the flag, the same small size is a tiled surface.
     assert!(image(Kind::D2, Format::Dxt5, 64, 32, 0).is_tiled());
+}
+
+#[test]
+fn linear_bitmap_pitch_skips_padding_between_block_rows_only() {
+    // Guardian's shield, energy meter and a single-channel compressed image.
+    for (format, w, h, row, pitch, rows) in [
+        (Format::Dxt5, 311, 28, 1248, 1536, 7),
+        (Format::Dxt5, 148, 20, 592, 1024, 5),
+        (Format::Dxt5A, 25, 14, 56, 256, 4),
+    ] {
+        let mut img = image(Kind::D2, format, w, h, 0);
+        img.more_flags = MORE_PITCH;
+        let mut data = vec![0xcd; pitch * (rows - 1) + row];
+        let mut expected = Vec::new();
+        for y in 0..rows {
+            let line = blocks(row, y);
+            data[y * pitch..y * pitch + row].copy_from_slice(&line);
+            expected.extend(line);
+        }
+        native_order(format, &mut expected);
+        assert_eq!(img.levels(Some(&data), None).unwrap()[0].data, expected);
+        assert!(matches!(img.levels(Some(&data[..data.len() - 1]), None), Err(Error::Bounds { .. })));
+    }
 }
 
 #[test]

@@ -70,6 +70,20 @@ o5..o7 = red, green, blue of L00, L1-1, L10, L11      o8.xyz = dominant
 
 In the bundle each instance's elements are one stream (`Stream`, `StreamData::Halo3`), its texels laid out as a page texel is (coefficient `k` in `sh<k>`, the dominant in `w` of `sh0..sh2`), and a chart naming the stream. The streams lie end to end in one atlas, 1024 texels wide (`lightmap_bundle::stream_atlas`). A vertex's lightmap coordinates hold its atlas texel over 32767 (`atlas_coordinates`), exact in a structure section's normalised 16-bit lightmap stream (`0x1f`). The family's vertex stage loads the four SH layers at that texel and interpolates them across the triangle, as retail interpolates `o5..o8`; the pixel stage evaluates them as a page texel.
 
+## A two-BSP campaign zone
+
+`crates/games/h3-convert/src/lighting/zone.rs` links the two source bundles to the composed structure before the importer writes its materials and water. It selects each lighting row by scenario BSP index. Both imports must match their source structure checksums and agree on the map, exposure, exposure weights and sky sun.
+
+| Reference in the second BSP | Offset in the zone |
+|---|---|
+| Cluster chart | First BSP's source cluster count, excluding spill sections |
+| Instance chart | First BSP's placement count, including unlit placements |
+| Page chart, shader key, mesh or water page | First BSP's page count |
+| Stream chart | First BSP's stream count |
+| Vertex-lit mesh or decal coordinate | First BSP's stream texel count, with row wrap in the shared atlas |
+
+The linker checks each spill section against its parent cluster and updates each referenced vertex once. Page UVs stay local to the page. The zone bundle occupies output BSP 0 and carries the composed structure checksum. Its state hash covers that checksum, both source hashes in member order, the page and stream sizes and the remapped charts.
+
 ## The bundle
 
 | Halo 3 | Bundle ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "The layout") |

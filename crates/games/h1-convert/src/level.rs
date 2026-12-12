@@ -3,8 +3,8 @@
 //!
 //! The level conversions ([`crate::convert::multiplayer`] for a multiplayer map,
 //! `h1_campaign::convert_set` for a campaign level) end, before any map is
-//! written, in a [`TagSet`]: the Halo 2 tags they built, the base's tags they
-//! edited, and the scenario and BSPs, built as block trees whose datums are
+//! written, in a fresh [`TagSet`] with exported gameplay keys, the local tags
+//! and the scenario and BSPs, built as block trees whose datums are
 //! the set's. [`to_loose`] turns the per-level tags of that set (`scnr`,
 //! `sbsp`, `ltmp`, and the other tags only this level has) into [`Built`]
 //! tags for the store:
@@ -13,7 +13,7 @@
 //! |---|---|
 //! | the scenario, a BSP, a lightmap | `halo1\<path>.<group>`; the scenario's path is the Halo 1 scenario's |
 //! | a tag the conversion built or edited ([`LevelSet::from_level`]) | `halo1\<path>.<group>` |
-//! | any other tag (the retail base's) | its retail key, a Halo 2 template |
+//! | an exported gameplay tag | its retail key, a Halo 2 template |
 //! | a datum field, or a word in the scenario that is a tag's datum | `Ref(key)` |
 //! | a local raw resource | the tag's raw resource |
 //! | the tag's entry in [`LevelSet::payloads`] (a level `unic`'s rows) | the payload, a raw resource no field names |
@@ -28,13 +28,44 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use h1_store::{Built, Refs, key};
-use map::build::{Block, FixupKind, RawId, RawRef, TagPayload, TagSet};
+use map::build::{Block, FixupKind, RawId, RawRef, Slot, TagEntry, TagPayload, TagSet};
 use map::{FourCC, TagId};
 use tags::repo::TagKey;
 use tags::schema::{Schema, Struct};
 
 use crate::scratch::{BUILT_HERE, child_struct, datum_words, key_of};
 use crate::{Error, Result};
+
+/// Reserve the exported keys in the same order as the object and shader
+/// converters, then allocate the level's own IDs. Only references to keys
+/// actually used in the level reach the store.
+pub fn new_set(
+    kind: map::CacheType,
+    name: &str,
+    path: &str,
+    tags: &[(TagId, FourCC, String, u32)],
+    root: Block,
+) -> Result<TagSet> {
+    let mut set = TagSet::new(kind, name, path);
+    set.salt_base = crate::convert::halo1::SALT_BASE;
+    for (id, group, name, _) in tags {
+        if id.index() != set.slots.len() || *id == TagId::NULL {
+            return Err(Error::Fresh(format!(
+                "invalid gameplay tag index for {group} {name}: {id}"
+            )));
+        }
+        set.slots.push(Slot {
+            name: Some(name.clone()),
+            tag: Some(TagEntry {
+                id: *id,
+                group: *group,
+                payload: TagPayload::Empty,
+            }),
+        });
+    }
+    set.scenario = set.add_tag(FourCC(*b"scnr"), path, TagPayload::Built(root))?;
+    Ok(set)
+}
 
 /// What a level conversion made, ready for [`to_loose`].
 pub struct LevelSet {

@@ -112,12 +112,16 @@ pub struct FirstPersonNative {
     pub model: u32,
     pub section: u16,
     pub part: u8,
+    /// The same auxiliary depth toggle the translated material passes use.
+    pub flags: PartFlags,
     pub rows: Vec<frame_scene::Row>,
     /// Where [`Self::rows`] sit in the scene's rows
     /// (`FrameScene::native_parts`): a display frame's blended pose
     /// replaces them there.
     pub scene_rows: std::ops::Range<u32>,
     pub centre: [f32; 3],
+    /// The lighting owned by this private render record.
+    pub lighting: Option<frame_scene::Lighting>,
     pub change_colours: [[f32; 3]; 4],
     /// The record owner's weapon function values when it is a weapon
     /// ([`super::functions::weapon`]): the assault rifle's counter
@@ -409,7 +413,7 @@ fn extract(
             let scene_rows = builder
                 .push_native_part(InstanceKey(handle), model, section, part_index, flags, &rows)
                 .ok()?;
-            Some(Some(FirstPersonNative { model, section, part: part_index, rows, scene_rows, centre, change_colours, functions }))
+            Some(Some(FirstPersonNative { model, section, part: part_index, flags, rows, scene_rows, centre, lighting, change_colours, functions }))
         };
         match read() {
             Some(Some(n)) => natives.push(n),

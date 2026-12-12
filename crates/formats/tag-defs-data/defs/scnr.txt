@@ -30,7 +30,13 @@ group scnr 0x3e0 align 4
     0x22 i16 placement_index -- scenario-edit/src/layout.rs (OBJECT_NAME_PLACEMENT)
   0x50 block scenery 0x5c align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x38
+    0x24 unknown 0x10
+    0x34 string variant
+    0x38 unknown 0x18
+    0x50 block pathfinding_references 0x4 align 4 -- V 01b: one pair per BSP reference
+      0x0 i16 bsp_index
+      0x2 i16 pathfinding_object_index
+    0x58 unknown 0x4
   0x58 block scenery_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=scen -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
@@ -359,11 +365,14 @@ group scnr 0x3e0 align 4
     0x20 unknown 0x24
   0x218 block block_218 0x18 align 4
     0x0 block block_0 0x8 align 4
-      0x0 unknown 0x8
+      0x0 unknown 0x4
+      0x4 word resource_handle -- stripped scenario resource, outside the cache tag table
     0x8 block block_8 0x8 align 4
-      0x0 unknown 0x8
+      0x0 unknown 0x4
+      0x4 word resource_handle -- stripped scenario resource, outside the cache tag table
     0x10 block block_10 0x8 align 4
-      0x0 unknown 0x8
+      0x0 unknown 0x4
+      0x4 word resource_handle -- stripped scenario resource, outside the cache tag table
   0x220 unknown 0x8
   0x228 block block_228 0x8 align 4
     0x0 datum datum_0
@@ -375,7 +384,7 @@ group scnr 0x3e0 align 4
     0x2 u16 opcode -- hs/src/wire.rs
     0x4 u16 value_type -- hs/src/wire.rs
     0x6 u16 flags -- hs/src/wire.rs
-    0x8 u32 next_node -- hs/src/wire.rs
+    0x8 word next_node -- hs/src/wire.rs
     0xc u32 string_offset -- hs/src/wire.rs
     0x10 nodedata data -- hs/src/wire.rs; E 0x00209a88 passes it to the cast 0x0020a290, which returns it unchanged for the same type (0x0020a293); object_type_predict 0x002a2400 indexes the tag entries [0x004e3b44] with its low word; V 01b/03a/05a: every tag-typed atom holds a salted tag datum, each in script_tag_references (formats/hs/haloscript.md)
   0x240 block block_240 0x7c align 4
@@ -611,7 +620,9 @@ group scnr 0x3e0 align 4
       0x10 u16[224] names_0_to_6
       0x1d0 word chinese_name_start -- UTF-16 pairs can have the bits of metadata addresses
       0x1d4 u16[62] remaining_names
-      0x250 u16[916] descriptions_start
+      0x250 u16[896] descriptions_start
+      0x950 word chinese_description_start
+      0x954 u16[18] chinese_description_middle
       0x978 word chinese_description_pair
       0x97c u16[234] remaining_descriptions
     0x10 block multiplayer_levels 0xc64 align 4

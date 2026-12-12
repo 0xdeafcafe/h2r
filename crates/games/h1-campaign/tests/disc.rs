@@ -375,10 +375,10 @@ fn placement_scales(m: &mut Map<Cursor<Vec<u8>>>) -> Vec<(&'static str, [usize; 
 #[test]
 #[ignore = "reads disc/halo2.iso"]
 fn object_sweep_is_clean_on_the_retail_base() {
-    let mut base = h2_map(h1_campaign::BASE);
+    let mut base = h2_map("05a_deltaapproach");
     let filled = filled_profile(&mut base);
     let (n, bad) = sweep_map(&mut base, &filled);
-    println!("{}: {n} tags swept", h1_campaign::BASE);
+    println!("05a_deltaapproach: {n} tags swept");
     println!(
         "placement scales (0, 1, other): {:?}",
         placement_scales(&mut base)
@@ -514,7 +514,7 @@ fn retail_uncover_and_combat_timer_contact_rules() {
 #[test]
 #[ignore = "reads H2_DISC"]
 fn migration_speech_events_use_retail_order_patterns() {
-    let mut map = h2_map(h1_campaign::base_for("a50"));
+    let mut map = h2_map("05a_deltaapproach");
     let tag = map.tags().iter().find(|tag| tag.group == FourCC(*b"adlg")).unwrap().clone();
     let bytes = map.read_tag_bytes(tag.id).unwrap();
     let base = tag.location.unwrap().address;

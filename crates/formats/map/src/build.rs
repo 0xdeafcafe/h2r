@@ -1596,6 +1596,10 @@ impl<'a> Builder<'a> {
             bsp_tags.insert(s.bsp, (bsp_addr, bsp_end - bsp_addr));
             let light_addr = match s.lightmap {
                 Some(l) => {
+                    // A region shares an address space, but each tag is read
+                    // through its own payload. Equal lightmap data (such as
+                    // a cluster bucket offset) must not point into the BSP.
+                    region.shared.clear();
                     let a = region.emit(built(l), &resolve_pre)?;
                     let end = bsp_base + region.bytes.len() as u32;
                     // The reader sizes the BSP as lightmap address minus BSP

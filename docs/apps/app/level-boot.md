@@ -52,6 +52,11 @@ that name to the qualified stem `halo1/beavercreek` (`level_ref` reads that
 game's entry, never a retail manifest), whose image id differs from the
 retail map's. The bare `maps\beavercreek.map` stays the retail map.
 
+The cache header keeps the bare name. At activation and snapshot restore,
+`loaded_map::publish_file` selects the sandbox record using the active slot’s
+source filename. This keeps the HUD, health, movement and tag formats tied
+to the loaded image when two maps share that header name.
+
 A multiplayer map from the disc (`--level ascension`, `H2_LEVEL=ascension`)
 starts a local game instead: one player, the game's default Slayer
 variant. `--difficulty` does not apply to it.

@@ -2491,15 +2491,7 @@ impl LitObjects {
             pixel.eye[3] = 0.0;
         }
         if let Some(aux) = d.drawn_aux_depth() {
-            match aux_at_eye(aux, &view.constants[..4], view.eye_view) {
-                // The eye's rows carry the eye's own lens: no widening.
-                Some(eye) => with_aux_depth(&mut vertex, &mut pixel, &eye),
-                None => {
-                    with_aux_depth(&mut vertex, &mut pixel, aux);
-                    // This per-part matrix replaced the view upload above.
-                    gfx::guest_program::widen_projection_rows(&mut vertex.constants[..4], projection_factor);
-                }
-            }
+            with_aux_depth(&mut vertex, &mut pixel, &aux_for_display(aux, view, projection_factor));
         }
         if let Some(t) = texaccum.filter(|_| d.texaccum) {
             texaccum_dimensions(&mut vertex, &pass.implementation, pass.texaccum, t.guest_size);
@@ -3022,6 +3014,16 @@ pub fn aux_in_view(aux: &AuxDepth, view_rows: &[Row]) -> AuxDepth {
 /// A placed part uses this eye's projection with the sealed auxiliary depth range.
 pub fn aux_at_eye(aux: &AuxDepth, view_rows: &[Row], eye_view: bool) -> Option<AuxDepth> {
     (eye_view && aux.at_hand && view_rows.len() >= 4).then(|| aux_in_view(aux, view_rows))
+}
+
+/// The auxiliary matrix replaces the view upload. Apply the display lens
+/// to its rows once, except for a tracked hand using the eye's own lens.
+pub fn aux_for_display(aux: &AuxDepth, view: &ViewInputs, projection_factor: f32) -> AuxDepth {
+    aux_at_eye(aux, &view.constants[..4], view.eye_view).unwrap_or_else(|| {
+        let mut drawn = *aux;
+        gfx::guest_program::widen_projection_rows(&mut drawn.rows, projection_factor);
+        drawn
+    })
 }
 
 /// The depth and stencil a lit part's pipeline draws with on a

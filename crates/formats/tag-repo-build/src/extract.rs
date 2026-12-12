@@ -586,6 +586,7 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
             for (&o, f) in &s.fields {
                 let at_f = e + o;
                 let w = |b: &[u8], k: u32| u32_at(b, (at_f + k) as usize);
+                let f = f.resolve(&bytes[e as usize..(e + s.size) as usize]);
                 match f {
                     Field::Block(child) => {
                         let c = w(&bytes, 0);
@@ -664,7 +665,7 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
                         bytes[at_f as usize..(at_f + 12) as usize].fill(0);
                         fields.push((at_f, Value::Bsp));
                     }
-                    Field::Word | Field::RawSize(_) => {}
+                    Field::Word | Field::NodeData | Field::RawSize(_) => {}
                 }
             }
         }

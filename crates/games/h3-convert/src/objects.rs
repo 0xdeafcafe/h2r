@@ -74,6 +74,7 @@ pub mod hlmt {
     pub const ANIMATION: usize = 0x20;
     pub const PHYSICS: usize = 0x30;
     pub const LEN: usize = 0x40;
+    pub const REDUCE_TO_L1: usize = 0x4c;
 }
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
@@ -504,6 +505,21 @@ fn def(group: &[u8; 4]) -> &'static tags::defs::StructDef {
 
 fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
     r.set(path, v).map_err(|e| invalid(e.to_string()))
+}
+
+/// Halo 3 gives each unit model one lighting detail distance. Use it
+/// for Halo 2's last detail range, where the object shadow starts to
+/// fade (scene_extract::layout::nearby_casters::detail_byte). The single
+/// converted mesh has no lower LODs, so 4 - lod_count selects slot 4.
+pub(crate) fn unit_shadow_lod(model: &mut Record, source: &[u8], key: &TagKey) -> Result<()> {
+    if source.len() < hlmt::REDUCE_TO_L1 + 4 {
+        return Err(invalid(format!("{key}: truncated hlmt reduce_to_l1")));
+    }
+    let distance = bef32(source, hlmt::REDUCE_TO_L1);
+    if !distance.is_finite() || distance < 0.0 {
+        return Err(invalid(format!("{key}: invalid hlmt reduce_to_l1 {distance}")));
+    }
+    set(model, "lod_distances", Val::floats(&[0.0, 0.0, 0.0, 0.0, distance]))
 }
 
 /// The tag's root in Halo 3's format, the store's: a group with an engine
@@ -1216,8 +1232,8 @@ pub fn convert_object_with<R: Read + Seek>(
     // with a dynamic body moves in Halo 3 (a sandbag wall, an icicle, a
     // dropped pallet), and a Halo 2 scenery does not, so it is converted as a
     // crate ([`halo2_group`]) when it has a shape to collide with. One with
-    // phantoms (a man cannon, a lift) stands where it is placed and pushes
-    // through them: it stays a scenery. A machine is moved by its device and
+    // phantoms (a man cannon, a lift) uses a fixed crate if the volumes
+    // convert. A machine is moved by its device and
     // its animation, as in Halo 2.
     let bodies = match refs3.physics {
         Some(p) => Some((p, crate::physics_shapes::bodies_of(set, p)?)),
@@ -1285,26 +1301,16 @@ pub fn convert_object_with<R: Read + Seek>(
     };
     // The collision model; with none, the physics model's solid shapes
     // ([`crate::physics_shapes`]).
-    let before = losses.len();
     let coll = match (refs3.collision, refs3.physics) {
         (None, Some(p)) => {
             crate::physics_shapes::collision_from_physics(set, p, prefix, halo2, &m.nodes, &what, &mut losses)?
         }
         (c, _) => collision_of(set, Some(hlmt_id), c, prefix, halo2, &what, &mut losses)?,
     };
-    // A crate whose collision model did not convert (its loss is named on
-    // the collision's key) has nothing to stand on: it is placed as
-    // scenery, seen but not touched.
-    // One whose physics model holds only phantoms (a man cannon, a lift, a
-    // jump pad) named no loss for its missing collision: there is none.
-    let group: &[u8; 4] = if group == b"bloc" && coll.is_none() {
-        if losses.len() > before || phantoms.is_none() {
-            losses.push((source.clone(), CRATE_COLLISION_LEFT_OUT.into()));
-        }
-        b"scen"
-    } else {
-        group
-    };
+    // A push-only model has no solid collision to lose.
+    if group == b"bloc" && coll.is_none() && phantoms.is_none() {
+        losses.push((source.clone(), CRATE_COLLISION_LEFT_OUT.into()));
+    }
     // A crate stands on a physics model built from its collision, at the
     // collision's path. A collision with no solid cell (a tree) has none to
     // build: the crate is placed as scenery that keeps its collision.
@@ -1329,20 +1335,9 @@ pub fn convert_object_with<R: Read + Seek>(
         }
         _ => None,
     };
-    // A collision with no solid cell (a tree's open trunk and branches, an
-    // energy field's surface) has no body to build: the object is placed as
-    // scenery, which keeps its collision and is touched all the same. It is
-    // static in Halo 3 or the body would have a solid to move; nothing is
-    // lost.
-    let group: &[u8; 4] = if group == b"bloc" && physics.is_none() {
-        b"scen"
-    } else {
-        group
-    };
-    // A scenery or machine with push volumes (a lift) stands on a physics
-    // model of its phantoms alone: it is static and has no solid body.
+    // A lift can have working push volumes without a single solid cell.
     let physics = match (physics, phantoms.as_ref(), refs3.physics) {
-        (None, Some(ph), Some(p)) if group != b"crea" && group != b"bloc" => {
+        (None, Some(ph), Some(p)) if group != b"crea" => {
             let phmo_key = h3_key(&set.main, p, prefix)?;
             let radius = ph.bodies.iter().map(|b| h1_objects::physics::bounding_radius(&b.pieces)).fold(0.0f32, f32::max);
             let root = h1_objects::rebuild::physics_model_phantoms(
@@ -1359,6 +1354,13 @@ pub fn convert_object_with<R: Read + Seek>(
             Some((TagKey::new(FourCC(*b"phmo"), format!("{}{PUSH_ONLY_SUFFIX}", phmo_key.path)), root))
         }
         (physics, _, _) => physics,
+    };
+    // The Xbox crate update dispatches phantom work. Scenery does not.
+    // Leave devices and spawned equipment in their own update paths.
+    let group = match (group, physics.is_some()) {
+        (b"bloc", false) => b"scen",
+        (b"scen", true) if &source.group.0 == b"scen" => b"bloc",
+        _ => group,
     };
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));

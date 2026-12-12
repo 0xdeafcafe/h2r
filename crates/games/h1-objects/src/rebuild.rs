@@ -1828,7 +1828,7 @@ pub fn physics_model_phantoms(
                 piece,
                 (0, mat_index),
                 piece.volume * density,
-                -1,
+                u8::MAX,
                 (&mut fvs, &mut planes),
             )?);
         }
@@ -1891,6 +1891,10 @@ pub fn physics_model_phantoms(
                 phantom_materials.len()
             }
         };
+        let wrapper = u8::try_from(type6.len())
+            .ok()
+            .filter(|&index| index != u8::MAX)
+            .ok_or_else(|| Error::Invalid("a phantom wrapper index cannot fit the shape header".into()))?;
         let first = polys.len();
         for piece in &pb.pieces {
             polys.push(polyhedron_record(
@@ -1898,7 +1902,7 @@ pub fn physics_model_phantoms(
                 piece,
                 (material as i64, mat_index),
                 0.0,
-                pb.phantom_type as i8,
+                wrapper,
                 (&mut fvs, &mut planes),
             )?);
         }
@@ -1911,6 +1915,12 @@ pub fn physics_model_phantoms(
         let mut t = defs::default_record(child("type6_shapes")?);
         set(&mut t, "child_shape_type", Val::Int(child_type))?;
         set(&mut t, "child_shape_index", Val::Int(child_index as i64))?;
+        // The enter callback takes its key from the wrapper (+0x1c).
+        // The contact stores a byte that 0x1d259c sign-extends before
+        // indexing materials. Slot zero belongs to the solid body.
+        let key = i8::try_from(material)
+            .map_err(|_| Error::Invalid(format!("phantom material {material} exceeds the signed callback key range")))?;
+        set(&mut t, "material_key", Val::Int(key.into()))?;
         type6.push(t);
         let all: Vec<[f32; 3]> = pb.pieces.iter().flat_map(|p| p.vertices.iter().copied()).collect();
         let (centre, _) = crate::physics::aabb(&all);
@@ -1926,6 +1936,10 @@ pub fn physics_model_phantoms(
         set(&mut rb, "unknown_28", f(0.05))?;
         set(&mut rb, "shape_type", Val::Int(6))?;
         set(&mut rb, "shape_index", Val::Int(type6.len() as i64 - 1))?;
+        // The Xbox component builder tests rigid_body +0x8e bit 0 for
+        // phantom work (0x1d5fa8, 0x1d6364). The wrapper alone only
+        // registers contacts. The solid bodies above keep this bit clear.
+        set(&mut rb, "unknown_8c", u16_hi(1))?;
         set(&mut rb, "center_of_mass", Val::floats(&centre))?;
         rbs.push(rb);
     }
@@ -2086,7 +2100,7 @@ fn polyhedron_list(
 /// One polyhedron record of a physics model for `piece`: its corners as
 /// four-vector groups (inline up to three, else appended to `fvs`), its
 /// planes appended to `planes`, the shape header's material (`material`,
-/// header `+4`; `header_6`, `+6`), mass and phantom type (`+0x1e`, -1 for
+/// header `+4`; `header_6`, `+6`), mass and phantom wrapper index (`+0x1e`, 0xff for
 /// none, as every retail solid shape holds 0xff there). The layout is
 /// [`physics_model`]'s.
 fn polyhedron_record(
@@ -2094,7 +2108,7 @@ fn polyhedron_record(
     piece: &crate::physics::Hull,
     (material, header_6): (i64, u16),
     mass: f32,
-    phantom: i8,
+    phantom: u8,
     (fvs, planes): (&mut Vec<Record>, &mut Vec<Record>),
 ) -> Result<Record> {
     let f = |v: f32| Val::Bytes(v.to_le_bytes().to_vec());
@@ -2108,7 +2122,7 @@ fn polyhedron_record(
     set(&mut p, "header.unknown_10", f(0.6))?;
     set(&mut p, "header.unknown_14", f(piece.volume))?;
     set(&mut p, "header.unknown_18", f(mass))?;
-    set(&mut p, "header.unknown_1c", Val::Bytes(vec![0, 0, phantom as u8, 0]))?;
+    set(&mut p, "header.unknown_1c", Val::Bytes(vec![0, 0, phantom, 0]))?;
     set(&mut p, "reference_count", Val::Int(0x80))?;
     let (centre, half) = piece.aabb();
     set(&mut p, "aabb_half_extents", Val::floats(&half))?;
