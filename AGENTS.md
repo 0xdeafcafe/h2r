@@ -60,6 +60,15 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
 
 ## Build fast
 
+- **Concurrent agent builds.** Run `scripts/agent-build --status` for the
+  current job budget. Prefix local agent builds, checks and tests with
+  `scripts/agent-build`, as in `scripts/agent-build cargo check -p cli --tests`
+  or `scripts/agent-build cargo xtask test -p cli`. Run one build at a time
+  in each worktree. Leave the owner's direct builds and play commands alone.
+- **Idle lab.** To check the CLI and game image on another machine, use
+  `h2 lab build --host NAME --branch NAME --build-env H2_OPT=2 --wait`
+  with the idle host and a local branch containing the changes. Check the
+  reported commit. Local uncommitted edits stay here.
 - **Game image (`h2 build`):** set `H2_OBJ_CACHE=~/Library/Caches/h2recomp/obj`
   on every `h2 build`/`h2 emit`. Clang objects are then reused across output
   dirs and worktrees. Without it, each new `--out` recompiles all ~1000
@@ -85,7 +94,7 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
   so compiles are shared between target dirs. Keep one target dir per
   worktree for a whole session, rather than deleting it between runs. Check
   before testing (`cargo check -p <crate> --tests`), and test only the crates
-  a change touches (`cargo test -p a -p b`), not the workspace.
+  a change touches (`cargo xtask test -p a -p b`).
 - **Forced for agents:** `scripts/agent-cargo-guard.py` (a hook in
   `.claude/settings.json`) refuses `cargo test`, `cargo install` and cache
   overrides; test with `cargo xtask test -p <crate>`

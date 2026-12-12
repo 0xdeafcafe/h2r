@@ -746,6 +746,45 @@ checkout's target directory.
 
 ### 6. Agents and the caches
 
+#### Concurrent agent builds
+
+The coordinator batches checks for the affected packages and finishes
+each command before starting another build or test in the same worktree.
+Other worktrees can start immediately. Only commands prefixed with
+`scripts/agent-build` use the launcher, so the owner's direct builds and
+play commands keep their usual settings.
+
+```sh
+scripts/agent-build --status
+scripts/agent-build cargo check -p game -p cli --tests
+scripts/agent-build cargo xtask test -p game -E 'test(mailbox)'
+scripts/agent-build cargo build -p cli --bin h2
+```
+
+`--status` reports the CPU count, active Cargo and nextest processes,
+compiler and linker counts, and the estimated job budget. The launcher
+takes a fresh snapshot at each invocation. It reserves
+two CPUs where possible, shares up to eight jobs across builds, and
+allows at least one job even when busy. Simultaneous starts can see the
+same snapshot, so this is an estimate.
+
+The launcher supports `cargo check`, `build`, `clippy`, `xtask` and
+`h2 build` or `h2 emit`. It caps Cargo jobs and test threads, keeps
+smaller limits, and supplies a job count for the image tools. It leaves
+arguments after `--` and nextest filters alone. The shell script caches a
+standalone Rust helper outside the worktree's Cargo target so a status
+query can run while that target is busy.
+
+An idle lab host can check the CLI and game image for a committed local
+branch. Supply the host and branch names, then compare the reported
+commit with the local branch tip. Uncommitted edits stay in the worktree.
+
+```sh
+h2 lab build --host NAME --branch NAME --build-env H2_OPT=2 --wait
+```
+
+#### Agent hooks
+
 Coding agents can't skip the caches. `.claude/settings.json` runs
 `scripts/agent-cargo-guard.py` before every shell command an agent
 runs in any worktree, and it refuses:
@@ -803,8 +842,8 @@ branches.
 
 #### The job pool
 
-Every agent cargo shares one compile budget, so parallel lanes cannot
-load the machine past its cores. `h2-jobpool` (`scripts/jobpool`, Go) is a
+Environments with the job pool hook installed also share a compile
+budget across processes. `h2-jobpool` (`scripts/jobpool`, Go) is a
 launchd daemon that holds two GNU make jobserver FIFOs in
 `~/Library/Caches/h2recomp/jobpool/`. Its PreToolUse hook puts
 `CARGO_MAKEFLAGS=--jobserver-auth=fifo:<pool>` before each cargo or `h2` in a
