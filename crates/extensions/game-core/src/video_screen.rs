@@ -204,7 +204,7 @@ pub static DISPLAY_HELP: [(&str, &str); 7] = [
     ),
     (
         "lighting.background_rebuild",
-        "Imports the lighting of converted levels that need it. Retail maps always show their own lightmaps. Off (the default) imports nothing.",
+        "Imports missing lightmaps for converted levels. Off by default. Retail maps keep their lighting.",
     ),
 ];
 

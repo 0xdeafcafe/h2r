@@ -392,7 +392,8 @@ mod tests {
             "lighting.reload is registered"
         );
         let doc = include_str!("../../../../docs/extensions/agent/agent-api.md");
-        assert!(doc.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
+        let index = include_str!("../../../../docs/extensions/agent/agent-api-methods.md");
+        assert!(index.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
         assert!(doc.contains("`lighting.reload` (act, `{bsp?, bsps?, pages?}`)"), "lighting.reload is described");
     }
 

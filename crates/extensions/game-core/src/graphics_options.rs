@@ -457,7 +457,12 @@ mod tests {
             assert_eq!(def.default, Value::Int(default), "{}", def.key);
             assert_eq!((def.scope, def.tier, def.apply), (Scope::View, Tier::User, Apply::Live), "{}", def.key);
             assert!(def.env.is_some() && def.menu.is_none(), "{}", def.key);
-            assert!(def.help.contains("ms") || def.key == PRESET.key || def.key == VR_RESOLUTION.key, "{} names its cost", def.key);
+            if def.key == LIGHTING.key {
+                // Dynamic has no measured frame time yet.
+                assert!(def.help.contains("cost a frame"), "{} names its cost", def.key);
+            } else if def.key != PRESET.key && def.key != VR_RESOLUTION.key {
+                assert!(def.help.contains("ms"), "{} names its cost", def.key);
+            }
             // The preset reads Custom: the crisp set is on with the rest at Retail.
             assert_eq!(get(&s, def), if def.key == PRESET.key { 2 } else { default });
         }
@@ -645,8 +650,8 @@ mod tests {
         assert_eq!(get(&s, &TEXTURE_FILTERING), 3);
         assert_eq!(get(&s, &REFLECTIONS), 0, "runs as Retail here");
         assert_eq!(problems.len(), 1, "only the unknown value, not the retired rows: {problems:?}");
-        assert_eq!(get(&s, &PRESET), 2);
-        // The player raises another row; nothing else in the file moves.
+        assert_eq!(get(&s, &PRESET), 1, "Dynamic with the other defaults is Enhanced");
+        // Turning Sharpen off takes the preset to Custom and preserves the other rows.
         s.set(SHARPEN.key, Value::Int(0)).unwrap();
         let t: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         let g = &t["graphics"];
