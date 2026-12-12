@@ -488,7 +488,7 @@ impl Host for Glue {
         // passes test (the arms, part of the weapon) and the accumulation
         // target layer 3 samples; the rest after. All in the view's
         // transparents slot, where the first person draws over the world.
-        let submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
+        let mut submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
         let slot = frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view };
         let h3 = h3_draws(self, &models, &set, natives, view);
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
@@ -512,6 +512,9 @@ impl Host for Glue {
             if draws.is_empty() {
                 continue;
             }
+            // These resident parts bypass the translated layer lists. Count
+            // both depth groups so a native-only view reports a submission.
+            submitted += draws.len();
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
                 stage: Box::new(h3_render::objects::ObjectStage::new(
