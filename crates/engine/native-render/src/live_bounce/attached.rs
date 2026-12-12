@@ -1,6 +1,6 @@
 //! Attached lights into the live solve (docs/engine/native-render/lighting/dynamic-live-gi.md,
 //! "Slice 3"): under Lighting Dynamic the first game view's chosen lights
-//! (muzzle flashes, plasma, headlights, the flashlight: Vibey lighting's
+//! (muzzle flashes, plasma, headlights, the flashlight: the renderer's
 //! choice, `light_choice::choose`) light the surfels too, so their bounce
 //! reaches the pages. Their direct light on pixels stays the light passes'.
 //!
@@ -69,8 +69,8 @@ pub struct Attached {
 }
 
 impl Attached {
-    /// `light` for the solve: a sphere by its volume, a frustum as Vibey
-    /// lighting fits it; whether it casts a shadow on pixels is not asked
+    /// `light` for the solve: a sphere by its volume, a frustum as the renderer
+    /// fits it; whether it casts a shadow on pixels is not asked
     /// (the solve's own cube is its visibility). `None` for no volume, no
     /// colour or a shape that is neither.
     pub fn of(light: &Light) -> Option<Self> {

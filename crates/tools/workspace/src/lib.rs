@@ -121,6 +121,7 @@ pub mod sky_light;
 pub mod material_look;
 pub mod lightmap;
 pub mod water;
+pub mod sky_preset;
 pub mod project;
 pub mod project_build;
 mod recipe;

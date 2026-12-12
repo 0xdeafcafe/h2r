@@ -654,3 +654,15 @@ fn a_water_item_reads_and_has_client_scope() {
     assert_eq!(m.items[0].kind, Kind::Water);
     assert_eq!(Kind::Water.scope(), ItemScope::Client);
 }
+
+/// A `sky-preset` item reads by its kebab-case name and has client scope:
+/// the game resolves it into the 3D sky's bodies, the simulation never
+/// reads it.
+#[test]
+fn a_sky_preset_item_reads_and_has_client_scope() {
+    let text = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n\
+        [[item]]\nkind = \"sky-preset\"\nsource = \"tags/delta_halo.skyp.yaml\"\nmaps = [\"coagulation\"]\n";
+    let m = Manifest::from_toml(text).unwrap();
+    assert_eq!(m.items[0].kind, Kind::SkyPreset);
+    assert_eq!(Kind::SkyPreset.scope(), ItemScope::Client);
+}

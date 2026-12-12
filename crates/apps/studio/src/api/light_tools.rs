@@ -16,7 +16,7 @@ use crate::play::engine::Lighting;
 const SETS: MethodDef = def(
     m::LIGHT_SETS,
     "The Environment tool's named dial sets and its A|B flip (docs/apps/studio/light-lens.md, \"A/B\"). Sets are kept per map (the paired game's, else the level Here) through one store (`place` says where). `action` is `list` (the default), `save {name}` (every dial set now, the lighting chosen and the Sun strip's pose, replacing a set of that name), `apply {name | lighting}` (a set's dials on the game, every other set dial back to its default, and its lighting and sun; or a lighting alone), `delete {name}`, `slot {slot, name | lighting}` (what A or B flips to) and `flip` (the other slot on, applied). Dials are matched by name: a dial of the set the game no longer lists is named in `applied.missing`. The sets go out as `render.param` at the next frame. REFUSED with no game paired for save, a set's apply and a flip onto a set; INVALID_PARAMS for an unknown set, action, slot or lighting",
-    r#"{"action?":"list|save|apply|delete|slot|flip","name?":"string","lighting?":"retail|evolved|dynamic","slot?":"a|b"}"#,
+    r#"{"action?":"list|save|apply|delete|slot|flip","name?":"string","lighting?":"retail|dynamic","slot?":"a|b"}"#,
     r#"{"map":"string|null","place":"string|null","sets":"[{name,lighting,values,sun}]","ab":"{a,b,on}","applied?":"{params:[{name,value}],missing,lighting,sun}","saved?":"{name,lighting,values,sun}"}"#,
     r#"{"action":"list"}"#,
 );
@@ -71,7 +71,7 @@ fn no_game() -> agent_proto::RpcError {
 fn snapshot(p: &P) -> Result<Option<Snapshot>, agent_proto::RpcError> {
     if let Some(text) = p.opt_str("lighting")? {
         let l = Lighting::parse(text)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("lighting is retail, evolved or dynamic, not {text:?}")))?;
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("lighting is retail or dynamic, not {text:?}")))?;
         return Ok(Some(Snapshot::Lighting(l)));
     }
     Ok(p.opt_str("name")?.map(|n| Snapshot::Set(n.to_owned())))

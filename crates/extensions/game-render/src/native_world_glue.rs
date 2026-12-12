@@ -1407,9 +1407,7 @@ impl WorldPass {
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
     ) -> Option<native_render::gpu::SunFrame> {
         // The sun's direction is the world's under every value (the Sun Glare
-        // and the clouds read it); only Dynamic casts its shadows. Evolved
-        // still runs the live bounce, which moves its baked ambient's sun
-        // bounce with the live sun (live-bounce.md).
+        // and the clouds read it); only Dynamic casts its shadows.
         crate::dynamic_prep::frame(t.lighting == gfx::external::Lighting::Dynamic);
         if t.lighting != gfx::external::Lighting::Dynamic {
             return native_render::level_world::sun_frame(gpu, (&t.device, &t.queue, t.lighting), view, &self.cull_camera, |_| Vec::new(), &[]);
@@ -1816,7 +1814,7 @@ fn load_ready(
     // The alpha tests the sun's cascades draw the structure's parts with
     // (native-shadows.md, "Cutout casters"), read for a BSP with no bundle
     // of ours (a level whose family names its sun); a bundle's sun map
-    // (Evolved's bounce too) keeps the parts solid.
+    // keeps the parts solid.
     let sun_cutouts = if bundle.is_none() {
         native_render::cutouts::world_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
     } else {
@@ -1856,7 +1854,7 @@ fn load_ready(
     let h2_water_parts: HashSet<(Owner, u8)> = h2_water.parts.clone();
     let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
     // The level's own Halo 3 bundle and ours: Retail draws the own,
-    // Evolved and Dynamic ours when baked (h3_render::bundles).
+    // Dynamic ours when baked (h3_render::bundles).
     let (h3_bundle, h3_ours) = match h3_bundles {
         Some(h) if !h3_looks.is_empty() => (h.own.map(Arc::new), h.ours.bundle.map(Arc::new)),
         _ => (None, None),
@@ -2379,7 +2377,7 @@ pub(crate) struct Halo3Bundles {
     pub own: Option<level_packs::lightmap_bundle::Bundle>,
     /// Ours: the Halo 3 basis bundle whose state hash is
     /// `fitted_state(expected, own's)`, else the newest other one (stale),
-    /// else none (Evolved and Dynamic draw the level's own).
+    /// else none (Dynamic draw the level's own).
     pub ours: crate::relight::Chosen,
     /// The state hash ours should have.
     pub fitted: Result<content_hash::Sha256, String>,
@@ -2433,7 +2431,7 @@ fn halo3_bundles(key: &BspKey, checksum: u32, expected: &Result<content_hash::Sh
                 Err(e) => format!("its state could not be taken ({e})"),
             },
         ),
-        (None, None) => (Source::Retail, None, "no bake of ours; Evolved and Dynamic draw halo 3's bundle".to_owned()),
+        (None, None) => (Source::Retail, None, "no bake of ours; Dynamic draw halo 3's bundle".to_owned()),
     };
     let ours = match pick.and_then(|(path, _)| Some((path, read(path.as_path())?))) {
         Some((path, b)) => Chosen {
@@ -2446,7 +2444,7 @@ fn halo3_bundles(key: &BspKey, checksum: u32, expected: &Result<content_hash::Sh
         None => Chosen {
             bundle: None,
             source: Source::Retail,
-            why: if pick.is_some() { "our bake could not be read; Evolved and Dynamic draw halo 3's bundle".to_owned() } else { why },
+            why: if pick.is_some() { "our bake could not be read; Dynamic draw halo 3's bundle".to_owned() } else { why },
             path: None,
             bytes: 0,
         },

@@ -80,7 +80,7 @@ impl HostSky {
         };
         let mut lit = None;
         let mut h3 = None;
-        let sections = sky::load(&mut o, mode, device, queue, &mut lit, &mut h3)?;
+        let sections = sky::load(&mut o, mode, None, device, queue, &mut lit, &mut h3)?;
         queue.submit([]);
         let nodes = sections.iter().filter_map(|s| Some((s.index, geo.sections.get(usize::from(s.index))?.wire.rigid_node))).collect();
         let mut gaps = Vec::new();
@@ -486,7 +486,7 @@ impl HostObjects {
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(), bodies_after: 0, sky: false,
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, mirror_extra: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky: false,
             }));
         }
         Ok(out)

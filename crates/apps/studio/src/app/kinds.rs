@@ -340,6 +340,8 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"sbsp" => "scenario_structure_bsp",
         b"scen" => "scenery",
         b"scnr" => "scenario",
+        // Halo 3's area screen effect, kept by the H3 import.
+        b"sefc" => "area_screen_effect",
         b"sfx+" => "sound_effect_collection",
         b"shad" => "shader",
         b"sily" => "text_value_pair_definition",

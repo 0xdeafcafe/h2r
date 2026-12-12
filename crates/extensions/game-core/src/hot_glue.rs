@@ -176,18 +176,23 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         Value::Object(o) => o.clone(),
         _ => return Err("render.environment takes an object".into()),
     };
-    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "clouds"].contains(&k.as_str())) {
-        return Err(format!("unknown field {k} (sky, bodies, clouds)"));
+    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "preset", "clouds"].contains(&k.as_str())) {
+        return Err(format!("unknown field {k} (sky, bodies, preset, clouds)"));
+    }
+    if obj.contains_key("bodies") && obj.contains_key("preset") {
+        return Err("give bodies or preset, not both: a preset is the bodies".into());
     }
     let sky = match obj.get("sky") {
         None => None,
         Some(Value::String(s)) => Some(SkyChoice::parse(s).ok_or_else(|| format!("sky is original or 3d, not {s:?}"))?),
         Some(_) => return Err("sky is original or 3d".into()),
     };
-    let bodies = match obj.get("bodies") {
-        None => None,
-        Some(Value::String(s)) if s == "survey" => Some(surveyed_bodies()?),
-        Some(v) => Some(sky_light::sky3d::from_json(v)?),
+    let bodies = match (obj.get("bodies"), obj.get("preset")) {
+        (_, Some(Value::String(name))) => Some(preset_bodies(name)?),
+        (_, Some(_)) => return Err("preset is a preset's name (a sky-preset item of the content/sky package)".into()),
+        (None, None) => None,
+        (Some(Value::String(s)), _) if s == "survey" => Some(surveyed_bodies()?),
+        (Some(v), _) => Some(sky_light::sky3d::from_json(v)?),
     };
     let clouds = match obj.get("clouds") {
         None => None,
@@ -230,11 +235,31 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
 fn surveyed_bodies() -> Result<Vec<sky_light::sky3d::Body>, String> {
     let parts = native_render::sky_paint::surveyed();
     if parts.is_empty() {
-        return Err("bodies \"survey\": the loaded sky offered no part named for a ring, planet or moon".into());
+        return Err("bodies \"survey\": the loaded sky offered no part named for a ring, planet or moon (a part named for one whose picture draws nothing is logged \"no paint for its body\")".into());
     }
     let (bodies, said) = sky_light::sky3d::bodies_from_survey(&parts);
     if bodies.is_empty() {
         return Err(format!("bodies \"survey\": the sky's parts read as no body ({})", said.join("; ")));
+    }
+    Ok(bodies)
+}
+
+/// The bodies of sky preset `name` of the checkout's `content/sky` package,
+/// resolved against the loaded sky's survey (`SkyPreset::resolve`); `own`
+/// when the preset's maps take the map loaded. `Err` naming why when the
+/// package has no such preset or the preset draws no body on this sky.
+#[cfg(feature = "gpu")]
+fn preset_bodies(name: &str) -> Result<Vec<sky_light::sky3d::Body>, String> {
+    let dir = crate::native_map::checkout_path(level_light::sky_light_package::DIR);
+    let presets = level_light::sky_preset_package::load_dir(&dir);
+    let state = level_light::sky_light_package::state();
+    let map = state["map"].as_str().unwrap_or_default().to_owned();
+    let (listed, own) = level_light::sky_preset_package::pick_for(&presets, &map, Some(name))
+        .map_err(|why| format!("preset: {why}"))?
+        .ok_or_else(|| format!("preset: no sky preset {name:?}"))?;
+    let (bodies, said) = listed.preset.resolve(&native_render::sky_paint::surveyed(), own);
+    if bodies.is_empty() {
+        return Err(format!("preset {name:?} draws no body on the loaded sky ({})", said.join("; ")));
     }
     Ok(bodies)
 }

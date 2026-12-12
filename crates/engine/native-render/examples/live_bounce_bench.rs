@@ -199,7 +199,7 @@ fn main() {
     if std::env::var_os("H2_BENCH_CONVERGENCE").is_some() {
         convergence(&file, moved);
     }
-    for (name, dynamic) in [("Dynamic (Live)", true), ("Evolved (Drawn)", false)] {
+    for (name, dynamic) in [("Dynamic (Live)", true), ("Drawn", false)] {
         live_bounce::note_lighting(dynamic);
         live_bounce::set_enabled(1.0);
         let mut tally = Tally::default();

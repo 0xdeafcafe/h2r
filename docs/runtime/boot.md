@@ -151,6 +151,31 @@ guest's clock, the clock stays monotonic and the callback stops the run as
   - With `--no-xapi`, the boot keeps its own XMountUtilityDrive override
     (`0x2d5b77`, which writes `xapi::register::addr::CACHE_ROW`).
 
+## Steps run at once
+
+Most of the boot's steps before the guest starts run one after another on
+the boot thread. One pair runs at once (`boot::beside::beside`, in
+`run_configured`):
+
+```
+boot thread:  map list install ─▶ map select ─┐
+side thread:  campaigns ──────────────────────┴─▶ sandbox ─▶ store levels ─▶ ...
+```
+
+| Step | Reads | Writes or sets |
+|---|---|---|
+| `campaigns` (`campaigns::boot_state`) | `<data>/campaigns`, the tag store's Halo 1 levels, the disc's `mainmenu.map` | nothing |
+| map list install (`new_maps::install_at_boot`) | the disc, `<data>` content packages | content packages, `sandbox::level_paths`, `mounted_packages`, the list slots |
+| map select (`map_select::prepare_at_boot`) | the disc, the installed offers | its catalogue |
+
+The boot thread waits for `campaigns` before the sandbox is set and before
+anything reads its result. A panic in the side step resumes on the boot
+thread once the map steps return. The `launch:` line (`timeline::launch`)
+names both steps, with overlapping times. Tests: `boot::beside::tests`.
+
+A step joins this only when it neither writes nor reads what the steps
+beside it write or set.
+
 ## Measuring the idle menu
 
 The main menu, idle, for performance work. Fresh data makes every run take

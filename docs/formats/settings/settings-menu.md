@@ -149,7 +149,7 @@ A host-side file, not the guest profile.
   setting, and a `Store::set` of an unknown value sets the default
   (`Outcome::reset` carries the log line). A choice's known values are the
   ones the game offers; a renamed value keeps its old name as an alias
-  (`Def::aliases`: the Lighting row's `vibey` is Evolved). A file that is not
+  (`Def::aliases`: the Lighting row's `evolved` and `vibey` are Dynamic). A file that is not
   TOML is reported and never overwritten.
 - Writes are atomic: a temporary file, then a rename (`settings::file`).
 - Precedence, highest first: flag, environment variable, settings file,

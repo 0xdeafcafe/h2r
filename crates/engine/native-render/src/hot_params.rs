@@ -110,16 +110,16 @@ pub fn declare_lightmap_params(hub: &Hub) {
         "the live sun's bounce under Dynamic (1 on, 0 off: the baked bounce)",
         crate::live_bounce::set_enabled,
     );
-    // The glowing objects' lights under Evolved and Dynamic
+    // The glowing objects' lights under Dynamic
     // (docs/engine/native-render/lighting/glow-lights.md):
     // on or off for an A/B, and a multiplier on their colour.
     hub.declare_param_with(
         "glow.lights",
         1.0,
-        "the glowing objects' lights under Evolved and Dynamic (1 on, 0 off)",
+        "the glowing objects' lights under Dynamic (1 on, 0 off)",
         crate::glow_lights::set_enabled,
     );
-    // The plasma bolts' and shield flashes' lights under Evolved and Dynamic
+    // The plasma bolts' and shield flashes' lights under Dynamic
     // (docs/engine/native-render/lighting/emitted-lights.md), and the
     // flashlight drawn as a spot there
     // (docs/engine/native-render/lighting/flashlight-spot.md): on or off
@@ -127,13 +127,13 @@ pub fn declare_lightmap_params(hub: &Hub) {
     hub.declare_param_with(
         "emitted.lights",
         1.0,
-        "plasma bolts' and shield flashes' lights under Evolved and Dynamic (1 on, 0 off)",
+        "plasma bolts' and shield flashes' lights under Dynamic (1 on, 0 off)",
         crate::glow_lights::set_emitted_enabled,
     );
     hub.declare_param_with(
         "flashlight.spot",
         1.0,
-        "the flashlight as a gelled spot under Evolved and Dynamic (1 on, 0 off: retail's program)",
+        "the flashlight as a gelled spot under Dynamic (1 on, 0 off: retail's program)",
         crate::glow_lights::set_spot_enabled,
     );
     hub.declare_param_with(
@@ -162,7 +162,7 @@ pub fn declare_lightmap_params(hub: &Hub) {
         ("gi.exposure", 1.0, "Dynamic: the light's exposure", crate::live_bounce::set_exposure),
         ("gi.exposure.auto", 1.0, "Dynamic: auto exposure against the bake's meter (1 on, 0 off)", crate::live_bounce::set_auto),
         ("gi.shoulder", 0.8, "Dynamic: where the light starts to roll off towards 1.5 (0: none)", crate::live_bounce::set_shoulder),
-        ("gi.water", 1.0, "Evolved and Dynamic: the light water reflects onto its surroundings, the sun's glint and the sky's mirror image (0: none)", crate::live_bounce::set_water),
+        ("gi.water", 1.0, "Dynamic: the light water reflects onto its surroundings, the sun's glint and the sky's mirror image (0: none)", crate::live_bounce::set_water),
         ("gi.attached", 1.0, "Dynamic: the attached lights' (flashlights') strength in the solve", crate::live_bounce::set_attached),
     ];
     for (name, default, about, set) in dials {
