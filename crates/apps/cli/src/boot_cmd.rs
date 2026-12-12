@@ -216,7 +216,6 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     let mut no_halo3 = false;
     #[cfg(feature = "desktop")]
     let mut no_import = false;
-    #[cfg(feature = "desktop")]
     let mut tier = None;
     #[cfg(feature = "desktop")]
     let mut background = false;
