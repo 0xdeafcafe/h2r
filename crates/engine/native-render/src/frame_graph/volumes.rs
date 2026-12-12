@@ -256,8 +256,8 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
         let sky_at = runs.iter().find(|(_, v, _)| *v == view).map(|&(i, _, _)| i);
         // The bodies after the sky (or, with none, before the view's first
-        // fog), under the fog, in the frame's tint and sun (`live`) when
-        // the air draws too.
+        // fog), under the fog, in the live sun (the 3D sky's sun is the clock's
+        // under any Lighting and with the grid off).
         // Whether the early stage drew its bodies this frame: with nothing
         // noted yet (the first frame of a map, before the world stage has
         // noted the sun) it draws none, and the view's air then draws them.
@@ -267,7 +267,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let last_sky = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
         let mut first_body = true;
         for (at, mask, tinting) in tinted_places(&places, split.contains(&view), last_sky) {
-            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting, first_body: first_body && mask != 0 };
+            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, disc: sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting, first_body: first_body && mask != 0 };
             first_body &= mask == 0;
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
@@ -275,13 +275,13 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
             // Neither a sky nor a fog stage: the bodies go with the air's
             // anchor.
             if sky_at.is_none() {
-                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None, mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false };
+                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, disc: true, early_sky: false, early_drew: None, mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false };
                 out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
             }
             continue;
         }
         crate::volumes::note_planned(view);
-        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false };
+        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, disc: false, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false };
         out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
@@ -300,8 +300,12 @@ struct VolumesStage {
     /// No grid: only the 3D sky's bodies ([`crate::volumes_gpu::Volumes::encode_sky`]).
     sky_only: bool,
     /// The sky-only stage takes the frame's tint and sun (a Lighting whose
-    /// air draws), not the level's own hour.
+    /// air draws). The 3D sky takes the live sun whatever this says
+    /// ([`crate::volumes_gpu::sky_stage_live`]).
     live: bool,
+    /// The sky-only stage draws the sun's disc where it lays the air: the view
+    /// has no grid and so no apply pass to draw it (one disc, never two).
+    disc: bool,
     /// The bodies and the tint already drew after the sky.
     early_sky: bool,
     /// The flag the sky-only stage sets when it drew its bodies; the air's
@@ -356,7 +360,7 @@ impl Stage for VolumesStage {
         // in by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
         if self.sky_only {
-            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body) else {
+            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body, self.disc) else {
                 return StageWork::Encoded(nothing());
             };
             if let Some(drew) = &self.early_drew {

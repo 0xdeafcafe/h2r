@@ -1265,7 +1265,9 @@ struct GpuState {
     /// The look's generation the first two LUTs were drawn for.
     drawn: Option<u64>,
     /// The sun and generation the sky-view was drawn for.
-    sky_view: Option<([f32; 3], u64)>,
+    /// The sky-view's inputs as last drawn: the sun, the light it bakes
+    /// (`AtmoBlock::light`) and the look's generation.
+    sky_view: Option<([f32; 3], [f32; 3], u64)>,
 }
 
 /// The LUTs on one device, made at its first Dynamic frame
@@ -1301,6 +1303,13 @@ fn lut(device: &wgpu::Device, label: &str, (w, h): (u32, u32), depth: u32) -> (w
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     (texture, view)
+}
+
+/// Whether the sky-view LUT must be drawn again: the LUTs were, or its inputs
+/// changed (the sun, the light its texels bake, the look's generation). A
+/// strength edit under a fixed sun changes the light alone.
+pub(crate) fn sky_view_due(last: Option<([f32; 3], [f32; 3], u64)>, now: ([f32; 3], [f32; 3], u64), luts: bool) -> bool {
+    luts || last != Some(now)
 }
 
 impl Atmosphere {
@@ -1406,8 +1415,9 @@ impl Atmosphere {
         let luts = state.drawn != Some(g);
         state.drawn = Some(g);
         let sun = [block.sun[0], block.sun[1], block.sun[2]];
-        let sky_view = luts || state.sky_view != Some((sun, g));
-        state.sky_view = Some((sun, g));
+        let light = [block.light[0], block.light[1], block.light[2]];
+        let sky_view = sky_view_due(state.sky_view, (sun, light, g), luts);
+        state.sky_view = Some((sun, light, g));
         note_built(|b| {
             b.sky += 1;
             b.by = "plan_sky";
@@ -1432,8 +1442,9 @@ impl Atmosphere {
         let luts = state.drawn != Some(g);
         state.drawn = Some(g);
         let sun = [block.sun[0], block.sun[1], block.sun[2]];
-        let sky_view = luts || state.sky_view != Some((sun, g));
-        state.sky_view = Some((sun, g));
+        let light = [block.light[0], block.light[1], block.light[2]];
+        let sky_view = sky_view_due(state.sky_view, (sun, light, g), luts);
+        state.sky_view = Some((sun, light, g));
         note_built(|b| {
             b.dynamic += 1;
             b.by = "dynamic";
@@ -1532,6 +1543,20 @@ pub fn sun_light(k: [f32; 3], shape: &SkyShape) -> [f32; 3] {
 mod tests {
     use super::*;
     use level_packs::live_bounce::{sky_scale, sky_word};
+
+    /// The sky-view bakes the light: a strength edit under a fixed sun draws it
+    /// again, and an unchanged frame does not.
+    #[test]
+    fn the_sky_view_is_drawn_again_when_its_light_changes() {
+        let (sun, light) = ([0.0, 0.0, 1.0], [1.0, 0.9, 0.8]);
+        let last = Some((sun, light, 3));
+        assert!(!sky_view_due(last, (sun, light, 3), false), "nothing changed");
+        assert!(sky_view_due(last, (sun, [2.0, 1.8, 1.6], 3), false), "the light under a fixed sun");
+        assert!(sky_view_due(last, ([0.0, 0.6, 0.8], light, 3), false), "the sun");
+        assert!(sky_view_due(last, (sun, light, 4), false), "the look");
+        assert!(sky_view_due(last, (sun, light, 3), true), "the LUTs were drawn");
+        assert!(sky_view_due(None, (sun, light, 3), false), "never drawn");
+    }
 
     fn noon() -> [f32; 3] {
         [0.0, 0.0, 1.0]
