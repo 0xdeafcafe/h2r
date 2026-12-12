@@ -59,8 +59,9 @@ void codec_stop(void);
 /// The eye wire's frames in, on the stream's reader thread: a FRAME header
 /// (`rec` its render record, NULL for none) takes a decoder input buffer;
 /// each slice's bytes are read straight to codec_frame_at (NULL: the frame
-/// is dropped, read the bytes away); its HUD payload, if any, goes to
-/// codec_frame_hud; codec_frame_end queues it (or reports its drop).
+/// is dropped, read the bytes away; a pointer is good until the next call,
+/// as the frame may move from the heap into a decoder buffer); its
+/// HUD payload, if any, goes to codec_frame_hud; codec_frame_end queues it (or reports its drop).
 /// codec_frame_abort ends a frame the connection cut off.
 void codec_frame_begin(const struct wire_frame *f, const struct render_record *rec,
                        uint64_t t_first_ns);

@@ -61,11 +61,23 @@ so the layout can change with any frame
 `test/record_test.c` pins the record's parsing and the inset's weight
 against the game's fixture.
 
+A delta frame whose `FRAME` header finds no decoder input buffer free
+is not dropped there: its bytes wait on the heap, each slice asks again,
+and the last one waits up to 6 ms (`codec.c`, `take_input`). A frame
+with still no buffer is `DONE` busy and followed by `RECOVER`. A
+recovery that no key or refresh answers within 250 ms is asked for again,
+since the game drops a key request that follows the last one too closely.
+A decoder that reports an error is deleted by the reader thread and the
+next key configures another. A frame whose slices do not add up to its
+size is not fed to the decoder.
+
 The periodic `codec:` log reports received units, decoder outputs and
 texture updates. The `wire:` lines say when the eye wire opens and why it
-closed. `shown` counts every XR-loop observation of a record and
-can include repeats of the retained image. `fresh texture PTS` counts
-new SurfaceTexture timestamps per elapsed second. Its `last` and
+closed. The XR loop runs faster than the stream, so it latches the same
+picture repeatedly: `shown`, the stage times and `DONE` count a picture
+once, when its SurfaceTexture timestamp is new. A picture still queued in
+the surface behind an older one is latched in the same XR frame. `fresh
+texture PTS` counts new timestamps per elapsed second. Its `last` and
 `max complete` gaps measure completed intervals between fresh textures.
 `current` measures the time since the latest one. These timings end
 when the texture updates, before the XR frame submission.
@@ -109,7 +121,8 @@ truth (docs/extensions/game/vr-head-look.md, "Colour and the test card").
 
 The host tests build with the system `cc`; each file's first lines hold
 its command (`test/eye_wire_test.c` checks the wire's bytes against the
-same hex as `eye_wire.rs`'s tests).
+same hex as `eye_wire.rs`'s tests; `test/codec_test.c` runs `codec.c`
+against a fake decoder and surface, `test/codec_stubs/`).
 
 Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
 want it, and produces the same app with more ceremony.
