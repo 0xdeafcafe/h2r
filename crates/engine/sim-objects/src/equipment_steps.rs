@@ -159,6 +159,12 @@ pub enum Action {
     /// moving at `velocity` along its up. `radius` is the spawner's reach,
     /// which the host does not spread the object over.
     SpawnCover { object: u32, radius: f32, velocity: f32 },
+    /// The item's own spawned object (a bubble's dome, a mine's body, a
+    /// lift's column): the host makes an object of the definition `object`
+    /// where the item is, facing as it does, tells the step
+    /// ([`EquipmentStep::attached`]) and deletes it with the item. A tag
+    /// that names none asks nothing.
+    Attach { object: u32 },
     /// The item has run its course: the host deletes it.
     Expire,
 }
@@ -221,6 +227,14 @@ pub trait EquipmentStep: Send + Sync {
     /// The item is deleted, or the unit is: its state is dropped, and a
     /// unit's slot with it.
     fn forget(&self, item: u32, host: &mut dyn EquipmentStepHost);
+    /// The host made the object an [`Action::Attach`] or [`Action::SpawnCover`]
+    /// asked for: the step keeps its handle against the item's end.
+    fn attached(&self, _item: u32, _object: u32, _host: &mut dyn EquipmentStepHost) {}
+    /// The objects the item spawned and still owns; the host deletes them
+    /// when it ends the item, before [`EquipmentStep::forget`].
+    fn children(&self, _item: u32, _host: &mut dyn EquipmentStepHost) -> Vec<u32> {
+        Vec::new()
+    }
     /// The unit takes the item of `definition` up into its slot: what the
     /// slot holds after, or why not. A step with no slot answers unported.
     fn pickup(
