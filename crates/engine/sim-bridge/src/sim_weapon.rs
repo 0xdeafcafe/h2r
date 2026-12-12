@@ -144,6 +144,12 @@ impl WeaponHost for WeaponCalls {
         self.1.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
     }
 
+    fn ai_fire_held(&mut self, body: &ObjectRecord, _object: u32) -> bool {
+        let holder = body.field(sim_objects::ObjectCore::PARENT).raw();
+        holder != u32::MAX
+            && self.0.cx.read(|m| crate::sim_seat::ai_fire_held(m, holder, &crate::sim_seat::tag_seat_flags(m)))
+    }
+
     fn step_weapon(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Weap>> {
         let (_, record) = VehicleCalls::record(&self.0.cx, object);
         crate::tag_store::record::<sim_tags::generated::Weap>(&self.0.cx, record.field(sim_objects::ObjectCore::DEFINITION))

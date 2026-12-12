@@ -327,6 +327,17 @@ pub fn tick(
     } else if h1o.pose.is_none() {
         h1o.pose = Some(reconcile::pose_of(head, phys));
     }
+    // Halo 2's hover (`vehicle_hover`, the end of a
+    // `recording_play_and_hover`) is Halo 1's plane hold (`+0x424` bit 1,
+    // `plane::HELD`): b30's insertion Pelicans stop over the landing zone
+    // when their recordings end, rather than fly on with the last throttle.
+    if let Body::Vehicle(v) = &mut h1o.body {
+        if control.hover {
+            v.flags |= crate::vehicle::plane::HELD;
+        } else {
+            v.flags &= !crate::vehicle::plane::HELD;
+        }
+    }
     let input = Input {
         control: Control {
             crouch: control.crouch,

@@ -1908,3 +1908,34 @@ fn a_store_into_a_missing_engine_global_is_dropped() {
     let target = *s.node(s.node(Datum(body[1].data())).unwrap().next()).unwrap();
     assert!(target.global() && target.data() == 0);
 }
+
+/// A string ID atom installs as a string-ID fixup on its data word, so a
+/// build that interns the strings again (a store level's sandbox image)
+/// writes the ID its tags use, not the converter's (b30's
+/// `unit_enter_vehicle (player0) insertion_pelican_1 "P-riderLF"` named
+/// `0x0d000f5c` where the image's Pelican seat was `0x0d001086`).
+#[test]
+fn a_string_id_atom_installs_as_a_string_fixup() {
+    let (_, mut out) = compiled(Missing::Stub);
+    let h = out.hooks[0].clone();
+    out.resolve_hooks(|x| (x.slot == h.slot).then_some(0x0d00_0f5c));
+    out.name_string(h.slot, "pelican_p_l01");
+    out.name_string(h.slot, "pelican_p_l01");
+    let mut scnr = map::build::Block::zeroed(field::MIN_LEN);
+    out.install(&mut scnr, |_, _| Some((map::FourCC(*b"snd!"), map::TagId(0xe000_0001))))
+        .unwrap();
+    let map::build::FixupKind::Block { child, .. } = &scnr.fixups[0].kind else {
+        panic!()
+    };
+    let at = u32::from(h.slot) * hs::Node::SIZE as u32 + 16;
+    let named: Vec<_> = child
+        .fixups
+        .iter()
+        .filter_map(|f| match &f.kind {
+            map::build::FixupKind::StringId(s) => Some((f.offset, s.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(named, [(at, "pelican_p_l01")]);
+    assert_eq!(out.nodes[h.slot as usize].data(), 0x0d00_0f5c);
+}

@@ -12,7 +12,9 @@
 //! (`UnitPart::detach_ticks`), so a save, a restore and the world hash carry
 //! them. The host answers what is read of the guest (the definition's path,
 //! the turret's rounds) and makes what is done to it (the seat exit, the
-//! delete, the give: [`UnitHost::detach_apply`]). A game with no rule
+//! delete, the give: [`UnitHost::detach_apply`]). The seat must have Halo 3's
+//! `allows exit and detach` ([`seat_ext::allows_detach`]); one without it
+//! exits as a tap does. A game with no rule
 //! registered is asked for nothing, and Halo 2 has no rule, so a held action
 //! stays the seat's own.
 
@@ -21,6 +23,7 @@ use sim_tags::formats::TagFormat;
 
 use super::{UnitHost, rec, rec_mut};
 use crate::detach_rules::{self, Ammo, DetachRule, DetachRules};
+use crate::seat_ext;
 use crate::{ObjectCore, ObjectTable, UnitPart};
 
 /// The action button's bit in the unit's control flags.
@@ -151,6 +154,17 @@ pub async fn hold<H: UnitHost>(h: &mut H, unit: Datum, rules: &DetachRules, form
         count(h, unit, false);
         return;
     };
+    // A seat without Halo 3's `allows exit and detach` does not tear its
+    // turret off: the press the players' seam held back leaves the seat as a
+    // tap does, and the action held on it is the seat's own.
+    let seat = rec(h.table(), "detach", unit.raw()).unit_field(UnitPart::SEAT);
+    if !seat_ext::allows_detach(h.seat_flags(def, seat)) {
+        if counted {
+            count(h, unit, false);
+            h.exit_request(unit).await;
+        }
+        return;
+    }
     if !pressed {
         // Released: a tap leaves the seat, a count past the hold was
         // already taken.

@@ -20,7 +20,7 @@
 
 use std::collections::HashSet;
 
-use frame_scene::decal::{DecalItem, DecalVertex, VERTEX_SIZE};
+use frame_scene::decal::{ADDITIVE_BUCKET, ADDITIVE_MODE, DecalItem, DecalVertex, VERTEX_SIZE};
 use frame_scene::{BuildError, SceneBuilder};
 
 use crate::GuestRead;
@@ -95,7 +95,8 @@ fn read_record(mem: &dyn GuestRead, data: u32, at: u32, mode: u8, cluster: u16, 
         vertices: base.checked_add(offset).ok_or(())?,
         next: word(0x34).ok_or(())?,
         item: DecalItem {
-            mode,
+            // The additive layer's bucket holds the host's own mode.
+            mode: if mode == ADDITIVE_BUCKET { ADDITIVE_MODE } else { mode },
             cluster,
             record: index as u16,
             bitmap: word(0x2c).ok_or(())?,
@@ -116,7 +117,7 @@ fn read_vertices(mem: &dyn GuestRead, at: u32, quads: u32) -> Option<Vec<DecalVe
 }
 
 /// The decals of the current cluster list into the open view, in the
-/// guest's order: modes 0 to 6, each over the list's clusters, each
+/// guest's order: modes 0 to 6 (bucket 6 labelled additive, mode 7), each over the list's clusters, each
 /// bucket's chain from its head. `None` when the tables do not read at
 /// all (the view has no decal state yet).
 pub fn extract(mem: &dyn GuestRead, builder: &mut SceneBuilder) -> Result<Option<Decals>, BuildError> {
@@ -274,6 +275,23 @@ mod tests {
         assert_eq!(v.len(), 8);
         assert_eq!((v[5].position(), v[5].packed), ([0.0, 5.0, 0.5], 5));
         assert_eq!(s.decal_vertices_of(&items[2])[0].position()[0], 1.0);
+    }
+
+    #[test]
+    fn the_additive_layers_bucket_is_labelled_additive_and_draws_last() {
+        let mut m = Mem::default();
+        tables(&mut m);
+        record(&mut m, 0, 0, 1, 0, 0, NONE);
+        record(&mut m, 1, 1, 1, 1, 8, NONE);
+        // Mode 5, cluster 3, and the additive bucket (6), cluster 3.
+        m.w(HEAD_TABLE + 4 * (5 * BUCKET_CLUSTERS + 3), 0);
+        m.w(HEAD_TABLE + 4 * (u32::from(ADDITIVE_BUCKET) * BUCKET_CLUSTERS + 3), 1);
+        let mut b = open();
+        extract(&m, &mut b).unwrap().unwrap();
+        let s = b.seal(Stamp::default()).unwrap();
+        let items = s.decals_of(&s.views[0]);
+        assert_eq!(items.iter().map(|d| (d.mode, d.record)).collect::<Vec<_>>(), [(5, 0), (ADDITIVE_MODE, 1)]);
+        assert_eq!(items[1].slot(), Some(frame_scene::ViewSlot::DecalsLate(ADDITIVE_MODE)));
     }
 
     #[test]

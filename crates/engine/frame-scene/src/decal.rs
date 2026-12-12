@@ -33,11 +33,24 @@ impl DecalVertex {
     }
 }
 
+/// The `deca` `layer` that draws additive (Halo 3's `blend_mode=additive`).
+/// Retail `deca`s carry layers 1 to 5 only (`docs/formats/tags/effects.md`),
+/// so layer 6 (the guest's opaque bucket, mode 6) is never filled by a retail
+/// decal and no retail decal changes. It is the first value past the retail
+/// range, and not the default 0 a hand-made `deca` leaves unset.
+pub const ADDITIVE_LAYER: u16 = 6;
+/// The guest bucket (mode) a `deca` of [`ADDITIVE_LAYER`] lands in. The
+/// guest's bucket table holds seven modes, so the host reads this bucket
+/// and labels its items [`ADDITIVE_MODE`].
+pub const ADDITIVE_BUCKET: u8 = 6;
+/// The mode of an additive item: the host's mode after the guest's seven.
+pub const ADDITIVE_MODE: u8 = 7;
+
 /// One decal record's draw: the callback's one array draw of `quads`
 /// quads, after its bitmap and tint setup.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DecalItem {
-    /// The decal pass mode, 0 to 6.
+    /// The decal pass mode: the guest's 0 to 6, and [`ADDITIVE_MODE`].
     pub mode: u8,
     /// The visible cluster whose list the record is in.
     pub cluster: u16,

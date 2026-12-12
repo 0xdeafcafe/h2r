@@ -6,6 +6,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# The additive decal layer the native renderer reads (src/effects.rs decal_layer).
+frame-scene = { path = "../../engine/frame-scene" }
 h3-render = { path = "../h3-render" }
 h3-map = { path = "../h3-map" }
 h3-tags.workspace = true

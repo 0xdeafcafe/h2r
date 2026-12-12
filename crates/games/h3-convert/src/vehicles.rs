@@ -264,6 +264,28 @@ const SEAT_FLAGS_CARRIED_NAMES: &[(u32, &str)] = &[
     (30, "prevents weapon stowing"),
 ];
 
+/// Why the sim does not run a carried seat flag, by name; `None` for a flag it
+/// runs (`sim_objects::seat_ext`): melee instant killable (the melee hook),
+/// blocks headshots (the damage section pass), disallow AI shooting (the
+/// weapon's trigger input) and prevents weapon stowing (Halo 2's `allows
+/// weapons`). Allows exit and detach gates the turret detach only; its exit
+/// half is named. Each reason names the Halo 2 code that would run it.
+pub fn seat_flag_unrun(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "melee instant killable" | "blocks headshots" | "disallow AI shooting" | "prevents weapon stowing" => return None,
+        "leader preference" => "the AI picks a vehicle seat in Halo 2's guest code (the vehicle entry, `0x274a50`), which has no seam to rank seats",
+        "allows exit and detach" => {
+            "it gates the turret detach (a seat without it exits as a tap), but not a plain exit: Halo 2's seat exit (`e3700`, the exit action `e68c0`) runs in guest code"
+        }
+        "exits to ground" => "the rider's landing is placed by Halo 2's seat exit (`e3700`), which runs in guest code and has no seam to pick the ground",
+        "closes early opens late" | "closes early opens early" | "closes late opens late" => {
+            "Halo 2's seat has no door timing: the entry and exit animations decide when it opens and closes"
+        }
+        "forward from attachment" => "Halo 2's seat aim is its own unit aim code, which has no seam to turn the seat's forward",
+        _ => "no sim code reads it",
+    })
+}
+
 /// Halo 3's seat flag bits 20 to 30, carried in Halo 2's seat flags word.
 pub const SEAT_FLAGS_CARRIED: u32 = ((1 << 31) - 1) & !SEAT_FLAGS_KEPT;
 
@@ -1057,8 +1079,10 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         // Halo 2's `allows weapons`, and a driver's or gunner's weapon is the
         // vehicle's own, which no seat stows.
         let (stowing, lost): (Vec<&str>, Vec<&str>) = lost.into_iter().partition(|n| *n == "prevents weapon stowing");
-        if !lost.is_empty() {
-            losses.push(format!("seat {i} ({label}): flags {} are carried in the seat's flags word; Halo 2's seat code runs none of them (no sim reads them yet)", lost.join(", ")));
+        for name in &lost {
+            if let Some(why) = seat_flag_unrun(name) {
+                losses.push(format!("seat {i} ({label}): flag {name} is carried in the seat's flags word and not run: {why}"));
+            }
         }
         if !stowing.is_empty() {
             let how = if flags as u32 & (SEAT_DRIVER | SEAT_GUNNER) == 0 {

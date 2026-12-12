@@ -37,6 +37,8 @@ pub enum Blend {
     Maximum,
     /// Blending off: mode 6.
     Opaque,
+    /// `ONE / ONE`, add: mode 7.
+    Additive,
 }
 
 /// A mode's state; colour writes are RGB only in every mode.
@@ -54,6 +56,7 @@ pub fn state(mode: Mode) -> State {
         Mode::Darken => (Depth::AlwaysWithOffset, Blend::Darken),
         Mode::Maximum => (Depth::AlwaysWithOffset, Blend::Maximum),
         Mode::Opaque => (Depth::Off, Blend::Opaque),
+        Mode::Additive => (Depth::AlwaysWithOffset, Blend::Additive),
     };
     State { depth, blend }
 }
@@ -67,7 +70,7 @@ pub struct Group<'a> {
 }
 
 /// The view's decals as groups in draw order: slot 2 (mode 0), slot 5
-/// (mode 1), then slot 7's modes 2 to 6. Each group keeps the items'
+/// (mode 1), then slot 7's modes 2 to 7. Each group keeps the items'
 /// order; a mode without items has no group. An item whose mode is not one
 /// of the seven is counted [`Dropped::Mode`].
 pub fn groups<'a>(scene: &'a FrameScene, view: &View) -> Vec<Group<'a>> {
@@ -191,7 +194,7 @@ mod tests {
     fn each_mode_has_the_wrappers_state() {
         use Blend::*;
         use Depth::*;
-        let got: Vec<_> = (0..7).map(|m| state(Mode::from_guest(m).unwrap())).map(|s| (s.depth, s.blend)).collect();
+        let got: Vec<_> = (0..8).map(|m| state(Mode::from_guest(m).unwrap())).map(|s| (s.depth, s.blend)).collect();
         assert_eq!(
             got,
             [
@@ -202,6 +205,7 @@ mod tests {
                 (AlwaysWithOffset, Maximum),
                 (AlwaysWithOffset, Over),
                 (Off, Opaque),
+                (AlwaysWithOffset, Additive),
             ]
         );
     }
