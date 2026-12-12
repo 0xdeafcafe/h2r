@@ -38,7 +38,7 @@ pub const ASK_WORDS: &str = "Lighting out of date";
 /// Where a BSP's bundle stands against the inputs now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bundle {
-    /// A bundle of this state and its live bounce are there.
+    /// A bundle of this state is there.
     Current,
     /// Bundles of other states only.
     Stale,
@@ -275,8 +275,7 @@ impl App {
                 version: recipe::BAKE_VERSION,
             });
             let path = level_packs::lightmap_bundle::path_for(&data, &name, bsp, &hash);
-            let live = level_packs::live_bounce::LiveBounce::path_beside(&path);
-            let state = if path.is_file() && live.is_file() {
+            let state = if path.is_file() {
                 Bundle::Current
             } else if path.parent().is_some_and(|d| d.is_dir() && std::fs::read_dir(d).is_ok_and(|mut r| r.next().is_some())) {
                 Bundle::Stale

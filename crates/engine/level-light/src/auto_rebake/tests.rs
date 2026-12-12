@@ -160,18 +160,17 @@ fn the_setting_off_plans_nothing() {
 }
 
 /// A bundle stands for the recipe's bake when its tier is the bake's or
-/// higher and its live bounce is its own; a progressive bake's Preview (a
+/// higher; a progressive bake's Preview (a
 /// run stopped part way) or no bundle at all bakes again.
 #[test]
 fn a_bundle_a_stopped_bake_left_is_baked_again() {
-    assert!(keeps(Some("standard"), true, Tier::Standard));
-    assert!(keeps(Some("final"), true, Tier::Standard), "a higher tier stands");
-    assert!(keeps(Some("standard"), true, Tier::Preview), "Preview keeps the Standard that replaces it");
-    assert!(!keeps(Some("preview"), true, Tier::Preview), "the progressive bake stopped after its preview");
-    assert!(!keeps(Some("standard"), false, Tier::Standard), "no live bounce of its own beside it");
-    assert!(!keeps(None, true, Tier::Standard), "none, or none that reads");
-    assert!(!keeps(Some("standard"), true, Tier::Final));
-    assert!(!keeps(Some("import"), true, Tier::Draft), "another game's import is not our bake");
+    assert!(keeps(Some("standard"), Tier::Standard));
+    assert!(keeps(Some("final"), Tier::Standard), "a higher tier stands");
+    assert!(keeps(Some("standard"), Tier::Preview), "Preview keeps the Standard that replaces it");
+    assert!(!keeps(Some("preview"), Tier::Preview), "the progressive bake stopped after its preview");
+    assert!(!keeps(None, Tier::Standard), "none, or none that reads");
+    assert!(!keeps(Some("standard"), Tier::Final));
+    assert!(!keeps(Some("import"), Tier::Draft), "another game's import is not our bake");
 }
 
 /// Menus take most of the GPU in small pieces and loads all of it; a
@@ -262,7 +261,7 @@ fn a_killed_run_resumes_and_a_loaded_map_goes_first() {
     // The first launch baked ascension 0, then was killed during ascension 1,
     // which left only its progressive preview.
     let maps: Vec<String> = ["ascension", "zanzibar"].map(String::from).into();
-    let held = |tier: Option<&str>| if keeps(tier, true, Tier::Preview) { Bundle::Current } else { Bundle::Missing };
+    let held = |tier: Option<&str>| if keeps(tier, Tier::Preview) { Bundle::Current } else { Bundle::Missing };
     let scan = [
         scanned("ascension", 0, held(Some("standard"))),
         scanned("ascension", 1, held(Some("preview"))),

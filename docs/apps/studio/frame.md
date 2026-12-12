@@ -927,7 +927,7 @@ for a `clouds.<field>` param. The 3D sky draws under every Lighting and
 choosing it leaves the Lighting as it is; only Dynamic relights the level from
 the live sun. Under Retail the level keeps its baked light and the
 bodies are lit by the sky tag's sun at the level's own time
-(`volumes_gpu::Volumes::encode_sky`). The Clouds row (`graphics.clouds`) is put
+(`sky_draw::Volumes::encode_sky`). The Clouds row (`graphics.clouds`) is put
 on with a layer in force (`env_sync::Sync::step_clouds_row`).
 
 Neither the Draft nor the game at rest runs the simulation: the level, its placements and objects

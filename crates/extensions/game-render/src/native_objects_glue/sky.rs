@@ -97,7 +97,7 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 /// from its resolved material. Under the 3D sky the body read from that
 /// part draws in its place from the same triangles and picture. A part whose picture
 /// does not load or read as its body is said; its body draws nothing (the gap
-/// `volumes_gpu` names). A part of another template, or whose environment
+/// `sky_draw` names). A part of another template, or whose environment
 /// term would add (stages 0 and 2 not the additive defaults), is a named
 /// gap: its body wears its base map without the other terms.
 fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section) {

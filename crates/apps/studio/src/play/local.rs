@@ -3,7 +3,7 @@
 //!
 //! The renderer's tunable values are process-global state the passes read
 //! at their next frame: `sun_live`, `day_cycle`, `atmosphere`, `sky_clouds`,
-//! the live bounce, the volumes and the lightmap knobs. They are declared
+//! and the lightmap knobs. They are declared
 //! as parameters on the hot-render hub (`native_render::hot_params`, the
 //! same declarations the game's `render.param` lists) and Studio writes them
 //! there, in its own process, with no game paired. The rows here are shaped

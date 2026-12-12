@@ -82,12 +82,8 @@ pub const FINE_STEPS_ACROSS: f32 = 28.0;
 /// cloud reads as a flat card rather than a volume.
 pub const STEP_OD: f32 = 0.5;
 
-/// Passes a frame records: march, resolve, shaft source, shafts, composite;
-/// the two shaft passes are left out where Dynamic's froxel grid drew the
-/// view ([`SHAFT_PASSES`]).
+/// Passes a frame records: march, resolve, shaft source, shafts, composite.
 pub const PASSES: u64 = 5;
-/// The shaft passes of [`PASSES`].
-pub const SHAFT_PASSES: u64 = 2;
 
 /// The march target's size for a history of `march` texels: one texel of
 /// each 2x2 a frame (`clouds.wgsl`'s `march_phase`).
@@ -1908,12 +1904,6 @@ pub struct Clouds {
     shaft_source: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
-    /// One band of the cloud shadow map ([`crate::cloud_shadow`]).
-    shadow: wgpu::RenderPipeline,
-    /// The band's [`crate::cloud_shadow::DrawBlock`], written in place
-    /// ahead of the passes ([`Self::apply`]), and its group: kept.
-    shadow_block: wgpu::Buffer,
-    shadow_group: wgpu::BindGroup,
     tile: wgpu::Sampler,
     edge: wgpu::Sampler,
     sized: Option<Sized>,
@@ -2183,30 +2173,6 @@ impl Clouds {
                 cache: None,
             })
         };
-        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Clouds shadow"),
-            entries: &[entry(
-                4,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: std::num::NonZeroU64::new(std::mem::size_of::<crate::cloud_shadow::DrawBlock>() as u64),
-                },
-            )],
-        });
-        let shadow_pipe_layout = layout("Clouds shadow", &[Some(&inputs), Some(&shadow_layout)]);
-        // The band's block, written in place ahead of its pass.
-        let shadow_block = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
-            label: Some("Clouds shadow block"),
-            size: std::mem::size_of::<crate::cloud_shadow::DrawBlock>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let shadow_group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
-            label: Some("Clouds shadow"),
-            layout: &shadow_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 4, resource: shadow_block.as_entire_binding() }],
-        });
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         // Over the scene: scene * transmittance + scattered light; the
         // scene's alpha is kept.
@@ -2246,9 +2212,6 @@ impl Clouds {
                 "fs_composite",
                 &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
             ),
-            shadow: pipe("Clouds shadow", &shadow_pipe_layout, "fs_cloud_shadow", &[plain(crate::cloud_shadow::FORMAT)]),
-            shadow_block,
-            shadow_group,
             tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
             edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
             noise,
@@ -2446,21 +2409,8 @@ impl Clouds {
         // Where the sky faded a painted cloud layer this frame, the cover
         // fades in over the blend band as it fades out.
         let crossfade = sky_clouds::fading();
-        let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
-        // Where Dynamic's froxel grid draws this view's air (it follows the
-        // clouds in the walk, so it is planned, not yet drawn), its beams
-        // are in true depth over the terrain: the shafts light the sky's
-        // pixels alone (docs/engine/native-render/lighting/dynamic-live-gi.md,
-        // "Haze and shafts").
-        params.blend[3] = if crate::volumes::drawn(view) || crate::volumes::planned(view) { 1.0 } else { 0.0 };
+        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
         uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
-        // Under Dynamic, the band of the cloud shadow map this frame draws
-        // (after the composite): its block goes into the kept one ahead of
-        // the passes.
-        let band = crate::cloud_shadow::due([params.sun[0], params.sun[1], params.sun[2]], params.layer[0]);
-        if let Some((_, draw)) = &band {
-            uploads.write(&self.shadow_block, 0, bytemuck::bytes_of(draw));
-        }
         let encoder = &mut *uploads.encoder;
         let [shape, detail, weather] = &self.noise_views;
         // The sky cube once drawn, else no sky.
@@ -2568,10 +2518,7 @@ impl Clouds {
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
-        // Where the froxel grid drew the view its sun term is the shafts
-        // (the composite reads none); else the screen shafts.
-        let screen_shafts = params.blend[3] < 0.5;
-        if screen_shafts {
+        {
             // The shafts' source into the march's colour, which the resolve
             // has read: under the composite's pair, which binds the new
             // history as `tex_a` and not the colour.
@@ -2589,7 +2536,7 @@ impl Clouds {
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
-        if screen_shafts {
+        {
             // The shafts' pair binds the source (the march's colour) as
             // `shaft_tex`.
             let group = shafts_group;
@@ -2624,29 +2571,7 @@ impl Clouds {
         }
         sized.prev = Some(camera.view_projection());
         sized.next = last;
-        passes += if screen_shafts { PASSES } else { PASSES - SHAFT_PASSES };
-        // Under Dynamic, a band of the cloud shadow map with the same layer
-        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and
-        // shafts"): read next frame by the arm's sun, the surfels and the
-        // froxels.
-        crate::cloud_shadow::note_layer(look.coverage * if look.opacity > 0.0 { look.opacity } else { 1.0 }, look.density * look.thickness);
-        if let Some((rows, _)) = band {
-            let map = crate::cloud_shadow::registered(device);
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Clouds shadow"),
-                color_attachments: &[attach(&map.view, wgpu::LoadOp::Load)],
-                depth_stencil_attachment: None,
-                timestamp_writes: gfx::timing::pass_stamps("Clouds shadow").render(),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.shadow);
-            pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &self.shadow_group, &[]);
-            pass.set_scissor_rect(0, rows.start, crate::cloud_shadow::EDGE, rows.end - rows.start);
-            pass.draw(0..3, 0..1);
-            passes += 1;
-        }
+        passes += PASSES;
         passes
     }
 }

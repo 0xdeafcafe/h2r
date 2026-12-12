@@ -102,7 +102,7 @@ pub fn hour_of(text: &str) -> Option<f32> {
 pub const PANELS: [(&str, &[&str]); 4] = [
     ("Sky & atmosphere", &["sky.", "atmo.", "haze."]),
     ("Clouds", &["clouds."]),
-    ("Fog & volumetrics", &["vol.", "fog.", "rays.", "shafts."]),
+    ("Fog & rays", &["fog.", "rays.", "shafts."]),
     ("Lightmaps", &["lightmap."]),
 ];
 
@@ -1246,8 +1246,8 @@ mod tests {
     #[test]
     fn the_panels_gather_their_dials_by_name() {
         assert_eq!(panel_of("atmo.mie"), Some("Sky & atmosphere"));
-        assert_eq!(panel_of("vol.g"), Some("Fog & volumetrics"));
+        assert_eq!(panel_of("fog.aerial"), Some("Fog & rays"));
         assert_eq!(panel_of("clouds.coverage"), Some("Clouds"));
-        assert_eq!(panel_of("gi.sky"), None);
+        assert_eq!(panel_of("lightmap.scale"), Some("Lightmaps"));
     }
 }

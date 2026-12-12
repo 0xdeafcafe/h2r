@@ -264,8 +264,8 @@ fn launch(bake: Arc<Bake>, plan: Handoff, env: BakeEnv, hooks: Hooks, opts: Opts
     // The game's pace before the bake, which the bake holds to.
     *BASELINE.lock().unwrap_or_else(|e| e.into_inner()) = agent_proto::rebake::frame_times().1;
     let map = recipe::bare_map(&plan.map);
-    // The world reloads to hold retail lightmaps, which Dynamic never draws.
-    if !crate::dynamic_prep::chosen() && (hooks.active)().is_some_and(|(m, b)| recipe::bare_map(&m) == map && plan.bsps.contains(&b)) {
+    // The world reloads to hold retail lightmaps.
+    if (hooks.active)().is_some_and(|(m, b)| recipe::bare_map(&m) == map && plan.bsps.contains(&b)) {
         (hooks.reload)();
     }
     logging::info!(target: "native_world", "rebake: baking {} BSP {:?} beside the game; retail lightmaps until done", map, plan.bsps);

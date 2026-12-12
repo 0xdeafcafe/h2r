@@ -600,7 +600,6 @@ impl LevelView {
             clouds: inputs.clouds,
             sky: Viewport::background(),
             lighting: inputs.lighting,
-            bounds: vp.world_bounds(),
             debug: inputs.look.debug_mode(),
         };
         let mut view = scenario_edit::native_view::render_camera(camera, size);

@@ -1,6 +1,6 @@
 # Coagulation's bounce alone: faceted cliffs, black ground
 
-Supports [live-bounce.md](../lighting/live-bounce.md), "Gathers". The
+Supports live-bounce.md, "Gathers". The
 owner: rogue triangles on the cliffs under `gi.bounce.view 1`, the ground
 and the base's walls black under a bright cliff.
 

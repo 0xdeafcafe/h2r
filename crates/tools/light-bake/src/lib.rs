@@ -23,7 +23,6 @@ mod gpu_fold;
 pub mod gpu_paths;
 mod gpu_sums;
 pub mod level;
-pub mod live;
 pub mod mask;
 pub mod memory;
 pub mod pace;

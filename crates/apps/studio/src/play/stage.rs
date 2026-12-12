@@ -576,7 +576,6 @@ impl Play {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         })
     }
