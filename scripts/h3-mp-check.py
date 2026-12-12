@@ -58,6 +58,27 @@ def check_scenario(call, level, actual):
     return path
 
 
+def capture(call, case, path):
+    # At spawn, geometry can be queued behind the level loader. Record
+    # that state and give the loader one bounded interval before capture.
+    early = call("render.first_person")
+    fp = early
+    if early["outcome"] in ("unresident", "pipelines_warming"):
+        call("session.wait", until={"phase": "gameplay", "map_ticks": early["at"]["map_ticks"] + 180},
+             timeout_ms=220000)
+        fp = call("render.first_person")
+    player = call("sim.view", roots=["player"])["player"]["0"]
+    units = call("sim.objects", kinds=["bipd"])["objects"]
+    unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
+    if not unit:
+        raise ValueError("no player biped at capture")
+    camera = call("render.view.current")
+    frame = call("render.capture")
+    info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit,
+                frame=frame, first_person=fp, first_person_at_spawn=early)
+    return info
+
+
 def run(call, case, captures=None):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
@@ -79,19 +100,18 @@ def run(call, case, captures=None):
         raise ValueError("no live player at spawn")
     if not player.get("ammo"):
         raise ValueError("no starting weapon at spawn")
-    if captures:
-        captures.mkdir(parents=True, exist_ok=True)
-        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
-        units = call("sim.objects", kinds=["bipd"])["objects"]
-        unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
-        camera = call("render.view.current")
-        frame = call("render.capture")
-        shutil.copyfile(frame["path"], captures / f"{name}.png")
-        info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit, frame=frame)
-        (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
+    info = capture(call, case, path) if captures else None
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
-    return check_walk(report, sandbox)
+    result = check_walk(report, sandbox)
+    if info:
+        captures.mkdir(parents=True, exist_ok=True)
+        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
+        info["movement"] = report["model"]
+        info["walk_distance"] = result[1]
+        shutil.copyfile(info["frame"]["path"], captures / f"{name}.png")
+        (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
+    return result
 
 
 def main():
