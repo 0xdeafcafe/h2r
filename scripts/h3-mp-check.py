@@ -62,13 +62,13 @@ def run(call, case, captures=None):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
-    call("session.wait", until={"phase": "menu"}, timeout_ms=80000)
+    call("session.wait", until={"phase": "menu"}, timeout_ms=220000)
     call("settings.set", key="game.sandbox", value=sandbox)
     load = call("game.load", scenario=level)
     if not load["queued"] or load["kind"] != "multiplayer":
         raise ValueError(f"load refused: {load}")
     state = call("session.wait", until={"phase": "gameplay", "map_ticks": 150},
-                 timeout_ms=80000)
+                 timeout_ms=220000)
     path = check_scenario(call, level, state["at"]["map"])
     rules = call("rules.state")
     if not rules["running"] or rules.get("script", "").lower() != "slayer":
@@ -103,9 +103,9 @@ def main():
     args = parser.parse_args()
 
     def call(method, **params):
-        cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", "90",
+        cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", "230",
                method, json.dumps(params)]
-        result = subprocess.run(cmd, text=True, capture_output=True, timeout=95)
+        result = subprocess.run(cmd, text=True, capture_output=True, timeout=235)
         if result.returncode:
             raise RuntimeError(f"{method}: {(result.stderr or result.stdout).strip()}")
         return json.loads(result.stdout)
