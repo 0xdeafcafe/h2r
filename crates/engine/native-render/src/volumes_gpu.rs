@@ -32,6 +32,8 @@ const WGSL: &str = include_str!("volumes.wgsl");
 const LOCAL_GROUP: u32 = 1;
 /// The passes' workgroup edge, in grid columns.
 const TILE: u32 = 8;
+/// Columns across a `cs_froxels` workgroup (its `workgroup_size(4, 4, 8)`).
+const FROXEL_COLUMNS: u32 = 4;
 
 /// The module's source: `volumes.wgsl`, the local lights' lookup
 /// (`shaders::psh::LOCAL_SHADOW_WGSL`) in [`LOCAL_GROUP`], the lamps'
@@ -1041,7 +1043,8 @@ impl Volumes {
                 pass.set_pipeline(&froxels);
                 pass.set_bind_group(0, froxel_group, &[]);
                 pass.set_bind_group(LOCAL_GROUP, local_group, &[]);
-                pass.dispatch_workgroups(groups.0, groups.1, 1);
+                // 4 x 4 columns a workgroup, the slices spread over its lanes.
+                pass.dispatch_workgroups(size[0].div_ceil(FROXEL_COLUMNS), size[1].div_ceil(FROXEL_COLUMNS), 1);
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("volumes apply"),
@@ -1219,6 +1222,23 @@ mod tests {
         assert_eq!(FROXEL_BYTES, 2 * 4 + 8);
         let flat = FROXEL_BYTES * 160 * 90 * 64;
         assert_eq!(flat, 14_745_600, "a 16:9 view's grid, 14.7 MB");
+    }
+
+    /// The froxel pass spreads a column's slices over a workgroup's lanes
+    /// and folds them in order; its shared arrays hold 16 columns of 64
+    /// slices and 16 lamps (`volumes.wgsl`'s `LANES`, `MAX_SLICES`).
+    #[test]
+    fn the_froxel_pass_runs_slices_in_parallel() {
+        let src = source();
+        assert!(src.contains("@compute @workgroup_size(4, 4, 8)\nfn cs_froxels"), "4 x 4 columns, 8 lanes");
+        assert_eq!(FROXEL_COLUMNS, 4);
+        assert!(src.contains("array<vec4f, 1024>") && src.contains("array<vec2u, 256>"), "16 columns x 64 slices, x 16 lamps");
+        assert_eq!(volumes::SLICES, 64, "the shared fold holds MAX_SLICES = 64");
+        assert!(volumes::MAX_LIGHTS <= 16, "the lamp bins hold 16");
+        assert_eq!(src.matches("workgroupBarrier()").count(), 3);
+        let (module, _) = shaders::validate(&src).expect("volumes WGSL");
+        let entry = module.entry_points.iter().find(|e| e.name == "cs_froxels").unwrap();
+        assert_eq!(entry.workgroup_size, [4, 4, 8]);
     }
 
     /// Each pass's entry points are in the module, and the passes' blocks
