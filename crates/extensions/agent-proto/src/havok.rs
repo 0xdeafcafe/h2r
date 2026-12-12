@@ -165,6 +165,19 @@ pub struct Contact {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Contacts {
     pub contacts: Vec<Contact>,
+    /// The game's contact filters since the process started
+    /// (`sim_havok::halo::contact_filter::counts`): contacts asked about,
+    /// refused, and unread (the listener fell back). Refused contacts may
+    /// still be listed: the commit removes them after the listener.
+    #[serde(default)]
+    pub filter: FilterCounts,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilterCounts {
+    pub asked: u64,
+    pub rejected: u64,
+    pub unread: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
