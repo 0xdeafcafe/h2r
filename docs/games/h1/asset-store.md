@@ -221,6 +221,10 @@ A multiplayer level uses the first five axes and ignores `campaign`; its id carr
 
 ## Build on load
 
+Studio checks `SandboxLevels::serves` before [Play](../../apps/studio/editor-play.md#sandbox).
+It distinguishes maps the game builds from the store from maps served
+as files. Only the latter take the editor's map override.
+
 ```mermaid
 flowchart TD
   A[guest opens a level's map] --> B[vfs level backend: level + sandbox in force]

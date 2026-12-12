@@ -33,7 +33,7 @@
 //! its own local file `<data>/workspace/edits/<name>.yaml` when there is
 //! one (what a save writes). A tree, a base map, an import layer or an edit
 //! file that is not there is a named error.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use content::package::{Kind, MANIFEST_FILE};
@@ -41,6 +41,7 @@ use serde::Serialize;
 use tags::repo::{TagKey, TagRepo, TagSource};
 
 use crate::authored;
+use crate::donor;
 use crate::build::Loaded;
 use crate::edits::{self, EditFile, Edited, Origin, Problem};
 use crate::game::{CACHE_DIR, PACKAGES_DIR};
@@ -757,12 +758,8 @@ pub fn open_tree(roots: &Roots, base: &str) -> Result<TagRepo, ProjectError> {
 pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opened, ProjectError> {
     let project = &file.project;
     let top = open_tree(roots, &project.base)?;
-    let candidates: Vec<TagKey> = top
-        .manifest(&project.base)?
-        .tags
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect();
+    let base_tags = top.manifest(&project.base)?.tags;
+    let candidates: Vec<TagKey> = base_tags.iter().map(|(k, _)| k.clone()).collect();
     let (files, shared_edits) = edit_layers(roots, file)?;
     let mut infos: Vec<LayerInfo> = files
         .iter()
@@ -800,6 +797,49 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
             path: dir.display().to_string(),
         });
     }
+    // The tags the map takes from other maps. A converted level's
+    // (`crate::donor`) are read at the level's own copies: what its closure
+    // adds is a layer just above the tree, so a tag the map holds stays the
+    // map's. Two takes giving one key at two copies is refused.
+    let takes = authored::take_keys(&file.packages, &project.served())
+        .map_err(|why| invalid(format!("the taken tags of {}: {why}", project.name)))?;
+    let mut stamps: BTreeMap<TagKey, String> = BTreeMap::new();
+    if takes.iter().any(|(_, from)| !top.has_manifest(from)) {
+        let held: BTreeMap<TagKey, Option<String>> = base_tags.iter().cloned().collect();
+        let mut given: BTreeMap<TagKey, (String, Option<String>)> = BTreeMap::new();
+        for (key, from) in &takes {
+            if top.has_manifest(from) {
+                continue;
+            }
+            let Some((layer, stamp)) =
+                donor::take_layer(&roots.tree, from, key, &project.base, &held).map_err(invalid)?
+            else {
+                continue;
+            };
+            for (k, copy) in layer.copies() {
+                let copy = copy.map(str::to_owned);
+                match given.get(k) {
+                    Some((by, c)) if *c != copy => {
+                        return Err(invalid(format!(
+                            "{} is taken from {by} and from {stamp} at another copy: take it from one",
+                            edits::key_text(k)
+                        )));
+                    }
+                    Some(_) => {}
+                    None => {
+                        given.insert(k.clone(), (stamp.clone(), copy));
+                    }
+                }
+            }
+            layered.push(Box::new(layer));
+            lower.push(LayerInfo {
+                kind: "donor",
+                name: format!("{key} from {stamp}"),
+                path: roots.tree.display().to_string(),
+            });
+            stamps.insert(key.clone(), stamp);
+        }
+    }
     layered.push(Box::new(TagRepo::for_map(&roots.tree, &project.base)?));
     lower.push(LayerInfo {
         kind: "tree",
@@ -833,8 +873,6 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
     // The tags the map takes from other maps: the tree reads them already
     // (it holds every map's tags), so each is checked and named, and its key
     // joins the roots of a fresh closure and the adds of an onto build.
-    let takes = authored::take_keys(&file.packages, &project.served())
-        .map_err(|why| invalid(format!("the taken tags of {}: {why}", project.name)))?;
     let mut authored = authored;
     for (key, from) in &takes {
         let held = layered
@@ -848,7 +886,9 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
         }
         infos.push(LayerInfo {
             kind: "taken",
-            name: format!("{key} from {from}"),
+            // A converted donor's stamp carries its store revision, so the
+            // build key moves when the level is converted again.
+            name: format!("{key} from {}", stamps.get(key).unwrap_or(from)),
             path: String::new(),
         });
         match &mut authored {

@@ -24,7 +24,7 @@
 //! | `block` | an `edits` item of one entry | none |
 //! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was` | the builder's own `replaces` check |
 //! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies | none |
-//! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | the donor map holds the tag as main content; a map that holds it is skipped |
+//! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | a Halo 2 donor map holds the tag as main content, a converted donor level ([`World::donors`]) holds it cleanly; a map that holds it is skipped |
 //!
 //! A `raw` patch scoped to some maps replaces the tag in those maps only:
 //! each map is built from its own file, so a resource the other maps share
@@ -373,9 +373,20 @@ pub struct MapInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct World {
     pub maps: BTreeMap<String, MapInfo>,
+    /// Converted levels a take may name as its donor, by map name
+    /// (`halo3_guardian`), each with the tags it holds cleanly
+    /// ([`crate::donor`]). A patch never applies to one: no scope names it.
+    pub donors: BTreeMap<String, BTreeSet<TagKey>>,
 }
 
 impl World {
+    /// The tags the converted level `name` (any case) holds, when a donor.
+    fn donor(&self, name: &str) -> Option<&BTreeSet<TagKey>> {
+        self.donors
+            .get(name)
+            .or_else(|| self.donors.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))
+    }
+
     fn find(&self, name: &str) -> Option<(&String, &MapInfo)> {
         self.maps
             .get_key_value(name)
@@ -513,10 +524,18 @@ pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Re
         }
         OpKind::Take => {
             let take = patch.take.as_ref().expect("op is take");
-            // The donor must hold the tag as its main content: the build
-            // reads the tree's main file.
+            // A Halo 2 donor must hold the tag as its main content (the
+            // build reads the tree's main file); a converted level gives the
+            // copy it reads (`crate::donor`).
             let refusal = match world.find(&take.from).map(|(_, i)| i.tags.get(&key)) {
-                None => Some(format!("no map {}", take.from)),
+                None => match world.donor(&take.from) {
+                    Some(held) if held.contains(&key) => None,
+                    Some(_) => Some(format!(
+                        "converted level {} does not hold it cleanly",
+                        take.from
+                    )),
+                    None => Some(format!("no map {}", take.from)),
+                },
                 Some(None) => Some(format!("{} does not hold it", take.from)),
                 Some(Some(Some(v))) => Some(format!(
                     "{} holds a variant of it ({v}): only main content is taken",
