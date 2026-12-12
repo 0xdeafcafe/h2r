@@ -513,18 +513,23 @@ pub fn screen_effect(s: &Struct, strings: &dyn Fn(u32) -> String) -> Result<Scre
 #[derive(Debug, Clone)]
 pub struct Light {
     pub root: Block,
+    /// The stand-in of the lens flare's key.
+    pub refs: Refs,
     pub losses: Vec<String>,
 }
 
 /// Converts the Halo 3 light `s` (its typed root) to a Halo 2 `ligh`: its
 /// shape (sphere, or a frustum as Halo 2's projected cone), reach as the
 /// radius, the colour function's colour as both diffuse colours and the
-/// specular ones, and the destroy-after time as the duration. The gel,
-/// the lens flare and the intensity function are named losses.
-pub fn light(s: &Struct) -> Result<Light> {
+/// specular ones, and the destroy-after time as the duration. The lens
+/// flare is `lens`, the Halo 2 `lens` the lens converter wrote for it, in
+/// the light's `lens_flare` (a flare that did not convert is a named loss).
+/// The gel and the intensity function are named losses.
+pub fn light(s: &Struct, lens: Option<&TagKey>) -> Result<Light> {
     let d = Defs::builtin().group(FourCC(*b"ligh")).expect("a Halo 2 ligh definition");
     let mut r = defs::default_record(d);
     let mut losses = Vec::new();
+    let mut refs = Refs::new();
     let reach = s.float("maximum_distance").unwrap_or(0.0);
     let frustum = s.int("type").unwrap_or(0) == 1;
     let kind = if frustum { 2 } else { 0 };
@@ -555,7 +560,10 @@ pub fn light(s: &Struct) -> Result<Light> {
         losses.push("gel bitmap left out".into());
     }
     if s.tag_ref("lens_flare").is_some_and(|t| !t.datum.is_none()) {
-        losses.push("lens flare left out".into());
+        match lens {
+            Some(k) => set(&mut r, "lens_flare", Val::tag(FourCC(*b"lens"), refs.id(k)))?,
+            None => losses.push("lens flare left out: it did not convert".into()),
+        }
     }
     if let Some(f) = s.data("intensity_function").filter(|f| !f.data.is_empty()) {
         // The record's intensity is Halo 2's `intensity_bounds` blended by
@@ -576,7 +584,7 @@ pub fn light(s: &Struct) -> Result<Light> {
         }
     }
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
-    Ok(Light { root, losses })
+    Ok(Light { root, refs, losses })
 }
 
 // ---- lens flares ----------------------------------------------------------
