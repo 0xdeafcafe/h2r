@@ -172,7 +172,7 @@ carries `overlays`, a map of each overlay's name to whether it is on;
 
 | Marker | What the monitor shows |
 |---|---|
-| Player spawn | The player biped stands on a team-coloured ring. Halo 2's layer 21 hologram shader draws the body. Two chevrons on the floor point along the spawn's facing. |
+| Player spawn | The player biped stands on a team-coloured ring. Halo 2's layer 21 hologram shader draws the body. It fades out near the camera, leaving the ring visible. Two chevrons on the floor point along the spawn's facing. |
 | Flag | A flag stand has a pennant above its ring. The low rim marks a flag return or bomb site in play. Its full scoring boundary and floor grid appear while editing. |
 | Hill or territory | A wall fades towards its upper edge. In edit mode a square grid follows the footprint, including the recesses of a custom hill. The raised plate identifies the objective. |
 | Teleporter | The sender has an amber portal and an upward arrow. The receiver has a cyan portal, a downward arrow and floor chevrons pointing along the exit. |
