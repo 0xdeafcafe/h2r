@@ -354,6 +354,7 @@ the workspace checks are in
 | `h2host` (staticlib `h2host`) | apps | The tvOS and iOS apps' Rust half: a static library the UIKit hosts (ship/platform/tvos, ship/platform/ios) call to boot the game into their CAMetalLayer | [tvos.md](apps/h2host/tvos.md), [ios.md](apps/h2host/ios.md) | in progress |
 | `lift-web` (cdylib `lift_web`) | apps | The browser's lifter: wasmgen's whole pipeline for wasm32, so the page lifts the visitor's own default.xbe into the module the web runtime runs (docs/apps/web-runtime/web-runtime.md) | [web-runtime.md](apps/web-runtime/web-runtime.md), [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) | in progress |
 | `live-mirror` | apps | The editor's live object and player stream, sample store and interpolation |  |  |
+| `quest-host` (cdylib `quest_host`) | apps | Quest NativeActivity bridge to the embedded game and Touch controllers |  |  |
 | `studio` (bin `h2-editor`) | apps | h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
 | `studio-proto` | apps | The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local Unix socket, as the game's agent API (docs/apps/studio/agent-api/agent-api.md) | [agent-api.md](apps/studio/agent-api/agent-api.md) |  |
 | `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
