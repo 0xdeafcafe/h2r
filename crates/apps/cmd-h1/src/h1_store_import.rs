@@ -19,7 +19,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
-use std::io::{BufReader, Cursor};
+use std::io::BufReader;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,7 +60,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 28;
+pub const LEVEL_CONVERTER: u32 = 29;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -73,7 +73,7 @@ pub struct Request<'a> {
     pub ce: &'a [PathBuf],
     /// The data root; the store is `<data>/tags`.
     pub data: &'a Path,
-    /// The Halo 2 disc for campaign scripting and scene conversion.
+    /// The Halo 2 disc supplies the campaign script tables in its executable.
     pub h2_disc: &'a Path,
     /// Convert every source again.
     pub force: bool,
@@ -297,15 +297,6 @@ pub fn halo2_extracted(root: &Path) -> bool {
     root.join("extract.toml").is_file()
 }
 
-/// Bytes several readers share.
-struct Shared(Arc<Vec<u8>>);
-
-impl AsRef<[u8]> for Shared {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
 /// The loose tags for one gameplay mode, and what the object converter
 /// needs from them. The object memo uses the same index as level conversion.
 struct Templates {
@@ -317,8 +308,6 @@ struct Templates {
 struct Bases {
     root: PathBuf,
     modes: HashMap<LevelKind, Templates>,
-    disc: PathBuf,
-    files: HashMap<String, Arc<Vec<u8>>>,
 }
 
 impl Bases {
@@ -337,16 +326,6 @@ impl Bases {
                 e.insert(Templates { repo, base, fingerprint })
             }
         })
-    }
-
-    fn map(&mut self, name: &str) -> Result<map::Map<Cursor<Shared>>> {
-        if !self.files.contains_key(name) {
-            let bytes = h1_cmd::read_h2_map(&self.disc, name)
-                .with_context(|| format!("reading {name}.map"))?;
-            self.files.insert(name.to_owned(), Arc::new(bytes));
-        }
-        let bytes = self.files[name].clone();
-        map::Map::from_reader(Cursor::new(Shared(bytes))).with_context(|| format!("{name}.map"))
     }
 }
 
@@ -695,8 +674,6 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
         say(l.clone());
     }
     let mut bases = Bases {
-        disc: r.h2_disc.to_owned(),
-        files: HashMap::new(),
         root: root.clone(),
         modes: HashMap::new(),
     };
@@ -1361,16 +1338,16 @@ impl<'a> Cx<'a> {
                     .h1_path
                     .context("a campaign level needs the Halo 1 disc (its scripts' tables)")?;
                 let h2 = self.h2_disc;
+                let templates = self.bases.mode(LevelKind::Campaign)?;
                 let scripting = self
                     .scripting
                     .get_or_insert_with(|| {
-                        h1_cmd::campaign_scripting(h1_path, h2).map_err(|e| format!("{e:#}"))
+                        h1_cmd::campaign_scripting(h1_path, h2, &templates.repo).map_err(|e| format!("{e:#}"))
                     })
                     .as_ref()
                     .map_err(|e| anyhow!("the scripts' tables: {e}"))?;
-                let mut base = self.bases.map(h1_campaign::base_for(&self.source.stem))?;
                 let opts = h1_cmd::campaign_options(scripting.as_ref());
-                Ok(h1_campaign::convert_set(h1, &mut base, &opts)?)
+                Ok(h1_campaign::convert_set(h1, &templates.base, &mut templates.repo, &opts)?)
             }
         }
     }

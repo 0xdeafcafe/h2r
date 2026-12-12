@@ -630,7 +630,7 @@ pub fn plan_bsp<R: Read + Seek>(
 }
 
 /// Compile the material palettes against the exported gameplay tags.
-pub(crate) fn stored_bsp(
+pub fn stored_bsp(
     h1: &H1Map,
     globals: &[String],
     library: &shad::Library,
