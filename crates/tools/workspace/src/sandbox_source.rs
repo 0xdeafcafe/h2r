@@ -193,6 +193,7 @@ pub struct SandboxSource<S> {
     scenario: TagKey,
     globals: TagKey,
     applied: Applied,
+    material_remap: Option<sheets::MaterialRemap>,
     done: HashMap<TagKey, LooseTag>,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
@@ -243,6 +244,7 @@ impl<S: TagSource> SandboxSource<S> {
             scenario,
             globals,
             applied: Applied::default(),
+            material_remap: None,
             done: HashMap::new(),
             held: None,
             hud_globals: None,
@@ -1001,6 +1003,29 @@ impl<S: TagSource> SandboxSource<S> {
         self.copy_into(tag, |t, has, out| sheets::copy_globals_from(t, parts, has, out))
     }
 
+    /// Establish the material indices before the closure can read an
+    /// object, even when its key precedes the globals in the roots.
+    pub(crate) fn prepare_materials(&mut self, store: &std::path::Path) -> Result<()> {
+        if self.resolved.get(&self.target).is_none_or(|s| s.materials.is_none())
+            && !h1_store::key::Game::Halo3.owns(&self.scenario)
+        {
+            return Ok(());
+        }
+        let key = self.globals.clone();
+        let mut export = tags::repo::TagRepo::gameplay(store, map::CacheType::Multiplayer)?;
+        let Some(LooseTag { body: Body::Tree(base), .. }) = export.read(&key)? else {
+            return Err(self.fail(&key, "missing exported multiplayer globals"));
+        };
+        let Some(LooseTag { body: Body::Tree(level), .. }) = self.inner.read(&key)? else {
+            return Err(self.fail(&key, "missing level globals"));
+        };
+        self.material_remap = sheets::MaterialRemap::between(&base, &level).map_err(|e| self.fail(&key, e))?;
+        if self.material_remap.is_some() {
+            self.read(&key)?;
+        }
+        Ok(())
+    }
+
     /// The globals: Halo 3's global materials appended after Halo 2's
     /// ([`sheets::append_materials`]): ported, with the target's materials
     /// sheet; as their Halo 2 aliases, for a Halo 3 level in a sandbox with
@@ -1030,7 +1055,7 @@ impl<S: TagSource> SandboxSource<S> {
         let Body::Tree(tree) = &mut tag.body else {
             return Ok(tag);
         };
-        match sheets::append_materials(tree, &sheet, port) {
+        match sheets::append_for_level(tree, &sheet, port, self.material_remap) {
             Ok(n) => self.applied.materials += n,
             Err(why) => return Err(self.fail(&tag.key, why)),
         }
@@ -1501,9 +1526,12 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         if self.numbers_apart.as_ref() == Some(key) {
             return self.numbers_apart_tag(key);
         }
-        let Some(tag) = self.inner.read(key)? else {
+        let Some(mut tag) = self.inner.read(key)? else {
             return Ok(None);
         };
+        if let Some(remap) = self.material_remap {
+            remap.apply(&mut tag, self.applied.materials).map_err(|why| self.fail(key, why))?;
+        }
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
