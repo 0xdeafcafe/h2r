@@ -883,8 +883,7 @@ impl Play {
         self.play_world = app.session.world_rev();
         self.pairing_id += 1;
         // Keep a game's measurements and USB state out of the next session.
-        self.vr.perf.stop_recording();
-        self.vr = vr::State::default();
+        self.vr.new_session();
         self.link = Some(Link::open(endpoint, options));
         self.retry = None;
         self.conn = Conn::Connecting;

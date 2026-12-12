@@ -454,6 +454,9 @@ fn run(
                     }
                     // A busy game (a load, a bake) answers late: poll again.
                     Err(e) if e.is_timeout() => {}
+                    // The lab host turns the same game socket timeout into
+                    // an RPC response so this session stays usable.
+                    Err(CallError::Rpc(e)) if e.code == agent_proto::code::TIMEOUT => {}
                     Err(e) => {
                         let _ = events.send(Event::Lost(reason(&e)));
                         return;

@@ -966,6 +966,48 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a hardware HEVC Main10 encoder"]
+    fn main10_emits_every_picture_from_both_input_paths() {
+        use super::super::{Codec, has_slice, picture_kind};
+
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let sink = output.clone();
+        let mut session = Session::new(
+            (3840, 2048), 150, true,
+            Box::new(move |unit, _| sink.lock().unwrap().push(unit)),
+        ).unwrap();
+        let pool = session.lend().unwrap();
+        let mut frame = vec![0; 3840 * 2048 * 3];
+        // Neutral P010 with a growing bright stripe. At 3840 pixels the
+        // packed stride is also the aligned GPU readback stride.
+        for byte in frame.iter_mut().skip(1).step_by(2) {
+            *byte = 128;
+        }
+        let key = |n: usize| matches!(n, 0 | 5 | 8);
+        for n in 0..12 {
+            for byte in frame[n * 512..(n + 1) * 512].iter_mut().skip(1).step_by(2) {
+                *byte = 210;
+            }
+            if n % 2 == 0 {
+                let picture = pool.borrow().unwrap();
+                picture.fill(&frame).unwrap();
+                session.encode_picture(picture, key(n)).unwrap();
+            } else {
+                session.encode(&frame, key(n)).unwrap();
+            }
+        }
+        let pictures = output.lock().unwrap();
+        assert_eq!(pictures.len(), 12);
+        for (n, unit) in pictures.iter().enumerate() {
+            let bytes = unit.as_ref().expect("unexpected frame drop");
+            assert!(has_slice(bytes, Codec::Hevc));
+            if key(n) {
+                assert!(picture_kind(bytes, Codec::Hevc).1, "missing IDR at {n}");
+            }
+        }
+    }
+
+    #[test]
     fn a_dropped_frame_retires_its_record_without_a_picture() {
         let units = Arc::new(AtomicUsize::new(0));
         let seen = units.clone();

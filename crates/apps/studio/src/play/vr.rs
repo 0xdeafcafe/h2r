@@ -95,6 +95,7 @@ pub struct State {
     /// The replay's last status: what `vr.replay.stop` answered.
     pub replay: Option<VrReplayStatus>,
     shots: u64,
+    shot_rev: u64,
     /// The Performance view's rolling window and record
     /// ([`super::vr_perf`]).
     pub perf: super::vr_perf::Perf,
@@ -128,6 +129,20 @@ impl Default for Pose {
 }
 
 impl State {
+    /// Forget the old connection, including its last preview. Capture names
+    /// and the GPU texture cache both outlive a game, as do the lens settings.
+    pub(super) fn new_session(&mut self) {
+        self.perf.stop_recording();
+        *self = Self {
+            shots: self.shots,
+            shot_rev: self.shot_rev,
+            wide: self.wide,
+            wide_loaded: self.wide_loaded,
+            wide_dirty: self.wide_dirty,
+            ..Self::default()
+        };
+    }
+
     pub fn on(&self) -> bool {
         self.status.as_ref().is_some_and(|s| s.on)
     }
@@ -554,7 +569,8 @@ impl Play {
             "capture" | "frame" => match serde_json::from_value::<VrCaptureReply>(reply) {
                 Ok(r) => match read_png(&r.path) {
                     Ok((size, rgba)) => {
-                        let rev = self.vr.shot.as_ref().map_or(1, |s| s.rev + 1);
+                        self.vr.shot_rev += 1;
+                        let rev = self.vr.shot_rev;
                         // A wide shot names its lens: `wide (fisheye 150 deg)`.
                         let view = match (r.projection, r.fov_deg) {
                             (Some(p), Some(fov)) => format!("{} ({} {:.0} deg)", r.view, p.name(), fov),
@@ -594,6 +610,31 @@ impl Play {
             _ => {}
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn switching_games_retires_the_preview_but_preserves_capture_ids_and_settings() {
+    let mut vr = State {
+        usb: "old route".into(),
+        pending: Some("frame"),
+        shots: 3,
+        shot_rev: 22,
+        wide: WideSettings { hud: true, ..Default::default() },
+        wide_loaded: true,
+        shot: Some(Shot {
+            path: "old.png".into(),
+            view: "eyes".into(),
+            size: [2, 1],
+            rgba: vec![0; 8],
+            rev: 22,
+        }),
+        ..Default::default()
+    };
+    vr.new_session();
+    assert!(vr.shot.is_none() && !vr.busy() && vr.usb.is_empty());
+    assert_eq!((vr.shots, vr.shot_rev), (3, 22));
+    assert!(vr.wide_loaded && vr.wide.hud);
 }
 
 /// An RGBA8 PNG: size and pixels.
