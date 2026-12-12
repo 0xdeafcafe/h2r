@@ -422,7 +422,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         settings: settings_dir.map(|d| settings_store(cmd, &d)),
         ..boot::Host::default()
     };
-    // `lighting.rebake` bakes beside the game with this binary, this
+    // The launch rebuild's import children run with this binary, this
     // start's paths and the tier it runs (agent_proto::rebake::BakeEnv).
     let rebake_tier = match choice {
         Choice::Clang => Some("clang"),

@@ -773,7 +773,7 @@ pub fn glow_lobe(c: f32) -> f32 {
     ((1.0 - g) * (1.0 - g) / (1.0 + g * g - 2.0 * g * c.clamp(-1.0, 1.0)).max(1e-6)).powf(1.5)
 }
 
-/// The tint's constants for `volumes.wgsl` (`volumes_gpu::source`): the
+/// The tint's constants for `sky_draw.wgsl` (`sky_draw::source`): the
 /// rows' elevation sines and the glow's `g`.
 pub fn tint_wgsl() -> String {
     let s = TINT_ELEVATIONS.map(|e| e.to_radians().sin());
