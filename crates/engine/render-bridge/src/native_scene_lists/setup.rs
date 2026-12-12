@@ -910,6 +910,17 @@ impl Walk<'_, '_, '_> {
             if self.ancestors.contains(&child) {
                 return Err(Refusal::Layout);
             }
+            // The first person's owner (the player's unit seated in this
+            // vehicle) draws as the first-person models, which the first-
+            // person stage mounts: its rows' models (arms, hands) are not
+            // in the objects' coverage, so preparing them here refused the
+            // whole vehicle's walk ("node maps: model .. is not mounted").
+            // A walk on mounted geometry skips it, as the frame step skips it as a root.
+            if self.scene.geometry.is_some() && !self.scene.retry && child == self.scene.view.first_person_owner(m)? {
+                let body = self.scene.objects.body(m, child)?;
+                child = m.u32(at(body, 0xc)?)?;
+                continue;
+            }
             let mut child_state = ObjectState {
                 clip_mask: u16::MAX,
                 mode: (state.mode & !0x40) | 1,
@@ -1412,6 +1423,32 @@ mod setup_tests {
         let frames = frame_models(&m, &records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
+    }
+
+    /// The player's unit seated in a vehicle (the vehicle's child) is the
+    /// first person's owner: the vehicle's walk skips it, as the frame step
+    /// skips it as a root, and draws the vehicle alone. Preparing it took
+    /// its first-person rows' models (arms), which the objects' coverage
+    /// does not mount: the whole vehicle was refused as "node maps: model
+    /// .. is not mounted" and the rider could not see the vehicle.
+    #[test]
+    fn frame_models_skips_the_first_persons_owner_seated_in_the_vehicle() {
+        let (mut m, _) = fixture();
+        let first = sections::FIRST_PERSON_MODELS;
+        let pose = m.bytes(CHILD + 0x200, 0x34).unwrap();
+        m.put_u32(sections::FIRST_PERSON_OWNER, CHILD_HANDLE)
+            .put_u16(sections::FIRST_PERSON_COUNT, 1)
+            .put_u32(first, 0x4141_0003)
+            .put_u32(first + 4, CHILD_HANDLE)
+            .put_u32(first + 8, 1)
+            .put(first + 0xc, &pose);
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
+        assert_eq!(handles, [ROOT_HANDLE], "the vehicle draws; its rider is the first-person stage's");
+        // Not the owner: the child draws with its parent, as before.
+        m.put_u32(sections::FIRST_PERSON_OWNER, NONE);
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        assert_eq!(frames.iter().map(|(f, _, _)| f.handle).collect::<Vec<_>>(), [ROOT_HANDLE, CHILD_HANDLE]);
     }
 
     #[test]

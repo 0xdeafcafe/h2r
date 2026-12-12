@@ -127,3 +127,24 @@ maps = ["01a_tutorial", "01b_spacestation", "04a_gasgiant", "04b_floodlab", "07a
 kind = "material-look"
 source = "coagulation.looks.yaml"
 maps = ["coagulation"]
+
+# The 3D sky's presets (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): `sky\preset`, one `sky-preset` item a source. A map's own
+# preset is the last item whose `maps` take it; the map's environment file
+# picks another by name (`"sky": {"preset": "delta_halo"}`). An item holds
+# the retail sky's part names and never its pictures; Studio copies the
+# parts for a custom map from the user's own installed maps.
+[[item]]
+kind = "sky-preset"
+source = "tags/delta_halo.skyp.yaml"
+maps = ["coagulation", "05a_deltaapproach", "05b_deltatowers", "08a_deltacliffs", "08b_deltacontrol"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_halo.skyp.yaml"
+maps = ["a30", "b30", "bloodgulch", "h1_bloodgulch"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/earth_coast.skyp.yaml"
+maps = ["zanzibar"]

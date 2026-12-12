@@ -265,21 +265,23 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         // One stage per place; the sky's tint where the unsplit sky had it.
         let places: Vec<(usize, u32)> = runs.iter().filter(|(_, v, _)| *v == view).map(|&(at, _, mask)| (at, mask)).collect();
         let last_sky = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
+        let mut first_body = true;
         for (at, mask, tinting) in tinted_places(&places, split.contains(&view), last_sky) {
-            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting };
+            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting, first_body: first_body && mask != 0 };
+            first_body &= mask == 0;
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
         if sky_only {
             // Neither a sky nor a fog stage: the bodies go with the air's
             // anchor.
             if sky_at.is_none() {
-                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None, mask: ALL_BODIES, tinting: SkyTinting::Before };
+                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None, mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false };
                 out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
             }
             continue;
         }
         crate::volumes::note_planned(view);
-        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tinting: SkyTinting::Before };
+        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false };
         out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
@@ -310,6 +312,10 @@ struct VolumesStage {
     mask: u32,
     /// Where a sky-only stage lays the sky's tint.
     tinting: SkyTinting,
+    /// The view's first stage that draws bodies: at night its hole pass
+    /// sets the alpha the later ones lay over
+    /// ([`crate::volumes_gpu::Volumes::encode_sky`]).
+    first_body: bool,
 }
 
 impl Stage for VolumesStage {
@@ -350,7 +356,7 @@ impl Stage for VolumesStage {
         // in by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
         if self.sky_only {
-            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting) else {
+            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body) else {
                 return StageWork::Encoded(nothing());
             };
             if let Some(drew) = &self.early_drew {

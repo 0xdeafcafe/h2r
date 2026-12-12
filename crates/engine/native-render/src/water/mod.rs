@@ -162,7 +162,7 @@ fn point(src: &[GpuVertex], t: [u32; 3], w: [u32; 3], n: u32) -> GpuVertex {
 }
 
 /// The floats of the look block (`water.wgsl`'s `Look`).
-pub const LOOK_FLOATS: usize = 4 * 19;
+pub const LOOK_FLOATS: usize = 4 * 25;
 
 /// How the frame reflects: the Reflections row (docs/engine/native-render/post/graphics-options.md,
 /// "Reflections").
@@ -197,6 +197,9 @@ impl Mode {
 /// colour map's curve (0 linear, 1 gamma 2, 2 sRGB), y the foam maps'.
 pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 3], curves: [f32; 2]) -> [f32; LOOK_FLOATS] {
     let p = &look.params;
+    // A cube-reflecting look has no art-directed Fresnel: Full is Planar
+    // for it (its probe, no mirror, no march).
+    let mode = if look.options.cube_reflection && mode == Mode::Full { Mode::Planar } else { mode };
     let v = |at: usize, n: usize| -> [f32; 4] { std::array::from_fn(|i| if i < n { p[at + i] } else { 0.0 }) };
     let warp = |period: f32| if period > 0.0 { (time / period).fract() } else { 0.0 };
     let scrolled = |xform: usize, scroll: usize| -> [f32; 4] {
@@ -206,7 +209,17 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         x
     };
     let o = look.options;
-    let rows: [[f32; 4]; 19] = [
+    // The slope layers: weights, then each layer's transform scrolled.
+    let layer = |k: usize| param::LAYER + k * param::LAYER_FLOATS;
+    let layer_xform = |k: usize| -> [f32; 4] {
+        let at = layer(k);
+        let w = p[at + 6];
+        if w == 0.0 {
+            return [1.0, 1.0, 0.0, 0.0];
+        }
+        [p[at], p[at + 1], (p[at + 2] + p[at + 4] * time).rem_euclid(1.0), (p[at + 3] + p[at + 5] * time).rem_euclid(1.0)]
+    };
+    let rows: [[f32; 4]; 25] = [
         [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], 0.0, 0.0],
         v(param::DISPLACEMENT_XFORM, 4),
         scrolled(param::SLOPE_XFORM, param::SLOPE_SCROLL),
@@ -226,6 +239,12 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         [eye[0], eye[1], eye[2], 1.0],
         [curves[0], curves[1], 0.0, f32::from(o.no_dynamic_lights)],
         [0.0; 4],
+        [p[layer(0) + 6], p[layer(1) + 6], p[layer(2) + 6], p[layer(3) + 6]],
+        layer_xform(0),
+        layer_xform(1),
+        layer_xform(2),
+        layer_xform(3),
+        [f32::from(o.cube_reflection), 0.0, 0.0, 0.0],
     ];
     let mut out = [0.0; LOOK_FLOATS];
     for (i, f) in rows.iter().flatten().enumerate() {
@@ -238,11 +257,16 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
 /// (`crate::frame_graph::lake`): each surface's triangles that are flat
 /// within [`crate::world::WATER_FLAT`], grouped by height within
 /// `frame_graph::lake::SAME_HEIGHT`, one plane per group with its bounds.
-/// A sloped stretch (a river's run down its bed) is none.
+/// A sloped stretch (a river's run down its bed) is none, and so is a
+/// surface whose look reflects its cube ([`level_packs::water_pack::Options::cube_reflection`]):
+/// no mirror is drawn for it.
 pub fn planes(pack: &Pack) -> Vec<crate::world::WaterPlane> {
     let same = crate::frame_graph::lake::SAME_HEIGHT;
     let mut groups: Vec<(f32, crate::world::Aabb)> = Vec::new();
     for s in &pack.surfaces {
+        if pack.looks.get(usize::from(s.look)).is_some_and(|l| l.options.cube_reflection) {
+            continue;
+        }
         for t in &s.triangles {
             let p = t.map(|k| s.vertices[k as usize].position);
             let (lo, hi) = p.iter().fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[2]), hi.max(q[2])));

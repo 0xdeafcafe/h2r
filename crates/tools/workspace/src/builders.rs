@@ -224,6 +224,12 @@ static REGISTRY: [Builder; 32] = [
         apply: crate::water::apply,
         check: crate::water::check,
     },
+    Builder {
+        kind: Kind::SkyPreset,
+        name: "sky-preset",
+        apply: crate::sky_preset::apply,
+        check: crate::sky_preset::check,
+    },
 ];
 
 /// Every builder this build has, one per kind of "Contents". `data` changes
@@ -277,6 +283,7 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::Card
         | Kind::Lightmap
         | Kind::Water
+        | Kind::SkyPreset
         | Kind::Kit => false,
         Kind::Sound => item.tag.as_deref().is_some_and(|t| !t.is_empty()),
         _ => true,
