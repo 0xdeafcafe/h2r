@@ -984,6 +984,28 @@ pub fn mark_profiles(out: &mut [[f32; 4]; ROWS], bodies: &[Placed], wear: &[Opti
     }
 }
 
+/// Takes out of `out` every body read from a painted part (`sources`, in
+/// body order: `Some` is a source part) that wears none (`wear`, the whole
+/// set's, not a stage's mask): the part's paint is not on the GPU yet or did
+/// not read. Its painted part is left out of the sky draw and the body draws
+/// nothing, so it must not also eclipse the sun's disc, shade another body or
+/// cast on the floor: its rows stand nowhere (no radius, no width), which
+/// no ray meets. A body with no source (placed by hand) is no part's and
+/// keeps its rows: it is an occluder of the light as it always was.
+pub fn inert_unworn(out: &mut [[f32; 4]; ROWS], sources: &[(BodyKind, Option<String>)], wear: &[Option<crate::sky_paint::Wear>]) {
+    for (i, (_, source)) in sources.iter().take(MAX_BODIES).enumerate() {
+        if source.is_none() || wear.get(i).copied().flatten().is_some() {
+            continue;
+        }
+        let at = HEADER_ROWS + BODY_ROWS * i;
+        if at + 1 >= ROWS {
+            break;
+        }
+        out[at] = [0.0; 4];
+        out[at + 1] = [0.0; 4];
+    }
+}
+
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
 static SOURCES: Mutex<Vec<(BodyKind, Option<String>)>> = Mutex::new(Vec::new());
 
@@ -2008,5 +2030,29 @@ mod tests {
         let mid = residual_of(None, near, then);
         assert!(mid > 0.0 && mid < 1.0, "{mid}");
         assert_eq!(residual_of(None, rotate(then, [1.0, 0.0, 0.0], 1.5 * TAG_PULL), then), 0.0);
+    }
+
+    /// A body read from a part that wears no paint casts nothing and draws
+    /// nothing (its rows stand nowhere), so the disc is not eclipsed by an
+    /// invisible body; one placed by hand, and one that wears, keep theirs.
+    #[test]
+    fn a_body_with_no_paint_to_wear_stands_nowhere() {
+        use crate::sky_paint::{Look, Wear};
+        let bodies = [Body::of(BodyKind::Planet), Body::of(BodyKind::Moon), Body::of(BodyKind::Ring)].map(|b| Placed::of(&b));
+        let wear = Wear { part: bodies[0], look: Look::default(), first: 0, count: 1, margin: 1.0, band: None, phase: false };
+        let sources = [
+            (BodyKind::Planet, Some("a\\planet".to_owned())),
+            (BodyKind::Moon, Some("a\\moon".to_owned())),
+            (BodyKind::Ring, None),
+        ];
+        let before = rows(&bodies, 0.0, [1.0; 3], [0.0, 0.0, 1.0], &[Some(wear), None, None], true, false);
+        let mut after = before;
+        inert_unworn(&mut after, &sources, &[Some(wear), None, None]);
+        let at = |i: usize| HEADER_ROWS + BODY_ROWS * i;
+        assert_eq!(after[at(0)], before[at(0)], "a body that wears its part keeps its rows");
+        assert_eq!(after[at(1)][3], 0.0, "no radius");
+        assert_eq!(after[at(1) + 1][3], 0.0, "no width");
+        assert_eq!(after[at(2)], before[at(2)], "a body with no source part is the hand's, an occluder as ever");
+        assert_eq!(after[0][3], before[0][3], "the count is the bodies in force");
     }
 }

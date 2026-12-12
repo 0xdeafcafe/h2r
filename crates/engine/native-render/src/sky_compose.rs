@@ -142,21 +142,47 @@ pub fn sky_aerial_share(share: f32, w: f32, air_laid: bool) -> f32 {
 
 /// A shared triangle edge is blended once. Retail's triangles are accepted
 /// with a tolerance at their edges (so no crack opens), and a ray on the edge
-/// between two of a part's triangles lands in both: the second hit within
-/// [`EDGE_BAND`] (the least barycentric weight) after another such hit is
-/// the same edge again and is not blended. `hits` are each accepted
-/// triangle's `(u, v)` weights in order; the result says which are blended.
-/// The shader's `paint_art`.
-pub fn edge_blends(hits: &[(f32, f32)]) -> Vec<bool> {
-    let mut on_edge = false;
+/// between two of a part's triangles lands in both: a hit within
+/// [`EDGE_BAND`] (the least barycentric weight) of an edge, in a triangle
+/// that [`shares_edge`] with the last triangle blended at an edge, is the same
+/// edge again and is not blended. Two triangles that merely overlap at a
+/// pixel are two layers and both blend. `hits` are each accepted triangle's
+/// `(u, v)` weights in order with its index; `shares(a, b)` says whether
+/// triangles `a` and `b` share an edge. The result says which are blended.
+/// The shader's `paint_art` and the ring's unroll (`sky_ring::paint_at`) are
+/// this rule per primitive.
+pub fn edge_blends_with(hits: &[((f32, f32), usize)], shares: impl Fn(usize, usize) -> bool) -> Vec<bool> {
+    let mut last_edge: Option<usize> = None;
     hits.iter()
-        .map(|&(u, v)| {
+        .map(|&((u, v), id)| {
             let edge = u.min(v).min(1.0 - u - v) < EDGE_BAND;
-            let blend = !(edge && on_edge);
-            on_edge |= edge;
+            let blend = !(edge && last_edge.is_some_and(|last| shares(last, id)));
+            if edge && blend {
+                last_edge = Some(id);
+            }
             blend
         })
         .collect()
+}
+
+/// [`edge_blends_with`] for hits that all share their edges (a part whose
+/// triangles are one fan or quad).
+pub fn edge_blends(hits: &[(f32, f32)]) -> Vec<bool> {
+    let hits: Vec<_> = hits.iter().enumerate().map(|(i, &h)| (h, i)).collect();
+    edge_blends_with(&hits, |_, _| true)
+}
+
+/// Whether triangles `a` and `b` (corners as the sky model has them) share an
+/// edge: two corners the same to a millionth of their distance (the part's
+/// vertices are copied from one buffer, so a shared corner is exact; the
+/// tolerance is for a part built from two). The shader's `paint_shares_edge`.
+pub fn shares_edge(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> bool {
+    let same = |p: &[f32; 3], q: &[f32; 3]| {
+        let d: f32 = (0..3).map(|k| (p[k] - q[k]) * (p[k] - q[k])).sum();
+        let n: f32 = p.iter().map(|x| x * x).sum();
+        d <= 1e-10 * (1.0 + n)
+    };
+    a.iter().map(|p| b.iter().filter(|&q| same(p, q)).count()).sum::<usize>() >= 2
 }
 
 /// How close to an edge (a barycentric weight) a hit is the edge's.
@@ -368,10 +394,13 @@ pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites)
 }
 
 /// The darkest channel of the painted dome's multiplier anywhere in the sky
-/// (`SkyTint`'s zenith and both horizon rows): what the sky's tint can take
-/// off a body laid before it.
+/// (`SkyTint`'s zenith, both horizon rows and the glow round the sun, which
+/// `volumes.wgsl`'s `sky_tint` mixes in by its lobe): what the sky's tint can
+/// take off a body laid before it. The shader's luminance-and-hue transform
+/// of the mixed colour is a blend of its luminance and its channels, so no
+/// channel it gives is under the darkest of these.
 pub fn tint_floor(t: &crate::atmosphere::SkyTint) -> f32 {
-    let rows = std::iter::once(t.zenith).chain(t.toward).chain(t.away);
+    let rows = std::iter::once(t.zenith).chain(t.toward).chain(t.away).chain(std::iter::once(t.glow));
     rows.flatten().fold(f32::INFINITY, f32_min)
 }
 
@@ -625,6 +654,11 @@ mod tests {
         assert!(!bodies_after_tint(&SkyTint::NONE), "the authored hour keeps the retail order");
         assert!(!bodies_after_tint(&SkyTint { zenith: [0.9999; 3], ..SkyTint::NONE }));
         assert!(bodies_after_tint(&SkyTint { dome: 0.5, ..SkyTint::NONE }), "the dome giving way");
+        // A dim glow at bright rows: a bright patch through the sun's lobe
+        // would clip if the bound ignored it.
+        let dim_glow = SkyTint { glow: [0.02, 0.5, 0.5], ..SkyTint::NONE };
+        assert!(tint_floor(&dim_glow) < 0.05, "{}", tint_floor(&dim_glow));
+        assert!(bodies_after_tint(&dim_glow), "the glow is in the bound");
         // Sweep the darkest channel through the old 6% boundary region and up.
         for k in [1.5f32, 1.0, 0.995, 0.99, 0.9, 0.5, 0.2, 0.08, 0.03, 0.0] {
             let tint = SkyTint { toward: [[1.0; 3], [k, 1.0, 1.0], [1.0; 3]], ..SkyTint::NONE };
@@ -726,6 +760,24 @@ mod tests {
         assert_eq!(edge_blends(&[(0.3, 0.3), (0.5, 0.0)]), [true, true]);
         // A vertex (two edges at once) is still the one edge.
         assert_eq!(edge_blends(&[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]), [true, false, false]);
+    }
+
+    /// Only triangles that share an edge are one edge: two layers that
+    /// merely overlap on an edge at a pixel both blend.
+    #[test]
+    fn two_unrelated_layers_on_an_edge_both_blend() {
+        let quad = ([[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]], [[1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]]);
+        let other = [[5.0, 5.0, 1.0], [6.0, 5.0, 1.0], [5.0, 6.0, 1.0]];
+        assert!(shares_edge(&quad.0, &quad.1), "the diagonal's two triangles");
+        assert!(!shares_edge(&quad.0, &other));
+        let tris = [quad.0, quad.1, other];
+        let shares = |a: usize, b: usize| shares_edge(&tris[a], &tris[b]);
+        // The diagonal twice, then an unrelated layer also on its own edge.
+        let hits = [((0.4, 0.6 - 1e-5), 0), ((0.6, 0.0), 1), ((0.0, 0.5), 2)];
+        assert_eq!(edge_blends_with(&hits, shares), [true, false, true]);
+        // One corner alone is no shared edge.
+        let corner = [[0.0, 0.0, 1.0], [9.0, 9.0, 1.0], [8.0, 7.0, 1.0]];
+        assert!(!shares_edge(&quad.0, &corner));
     }
 
     /// The day's share goes from whole to none as the zenith's brightness

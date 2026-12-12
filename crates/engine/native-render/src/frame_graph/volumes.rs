@@ -275,7 +275,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let last_sky = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
         let mut first_body = true;
         for (at, mask, tinting) in tinted_places(&places, split.contains(&view), last_sky) {
-            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, disc: sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting, first_body: first_body && mask != 0 };
+            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, disc: sky_only, grid_owner: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting, first_body: first_body && mask != 0 };
             first_body &= mask == 0;
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
@@ -283,16 +283,26 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
             // Neither a sky nor a fog stage: the bodies go with the air's
             // anchor.
             if sky_at.is_none() {
-                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, disc: true, early_sky: false, early_drew: None, mask: present(count), tinting: SkyTinting::Before, first_body: false };
+                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, disc: true, grid_owner: false, early_sky: false, early_drew: None, mask: present(count), tinting: SkyTinting::Before, first_body: false };
                 out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
             }
             continue;
         }
         crate::volumes::note_planned(view);
-        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, disc: false, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: present(count), tinting: SkyTinting::Before, first_body: false };
+        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, disc: false, grid_owner: false, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: present(count), tinting: SkyTinting::Before, first_body: false };
         out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
+}
+
+/// Whether a sky-only stage draws the sun's disc: when it was made to
+/// (`disc`, a view with no grid), or when the view's grid stage
+/// (`grid_owner`) is skipped in this walk, a two-eye draw without `vol.vr`
+/// (the grid stage returns nothing then, and its apply pass is the only
+/// other place the disc is drawn). One disc a view and eye, never none and
+/// never two.
+pub(super) fn disc_here(disc: bool, grid_owner: bool, stereo: bool, vr: bool) -> bool {
+    disc || (grid_owner && stereo && !vr)
 }
 
 /// One view's grid and apply pass.
@@ -314,6 +324,10 @@ struct VolumesStage {
     /// The sky-only stage draws the sun's disc where it lays the air: the view
     /// has no grid and so no apply pass to draw it (one disc, never two).
     disc: bool,
+    /// The view has a grid stage whose apply pass would draw the disc: the
+    /// early sky stage then draws it itself in a two-eye walk that skips the
+    /// grid ([`disc_here`]).
+    grid_owner: bool,
     /// The bodies and the tint already drew after the sky.
     early_sky: bool,
     /// The flag the sky-only stage sets when it drew its bodies; the air's
@@ -368,13 +382,14 @@ impl Stage for VolumesStage {
         // in by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
         if self.sky_only {
-            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body, self.disc) else {
+            let disc = disc_here(self.disc, self.grid_owner, eyes.is_some(), crate::volumes::dials().vr);
+            let Some((commands, draws)) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body, disc) else {
                 return StageWork::Encoded(nothing());
             };
             if let Some(drew) = &self.early_drew {
                 drew.store(true, Ordering::Relaxed);
             }
-            return StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands });
+            return StageWork::Encoded(ExternalEncoded { ranges: 0, draws, passes: 1, commands });
         }
         let Some((commands, builds)) = volumes.encode(&t.device, &work, &stage) else {
             return StageWork::Encoded(nothing());
@@ -388,6 +403,24 @@ mod tests {
     use super::*;
 
     const MAX: usize = sky_light::sky3d::MAX_BODIES;
+
+    /// Every combination of grid ownership, eyes and `vol.vr`: the sky stage
+    /// draws the disc exactly when no apply pass will, so a two-eye walk
+    /// without the grid still has its one disc in each eye.
+    #[test]
+    fn one_disc_whichever_stage_runs() {
+        // (disc made, grid owner, stereo, vr, the sky stage draws it)
+        for (disc, owner, stereo, vr, drawn) in [
+            (true, false, false, false, true),
+            (true, false, true, false, true),
+            (false, true, false, false, false),
+            (false, true, false, true, false),
+            (false, true, true, true, false),
+            (false, true, true, false, true),
+        ] {
+            assert_eq!(disc_here(disc, owner, stereo, vr), drawn, "disc {disc} owner {owner} stereo {stereo} vr {vr}");
+        }
+    }
 
     struct Plain;
     impl Stage for Plain {

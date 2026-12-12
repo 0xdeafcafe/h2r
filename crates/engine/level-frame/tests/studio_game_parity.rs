@@ -37,6 +37,20 @@ use native_render::world::{LightmapKey, Owner, PartInput, Placement, SectionInpu
 use native_render::{Renderer, StageWork};
 use scenario_edit::native_view::{NativeWorld, Phase};
 
+/// The GPU these tests draw on. With no adapter a test says it was skipped
+/// (a skip is not a pass) and returns; the acceptance run sets
+/// `H2_REQUIRE_GPU` and a missing adapter fails it instead.
+fn adapter() -> Option<GfxContext> {
+    match GfxContext::headless() {
+        Ok(ctx) => Some(ctx),
+        Err(why) => {
+            assert!(std::env::var_os("H2_REQUIRE_GPU").is_none(), "H2_REQUIRE_GPU is set and there is no GPU adapter: {why:?}");
+            eprintln!("SKIPPED (no GPU adapter, not a pass): {why:?}");
+            None
+        }
+    }
+}
+
 /// A pass with no textures and the default combiners.
 fn plain_look() -> PassLook {
     PassLook {
@@ -246,7 +260,7 @@ fn centre(rgba: &[u8]) -> [u8; 4] {
 #[test]
 fn studios_view_draws_the_games_picture_of_the_level() {
     let _one = one_look();
-    let Ok(ctx) = GfxContext::headless() else { return };
+    let Some(ctx) = adapter() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let (a, b) = both(&ctx, &mut renderer, &invented_world(), None, &look());
     let total = 640 * 480;
@@ -263,7 +277,7 @@ fn studios_view_draws_the_games_picture_of_the_level() {
 #[test]
 fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
     let _one = one_look();
-    let Ok(ctx) = GfxContext::headless() else { return };
+    let Some(ctx) = adapter() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let total = 640 * 480;
     let game = lit_world();
@@ -322,7 +336,7 @@ fn centre_light(rgba: &[u8]) -> u32 {
 #[test]
 fn dynamic_follows_the_sun_with_the_cascades_shadow() {
     let _one = one_look();
-    let Ok(ctx) = GfxContext::headless() else { return };
+    let Some(ctx) = adapter() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let total = 640 * 480;
     let sun = native_render::nobake::AuthoredSun::new([0.0, 0.0, 1.0], Some([1.0, 0.95, 0.8])).unwrap();
@@ -392,7 +406,7 @@ fn the_3d_sky_draws_its_planet_and_the_planet_hides_the_sun() {
     use sky_light::sky3d::{Body, BodyKind};
     const SOURCE: &str = r"skies\test\shaders\test_planet";
     let _one = one_look();
-    let Ok(ctx) = GfxContext::headless() else { return };
+    let Some(ctx) = adapter() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let total = 640 * 480;
     // A tag sun 40 degrees up toward +x: the roof's shadow (offset
