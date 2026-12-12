@@ -535,6 +535,7 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
             crouch: b.unit_field(crate::UnitPart::FLAGS) & CROUCH_REQUEST != 0,
             jump: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & JUMP_REQUEST != 0,
             ai: !b.unit_field(crate::UnitPart::ACTOR).is_none(),
+            hover: b.part_field(VehiclePart::STATE) & HOVER != 0,
         })
     }
     fn with_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
@@ -556,6 +557,8 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
 /// The unit's crouch request (unit flags bit 23) and jump request (control
 /// flags bit 1), as the biped's registered step reads them.
 const CROUCH_REQUEST: u32 = 1 << 23;
+/// [`VehiclePart::STATE`] bit 2: the hover hold ([`crate::steps::Control::hover`]).
+const HOVER: u8 = 1 << 2;
 const JUMP_REQUEST: u32 = 1 << 1;
 
 /// One tick of `object` through the registered step of `model`: the

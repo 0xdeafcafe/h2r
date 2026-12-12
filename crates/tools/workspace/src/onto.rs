@@ -269,6 +269,9 @@ fn attempt(
     // lift `ui_kit::retail_edits` makes, and the build's size check still
     // runs.
     set.check_tag_memory = false;
+    // The base was served from its slot, so the rebuild is held to that
+    // slot's limit, not the cache type's.
+    set.file_size_limit = served_file_limit(set.cache_type, &set.name);
     if let Some(p) = set.pinned.as_mut() {
         // Room in the index for the tags the packages add.
         p.clear_index_tail();
@@ -303,4 +306,33 @@ fn attempt(
             .map_err(stopped)?,
     };
     Ok((set, report, snapshot))
+}
+
+/// The file size a map of `cache_type` named `name` (the header's) may be
+/// rebuilt to, where it is not the cache type's: a converted Halo 1
+/// campaign level is read from the native campaign slots, which the header
+/// validator answers for by that name (`game::campaign_cache`), so its limit
+/// is `NATIVE_CAMPAIGN_FILE_LIMIT`. The same answer as
+/// `level_sandbox::file_size_limit`, from the image instead of the level's
+/// entry.
+pub(crate) fn served_file_limit(cache_type: CacheType, name: &str) -> Option<u64> {
+    (cache_type == CacheType::Campaign
+        && game::health::HALO1_LEVELS.iter().any(|l| l.eq_ignore_ascii_case(name)))
+    .then_some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_halo_1_campaign_image_is_rebuilt_under_the_native_campaign_limit() {
+        let native = u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT);
+        assert_eq!(served_file_limit(CacheType::Campaign, "a10"), Some(native));
+        assert_eq!(served_file_limit(CacheType::Campaign, "D40"), Some(native));
+        // Retail campaigns, other types and other names keep the type's.
+        assert_eq!(served_file_limit(CacheType::Campaign, "04a_gasgiant"), None);
+        assert_eq!(served_file_limit(CacheType::Multiplayer, "a10"), None);
+        assert!(native > map::writer::cache_size_limit(CacheType::Campaign).unwrap());
+    }
 }

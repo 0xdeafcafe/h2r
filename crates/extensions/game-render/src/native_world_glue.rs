@@ -1292,6 +1292,9 @@ impl native_render::stage::Stage for WorldPass {
         let cull_camera = native_render::immersive::cull_camera_or(self.cull_camera);
         let [x, y, width, height] = stage_viewport(request, t.size);
         let occlusion = Some((t.depth.texture(), &lens, PassViewport { x, y, width, height }, self.token));
+        // A debug view (`render.mode`: flat, lightmap, density, ...) draws
+        // this view's selection with the fixed pass through the lens.
+        gpu.write_debug_frame(&lens, [x, y, width, height], t.size);
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
             selection, &view, &cull_camera, t.lighting, accumulation, occlusion);
         let sun = self.sun_frame(gpu, t, &view);
@@ -1801,6 +1804,15 @@ fn load_ready(
     } else {
         HashMap::new()
     };
+    // The debug views' fixed pass keeps each material's layer-3 holes
+    // (`cutouts::world_layer3_cutouts`), read only once one is asked.
+    let debug_cutouts = if native_render::debug_mode::maps_wanted() {
+        let cut = native_render::cutouts::world_layer3_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world);
+        logging::info!(target: "native_world", "debug views: {} of the structure's {} materials alpha-test", cut.len(), world.materials().len());
+        cut
+    } else {
+        HashMap::new()
+    };
     let native: HashSet<u16> = out.programs.keys().copied().collect();
     let absent_opaque = out.absent_opaque;
     // A material whose template has no layer-3 pass draws nothing there in
@@ -2064,7 +2076,24 @@ fn load_ready(
                 logging::debug!(target: "native_world", "{summary}");
             }
         }
-        let mut gpu = GpuWorld::with_programs(&device, &queue, world, set);
+        // Once a debug view was asked (`render.mode`: flat, lightmap,
+        // density, ...), each batch's base map and lightmap page are bound
+        // for the fixed pass those views draw; a game that never asks pays
+        // nothing for them.
+        let mut gpu = if native_render::debug_mode::maps_wanted() {
+            let mut base_map = |material: u16| {
+                let base = native_render::world::material_level(material).map_or(material, |(base, _)| base);
+                let shader = *layer3.shaders.get(usize::from(base))?;
+                let bitmap = native_render::load::base_map(&mut map, shader)?;
+                stage_images.get(&(bitmap, 0)).cloned().or_else(|| native_render::load::decode_first(&mut map, &mut files, bitmap))
+            };
+            GpuWorld::with_programs_and_debug_maps(&device, &queue, world, set, &mut base_map, &mut |k| lightmaps.get(&k).cloned(), &debug_cutouts)
+        } else {
+            GpuWorld::with_programs(&device, &queue, world, set)
+        };
+        if key.current() {
+            native_render::debug_mode::world_has_maps(gpu.has_debug_maps());
+        }
         gpu.attach_sun(&device, &queue, &sun_cutouts);
         gpu
     };

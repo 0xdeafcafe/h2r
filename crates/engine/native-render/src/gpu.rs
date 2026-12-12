@@ -200,6 +200,21 @@ fn overdraw_state() -> crate::pass_state::PassState {
     }
 }
 
+/// Clip space into `rect` (`[x, y, width, height]` in texels, y down) of a
+/// `target`-sized target: the whole target's clip square scaled and moved
+/// onto the rectangle, so a view drawn with the full target's viewport
+/// lands in its own part of it (a split-screen view).
+fn rect_clip(rect: [f32; 4], target: (u32, u32)) -> crate::camera::Mat4 {
+    let [x, y, w, h] = rect;
+    let (tw, th) = (target.0.max(1) as f32, target.1.max(1) as f32);
+    if w <= 0.0 || h <= 0.0 {
+        return [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    }
+    let (sx, sy) = (w / tw, h / th);
+    let (ox, oy) = (2.0 * (x + w * 0.5) / tw - 1.0, 1.0 - 2.0 * (y + h * 0.5) / th);
+    [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [ox, oy, 0.0, 1.0]]
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct FrameUniform {
@@ -465,6 +480,11 @@ pub struct GpuWorld {
     /// The fixed pass's overdraw variant (every write counted: additive,
     /// no depth test), drawn in [`DebugMode::Overdraw`].
     fixed_overdraw: WorldPipelines,
+    /// The next game view draws the debug view's fixed pass with this
+    /// frame block ([`GpuWorld::write_debug_frame`]); taken by its packets,
+    /// which copy it in draw order, so each view of a frame (split screen,
+    /// a mirror) draws through its own camera.
+    debug_frame: Option<FrameUniform>,
     /// Materials drawn with their own programs ([`crate::program`]); the
     /// rest draw with stage 1's.
     programs: Option<ProgramSet>,
@@ -520,6 +540,9 @@ struct SunPass {
     shared: crate::sun_world::SunShared,
     depth_draws: SunDrawer,
     geometry: crate::sun_world::SunGeometry,
+    /// The fit the cascades are drawn with (the rows their static depth is
+    /// kept under, `SunDepth::record`).
+    cascades: [crate::sun_world::Cascade; crate::sun_world::CASCADES],
     casters: Vec<crate::sun_tiles_gpu::SunMesh>,
     /// The view's local-light faces and the device that draws them.
     local: Option<(crate::local_shadows::LocalPass, wgpu::Device)>,
@@ -561,7 +584,7 @@ impl SunFrame {
             return;
         }
         if !p.sun_off {
-            p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+            p.depth_draws.record(encoder, &p.shared, &p.cascades, &p.geometry, &p.casters);
         }
         if let Some((local, device)) = &p.local {
             local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
@@ -585,7 +608,9 @@ fn shadow_map_draws(per: usize, faces: usize, drawn: bool) -> usize {
     if drawn { 0 } else { (crate::sun_world::CASCADES + faces) * per }
 }
 
-const SHADER: &str = include_str!("world.wgsl");
+/// The fixed pass's WGSL: `world.wgsl` with the casters' alpha test.
+static SHADER: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("{}{}", include_str!("world.wgsl"), crate::sun_tiles_gpu::CUT_TEST_WGSL));
 
 /// What [`texture`] makes a texture for: sampling, and writes in place (a
 /// live edit's pixels, [`rewrite_texture`]). The crate's own tests also
@@ -943,6 +968,8 @@ impl GpuWorld {
                 shared: crate::sun_world::current(&sun.device, &sun.shared),
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
+                // Never drawn: the cascades are the draw's earlier walk's.
+                cascades: Default::default(),
                 casters: Vec::new(),
                 local: None,
                 // Nothing of the cascades is drawn: the pass records the
@@ -1172,6 +1199,7 @@ impl GpuWorld {
                 shared,
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
+                cascades,
                 casters,
                 local,
                 cascades_drawn,
@@ -1218,11 +1246,13 @@ impl GpuWorld {
 
     /// Program worlds never bind the fixed-function batch groups.
     pub fn with_programs(device: &wgpu::Device, queue: &wgpu::Queue, world: World, programs: ProgramSet) -> Self {
-        Self::upload_with(device, queue, world, &mut |_| None, &mut |_| None, Some(programs), false)
+        Self::upload_with(device, queue, world, &mut |_| None, &mut |_| None, Some(programs), false, &HashMap::new())
     }
 
     /// [`Self::with_programs`] with the fixed pass's batch groups too
-    /// (each batch's base map and lightmap page): the world's debug views
+    /// (each batch's base map and lightmap page, and the alpha test of each
+    /// material in `cutouts`, keyed as `World::batches`' `material`, so
+    /// leaves and grates keep their holes): the world's debug views
     /// (`debug_mode`: flat, lightmap, normals, ...) draw it in place of
     /// the programs ([`Self::has_debug_maps`]).
     pub fn with_programs_and_debug_maps(
@@ -1232,14 +1262,40 @@ impl GpuWorld {
         programs: ProgramSet,
         base_map: &mut dyn FnMut(u16) -> Option<Image>,
         lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
+        cutouts: &HashMap<u16, Arc<crate::sun_casters::Cutout>>,
     ) -> Self {
-        Self::upload_with(device, queue, world, base_map, lightmap, Some(programs), true)
+        Self::upload_with(device, queue, world, base_map, lightmap, Some(programs), true, cutouts)
     }
 
     /// Whether the fixed pass can draw every batch: the debug views'
     /// pass ([`DebugMode::replaces_programs`]).
     pub fn has_debug_maps(&self) -> bool {
         self.batch_groups.len() == self.world.batches.len()
+    }
+
+    /// Whether a game view draws the debug view's fixed pass in place of
+    /// the programs: the mode replaces them and this world has their maps.
+    pub fn draws_debug_view(&self) -> bool {
+        debug_mode::current().replaces_programs() && self.has_debug_maps()
+    }
+
+    /// Aims the next selection's packets ([`Self::selection_packets`]) at
+    /// the debug view's fixed pass from `camera`, into `rect` (`[x, y,
+    /// width, height]` in texels) of a `target`-sized colour target, when
+    /// [`Self::draws_debug_view`]. The frame block is copied in draw order
+    /// before the packets, so the views of one frame each draw through
+    /// their own camera. `false`: the programs draw.
+    pub fn write_debug_frame(&mut self, camera: &RenderCamera, rect: [f32; 4], target: (u32, u32)) -> bool {
+        if !self.draws_debug_view() {
+            return false;
+        }
+        let depth = DepthRule::D24;
+        self.debug_frame = Some(FrameUniform {
+            view_proj: crate::camera::mul(&rect_clip(rect, target), &camera.view_projection()),
+            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
+            clock: [shimmer_clock(), 0.0, 0.0, 0.0],
+        });
+        true
     }
 
     /// Writes `image` over material `material`'s base map in the fixed
@@ -1268,9 +1324,10 @@ impl GpuWorld {
         programs: Option<ProgramSet>,
     ) -> Self {
         let fixed_maps = programs.is_none();
-        Self::upload_with(device, queue, world, base_map, lightmap, programs, fixed_maps)
+        Self::upload_with(device, queue, world, base_map, lightmap, programs, fixed_maps, &HashMap::new())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn upload_with(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1279,6 +1336,7 @@ impl GpuWorld {
         lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
         programs: Option<ProgramSet>,
         fixed_maps: bool,
+        cutouts: &HashMap<u16, Arc<crate::sun_casters::Cutout>>,
     ) -> Self {
         let init = |label, contents: &[u8], usage| {
             gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
@@ -1350,6 +1408,17 @@ impl GpuWorld {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                uniform_entry(4, wgpu::ShaderStages::FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let frame_group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
@@ -1375,7 +1444,30 @@ impl GpuWorld {
         let mut pages: HashMap<LightmapKey, wgpu::TextureView> = HashMap::new();
         let fixed_batches = if fixed_maps { &world.batches[..] } else { &[] };
         let mut batch_groups = Vec::with_capacity(fixed_batches.len());
+        // Each cut-out material's alpha test, once; `None`: no test.
+        let mut cuts: HashMap<Option<u16>, (wgpu::Buffer, wgpu::Buffer)> = HashMap::new();
         for b in fixed_batches {
+            let cut_key = cutouts.contains_key(&b.material).then_some(b.material);
+            let (cut_block, cut_texels) = cuts
+                .entry(cut_key)
+                .or_insert_with(|| {
+                    let none = crate::sun_casters::Cutout {
+                        width: 1,
+                        height: 1,
+                        alpha: vec![255],
+                        transform: [1.0, 1.0, 0.0, 0.0],
+                        address: [crate::sun_casters::CutoutAddress::Repeat; 2],
+                        linear: false,
+                        compare: crate::sun_casters::AlphaCompare::Always,
+                        reference: 0,
+                    };
+                    let cutout = cut_key.and_then(|m| cutouts.get(&m)).map_or(&none, |c| &**c);
+                    (
+                        init("native world cutout", &crate::sun_tiles_gpu::cut_block(cutout), wgpu::BufferUsages::UNIFORM),
+                        init("native world cutout alpha", &crate::sun_tiles_gpu::cut_texels(cutout), wgpu::BufferUsages::STORAGE),
+                    )
+                })
+                .clone();
             let base = bases
                 .entry(b.material)
                 .or_insert_with(|| {
@@ -1429,12 +1521,20 @@ impl GpuWorld {
                         binding: 3,
                         resource: wgpu::BindingResource::Sampler(&sampler),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: cut_block.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: cut_texels.as_entire_binding(),
+                    },
                 ],
             }));
         }
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("native world"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(SHADER.as_str().into()),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native world"),
@@ -1443,10 +1543,10 @@ impl GpuWorld {
         });
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3];
         let fixed_overdraw = WorldPipelines::new(
-            device, SHADER, shader.clone(), layout.clone(), gfx::pipeline::ShaderId(u32::MAX - 8), "native world overdraw",
+            device, &SHADER, shader.clone(), layout.clone(), gfx::pipeline::ShaderId(u32::MAX - 8), "native world overdraw",
             attributes.to_vec(),
         );
-        let fixed = WorldPipelines::new(device, SHADER, shader, layout, gfx::pipeline::ShaderId(0), "native world", attributes.to_vec());
+        let fixed = WorldPipelines::new(device, &SHADER, shader, layout, gfx::pipeline::ShaderId(0), "native world", attributes.to_vec());
         let part_slots = world.draws.iter().enumerate().map(|(i, d)| ((d.owner, d.part), i)).collect();
         static GEOMETRY: mem_watch::Counter = mem_watch::Counter::new("native.world_cpu_geometry_bytes");
         let geometry_bytes = (world.vertices.capacity() + world.program_vertices.capacity()) * size_of::<WorldVertex>()
@@ -1467,6 +1567,7 @@ impl GpuWorld {
             decorator_cull: None,
             frame,
             frame_group,
+            debug_frame: None,
             batch_groups,
             debug_bases: bases,
             fixed,
@@ -2535,6 +2636,10 @@ impl GpuWorld {
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         selection: &WorldSelection, usage: PipelineUse,
     ) -> Option<String> {
+        if self.draws_debug_view() {
+            // Compiled beside the programs; until it is, the view draws them.
+            self.prepare_fixed(device, color, depth);
+        }
         let Some(p) = &mut self.programs else {
             return (!self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), usage))
                 .then(|| "the fixed stage's pipelines".to_owned());
@@ -2873,6 +2978,11 @@ impl GpuWorld {
     ) -> Result<(gfx::external::ExternalDraws, Vec<gfx::RecordedDraw>, Vec<u32>), &'static str> {
         use crate::program::BatchTextures;
         use gfx::{BoundGroup, RecordedDraw, ScissorRect};
+        if let Some(frame) = self.debug_frame.take()
+            && let Some(debug) = self.debug_packets(color_format, depth_format, target_size, selection, view, &culled, &frame)
+        {
+            return debug;
+        }
         let Self { programs, packet_pipelines, world, stencil, program_vertices, indices, .. } = self;
         let p = programs.as_ref().ok_or("world programs unavailable")?;
         let has_stencil = depth_format.has_stencil_aspect();
@@ -3087,6 +3197,77 @@ impl GpuWorld {
         // Conservative: the programs' alpha tests and kill sources discard.
         let writes = p.selected_writes(view, selection);
         Ok((gfx::external::ExternalDraws { ranges, packets, discards: true, writes }, late, start))
+    }
+
+    /// [`Self::selection_packets`] for a debug view: every selected batch
+    /// with the fixed pass (its pipeline, the world's own vertices, the frame
+    /// block [`Self::write_debug_frame`] aimed and the batch's base map and
+    /// lightmap page), as [`Self::record_spans`] draws it. Every run is
+    /// culled by the frustum alone (no late packets). `None` while the fixed
+    /// pipeline is compiling: the programs draw this frame.
+    #[allow(clippy::type_complexity)]
+    fn debug_packets(
+        &mut self, color_format: wgpu::TextureFormat, depth_format: wgpu::TextureFormat, target_size: (u32, u32),
+        selection: &WorldSelection, view: &ViewInputs, culled: &Option<(wgpu::Buffer, wgpu::Buffer)>,
+        frame: &FrameUniform,
+    ) -> Option<Result<(gfx::external::ExternalDraws, Vec<gfx::RecordedDraw>, Vec<u32>), &'static str>> {
+        use gfx::{BoundGroup, RecordedDraw, ScissorRect};
+        let overdraw = debug_mode::current() == DebugMode::Overdraw;
+        let state = overdraw.then(overdraw_state);
+        let stencil = wgpu::StencilState::default();
+        let fixed = if overdraw { &self.fixed_overdraw } else { &self.fixed };
+        let pipeline = fixed.get(color_format, depth_format, &stencil, None)?.clone();
+        let key = fixed.described(color_format, depth_format, state.as_ref(), None, &stencil);
+        let pipeline = self.packet_pipelines.entry(pipeline.clone())
+            .or_insert_with(|| gfx::compile::Pending::ready(Some(pipeline)))
+            .clone();
+        let scissor = ScissorRect::full(target_size.0, target_size.1);
+        let render_state = gfx::state::RenderState::default();
+        let vertices = &self.vertices;
+        let indices = &self.indices;
+        let mut packets = Vec::new();
+        let mut start = vec![0u32; if culled.is_some() { self.world.draws.len() } else { 0 }];
+        let mut ranges = 0;
+        for &(i, first, last) in &selection.spans {
+            let Some(group) = self.batch_groups.get(i) else { continue };
+            let groups = vec![BoundGroup::new(0, self.frame_group.clone()), BoundGroup::new(1, group.clone())];
+            let emit = |packets: &mut Vec<RecordedDraw>, range: std::ops::Range<u32>| {
+                let count = range.end - range.start;
+                let indexed = |at: u64, len: u64, n: u32| RecordedDraw::prepared_indexed(
+                    &key, pipeline.clone(), vec![(vertices.clone(), 0, vertices.size())], (indices.clone(), at, len),
+                    n, groups.clone(), &render_state, target_size, scissor,
+                );
+                match culled {
+                    None => packets.push(indexed(u64::from(range.start) * 4, u64::from(count) * 4, count)),
+                    Some((early, _)) => {
+                        packets.push(indexed(0, indices.size(), 0).with_indirect(early.clone(), u64::from(range.start) * SLOT_SIZE, count));
+                    }
+                }
+            };
+            let mut pending: Option<std::ops::Range<u32>> = None;
+            for (j, d) in self.world.draws[first..last].iter().enumerate() {
+                let joined = if culled.is_some() {
+                    let slot = (first + j) as u32;
+                    start[slot as usize] = start[slot as usize].max(crate::cull_gpu::ORDERED);
+                    append_slot(&mut pending, slot..slot + 1)
+                } else {
+                    append_triangles(&mut pending, d.first_index..d.first_index + d.index_count)
+                };
+                if let Some(previous) = joined {
+                    emit(&mut packets, previous);
+                }
+            }
+            if let Some(range) = pending {
+                emit(&mut packets, range);
+            }
+            ranges += last - first;
+        }
+        if packets.is_empty() {
+            return Some(Err("world selection draws nothing"));
+        }
+        let mut writes = self.programs.as_ref().map_or_else(Default::default, |p| p.selected_writes(view, selection));
+        writes.push((self.frame.clone(), 0, bytemuck::bytes_of(frame).to_vec()));
+        Some(Ok((gfx::external::ExternalDraws { ranges, packets, discards: true, writes }, Vec::new(), start)))
     }
 
     fn record_spans(
@@ -3586,6 +3767,26 @@ fn complete_owners(parts: &[(Owner, u8)], drawable: impl Fn(&(Owner, u8)) -> Opt
         .map(|&(owner, _)| owner)
         .collect();
     parts.iter().copied().filter(|(owner, _)| !refused.contains(owner)).collect()
+}
+
+#[cfg(test)]
+mod rect_clip_tests {
+    use super::rect_clip;
+    use crate::camera::transform;
+
+    /// A split-screen view's debug frame lands in its own rectangle: the
+    /// whole target is no change, and the top-right quarter takes the clip
+    /// square's corners to that quarter's.
+    #[test]
+    fn a_views_rectangle_scales_and_moves_the_clip_square_onto_it() {
+        let whole = rect_clip([0.0, 0.0, 640.0, 480.0], (640, 480));
+        assert_eq!(transform(&whole, [0.3, -0.7, 0.5, 1.0]), [0.3, -0.7, 0.5, 1.0]);
+        let quarter = rect_clip([320.0, 0.0, 320.0, 240.0], (640, 480));
+        assert_eq!(transform(&quarter, [-1.0, -1.0, 0.5, 1.0]), [0.0, 0.0, 0.5, 1.0]);
+        assert_eq!(transform(&quarter, [1.0, 1.0, 0.5, 1.0]), [1.0, 1.0, 0.5, 1.0]);
+        // Clip w carries through: a point's NDC lands the same at any depth.
+        assert_eq!(transform(&quarter, [-2.0, -2.0, 1.0, 2.0]), [0.0, 0.0, 1.0, 2.0]);
+    }
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use anyhow::{Result, ensure};
 use hooks::{BuildError, Builder, Flow, Manifest};
 use map::writer::{
     NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT,
-    RETAIL_MULTIPLAYER_FILE_LIMIT,
+    NATIVE_STORE_MULTIPLAYER_FILE_LIMIT, RETAIL_MULTIPLAYER_FILE_LIMIT,
 };
 use runtime::guest::{Guest, PAGE_SIZE, Permissions};
 
@@ -62,7 +62,7 @@ pub fn reload_limits(
         }
         3 => {
             let capacity = memory.u32(MULTIPLAYER_ROW + 8).map_err(|e| e.to_string())?;
-            Ok((map::CacheType::Multiplayer, capacity.min(NATIVE_MULTIPLAYER_FILE_LIMIT)))
+            Ok((map::CacheType::Multiplayer, capacity.min(NATIVE_STORE_MULTIPLAYER_FILE_LIMIT)))
         }
         4 | 5 => {
             let capacity = memory.u32(CAMPAIGN_ROW + 8).map_err(|e| e.to_string())?;
@@ -123,8 +123,10 @@ fn is_h1_level(name: &[u8]) -> bool {
 
 struct CampaignLimit;
 
-/// Every multiplayer map: slot 3 at [`NATIVE_MULTIPLAYER_FILE_LIMIT`] and
-/// the validator's type 1 limit read from it. No switch: maps over retail's
+/// Every multiplayer map: slot 3 at [`NATIVE_MULTIPLAYER_FILE_LIMIT`]
+/// (or [`NATIVE_STORE_MULTIPLAYER_FILE_LIMIT`] when the store holds a
+/// multiplayer level, [`multiplayer_slot`]) and the validator's type 1
+/// limit read from it. No switch: maps over retail's
 /// 80 MiB are built for it (`map::writer::cache_size_limit`).
 struct MultiplayerLimit;
 
@@ -263,18 +265,31 @@ fn resize_row(memory: &mut Guest, row: Row, limit: u32) -> Result<()> {
     Ok(written?)
 }
 
+/// Slot 3's capacity: [`NATIVE_MULTIPLAYER_FILE_LIMIT`], grown to
+/// [`NATIVE_STORE_MULTIPLAYER_FILE_LIMIT`] only when a store multiplayer
+/// level is installed (its image is built on open, so its size is not known
+/// here, as for [`slot_size`]).
+fn multiplayer_slot(store_multiplayer: bool) -> u32 {
+    if store_multiplayer {
+        NATIVE_STORE_MULTIPLAYER_FILE_LIMIT
+    } else {
+        NATIVE_MULTIPLAYER_FILE_LIMIT
+    }
+}
+
 pub fn configure(
     features: &mut hooks::Registry,
     rt: &runtime::Runtime,
     cfg: &mut vfs::Config,
     store_campaign: bool,
+    store_multiplayer: bool,
     overrides: Option<&Path>,
 ) -> Result<()> {
     let (mut multiplayer, mut menu) = (MULTIPLAYER.retail, MAIN_MENU.retail);
     if features.add(&MultiplayerLimit).map_err(anyhow::Error::msg)? {
-        resize_row(&mut rt.memory(), MULTIPLAYER, NATIVE_MULTIPLAYER_FILE_LIMIT)?;
+        multiplayer = multiplayer_slot(store_multiplayer);
+        resize_row(&mut rt.memory(), MULTIPLAYER, multiplayer)?;
         resize_row(&mut rt.memory(), MAIN_MENU, NATIVE_MAINMENU_FILE_LIMIT)?;
-        multiplayer = NATIVE_MULTIPLAYER_FILE_LIMIT;
         menu = NATIVE_MAINMENU_FILE_LIMIT;
     }
     let mut campaign = RETAIL;
@@ -307,6 +322,26 @@ mod tests {
         assert!(is_h1_level(b"A30"));
         assert!(!is_h1_level(b"a30_extra"));
         assert!(!is_h1_level(b"05a_deltaapproach"));
+    }
+
+    #[test]
+    fn slot_3_grows_only_for_an_installed_store_multiplayer_level() {
+        assert_eq!(multiplayer_slot(false), NATIVE_MULTIPLAYER_FILE_LIMIT);
+        assert_eq!(multiplayer_slot(true), NATIVE_STORE_MULTIPLAYER_FILE_LIMIT);
+        assert!(multiplayer_slot(true) > multiplayer_slot(false));
+        // The validator's absolute bound.
+        assert!(multiplayer_slot(true) <= 0x2080_0000);
+        // The validator answers the slot's word.
+        let mut m = retail_table();
+        resize_row(&mut m, MULTIPLAYER, multiplayer_slot(true)).unwrap();
+        assert_eq!(multiplayer_limit(&m, 1).unwrap(), Some(NATIVE_STORE_MULTIPLAYER_FILE_LIMIT));
+        // Its disk cost is the slot's growth, on every partition.
+        let (store, plain) = (multiplayer_slot(true), multiplayer_slot(false));
+        assert_eq!(
+            extra_cache_bytes(RETAIL, store, NATIVE_MAINMENU_FILE_LIMIT)
+                - extra_cache_bytes(RETAIL, plain, NATIVE_MAINMENU_FILE_LIMIT),
+            store - plain
+        );
     }
 
     #[test]

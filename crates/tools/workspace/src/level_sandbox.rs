@@ -552,10 +552,19 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// served from the native campaign slots (slots 4 and 5, grown to
 /// `NATIVE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
 /// header validator reads for it), so that is its limit. Retail's campaign
-/// limit (`0x1180_0000`) holds for every other level.
+/// limit (`0x1180_0000`) holds for every other level. A store multiplayer
+/// level of any game is served from slot 3, which the boot grows to
+/// `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` when the store holds one.
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
-    (level.cache_type == CacheType::Campaign && level.game == Some(h1_store::key::Game::Halo1))
-        .then_some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
+    match (level.cache_type, level.game) {
+        (CacheType::Campaign, Some(h1_store::key::Game::Halo1)) => {
+            Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
+        }
+        (CacheType::Multiplayer, Some(_)) => {
+            Some(u64::from(map::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT))
+        }
+        _ => None,
+    }
 }
 
 /// The variants a level of another game reads of `game`'s own tags (the

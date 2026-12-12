@@ -188,3 +188,22 @@ fn the_third_pass_by_design_differences_are_not_errors() {
         assert!(is_by_design(why), "{why}");
     }
 }
+
+/// The fourth pass: a class none, a first-person element with no graph, a
+/// kept seat flag, wheel regions and a twinned beam are Halo 3's behaviour
+/// kept, so none is an error; a beam with no twin and a seat flag no sim runs
+/// still are.
+#[test]
+fn the_fourth_pass_kept_behaviour_is_not_an_error() {
+    for why in [
+        "no buoyancy or a fallback: water density class none: no lift (by design: Halo 3 gives an object of class none no buoyancy either, so it takes none here)",
+        "first person 0: no graph, left out (by design: Halo 3's own element names no first-person animation graph either, so it has no first-person arms to carry)",
+        "seat 0 (warthog_d): prevents weapon stowing (by design: Halo 3's behaviour is kept in full: the weapon of a driver's or gunner's seat is the vehicle's own, which no seat stows)",
+        "event 0: part beam left out: first person only (by design: its third-person twin draws the same beam from the world marker, so Halo 2's first-person view shows it too)",
+        "4 wheel regions held by the friction points (by design: Halo 2 holds a vehicle up on its friction points, so a wheel needs no body of its own)",
+    ] {
+        assert!(is_by_design(why), "{why}");
+    }
+    assert!(!is_by_design("seat 1 (turret_g): flag exits to ground is carried in the seat's flags word and not run: the rider's landing is placed by Halo 2's seat exit (`e3700`), which runs in guest code and has no seam to pick the ground"));
+    assert!(!is_by_design("event 0: part beam left out: first person only, and the event has no third-person beam to draw it"));
+}

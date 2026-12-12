@@ -1178,6 +1178,8 @@ mod tests {
         assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
         assert!(world::reads_change_colours(&cc));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
+        assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::DecalChangeColor, ..Default::default() }));
+        assert!(!world::reads_change_colours(&Halo3Shader { albedo: Albedo::DecalFullyModulated, ..Default::default() }));
         let glow = SelfIllum { times_diffuse: Some(0.0), ..Default::default() };
         assert!(world::reads_change_colours(&Halo3Shader { self_illum: Some(glow), ..Default::default() }));
         assert!(!world::reads_change_colours(&Halo3Shader { self_illum: Some(SelfIllum::default()), ..Default::default() }));

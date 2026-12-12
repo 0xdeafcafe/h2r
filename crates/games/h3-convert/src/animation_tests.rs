@@ -261,12 +261,14 @@ fn a_large_graph_is_split_into_resources_the_animation_cache_holds() {
         parent: -1,
         next: -1,
         frame_events: Vec::new(),
+        sound_events: Vec::new(),
         clip,
     };
     let g = Graph {
         path: "invented".into(),
         nodes: vec![node("root", -1), node("child", 0)],
         screens: Vec::new(),
+        sounds: Vec::new(),
         animations: vec![animation; count],
         modes: Vec::new(),
         weapons: Vec::new(),
@@ -412,6 +414,7 @@ fn a_vehicle_graphs_suspension_and_object_overlays_are_written() {
         parent: -1,
         next: -1,
         frame_events: Vec::new(),
+        sound_events: Vec::new(),
         clip,
     };
     let overlay = |label: &str, function: &str, controls: u16| ObjectOverlay {
@@ -427,6 +430,7 @@ fn a_vehicle_graphs_suspension_and_object_overlays_are_written() {
         path: "invented".into(),
         nodes: vec![node("root", -1), node("child", 0)],
         screens: Vec::new(),
+        sounds: Vec::new(),
         animations: vec![animation],
         modes: Vec::new(),
         weapons: Vec::new(),
@@ -534,12 +538,14 @@ fn a_converted_clips_movement_is_where_the_guests_root_motion_reads_it() {
         parent: -1,
         next: -1,
         frame_events: Vec::new(),
+        sound_events: Vec::new(),
         clip: clip.clone(),
     };
     let g = Graph {
         path: "invented".into(),
         nodes: vec![node("root", -1), node("child", 0)],
         screens: Vec::new(),
+        sounds: Vec::new(),
         animations: vec![animation],
         modes: Vec::new(),
         weapons: Vec::new(),
@@ -608,6 +614,7 @@ fn flat_animation(name: &str, clip: Clip, next: i16) -> Animation {
         parent: -1,
         next,
         frame_events: Vec::new(),
+        sound_events: Vec::new(),
         clip,
     }
 }
@@ -887,4 +894,91 @@ fn disc_elite_graph_has_its_rifle_idle() {
     assert!(rifle.types.iter().flat_map(|t| &t.actions).any(|a| a.label == "idle" && a.animation >= 0));
     assert!(!g.losses.iter().any(|l| l.contains("mode tree entries of an inherited graph")), "{:?}", g.losses);
     convert(&g).unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Sounds.
+
+fn heard(index: i16, frame: i16, marker: &str) -> SoundEvent {
+    SoundEvent { index, frame, marker: marker.into() }
+}
+
+fn sound_ref(n: u32, flags: u16) -> SoundRef {
+    SoundRef { sound: Some(h3_map::TagId(n)), flags }
+}
+
+/// The sound events record `i` of the written graph holds: `(reference, frame)`.
+fn events_of(root: &map::build::Block, i: usize) -> Vec<(u16, u16)> {
+    let (_, records) = child(root, 0x2c);
+    records
+        .fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            map::build::FixupKind::Block { count, child } if f.offset == (i * 0x6c + 0x54) as u32 => Some((*count, child)),
+            _ => None,
+        })
+        .map(|(count, b)| {
+            (0..count as usize)
+                .map(|k| {
+                    let e = &b.bytes[k * 8..];
+                    (u16::from_le_bytes([e[0], e[1]]), u16::from_le_bytes([e[2], e[3]]))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A graph's sound references are written with their flags, the events of
+/// a sound that has no stored tag are left out, and the rest index the
+/// references that are kept.
+#[test]
+fn sound_events_keep_the_stored_references_and_drop_the_rest() {
+    let mut g = child_graph(Vec::new());
+    g.sounds = vec![sound_ref(1, 0b1001), sound_ref(2, 0), sound_ref(3, 0b10)];
+    g.animations[0].sound_events = vec![heard(0, 4, ""), heard(1, 5, ""), heard(2, 6, "right_hand")];
+    let ids = [Some(map::TagId(0xfc00_0000)), None, Some(map::TagId(0xfc00_0001))];
+    let (root, _) = convert_with(&g, &ids).unwrap();
+    let (n, refs) = child(&root, 0x14);
+    assert_eq!(n, 2, "the sound with no stored tag has no reference");
+    assert_eq!(u16::from_le_bytes([refs.bytes[8], refs.bytes[9]]), 0b1001, "the flags carry over");
+    assert_eq!(u16::from_le_bytes([refs.bytes[0xc + 8], refs.bytes[0xc + 9]]), 0b10);
+    let written: Vec<_> = refs
+        .fixups
+        .iter()
+        .filter_map(|f| match f.kind {
+            map::build::FixupKind::TagRef(id) => Some((f.offset, id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written, [(0, map::TagId(0xfc00_0000)), (0xc, map::TagId(0xfc00_0001))]);
+    assert_eq!(events_of(&root, 0), [(0, 4), (1, 6)], "the third reference is the written second");
+}
+
+/// With no stored sounds the graph writes none (what `convert` does).
+#[test]
+fn a_graph_with_no_stored_sounds_writes_no_sound_blocks() {
+    let mut g = child_graph(Vec::new());
+    g.sounds = vec![sound_ref(1, 0)];
+    g.animations[0].sound_events = vec![heard(0, 1, "")];
+    let (root, _) = convert(&g).unwrap();
+    assert!(root.fixups.iter().all(|f| f.offset != 0x14), "no sound references");
+    assert!(events_of(&root, 0).is_empty());
+}
+
+/// An inherited animation's events index this graph's references: the
+/// parent's are carried over, once each.
+#[test]
+fn an_inherited_animation_brings_its_sounds_along() {
+    let mut g = child_graph(vec![entry(0, 1), entry(0, 0)]);
+    g.sounds = vec![sound_ref(7, 0)];
+    let mut parent = parent_graph();
+    parent.sounds = vec![sound_ref(8, 1), sound_ref(7, 0)];
+    parent.animations[0].sound_events = vec![heard(1, 2, "")];
+    parent.animations[1].sound_events = vec![heard(0, 3, ""), heard(1, 4, "")];
+    flatten_with(&mut g, vec![Inherit { id: Some(h3_map::TagId(1)), map: Vec::new() }], &mut |_, _| Ok(parent.clone()));
+    let at = |name: &str| g.animations.iter().find(|a| a.name == name).unwrap();
+    assert_eq!(g.sounds, [sound_ref(7, 0), sound_ref(8, 1)], "the parent's 7 is the child's 7");
+    let idx = |name: &str| at(name).sound_events.iter().map(|e| (e.index, e.frame)).collect::<Vec<_>>();
+    assert_eq!(idx("p1"), [(1, 3), (0, 4)]);
+    assert_eq!(idx("p0"), [(0, 2)]);
 }

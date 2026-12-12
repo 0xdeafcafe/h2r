@@ -39,7 +39,7 @@ fn flag_bits_that_both_games_list_stay_and_the_others_move_or_are_named() {
 }
 
 #[test]
-fn a_box_is_a_hull_and_a_flat_triangle_is_not() {
+fn a_box_is_a_hull_and_a_flat_triangle_is_a_thin_slab() {
     let h = hull_of(&Piece { points: box_points([1.0, 2.0, 3.0], &IDENTITY, [10.0, 0.0, 0.0]), material: 0, flat: false })
         .expect("a box");
     assert!((h.volume - 48.0).abs() < 1e-2, "{}", h.volume);
@@ -50,7 +50,28 @@ fn a_box_is_a_hull_and_a_flat_triangle_is_not() {
         // Every vertex is on or inside every plane.
         assert!(h.vertices.iter().all(|v| p[0] * v[0] + p[1] * v[1] + p[2] * v[2] + p[3] <= 1e-3), "{p:?}");
     }
-    assert!(hull_of(&Piece { points: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], material: 0, flat: true }).is_none());
+    // A flat triangle (a man cannon's trigger) is a thin closed prism: six
+    // corners, the plane's normal 0.05 each way, so it still pushes.
+    let tri = [[0.0; 3], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]];
+    let (slab, thick) = hull_or_slab(&Piece { points: tri.to_vec(), material: 0, flat: true }).expect("a slab");
+    assert!(thick);
+    assert_eq!(slab.vertices.len(), 6);
+    assert!((slab.volume - 8.0 * 0.1).abs() < 1e-2, "{}", slab.volume);
+    let (centre, half) = slab.aabb();
+    assert!(centre[2].abs() < 1e-4 && (half[2] - 0.05).abs() < 1e-4, "{centre:?} {half:?}");
+    // A solid box is no slab; a line and a point are neither.
+    assert!(!hull_or_slab(&cube([0.0; 3], 0)).expect("a box").1);
+    assert!(hull_of(&Piece { points: vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]], material: 0, flat: true }).is_none());
+    assert!(hull_of(&Piece { points: vec![[1.0; 3]; 3], material: 0, flat: true }).is_none());
+}
+
+#[test]
+fn a_polyhedron_whose_points_share_a_plane_is_a_slab_too() {
+    let square = vec![[0.0, 0.0, 2.0], [3.0, 0.0, 2.0], [3.0, 3.0, 2.0], [0.0, 3.0, 2.0]];
+    let (h, thick) = hull_or_slab(&Piece { points: square, material: 0, flat: false }).expect("a slab");
+    assert!(thick && h.vertices.len() == 8, "{}", h.vertices.len());
+    // Points off one plane, not closing, are not a slab.
+    assert!(slab_points(&[[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]).is_none());
 }
 
 #[test]
@@ -101,8 +122,15 @@ fn a_type_the_model_lacks_and_an_open_piece_are_named() {
     let mut sh = lift();
     sh.phantoms[0].pieces.push(Piece { points: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], material: 0, flat: true });
     let (ph, losses) = to_phantoms(&sh, &identity);
+    // The flat triangle is a thin slab: a second piece, named by design.
+    assert_eq!(ph.expect("the cube and the slab").bodies[0].pieces.len(), 2);
+    assert!(losses.iter().any(|l| l.contains("1 flat phantom pieces") && l.contains("(by design:")), "{losses:?}");
+    // A line stays out, named by design.
+    let mut sh = lift();
+    sh.phantoms[0].pieces.push(Piece { points: vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]], material: 0, flat: true });
+    let (ph, losses) = to_phantoms(&sh, &identity);
     assert_eq!(ph.expect("the cube stays").bodies[0].pieces.len(), 1);
-    assert!(losses.iter().any(|l| l.contains("1 phantom pieces are flat")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("1 phantom pieces are a line") && l.contains("(by design:")), "{losses:?}");
 }
 
 #[test]

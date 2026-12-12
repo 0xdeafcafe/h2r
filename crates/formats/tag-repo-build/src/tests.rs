@@ -1052,6 +1052,19 @@ fn a_missing_raw_file_is_a_named_error() {
     let mut f = repo.store_file("level").unwrap();
     let e = f.read_at(0x1100, &mut buf).unwrap_err();
     assert!(e.to_string().contains(&gone), "{e}");
+    // `check_raws` finds the same two without reading a byte.
+    let e = f.check_raws().unwrap_err();
+    assert!(e.to_string().contains(&gone) && e.to_string().contains("5 bytes"), "{e}");
+    std::fs::remove_file(dir.0.join("raw").join(&gone[..2]).join(&gone)).unwrap();
+    assert!(matches!(f.check_raws(), Err(Error::MissingRaw { offset: 0x1000, .. })));
+}
+
+/// A store file whose raw files are all there passes `check_raws`.
+#[test]
+fn check_raws_passes_a_whole_store_file() {
+    let dir = TempDir::new("skel-check-raws");
+    let (repo, _, _) = store_invented(&dir.0);
+    repo.store_file("level").unwrap().check_raws().unwrap();
 }
 
 /// Extraction writes each map's skeleton and extent table and checks the

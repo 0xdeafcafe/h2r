@@ -57,6 +57,8 @@ const ENVIRONMENT: u32 = 0x228;
 const DAMAGE_FLAGS: u32 = 0x10a;
 /// The long `biped_ragdoll` sets bit `0x8000000` of.
 const RAGDOLL_WORD: u32 = 0x134;
+/// 1.0, `[0x45dbc0]` and the stack word `unit_set_emotion` pushes.
+const ONE: u32 = 0x3f80_0000;
 /// The type mask `biped_ragdoll`'s checked read pushes (bipeds).
 const BIPED: u32 = 1;
 
@@ -64,13 +66,17 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_1120, "effect_new", effect_new as Body),
     Spec::new(0x002a_1cc0, "objects_detach", objects_detach),
     Spec::new(0x002a_1f40, "object_damage_damage_section", damage_section),
+    Spec::new(0x002a_2530, "object_set_facing", set_facing),
     Spec::new(0x002a_2870, "objects_distance_to_flag", distance_to_flag),
     Spec::new(0x002a_2f80, "render_lights_enable_cinematic_shadow", cinematic_shadow),
     Spec::new(0x002a_3320, "unit_kill", unit_kill),
     Spec::new(0x002a_3390, "unit_kill_silent", unit_kill_silent),
+    Spec::new(0x002a_3b70, "unit_set_emotion", unit_set_emotion),
     Spec::new(0x002a_3450, "unit_get_custom_animation_time", animation_time),
     Spec::new(0x002a_3740, "unit_custom_animation_at_frame", animation_at_frame),
     Spec::new(0x002a_3f60, "unit_set_maximum_vitality", set_maximum_vitality),
+    Spec::new(0x002a_4230, "vehicle_riders", vehicle_riders),
+    Spec::new(0x002a_4570, "unit_suspended", unit_suspended),
     Spec::new(0x002a_5080, "ai_place_in_vehicle", place_in_vehicle),
     Spec::new(0x002a_54a0, "ai_migrate", ai_migrate),
     Spec::new(0x002a_5cf0, "ai_trigger_test", trigger_test),
@@ -81,7 +87,9 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_64a0, "ai_play_line_on_object", play_line_on_object),
     Spec::new(0x002a_6530, "ai_scene", scene_three),
     Spec::new(0x002a_65a0, "ai_scene_4", scene_four),
+    Spec::new(0x002a_8e30, "object_pvs_set_camera", pvs_set_camera),
     Spec::new(0x002a_a520, "biped_ragdoll", biped_ragdoll),
+    Spec::new(0x002a_ae20, "hud_clear_messages", hud_clear_messages),
     Spec::new(0x002a_b8c0, "play_credits", play_credits),
     Spec::new(0x002a_c2f0, "set_global_sound_environment", sound_environment),
 ];
@@ -100,6 +108,57 @@ fn effect_new(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x002a_05f0);
     (c.eax, c.edx) = (a[1].0 & 0xffff, a[0].0);
     run(h, c)
+}
+
+/// `0x2a2530`: `object_teleport`'s leaf with the last two stack words 0 and
+/// 1 (the cutscene flag's facing is taken, not its position); the flag is the
+/// word `mov cx,[eax+4]` zero-extends.
+fn set_facing(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = void(0x0029_ffb0);
+    c.stack = vec![a[0].0, a[1].0 & 0xffff, 0, 1];
+    run(h, c)
+}
+
+/// `0x2a3b70`: a none unit is skipped; else `0x10e9f0` takes the unit in
+/// `eax`, the emotion index in `si`, 1.0 on the stack and in `xmm0`
+/// (`[0x45dbc0]`).
+fn unit_set_emotion(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    if a[0].0 == NONE {
+        return Ok(VOID);
+    }
+    let mut c = void(0x0010_e9f0);
+    (c.eax, c.esi, c.stack) = (a[0].0, a[1].0 & 0xffff, vec![ONE]);
+    c.xmm = vec![(0, ONE)];
+    run(h, c)
+}
+
+/// `0x2a4230`: `0x11b040(ecx unit)`, whose `eax` is the rider list.
+fn vehicle_riders(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0011_b040, SoundThen::Eax);
+    c.ecx = Some(a[0].0);
+    run(h, c)
+}
+
+/// `0x2a4570`: `xor ecx,ecx; mov cl,[eax+4]` pushed, the unit in `eax`:
+/// `0x11a770` sets or clears body bit `0x100000` of the unit's word `+0x134`
+/// and does nothing for a none unit itself.
+fn unit_suspended(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = void(0x0011_a770);
+    (c.eax, c.stack) = (a[0].0, vec![a[1].0 & 0xff]);
+    run(h, c)
+}
+
+/// `0x2a8e30`: `mov ax,[eax]`, the only register `0x138a40` reads (`0xffff`
+/// clears the PVS camera hold).
+fn pvs_set_camera(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = void(0x0013_8a40);
+    c.eax = a[0].0 & 0xffff;
+    run(h, c)
+}
+
+/// `0x2aae20`: `0x24cdaf()` frees the HUD messages; no arguments.
+fn hud_clear_messages(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    run(h, void(0x0024_cdaf))
 }
 
 /// `0x2a1cc0`: neither handle is none and the second's parent word is the
@@ -358,4 +417,9 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0027_4a50,
     0x0022_0fd0,
     0x0015_6090,
+    0x0010_e9f0,
+    0x0011_b040,
+    0x0011_a770,
+    0x0013_8a40,
+    0x0024_cdaf,
 ];

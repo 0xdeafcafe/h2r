@@ -10,15 +10,6 @@ fn modes(game: &StageGame) -> Vec<&str> {
 }
 
 #[test]
-fn the_looks_the_game_does_not_draw_say_so() {
-    for s in [Shading::Flat, Shading::LightmapOnly, Shading::LightmapDensity] {
-        assert!(not_drawn_by_game(s).is_some(), "{s:?}");
-    }
-    assert_eq!(not_drawn_by_game(Shading::Game), None);
-    assert_eq!(not_drawn_by_game(Shading::Collision), None);
-}
-
-#[test]
 fn flat_and_lightmap_only_reach_the_game_as_render_mode() {
     let t = Temp::new("shading-modes");
     let mut game = StageGame::new(&t.0);

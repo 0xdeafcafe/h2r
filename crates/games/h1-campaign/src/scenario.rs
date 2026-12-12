@@ -1854,11 +1854,16 @@ fn install_scripts(
         };
         // The same text can be a marker, a vehicle seat or an animation
         // mode. Resolve by atom slot so these uses keep their own values.
-        let id = match text {
-            Some(text) => set.intern(&text)?,
+        let id = match &text {
+            Some(text) => set.intern(text)?,
             None => 0,
         };
-        interned.insert(h.slot, id);
+        interned.insert(h.slot, (id, text));
+    }
+    for (&slot, (_, text)) in &interned {
+        if let Some(text) = text {
+            c.name_string(slot, text);
+        }
     }
     let profiles = if c.hooks.iter().any(|h| h.type_name == "starting_profile") {
         crate::profiles::read(h1)?
@@ -1895,7 +1900,7 @@ fn install_scripts(
     let left = c.resolve_hooks(|h| {
         match h.type_name.as_str() {
             "long" if h.h1_type == "actor_variant" => free_characters.get(&h.token).map(|id| id.0),
-            "string_id" => interned.get(&h.slot).copied(),
+            "string_id" => interned.get(&h.slot).map(|(id, _)| *id),
             "hud_message" => level_text.message_index(&h.token),
             "hud_corner" => crate::scripts::hud::corner(&h.token),
             "starting_profile" => crate::profiles::script_index(&profiles, &h.token),

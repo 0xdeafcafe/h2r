@@ -636,6 +636,40 @@ impl StoreFile {
             .count()
     }
 
+    /// Checks that every raw file an extent names is in the store at the
+    /// extent's length, without reading any bytes: the first that is
+    /// missing is [`Error::MissingRaw`], the first of the wrong length an
+    /// error naming it. A read would meet either at the extent, which a
+    /// copy of the whole file reaches long after it began.
+    pub fn check_raws(&self) -> Result<()> {
+        for p in &self.pieces {
+            let Src::Raw(hash) = &p.src else { continue };
+            let path = self.raw_root.join(&hash[..2]).join(hash);
+            match fs::metadata(&path) {
+                Ok(m) if m.len() == p.len => {}
+                Ok(m) => {
+                    return Err(Error::Invalid(format!(
+                        "store map {}: raw {hash} at {:#x} is {} bytes, the extent table says {}",
+                        self.map,
+                        p.offset,
+                        m.len(),
+                        p.len
+                    )));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    return Err(Error::MissingRaw {
+                        map: self.map.clone(),
+                        hash: hash.clone(),
+                        offset: p.offset,
+                        len: p.len,
+                    });
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+
     /// Read `[offset, offset + buf.len())`, short at the end of the file
     /// (0 at or past it). A raw file that is missing is
     /// [`Error::MissingRaw`]; one of the wrong length is an error naming it.

@@ -240,28 +240,36 @@ fn xps_ssr_fetch(cube: vec4f, r: vec3f) -> vec4f {
 
 fn xps_ssr_fetch_lake(cube: vec4f, r: vec3f) -> vec4f {
     let h = xps_ssr_trace(r);
-    let rect = xps_ssr.rect;
     let lake = xps_ssr.lake;
-    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
-    let k = ndc + xps_ssr.centre.xy;
-    let w0 = xps_ssr_frag_depth();
-    let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
-    // World up in view space: the basis' third column.
-    let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
-    let z = xps_ssr.centre.z + dot(up, p);
-    let second = lake.z > 1.5 && abs(z - lake.y) < abs(z - lake.x);
-    let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
-    let flat_r = i - 2.0 * dot(i, up) * up;
-    let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
-    let lean = d / max(length(d), 1e-5) - flat_r;
-    let s = xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * 0.5;
-    let lo = vec2i(rect.xy);
-    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
-    let at = clamp(vec2i(floor(s)), lo, hi);
-    let m0 = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0);
-    let m1 = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0);
-    let mirror = select(m0, m1, second);
-    var c = mix(select(cube.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);
+    var c = cube.rgb;
+    // The mirror is read only where it can show: a view that has one, and
+    // a march that did not hit outright (a hit of weight 1 is the mix's
+    // whole answer). Only the mirror the fragment's height picks is loaded.
+    if (lake.z > 0.5 && h.a < 1.0) {
+        let rect = xps_ssr.rect;
+        let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+        let k = ndc + xps_ssr.centre.xy;
+        let w0 = xps_ssr_frag_depth();
+        let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
+        // World up in view space: the basis' third column.
+        let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
+        let z = xps_ssr.centre.z + dot(up, p);
+        let second = lake.z > 1.5 && abs(z - lake.y) < abs(z - lake.x);
+        let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
+        let flat_r = i - 2.0 * dot(i, up) * up;
+        let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
+        let lean = d / max(length(d), 1e-5) - flat_r;
+        let s = xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * 0.5;
+        let lo = vec2i(rect.xy);
+        let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+        let at = clamp(vec2i(floor(s)), lo, hi);
+        if (second) {
+            c = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0).rgb;
+        } else {
+            c = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0).rgb;
+        }
+    }
+    c = mix(c, h.rgb, h.a);
     if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
     return vec4f(c, cube.a);
 }
@@ -280,14 +288,20 @@ fn xps_ssr_fetch_pool(image: vec4f, bump: vec2f) -> vec4f {
     let flat_v = i - 2.0 * dot(i, up) * up;
     let r = flat_v.x * xps_ssr.basis[0].xyz + flat_v.y * xps_ssr.basis[1].xyz + flat_v.z * xps_ssr.basis[2].xyz;
     let h = xps_ssr_trace(r);
-    let s = xps_frag.xy + bump * lake.w * rect.zw;
-    let lo = vec2i(rect.xy);
-    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
-    let at = clamp(vec2i(floor(s)), lo, hi);
-    let m0 = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0);
-    let m1 = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0);
-    let mirror = select(m0, m1, second);
-    var c = mix(select(image.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);
+    var c = image.rgb;
+    // The mirror is read only where it can show (see `xps_ssr_fetch_lake`).
+    if (lake.z > 0.5 && h.a < 1.0) {
+        let s = xps_frag.xy + bump * lake.w * rect.zw;
+        let lo = vec2i(rect.xy);
+        let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+        let at = clamp(vec2i(floor(s)), lo, hi);
+        if (second) {
+            c = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0).rgb;
+        } else {
+            c = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0).rgb;
+        }
+    }
+    c = mix(c, h.rgb, h.a);
     if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
     return vec4f(c, image.a);
 }

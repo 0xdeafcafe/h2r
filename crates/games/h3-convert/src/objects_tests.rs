@@ -401,6 +401,8 @@ fn a_crate_with_no_collision_model_becomes_scenery() {
     assert_eq!(halo2_group(b"bloc", false), Some(b"scen"));
     assert_eq!(halo2_group(b"scen", false), Some(b"scen"));
     assert_eq!(halo2_group(b"ctrl", true), Some(b"mach"));
+    assert_eq!(halo2_group(b"eqip", true), Some(b"scen"));
+    assert_eq!(halo2_group(b"eqip", false), Some(b"scen"));
     assert_eq!(halo2_group(b"weap", true), None);
     assert!(CRATE_NO_COLLISION.contains("neither a collision model nor a physics model"));
 }
@@ -709,4 +711,71 @@ fn a_crate_whose_halo_3_bodies_move_takes_their_motion_and_mass() {
     assert_eq!(f32_at(&first_body(&root), 0x3c), CRATE_MASS);
     let (root, _) = crate_physics_moving(&c, &h1, &Phantoms::default(), None).unwrap();
     assert_eq!(u16_at(&first_body(&root), 0x1a), 5);
+}
+
+/// A collision of `n` boxes in a row (one BSP each, all on the first node):
+/// `n` solid cells.
+fn row_collision(n: usize) -> Collision {
+    let mut c = crate_collision(Bsp::default());
+    let bsps = (0..n).map(|i| (0, box_bsp([i as f32 * 2.0, 0.0, 0.0], [i as f32 * 2.0 + 1.0, 1.0, 1.0]))).collect();
+    c.regions[0].permutations[0].1 = bsps;
+    c
+}
+
+#[test]
+fn a_static_crate_over_64_cells_keeps_every_cell_in_bodies_of_nearby_cells() {
+    let h1 = model::to_halo1(&render_model(), false).unwrap();
+    let c = row_collision(150);
+    let (root, note) = crate_physics(&c, &h1).unwrap();
+    assert!(note.is_none(), "nothing is enclosed: {note:?}");
+    let (bodies, _) = child(&root, 0x38).expect("rigid bodies");
+    let (polys, _) = child(&root, 0x70).expect("polyhedra");
+    assert_eq!((bodies, polys), (4, 150), "150 cells halved at the median twice: four bodies of at most 64");
+}
+
+#[test]
+fn split_cells_cuts_along_the_longest_side_and_loses_none() {
+    use crate::physics_shapes::{Piece, box_points};
+    use h1_objects::physics::Hull;
+    let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let hulls: Vec<Hull> = (0..130)
+        .map(|i| {
+            let p = Piece { points: box_points([0.5, 0.5, 0.5], &id, [i as f32 * 2.0, 0.0, 0.0]), material: 0, flat: false };
+            crate::phantoms::hull_of(&p).expect("a box")
+        })
+        .collect();
+    let groups = split_cells(hulls, 64);
+    assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), 130);
+    assert!(groups.iter().all(|g| !g.is_empty() && g.len() <= 64), "{:?}", groups.iter().map(Vec::len).collect::<Vec<_>>());
+    // Along x, each group is a run: the groups' x ranges do not overlap.
+    let mut ranges: Vec<(f32, f32)> = groups
+        .iter()
+        .map(|g| {
+            let xs: Vec<f32> = g.iter().map(|h| h.aabb().0[0]).collect();
+            (xs.iter().copied().fold(f32::MAX, f32::min), xs.iter().copied().fold(f32::MIN, f32::max))
+        })
+        .collect();
+    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(ranges.windows(2).all(|w| w[0].1 < w[1].0), "{ranges:?}");
+    assert_eq!(split_cells(Vec::new(), 64).len(), 1);
+}
+
+#[test]
+fn a_moving_crate_over_64_cells_is_one_enclosed_body_named_by_design() {
+    let h1 = model::to_halo1(&render_model(), false).unwrap();
+    let c = row_collision(70);
+    let (root, note) = crate_physics_moving(&c, &h1, &Phantoms::default(), Some((2, 35.0))).unwrap();
+    let note = note.expect("named");
+    assert!(note.contains("70 solid cells") && note.contains("(by design:"), "{note}");
+    let (bodies, _) = child(&root, 0x38).expect("rigid bodies");
+    assert_eq!(bodies, 1);
+}
+
+#[test]
+fn two_models_that_share_a_collision_but_push_differently_have_two_physics_model_tags() {
+    // man_cannon_river and its short variant share one collision.
+    let coll = TagKey::new(FourCC(*b"coll"), "levels\\man_cannon_river\\man_cannon_river");
+    let own = TagKey::new(FourCC(*b"phmo"), "levels\\man_cannon_river_short\\man_cannon_river_short");
+    assert_eq!(crate_phmo_key(&coll, None), TagKey::new(FourCC(*b"phmo"), coll.path.clone()));
+    assert_eq!(crate_phmo_key(&coll, Some(&own)), own);
 }

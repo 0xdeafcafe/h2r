@@ -20,6 +20,7 @@ use game_render::*;
 pub mod h1_projectiles;
 pub mod h1_scope_zoom;
 pub mod h1_recordings;
+pub mod h1_passengers;
 pub mod h1_script_builtins;
 pub mod h1_conversation;
 pub mod h1_particle_physics;

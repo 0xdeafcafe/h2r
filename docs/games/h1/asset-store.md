@@ -235,6 +235,8 @@ flowchart TD
 
 The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
 
+A level loads only when every raw file its extents name is in the store at the extent's length (`StoreFile::check_raws`): otherwise the open is refused with one line naming the hash and the range (`Loaded::Failed`), and the game's map copy never meets the gap mid-file. `workspace::level::open_image` applies the same check, so a cached image whose raw file is gone or short is built again (`put_raw` writes a raw file of another length anew). Tests: `level_map_an_image_with_a_raw_file_gone_refuses_the_open`, `an_image_whose_raw_file_is_gone_or_short_is_not_a_hit`.
+
 `workspace::level_sandbox::assemble_sandbox` is `assemble` with the
 sandbox. With the native sandbox (or one with an empty prefix) over a retail
 level that has a skeleton and no Halo 1 entry, it delegates to
@@ -271,7 +273,7 @@ A changed input is a new id, so a stale image is never served.
 `level_sandbox::sweep` (run by `h2 import halo1` and `h2 tags extract`)
 deletes images whose recorded store revision is not current.
 
-The build checks the image against its file size limit. A Halo 1 campaign level is served from a native campaign slot (slots 4 and 5, which `game_core::campaign_cache` grows to `map::writer::NATIVE_CAMPAIGN_FILE_LIMIT`, `0x2080_0000`), so that is its limit (`level_sandbox::file_size_limit`, set on `TagSet::file_size_limit`). Every other level keeps its cache type's (`map::writer::cache_size_limit`; campaign `0x1180_0000`). Nothing is dropped to fit: a level over its limit fails with `map exceeds the engine's cache size limit`.
+The build checks the image against its file size limit. A Halo 1 campaign level is served from a native campaign slot (slots 4 and 5, which `game_core::campaign_cache` grows to `map::writer::NATIVE_CAMPAIGN_FILE_LIMIT`, `0x2080_0000`), so that is its limit (`level_sandbox::file_size_limit`, set on `TagSet::file_size_limit`). Every other level keeps its cache type's (`map::writer::cache_size_limit`; campaign `0x1180_0000`). Nothing is dropped to fit: a level over its limit fails with `map exceeds the engine's cache size limit`. The packages rewrite of that image (`onto::served_file_limit`) holds a campaign image named for a Halo 1 level to the same limit, from its header. A multiplayer level of another game is served from slot 3, a fixed `NATIVE_MULTIPLAYER_FILE_LIMIT` (200 MiB, [cache-slots.md](../../runtime/cache-slots.md#native-multiplayer-slot)) set at every boot, so one over it is not served.
 
 The build runs on the opening thread, behind the loading screen; the lobby
 starts it when the map or sandbox is chosen (`level_sandbox::warm`), so the

@@ -22,6 +22,8 @@ struct S {
     norm: f32,
     effect: f32,
     log: Vec<String>,
+    /// The object's seat blocks headshots.
+    blocks: bool,
 }
 
 delegate_guest_mem!(S, m);
@@ -89,6 +91,9 @@ impl ApplyHost for S {
     async fn delete(&mut self, object: Datum) {
         self.log.push(format!("delete {:x}", object.raw()));
     }
+    fn blocks_headshots(&self, _: Datum) -> bool {
+        self.blocks
+    }
 }
 
 /// An object (slot 1, tag 5) linked to tag 8 whose definition has two links
@@ -129,7 +134,7 @@ fn world() -> (S, Datum) {
     m.set_mode(0, 0);
     let mut markers = HashMap::new();
     markers.insert(100, [0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    (S { m, markers, norm: 0.5, effect: 1.0, log: vec![] }, object)
+    (S { m, markers, norm: 0.5, effect: 1.0, log: vec![], blocks: false }, object)
 }
 
 fn run(s: &mut S, object: Datum) {
@@ -243,4 +248,47 @@ fn a_child_that_is_not_live_or_is_flagged_is_passed_by() {
     s.m.write_u8(Mem::slot_body(2) + 0x10a, 0x80);
     run(&mut s, o);
     assert_eq!(s.log.len(), 2);
+}
+
+/// Both links in range: section 0 a head (size 2), section 1 the body (size 3).
+fn two_links_one_head() -> (S, Datum) {
+    let (mut s, o) = world();
+    s.markers.insert(101, [0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    s.m.write_u8(SECTIONS + 4, 0x80);
+    (s, o)
+}
+
+fn sections_hit(s: &S) -> Vec<String> {
+    s.log.iter().filter(|l| l.starts_with("effect") && l.contains("section")).map(|l| l.split(" amount").next().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn a_head_takes_its_hit_when_the_seat_does_not_block_headshots() {
+    let (mut s, o) = two_links_one_head();
+    run(&mut s, o);
+    let want: Vec<String> = [0, 1].iter().map(|i| format!("effect {:x} owner {:x} section {i}", o.raw(), RECORD + 8)).collect();
+    assert_eq!(sections_hit(&s), want);
+}
+
+#[test]
+fn a_blocked_headshot_lands_on_the_body_section_with_the_amount_over_its_size() {
+    let (mut s, o) = two_links_one_head();
+    s.blocks = true;
+    run(&mut s, o);
+    let want = format!("effect {:x} owner {:x} section 1", o.raw(), RECORD + 8);
+    assert_eq!(sections_hit(&s), [want.clone(), want]);
+    // Sizes 2 and 3: the head link's share (1 of a total of 2, scale 1 over
+    // the norm 0.5) now divides by the body's 3, not the head's 2.
+    let amounts: Vec<&String> = s.log.iter().filter(|l| l.contains("section 1")).collect();
+    assert!(amounts[0].contains("amount 0.3333333"), "{}", amounts[0]);
+}
+
+#[test]
+fn a_blocked_headshot_with_no_body_section_still_lands_on_the_head() {
+    let (mut s, o) = two_links_one_head();
+    s.blocks = true;
+    s.m.write_u8(SECTIONS + 0x38 + 4, 0x80);
+    run(&mut s, o);
+    let want: Vec<String> = [0, 1].iter().map(|i| format!("effect {:x} owner {:x} section {i}", o.raw(), RECORD + 8)).collect();
+    assert_eq!(sections_hit(&s), want);
 }

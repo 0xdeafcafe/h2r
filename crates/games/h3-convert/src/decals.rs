@@ -54,10 +54,10 @@ pub const NOT_INSTANCES: u32 = 1 << 8;
 /// it covers. A category not listed takes any option; what is lost of
 /// those is [`DECAL_LOSSES`].
 pub const DECAL: &[(&str, &[&str])] = &[
-    ("albedo", &["diffuse_only"]),
+    ("albedo", &["diffuse_only", "change_color"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("bump_mapping", &["leave", "standard", "standard_mask"]),
-    ("tinting", &["none"]),
+    ("tinting", &["none", "fully_modulated"]),
 ];
 
 /// What [`Family::Decal`] does not draw of the decals it covers.
@@ -73,6 +73,12 @@ pub fn family(picks: &[(String, String)]) -> std::result::Result<Family, String>
         if !allowed.contains(&picked) {
             return Err(format!("{category}={picked}"));
         }
+    }
+    // The two options are each one albedo entry point of the family: a
+    // change colour decal tinted too is neither.
+    let pick = |c: &str| picks.iter().find(|(pc, _)| pc == c).map_or("", |(_, o)| o.as_str());
+    if pick("albedo") == "change_color" && pick("tinting") == "fully_modulated" {
+        return Err("albedo=change_color with tinting=fully_modulated".into());
     }
     Ok(Family::Decal)
 }
@@ -125,12 +131,24 @@ pub struct Shape {
 
 /// Reads decal system `id`.
 pub fn system<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<System> {
+    read(m, id, 0)
+}
+
+/// Every `decal_system` element of decal system `id`, each as a [`System`]
+/// (an effect's decal draws them all, `effects::decal`); the "more
+/// elements" loss is [`system`]'s alone.
+pub fn elements<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<Vec<System>> {
+    let n = m.read_typed(id)?.root.block("decal_system").map_or(0, <[Struct]>::len);
+    (0..n).map(|i| read(m, id, i)).collect()
+}
+
+fn read<R: Read + Seek>(m: &mut H3Map<R>, id: TagId, index: usize) -> Result<System> {
     let path = m.tag_name(id).ok_or_else(|| invalid("a decal system with no name"))?.to_owned();
     let tag = m.read_typed(id)?;
     let root = &tag.root;
     let flags = root.int("flags").unwrap_or(0) as u32;
     let systems = root.block("decal_system").unwrap_or(&[]);
-    let first = systems.first().ok_or_else(|| invalid(format!("{path}: no decal_system element")))?;
+    let first = systems.get(index).ok_or_else(|| invalid(format!("{path}: no decal_system element {index}")))?;
     let group = FourCc::new(GROUP).expect("fourcc");
     let method = shader::read_method(m, group, first)?;
     let range = |name: &str| -> [f32; 2] {
@@ -139,7 +157,7 @@ pub fn system<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<System> {
     };
     let radius = range("radius");
     let mut lost = Vec::new();
-    if systems.len() > 1 {
+    if index == 0 && systems.len() > 1 {
         lost.push(format!("{} more decal_system element(s): only the first is drawn", systems.len() - 1));
     }
     if radius[0] != radius[1] {

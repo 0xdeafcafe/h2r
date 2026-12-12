@@ -4,7 +4,8 @@
 use guest_layout::DatumHandle;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
-use guest_layout::points::UNIT_APPLY_CONTROL;
+use guest_layout::datum::{DatumArray, bitmap_bytes, flags, layout};
+use guest_layout::points::{RECORDINGS_ALLOCATE, UNIT_APPLY_CONTROL};
 use guest_layout::view::objects;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
 use map::recording;
@@ -15,6 +16,49 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 const PLAYBACK_RETURN: u32 = 0x001f_b635;
+
+/// Recorded-animation playbacks that can run at once. Retail Halo 2 keeps
+/// one (`0x1fb318`), so a second `recording_play` answers false while the
+/// first plays (`0x1fb360` finds no free slot). Halo 1 flies several at
+/// once: b30's two insertion Pelicans start theirs on the same tick, and
+/// the second hovered where it was placed. Halo 2's own scripts never run
+/// two, so the extra slots change nothing there.
+pub const PLAYBACKS: i32 = 16;
+/// The playback array's pointer, its name and its element size.
+const PLAYBACK_POOL: u32 = 0x004f_5724;
+const PLAYBACK_NAME: u32 = 0x0045_61d0;
+const PLAYBACK_SIZE: i32 = 0xa0;
+/// The game-state allocator; its vtable's first slot allocates `(bytes)`.
+const ALLOCATOR: u32 = 0x0051_0c2c;
+
+/// The bytes a contiguous array of `count` playbacks takes: the header,
+/// the elements and the bitmap (`0xf0` for retail's one).
+pub fn playback_bytes(count: i32) -> u32 {
+    layout::HEADER_SIZE + (count * PLAYBACK_SIZE) as u32 + bitmap_bytes(count)
+}
+
+/// `0x1fb2f0` with [`PLAYBACKS`] slots: the allocation, `0x16b5f0`'s layout
+/// and the contiguous flag, as the original does for one.
+async fn allocate(cx: Cx) -> EntryResult {
+    let (allocator, alloc) = cx.read(|m| {
+        let allocator = m.u32(ALLOCATOR)?;
+        Ok::<_, MemFault>((allocator, m.u32(m.u32(allocator)?)?))
+    })?;
+    let array = cx
+        .call(GuestCall::new(alloc).ecx(allocator).args([playback_bytes(PLAYBACKS)]))
+        .await?
+        .eax;
+    cx.write(|m| {
+        if array != 0 {
+            let a = DatumArray { addr: array };
+            a.initialize_contiguous(m, PLAYBACK_NAME, PLAYBACKS, PLAYBACK_SIZE, 0, allocator)?;
+            let f = m.u8(array.wrapping_add(layout::FLAGS))?;
+            m.set_u8(array.wrapping_add(layout::FLAGS), f | flags::CONTIGUOUS)?;
+        }
+        m.set_u32(PLAYBACK_POOL, array)
+    })?;
+    Ok(Ret::new(array, 0))
+}
 const UNIT_ACTION: u32 = 0x000e_68c0;
 const THROW_GRENADE: u32 = 1 << 26;
 const CONTROL_SIZE: usize = 0x7c; // 31 words zeroed at 0xc6ef5
@@ -114,6 +158,9 @@ impl Feature for Playback {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
+        b.raw().before(&RECORDINGS_ALLOCATE, "room for several recorded animations", |c| {
+            c.answer_async(|cx| -> EntryFuture { Box::pin(allocate(cx)) })
+        });
         b.raw()
             .before(&UNIT_APPLY_CONTROL, "apply a recorded unit control", |c| {
                 {
@@ -226,5 +273,47 @@ mod tests {
             played.guest.read(CONTROL, &mut decoder_state).unwrap();
             assert_eq!(decoder_state, source);
         }
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+    use guest_layout::entry::{EntryFuture, Regs, testing::run};
+    use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn retail_size_is_one_playback() {
+        assert_eq!(playback_bytes(1), 0xf0);
+    }
+
+    #[test]
+    fn the_playback_array_has_room_for_several() {
+        let (allocator, vtable, alloc, array) = (0x80_0000, 0x80_1000, 0x81_0000, 0x82_0000);
+        let mut g = FakeGuest::new();
+        g.put_u32(ALLOCATOR, allocator)
+            .put_u32(allocator, vtable)
+            .put_u32(vtable, alloc)
+            .map(PLAYBACK_POOL, 4)
+            .map(array, playback_bytes(PLAYBACKS))
+            .put(PLAYBACK_NAME, b"recorded animations\0");
+        let r = run(
+            &|cx| -> EntryFuture { Box::pin(allocate(cx)) },
+            g,
+            Regs::default(),
+            |call, _| {
+                assert_eq!((call.target, call.ecx), (alloc, Some(allocator)));
+                assert_eq!(call.args, [playback_bytes(PLAYBACKS)]);
+                Regs { eax: array, ..Default::default() }
+            },
+        );
+        assert!(r.result.is_ok());
+        let m = &r.guest;
+        assert_eq!(m.u32(PLAYBACK_POOL).unwrap(), array);
+        let a = DatumArray { addr: array };
+        let h = a.header(m).unwrap();
+        assert_eq!((h.maximum_count, h.element_size), (PLAYBACKS, PLAYBACK_SIZE));
+        assert_ne!(h.flags & flags::CONTIGUOUS, 0);
+        assert_eq!(h.data, array + layout::HEADER_SIZE);
     }
 }

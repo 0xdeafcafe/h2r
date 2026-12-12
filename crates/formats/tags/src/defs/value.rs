@@ -676,10 +676,11 @@ impl Decoder<'_> {
                 target: self.target(mine, u32_at(b, a + 4), path)?,
             },
             Kind::Datum { .. } => Val::Datum(self.target(mine, u32_at(b, a), path)?),
-            // A tag-typed atom's datum is a reference; any other word is
-            // the node's own bits.
+            // A tag-typed atom's datum is a reference, a string ID atom's
+            // word its text; any other word is the node's own bits.
             Kind::NodeData => match mine {
                 Some(Value::Ref(k)) => Val::Datum(Target::Key(k.clone())),
+                Some(Value::String(t)) => Val::String(Str::Text(t.clone())),
                 None => Val::Word(u32_at(b, a)),
                 Some(v) => return fail(path, format!("script node data holds {v:?}")),
             },
@@ -944,6 +945,7 @@ fn write_fields(
             (Kind::Datum { .. }, Val::Datum(target)) => write_datum(n, a, target, &p)?,
             (Kind::NodeData, Val::Word(w)) => put_u32(&mut n.bytes, a, *w),
             (Kind::NodeData, Val::Datum(target)) => write_target(n, a, target, &p)?,
+            (Kind::NodeData, Val::String(Str::Text(t))) => n.fields.push((o, OField::Str(t.clone()))),
             (Kind::Raw, Val::Raw(r)) => match r {
                 RawVal::Word(w) => put_u32(&mut n.bytes, a, *w),
                 RawVal::Res(r) => n.fields.push((o, OField::Raw(r.clone()))),
@@ -1404,6 +1406,9 @@ fn built_fields(
                 }
             }
             (Kind::NodeData, Val::Word(w)) => put_u32(&mut b.bytes, a, *w),
+            (Kind::NodeData, Val::String(Str::Text(t))) => {
+                b.string_id(o, t);
+            }
             (Kind::Raw, Val::Raw(r)) => match r {
                 RawVal::Word(w) => put_u32(&mut b.bytes, a, *w),
                 RawVal::Built(r) => {
@@ -1594,6 +1599,7 @@ fn built_read(def: &StructDef, b: &Block, at: u32, path: &str) -> Result<Record,
                     w => Target::Id(TagId(w)),
                 }),
                 (Kind::NodeData, Some(FixupKind::TagId(id))) => Val::Datum(Target::Id(*id)),
+                (Kind::NodeData, Some(FixupKind::StringId(s))) => Val::text(s),
                 (Kind::NodeData, None) => Val::Word(u32_at(&b.bytes, a)),
                 (Kind::Raw, Some(FixupKind::Raw(r))) => Val::Raw(RawVal::Built(*r)),
                 (Kind::Raw, None) => Val::Raw(RawVal::Word(u32_at(&b.bytes, a))),

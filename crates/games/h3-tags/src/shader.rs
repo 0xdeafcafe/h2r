@@ -46,6 +46,7 @@
 //! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
 //! | `0x5c0` | the halogram's overlay (extras bit 4, [`Overlay`]): `u32` kind, `overlay_tint` (4 `f32`), `overlay_intensity` (`f32`), then the multiply, overlay and detail maps' keys (3 x `u64`) and transforms (3 x 4 `f32`) |
 //! | `0x620` | the halogram's warp (extras bit 5, [`Warp`]): the map's transform (4 `f32`), its key (`u64`), `warp_amount_x`, `warp_amount_y` (2 `f32`), 8 zero bytes |
+//! | `0x640` | a waterfall's scrolling layers (extras bit 6, [`Halo3Shader::scroll`]): 6 [`Ramp`]s of 3 `f32` (from, to, period), the translation x and y of `waterfall_layer0`, `waterfall_layer1` and `waterfall_layer2`, a zero period holds still |
 //! | `0x3d0` | the self-illumination colours' functions ([`Halo3Shader::colour_fns`]): 3 x `0x80` bytes, each [`ColourFn`]: `u32` flags (bit 0 present, bit 1 periodic, bit 2 transition, bits 8 to 15 the wave, bits 16 to 23 the colour count, bits 24 to 31 the input), `period`, `frequency`, `phase`, `from`, `to` (5 `f32`), 3 colours of 3 `f32`, `u32` piece count, 3 pieces of 3 `f32` (end, slope, intercept) |
 //!
 //! Everything little-endian.
@@ -55,7 +56,7 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x640;
+pub const ROOT: usize = 0x690;
 /// The most layers a material has: a terrain's four materials.
 pub const LAYERS: usize = 4;
 const LAYER: usize = 0x30;
@@ -103,6 +104,8 @@ const SWAY: usize = 0x5b8;
 const OVERLAY: usize = 0x5c0;
 /// A halogram's warp (extras bit 5).
 const WARP: usize = 0x620;
+/// A waterfall's scrolling layers (extras bit 6).
+const SCROLL: usize = 0x640;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
@@ -434,6 +437,25 @@ pub enum Albedo {
     /// `change_color_map`'s red, green, blue and alpha say; no
     /// `albedo_color`.
     FourChangeColor = 9,
+    /// A custom shader's `albedo=waterfall` (`rmcs`): `base_map` is
+    /// `waterfall_base_mask`, `detail_map` `waterfall_layer0`,
+    /// [`Halo3Shader::second`] `waterfall_layer1` and
+    /// [`Halo3Shader::third`] `waterfall_layer2`; the colour is the four
+    /// maps' product, no `albedo_color`, the alpha `saturate((a0 + a1 +
+    /// a2) * w_frothy + a_mask * w_base + bias)` with the weights in
+    /// `mask_colors[0]` (`transparency_frothy_weight`,
+    /// `transparency_base_weight`, `transparency_bias`); the three layers'
+    /// coordinates scroll by [`Halo3Shader::scroll`].
+    Waterfall = 12,
+    /// A decal's `albedo=change_color` (`rmd `): no base map; the object's
+    /// primary, secondary and tertiary change colours mixed in by
+    /// `change_color_map`'s red, green and blue (each `c * mask + 1 -
+    /// mask`, the three multiplied); alpha the map's alpha.
+    DecalChangeColor = 10,
+    /// A decal's `tinting=fully_modulated` (`rmd `): the base map times
+    /// `lerp(tint_color, 1, |rgb| / sqrt(3))` times `intensity`
+    /// (`mask_colors[0]`'s first value); alpha the map's.
+    DecalFullyModulated = 11,
 }
 
 impl Albedo {
@@ -449,6 +471,9 @@ impl Albedo {
             7 => Some(Albedo::TwoDetailBlackPoint),
             8 => Some(Albedo::ThreeDetailBlend),
             9 => Some(Albedo::FourChangeColor),
+            10 => Some(Albedo::DecalChangeColor),
+            11 => Some(Albedo::DecalFullyModulated),
+            12 => Some(Albedo::Waterfall),
             _ => None,
         }
     }
@@ -806,6 +831,9 @@ pub struct Halo3Shader {
     pub overlay: Option<Overlay>,
     /// The halogram's `warp=from_texture`.
     pub warp: Option<Warp>,
+    /// A waterfall's scrolling layers: the translation x and y ramps of
+    /// `waterfall_layer0`, `waterfall_layer1` and `waterfall_layer2`.
+    pub scroll: Option<[Ramp; 6]>,
 }
 
 impl Default for Halo3Shader {
@@ -841,6 +869,7 @@ impl Default for Halo3Shader {
             colour_fns: [None; 3],
             overlay: None,
             warp: None,
+            scroll: None,
         }
     }
 }
@@ -958,6 +987,8 @@ impl Halo3Shader {
                 map: key_at(b, WARP + 0x10),
                 amount: [f32_at(b, WARP + 0x18), f32_at(b, WARP + 0x1c)],
             }),
+            scroll: (extras & 64 != 0)
+                .then(|| std::array::from_fn(|k| std::array::from_fn(|j| f32_at(b, SCROLL + 12 * k + 4 * j)))),
         })
     }
 
@@ -1123,6 +1154,12 @@ impl Halo3Shader {
             b[WARP + 0x10..WARP + 0x18].copy_from_slice(&w.map.unwrap_or(0).to_le_bytes());
             b[WARP + 0x18..WARP + 0x1c].copy_from_slice(&w.amount[0].to_le_bytes());
             b[WARP + 0x1c..WARP + 0x20].copy_from_slice(&w.amount[1].to_le_bytes());
+        }
+        if let Some(r) = &self.scroll {
+            extras |= 64;
+            for (k, ramp) in r.iter().enumerate() {
+                floats(&mut b, SCROLL + 12 * k, ramp);
+            }
         }
         b[EXTRAS..EXTRAS + 4].copy_from_slice(&extras.to_le_bytes());
         for (k, f) in self.colour_fns.iter().enumerate() {
@@ -1367,7 +1404,7 @@ mod tests {
 
     #[test]
     fn the_albedo_options_and_the_alpha_test_read_back() {
-        for albedo in (0..10).map(|v| Albedo::from_raw(v).unwrap()) {
+        for albedo in (0..13).map(|v| Albedo::from_raw(v).unwrap()) {
             let s = Halo3Shader {
                 albedo,
                 second: Some(50),
@@ -1381,10 +1418,10 @@ mod tests {
             assert_eq!(back, s);
             assert_eq!(back.map_keys().collect::<Vec<_>>(), [50, 51]);
         }
-        // The option is the u32 at 0x168; one outside the ten is refused.
+        // The option is the u32 at 0x168; one outside the thirteen is refused.
         let mut bad = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() }.to_bytes();
         assert_eq!(u32::from_le_bytes(bad[0x168..0x16c].try_into().unwrap()), 4);
-        bad[0x168] = 10;
+        bad[0x168] = 13;
         assert_eq!(Halo3Shader::parse(&bad), None);
         let no_map = Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(Halo3Shader::parse(&no_map.to_bytes()).unwrap().alpha_test, Some(None));
@@ -1469,7 +1506,10 @@ mod tests {
         assert_eq!(back, s);
         assert!(back.map_keys().any(|k| k == 77));
         assert_eq!(Albedo::from_raw(9), Some(Albedo::FourChangeColor));
-        assert_eq!(Albedo::from_raw(10), None);
+        assert_eq!(Albedo::from_raw(10), Some(Albedo::DecalChangeColor));
+        assert_eq!(Albedo::from_raw(11), Some(Albedo::DecalFullyModulated));
+        assert_eq!(Albedo::from_raw(12), Some(Albedo::Waterfall));
+        assert_eq!(Albedo::from_raw(13), None);
     }
 
     #[test]
@@ -1587,6 +1627,13 @@ mod tests {
         let back = Halo3Shader::parse(&warped.to_bytes()).unwrap();
         assert_eq!(back, warped);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [5, 61, 62, 70]);
+        let falling = Halo3Shader {
+            albedo: Albedo::Waterfall,
+            scroll: Some([[0.0, 1.0, 4.0], [0.0; 3], [0.0, -1.0, 8.0], [0.5, 0.5, 0.0], [0.0, 2.0, 2.0], [0.0; 3]]),
+            ..s.clone()
+        };
+        assert_eq!(Halo3Shader::parse(&falling.to_bytes()), Some(falling));
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().scroll, None);
         let mut bad = b;
         bad[OVERLAY..OVERLAY + 4].copy_from_slice(&9u32.to_le_bytes());
         assert_eq!(Halo3Shader::parse(&bad), None, "an unknown overlay kind");

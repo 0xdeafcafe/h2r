@@ -43,7 +43,7 @@ call's time limit (at least one chunk) or, in a light host's step-counted
 lobby, at the last chunk. The last chunk is the game's: its job, its
 checksum, the compare with the header and the states after the payload.
 A read or write that moves less than a chunk stops the host at that chunk
-with nothing recorded for it, says so once, and the game copies the rest.
+with nothing recorded for it, says so once (a `map_copy` warning naming the payload offset and the file's error, kept for `map_copy_direct::last_stop`), and the game copies the rest. The game meets the same read error at that chunk, and its copy fails with no word of why: the source's own line names the file (for a store level, `level maps: <path>: <raw hash and range>`).
 
 `0x55bf24` is the copy's priority, not the map's type: the request's
 argument to `0x213d20`, raised in place when a caller asks again for the

@@ -533,6 +533,13 @@ points! { ALL;
     /// One actor's queued behaviors update: walks the 0x40-stride records
     /// at actor +0x90 through the dispatch table at 0x46eeb8.
     AI_UPDATE_BEHAVIORS @ 0x001a_7cc0: [fn(actor: stack 0) ret 4], Hot; "docs/games/h1-runtime/ai-control.md";
+    /// Lifecycle slot 55: allocates the recorded-animation array (`[0x4f5724]`, one `0xa0` slot) from the game-state allocator `[0x510c2c]`.
+    RECORDINGS_ALLOCATE @ 0x001f_b2f0: [fn() ret 0]; "docs/games/h1-runtime/ai-control.md";
+    /// Behaviour 91 (descriptor `0x47ea3c`): a passenger in a vehicle with
+    /// no one in charge counts `actor+0x2f4` down and asks to leave
+    /// (`0xe68c0`, action 0x1d, at `0x1bc288`). Returns the word at
+    /// `0x46fbe4` in AX on every path.
+    AI_PASSENGER_DISMOUNT @ 0x001b_bf40: [fn(actor: stack 0, record: stack 1) -> eax ret 8], Hot; "docs/games/h1-runtime/ai-control.md";
     HS_UNIT_GRENADE_COUNT @ 0x002a_4310: [fn(opcode: stack 0, thread: stack 1, first: stack 2) ret 12]; "docs/games/h1-runtime/ai-control.md";
     /// Scripted vehicle hold. The boolean is passed in CL.
     VEHICLE_HOVER @ 0x000f_0fd0: [fn(vehicle: eax, on: ecx) ret 0], Optional; "docs/extensions/game/notes/2026-11-24-vehicle-actions.md";

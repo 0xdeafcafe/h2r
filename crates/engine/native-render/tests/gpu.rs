@@ -273,3 +273,93 @@ fn selected_and_indirect_world_draws_match_for_both_cameras_at_both_scales_in_on
         }
     }
 }
+
+/// The debug views' fixed pass keeps a cut-out material's holes: a wall
+/// whose alpha test (`sun_casters::Cutout`) fails on its left half draws
+/// only its right half in the flat view.
+#[test]
+fn the_debug_views_keep_a_cut_out_materials_holes() {
+    use native_render::debug_mode::{self, DebugMode};
+    use native_render::program::ProgramSet;
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    // +y is the view's left: u runs 0 at the left edge to 1 at the right.
+    let mut section = wall(10.0, 0);
+    section.uvs = vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    let mut b = WorldBuilder::new();
+    b.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, None);
+    let world = b.finish();
+    let cutout = Cutout {
+        width: 2,
+        height: 1,
+        alpha: vec![0, 255],
+        transform: [1.0, 1.0, 0.0, 0.0],
+        address: [CutoutAddress::Clamp; 2],
+        linear: false,
+        compare: AlphaCompare::Greater,
+        reference: 127,
+    };
+    let set = ProgramSet::new(&ctx.device, &ctx.queue, &world, HashMap::new(), &mut |_| None, &mut |_| None);
+    let mut gpu = GpuWorld::with_programs_and_debug_maps(
+        &ctx.device,
+        &ctx.queue,
+        world,
+        set,
+        &mut |_| Some(Image::solid([200, 100, 50, 255])),
+        &mut |_| None,
+        &HashMap::from([(0, Arc::new(cutout))]),
+    );
+    debug_mode::set(DebugMode::Flat);
+    let format = |f| {
+        ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: f,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    };
+    let (color, depth) = (format(wgpu::TextureFormat::Rgba8Unorm), format(wgpu::TextureFormat::Depth32Float));
+    let (cv, dv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &cv,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: &dv,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    }));
+    let arena = gfx::ring::UploadPool::default().begin();
+    let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
+    native_render::level_world::encode_debug(&mut gpu, &mut uploads, &camera(), &cv, &dv, (color.format(), depth.format()), (SIZE, SIZE))
+        .expect("the flat view draws");
+    arena.flush(&ctx.queue);
+    ctx.queue.submit([enc.finish()]);
+    debug_mode::set(DebugMode::Lit);
+    let px = read(&ctx, &color, wgpu::TextureAspect::All);
+    let at = |x: u32, y: u32| {
+        let i = ((y * SIZE + x) * 4) as usize;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    // The wall spans about a third of the view's width about the centre.
+    assert_eq!(at(SIZE / 2 - 4, SIZE / 2), [0, 0, 0], "the left half fails the test: a hole");
+    assert_eq!(at(SIZE / 2 + 4, SIZE / 2), [200, 100, 50], "the right half passes: the flat base colour");
+}

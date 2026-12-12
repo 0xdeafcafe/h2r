@@ -155,6 +155,49 @@ game-state allocator `0x00200930`.
 
 Conversations and command lists are in [ai.md](../h1/ai/ai.md).
 
+## Passengers
+
+A Halo 1 rider leaves a vehicle only when a script, its seat or a flip
+lets it out. Halo 2's behaviour 91 (`0x1bbf40`, descriptor `0x47ea3c`)
+also lets a passenger out on its own: when the vehicle has no one in
+charge (`0x1b8d40` answers none) it counts `actor+0x2f4` down, then asks
+to leave (`0xe68c0`, action `0x1d`, at `0x1bc288`). Halo 2's Pelicans
+carry a pilot, so it does not fire there. Halo 1's Pelicans fly from a
+recording with the driver seat empty.
+
+```text
+ b30 insertion            tick   Halo 2 rule on        h1-passengers on
+ vehicle_load_magic        60    9 seated              9 seated
+ Pelicans land            371    all 9 step out        9 seated
+ vehicle_unload          1051    (already out)         5 + 4 step out
+```
+
+The `h1-passengers` feature (`crates/games/h1-runtime/src/h1_passengers.rs`,
+point `AI_PASSENGER_DISMOUNT`) answers `0x1bbf40` on a converted Halo 1
+level as its first early-out does (`0x1bbf70` to `0x1bc28f`): AX the word
+at `0x46fbe4`, `ret 8`, nothing else written, for an actor with no exit order (`actor+0x268`). An ordered actor runs the behaviour: `vehicle_unload` (`0x11b2b0`) requests each rider's exit through `0xe6900`, and `0x1bbfc8` and `0x1bc173` count down to the exit only for an ordered actor. Seen in a windowed b30 run: the two unloads answer 5 and 4 and all nine riders leave. The behaviour's other
+callers and Halo 2 levels are unchanged. Measured on b30 with
+`guest.watch` on `0xe68c0` (the return address names the caller).
+
+## Recorded animations at once
+
+Retail Halo 2 allocates one recorded-animation playback
+(`0x1fb2f0`, capacity 1 at `0x1fb318`, the array at `[0x4f5724]`). A second
+`recording_play` while one plays finds no slot and answers false
+(`0x1fb360`). Halo 1 runs several: b30's insertion starts both Pelicans'
+recordings on tick 60, so the second answered false and that Pelican hovered
+where it was placed.
+
+The `h1-recordings` feature (`crates/games/h1-runtime/src/h1_recordings.rs`,
+point `RECORDINGS_ALLOCATE`) answers `0x1fb2f0`: it allocates the array from
+the game-state allocator (`[0x510c2c]`) with `PLAYBACKS` (16) slots, lays it
+out as `0x16b5f0` does, sets the contiguous flag and stores the pointer.
+`playback_bytes` gives the size (`0xf0` for retail's one). The native
+playback phase (`engine::tick_phases::recording_playback`) and the AI store
+read the capacity from the array's header. The array is made once at game
+start, so Halo 2 levels get the same slots; their scripts never start a
+second recording.
+
 ## Tests
 
 Run with `cargo xtask test -p <crate>`: `h1-tags` (`ai_slots`); `h1-campaign`

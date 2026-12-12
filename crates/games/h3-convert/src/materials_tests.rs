@@ -37,6 +37,17 @@ fn invented() -> (Vec<String>, Vec<Material>) {
     (halo2, halo3)
 }
 
+/// The surfaces the material effects name that Halo 3's globals lack take
+/// the Halo 2 global of the same substance, where Halo 2 has it.
+#[test]
+fn the_material_effects_surfaces_take_halo_2_s_same_substance() {
+    let halo2 = strings(&["default_material", "tough_terrain_sand", "tough_inorganic_plastic", "tough_inorganic_armor_hum", "tough_floodflesh_carrierform"]);
+    assert_eq!(index("soft_terrain_sand", &halo2), Some(1));
+    assert_eq!(index("soft_inorganic_plastic", &halo2), Some(2));
+    assert_eq!(index("soft_tough_armor", &halo2), Some(3));
+    assert_eq!(index("soft_floodflesh_carrierform", &halo2), Some(4));
+}
+
 /// A Halo 3 name takes its own element after Halo 2's (thin metal too:
 /// Halo 3's, not Halo 2's); a name Halo 3's globals lack takes its table
 /// alias; an empty name is Halo 3's default; any other name has none.

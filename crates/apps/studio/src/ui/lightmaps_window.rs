@@ -86,12 +86,6 @@ fn shading(ui: &Ui, app: &mut App) {
     if app.lighting == scenario_edit::native_view::Lighting::LightmapDensity {
         controls::readout(ui, DENSITY_LEGEND, None);
     }
-    // A game that was told the look but keeps its own picture: say so.
-    if app.pairing.shading.sent() == Some(app.lighting)
-        && let Some(why) = crate::play::shading::not_drawn_by_game(app.lighting)
-    {
-        controls::readout(ui, why, Some(theme::WARN));
-    }
 }
 
 /// One row a BSP: its atlas, size, bake time and age, and whether it is old.

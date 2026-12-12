@@ -302,6 +302,24 @@ fn level_map_a_failed_build_refuses_the_open() {
     assert_eq!(r.read(LEN), r.disc);
 }
 
+/// An image whose raw file is gone is refused where it loads, with the
+/// hash in the line, not served until a copy of the whole map meets the
+/// extent (a map copy stops there and the game returns to the menu).
+#[test]
+fn level_map_an_image_with_a_raw_file_gone_refuses_the_open() {
+    let mut r = rig();
+    let built = bytes(7, LEN);
+    let img = image(&r.dir.0, &r.dir.0, "cccc", &built);
+    let (o, l) = RAW;
+    let hash = tags::repo::hex(&tags::repo::sha256(&built[o as usize..(o + l) as usize]));
+    std::fs::remove_file(r.dir.0.join("raw").join(&hash[..2]).join(&hash)).unwrap();
+    r.give("level", "halo1", Ok(Some(img)));
+    r.active.set("halo1");
+    assert!(matches!(r.backend.stat(PATH), Err(Error::FileCorrupt)));
+    let mut buf = [0u8; 16];
+    assert_eq!(r.backend.read_at(PATH, 0, &mut buf), Err(Error::FileCorrupt));
+}
+
 /// A scan over every level (the lighting rebuild's) keeps no image it has
 /// closed past the newest two used; an open one stays, and a dropped one
 /// serves its bytes again at its next open.

@@ -25,6 +25,42 @@ pub fn world_cutouts<R: std::io::Read + std::io::Seek>(
     shaders: &[TagId],
     world: &World,
 ) -> HashMap<u16, Arc<Cutout>> {
+    cutouts_of(map, files, decoder, shaders, world, CutoutPass::Shadow { object: false })
+}
+
+/// The alpha test each drawn BSP material's layer-3 pass draws with
+/// ([`CutoutPass::Layer3`]), by material: the holes the world's debug
+/// views keep (docs/apps/studio/inspect.md, "Views"). A material whose
+/// shadow pass is solid (Coagulation's cedar boughs cast through
+/// `default_vector`) still has its leaves' holes here.
+pub fn world_layer3_cutouts<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    files: &mut assets::ResourceFiles,
+    decoder: &mut StageDecoder,
+    shaders: &[TagId],
+    world: &World,
+) -> HashMap<u16, Arc<Cutout>> {
+    cutouts_of(map, files, decoder, shaders, world, CutoutPass::Layer3)
+}
+
+/// Which pass of a material [`pass_cutout_in`] reads the alpha test of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CutoutPass {
+    /// The shadow pass the sun's casters draw ([`pass_cutout`]).
+    Shadow { object: bool },
+    /// The structure's layer-3 pass (implementation 0) at its first LOD:
+    /// the colour pass the game draws the surface with.
+    Layer3,
+}
+
+fn cutouts_of<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    files: &mut assets::ResourceFiles,
+    decoder: &mut StageDecoder,
+    shaders: &[TagId],
+    world: &World,
+    which: CutoutPass,
+) -> HashMap<u16, Arc<Cutout>> {
     let mut out = HashMap::new();
     let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
@@ -36,7 +72,7 @@ pub fn world_cutouts<R: std::io::Read + std::io::Seek>(
     let mut images = StageImages::new();
     for m in world.materials() {
         let Some(&shader) = shaders.get(usize::from(m)).filter(|_| m != u16::MAX) else { continue };
-        match pass_cutout(map, files, &mut lib, decoder, &mut images, shader, false) {
+        match pass_cutout_in(map, files, &mut lib, decoder, &mut images, shader, which) {
             Ok(Some(cutout)) => {
                 out.insert(m, Arc::new(cutout));
             }
@@ -83,6 +119,19 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
     shader: TagId,
     object: bool,
 ) -> Result<Option<Cutout>, String> {
+    pass_cutout_in(map, files, lib, decoder, images, shader, CutoutPass::Shadow { object })
+}
+
+/// [`pass_cutout`] of the pass `which` names.
+pub fn pass_cutout_in<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    files: &mut assets::ResourceFiles,
+    lib: &mut tags_material::ShaderLibrary,
+    decoder: &mut StageDecoder,
+    images: &mut StageImages,
+    shader: TagId,
+    which: CutoutPass,
+) -> Result<Option<Cutout>, String> {
     use gfx::state::CompareFunc;
     use tags_material::{PassSelection, TextureSource};
     if shader == TagId::NULL {
@@ -110,10 +159,16 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
         let first_lod = |layer| {
             (0..template.lods.len()).find(|&lod| template.layer_passes(lod, layer).is_some_and(|passes| !passes.is_empty()))
         };
-        match first_lod(10) {
-            Some(lod) => (10, lod, if object { 1 } else { 2 }),
-            None => match first_lod(1) {
-                Some(lod) => (1, lod, 0),
+        match which {
+            CutoutPass::Shadow { object } => match first_lod(10) {
+                Some(lod) => (10, lod, if object { 1 } else { 2 }),
+                None => match first_lod(1) {
+                    Some(lod) => (1, lod, 0),
+                    None => return Ok(None),
+                },
+            },
+            CutoutPass::Layer3 => match first_lod(3) {
+                Some(lod) => (3, lod, 0),
                 None => return Ok(None),
             },
         }
@@ -131,6 +186,7 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
         Some(TextureSource::Bitmap { bitmap, image, .. }) => Some((i, bitmap, image)),
         _ => None,
     };
+    let mut remap: Option<[bool; 256]> = None;
     let (compare, reference, (stage, bitmap, image)) = if state.alpha_test_enable && state.alpha_func != CompareFunc::Always {
         let compare = match state.alpha_func {
             CompareFunc::Never => AlphaCompare::Never,
@@ -143,12 +199,22 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
             CompareFunc::Always => AlphaCompare::Always,
         };
         use crate::sun_casters::AlphaSource;
-        let at = match tested_stage(imp, &state, |i| bitmap_at(i).is_some())? {
+        let (source, table) = tested_stage(imp, &state, |i| bitmap_at(i).is_some())?;
+        let at = match source {
             AlphaSource::Stage(s) => bitmap_at(s).ok_or("its tested stage samples no bitmap")?,
             AlphaSource::Solid => return Ok(None),
             AlphaSource::Empty => return Ok(Some(Cutout::empty())),
         };
-        (compare, state.alpha_ref, at)
+        // The combiners may not carry the texel's alpha to the test as it
+        // is (an inverted alpha): the image is then mapped through the
+        // pass's outcome for each alpha, tested as 255 > 127.
+        match table.filter(|t| (0..=255u8).any(|a| t[usize::from(a)] != compare.passes(a, state.alpha_ref))) {
+            Some(t) => {
+                remap = Some(t);
+                (AlphaCompare::Greater, 127, at)
+            }
+            None => (compare, state.alpha_ref, at),
+        }
     } else if let Some(at) = (0..imp.textures.len())
         .filter(|&i| imp.stage_states.get(i).is_some_and(|s| s.alpha_kill != 0))
         .find_map(bitmap_at)
@@ -180,7 +246,7 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
     Ok(Some(Cutout {
         width: picture.width,
         height: picture.height,
-        alpha: picture.rgba.chunks_exact(4).map(|t| t[3]).collect(),
+        alpha: picture.rgba.chunks_exact(4).map(|t| remap.map_or(t[3], |r| if r[usize::from(t[3])] { 255 } else { 0 })).collect(),
         transform,
         address: [address(sampler.address_u)?, address(sampler.address_v)?],
         linear: sampler.mag_filter != 1,
@@ -196,7 +262,7 @@ fn tested_stage(
     imp: &tags_material::ResolvedImplementation,
     state: &gfx::state::RenderState,
     bitmap: impl Fn(usize) -> bool,
-) -> Result<crate::sun_casters::AlphaSource, String> {
+) -> Result<(crate::sun_casters::AlphaSource, Option<[bool; 256]>), String> {
     use gfx::state::CompareFunc;
     use shaders::psh::{AlphaFunc, PixelOptions, PixelShaderDef, TexMode, interp};
     let def = PixelShaderDef::from_bytes(&imp.pixel_shader)
@@ -218,7 +284,12 @@ fn tested_stage(
     let uniforms = interp::Uniforms { c0, c1, alpha_ref: [f32::from(state.alpha_ref); 4], ..Default::default() };
     let modes = def.decode().texture_modes;
     let candidates = std::array::from_fn(|i| modes[i] == TexMode::Project2d && bitmap(i));
-    Ok(crate::sun_casters::alpha_source(&def, &options, &uniforms, candidates))
+    let source = crate::sun_casters::alpha_source(&def, &options, &uniforms, candidates);
+    let table = match source {
+        crate::sun_casters::AlphaSource::Stage(s) => Some(crate::sun_casters::alpha_passes(&def, &options, &uniforms, s)),
+        _ => None,
+    };
+    Ok((source, table))
 }
 
 #[cfg(test)]

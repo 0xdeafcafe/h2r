@@ -277,6 +277,8 @@ impl native_render::ui_gpu::ModelViewObjects for Objects<'_> {
         }
         // The view's lens is the widget's own projection (its inputs), not
         // the display's: no display factor on it.
+        // A widget's model is no part of the world: it keeps its colour in a debug view.
+        lit.set_debug_grey(false);
         let recorded = lit.draws(&t.device, &t.queue, &t.uploads, color, depth, size, inputs, 1.0, &draws, None)?;
         // The persistent rows they read, written before the submission.
         for (buffer, offset, bytes) in &recorded.writes {

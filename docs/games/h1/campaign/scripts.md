@@ -120,7 +120,8 @@ source type.
   adapter defaults) holds `none` (`0xffffffff`), keeps its token and is listed in
   `Compiled::hooks` (slot, Halo 2 type, Halo 1 type). `Compiled::resolve_hooks`
   writes the converter's values in.
-- **Seat names.** The string argument of `unit_enter_vehicle` and `unit_set_seat` becomes a `compile::SEAT_NAME` hook; the converter writes the string ID of the rebuilt vehicle's seat label. Evidence and examples: [reference](notes/2026-12-05-scripts-reference.md#seat-names).
+- **Seat names.** The string argument of `unit_enter_vehicle` and `unit_set_seat` becomes a `compile::SEAT_NAME` hook; the converter writes the string ID of the rebuilt vehicle's seat label.
+- **String ID atoms keep their text.** Each string ID hook's atom also names its text (`Compiled::name_string`), and `Compiled::install` writes it as a string-ID fixup on the node's data word. A store level's sandbox image interns the map's strings again, in its own order, so a bare word would name the converter's ID, not the one the tags use: b30's `unit_enter_vehicle (player0) insertion_pelican_1 "P-riderLF"` asked for `0x0d000f5c` where the image's Pelican seat 1 was `0x0d001086`, found no seat, and left the player on the beach while the Pelicans flew in. Evidence and examples: [reference](notes/2026-12-05-scripts-reference.md#seat-names).
 - **Casts.** Halo 2 casts every value to its node's type through a table with no null check (`hs::castable`); a string literal stays a string only where that cast exists, else it becomes a hook of the expected type. Evidence: [reference](notes/2026-12-05-scripts-reference.md#casts).
 - **Missing builtins** follow `Missing`: `Stub` replaces the call with the
   expected type's zero (`false`, `0`, `none`, void); `Extension` keeps the call

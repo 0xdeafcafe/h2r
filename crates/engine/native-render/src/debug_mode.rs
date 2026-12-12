@@ -12,7 +12,7 @@
 //! `models.wgsl`) branch on [`DebugMode::code`] in the frame uniform's
 //! `depth.w`.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use serde_json::{Value, json};
 
@@ -166,6 +166,61 @@ pub fn current() -> DebugMode {
 /// Draws the next frames in `mode`.
 pub fn set(mode: DebugMode) {
     MODE.store(mode as u8, Ordering::Relaxed);
+    if mode.replaces_programs() {
+        MAPS_WANTED.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A debug view was asked for in this process: from then on a world is
+/// built with the fixed pass's base maps and lightmap pages
+/// (`GpuWorld::with_programs_and_debug_maps`), which a game that never
+/// asks does not pay for.
+static MAPS_WANTED: AtomicBool = AtomicBool::new(false);
+/// The world drawn now has those maps (`GpuWorld::has_debug_maps`).
+static WORLD_MAPS: AtomicBool = AtomicBool::new(false);
+/// A load for the maps was asked and the world built since has not said.
+static RELOAD_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the world being built should bind the debug views' maps.
+pub fn maps_wanted() -> bool {
+    MAPS_WANTED.load(Ordering::Relaxed)
+}
+
+/// Whether the world draws a debug view now: the mode replaces the
+/// programs and the world drawn has the maps for it. Its structure then
+/// draws in layer 3 alone (`GpuWorld::write_debug_frame`); the other
+/// layers' structure passes stand aside.
+pub fn world_debug_view() -> bool {
+    current().replaces_programs() && WORLD_MAPS.load(Ordering::Relaxed)
+}
+
+/// Whether the objects draw a flat grey now: a world debug view
+/// ([`world_debug_view`]) in `lightmap`, `lightmap_seams`,
+/// `lightmap_density` or `flat`. Objects have no lightmap, and their base
+/// map is a program stage the fixed view cannot reach, so `flat` draws
+/// them grey too. The other modes leave them as they are.
+pub fn objects_grey() -> bool {
+    world_debug_view()
+        && matches!(
+            current(),
+            DebugMode::Lightmap | DebugMode::LightmapSeams | DebugMode::LightmapDensity | DebugMode::Flat
+        )
+}
+
+/// The world now drawn says whether it has the debug views' maps.
+pub fn world_has_maps(has: bool) {
+    WORLD_MAPS.store(has, Ordering::Relaxed);
+    RELOAD_ASKED.store(false, Ordering::Relaxed);
+}
+
+/// After a mode is set: true once when the mode draws the fixed pass and
+/// the world drawn now was built without its maps, so the caller loads
+/// the world again (the game's `render.mode`). False again until that
+/// world says ([`world_has_maps`]).
+pub fn take_world_reload() -> bool {
+    current().replaces_programs()
+        && !WORLD_MAPS.load(Ordering::Relaxed)
+        && !RELOAD_ASKED.swap(true, Ordering::Relaxed)
 }
 
 /// The list `render.mode` answers: every mode with its projection, what it
@@ -212,6 +267,21 @@ pub fn mode_call(params: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_debug_view_wants_the_maps_and_asks_one_reload_until_the_world_has_them() {
+        world_has_maps(false);
+        set(DebugMode::Lit);
+        assert!(!take_world_reload(), "the lit view draws the programs");
+        set(DebugMode::Lightmap);
+        assert!(maps_wanted());
+        assert!(take_world_reload());
+        assert!(!take_world_reload(), "asked once while the load runs");
+        world_has_maps(true);
+        set(DebugMode::LightmapDensity);
+        assert!(!take_world_reload(), "the world drawn has them");
+        set(DebugMode::Lit);
+    }
 
     #[test]
     fn every_mode_is_named_once_and_lit_is_full() {

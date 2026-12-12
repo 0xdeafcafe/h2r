@@ -80,6 +80,14 @@ pub const TABLE: &[(&str, &str)] = &[
     // Valhalla's trees, and the Shade's hull.
     ("tough_organic_wood_tree_dynamic", "tough_organic_wood"),
     ("hard_metal_thick_cov_shade", "hard_metal_thick"),
+    // The material effects' (`foot`) surfaces Halo 3's globals do not list:
+    // the same substance in Halo 2's globals (a soft sand and a plastic or
+    // armour a soft hit lands on take Halo 2's tough ones; the Flood's
+    // carrier form is Halo 2's own).
+    ("soft_terrain_sand", "tough_terrain_sand"),
+    ("soft_inorganic_plastic", "tough_inorganic_plastic"),
+    ("soft_tough_armor", "tough_inorganic_armor_hum"),
+    ("soft_floodflesh_carrierform", "tough_floodflesh_carrierform"),
 ];
 
 /// The Halo 2 global material for a Halo 3 name by [`TABLE`] or by Halo 2
@@ -389,7 +397,10 @@ pub fn port(
             losses.push(format!("{}: its breakable surface (bsdt) is not converted: Halo 2's {alias}'s stands", m.name));
         }
         if m.material_effects.is_some() {
-            losses.push(format!("{}: its material effects (foot) are not converted: Halo 2's {alias}'s stand", m.name));
+            losses.push(format!(
+                "{}: its material effects (foot) are not converted: Halo 2's {alias}'s stand (by design: each object's own material effects carry Halo 3's, converted with the object; the global material keeps Halo 2's)",
+                m.name
+            ));
         }
         if m.more_water_drag > 0 {
             losses.push(format!("{}: {} water drag elements past the first left out", m.name, m.more_water_drag));
