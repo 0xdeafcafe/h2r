@@ -128,6 +128,12 @@ V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inven
 
 `h3_store_level::character_step` converts the Spartan, then the Elite (`player_step`); each reads its template, then puts the chain and the `bipd` with the level, after the placed objects; their material keys join the level's shaders (stored Halo 3 or placeholder, [materials.md](materials.md), "Object materials") and their losses go under the scenario's `objects` key. A first-person graph that does not convert is a loss under its key; the other tags failing fails the step, named.
 
+### Campaign actors
+
+The opening of Sierra 117 references the male and female Marine units, the AI Arbiter and the Elite parent character. Each uses the same world model, graph, collision, physics and damage conversion as the player (`characters::convert_character`). The actor path skips the player HUD, hands, body and first-person graphs.
+
+The importer resolves the Halo 2 biped template by key in the exported tag store. The AI Arbiter uses the Halo 2 Arbiter behaviour template and keeps its own `dervish_ai` biped and model keys. An actor conversion failure names the missing chain in the level report. Exporting those tags does not place the squads.
+
 ## Rules and limits
 
 Sound references and sound events carry over ([sound.md](sound.md), "Animation sounds"); named losses (`Graph::losses`, counted): effect references and events, sound events that name a sound reference the graph lacks (an index of -1 is no sound and no loss), dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inheritance (a mode tree entry whose inherited clip cannot be carried is written as no animation, graph and animation -1, counted; see "Inherited graphs"), inheritance flags and root z offsets, suspension entries and object overlays that name another graph, additional node data.

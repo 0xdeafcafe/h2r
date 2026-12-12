@@ -34,6 +34,10 @@ pub enum Op<'a> {
     Players,
     ListCount,
     IsCooperative,
+    Difficulty,
+    RealDifficulty,
+    DifficultyValue(&'a str),
+    Void,
     FadeIn,
     FadeOut,
     /// H2 tests the volume against a fresh (players) list on every poll.
@@ -104,6 +108,11 @@ pub fn lower<'a>(opening: &'a OpeningScripts, triggers: &[&str]) -> Lowered<'a> 
     }
 }
 
+// In both games the difficulty enum uses this order. H3 stores the
+// index in the upper half of a big-endian word. H2 type 44 reads the low
+// half, with 0xffff in the upper half of a retail enum literal.
+const DIFFICULTIES: [&str; 4] = ["easy", "normal", "heroic", "legendary"];
+
 fn node<'a>(
     source: &'a Expr,
     selected: &Dependencies,
@@ -121,6 +130,15 @@ fn node<'a>(
     } else {
         match (source.kind, source.ty) {
             (Kind::Literal(raw), "boolean") if raw >> 24 <= 1 => Op::Boolean(raw >> 24 != 0),
+            (Kind::Literal(0), "void") => Op::Void,
+            (Kind::Literal(raw), "game_difficulty") => {
+                match DIFFICULTIES.get((raw >> 16) as usize) {
+                    Some(&name) if source.name.as_deref() == Some(name) => {
+                        Op::DifficultyValue(name)
+                    }
+                    _ => Op::Unsupported,
+                }
+            }
             (Kind::Literal(raw), "real") => Op::RealBits(raw),
             (Kind::Literal(raw), "short") => Op::Short((raw >> 16) as i16),
             (Kind::Literal(_), "string") if source.name.is_some() => {
@@ -168,16 +186,24 @@ fn builtin(e: &Expr) -> Op<'_> {
         ("and", "boolean", [_, _, ..]) if args.iter().all(boolean) => And,
         ("or", "boolean", [_, _, ..]) if args.iter().all(boolean) => Or,
         ("not", "boolean", [v]) if boolean(v) => Not,
-        ("=", "boolean", [l, r]) if l.ty == r.ty && (boolean(l) || short(l)) => Equal,
+        ("=", "boolean", [l, r])
+            if l.ty == r.ty && (boolean(l) || short(l) || l.ty == "game_difficulty") =>
+        {
+            Equal
+        }
         (">", "boolean", [l, r]) if short(l) && short(r) => Greater,
         (">=", "boolean", [l, r]) if short(l) && short(r) => AtLeast,
-        ("<=", "boolean", [l, r]) if short(l) && short(r) => AtMost,
+        ("<=", "boolean", [l, r]) if l.ty == r.ty && (short(l) || l.ty == "game_difficulty") => {
+            AtMost
+        }
         ("sleep", "void", [ticks]) if short(ticks) => Sleep,
         ("sleep_until", "void", [test, period]) if boolean(test) && short(period) => SleepUntil,
         ("wake", "void", [s]) if matches!(s.kind, Kind::Script(_)) && s.ty == "script" => Wake,
         ("print", "void", [s]) if s.ty == "string" => Print,
         ("players", "object_list", []) => Players,
         ("game_is_cooperative", "boolean", []) => IsCooperative,
+        ("game_difficulty_get", "game_difficulty", []) => Difficulty,
+        ("game_difficulty_get_real", "game_difficulty", []) => RealDifficulty,
         (name @ ("fade_in" | "fade_out"), "void", [r, g, b, ticks])
             if [r, g, b].iter().all(|c| c.ty == "real") && short(ticks) =>
         {
@@ -200,14 +226,14 @@ fn builtin(e: &Expr) -> Op<'_> {
 
 /// Restrict unquoted references to script and global identifiers. Strings
 /// and trigger names go through the compiler's quoted byte grammar.
+fn valid_identifier(s: &str) -> bool {
+    !s.is_empty() && s.len() < 32 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 fn identifier(e: &Expr) -> Result<&str> {
     e.name
         .as_deref()
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() < 32
-                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        })
+        .filter(|s| valid_identifier(s))
         .ok_or_else(|| invalid(format!("invalid H2 identifier at {:?}", e.id)))
 }
 
@@ -235,6 +261,8 @@ impl Node<'_> {
         use Op::*;
         let name = match self.op {
             Boolean(b) => return Ok(b.to_string()),
+            Void => return Ok("none".into()),
+            DifficultyValue(name) => return Ok(name.to_owned()),
             Short(n) => return Ok(n.to_string()),
             RealBits(bits) => return Ok(format!("#real-bits:{bits:08x}")),
             String(s) => return Ok(quoted(s)),
@@ -257,6 +285,8 @@ impl Node<'_> {
             Print => "print",
             Players => "players",
             IsCooperative => "game_is_cooperative",
+            Difficulty => "game_difficulty_get",
+            RealDifficulty => "game_difficulty_get_real",
             FadeIn => "fade_in",
             FadeOut => "fade_out",
             ListCount => "list_count",
@@ -283,17 +313,47 @@ impl Node<'_> {
     }
 }
 
-impl Lowered<'_> {
-    /// Resolve the H2 compiler's symbolic trigger operands. Other types
-    /// are outside this binding table.
-    pub fn resolve(&self, ty: &str, token: &[u8]) -> Option<u32> {
-        if ty != "trigger_volume" {
-            return None;
-        }
-        self.volumes
+fn resolve_symbol(volumes: &BTreeMap<&str, u16>, ty: &str, token: &[u8]) -> Option<u32> {
+    match ty {
+        "trigger_volume" => volumes
             .get(std::str::from_utf8(token).ok()?)
             .copied()
-            .map(u32::from)
+            .map(u32::from),
+        "game_difficulty" => DIFFICULTIES
+            .iter()
+            .position(|name| name.as_bytes() == token)
+            .map(|index| 0xffff_0000 | index as u32),
+        _ => None,
+    }
+}
+
+impl Lowered<'_> {
+    /// Resolve the H2 compiler's symbolic trigger and difficulty operands.
+    pub fn resolve(&self, ty: &str, token: &[u8]) -> Option<u32> {
+        resolve_symbol(&self.volumes, ty, token)
+    }
+
+    /// A complete, parameterless static definition, callable only from its
+    /// original callers. References still need linking with the other definitions.
+    pub fn static_definition(&self, index: usize) -> Result<String> {
+        let body = self
+            .scripts
+            .get(&index)
+            .ok_or_else(|| invalid(format!("unselected script {index}")))?;
+        let definition = &self.opening.program.scripts[index];
+        let name = &definition.name;
+        let ty = definition.root.ty;
+        if definition.schedule != Some("static")
+            || !definition.parameters.is_empty()
+            || !matches!(ty, "void" | "boolean" | "short")
+            || !valid_identifier(name)
+        {
+            return Err(invalid(format!("unsupported static definition {name}")));
+        }
+        Ok(format!(
+            "(script static {ty} {name} {})",
+            body.expression()?
+        ))
     }
 
     /// The contiguous authored statements from the first crater wait

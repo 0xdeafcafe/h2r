@@ -7,6 +7,8 @@ use h3_map::campaign::{Mission, Opening, ZoneMember};
 
 #[path = "campaign_objects.rs"]
 mod objects;
+#[path = "campaign_squads.rs"]
+pub mod squads;
 
 const PROFILES: u32 = 0xf8;
 const PROFILE: usize = 0x44;

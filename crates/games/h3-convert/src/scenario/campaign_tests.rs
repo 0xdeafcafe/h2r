@@ -272,6 +272,39 @@ fn disc_scenario(composed: bool) {
         keys.iter()
             .any(|k| &k.group.0 == b"weap" && k.path.ends_with("assault_rifle"))
     );
+    // Exercise structure and tag-reference serialization independently of
+    // asset availability. These are expected keys, not exports to the store.
+    let allies = source::squads::read(&set.main, &mission).unwrap();
+    let expected = squads::required(&allies).unwrap();
+    assert_eq!(expected.iter().filter(|k| k.group == FourCC(*b"char")).count(), 5);
+    assert_eq!(expected.iter().filter(|k| k.group == FourCC(*b"weap")).count(), 4);
+    let mut with_allies = c.clone();
+    let bindings = squads::write(&mut with_allies, &allies, &expected).unwrap();
+    assert_eq!(bindings.groups.len(), 5);
+    assert_eq!(bindings.squads, BTreeMap::from([(1, 0), (0, 1), (2, 2)]));
+    assert_eq!(bindings.starts.len(), 9);
+    let (n, rows) = child(&with_allies.root, 0x160);
+    assert_eq!(n, 3);
+    for (i, count) in [4, 1, 4].into_iter().enumerate() {
+        assert_eq!(child(rows, i as u32 * 0x74 + 0x48).0, count);
+        assert_eq!(half(rows, i * 0x74 + 0x2c), count as u16);
+        assert_eq!(half(rows, i * 0x74 + 0x2e), count as u16);
+    }
+    let built = with_allies.to_store().unwrap();
+    assert!(built.templates.is_empty());
+    let Body::Tree(tree) = &built.tag.body else {
+        panic!("expected a loose scenario")
+    };
+    let refs: BTreeSet<_> = tree
+        .nodes
+        .iter()
+        .flat_map(|n| &n.fields)
+        .filter_map(|(_, v)| match v {
+            Stored::Ref(key) => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(expected.is_subset(&refs));
     level.bsps = &bsps[..1];
     assert!(convert(&set.main, &mission, &opening, &level).is_err());
     level.bsps = &bsps;

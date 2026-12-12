@@ -83,6 +83,13 @@ fn all(root: &Expr) -> Dependencies {
 // Type-check the generated body using the real H2 compiler. Only this
 // test wraps it in a standalone definition. No map supplies script tables.
 fn compile(body: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
+    let src = format!(
+        "(global boolean debug false) (global short control 0) (script dormant test {body})"
+    );
+    compile_source(&src, volumes)
+}
+
+fn compile_source(src: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
     let mut exe = Exe::default();
     exe.types = (0..hs::fixture::TYPES)
         .map(|i| format!("type_{i}"))
@@ -96,6 +103,7 @@ fn compile(body: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
         (9, "string"),
         (13, "trigger_volume"),
         (31, "object_list"),
+        (44, "game_difficulty"),
     ] {
         exe.types[i] = name.into();
     }
@@ -109,6 +117,11 @@ fn compile(body: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
         ("print", VOID, 0, vec![STRING]),
         ("set", PASSTHROUGH, 2, vec![]),
         ("game_save", VOID, 0, vec![]),
+        ("game_save_immediate", VOID, 0, vec![]),
+        ("game_difficulty_get_real", GAME_DIFFICULTY, 0, vec![]),
+        ("game_difficulty_get", GAME_DIFFICULTY, 0, vec![]),
+        ("=", BOOLEAN, 2, vec![]),
+        ("<=", BOOLEAN, 2, vec![]),
     ] {
         names.call(exe.builtins.len() as u16, name, returns, &[]);
         exe.builtins.push(Builtin {
@@ -120,22 +133,11 @@ fn compile(body: &str, volumes: &BTreeMap<&str, u16>) -> hs::Scenario {
     }
     let mut catalog = exe.catalog();
     catalog.observe(&names.scenario()).unwrap();
-    let resolve = |_: u16, ty: &str, name: &[u8]| {
-        if ty != "trigger_volume" {
-            return None;
-        }
-        volumes
-            .get(std::str::from_utf8(name).ok()?)
-            .copied()
-            .map(u32::from)
-    };
-    let src = format!(
-        "(global boolean debug false) (global short control 0) (script dormant test {body})"
-    );
+    let resolve = |_: u16, ty: &str, name: &[u8]| resolve_symbol(volumes, ty, name);
     let result = hs::compile(
         &Tables::new().scenario(),
         &catalog,
-        &src,
+        src,
         &hs::Options {
             resolve: Some(&resolve),
             ..Default::default()
@@ -174,6 +176,55 @@ fn h2_compiler_receives_remapped_volume_rows_and_exact_intervals() {
         .collect::<Vec<_>>();
     rows.sort_unstable();
     assert_eq!(rows, [0, 2]);
+}
+
+#[test]
+fn difficulty_comparisons_rebind_the_enum_and_keep_the_two_queries_distinct() {
+    let mut volumes = BTreeMap::new();
+    for (op, query) in [
+        ("=", "game_difficulty_get_real"),
+        ("<=", "game_difficulty_get"),
+    ] {
+        let get = expr(1, Kind::Builtin, query, "game_difficulty", vec![]);
+        let value = expr(
+            2,
+            Kind::Literal(0x0002_ffff),
+            "heroic",
+            "game_difficulty",
+            vec![],
+        );
+        let mut root = expr(0, Kind::Builtin, op, "boolean", vec![get, value]);
+        let text = node(&root, &all(&root), &[], &mut volumes)
+            .expression()
+            .unwrap();
+        assert_eq!(text, format!("({op} ({query}) heroic)"));
+        let src = format!("(script static boolean test {text})");
+        let scenario = compile_source(&src, &volumes);
+        let rhs = scenario
+            .nodes()
+            .iter()
+            .find(|n| n.atom() && n.opcode() == GAME_DIFFICULTY)
+            .unwrap();
+        assert_eq!(
+            (rhs.value_type(), rhs.data()),
+            (GAME_DIFFICULTY, 0xffff_0002)
+        );
+
+        // Never use an untrusted token as the literal or guess an index.
+        for raw in [0x0001_ffff, 0x0004_ffff] {
+            root.args[1].kind = Kind::Literal(raw);
+            assert!(
+                node(&root, &all(&root), &[], &mut volumes)
+                    .expression()
+                    .is_err()
+            );
+        }
+    }
+    assert_eq!(
+        resolve_symbol(&volumes, "game_difficulty", b"unknown"),
+        None
+    );
+    assert_eq!(resolve_symbol(&volumes, "trigger_volume", b"heroic"), None);
 }
 
 #[test]
@@ -228,7 +279,41 @@ fn disc_sierra_startup_and_save_are_separate_threads() {
     );
     assert_eq!(out.globals[&trace.control_global].op, Op::Short(0));
     assert_eq!(out.globals[&trace.insertion_global].op, Op::Short(0));
-    assert_eq!(out.scripts[&5].args[0].op, Op::SaveImmediate);
+    // The immediate request is part of a synchronous static call in
+    // mission_jungle, before the fade and insertion. It is separate from
+    // the encounter's later regular request and never a new startup.
+    let startup = &out.scripts[&372];
+    let Op::Call(index) = startup.args[1].op else {
+        panic!("expected difficulty call")
+    };
+    assert_eq!(startup.args[1].expression().unwrap(), "(print_difficulty)");
+    assert_eq!(startup.args[2].op, Op::FadeOut);
+    assert_eq!(out.scripts[&index].args[0].op, Op::SaveImmediate);
+    let definition = out.static_definition(index).unwrap();
+    assert!(
+        definition
+            .starts_with("(script static void print_difficulty (begin (game_save_immediate) (if ")
+    );
+    assert_eq!(definition.matches("(game_save_immediate)").count(), 1);
+    for name in DIFFICULTIES {
+        assert!(definition.contains(&format!(
+            r#"(if (= (game_difficulty_get_real) {name}) (begin (print "{name}"))"#
+        )));
+    }
+    assert!(definition.ends_with(" none))))))"));
+    let scenario = compile_source(&definition, &out.volumes);
+    assert_eq!(scenario.scripts().len(), 1);
+    assert_eq!(scenario.script("print_difficulty").unwrap().kind(), 3);
+    let mut values: Vec<_> = scenario
+        .nodes()
+        .iter()
+        .filter(|n| n.atom() && n.opcode() == GAME_DIFFICULTY)
+        .map(|n| n.data())
+        .collect();
+    values.sort_unstable();
+    assert_eq!(values, [0xffff_0000, 0xffff_0001, 0xffff_0002, 0xffff_0003]);
+    assert!(out.static_definition(372).is_err());
+    assert!(out.static_definition(trace.encounter).is_err());
     assert!(
         out.scripts[&trace.insertion]
             .args

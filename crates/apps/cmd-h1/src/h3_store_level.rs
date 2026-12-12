@@ -648,7 +648,7 @@ fn convert_and_enter<R: Read + Seek>(
     character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
     if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
-            "campaign cast, encounters and mission script execution are not exported".into()));
+            "campaign AI orders, placement scripts and mission execution are not installed".into()));
     }
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     effect_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
@@ -838,10 +838,23 @@ fn convert_and_enter<R: Read + Seek>(
         skies: &skies,
         sound_scenery: &sounds,
     };
-    let c = match inputs.campaign {
+    let mut c = match inputs.campaign {
         Some(c) => scenario::campaign::convert_composed(&set.main, &c.mission, &c.opening, &src, &level, &c.geometry),
         None => scenario::convert(&src, &level),
     }.map_err(|e| e.to_string())?;
+    if let Some(campaign) = inputs.campaign {
+        let install = (|| -> Result<(), String> {
+            let allies = h3_map::campaign::squads::read(&set.main, &campaign.mission).map_err(|e| e.to_string())?;
+            crater_characters(store, source, set, &mut objects, variants, step)?;
+            let written = objects.written.keys().cloned().collect();
+            scenario::campaign::squads::write(&mut c, &allies, &written).map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        if let Err(why) = install {
+            step.objects_failed += 1;
+            objects.losses.push((losses_key(&path), format!("crater squad definitions not installed: {why}")));
+        }
+    }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
         .put_built(source, CONVERTER, &built)
@@ -1642,14 +1655,22 @@ fn character_step<R: Read + Seek>(
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
 ) -> Result<(), String> {
-    use h3_convert::characters::{CHIEF, ELITE, SPARTAN};
+    use h3_convert::characters::{Character, CHIEF, CRATER_ACTORS, ELITE, SPARTAN};
     let player = match source.level {
         LevelKind::Campaign => {
-            player_step(store, source, set, halo2, out, variants, step, "the Chief", &CHIEF, sounds, particles)
+            unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
+            if source.stem == "010_jungle" {
+                // Actor losses are named by unit_step. An incomplete squad must not be
+                // installed, but it does not prevent the playable opening from exporting.
+                for actor in CRATER_ACTORS {
+                    let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
+                }
+            }
+            Ok(())
         }
         LevelKind::Multiplayer => {
             for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
-                let _ = player_step(store, source, set, halo2, out, variants, step, who, &p, sounds, particles);
+                let _ = unit_step(store, source, set, halo2, out, variants, step, who, Character::Player(&p), sounds, particles);
             }
             Ok(())
         }
@@ -1720,8 +1741,59 @@ fn globals_step<R: Read + Seek>(
     result.map_err(|why| format!("the player globals sheet not converted: {why}"))
 }
 
+/// A character or biped built from loose fields. Keep every external
+/// template dependency visible to fresh scenario assembly.
+fn character_tag(tag: LooseTag) -> Result<Built, String> {
+    let tree = tag.tree().ok_or_else(|| format!("{}: an alias, not a tree", tag.key))?;
+    if !tree.raws.is_empty() {
+        return Err(format!("{}: {} unexpected raw resources in a character definition", tag.key, tree.raws.len()));
+    }
+    let mut templates: Vec<TagKey> = Vec::new();
+    for n in &tree.nodes {
+        for (_, v) in &n.fields {
+            if let Value::Ref(k) = v
+                && !Game::Halo3.owns(k)
+                && !templates.contains(k)
+            {
+                templates.push(k.clone());
+            }
+        }
+    }
+    Ok(Built { tag, raws: Vec::new(), templates })
+}
+
+/// Export the character graph separately from its units. A rejected
+/// character chain leaves the playable insertion without actor placements.
+fn crater_characters<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Result<(), String> {
+    let units = out.written.keys().filter(|k| k.group == FourCC(*b"bipd")).cloned().collect();
+    let graph = h3_convert::characters::ai::sierra(&mut set.main, Game::Halo3.prefix(), &units, &mut |key| {
+        let tag = TagSource::read(store.repo(), key).map_err(|e| format!("{key}: {e}"))?
+            .ok_or_else(|| format!("missing exported character template {key}"))?;
+        Ok(LooseTag { key: key.clone(), body: tag.body.clone() })
+    }).map_err(|e| e.to_string())?;
+    let tags = graph.tags.into_iter().map(character_tag).collect::<Result<Vec<_>, _>>()?;
+    // No partial graph can satisfy squad dependencies.
+    for b in &tags {
+        let put = store.put_built(source, CONVERTER, b).map_err(|e| format!("{}: {e}", b.tag.key))?;
+        step.objects.add(&put);
+        note_variant(variants, &b.tag.key, &put);
+    }
+    for b in tags {
+        out.written.insert(b.tag.key.clone(), tags::repo::format::encode(&b.tag));
+    }
+    out.losses.extend(graph.losses);
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
-fn player_step<R: Read + Seek>(
+fn unit_step<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut MapSet<R>,
@@ -1730,44 +1802,29 @@ fn player_step<R: Read + Seek>(
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
     who: &str,
-    p: &h3_convert::characters::Player,
+    unit: h3_convert::characters::Character<'_>,
     sounds: &BTreeSet<TagKey>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<(), String> {
-    use h3_convert::characters::{convert_player_with, spartan_biped};
+    use h3_convert::characters::{convert_character, spartan_biped};
     let prefix = Game::Halo3.prefix();
-    let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{}", p.biped));
+    let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{}", unit.biped()));
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(sounds, set, id);
-        convert_player_with(set, prefix, halo2, p, Some(&mut store_sound), particles)
+        convert_character(set, prefix, halo2, unit, Some(&mut store_sound), particles)
     }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
     let result = done.and_then(|c| {
-        // The bipd is written over Halo 2's player biped: read it first, so
+        // The bipd uses a Halo 2 behaviour template: read it first, so
         // a store without it puts none of the chain.
-        let player = TagKey::new(FourCC(*b"bipd"), p.halo2_template);
+        let player = TagKey::new(FourCC(*b"bipd"), unit.halo2_template());
         let template = TagSource::read(store.repo(), &player)
             .map_err(|e| format!("{player}: {e}"))?
             .ok_or_else(|| format!("the store has no {player}, {who}'s biped template: run h2 tags extract"))?;
         let template = LooseTag { key: player.clone(), body: template.body.clone() };
         let (tag, lost) = spartan_biped(&template, &c.biped).map_err(|e| e.to_string())?;
-        let tree = tag.tree().ok_or_else(|| format!("{}: an alias, not a tree", tag.key))?;
-        if !tree.raws.is_empty() {
-            return Err(format!("{player}: {} raw resources; a biped template holds none", tree.raws.len()));
-        }
-        let mut templates: Vec<TagKey> = Vec::new();
-        for n in &tree.nodes {
-            for (_, v) in &n.fields {
-                if let Value::Ref(k) = v
-                    && !Game::Halo3.owns(k)
-                    && !templates.contains(k)
-                {
-                    templates.push(k.clone());
-                }
-            }
-        }
-        let biped = Built { tag, raws: Vec::new(), templates };
+        let biped = character_tag(tag)?;
         for t in &c.object.tags {
             let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
             let bytes = tags::repo::format::encode(&built.tag);
@@ -1793,8 +1850,8 @@ fn player_step<R: Read + Seek>(
         out.losses.push((
             bipd.clone(),
             format!(
-                "written over Halo 2's {}: Halo 3's movement numbers, jump, landing and crouch, slopes, melee damage effects and body materials are in its retail fields and its Halo 3 extension; the character shapes, HUD and starting weapons are Halo 2's player's; every armour permutation is in the model, but nothing picks one per player: the default variant draws",
-                p.halo2_template
+                "written over Halo 2's {}: Halo 3's movement numbers, jump, landing and crouch, slopes, melee damage effects and body materials are in its retail fields and its Halo 3 extension; the character shapes come from the template and the model draws the default variant",
+                unit.halo2_template()
             ),
         ));
         Ok(())

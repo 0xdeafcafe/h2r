@@ -64,6 +64,14 @@ Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Sk
 
 `objects::HlmtState` identifies the region, the permutation slot in that region and the render permutation for the damaged state. The converted `hlmt` stores each state in the variant permutation's block at `+0xc`. Its effect and marker identify the looping effect to play while that state is active.
 
+### Campaign actor variants
+
+`characters::actor_variants::convert` writes each actor’s `hlmt.variants` in source order. The `char` records use these indices to select appearances. On Sierra 117 the Marine model has `johnson_combat` at 4, `ma2` at 10, `sg1` at 11 and `ma1` at 14.
+
+The converter checks both directions of the region map against the render model. It keeps zero probabilities, empty choices and damage states whose permutation index is −1. The opt-in `disc_sierra_actor_variant_indices` test checks the four actor models through the Halo 2 tag writer.
+
+The Marine pilot’s two child objects are omitted and reported. The AI Arbiter’s two unused variants retain their unresolved permutation names and source index −1. The importer reports those references separately from the opening’s `default_arb` appearance.
+
 ### Crates
 
 A crate is placed solid. A Halo 3 `scen` whose physics model has a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) moves in Halo 3 and a Halo 2 scenery does not, so it is converted as a crate when it has a collision model or solid physics shapes (`objects::convert_object_with`: group `bloc`, the placement in the crates block); one with only fixed or keyframed bodies, or with phantoms (a lift, a man cannon: `physics_shapes::BodyMotion::phantoms`), stays scenery. Its physics model is built from the converted `coll` (its own, or the one built from its `phmo`'s shapes) as the Halo 1 import builds a crate's (`h1_objects::convert`, `built_physics`).

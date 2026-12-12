@@ -60,6 +60,22 @@ Elite (`mp_elite`); the converter sets the marker (another lane). Under
 `movement: halo2` they run Halo 2's update on their retail fields, the
 Halo 2 feel; under `halo3`, Halo 3's step.
 
+## Campaign characters
+
+`h3_convert::characters::ai::sierra` converts the opening allies from `010_jungle` into `char` tags. It reads an exported Halo 2 character at each exact unprefixed key and writes the corresponding `halo3\` key. It requires the converted bipeds and returns all characters together.
+
+| Characters | Source biped under `objects\characters\` | Parent |
+|---|---|---|
+| `marine`, `marine_sgt`, `marine_johnson` | `marine\marine` | `ai\generic` for Marine, `marine` for the others |
+| `marine_female` | `marine\marine_female\marine_female` | `marine` |
+| `dervish` | `dervish\dervish_ai` | `elite` |
+| `elite`, `elite_major` | `elite\elite` | `ai\generic` for Elite, `elite` for Major |
+| `ai\generic` | none | none |
+
+The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
+
+Halo 2 supplies styles and the other behaviour tables, including combat. The conversion reports losses for unmapped settings, including hero and revival behaviour, multiple voice choices and activity objects. The character tags alone do not activate squads.
+
 ## Data read from Halo 3
 
 The converter reads Halo 3's tags through `h3-map`'s definitions and

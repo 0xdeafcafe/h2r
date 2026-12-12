@@ -795,3 +795,26 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
     let want = tag(&mut refs, b"shad", "objects\\characters\\elite\\shaders\\active_camo");
     assert_eq!(bare.at("shad_ref_94"), Some(&want));
 }
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
+    ).unwrap();
+    let globals = disc_halo2_globals();
+    for unit in CRATER_ACTORS {
+        let name = unit.biped();
+        let s = convert_character(&mut set, "halo3\\", &globals, unit, None, None)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(s.biped.key.path, format!("halo3\\{name}"));
+        assert!(s.biped.hud.is_none());
+        assert!(s.object.tags.iter().any(|t| t.key == s.biped.hlmt));
+        assert!(s.object.tags.iter().any(|t| t.key == s.biped.mode));
+        for g in [b"jmad", b"coll", b"phmo"] {
+            assert!(s.object.tags.iter().any(|t| &t.key.group.0 == g), "{name}: {}", FourCC(*g));
+        }
+        assert!(s.object.tags.iter().all(|t| !t.key.path.contains("\\fp\\") && !t.key.path.contains("\\fp_body\\")));
+    }
+}
