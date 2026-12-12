@@ -13,6 +13,7 @@
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //! | a part naming a `decs` | a part of type `deca` naming the converted decal ([`decal`]) |
 //! | a part naming a `proj` | a part of type `obje` naming the converted projectile (a firebomb's sibling projectiles) |
+//! | a part naming a `rwrd` (water ripple; [`convert_in`] with `beams`) | a part of type `deca` naming Halo 2's retail water ripple decal ([`RIPPLE_DECAL`]) |
 //! | a part naming a `beam` ([`convert_in`] with `beams`) | a part of type `obje` naming a projectile that carries the beam's contrails ([`beam_projectile`], [`contrail`]) |
 //!
 //! A planned particle system ([`convert_with`], [`crate::particles`]) is
@@ -26,7 +27,7 @@
 //! Left out, named: parts of other kinds (contrails,
 //! particles' objects, light volumes, beams when the caller does not offer
 //! them, screen effects, shield
-//! impacts, water ripples, lens flares), particle systems when none are
+//! impacts, water ripples when the caller does not offer them, lens flares), particle systems when none are
 //! planned (Halo 3's `prt3` is not Halo 2's), accelerations (they move particles only), the
 //! looping sound, conical distribution and Halo 3's part flags. An effect
 //! with no part Halo 2 plays is not written ([`Effect::parts`] is 0): the
@@ -69,6 +70,14 @@ pub struct Effect {
 /// projectile (a part of type `obje`, [`type_group`]). Every other kind is a
 /// named loss ([`lost_kind`]).
 pub const KEPT_GROUPS: [&str; 5] = ["snd!", "jpt!", "ligh", "decs", "proj"];
+
+/// Halo 2's retail water ripple decal: the stand-in of a Halo 3 render water
+/// ripple part (`rwrd`), whose ripple the engine's water draws where an
+/// effect makes a decal at the surface (`water::ripple::note_contact`).
+pub const RIPPLE_DECAL: &str = "effects\\decals\\ripples\\water_ripples";
+
+/// The loss line of a ripple part given [`RIPPLE_DECAL`].
+pub const RIPPLE_STAND_IN: &str = "a render water ripple is Halo 2's own water ripple decal (by design: Halo 2 has no ripple definition, so the ripple's size, rate and sweeteners are Halo 2's retail decal's)";
 
 /// A Halo 2 part's `type_group` for the kept group `g`: an object (a
 /// projectile) is `obje` with its own group in the reference; every other
@@ -170,7 +179,7 @@ pub fn convert_in(
     let mut events = Vec::new();
     let mut kept = 0;
     let mut particles = 0;
-    let mut made = 0;
+    let mut lost_systems: Vec<Vec<String>> = Vec::new();
     for (i, e) in s.block("events").unwrap_or_default().iter().enumerate() {
         let mut x = defs::default_record(ed);
         set(&mut x, "skip_fraction", Val::Float(e.float("skip_fraction").unwrap_or(0.0)))?;
@@ -181,7 +190,10 @@ pub fn convert_in(
             let Some(t) = p.tag_ref("type").filter(|t| !t.datum.is_none()) else { continue };
             let group = t.group.to_string();
             let is_beam = beams && group == "beam";
-            if !is_beam && !KEPT_GROUPS.contains(&group.as_str()) {
+            // A water ripple (`rwrd`) is offered with the beams: the caller answers with Halo 2's own
+            // ripple decal ([`RIPPLE_DECAL`]).
+            let is_ripple = beams && group == "rwrd";
+            if !is_beam && !is_ripple && !KEPT_GROUPS.contains(&group.as_str()) {
                 losses.push(format!("event {i}: {}", lost_kind(&group)));
                 continue;
             }
@@ -199,6 +211,9 @@ pub fn convert_in(
                     continue;
                 }
             };
+            if is_ripple {
+                losses.push(format!("event {i}: part rwrd: {RIPPLE_STAND_IN}"));
+            }
             let mut y = defs::default_record(pd);
             set(&mut y, "create_in", Val::Int(p.int("create_in").unwrap_or(0)))?;
             set(&mut y, "location", Val::Int(p.int("location_index").unwrap_or(0)))?;
@@ -223,6 +238,7 @@ pub fn convert_in(
                 for (j, one) in plan.iter().enumerate() {
                     match one {
                         Ok(spec) => {
+                            lost_systems.push(spec.lost.clone());
                             let id = refs.id(&spec.prt3);
                             let movement = spec.movement.as_ref().map(|k| refs.id(k));
                             systems.push(particles::system_record(spec, id, movement, duration).map_err(|e| invalid(format!("effe particle system: {e}")))?);
@@ -237,14 +253,13 @@ pub fn convert_in(
                 set(&mut x, "duration_bounds", Val::floats(&[h1_objects::particles::TICK; 2]))?;
             }
             kept += systems.len();
-            made += systems.len();
             set(&mut x, "particle_systems", Val::Block(systems))?;
         }
         set(&mut x, "parts", Val::Block(parts))?;
         events.push(x);
     }
-    if made > 0 {
-        losses.push(particles::LOSSES.into());
+    if let Some(l) = particles::losses_of(&lost_systems) {
+        losses.push(l);
     }
     if particles > 0 {
         losses.push(format!("{particles} particle systems left out: no Halo 2 particle stems were given to convert Halo 3's prt3 on (no smoke, sparks or flash sprites)"));

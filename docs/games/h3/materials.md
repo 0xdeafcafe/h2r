@@ -635,6 +635,12 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 | Morph blend of up to three materials | `rmtr` | albedo, static_per_pixel |
 | Decal palettized, tinted, emblem albedos | `rmd ` | `default` |
 
+## Global materials and material effects
+
+`h3_convert::materials` (`crates/games/h3-convert/src/materials.rs`) indexes a surface name by Halo 3's own global material first, then by `TABLE` (a Halo 3 name to the Halo 2 global of the same substance), then by Halo 2's own name. The material effects (`foot`) name surfaces Halo 3's globals do not list; `soft_terrain_sand`, `soft_inorganic_plastic`, `soft_tough_armor` and `soft_floodflesh_carrierform` take Halo 2's `tough_terrain_sand`, `tough_inorganic_plastic`, `tough_inorganic_armor_hum` and `tough_floodflesh_carrierform`, so their effects and sounds convert instead of being dropped as "no Halo 2 global material".
+
+A global material's own `material_effects` (`foot`) is not converted: Halo 2's alias material keeps its retail ones, a by-design loss. Halo 3's carry through each object's own `foot` (a biped's, a vehicle's, a weapon's `item.obje.material_effects`, a projectile's material responses), converted with the object (`Cx::foot`). A render water ripple part of a material effect is Halo 2's retail water ripple decal ([weapons.md](weapons.md), "Effects and sounds"). Halo 2's vehicle update has no material effects table (its contact effects are the definition's `+2a0` at markers), so a registered step's material effect logs the runtime gap `vehicle: a registered step's material effect has no Halo 2 service` (`sim_vehicle::step_material_effect`).
+
 ## Evidence
 
 [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md): each claim with its label and test.
