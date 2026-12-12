@@ -1046,7 +1046,7 @@ pub fn convert_object_with<R: Read + Seek>(
     id: H3Id,
     prefix: &str,
     halo2: &[String],
-    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
@@ -1094,7 +1094,7 @@ pub fn convert_object_with<R: Read + Seek>(
         let refs: Vec<devices::Reference> = d.layer().references.iter().copied().filter(|r| r.convertible()).collect();
         if !refs.is_empty() {
             let wanted: Vec<_> = refs.iter().map(|r| (r.group, r.id)).collect();
-            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &source, &wanted, particles);
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds.as_mut().map(|s| &mut **s), &source, &wanted, particles);
             losses.extend(c.losses);
             device_tags = c.tags;
             device_materials = c.materials;
@@ -1167,7 +1167,7 @@ pub fn convert_object_with<R: Read + Seek>(
     // that does not convert leaves the object unanimated, named.
     let mut graph = None;
     let graph_id = match refs3.animation {
-        Some(a) => match crate::characters::graph_out(set, a, prefix) {
+        Some(a) => match crate::characters::graph_out(set, a, prefix, sounds.as_mut().map(|s| &mut **s)) {
             Ok((out, lost)) => {
                 let k = out.key.clone();
                 losses.extend(lost.into_iter().map(|l| (k.clone(), l)));

@@ -126,7 +126,7 @@ V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inven
 
 ## Rules and limits
 
-Named losses (`Graph::losses`, counted): sound and effect references and events, dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inheritance (a mode tree entry whose inherited clip cannot be carried is written as no animation, graph and animation -1, counted; see "Inherited graphs"), inheritance flags and root z offsets, suspension entries and object overlays that name another graph, additional node data.
+Sound references and sound events carry over ([sound.md](sound.md), "Animation sounds"); named losses (`Graph::losses`, counted): effect references and events, sound events that name no sound reference,  dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inheritance (a mode tree entry whose inherited clip cannot be carried is written as no animation, graph and animation -1, counted; see "Inherited graphs"), inheritance flags and root z offsets, suspension entries and object overlays that name another graph, additional node data.
 
 ### Inherited graphs
 
