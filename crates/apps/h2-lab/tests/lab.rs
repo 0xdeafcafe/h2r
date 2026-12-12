@@ -221,6 +221,14 @@ impl Lab {
             &format!(
                 r#"#!/bin/sh
 echo "$* in $(pwd)" >> '{}'
+if [ "$1" = check ]; then
+  [ -n "$CARGO_BUILD_JOBS" ] && [ "$CARGO_INCREMENTAL" = 0 ] && [ -z "$H2_LEAK" ] || exit 2
+  mkdir -p "$CARGO_TARGET_DIR/debug/deps" || exit 3
+  echo metadata > "$CARGO_TARGET_DIR/debug/deps/libfixture.rmeta" || exit 4
+  echo "fake check: $*"
+  [ "$*" != "check --locked --tests -p check-fails" ] || exit 101
+  exit 0
+fi
 gate="$(dirname "$0")/cargo.hold"
 waits=0
 while [ -f "$gate" ]; do
@@ -1237,6 +1245,45 @@ fn a_running_job_pins_the_image_and_queued_branches_share_one_checkout() {
         json(&ok(&lab.local(&["build", "--rev", &first, "--wait"])))["job"]["cached"],
         false
     );
+}
+
+#[test]
+fn cargo_checks_sync_log_and_trim_without_publishing_or_invalidating_an_image() {
+    let lab = Lab::with_host_options("check", &["--target-limit", "0"]);
+    git(&lab.dev, &["checkout", "-qb", "check-branch"]);
+    fs::write(lab.dev.join("README"), "check this revision\n").unwrap();
+    git(&lab.dev, &["commit", "-qam", "check"]);
+    let head = git(&lab.dev, &["rev-parse", "HEAD"]);
+
+    let first = json(&ok(&lab.lan(&[
+        "build", "--branch", "check-branch", "--check", "map", "--check", "h2-lab", "--wait",
+    ])));
+    let job = &first["job"];
+    assert_eq!(job["kind"], "check");
+    assert_eq!(job["state"], "done");
+    assert_eq!(job["commit"], head.as_str());
+    assert!(job["cached"].is_null() && job["image"].is_null());
+    let log = lab.root.join("runs").join(job["id"].as_str().unwrap()).join("build.log");
+    let text = fs::read_to_string(log).unwrap();
+    assert!(text.contains("fake check: check --locked --tests -p map -p h2-lab"), "{text}");
+    assert_eq!(git(&lab.root.join("src/current"), &["rev-parse", "HEAD"]), head);
+    assert!(variants(&lab.root).is_empty());
+    assert_eq!(fs::read_dir(lab.root.join("target")).unwrap().count(), 0);
+
+    let build = || json(&ok(&lab.local(&["build", "--rev", &head, "--wait"])));
+    assert_eq!(build()["job"]["cached"], false);
+    let receipt = only_variant(&lab.root).join("image.json");
+    let before = fs::read(&receipt).unwrap();
+    // A cached image must never turn a failed check into a success.
+    let failure = lab.local(&["build", "--rev", &head, "--check", "check-fails", "--wait"]);
+    assert_eq!(failure.status.code(), Some(1));
+    let failed = json(&String::from_utf8_lossy(&failure.stdout));
+    assert_eq!(failed["job"]["state"], "failed");
+    assert!(failed["job"]["error"].as_str().unwrap().contains("cargo check failed"));
+    assert_eq!(fs::read_dir(lab.root.join("target")).unwrap().count(), 0);
+    assert_eq!(fs::read(&receipt).unwrap(), before);
+    assert_eq!(build()["job"]["cached"], true);
+    assert_eq!(fs::read_to_string(&lab.cargo_log).unwrap().lines().count(), 3);
 }
 
 #[test]

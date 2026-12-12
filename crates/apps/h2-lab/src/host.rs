@@ -77,7 +77,7 @@ pub struct Meta {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// `run` or `build`.
+    /// The job type, including `build` for an image and `check` for Cargo.
     pub kind: String,
     /// queued, awaiting_consent, awaiting_quit, building, running, then
     /// done, failed, stopped or skipped.
@@ -738,6 +738,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
     let cfg = &sh.cfg;
     match r {
         Request::Status => {
+            let wrapper = build_cache::rustc_wrapper(&cfg.dir("src/current"), |k| std::env::var(k).ok());
             let memory = mem_watch::snapshot();
             let pressure = mem_watch::pressure();
             let held = sh.player.lock().unwrap().holds();
@@ -767,6 +768,9 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
                 // The lab root's volume; null when it can't be read.
                 "disk": build_cache::disk(&cfg.root),
                 "disk_floor_bytes": cfg.disk_floor,
+                "rustc_wrapper": wrapper.map(|(name, source)| json!({"name": name, "source": source})),
+                "target_limit_bytes": cfg.target_limit,
+                "object_limit_bytes": cfg.obj_cache_limit,
                 "queued": inner.queue.iter().map(|p| &p.id).collect::<Vec<_>>(),
                 // The queue waits while the player's game is open.
                 "held_for_player": held,
@@ -795,10 +799,21 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
         Request::Sim(sim) => start(sh, Job::Sim(sim), requester),
         Request::Buildtime(b) => start(sh, Job::Buildtime(b), requester),
         Request::Bake(b) => start(sh, Job::Bake(b), requester),
-        Request::Build(b) => start(sh, Job::Build(b), requester),
+        Request::Build(b) => start(sh, Job::Build(BuildJob::Image(b)), requester),
+        Request::Check(c) => start(sh, Job::Build(BuildJob::Check(c)), requester),
         Request::Wait { id, timeout } => wait(sh, &id, timeout.map(Duration::from_secs_f64)),
         Request::Stop { id } => stop(sh, &id),
         Request::Clean { all } => clean(sh, all),
+        Request::KacheStatus {} => Ok(super::kache::status()),
+        Request::KacheUpdate {} | Request::KacheLimit { .. } => {
+            ensure!(cfg.managed, "cache maintenance requires an installed lab LaunchAgent");
+            let _lock = activity_lock(&cfg.root)?;
+            ensure!(!sh.player.lock().unwrap().holds(), "busy: lab held for the player");
+            match r {
+                Request::KacheLimit { gib } => super::kache::set_limit(gib),
+                _ => super::kache::update(cfg.disk_floor),
+            }
+        }
         Request::Agent {
             id,
             args,
@@ -889,7 +904,12 @@ enum Job {
     /// `h2 lab bake`: lightmap bakes on the image into the host Mac's own
     /// data root, no game window.
     Bake(BakeReq),
-    Build(BuildSpec),
+    Build(BuildJob),
+}
+
+enum BuildJob {
+    Image(BuildSpec),
+    Check(proto::CheckReq),
 }
 
 /// What a job that builds no image builds: nothing, the host's own `h2`.
@@ -907,7 +927,8 @@ impl Job {
             Job::Sim(s) => &s.build,
             Job::Buildtime(_) => &NO_BUILD,
             Job::Bake(b) => &b.build,
-            Job::Build(b) => b,
+            Job::Build(BuildJob::Image(b)) => b,
+            Job::Build(BuildJob::Check(c)) => &c.build,
         }
     }
 }
@@ -1001,7 +1022,8 @@ fn start(sh: &Arc<Shared>, mut job: Job, requester: &str) -> Result<Value> {
         }
         Job::Buildtime(b) => ("buildtime", Some(b.name.clone()), serde_json::to_value(b)?),
         Job::Bake(b) => ("bake", Some(b.name.clone()), serde_json::to_value(b)?),
-        Job::Build(b) => ("build", None, serde_json::to_value(b)?),
+        Job::Build(BuildJob::Image(b)) => ("build", None, serde_json::to_value(b)?),
+        Job::Build(BuildJob::Check(c)) => ("check", None, serde_json::to_value(c)?),
     };
     let m = Meta {
         id: id.clone(),
@@ -1387,7 +1409,8 @@ fn takeover_request(
         Job::Sim(sim) => sim.name.clone(),
         Job::Buildtime(b) => b.name.clone(),
         Job::Bake(b) => b.name.clone(),
-        Job::Build(_) => "Image build".into(),
+        Job::Build(BuildJob::Image(_)) => "Image build".into(),
+        Job::Build(BuildJob::Check(_)) => "Cargo check".into(),
     };
     let spec = job.spec();
     let source = match (commit, &spec.rev) {
@@ -1507,8 +1530,6 @@ fn run_job(
 ) -> Result<JobOutcome> {
     let cfg = &sh.cfg;
     let run_dir = cfg.dir("runs").join(id);
-    let planned = commit.map(|c| plan_image(cfg, job.spec(), c)).transpose()?;
-    let builds_image = planned.as_ref().is_some_and(|p| !p.cached);
     let kept = Mutex::new(Vec::new());
     let consent = |builds_image| {
         request_takeover(
@@ -1518,6 +1539,23 @@ fn run_job(
             &kept,
         )
     };
+    // Checks always run, including at a commit with a cached image. Keep
+    // them out of image planning, variant locking and receipt updates.
+    if let Job::Build(BuildJob::Check(c)) = job {
+        if let Some(skipped) = consent(false)? {
+            return Ok(skipped);
+        }
+        let commit = commit.context("Cargo check needs a resolved commit")?;
+        sh.update(id, |m| {
+            m.state = "building".into();
+            m.build_elapsed_s = Some(started.elapsed().as_secs_f64());
+        });
+        let log = File::create(run_dir.join("build.log"))?;
+        check_packages(sh, id, commit, &c.packages, &log)?;
+        return Ok(JobOutcome::Finished(None));
+    }
+    let planned = commit.map(|c| plan_image(cfg, job.spec(), c)).transpose()?;
+    let builds_image = planned.as_ref().is_some_and(|p| !p.cached);
     if (builds_image || !matches!(job, Job::Build(_))) && let Some(skipped) = consent(builds_image)? {
         return Ok(skipped);
     }
@@ -2670,6 +2708,51 @@ fn lfs_step(sh: &Shared, id: &str, log: &File, w: &mut File) -> Result<()> {
     Ok(())
 }
 
+fn checkout_commit(sh: &Shared, id: &str, commit: &str, log: &File, w: &mut File) -> Result<()> {
+    let git = build_cache::checkout_command(&sh.cfg, commit)?;
+    let status = sh.step(id, git, log)?;
+    ensure!(status.success(), "checking out {commit} failed (build.log)");
+    lfs_step(sh, id, log, w)
+}
+
+/// Check the pinned checkout using the same target and worker limit as
+/// image builds. Cargo writes debug metadata even when the check fails.
+fn check_packages(sh: &Shared, id: &str, commit: &str, packages: &[String], log: &File) -> Result<()> {
+    let cfg = &sh.cfg;
+    let mut w = log.try_clone()?;
+    let src = cfg.dir("src/current");
+    let target = build_cache::target_dir(cfg);
+    build_cache::ensure_dir(&target)?;
+    build_cache::ensure_free_for_profile(
+        cfg,
+        None,
+        "debug",
+        &mut || build_cache::disk(&cfg.root).map(|d| d.free_bytes),
+        &mut w,
+    )?;
+    checkout_commit(sh, id, commit, log, &mut w)?;
+    writeln!(
+        w,
+        "lab: cargo check --locked --tests -p {} at {commit} into {}, {} workers",
+        packages.join(" -p "),
+        target.display(),
+        build_cache::workers()
+    )?;
+    let cargo = build_cache::check_cargo_command(cfg, &src, packages);
+    let checked = sh.step(id, cargo, log).and_then(|st| {
+        ensure!(st.success(), "cargo check failed ({st}, build.log)");
+        Ok(())
+    });
+    let prune = build_cache::prune_target(cfg, "debug", &mut w);
+    if let Err(err) = checked {
+        if let Err(prune) = prune {
+            writeln!(w, "lab: target cleanup failed: {prune:#}")?;
+        }
+        return Err(err);
+    }
+    prune
+}
+
 /// From the image cache when built before, else build a detached checkout
 /// with the requested features into the lab's one Cargo target, then the
 /// image in its variant's work directory with the shared object cache.
@@ -2724,10 +2807,7 @@ fn ensure_image(
     }
     let log_path = cfg.dir("runs").join(id).join("build.log");
     let build = (|| -> Result<()> {
-        let git = build_cache::checkout_command(cfg, commit)?;
-        let status = sh.step(id, git, log)?;
-        ensure!(status.success(), "checking out {commit} failed (build.log)");
-        lfs_step(sh, id, log, &mut w)?;
+        checkout_commit(sh, id, commit, log, &mut w)?;
 
         let jobs = build_cache::workers().to_string();
         writeln!(
@@ -2739,9 +2819,9 @@ fn ensure_image(
         let from = log.metadata()?.len();
         let cargo = build_cache::cargo_command(cfg, &src, &features);
         let st = sh.step(id, cargo, log)?;
-        ensure!(st.success(), "cargo build failed (build.log)");
         let cargo_out = build_cache::log_since(&log_path, from);
         writeln!(w, "{}", build_cache::cargo_summary(&cargo_out, wrapper.as_ref()))?;
+        ensure!(st.success(), "cargo build failed (build.log)");
         fs::copy(build_cache::built_h2(cfg), dir.join("h2.tmp")).context("copying the built h2")?;
         fs::rename(dir.join("h2.tmp"), &image.h2)?;
         writeln!(w, "lab: h2 build into {}", dir.display())?;
@@ -3367,9 +3447,17 @@ mod tests {
         assert_eq!(request.operation, Operation::Sim);
         assert_eq!(request.name, "Bot bench");
         assert!(matches!(request.source, TakeoverSource::Current { .. }));
-        let request = ask(&Job::Build(BuildSpec::default()), true);
+        let request = ask(&Job::Build(BuildJob::Image(BuildSpec::default())), true);
         assert_eq!(request.operation, Operation::Build);
         assert_eq!(request.name, "Image build");
+        let check = Job::Build(BuildJob::Check(proto::CheckReq {
+            build: BuildSpec { rev: Some("HEAD".into()), ..BuildSpec::default() },
+            packages: vec!["map".into()],
+        }));
+        let request = ask(&check, false);
+        assert_eq!(request.operation, Operation::Build);
+        assert_eq!(request.name, "Cargo check");
+        assert!(!request.builds_image);
     }
 
     /// A bake asks the player as a bake into their own data, never offered

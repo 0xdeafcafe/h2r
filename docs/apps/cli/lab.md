@@ -251,16 +251,72 @@ non-baking (`debug`/`play`) build reads `content/` loose instead, and the
 loader (`workspace::baked`) leaves such a package out the same way and
 lists it in its problems, so `packages:` logs say why.
 
-**The Rust build.** Every build, and every host update, runs
+### Offload a package check
+
+Use an idle paired host to check committed changes while another
+worktree compiles locally. Check the queue, player hold and free space
+first. The client syncs the local branch tip. Compare the job's commit
+with the one you intended to check.
+
+```sh
+h2 lab status --host lab-mac
+h2 lab build --host lab-mac --branch master --check cmd-import --check ark-install --wait
+```
+
+Each repeated `--check` adds one package to a single
+`cargo check --locked --tests` in the shared checkout. The host disables
+incremental compilation for the check. Job kind `check` uses the normal
+queue, consent and build log. It always runs, even at a commit with a
+cached image, and leaves the image receipt alone.
+
+The check compiles tests without executing them. A skipped check returns
+a failure status. Supply one to 32 distinct package names and
+omit image features and build variables. Older hosts reject the request.
+
+### Compiler cache maintenance
+
+`h2 lab status` reports the configured Rust wrapper and its source,
+the target and object budgets and the disk floor. For a separate probe
+of the host user's Cargo installation, use `h2 lab kache status`.
+The probe reports the package version, daemon state, configured local
+size limit and whether an upgrade is supported. An unavailable daemon
+probe or implicit limit appears as `null`.
+
+```sh
+h2 lab kache status --host lab-mac
+h2 lab kache limit 8 --host lab-mac
+h2 lab kache update --host lab-mac
+```
+
+The last two commands require an idle installed host and no player hold.
+The limit sets the host user's global kache budget in GiB and reads it
+back. The store can take time to shrink.
+
+An upgrade requires a
+verified Cargo receipt for both crates.io binaries. It runs a locked
+install in a private temporary directory with two build jobs and a
+20-minute timeout. The host checks free disk before compiling.
+
+Neither command restarts a running daemon. The response includes the before and
+after values. To upgrade the lab service itself, use `h2 lab update`.
+
+### Image builds
+
+**The Rust build.** Every image build and every host update runs
 `cargo build --release -p cli --bin h2` in `src/current/` into the one
 `target/`. One source tree has one target, so Cargo's fingerprints stay
 valid between builds, and a commit already built (by a job or an update)
-is fresh. The `--feature` list is the only per-job input. The host's own
+is fresh. The `--feature` list is the only per-job input.
+
+The host's own
 `H2_*` variables are dropped and the job's build variables are not
 passed, because they pick the game image, not the Rust build. Cargo reads
 its configuration as it does in a Terminal, so a machine-wide
 `build.rustc-wrapper` such as kache in `~/.cargo/config.toml` applies to
-lab builds too. The lab never sets `RUSTC_WRAPPER` itself
+lab builds too.
+
+Image builds, checks and host updates disable incremental
+state. Build-time benchmarks follow the selected profile. The lab never sets `RUSTC_WRAPPER` itself
 ([Rust dependency builds](../../recompiler/emit/build-cache.md#rust-dependency-builds)).
 
 **The game image.** Each build variant has its own work directory,
@@ -302,11 +358,17 @@ After each build attempt the host removes least recently used objects
 above the object-cache budget (8 GiB by default). The cache is shared
 with the Mac's own builds, so the budget bounds them too, and objects
 they add during pruning are logged rather than failing the job. Each
-build's pins keep its own objects linkable. It retains the shared
-Cargo target up to its separate budget (32 GiB by default). If it
-exceeds that budget the host clears the whole target so Cargo can
-recreate a consistent set of artifacts on the next build. The published
-images remain usable. Both budgets support zero. It keeps the four image
+build's pins keep its own objects linkable.
+
+The shared Cargo target has its own budget (32 GiB by default).
+The host counts hard links to the same file once.
+
+It drops inactive profiles
+oldest first, then the selected profile's disposable incremental state.
+Only a target still over budget is cleared as a unit. A held Cargo lock
+skips target cleanup.
+
+Published images remain usable. Both budgets support zero. It keeps the four image
 work directories used last (by their stamp's time, which a cache hit
 renews) and removes older ones. The host and install flags are in
 [Switches](../../runtime/switches.md#tools).
@@ -329,7 +391,8 @@ step that clears it (`reclaim` in `crates/apps/h2-lab/src/build_cache.rs`):
 2. image work directories, least recently used first, never the one being
    built;
 3. the object cache down to half its budget;
-4. the Cargo target;
+4. inactive Cargo profiles, selected-profile incremental state, then the
+   remaining target if still necessary, checking free space at each step;
 5. kache's local compile store (`kache clean --cache`), which nothing else
    trims and which grows with every commit built.
 

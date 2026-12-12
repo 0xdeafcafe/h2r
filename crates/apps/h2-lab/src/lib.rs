@@ -14,6 +14,7 @@ mod client;
 mod discovery;
 mod forensics;
 pub mod host;
+mod kache;
 mod lan;
 pub mod proto;
 mod service;
@@ -42,13 +43,14 @@ pub(crate) static HELP: Help = Help {
         ("record", "play a level with your input recorded"),
         ("status", "the host, its checkout and active jobs"),
         ("update", "pull, build and restart an idle installed host"),
+        ("kache", "inspect the compiler cache, set its limit or upgrade it on an idle host"),
         ("run", "start a game, a dedicated host or a bot game"),
         ("agent", "one `h2 agent` call against a run's game"),
         ("bench", "capture a level's frame times and print one summary line"),
         ("sim", "benchmark `h2 sim run` or `h2 sim batch`"),
         ("buildtime", "time Rust edit-loop builds, one arm per revision"),
         ("bake", "bake lightmaps on the host"),
-        ("build", "build a commit's image without running it"),
+        ("build", "build a commit's image or check selected Rust packages"),
         ("wait <ID>", "wait for a job to finish"),
         ("stop <ID>", "stop a job (SIGTERM, then SIGKILL after 5 s)"),
         ("clean", "free the host's disk"),
@@ -157,6 +159,7 @@ fn verb_help(verb: &str) -> Option<&'static Help> {
         "build" => &client::HELP_BUILD,
         "wait" => &client::HELP_WAIT,
         "clean" => &client::HELP_CLEAN,
+        "kache" => &client::HELP_KACHE,
         "runs" => &client::HELP_RUNS,
         "logs" => &client::HELP_LOGS,
         "fetch" => &client::HELP_FETCH,

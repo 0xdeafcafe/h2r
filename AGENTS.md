@@ -69,6 +69,10 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
   `h2 lab build --host NAME --branch NAME --build-env H2_OPT=2 --wait`
   with the idle host and a local branch containing the changes. Check the
   reported commit. Local uncommitted edits stay here.
+  For a focused type check on an updated host, use
+  `h2 lab build --host NAME --branch NAME --check PACKAGE --wait`.
+  Repeat `--check` for each package. This compiles test sources without
+  running tests or building an image.
 - **Game image (`h2 build`):** set `H2_OBJ_CACHE=~/Library/Caches/h2recomp/obj`
   on every `h2 build`/`h2 emit`. Clang objects are then reused across output
   dirs and worktrees. Without it, each new `--out` recompiles all ~1000
