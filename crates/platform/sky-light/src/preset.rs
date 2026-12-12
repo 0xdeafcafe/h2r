@@ -186,11 +186,49 @@ pub struct Layers {
     pub cloud: Option<String>,
 }
 
+/// The group a preset sits in in Studio's picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Family {
+    Halo1,
+    Halo2,
+    Halo3,
+    Earth,
+    Space,
+    /// A preset no family key or name places.
+    Other,
+}
+
+impl Family {
+    /// The picker's groups in order.
+    pub const ALL: [Family; 6] = [Self::Halo1, Self::Halo2, Self::Halo3, Self::Earth, Self::Space, Self::Other];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Halo1 => "Halo 1",
+            Self::Halo2 => "Halo 2",
+            Self::Halo3 => "Halo 3",
+            Self::Earth => "Earth",
+            Self::Space => "Space",
+            Self::Other => "Other",
+        }
+    }
+
+    /// A `family` key's value: `halo1`, `halo 2`, `Halo-3`, `earth`, `space`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let t: String = text.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|f| f.label().chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase() == t)
+    }
+}
+
 /// One preset.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkyPreset {
     pub format: u32,
+    /// The picker's group (`halo1`, `halo2`, `halo3`, `earth`, `space`);
+    /// left out, [`SkyPreset::family`] reads it from the name and the seed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
     /// The name the picker shows.
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,6 +277,11 @@ impl SkyPreset {
         if self.label.trim().is_empty() {
             return Err("a preset has a label".into());
         }
+        if let Some(f) = &self.family
+            && Family::parse(f).is_none_or(|f| f == Family::Other)
+        {
+            return Err(format!("family is halo1, halo2, halo3, earth or space, not {f:?}"));
+        }
         let mut bodies = Vec::new();
         for b in &self.bodies {
             let kind = b.body_kind()?;
@@ -270,6 +313,53 @@ impl SkyPreset {
             scale: a.scale.unwrap_or(base.scale),
             ..base
         }
+    }
+
+    /// The picker's group for the preset whose file is `name`: its `family`
+    /// key, else read from the name and the seed sky's path (a name with
+    /// `orbit` or `space` is Space; `h1`, `halo1` or `alpha` Halo 1; `h3`,
+    /// `halo3` or `guardian` Halo 3; `earth`, a Mombasa, Cairo or Zanzibar
+    /// Earth; `delta`, `h2`, `gasgiant` or `threshold` Halo 2), else
+    /// [`Family::Other`]. `alpha` counts in the name only.
+    pub fn family(&self, name: &str) -> Family {
+        if let Some(f) = self.family.as_deref().and_then(Family::parse) {
+            return f;
+        }
+        let text = format!("{name} {}", self.seed.as_deref().unwrap_or("")).to_ascii_lowercase();
+        let has = |keys: &[&str]| keys.iter().any(|k| text.contains(k));
+        if has(&["orbit", "space"]) {
+            Family::Space
+        } else if has(&["h1_", "halo1"]) || name.starts_with("h1") || name.contains("alpha") {
+            Family::Halo1
+        } else if has(&["h3_", "halo3", "guardian"]) || name.starts_with("h3") {
+            Family::Halo3
+        } else if has(&["earth", "mombasa", "cairo", "zanzibar"]) {
+            Family::Earth
+        } else if has(&["delta", "h2_", "halo2", "gasgiant", "threshold"]) || name.starts_with("h2") {
+            Family::Halo2
+        } else {
+            Family::Other
+        }
+    }
+
+    /// The layers the preset holds, named for the picker: `backdrop`,
+    /// `stars`, `horizon` and `clouds`.
+    pub fn layer_names(&self) -> Vec<&'static str> {
+        let l = &self.layers;
+        let mut out = Vec::new();
+        if l.backdrop.is_some() {
+            out.push("backdrop");
+        }
+        if l.stars.is_some() {
+            out.push("stars");
+        }
+        if !l.horizon.is_empty() {
+            out.push("horizon");
+        }
+        if l.cloud.is_some() {
+            out.push("clouds");
+        }
+        out
     }
 
     /// Whether any body is placed from the loaded sky's parts.
@@ -363,6 +453,7 @@ impl SkyPreset {
             .collect();
         let preset = Self {
             format: FORMAT,
+            family: None,
             label: label.to_owned(),
             about: None,
             seed: seed.map(str::to_owned),
@@ -451,6 +542,30 @@ mod tests {
             ..p
         };
         assert_eq!(SkyPreset::parse(&full.to_yaml()), Ok(full));
+    }
+
+    /// The picker's group: the `family` key, else the name and the seed.
+    #[test]
+    fn a_preset_sits_in_a_family() {
+        let p = |name: &str, seed: Option<&str>| (SkyPreset { seed: seed.map(str::to_owned), ..delta() }, name.to_owned());
+        for (name, seed, want) in [
+            ("delta_halo", Some(r"scenarios\skies\multi\halo\coagulation"), Family::Halo2),
+            ("alpha_halo", None, Family::Halo1),
+            ("earth_coast", Some(r"scenarios\skies\multi\zanzibar"), Family::Earth),
+            ("earth_orbit", None, Family::Space),
+            ("threshold_clouds", Some(r"scenarios\skies\solo\alphagasgiant"), Family::Halo2),
+            ("h3_guardian", None, Family::Halo3),
+            ("storm", None, Family::Other),
+        ] {
+            let (preset, name) = p(name, seed);
+            assert_eq!(preset.family(&name), want, "{name}");
+        }
+        let keyed = SkyPreset { family: Some("Halo 3".into()), ..delta() };
+        assert_eq!(keyed.family("delta_halo"), Family::Halo3, "the key wins");
+        assert!(SkyPreset::parse("format: 1\nlabel: x\nfamily: halo9\n").is_err());
+        assert_eq!(SkyPreset::parse("format: 1\nlabel: x\nfamily: space\n").unwrap().family("x"), Family::Space);
+        let with_cloud = SkyPreset { layers: Layers { cloud: Some("c".into()), stars: Some(Art::default()), ..Layers::default() }, ..delta() };
+        assert_eq!(with_cloud.layer_names(), ["stars", "clouds"]);
     }
 
     #[test]

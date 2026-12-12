@@ -67,8 +67,6 @@ pub struct Sync {
     sent: Option<(u64, Value)>,
     /// The Clouds row last sent and the pairing it went to.
     row: Option<(u64, bool)>,
-    /// The map whose saved ring has been checked against the drawn band.
-    refit_for: Option<String>,
 }
 
 /// The game's `settings.set`.
@@ -161,19 +159,7 @@ impl Play {
         };
         let want = params(e.draft.sky, &e.draft.bodies, cloud);
         let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
-        let sky = e.draft.sky;
         let pairing = self.pairing_id;
-        // A saved ring from the card-based survey is refitted once per map.
-        if let Some(map) = app.pairing.environment.map.clone()
-            && sky == SkyChoice::Threed
-            && app.pairing.env.refit_for.as_deref() != Some(map.as_str())
-            && let Ok(said) = crate::app::sky3d::refit_stale(app)
-        {
-            app.pairing.env.refit_for = Some(map);
-            if let Some(said) = said {
-                app.info(said);
-            }
-        }
         if let Err(why) = app.pairing.env.step_clouds_row(&mut Queued(self), pairing, clouds_on) {
             app.error(why);
         }

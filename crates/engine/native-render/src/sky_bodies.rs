@@ -1010,6 +1010,12 @@ pub fn wanted_placed() -> Vec<Placed> {
     WANTED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(Placed::of).collect()
 }
 
+/// The bodies as [`set_bodies`] was given them, whole (art and source part
+/// included).
+pub fn wanted() -> Vec<Body> {
+    WANTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// The bodies asked for read again against the camera's sky's parts (a part
 /// offered, a map begun, a sky selected): puts in force the ones that have
 /// their part, with their sources as the sky's whole part names. Changes

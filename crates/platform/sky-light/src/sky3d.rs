@@ -158,18 +158,16 @@ impl Body {
         })
     }
 
-    /// A body from its JSON, as saved. Its `distance_km` is the one its
-    /// `radius_km` and `size` give and is not read; a body saved with no
-    /// `radius_km` takes its kind's true radius ([`Self::of`]).
+    /// A body from its JSON, as saved. A body saved with `radius_km` keeps
+    /// it (its `distance_km` is the one that radius and `size` give); one
+    /// saved with only a `distance_km` takes the radius that distance means
+    /// at its size ([`Self::edit`]); one with neither takes its kind's true
+    /// radius ([`Self::of`]).
     pub fn from_json(v: &Value) -> Result<Self, String> {
         let kind = v.get("kind").and_then(Value::as_str).ok_or("a body's kind is ring, planet or moon")?;
         let kind = BodyKind::parse(kind).ok_or_else(|| format!("a body's kind is ring, planet or moon, not {kind:?}"))?;
         let mut b = Self::of(kind);
-        let mut fields = v.clone();
-        if let Some(m) = fields.as_object_mut() {
-            m.remove("distance_km");
-        }
-        b.edit(&fields)?;
+        b.edit(v)?;
         Ok(b)
     }
 
@@ -255,7 +253,13 @@ impl Body {
     pub fn ranges(&self) -> ((f32, f32), (f32, f32), (f32, f32)) {
         match self.kind {
             BodyKind::Ring => ((0.05, 30.0), self.radius_range(), (-60.0, 60.0)),
-            _ => ((0.05, 60.0), (1_000.0, 100_000_000.0), (-90.0, 90.0)),
+            _ => {
+                // A sphere's distance is its radius over `sin(size)`, so the
+                // radius limits at this size are the distance's.
+                let (lo, hi) = self.radius_range();
+                let s = self.size.to_radians().sin().max(1e-6);
+                ((0.05, 60.0), (lo / s, hi / s), (-90.0, 90.0))
+            }
         }
     }
 
@@ -313,7 +317,40 @@ pub fn check(bodies: &[Body]) -> Result<(), String> {
             return Err(format!("a sky holds one {} at most", k.name()));
         }
     }
-    bodies.iter().try_for_each(Body::check)
+    bodies.iter().try_for_each(Body::check)?;
+    // The renderer takes the larger sphere for the planet (the ring's orbit
+    // and shine follow it), so a moon as large as the planet would swap them.
+    if let (Some(p), Some(m)) = (bodies.iter().find(|b| b.kind == BodyKind::Planet), bodies.iter().find(|b| b.kind == BodyKind::Moon))
+        && m.radius_km >= p.radius_km
+    {
+        return Err(format!("the moon's radius ({:.0} km) is under the planet's ({:.0} km): the larger sphere is the planet", m.radius_km, p.radius_km));
+    }
+    Ok(())
+}
+
+/// The distance range, km, body `index` of `bodies` can take: its own
+/// ([`Body::ranges`]) kept where a moon stays smaller than the planet (and
+/// the planet larger than the moon), so moving one never swaps their roles
+/// ([`check`]).
+pub fn distance_range(bodies: &[Body], index: usize) -> (f32, f32) {
+    let Some(b) = bodies.get(index) else { return (0.0, 0.0) };
+    let (mut lo, mut hi) = b.ranges().1;
+    let s = b.size.to_radians().sin().max(1e-6);
+    let other = |k: BodyKind| bodies.iter().find(|o| o.kind == k).map(|o| o.radius_km);
+    match b.kind {
+        BodyKind::Moon => {
+            if let Some(p) = other(BodyKind::Planet) {
+                hi = hi.min(p * 0.999 / s);
+            }
+        }
+        BodyKind::Planet => {
+            if let Some(m) = other(BodyKind::Moon) {
+                lo = lo.max(m * 1.001 / s);
+            }
+        }
+        BodyKind::Ring => {}
+    }
+    (lo, hi.max(lo))
 }
 
 /// One part of the level's sky model, as the survey reads it: the shader
@@ -1127,9 +1164,40 @@ mod tests {
         p.edit(&json!({"distance_km": 2.0 * planet.distance_km()})).unwrap();
         assert_eq!(p.size, planet.size);
         assert!((p.radius_km / planet.radius_km - 2.0).abs() < 1e-3, "{}", p.radius_km);
-        // A saved body's distance is derived, never read back.
-        let saved = json!({"kind": "planet", "yaw": 10, "pitch": 5, "size": 8, "distance_km": 400_000, "tilt": 0, "colour": [0.5, 0.5, 0.5]});
+        // A saved body with a radius keeps it, and its distance is derived;
+        // one saved with only a distance takes the radius that distance means.
+        let mut saved = json!({"kind": "planet", "yaw": 10, "pitch": 5, "size": 8, "distance_km": 400_000, "radius_km": PLANET_RADIUS_KM, "tilt": 0, "colour": [0.5, 0.5, 0.5]});
         assert_eq!(Body::from_json(&saved).unwrap().radius_km, PLANET_RADIUS_KM);
+        saved.as_object_mut().unwrap().remove("radius_km");
+        let far = Body::from_json(&saved).unwrap();
+        assert!((far.distance_km() - 400_000.0).abs() < 50.0, "{}", far.distance_km());
+    }
+
+    /// A sphere's distance bar runs over what its radius limits allow at its
+    /// size, and a moon moved out never becomes the larger sphere.
+    #[test]
+    fn distance_bounds_follow_the_radius_limits_and_keep_the_roles() {
+        let moon = Body::of(BodyKind::Moon);
+        let (lo, hi) = moon.ranges().1;
+        let s = moon.size.to_radians().sin();
+        assert!((lo * s - 1.0).abs() < 1e-3 && (hi * s - 1_000_000.0).abs() < 1.0, "{lo} {hi}");
+        let planet = Body::of(BodyKind::Planet);
+        let sky = [planet.clone(), moon.clone()];
+        let (_, cap) = distance_range(&sky, 1);
+        let mut far = moon.clone();
+        far.edit(&json!({"distance_km": cap})).unwrap();
+        assert!(far.radius_km < planet.radius_km);
+        assert!(check(&[planet.clone(), far]).is_ok());
+        let mut over = moon.clone();
+        over.edit(&json!({"distance_km": 2_000_000.0})).unwrap();
+        assert!(over.radius_km > planet.radius_km, "{}", over.radius_km);
+        assert!(check(&[planet.clone(), over]).unwrap_err().contains("larger sphere is the planet"));
+        let mut equal = moon.clone();
+        equal.radius_km = planet.radius_km;
+        assert!(check(&[planet.clone(), equal]).is_err(), "equal radii are refused");
+        let (floor, _) = distance_range(&sky, 0);
+        assert!(floor >= moon.radius_km / planet.size.to_radians().sin());
+        assert!(check(&[Body::of(BodyKind::Ring), moon]).is_ok(), "a ring with only a moon is fine");
     }
 
     /// Sanctuary's ring is the part `ring_afternoon`: a ring named by a
