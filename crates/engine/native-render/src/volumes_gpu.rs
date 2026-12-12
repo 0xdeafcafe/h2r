@@ -487,6 +487,20 @@ pub(crate) fn shared_for(device: &wgpu::Device) -> Arc<Mutex<Volumes>> {
     made
 }
 
+/// Drops the 3D sky's paint from every device ([`Volumes::release_paint`]):
+/// the map the paint belonged to has gone, so no picture, strip, tile or
+/// albedo of it stays resident while the next map loads. The bodies of the
+/// next sky upload their own at their first sync.
+pub fn release_paint_everywhere() {
+    // The registry's lock is let go before any device's, as a frame holding
+    // its device's asks the registry for it.
+    let all: Vec<(wgpu::Device, Arc<Mutex<Volumes>>)> =
+        SHARED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(d, v)| (d.clone(), Arc::clone(v))).collect();
+    for (device, volumes) in all {
+        volumes.lock().unwrap_or_else(|e| e.into_inner()).release_paint(&device);
+    }
+}
+
 /// The grids' bytes on every device, for `render.stats`' budget: each
 /// grid's volumes and tiles, and a device's blue noise.
 pub fn bytes() -> u64 {
@@ -705,7 +719,27 @@ impl Volumes {
     pub fn sync_paint(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if crate::day_cycle::sky_3d() {
             self.paint.sync(device, queue);
+        } else if self.paint.worn != 0 {
+            // The original sky keeps no picture, strip, tile, albedo or
+            // bind group of the 3D sky resident.
+            self.release_paint(device);
         }
+    }
+
+    /// Drops the 3D sky's paint from this device: the pictures, the ring's
+    /// strip and tile, the albedos, the triangles, and the bind groups that
+    /// held them (a group keeps its textures alive until it is dropped). The
+    /// next [`Self::sync_paint`] under the 3D sky uploads what the bodies
+    /// wear again. Called when the 3D sky is left and by
+    /// [`release_paint_everywhere`] when a map retires.
+    pub fn release_paint(&mut self, device: &wgpu::Device) {
+        let key = self.paint.key + 1;
+        self.paint = Paint { sampler: self.paint.sampler.clone(), key, ..Paint::new(device) };
+        self.sky_groups.clear();
+        for (_, grid) in &mut self.grids {
+            grid.groups.sky.clear();
+        }
+        crate::sky_bodies::set_ring_profile(None);
     }
 
     /// The 3D sky's bodies over the scene's sky pixels, drawn right after

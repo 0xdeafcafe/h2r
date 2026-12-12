@@ -91,18 +91,26 @@ impl Section {
 /// part's.
 const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 
-/// Offers each part of `loaded` named for a ring, planet or moon
-/// (`sky3d::part_kind`) to the 3D sky's bodies (`native_render::sky_paint`):
-/// its triangles, its picture stage's bitmap and its combiner's tint, read
-/// from its resolved material. Under the 3D sky the body read from that
-/// part draws in its place from the same triangles and picture. A part whose picture
-/// does not load or read as its body is said; its body draws nothing (the gap
-/// `volumes_gpu` names). A part of another template, or whose environment
-/// term would add (stages 0 and 2 not the additive defaults), is a named
-/// gap: its body wears its base map without the other terms.
-fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section) {
+/// Offers each part of `loaded` (section `section` of sky model `mode`) named
+/// for a ring, planet or moon (`sky3d::part_kind`) to the 3D sky's bodies
+/// (`native_render::sky_paint`), by its whole identity (model, section, part
+/// and shader): its triangles, its picture stage's bitmap and its combiner's
+/// tint, read from its resolved material. Under the 3D sky the body read
+/// from that part draws in its place from the same triangles and picture,
+/// built once a body wears it. A part whose picture does not load or read as
+/// its body is said and not offered: its body is not in force
+/// (`sky_bodies::set_bodies`) and the sky keeps drawing the original part. A
+/// part whose environment term would add (stages 0 and 2 not the additive
+/// defaults) is a named gap: its body leaves that term out.
+fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section, mode: TagId, section: u16, drawn: &[(u8, u32, u8)]) {
     let vertices = &loaded.vertices;
-    for part in loaded.geometry.parts.iter().filter(|p| sky_part(p)) {
+    for (index, part) in loaded.geometry.parts.iter().enumerate().filter(|(_, p)| sky_part(p)) {
+        // Only a part the sky draws (a layer-15 pass, not a stored Halo 3
+        // family's) has an original to replace: a body read from any other
+        // would stand over a sky that never drew its part.
+        if !drawn.iter().any(|(drawn, _, _)| usize::from(*drawn) == index) {
+            continue;
+        }
         let Some(material) = geo.materials.get(usize::from(part.material)) else { continue };
         let shader = material.shader.id;
         let Some(name) = opened.map.tags().iter().find(|t| t.id == shader).and_then(|t| t.name.clone()) else { continue };
@@ -122,22 +130,45 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
             .or_else(|| native_render::load::base_map(&mut opened.map, shader))
             .and_then(|bitmap| native_render::load::decode_first(&mut opened.map, &mut opened.raw.0, bitmap));
         let Some(image) = image else {
-            logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body draws nothing");
+            logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body is not drawn and the sky keeps the part");
             continue;
         };
         let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
-        match native_render::sky_paint::part(&name, &picture, look) {
-            Ok(part) => native_render::sky_paint::offer(&name, part),
-            Err(why) => logging::warn!(target: "native_objects", "3D sky: no paint for its body: {why}"),
+        match native_render::sky_paint::prepare(&name, &picture, look) {
+            Ok(read) => {
+                let origin = native_render::sky_paint::Origin { model: mode.0, section, part: u8::try_from(index).unwrap_or(u8::MAX) };
+                native_render::sky_paint::offer_prepared(origin, &name, read);
+            }
+            Err(why) => logging::warn!(target: "native_objects", "3D sky: no paint for its body, the sky keeps the part: {why}"),
         }
     }
 }
 
+/// Which of a sky part's four texture stages holds its picture, and that
+/// stage's bitmap. `template` is the shader template's tag name, `stages`
+/// each stage's source, `additive` whether a bitmap is one of the engine's
+/// additive stand-ins (`shaders\default_bitmaps\bitmaps\default_additive*`)
+/// that stage 0 and 2's environment term holds when it adds nothing.
+///
+/// `sky_one_alpha_env` (and its `_illum` variant) draws its picture at stage
+/// 3; every other sky template, or a part whose stage 3 is a stand-in, holds
+/// its picture in the first stage with a bitmap that is not a stand-in. The
+/// picture is never the part's base map: a sky shader's base map is not the
+/// map its pass samples (Sanctuary's `ring_afternoon` has a black one, which
+/// drew nothing).
+fn choose_picture(template: &str, stages: [Option<tags_material::TextureSource>; 4], additive: &dyn Fn(TagId) -> bool) -> Option<(usize, TagId)> {
+    let order: [usize; 4] = if template.contains(SKY_TEMPLATE) { [3, 1, 0, 2] } else { [0, 1, 2, 3] };
+    order.into_iter().find_map(|stage| match stages[stage] {
+        Some(tags_material::TextureSource::Bitmap { bitmap, .. }) if !additive(bitmap) => Some((stage, bitmap)),
+        _ => None,
+    })
+}
+
 /// The sky part `shader`'s picture stage bitmap and combiner terms
 /// (`sky_one_alpha_env`: stage 3 the picture, `c1` of stage 0 its tint),
-/// from the sky layer's first pass and implementation. `None` and the
-/// plain look for another template or a material that does not resolve,
-/// each a named gap.
+/// from the sky layer's passes and implementations ([`choose_picture`] reads
+/// each stage). `None` and the plain look for a material that does not
+/// resolve or holds no picture, each a named gap.
 fn picture_stage(opened: &mut Opened, shader: TagId, name: &str) -> (Option<TagId>, native_render::sky_paint::Look) {
     let plain = native_render::sky_paint::Look::default();
     let material = match opened.lib.material(shader, None) {
@@ -148,37 +179,44 @@ fn picture_stage(opened: &mut Opened, shader: TagId, name: &str) -> (Option<TagI
         }
     };
     let template = opened.map.tags().iter().find(|t| t.id == material.template).and_then(|t| t.name.clone()).unwrap_or_default();
-    if !template.ends_with(SKY_TEMPLATE) {
-        logging::warn!(target: "native_objects", "3D sky: {name} is drawn by {template}, not {SKY_TEMPLATE}; its body wears its base map without its other terms");
-        return (None, plain);
-    }
-    let Some(imp) = material
+    let additive = |id: TagId| {
+        opened.map.tags().iter().find(|t| t.id == id).and_then(|t| t.name.as_deref()).is_some_and(|n| n.contains("default_additive") || n.contains("default_bitmaps"))
+    };
+    let implementations = material
         .layers
         .iter()
         .find(|l| l.layer == usize::from(LAYER))
         .or(material.layers.first())
-        .and_then(|l| l.passes.first())
-        .and_then(|p| p.implementations.first())
-    else {
-        return (None, plain);
-    };
-    let source = |stage: usize| imp.textures[stage].map(|t| t.source);
-    let Some(tags_material::TextureSource::Bitmap { bitmap, .. }) = source(3) else {
-        logging::warn!(target: "native_objects", "3D sky: {name}'s picture stage holds no bitmap; its body wears its base map");
-        return (None, plain);
-    };
-    // The environment term adds black where its images are the additive
-    // defaults (`shaders\default_bitmaps\bitmaps\default_additive*`).
-    let additive = |id: TagId| opened.map.tags().iter().find(|t| t.id == id).and_then(|t| t.name.as_deref()).is_some_and(|n| n.contains("default_additive"));
-    for stage in [0, 2] {
-        let quiet = match source(stage) {
-            None | Some(tags_material::TextureSource::Default | tags_material::TextureSource::None) => true,
-            Some(tags_material::TextureSource::Bitmap { bitmap, .. }) => additive(bitmap),
-            Some(_) => false,
-        };
-        if !quiet {
-            logging::warn!(target: "native_objects", "3D sky: {name}'s environment term (stage {stage}) is not the additive default; its body leaves it out");
+        .into_iter()
+        .flat_map(|l| l.passes.iter())
+        .filter_map(|p| p.implementations.first());
+    let mut chosen = None;
+    for imp in implementations {
+        let stages: [Option<tags_material::TextureSource>; 4] = std::array::from_fn(|i| imp.textures[i].map(|t| t.source));
+        if let Some((stage, bitmap)) = choose_picture(&template, stages, &additive) {
+            chosen = Some((imp, stages, stage, bitmap));
+            break;
         }
+    }
+    let Some((imp, stages, stage, bitmap)) = chosen else {
+        logging::warn!(target: "native_objects", "3D sky: {name} ({template}) holds no picture in any stage; its body wears its base map");
+        return (None, plain);
+    };
+    if template.ends_with(SKY_TEMPLATE) {
+        // The environment term adds black where its images are the additive
+        // defaults.
+        for other in [0usize, 2] {
+            let quiet = match stages[other] {
+                None | Some(tags_material::TextureSource::Default | tags_material::TextureSource::None) => true,
+                Some(tags_material::TextureSource::Bitmap { bitmap, .. }) => additive(bitmap) || other == stage,
+                Some(_) => false,
+            };
+            if !quiet {
+                logging::warn!(target: "native_objects", "3D sky: {name}'s environment term (stage {other}) is not the additive default; its body leaves it out");
+            }
+        }
+    } else {
+        logging::warn!(target: "native_objects", "3D sky: {name} is drawn by {template}, not {SKY_TEMPLATE}; its body wears its picture (stage {stage}) without its other terms");
     }
     let mut look = plain;
     if imp.c1_written & 1 != 0
@@ -188,7 +226,7 @@ fn picture_stage(opened: &mut Opened, shader: TagId, name: &str) -> (Option<TagI
         let channel = |shift: u32| ((argb >> shift) & 0xff) as f32 / 255.0;
         look.tint = [channel(16), channel(8), channel(0), channel(24)];
     }
-    logging::info!(target: "native_objects", "3D sky: {name} wears its picture stage's bitmap through tint {:?}", look.tint);
+    logging::info!(target: "native_objects", "3D sky: {name} wears its stage {stage} bitmap through tint {:?}", look.tint);
     (Some(bitmap), look)
 }
 
@@ -265,7 +303,9 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, de
         Some(read) => read?,
         None => load_model(opened, mode).map_err(|e| e.to_string())?,
     };
-    native_render::sky_paint::begin_survey();
+    // This model's parts are its own survey: the other skies of the map keep
+    // theirs, and a reload of this one drops its last.
+    native_render::sky_paint::begin_model(mode.0);
     let mut sections = Vec::new();
     let mut drawn_h3 = HashSet::new();
     for region in &geo.regions {
@@ -288,8 +328,8 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, de
                 names.push((shader.0, name));
             }
         }
-        offer_paints(opened, &geo, loaded);
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
+        offer_paints(opened, &geo, loaded, mode, index, &parts);
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
         if !parts.is_empty() || !h3_parts.is_empty() {
@@ -371,6 +411,9 @@ pub(super) fn mirror(words: &[u32; 48], height: f32, builder: &mut SceneBuilder)
 }
 
 pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: frame_scene::LayerInputs, mirror: Option<&[u32; 48]>, builder: &mut SceneBuilder) {
+    // The camera's sky, whether or not its draws plan: a sky whose load
+    // failed has no parts, so no body of another sky stands over it.
+    native_render::sky_paint::select(mode.0);
     let Some((models, _)) = glue.load(mem) else {
         // The selected sky without its model: the map load has it resident
         // (`render_bridge::map_load`), so after it this stops by name;
@@ -480,6 +523,12 @@ pub(super) fn plan(
     target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
     mut rows: impl FnMut(&Section) -> Result<Vec<frame_scene::Row>, String>,
 ) -> Result<Planned, String> {
+    // This is the sky the camera draws: its parts are the survey and the
+    // replacement set, and a switch to it (a BSP or a cinematic with another
+    // sky, even one with no part to draw) reads the bodies in force again
+    // against them before the set below is taken, so a body whose part this
+    // sky lacks is not drawn and the part it hid is not hidden.
+    native_render::sky_paint::select(mode.0);
     // `0x0004c690` draws a part only when its shader's template has a
     // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
     // none draws nothing there either: the frame keeps its clear behind
@@ -495,8 +544,9 @@ pub(super) fn plan(
     // drawn with their alpha faded by elevation.
     let mut faded = Vec::new();
     // Under the 3D sky the bodies draw in place of the parts they were read
-    // from. A body whose part this sky does not hold is a gap: nothing of
-    // it is left out, so the body stands over whatever this sky paints.
+    // from. The bodies in force are those whose part this sky holds with
+    // paint that read (`sky_bodies::set_bodies`), so every part named here is
+    // replaced and no body stands over a sky that lacks its part.
     let hidden = native_render::sky_bodies::hidden_parts();
     // The sky's own order: each body draws where its part was, so the parts
     // are cut into runs at the hidden body parts ([`split_runs`]).
@@ -874,5 +924,33 @@ mod tests {
         assert_eq!(walked, [4]);
         assert!(!sky_part(&part(4, u16::MAX, 6)), "no material");
         assert!(!sky_part(&part(4, 0, 0)), "no indices");
+    }
+
+    /// A sky part's picture is read from the stage its template draws it
+    /// at, not from the shader's base map (black for Sanctuary's
+    /// `ring_afternoon`, which then drew nothing): stage 3 of
+    /// `sky_one_alpha_env` and its `_illum` variant, and where stage 3 holds
+    /// an additive stand-in or the template is another, the first stage with
+    /// a bitmap that is not a stand-in.
+    #[test]
+    fn a_sky_part_reads_its_picture_from_the_stage_its_template_draws_it_at() {
+        use tags_material::TextureSource as T;
+        let bitmap = |n: u32| Some(T::Bitmap { bitmap: TagId(n), image: 0, lod_offset: 0.0 });
+        // Datum 9 is the engine's additive stand-in; 5 and 7 are pictures.
+        let additive = |id: TagId| id.0 == 9;
+        let env = r"shaders\sky_one_alpha_env";
+        // The common case: environment stages are stand-ins, the picture is stage 3.
+        assert_eq!(choose_picture(env, [bitmap(9), None, bitmap(9), bitmap(7)], &additive), Some((3, TagId(7))));
+        // Both stage 3 and another stage hold pictures: stage 3 is the template's.
+        assert_eq!(choose_picture(env, [bitmap(5), None, None, bitmap(7)], &additive), Some((3, TagId(7))));
+        // `ring_afternoon`'s: stage 3 is a stand-in, the picture sits at stage 1.
+        assert_eq!(choose_picture(r"shaders\sky_one_alpha_env_illum", [bitmap(9), bitmap(5), None, bitmap(9)], &additive), Some((1, TagId(5))));
+        // Another template: the first stage with a picture, in stage order.
+        assert_eq!(choose_picture(r"shaders\sky_two_alpha_clouds", [bitmap(9), bitmap(5), bitmap(7), None], &additive), Some((1, TagId(5))));
+        assert_eq!(choose_picture(r"shaders\sky_two_alpha_clouds", [bitmap(7), bitmap(5), None, None], &additive), Some((0, TagId(7))));
+        // Defaults, engine textures and unset slots are no picture; with none
+        // the part has no picture and wears its base map (a named gap).
+        assert_eq!(choose_picture(env, [Some(T::Default), Some(T::None), Some(T::Engine(3)), Some(T::UnsetSlot(3))], &additive), None);
+        assert_eq!(choose_picture(env, [bitmap(9), None, bitmap(9), bitmap(9)], &additive), None);
     }
 }
