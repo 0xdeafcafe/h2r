@@ -78,6 +78,7 @@ fn fixture_builds_for_every_target() {
         Arch::X86_64,
         Arch::Arm64Tvos,
         Arch::Arm64Ios,
+        Arch::Arm64Android,
         Arch::X86_64Windows,
         Arch::X86_64Linux,
     ];
