@@ -133,8 +133,9 @@ V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inven
 The [campaign character import](import.md#campaign-characters) supplies
 the bodies for **AI Characters → Halo 3**. After extracting Halo 2, run
 `h2 import halo3 disc/halo3.iso --map guardian --force`
-against the same data root as the campaign. Guardian supplies the Elite and
-triggers the import of the other roles from `020_base`.
+against the same data root as the campaign. Guardian supplies the Elite.
+The importer locates the remaining roles by biped path on each run that
+converts levels.
 
 | Role in `halo3.sandbox.yaml` | Halo 3 body | Animation source |
 |---|---|---|

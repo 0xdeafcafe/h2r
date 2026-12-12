@@ -18,7 +18,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::store::Stored;
 use tags::repo::{Body, LooseTag, TagFormat, TagKey, TagRepo, closure};

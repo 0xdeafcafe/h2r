@@ -10,12 +10,18 @@ This page is the hub: the pipeline, the slices and what is left. Each fact has o
 
 ## Campaign characters
 
-Guardian’s import supplies the multiplayer Elite for campaign casts.
-It also reads the `020_base` map once for the campaign units listed in
-`h3_convert::characters::AI_UNITS`. The donor supplies its own bitmaps,
-sounds, material indices and model shaders. The import skips the donor’s
-BSPs and scenario. The crewman's damage record names
-`soft_tough_armor_hum_kevlar`, absent from the donor's material list.
+Guardian supplies the multiplayer Elite. A run converting any level looks
+up the biped paths in `h3_convert::characters::AI_UNITS` across the disc's
+campaign tag indices. A complete source takes priority.
+
+On the retail disc
+one pass through `020_base` supplies all seven roles. Split sources contribute
+only missing roles. Each set supplies its bitmaps, sounds, material indices
+and model shaders. Only explicitly requested levels get a scenario, BSP or
+menu entry.
+
+The crewman's damage record names
+`soft_tough_armor_hum_kevlar`, absent from its source material list.
 `h3_convert::materials::index` uses the Halo 2 human armour entry when
 there is no exact match.
 

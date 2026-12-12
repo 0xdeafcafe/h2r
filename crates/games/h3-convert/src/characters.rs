@@ -477,7 +477,8 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
     Ok((root, how))
 }
 
-/// One campaign donor, independent of the multiplayer map being played.
+/// The retail disc fixture containing all seven campaign roles. Production
+/// imports locate these by biped path in the disc index.
 pub const AI_MAP: &str = "020_base";
 
 /// A campaign biped and the same role's Halo 2 unit template. These

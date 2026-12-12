@@ -879,3 +879,13 @@ fn lightmaps_only_writes_no_store_and_names_a_map_it_cannot_open() {
     assert!(sum.maps.iter().all(|m| m.failed.as_deref().is_some_and(|w| w.contains("no disc"))), "{:?}", sum.maps);
     assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0, "nothing was written");
 }
+
+#[test]
+fn campaign_cast_sources_prefer_complete_coverage_and_resolve_split_roles_once() {
+    let partial = vec![("a", vec![0, 2]), ("b", vec![1, 2]), ("c", vec![1])];
+    assert_eq!(cast_sources(partial.clone()), [("a", vec![0, 2]), ("b", vec![1])]);
+    let mut complete = partial;
+    complete.push(("d", vec![0, 1, 2]));
+    assert_eq!(cast_sources(complete), [("d", vec![0, 1, 2])]);
+    assert!(cast_sources(vec![("empty", vec![])]).is_empty());
+}

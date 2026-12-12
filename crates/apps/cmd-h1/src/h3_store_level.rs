@@ -977,12 +977,13 @@ fn store_materials<R: Read + Seek>(
     Ok(())
 }
 
-/// Import the campaign cast as shared assets. The donor owns every
+/// Import the campaign cast as shared assets. Each source owns every
 /// resource index. Its scenario, structure and map list entry are unused.
 pub(crate) fn ai_characters<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut MapSet<R>,
+    units: &[h3_convert::characters::AiUnit],
     globals: &[String],
     particles: Option<&[h1_objects::particles::ParticleShader]>,
     sounds: &BTreeSet<TagKey>,
@@ -990,11 +991,13 @@ pub(crate) fn ai_characters<R: Read + Seek>(
 ) -> Result<(), String> {
     let mut out = Objects::default();
     let mut variants = BTreeMap::new();
-    for unit in h3_convert::characters::AI_UNITS {
-        character_unit_step(
+    for unit in units {
+        // Each failure is recorded under that role's biped. Continue with
+        // independent roles and their materials even on a partial disc.
+        let _ = character_unit_step(
             store, source, set, globals, &mut out, &mut variants, step,
             unit.role, CharacterUnit::Ai(unit), sounds, particles,
-        )?;
+        );
     }
     step.losses.extend(out.losses);
     store_materials(store, source, set, &out.materials, &mut variants, step)
