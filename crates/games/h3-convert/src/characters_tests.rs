@@ -640,3 +640,38 @@ fn damage_materials_resolve_to_the_globals_elements() {
     assert_eq!(DamageMaterials::of(&info(0, 0), &names, &globals).unwrap(), DamageMaterials::default());
     assert!(DamageMaterials::of(&info(3, 0), &names, &globals).is_err());
 }
+
+/// A player's `hlmt` names Halo 2's own camouflage shader and, with damage
+/// information, its shield and overshield shaders and shield effects; the
+/// Spartan and the Elite each take their own, the Spartan's has no damaged
+/// effect, and any other player takes none.
+#[test]
+fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let mut r = defs::default_record(d);
+    let e = defs::default_record(d.child("new_damage_info").unwrap());
+    r.set("new_damage_info", Val::Block(vec![e])).unwrap();
+    let mut refs = h1_store::Refs::new();
+    let looks = shield_looks(&SPARTAN).expect("the Spartan has looks");
+    assert_eq!(looks, &SPARTAN_LOOKS);
+    apply_shield_looks(&mut r, &mut refs, looks, true).unwrap();
+    let tag = |refs: &mut h1_store::Refs, g: &[u8; 4], p: &str| Val::tag(FourCC(*g), refs.id(&TagKey::new(FourCC(*g), p)));
+    for (path, g, p) in [
+        ("shad_ref_94", b"shad", "objects\\characters\\masterchief\\shaders\\active_camo"),
+        ("new_damage_info[0].overshield_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_overshield"),
+        ("new_damage_info[0].overshield_first_person_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_overshield_fp"),
+        ("new_damage_info[0].shield_damaged_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_plasma_shield"),
+        ("new_damage_info[0].shield_recharging_effect", b"effe", "effects\\objects\\characters\\masterchief\\shield_recharge"),
+    ] {
+        let want = tag(&mut refs, g, p);
+        assert_eq!(r.at(path), Some(&want), "{path}");
+    }
+    // The Spartan's own template names no damaged effect; the Elite's does.
+    assert!(SPARTAN_LOOKS.damaged_effect.is_none() && ELITE_LOOKS.damaged_effect.is_some());
+    assert_eq!(shield_looks(&ELITE), Some(&ELITE_LOOKS));
+    // Without damage information only the camouflage shader is written.
+    let mut bare = defs::default_record(d);
+    apply_shield_looks(&mut bare, &mut refs, &ELITE_LOOKS, false).unwrap();
+    let want = tag(&mut refs, b"shad", "objects\\characters\\elite\\shaders\\active_camo");
+    assert_eq!(bare.at("shad_ref_94"), Some(&want));
+}

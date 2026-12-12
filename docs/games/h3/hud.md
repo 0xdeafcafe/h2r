@@ -186,7 +186,8 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Weapon panel: icon, ammo meter (ticks), reserve count, divider; stowed weapon's icon; crosshair | planned |
 | Halo 3's colours of static sprites and crosshairs | planned: baked at rest ([Colours](#colours)) |
 | Halo 3's colours of meters and texts | not planned: Halo 2's meter and text shaders colour from their constants |
-| Animations (`chad`: dimming, flashes, ping), warning flashes, overshield layers | not planned: Halo 2's widgets have no animation tags |
+| Animations (`chad`: dimming, flashes, ping), warning flashes | not planned: Halo 2's widgets have no animation tags |
+| Overshield layers (`shield_meter` and `meter_sup2..4`, gated by `unit_misc_state.overshield_2..4`) | not drawn, named: Halo 2's HUD has no overshield state word; its one shield meter takes the shield on input 16 (past 1 while an over shield stands, the retail sheet's overshield state in `hud-kit`) and shows on word A `0x1000` at every level, so a stacked layer has no widget of its own (`hud::OVERSHIELD_REASON`). Not yet seen in a game: a retail overshield HUD capture would settle whether a state bit exists |
 | Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
 | Zoom-level widgets (scopes, binoculars), `extend_border` | not planned |
 | Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard ([The scoreboard](#the-scoreboard)) |
