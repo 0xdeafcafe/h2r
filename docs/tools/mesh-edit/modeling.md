@@ -1131,12 +1131,14 @@ command the session's writes go to the save
 grown section, a `RawAppend` (the new block, and the block info word that
 takes its raw pointer), which the save inserts with
 `MapEditor::append_raw`, and each level collision edit's patches and
-grown blocks (`LevelEdit::writes`). The collision boxes are not on the
-map's undo: clearing is their undo. With **Allow unverified geometry writes** off, or
+grown blocks (`LevelEdit::writes`).
+
+Use Clear to remove collision boxes. With **Allow unverified geometry writes** off, or
 an edit the format cannot hold (a bucket-lit structure section or a sky
 model's strips grown, a part or material the section does not have, a map
 whose metadata does not end the file), the save is refused with the reason
 (`geometry.check`'s `save_refusal`) and writes nothing.
+
 `geometry_edit::RawAppend` keeps a grown section's bytes, alignment,
 pointer word and dependent writes together, and `Patches::raw` the
 changed spans of an in-place edit, so the live path sends the same bytes

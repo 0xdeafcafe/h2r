@@ -1010,7 +1010,9 @@ has a fall and a squad pod is free, and places it on foot otherwise, so a wave
 never waits. The host (`SquadPods`, stepped by every role that applies
 entries) flies the first free `ff_pod_NN` down the zone's fall in
 `pods::FALL_TICKS`; when the fall is over the host logs a `PlaceSquad` for the
-squad, so a film replays the same arrival at the same tick. The pod is a
+squad, so a film replays the same arrival at the same tick.
+
+The pod is a
 wreck for `pods::WRECK_TICKS` after the squad is placed, then parks. An
 erased squad's pod parks the same way. Fallbacks count as `no_fall` and
 `no_free_pod`.

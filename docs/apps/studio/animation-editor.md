@@ -62,11 +62,15 @@ same `status`.
 
 `skeleton_rows` (`app/anim/rig.rs`) orders the nodes depth first,
 children in index order. A node whose parent link is out of range is a
-root; nodes on a parent cycle follow as roots. The search matches every
+root. Nodes on a parent cycle follow as roots.
+
+The search matches every
 word in the name (any case) or `#index`; **Keyed** and **Moving** keep
 nodes with a key, or with a channel of two keys or more. A match lists
 its ancestors dimmed, and a search ignores folding so a match always
-shows. Each row counts its keys (`R2 T1`). The timeline draws the same
+shows.
+
+Each row counts its keys (`R2 T1`). The timeline draws the same
 rows, so a search narrows the timeline too. Picking a node in the
 viewport unfolds its ancestors and scrolls its row into view.
 
@@ -107,7 +111,9 @@ While the window has focus and no field is being typed in:
 **Run checks** runs `anim.check` on the document: per node codec
 quantisation, the loop seam (first against last frame) and named feet
 under the ground. Errors under 0.1° and 0.001 do not list. The seam is a
-warning while Loop is on and a note otherwise. Each row selects its node
+warning while Loop is on and a note otherwise.
+
+Each row selects its node
 (and scrubs to the foot's frame). A result is marked stale once the keys
 change.
 

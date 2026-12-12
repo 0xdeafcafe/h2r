@@ -409,12 +409,16 @@ sets any value the field's width holds.
 A switches row shows `1 of 2 on:
 Loud` and opens to the named bits as checkboxes in two columns, then the
 rest folded as **Unnamed bits**, each `Bit N` (shown directly when no
-bit is named). A tag reference or datum shows the tag's last path
-segment and kind (such as `blaster · Model`). Hovering it shows the
-[tag hover card](frame.md#tag-hover-card) with the whole path, the kinds the
-field takes and why it cannot be changed. Click the value to choose a tag. **Open** and **Clear** follow
-the value and wrap together in a narrow pane. **More** holds **Import...** in
-the Tags tool. See `fields/reference.rs`.
+bit is named).
+
+A tag reference or datum shows its full group and path. When space is
+tight, the button shows a short name and kind, with the full path wrapped
+below. Right-click that line to copy it. The [tag hover card](frame.md#tag-hover-card)
+shows the kinds the field takes and why it cannot be changed.
+
+Click the value to choose a tag. **Open** and **Clear** wrap together
+in a narrow pane. **More** holds **Import...** in the Tags tool.
+See `fields/reference.rs`.
 
 | Button | What it does | Off when |
 |---|---|---|

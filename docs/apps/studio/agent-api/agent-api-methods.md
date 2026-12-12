@@ -270,7 +270,9 @@ Notes on some:
 
   An offset path in `tag.set` addresses the typed field that starts
   there. Its row gives the width accepted for an integer or enum value.
-  A block's value is its element count. Scalar values follow
+  A block's value is its element count.
+
+  Scalar values follow
   `tag.read`. The rows use the open or browsed tag document and include
   its pending edits (`api/tag_fields.rs`).
 - **Shaders.** `shader.read {tag, time?}` reads a `shad` as the Shader tab shows
