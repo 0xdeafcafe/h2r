@@ -42,6 +42,7 @@ workspace_library(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -63,6 +64,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -92,6 +94,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -122,6 +125,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -152,6 +156,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -182,6 +187,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -212,6 +218,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -242,6 +249,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -272,6 +280,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -302,6 +311,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -332,6 +342,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -362,6 +373,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -392,6 +404,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -422,6 +435,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -452,6 +466,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -482,6 +497,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -512,6 +528,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -542,6 +559,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
@@ -572,6 +590,7 @@ workspace_test(
     deps = [
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",

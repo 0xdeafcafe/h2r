@@ -6,6 +6,7 @@
 //! | [`seam`] | the `MovementStep` this crate gives `sim-objects`, and the `H1` store it registers |
 //! | [`reconcile`] | the hand-off between the Halo 1 pose and the host's rigid body |
 //! | [`gravity`] | Halo 1's gravity for the objects Halo 2's update moves, on `sim-objects`' gravity seam |
+//! | [`contact_filter`] | Halo 1 vehicles against the structure: the Havok contacts the step owns, rejected on `sim-havok`'s contact filter seam |
 //! | [`functions`] | Halo 1's object functions the converter carries, evaluated with Halo 1's formulas through `sim-objects`' native function seam |
 //! | [`floats`] | the water values of a Halo 1 `phys`, for the engine's buoyancy step on a level's waves |
 //! | [`lookup`] | the `h1mv` lookup a definition's mark leads to |
@@ -27,6 +28,7 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod biped;
+pub mod contact_filter;
 pub mod features;
 pub mod floats;
 pub mod functions;
@@ -49,12 +51,14 @@ mod tests;
 
 /// Registers Halo 1's movement step, its `H1` store and its grenade release
 /// ([`seam::register`]), its object functions ([`functions::register`]) and
-/// its gravity ([`gravity::register`]) in the process's registries: the
+/// its gravity ([`gravity::register`]) and its vehicles' contact filter
+/// ([`contact_filter::register`]) in the process's registries: the
 /// composition root, once at startup.
 pub fn register() {
     seam::register();
     functions::register();
     gravity::register();
+    contact_filter::register();
 }
 
 pub use store::H1Store;

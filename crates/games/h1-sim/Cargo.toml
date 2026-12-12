@@ -17,6 +17,8 @@ sim-objects.workspace = true
 sim-collision.workspace = true
 # The x87 model for `fsin` and `fcos` (`0x81070`, src/physics/integrate.rs).
 sim-core.workspace = true
+# The contact filter seam this crate implements (`halo::contact_filter`).
+sim-havok.workspace = true
 sim-tags.workspace = true
 sim-world.workspace = true
 
