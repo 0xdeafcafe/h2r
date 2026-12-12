@@ -13,7 +13,9 @@ as one group. Leave the generated reference available in a separate build.
 Source at `a23668fb24`, arm64 macOS. The graph uses the owner's Halo 2
 Xbox image and the available 2026-12-09 release CLI (SHA-256
 `20409fa907d0872b5fb1c6baba3096f791ec2e46af30caa2b4d52a1b9422d2d2`).
-Its registration snapshot predates this checkout. For example, its graph
+Its registration snapshot predates this checkout.
+
+For example, its graph
 labels the two unit children below as dropped, yet the source explicitly
 keeps them for hooks. Use the graph to find candidates. Rebuild the CLI
 from the revision under test before deciding what actually drops.
@@ -21,7 +23,8 @@ from the revision under test before deciding what actually drops.
 The graph has 18,647 functions. Of these, 1,106 are marked Rust, 2,377
 dropped and 15,164 lifted. The query below finds 109 lifted entries
 with implementation hooks. Cross-checking three tables in source leaves
-19 entries with explicit empty site slices. These are candidates only.
+19 entries with explicit empty site slices.
+These are candidates only.
 The byte counts measure original function spans. Generated object size,
 reachable descendants and performance require a separate measurement.
 
@@ -39,9 +42,57 @@ Compare it with `sim_objects/native_walk.rs::REPLACES_GUEST` and
 `crates/engine/sim-bridge/src/sim_objects.rs::CONTINUED_BODIES`.
 The other tables are `sim_seats/mod.rs::SEATS` and
 `native_cache_flush.rs::BODIES` in the engine crate. An empty slice
-alone cannot prove replacement. A caller can reach a different entry
+alone cannot prove replacement.
+
+A caller can reach a different entry
 inside the body, a hook may require a generated original, or an executor
 can select a different dispatch table.
+
+## Small ports beyond the installed hooks
+
+These entries still have lifted callers. Counts below are distinct direct
+callers including tails, with the lifted subset in parentheses. They measure
+static reach, not runtime frequency.
+
+Check the body as well as the graph.
+For example, the graph omits the self-call inside the text lookup.
+
+| First adapters | Bytes | Callers | Rust owner and proof to add |
+|---|---:|---:|---|
+| `PLAYER_OUT_OF_LIVES` | 65 | 7 (5) | Use `sim_seats::respawn::out_of_lives`. Cover unlimited lives, a held unit and the last life. |
+| `GAME_ENGINE_AUTHORITATIVE` | 61 | 7 (3) | Use `respawn::user_ready`. Cover no mapped user, client and host. Preserve the rules gate in `game-rules/src/rules/guest.rs`. |
+| Participation at `0x158a50` | 83 | 3 (2) | Name the point in `guest-layout` and use `respawn::takes_part` with the preceding lives check. Vary the incoming low byte of EBX beyond the fixture's zero. |
+| Replication queue at `0xb58c0` | 83 | 78 (62) | One shared adapter for `respawn::entity_queue` covers calls from many subsystems. Compare the queued word on a host, including previously set bits, and no writes for other states and unreplicated rows. |
+| `PLAYER_ENTITY_DIRTY` | 48 | 4 (3) | Follow the queue with `respawn::entity_mark`. Test the missing user and missing entity exits. On the tail path check the overwritten first stack argument as well as the queue write and stack cleanup. |
+
+The first three are read-only and total 209 bytes. Bind their register-aware
+helpers through `sim-bridge`. Keep the simpler boolean readers in
+`game_shared::players` for native callers. The last two also need write-back.
+
+Exercise all five in `crates/engine/engine/tests/sim_seats_differential.rs`
+with `respawn_ready_and_its_callees_match_lifted`. Confirm the image loaded
+because the fixture can return early.
+
+Compare the new adapters themselves,
+including EAX, ECX, EDX, flags used after return, memory and return stack.
+Keep the parent respawn gate's event continuation intact.
+
+| New entry implementation | Bytes | Callers | Smallest useful check |
+|---|---:|---:|---|
+| `LOBBY_ALL_READY` | 51 | 27 (27) | The predicate checks party leadership. Use `live/bots/src/lobby/tests.rs` and the call in `game-core/src/coop_live.rs`. Cover offline, states 2, 3, 8 and 9, and matching and different peers. |
+| `GAME_EVENT_NEW` | 35 | 4 (3) | Compare the entire 34-byte initialized event, its sentinel fields and untouched guards. The rules test in `runtime/tests/script_index.rs` checks a call transcript only. |
+| `QUICKMATCH_HOPPER` | 30 | 1 (1) | Cover no selection and a remembered selection. Keep the `clankermatch.rs` after-hook that filters it and check `lobby_tabs/switch/tests.rs`. |
+
+Two larger opportunities need narrower boundaries first.
+
+- `SCREEN_REQUEST` (83 callers, all lifted) has a specialized Rust builder
+  in `ui_kit/dialog_tag.rs`. Its defaults cover only one case. Check the
+  incoming AX, the non-null EDX copy direction, untouched fields, stack
+  cleanup and the campaign picker before-hook before sharing a builder.
+- `ITEM_TEXT` (119 callers, 118 lifted) can share a direct-child reader
+  for calls with a zero third argument in `list_class.rs`, `tweakers.rs`
+  and `game_setup_help.rs`. Test signed indices, multiple matches and a miss.
+  Keep recursive lookup reachable until nested child order is covered.
 
 ## Larger cuts and blockers
 
@@ -69,7 +120,19 @@ SELECT o.source, o.point, printf('%08x', f.addr), f.bytes
 FROM owners AS o JOIN functions AS f USING (addr)
 WHERE o.kind = 'implement' AND o.side = 'hook' AND f.side = 'lifted'
 ORDER BY o.source, f.bytes DESC;
+
+SELECT printf('%08x', f.addr), f.name, f.bytes, count(DISTINCT c.caller),
+       count(DISTINCT CASE WHEN t.side = 'lifted' THEN c.caller END)
+FROM functions AS f JOIN calls AS c ON c.callee = f.addr
+JOIN functions AS t ON t.addr = c.caller
+WHERE c.kind IN ('call', 'tail') AND c.caller <> f.addr
+  AND f.addr IN (0x15db30, 0x15b2f0, 0x158a50, 0xb58c0, 0xa7840,
+                 0x592f0, 0x19ebb0, 0x1902de, 0x149f49, 0x22edb8)
+GROUP BY f.addr;
 ```
+
+Inspect each span with `h2 disasm disc/default.xbe 0x15db30 45`, substituting
+the address and limiting the review to the recorded function size.
 
 1. Check the selected point in the three source tables and inspect all
    hooks, indirect references, guest call declarations and return sites.
