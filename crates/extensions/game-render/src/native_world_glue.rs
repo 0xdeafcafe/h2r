@@ -1950,6 +1950,7 @@ fn load_ready(
         .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
         .map(|t| (t.owner, t.part))
         .collect();
+    let mut published: Option<native_render::cluster_light::SharedClusters> = None;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2075,11 +2076,11 @@ fn load_ready(
             bsp_tag,
             lightmap: bsps.get(index).and_then(|b| b.1),
             index,
-            halo3: h3_bundles.is_some(),
+            halo3: h3_bundle.is_some() || h3_ours.is_some(),
             bundle_k: bundle.as_ref().and_then(|b| b.manifest.suns.first()).map(|s| s.colour),
             sky_sun: light.sky_sun,
         });
-        let published = match clusters {
+        published = match clusters {
             Ok((source, shared)) => {
                 logging::debug!(target: "native_world", "{} BSP {}: Dynamic's cluster constants built by the {source} source", key.map, key.index);
                 Some(shared)
