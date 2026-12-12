@@ -102,6 +102,9 @@ pub struct Pick {
     pub blocked: Vec<bool>,
     /// What the picker opened over, for the preview.
     pub opener: Opener,
+    /// A picker launched by a dialog must not evict that dialog from
+    /// its channel. Use the top window until the selection is settled.
+    pub over_dialog: bool,
     /// Stores value `i`; what to log.
     pub set: Arc<dyn Fn(usize) -> String + Send + Sync>,
     /// Run once a value is set and the picker has closed, with the guest
@@ -138,6 +141,7 @@ impl Pick {
             details: Vec::new(),
             blocked: Vec::new(),
             opener: Opener::MAIN_MENU,
+            over_dialog: false,
             set,
             after: None,
         }

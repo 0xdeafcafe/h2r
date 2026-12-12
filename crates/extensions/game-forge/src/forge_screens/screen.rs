@@ -328,9 +328,10 @@ impl ForgeScreen {
             }
             format!("forge: {c:?}")
         });
-        let pick = Pick::new(&p.title, p.values.clone(), p.current, &p.description, set)
+        let mut pick = Pick::new(&p.title, p.values.clone(), p.current, &p.description, set)
             .details(p.details.clone())
-            .over(OPENER);
+            .over(Opener { name: self.kind.screen(), ..OPENER });
+        pick.over_dialog = matches!(self.kind.look(), Look::Picker | Look::Question);
         picker::offer_list(pick).map_or_else(
             || Chosen::Stepped(format!("{label}: nothing to pick from")),
             Chosen::Open,
@@ -401,6 +402,12 @@ impl ForgeScreen {
         .on_free(freed)
         .action_buttons(&[])
         .footer(footer);
+        let c = if matches!(self.kind.look(), Look::List | Look::Floating) {
+            let me = Arc::clone(self);
+            c.buttons(Arc::new(move |kind, button| me.list_button(kind, button)))
+        } else {
+            c
+        };
         match self.kind.look() {
             Look::Picker => c
                 .dialog(DialogBase::Large)
@@ -414,21 +421,7 @@ impl ForgeScreen {
                     texts: vec![body_block()],
                 }),
             Look::List if self.kind == Kind::Coordinates => c.lines().sideways(),
-            Look::List if self.kind == Kind::Menu => {
-                let me = Arc::clone(self);
-                c.lines()
-                    .panel(super::menu::panel())
-                    .buttons(Arc::new(move |kind, button| {
-                        match super::menu::turn_of(kind, button) {
-                            Some(right) => {
-                                let tab = me.turn_tab(right);
-                                eprintln!("{}: {}", me.kind.screen(), tab.label());
-                                Button::Handled
-                            }
-                            None => Button::Pass,
-                        }
-                    }))
-            }
+            Look::List if self.kind == Kind::Menu => c.lines().panel(super::menu::panel()),
             Look::List => c.lines(),
             // No frame art and the rows at the menu's point; the point of
             // each opening is written as it opens (`object_menu::place`).
@@ -436,6 +429,21 @@ impl ForgeScreen {
                 .lines()
                 .layout(super::object_menu::layout(crate::ui_kit::floating::MAX_ACTIONS)),
         }
+    }
+
+    /// Root pages have no earlier screen for the retail Back handler
+    /// to pop to. Close the actual page on the next UI update.
+    pub(super) fn list_button(&self, kind: u32, button: u32) -> Button {
+        use crate::ui_kit::input::{BACK_BUTTON, B_BUTTON};
+        if kind == crate::list_class::BUTTON_EVENT && matches!(button, B_BUTTON | BACK_BUTTON) {
+            self.close_with_dialog();
+            return Button::Handled;
+        }
+        if self.kind == Kind::Menu && let Some(right) = super::menu::turn_of(kind, button) {
+            self.turn_tab(right);
+            return Button::Handled;
+        }
+        Button::Pass
     }
 }
 

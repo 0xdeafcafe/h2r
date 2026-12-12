@@ -574,16 +574,7 @@ fn step(m: &dyn GuestMemory) -> Option<Step> {
     // variants after its dialog chose a Load or a Delete, whose question
     // needs no screen of ours up; a Waves page when the part it shows is
     // gone (`waves::refresh`).
-    for kind in [
-        Kind::Objects,
-        Kind::Menu,
-        Kind::Variants,
-        Kind::Round,
-        Kind::Wave,
-        Kind::Squads,
-        Kind::Squad,
-    ] {
-        let beneath = screen(kind);
+    for beneath in &hub().screens {
         if beneath.take_close_after_pick()
             && let Some(s) = beneath.screen()
         {

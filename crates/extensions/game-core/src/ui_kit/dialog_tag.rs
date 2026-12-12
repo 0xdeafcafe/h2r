@@ -737,7 +737,14 @@ pub async fn open_over(cx: &Cx, d: &Registered, mask: u32) -> Result<(), EntryEr
 /// failure.
 pub async fn open_over_screen(cx: &Cx, d: &Registered, mask: u32) -> Result<u32, EntryError> {
     let at = d.page + REQUEST_AT;
-    cx.write(|m| m.write(at, &request(DIALOG_WINDOW, mask as u16, d.loader)))?;
+    let window = if d.name == super::picker::GAME_NAME
+        && super::picker::inspect(|p| p.over_dialog) == Some(true)
+    {
+        TOP_WINDOW
+    } else {
+        DIALOG_WINDOW
+    };
+    cx.write(|m| m.write(at, &request(window, mask as u16, d.loader)))?;
     Ok(cx.call(GuestCall::new(d.loader).args([at])).await?.eax)
 }
 

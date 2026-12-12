@@ -342,7 +342,18 @@ struct Live {
 impl Live {
     fn tick(&mut self) {
         let p = lock(&PUBLISHED).clone().unwrap_or_default();
-        let (values, notice) = frame(&p, &mut self.teaching, &mut self.sent, &buttons());
+        let (mut values, notice) = frame(&p, &mut self.teaching, &mut self.sent, &buttons());
+        // The live strip owns these. Keep the kit's notices, counters
+        // for rebuilds and enemies, and world marks without a second HUD
+        // or a training box over the picking ray.
+        if p.view.monitor {
+            for id in [
+                kit::TOOL, kit::PROMPT, kit::TEACH, kit::BUDGET_PILL,
+                kit::BUDGET_END, kit::BUDGET_COUNT, kit::BUDGET_METER,
+            ] {
+                values.set(id, hud_kit_core::model::Value::hidden());
+            }
+        }
         // A monitor has no shield, weapon or grenades: the retail widgets
         // are off while it is up, the motion tracker kept.
         self.handle.retail(USER, !p.view.monitor);

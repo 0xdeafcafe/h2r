@@ -68,7 +68,7 @@ fn choices(p: &picker::Pick, focus: Option<usize>) -> Panel {
 
 pub(super) fn focused(m: &dyn GuestMemory) -> Option<Panel> {
     let h = hub();
-    if h.typing.load(Ordering::SeqCst) || !h.screens.iter().any(|s| s.is_up()) {
+    if h.typing.load(Ordering::SeqCst) {
         return None;
     }
     let ch = crate::ui_watch::controller_channel(&ReadGm(m), 0)?;
@@ -77,7 +77,7 @@ pub(super) fn focused(m: &dyn GuestMemory) -> Option<Panel> {
         lifecycle::focused_row_handle(m, ch, screen.checked_add(guest_layout::view::ui::LIST)?)
             .map(|row| usize::from(row as u16));
     let mut panel = if picker::screen() == Some(screen) {
-        picker::inspect(|p| choices(p, focus))?
+        picker::inspect(|p| Kind::of_screen(p.opener.name).map(|_| choices(p, focus)))??
     } else {
         h.screens
             .iter()

@@ -16,7 +16,9 @@ the target, usage, grid, angle, axes and the current actions. Gold on
 the left marks unsaved work. The strip hides when a screen takes input.
 
 `forge_glue` also registers the HUD kit named `forge` and publishes
-its values when the tool's state changes.
+its values when the tool's state changes. The tool strip covers actions,
+the current tool and the budget. The live feed hides their matching
+kit widgets and the training box to keep the picking ray clear.
 
 In play, the native HUD walks the current
 biped's definition. While flying, `native_hud_glue` selects the parked
@@ -26,13 +28,7 @@ monitor widgets within that definition.
 
 | Element | Kind | Place | Shows |
 |---|---|---|---|
-| `forge.prompt` | Prompt | the prompt line | the one action A does: "Press (A) to pick up Beacon", "Press (A) to place Beacon", "Press (X) for the object menu"; while manipulating, the value that is changing ("Heading 45") |
 | `forge.notice` | Message | the notification list | a refusal ("The object budget is full."), Saved, Loaded, a setting changed by a button ("Fine movement on"); it fades as a pickup line does |
-| `forge.teach` | Training | the training box | the first time a state is reached: hold Y to delete, hold RT to turn, Start for the menu |
-| `forge.budget.pill`, `forge.budget.pill.end` | Icon, `Art::GrenadePill` | the grenade row's first place | always |
-| `forge.budget.count` | Text, `Font::Lcd`, longest "9999" | on the pill | objects left to place |
-| `forge.budget.meter` | Meter, `Art::StripMeter` | under the pill (`rects::below`) | used over limit; `Flash(Pulse::TimeWarning)` from 90% |
-| `forge.tool` | Text, `Font::Hud`, longest "VOLUMES" | top right, where a weapon's name line sits | the tool; capitals |
 | `forge.rebuild.pill`, `.pill.end`, `.count` | Icon and LCD Text | the grenade row's second place | pending Rebuild edits; hidden at 0 |
 | `forge.enemies.pill`, `.pill.end`, `.count` | Icon and LCD Text | the grenade row's third place (`views::forge::ENEMIES_STEP`, 60) | enemies left while a wave test runs; hidden otherwise |
 | `forge.nav.target` | Navpoint | over the held, aimed or placed thing; in the Links tool, over the aimed end | while there is one; the number is the distance in metres |
@@ -57,10 +53,7 @@ monitor widgets within that definition.
   turned with RT. The feed publishes the values when they change and
   sends the session's notice once, as a notification: a sentence the
   list cannot keep whole sends its first sentence, and one with no short
-  first sentence none (`forge_hud::notice_line`). A hint is shown the
-  first time its state is reached, for seven seconds, and not again
-  (`forge_hud::Teaching`); the Links tool has none. The prompt names a
-  name over 24 characters by its verb alone.
+  first sentence none (`forge_hud::notice_line`).
 - The agent API's `forge.status` carries the same values; `hud.kit`
   reports what the gate drew.
 
@@ -76,6 +69,12 @@ each UI update. `forge_view` passes the visible rows to the native
 renderer. Only a Forge list or its picker replaces the menu drawing
 and blur. The keyboard and the game's own pause menu draw normally.
 Studio's screen preview shows the underlying list and its content.
+
+A picker above a Forge dialog takes the top window. The dialog keeps
+its cursor on the original row. The picker records which Forge screen
+opened it, so a regular pause-menu picker keeps its own layout.
+B and Back close a root list through `dialog_tag::close` at the next UI
+update, including a list with no earlier screen on its stack.
 
 Each list uses a retail screen tag
 (`forge_screens::sheet::Look`): the large dialog, `error_dialog_large`

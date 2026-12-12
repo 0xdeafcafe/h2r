@@ -93,6 +93,11 @@ pub fn try_place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) -> b
         crate::gap::once(format_args!("{what}: no overlay host"));
         return false;
     };
+    // The dialog's full-canvas tint is an independent rectangle, outside
+    // the menu list. Do not let it darken a replacement panel's world.
+    if host.replaces_menu() {
+        return true;
+    }
     if !host.ui_pass(mem, &part) {
         crate::gap::once(format_args!("{what}: the graph did not take the overlay stage"));
         return false;

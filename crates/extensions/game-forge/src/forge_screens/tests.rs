@@ -409,6 +409,8 @@ fn a_picker_opens_with_its_pick_in_a_game() {
         "in a game the picker is the large dialog's"
     );
     let pick = picker::current().expect("the group's pick");
+    assert!(pick.over_dialog);
+    assert_eq!(Kind::of_screen(pick.opener.name), Some(Kind::Objects));
     assert_eq!(pick.title, "SCENERY");
     assert_eq!(pick.values[pick.current], "Marker");
     assert_eq!(pick.line(0), "Scenery. 2 placed, 12 more fit.");
@@ -416,6 +418,20 @@ fn a_picker_opens_with_its_pick_in_a_game() {
     (pick.set)(pick.current);
     assert_eq!(s.take_choices(), [Choice::Select(4)]);
     assert!(s.take_close_after_pick(), "the object menu closes too");
+}
+
+#[test]
+fn back_closes_root_lists_without_running_their_focused_action() {
+    use crate::list_class::{Button, BUTTON_EVENT};
+    use crate::ui_kit::input::{BACK_BUTTON, B_BUTTON};
+    for kind in [Kind::Menu, Kind::Properties, Kind::Coordinates, Kind::ObjectActions] {
+        let page = ForgeScreen::new(kind);
+        for button in [B_BUTTON, BACK_BUTTON] {
+            assert!(matches!(page.list_button(BUTTON_EVENT, button), Button::Handled));
+            assert!(page.take_close_after_pick());
+            assert!(page.take_choices().is_empty());
+        }
+    }
 }
 
 #[test]
