@@ -248,6 +248,8 @@ pub enum Action {
     Accept,
     /// Toggle selection of an aimed, ungrouped thing with empty hands.
     Select,
+    /// Copy the held or aimed thing and carry the copy.
+    Duplicate,
     Back,
     Delete,
     Palette,
@@ -278,6 +280,7 @@ impl Action {
             "toggle" => Self::Toggle,
             "accept" => Self::Accept,
             "select" => Self::Select,
+            "duplicate" => Self::Duplicate,
             "back" => Self::Back,
             "delete" => Self::Delete,
             "palette" => Self::Palette,
@@ -304,6 +307,10 @@ impl Action {
 pub struct Input {
     pub action: Option<Action>,
     pub movement: [f32; 3],
+    /// Boost flight after normalizing the movement axes.
+    pub thrust: bool,
+    /// Carry distance delta in world units, independent of tick duration.
+    pub push: f32,
     /// Angular deltas for this tick in radians, in the director's coordinate system.
     pub look: [f32; 2],
     pub roll: f32,
@@ -311,6 +318,15 @@ pub struct Input {
     pub seconds: f32,
     pub dialog: bool,
     pub click: Option<usize>,
+}
+
+impl Input {
+    /// Apply the boost to distance, after the camera limits diagonal speed.
+    /// Rotation, resizing and push/pull still use unscaled elapsed time.
+    pub fn fly(self, camera: &mut Camera, movement: [f32; 3]) {
+        let seconds = self.seconds.clamp(0., 0.1);
+        camera.fly(movement, self.look, if self.thrust { seconds * 3. } else { seconds });
+    }
 }
 
 /// What a tool's input asks of the session or the screens. `Move` and
@@ -865,6 +881,22 @@ impl Tool {
         }
     }
 
+    /// The Properties row and the direct shortcut both preserve the source's
+    /// orientation and place its copy at the distance it will be carried.
+    pub fn duplicate(&self, session: &Session, id: Endpoint) -> Result<Command, String> {
+        let eye = self.camera.ok_or("The monitor has no view.")?;
+        let thing = session.thing(id).ok_or("That object is gone.")?;
+        let rotation = self.ghost
+            .filter(|_| self.held_thing == Some(id))
+            .unwrap_or(thing.frame)
+            .rotation;
+        let frame = Frame {
+            position: eye.point(self.thing_extent(session, &thing).hold()),
+            rotation,
+        };
+        Ok(Command::Duplicate { id, frame })
+    }
+
     /// Carry `id` from `frame`: the state a pickup sets, so Duplicate's
     /// copy is held at once where the add put it. `object` is the added
     /// object's id, none for a thing of the map's own.
@@ -1041,14 +1073,14 @@ impl Tool {
             let turning = previewing && input.rotating;
             // Manipulating: the left stick's forward axis pushes the object
             // away and pulls it in.
-            let mut push = 0.;
+            let mut push = input.push;
             if turning {
                 self.rotation[0] += input.look[0];
                 self.rotation[1] += input.look[1];
                 self.rotation[2] += input.roll;
-                push = input.movement[1] * PUSH_RATE * input.seconds.clamp(0., 0.1);
+                push += input.movement[1] * PUSH_RATE * input.seconds.clamp(0., 0.1);
             } else {
-                camera.fly(input.movement, input.look, input.seconds.clamp(0., 0.1));
+                input.fly(camera, input.movement);
             }
             let surface = surface(*camera).filter(|d| d.is_finite() && *d >= 0.);
             let max_distance = surface.unwrap_or(MAX_HOLD).min(MAX_HOLD);
@@ -1121,6 +1153,12 @@ impl Tool {
             Some(A::Overlays) => Some(C::Overlays),
             Some(A::Undo) => Some(C::Undo),
             Some(A::Redo) => Some(C::Redo),
+            // A placement has no own id yet. Its preview must never
+            // delete an unrelated thing under the reticle.
+            Some(A::Delete) if self.placing.is_some() || self.placing_piece.is_some() => {
+                self.cancel();
+                None
+            }
             Some(A::Delete) => {
                 let (target, object) = if self.held_thing.is_some() {
                     (self.held_thing, self.held)
@@ -1131,6 +1169,12 @@ impl Tool {
                     Some(id) => C::Delete { id },
                     None => C::Remove { id },
                 })
+            }
+            Some(A::Duplicate) if self.placing.is_none() && self.placing_piece.is_none() => {
+                self.held_thing
+                    .or(self.aimed_thing)
+                    .map(|id| self.duplicate(session, id))
+                    .transpose()?
             }
             Some(A::Select) if !previewing => {
                 if let Some((thing, _)) = &hit
@@ -1185,7 +1229,7 @@ impl Tool {
             return Ok(None);
         };
         if let Some(camera) = &mut self.camera {
-            camera.fly([input.movement[0], 0., input.movement[2]], input.look, seconds);
+            input.fly(camera, [input.movement[0], 0., input.movement[2]]);
             // The face stays while the stick leans, though it moves.
             if draft.stick == 0 {
                 draft.face =
@@ -1238,7 +1282,7 @@ impl Tool {
         use Action as A;
         use Command as C;
         if let Some(camera) = &mut self.camera {
-            camera.fly(input.movement, input.look, input.seconds.clamp(0., 0.1));
+            input.fly(camera, input.movement);
         }
         match input.action {
             Some(A::Accept) => Some(C::GenerateNav),
@@ -1263,7 +1307,7 @@ impl Tool {
         use Action as A;
         use Command as C;
         if let Some(camera) = &mut self.camera {
-            camera.fly(input.movement, input.look, input.seconds.clamp(0., 0.1));
+            input.fly(camera, input.movement);
             let forward = camera.forward();
             let camera = *camera;
             let teleporters = session.teleporters();

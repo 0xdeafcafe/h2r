@@ -1600,8 +1600,8 @@ fn reset_orientation_and_duplicate_on_the_properties_page() {
     e.choose(7, Choice::Duplicate(added)).unwrap();
     let (ticket, call) = calls::lock(&e.calls).drain().pop().unwrap();
     let copy = Frame {
-        position: [3., 0., 0.],
-        rotation: [0.; 3],
+        position: [2.5, 0., 0.],
+        rotation: upright.rotation,
     };
     assert!(
         matches!(&call, calls::Call::Forge { steps, .. } if *steps == [

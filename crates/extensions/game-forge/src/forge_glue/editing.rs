@@ -1715,6 +1715,7 @@ impl Editor {
             || self.tool.placing.is_some()
             || self.tool.placing_piece.is_some()
             || self.tool.link_from.is_some()
+            || !self.tool.selection().is_empty()
     }
 
     fn stage(
@@ -2682,14 +2683,7 @@ impl Editor {
                 }
             }
             Choice::Duplicate(id) => {
-                // The copy is made in front of the monitor, as a prefab is
-                // placed, and held at once.
-                let eye = self.tool.camera.ok_or("The monitor has no view.")?;
-                let frame = forge::Frame {
-                    position: eye.point(MARKER_REACH),
-                    rotation: [eye.yaw, 0., 0.],
-                };
-                return self.command(tick, Command::Duplicate { id, frame });
+                return self.command(tick, self.tool.duplicate(&self.session, id)?);
             }
             Choice::PlacePrefab(i) => {
                 let prefab = self.prefabs.get(i).ok_or("That prefab is gone.")?;
