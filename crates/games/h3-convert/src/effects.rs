@@ -15,7 +15,6 @@
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //! | a part naming a `decs` | a part of type `deca` naming the converted decal ([`decal`]) |
 //! | a part naming a `proj` | a part of type `obje` naming the converted projectile (a firebomb's sibling projectiles) |
-//! | a part naming a `sefc` (area screen effect) | a part of type `sefc` naming the converted screen effect ([`screen_effect`]), which the native post pass plays |
 //! | a part naming a `rwrd` (water ripple; [`convert_in`] with `beams`) | a part of type `deca` naming Halo 2's retail water ripple decal ([`RIPPLE_DECAL`]) |
 //! | a part naming a `beam` ([`convert_in`] with `beams`) | a part of type `obje` naming a projectile that carries the beam's contrails ([`beam_projectile`], [`contrail`]) |
 //!
@@ -29,7 +28,7 @@
 //!
 //! Left out, named: parts of other kinds (contrails,
 //! particles' objects, light volumes, beams when the caller does not offer
-//! them, screen effects (other than area screen effects), shield
+//! them, screen effects (area screen effects, `sefc`, included: Halo 2 has no screen effect with a distance falloff), shield
 //! impacts, water ripples when the caller does not offer them), particle systems when none are
 //! planned (Halo 3's `prt3` is not Halo 2's), accelerations (they move particles only), the
 //! conical distribution and Halo 3's part flags. An effect
@@ -71,10 +70,9 @@ pub struct Effect {
 
 /// The Halo 3 groups a part may keep: a sound, a damage effect, a light, a
 /// lens flare ([`lens`]), a decal system (written as a part of type `deca`,
-/// [`decal`]), an area screen effect (a part of type `sefc`,
-/// [`screen_effect`]) and a projectile (a part of type `obje`, [`type_group`]).
+/// [`decal`]) and a projectile (a part of type `obje`, [`type_group`]).
 /// Every other kind is a named loss ([`lost_kind`]).
-pub const KEPT_GROUPS: [&str; 7] = ["snd!", "jpt!", "ligh", "lens", "decs", "proj", "sefc"];
+pub const KEPT_GROUPS: [&str; 6] = ["snd!", "jpt!", "ligh", "lens", "decs", "proj"];
 
 /// Halo 2's retail water ripple decal: the stand-in of a Halo 3 render water
 /// ripple part (`rwrd`), whose ripple the engine's water draws where an
@@ -99,7 +97,7 @@ pub fn lost_kind(group: &str) -> String {
         "cntl" => "a contrail system: drawn only as the contrail of a projectile that attaches the effect",
         "ltvl" => "a light volume system",
         "beam" => "a beam system",
-        "sefc" => "an area screen effect",
+        "sefc" => "area screen effect: Halo 2 has no screen effect with a distance falloff",
         "shit" => "a shield impact",
         "rwrd" => "a render water ripple",
         "lens" => "a lens flare",
@@ -446,85 +444,27 @@ pub fn function_colour(bytes: &[u8]) -> Option<[f32; 3]> {
 /// The colour a light with no readable colour function takes: a warm white.
 pub const DEFAULT_LIGHT_COLOUR: [f32; 3] = [1.0, 0.85, 0.6];
 
-/// A converted area screen effect.
-#[derive(Debug, Clone)]
-pub struct ScreenEffect {
-    pub root: Block,
-    pub losses: Vec<String>,
-}
-
-/// Converts the Halo 3 area screen effect `s` (`sefc`, its typed root) to
-/// Halo 2's native `sefc` (`tag-defs-data` `sefc.txt`): every element with
-/// its flags, reach, lifetime and grade numbers, and its three falloff
-/// functions as Halo 2 mapping function blobs (the damage effect's player
-/// response functions' kind). `strings` resolves a string id. A function of
-/// a kind or length the blob does not convert is left empty (the effect
-/// falls off by nothing there) and named.
-pub fn screen_effect(s: &Struct, strings: &dyn Fn(u32) -> String) -> Result<ScreenEffect> {
-    let d = Defs::builtin().group(FourCC(*b"sefc")).expect("a sefc definition");
-    let ed = d.child("screen_effects").expect("sefc screen effects");
-    let mut r = defs::default_record(d);
-    let mut losses = Vec::new();
-    let mut elements = Vec::new();
-    for (k, e) in s.block("screen_effects").unwrap_or_default().iter().enumerate() {
-        let mut x = defs::default_record(ed);
-        let put = |x: &mut Record, name: &str, v: Val| x.set(name, v).map_err(|e| invalid(format!("sefc {name}: {e}")));
-        let sid = e.int("name").unwrap_or(0) as u32;
-        put(&mut x, "name", Val::text(&if sid == 0 { String::new() } else { strings(sid) }))?;
-        put(&mut x, "flags", Val::Flags(e.int("flags").unwrap_or(0) as u32 & 0xf))?;
-        for name in [
-            "maximum_distance",
-            "lifetime",
-            "exposure_boost",
-            "hue_left",
-            "hue_right",
-            "saturation",
-            "desaturation",
-            "contrast_enhance",
-            "gamma_enhance",
-            "gamma_reduce",
-        ] {
-            put(&mut x, name, Val::Float(e.float(name).unwrap_or(0.0)))?;
-        }
-        for name in ["color_filter", "color_floor"] {
-            let c = e.floats(name).unwrap_or(&[]);
-            put(&mut x, name, Val::floats(&[c.first().copied().unwrap_or(1.0), c.get(1).copied().unwrap_or(1.0), c.get(2).copied().unwrap_or(1.0)]))?;
-        }
-        for name in ["distance_falloff_function", "time_falloff_function", "angle_falloff_function"] {
-            let bytes = e.data(name).map(|d| d.data.clone()).unwrap_or_default();
-            if bytes.is_empty() {
-                continue;
-            }
-            match crate::vehicle_functions::blob(&bytes) {
-                Some(blob) => put(&mut x, name, Val::Data(blob))?,
-                None => losses.push(format!(
-                    "screen effect {k}: {name} is a Halo 3 mapping function of a kind or length this does not convert (identity, constant, transition, periodic or one linear piece are): left empty, the effect does not fall off by it"
-                )),
-            }
-        }
-        elements.push(x);
-    }
-    r.set("screen_effects", Val::Block(elements)).map_err(|e| invalid(format!("sefc screen_effects: {e}")))?;
-    let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
-    Ok(ScreenEffect { root, losses })
-}
-
 /// A converted light.
 #[derive(Debug, Clone)]
 pub struct Light {
     pub root: Block,
+    /// The stand-in of the lens flare's key.
+    pub refs: Refs,
     pub losses: Vec<String>,
 }
 
 /// Converts the Halo 3 light `s` (its typed root) to a Halo 2 `ligh`: its
 /// shape (sphere, or a frustum as Halo 2's projected cone), reach as the
 /// radius, the colour function's colour as both diffuse colours and the
-/// specular ones, and the destroy-after time as the duration. The gel,
-/// the lens flare and the intensity function are named losses.
-pub fn light(s: &Struct) -> Result<Light> {
+/// specular ones, and the destroy-after time as the duration. The lens
+/// flare is `lens`, the Halo 2 `lens` the lens converter wrote for it, in
+/// the light's `lens_flare` (a flare that did not convert is a named loss).
+/// The gel and the intensity function are named losses.
+pub fn light(s: &Struct, lens: Option<&TagKey>) -> Result<Light> {
     let d = Defs::builtin().group(FourCC(*b"ligh")).expect("a Halo 2 ligh definition");
     let mut r = defs::default_record(d);
     let mut losses = Vec::new();
+    let mut refs = Refs::new();
     let reach = s.float("maximum_distance").unwrap_or(0.0);
     let frustum = s.int("type").unwrap_or(0) == 1;
     let kind = if frustum { 2 } else { 0 };
@@ -555,7 +495,10 @@ pub fn light(s: &Struct) -> Result<Light> {
         losses.push("gel bitmap left out".into());
     }
     if s.tag_ref("lens_flare").is_some_and(|t| !t.datum.is_none()) {
-        losses.push("lens flare left out".into());
+        match lens {
+            Some(k) => set(&mut r, "lens_flare", Val::tag(FourCC(*b"lens"), refs.id(k)))?,
+            None => losses.push("lens flare left out: it did not convert".into()),
+        }
     }
     if let Some(f) = s.data("intensity_function").filter(|f| !f.data.is_empty()) {
         // The record's intensity is Halo 2's `intensity_bounds` blended by
@@ -576,7 +519,7 @@ pub fn light(s: &Struct) -> Result<Light> {
         }
     }
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
-    Ok(Light { root, losses })
+    Ok(Light { root, refs, losses })
 }
 
 // ---- lens flares ----------------------------------------------------------
