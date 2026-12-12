@@ -525,10 +525,7 @@ slot already due and keeps the remaining deadlines. The owner waits on
 the scene mailbox until the next deadline, and a new scene wakes it
 early. This wait is on the CPU.
 
-The outside menu uses the same display clock when it publishes scenes
-without a simulation tick. Screen-space UI and video still update when
-the menu publishes them. Pauses, loading screens and changes between
-menu and game break the blend.
+The menu uses the display clock even without a simulation tick. UI and video update when the menu publishes them. Pauses, loading screens and transitions between menu and game break the blend.
 
 The `present N: last 100 at … fps` debug log measures the frame step's scene
 presents. The window title counts host-made frames separately and

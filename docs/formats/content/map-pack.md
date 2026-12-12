@@ -125,7 +125,9 @@ list, and opens them from that directory.
 **Do the disc's packages work with 1.0? No, not in the map list.** 1.0 can
 find a package, but it reads `patch.lvl`, and that only names Lockout. The
 new maps need the update. This is why the disc carries both files: an
-un-updated console sees a package that adds nothing. Our import therefore
+un-updated console sees a package that adds nothing.
+
+Our import therefore
 doesn't install the disc's packages as they are: it serves 1.0 its own
 `patch.lvl` per map ([section 8](#8-playing-the-map-pack-on-10)). This
 section is a reading of the files (**S**), not an observation.
@@ -177,7 +179,9 @@ off, and `packages.list` and `h2 package prepare` say why.
 version, the ISO's size, its modification time and the base disc's
 certificate version. Each map must have a verified store marker and its
 retail content package. Replacing the ISO, changing the game disc
-version, or clearing the store's map records triggers conversion. A stamp with another format version
+version, or clearing the store's map records triggers conversion.
+
+A stamp with another format version
 (`STAMP_VERSION` in `crates/apps/cmd-live/src/mappack_cmd.rs`) also installs again.
 The current format signs `ContentMeta.xbx` and installs one package per
 map with our own `patch.lvl`; it removes disc-shaped packages from an

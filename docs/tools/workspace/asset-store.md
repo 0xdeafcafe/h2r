@@ -9,7 +9,9 @@ deduplicated store on the user's machine. A level the game loads is
 assembled from the store: its manifest names assets, and the game is
 given a map file built from them. An asset many maps share is stored
 once, so a change to it shows in every level that names it, unless the
-change is scoped to one map (a fork). New content (the Pogo Stick, a
+change is scoped to one map (a fork).
+
+New content (the Pogo Stick, a
 Forge kit, a community mod) is more assets and patches laid over the
 store by packages, with no map file rewritten per package. The rules
 that must hold: the store is game data under the data root and nothing
@@ -211,7 +213,9 @@ The catalogue (`assets.idx`) is written by the same call, and
 672 MB of it the three resource caches (**V**, the image's directory).
 The store for the same maps is 171 MB of tag files and 2,480 MB of raw
 resources (**V**, [tag-repo.md](../../formats/tags/tag-repo.md), "The whole
-disc"). Skeletons add the non-raw part of each map. On the two maps
+disc"). Skeletons add the non-raw part of each map.
+
+On the two maps
 measured that part is about 7 MB of a 32 MB multiplayer map and about
 15 MB of a 65 MB campaign map (disc size less the local raw the rebuild
 copies, same page); 27 levels at that rate are 250 to 400 MB before
