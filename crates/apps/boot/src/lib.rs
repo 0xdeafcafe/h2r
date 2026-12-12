@@ -1308,6 +1308,8 @@ fn run_configured(
     }
     #[cfg(feature = "local-io")]
     let pad = host.pad_speaker.take();
+    #[cfg(all(feature = "local-io", feature = "gpu"))]
+    let pad_feed = pad.as_ref().map(|p| (p.config.clone(), Arc::clone(&p.setting)));
     // Use the same audio path in a deterministic sim A/B without the LAN
     // lobby, the map mount changes, or a rendered control.
     #[cfg(feature = "local-io")]
@@ -1392,7 +1394,7 @@ fn run_configured(
             // (game/src/sound_feed.rs, docs/engine/sim-sound/sound-instances.md,
             // "Mixer feed").
             #[cfg(feature = "gpu")]
-            game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()));
+            game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()), pad_feed);
         }
     }
     // A default recording and its replay both plan Forge (registration::local_forge).
