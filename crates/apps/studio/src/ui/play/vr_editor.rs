@@ -244,7 +244,15 @@ impl super::PlayUi {
         }
         ui.dummy([0.0, 4.0]);
         let busy = self.play.vr.busy();
-        let off = if !paired { Some("Start a VR test first") } else if busy { Some("Waiting for the game") } else { None };
+        let off = if !paired {
+            Some("Pair a game or start a VR test first")
+        } else if self.play.lab_read_only() {
+            Some("Pair again with Allow player controls to change VR")
+        } else if busy {
+            Some("Waiting for the game")
+        } else {
+            None
+        };
         if on {
             if controls::action_off(ui, "Turn VR off", "vr-disable", off) {
                 self.play.request(R::Vr(VrOp::Disable));

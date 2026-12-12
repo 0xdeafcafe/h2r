@@ -125,7 +125,7 @@ noticed at the next request.
 
 Without `--act` only these are made (`proto::studio_refusal`):
 `session.status`, `session.methods`, `features.list`, `load.timeline`,
-`profile.counters`, `host.memory` (without `report`), `render.head.current`,
+`profile.counters`, `host.memory` (without `report`), `settings.list`, `render.head.current`,
 `vr.headset`, `vr.grip`, `vr.hands`, `vr.body`, `vr.rig`,
 `vr.record.status`, `vr.recordings`, `vr.cull_snapshot`, `vr.scale`,
 `vr.tuning`, `vr.projection`, `vr.stream.status`, `vr.stream.metrics` and

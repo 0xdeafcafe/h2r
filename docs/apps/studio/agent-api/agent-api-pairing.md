@@ -3,17 +3,15 @@
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
 Switch: `H2_STUDIO` (the socket path).
 
-One game session per Studio instance, launched (the UI) or connected (agents only, no UI) ([game-view.md](../game-view.md), "The one session"): playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the session's game. The index is [agent-api.md](agent-api.md).
+One game session per Studio instance, launched or connected locally or through a paired lab Mac ([game-view.md](../game-view.md), "The one session"): playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the session's game. The index is [agent-api.md](agent-api.md).
 
   is full and the map editor can't grow it safely (the same
   `GROWTH_REFUSAL` the window shows; `data` has the count and capacity);
   `.delete` where something refers to entries by index. A new entry goes
   to `position`, else the camera focus, in one undo step.
 - **Session.** Studio holds one game session. It is obtained by launching
-  (`game.start`, F5) or, for an agent, by connecting (`game.list`,
-  `game.connect`, `game.disconnect`); the UI has no game list, Connect or
-  Disconnect, and there is no panel mode, no second game and no
-  auto-pairing. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
+  (`game.start`, F5) or connecting through the game link menu, the VR
+  headset list or `game.connect`. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
   `game.list` looks at the games now: the sockets in the agents directory
   where `h2 play` listens by default (`agent_proto::discover`), plus the
   default and `$H2_AGENT` sockets and Play's own, and never a batch
@@ -24,7 +22,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `game.connect {socket?}` takes the one game running (or the socket
   given) in View mode, and `game.disconnect` releases it, leaving the game
   running (`api/game_link.rs`, through `play::pair::Bridge` on the app).
-  Connecting is agent-only. `game.connect` is `REFUSED` while another session is live (disconnect it,
+  `game.connect` is `REFUSED` while another session is live (disconnect it,
   or `game.stop` Studio's own, first), for a batch playtest worker, and
   with none or several games running when no `socket` is given.
   The window runs it each frame and `h2-editor --serve` between requests
@@ -55,6 +53,12 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   A successful move or a change of scope clears the issue.
   A clear link reports
   an empty array. The pill shows the largest count. During reconnect, `link.elapsed_ms` counts from the drop.
+- **Pair over lab.** Use `game.connect {"socket":"lab://lab-mac/0001"}` for
+  a running job. `lab://lab-mac/player` selects the sole player game and
+  `lab://lab-mac/player/4321` selects a specific process. Player sessions
+  only read unless the address ends in `?act=1`. The relay allows controls
+  on run jobs. A dropped link needs a fresh connection.
+  [Pair over lab](../game-view.md#pair-over-lab) covers the relay and VR captures.
 - **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z],
   superbounce?: bool}` is
   **Walk here**: the Spartan in the game at rest at `at` (default the
@@ -138,8 +142,11 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right|wide, fov_deg?, projection?, size?, level?, hud?}` (`vr.capture`; the wide settings are
   [`vr.capture`'s](../../../extensions/agent/agent-api-input.md#vrposeset-vrcapture-and-vrrig-the-rig-without-a-headset)),
   `recordings` (`vr.recordings`), `replay {file}` (`vr.replay`), `replay_stop`
-  (`vr.replay.stop`), `perf` (Studio's rolling 60 s window of `vr.stream.status` samples: `series`, `stats`, `latest`, `bottleneck`, `recording`; a read keeps it filling for 30 s, so ask twice; [game-view.md](../game-view.md#performance)) and `status`, which reads `{on, status, line, error, usb, busy, pose,
+  (`vr.replay.stop`), `perf` (Studio's rolling 60 s window of `vr.stream.status` samples: `series`, `stats`, `latest`, `latency`, `wire`, `bottleneck`, `recording`; a read keeps it filling for 30 s, so ask twice; [game-view.md](../game-view.md#performance)) and `status`, which reads `{on, status, line, error, usb, busy, pose,
   recordings, picked, replay, shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+- **Saved performance.** `vr.editor.perf {}` lists Studio's local recordings.
+  Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with
+  no game connected. See [Saved Performance records](../vr-editor.md#saved-performance-records).
 - **VR editor.** `vr.editor.*` drive the VR editor page
   ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
   the key map's file steps are `REFUSED` with no game session.

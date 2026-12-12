@@ -831,9 +831,9 @@ mod tests {
         p.push_at(500, &VrStreamStatus { on: true, ..Default::default() });
         let v = p.view();
         assert_eq!(v["samples"], 2);
-        assert_eq!(v["series"]["fps"], json!([70.0, null]));
-        assert_eq!(v["series"].as_object().unwrap().len(), Metric::ALL.len());
-        assert_eq!(v["stats"]["fps"]["latest"], 70.0);
+        assert_eq!(v["series"]["stream_fps"], json!([70.0, null]));
+        assert_eq!(v["series"].as_object().unwrap().len(), Metric::ALL.len() + 3);
+        assert_eq!(v["stats"]["stream_fps"]["latest"], 70.0);
         assert!(v["stats"].get("headset_fps").is_none());
         assert_eq!(v["recording"], Value::Null);
     }

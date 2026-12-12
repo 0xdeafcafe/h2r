@@ -8,8 +8,10 @@ Studio has a **Game** panel that shows a running game's own frames, live.
 Studio holds **one game session** at a time. A session is a game process
 Studio acts on, obtained one of two ways: **launched** (Studio starts a
 game of its own in editor mode on the map open in Studio) or **connected**
-(an agent attaches Studio to a game someone else started, with
-`game.connect`: the UI has no control for it). Either way the panel,
+(the game link menu, [Pair over lab](#pair-over-lab) or `game.connect`
+attaches Studio to a running game).
+
+The panel,
 F5, edits, the camera, Stage, the mirror and `vr.*` all resolve the same
 session. The game is always another process; only its frames and Studio's
 input cross. The rule that must hold: process origin decides what Studio
@@ -24,7 +26,7 @@ watches it, edits it only under the pairing's existing consent
 
 | Part | Contract |
 |---|---|
-| Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` (agents only) and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
+| Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect`, Pair over lab and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
 | Launch or connect | The scenario viewport starts a held preview once per open level. Walk here mounts it; Launch starts the level afresh as a normal game. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
 | Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
 | Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
@@ -59,6 +61,22 @@ Nothing is paired until **Pair** is clicked.
 | Run job | `lab://HOST/0001` |
 | Player | `lab://HOST/player` or `lab://HOST/player/PID` |
 | Player with controls | either player address with `?act=1` |
+
+Studio opens one [lab relay](../cli/lab-runs.md) per link on macOS.
+Install matching `h2-lab` binaries beside Studio and on the host.
+
+Run jobs allow controls. The host enforces the player read list and filters
+`session.methods`. If the connection ends, pair again to choose the game.
+
+The relay carries JSON calls only. Binary subscriptions and the local
+shared-memory Game picture are unavailable.
+
+The headset stays attached to the lab Mac. Enabling USB uses that Mac's
+`adb reverse`. Disable removes a route this session made.
+
+The VR workspace saves PNGs up to 16 MiB locally. Its live preview requests at
+most 1280 pixels on the long side. Explicit shots and headset video keep
+their own resolution.
 
 ### The grip edit
 

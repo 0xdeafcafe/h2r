@@ -90,7 +90,8 @@ impl super::PlayUi {
     fn perf_cells(&self, ui: &Ui, fonts: &Fonts, times: &[u64], cells: &[(Metric, &str, &str, [f32; 4])], big: bool) {
         let width = ui.content_region_avail()[0];
         let gap = 10.0;
-        let cell_w = ((width - gap * 2.0) / 3.0).floor();
+        let columns = cells.len().max(1) as f32;
+        let cell_w = ((width - gap * (columns - 1.0)) / columns).floor();
         let [x0, y0] = ui.cursor_screen_pos();
         let mut bottom = y0;
         for (i, (metric, words, unit, colour)) in cells.iter().enumerate() {
@@ -288,6 +289,12 @@ fn headset_link(ui: &Ui, s: &VrStreamStatus, counts: Option<WireCounts>) {
         },
     );
     row("Estimate", ms(s.perf.transport.pose_to_photon_ms));
+    if let Some(hz) = s.perf.frames.display_hz {
+        row("XR refresh", format!("{hz:.1} Hz"));
+    }
+    if s.perf.frames.headset_fps.is_some() && s.perf.transport.client_fps.is_none() {
+        controls::readout(ui, "Headset fps counts receipts until the first display report.", Some(theme::FAINT));
+    }
     if let Some(c) = counts {
         row("Lost, last minute", format!("{} ({} Mac, {} headset)", c.lost(), c.dropped_mac, c.dropped_headset));
         row("Superseded", c.superseded.to_string());
@@ -310,7 +317,7 @@ fn details(ui: &Ui, s: &VrStreamStatus) {
     row("Picture", format!("{} · {eye}", p.encoding.codec.as_deref().unwrap_or("-").to_ascii_uppercase()));
     row("Target bitrate", p.encoding.target_mbps.map_or("-".into(), |m| format!("{m:.0} Mbit/s")));
     row("Keyframes", p.encoding.keyframes_total.to_string());
-    row("Frame gap", format!("{} median, {} at worst", ms(p.frames.interval_p50_ms), ms(p.frames.interval_p99_ms)));
+    row("Frame gap", format!("{} median, {} p99", ms(p.frames.interval_p50_ms), ms(p.frames.interval_p99_ms)));
     row("Ack round trip", ms(p.transport.ack_rtt_ms.p50));
     row("Send backlog", format!("{} KB, {} stalls", p.transport.send_backlog_bytes / 1024, p.transport.send_stalls_total));
     row("Encoder queue", p.encoding.encoder_queue_depth.to_string());

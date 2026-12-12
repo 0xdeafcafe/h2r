@@ -917,6 +917,7 @@ const STUDIO_READS: &[&str] = &[
     agent_proto_vr::method::VR_PROJECTION,
     agent_proto_vr::method::VR_CAPTURE,
     "render.head.current",
+    "settings.list",
 ];
 
 /// Methods that turn the connection into an event or binary stream, which

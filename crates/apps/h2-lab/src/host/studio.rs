@@ -27,7 +27,7 @@ use crate::proto;
 const CAPTURE_MAX: u64 = 16 << 20;
 
 /// Longest one `adb` command may take (its server may be starting).
-const ADB_TIMEOUT: Duration = Duration::from_secs(15);
+const ADB_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub(super) fn serve<S: Read + Write>(
     sh: &Arc<Shared>,
@@ -44,7 +44,8 @@ pub(super) fn serve<S: Read + Write>(
             run_socket(sh, target)?.0
         };
         let game = Client::connect(&sock)?;
-        game.set_timeout(Some(Duration::from_secs_f64(proto::AGENT_TIMEOUT_MAX)))?;
+        // Return a busy game to Studio before the link's 10-second deadline.
+        game.set_timeout(Some(Duration::from_secs(9)))?;
         Ok(game)
     })();
     let mut game = match opened {
@@ -75,7 +76,7 @@ pub(super) fn serve<S: Read + Write>(
                 Err(why) => gone = Some(why),
             }
         }
-        // Asked again: a call can take minutes.
+        // Recheck before returning potentially private results.
         if !authorized(conn.get_ref())? {
             gone = Some("the lab pairing was revoked".to_owned());
         }

@@ -16,6 +16,8 @@ use serde_json::Value;
 
 use super::{presence::PlayerMove, stream::Stream};
 
+#[cfg(unix)]
+mod lab;
 mod object;
 pub(super) use object::ObjectDispatch;
 
@@ -339,12 +341,32 @@ fn run(
     stop: Receiver<Close>,
     latest: Latest,
 ) {
-    let mut c = match connect(&ep, &options, &stop) {
+    #[cfg(unix)]
+    let mut relay = None;
+    #[cfg(unix)]
+    let connection = if matches!(ep, Endpoint::Lab { .. }) {
+        lab::connect(&ep, options.call_timeout).map(|(client, child)| {
+            relay = Some(child);
+            client
+        })
+    } else {
+        connect(&ep, &options, &stop)
+    };
+    #[cfg(not(unix))]
+    let connection = connect(&ep, &options, &stop);
+    let mut c = match connection {
         Ok(c) => c,
         Err(e) => {
             let _ = events.send(Event::Lost(e));
             return;
         }
+    };
+    let reason = |error: &CallError| {
+        #[cfg(unix)]
+        if let Some(child) = &relay {
+            return child.reason(error);
+        }
+        error.to_string()
     };
     let _ = c.set_timeout(Some(options.call_timeout));
     let _ = events.send(Event::Connected);
@@ -383,7 +405,13 @@ fn run(
                         call
                     }
                 };
-                let result = checked.and_then(|()| c.call(&call.method, call.params));
+                let result = checked.and_then(|()| {
+                    #[cfg(unix)]
+                    if relay.is_some() && call.method == agent_proto_vr::method::VR_CAPTURE {
+                        return lab::capture(&mut c, call.params);
+                    }
+                    c.call(&call.method, call.params)
+                });
                 // A map reload's reply can be lost with the load itself: its
                 // timeout reconnects, and the reconnect checks the map's
                 // identity (`play::reload_tests`). Any other slow call fails
@@ -391,7 +419,7 @@ fn run(
                 let broke = matches!(&result, Err(e)
                     if lost(e) || (e.is_timeout() && matches!(call.purpose, Purpose::Reload(_))));
                 if broke {
-                    let _ = events.send(Event::Lost(result.unwrap_err().to_string()));
+                    let _ = events.send(Event::Lost(reason(&result.unwrap_err())));
                     return;
                 }
                 let _ = events.send(Event::Answer {
@@ -427,7 +455,7 @@ fn run(
                     // A busy game (a load, a bake) answers late: poll again.
                     Err(e) if e.is_timeout() => {}
                     Err(e) => {
-                        let _ = events.send(Event::Lost(e.to_string()));
+                        let _ = events.send(Event::Lost(reason(&e)));
                         return;
                     }
                 }

@@ -55,9 +55,10 @@ impl LabPair {
         if host.is_empty() {
             return Err("Type the lab host's name");
         }
-        if host
-            .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '/' | '?' | '#'))
+        if host.starts_with('-')
+            || host
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '/' | '?' | '#'))
         {
             return Err("The host is a name, with no spaces or slashes");
         }
@@ -73,7 +74,7 @@ impl LabPair {
                 let pid = self.pid.trim();
                 let mut uri = format!("lab://{host}/player");
                 if !pid.is_empty() {
-                    if !digits(pid) {
+                    if !digits(pid) || pid.parse::<u32>().ok().is_none_or(|p| p == 0) {
                         return Err("The process id is a number, or empty");
                     }
                     uri.push('/');
@@ -93,6 +94,18 @@ impl super::PlayUi {
     pub(super) fn lab_pairing(&mut self, ui: &Ui, app: &mut App) {
         const WIDTH: f32 = 200.0;
         theme::group_header(ui, "Pair over lab");
+        if self.play.is_paired() {
+            if let Some(address) = self.play.endpoint() {
+                ui.text_wrapped(address.to_string());
+            }
+            if self.play.lab_read_only() {
+                ui.text_colored(theme::DIM, "Player · read only");
+            }
+            if ui.button("Disconnect game##lab-disconnect") {
+                self.play.request(crate::play::pair::Request::Unpair);
+            }
+            return;
+        }
         let lab = &mut self.lab;
         ui.set_next_item_width(WIDTH);
         ui.input_text("##lab-host", &mut lab.host)
@@ -128,6 +141,8 @@ impl super::PlayUi {
         if controls::action_off(ui, "Pair", "lab-pair", uri.as_ref().err().copied())
             && let Ok(uri) = uri
         {
+            // A later player selection must opt in separately.
+            lab.controls = false;
             self.play.socket_text = uri;
             self.play.pair_socket_text(app);
         }

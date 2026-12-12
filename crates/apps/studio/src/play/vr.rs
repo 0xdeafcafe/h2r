@@ -249,9 +249,20 @@ pub fn adb_reverse(port: u16, remove: bool) -> Result<String, String> {
 }
 
 impl Play {
+    fn over_lab(&self) -> bool {
+        matches!(self.endpoint(), Some(agent_proto::Endpoint::Lab { .. }))
+    }
+
+    pub(crate) fn lab_read_only(&self) -> bool {
+        matches!(self.endpoint(), Some(agent_proto::Endpoint::Lab { target, act: false, .. }) if target == "player")
+    }
+
     fn vr_blocked(&self, name: &str) -> Option<String> {
         if !self.is_paired() {
             return Some("not paired".into());
+        }
+        if self.lab_read_only() && self.methods.is_some() && !self.has_method(name) {
+            return Some("read-only lab session. Pair again with Allow player controls to change the game".into());
         }
         self.require_method(name).err()
     }
@@ -309,6 +320,8 @@ impl Play {
                     json!(VrCaptureParams {
                         view: "eyes".into(),
                         out: Some(out.display().to_string()),
+                        // Limit only the remote monitor. The headset and explicit captures keep their size.
+                        max_px: self.over_lab().then_some(1280),
                         ..VrCaptureParams::default()
                     }),
                     "frame",
@@ -370,6 +383,8 @@ impl Play {
             }
             self.vr.was_held = false;
             self.vr.pending = None;
+            self.vr.adb = None;
+            self.vr.usb.clear();
             self.vr.perf.stop_recording();
             return;
         }
@@ -384,7 +399,7 @@ impl Play {
         }
         let due = self.vr.next_poll.is_none_or(|t| now >= t);
         let wants =
-            self.vr.on() || (self.vr.status.is_none() && self.has_method(method::VR_STREAM_STATUS));
+            self.vr.on() || ((self.over_lab() || self.vr.status.is_none()) && self.has_method(method::VR_STREAM_STATUS));
         if due && wants && self.vr.pending.is_none() {
             // Half a second with the Performance view open (or a record
             // running), else once a second.
@@ -416,6 +431,8 @@ impl Play {
         };
         match what {
             "status" | "poll" | "enable" | "disable" => {
+                let mut reply = reply;
+                let lab_usb = reply.as_object_mut().and_then(|o| o.remove("lab_usb"));
                 let Ok(status) = serde_json::from_value::<VrStreamStatus>(reply) else {
                     self.vr
                         .say(format!("VR {what}: the game's answer does not read"), true);
@@ -440,7 +457,10 @@ impl Play {
                             format!("VR on, port {port}, process {} (no restart)", status.pid),
                             false,
                         );
-                        if status.lan {
+                        if self.over_lab() {
+                            self.vr.adb = None;
+                            self.vr.usb = lab_usb.as_ref().and_then(Value::as_str).unwrap_or_default().into();
+                        } else if status.lan {
                             self.vr.usb = "LAN route: no USB mapping made".into();
                         } else {
                             self.vr.usb = "USB: mapping...".into();
@@ -460,7 +480,11 @@ impl Play {
                             .unwrap_or(VR_STREAM_PORT);
                         self.vr.usb.clear();
                         self.vr.was_held = false;
-                        std::thread::spawn(move || _ = adb_reverse(port, true));
+                        if self.over_lab() {
+                            self.vr.usb = lab_usb.as_ref().and_then(Value::as_str).unwrap_or_default().into();
+                        } else {
+                            std::thread::spawn(move || _ = adb_reverse(port, true));
+                        }
                     }
                     _ => {}
                 }
