@@ -392,7 +392,7 @@ stopped at once.
 | 7 | Soft cascades, cloud shadows | Sonnet | rows 2 and 3 | a box's shadow widens with its height by the disc's angle within 25%; a cloud map of 0.5 halves the sun term | `profile.gpu`; captures at 05a's landing zone |
 | 8 | Probes for objects | Opus | row 4: the bundle's `probes`, the query | an object between a red and a white wall takes the red side's tint; `sim.hashes` equal across the row | render-thread time from `render.frame`; a capture of a character crossing a doorway |
 | 9 | Contact shadows | Sonnet | row 5 | `contact_ao::tests`: a box on a sunlit plane darkens sunward of its foot only | `profile.gpu` of `contact occlusion` |
-| 10 | Bounce lamps | Sonnet | row 6 | a lamp facing a red wall lights a white floor red; off, nothing | a capture in a dark interior with the flashlight; `vibey.lights` |
+| 10 | Bounce lamps | Sonnet | row 6 | a lamp facing a red wall lights a white floor red; off, nothing | a capture in a dark interior with the flashlight |
 | 11 | Sun shafts | Opus | row 7, flat only | an invented slot in a roof: light in the fog below it and none beside | `profile.gpu`; offered in VR only if slice 0's frame holds |
 
 The API grows by `lighting.look` alone (slice 5). Every other check uses

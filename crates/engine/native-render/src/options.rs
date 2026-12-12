@@ -522,14 +522,6 @@ impl RenderOptions {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
-    /// Whether the renderer shadows the cones it chose
-    /// (docs/engine/native-render/lighting/dynamic-lighting.md): Dynamic lighting, whose chosen
-    /// lights exist, with Shadows Ultra (Dynamic picks Ultra; a knob
-    /// setting can lower it).
-    pub fn cones_shadowed(&self) -> bool {
-        self.lighting == Lighting::Dynamic && self.shadows == Shadows::Ultra
-    }
-
     /// The first option whose stage is not built, as the walk names it
     /// (`None` when every value is drawn).
     pub fn unbuilt(&self) -> Option<String> {
@@ -679,7 +671,6 @@ mod tests {
         set_ao_source(1.0);
         let forced = dynamic_row.with_forced_knobs();
         assert_eq!(knobs(&forced), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Retail, AmbientOcclusion::Off));
-        assert!(forced.cones_shadowed(), "Dynamic with Ultra forced shadows its cones");
         set_shadows_source(9.0);
         set_lightmap_source(0.0);
         set_ao_source(f32::NAN);

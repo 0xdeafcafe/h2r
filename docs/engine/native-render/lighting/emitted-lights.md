@@ -106,4 +106,4 @@ Elite 0.42 0.62 1.00 (`ghost_plasma_vent`, the Covenant blue).
 ## Related
 
 [glow-lights.md](glow-lights.md), [flashlight-spot.md](flashlight-spot.md),
-[native-lights.md](native-lights.md), [vibey-lighting-lights.md](vibey-lighting-lights.md).
+[native-lights.md](native-lights.md).

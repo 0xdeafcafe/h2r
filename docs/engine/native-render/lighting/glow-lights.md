@@ -91,6 +91,6 @@ disc.
 ## Related
 
 [native-lights.md](native-lights.md) ("Which lights exist", the host
-lights), [vibey-lighting-lights.md](vibey-lighting-lights.md),
+lights),
 [live-gi.md](live-gi.md) ("Emission"),
 [graphics-options.md](../post/graphics-options.md) ("Lighting").

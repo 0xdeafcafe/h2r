@@ -506,10 +506,6 @@ pub struct ExternalAttachments {
     /// docs/engine/native-render/post/graphics-options.md, "The ocean's
     /// Fresnel"). False at Retail and Planar, which draw the retail program.
     pub full_reflections: bool,
-    /// The texel edges of a renderer-shadowed cone's tile in target 9:
-    /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
-    /// shadows no cones (docs/engine/native-render/lighting/vibey-lighting-cones.md, "Drawing").
-    pub tile_edges: [u32; 2],
     pub copy: TargetCopy,
 }
 

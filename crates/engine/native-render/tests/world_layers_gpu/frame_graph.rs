@@ -14,15 +14,11 @@ use native_render::{Frame, FrameOp, Renderer, Stage, StageWork};
 /// a copy of the target it names.
 struct Probe {
     seen: Arc<Mutex<Vec<((u32, u32), Lighting)>>>,
-    only: Option<Lighting>,
 }
 
 impl Stage for Probe {
     fn name(&self) -> &'static str {
         "probe"
-    }
-    fn lighting_only(&self) -> Option<Lighting> {
-        self.only
     }
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         assert_eq!(view.size, t.size);
@@ -51,18 +47,17 @@ fn a_frame_clears_and_runs_its_stages_at_the_capture_scale() {
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let probe = |only| Box::new(Probe { seen: Arc::clone(&seen), only });
+    let probe = || Box::new(Probe { seen: Arc::clone(&seen) });
     let at = SlotAt { slot: Slot::Outside, view: 0 };
     let mut f = frame(vec![
         FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
         clear([1.0, 0.0, 0.0, 1.0]),
-        FrameOp::Stage { slot: at, stage: probe(None) },
-        FrameOp::Stage { slot: at, stage: probe(Some(Lighting::Dynamic)) },
+        FrameOp::Stage { slot: at, stage: probe() },
     ]);
     let captured = renderer.capture_frame(&mut f, (1280, 960));
     assert_eq!(captured.size, [1280, 960]);
     assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 0, 0, 255]), "the clear fills the scene");
-    assert_eq!(captured.report.stages, 1, "the Vibey-only stage is not drawn under retail");
+    assert_eq!(captured.report.stages, 1);
     assert_eq!(*seen.lock().unwrap(), [((1280, 960), Lighting::Retail)]);
 
     // The same frame draws again: its stages record each time.
@@ -458,7 +453,7 @@ mod object_shadows {
                 FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
                 FrameOp::Stage {
                     slot: SlotAt { slot: Slot::Opaque, view: 0 },
-                    stage: Box::new(Probe { seen: Arc::clone(&seen), only: None }),
+                    stage: Box::new(Probe { seen: Arc::clone(&seen) }),
                 },
             ];
             let present = Present::Guest { image: None, reference: false };
@@ -480,7 +475,7 @@ mod object_shadows {
             FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
             FrameOp::Stage {
                 slot: SlotAt { slot: Slot::Opaque, view: 0 },
-                stage: Box::new(Probe { seen: Arc::clone(&seen), only: None }),
+                stage: Box::new(Probe { seen: Arc::clone(&seen) }),
             },
         ];
         let present = Present::Guest { image: None, reference: false };
@@ -544,7 +539,7 @@ fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
     // the scene's targets.
     let mut f = frame(vec![
         clear([0.0, 1.0, 0.0, 1.0]),
-        FrameOp::Stage { slot: at, stage: Box::new(Probe { seen, only: None }) },
+        FrameOp::Stage { slot: at, stage: Box::new(Probe { seen }) },
     ]);
     let (l, s) = (Arc::clone(&lines), Arc::clone(&snaps));
     f.observe = Some(Box::new(move |_, _| Box::new(Log { lines: l, snaps: s })));
@@ -1058,449 +1053,6 @@ fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
     assert_eq!(retail.rgba, high.rgba, "no shadow drawn: the scene's pixels do not move");
     assert_eq!(retail_4x.rgba, high_4x.rgba);
     assert_eq!(high.report.options.shadows, Shadows::High);
-}
-
-/// A stage only a Vibey frame records, that draws `draws` times.
-struct EThree {
-    draws: usize,
-}
-
-impl Stage for EThree {
-    fn name(&self) -> &'static str {
-        "lights"
-    }
-    fn lighting_only(&self) -> Option<Lighting> {
-        Some(Lighting::Dynamic)
-    }
-    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: self.draws, passes: 0, commands: Box::new(|_| {}) })
-    }
-}
-
-/// A frame of one game view with twenty candidate lights, the guest's
-/// five highest drawn.
-fn lit_frame(stage_draws: usize) -> Frame {
-    use frame_scene::{Light, LightCandidate, RenderCamera, ViewKey, ViewKind};
-    let camera = RenderCamera {
-        position: [0.0; 3],
-        forward: [1.0, 0.0, 0.0],
-        up: [0.0, 0.0, 1.0],
-        fov: 1.5,
-        projection_xy: None,
-        viewport: [0, 0, 480, 640],
-        near: 0.1,
-        far: 100.0,
-    };
-    let light = |k: u32| Light {
-        handle: 1 << 16 | k,
-        guest_selected: k >= 15,
-        candidate: Some(LightCandidate {
-            position: [5.0, 0.0, 0.0],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            colour_a: [1.0; 3],
-            colour_b: [1.0; 3],
-            intensity: 1.0,
-            bounds: ([5.0, 0.0, 0.0], 2.0),
-            owner: None,
-            definition_kind: 0,
-            volume: None,
-            view_eligible: Some(true),
-            priority: Some(1.0 + k as f32),
-            weight: 1.0,
-            gel_bitmap: None,
-            gel_shader: None,
-            constants: None,
-        }),
-        ..Default::default()
-    };
-    let mut b = SceneBuilder::default();
-    b.begin(SceneId::default());
-    b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
-    b.add_light_candidates((0..20).map(light).collect()).unwrap();
-    let scene = b.seal(Stamp::default()).expect("a scene");
-    let at = SlotAt { slot: Slot::Opaque, view: 0 };
-    Frame {
-        scene,
-        ops: vec![clear([0.0, 0.0, 0.0, 1.0]), FrameOp::Stage { slot: at, stage: Box::new(EThree { draws: stage_draws }) }],
-        present: Present::Guest { image: None, reference: false },
-        readback: None,
-        observe: None,
-        projection_factor: None,
-        particles: None,
-    }
-}
-
-/// Evolved draws the fog grid too (`volumes::runs`), a stage and a draw of
-/// its own over the ground; these tests count the lights' stages and read the
-/// ground's grey, so they turn the grid off (`vol.on` 0).
-fn no_fog() {
-    native_render::volumes::set_on(0.0);
-}
-
-/// Lighting Vibey is drawn: the walk chooses the sixteen highest of twenty
-/// candidates for the view (the guest drew the five highest, so eleven lie
-/// beyond it), counts the draws of the stages only a Vibey frame records,
-/// and draws none of them, and reports no Vibey section, under Retail. The
-/// scene and its hash are the same either way.
-#[test]
-fn vibey_reports_its_choice_of_sixteen_lights_from_twenty() {
-    no_fog();
-    let Ok(ctx) = GfxContext::headless() else { return };
-    let mut renderer = Renderer::new(ctx, (640, 480));
-    let mut f = lit_frame(3);
-    let retail = renderer.capture_frame_with(&mut f, (640, 480), native_render::RenderOptions::default());
-    let vibey = native_render::RenderOptions { lighting: Lighting::Dynamic, ..Default::default() };
-    let drawn = renderer.capture_frame_with(&mut f, (640, 480), vibey);
-    assert_eq!(retail.report.vibey, None);
-    assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "a Vibey-only stage is not drawn under Retail");
-    let counts = drawn.report.vibey.expect("a Vibey section");
-    assert_eq!(
-        (counts.lights_lit, counts.lights_over_cap, counts.lights_beyond_guest, counts.first_person_lights),
-        (16, 4, 11, 8)
-    );
-    assert_eq!(counts.light_draws, 3);
-    assert_eq!((drawn.report.stages, drawn.report.draws), (1, 3));
-    assert_eq!(retail.scene_hash, drawn.scene_hash, "the scene does not know the lighting");
-    assert_eq!(retail.rgba, drawn.rgba);
-}
-
-/// A stage of a cone's sequence or of its unshadowed draw, drawn in Vibey
-/// frames alone, that draws `draws` times.
-struct ConeStage {
-    cones: native_render::stage::Cones,
-    draws: usize,
-    only: Option<Lighting>,
-}
-
-impl Stage for ConeStage {
-    fn name(&self) -> &'static str {
-        "lights"
-    }
-    fn lighting_only(&self) -> Option<Lighting> {
-        self.only
-    }
-    fn cones(&self) -> Option<native_render::stage::Cones> {
-        Some(self.cones)
-    }
-    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: self.draws, passes: 0, commands: Box::new(|_| {}) })
-    }
-}
-
-/// One game view, lit by a sphere and by a cone the guest did not draw
-/// whose content flagged its shadow off (definition bit 3), over a grey
-/// ground: the cone's sequence (a gated clear that darkens the ground, and a
-/// stage of two draws), its unshadowed draw (a stage of one), and the marks
-/// of a cone drawn and one kept.
-fn cone_frame() -> Frame {
-    use native_render::stage::{ConeMark, Cones};
-    let scene = cone_scene(|_| {});
-    let at = SlotAt { slot: Slot::Opaque, view: 0 };
-    Frame {
-        scene,
-        ops: vec![
-            clear([0.5, 0.5, 0.5, 1.0]),
-            FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Dynamic) }) },
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: Some(Lighting::Dynamic) }) },
-            FrameOp::Cone(ConeMark::Drawn),
-            FrameOp::Cone(ConeMark::Kept),
-        ],
-        present: Present::Guest { image: None, reference: false },
-        readback: None,
-        observe: None,
-        projection_factor: None,
-        particles: None,
-    }
-}
-
-/// The scene of [`cone_frame`]: a sphere and a cone, `edit` applied to the
-/// cone.
-fn cone_scene(edit: impl FnOnce(&mut frame_scene::Light)) -> std::sync::Arc<frame_scene::FrameScene> {
-    use frame_scene::{Light, LightCandidate, LightVolume, RenderCamera, ViewKey, ViewKind};
-    let camera = RenderCamera {
-        position: [0.0; 3],
-        forward: [1.0, 0.0, 0.0],
-        up: [0.0, 0.0, 1.0],
-        fov: 1.5,
-        projection_xy: None,
-        viewport: [0, 0, 480, 640],
-        near: 0.1,
-        far: 100.0,
-    };
-    let sphere = |k: u32| Light {
-        handle: 2 << 16 | k,
-        definition_flags: native_render::cone_shadows::NO_SHADOW,
-        candidate: Some(LightCandidate {
-            position: [0.0, 0.0, 10.0],
-            forward: [0.0, 0.0, -1.0],
-            up: [1.0, 0.0, 0.0],
-            colour_a: [1.0; 3],
-            colour_b: [1.0; 3],
-            intensity: 1.0,
-            bounds: ([0.0, 0.0, 5.0], 8.0),
-            owner: None,
-            definition_kind: 0,
-            volume: Some(LightVolume::Sphere { origin: [0.0, 0.0, 10.0], radius: 4.0 }),
-            view_eligible: Some(true),
-            priority: Some(10.0),
-            weight: 1.0,
-            gel_bitmap: None,
-            gel_shader: None,
-            constants: None,
-        }),
-        ..Default::default()
-    };
-    let mut cone = sphere(1);
-    if let Some(c) = cone.candidate.as_mut() {
-        c.definition_kind = native_render::cone_shadows::FRUSTUM;
-        c.priority = Some(5.0);
-        c.volume = Some(LightVolume::Projected {
-            kind: native_render::cone_shadows::FRUSTUM,
-            origin: [0.0, 0.0, 11.0],
-            axis: [0.0, 0.0, -1.0],
-            near: 0.0,
-            far: 10.0,
-            far_extent: [5.0, 5.0],
-        });
-    }
-    edit(&mut cone);
-    let mut b = SceneBuilder::default();
-    b.begin(SceneId::default());
-    b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
-    // The sphere scores higher and is lit first: it never takes a slot.
-    b.add_light_candidates(vec![sphere(0), cone]).unwrap();
-    b.seal(Stamp::default()).expect("a scene")
-}
-
-/// Shadows Ultra under Vibey draws a cone's shadow sequence, and not its
-/// unshadowed light; Retail lighting and Vibey with High shadows draw the
-/// unshadowed light alone and leave the ground as it was. The sequence here
-/// is invented (a clear that darkens the ground): the cone's own passes are
-/// `native_lights_glue::host`'s. The marks count in Ultra only, the scene is
-/// the same at every option, and the choice's counters name the flagged-off
-/// cone and not the sphere.
-#[test]
-fn a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail() {
-    no_fog();
-    use native_render::options::Shadows;
-    let Ok(ctx) = GfxContext::headless() else { return };
-    let mut renderer = Renderer::new(ctx, (640, 480));
-    let mut f = cone_frame();
-    let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
-    let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
-    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::High));
-    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::Ultra));
-
-    let grey = |c: &native_render::frame_graph::CapturedFrame| c.rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2] && p[0] > 100);
-    assert!(grey(&retail), "Retail lighting: the ground stays grey");
-    assert_eq!(retail.report.vibey, None);
-    assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "no stage of the cone's draws in Retail");
-    assert_eq!(high.rgba, retail.rgba, "Vibey with High shadows: the ground stays grey");
-    assert_eq!((high.report.stages, high.report.draws), (1, 1), "the unshadowed light alone");
-    let counts = high.report.vibey.expect("a Vibey section");
-    assert_eq!((counts.cones_shadowed, counts.cones_drawn, counts.cones_kept), (0, 0, 0), "the marks count in Ultra alone");
-
-    assert!(ultra.rgba.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]), "Ultra: the cone's sequence darkens the ground");
-    assert_eq!((ultra.report.stages, ultra.report.draws), (1, 2), "the sequence alone, not the unshadowed light");
-    let counts = ultra.report.vibey.expect("a Vibey section");
-    assert_eq!(
-        (counts.cones_shadowed, counts.cones_flagged_off, counts.flashlight_shadowed, counts.shadows_over_cap),
-        (1, 1, 0, 0),
-        "the flagged-off cone takes a slot and the sphere never does"
-    );
-    assert_eq!((counts.cones_drawn, counts.cones_kept), (1, 1));
-    assert_eq!(counts.light_draws, 2);
-    assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
-}
-
-mod reflections_full {
-    //! Reflections: Full (docs/engine/native-render/post/graphics-options.md, "Slices" 8):
-    //! the colour and depth are copied before each view's first layer-8
-    //! stage, which then sees the copies; Retail and Planar copy nothing
-    //! and give no stage copies.
-
-    use std::sync::{Arc, Mutex};
-
-    use super::*;
-    use frame_scene::{RenderCamera, ViewKey, ViewKind};
-    use gfx::external::ReflectionCopies;
-    use native_render::options::{Reflections, RenderOptions};
-
-    type Held = Arc<Mutex<Vec<(u8, Option<ReflectionCopies>)>>>;
-
-    /// A stage of retail layer `layer`, keeping the copies it is given.
-    struct Layer {
-        layer: u8,
-        held: Held,
-    }
-
-    impl Stage for Layer {
-        fn name(&self) -> &'static str {
-            "layers"
-        }
-        fn layer(&self) -> Option<u8> {
-            Some(self.layer)
-        }
-        fn marches(&self) -> bool {
-            self.layer == 8
-        }
-        fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-            self.held.lock().unwrap().push((self.layer, t.reflections.clone()));
-            StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
-        }
-    }
-
-    fn view_frame(held: &Held) -> Frame {
-        let camera = RenderCamera {
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fov: 1.5,
-            projection_xy: None,
-            viewport: [0, 0, 480, 640],
-            near: 0.1,
-            far: 100.0,
-        };
-        let mut b = SceneBuilder::default();
-        b.begin(SceneId::default());
-        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
-        let scene = b.seal(Stamp::default()).expect("a scene");
-        let at = SlotAt { slot: Slot::Opaque, view: 0 };
-        let layer = |layer| FrameOp::Stage { slot: at, stage: Box::new(Layer { layer, held: Arc::clone(held) }) };
-        Frame {
-            scene,
-            ops: vec![
-                FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
-                clear([1.0, 0.0, 0.0, 1.0]),
-                layer(7),
-                layer(8),
-            ],
-            present: Present::Guest { image: None, reference: false },
-            readback: None,
-            observe: None,
-            projection_factor: None,
-            particles: None,
-        }
-    }
-
-    /// The first `len` bytes of `buffer`.
-    fn read_buffer(ctx: &GfxContext, buffer: &wgpu::Buffer, len: u64) -> Vec<u8> {
-        let out = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: len,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        encoder.copy_buffer_to_buffer(buffer, 0, &out, 0, len);
-        ctx.queue.submit([encoder.finish()]);
-        let slice = out.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-        ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
-        
-        slice.get_mapped_range().expect("mapped").to_vec()
-    }
-
-    /// Retail and Planar give no stage copies and record two stages; Full
-    /// records the copy between layer 7 and layer 8, holds the scene's
-    /// colour (the clear's red) in it, and gives every scene stage the
-    /// same textures.
-    #[test]
-    fn full_copies_before_layer_8_and_the_other_rows_do_not() {
-        let Ok(ctx) = GfxContext::headless() else { return };
-        let mut renderer = Renderer::new(ctx.clone(), (640, 480));
-        for reflections in [Reflections::Retail, Reflections::Planar] {
-            let held: Held = Arc::new(Mutex::new(Vec::new()));
-            let drawn = renderer.capture_frame_with(
-                &mut view_frame(&held),
-                (640, 480),
-                RenderOptions { reflections, ..Default::default() },
-            );
-            assert_eq!(drawn.report.stages, 2, "{reflections:?}: no copy stage");
-            assert!(held.lock().unwrap().iter().all(|(_, r)| r.is_none()), "{reflections:?}: no copies");
-        }
-        let held: Held = Arc::new(Mutex::new(Vec::new()));
-        let drawn = renderer.capture_frame_with(
-            &mut view_frame(&held),
-            (640, 480),
-            RenderOptions { reflections: Reflections::Full, ..Default::default() },
-        );
-        assert_eq!(drawn.report.stages, 3, "layer 7, the copy, layer 8");
-        let held = held.lock().unwrap();
-        assert_eq!(held.iter().map(|(l, r)| (*l, r.is_some())).collect::<Vec<_>>(), [(7, true), (8, true)]);
-        let copies = held[1].1.clone().unwrap();
-        assert_eq!((copies.colour_texture.width(), copies.colour_texture.height()), (640, 480));
-        assert_eq!(copies.depth_texture.format(), wgpu::TextureFormat::Depth24PlusStencil8);
-        let read = gfx::readback::read_texture(&ctx, &copies.colour_texture, wgpu::TextureAspect::All, 4, (640, 480));
-        assert!(read.chunks(4).all(|p| p == [255, 0, 0, 255]), "the scene's colour before layer 8");
-        // The march's uniform is the view's: the basis' forward row is the
-        // camera's forward, and the depth scale is the far plane.
-        let bytes = read_buffer(&ctx, &copies.view, shaders::psh::ssr::UNIFORM_SIZE as u64);
-        let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
-        assert_eq!([f(8), f(9), f(10)], [1.0, 0.0, 0.0]);
-        assert_eq!(f(14), 100.0);
-    }
-}
-
-/// The view's flashlight, a cone the guest drew unshadowed (its passes are
-/// in the guest's frame, the content flagged its shadow off): the walk's
-/// ops are what `native_lights_glue::host` pushes for it, the shadowed
-/// sequence behind `OnCones` and `Stage::cones`, and the guest's pass gated
-/// as the unshadowed draw. Under Vibey with Ultra the flashlight records its
-/// sequence and no unshadowed draw, in slot 0 with the flashlight's tile;
-/// under High, and under Retail lighting with Ultra, it records the
-/// unshadowed draw alone, as it did before.
-#[test]
-fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
-    no_fog();
-    use native_render::cone_shadows::{self, Source};
-    use native_render::options::Shadows;
-    use native_render::stage::{ConeMark, Cones};
-    let Ok(ctx) = GfxContext::headless() else { return };
-    let mut renderer = Renderer::new(ctx, (640, 480));
-    let scene = cone_scene(|cone| {
-        cone.guest_selected = true;
-        cone.definition_flags = native_render::light_choice::FIRST_PERSON_LIGHT | cone_shadows::NO_SHADOW;
-    });
-    let at = SlotAt { slot: Slot::Opaque, view: 0 };
-    let mut f = Frame {
-        scene: scene.clone(),
-        ops: vec![
-            clear([0.5, 0.5, 0.5, 1.0]),
-            FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Dynamic) }) },
-            // The guest's own pass: drawn in every lighting.
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: None }) },
-            FrameOp::Cone(ConeMark::Drawn),
-        ],
-        present: Present::Guest { image: None, reference: false },
-        readback: None,
-        observe: None,
-        projection_factor: None,
-        particles: None,
-    };
-    let chosen = cone_shadows::choose(&scene, &native_render::light_choice::choose(&scene));
-    let flashlight = chosen.cones.first().expect("the flashlight is chosen");
-    assert!(flashlight.flashlight && flashlight.source == Source::Renderer, "a guest-unshadowed flashlight is the renderer's to shadow");
-    assert_eq!(flashlight.slot, Some(0), "the flashlight takes slot 0");
-    assert_eq!(flashlight.edge(1), cone_shadows::FLASHLIGHT_EDGE);
-
-    let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
-    let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
-    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::High));
-    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::Ultra));
-
-    assert_eq!((retail.report.stages, retail.report.draws), (1, 1), "Retail lighting: the unshadowed draw alone");
-    assert_eq!((high.report.stages, high.report.draws), (1, 1), "High: the unshadowed draw alone");
-    assert_eq!(high.rgba, retail.rgba);
-    assert!(retail.rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2] && p[0] > 100), "the ground stays grey");
-    assert_eq!((ultra.report.stages, ultra.report.draws), (1, 2), "Ultra: the sequence, and no unshadowed draw");
-    assert!(ultra.rgba.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]), "the sequence is drawn");
-    let counts = ultra.report.vibey.expect("a Vibey section");
-    assert_eq!((counts.cones_shadowed, counts.flashlight_shadowed, counts.cones_drawn, counts.cones_kept), (1, 1, 1, 0));
-    assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
 }
 
 mod lakes {

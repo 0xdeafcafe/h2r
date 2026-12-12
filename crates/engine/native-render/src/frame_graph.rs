@@ -37,7 +37,7 @@ use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 use crate::masked_clear;
 use crate::options::{AmbientOcclusion, AntiAliasing, Clouds, Glamour, Reflections, RenderOptions};
 use crate::program::ViewInputs;
-use crate::stage::{ConeMark, Cones, Frame, FrameOp, Stage, StageWork};
+use crate::stage::{Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
 pub use targets::{GUEST, Target, Targets};
 
@@ -52,91 +52,6 @@ pub struct FrameReport {
     pub draws: u64,
     pub render_passes: u64,
     pub submits: u64,
-    /// What Vibey lighting chose and drew; `None` under the other lightings.
-    pub vibey: Option<VibeyCounts>,
-}
-
-/// What the Lighting row's Vibey did in one frame (docs/graphics/
-/// vibey-lighting-lights.md): the render thread's own choice of lights
-/// ([`crate::light_choice::choose`]) and the draws of the stages only an
-/// Vibey frame records ([`Stage::lighting_only`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct VibeyCounts {
-    /// Lights lit in the frame, across its views.
-    pub lights_lit: u32,
-    /// Candidates the views' shares of the cap left unlit.
-    pub lights_over_cap: u32,
-    /// Lit game lights the guest did not draw.
-    pub lights_beyond_guest: u32,
-    /// Lights in the views' first-person sets.
-    pub first_person_lights: u32,
-    /// Draws of the lights only Vibey records: the beyond-guest lights and
-    /// the first-person set.
-    pub light_draws: u32,
-    /// Shadows Ultra (docs/engine/native-render/lighting/vibey-lighting-cones.md): the cones the
-    /// renderer shadows itself, of which the content flagged off, the
-    /// views whose flashlight holds a slot, the lit cones the four slots
-    /// left unshadowed, and the frustums that make no projection.
-    pub cones_shadowed: u32,
-    pub cones_flagged_off: u32,
-    pub flashlight_shadowed: u32,
-    pub shadows_over_cap: u32,
-    pub cones_refused: u32,
-    /// Chosen cones whose shadow sequence the frame carries, and those it
-    /// could not carry and draws unshadowed (`FrameOp::Cone`).
-    pub cones_drawn: u32,
-    pub cones_kept: u32,
-    /// The object-shadow stage's sun tiles (`frame_graph::shadows`,
-    /// docs/engine/native-render/lighting/vibey-lighting-sun.md): the tiles planned, the
-    /// offscreen casters among those drawn onto receivers, the tiles
-    /// redrawn, the atlas halvings, the casters refused a tile, the caster
-    /// draws into tiles and the receiver draws. A two-eye draw's plan is
-    /// shared: its tiles are drawn on the first eye's walk, which the
-    /// report (the second eye's) does not count.
-    pub sun_tiles: u32,
-    pub sun_tiles_offscreen: u32,
-    pub sun_tiles_redrawn: u32,
-    pub atlas_halved: u32,
-    pub sun_refused: u32,
-    pub sun_tile_draws: u32,
-    pub sun_receiver_draws: u32,
-}
-
-impl VibeyCounts {
-    /// The counts of `choice`, with no draws yet.
-    pub fn of(choice: &crate::light_choice::LightChoice) -> Self {
-        Self {
-            lights_lit: choice.lit(),
-            lights_over_cap: choice.over_cap(),
-            lights_beyond_guest: choice.beyond_guest(),
-            first_person_lights: choice.first_person(),
-            light_draws: 0,
-            ..Self::default()
-        }
-    }
-
-    /// These counts plus what an object-shadow stage did.
-    pub fn add_sun(&mut self, work: crate::sun_tiles::SunWork) {
-        self.sun_tiles += work.sun_tiles;
-        self.sun_tiles_offscreen += work.sun_tiles_offscreen;
-        self.sun_tiles_redrawn += work.sun_tiles_redrawn;
-        self.atlas_halved += work.atlas_halved;
-        self.sun_refused += work.refused;
-        self.sun_tile_draws += work.tile_draws;
-        self.sun_receiver_draws += work.receiver_draws;
-    }
-
-    /// These counts with the choice of cones to shadow `work` records.
-    pub fn with_cones(self, work: crate::cone_shadows::ConeWork) -> Self {
-        Self {
-            cones_shadowed: work.cones_shadowed,
-            cones_flagged_off: work.cones_flagged_off,
-            flashlight_shadowed: work.flashlight_shadowed,
-            shadows_over_cap: work.shadows_over_cap,
-            cones_refused: work.cones_refused,
-            ..self
-        }
-    }
 }
 
 /// Pixels of a private draw, with the scene they came from.
@@ -479,7 +394,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             encoder: gpu.device.create_command_encoder(&Default::default()),
             arena: gpu.uploads.begin(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
-            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None },
+            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0 },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
             tree: crate::pass_tree::tracking().then(|| (crate::pass_tree::Recorder::new(), crate::pass_tree::overrides())),
             timing: gpu.timer.begin(gpu.device, source),
@@ -578,18 +493,6 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.targets.get(self.gpu.device, r)
     }
 
-    /// The edges of a cone's tile in target 9, `[ordinary, flashlight]`
-    /// ([`crate::cone_shadows::tile_edge`]) in a frame that shadows cones;
-    /// `[0, 0]` in one that does not.
-    fn tile_edges(&self) -> [u32; 2] {
-        if !self.options.cones_shadowed() {
-            return [0, 0];
-        }
-        let scale = self.targets.scale().uniform_integer().unwrap_or(1);
-        let factor = crate::lighting::shadow_scale(scale, self.options.shadows);
-        [crate::cone_shadows::tile_edge(factor, false), crate::cone_shadows::tile_edge(factor, true)]
-    }
-
     /// The encoder and its uploads, submitted on the device's turn
     /// ([`gfx::turn`]): the window's present does not come in while the
     /// encoder is finished, where it would stall this submit.
@@ -609,19 +512,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Stage { slot, stage } => self.stage(*slot, &mut **stage, view),
             // Drawn by the walk, which holds the ops before it.
             FrameOp::Mirror { .. } => {}
-            FrameOp::OnCones(inner) => {
-                if self.options.cones_shadowed() {
-                    self.op(inner, view);
-                }
-            }
-            FrameOp::Cone(mark) => {
-                if let (true, Some(vibey)) = (self.options.cones_shadowed(), self.report.vibey.as_mut()) {
-                    match mark {
-                        ConeMark::Drawn => vibey.cones_drawn += 1,
-                        ConeMark::Kept => vibey.cones_kept += 1,
-                    }
-                }
-            }
             // Planned before every walk (`Frame::plan`): never met here.
             FrameOp::Plan(plan) => crate::stage::unplanned(plan.name()),
         }
@@ -980,13 +870,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
         mirrored: Option<mirror::Replay<'_>>,
     ) {
-        if stage.lighting_only().is_some_and(|m| m != self.options.lighting)
-            || crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
+        if crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
             || crate::glow_lights::skips_replaced(stage.evolved_replaced(), self.options.lighting)
         {
-            return;
-        }
-        if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
             return;
         }
         // A pass switched off live (`render.toggle pass.*`) or bypassed by
@@ -1099,7 +985,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             sharp_shadows: matches!(self.options.shadows, crate::options::Shadows::High | crate::options::Shadows::Ultra),
             reflections,
             full_reflections: self.options.reflections == Reflections::Full,
-            tile_edges: self.tile_edges(),
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
@@ -1111,8 +996,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             Some(replay) => replay.inputs(&inputs),
             None => inputs,
         };
-        let vibey_only = stage.lighting_only() == Some(crate::lighting::Lighting::Dynamic);
-        let draws_before = self.report.draws;
         self.report.stages += 1;
         if self.watch.recording {
             self.enter(colour, depth);
@@ -1155,12 +1038,6 @@ impl<'a, 'g> Walk<'a, 'g> {
                     self.note_draw(&c, gfx::DrawSummary::default());
                 }
             }
-        }
-        if let (true, Some(vibey)) = (vibey_only, self.report.vibey.as_mut()) {
-            vibey.light_draws += (self.report.draws - draws_before) as u32;
-        }
-        if let (Some(work), Some(vibey)) = (stage.sun_work(), self.report.vibey.as_mut()) {
-            vibey.add_sun(work);
         }
     }
 
@@ -1820,9 +1697,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::glamour::note_enabled(options.glamour == Glamour::On);
         // The guest's shadow maps are tiles at `shadow_scale` of the guest's
         // size ("Shadows"): the map target is made at least that big.
-        // A frame that shadows cones makes it at least the flashlight's tile.
-        let floor = crate::lighting::shadow_scale(1, options.shadows);
-        targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
+        targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
         crate::sun_world::set_receive_live(options.lighting == crate::lighting::Lighting::Dynamic);
         // The sun's cascades are held only while a mode that draws them does
         // (48 MiB); a switch builds or frees them here, ahead of every holder.
@@ -1857,25 +1732,13 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes, &probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
-        // A walk an observer watches keeps its counts whatever its report.
-        let reported = reported || observer.is_some();
+        let _ = reported;
         let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
         walk.lakes = !lakes.is_empty();
         walk.probes = !probes.is_empty();
         walk.early_frame = early.is_some();
         walk.early_rows = probes.iter().map(|p| (p.view, reflections::Rows { probe: p.ready, mirror: false })).collect();
         walk.late_rows = rows_of_views(ops, &lakes, &probes);
-        // Vibey chooses its lights from every view's candidates, as the stages
-        // beyond the guest's were chosen when the frame was built.
-        walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Dynamic)
-            .then(|| {
-                let lit = crate::light_choice::choose(scene);
-                let counts = VibeyCounts::of(&lit);
-                match options.shadows {
-                    crate::options::Shadows::Ultra => counts.with_cones(crate::cone_shadows::choose(scene, &lit).work),
-                    _ => counts,
-                }
-            });
         // The graph opens every frame on the scene's targets, cleared: no
         // guest view setup binds or clears them (`render_bridge::one_frame`).
         let (colour, depth) = FRAME_TARGETS;

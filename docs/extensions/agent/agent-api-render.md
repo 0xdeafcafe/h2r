@@ -769,48 +769,7 @@ after a renderer reset. `render.scene` includes the same field when its
 sealed scene matches the private capture's map epoch, frame, tick and
 summary hash.
 
-A completed native Vibey draw includes an `vibey` object in its
-`display_frame` or `private_frame`. The armed `render.frame` record
-includes it for the corresponding draw. Its `passes` array contains
-`vibey.tiles`, `vibey.sun_tiles`, `vibey.sun`, `vibey.marks` and `vibey.lights`. Each row has
-`name`, submitted `draws` and `gpu_ns` (null for an empty or unmeasured
-stage). Snapshot indices refer to the attachment runs in the frame
-record. The per-frame counters are `lights_lit`, `lights_shadowed`,
-`lights_over_cap`, `lights_beyond_guest`, `sun_tiles`, `sun_tiles_redrawn`, `sun_tiles_offscreen`, `atlas_halved`,
-`tiles_refused`, `cones_shadowed`, `cones_flagged_off`, `flashlight_shadowed`,
-`shadows_over_cap`, `cones_refused`, `cones_drawn` and `cones_kept`. They
-count the Vibey renderer's selections and atlas work.
-
-The guest's shadow maps are drawn as tiles inside the light stages, which
-have no pass row of their own: `vibey.tiles`, `vibey.marks`,
-`lights_shadowed` and `tiles_refused` read 0. The object-shadow stage's
-sun tiles ([vibey-lighting-sun.md](../../engine/native-render/lighting/vibey-lighting-sun.md),
-"Counters") fill `vibey.sun_tiles` (caster draws into tiles), `vibey.sun`
-(receiver draws), `sun_tiles`, `sun_tiles_redrawn` and `atlas_halved` (the
-plan's) and `sun_tiles_offscreen`. A VR draw's report is the second eye's
-walk: the tiles are drawn on the first eye's, so its `vibey.sun_tiles`
-draws are 0 (vibey-lighting.md, "VR: two eyes").
-
-`lights_lit` and `lights_over_cap` are the renderer's
-own choice of lights from the scene's candidates (vibey-lighting.md,
-"Lights: which, and how many"): the lights it chose, and the candidates
-its cap of 16 left out. `lights_beyond_guest` counts the chosen game
-lights the guest did not draw, and `vibey.lights` the ranges of the stages
-that draw them (layers 12 and 13 over the structure each light meets),
-which only a Vibey draw records. The five cone counters are the renderer's
-choice of shadowed lights from those it lit (vibey-lighting-cones.md): the
-cones it shadows itself, the shadowed lights whose content flag was off,
-the views whose flashlight holds a slot, the lit cones its four slots left
-out, and the lit lights whose frustum makes no projection. They and the
-next two are zero unless Shadows is Ultra. `cones_drawn` counts the chosen
-cones whose shadow sequence the frame carries (their draws join
-`vibey.lights`) and `cones_kept` the cones left unshadowed because the
-sequence could not be built. `sun_tiles_offscreen` counts the tiled casters with receivers whose
-sphere is outside every frustum that draws the view (both eyes in VR),
-summed across views. A cached tile can have
-receiver draws with no redraw. The
-guest's light selections are in `render.scene.views`.
-Retail graph draws omit `vibey`.
+The guest's light selections are in `render.scene.views`.
 
 `H2_BOOT_GFX_BETWEEN=N` writes the first N display frames between
 scenes as PNGs, with the guest frame before and after each

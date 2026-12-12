@@ -1,8 +1,8 @@
 # Vibey lighting: stencil shadows and dynamic lighting
 
-Status: Partly built. The native frame graph accepts the Lighting mode, draws the guest's shadow maps as tiles with the Sharp edge, plans and draws sun tiles from objects onto their receivers, chooses its own lights and draws those beyond the guest's. In VR the two eyes share one plan made from both eyes ("VR: two eyes"). One atlas shared by the sun and the local lights is Design.
+Status: Partly built. The native frame graph accepts the Lighting mode, draws the guest's shadow maps as tiles with the Sharp edge, plans and draws sun tiles from objects onto their receivers. In VR the two eyes share one plan made from both eyes ("VR: two eyes"). One atlas shared by the sun and the local lights is Design.
 Code: `crates/engine/native-render/src/frame_graph.rs` (display and private lighting), `crates/formats/shaders/src/psh/shadow.rs` (the shadow comparison), `crates/engine/engine/src/render.rs` (views of the light record), `crates/engine/native-render/src/light_look.rs` (retail's light passes, native). The sun, light-choice and cone files are named on the sub-pages. Tests: `crates/engine/native-render/tests/world_layers_gpu/frame_graph.rs`, `crates/formats/shaders/tests/shadow.rs`.
-Switch: `H2_LIGHTING` (`retail`, `dynamic`), listed in [switches.md](../../../runtime/switches.md). The pieces this page describes (the chosen lights, the cone and sun-tile shadows, the sharp edge) run under Lighting Dynamic; there is no separate Vibey or Evolved value, and those names read as `dynamic`.
+Switch: `H2_LIGHTING` (`retail`, `dynamic`), listed in [switches.md](../../../runtime/switches.md). Lighting Evolved (the renderer's own chosen lights beyond the guest's, the first-person pass and the shadowed cones) is removed, with its `vibey` frame report; Dynamic solves placed lamps in its live GI and shadows local lights with `local_shadows.rs`. The names `evolved` and `vibey` read as `dynamic`. The sections below that describe the removed pieces are the design record.
 
 An opt-in lighting mode in the spirit of the Halo 2 E3 2003 demo: hard-edged shadows cast by and onto everything, objects shadowing themselves under the sun, every lamp, headlight and muzzle flash lighting the scene per pixel. It is a mode of the native renderer ([native-renderer.md](../native-renderer.md)) drawing from `FrameScene` ([framescene.md](../../frame-scene/frame-scene.md)). The rule that must hold: the mode is read on the render thread only, and the scene, the guest and the simulation are the same with it on and off.
 
@@ -13,8 +13,6 @@ It is not a recovery of Bungie's renderer. Retail has no shadow-volume path ("St
 | this page | the technique, what retail has, the mode's rules, the interfaces, the budget, the slices, the retail findings (Phase 0) |
 | [vibey-lighting-target.md](../../../graphics/vibey-lighting-target.md) | the target look with its sources, and the evidence labels |
 | [vibey-lighting-sun.md](vibey-lighting-sun.md) | sun shadows from objects |
-| [vibey-lighting-lights.md](vibey-lighting-lights.md) | the renderer's choice of lights, the flashlight and the first-person pass |
-| [vibey-lighting-cones.md](vibey-lighting-cones.md) | shadows from local lights: the guest's tiles and the renderer's cones |
 | [vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md) | the Lighting row on the D3D path |
 | [notes/vibey-lighting.md](../notes/vibey-lighting.md) | measurements and research records |
 
@@ -87,12 +85,12 @@ One depth map per caster, in place of retail's object-shadow masks (**Design**).
 | Direction and strength | the object's lighting sample (`0x0003dc90`), strength above retail's 0.09; Glamour On deepens it (`glamour::shadow_strength`, [glamour.md](../post/glamour.md), "Depth and contact") |
 | Map | orthographic depth tile fitted to the skinned caster's sphere, 128 to 2048 texels, in a 4096-square atlas |
 | Receivers | the structure parts of the view's clusters and placements the tile's box meets; no object, the caster included |
-| Where | before the view's first layer-7 stage, in the Retail and Vibey lightings; Shadows Off and Dynamic plan no stage |
+| Where | before the view's first layer-7 stage, in Retail lighting, and under Dynamic when its cascades are off; Shadows Off plans no stage |
 | Skipped | a caster with no loaded model or unposed nodes draws no tile |
 
 ### Lights: which, and how many
 
-The renderer chooses the lit lights from the scene's candidates. Detail and what is built: [vibey-lighting-lights.md](vibey-lighting-lights.md).
+Removed with Evolved. `light_choice::choose` remains for Dynamic's volumes and attached bounce lamps ([dynamic-live-gi.md](dynamic-live-gi.md)); no stage draws the chosen lights.
 
 | Rule | Value |
 |---|---|
@@ -102,11 +100,11 @@ The renderer chooses the lit lights from the scene's candidates. Detail and what
 | Shading | the material's own layer-12 and 13 passes; no new shading maths |
 | Host lights | Forge monitors' lights rank after every game light, unshadowed |
 
-Retail mode draws the candidates the guest drew, in its order. The renderer's lights beyond the guest's are Vibey-only scene stages (`d3d::ExternalPass::lighting_only`).
+Retail and Dynamic draw the candidates the guest drew, in its order.
 
 ### Shadows from local lights
 
-Cone lights cast and sphere lights do not (**Design**); the no-shadow flag is ignored for cones, at most four shadowed lights a frame. Detail and what is built: [vibey-lighting-cones.md](vibey-lighting-cones.md).
+Local lights are shadowed by the guest's shadow maps and `local_shadows.rs`; the renderer's own cones are removed.
 
 | Rule | Value |
 |---|---|
@@ -129,7 +127,7 @@ A nearest tap is hard but stepped wherever a map texel is larger than a pixel, a
 
 ### The flashlight and the first-person pass
 
-The view's active flashlight holds one lit and one shadowed slot (**Design**), and the chosen first-person lights retail's pass did not record draw over the first-person parts. The first-person model stays outside the shadow maps. Disc facts on flashlights and headlights, the definition bits the view test reads, and the first-person pass: [vibey-lighting-lights.md](vibey-lighting-lights.md).
+The flashlight and the first-person lights are the guest's; the renderer's first-person pass is removed.
 
 ### Blended frames
 
@@ -251,9 +249,9 @@ Nothing is built on the tenant path or on `d3d::scaled`. Every picture check is 
 | L1 | `shaders::psh::shadow` provides Sharp beside Retail and Hard; `PixelOptions::sharp_shadow` selects it per stage | Built | golden WGSL for the three forms; a GPU test with a slanted caster at map-to-screen ratios 1:1, 1:2 and 1:4: the lit-to-dark ramp is at most 1.5 pixels wide and its centre within a texel of the caster's outline; retail's golden file unchanged | none |
 | L2 | `frame_scene::Light` holds each candidate and both constant sets; `scene_extract::lights` reads the view's visibility gather; `render.scene` reports the counts | Built | a synthetic guest with 20 lights gives 20 candidates with the guest's five marked; the scene hash and `sim.hashes` do not change with `H2_LIGHTING` | sim-thread extraction time, both modes |
 | L3 | The mode as a render-thread parameter; `render.capture {lighting}`; the pass rows and counters | Built | with no Vibey pass, a retail and a Vibey capture of one tick are identical (`max_channel == 0`) | none |
-| L4 | Local-light shadows: the guest's shadow maps as tiles at `shadow_scale`, the Sharp edge on layer 11 ([vibey-lighting-cones.md](vibey-lighting-cones.md)) | Built | `render_scale::vibey_tiles_give_a_replayed_shadow_the_sharp_edge`; the plan's tests in `tiles.rs`. Game: the Vibey capture differs from retail's only within eight pixels of retail's shadow edges, `vibey.tiles` and `vibey.marks` have draws, `lights_shadowed` is one per shadowed light, `tiles_refused` is 0 | frame and render-thread time of Vibey against retail at 1x and 4x; the first numbers for the budget |
+| L4 | Local-light shadows: the guest's shadow maps as tiles at `shadow_scale`, the Sharp edge on layer 11 | Built | `render_scale::vibey_tiles_give_a_replayed_shadow_the_sharp_edge`; the plan's tests in `tiles.rs`. Game: the Vibey capture differs from retail's only within eight pixels of retail's shadow edges, `vibey.tiles` and `vibey.marks` have draws, `lights_shadowed` is one per shadowed light, `tiles_refused` is 0 | frame and render-thread time of Vibey against retail at 1x and 4x; the first numbers for the budget |
 | L5 | Sun tiles: plan, cache, atlas, caster and receiver draws, the models and world receivers, the frame graph's object-shadow stage ([vibey-lighting-sun.md](vibey-lighting-sun.md)). The materials' layer-10 and layer-11 programs are not used yet | Built; live check pending | `a_box_on_a_plane_casts_a_hard_shadow`, `a_box_shadows_the_structure_it_stands_on`, `an_l_shaped_caster_shadows_itself`, `nonpositive_normal_terms_keep_rgb_and_mixed_terms_interpolate`, `a_still_casters_tile_is_not_redrawn_and_a_moved_one_is` (`tests/world_layers_gpu/sun_tiles.rs`); `a_caster_seen_only_by_the_right_eye_gets_a_tile_sized_by_that_eye`, `the_walks_of_a_two_eye_draw_share_one_plan` (`frame_graph/shadows.rs`). Game: "VR: two eyes", L5 | GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x; `sun_tiles_redrawn` at 60 fps |
-| L6 | The renderer's light choice and the first-person pass ([vibey-lighting-lights.md](vibey-lighting-lights.md)). Lights on third-person objects are drawn over the open view's object parts, and a part with subparts or auxiliary depth draws its spans and its view's rows and clip. A headset view scores through its eyes | Built; live check pending | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_headset_view_ranks_its_lights_by_the_eyes_not_the_hand_aimed_camera`. Game: "VR: two eyes", L6 | GPU ms of `vibey.lights` against `lights_lit` |
+| L6 | The renderer's light choice and the first-person pass (removed with Evolved). Lights on third-person objects are drawn over the open view's object parts, and a part with subparts or auxiliary depth draws its spans and its view's rows and clip. A headset view scores through its eyes | Built; live check pending | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_headset_view_ranks_its_lights_by_the_eyes_not_the_hand_aimed_camera`. Game: "VR: two eyes", L6 | GPU ms of `vibey.lights` against `lights_lit` |
 | L7 | Shadows from cones the content flagged off, with Shadows Ultra: choice, four slots, the flashlight first, each chosen cone drawn as the guest's shadowed lights are (target 9, layers 10, 11, 14, 12, 13), the sequence taken in Vibey frames with Ultra alone, counters. A cone the guest draws unshadowed, the flashlight included, is shadowed in its place, the flashlight's tile 2048 | Built; live check pending | `a_no_shadow_cone_casts_and_a_sphere_does_not`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail`, `a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed`. Game: "VR: two eyes", L7 | the flashlight frame: all of the mode's passes at 4x, the worst case the budget must hold |
 | L8 | Extract nearby offscreen casters and shadow visible ground | Built; live check pending | seeded pool and lifted lighting-sample differentials; GPU test `a_caster_behind_the_camera_shadows_the_ground_in_view`. Game: "VR: two eyes", L8 (`sun_tiles_offscreen` counts the tiled casters outside every eye's frustum that have receivers) | lab sim-thread frame-step increase under 0.1 ms |
 | L9 | Tuning against the target look on captures at pstencil-history.md's footage times; then the D3D-path row's code goes with `scaled.rs` (FrameScene slice 10) | Design | a table in the notes: each target item, met or not, with the capture's tick | the laptop A/B below, three pairs |
@@ -382,7 +380,7 @@ h2 agent session.resume
 | Native frame graph, at the display frame | the row supplies the mode; a scaled display hands the frame to the graph on any grid `RenderScale::replayable_display` accepts, whole or fractional, otherwise the D3D path draws it |
 | An explicit private capture | supplies its own mode |
 
-In Vibey mode the graph's draws on fresh attachments draw the guest's shadow maps as tiles with the Sharp edge ([vibey-lighting-cones.md](vibey-lighting-cones.md)).
+In Vibey mode the graph's draws on fresh attachments draw the guest's shadow maps as tiles with the Sharp edge.
 
 ## Phase 0 findings
 
@@ -576,7 +574,6 @@ sky, transparents, fog and the rest. The view can tag every draw with
 [shaders.md](../../../formats/shaders/shaders.md), [effects.md](../../../formats/tags/effects.md),
 [pstencil.md](../post/pstencil.md), [pstencil-history.md](../post/pstencil-history.md),
 [vibey-lighting-target.md](../../../graphics/vibey-lighting-target.md), [vibey-lighting-sun.md](vibey-lighting-sun.md),
-[vibey-lighting-lights.md](vibey-lighting-lights.md), [vibey-lighting-cones.md](vibey-lighting-cones.md),
 [notes/vibey-lighting.md](../notes/vibey-lighting.md),
 [notes/not-adopted.md](../../notes/not-adopted.md),
 [the review](../../../reviews/2026-11-20-vibey-lighting.md).

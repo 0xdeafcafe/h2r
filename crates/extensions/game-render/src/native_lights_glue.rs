@@ -30,7 +30,7 @@ use native_render::light_look::{
 use native_render::lights::LightConstants;
 use native_render::look;
 use native_render::program::ViewInputs;
-use native_render::stage::{ConeMark, Cones, FrameOp, Stage, StageWork, frame_builder};
+use native_render::stage::{FrameOp, Stage, StageWork, frame_builder};
 use native_render::shadow_look::{CASTER_LAYER, OPACITY_LAYER, RECEIVER_LAYER};
 use native_render::world::{ModelRows, Owner, World, WorldDraw};
 use render_bridge::native_lights::Host;
@@ -231,7 +231,6 @@ impl Glue {
             binding,
             projection: None,
             caster_map: None,
-            tile: None,
             frozen: None,
             local: None,
             fog_words,
@@ -341,25 +340,13 @@ impl Host for Glue {
         mem: &mut dyn GuestMemory,
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
-        beyond_guest: &[frame_scene::Light],
         glow: &[frame_scene::Light],
-        guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
     ) {
         self.refresh_edits(&*mem);
-        self.frame_light_items(mem, lights, host_lights, beyond_guest, glow, guest_casts, clusters, placements, fpu);
-    }
-
-    fn draw_first_person_lights(
-        &self,
-        mem: &mut dyn GuestMemory,
-        scene: &frame_scene::FrameScene,
-        view: &frame_scene::View,
-        lights: &[frame_scene::Light],
-    ) {
-        self.first_person_light_items(mem, scene, view, lights);
+        self.frame_light_items(mem, lights, host_lights, glow, clusters, placements, fpu);
     }
 
     fn retire_map(&self) {
@@ -1430,10 +1417,6 @@ struct PreparedLight {
     /// A caster run's shadow map size in target 9's guest texels: the run
     /// draws in that viewport of target 9 ([`host::shadow`]).
     caster_map: Option<(u32, u32)>,
-    /// The caster run of a cone the renderer shadows: its map is a square
-    /// of the frame's tile edge, not the guest's size
-    /// ([`host::shadow::Tile::map`]).
-    tile: Option<host::shadow::Tile>,
     /// A receiver run's map, frozen by its light's caster run before it.
     frozen: Option<host::shadow::Frozen>,
     /// The datum of the light whose receivers these are, in Lighting
@@ -1542,18 +1525,11 @@ fn gpu_pending(why: &str) -> bool {
 /// and resident uniforms.
 struct RunPass {
     light: PreparedLight,
-    /// The lighting whose frames draw the pass, `None` for every one
-    /// (Vibey's own lights draw in Vibey alone, `Stage::lighting_only`).
-    only: Option<native_render::lighting::Lighting>,
-    /// Whether the pass is a shadowed cone's or the unshadowed draw of a
-    /// cone the renderer shadows (`Stage::cones`).
-    cones: Option<Cones>,
-    /// Which Lighting values draw the pass beyond [`Self::only`]
-    /// ([`Draws`]).
+    /// Which Lighting values draw the pass ([`Draws`]).
     draws: Draws,
 }
 
-/// The Lighting values a light pass draws under, beyond `RunPass::only`.
+/// The Lighting values a light pass draws under, by a `RunPass`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Draws {
     /// Every value.
@@ -1570,8 +1546,8 @@ enum Draws {
     /// `scene_step::set_host_lights`): the game made none of them, so
     /// frames whose Lighting emits glow alone draw it.
     Host,
-    /// The retail program a spot replaces: every frame but Evolved and
-    /// Dynamic (`Stage::evolved_replaced`).
+    /// The retail program a spot replaces: every frame but Dynamic's
+    /// (`Stage::evolved_replaced`).
     Replaced,
 }
 
@@ -1585,22 +1561,12 @@ impl Draws {
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { light, only: None, cones: None, draws: Draws::Every }
-    }
-
-    fn only(light: PreparedLight, lighting: native_render::lighting::Lighting) -> Self {
-        Self { light, only: Some(lighting), cones: None, draws: Draws::Every }
-    }
-
-    /// A pass of a cone's shadow sequence: drawn in Vibey frames that shadow
-    /// cones alone.
-    fn shadowed_cone(light: PreparedLight) -> Self {
-        Self { light, only: Some(native_render::lighting::Lighting::Dynamic), cones: Some(Cones::Shadowed), draws: Draws::Every }
+        Self { light, draws: Draws::Every }
     }
 
     /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md).
     fn glow(light: PreparedLight) -> Self {
-        Self { light, only: None, cones: None, draws: Draws::Glow }
+        Self { light, draws: Draws::Glow }
     }
 }
 
@@ -1623,10 +1589,6 @@ impl Stage for RunPass {
         "lights"
     }
 
-    fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
-        self.only
-    }
-
     fn glow_light(&self) -> bool {
         self.draws.beyond_the_game()
     }
@@ -1639,10 +1601,6 @@ impl Stage for RunPass {
     /// engine texture 2 or 3 (`LightStage::Target1`).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
         self.light.samples_target1().then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
-    }
-
-    fn cones(&self) -> Option<Cones> {
-        self.cones
     }
 
     /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md)
@@ -1749,7 +1707,6 @@ impl RunPass {
     ) -> Result<(gfx::external::ExternalDraws, u32), &'static str> {
         let (request, clip) = match self.light.caster_map {
             Some(map) => {
-                let map = host::shadow::Tile::map(self.light.tile, t, map);
                 let view = host::shadow::caster_view(request, map);
                 let (w, h) = map;
                 (view, gfx::external::PixelRect { x: 0, y: 0, width: w, height: h })

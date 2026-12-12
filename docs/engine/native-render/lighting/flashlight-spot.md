@@ -45,7 +45,7 @@ flowchart LR
 | Soft edge | the gel's own falloff; outside the frustum the stage reads its border colour (`border_scope`), behind the lamp too (`behind_scope`) | [native-lights.md](native-lights.md), "Behind the light" |
 | Distance | the fog word `c[35]` the frame block holds from the falloff and cutoff distances | the guest program |
 | Bump | the material's bump stage dotted with the normalisation cube's light vector | the guest program |
-| Shadow | under Dynamic with Shadows Ultra the flashlight holds cone slot 0 ([vibey-lighting-cones.md](vibey-lighting-cones.md)); the shadowed sequence's layer 12 multiplies by layer 11's marks, which carry the gel. Its unshadowed stages, both of them, take `Cones::Unshadowed` as before | `Glue::cone_sequence` |
+| Shadow | the guest's shadowed path draws it, its layer 12 multiplied by layer 11's marks, which carry the gel | `native_lights_glue/host/shadow.rs` |
 | Switch | `flashlight.spot` 0 draws the one retail stage under every Lighting | `glow_lights::spot_enabled`; the host makes the spot only while `glow_lights::spot_active` (the last walk drew Dynamic) |
 
 ## Rules and limits
@@ -77,7 +77,5 @@ flowchart LR
 ## Related
 
 [native-lights-constants.md](native-lights-constants.md),
-[vibey-lighting-lights.md](vibey-lighting-lights.md),
-[vibey-lighting-cones.md](vibey-lighting-cones.md),
 [dynamic-lighting.md](dynamic-lighting.md),
 [emitted-lights.md](emitted-lights.md).
