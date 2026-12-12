@@ -247,7 +247,17 @@ guest:
    the extent table, as `vfs::sim_store` answers from its range index.
    No raw byte is copied to build a level.
 
-**A level with nothing over it** is its skeleton and its extents: the
+**Multiplayer scenarios** use [the sandbox builder](../../games/h1/asset-store.md#build-on-load)
+on both DVD and data-partition paths. `level_sandbox::apply_map_items` selects
+packages against the generated map, checks conflicts, and stores the result
+in the image before splitting it into extents. The image ID includes the
+ordered package IDs. Its entry keeps the package report for cache hits.
+
+`LevelMapBackend` serves the image's own size and bytes. The outer DVD
+rewrite observes these images without applying the packages twice.
+The rest of this section covers files served by `StoreMapBackend` below it.
+
+**An archived file with nothing over it** is its skeleton and its extents: the
 disc's bytes, the disc's SHA-256, the retail `MapId`. No build runs.
 `StoreMapBackend` serves it under the `store-maps` feature from the
 store at `<data>/tags`, below every other map layer

@@ -338,6 +338,12 @@ consoles and the host have the pack. The same hopper offers disc maps to
 other players. [Map Pack rotations](../../live/live-hle/live-matchmaking-search.md#map-pack-rotations)
 Section 8 holds the reading of 1.0 and the open in-game check.
 
+When the tag store has a Map Pack scenario manifest, `game_core::new_maps::install`
+registers its installed offer path with `vfs::level_map::LevelMapBackend`.
+Opening that path builds the scenario under the active sandbox and applies
+the multiplayer package set. The installed file and list slot stay in place.
+An offer without an exported scenario still reads its installed file.
+
 ### The title update (design)
 
 Playing through the update instead is not built. It needs the update to
