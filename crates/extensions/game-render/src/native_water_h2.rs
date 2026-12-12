@@ -902,7 +902,7 @@ mod tests {
         let bad = H1Water { root: None, ripples: vec![Ripple { contribution: f32::NAN, angle: f32::INFINITY, velocity: 1.0, repeats: 1 }; 6] };
         let s = h1_slopes(&bad, [1.0, 1.0]);
         assert_eq!((s.layers.len(), s.root_weight, s.root_scroll), (4, 1.0, SLOPE_SCROLL), "no root keeps the pool's scroll");
-        assert!(s.layers.iter().all(|l| l[6] == 0.0 && l[4] == 0.0 && l[5] == 0.0));
+        assert!(s.layers.iter().all(|l| l[6] == 0.0 && l[4..6] == SLOPE_SCROLL), "an invalid ripple adds no scroll to the root");
     }
 
     /// A Halo 1 water reflects its cube or the probe, never a mirror: the
