@@ -32,6 +32,11 @@ pub const MEMBER_LEN: u32 = 0x30;
 /// Halo 2 graph header length.
 const HEADER_LEN: usize = 0xbc;
 const NODE_LEN: usize = 0x20;
+/// Halo 2's sound reference (`jmad +0x14`: the reference, a flag word at
+/// `+8`) and sound event (`animation +0x54`: i16 reference, i16 frame, the
+/// marker's string ID).
+const SOUND_REF_LEN: usize = 0xc;
+const SOUND_EVENT_LEN: usize = 8;
 const SCREEN_LEN: usize = 0x1c;
 const ANIMATION_LEN: usize = 0x6c;
 const MODE_LEN: usize = 0x14;
@@ -158,7 +163,28 @@ pub struct Animation {
     pub next: i16,
     /// `(type, frame)` frame events.
     pub frame_events: Vec<(i16, i16)>,
+    /// The sounds it plays, by the graph's [`Graph::sounds`].
+    pub sound_events: Vec<SoundEvent>,
     pub clip: Clip,
+}
+
+/// A sound reference of the graph: the `snd!` and the flag word
+/// (allow on player, left arm only, right arm only, first person only,
+/// forward only, reverse only: the same six bits in both games).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundRef {
+    /// `None`: the reference names no sound.
+    pub sound: Option<H3Id>,
+    pub flags: u16,
+}
+
+/// A sound an animation plays on a frame: the graph's sound reference
+/// `index`, the `frame`, and the attachment `marker` it plays at (empty: none).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundEvent {
+    pub index: i16,
+    pub frame: i16,
+    pub marker: String,
 }
 
 /// An action, overlay or damage region: a name and the animation it plays.
@@ -263,6 +289,8 @@ pub struct Graph {
     pub path: String,
     pub nodes: Vec<GraphNode>,
     pub screens: Vec<Screen>,
+    /// The sound references the animations' [`SoundEvent`]s index.
+    pub sounds: Vec<SoundRef>,
     pub animations: Vec<Animation>,
     pub modes: Vec<Mode>,
     /// `(weapon name, weapon class)`.
@@ -407,7 +435,10 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
             pitch_frames: [int(s, "down_pitch_frame_count")? as i16, int(s, "up_pitch_frame_count")? as i16],
         });
     }
-    lose("sound references", block(r, "sound_references")?.len());
+    for x in block(r, "sound_references")? {
+        let sound = x.tag_ref("sound").map(|t| t.datum).filter(|d| !d.is_none());
+        g.sounds.push(SoundRef { sound, flags: int(x, "flags")? as u16 });
+    }
     lose("effect references", block(r, "effect_references")?.len());
     lose("foot markers", block(r, "foot_markers")?.len());
     let mut entries = Vec::new();
@@ -449,7 +480,19 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
             }
             frame_events.push((ty as i16, int(e, "frame")? as i16));
         }
-        lose("sound events", block(a, "sound_events")?.len());
+        let mut sound_events = Vec::new();
+        for e in block(a, "sound_events")? {
+            let index = int(e, "sound_index")?;
+            if !(0..g.sounds.len() as i64).contains(&index) {
+                lose("sound events naming no sound reference", 1);
+                continue;
+            }
+            sound_events.push(SoundEvent {
+                index: index as i16,
+                frame: int(e, "frame")? as i16,
+                marker: sid(m, e, "marker_name")?,
+            });
+        }
         lose("effect events", block(a, "effect_events")?.len());
         lose("dialogue events", block(a, "dialogue_events")?.len());
         lose("object-space parent nodes", block(a, "object_space_parent_nodes")?.len());
@@ -472,6 +515,7 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
             parent: int(a, "parent_animation_index")? as i16,
             next: int(a, "next_animation_index")? as i16,
             frame_events,
+            sound_events,
             clip: Clip { frames: frames as usize, nodes, ..Clip::default() },
         });
         if g.animations[i].kind > 2 {
@@ -780,6 +824,18 @@ fn pull(
         let (clip, dropped) = remap_clip(&a.clip, &p.nodes, g.nodes.len());
         lose("inherited animation channels on nodes the child lacks", dropped);
         anim.clip = clip;
+        // Its sounds are the parent graph's references: carried into this
+        // graph's own list.
+        for e in &mut anim.sound_events {
+            let r = p.graph.sounds[e.index as usize].clone();
+            e.index = match g.sounds.iter().position(|x| *x == r) {
+                Some(i) => i as i16,
+                None => {
+                    g.sounds.push(r);
+                    g.sounds.len() as i16 - 1
+                }
+            };
+        }
         (anim, a.screen.map(|s| p.graph.screens[usize::from(s)].clone()))
     };
     let screen = match screen {
@@ -1244,6 +1300,28 @@ fn pack(blobs: &[Vec<u8>]) -> (Vec<(u32, u32)>, Vec<Vec<u8>>) {
 /// retail packs them ([`RESOURCE_TARGET`]) so the guest's animation cache
 /// loads only the resources an animation needs.
 pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
+    convert_with(g, &[])
+}
+
+/// [`convert`] with the Halo 2 stand-in datum of each of the graph's sound
+/// references (`sounds[i]` for `g.sounds[i]`; `None`, or past the end: the
+/// sound is not stored). The graph keeps the references that have one and
+/// each animation's events that play them.
+pub fn convert_with(g: &Graph, sounds: &[Option<map::TagId>]) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
+    // The graph's reference index -> the written one.
+    let mut index: Vec<Option<i16>> = Vec::new();
+    let mut refs = Vec::new();
+    for (i, x) in g.sounds.iter().enumerate() {
+        match sounds.get(i).copied().flatten() {
+            Some(id) if refs.len() < i16::MAX as usize => {
+                index.push(Some(refs.len() as i16));
+                let mut b = Block::zeroed(SOUND_REF_LEN);
+                b.tag_ref(0, id).put_u16(8, x.flags);
+                refs.push(b);
+            }
+            _ => index.push(None),
+        }
+    }
     let nodes = g.nodes.len();
     let a = flag_array_bytes(nodes);
     let mut blobs = Vec::with_capacity(g.animations.len());
@@ -1298,6 +1376,18 @@ pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
             })
             .collect();
         put_block(&mut r, 0x4c, events, 4, false);
+        let heard = anim
+            .sound_events
+            .iter()
+            .filter_map(|e| {
+                let at = index.get(e.index as usize).copied().flatten()?;
+                let mut b = Block::zeroed(SOUND_EVENT_LEN);
+                b.put_u16(0, at as u16).put_u16(2, e.frame as u16);
+                name(&mut b, 4, &e.marker);
+                Some(b)
+            })
+            .collect();
+        put_block(&mut r, 0x54, heard, SOUND_EVENT_LEN, false);
         records.push(r);
     }
 
@@ -1387,6 +1477,7 @@ pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
     let mut h = Block::zeroed(HEADER_LEN);
     h.tag_ref(0, map::TagId::NULL);
     put_block(&mut h, 0xc, node_blocks, NODE_LEN, false);
+    put_block(&mut h, 0x14, refs, SOUND_REF_LEN, false);
     put_block(&mut h, 0x24, screens, SCREEN_LEN, false);
     put_block(&mut h, 0x2c, records, ANIMATION_LEN, false);
     put_block(&mut h, 0x34, modes, MODE_LEN, true);

@@ -1715,7 +1715,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let mut graph_modes = Vec::new();
         let mut overlay_functions = Vec::new();
         let graph = match refs3.animation {
-            Some(g) => match graph_out_modes(self.set, g, prefix) {
+            Some(g) => match graph_out_modes(self.set, g, prefix, self.sounds.as_mut().map(|s| &mut **s)) {
                 Ok((out, lost, modes, functions)) => {
                     graph_modes = modes;
                     overlay_functions = functions;
