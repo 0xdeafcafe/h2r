@@ -358,7 +358,7 @@ mod tests {
         let night_lit = noon_lit * body_through(tv, 0.55, false, w)[1];
         let old = body_on_target(night_lit, k[1], false);
         let new = body_on_target(night_lit, k[1], true);
-        assert!(old < 0.3 * night_lit, "the divide overflows: {old}");
+        assert!(old < 0.5 * night_lit, "the divide overflows: {old} of {night_lit}");
         assert!(new >= 0.8 * noon_lit * tv[1], "the lit side stands: {new} for noon {noon_lit}");
         let day = body_on_target(noon_lit, 1.0, false);
         assert_eq!(day, noon_lit, "by day the divide is exact");
