@@ -7,7 +7,7 @@ Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*`, `nigh
 A time of day (`sun.time`, clock hours, noon 12) puts the sun where the
 map's world has it at that hour, the moon on its far side, and the sky,
 the fog and the clouds after them. With no time set (NaN, the default)
-nothing moves: the tag's sun, bit for bit. Retail and Evolved keep their
+nothing moves: the tag's sun, bit for bit. Retail keeps their
 own sky; the sun's direction and the moon follow the time under every
 Lighting value, the sky's light only under Dynamic. The 3D sky's bodies draw under every
 Lighting and with the volumes off, lit by the live sun (the clock's: one sun for the
@@ -19,6 +19,35 @@ sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or mo
                                               ├─> cascades, sun block, solve, volumes: the light
 true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky, fog, clouds
 ```
+
+## Map and match defaults
+
+Choose **Video → Graphics → Lighting → Dynamic** to see the light change
+on the level as well as in the sky. In [Studio](../../../apps/studio/light-lens.md),
+open **Environment**, choose **Static** and an hour, then **Save environment**
+to keep that time on each load. **Cycle** saves the start hour and the
+number of game minutes a day takes. **Scripted** leaves the clock to Halo Script.
+The saved file is local to the map in the player's data folder.
+
+A host can choose **Game Setup → Quick Options → Day-night cycle → On**.
+A [game type](../../../formats/variants/rules-variants.md#quick-options-in-the-lobby)
+can set `day_night = true` in its `settings` block. **Map default**
+clears the match override. Neither choice writes the map or changes a
+player's graphics settings.
+
+| Map environment | Map default | On |
+|---|---|---|
+| None | Original sun | Start at 06:00, one day in 24 game minutes |
+| Static | Saved hour, direction or original sun | Start at the saved hour or the cycle's start hour, using the saved period |
+| Cycle | Saved start and period | Same |
+| Scripted | Script controls the sun | Same |
+
+The first BSP load passes the active variant's decision from
+`game_render::sky_light_package::ensure` to
+`level_light::sky_light_package::ensure_for_match`. Its `match_start`
+sets the clock once per map load and preserves sky bodies, sun strength
+and clouds. Crossing a BSP boundary keeps the same clock. Worlds with
+a fixed sun keep their direction.
 
 ## The convention
 
@@ -207,7 +236,7 @@ hour, then held) and `time_of_day_get`
 | No time, no change | with `sun.time` NaN every frame is the tag's sun, bit for bit (`light_of`'s weight is exactly 1 above the disc) |
 | Never both | the sun casts while any of its disc is up, the moon only once the sun is a disc below; both weigh 0 at the hand-over |
 | The sky is the sun's | the atmosphere, the painted sky's tint and the fog read the true sun; the moon lights no haze and gets no glare |
-| Retail and Evolved | the sun's direction and the moon follow the time (their shadows and bounce do), the sky keeps the map's own; the 3D sky is live under every Lighting, with `vol.on` 0 too (`volumes_gpu::sky_stage_live`): its dome, bodies and night are the hour's, and the stage that lays its air draws the moving sun's disc (the apply pass does where there is a grid), once (`Volumes::encode_sky`) |
+| Retail | the sun's direction and the moon follow the time (their shadows and bounce do), the sky keeps the map's own; the 3D sky is live under every Lighting, with `vol.on` 0 too (`volumes_gpu::sky_stage_live`): its dome, bodies and night are the hour's, and the stage that lays its air draws the moving sun's disc (the apply pass does where there is a grid), once (`Volumes::encode_sky`) |
 | Not built | a ring's own horizon for the clouds' twilight (the planet's curve is used); refraction at the horizon; a Halo 1 placeholder-family batch's light (`h1_render`, retail's page by day and night); the moon's disc in the sky; the stars proper (the 3D sky keeps the dome's own texels at a gain, "3e. The air"); the ring's arch drawn in the sky; Halo's own fog blend (`fog.aerial`); the original sky's tint where `vol.on` is 0 (the tint pass rides the volumes' stage; the 3D sky's sky-only stage draws its own) |
 
 ## Not verified

@@ -1,5 +1,5 @@
 //! Glow lights (docs/engine/native-render/lighting/glow-lights.md): under
-//! Lighting Evolved and Dynamic each glowing region of a visible object's
+//! Lighting Dynamic each glowing region of a visible object's
 //! render model casts one live sphere light of its glow's colour, drawn as
 //! a host light (layer 12 through the material's own passes, so bump maps
 //! light per pixel; no colour B, so no layer 13). Retail makes none: the

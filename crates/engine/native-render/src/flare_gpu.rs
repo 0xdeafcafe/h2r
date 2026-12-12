@@ -9,7 +9,7 @@
 //! render scale's texel). wgpu's occlusion
 //! queries are boolean on Metal, so they cannot give the count.
 
-use scene_extract::flares::Quad;
+use frame_scene::flares::Quad;
 
 /// How the pass is drawn: W-buffered (`ZEnable(2)`, what `0x0002dd30`
 /// sets) with the device's W clip, or Z.

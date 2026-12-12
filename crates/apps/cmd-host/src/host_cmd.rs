@@ -3,6 +3,8 @@
 use anyhow::Result;
 use cli_help::Help;
 
+#[cfg(feature = "desktop")]
+mod kits;
 #[cfg(unix)]
 mod lifecycle;
 #[cfg(unix)]
@@ -82,13 +84,16 @@ pub fn run(args: Vec<String>) -> Result<()> {
             #[cfg(not(unix))]
             anyhow::bail!("h2 host pack requires Unix process and socket support");
         }
-        // dh-provision supplies the host-data dependency and bundle entry point.
         Some("bundle") => {
             let args: Vec<String> = args.collect();
             if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
                 HELP_BUNDLE.exit();
             }
-            host_data::bundle_cmd(args)
+            #[cfg(feature = "desktop")]
+            let prepare = Some(kits::prepare as host_data::PrepareKits);
+            #[cfg(not(feature = "desktop"))]
+            let prepare = None;
+            host_data::bundle_cmd(args, prepare)
         }
         Some("-h" | "--help") => HELP.exit(),
         None => Err(HELP.error("expected `run`, `pack` or `bundle`")),
@@ -98,6 +103,24 @@ pub fn run(args: Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// The shared caches and optional multiplayer headers for bundle tests.
+    pub(super) fn write_disc(root: &std::path::Path, multiplayer: &[&str]) -> std::path::PathBuf {
+        let disc = root.join("disc");
+        std::fs::create_dir_all(disc.join("maps")).unwrap();
+        std::fs::write(disc.join("default.xbe"), b"XBEH synthetic").unwrap();
+        let shared = [("mainmenu", 2u32), ("shared", 3), ("single_player_shared", 4)];
+        for (map, kind) in shared.into_iter().chain(multiplayer.iter().map(|&name| (name, 1))) {
+            let mut bytes = vec![0u8; 0x800];
+            bytes[..4].copy_from_slice(b"daeh");
+            bytes[4..8].copy_from_slice(&8u32.to_le_bytes());
+            bytes[0x140..0x144].copy_from_slice(&kind.to_le_bytes());
+            bytes[0x198..0x198 + map.len()].copy_from_slice(map.as_bytes());
+            bytes[0x7fc..0x800].copy_from_slice(b"toof");
+            std::fs::write(disc.join(format!("maps/{map}.map")), bytes).unwrap();
+        }
+        disc
+    }
+
     #[test]
     fn help_documents_every_flag() {
         // The bundle flags are parsed in the host-data crate (host_data::bundle_cmd).

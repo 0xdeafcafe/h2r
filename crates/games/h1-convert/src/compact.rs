@@ -5,7 +5,7 @@
 //! `content-kit`) carries the rest of the gestalt (and the raw its chunks
 //! name) as dead weight.
 //! [`gestalt`] builds a new gestalt from nothing: each kept `snd!`, in index
-//! order, takes its entries across ([`h1_assets::sounds::merge::merge_sound`]) and
+//! order, takes its entries across ([`tag_writers::sounds::merge::merge_sound`]) and
 //! gets its indices rewritten. Chunk and extra-info raw stay the resources
 //! they were and import names the strings they were (their fixups carried
 //! across as tokens), and the raw nothing names any more is emptied
@@ -20,9 +20,9 @@
 
 use std::collections::HashMap;
 
-use h1_assets::sounds::convert::snd;
-use h1_assets::sounds::gestalt::{ChunkPointer, SoundGestalt, blocks};
-use h1_assets::sounds::merge::{MergeMap, merge_sound};
+use tag_writers::sounds::convert::snd;
+use tag_writers::sounds::gestalt::{ChunkPointer, SoundGestalt, blocks};
+use tag_writers::sounds::merge::{MergeMap, merge_sound};
 use map::FourCC;
 use map::build::{Block, FixupKind, RawRef, TagPayload, TagSet};
 
@@ -209,10 +209,10 @@ fn restore(root: &mut Block, t: &Tokens) -> Result<()> {
 struct Same;
 
 impl MergeMap for Same {
-    fn name(&mut self, id: u32) -> h1_assets::sounds::Result<u32> {
+    fn name(&mut self, id: u32) -> tag_writers::sounds::Result<u32> {
         Ok(id)
     }
-    fn raw(&mut self, pointer: ChunkPointer, _size: u32) -> h1_assets::sounds::Result<ChunkPointer> {
+    fn raw(&mut self, pointer: ChunkPointer, _size: u32) -> tag_writers::sounds::Result<ChunkPointer> {
         Ok(pointer)
     }
 }

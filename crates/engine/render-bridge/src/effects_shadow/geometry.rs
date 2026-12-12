@@ -221,7 +221,7 @@ pub fn set_answer_host(host: Option<Arc<dyn AnswerHost>>) {
 
 struct Ro<'a>(&'a dyn GuestMemory);
 
-impl native_render::camera::GuestRead for Ro<'_> {
+impl scene_extract::GuestRead for Ro<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }

@@ -160,6 +160,7 @@ pub fn object(m: &mut Mem, slot: u32, def: u32, nodes: u32) -> u32 {
 /// (`layout::nearby_casters`): every object at its full LOD, so its
 /// eligibility fade is whole; the camera at the origin; a depth row along
 /// x; no local player; the ranking not frozen.
+#[cfg(feature = "frame-step")]
 pub fn shadow_globals(m: &mut Mem) {
     use crate::layout::nearby_casters as n;
     m.w(n::FORCE_FULL_LOD & !3, 1 << (8 * (n::FORCE_FULL_LOD & 3)));

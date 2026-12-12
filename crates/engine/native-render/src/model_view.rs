@@ -148,8 +148,8 @@ pub fn view_inputs(camera: &RenderCamera, guest: [u32; 2], target: [u32; 2]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::{RENDER_CAMERA, read};
     use frame_scene::OverlayCamera;
+    use scene_extract::layout::camera::{RENDER_CAMERA, read};
     use scene_extract::testing::Mem;
 
     /// The widget of `ui_overlay::model`'s tests: its camera

@@ -63,3 +63,69 @@ A two-second CPU sample of the inline access test showed
 `Guest::prepare_fast_pages` rebuilding the window. The initial table
 uses the current mappings directly. When a window refresh encounters an
 empty chunk, it retires aliases and clears complete bitmap words together.
+
+## CPU and memory per sparse fixture
+
+On the same Mac, compare the runtime at `f7a02d7fe2` and `5bfd1ac1a3`.
+Use the latter's `crates/runtime/runtime/examples/sparse_guests.rs` in
+both builds. Each invocation creates 128 guests, prepares a small executable
+and writable mapping per guest and checks the stored word.
+
+```sh
+CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 cargo build --locked -p runtime --example sparse_guests
+/usr/bin/time -lp target/debug/examples/sparse_guests 8
+```
+
+Repeat with argument `1`. Report medians of three runs at each batch size,
+alternating which binary runs first. CPU is user plus system time. RSS is
+maximum resident set size divided by 1,048,576.
+
+| Guests held together | Wall before / after | CPU before / after | RSS before / after |
+|---|---|---|---|
+| 1 | 2.66 / 0.06 s | 1.96 / 0.03 s | 12.92 / 3.41 MiB |
+| 8 | 4.53 / 0.10 s | 2.74 / 0.06 s | 72.45 / 7.72 MiB |
+
+The earlier zeroed boxed slice trial left eight guests at 69.45 MiB
+against 71.97 MiB. The macOS mapping leaves untouched table pages
+uncommitted. These measurements cover sparse runtime fixtures only.
+Full game mappings and other platforms need separate measurements.
+
+## Planning footprint
+
+Compare the dev runner at `f7a02d7fe2` with the metadata and Git buffer
+changes in `a23668fb24`. The second binary predates the independent
+compact command in that commit. Repeat the three paired dry runs above
+under `/usr/bin/time -lp` and divide peak memory footprint by 1,048,576.
+
+| Selection | Footprint before / after |
+|---|---|
+| Filtered CLI | 8.28 / 3.39 MiB |
+| xtask | 11.70 / 6.86 MiB |
+| CLI | 13.11 / 7.28 MiB |
+
+All nine pairs gave identical output. For CLI, maximum RSS including
+children was 36.41 / 36.02 MiB and CPU was 4.19 / 4.24 s. The smaller
+parser improves the runner's footprint. The measurements provide no
+evidence of another CPU saving in this step.
+
+## Retained build output
+
+At `a23668fb24` measure a single idle worktree target on the Builds
+volume. Use `du -sk` on the resolved directory before and after both
+passes. Preview the candidate list for each pass before applying it.
+
+```sh
+target/debug/xtask prune --dry-run
+target/debug/xtask prune
+target/debug/xtask prune --compact --dry-run
+target/debug/xtask prune --compact
+target/debug/xtask prune --compact --dry-run
+```
+
+Regular pruning removed 330 units (2,680 MiB). Compacting removed 503
+more (7,216 MiB). The next preview listed zero candidates. The target
+fell from 43,916,856 to 33,766,152 KiB, a reduction of 9.68 GiB.
+
+APFS clones may share physical blocks. An older feature combination
+can require a rebuild. Rerun the touched suites after compaction to
+check retained outputs and the rebuild path.

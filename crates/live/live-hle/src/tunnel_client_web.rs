@@ -9,7 +9,7 @@
 //! guest goes straight into its in-memory socket (`host::deliver`, through
 //! network/tunnel.rs). [`connect_tunnel`] returns while the hello is still
 //! on its way; the join waits for it and for the host's QoS answer over
-//! later checks (docs/runtime/web-runtime/web-runtime.md, "Game traffic").
+//! later checks (docs/apps/web-runtime/web-runtime.md, "Game traffic").
 
 use std::{
     net::{Ipv4Addr, SocketAddrV4},

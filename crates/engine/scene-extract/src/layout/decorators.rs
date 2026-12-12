@@ -37,8 +37,12 @@
 
 use frame_scene::decorator::{DecoratorDraw, DecoratorInstance, REGISTERS};
 use frame_scene::Row;
+pub use frame_scene::decorator::{
+    DECORATOR_CLASSIFICATION, INSTANCE_SIZE, InstanceWords, MountedRecord, MountedRecords, SetGeometry,
+};
 
 use crate::GuestRead;
+pub use super::streams::{RESIDENT, RESOURCE_DATA, STREAM_BUFFER, STREAM_STRIDE};
 
 pub mod cells;
 mod placements;
@@ -71,9 +75,6 @@ pub(crate) const RADIUS_SCALE: u32 = 0x0045_e4d0;
 pub const PLACEMENT_GEOMETRY: u32 = 6;
 pub const PLACEMENT_FIRST: u32 = 8;
 pub const PLACEMENT_COUNT: u32 = 0xa;
-/// A geometry block info's resident byte: set, the cache gives it at once
-/// (`0x0012de70`'s first test).
-pub const RESIDENT: u32 = 0x1e;
 
 /// `[0x004e0350]`: the scenario; its decorator palette at `+0x37c` (8
 /// bytes each, the set's tag datum at `+4`).
@@ -99,9 +100,6 @@ pub const SET_GEOMETRY: u32 = 0x38;
 /// `+0xa` model (u8), `+0xc`, `+0x10` scale, `+0x14`, `+0x18` tints,
 /// `+0x1c`, `+0x20` the colours' weights.
 pub const PERMUTATION_SIZE: u32 = 0x28;
-/// Instance (`0x18` bytes): `+0` the packed word, `+4` the position, `+8`
-/// and `+0xc` colours, `+0x10` the normal, `+0x14` the fade input.
-pub const INSTANCE_SIZE: u32 = 0x18;
 
 /// `c[53]`'s two tables, by detail level.
 pub const LOD_FACTORS: [u32; 2] = [0x0052_598c, 0x0052_5998];
@@ -142,21 +140,6 @@ pub const IMPLEMENTATION_VERTEX_SHADER: u32 = 0x100;
 pub const VERTEX_SHADER_CLASSIFICATIONS: u32 = 4;
 pub const CLASSIFICATION_SIZE: u32 = 0x1c;
 pub const CLASSIFICATION_PROGRAM_SIZE: u32 = 0xc;
-/// The classification the build asks for and the draw binds
-/// (`0x0001c590` with 1).
-pub const DECORATOR_CLASSIFICATION: u32 = 1;
-
-/// A vertex buffer descriptor's fields, as the draw binds a stream
-/// (`0x0004e458`..`0x0004e47a`: `0x0001c620`, then `SetVertexShaderInput`
-/// through `0x0001c710`): byte `+0` its stream type, byte `+1` the stride
-/// ([`STREAM_STRIDE`]), `+8` the byte offset, `+0x10` the D3D vertex
-/// buffer ([`STREAM_BUFFER`]). The set's own geometry is read from its tag
-/// (`native_render::decorators_load::load_set_geometry`), not from here.
-pub const STREAM_STRIDE: u32 = 1;
-pub const STREAM_BUFFER: u32 = 0x10;
-/// A D3D resource's `Data` (`+4`): a physical address, read through the
-/// contiguous mapping `0x80000000 | (data & 0x0fffffff)`.
-pub const RESOURCE_DATA: u32 = 4;
 
 /// Where the draw's constants are (the executable's read-only data).
 pub mod constant {
@@ -220,39 +203,6 @@ pub struct Permutation {
     pub scale: [f32; 2],
     pub tints: [u32; 2],
     pub weights: [f32; 2],
-}
-
-/// What the draw reads of an instance.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct InstanceWords {
-    pub packed: u32,
-    pub position: u32,
-    pub colours: [u32; 2],
-    pub normal: u32,
-    pub fade: f32,
-}
-
-impl InstanceWords {
-    /// The instance at the start of `b` ([`INSTANCE_SIZE`] bytes, little
-    /// endian as the cache block holds it); `None` when `b` is shorter.
-    pub fn decode(b: &[u8]) -> Option<Self> {
-        let w = |at: usize| Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?));
-        Some(Self {
-            packed: w(0)?,
-            position: w(4)?,
-            colours: [w(8)?, w(0xc)?],
-            normal: w(0x10)?,
-            fade: f32::from_bits(w(0x14)?),
-        })
-    }
-
-    /// Its class (bits 0..2) and permutation (bits 3..8).
-    pub fn class(&self) -> u32 {
-        self.packed & 7
-    }
-    pub fn permutation(&self) -> u32 {
-        (self.packed >> 3) & 0x3f
-    }
 }
 
 fn round(x: f64) -> f32 {
@@ -425,16 +375,6 @@ fn element(base: u32, index: i32, size: u32) -> u32 {
     base.wrapping_add((index as u32).wrapping_mul(size))
 }
 
-/// One BSP decorator geometry record (block `+0x14`, in its order) as the
-/// native load mounts it from the map: its cache block's instances (the
-/// section's block at `+0`, [`INSTANCE_SIZE`] bytes each), `None` when the
-/// record names no raw block, or why it does not load. The guest reads
-/// them through `[record +0x28]`, which only the geometry cache fills
-/// (`0x0012de70`); one_frame never fills it.
-pub type MountedRecord = Result<Option<Vec<InstanceWords>>, String>;
-/// The active BSP's records, or why its decorator block does not read.
-pub type MountedRecords = Result<Vec<MountedRecord>, String>;
-
 /// The mounted instances of geometry record `record`: `Ok(&[])` for a
 /// record with no raw block, [`Refusal::NotResident`] for one past the
 /// mount or one that did not load (`decorators::frame` names those first).
@@ -509,24 +449,6 @@ pub fn implementation(mem: &dyn GuestRead, shader: u32, lod: u8, layer: u8, pass
     let classifications = word(mem, vrtx, VERTEX_SHADER_CLASSIFICATIONS + 4)?;
     let size = word(mem, classifications, CLASSIFICATION_SIZE * DECORATOR_CLASSIFICATION + CLASSIFICATION_PROGRAM_SIZE)?;
     Ok(((size as i32) >> 4 != 0).then_some(Implementation { address, vertex_shader }))
-}
-
-/// A set's geometry as the draw binds it: its vertex stream's type and
-/// stride, the stream's bytes for every vertex its indices name, and its
-/// u16 indices (a triangle list per model).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SetGeometry {
-    pub stream_type: u8,
-    pub stride: u8,
-    /// `stride` bytes per vertex, vertex 0 first.
-    pub vertices: Vec<u8>,
-    pub indices: Vec<u16>,
-}
-
-impl SetGeometry {
-    pub fn vertex_count(&self) -> usize {
-        self.vertices.len().checked_div(usize::from(self.stride)).unwrap_or(0)
-    }
 }
 
 /// The tag definition of datum `datum`.

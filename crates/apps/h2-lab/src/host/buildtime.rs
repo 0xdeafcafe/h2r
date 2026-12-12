@@ -134,9 +134,10 @@ impl Job<'_> {
     fn settle(&self, label: &str, after: &str) -> Result<()> {
         let cfg = self.cfg();
         let mut w = &self.log;
-        build_cache::ensure_free(
+        build_cache::ensure_free_for_profile(
             cfg,
             Some(&self.src),
+            &self.req.profile,
             &mut || build_cache::disk(&cfg.root).map(|d| d.free_bytes),
             &mut w,
         )?;

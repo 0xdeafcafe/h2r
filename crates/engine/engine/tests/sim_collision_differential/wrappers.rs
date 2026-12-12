@@ -5,7 +5,7 @@
 //! between running as guest code; the whole CPU (EFLAGS and its defined
 //! bits, XMM, MXCSR) and every byte either side wrote must match.
 use super::*;
-use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, volume_query, wrappers};
+use sim_collision_bridge::queries::{object_flags, placement_test, point_test, selection, volume_query, wrappers};
 
 type Run<'a> = dyn Fn(&mut CpuAbi, &mut Ram<'a>, u32) -> Result<TransferAbi, GuestFault>;
 

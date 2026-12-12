@@ -16,6 +16,17 @@ pub use live_telemetry as telemetry;
 pub use live_hle::{HostPublisher, LiveConfig};
 pub use run_opts::{BetweenSlices, Host, RunOpts, RunReport, VfsReady};
 
+/// Contributions to a host's hook plan, in registry order. Each host supplies
+/// the same games to both halves of the plan and to its pruning fixtures.
+/// The positions matter for guest allocation and hook ordering.
+pub trait GameFeatures {
+    fn before_layout(&self, features: &mut hooks::Registry) -> anyhow::Result<()>;
+    fn before_script_vm(&self, features: &mut hooks::Registry) -> anyhow::Result<()>;
+    fn after_health(&self, features: &mut hooks::Registry) -> anyhow::Result<()>;
+    fn after_hud_swap(&self, features: &mut hooks::Registry) -> anyhow::Result<()>;
+    fn before_post(&self, features: &mut hooks::Registry) -> anyhow::Result<()>;
+}
+
 /// Prints `line` to stderr the first time this process says it. Install
 /// notes repeat on every feature-plan build; this keeps them to one line.
 pub fn say_once(line: String) {

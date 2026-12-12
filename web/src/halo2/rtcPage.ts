@@ -4,7 +4,7 @@
 //
 // - A text from the worker is one signalling object from the remote peer
 //   (`offer`, `answer`, `candidate`, `bye`), relayed from Live by the
-//   runtime (crates/runtime/web-runtime/src/net.rs). The page answers with
+//   runtime (crates/apps/web-runtime/src/net.rs). The page answers with
 //   its own `offer`/`answer`/`candidate`, `{"kind":"open"}` when the data
 //   channel opens and `{"kind":"closed"}` when the connection is gone.
 // - A binary either way is one game datagram over the data channel "h2",

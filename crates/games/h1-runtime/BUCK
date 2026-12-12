@@ -32,7 +32,7 @@ workspace_library(
     name = "h1-runtime",
     crate = "h1_runtime",
     crate_root = "crates/games/h1-runtime/src/lib.rs",
-    description = "Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, above game-core and game-render and below game (docs/games/h1/README.md)",
+    description = "Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, registered by the native and browser hosts (docs/games/h1/README.md)",
     features = [
         "default",
         "desktop-runtime",
@@ -43,6 +43,7 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:anyhow",
         "//crates/engine/engine:engine",
         "//crates/engine/hud-kit-core:hud-kit-core",
         "//crates/engine/native-render:native-render",
@@ -71,7 +72,7 @@ workspace_test(
     name = "unit-tests",
     crate = "h1_runtime",
     crate_root = "crates/games/h1-runtime/src/lib.rs",
-    description = "Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, above game-core and game-render and below game (docs/games/h1/README.md)",
+    description = "Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, registered by the native and browser hosts (docs/games/h1/README.md)",
     features = [
         "default",
         "desktop-runtime",
@@ -82,6 +83,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:anyhow",
         "//crates/engine/engine:engine",
         "//crates/engine/hud-kit-core:hud-kit-core",
         "//crates/engine/native-render:native-render",

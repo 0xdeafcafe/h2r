@@ -107,7 +107,7 @@ fn a_receiving_pass_scales_the_diffuse_by_the_shadow_in_group_three() {
 #[test]
 fn the_receive_scales_the_direct_share_by_the_lit_fraction_and_strength() {
     let text = psh::sun_receive_wgsl();
-    assert!(text.contains("return (1.0 - s) + s * lit * strength;"), "{text}");
+    assert!(text.contains("return (1.0 - held) + held * lit * strength;"), "{text}");
     assert!(!text.contains("1.0 - s * (1.0 - lit)"), "the strength must not ride beside the shadow factor");
 }
 

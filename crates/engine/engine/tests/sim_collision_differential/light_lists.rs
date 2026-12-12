@@ -1,5 +1,5 @@
 //! The light cluster lists `0x1cac60` (add), `0x1cadf0` (walk) and
-//! `0x1cae40` (remove) (`sim_collision::clusters::abi::light_lists`) against
+//! `0x1cae40` (remove) (`sim_collision_bridge::clusters::light_lists`) against
 //! the lifted guest: each entry and every resume site, the callees (the
 //! datum array's allocate and free, the cluster query, the visitor) running
 //! as guest code between the port's segments. The CPU, flags and every
@@ -7,7 +7,7 @@
 //! case needs a decoded portal structure, so the sphere is covered up to
 //! the radius test.
 use super::*;
-use sim_collision::clusters::abi::light_lists as l;
+use sim_collision_bridge::clusters::light_lists as l;
 
 pub(super) type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
 

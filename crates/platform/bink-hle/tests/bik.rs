@@ -166,7 +166,7 @@ fn counted_source(iso: &Path, name: &str, count: &Counted) -> BikSource {
 /// picture, and the sound kept half a second ahead in 10 ms packets
 /// (`playback.rs`, `Slot::feed`). Each read here is one `read_at` of the
 /// browser's disc reader unless its block cache has the bytes
-/// (docs/runtime/web-runtime/web-content.md, "The disc and the host
+/// (docs/apps/web-runtime/web-content.md, "The disc and the host
 /// readers"). On the retail disc: 816 reads for 300 frames of either
 /// movie (82 a second), 634 KiB a second of `intro_60` and 1039 of
 /// `attract_60`; opening them reads the frame index in 570 and 3602

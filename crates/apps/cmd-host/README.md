@@ -9,7 +9,8 @@ The `h2` binary's the dedicated-host commands: the host supervisor and the serve
 ## Layout
 
 - `src/host_cmd.rs` and `src/host_cmd/`: the supervisor, built for the headless host
-- `src/server_map.rs`: desktop only
+- Desktop `src/host_cmd/kits.rs` supplies the Firefight packages for `h2 host bundle`.
+- `src/server_map.rs` runs on desktop only.
 
 ## Features
 

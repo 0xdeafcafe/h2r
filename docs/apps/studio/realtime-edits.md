@@ -348,7 +348,7 @@ What follows the commit without more work (**Code**):
 `sim_collision`'s page watches over the header, the eight blocks and the
 leaf table start a new generation when a block is repointed (test
 `a_warm_point_walk_observes_aliased_edits_and_relocated_planes`,
-`crates/engine/sim-collision/src/sources.rs`), so the activation
+`crates/engine/sim-collision-bridge/src/sources.rs`), so the activation
 needs none of the `BSP_SWITCH` observers. What the commit does itself:
 it hands the new BSP to the debug views (`debug_views::CollisionEdits`),
 whose static cache replaces the structure's lines on its next refresh

@@ -12,7 +12,7 @@
 //! the loop pass over it ([`Sorted::pass_over`]), so every other entry
 //! keeps its place in the guest's order.
 
-use crate::camera::{GuestRead, GuestWrite};
+use scene_extract::{GuestRead, GuestWrite};
 
 /// Bytes per entry.
 pub const ENTRY_SIZE: u32 = 0x18;
@@ -124,7 +124,7 @@ pub fn after_restore<'a>(restore: &'a [(u32, u32)], device: &'a dyn Fn(u32) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::tests::Mem;
+    use scene_extract::testing::Mem;
 
     const ESP: u32 = 0x0010_0000;
     const DRAWS: u32 = 0x0020_0000;

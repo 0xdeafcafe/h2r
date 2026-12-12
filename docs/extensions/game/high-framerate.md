@@ -106,7 +106,7 @@ Three things to take from this:
 - **Wall time is outside.** `app::pacing::Pacer` and `kernel::pacer::Pacer`
   only sleep the host so guest time doesn't run ahead of real time (the
   browser, which cannot sleep, asks the kernel's with `Pacer::ahead` and
-  steps at a later animation frame; [web-runtime.md](../../runtime/web-runtime/web-runtime.md#pacing)).
+  steps at a later animation frame; [web-runtime.md](../../apps/web-runtime/web-runtime.md#pacing)).
   They use the kernel counter in 100 ns units. In windowed play the shell checks
   it after each slice and each audio-only idle advance, including at
   Uncapped. A slow host can fall below 30 ticks per wall second.

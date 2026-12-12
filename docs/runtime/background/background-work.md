@@ -1,7 +1,7 @@
 # Background work
 
 Status: Built.
-Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `workers`), `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
+Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `workers`), `crates/apps/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
 Switch: `H2_BACKGROUND_THREADS` (unset: a quarter of the cores), listed in [switches.md](../switches.md).
 
 Work in the game process that nothing on the frame waits for runs on
@@ -65,7 +65,7 @@ starts lowers itself.
   between steps. The machine there hands the page its thread back when
   such a slice spends its transfers, and resumes the thread first at the
   next step, after `run_queued` (`kernel::Machine::transfer_yields`,
-  [web-runtime.md](../web-runtime/web-runtime.md), "Rules and limits").
+  [web-runtime.md](../../apps/web-runtime/web-runtime.md), "Rules and limits").
 - `lower_current` lowers the calling thread: `QOS_CLASS_UTILITY` through
   `pthread_set_qos_class_self_np` on Apple systems (the class macOS's own
   indexing uses), nice `background::NICE` (10) through `setpriority` on
@@ -92,7 +92,7 @@ starts lowers itself.
 | `bots-nav` and its build workers | `crates/extensions/game-core/src/bots_nav_auto.rs`, `bots::vis::Threads::background` | nav meshes and visibility grids requested for boot, lobby selection or play ([bots.md](../../live/bots/bots.md) section 10) |
 | `bots-map-data` | `crates/extensions/game-core/src/bot_glue.rs` (`load_map_data`) | a service that releases retired meshes and reads manually built or sim maps, the newest request of each batch |
 | `native-map retire` | `crates/extensions/game-core/src/native_map.rs` | a service releasing world and object resources, including first-person models, after their last queued pass finishes; a map load's fence (`begin_load`) waits on it with `background::recv` |
-| `native-world load` | `crates/extensions/game-render/src/native_world_glue.rs` | retiring BSP resources, reading and uploading world, lights, fog, water, scene layers and decorator looks; a failed load sends its reason down the stage channel, so the frame that finds no world stops with it ([web-runtime.md](../web-runtime/web-runtime.md)) |
+| `native-world load` | `crates/extensions/game-render/src/native_world_glue.rs` | retiring BSP resources, reading and uploading world, lights, fog, water, scene layers and decorator looks; a failed load sends its reason down the stage channel, so the frame that finds no world stops with it ([web-runtime.md](../../apps/web-runtime/web-runtime.md)) |
 | `native-objects load`, `native-first-person load`, `native-lights models` | `crates/extensions/game-render/src/native_objects_glue.rs`, `native_first_person_load.rs`, `native_lights_glue/models.rs` | model geometry and materials for object, arm and light draws |
 | `native light materials` | `crates/extensions/game-render/src/native_lights_glue/materials.rs` | translating runtime light shaders, uploading their images and evicting cached materials |
 | `native-decorators load` | `crates/extensions/game-render/src/native_decorators_glue.rs` | translating and uploading resident decorator materials |
@@ -150,7 +150,7 @@ eight, for its parallel build phases.
 - **Test**: a thread spinning on work done between steps is handed back
   and resumed, not stopped:
   `a_slice_that_spends_its_transfers_hands_the_page_back_and_resumes`
-  (`crates/runtime/web-runtime/src/machine.rs`),
+  (`crates/apps/web-runtime/src/machine.rs`),
   `crates/runtime/kernel/tests/transfer_yields.rs`.
 - **Test**: `the_default_is_a_quarter_of_the_cores_and_at_least_one`,
   `the_switch_sets_the_cap_within_the_cores`,

@@ -2,7 +2,7 @@
 //! the decoder's refusals. The guest oracle is the engine's differential
 //! test; these pin the semantics on data small enough to reason about.
 use crate::bsp::{Bsp, NONE, block};
-use crate::synth::{self, Builder, CONSTS, Image, Rng, SOLID, leaf, node, surface};
+use crate::synth::{self, Builder, CONSTS, Image, Rng, leaf, node, surface, wall};
 use crate::{Bail, CollisionWorld, Entry, Hit, Segment};
 use sim_core::Epoch;
 
@@ -49,19 +49,6 @@ const SQUARE: [[f32; 3]; 4] = [
     [0.0, 4.0, 4.0],
     [0.0, -4.0, 4.0],
 ];
-
-/// The plane `x = 0`: leaf 0 (empty, one reference straight to surface 0)
-/// behind it, solid in front.
-fn wall(surface_flags: u8) -> Builder {
-    let mut b = Builder::default();
-    b.planes.push([1.0, 0.0, 0.0, 0.0]);
-    b.nodes.push((0, leaf(0), SOLID));
-    b.leaves.push((0, 1, 0));
-    b.refs.push((0, surface(0)));
-    let edge = b.ring(0, &SQUARE, false);
-    b.surfaces.push((0, edge, surface_flags, 0, 7));
-    b
-}
 
 /// The plane `x = 0` with two-sided leaves on both sides, each with a
 /// flipped reference onto it (so both project the same way), and surface

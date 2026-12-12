@@ -39,7 +39,7 @@ const DEF_B: u32 = 0xe000_0200;
 /// Guest words for [`native_objects::item_refusal`].
 struct Words(std::collections::HashMap<u32, u32>);
 
-impl native_render::camera::GuestRead for Words {
+impl scene_extract::GuestRead for Words {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         Some(self.0.get(&addr).copied().unwrap_or(0))
     }
@@ -123,7 +123,7 @@ fn objects_draw_in_the_opaque_base_slot_and_a_declined_run_consumes_nothing() {
 #[test]
 fn a_handler_the_walk_does_not_take_draws_as_the_guests() {
     use native_objects::{HandlerAt, handler_at};
-    use native_render::object_walk::Run;
+    use scene_extract::layout::object_walk::Run;
 
     let run = Run { slots: 3..5, objects: 1 };
     assert_eq!(handler_at(6, Some(&run), Some(3)), HandlerAt::Run);

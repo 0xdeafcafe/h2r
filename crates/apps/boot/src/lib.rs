@@ -13,6 +13,8 @@
 tag_defs_data::install_for_tests!();
 
 pub use game::*;
+// Two independent launch steps at once (beside.rs).
+mod beside;
 mod controller_lights;
 mod idle_audio;
 // The game's content packages and `packages.list` (packages.rs).
@@ -34,6 +36,8 @@ pub mod plan_inputs;
 /// (`src/registration/`).
 pub mod registration {
     pub use game::registration::*;
+    // A profile used to prune the lift must register the same games as boot.
+    pub(super) const GAMES: &[&dyn game::GameFeatures] = &[&h1_runtime::Halo1];
     // What the checks below call as `super::compiled_render_hooks`.
     #[allow(unused_imports)]
     use crate::run_plan::compiled_render_hooks;
@@ -744,16 +748,27 @@ fn run_configured(
     if sim_mode.is_some() {
         packages::staged_or_named(&staged)?;
     }
-    // Packages for maps the disc doesn't have become content packages
-    // under T:\$c, which the main menu reads for its map list
-    // (docs/formats/content/maps.md §4); before the VFS lists that folder.
-    let mods_not_shown = timeline::launch::timed("map list install", || new_maps::install_at_boot(&opts.data_root, &opts.disc));
-    // The map select by category (docs/extensions/game/map-select.md), from the list
-    // the main menu will build: the disc's maps and those packages.
-    // A host that only reads levels (`Host::levels_only`) has no menu to list them in.
-    if !host.levels_only {
-        let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
-    }
+    // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
+    // VFS mounts, which builds its levels from the store. It reads only
+    // `<data>/campaigns`, the tag store's levels and the disc, none of which
+    // the map list install, the map select or the sandbox below write or
+    // set, so it runs beside them (docs/runtime/boot.md, "Steps run at once").
+    let (data_root, disc): (&Path, &Path) = (&opts.data_root, &opts.disc);
+    let (campaigns, ()) = beside::beside(
+        || timeline::launch::timed("campaigns", || campaigns::boot_state(data_root, disc)),
+        || {
+            // Packages for maps the disc doesn't have become content packages
+            // under T:\$c, which the main menu reads for its map list
+            // (docs/formats/content/maps.md §4); before the VFS lists that folder.
+            let mods_not_shown = timeline::launch::timed("map list install", || new_maps::install_at_boot(data_root, disc));
+            // The map select by category (docs/extensions/game/map-select.md), from the list
+            // the main menu will build: the disc's maps and those packages.
+            // A host that only reads levels (`Host::levels_only`) has no menu to list them in.
+            if !host.levels_only {
+                let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(data_root, disc, mods_not_shown));
+            }
+        },
+    );
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
@@ -765,9 +780,6 @@ fn run_configured(
         Some(store) => sandbox::boot_id_of(store),
         None => sandbox::boot_id_of(&setting_defs::load(&opts.data_root, &[]).0),
     }));
-    // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
-    // VFS mounts, which builds its levels from the store.
-    let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));
     let store_campaign = campaigns
         .as_ref()
         .is_some_and(|s| s.built.iter().any(|b| b.key == campaigns::HALO1_KEY));
@@ -825,7 +837,7 @@ fn run_configured(
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
         timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, &h1_contract::campaign::CAMPAIGN_ORDER));
-        workspace::kits::Cards::new(cards, s.cards.clone())
+        workspace::kits::Cards::new(cards, s.cards.clone(), campaign_cards::register_large)
     });
     // The game's content packages: their per-map items and kits through the
     // one rewrite, cached under <data>/packages/cache
@@ -1084,6 +1096,7 @@ fn run_configured(
     let core = registration::register_core_film(
         &mut features,
         registration::CoreInputs {
+            games: registration::GAMES,
             rt: &loaded.runtime,
             telemetry: telemetry_config,
             vfs: k.vfs(),
@@ -1561,6 +1574,7 @@ fn run_configured(
     let late = registration::register_late_for_profile(
         &mut features,
         registration::LateInputs {
+            games: registration::GAMES,
             #[cfg(feature = "gpu")]
             output: output_size.clone(),
             #[cfg(feature = "gpu")]

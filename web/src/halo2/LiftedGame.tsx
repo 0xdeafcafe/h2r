@@ -1,4 +1,4 @@
-// The lifted game on screen (docs/runtime/web-runtime/web-runtime.md, "In the page"):
+// The lifted game on screen (docs/apps/web-runtime/web-runtime.md, "In the page"):
 // a full-screen canvas the game worker draws the game on. The worker's log
 // goes to the console (`[halo2] ...`); a failure and the no-WebGPU notice go
 // to the room (`onError`, `onNote`). Self-contained: it starts the worker when

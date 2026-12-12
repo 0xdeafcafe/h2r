@@ -2,7 +2,7 @@
 //!
 //! It lives in `game`, beside the features it adds, so boot and the
 //! browser's runtime build the plan from the same functions (`crate::plan`,
-//! docs/runtime/web-runtime/web-runtime.md, "The feature plan"); boot re-exports it as
+//! docs/apps/web-runtime/web-runtime.md, "The feature plan"); boot re-exports it as
 //! `boot::registration` with the plan's checks
 //! (`crates/apps/boot/src/registration/`).
 //!
@@ -161,6 +161,7 @@ pub fn register_viewer_skips(
 
 /// What [`register_core`] needs: the registrations up to the touch glue.
 pub struct CoreInputs<'a> {
+    pub games: &'a [&'a dyn crate::GameFeatures],
     pub rt: &'a Arc<Runtime>,
     /// The telemetry configuration, or why there is none.
     pub telemetry: Result<telemetry::TelemetryConfig, String>,
@@ -423,12 +424,9 @@ pub fn register_core_film(
     features
         .add(&intro_hold::IntroHold)
         .map_err(|e| anyhow::anyhow!("intro hold: {e}"))?;
-    features
-        .add(&crate::h1_recordings::Playback)
-        .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;
-    features
-        .add(&crate::h1_passengers::Passengers)
-        .map_err(|e| anyhow::anyhow!("h1 passengers: {e}"))?;
+    for game in i.games {
+        game.before_layout(features)?;
+    }
     layout_glue::install(rt, features, i.model, films_opener(i.theater.as_ref())).context("installing the button layouts")?;
     campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
@@ -708,41 +706,19 @@ pub fn register_core_film(
         i.vfs.clone(),
     )
     .context("installing rules scripts")?;
-    for effect in [
-        &crate::h1_particle_physics::H1ParticlePhysics as &dyn hooks::Feature,
-        &crate::h1_flag::H1Flag,
-        &crate::h1_glow::H1Glow,
-        &crate::h1_lightning::H1Lightning,
-        &crate::h1_sound_promotion::H1SoundPromotion,
-    ] {
-        features
-            .add(effect)
-            .map_err(|e| anyhow::anyhow!("installing {}: {e}", effect.manifest().id))?;
+    for game in i.games {
+        game.before_script_vm(features)?;
     }
-    features
-        .add(&crate::h1_conversation::Conversations)
-        .map_err(|e| {
-            anyhow::anyhow!("installing converted conversation playback and casting: {e}")
-        })?;
-    features
-        .add(&crate::h1_command_atoms::CommandAtoms)
-        .map_err(|e| anyhow::anyhow!("Halo 1 command lists: {e}"))?;
-    // Halo 1's health model on Halo 1 maps (docs/games/h1-runtime/health.md): no body
-    // regeneration, health packs, a health meter. Off (Halo 2's) until the
-    // map's identity or the H2_HEALTH_MODEL debug override says Halo 1.
-    features
-        .add(&crate::h1_squad_storage::SquadStorage)
-        .map_err(|e| anyhow::anyhow!("campaign squad pools: {e}"))?;
     features
         .add(&crate::hs_runtime::HsRuntime)
         .map_err(|e| anyhow::anyhow!("HaloScript runtime: {e}"))?;
+    // Halo 1's health model on Halo 1 maps (docs/games/h1-runtime/health.md): no body
+    // regeneration, health packs, a health meter. Off (Halo 2's) until the
+    // map's identity or the H2_HEALTH_MODEL debug override says Halo 1.
     let health_on = health::install(features).context("installing the health model")?;
-    features
-        .add(&crate::h1_ai_control::AiControl)
-        .map_err(|e| anyhow::anyhow!("Halo 1 AI control: {e}"))?;
-    features
-        .add(&crate::h1_script_builtins::ScriptBuiltins::default())
-        .map_err(|e| anyhow::anyhow!("Halo 1 script builtins: {e}"))?;
+    for game in i.games {
+        game.after_health(features)?;
+    }
     // Precision variants on converted Halo 1 maps in the Halo 2 sandbox
     // (docs/games/h1/multiplayer/multiplayer.md): the battle rifle for the SMG at game
     // activation, from the swaps each package's manifest records.
@@ -778,8 +754,9 @@ pub fn register_core_film(
     // Halo 1's or Halo 2's HUD on converted Halo 1 maps (docs/games/h1-runtime/hud.md):
     // the owners' HUD references at game activation, by `hud::style_for_map`.
     hud_swap::install(features, i.packages, i.data_root).context("installing the HUD swap")?;
-    crate::h1_hud_text::install(features)
-        .map_err(|e| anyhow::anyhow!("installing Halo 1 HUD text: {e}"))?;
+    for game in i.games {
+        game.after_hud_swap(features)?;
+    }
     // Stronger aim assist (docs/extensions/game/aim-assist.md): the weapons' aim cone and
     // pull at each map load, from the Aim Assist setting (Auto: Strong
     // while the touch controls show). Headless runs keep retail.
@@ -910,6 +887,7 @@ pub enum AgentSource {
 /// What [`register_late`] needs: the registrations after the host's
 /// render, audio and input are in.
 pub struct LateInputs<'a> {
+    pub games: &'a [&'a dyn crate::GameFeatures],
     /// The renderer's output size now, when one draws this run.
     #[cfg(feature = "gpu")]
     pub output: Option<crate::run_opts::NativeSize>,
@@ -1244,12 +1222,9 @@ pub fn register_late_for_profile(
             .add(&render_bridge::native_shadows::NativeShadows)
             .map_err(|e| anyhow::anyhow!("native shadows: {e}"))?;
     }
-    features
-        .add(&h1_runtime::h1_projectiles::Projectiles)
-        .map_err(|e| anyhow::anyhow!("Halo 1 projectile flight: {e}"))?;
-    features
-        .add(&h1_runtime::h1_scope_zoom::ScopeZoom)
-        .map_err(|e| anyhow::anyhow!("Halo 1 scope zoom: {e}"))?;
+    for game in i.games {
+        game.before_post(features)?;
+    }
     #[cfg(feature = "gpu")]
     if render_hooks == film::RenderHooks::Gpu {
         // The view's post passes on the native GPU renderer

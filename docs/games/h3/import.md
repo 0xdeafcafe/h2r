@@ -153,7 +153,7 @@ An opened level is a new map for Studio: Save writes a package and never changes
 
 Not used: projects derived from leaked builds, a decompilation of retail `default.xex` with Bungie symbol names, and blam-tags' Xbox 360 cache code (written against a development build).
 
-The store's prefix, folder names and `Game` enum are parameters: `h1_store::key::Game` (`crates/games/h1-store/src/key.rs`), `Built::new_in` in `h1_store::bridge` (the game's own keys are not templates), `Store::open_game`, and `Game::Halo3` in `crates/tools/workspace/src/sandbox.rs`. See [asset-store.md](../h1/asset-store.md), "One store, several games".
+The store's prefix, folder names and `Game` enum are parameters: `level_store::key::Game` (`crates/formats/level-store/src/key.rs`), `Built::new_in` in `h1_store::bridge` (the game's own keys are not templates), `Store::open_game`, and `Game::Halo3` in `crates/tools/workspace/src/sandbox.rs`. See [asset-store.md](../h1/asset-store.md), "One store, several games".
 
 ## The maps
 

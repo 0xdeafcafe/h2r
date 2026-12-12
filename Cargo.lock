@@ -117,6 +117,7 @@ dependencies = [
  "sim-bench",
  "sim-bridge",
  "sim-collision",
+ "sim-collision-bridge",
  "sim-effects",
  "sim-havok",
  "sim-objects",
@@ -419,6 +420,12 @@ dependencies = [
  "cmd-import",
  "cmd-live",
  "content",
+ "h1-map",
+ "h1-store",
+ "h3-map",
+ "level-sources",
+ "map",
+ "tempfile",
  "workspace",
 ]
 
@@ -1118,6 +1125,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "campaign-cards"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "map",
+ "tags",
+]
+
+[[package]]
 name = "canvas-fit"
 version = "0.1.0"
 
@@ -1331,6 +1348,7 @@ dependencies = [
  "analyze",
  "anyhow",
  "app",
+ "ark-install",
  "assets",
  "audio",
  "boot",
@@ -1368,7 +1386,6 @@ dependencies = [
  "h1-objects",
  "h1-store",
  "h3-convert",
- "host-data",
  "host-dirs",
  "hs",
  "iced-x86",
@@ -1648,6 +1665,7 @@ dependencies = [
  "cli-common",
  "cli-help",
  "cmd",
+ "content",
  "film",
  "firefight-kit",
  "h1-campaign",
@@ -1662,6 +1680,7 @@ dependencies = [
  "sim-bench",
  "tag-defs-data",
  "tags",
+ "tempfile",
  "ureq",
  "vfs",
 ]
@@ -1671,12 +1690,7 @@ name = "cmd-import"
 version = "0.1.0"
 dependencies = [
  "cli-help",
- "h1-map",
- "map",
  "ratatui",
- "tempfile",
- "xbe",
- "xiso",
 ]
 
 [[package]]
@@ -1890,6 +1904,7 @@ dependencies = [
  "serde_yaml_ng",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
@@ -3052,6 +3067,7 @@ dependencies = [
  "sim-anim",
  "sim-bridge",
  "sim-collision",
+ "sim-collision-bridge",
  "sim-core",
  "sim-effects",
  "sim-game",
@@ -3224,7 +3240,6 @@ dependencies = [
  "content-hash",
  "content-kit",
  "firefight",
- "h1-assets",
  "h1-campaign",
  "h1-convert",
  "hs",
@@ -3235,6 +3250,7 @@ dependencies = [
  "serde",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
  "vfs",
 ]
@@ -3597,7 +3613,6 @@ dependencies = [
  "game-vr",
  "gfx",
  "guest-layout",
- "h1-runtime",
  "hooks",
  "host-log",
  "hot-render",
@@ -3633,7 +3648,6 @@ dependencies = [
  "settings",
  "sim-bench",
  "sim-bridge",
- "sim-collision",
  "sim-effects",
  "sim-objects",
  "sim-sound",
@@ -3671,6 +3685,7 @@ dependencies = [
  "background",
  "bink-hle",
  "bots",
+ "campaign-cards",
  "canvas-fit",
  "content",
  "content-hash",
@@ -3688,7 +3703,6 @@ dependencies = [
  "game-markers",
  "gfx",
  "guest-layout",
- "h1-store",
  "hooks",
  "hot-render",
  "hot-tags",
@@ -3700,6 +3714,7 @@ dependencies = [
  "kernel",
  "level-light",
  "level-packs",
+ "level-store",
  "libc",
  "live-hle",
  "live-proto",
@@ -4043,6 +4058,7 @@ dependencies = [
  "serde_yaml_ng",
  "sim-bridge",
  "sim-collision",
+ "sim-collision-bridge",
  "sim-objects",
  "vr-grip",
  "vr-tuning",
@@ -4360,6 +4376,7 @@ dependencies = [
  "png",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
@@ -4423,6 +4440,7 @@ dependencies = [
  "sky-clouds",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
  "tags-material",
  "tempfile",
@@ -4497,6 +4515,7 @@ dependencies = [
 name = "h1-runtime"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bots",
  "coop",
  "engine",
@@ -4548,15 +4567,14 @@ version = "0.1.0"
 dependencies = [
  "h1-map",
  "level-sources",
+ "level-store",
  "map",
- "serde",
  "sha2 0.10.9",
  "tag-defs-data",
  "tag-repo-build",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
- "toml 0.9.12+spec-1.1.0",
  "xiso",
 ]
 
@@ -4978,13 +4996,10 @@ dependencies = [
  "anyhow",
  "bots",
  "content",
- "firefight-kit",
  "map",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tag-defs-data",
- "tags",
  "thiserror 2.0.21",
  "ureq",
  "vfs",
@@ -5920,6 +5935,19 @@ dependencies = [
  "tempfile",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "level-store"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "serde",
+ "sha2 0.10.9",
+ "tags",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -9718,6 +9746,7 @@ dependencies = [
  "sim-ai",
  "sim-anim",
  "sim-collision",
+ "sim-collision-bridge",
  "sim-core",
  "sim-effects",
  "sim-game",
@@ -9742,14 +9771,23 @@ name = "sim-collision"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "guest-layout",
  "host-dirs",
- "logging",
  "memmap2",
  "mopp",
- "runtime",
  "sha2 0.10.9",
+ "sim-core",
+]
+
+[[package]]
+name = "sim-collision-bridge"
+version = "0.1.0"
+dependencies = [
+ "guest-layout",
+ "logging",
+ "mopp",
+ "runtime",
  "sim-anim",
+ "sim-collision",
  "sim-core",
  "sim-havok",
  "simd",
@@ -9829,8 +9867,13 @@ name = "sim-script"
 version = "0.1.0"
 dependencies = [
  "hs",
+ "sim-section",
  "sim-world",
 ]
+
+[[package]]
+name = "sim-section"
+version = "0.1.0"
 
 [[package]]
 name = "sim-sound"
@@ -9865,6 +9908,7 @@ name = "sim-world"
 version = "0.1.0"
 dependencies = [
  "sim-core",
+ "sim-section",
 ]
 
 [[package]]
@@ -10705,6 +10749,17 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "xiso",
+]
+
+[[package]]
+name = "tag-writers"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tags",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -12105,6 +12160,7 @@ dependencies = [
  "game",
  "gfx",
  "guest-layout",
+ "h1-runtime",
  "hooks",
  "input",
  "ir",
@@ -13045,26 +13101,26 @@ name = "workspace"
 version = "0.1.0"
 dependencies = [
  "anim-edit",
+ "anyhow",
  "assets",
  "audio",
  "bitmap-edit",
+ "campaign-cards",
  "content",
  "content-hash",
  "content-kit",
  "firefight",
  "font",
- "forge",
  "forge-doc",
  "game",
  "game-core",
  "gfx",
- "h1-assets",
  "h1-convert",
- "h1-store",
  "h1-tags",
  "hud-kit-core",
  "indexmap",
  "level-packs",
+ "level-store",
  "live-proto",
  "logging",
  "map",
@@ -13078,6 +13134,7 @@ dependencies = [
  "sound-edit",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",

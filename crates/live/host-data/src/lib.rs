@@ -5,15 +5,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-// The tag definitions for this crate's tests (`tags::defs::install`).
-#[cfg(test)]
-tag_defs_data::install_for_tests!();
-
 mod bundle;
 mod cli;
 mod tar;
 
-pub use bundle::{BotData, BundleOut, BundleSpec, build};
+pub use bundle::{BotData, BundleOut, BundleSpec, FirefightKits, KitBuilder, PrepareKits, build};
 pub use cli::bundle_cmd;
 
 use std::{

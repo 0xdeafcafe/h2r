@@ -6,7 +6,7 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::clusters::abi::{slide_sweep, variant_template};
+use sim_collision_bridge::clusters::{slide_sweep, variant_template};
 
 macro_rules! port {
     ($name:ident, $label:literal, $($module:ident)::+) => {

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use frame_scene::effect::{EffectItem, EffectMaterial, Ribbon};
 use guest_layout::memory::GuestMemory;
-use native_render::camera::GuestRead;
+use scene_extract::GuestRead;
 use native_render::effect_geometry::{self, Kind};
 use native_render::particle_set::SpriteBitmap;
 

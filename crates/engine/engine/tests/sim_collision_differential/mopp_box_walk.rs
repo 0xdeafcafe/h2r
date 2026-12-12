@@ -24,7 +24,7 @@ fn run_walk<'r>(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'r>, case: &str) ->
     let mut abi = *c;
     let mut mem = m.clone();
     let mut pc = points::SIM_MOPP_BOX.base;
-    let mut transfer = sim_collision::mopp::abi::walk_box::run(&mut abi, &mut mem, &sim_collision::WORLD, pc)
+    let mut transfer = sim_collision_bridge::mopp::walk_box::run(&mut abi, &mut mem, &sim_collision::WORLD, pc)
         .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
     let mut got = ir_cpu(&abi);
     for _ in 0..4_000_000 {
@@ -34,10 +34,10 @@ fn run_walk<'r>(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'r>, case: &str) ->
             return (got, mem);
         }
         if pc == points::SIM_MOPP_BOX.base
-            || sim_collision::mopp::abi::walk_box::SITES.contains(&pc)
+            || sim_collision_bridge::mopp::walk_box::SITES.contains(&pc)
         {
             let mut abi = lifted::cpu::from_interp(&got);
-            transfer = sim_collision::mopp::abi::walk_box::run(&mut abi, &mut mem, &sim_collision::WORLD, pc)
+            transfer = sim_collision_bridge::mopp::walk_box::run(&mut abi, &mut mem, &sim_collision::WORLD, pc)
                 .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
             got = lifted::cpu::to_interp(&abi);
             continue;

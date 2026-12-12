@@ -2,7 +2,7 @@
 //! generation; the caller supplies list 1 for application. Their prefixes,
 //! masks and item identities are independent.
 
-use crate::camera::GuestRead;
+use scene_extract::GuestRead;
 use crate::skip::{self, GEOMETRY_BUILD, GEOMETRY_DRAW, ITEM_SIZE};
 use crate::world::Owner;
 
@@ -155,7 +155,7 @@ pub fn object_candidate(base: u32, cursor: u32, remaining: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::tests::Mem;
+    use scene_extract::testing::Mem;
 
     #[test]
     fn object_chain_accepts_only_whole_records_in_the_gather_buffer() {

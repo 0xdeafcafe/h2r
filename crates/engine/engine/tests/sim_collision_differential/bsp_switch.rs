@@ -30,7 +30,7 @@ fn run_switch<'r>(
     let mut abi = *c;
     let mut mem = m.clone();
     let mut pc = points::BSP_SWITCH.base;
-    let mut transfer = sim_collision::clusters::abi::bsp_switch::run(&mut abi, &mut mem, pc)
+    let mut transfer = sim_collision_bridge::clusters::bsp_switch::run(&mut abi, &mut mem, pc)
         .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
     let mut got = ir_cpu(&abi);
     for _ in 0..4_000_000 {
@@ -40,10 +40,10 @@ fn run_switch<'r>(
             return (got, mem);
         }
         if pc == points::BSP_SWITCH.base
-            || sim_collision::clusters::abi::bsp_switch::SITES.contains(&pc)
+            || sim_collision_bridge::clusters::bsp_switch::SITES.contains(&pc)
         {
             let mut abi = lifted::cpu::from_interp(&got);
-            transfer = sim_collision::clusters::abi::bsp_switch::run(&mut abi, &mut mem, pc)
+            transfer = sim_collision_bridge::clusters::bsp_switch::run(&mut abi, &mut mem, pc)
                 .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
             got = lifted::cpu::to_interp(&abi);
             continue;

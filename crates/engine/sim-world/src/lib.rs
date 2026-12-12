@@ -7,14 +7,13 @@
 
 pub mod cache;
 pub mod ext;
-pub mod hash;
 pub mod net;
 pub mod pool;
 pub mod rng;
 pub mod save;
 pub mod schedule;
 
-pub use hash::Fnv64;
+pub use sim_section::{Fnv64, Store, hash, kind};
 pub use pool::{Handle, Pool, Record, Source, StaleHandle};
 pub use rng::Rng;
 pub use save::{BUILD_STAMP, Reader, RestoreError, Writer};
@@ -56,49 +55,6 @@ pub trait Lifecycle {
     fn deactivate_bsp(&mut self) {}
 }
 
-/// Section kinds, in the order sections are saved and hashed. A store
-/// that is not filled yet has a reserved kind and writes no section.
-pub mod kind {
-    pub const RNG: u16 = 1;
-    pub const OBJECTS: u16 = 2;
-    /// Reserved for the Havok heap (docs/engine/sim-havok/sim-rewrite-havok.md): a
-    /// byte store whose allocation order is part of its state.
-    pub const PHYSICS: u16 = 3;
-    pub const ANIM: u16 = 4;
-    pub const PLAYERS: u16 = 5;
-    pub const SOUND: u16 = 6;
-    pub const EFFECTS: u16 = 7;
-    pub const AI: u16 = 8;
-    pub const SCRIPTS: u16 = 9;
-    /// The extension records (rules VM state, Forge state) and their
-    /// checkpoint slot copies ([`crate::ext`]).
-    pub const EXT: u16 = 10;
-    /// The lights datum array (`sim_objects::lights::LightTable`).
-    pub const LIGHTS: u16 = 11;
-    /// The game state (`sim_game::GameState`): results, game over, timers,
-    /// the timed block, the save policy and the cluster sets.
-    pub const GAME: u16 = 12;
-    /// The physics activity pool (`sim_havok::activity`).
-    pub const ACTIVITY: u16 = 13;
-    /// The sound tags' history counters (`sim_sound::history`).
-    pub const SOUND_HISTORY: u16 = 14;
-    /// The screen records and the recording playbacks (`sim_players::screen`).
-    pub const SCREEN: u16 = 15;
-    /// The resource cache's requests (`sim_world::cache`).
-    pub const CACHE: u16 = 16;
-    /// The net levels (`sim_world::net`).
-    pub const NET: u16 = 17;
-    /// The particle, emitter and particle system pools
-    /// (`sim_effects::particle::table`).
-    pub const PARTICLES: u16 = 18;
-    /// The first kind a game's crate takes for its own section
-    /// (docs/dev/multi-game.md); a game's kind is an offset from here, and
-    /// kinds `20` to `63` are reserved for them. Kind 19 is unused.
-    pub const GAME_FIRST: u16 = 20;
-    /// The test store; the one store wave 1 fills.
-    pub const PROBE: u16 = 0x100;
-}
-
 /// Slots in the probe pool.
 pub const PROBE_CAPACITY: u32 = 64;
 /// Name seed of the probe pool's first salt (`name[0..2] | 0x8000`).
@@ -121,39 +77,6 @@ impl Record for Probe {
     }
     fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
         Ok(Self { value: r.u64()?, name: r.u16()?, scratch: 0 })
-    }
-}
-
-/// A subsystem's store held by the world through its section: a crate
-/// that depends on this one (sound) owns the type, the world saves,
-/// hashes and restores it in its kind's place.
-pub trait Store: Send {
-    /// The section kind ([`kind`]).
-    fn kind(&self) -> u16;
-    fn version(&self) -> u16;
-    /// The section's canonical bytes.
-    fn encode(&self) -> Vec<u8>;
-    fn section_hash(&self) -> u64 {
-        Fnv64::of(&self.encode())
-    }
-    /// A saved section checked and decoded; nothing changes yet.
-    fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError>;
-    /// Put in what [`Store::decode`] returned.
-    fn install(&mut self, state: Box<dyn Any + Send>);
-    /// The shared handle this store keeps its state in (an
-    /// `Arc<Mutex<T>>`), for [`World::held`]; a store with no shared handle
-    /// answers `None`.
-    fn handle(&self) -> Option<&dyn Any> {
-        None
-    }
-    /// The store as `Any`, so a system can reach its typed handle through
-    /// [`World::store_mut`]. A store no system reaches by type keeps this.
-    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
-        None
-    }
-    /// The store as `Any`, for [`World::get`].
-    fn as_any(&self) -> Option<&dyn Any> {
-        None
     }
 }
 

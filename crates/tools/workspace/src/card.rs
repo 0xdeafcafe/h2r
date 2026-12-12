@@ -29,7 +29,7 @@ use crate::builders::Job;
 use crate::level_sandbox::{BuiltFile, NATIVE, build_file, level_ref, target_of};
 use crate::sandbox::{Resolved, Sandbox, resolve};
 
-pub use h1_store::LevelKind;
+pub use level_store::LevelKind;
 
 /// A card file's suffix.
 pub const SUFFIX: &str = ".card.yaml";
@@ -393,7 +393,7 @@ pub fn resolved_sandboxes(store: &Path, set: &[Loaded]) -> Result<Resolved, Stri
 /// manifest (docs/apps/app/level-boot.md, "A name the disc and the store
 /// both have").
 pub fn halo1_level(level: &str) -> String {
-    if h1_store::key::split_qualified(level).is_some() { level.to_owned() } else { format!("halo1/{level}") }
+    if level_store::key::split_qualified(level).is_some() { level.to_owned() } else { format!("halo1/{level}") }
 }
 
 /// The kind of a card's level in the store at `store`: `Ok(None)` when the
@@ -403,7 +403,7 @@ pub fn halo1_level(level: &str) -> String {
 /// in the store, and `card.list` says why rather than "not in the store".
 pub fn store_kind(store: &Path, level: &str) -> Result<Option<LevelKind>, String> {
     let level = halo1_level(level);
-    let entry = h1_store::LevelEntry::find(store, &level).map_err(|e| format!("{level}: {e}"))?;
+    let entry = level_store::LevelEntry::find(store, &level).map_err(|e| format!("{level}: {e}"))?;
     if entry.is_none() {
         return Ok(None);
     }

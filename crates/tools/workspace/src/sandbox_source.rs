@@ -1008,7 +1008,7 @@ impl<S: TagSource> SandboxSource<S> {
     /// collision and models index past Halo 2's materials.
     fn materials(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
         let named = self.resolved.get(&self.target).and_then(|s| s.materials.clone());
-        let halo3 = h1_store::key::Game::Halo3.owns(&self.scenario);
+        let halo3 = level_store::key::Game::Halo3.owns(&self.scenario);
         let (key, port) = match named {
             Some(k) => (k, true),
             None if halo3 => (TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH.to_owned()), false),

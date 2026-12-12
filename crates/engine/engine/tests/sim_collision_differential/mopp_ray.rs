@@ -13,7 +13,7 @@
 //! opcode family, with rays on and across their thresholds.
 use super::*;
 use sim_collision::layout::mopp_ray as l;
-use sim_collision::mopp::abi::ray as arm;
+use sim_collision_bridge::mopp::ray as arm;
 use mopp::Code;
 use sim_collision::mopp::ray::{Constants, Event, Precision, Ray, RayWalk};
 use sim_collision::Bail;

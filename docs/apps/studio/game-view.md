@@ -993,7 +993,6 @@ row "Lighting"):
 | Choice | Reaches the game as |
 |---|---|
 | Retail | `settings.set {"key":"graphics.lighting","value":"retail"}`, live |
-| Evolved | the same with `evolved`, live |
 | Dynamic | the same with `dynamic`, live |
 
 The choice starts as the game's own (`Engine::lighting` is `None`, shown as

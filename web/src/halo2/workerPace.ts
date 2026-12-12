@@ -1,5 +1,5 @@
 // What the game worker does at each animation frame
-// (docs/runtime/web-runtime/web-runtime.md, "Pacing"): the steps that are
+// (docs/apps/web-runtime/web-runtime.md, "Pacing"): the steps that are
 // due, then, when none of them presented, a frame drawn between the last
 // two ticks. Whether a step is due is the runtime's (`h2rt_due`: the
 // native pacer, asked rather than slept on), so the game runs at its own

@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use shaders::psh::{self, PixelOptions, PixelShaderDef, PixelUniforms, TextureDim};
 
-use crate::camera::GuestRead;
+use scene_extract::GuestRead;
 use crate::screen_gpu::{FragmentRaster, PostRaster, RasterPipeline, STRIP_ATTRIBUTES, StripVertex, strip_ranges};
 
 /// A grid's vertex buffer: [`StripVertex`] in order.

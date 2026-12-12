@@ -1,6 +1,6 @@
 // How the game worker's frames went, for a dev's console: wall time against
 // logical time, presents and drawn frames a second, late animation frames,
-// and where the step's host time went (docs/runtime/web-runtime/web-runtime.md,
+// and where the step's host time went (docs/apps/web-runtime/web-runtime.md,
 // "Pacing"). A dev page logs a line every few seconds (`pace: …`); the
 // calls into the runtime are also `performance.measure` spans there, which
 // a Chrome trace shows.

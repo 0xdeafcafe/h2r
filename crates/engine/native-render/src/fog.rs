@@ -20,7 +20,7 @@
 //!   program and its rows, as its layer 3 does); objects' fog is stage
 //!   2's.
 
-use crate::camera::{GuestRead, GuestWrite};
+use scene_extract::{GuestRead, GuestWrite};
 use crate::skip::{
     self, Cleared, CURRENT_LAYER, CURRENT_LIST, GEOMETRY_BUILD, GEOMETRY_DRAW, ITEM_SIZE, MAX_ITEMS,
     RENDER_RECORDS, RENDER_RECORD_SIZE,
@@ -36,11 +36,6 @@ pub const FOG_LAYER: usize = 16;
 /// mode is 3 or either byte is set; the same test gates a native pass.
 pub const FOG_MODE: u32 = 0x0048_574c;
 pub const FOG_BYTES: u32 = 0x0048_5a74;
-/// The late passes' layer-16 call: the layer draw's return address
-/// (`[esp]` at its entry). Other callers of the layer draw with layer 16
-/// current are not the scene's fog and stay on the D3D path.
-pub use scene_extract::late::SCENE_FOG_RETURN;
-
 /// Layer 16's implementation chooser is the geometry build's own case
 /// (`0x0004cbf0`, the jump table entry `0x0004cdc8`; layers 3, 16, 18 and
 /// 19 have their own), not `0x00015d70`'s answer. Its inputs are the
@@ -253,7 +248,7 @@ fn classify(
     }
     // The batch owns a complete part. Let the emitter choose its
     // ranges when the render record enables subpart selection.
-    if flags & scene_extract::layout::object_walk::RECORD_SUBPARTS != 0 {
+    if flags & scene_extract::layout::objects::RECORD_SUBPARTS != 0 {
         return Some(Class::Kept("subparts"));
     }
     let packed = mem.read_u32(base + 0xc)?;
@@ -389,7 +384,7 @@ pub fn restore(mem: &mut dyn GuestWrite, cleared: &Cleared) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::tests::Mem;
+    use scene_extract::testing::Mem;
 
     const LIST: u32 = 0x004c_1a48;
     const ITEMS: u32 = 0x0060_0000;
@@ -509,7 +504,7 @@ mod tests {
     #[test]
     fn subpart_selection_keeps_the_complete_part_out_of_the_batch() {
         let mut m = scene();
-        m.w(RENDER_RECORDS + RENDER_RECORD_SIZE * 2, RECORD_FOG | scene_extract::layout::object_walk::RECORD_SUBPARTS);
+        m.w(RENDER_RECORDS + RENDER_RECORD_SIZE * 2, RECORD_FOG | scene_extract::layout::objects::RECORD_SUBPARTS);
         let (drawn, cleared, refused) = clear_fog(&mut m, 16, &|_| true).unwrap();
         assert!(drawn.is_empty() && cleared.items.is_empty());
         assert_eq!((refused.subparts, refused.order), (1, 1));
@@ -678,7 +673,7 @@ mod tests {
     #[test]
     fn each_kept_item_names_its_slot_and_an_entryless_record_is_not_drawn() {
         let mut m = scene();
-        m.w(RENDER_RECORDS + RENDER_RECORD_SIZE * 2, RECORD_FOG | scene_extract::layout::object_walk::RECORD_SUBPARTS);
+        m.w(RENDER_RECORDS + RENDER_RECORD_SIZE * 2, RECORD_FOG | scene_extract::layout::objects::RECORD_SUBPARTS);
         let (_, _, refused) = clear_fog(&mut m, 16, &|_| true).unwrap();
         assert_eq!(refused.kept, vec![(0, "subparts"), (2, "order")]);
         let slots: Vec<u32> = guest_items(&m, 16).unwrap().iter().map(|h| h.slot).collect();

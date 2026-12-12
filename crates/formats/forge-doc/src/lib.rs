@@ -43,7 +43,7 @@ pub use prefab::*;
 pub use map::scenario_layout::BlockKind;
 pub use resolve::{Printed, Resolved, resolve};
 pub use validate::{Limits, WorldBounds, validate};
-pub use variant::{KIT_RECIPE, MAX_VARIANT_NAME, Tier, kit, play_form, session_form, variant_name};
+pub use variant::{KIT_RECIPE, MAX_VARIANT_NAME, MapVariant, Tier, kit, play_form, session_form, variant_name};
 pub use waves::FORMAT_WAVES;
 
 use serde::{Deserialize, Serialize};

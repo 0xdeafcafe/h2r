@@ -39,7 +39,7 @@ impl Timestamp {
             Self::from_system(SystemTime::now()).fatx()
         }
         // `SystemTime::now` panics in the browser: the web runtime sets
-        // the page's wall clock before each step (docs/runtime/web-runtime/web-runtime.md).
+        // the page's wall clock before each step (docs/apps/web-runtime/web-runtime.md).
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {
             Self(WEB_NOW.load(std::sync::atomic::Ordering::Relaxed)).fatx()
@@ -106,7 +106,7 @@ pub enum FileSource {
     Spliced(SplicedFile),
     /// A region of a file read through a shared reader, not opened by a
     /// host path: a file on the browser's disc, which the page reads
-    /// (`docs/runtime/web-runtime/web-runtime.md`, "Host services").
+    /// (`docs/apps/web-runtime/web-runtime.md`, "Host services").
     Stream(crate::StreamFile),
 }
 
@@ -120,7 +120,7 @@ pub struct SplicedFile {
 
 /// Where a [`SplicedFile`]'s unchanged bytes are read: a host file's
 /// region, or a region of a shared reader (the browser's disc, which has
-/// no host path: `docs/runtime/web-runtime/web-runtime.md`, "Host services").
+/// no host path: `docs/apps/web-runtime/web-runtime.md`, "Host services").
 #[derive(Debug, Clone)]
 pub enum SpliceBase {
     Host(HostFile),

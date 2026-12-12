@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ::game::campaign_cards::{Card, MAINMENU};
+use campaign_cards::{Card, MAINMENU};
 use ::game::icons::Icons;
 use content_hash::Sha256;
 use content::package::{Kind, Maps, Refusal};

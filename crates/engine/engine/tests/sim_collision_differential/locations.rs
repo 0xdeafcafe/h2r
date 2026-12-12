@@ -1,9 +1,9 @@
-//! The structure-BSP location helpers (`sim_collision::clusters::abi::
+//! The structure-BSP location helpers (`sim_collision_bridge::clusters::
 //! locations`) against the lifted guest: each entry and every resume site,
 //! with the callees running as guest code between the port's segments (the
 //! pattern of `thunks`). The CPU, flags and every stored byte must match.
 use super::*;
-use sim_collision::clusters::abi::locations as l;
+use sim_collision_bridge::clusters::locations as l;
 
 type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
 
@@ -172,7 +172,7 @@ fn setup_cpu(rng: &mut Rng, entry: u32) -> CpuAbi {
     let mut c = entry_cpu(rng, entry);
     c.esp = STACK;
     // The game's MXCSR, PE clear or sticky: the location wrappers name any
-    // other environment a gap (`queries::abi::regs::begin`), as the live
+    // other environment a gap (`sim_collision_bridge::queries::regs::begin`), as the live
     // game never runs one.
     c.mxcsr = if rng.chance(2) { 0x1f80 } else { 0x1fa0 };
     c.eflags = (c.eflags & !0x8d5) | (rng.next() & 0x8d5);

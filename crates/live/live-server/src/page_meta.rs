@@ -267,8 +267,8 @@ pub fn describe_static(path: &str) -> PageMeta {
         kind: website(),
         header: None,
     };
-    const DASH: &str = "The dashboard of a community online service for h2recomp: who is online, games running now, friends, clans and matchmaking.";
-    const STATS: &str = "Live games, leaderboards, service records and carnage reports from a community online service for h2recomp.";
+    const DASH: &str = "Find Halo 2 matches, friends, clans and service records on h2 live, the community multiplayer service for h2recomp.";
+    const STATS: &str = "Watch live Halo 2 games and explore leaderboards, service records and postgame carnage reports for h2recomp.";
     if let Some(page) = stats_page(&s) {
         return match page {
             [] => stats(None, STATS),

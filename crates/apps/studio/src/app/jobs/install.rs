@@ -1,4 +1,4 @@
-//! The `install-content` job: `h2 ark`'s installer ([`ark_install::Ark`])
+//! The `install-content` job: `h2 import`'s installer ([`ark_install::Ark`])
 //! over one source of the disc folder, on a worker thread. Its events become
 //! log lines and the shared [`Progress`] the source's Home row draws
 //! (docs/apps/studio/home.md, "Install").
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
-use cmd_import::{Event, Installer, Kind};
+use cmd_import::{Event, Installer, Source};
 
 use super::log::Log;
 use super::task::Job;
@@ -25,14 +25,15 @@ pub(super) struct InstallJob {
 }
 
 impl InstallJob {
-    pub fn spawn(kind: Kind, folder: PathBuf, data: PathBuf, progress: Arc<Mutex<Progress>>, force: bool) -> Result<Self, String> {
+    pub fn spawn(picked: Source, snapshot: Arc<ark_install::discovery::Snapshot>, data: PathBuf, progress: Arc<Mutex<Progress>>, force: bool) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("studio-install".into())
             .spawn(move || {
                 let events = tx.clone();
                 let r = catch_unwind(AssertUnwindSafe(|| {
-                    let mut ark = ark_install::Ark::at(&folder, data);
+                    let kind = picked.kind;
+                    let mut ark = ark_install::Ark::for_source(snapshot, data, &picked)?;
                     ark.force = force;
                     ark.install(&[kind], &mut |e| {
                         let _ = events.send(Message::Event(e));

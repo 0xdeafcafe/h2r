@@ -3,7 +3,7 @@ use super::*;
 use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass, SceneBuilder};
 use gfx::state::{CullMode, RenderStateType};
 use native_render::object_program_gpu::{MaterialConstant18, ObjectLayerEntry};
-use native_render::sky_rows;
+use scene_extract::layout::sky_rows;
 
 const LAYER: u8 = 15;
 
@@ -311,9 +311,14 @@ fn faded_parts(section: &Section, band: impl Fn(u32) -> Option<[f32; 2]>) -> Vec
     section.parts.iter().filter_map(|part| band(part.1).map(|b| ((section.index, part.0), b))).collect()
 }
 
-pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
+/// Uploads sky model `mode`: `read` when the object load's reader read it
+/// ahead ([`LoadAhead`]), else read here.
+pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &wgpu::Device, queue: &wgpu::Queue,
     lit: &mut Option<LitObjects>, h3: &mut Option<h3_render::objects::H3Objects>) -> Result<Vec<Section>, String> {
-    let (mut cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
+    let (mut cpu, _, geo) = match read {
+        Some(read) => read?,
+        None => load_model(opened, mode).map_err(|e| e.to_string())?,
+    };
     // This model's parts are its own survey: the other skies of the map keep
     // theirs, and a reload of this one drops its last.
     native_render::sky_paint::begin_model(mode.0);

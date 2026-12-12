@@ -38,8 +38,6 @@ guest-layout = { path = "../../hooking/guest-layout" }
 actor-net = { path = "../../live/actor-net" }
 # Build and load (docs/dev/crate-structure.md, S4).
 recomp = { path = "../../runtime/recomp" }
-# The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use h1_runtime::*`.
-h1-runtime = { path = "../../games/h1-runtime", default-features = false }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../engine/render-bridge", default-features = false }
@@ -65,8 +63,6 @@ content.workspace = true
 tags.workspace = true
 hs.workspace = true
 sim-state.workspace = true
-# The headset reticle's read-only firing-ray cast (aim_hit.rs).
-sim-collision = { workspace = true, features = ["runtime-glue"] }
 sim-effects.workspace = true
 # The Grunt carry's machine (grunt_carry_glue.rs, sim_objects::biped::carry).
 sim-objects.workspace = true
@@ -149,8 +145,8 @@ perf = { path = "../../tools/perf", optional = true }
 # Invented UI map templates for the package parity tests.
 ui-fixture = ["game-core/ui-fixture"]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["game-core/desktop-runtime", "game-superbounce/desktop-runtime", "h1-runtime/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "game-theater/desktop-runtime", "game-render/desktop-runtime"]
-gpu = ["game-core/gpu", "game-superbounce/gpu", "h1-runtime/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:native-render", "dep:hot-render", "head-eyes", "game-rules?/gpu", "game-forge/gpu", "game-theater/gpu", "game-render/gpu"]
+desktop-runtime = ["game-core/desktop-runtime", "game-superbounce/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "game-theater/desktop-runtime", "game-render/desktop-runtime"]
+gpu = ["game-core/gpu", "game-superbounce/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:native-render", "dep:hot-render", "head-eyes", "game-rules?/gpu", "game-forge/gpu", "game-theater/gpu", "game-render/gpu"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The
 # decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).

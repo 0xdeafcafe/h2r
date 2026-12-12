@@ -1,12 +1,7 @@
-//! The render camera. The type and its view and projection are the
-//! scene's ([`frame_scene::camera`]); the guest record and its read are
-//! extraction's ([`scene_extract::layout::camera`]). [`GuestRead`] is
-//! re-exported for the stages here that still read guest memory at their
-//! hooks, until they move to `scene_extract` (slices 3 to 6).
+//! Display and culling lenses for the scene's [`RenderCamera`].
+//! The frame step reads the game record in `scene_extract::layout::camera`.
 
 pub use frame_scene::camera::*;
-pub use scene_extract::layout::camera::{RENDER_CAMERA, read};
-pub use scene_extract::{GuestRead, GuestWrite};
 
 /// How far the drawn camera may turn from the sealed pose at a present:
 /// the gather lens is widened by the same angle (`margin_camera`), so
@@ -75,9 +70,7 @@ pub fn margin_camera(camera: RenderCamera, margin: f32) -> RenderCamera {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    pub use scene_extract::testing::Mem;
-
+mod tests {
     #[test]
     fn an_off_centre_lens_scales_the_complete_horizontal_row_once() {
         let camera = super::RenderCamera {

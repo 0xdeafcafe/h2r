@@ -1,6 +1,6 @@
 # Project architecture
 
-Status: Design. The migration starts with the import scheduler. Each later step removes a specific dependency or a proven guest implementation.
+Status: In progress. CLI and Studio share discovery, scheduling and installation. The migration table separates landed boundaries from open work.
 Code: [domains](../../scripts/crate-domains.toml), [import](../../crates/apps/cli/src/import_cmd.rs), [level assembly](../../crates/tools/workspace/src/level_sandbox.rs), [game plan](../../crates/extensions/game/src/plan.rs), [boot profiles](../../crates/apps/boot/src/registration/profiles.rs).
 Tests: `crates/apps/studio/src/app/level_catalog_tests.rs`, `crates/apps/cmd-import/src/tests.rs`, `import_cmd::tests`, `workspace::convert_tests`, `boot::registration::tests`.
 Switch: none.
@@ -113,7 +113,7 @@ keeps executable plugins out of the package format.
 |---|---|---|
 | CLI | Arguments, source selection, progress, failure policy and command dispatch | `h2 import`, automatic preparation for `play`, `run` and `serve`, and Studio use the same install work. Keep source-specific options and dry runs. |
 | Studio | Documents, undo, selection, overlays and preview requests | World displays the [game picture](../apps/studio/game-view.md). Keep editing at rest and mount simulation for play. Check `game.status`, `game.snapshot` and `render.picture` through the agent APIs. Respect the edit lease on connected games. |
-| Desktop, embedded and browser players | Window, device, filesystem and service adapters | Native boot and `web_runtime::services` use the common registration order with each host's supported features. Keep browser services at the application boundary. |
+| Desktop, embedded and browser players | Window, device, filesystem and service adapters | `boot` and `web-runtime` in `crates/apps` pass ordered `game_core::GameFeatures` implementations to the shared plan. Boot's pruning profiles use the same list as the running host. |
 | Live | `live-proto`, local `live-server` and hosted `live-worker` coordinate identity, admission and leases | Compare required content and rules identities before play. Keep local and hosted refusals consistent. Keep owned assets out of public packages and service messages. |
 | Dedicated host | `cmd-host` supervises a playerless game per lease. Desktop `h2 host bundle` prepares private data. | Load the same rules, map and simulation with the light profile. `host-data` packages prepared inputs. The running host needs neither the editor nor a GPU build of the player. |
 
@@ -140,43 +140,65 @@ Keep the lifted reference in a separate build for comparison.
 
 ## Migration
 
-### Pilot the import path
+### Shared import path
 
-| Cut | Change and output | Acceptance and rollback |
+| Owner | Contract | Regression check |
 |---|---|---|
-| Share scheduling | Move `Part`, `Work`, `Report` and `run_stale` from `cli::import_cmd` to `cmd-import`. Leave `Real`, paths and converter calls in the app. Preserve the distinction between explicit picks and stale-only work. | Move the fake-work tests. Assert base first, deduplication, disabled parts skipped, progress per pick, no work when current and continued independent work after failure. Revert the module move alone. |
-| Share discovery | Compose `level_sources::host_registry`, `h1_store::finder` and `h3_map::finder` in `ark-install`. Project picker rows and level cards from one snapshot. Remove both classifiers and the normal `cmd-import → xiso, xbe, map, h1-map` edges. | Run `the_finders_agree_with_the_installers_scan` before deleting the duplicate. Keep independent fixture expectations for order, source IDs, diagnostics and fingerprints. Revert the adapter and classifier deletion together. |
-| Share execution | Implement `Work` in `ark-install`. Unify the probes in `Ark::at` and `Real`, the walks in `package_prepare` and `ark_install::prepare`, and finishing. Keep `workspace::pending` and `convert` in charge of unit stamps. | Run CLI and Studio against identical fixture roots. Compare dry runs, imported units, progress and the next empty run. Revert both front ends together. Stamps and store files keep their formats. |
+| `cmd_import::schedule` | `run_stale` probes once per enabled part. `run_picks` always dispatches the selection. Both put the base first and deduplicate work. | Fake work covers a current store, failure isolation and progress for every kind. |
+| `ark_install::discovery` | An app registry combines host and game finders. One snapshot projects picker rows and Studio cards. The picker has no reader dependencies. | Mixed folders, rejected files, resources, source order, IDs, fingerprints and changed inputs. |
+| `ark_install::Import` | Probes and writes use the same converter options and selected image. `workspace::pending` and `convert` own the stamps. Finishing runs only the steps still pending. | Check interrupted work, a second run and reopening retained levels with the source removed. |
 
-`MapDir` totals cover the whole folder. `Scan::fingerprint` uses size and
-newest modification time per kind. Carry paths, per-file metadata and read
-failures through `Facts`. Group claims by path and kind, keeping ignored
-resources separate from rejections.
-
-Keep `Kind` as the installer policy for each slug. Parse arguments once,
-then pass the snapshot to `cmd_import::run` and the installer. Studio's
-worker can reuse it for `Ark` and Open level. Recheck the selected input
-before writing if the folder changes while the picker is open.
+`Scan::fingerprint` uses total size and newest modification time per kind.
+The snapshot keeps individual file stamps for the pre-write check. Studio
+passes the selected source and the snapshot to the worker. A changed input
+requires a refresh before installation.
 
 | Fixture | Required result |
 |---|---|
 | Mixed editions, damaged header, resource file and unsupported PC edition | Touching one edition changes only its source metadata. Preserve unknown-file reasons, suppress resource rows, show the unsupported source and exclude it from automatic picks. Keep Studio's `slug:path` IDs and separate open and install capabilities. |
-| Renamed disc, explicit disc outside the folder, multiple sources for one part | Preserve CLI path precedence and stable ordering. Pass the discovered Halo 3 image to both dry run and conversion. `ark_install::prepare::walk` supplies `iso: None` where the CLI passes its selection. |
+| Renamed disc, explicit disc outside the folder, multiple sources for one part | Preserve CLI path precedence and stable ordering. Pass the discovered Halo 3 image to both dry run and conversion. |
 | Failed probe, interrupted conversion, absent disc | Distinguish a failed probe from a current store. Keep successful units, report unchanged failures without automatic retry and honour explicit force. Manual import reports failure. Automatic launch can use installed content. |
 | Source-specific import or failed finishing step | Keep `cli::refresh_store_levels` semantics for level manifests, including partial success and the lightmaps-only exemption. Retry only pending finishing steps. Test a subsequent store open without a rescan. |
 
-### Cut dependencies in working slices
+### Dependency changes
 
-| Owner and output | Edge to remove | Acceptance before removal |
-|---|---|---|
-| Boot and browser pass `workspace::script_registry` and `map_variants` to the game before first use. Keep `Packaged::read` and installation together in Forge. | `workspace → forge` | Compare enabled and disabled lobby lists, the `<package>.<stem>` handle and malformed-item diagnostics. Check the browser's baked set with its own feature choices. |
-| UI owners extract screen, settings and skin compilation into guest-free code. Apps supply campaign cards, font transforms, preview paths, limits and observers to `kits`, `onto` and `serve`. | `workspace → game-core` (aliased as `game`) | Compare built tags and kit bytes, preview overrides and the campaign size refusal. A screen-only move leaves this edge live. |
-| Store owners expose level keys, kinds, variants and revisions as plain format records. Keep source path mappings in game crates. | `game-core → h1-store`, `workspace → h1-store` | Open existing qualified and bare level names. Compare index rows, offered sandboxes, image IDs and revision changes. |
-| Move common sound, locale and globals writers to host format modules. Apps supply game-specific staging through a `content-kit` trait implemented in game crates. | Remaining `workspace → h1-*`, `content-kit → h1-*`, `firefight-kit → h1-*` | Compare mixed HUD and globals, sound references, campaign and multiplayer images, and a staged kit. Check for cycles before moving each implementation. |
-| App owners pass ordered game contributions at the existing core, HUD and late registration sites. Move browser composition to `apps` before it needs game crates. Remove the façade re-export. | `game → h1-runtime` | Compare ordered hook chains, snapshot policy and pruning sets for boot, plan fixtures and browser features. Run the browser plan tests and a campaign save/restore. |
-| Render owners move camera reads and layer walks to extraction, plain draw records to `frame-scene`, and object and layer preparation behind the material family boundary. | `native-render → scene-extract` and `game-render → h1-render, h3-render, h3-tags` | Compare world, object, first-person, flare and water frames on retail and imported content. Verify a mixed scene claims each batch once. |
-| Simulation owners move collision ABI adapters and guest writes behind `sim-bridge`. Leave decoded shapes, queries and result types in `sim-collision`. | `sim-collision → runtime, guest-layout, sim-havok` | Compare hit records and guest writes on hit, miss and declined queries. Exercise the `runtime-glue` path as well as the pure kernels. |
-| Host tooling supplies built Firefight kit bytes and refusal records to the bundle writer. | `host-data → firefight-kit` | Compare bundle index and contents. Start a lease from the bundle with the desktop feature off and check missing-kit refusal. |
+| Boundary | Code and tests |
+|---|---|
+| Package selection | Boot and browser install selected scripts and variants. Forge reads the shared `forge-doc` records. Check enabled and disabled lobby entries and malformed packages. |
+| Store | `level-store` owns names, kinds, variants and revisions. The importer retains source mapping and writes. Compare qualified and bare names, lookup order and mixed-level revisions. |
+| Host bundle | Desktop `cmd-host` stages Firefight kits. `host-data` accepts a builder and reads staged files by path. Compare the package ID and bytes and refuse missing builders. |
+| Game registration | Native boot, browser and pruning profiles supply game features at the same positions in the plan. The shared HaloScript hook lives in `game`. |
+| Authoring | `campaign-cards` compiles package cards. Boot provides the picture callback. `tag-writers` supplies common sound, locale and sky writers for tools and importers. |
+| Rendering | `frame-scene` owns flare and decorator records, vertex classification and transparent sorting. Renderer-only builds omit `scene-extract/frame-step`. |
+| Collision | `sim-collision` owns decoded shapes and queries. `sim-collision-bridge` owns the ABI, guest memory and Havok adapters used from several hosts. Compare whole buffers after hits, misses and declined queries. |
+
+### Path to zero exceptions
+
+A step closes when its last normal or build dependency disappears, the
+corresponding exception is deleted, and the focused checks pass. Keep
+the allowed domain directions and guest-memory restrictions in place.
+Moving an import behind a re-export or a default feature can leave the
+same build dependency.
+
+| Remaining after step | Dependency to remove | Change and proof |
+|---:|---|---|
+| 21 | `content`, `emit` → `timeline` | The remaining calls use `host_clock` for file times and compile timings. Pass time into the resolver's file-touch operation and keep timing in the compiler host. Preserve the browser clock and the no-clock startup case. Test stale eviction, unchanged receipts and wasm builds. |
+| 19 | `level-light`, `native-render` → `logging` | Separate event production and once-per-site suppression from subscriber, file and ring setup. Have the runtime consume the typed events. Check duplicate suppression, named gaps, panic-on-gap tests and the existing agent log. |
+| 17 | `sim-core`, `sim-anim` → `simd` | Share the integer SSE model in a dependency-free arithmetic crate. Keep the generated C interface and hardware comparisons with the recompiler. Compare signed zero, denormals, NaNs, rounding and exception bits in both consumers. |
+| 16 | `sim-core` → `x87` | Separate integer ext80 operations and safe state transitions from exported C shims. Check `det::x87_neg_quotient_under` and `det/guest87.rs` against the ABI oracle, including flags and control words. |
+| 14 | `game`, `game-core` → `perf` | Boot supplies the sampler behind the existing feature. Route `sampling.rs`, `presents.rs` and `agent_methods.rs` through that service. Check start, read, stop and unavailable responses with profiling on and off. |
+| 12 | `game-render` → `hud-edit`, `blockout-build` | Share bitmap, font and sprite reads below the editor. Give `instance_draw.rs` resolved starter material records. Compare HUD glyphs, crop bounds and starter surfaces before and after an editor preview. |
+| 11 | `workspace` → `game-core` | Campaign cards are separate. Supply the remaining screen samples, font transforms, preview overrides and limits from the app. Move screen, settings and skin compilation together. Check package bytes, rejected inputs and a warm kit cache. |
+| 10 | `workspace` → `h1-convert` | Move the shared globals, vitality, HUD and camera writers into format code. Pass the stage's keep list from its caller. Compare levels with different sandbox and presentation choices and a package override on the served map. |
+| 8 | `firefight-kit` → `h1-campaign`, `h1-convert` | Pass decoded scenario, AI, script and structure data from game adapters to the builder. Compare the desktop and host package IDs, bytes and missing-input refusals. |
+| 4 | `content-kit` → `h1-assets`, `h1-map`, `h1-objects`, `h1-convert` | Let the app compose a source adapter that reads source tags and builds model, bitmap and object records. Keep package assembly in the tool. Compare a staged level, missing references and the second unchanged build. |
+| 3 | `native-render` → `scene-extract` | Move the remaining layout, layer, HUD, fog and particle reads into extraction. Feed the renderer owned records. Check the standalone dependency graph, frame equivalence and that another view cannot tick the world. |
+| 0 | `game-render` → `h1-render`, `h3-render`, `h3-tags` | Apps register material, object, probe, atmosphere and water providers. Resolve stored shader roots before drawing. Compare world and first-person captures on each source and a mixed level. Require exactly one owner per batch. |
+
+Run both crate graph checks at every step. Check the headless CLI and
+standalone renderer separately to avoid feature unification. At zero,
+remove the final exception table and verify the checker accepts an empty
+list and still rejects a forbidden edge in a disposable fixture.
 
 Land each edge with its last caller, tests and deleted exception in
 `scripts/crate-domains.toml`. Revert that slice as a unit if the check fails.
@@ -197,9 +219,9 @@ rollback in source control, without a permanent second execution path.
 
 | Label | Basis |
 |---|---|
-| **Code** | [Studio's worker](../../crates/apps/studio/src/app/content_sources.rs), [Ark](../../crates/apps/ark-install/src/lib.rs) and [folder facts](../../crates/tools/level-sources/src/facts.rs) show the separate scans and metadata available to each. |
+| **Code** | [Studio's worker](../../crates/apps/studio/src/app/content_sources.rs), [Ark](../../crates/apps/ark-install/src/lib.rs) and [folder facts](../../crates/tools/level-sources/src/facts.rs) share the snapshot and its per-file metadata. |
 | **Code** | [Conversion stamps](../../crates/tools/workspace/src/convert.rs), [retail settlement](../../crates/tools/workspace/src/level.rs) and [package installation](../../crates/tools/workspace/src/serve.rs) define the persistence and ownership boundaries. |
-| **Design** | The target owners, shared operations, migration cuts and acceptance criteria are proposed. |
+| **Design** | Remaining dependency cuts and native replacements require the comparisons listed above. |
 
 ## Not verified
 

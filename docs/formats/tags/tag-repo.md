@@ -578,7 +578,7 @@ name is the open question `h1_convert::fresh` keeps them for
   and bitmaps index their map's low-detail region (header `+0x158`). A
   retail map rebuilds from its own variants, so both stay right; a new map
   mixing tags from several maps needs the gestalt merged
-  (`h1sounds::merge_sound`), and lays its own low-detail region
+  (`tag_writers::sounds::merge_sound`), and lays its own low-detail region
   ([low-detail-region.md](low-detail-region.md)). A main file listed by several maps names
   the first one's region: two maps holding the same bitmap bytes could
   hold different pictures at its offset, and the build takes the first

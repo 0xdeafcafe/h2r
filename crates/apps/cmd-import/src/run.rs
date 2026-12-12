@@ -3,13 +3,13 @@
 //! full-screen picker (docs/apps/cli/import.md, "Picker").
 
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ratatui::crossterm::terminal;
 
 use cli_help::Help;
 
-use crate::{Kind, Scan, Status, log, scan, ui};
+use crate::{Kind, Scan, Status, log, ui};
 
 /// Where an installed source stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +20,8 @@ pub enum Install {
     Stale,
     /// Installed and nothing changed.
     UpToDate,
+    /// The probe could not establish freshness.
+    Failed,
 }
 
 /// What an install reports while it runs.
@@ -46,6 +48,10 @@ pub trait Installer {
         picks: &[Kind],
         progress: &mut dyn FnMut(Event),
     ) -> Result<Vec<String>, String>;
+    /// A current store may still need an interrupted finishing step.
+    fn finish_pending(&self, _progress: &mut dyn FnMut(Event)) -> Vec<String> {
+        Vec::new()
+    }
     /// Where the full log of a run goes (`<data>/logs`); none: no file.
     fn log_dir(&self) -> Option<PathBuf> {
         None
@@ -129,6 +135,7 @@ pub fn list_lines(scan: &Scan, inst: &dyn Installer) -> Vec<String> {
     for s in &scan.sources {
         let state = match (s.kind.status(), inst.state(s.kind)) {
             (Status::Unsupported, _) => "not supported yet",
+            (_, Install::Failed) => "probe failed",
             (_, Install::New) => "new",
             (_, Install::Stale) => "stale",
             (_, Install::UpToDate) => "up to date",
@@ -151,12 +158,12 @@ pub fn list_lines(scan: &Scan, inst: &dyn Installer) -> Vec<String> {
     v
 }
 
-/// What `--yes` installs: every supported source not up to date.
+/// What `--yes` installs after a successful freshness check.
 pub fn yes_picks(scan: &Scan, inst: &dyn Installer) -> Vec<Kind> {
     let mut v: Vec<Kind> = Vec::new();
     for s in &scan.sources {
         if s.kind.status() == Status::Supported
-            && inst.state(s.kind) != Install::UpToDate
+            && matches!(inst.state(s.kind), Install::New | Install::Stale)
             && !v.contains(&s.kind)
         {
             v.push(s.kind);
@@ -165,24 +172,32 @@ pub fn yes_picks(scan: &Scan, inst: &dyn Installer) -> Vec<Kind> {
     v
 }
 
-/// `h2 import ...` with no source (the words after `import`). `default_disc` is the folder used
-/// without `--disc`.
-pub fn run(
-    args: Vec<String>,
-    default_disc: PathBuf,
-    inst: &mut dyn Installer,
-) -> Result<(), String> {
-    let a = parse_args(&args)?;
+/// Run plain `h2 import` over the same snapshot the installer uses.
+pub fn run(a: Args, dir: &Path, found: Scan, inst: &mut dyn Installer) -> Result<(), String> {
     if a.help {
         HELP.exit();
     }
-    let dir = a.disc.clone().unwrap_or(default_disc);
-    let found = scan(&dir);
     let tty = std::io::stdout().is_terminal();
     if a.yes {
         let picks = yes_picks(&found, inst);
+        let failures = found.sources.iter()
+            .filter(|s| s.kind.status() == Status::Supported && inst.state(s.kind) == Install::Failed)
+            .map(|s| format!("{}: probe failed", s.path.display()))
+            .collect::<Vec<_>>();
+        let result = || if failures.is_empty() { Ok(()) } else { Err(failures.join("; ")) };
         if picks.is_empty() {
-            println!("nothing to import in {}", dir.display());
+            result()?;
+            let lines = inst.finish_pending(&mut |event| {
+                if let Some(line) = event_line(&event) {
+                    println!("{line}");
+                }
+            });
+            if lines.is_empty() {
+                println!("nothing to import in {}", dir.display());
+            }
+            for line in lines {
+                println!("{line}");
+            }
             return Ok(());
         }
         // The same rows as the screen's log, wrapped to the terminal when
@@ -214,7 +229,11 @@ pub fn run(
         if let Some((path, _)) = &full {
             println!("full log: {}", path.display());
         }
-        return r.map(|_| ());
+        return match (r, result()) {
+            (Err(import), Err(probe)) => Err(format!("{probe}; {import}")),
+            (Err(import), _) => Err(import),
+            (Ok(_), probes) => probes,
+        };
     }
     if a.list || !tty {
         println!("{}", dir.display());
@@ -223,7 +242,7 @@ pub fn run(
         }
         return Ok(());
     }
-    pick(&dir, found, inst)
+    pick(dir, found, inst)
 }
 
 /// Opens the picker on `found` (new and stale add-ons start ticked), for

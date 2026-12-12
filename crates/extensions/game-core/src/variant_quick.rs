@@ -69,6 +69,8 @@ pub enum Mark {
     /// An index into the script's options (`Ir::options`), whose bits are
     /// in the block's 32 option bits (`Ir::option_offsets`).
     Option { index: u16 },
+    /// Shared match setting in the variant extension block.
+    DayNight,
 }
 
 /// One Quick Options row.
@@ -147,7 +149,15 @@ pub fn rows_with(
     ir: &Ir,
     offered: Option<&HashMap<u32, Vec<i32>>>,
 ) -> Vec<QuickRow> {
-    let bits = Ext::in_effect(&block_of(record)).script.options;
+    marked_rows(record, ir, offered, Ext::in_effect(&block_of(record)).script.options)
+}
+
+fn marked_rows(
+    record: &GameVariant,
+    ir: &Ir,
+    offered: Option<&HashMap<u32, Vec<i32>>>,
+    bits: u32,
+) -> Vec<QuickRow> {
     ir.quick
         .iter()
         .filter_map(|&q| match q {
@@ -161,18 +171,21 @@ pub fn rows_with(
 /// leaves unmarked, in declaration order, when they all fit the dialog's
 /// [`DIALOG_ROWS`]. Siege marks five of its rows and has two options more
 /// (the overtime and the rounds), so its dialog is its whole options page.
-/// A script with more unmarked options than fit keeps its marks alone
-/// (More Options has every option), and one with no marks has no rows.
+/// If the unmarked options would overflow, they stay in More Options.
+/// Append the clock when a slot remains. An unmarked script has no rows.
 pub fn dialog_rows_with(
     record: &GameVariant,
     ir: &Ir,
     offered: Option<&HashMap<u32, Vec<i32>>>,
 ) -> Vec<QuickRow> {
-    let mut rows = rows_with(record, ir, offered);
+    // The dialog owns a snapshot of the active block, including edits
+    // queued for the lobby setter that the bundle has yet to receive.
+    let ext = record.ext();
+    let bits = ext.script.options;
+    let mut rows = marked_rows(record, ir, offered, bits);
     if ir.quick.is_empty() {
         return rows;
     }
-    let bits = Ext::in_effect(&block_of(record)).script.options;
     let marked = |i: u16| ir.quick.iter().any(|q| matches!(q, Quick::Option(m) if *m == i));
     let rest: Vec<QuickRow> = (0..ir.options.len())
         .filter_map(|i| u16::try_from(i).ok())
@@ -181,6 +194,20 @@ pub fn dialog_rows_with(
         .collect();
     if rows.len() + rest.len() <= DIALOG_ROWS {
         rows.extend(rest);
+    }
+    // Never displace a setting the author marked or a complete set of
+    // options. The five-line pregame panel still shows just the marks.
+    if rows.len() < DIALOG_ROWS {
+        let enabled = ext.day_night;
+        rows.push(QuickRow {
+            mark: Mark::DayNight,
+            name: "day_night".into(),
+            label: "Day-night cycle".into(),
+            value: i32::from(enabled),
+            text: if enabled { "On" } else { "Map default" }.into(),
+            help: Some("Run the map clock for this match. Use Dynamic lighting to see the sky change.".into()),
+            values: vec![(0, "Map default".into()), (1, "On".into())],
+        });
     }
     rows
 }
@@ -364,7 +391,7 @@ pub fn quick_of(record: &GameVariant, ir: Option<&Ir>, on: bool) -> agent::varia
             .map(|(slot, r)| wire::Row {
                 slot: slot as u8,
                 kind: match r.mark {
-                    Mark::Setting { .. } => wire::Kind::Setting,
+                    Mark::Setting { .. } | Mark::DayNight => wire::Kind::Setting,
                     Mark::Option { .. } => wire::Kind::Option,
                 },
                 line: r.line(),
@@ -501,7 +528,7 @@ mod tests {
     /// Siege's dialog is its whole options page: its five marks, then the
     /// two options it leaves unmarked, each with its label, its value and
     /// its description. The panel keeps the five marks. Superbounce has
-    /// more unmarked options than fit, so its dialog is its marks; a
+    /// more unmarked options than fit, so it shows the marks and clock. A
     /// script with no marks has no rows.
     #[test]
     fn the_dialog_lists_every_option_of_a_script_whose_options_fit() {
@@ -511,7 +538,7 @@ mod tests {
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
             names,
-            ["respawn_time", "wave_time", "phase_time", "capture_time", "sites", "overtime_time", "round_count"]
+            ["respawn_time", "wave_time", "phase_time", "capture_time", "sites", "overtime_time", "round_count", "day_night"]
         );
         assert_eq!(rows_with(&record, &ir, None).len(), 5);
         assert_eq!(lines(&record).unwrap().len(), 5);
@@ -528,7 +555,9 @@ mod tests {
 
         let (ir, record) = superbounce();
         assert!(ir.options.len() > DIALOG_ROWS);
-        assert_eq!(dialog_rows_with(&record, &ir, None), rows_with(&record, &ir, None));
+        let mut dialog = dialog_rows_with(&record, &ir, None);
+        assert_eq!(dialog.pop().unwrap().mark, Mark::DayNight);
+        assert_eq!(dialog, rows_with(&record, &ir, None));
         let ir = ::rules::compile(::rules::builtin::SLAYER).unwrap();
         let record = variants::portable::record_for(&ir, &[]).unwrap();
         assert!(dialog_rows_with(&record, &ir, None).is_empty());

@@ -12,18 +12,14 @@
 //! rows of every sound already in it, and the raw their chunks point at, are
 //! kept as they are.
 //!
-//! The row-appending is `h1_assets::sounds`: the Halo 1 converter's, which
-//! is the one path that writes a `snd!`'s indices. [`merge_sound`], which
-//! takes a `snd!` and its rows from another map's gestalt, is re-exported
-//! here for the import of a retail sound; the gestalt model
-//! (`h1_assets::sounds::gestalt`) stays in that crate, which this one
-//! depends on through `content-kit` already.
+//! [`tag_writers::sounds`] appends the rows and writes the gestalt indices.
+//! [`merge_sound`] imports a retail sound and its rows from a donor map.
 use audio::resample::resample_sinc;
-use h1_assets::sounds::convert::{CHUNK_LEN, PermutationOut, RangeOut, snd};
-use h1_assets::sounds::gestalt::{DEFAULT_NAME, SoundGestalt, UGH};
-use h1_assets::sounds::{ConvertedSound, class, install_sounds};
+use tag_writers::sounds::convert::{CHUNK_LEN, PermutationOut, RangeOut, snd};
+use tag_writers::sounds::gestalt::{DEFAULT_NAME, SoundGestalt, UGH};
+use tag_writers::sounds::{ConvertedSound, H2_NAMES, install_sounds};
 use map::FourCC;
-pub use h1_assets::sounds::{MergeMap, merge_sound};
+pub use tag_writers::sounds::{MergeMap, merge_sound};
 use tags::repo::TagKey;
 
 use crate::build::Cx;
@@ -86,12 +82,12 @@ pub fn read_wav(bytes: &[u8]) -> Result<Clip, String> {
 pub fn class_of(text: &str) -> Result<u8, String> {
     let t = text.trim();
     if let Ok(n) = t.parse::<u8>() {
-        return match class::H2_NAMES.get(usize::from(n)).copied().flatten() {
+        return match H2_NAMES.get(usize::from(n)).copied().flatten() {
             Some(_) => Ok(n),
             None => Err(format!("{n} is not a sound class")),
         };
     }
-    class::H2_NAMES
+    H2_NAMES
         .iter()
         .position(|n| n.is_some_and(|n| n.eq_ignore_ascii_case(t)))
         .map(|i| i as u8)
@@ -100,12 +96,12 @@ pub fn class_of(text: &str) -> Result<u8, String> {
 
 /// The name of class `n` (`snd!` +2), if it has one.
 pub fn class_name(n: u8) -> Option<&'static str> {
-    class::H2_NAMES.get(usize::from(n)).copied().flatten()
+    H2_NAMES.get(usize::from(n)).copied().flatten()
 }
 
 /// Every class name, for an error.
 pub fn class_names() -> String {
-    class::H2_NAMES
+    H2_NAMES
         .iter()
         .flatten()
         .copied()
@@ -287,7 +283,7 @@ pub fn replacement(
     parts: &[Part],
     class: Option<u8>,
 ) -> Result<ConvertedSound, String> {
-    use h1_assets::sounds::gestalt::blocks;
+    use tag_writers::sounds::gestalt::blocks;
     if old.len() < snd::LEN {
         return Err(format!("the sound it replaces is {} bytes, not a snd!", old.len()));
     }

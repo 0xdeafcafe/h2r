@@ -54,7 +54,7 @@ const PAGE: usize = 4096;
 const VA_PAGES: usize = 1 << 20;
 #[cfg(target_pointer_width = "64")]
 const VA_SIZE: usize = 1 << 32;
-/// A 32-bit host (wasm32, docs/runtime/web-runtime/web-runtime.md) has no window:
+/// A 32-bit host (wasm32, docs/apps/web-runtime/web-runtime.md) has no window:
 /// [`supported`] is false there, so no reservation is ever sized.
 #[cfg(not(target_pointer_width = "64"))]
 const VA_SIZE: usize = 0;

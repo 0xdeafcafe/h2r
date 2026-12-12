@@ -33,7 +33,7 @@
 //! stream of a model draw carries the lightmap coordinate (semantic 9).
 
 use crate::GuestRead;
-use crate::layout::decorators::{RESIDENT, RESOURCE_DATA, STREAM_BUFFER, STREAM_STRIDE};
+use crate::layout::streams::{RESIDENT, RESOURCE_DATA, STREAM_BUFFER, STREAM_STRIDE};
 
 /// The active lightmap (`0x0002d005`, `0x0004d2e4`).
 pub const LIGHTMAP: u32 = 0x004e_0344;

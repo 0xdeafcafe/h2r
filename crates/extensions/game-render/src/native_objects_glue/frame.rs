@@ -297,7 +297,7 @@ impl Glue {
             .collect();
         // Each record's lightmap placement, by object and section: a
         // placed record of implementation 1 draws with the streams its
-        // placement gives (`native_render::structure_lit`).
+        // placement gives (`scene_extract::layout::structure_lit`).
         let placements: HashMap<(u32, u16), u16> = extracted
             .iter()
             .flat_map(|(object, _, sections)| {
@@ -813,7 +813,7 @@ fn take_structure_lit(
     plan: &mut ObjectPlanInputs, mem: &dyn GuestMemory, models: &Models, lit: &LitObjects, scene: &frame_scene::FrameScene,
     instances: &[frame_scene::Instance], placements: &HashMap<(u32, u16), u16>,
 ) {
-    use native_render::structure_lit::{adds_streams, streams};
+    use scene_extract::layout::structure_lit::{adds_streams, streams};
     let read = crate::native_world_glue::ReadMemory(mem);
     let stream = |s: scene_extract::layout::structure_lit::Stream| StructureStream { kind: s.kind, stride: s.stride, data: s.data };
     for instance in instances {

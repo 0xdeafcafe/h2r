@@ -1,6 +1,6 @@
 # Bink HLE
 
-Status: Built. Code: `crates/platform/bink-hle/src`, `crates/extensions/game-core/src/movies_glue.rs`, `crates/runtime/web-runtime/src/services.rs` (the browser). Tests: `crates/platform/bink-hle` (`xbe_pins` is ignored; `tests/bik.rs` reads the retail disc when it is present).
+Status: Built. Code: `crates/platform/bink-hle/src`, `crates/extensions/game-core/src/movies_glue.rs`, `crates/apps/web-runtime/src/services.rs` (the browser). Tests: `crates/platform/bink-hle` (`xbe_pins` is ignored; `tests/bik.rs` reads the retail disc when it is present).
 Switch: `--movies`, `--no-movies`, `--no-bink` (command-line flags).
 
 `crates/platform/bink-hle` replaces the Bink 1.x player that Halo 2 links statically
@@ -15,7 +15,7 @@ the disc does not have, on the native hosts.
 Every host (`h2 run`, `h2 serve`, `h2 play`, the apps) makes the same choice
 at startup (`crates/extensions/game-core/src/movies_glue.rs`), and the browser's
 runtime plays the disc's movies through the same player
-(`movies_glue::install_from_disc`, [web-runtime.md](../../runtime/web-runtime/web-runtime.md),
+(`movies_glue::install_from_disc`, [web-runtime.md](../../apps/web-runtime/web-runtime.md),
 "Services"). No ffmpeg and no install step are needed.
 
 Playback is optional. Headless runs and level boots
@@ -474,12 +474,12 @@ regardless:
   decoder (`bink_hle::platform_decoder()`: AVFoundation on macOS only);
   elsewhere a disc without its movies skips with `no movie decoder on this
   platform`.
-- The browser's runtime (`crates/runtime/web-runtime/src/services.rs`,
+- The browser's runtime (`crates/apps/web-runtime/src/services.rs`,
   `install_movies`) calls `movies_glue::install_from_disc` with the disc
   files its kernel's VFS serves: each is a `vfs::FileSource::Stream`, read
   through the page's shared disc reader, so the `.bik` streams from the
   visitor's `File` a packet at a time, through the reader's block cache
-  ([web-content.md](../../runtime/web-runtime/web-content.md#the-disc-and-the-host-readers)). Sound goes to the DirectSound
+  ([web-content.md](../../apps/web-runtime/web-content.md#the-disc-and-the-host-readers)). Sound goes to the DirectSound
   mixer, the picture to the native renderer's overlay
   (`movie_display_glue`, in a `draw` build). It has no transcodes; a disc
   without the movies skips (`movies: skip (none on the disc)`). Pacing

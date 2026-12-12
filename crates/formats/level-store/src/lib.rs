@@ -1,0 +1,114 @@
+//! Imported level records and the tag view used to assemble a level.
+//! Source discovery, conversion and store mutation belong to the importers.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod key;
+mod level;
+pub mod picture;
+mod view;
+
+pub use level::{
+    CLOUDS_FILE, LevelEntry, LevelInfo, LevelKind, PREVIEW_FILES, SourceKind, clouds_path,
+    group_text, level_dir, parse_group, preview_path,
+};
+pub use view::{View, payload_of};
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
+
+/// A store entry could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// A missing field, malformed value or unreadable file.
+    #[error("{file}: {why}")]
+    Corrupt {
+        /// The file the importer or reader tried to load.
+        file: String,
+        /// What is wrong.
+        why: String,
+    },
+}
+
+/// The digest of the tag index and canonical entries in stem order.
+/// The domain prefix is part of the on-disk format for every game.
+pub fn revision(index: &str, levels: &BTreeMap<String, LevelEntry>) -> String {
+    let mut h = Sha256::new();
+    h.update(b"h1_store revision\0");
+    h.update(index);
+    for (stem, e) in levels {
+        h.update(stem.as_bytes());
+        h.update(b"\0");
+        h.update(e.to_toml());
+    }
+    tags::repo::hex(&h.finalize())
+}
+
+/// Read the last committed revision without opening or creating the store.
+pub fn read_revision(game: key::Game, root: &Path) -> Option<String> {
+    std::fs::read_to_string(root.join(game.dir()).join("revision"))
+        .ok()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use key::Game;
+    use std::fs;
+
+    #[test]
+    fn bare_stems_use_store_order_and_qualified_names_select_a_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for game in Game::ALL {
+            let dir = root.join(game.dir()).join("levels");
+            fs::create_dir_all(&dir).unwrap();
+            let entry = format!(
+                r#"stem = "yard"
+kind = "multiplayer"
+source = "disc"
+sandbox = "{game}"
+scenario = 'scnr:{game}\levels\yard'
+
+[variants]
+'bitm:{game}\sky' = "copy"
+
+[info.names]
+en = "Yard"
+"#,
+                game = game.dir()
+            );
+            fs::write(dir.join("yard.toml"), entry).unwrap();
+        }
+        let bare = LevelEntry::read(root, "yard").unwrap().unwrap();
+        assert_eq!(bare.sandbox, "halo1");
+        assert_eq!(LevelEntry::list(root), [bare]);
+        for name in ["halo3/yard", r"Halo3\yard", "halo3_yard"] {
+            let (game, entry) = LevelEntry::find(root, name).unwrap().unwrap();
+            assert_eq!(game, Game::Halo3);
+            assert_eq!(entry.sandbox, "halo3");
+            assert_eq!(entry.info.names["en"], "Yard");
+            assert_eq!(entry.variants.values().next().unwrap(), "copy");
+            assert_eq!(LevelEntry::from_toml(name, &entry.to_toml()).unwrap(), entry);
+        }
+        fs::remove_file(root.join("halo3/levels/yard.toml")).unwrap();
+        assert_eq!(LevelEntry::find(root, "halo3/yard").unwrap(), None);
+    }
+
+    #[test]
+    fn revisions_keep_the_on_disk_digest_and_game_specific_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let digest = revision("fixture\n", &BTreeMap::new());
+        assert_eq!(digest, "051977214132a21bfb66d472961ed3f7b83855aa6bae9d97cf79dce26e13a7fc");
+        assert_eq!(read_revision(Game::Halo3, root), None);
+        fs::create_dir(root.join("halo3")).unwrap();
+        fs::write(root.join("halo3/revision"), format!("{digest}\n")).unwrap();
+        assert_eq!(read_revision(Game::Halo3, root), Some(digest));
+        assert_eq!(read_revision(Game::Halo1, root), None);
+    }
+}

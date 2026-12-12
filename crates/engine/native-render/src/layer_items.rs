@@ -1,7 +1,7 @@
 //! The pure half of the layer skip (docs/engine/frame-scene/frame-scene.md): the
 //! list items a layer draw holds, the world layers' view slots, and the
 //! read of the items a layer leaves to the guest. It reads guest memory
-//! through [`crate::camera::GuestRead`] and needs no GPU, so the feature
+//! through [`scene_extract::GuestRead`] and needs no GPU, so the feature
 //! crate's hooks build it without the `gpu` feature; `layer_pass`
 //! re-exports it.
 
@@ -85,7 +85,7 @@ impl Held {
 /// object items out (layer 3's are the sorted walk's). Items that are not
 /// a geometry build, or draw no record, are not listed. Reads only.
 /// `None` when the layer is not current or the list does not read.
-pub fn held_items(mem: &dyn crate::camera::GuestRead, layer: u32, objects: bool) -> Option<Vec<Held>> {
+pub fn held_items(mem: &dyn scene_extract::GuestRead, layer: u32, objects: bool) -> Option<Vec<Held>> {
     use crate::skip::{CURRENT_LAYER, CURRENT_LIST, GEOMETRY_BUILD, ITEM_SIZE, MAX_ITEMS, RENDER_RECORD_SIZE, RENDER_RECORDS};
     use crate::world::Owner;
     if layer >= 32 || mem.read_u32(CURRENT_LAYER)? != layer {

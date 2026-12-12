@@ -300,7 +300,7 @@ any other pad gets the 360 set.
 A browser's pad name (`Gamepad.id`) may
 carry only the USB vendor: Sony's `054c` is a PlayStation pad, Valve's
 `28de` a Steam Controller. The browser's web runtime installs the same
-icons over its own keyboard and pads ([web-runtime.md](../../runtime/web-runtime/web-runtime.md),
+icons over its own keyboard and pads ([web-runtime.md](../../apps/web-runtime/web-runtime.md),
 "Input").
 
 | `icons` | Shows |

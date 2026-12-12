@@ -3,7 +3,7 @@
 //! whose maps are cache version 11 (`head`, big-endian version word) and
 //! names its maps by their header's map type (`+0x13c`).
 
-use level_sources::{Facts, Finder, Found, GameInfo, Layout, Level, MapFile, Mode, Registry};
+use level_sources::{Claim, Disc, Finder, Found, GameInfo, Layout, MapFile, Mode, Registry};
 
 use crate::MapType;
 use crate::header::VERSION;
@@ -38,19 +38,29 @@ impl Finder for Halo3 {
         GameInfo { key: GAME, label: "Halo 3", order: 2 }
     }
 
-    fn find(&self, facts: &Facts) -> Vec<Found> {
-        facts
-            .discs
-            .iter()
-            .filter(|d| d.layout == Layout::Xbox360 && d.maps.first().is_some_and(is_h3))
-            .map(|d| Found {
-                game: GAME,
-                slug: "halo3",
-                edition: "Xbox 360",
-                path: d.path.clone(),
-                levels: d.maps.iter().map(|m| Level { stem: m.stem.clone(), mode: mode_of(m) }).collect(),
-            })
-            .collect()
+    fn disc(&self, disc: &Disc) -> Claim {
+        if disc.layout != Layout::Xbox360 {
+            return Claim::Unclaimed;
+        }
+        match disc.maps.first() {
+            None => Claim::Rejected("Xbox 360 disc with no maps/*.map: not Halo 3".into()),
+            Some(m) if m.bytes < 8 => Claim::Rejected("Xbox 360 disc: first map too short".into()),
+            Some(m) if is_h3(m) => Claim::Source("halo3", "Xbox 360"),
+            Some(MapFile { head, error: Some(reason), .. }) if head.len() < 8 => Claim::Rejected(reason.clone()),
+            Some(_) => Claim::Rejected("Xbox 360 disc whose maps are not Halo 3 cache version 11".into()),
+        }
+    }
+
+    fn map(&self, map: &MapFile) -> Claim {
+        if is_h3(map) {
+            Claim::Rejected("Halo 3 map: import it from the Halo 3 disc".into())
+        } else {
+            Claim::Unclaimed
+        }
+    }
+
+    fn mode(&self, map: &MapFile) -> Mode {
+        mode_of(map)
     }
 
     /// The picture the import keeps (`<data>/tags/halo3/levels/<stem>/preview.jpg`),
@@ -71,7 +81,7 @@ impl Finder for Halo3 {
 mod tests {
     use std::path::PathBuf;
 
-    use level_sources::Disc;
+    use level_sources::Facts;
 
     use super::*;
 
@@ -87,9 +97,9 @@ mod tests {
         Disc {
             path: PathBuf::from("h3.iso"),
             bytes: 1,
-            mtime: 1,
+            mtime: std::time::Duration::from_secs(1),
             layout,
-            maps: maps.into_iter().map(|(s, head)| MapFile { stem: s.into(), head }).collect(),
+            maps: maps.into_iter().map(|(s, head)| MapFile { stem: s.into(), bytes: head.len() as u64, head, ..MapFile::default() }).collect(),
         }
     }
 
@@ -119,7 +129,9 @@ mod tests {
             ],
             dirs: Vec::new(),
         };
-        let found = Halo3.find(&facts);
+        let mut r = Registry::new();
+        register(&mut r);
+        let found = r.find(&facts);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].slug, found[0].edition), ("halo3", "Xbox 360"));
         let modes: Vec<_> = found[0].levels.iter().map(|l| l.mode).collect();

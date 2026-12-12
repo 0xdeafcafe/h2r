@@ -417,3 +417,43 @@ fn the_log_follows_the_tail_and_scrolls() {
     st.log_path = Some(PathBuf::from("/data/logs/import-1.log"));
     assert!(draw(&st, 90, 30).contains("/data/logs/import-1.log"));
 }
+
+#[test]
+fn automatic_import_finishes_current_work_and_reports_a_failed_probe_after_other_picks() {
+    use std::cell::Cell;
+    #[derive(Default)]
+    struct Probes {
+        finished: Cell<bool>,
+        ran: Vec<Kind>,
+    }
+    impl Installer for Probes {
+        fn state(&self, kind: Kind) -> Install {
+            match kind {
+                Kind::Halo2Xbox => Install::UpToDate,
+                Kind::Halo3Xbox => Install::Failed,
+                _ => Install::New,
+            }
+        }
+        fn install(&mut self, picks: &[Kind], _: &mut dyn FnMut(Event)) -> Result<Vec<String>, String> {
+            self.ran.extend_from_slice(picks);
+            Ok(Vec::new())
+        }
+        fn finish_pending(&self, _: &mut dyn FnMut(Event)) -> Vec<String> {
+            self.finished.set(true);
+            vec!["index rebuilt".into()]
+        }
+    }
+    let mut probes = Probes::default();
+    let yes = Args { yes: true, ..Args::default() };
+    let dir = std::path::Path::new("input");
+    let mut scan = Scan::default();
+    scan.sources.push(src(Kind::Halo2Xbox, 1));
+    crate::run(yes.clone(), dir, scan.clone(), &mut probes).unwrap();
+    assert!(probes.finished.get());
+    assert!(probes.ran.is_empty());
+
+    scan.sources.extend([src(Kind::Halo3Xbox, 1), src(Kind::MapPack, 1)]);
+    let error = crate::run(yes, dir, scan, &mut probes).unwrap_err();
+    assert!(error.contains("probe failed"));
+    assert_eq!(probes.ran, [Kind::MapPack]);
+}

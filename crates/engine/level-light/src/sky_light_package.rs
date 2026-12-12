@@ -167,6 +167,12 @@ static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
 /// load, reading the package at `package` (the checkout's [`DIR`]). A later
 /// call for the same load does nothing.
 pub fn ensure_in(map: &str, generation: u64, package: PathBuf) {
+    ensure_for_match(map, generation, package, || false);
+}
+
+/// Read the active match only on the first BSP of a new map load. Going
+/// through a portal between BSPs must not wind the clock back to dawn.
+pub fn ensure_for_match(map: &str, generation: u64, package: PathBuf, cycle: impl FnOnce() -> bool) {
     {
         let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
         if installed.as_ref().is_some_and(|i| i.map == map && i.generation == generation) {
@@ -174,7 +180,9 @@ pub fn ensure_in(map: &str, generation: u64, package: PathBuf) {
         }
     }
     let loaded = install(&package, map);
-    let environment = start_environment_in(&content::store::default_data_root(), map, Some(package.as_path()));
+    let environment = start_for_match(
+        &content::store::default_data_root(), map, Some(package.as_path()), cycle(),
+    );
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, package, loaded, environment });
 }
@@ -219,11 +227,34 @@ fn preset_for(start: &Start, map: &str, package: Option<&Path>) -> Option<(sky_l
 /// the map's saved 3D sky with no bodies of its own draws its preset's
 /// ([`preset_for`]).
 pub fn start_environment_in(data_root: &Path, map: &str, package: Option<&Path>) -> Result<Option<EnvDoc>, String> {
+    start_for_match(data_root, map, package, false)
+}
+
+/// The variant can animate a static sky for this match. The author owns
+/// the hour and period. An authored cycle or a script keeps its clock.
+fn match_start(doc: Option<&EnvDoc>, cycle: bool) -> Start {
+    use sky_light::environment::CycleKind;
+    let mut start = doc.map(EnvDoc::start).unwrap_or_default();
+    if cycle && doc.is_none_or(|d| d.kind == CycleKind::Static) {
+        let defaults = EnvDoc::default();
+        let d = doc.unwrap_or(&defaults);
+        start.angles = None;
+        start.time = Some(d.hour.unwrap_or(d.start_hour));
+        start.speed = Some(sky_light::environment::speed_of(d.period_minutes) as f32);
+    }
+    start
+}
+
+fn start_for_match(
+    data_root: &Path,
+    map: &str,
+    package: Option<&Path>,
+    cycle: bool,
+) -> Result<Option<EnvDoc>, String> {
     let map = bare(map);
     let doc = sky_light::environment::load(data_root, &map);
     let start = match &doc {
-        Ok(Some(d)) => d.start(),
-        Ok(None) => Start::default(),
+        Ok(saved) => match_start(saved.as_ref(), cycle),
         Err(why) => {
             // A bad saved file is the user's data, not unported code: a warning.
             logging::warn!(target: "environment", "map environment: {why}; {map} keeps its own sky");
@@ -391,6 +422,33 @@ mod tests {
         assert!(takes(&Maps::Scope(MapScope::Multiplayer), "zanzibar"));
         assert!(takes(&Maps::Names(vec!["Ascension".into()]), "ascension"));
         assert!(takes(&Maps::Scope(MapScope::All), "anything"));
+    }
+
+    #[test]
+    fn day_night_uses_the_authored_clock_only_for_the_match() {
+        use sky_light::environment::{CycleKind, speed_of};
+        let doc = EnvDoc {
+            sky: sky_light::environment::SkyChoice::Threed,
+            preset: Some("delta_halo".into()),
+            hour: Some(17.5),
+            period_minutes: 8.0,
+            strength: 0.7,
+            ..EnvDoc::default()
+        };
+        assert_eq!(match_start(None, false), Start::default());
+        assert_eq!(match_start(None, true).time, Some(6.0));
+        assert_eq!(match_start(None, true).speed, Some(speed_of(24.0) as f32));
+        let running = match_start(Some(&doc), true);
+        assert_eq!(running.time, Some(17.5));
+        assert_eq!(running.speed, Some(speed_of(8.0) as f32));
+        assert_eq!(running.scale, Some(0.7));
+        assert_eq!(running.sky, doc.sky);
+        assert_eq!(running.preset, doc.preset);
+        assert_eq!(match_start(Some(&doc), false), doc.start());
+        for kind in [CycleKind::Cycle, CycleKind::Scripted] {
+            let authored = EnvDoc { kind, ..doc.clone() };
+            assert_eq!(match_start(Some(&authored), true), authored.start());
+        }
     }
 
     #[test]

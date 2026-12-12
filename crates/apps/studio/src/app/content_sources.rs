@@ -1,17 +1,17 @@
 //! What the disc folder holds, for Home's content sections
-//! (docs/apps/studio/home.md): `h2 ark`'s scan ([`cmd_import::scan`]) and each
+//! (docs/apps/studio/home.md): the shared [`ark_install::discovery::Snapshot`] and each
 //! source's install state ([`ark_install::Ark`]), read on a worker thread at
-//! start and again whenever the folder's fingerprint ([`Scan::fingerprint`])
+//! start and again whenever the folder's fingerprint ([`cmd_import::Scan::fingerprint`])
 //! changes. Installing a source is a console job (`install-content`,
-//! `app::jobs`) running the installer `h2 ark` runs.
+//! `app::jobs`) running the installer `h2 import` runs.
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cmd_import::{Install, Installer, Kind, Scan, Source, Status};
+use ark_install::discovery::Snapshot;
+use cmd_import::{Install, Installer, Kind, Source, Status};
 use serde_json::{Value, json};
 
 use super::level_catalog::OpenWith;
@@ -24,21 +24,27 @@ const RESCAN: Duration = Duration::from_secs(5);
 
 /// One look at the folder.
 pub struct Found {
-    pub folder: PathBuf,
-    pub scan: Scan,
-    /// Each kind's install state, as `h2 ark --list` reads it.
+    snapshot: Arc<Snapshot>,
     states: Vec<(Kind, Install)>,
-    /// The same folder as the games' finders name it: each source's game,
-    /// edition and levels (`app::level_catalog`).
-    pub levels: Vec<level_sources::Found>,
+}
+
+impl std::ops::Deref for Found {
+    type Target = Snapshot;
+    fn deref(&self) -> &Snapshot {
+        &self.snapshot
+    }
 }
 
 impl Found {
     /// A look at `folder` from its scan and finders' sources; every kind
     /// reads as not installed (tests).
     #[cfg(test)]
-    pub fn for_test(folder: PathBuf, scan: Scan, levels: Vec<level_sources::Found>) -> Self {
-        Self { folder, scan, states: Vec::new(), levels }
+    pub fn for_test(folder: PathBuf, scan: cmd_import::Scan, levels: Vec<level_sources::Found>) -> Self {
+        let mut snapshot = Snapshot::default();
+        snapshot.folder = folder;
+        snapshot.scan = scan;
+        snapshot.levels = levels;
+        Self { snapshot: Arc::new(snapshot), states: Vec::new() }
     }
 
     /// Set a kind's install state (tests).
@@ -118,7 +124,7 @@ fn default_folder() -> Option<PathBuf> {
 /// A source's id in the agent API and the job's form: its kind's slug and
 /// its path.
 pub fn source_id(s: &Source) -> String {
-    format!("{}:{}", s.kind.slug(), s.path.display())
+    s.kind.source_id(&s.path)
 }
 
 /// Whether Studio opens a kind's maps, else why not.
@@ -141,17 +147,12 @@ fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<F
     let mut last = None;
     let mut force = true;
     loop {
-        let scan = cmd_import::scan(&folder);
-        let fp = scan.fingerprint();
+        let snapshot = Arc::new(Snapshot::gather(&folder, None));
+        let fp = snapshot.scan.fingerprint();
         if force || last != Some(fp) {
-            // The install states are dry runs of the converters.
-            let states = catch_unwind(AssertUnwindSafe(|| {
-                let ark = ark_install::Ark::at(&folder, data.clone());
-                Kind::ALL.map(|k| (k, ark.state(k))).to_vec()
-            }))
-            .unwrap_or_default();
-            let levels = super::level_catalog::registry().find(&level_sources::Facts::gather(&folder));
-            let look = Found { folder: folder.clone(), scan, states, levels };
+            let ark = ark_install::Ark::from_snapshot(snapshot.clone(), data.clone());
+            let states = Kind::ALL.map(|k| (k, ark.state(k))).to_vec();
+            let look = Found { snapshot, states };
             if found.send(look).is_err() {
                 return;
             }
@@ -347,16 +348,21 @@ impl App {
         }
     }
 
-    /// Where a source stands: `unsupported`, `installing`, `new`, `stale` or
-    /// `installed`.
+    /// State shared by Home, the level catalog and the agent API.
     pub fn content_state(&self, s: &Source) -> &'static str {
-        if s.kind.status() == Status::Unsupported {
+        self.content_state_of(s.kind, &source_id(s))
+    }
+
+    /// A kind's state for a source id, as [`App::content_state`] words it.
+    pub(super) fn content_state_of(&self, kind: Kind, id: &str) -> &'static str {
+        if kind.status() == Status::Unsupported {
             return "unsupported";
         }
-        if self.content_progress().is_some_and(|p| p.source == source_id(s)) {
+        if self.content_progress().is_some_and(|p| p.source == id) {
             return "installing";
         }
-        match self.content().map(|f| f.install_state(s.kind)) {
+        match self.content().map(|f| f.install_state(kind)) {
+            Some(Install::Failed) => "probe_failed",
             Some(Install::Stale) => "stale",
             Some(Install::UpToDate) => "installed",
             _ => "new",
@@ -401,9 +407,9 @@ impl App {
         id: &str,
         job: u64,
         force: bool,
-    ) -> Result<(Kind, PathBuf, PathBuf, Arc<Mutex<Progress>>), String> {
+    ) -> Result<(Source, Arc<Snapshot>, PathBuf, Arc<Mutex<Progress>>), String> {
         let s = self.content_check(id, force)?;
-        let folder = self.content().map(|f| f.folder.clone()).ok_or("the disc folder has not been read yet")?;
+        let snapshot = self.content().map(|f| f.snapshot.clone()).ok_or("the disc folder has not been read yet")?;
         let progress = Arc::new(Mutex::new(Progress {
             source: source_id(&s),
             job,
@@ -411,7 +417,7 @@ impl App {
         }));
         self.content.install = Some(Arc::clone(&progress));
         self.content.last = None;
-        Ok((s.kind, folder, self.data_root(), progress))
+        Ok((s, snapshot, self.data_root(), progress))
     }
 
     /// `content.sources`: the folder, its sources with their state and

@@ -62,9 +62,9 @@
 //!   the game reads with the set applied, cached under
 //!   `<data>/packages/cache/`; [`GameSet::baked_only`] is the set of a host
 //!   with no data root (the browser).
-//! - [`serve`]: what every host does with the set at boot, the native boot
-//!   and the browser alike: the list entries and map variants handed to the
-//!   game, and the rewrite with the kits and the game's observers.
+//! - [`serve`]: the rewrite with the kits and the game's observers. Native
+//!   boot and the browser install [`script_registry`] and [`map_variants`]
+//!   in the game before mounting the rewrite.
 //! - [`level`]: a level of the tag store with the set laid over it, built
 //!   once into an image under `<data>/store/images/` and kept by its
 //!   `LevelId` (docs/tools/workspace/asset-store.md, "Runtime assembly").

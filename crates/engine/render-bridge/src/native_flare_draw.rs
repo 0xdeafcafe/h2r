@@ -27,7 +27,7 @@ use guest_layout::memory::GuestMemory;
 use hooks::{BuildError, Builder, Feature, Manifest};
 pub use native_render::flare_draw_gpu::GlowDraw;
 use scene_extract::GuestRead;
-use scene_extract::flares::{self as fl, GlowConstants, LateGlow, Lens};
+use scene_extract::flares::{self as fl, LateGlow, Lens};
 
 pub const ID: &str = "native-flare-draw";
 
@@ -91,7 +91,7 @@ impl GuestRead for Ro<'_> {
 pub fn plan(mem: &dyn GuestMemory, datum: u32, at: u32) -> Result<Option<GlowDraw>, &'static str> {
     let ro = Ro(mem);
     let lens = Lens::read(&ro).ok_or("unread")?;
-    let k = GlowConstants::read(&ro).ok_or("unread")?;
+    let k = fl::read_glow_constants(&ro).ok_or("unread")?;
     let f = |a: u32| ro.read_f32(a).ok_or("unread");
     let late = LateGlow { datum, position: [f(at)?, f(at.wrapping_add(4))?, f(at.wrapping_add(8))?] };
     let glow = fl::glow(&lens, &k, &ro, &late).map_err(|u| match u {

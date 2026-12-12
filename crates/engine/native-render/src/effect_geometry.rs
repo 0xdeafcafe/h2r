@@ -3,7 +3,7 @@
 //! curve evaluation retain their original owner and instruction order.
 //! We recognize only researched builders at the dynamic upload leaf.
 
-use crate::camera::GuestRead;
+use scene_extract::GuestRead;
 use crate::particles::Refused;
 
 pub const DYNAMIC_DRAW: u32 = 0x0004_b220;

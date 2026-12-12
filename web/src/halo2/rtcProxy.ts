@@ -1,4 +1,4 @@
-// A WebRTC link as the game worker sees it (crates/runtime/web-runtime/src/net.rs,
+// A WebRTC link as the game worker sees it (crates/apps/web-runtime/src/net.rs,
 // `net_rtc_open`): one more page socket in liveNet.ts's map. A worker has no
 // RTCPeerConnection, so the page owns the connection (rtcPage.ts) and this
 // proxy relays to it: what the runtime sends goes to the page as an

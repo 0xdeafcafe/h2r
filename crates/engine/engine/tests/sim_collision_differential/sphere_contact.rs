@@ -1,4 +1,4 @@
-//! The sphere contact query `0x16a8e0` (`sim_collision::queries::abi::sphere_contact`)
+//! The sphere contact query `0x16a8e0` (`sim_collision_bridge::queries::sphere_contact`)
 //! against the lifted guest: the entry and every resume site, the contact
 //! helper `0x2469b0` running as lifted guest between the port's segments.
 //!
@@ -11,7 +11,7 @@
 //! (registers, flags and their defined bits, x87 and SSE state) and every
 //! byte either arm wrote, including the frame's dead stores.
 use super::*;
-use sim_collision::queries::abi::sphere_contact;
+use sim_collision_bridge::queries::sphere_contact;
 
 const SCENE: u32 = 0x0065_8000;
 const ORIGIN: u32 = 0x0065_9000;

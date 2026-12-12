@@ -14,7 +14,7 @@ visitor’s machine. The room behind the menu loads its own files from `web/publ
 |---|---|---|
 | Home | `web/src/halo2/Home.tsx` | The room is the menu ([web-room.md](web-room.md)): click the Xbox to open your Halo 2 ISO (or drop one on the page), the case or the TV to continue with the disc the page remembers, the PC for the editor. The page's own buttons say the same, with Open a game folder and Forget it. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
 | Report, over Home | `web/src/halo2/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
-| The lifted game, over the page | `web/src/halo2/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU,; the worker's log goes to the console as `[halo2] …` (failures with `console.error`), a failure to the room's TellUser (`onError`) and, without WebGPU, a notice on the room's hint line (`onNote`: the game runs undrawn); the room's Esc or Back returns ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "In the page") |
+| The lifted game, over the page | `web/src/halo2/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU,; the worker's log goes to the console as `[halo2] …` (failures with `console.error`), a failure to the room's TellUser (`onError`) and, without WebGPU, a notice on the room's hint line (`onNote`: the game runs undrawn); the room's Esc or Back returns ([web-runtime.md](../web-runtime/web-runtime.md), "In the page") |
 
 ## The room
 
@@ -344,7 +344,7 @@ any asset outside `assets/`) and asks for `/halo2/blob/<sha256>` in place of
 each path it names. Without a manifest (the dev server, a build that was not split), or for a path it doesn't name, the page uses the plain path. The
 lifted game passes the lifter's hash to the game worker, which names the
 browser's lift cache entry with it instead of hashing the lifter's bytes
-([web-runtime.md](../../runtime/web-runtime/web-runtime.md), `liftCache.ts`); the name is the same
+([web-runtime.md](../web-runtime/web-runtime.md), `liftCache.ts`); the name is the same
 either way.
 
 The route answers one hash, 64 lowercase hex digits, and never lists:
@@ -388,7 +388,7 @@ site ships the World-based game and reads only the disc's data.
 | Host | `crates/platform/audio`, `crates/platform/input` | Web Audio for the mixer, the Gamepad API for `TickInput`, saves in OPFS |
 | Threads | none | the game runs in one worker; threads would need SharedArrayBuffer, and with it cross-origin isolation for the whole web app, which the page does not have ("On live.forbes.red") |
 
-[wasm32-port.md](../../runtime/web-runtime/wasm32-port.md) is the work list: what stops each crate's
+[wasm32-port.md](../web-runtime/wasm32-port.md) is the work list: what stops each crate's
 wasm32 build and the fix. The Pages workflow checks the crates that build
 for wasm32 already, so they stay clean.
 
@@ -411,7 +411,7 @@ dev server, which proxies `/v1` and the well-known to the mock or, with
 `bun run dev --live`, to live.forbes.red), signed in as the visitor's
 signed-in account. `web/src/halo2/gameLive.ts` makes the web runtime's
 options (`live`, `live_accounts`, `live_seed`;
-[web-runtime.md](../../runtime/web-runtime/web-runtime.md), "Interfaces"):
+[web-runtime.md](../web-runtime/web-runtime.md), "Interfaces"):
 
 | Option | Value |
 |---|---|
@@ -421,7 +421,7 @@ options (`live`, `live_accounts`, `live_seed`;
 
 `LiftedGame.tsx` reads them as it starts the worker. The runtime installs
 the Live client with them (`services::install_live`), and the game signs in
-through the page's network ([web-network.md](../../runtime/web-runtime/web-network.md)): each request a synchronous one in the game's worker, so a
+through the page's network ([web-network.md](../web-runtime/web-network.md)): each request a synchronous one in the game's worker, so a
 frame waits for its round trip.
 
 **An account made in game.** The game's sign-in lists "New Account" beside
@@ -451,7 +451,7 @@ from the disc into a data root, which the page has none of, and no
 pre-built kit comes from Live. The browser's plan switches both off
 (`game::plan::browser_switches`), so the lobby offers neither mode and the
 main menu has no FIREFIGHT row
-([web-runtime.md](../../runtime/web-runtime/web-runtime.md#the-feature-plan)).
+([web-runtime.md](../web-runtime/web-runtime.md#the-feature-plan)).
 
 ### Kept between visits
 
@@ -462,7 +462,7 @@ once for every disc, both in the browser's origin private file system
 beside the lifted module (`web/src/halo2/gameKeep.ts`). The next visit
 boots with them. A change is written within two seconds, and at once when
 the tab hides or the game ends; nothing leaves the visitor's browser
-([web-content.md](../../runtime/web-runtime/web-content.md#kept-between-visits)).
+([web-content.md](../web-runtime/web-content.md#kept-between-visits)).
 
 ## Not verified
 

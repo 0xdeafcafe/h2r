@@ -1,5 +1,5 @@
 //! The reference list bodies and the volume plane walk
-//! (`sim_collision::clusters::abi::{lists, volume_walk}`) against the lifted
+//! (`sim_collision_bridge::clusters::{lists, volume_walk}`) against the lifted
 //! guest: each entry and every resume site, the guest running between the
 //! port's segments (the pattern of `thunks`).
 //!
@@ -12,7 +12,7 @@
 //! What is compared is the bodies' own register, flag and stack effect; the
 //! walk's recursion, `0x1dee80` and the list walks run as lifted guest.
 use super::*;
-use sim_collision::clusters::abi::{lists, volume_walk};
+use sim_collision_bridge::clusters::{lists, volume_walk};
 
 type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
 

@@ -60,6 +60,8 @@ pub const SCENE_LAYER3_RETURN: u32 = 0x0002_bed5;
 /// Where the first-person draw's layer-3 call (`0x00040131`, in
 /// `0x0003fdf0`) returns. Left to D3D: its view is the first-person one.
 pub const FIRST_PERSON_LAYER3_RETURN: u32 = 0x0004_0136;
+/// A render record with a visible-subpart mask.
+pub const RECORD_SUBPARTS: u32 = 1 << 6;
 /// A render record's render model tag datum (`-1`: the structure BSP).
 pub const RECORD_MODEL: u32 = 4;
 /// A render record's lighting: `+0x44` of a render-state cache record, or 0.
@@ -165,7 +167,7 @@ pub fn item_key(mem: &dyn GuestRead, item: u32) -> Option<ItemKey> {
 /// handed with it, its key, the node rows its record uploads at `c[50..]`
 /// ([`record_rows`]), and what its record makes the geometry draw do
 /// beyond its material (`flags`, and with `PartFlags::SUBPARTS` the
-/// subparts it draws: [`crate::layout::object_walk::layer_part`]).
+/// subparts it draws: `crate::layout::object_walk::layer_part`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemDraw {
     pub index: usize,

@@ -14,7 +14,7 @@ pub struct LiveConfig {
     pub enabled: bool,
     pub accounts_path: Option<PathBuf>,
     /// The accounts file in memory, for a host with no files (the browser,
-    /// docs/runtime/web-runtime/web-runtime.md "The network"): read in place
+    /// docs/apps/web-runtime/web-runtime.md "The network"): read in place
     /// of `accounts_path` when set, and where an account made or recovered
     /// in game is saved ([`crate::signin`]).
     pub accounts_json: Option<AccountsJson>,

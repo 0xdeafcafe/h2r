@@ -236,7 +236,7 @@ fn a_part_the_host_cannot_draw_is_dropped_by_cause_and_never_left_to_the_guest()
 #[test]
 fn the_first_persons_view_takes_the_render_camera_the_game_view_drew_with() {
     use engine::render::light_gather::first_person_items::{LIST, RECORD_COUNT, SAVED_LAYERS};
-    use native_render::camera::RENDER_CAMERA;
+    use scene_extract::layout::camera::RENDER_CAMERA;
 
     let mut m = FlatMemory::new(0x0040_0000, 0x0021_0000);
     let c = RENDER_CAMERA;

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build the lifted game's modules for the browser
-# (docs/runtime/web-runtime/web-runtime.md, "Building it") into web/public/halo2/game/,
+# (docs/apps/web-runtime/web-runtime.md, "Building it") into web/public/halo2/game/,
 # where the game worker (web/src/halo2/gameWorker.ts) loads them:
 #
-#   1. crates/runtime/web-runtime for wasm32-unknown-unknown (release) with
+#   1. crates/apps/web-runtime for wasm32-unknown-unknown (release) with
 #      feature `draw` (the services, boot's plan and the renderer on
 #      WebGPU), linked with its function table exported and growable, so
 #      the page can bind the lifted module's imports to the runtime's

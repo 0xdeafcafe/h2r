@@ -7,10 +7,10 @@
 // `h2live.active`), in the accounts file `h2` reads (account.ts,
 // `accountsFile`). With no account signed in the game is still on Live;
 // either way its sign-in lists "New Account". The options are the web runtime's
-// (crates/runtime/web-runtime/src/options.rs: `live`, `live_accounts`,
+// (crates/apps/web-runtime/src/options.rs: `live`, `live_accounts`,
 // `live_seed`). An account made or recovered in the game's own sign-in
 // comes back from the worker as an accounts file (`h2rt_live_account`,
-// crates/runtime/web-runtime/src/page_accounts.rs); `accountsFromFile`
+// crates/apps/web-runtime/src/page_accounts.rs); `accountsFromFile`
 // reads it into the site's records, which the page keeps and signs in as
 // its own sign-up does (LiftedGame.tsx, identity.ts `add`).
 

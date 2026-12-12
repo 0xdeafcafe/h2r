@@ -149,10 +149,10 @@ pub(crate) fn groups(set: &mut TagSet) {
 }
 
 /// Lets a set decomposed from a map gain tags
-/// (`h1_assets::sounds::convert::make_index_room`); a no-op the second
+/// (`tag_writers::sounds::convert::make_index_room`); a no-op the second
 /// time. A set made with `TagSet::from_map` needs it before [`install`].
 pub fn make_index_room(set: &mut TagSet) {
-    h1_assets::sounds::convert::make_index_room(set);
+    tag_writers::sounds::convert::make_index_room(set);
 }
 
 /// The shader of each part of `mesh`, in part order: the dev set's for

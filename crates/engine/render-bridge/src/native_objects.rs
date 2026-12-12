@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
 use frame_scene::{FrameScene, View, ViewKind, ViewSlot};
-use native_render::camera::GuestRead;
-use native_render::object_walk::{Entry, Run};
+use scene_extract::GuestRead;
+use scene_extract::layout::object_walk::{Entry, Run};
 use native_render::objects::ItemKey;
 use timeline::native::{ObjectWalk, ReservationCause, Stage};
 

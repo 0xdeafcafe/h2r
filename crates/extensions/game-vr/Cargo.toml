@@ -46,7 +46,8 @@ serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 sim-bridge = { path = "../../engine/sim-bridge" }
-sim-collision = { workspace = true, features = ["runtime-glue"] }
+sim-collision.workspace = true
+sim-collision-bridge.workspace = true
 sim-objects.workspace = true
 xr-projection = { path = "../../platform/xr-projection" }
 

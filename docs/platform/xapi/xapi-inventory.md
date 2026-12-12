@@ -45,7 +45,7 @@ pub fn service_input<S: Storage>(
   `Event::Unsupported { mnemonic: "xapi::XLaunchNewImageA", detail: "hle: ..." }`.
   The host then calls `Xapi::take_launch_request` outside every guard: the
   web runtime ends its machine with it (`WebMachine::step`,
-  [web-runtime.md](../../runtime/web-runtime/web-runtime.md#how-it-works));
+  [web-runtime.md](../../apps/web-runtime/web-runtime.md#how-it-works));
   the native boot sets `Xapi::on_dashboard`, which answers a null-path
   (dashboard) request in place with a failure return, and does not take the
   rest, so a request that names an image ends its run on the stop. (The runtime has no HLE-specific event yet. Use `ctx.report(id)` to

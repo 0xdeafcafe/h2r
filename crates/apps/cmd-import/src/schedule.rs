@@ -51,7 +51,7 @@ pub fn parts_of(source: &str) -> Option<&'static [Part]> {
 /// import, so a test can stand a fake in for the disc readers.
 pub trait Work {
     /// Where the part stands.
-    fn state(&mut self, part: Part) -> Install;
+    fn state(&mut self, part: Part) -> Result<Install, String>;
     /// Imports the part; the closing lines, or why it failed.
     fn import(&mut self, part: Part, say: &mut dyn FnMut(String)) -> Result<Vec<String>, String>;
 }
@@ -74,7 +74,14 @@ pub fn run_stale(parts: &[Part], work: &mut dyn Work, say: &mut dyn FnMut(String
     parts.sort();
     parts.dedup();
     for p in parts {
-        let state = work.state(p);
+        let state = match work.state(p) {
+            Ok(state) => state,
+            Err(e) => {
+                rep.lines.push(format!("{}: {e}", p.name()));
+                rep.failed.push((p, e));
+                continue;
+            }
+        };
         if state == Install::UpToDate {
             rep.current.push(p);
             rep.lines.push(format!("{}: up to date", p.name()));
@@ -177,8 +184,11 @@ mod tests {
     }
 
     impl Work for Fake {
-        fn state(&mut self, p: Part) -> Install {
-            self.state[&p]
+        fn state(&mut self, p: Part) -> Result<Install, String> {
+            self.state
+                .get(&p)
+                .copied()
+                .ok_or_else(|| "probe stopped".into())
         }
 
         fn import(&mut self, p: Part, _: &mut dyn FnMut(String)) -> Result<Vec<String>, String> {
@@ -287,5 +297,14 @@ mod tests {
         let report = run_stale(&[Part::Halo1, Part::Halo1], &mut w, &mut |_| {});
         assert_eq!(report.imported, [Part::Halo1]);
         assert!(report.current.is_empty());
+    }
+
+    #[test]
+    fn failed_probe_is_neither_current_nor_imported_and_does_not_stop_other_parts() {
+        let mut w = Fake::new(&[(Part::Halo3, Install::New)]);
+        let report = run_stale(&[Part::Halo1, Part::Halo3], &mut w, &mut |_| {});
+        assert_eq!(report.failed, [(Part::Halo1, "probe stopped".into())]);
+        assert!(report.current.is_empty());
+        assert_eq!(w.ran, [Part::Halo3]);
     }
 }

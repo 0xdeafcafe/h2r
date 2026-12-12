@@ -508,14 +508,14 @@ fn converted_sounds_read_back_sample_identical() {
 struct Same;
 
 impl h1_assets::sounds::MergeMap for Same {
-    fn name(&mut self, id: u32) -> h1_assets::sounds::Result<u32> {
+    fn name(&mut self, id: u32) -> tag_writers::sounds::Result<u32> {
         Ok(id)
     }
     fn raw(
         &mut self,
         p: h1_assets::sounds::gestalt::ChunkPointer,
         _: u32,
-    ) -> h1_assets::sounds::Result<h1_assets::sounds::gestalt::ChunkPointer> {
+    ) -> tag_writers::sounds::Result<h1_assets::sounds::gestalt::ChunkPointer> {
         Ok(p)
     }
 }

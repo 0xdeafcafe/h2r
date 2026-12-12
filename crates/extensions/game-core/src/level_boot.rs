@@ -506,7 +506,7 @@ fn find_store<'a>(levels: &'a [crate::sandbox::StoreLevel], n: &str) -> Option<&
 /// game) is that source's; a bare name that both the disc and the store hold is
 /// an error naming both qualified choices.
 fn choose<'a>(disc: &'a [DiscLevel], data_root: Option<&Path>, name: &str) -> Result<Choice<'a>> {
-    use h1_store::key::Game;
+    use level_store::key::Game;
     let n = name.trim().trim_end_matches(".map");
     let qualified = n.split_once(['/', '\\']).filter(|(source, bare)| {
         !bare.is_empty()

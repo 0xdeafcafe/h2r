@@ -19,6 +19,8 @@
 //! set's bitmap; the reader reads set `(frame + 1) % 3`, the one written
 //! two frames before ([`query_set`], [`read_set`]).
 
+pub use frame_scene::flares::{Glow, GlowConstants, Quad, RINGS, Ring};
+
 use crate::GuestRead;
 
 /// The array's enable byte; the reader also needs the next byte.
@@ -185,20 +187,6 @@ pub fn read_gate(mem: &dyn GuestRead) -> Option<(u32, u32)> {
     }
     let frame = mem.read_u32(FRAME)?;
     ((frame as i32) > mem.read_u32(READ_FRAME + 4 * view)? as i32).then_some((view, frame))
-}
-
-/// A query quad in the target's pixels: `[x0, x1) x [y0, y1)` at the
-/// vertices' `z` and `w` (depth units, `[0, z scale]`), and its expected
-/// count.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Quad {
-    pub x0: i32,
-    pub y0: i32,
-    pub x1: i32,
-    pub y1: i32,
-    pub z: f32,
-    pub w: f32,
-    pub area: u32,
 }
 
 /// Why a quad cannot be made as the guest makes it.
@@ -457,9 +445,6 @@ pub const CAMERA_VIEW_FORWARD: u32 = 0x0048_5624;
 /// What the composite's weight is dimmed by: `1 - [GLOW_DIM]`, held to
 /// `[0, 1]`.
 pub const GLOW_DIM: u32 = 0x0048_57b4;
-/// The composite's rings: sixteen fans.
-pub const RINGS: usize = 16;
-
 /// The `.rdata` constants `0x00046ea0` reads.
 pub mod glow_k {
     /// The view-angle fade: `(cos - COS) * COS_SCALE`, held to `[0, 1]`.
@@ -501,75 +486,22 @@ pub fn late_glows(mem: &dyn GuestRead) -> Option<Vec<LateGlow>> {
         .collect()
 }
 
-/// What `0x00046ea0` reads besides the [`Lens`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GlowConstants {
-    pub camera: [f32; 3],
-    pub forward: [f32; 3],
-    pub dim: f32,
-    pub cos: f32,
-    pub cos_scale: f32,
-    pub half: f32,
-    pub ring: [f32; 2],
-    pub ring_start: f32,
-    pub epsilon: f32,
-    pub source: [f32; 2],
-}
-
-impl GlowConstants {
-    pub fn read(mem: &dyn GuestRead) -> Option<Self> {
-        let f = |a| mem.read_f32(a);
-        let v = |a: u32| Some([f(a)?, f(a + 4)?, f(a + 8)?]);
-        Some(Self {
-            camera: v(CAMERA_POSITION)?,
-            forward: v(CAMERA_VIEW_FORWARD)?,
-            dim: f(GLOW_DIM)?,
-            cos: f(glow_k::COS)?,
-            cos_scale: f(glow_k::COS_SCALE)?,
-            half: f(glow_k::HALF)?,
-            ring: [f(glow_k::RING[0])?, f(glow_k::RING[1])?],
-            ring_start: f(glow_k::RING_START)?,
-            epsilon: f(glow_k::EPSILON)?,
-            source: [f(glow_k::SOURCE[0])?, f(glow_k::SOURCE[1])?],
-        })
-    }
-}
-
-/// One glow `0x00046ea0` draws: its rectangle in the target's pixels and
-/// its weights. The mask and the down-sample cover `rect`; ring `i` of
-/// the composite covers it grown by [`Glow::ring`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Glow {
-    /// `(x0, y0, x1, y1)`: the projected point rounded, plus and minus the
-    /// half size.
-    pub rect: [f32; 4],
-    /// The view-angle fade (`[esp+8]` at `0x00046f50`).
-    pub fade: f32,
-    /// The composite's weight: the fade times the dim factor
-    /// (`0x0004772c`).
-    pub weight: f32,
-}
-
-/// One composite fan: its rectangle and the weight register 9 carries.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ring {
-    pub rect: [f32; 4],
-    pub weight: f32,
-}
-
-impl Glow {
-    /// Ring `i` (`0x00047740`..`0x0004785d`): the rectangle grown each
-    /// side by `i * RING[0] * RING[1] - RING_START`, weight
-    /// `weight / (i + 1)`. The sums keep the guest's order.
-    pub fn ring(&self, k: &GlowConstants, i: u32) -> Ring {
-        let off = i as i32 as f32 * k.ring[0] * k.ring[1] - k.ring_start;
-        let [x0, y0, x1, y1] = self.rect;
-        Ring { rect: [x0 - off, y0 - off, off + x1, off + y1], weight: self.weight / (i + 1) as i32 as f32 }
-    }
-
-    pub fn rings(&self, k: &GlowConstants) -> [Ring; RINGS] {
-        std::array::from_fn(|i| self.ring(k, i as u32))
-    }
+/// Read the camera and composite constants once per glow.
+pub fn read_glow_constants(mem: &dyn GuestRead) -> Option<GlowConstants> {
+    let f = |a| mem.read_f32(a);
+    let v = |a: u32| Some([f(a)?, f(a + 4)?, f(a + 8)?]);
+    Some(GlowConstants {
+        camera: v(CAMERA_POSITION)?,
+        forward: v(CAMERA_VIEW_FORWARD)?,
+        dim: f(GLOW_DIM)?,
+        cos: f(glow_k::COS)?,
+        cos_scale: f(glow_k::COS_SCALE)?,
+        half: f(glow_k::HALF)?,
+        ring: [f(glow_k::RING[0])?, f(glow_k::RING[1])?],
+        ring_start: f(glow_k::RING_START)?,
+        epsilon: f(glow_k::EPSILON)?,
+        source: [f(glow_k::SOURCE[0])?, f(glow_k::SOURCE[1])?],
+    })
 }
 
 /// `0x00030bf0`: the vector over its length, unchanged when the length is
@@ -733,6 +665,33 @@ mod tests {
             epsilon: 1e-4,
             source: [0.0, 64.0],
         }
+    }
+
+    #[test]
+    fn the_draw_receives_a_complete_set_of_glow_constants() {
+        let mut m = Mem::default();
+        let k = GlowConstants {
+            camera: [1.0, 2.0, 3.0],
+            forward: [0.0, -1.0, 0.0],
+            dim: 0.25,
+            ..glow_constants()
+        };
+        for i in 0..3 {
+            m.f(CAMERA_POSITION + 4 * i as u32, k.camera[i]);
+            m.f(CAMERA_VIEW_FORWARD + 4 * i as u32, k.forward[i]);
+        }
+        m.f(GLOW_DIM, k.dim);
+        m.f(glow_k::COS, k.cos);
+        m.f(glow_k::COS_SCALE, k.cos_scale);
+        m.f(glow_k::HALF, k.half);
+        m.f(glow_k::RING[0], k.ring[0]);
+        m.f(glow_k::RING[1], k.ring[1]);
+        m.f(glow_k::RING_START, k.ring_start);
+        m.f(glow_k::EPSILON, k.epsilon);
+        m.f(glow_k::SOURCE[0], k.source[0]);
+        assert_eq!(read_glow_constants(&m), None, "missing a source corner");
+        m.f(glow_k::SOURCE[1], k.source[1]);
+        assert_eq!(read_glow_constants(&m), Some(k));
     }
 
     /// A glow straight ahead is at full weight; 45 degrees off the view it

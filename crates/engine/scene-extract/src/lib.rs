@@ -1,12 +1,9 @@
-//! Guest memory to `FrameScene` (docs/engine/frame-scene/frame-scene.md, section
-//! 4.1): the only render code with guest offsets.
+//! Guest memory to `FrameScene` (docs/engine/frame-scene/frame-scene.md, section 4.1).
 //!
-//! [`layout`] holds the offsets, one file per guest record, moved
-//! unchanged from `native-render`; [`extract`] builds a scene's views from
-//! them on the sim thread. Until the stages that still read guest memory
-//! at their hooks have moved here (slices 3 to 6), `native-render`
-//! re-exports the layout modules at their old paths and [`GuestRead`] is
-//! shared with them.
+//! [`layout`] holds the record readers shared with renderer hooks.
+//! The default `frame-step` feature adds the simulation's view builders,
+//! visibility walk and per-stage extraction. A renderer on its own uses
+//! the record readers without compiling the full game engine.
 //!
 //! ## Writes the tick reads
 //!
@@ -23,23 +20,37 @@
 //! | `0x0013a532`, a proven HUD definition's walk | none of its own (**S**: the walk, `0x0013a050`, the gate `0x0013ac87` and the inputs `0x0013ad48` store to their frames only); its widgets' as the two rows above | `the_loop_is_rusts_once_the_selection_and_every_shown_widget_are_proven` |
 //! | `0x0022b8e2`, a proven screen-effect widget's body | its frame, the bitmap, image and inputs globals | `a_proven_screen_widgets_frame_is_the_call_the_guests_body_makes` |
 
+#[cfg(feature = "frame-step")]
 pub mod decals;
+#[cfg(feature = "frame-step")]
 pub mod decorators;
+#[cfg(feature = "frame-step")]
 pub mod extract;
+#[cfg(feature = "frame-step")]
 pub mod flares;
+#[cfg(feature = "frame-step")]
 pub mod fog_screen;
 mod guest;
+#[cfg(feature = "frame-step")]
 pub mod hud;
+#[cfg(feature = "frame-step")]
 pub mod late;
+#[cfg(feature = "frame-step")]
 pub mod layer_sort;
 pub mod layout;
+#[cfg(feature = "frame-step")]
 pub mod light_groups;
+#[cfg(feature = "frame-step")]
 pub mod lights;
 pub mod tags;
 pub mod testing;
+#[cfg(feature = "frame-step")]
 pub mod transparent;
+#[cfg(feature = "frame-step")]
 pub mod ui;
+#[cfg(feature = "frame-step")]
 pub mod visibility;
+#[cfg(feature = "frame-step")]
 pub mod weather;
 
 pub use guest::{GuestRead, GuestWrite};

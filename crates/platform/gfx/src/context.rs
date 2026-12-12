@@ -107,7 +107,7 @@ impl GfxContext {
     }
 
     /// The web build's context and surface, on a Web Worker's
-    /// `OffscreenCanvas` (docs/runtime/web-runtime/wasm32-port.md, `gfx`): the WebGPU
+    /// `OffscreenCanvas` (docs/apps/web-runtime/wasm32-port.md, `gfx`): the WebGPU
     /// instance ([`web_instance`]), an adapter that can present to the
     /// canvas and its device, all awaited on the browser's event loop. Hand the surface to
     /// [`Presenter::new`](crate::Presenter::new) at the canvas's size.

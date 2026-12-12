@@ -25,13 +25,9 @@ pub mod audit;
 pub mod class;
 pub mod convert;
 pub mod decode;
-pub mod gestalt;
 pub mod h1;
 pub mod looping;
-pub mod merge;
-pub mod repo;
-mod mouth;
-pub mod payload;
+pub use tag_writers::sounds::{gestalt, merge, payload, repo};
 pub mod store;
 
 pub use convert::{ConvertedSound, convert_sound, install_sounds};
@@ -58,6 +54,17 @@ pub enum Error {
     /// A value with no Halo 2 equivalent, or a codec not decoded here.
     #[error("unsupported: {0}")]
     Unsupported(String),
+}
+
+impl From<tag_writers::sounds::Error> for Error {
+    fn from(error: tag_writers::sounds::Error) -> Self {
+        use tag_writers::sounds::Error as Writer;
+        match error {
+            Writer::Map(e) => Self::Map(e),
+            Writer::Invalid(e) => Self::Invalid(e),
+            Writer::Unsupported(e) => Self::Unsupported(e),
+        }
+    }
 }
 
 /// Result alias for this crate.

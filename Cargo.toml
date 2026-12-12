@@ -35,6 +35,7 @@ mem-watch = { path = "crates/runtime/mem-watch" }
 hs = { path = "crates/formats/hs" }
 tags = { path = "crates/formats/tags" }
 tag-repo-build = { path = "crates/formats/tag-repo-build" }
+tag-writers = { path = "crates/formats/tag-writers" }
 tags-material = { path = "crates/formats/tags-material" }
 tag-defs-data = { path = "crates/formats/tag-defs-data" }
 anim-edit = { path = "crates/tools/anim-edit" }
@@ -69,9 +70,11 @@ hud-kit-core = { path = "crates/engine/hud-kit-core" }
 sim-ai = { path = "crates/engine/sim-ai" }
 sim-anim = { path = "crates/engine/sim-anim" }
 sim-collision = { path = "crates/engine/sim-collision" }
+sim-collision-bridge = { path = "crates/engine/sim-collision-bridge" }
 sim-havok = { path = "crates/engine/sim-havok" }
 sim-objects = { path = "crates/engine/sim-objects" }
 sim-script = { path = "crates/engine/sim-script" }
+sim-section = { path = "crates/engine/sim-section" }
 sim-players = { path = "crates/engine/sim-players" }
 sim-game = { path = "crates/engine/sim-game" }
 sim-sound = { path = "crates/engine/sim-sound" }
@@ -86,9 +89,11 @@ voice = { path = "crates/platform/voice" }
 vfs = { path = "crates/runtime/vfs" }
 background = { path = "crates/runtime/background" }
 boot = { path = "crates/apps/boot" }
+campaign-cards = { path = "crates/formats/campaign-cards" }
 content = { path = "crates/formats/content" }
 content-hash = { path = "crates/formats/content-hash" }
 level-packs = { path = "crates/formats/level-packs" }
+level-store = { path = "crates/formats/level-store" }
 forge = { path = "crates/extensions/forge" }
 forge-doc = { path = "crates/formats/forge-doc" }
 rules = { path = "crates/formats/rules" }

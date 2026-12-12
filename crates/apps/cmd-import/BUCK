@@ -41,10 +41,6 @@ workspace_library(
     deps = [
         "//build/third-party/rust:ratatui",
         "//crates/apps/cli-help:cli-help",
-        "//crates/formats/map:map",
-        "//crates/formats/xbe:xbe",
-        "//crates/formats/xiso:xiso",
-        "//crates/games/h1-map:h1-map",
     ],
 )
 
@@ -60,11 +56,6 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:ratatui",
-        "//build/third-party/rust:tempfile",
         "//crates/apps/cli-help:cli-help",
-        "//crates/formats/map:map",
-        "//crates/formats/xbe:xbe",
-        "//crates/formats/xiso:xiso",
-        "//crates/games/h1-map:h1-map",
     ],
 )

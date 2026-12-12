@@ -1102,7 +1102,7 @@ impl Hle {
         // The web worker (wasm32-unknown-unknown) starts no thread: with
         // logical pacing, `advance_to` renders on the page's step and the
         // sample tap ([`Output::tap_samples`]) is the output; the sink is
-        // never opened (docs/runtime/web-runtime/web-runtime.md, "Sound").
+        // never opened (docs/apps/web-runtime/web-runtime.md, "Sound").
         #[cfg(all(feature = "playback", target_arch = "wasm32", target_os = "unknown"))]
         let join: Option<std::thread::JoinHandle<()>> = {
             let _ = (mode, open, side, period, &tap);

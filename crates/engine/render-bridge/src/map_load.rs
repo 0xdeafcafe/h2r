@@ -130,7 +130,7 @@ fn wait_for(
 ) -> Result<(), Vec<&'static str>> {
     // Read on the first poll that finds a set loading: a load with nothing
     // loading never reads the clock, which the web worker does not have
-    // (docs/runtime/web-runtime/wasm32-port.md).
+    // (docs/apps/web-runtime/wasm32-port.md).
     let mut start = None;
     loop {
         let mut loading = Vec::new();

@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
-// The game worker (docs/runtime/web-runtime/web-runtime.md, "In the page"): lifts the
+// The game worker (docs/apps/web-runtime/web-runtime.md, "In the page"): lifts the
 // visitor's default.xbe in the browser, runs it and draws it on the canvas
-// the page hands it. It loads the web runtime (crates/runtime/web-runtime,
+// the page hands it. It loads the web runtime (crates/apps/web-runtime,
 // a wasm-bindgen module built with feature `draw`: its glue,
 // web_runtime.js, and web_runtime_bg.wasm) and the lifter
 // (crates/apps/lift-web, a plain module), gives the runtime the canvas's
@@ -186,7 +186,7 @@ const discReads = { calls: 0, bytes: 0, ms: 0 };
 const h2rt = {
   // Each call is a Blob slice and a synchronous read of it, which costs
   // more by the call than by the byte; the runtime's block cache
-  // (crates/runtime/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
+  // (crates/apps/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
   // of 64 KiB and runs of 512 KiB.
   read_at(handle: number, offset: number, ptr: number, len: number): number {
     if (handle !== DISC || !disc || offset >= disc.size) return 0;

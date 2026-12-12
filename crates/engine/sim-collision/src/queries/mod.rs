@@ -2,8 +2,6 @@
 //! instanced-geometry placement, the segment–sphere pretest and the
 //! ordered visit batches (docs/engine/sim-collision/sim-rewrite-collision.md).
 
-#[cfg(feature = "runtime-glue")]
-pub mod abi;
 pub mod batch;
 pub mod features;
 pub mod instance;

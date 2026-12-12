@@ -3,7 +3,7 @@
 // only, the worker opens the dev server's relay (web/mock/agentRelay.ts)
 // before it boots; when it answers, the game boots with the agent
 // (option `agent=1`) and every connection the relay carries goes to the
-// runtime (`h2rt_agent_*`, crates/runtime/web-runtime/src/services.rs),
+// runtime (`h2rt_agent_*`, crates/apps/web-runtime/src/services.rs),
 // its answers back. Anywhere else, or with no relay, there is no agent.
 
 /** The relay's path on the dev server (web/mock/agentRelay.ts, AGENT_PATH). */

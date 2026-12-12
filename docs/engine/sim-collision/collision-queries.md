@@ -16,10 +16,10 @@ bodies answer, and their reads are the trap's like any `Guest` access.
 | I | the walk and each terminal's callbacks run in Rust; a callback with no port panics by address |
 | J | commits the result, the flags argument and the mark state |
 
-The kernels and the ABI adapters live in
-`crates/engine/sim-collision` (the adapters behind `runtime-glue`, in
-`bsp::abi`, `mopp::abi`, `queries::abi` and `clusters::abi`) and the
-installer in `crates/engine/sim-bridge/src/sim_native.rs`.
+`crates/engine/sim-collision` owns the kernels and decoded world.
+`crates/engine/sim-collision-bridge` owns the guest adapters in `bsp`,
+`mopp`, `queries` and `clusters`. The installer lives in
+`crates/engine/sim-bridge/src/sim_native.rs`.
 [Switch table](../../runtime/switches.md) · [Phase 2 design](sim-rewrite-collision.md)
 
 An answering adapter gathers the inputs and checks the writable ranges
@@ -51,7 +51,7 @@ These bodies replay the retail function register for register (final flag
 producer per exit, every push and spill) and make each guest call as a
 runner continuation resumed at the retail site after it
 (`sim-bridge/src/collision_ports.rs`; the bodies are
-`sim-collision/src/queries/abi/`). A float environment off the fast path
+`sim-collision-bridge/src/queries/`). A float environment off the fast path
 is a named `unimplemented!`, not a quiet answer. The cases are in
 `engine/tests/sim_collision_differential/wrappers.rs`.
 
@@ -106,7 +106,7 @@ producer is the epilogue's `add esp`.
 ### Structure location helpers
 
 The helpers beside `COLLISION_LOCATION` are register-exact bodies in
-`sim-collision/src/clusters/abi/locations.rs`, installed by
+`sim-collision-bridge/src/clusters/locations.rs`, installed by
 `sim-bridge/src/collision_locations.rs`; their cases are in
 `engine/tests/sim_collision_differential/locations.rs`.
 
@@ -128,7 +128,7 @@ The helpers beside `COLLISION_LOCATION` are register-exact bodies in
 
 The lists that record which clusters a light touches, and the animation
 manager's two block initialisers, are register-exact bodies in
-`sim-collision/src/clusters/abi/light_lists.rs` and `anim_records.rs`,
+`sim-collision-bridge/src/clusters/light_lists.rs` and `anim_records.rs`,
 installed by `sim-bridge/src/collision_light_lists.rs`; their cases are in
 `engine/tests/sim_collision_differential/light_lists.rs` and
 `anim_records.rs`. A list record holds the cluster head table (`+0`), the
@@ -153,7 +153,7 @@ has no differential case.
 
 The collision reference lists (`[0x4f55d8]` the heads' datum array,
 `[0x4f55d4]` the node pool) and the plane-tree walk beside them are
-register-exact bodies in `sim-collision/src/clusters/abi/lists.rs` and
+register-exact bodies in `sim-collision-bridge/src/clusters/lists.rs` and
 `volume_walk.rs`, installed by `sim-bridge/src/collision_lists.rs`; their
 cases are in `engine/tests/sim_collision_differential/lists.rs`. The pool,
 array and manager callees run as guest code between the segments; `0x1dee80`
@@ -176,7 +176,7 @@ runs inline from its two callers with the return address pushed and popped.
 The volume query `0x16a440` (and the lifted `0xbf510`) find the structure
 BSP's leaves, surfaces and edges near a sphere with `0x1dde10`. It and its
 3D-tree walk `0x1ddea0` are register-exact bodies in
-`sim-collision/src/bsp/abi/volume_search.rs` and `volume_tree.rs`,
+`sim-collision-bridge/src/bsp/volume_search.rs` and `volume_tree.rs`,
 installed by `sim-bridge/src/collision_lists.rs`; their cases are in
 `engine/tests/sim_collision_differential/volume_search.rs`, with the
 plane-tree walk `0x1de220` as a stand-in.
@@ -213,7 +213,7 @@ the `u16` at `+2` and bits 16 to 22 from the flags byte's bits 1 to 7
 ([collision.md](../../formats/tags/collision.md#bsp-element-0x44-bytes), "Wide leaves"). Retail
 leaves keep those bits clear, so on retail data this is retail's `movzx
 ebx, word [edi+2]`; a converted BSP past 65,535 references (Halo 3's
-Valhalla) gets its whole reference. `bsp::abi::volume_tests` runs the
+Valhalla) gets its whole reference. `sim_collision_bridge::bsp::volume_tests` runs the
 search on a leaf whose reference is 70,000. SSE runs under the guest's
 MXCSR and the `fld`/`fabs`/`fstp`/`fcomip` axis pick on the guest's x87
 state (`replay::Fpu`); an environment off that model is a named
@@ -285,7 +285,7 @@ structure's walk and the objects' marks, before the position and the
 relocation: the live instances ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md),
 "Live instances"). `agent::hot::instances` publishes each hull's outward
 planes after every change (`sim_collision::hulls::publish`); with none
-published the query is untouched. `queries::abi::query::hulls_hit` clips
+published the query is untouched. `sim_collision_bridge::queries::query::hulls_hit` clips
 the segment (`flags & 1`, start to `min(limit, 1)`) against each hull in
 `f32` and, when a hull is entered before the fraction the structure or an
 object gave, writes a structure hit: type 1, that fraction, the entering
@@ -507,7 +507,7 @@ paths.
 |---|---|
 | C or D unsplit walk, no surface lookup | every register and stack write replayed; a direct D leaf keeps the incoming XMM values |
 | C or D crossing planes, no surface lookup | the [crossing exit](#crossing-exits) |
-| C or D reaching the matcher | AL, R, D's context, PE and the epilogue's flags (`sim_collision::bsp::abi::commit`); ECX, EDX and XMM0–7 keep their entry values, not the matcher's scratch the callers above could forward |
+| C or D reaching the matcher | AL, R, D's context, PE and the epilogue's flags (`sim_collision_bridge::bsp::commit`); ECX, EDX and XMM0–7 keep their entry values, not the matcher's scratch the callers above could forward |
 | G contested, E populated | their outputs the same way, without the scratch state |
 
 A/B have no caller-liveness prerequisite.
@@ -527,7 +527,7 @@ A crossing exit is a C or D walk that splits at one or more planes and
 reaches every leaf without the reference matcher. Every such walk misses.
 The kernel records the guest's steps in order
 (`sim_collision::bsp::segment::Step`). The adapter
-(`crates/engine/sim-collision/src/bsp/abi/crossing.rs`) replays them over
+(`crates/engine/sim-collision-bridge/src/bsp/crossing.rs`) replays them over
 the instruction sequence of `0x1de630` and `0x1de6d0` and rebuilds:
 
 | State | Source in the replay |
@@ -615,7 +615,7 @@ hook reads for the panic.
 compares the 16 header words on every lookup. The runtime adapter watches
 the physical pages backing those words, the eight blocks, ZERO and the
 projection rows, and keeps a copy of those bytes
-(`sim-collision/src/sources.rs`). The watch is a page's, and ZERO and the
+(`sim-collision-bridge/src/sources.rs`). The watch is a page's, and ZERO and the
 projection rows share `.data` pages the game writes every tick, so a
 written page discards the previous generation only when it changed one
 of the watched bytes; writes through a virtual alias count, and a changed
@@ -651,7 +651,7 @@ the byte totals, fallback counts and FP distributions through
 cargo test -p sim-core
 cargo test --release -p sim-core det::
 cargo test -p sim-collision
-cargo test -p engine --features runtime-glue --lib sim_collision::
+cargo test -p sim-collision-bridge
 cargo test -p sim-bridge sim_native
 cargo test -p agent collision
 cargo test -p guest-layout

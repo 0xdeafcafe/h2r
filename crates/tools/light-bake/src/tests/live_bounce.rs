@@ -380,9 +380,11 @@ fn the_file_folds_sky_visibility_and_taps_the_lamp() {
     assert!(open(GRID[1] - 1) > 2.0 * open(0), "top {} foot {}", open(GRID[1] - 1), open(0));
     let top = level_packs::live_bounce::bent(lb.texel_sky[page.gather_at(1, GRID[1] - 1).unwrap() as usize]);
     assert!(top[2] > 0.5, "the top texel's sky is above it: {top:?}");
-    for c in 0..3 {
-        assert!((lb.clusters[0].sky[c] - BLUE[c]).abs() < 1e-6, "the flat sky: {:?}", lb.clusters[0].sky);
-    }
+    // The flat sky is the senders' blue, its hue refitted towards the
+    // retail page's (`fit_hue`) at the same luminance.
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let sky = lb.clusters[0].sky;
+    assert!((luma(sky) - luma(BLUE)).abs() < 0.1 * luma(BLUE), "the flat sky: {sky:?}");
     assert!(lb.surfels.iter().any(|s| level_packs::live_bounce::openness(s.sky) > 0.0));
     let mid = page.gather_at(1, 5).unwrap();
     assert!(!lb.taps(mid).is_empty(), "the lamp taps a wall beside it");

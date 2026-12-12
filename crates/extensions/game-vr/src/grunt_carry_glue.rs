@@ -550,7 +550,7 @@ impl SimSpace<'_, '_> {
     /// The cast from `from` to `to` ignoring the biped and the player:
     /// the fraction and the plane's normal.
     fn cast(&self, biped: u32, from: V, to: V) -> Option<(f32, Option<V>)> {
-        use sim_collision::queries::abi::query;
+        use sim_collision_bridge::queries::query;
         use sim_collision::{CollisionWorld, EPOCH};
         static WORLD: std::sync::OnceLock<CollisionWorld> = std::sync::OnceLock::new();
         let mut m = self.m.borrow_mut();

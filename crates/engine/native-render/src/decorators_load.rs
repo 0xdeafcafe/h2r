@@ -27,7 +27,7 @@ use crate::program::{
     translate_pass_with_pixel, world_parity,
 };
 
-pub use scene_extract::layout::decorators::{
+pub use frame_scene::decorator::{
     DECORATOR_CLASSIFICATION, INSTANCE_SIZE, InstanceWords, MountedRecords, SetGeometry,
 };
 

@@ -1,11 +1,11 @@
 //! The animation manager's record initialisers `0x1caed0` and `0x1cafc0`
-//! (`sim_collision::clusters::abi::anim_records`) against the lifted guest:
+//! (`sim_collision_bridge::clusters::anim_records`) against the lifted guest:
 //! the CPU, flags, xmm registers and every stored byte over a block that
 //! starts as noise, so a byte the guest leaves alone and the port writes
 //! (or the reverse) shows.
 use super::light_lists::compare;
 use super::*;
-use sim_collision::clusters::abi::anim_records as a;
+use sim_collision_bridge::clusters::anim_records as a;
 
 const BLOCK: u32 = 0x0073_0000;
 

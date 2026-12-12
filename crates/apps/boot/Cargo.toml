@@ -127,8 +127,8 @@ forge-nav = { path = "../../tools/forge-nav", optional = true }
 
 [features]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime", "game/desktop-runtime"]
-gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:h1-render", "dep:h3-render", "dep:shaders", "dep:hot-render", "game/gpu"]
+desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime", "game/desktop-runtime", "h1-runtime/desktop-runtime"]
+gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:h1-render", "dep:h3-render", "dep:shaders", "dep:hot-render", "game/gpu", "h1-runtime/gpu"]
 movie-playback = ["desktop-runtime", "bink-hle/transcode", "dep:movies", "game/movie-playback"]
 local-io = ["desktop-runtime", "dep:voice", "dsound/playback", "game/local-io"]
 perf = ["dep:perf", "game/perf"]

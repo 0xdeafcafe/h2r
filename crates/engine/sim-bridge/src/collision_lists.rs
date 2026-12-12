@@ -10,8 +10,8 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::bsp::abi::{volume_search, volume_tree};
-use sim_collision::clusters::abi::{lists, volume_walk};
+use sim_collision_bridge::bsp::{volume_search, volume_tree};
+use sim_collision_bridge::clusters::{lists, volume_walk};
 
 macro_rules! port {
     ($name:ident, $label:literal, $run:path, $sites:path) => {

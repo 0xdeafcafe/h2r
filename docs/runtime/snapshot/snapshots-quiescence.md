@@ -119,7 +119,7 @@ Tests: `crates/runtime/runtime/tests/preempt.rs`
 The one exception is the browser's
 `Machine::transfer_yields`, which ends a slice that spends its transfers
 inside a body; the browser takes no snapshots
-([web-runtime.md](../web-runtime/web-runtime.md), "Rules and limits"). Render entries
+([web-runtime.md](../../apps/web-runtime/web-runtime.md), "Rules and limits"). Render entries
 (`RENDER_ENTRY`) are not atomic; the pipeline drains them.
 
 ### Feature policies

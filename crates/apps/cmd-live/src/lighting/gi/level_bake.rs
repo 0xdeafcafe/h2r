@@ -44,7 +44,7 @@ pub(super) fn material_tags(map: &mut crate::lighting::Cache, shaders: &[TagId])
 }
 
 /// Bakes the BSP `b` names through `source` into the bundle the game draws
-/// under Evolved and Dynamic, named by the state of its recipe and lights
+/// under Dynamic, named by the state of its recipe and lights
 /// and of the lighting it is fitted to (`lightmap_recipe::fitted_state`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bake(

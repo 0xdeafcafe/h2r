@@ -77,7 +77,7 @@ impl<M, F: FnMut(&mut M, u32) -> Result<bool, GuestFault>> Collide<M> for F {
 /// answers no hit.
 pub fn collide(cpu: &CpuAbi, g: &mut runtime::Guest, esp: u32) -> Result<bool, GuestFault> {
     use sim_collision::{WORLD, take_bail};
-    use sim_collision::queries::abi::query;
+    use sim_collision_bridge::queries::query;
     let world: &sim_collision::CollisionWorld = &WORLD;
     let mut c = *cpu;
     c.esp = esp;

@@ -83,9 +83,6 @@ game = { path = "../../extensions/game", default-features = false, features = ["
 # `h2 package prepare`: the convert items of the game's packages, run with
 # the Halo 1 and Map Pack converters (docs/apps/studio/studio-redesign.md).
 workspace = { path = "../../tools/workspace" }
-# The headless host only places bundled Firefight kits; the desktop build's
-# `h2 host bundle` builds them (`host-data/firefight`).
-host-data = { path = "../../live/host-data", default-features = false }
 # Bots for sim runs and `h2 bots nav` (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
 # h2 sim: match, batch and report files, the comparison (docs/live/sim-bench/sim.md).
@@ -157,8 +154,9 @@ cmd-live = { path = "../cmd-live", default-features = false }
 cmd-drive = { path = "../cmd-drive", default-features = false }
 # h2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md).
 cmd-dev = { path = "../cmd-dev", default-features = false }
-# `h2 import`: the disc folder's scan and the full-screen picker; the imports run here (docs/apps/cli/import.md).
-cmd-import = { path = "../cmd-import" }
+# Import and conversion are desktop tools. The dedicated host consumes built content.
+cmd-import = { path = "../cmd-import", optional = true }
+ark-install = { path = "../ark-install", optional = true }
 
 [dev-dependencies]
 tag-defs-data.workspace = true
@@ -195,6 +193,8 @@ host = ["boot/rules"]
 dhat-heap = []
 # The windowed client and authoring, import and diagnostic commands.
 desktop = [
+    "dep:ark-install",
+    "dep:cmd-import",
     "host",
     "cmd/desktop",
     "cmd-h1/desktop",
@@ -221,7 +221,6 @@ desktop = [
     "dep:starter-map",
     "dep:variants",
     "dep:firefight-kit",
-    "host-data/firefight",
     "dep:content-kit",
     "dep:forge",
     "dep:forge-doc",
