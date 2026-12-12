@@ -83,6 +83,9 @@ pub enum Error {
     /// the map never plays; docs/games/h3/bitmaps.md, "Empty resource rows").
     #[error("no pixel data: {0}")]
     NoData(String),
+    /// An audio definition with no usable sample bytes in the source.
+    #[error("no sound samples: {0}")]
+    NoSamples(String),
     /// An address or range falls outside the region it must be in.
     #[error("{what} range {offset:#x}+{size:#x} exceeds {limit:#x}")]
     Bounds {

@@ -1163,7 +1163,7 @@ fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
         }
         let bytes = match samples(&mut set, &zone, &play, id, &sound) {
             Ok(b) => b,
-            Err(Error::NoData(_)) => continue,
+            Err(Error::NoSamples(_)) => continue,
             Err(e) => panic!("{name}: {e}"),
         };
         assert!(!bytes.is_empty(), "{name}");
@@ -1171,7 +1171,7 @@ fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
             assert!(!sound.permutation_bytes(&bytes, p).unwrap().is_empty(), "{name}");
         }
         sound.codec.compression = 255;
-        assert!(matches!(samples(&mut set, &zone, &play, id, &sound), Err(Error::NoData(_))));
+        assert!(matches!(samples(&mut set, &zone, &play, id, &sound), Err(Error::NoSamples(why)) if why.contains("different codec")));
         recovered.push(name);
     }
     assert!(!recovered.is_empty(), "Guardian has blank sound rows with populated exports elsewhere");
