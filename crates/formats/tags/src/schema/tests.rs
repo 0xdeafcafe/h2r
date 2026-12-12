@@ -643,6 +643,28 @@ fn a_built_copy_of_a_tag_s_root_keeps_its_blocks_once_rehomed() {
     assert_eq!(x, y, "the copy reads back as the template");
 }
 
+#[test]
+fn packed_campaign_pose_and_shader_words_are_inline() {
+    let mem = Memory { spaces: vec![(0x8000_0000, 0x8100_0000)], ..Memory::default() };
+    for (group, path, at, bits) in [
+        (*b"jmad", &[0xb4][..], 4, 0x808b_0000u32),
+        (*b"spas", &[0x1c, 0][..], 0xb0, 0x8080_0000),
+        (*b"stem", &[0x58, 0][..], 0, 0x8080_3200),
+    ] {
+        let mut s = &Schema::builtin().groups[&FourCC(group)];
+        for offset in path {
+            let Field::Block(child) = &s.fields[offset] else { panic!("missing child") };
+            s = child;
+        }
+        let mut row = vec![0; s.size as usize];
+        row[at..at + 4].copy_from_slice(&bits.to_le_bytes());
+        assert_eq!(stray_with(s, &row, (0, 0), &mem, true), None);
+        let mut missing = s.clone();
+        assert_eq!(missing.fields.remove(&(at as u32)), Some(Field::Word));
+        assert_eq!(stray_with(&missing, &row, (0, 0), &mem, true), Some((at as u32, bits)));
+    }
+}
+
 /// A stray pointer is the first word outside every field (any byte of a
 /// field covers its word, raw fields only with `raw_ok`) whose value points
 /// into the tag or a space: fields at odd offsets, overlapping, or wider

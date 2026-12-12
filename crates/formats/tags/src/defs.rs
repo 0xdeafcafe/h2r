@@ -1317,6 +1317,9 @@ impl StructDef {
             Ok(())
         }
         walk(self, 0, &mut out.fields)?;
+        if let Ok(group) = self.name.as_bytes().try_into() {
+            crate::schema::infer::mark_inline_words(FourCC(group), &mut out);
+        }
         Ok(out)
     }
 }
