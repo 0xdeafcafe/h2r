@@ -1,0 +1,27 @@
+# Control room cruiser (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): The Great Journey's sky: the ring over the control room with a
+# Covenant cruiser, the changed glow and cloud cover of the `_b` shaders.
+# Names from the disc's 08b_deltacontrol.map.
+format: 1
+family: halo2
+label: Control room cruiser
+about: The ring over the control room with a cruiser, in the changed glow.
+seed: 'scenarios\skies\solo\deltacontrolroom\deltacontrolroom_08b'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_ring'
+layers:
+  stars:
+    shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_stars'
+    bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_stars'
+  horizon:
+    - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\cruiser'
+    - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_heavenly_glow_b'
+    - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_cloudcover_b'
+    - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_fogband'
+      bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_fogband'
+  cloud: delta
+atmosphere:
+  eye: ground
+world: delta

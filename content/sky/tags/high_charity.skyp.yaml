@@ -1,0 +1,35 @@
+# High Charity (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): the city sky of The Heretic and Gravemind (`high_charity_0`,
+# names from the disc's 07a_highcharity.map): the city, its ground, the
+# scrapers and a ship in an atmosphere of cloud, with no ring, planet or
+# moon. Retail's flat cards ship marked `flat` (N4a, N5a). Earth orbit is
+# the cut's other sky: pick the Earth orbit preset for it.
+format: 1
+family: halo2
+label: High Charity
+about: The Covenant city, its ground, scrapers and a ship in cloud, as flat cards.
+seed: 'scenarios\skies\solo\highcharity\high_charity_0'
+layers:
+  backdrop:
+    shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_atmos'
+    bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_atmos'
+    flat: true
+  horizon:
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_ground'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_ground'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_city'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_scrapers'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_scrapers'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_ship'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_ship'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_clouds'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_cloudlow_mask'
+      flat: true
+atmosphere:
+  eye: ground
+  rayleigh: 0.8
+  mie: 1.8

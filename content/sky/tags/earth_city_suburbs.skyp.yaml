@@ -1,0 +1,27 @@
+# Earth city suburbs (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Old Mombasa's sky (`earthcity` `ec_*`, names from the disc's
+# 03a_oldmombasa.map): the suburbs' dome and low cloud deck (`bsp1`'s own
+# `ec_sky_dome2` and `clouds_low2`; its land, bridge, tether and lightning
+# cards are other source slots and tiled/faded variants, not named here),
+# with no ring, planet or moon. A 3D skyline does not exist,
+# so retail's flat cards ship marked `flat` under the new atmosphere
+# (owner 2026-12-11, N4a). The beach, tunnel and bridge skies cut to
+# their own cards: picker-only presets are not made for them.
+format: 1
+family: earth
+label: Earth city suburbs
+about: Old Mombasa's dome under a low cloud deck, as flat cards.
+seed: 'scenarios\skies\solo\earthcity\bsp1'
+layers:
+  backdrop:
+    shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_dome2'
+    flat: true
+  horizon:
+    - shader: 'scenarios\skies\solo\earthcity\shaders\clouds_low2'
+      flat: true
+  cloud: earth
+atmosphere:
+  eye: ground
+  rayleigh: 1.2
+  mie: 1.4
+world: earth

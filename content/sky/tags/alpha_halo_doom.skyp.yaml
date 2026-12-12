@@ -1,0 +1,25 @@
+# Alpha Halo doom (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): The Maw's four skies (`skyofdoom` and its three variants): the
+# ring, Threshold and Basis of the doom set under four lighting states. The
+# last cut (`space_x10`) drops the ring: pick Threshold orbit for it. Shader
+# leaves from the coverage review (the Halo 1 maps cannot be read by `h2 tags`).
+format: 1
+family: halo1
+label: Alpha Halo doom
+about: The ring, Threshold and Basis under the Maw's doom sky.
+seed: 'sky\sky_d40\skyofdoom\skyofdoom'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring doom'
+  - kind: planet
+    art:
+      shader: 'threshold doom'
+  - kind: moon
+    art:
+      shader: 'basis doom'
+    phase: painted
+atmosphere:
+  eye: ground
+  mie: 1.5
+world: fixed

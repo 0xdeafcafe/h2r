@@ -1,0 +1,24 @@
+# Ice Fields (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): `sky_icefields`: the dusk set on a stripped-down dome over
+# snow. Shader leaves from the coverage review (the Halo 1 maps cannot be
+# read by `h2 tags`).
+format: 1
+family: halo1
+label: Ice Fields
+about: The ring, Threshold and Basis at dusk over snow.
+seed: 'sky\sky_icefields\sky_icefields'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring dusk'
+  - kind: planet
+    art:
+      shader: 'threshold dusk'
+  - kind: moon
+    art:
+      shader: 'basis dusk'
+    phase: painted
+atmosphere:
+  eye: ground
+  albedo: 0.8
+world: alpha

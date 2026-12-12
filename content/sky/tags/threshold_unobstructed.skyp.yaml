@@ -1,0 +1,31 @@
+# Threshold unobstructed (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): The Arbiter's cinematic sky with the mine's structure removed
+# (`gasgiant_no_structure`; names from the disc's 04a_gasgiant.map): the
+# storm walls, haze and lightning and the moon, with no lattice. Picker-only.
+format: 1
+family: halo2
+label: Threshold unobstructed
+about: The gas giant's storm walls and moon with the mine's structure removed.
+seed: 'scenarios\skies\solo\alphagasgiant\no_structure\gasgiant_no_structure'
+bodies:
+  - kind: moon
+    art:
+      shader: 'scenarios\skies\solo\alphagasgiant\shaders\moon'
+    phase: painted
+layers:
+  horizon:
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\sky_floor'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\sky_floor'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\sky_haze_top'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\sky_gloom_top'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\storm_outer'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_outer'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\storm_mid'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_mid'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\lightning_a'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_lightning'
+atmosphere:
+  eye: ground
+  rayleigh: 1.4
+  mie: 2.5
+world: fixed

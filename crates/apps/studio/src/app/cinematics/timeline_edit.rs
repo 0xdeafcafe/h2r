@@ -177,7 +177,7 @@ impl crate::app::App {
     }
 
     /// Move a playing preview's playhead to now. A continuous script
-    /// (the main menu's flythrough) loops; any other stops at its end.
+    /// (the main menu's flythrough), or any with Loop on, loops; any other stops at its end.
     /// The panel calls it each frame.
     pub fn cinematic_preview_tick(&mut self, now: Instant) {
         let Some((started, from)) = self.cinematics.preview else {
@@ -187,7 +187,10 @@ impl crate::app::App {
             self.cinematics.preview = None;
             return;
         };
-        let (ticks, looping) = (row.timeline.ticks.max(1), row.kind == "continuous");
+        let (ticks, looping) = (
+            row.timeline.ticks.max(1),
+            row.kind == "continuous" || self.cinematics.loop_play,
+        );
         let elapsed = now.saturating_duration_since(started).as_secs_f64();
         let at = from as f64 + elapsed * f64::from(hs::cinematic::TICKS_PER_SECOND);
         let tick = if looping {

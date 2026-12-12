@@ -1,7 +1,7 @@
 # Cinematics in Studio
 
 Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, and the main menu's flythrough; title and flag edits and an in-game seek are slices 4 and 5.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
@@ -80,31 +80,86 @@ ruler or the slider, or call `cinematic.scrub {in_game: true, tick}`. With
 **Look through** off the game's own cutscene camera and letterbox are what
 the Game panel shows.
 
+One predicate decides whether the game can follow
+(`play::mode_switch::stance`, published as `game.status`' `stance`). The game
+is Studio's own child on the paired socket, its methods and status are read,
+no load is under way, its map is not another than the open one and the
+session takes writes. It is unmounted (Edit: a held start, P from Play, or
+Stop) with no pause of the game's own session.
+
+Playing and a session pause refuse with their reason, as does anything that
+is not Studio's own.
+
 ```
  first seek   state.save start -> cinematic.seek {tick} -> poll -> land, held
  forward      cinematic.seek {tick, from: here}                (no load)
  backward     state.load nearest checkpoint <= tick -> cinematic.seek {tick, from}
  on the way   state.save every 150 ticks, 6 kept (the start besides)
- Stop         state.load start -> cinematic.restore -> state.drop each
+ Stop         state.load start -> cinematic.restore {loaded: true} -> state.drop each
 ```
 
 | Part | Where |
 |---|---|
-| Which origin, how many ticks to run, where checkpoints go, which to drop | `app::cinematics::seek::{plan, stops, evict}` (pure) |
+| Which origin, how many ticks to run, where checkpoints go, which to drop | `app::cinematics::seek::{plan, stops, evict, rewind_cost}` (pure) |
 | The calls, over a fake-able game | `seek::Session` |
-| A drag: live seeks at most three a second (`LIVE_EVERY`), the latest kept, a release always lands | `seek::Driver` (a thread), `CinematicAction::{Scrub, ScrubEnd}`, the ruler, the slider |
-| The game's ticks in bursts: up to 60 a frame, unpaced, then held | `agent::cinematic::scrub`, `game_core::sim_mount` (`BURST_PER_FRAME`) |
+| A drag: live seeks at most three a second (`LIVE_EVERY`), the latest kept, a release always lands (the app drains the thread every frame while a job runs, with the preview off too) | `seek::Driver` (a thread), `CinematicAction::{Scrub, ScrubEnd}`, `App::cinematic_seek_pump`, the ruler, the slider |
+| The game's ticks in bursts: up to 60 a frame, unpaced, then held | `agent::cinematic::scrub`, `game_core::sim_mount` (`Transport`, `BURST_PER_FRAME`) |
 | Pause, step | `cinematic.pause {on}`, `cinematic.step {ticks}`: a held game runs ticks and holds |
 
+**Ticks.** The game's transport counts a burst's ticks three ways: reserved
+(`left`), taken by a frame and running (`pending`), and finished (`ran`).
+A tick is finished at the gate of the frame after the one that ran it, so
+`cinematic.seek {}` reports `running` until the simulation has run them and
+`tick` counts only finished ones. The burst's elapsed seconds are written
+before any tick is spent, and a burst's ticks simulate even with the
+agent's calls queued. `cinematic.step` while a burst runs is refused, not
+a replacement. Mounting the game (Play, `pause {on: false}`,
+`sim.mount {mounted: true}`) cancels what is left of a burst and ends the
+scrub's position; a seek that goes on from a checkpoint (`from > 0`) on a
+running game is refused, and a seek whose script will not play leaves a
+running game running.
+
+**Checkpoints.** The start is the scrub's baseline: nothing is active until
+it is saved, and Stop with none ends the scrub without claiming a put
+back. A checkpoint on the way is optional: a busy boundary skips it
+(`skipped` in the answer).
+
+Every job names the game it was asked of and
+the map's content revision (`seek::Binding`); checkpoints taken under
+another game, or before a reload, an edit, an undo or a redo, are dropped
+and never loaded, and Stop after such a change ends the scrub without
+loading the old start over the new document. A seek of another cutscene
+first puts the old one's start back on the same connection. Play, a
+reload and an edit make what was asked stale (`Driver::invalidate`): the
+job running ends between its segments with the burst held.
+
 A seek that goes back loads the nearest checkpoint at or before the tick
-and runs on from it, so a scrub back costs at most 150 ticks of running
-besides the load. A game left running in real time (`pause {on: false}`)
-has no known place: the next seek loads. Snapshots are the game's
-([snapshots.md](../../runtime/snapshot/snapshots.md)); each is a whole
-machine, so only six are kept. **Stop** loads the one taken before the
-first seek: the camera, the letterbox and the objects are as they were.
-The game's `cinematic.restore` ends its side (the script's thread, the
-held position).
+and runs on from it. The newest end keeps the 150-tick spacing, so a
+scrub back near the playhead costs at most 150 ticks of running besides
+the load; the oldest end thins out as the six checkpoints are spread over
+a longer cutscene (a drop is the one whose loss leaves the smallest gap
+for its age), so a rewind from far back costs the gap it falls in
+(`rewind_cost`). A game left running in real time (`pause {on: false}`)
+has no known place: the next seek holds it and loads. Snapshots are the
+game's ([snapshots.md](../../runtime/snapshot/snapshots.md)); each is a
+whole machine, so only six are kept.
+
+**Stop** loads the start taken before the first seek: the camera, the
+letterbox and the objects are as they were. The game's `cinematic.restore
+{loaded: true}` ends its scrub state and stops no script, so a script that
+played before the first seek goes on. A start that will not load is an
+error that keeps the start (the panel says to Stop again; the API answers
+`REFUSED`). In the panel Stop runs on the seek thread without holding the
+frame: it ends the job running, drops the waiting ones and answers when the
+game has been put back. **Play** in the game puts a scrub back first, then
+plays the scene from its top and, in a held game, lets the simulation run
+for the cutscene until Stop holds it again.
+
+The ruler and `cinematic.scrub {in_game: true, tick}` hold the playhead to
+the static length (a lower bound when a wait could not be timed) or the
+furthest tick the game has run the cutscene to; the game is asked for the
+tick given, so a script that waits past its estimate can be scrubbed to its
+real end.
 
 ### Camera points
 
@@ -179,6 +234,110 @@ holds unit control input (throttle, aim), not positions, and an
 animation's root movement is not read, so nothing moves an actor between
 those. A recording cue's bar runs for the recording's own length from the
 Recordings tool.
+
+## The document
+
+`ui::cinematics::document(ui, app, rect, actions, stage)` draws the shown
+cutscene as one page in a pinned window at `rect` (screen points). The caller
+draws the game picture: `stage` is called once a frame with the picture's
+16:9 rectangle. The old panel (`draw`) is unchanged.
+
+```
++----------+----------------------------+-------------+
+| Outline  |                            | Inspector   |
+| Scenes   |      game view (16:9)      | selected    |
+|  Shot 0  |      stage(rect)           | shot, call, |
+|  Shot 1  |                            | actor or    |
+| Helpers  |                            | channel key |
++----------+----------------------------+-------------+
+| Start  Step-  Play  Step+  End  Loop  Snap  Fit - +  |
++------------------------------------------------------+
+| ruler                                                |
+| Camera    [shot][shot//hatched//]                    |
+| grunt  R  [=== recording ===]  teal underline        |
+|   throttle_x  ~~keys~~~                              |
+| Dialogue  Sound  Lighting  Points  Calls  Helpers    |
++------------------------------------------------------+
+```
+
+| Region | Size at `[x, y, w, h]` (`regions`) | Holds |
+|---|---|---|
+| Outline | 17% of `w`, 150 to 240 points; none under 520 | scenes (cutscene scripts) and, under the shown one, its shots; **Helpers** below |
+| Game view | the room between the columns, fitted 16:9 (`fit_16_9`) | the caller's picture |
+| Inspector | 22% of `w`, 220 to 320 points; none under 760 | properties of the picked thing, then its verbs |
+| Transport | full `w`, 34 points | step, play, loop, snap, fit, zoom, readout, the game's verbs, **View** menu (`transport_tier`) |
+| Timeline | full `w`, 44% of `h` (200 to 460) | the tracks and the curve editor ([The timeline panel](#the-timeline-panel)) |
+
+Rows are 22 points in the outline and the inspector (24 in the timeline), label
+left and value in an aligned column. A region with no room (`has_room`) is not
+drawn, so a zero-size child never covers the panes below it. The transport
+gives up controls to the **View** menu as it narrows:
+
+| Strip width | On the strip | In **View** |
+|---|---|---|
+| 900 or more | everything | the look, follow, points, and the camera point and shot edit undo |
+| 700 to 900 | all but snap, fit and zoom | those |
+| 520 to 700 | also not the readout and the game's verbs | those too |
+| under 520 | Start and Play | step, end, loop too |
+
+The camera point undo and redo and **Undo shot edit** of the compact panel are
+in **View**, so the document keeps those actions. `document` returns the
+game request (**Start game**) from the one transport pane a frame.
+
+| Outline group | A script is in it when |
+|---|---|
+| Scenes | it takes the camera (`Track::Camera` has a call) |
+| Helpers | it takes no camera, is a stub or a command, or its name holds `end_segment` (`is_helper`) |
+
+| Track | Calls (`document_tracks`) |
+|---|---|
+| Camera, actors, Dialogue, Sound, Points | as [The timeline panel](#the-timeline-panel) |
+| Lighting | any call with a whole word of its name for lighting, lightmap, light, sun, fog, sky, atmosphere or ambient (`lighting_call`: `sun_set_azimuth` is, `sunset_cleanup` is not); `Lighting (none)` and empty when the script has none |
+| Calls | every other call |
+| Helpers | calls to other scripts, classified before the name is read (`end_segment` and its kind) |
+
+| Timing | Drawn | Label |
+|---|---|---|
+| Scripted | solid block | `scripted` |
+| After an untimed wait, in a branch, or after a branch that holds a call or a sleep | hatched block (only the visible lines are drawn, `hatch_within`), faded; a hollow diamond for a point; `~` on the outline | `inferred`, a lower bound (`timing`) |
+| A recording cue whose stream reads | teal underline on that block alone (`cinematic_curves::item_readable`), channel lanes under the actor | `readable`; the inspector's **In-game seek** row says whether the game can follow now, and why not |
+
+A branch (`if`, `cond`, `begin_random`) makes what it holds and everything
+after it a lower bound when it holds a cutscene call or moves the clock (a
+sleep in an arm): the arm's time is not counted after the join. Both timeline
+readers (`hs::cinematic` and `set_piece`) do the same.
+
+The ruler drives the in-game seek ([Seek in the game](#seek-in-the-game)):
+drag it, or step with the keys.
+
+| Key (pointer over the document) | Does |
+|---|---|
+| Space | play or pause Studio's own play (a press, not a repeat) |
+| `,` and `.` | step one tick back or on, pause, land the game |
+| J, K, L | J back half a second; K pause; L play |
+| Delete, Backspace | removes the picked channel keys, once, when the curve editor is on screen with keys picked (`delete_pressed`) |
+| **Loop** | Studio's play restarts at the end (`CinematicAction::Loop`; a continuous script always loops) |
+
+The keys act only when the pointer is over the document window and no text
+field, popup, game capture, drag in progress or modifier has the keyboard
+(`cinematic_curves::keyboard_is_ours`).
+
+The inspector shows the picked thing as rows (`shot_facts`, `item_facts`,
+`actor_facts`, `key_facts`), then its verbs: a shot's cut style and travel
+nudges, a call's tick nudges, a channel key's tick (-15, -1, +1, +15), value
+(a step for the channel: 0.1 for a throttle, 1 for an angle, a slot or a flag,
+`curves_edit::value_step`), interpolation (curves only; a slot or a flag holds
+its value) and delete (`CurveSet`, one undo step each). A tick nudge is one
+`CurveNudge`: it writes the keys and then picks the ticks the keys moved to
+(`curves_edit::moved_ticks`), the group cut together at the ends, so a refused
+write or a clamp never picks keys that did not move. The inspector shows a key
+only while its lanes are on screen. Nudge rows wrap to the next line when a
+button does not fit.
+
+| Not in the document | Why |
+|---|---|
+| Deleting a call | no verb removes a call from the script |
+| Reverse shuttle | the preview only plays forward |
 
 ## The timeline panel
 
@@ -269,7 +428,7 @@ stream stays the truth, there is no other file.
 flowchart LR
   R[recording stream] -- hs::recording_curves::Curves::decode --> C[channels of keys]
   C -- drag, add, delete, interpolation --> K[new keys]
-  K -- Curves::encode --> S[stream, version 4]
+  K -- recording_curves::rewrite --> S[the stream, patched]
   S -- App::recording_take --> R
 ```
 
@@ -284,7 +443,7 @@ flowchart LR
 |---|---|
 | Decode to a sample a tick, reduce to keys within a tolerance (0.01 throttle, 0.5 degrees an angle, exact flags and slots) | `hs::recording_curves::decode_samples`, `curves_of` |
 | A key: tick, value, `step`, `linear` or `smooth` (smoothstep) up to the next key | `hs::recording_curves::Key`, `Channel::value_at` |
-| Keys back to samples, then the stream | `Curves::samples`, `Curves::encode` (`hs::recording_capture::encode`); a write into an existing recording is `recording_curves::rewrite` |
+| Keys to a new take's stream | `Curves::samples`, `Curves::encode` (`hs::recording_capture::encode`); a write into an existing recording is `recording_curves::rewrite` |
 | Key and block edits | `crates/apps/studio/src/app/cinematics/curves_edit.rs` |
 | Document: expand, pick, draft, commit | `crates/apps/studio/src/app/cinematics/curves.rs` (`App::cinematic_curves`, `cinematic_recording_set`) |
 | Lanes and the curve editor | `crates/apps/studio/src/ui/cinematic_curves.rs` |
@@ -292,27 +451,55 @@ flowchart LR
 
 | Gesture | Result |
 |---|---|
-| Arrow in an actor's header | folds the recording it plays out into a lane a channel |
+| Arrow in an actor's header | folds the recording it plays out into a lane a channel. The header's pick rectangles leave the arrow out (`header_zones`), so a press on it opens the lanes and picks nothing |
 | Click a lane's name or curve | opens the channel in the curve editor under the timeline |
 | Drag a key, or the picked keys | time and value, snapped to the ruler (Ctrl: time only; Alt: value only) |
 | Drag in empty space | box select (Shift adds) |
 | Double-click empty space | adds a key at the pointer |
 | Delete, or the Delete button | removes the picked keys (the first stays when all would go) |
 | Step, Linear, Smooth | the picked keys' interpolation |
-| Drag a flag block, or its edge | moves or resizes it; double-click an empty lane adds one; right-click deletes |
+| Drag a flag block, or its edge | moves or resizes it (an edge before the body, both before the empty lane); double-click an empty lane adds one; right-click deletes |
 | `+ Flag` | a lane for a flag the recording does not set |
+
+Each lane belongs to one cue of the actor: its recording and the scene tick the
+cue starts at (`curves::CueRef`). The lanes, the curve editor, the playhead and
+snapping run in the clip's own ticks (`cinematic_curves::local_view`,
+`local_marks`: clip tick 0 is the cue's start, so a flag added at scene tick
+310 of a take cued at 300 is at clip tick 10).
+
+With several cues of recordings the row under the lanes offers **Cue n of m**;
+a recording that more than one cue plays says so before an edit, which writes
+the one stream they all play. Item ids carry the actor, recording and cue.
+
+The lanes, the channel and the picked keys belong to one map and one scene (a scene or map
+change drops them: `cinematic_curves_reset`) and one cue (`CurveCue` drops the
+channel and keys), and a re-read keeps only the picked keys the channel still
+has (`cinematic_curves_prune`).
 
 A drag is `CurveDraft` frames that write nothing and one `CurveCommit`; every
 other edit is one `CurveSet`. Each write is one step of the Recordings tool's
 undo (the Undo and Redo buttons, `recording.*` undo). A stream longer than
 its slot needs **Allow growing full blocks**, as a take does.
 
+A write is `recording_curves::rewrite`: it patches the original stream and
+rebakes only what the edit changed.
+
 | What a write keeps | How |
 |---|---|
-| Every other channel's events | `hs::recording_curves::rewrite` takes the original's per-tick values for them, so they encode to the events they had |
-| Events the encoder never writes (animation state, aiming speed, any other type) | merged back at their absolute ticks, delays rebuilt |
-| The initial state's animation state, weapon set, grenade, zoom and trigger | copied from the original |
-| The edited channel | the encoder's, from its reduced keys |
+| Every tick the edit leaves alone | compared with the keys the stream reads as; a tick whose value is the same keeps its exact sample, not the reduced line (so a small variation between two keys survives an edit elsewhere in the channel). No tick changed: the original bytes, unchanged |
+| Every event, in order | the original events stay at their absolute ticks, ties in their order, with their delay forms, payloads, the end event and any bytes after it; a zero-length take stays zero ticks |
+| The initial state and trailer | copied raw (distinct initial vectors, accumulators, throttle, slots, animation state, weapon set, grenade, zoom, trigger), except the edited channel's own field when the edit reaches tick 0 with no event to patch |
+| A throttle, flag or slot edit | patches the event that last set it in a tick (the other axis or bits as the stream has them, raw); a tick with none gets an event after the tick's others |
+| An angle edit | adds delta events at the end of the tick where the stream's own events leave the accumulators off target (one a vector, vectors with one target share an event); the stream's events are not changed |
+| An edit that cannot be written this way | refused: an angle of a take of no ticks, a stream of another game, a delta the handler's yaw wrap cannot reach |
+| A stream past `MAX_TICKS` (32767) | refused before any per-tick work, on read and on write; Studio decodes a recording once per stream change and reuses it for each frame |
+
+A drag is `CurveDraft` frames that write nothing and one `CurveCommit`; a
+release back at the press is `CurveCancel`, and a `CurveSet` drops a draft
+that is still open rather than writing it first. The write leaves the
+dragged keys selected (the draft carries their ticks), and undo and redo
+bring the selection back with the edit (`SelStep`, checked against the
+Recordings undo depth, dropped if another tool wrote between).
 
 | Flag bit | Meaning | Read in |
 |---|---|---|
@@ -352,7 +539,7 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `cinematic.play` | `{name}` | the game's answer; `REFUSED` without a paired, running game |
 | `cinematic.stop` | `{name?}` | `{stopped, note}`; after a seek `{stopped, note, restored: true}` |
 | `cinematic.scrub` | `{name?, tick, look_through?}` | the playhead and the camera there |
-| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}` | the above, and `game: {name, tick, held, loaded?, ran, saved, checkpoints, restored}` ([Seek in the game](#seek-in-the-game)) |
+| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}` | the above, and `game: {name, tick, held, loaded?, ran, saved, skipped, checkpoints, restored, ended}` ([Seek in the game](#seek-in-the-game)) |
 | `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, and `live` (how the game's write went) |
 | `cinematic.undo` | `{redo?}` | `{changed}` |
 | `cine.read` | `{name?, tick?}` | the set piece: shots (with `style`), actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `tracks`, `studio` (possessed, take, playing, follow, props, picked, view), `pending?` |

@@ -1,0 +1,20 @@
+# Terminal thunderhead (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Terminal's sky (`triplicate`): late light painted into the
+# dome and two lightning parts, with no body. The parts are the sky's own
+# `triplicate_lightning_a` and `_b`.
+format: 1
+family: earth
+label: Terminal thunderhead
+about: A thunderhead dome lit late, with two lightning parts, as flat cards.
+seed: 'scenarios\skies\multi\triplicate\triplicate'
+layers:
+  horizon:
+    - shader: 'scenarios\skies\multi\triplicate\triplicate\shaders\triplicate_lightning_a'
+      flat: true
+    - shader: 'scenarios\skies\multi\triplicate\triplicate\shaders\triplicate_lightning_b'
+      flat: true
+  cloud: multiplayer
+atmosphere:
+  eye: ground
+  mie: 2.0
+world: earth

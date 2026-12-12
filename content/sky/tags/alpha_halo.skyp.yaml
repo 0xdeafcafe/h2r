@@ -1,16 +1,27 @@
 # Alpha Halo, Installation 04 (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
-# "Presets"): the ring, Threshold (the planet) and Basis (its moon), as the
-# Halo 1 skies of Blood Gulch, a30 and b30 paint them. A `sky-preset` item:
-# the art is the retail sky's parts, found on the loaded sky by kind (their
-# shader names are the imported sky's, read at load), each placed where the
-# sky paints it (`place: survey`).
+# "Presets"): the ring, Threshold (the planet) and Basis (its moon) in
+# Halo 1's multiplayer clear afternoon (Blood Gulch, Hang 'Em High,
+# Prisoner, Wizard, Infinity). A `sky-preset` item: the art is the
+# converted sky's parts by their Halo 1 shader leaf (the retail names
+# have spaces; the match is on the leaf), each placed where the sky
+# paints it (`place: survey`). The leaves are the coverage review's; the
+# Halo 1 maps cannot be read by `h2 tags`, so the path before the leaf is
+# not written.
 format: 1
+family: halo1
 label: Alpha Halo
-about: The ring, Threshold and Basis, as Halo 1's outdoor skies paint them.
+about: The ring, Threshold and Basis in Halo 1's clear afternoon.
+seed: 'sky\clear afternoon\clear afternoon'
 bodies:
   - kind: ring
+    art:
+      shader: 'ring clear afternoon'
   - kind: planet
+    art:
+      shader: 'threshold clear afternoon'
   - kind: moon
+    art:
+      shader: 'basis clear afternoon'
     phase: painted
 atmosphere:
   eye: ground

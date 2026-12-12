@@ -1203,7 +1203,10 @@ impl GpuWorld {
     /// Whether a game view draws the debug view's fixed pass in place of
     /// the programs: the mode replaces them and this world has their maps.
     pub fn draws_debug_view(&self) -> bool {
-        debug_mode::current().replaces_programs() && self.has_debug_maps()
+        let draws = debug_mode::current().replaces_programs() && self.has_debug_maps();
+        // The layers' other passes follow the world that draws.
+        debug_mode::note_world_drawn(draws);
+        draws
     }
 
     /// Aims the next selection's packets ([`Self::selection_packets`]) at
@@ -1393,7 +1396,13 @@ impl GpuWorld {
         // Each cut-out material's alpha test, once; `None`: no test.
         let mut cuts: HashMap<Option<u16>, (wgpu::Buffer, wgpu::Buffer)> = HashMap::new();
         for b in fixed_batches {
-            let cut_key = cutouts.contains_key(&b.material).then_some(b.material);
+            // A later shader level of a material is a synthetic slot
+            // ([`crate::world::material_level`]) over the same surfaces and
+            // base map: it keeps the base material's alpha test, which is the
+            // one read for the material (the layer-3 pass at its first LOD),
+            // not the default Always that would turn its leaves into cards.
+            let cut_material = crate::world::material_level(b.material).map_or(b.material, |(base, _)| base);
+            let cut_key = cutouts.contains_key(&cut_material).then_some(cut_material);
             let (cut_block, cut_texels) = cuts
                 .entry(cut_key)
                 .or_insert_with(|| {
