@@ -998,6 +998,14 @@ impl Play {
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = launch::scratch().join("maps");
             let level = launch::write_launch_copy(session, &disc, &data, &map_dir, variant)?;
+            // The copy is exact (the package rewrite leaves it alone), so the
+            // tags a 3D sky pick copied into the map's package (its donor
+            // sky and far models) are applied to it here.
+            if let Some(document) = app.session.map_name().map(look::bare)
+                && let Some(said) = app.sky_takes_into(&launch::launch_copy(&map_dir, &level), &document)?
+            {
+                app.info(said);
+            }
             (data, map_dir, level)
         };
         // A Map Pack map plays from the editor's bytes (the map override) on

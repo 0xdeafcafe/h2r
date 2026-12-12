@@ -627,16 +627,35 @@ struct Store {
     /// sky model that drew them: survey only, no body wears them
     /// ([`offer_far_survey`]).
     far: Vec<(Origin, SurveyPart)>,
+    /// The sky models that are donors ([`mark_donor`]): a `sky ` tag Studio
+    /// copied into the map for the preset's art. The camera never draws
+    /// one; its parts are the survey's and the bodies' art after the
+    /// camera's own sky's.
+    donors: Vec<u32>,
 }
 
 impl Store {
     const fn new() -> Self {
-        Self { map: 0, slots: Vec::new(), begun: Vec::new(), selected: None, key: 1, far: Vec::new() }
+        Self { map: 0, slots: Vec::new(), begun: Vec::new(), selected: None, key: 1, far: Vec::new(), donors: Vec::new() }
     }
 
-    /// The sky model whose parts count: the camera's, else the last loaded.
+    /// The sky model whose parts count: the camera's, else the last loaded
+    /// that is not a donor (a map whose only sky is a donor uses it).
     fn active(&self) -> Option<u32> {
-        self.selected.or_else(|| self.begun.last().copied())
+        self.selected.or_else(|| self.begun.iter().rev().copied().find(|m| !self.donors.contains(m))).or_else(|| self.begun.last().copied())
+    }
+
+    /// The slot of the donor skies' parts named exactly `want` (normalised),
+    /// of ring-ness `ring` when given: a body's art the camera's own sky
+    /// lacks. By the whole path only; the latest offered wins.
+    fn find_donor(&self, want: &str, ring: Option<bool>) -> Option<usize> {
+        let active = self.active();
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| Some(s.origin.model) != active && self.donors.contains(&s.origin.model) && s.name == want && ring.is_none_or(|r| s.ring == r))
+            .map(|(i, _)| i)
+            .last()
     }
 
     /// The slot `source` names among the active sky's parts, of ring-ness
@@ -655,6 +674,10 @@ impl Store {
             if let (Some((i, _)), None) = (same.next(), same.next()) {
                 return Some(i);
             }
+        }
+        // The art the camera's own sky lacks: a donor sky's part of that name.
+        if want.contains('\\') {
+            return self.find_donor(&want, ring);
         }
         None
     }
@@ -704,6 +727,7 @@ pub fn begin_map(map: u64) {
         s.slots.clear();
         s.far.clear();
         s.begun.clear();
+        s.donors.clear();
         s.selected = None;
         s.key = s.key.wrapping_add(1);
     }
@@ -732,6 +756,7 @@ pub fn begin_model(model: u32) {
         s.slots.retain(|slot| slot.origin.model != model);
         s.far.retain(|(origin, _)| origin.model != model);
         s.begun.retain(|m| *m != model);
+        s.donors.retain(|m| *m != model);
         s.begun.push(model);
         s.key = s.key.wrapping_add(1);
     }
@@ -767,7 +792,43 @@ pub fn surveyed() -> Vec<SurveyPart> {
     let s = store();
     let Some(model) = s.active() else { return Vec::new() };
     let parts = s.slots.iter().filter(|slot| slot.origin.model == model).map(|slot| slot.survey.clone());
-    parts.chain(s.far.iter().filter(|(origin, _)| origin.model == model).map(|(_, survey)| survey.clone())).collect()
+    let far = s.far.iter().filter(|(origin, _)| origin.model == model).map(|(_, survey)| survey.clone());
+    // The donor skies' parts follow: a preset's body whose art only a donor
+    // holds is placed by where the donor paints it.
+    let donors = s.slots.iter().filter(|slot| slot.origin.model != model && s.donors.contains(&slot.origin.model)).map(|slot| slot.survey.clone());
+    parts.chain(far).chain(donors).collect()
+}
+
+/// Marks sky model `model` (loaded, its parts offered) a donor: a `sky `
+/// tag of the map that is there for a preset's art (Studio copied it from
+/// the user's installed maps, `patch_store::sky_acquire`), named by the
+/// preset's `seed` ([`donor_seed`]). The camera does not draw it; its parts
+/// are among the survey and the art a body wears when the camera's own sky
+/// holds none of that name.
+pub fn mark_donor(model: u32) {
+    {
+        let mut s = store();
+        if !s.donors.contains(&model) {
+            s.donors.push(model);
+        }
+        s.key = s.key.wrapping_add(1);
+    }
+    refresh();
+}
+
+/// The `sky ` tag path the preset in force reads its art from
+/// (`SkyPreset::seed`): the load marks the sky model of that tag a donor
+/// ([`mark_donor`]).
+pub fn donor_seed() -> Option<String> {
+    PRESET.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|p| p.preset.seed.clone())
+}
+
+/// Whether a donor sky holds the part `shader` (by its whole name): a
+/// body wearing it has no part in the camera's sky to hide, which is no gap.
+pub fn in_donor(shader: &str) -> bool {
+    let s = store();
+    let want = normal(shader);
+    s.slots.iter().any(|slot| s.donors.contains(&slot.origin.model) && slot.name == want)
 }
 
 /// The part of `source` (a body's source, a shader's tag name) among the
@@ -825,8 +886,11 @@ fn refresh() {
 /// offers that part to the survey ([`offer_far_survey`]) so the item can
 /// stand where it was painted.
 pub fn names_far_part(shader: &str) -> bool {
-    let want = leaf(shader);
-    PRESET.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.preset.far.iter().any(|f| f.replaces.iter().any(|r| leaf(r) == want)))
+    PRESET
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|p| p.preset.far.iter().any(|f| f.replaces.iter().any(|r| sky_light::far::same_part(r, shader))))
 }
 
 /// The survey of a painted part that is no body (a carrier, a skyline): its
@@ -906,7 +970,13 @@ fn resolve_preset() {
         if !said.is_empty() {
             logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
         }
-        crate::sky_far::set_wanted(far);
+        // For the camera's sky model of this map load: another sky's items
+        // are its own, and a load's never stand in a later map's.
+        let (epoch, model) = {
+            let s = store();
+            (s.map, s.active().unwrap_or(0))
+        };
+        crate::sky_far::set_wanted(epoch, model, far);
     }
     if p.preset.needs_survey() && parts.is_empty() {
         return;
@@ -1385,6 +1455,44 @@ mod tests {
         begin_map(2);
         assert!(surveyed().is_empty() && replacement(a, BodyKind::Moon).is_none() && replacement(b, BodyKind::Moon).is_none());
         assert!(worn_of(&[(BodyKind::Moon, Some(a.into()))]).parts[0].is_none());
+    }
+
+    /// A donor sky (a `sky ` tag Studio copied into a custom map for a
+    /// preset's art) is never the camera's: its parts follow the camera's
+    /// own sky's in the survey and are the art a body wears by their whole
+    /// name when the camera's sky lacks it, and the camera's own part of a
+    /// name wins. A new map has none.
+    #[test]
+    fn a_donor_skys_parts_are_the_art_the_cameras_sky_lacks() {
+        let _one = alone();
+        let (own, art, shared) = (r"skies\own\shaders\moon", r"skies\halo\shaders\coag_ring", r"skies\halo\shaders\moon");
+        begin_map(1);
+        begin_model(10);
+        offer_prepared(origin(10, 0), own, read(own, dir(100.0, 20.0)));
+        begin_model(20);
+        offer_prepared(origin(20, 0), art, read(art, dir(200.0, 30.0)));
+        offer_prepared(origin(20, 1), shared, read(shared, dir(300.0, 40.0)));
+        mark_donor(20);
+        // The donor is not the camera's sky, loaded last or not.
+        select(10);
+        let names = |v: Vec<SurveyPart>| v.into_iter().map(|p| p.shader).collect::<Vec<_>>();
+        assert_eq!(names(surveyed()), [own, art, shared], "the camera's sky first, then the donor's");
+        assert!(in_donor(art) && !in_donor(own));
+        // A body wears the donor's art by its whole name; the bare leaf and
+        // another sky's name it does not match.
+        assert_eq!(replacement(art, BodyKind::Moon).as_deref(), Some(art));
+        assert!(replacement("coag_ring", BodyKind::Moon).is_none(), "a leaf alone does not reach a donor");
+        assert!(worn_of(&[(BodyKind::Moon, Some(art.into()))]).parts[0].is_some());
+        // Without a mark the sky loaded last is the camera's, and it is not a donor.
+        begin_map(2);
+        begin_model(10);
+        offer_prepared(origin(10, 0), own, read(own, dir(100.0, 20.0)));
+        begin_model(20);
+        offer_prepared(origin(20, 0), art, read(art, dir(200.0, 30.0)));
+        mark_donor(20);
+        assert_eq!(names(surveyed()).first().map(String::as_str), Some(own), "a donor loaded last is not the active sky");
+        begin_map(3);
+        assert!(surveyed().is_empty() && !in_donor(art));
     }
 
     /// The replacement set is resolved before anything is hidden: a body

@@ -4,11 +4,12 @@
 //! ([`sky_light::far`]) and the render glue that loads and draws them.
 //!
 //! ```text
-//!  preset.far --resolve_far--> sky_paint::resolve_preset --set_wanted--> Registry
-//!                                                                         |  items()
-//!  game-render native_objects_glue/far.rs: load with the map, draw  <-----+
-//!                                                                         |  hidden_parts()
-//!  native_objects_glue/sky.rs: the sky draw leaves out hidden_parts()  <--+
+//!  preset.far --resolve_far--> sky_paint::resolve_preset --set_wanted(epoch, sky model)--> Registry
+//!                                                                         |  wanted()
+//!  game-render native_objects_glue/far.rs: load with the map  <-----------+
+//!                                                                         |  items_for(sky model)
+//!  far.rs: draw; native_objects_glue/sky.rs: the sky draw of that model <--+
+//!  leaves out the parts hides_for(sky model, part) says
 //! ```
 //!
 //! Far items are part of the level: their tags are in the map that runs
@@ -17,11 +18,13 @@
 //! frame, and the painted parts they replace are left out whenever the
 //! preset has the item. There is no loaded-yet state and no painted
 //! fallback: a source the load cannot find is one named gap in the log.
-//! The registry is cleared at each map load ([`clear`]).
+//! The registry is cleared at each map load ([`clear`]) and keyed by the
+//! map load and the sky model, so a sky draws its own items only.
 //!
-//! [`FarCache`] holds what a load made, by the source's key, under a byte
-//! budget: a model is kept for the session (read from the installed maps
-//! once), a structure for the map. [`select_clusters`] picks a structure's
+//! [`FarCache`] holds what one map load made, by the source's key, under a
+//! byte budget counted from the buffers the load made (the glue makes one
+//! per load and drops it with the load, so it never outlives the device or
+//! the map it was made for). [`select_clusters`] picks a structure's
 //! clusters to draw.
 
 use std::collections::HashSet;
@@ -29,17 +32,30 @@ use std::sync::{Arc, Mutex};
 
 use sky_light::far::FarItem;
 
-/// The far items in force.
+/// One far item in force: for the map load, and the sky model, whose
+/// survey it was resolved against.
+#[derive(Clone, Debug, PartialEq)]
+struct Wanted {
+    epoch: u64,
+    model: u32,
+    item: FarItem,
+}
+
+/// The far items in force, by the map load and the sky model they were
+/// resolved for: one sky's far items never stand in another's.
 #[derive(Debug, Default)]
 pub struct Registry {
-    items: Vec<FarItem>,
+    items: Vec<Wanted>,
     said: HashSet<String>,
 }
 
 impl Registry {
-    /// Puts `items` in force.
-    pub fn set_wanted(&mut self, items: Vec<FarItem>) {
-        self.items = items;
+    /// Puts `items` in force for sky model `model` of map load `epoch`
+    /// (`sky_paint::map_loaded`); what an earlier map load put in force
+    /// goes, and so does what an earlier resolution of this sky put.
+    pub fn set_wanted(&mut self, epoch: u64, model: u32, items: Vec<FarItem>) {
+        self.items.retain(|w| w.epoch == epoch && w.model != model);
+        self.items.extend(items.into_iter().map(|item| Wanted { epoch, model, item }));
     }
 
     /// Drops every item (a map load).
@@ -48,9 +64,15 @@ impl Registry {
         self.said.clear();
     }
 
-    /// The items in force.
-    pub fn items(&self) -> Vec<FarItem> {
-        self.items.clone()
+    /// Every item in force for map load `epoch`, with its sky model: what
+    /// the map's load reads.
+    pub fn wanted(&self, epoch: u64) -> Vec<(u32, FarItem)> {
+        self.items.iter().filter(|w| w.epoch == epoch).map(|w| (w.model, w.item.clone())).collect()
+    }
+
+    /// The items in force for sky model `model` of map load `epoch`.
+    pub fn items(&self, epoch: u64, model: u32) -> Vec<FarItem> {
+        self.items.iter().filter(|w| w.epoch == epoch && w.model == model).map(|w| w.item.clone()).collect()
     }
 
     /// Said once per reason: whether `line` is new.
@@ -58,15 +80,16 @@ impl Registry {
         self.said.insert(line.to_owned())
     }
 
-    /// The painted part shaders the sky draw leaves out: every part any
-    /// item replaces.
-    pub fn hidden_parts(&self) -> Vec<String> {
-        self.items.iter().flat_map(|i| i.replaces.iter().cloned()).collect()
+    /// The painted part shaders the sky draw of `model` leaves out: every
+    /// part any of its items replaces.
+    pub fn hidden_parts(&self, epoch: u64, model: u32) -> Vec<String> {
+        self.items(epoch, model).into_iter().flat_map(|i| i.replaces).collect()
     }
 
-    /// Whether the painted part with shader `shader` is one an item replaces.
-    pub fn hides(&self, shader: &str) -> bool {
-        self.items.iter().any(|i| i.replaces_part(shader))
+    /// Whether the painted part with shader `shader` is one an item of sky
+    /// `model` replaces.
+    pub fn hides(&self, epoch: u64, model: u32, shader: &str) -> bool {
+        self.items.iter().any(|w| w.epoch == epoch && w.model == model && w.item.replaces_part(shader))
     }
 }
 
@@ -78,9 +101,9 @@ fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
 }
 
 /// [`Registry::set_wanted`] on the sky's registry (`sky_paint` calls it with
-/// the preset's resolved list).
-pub fn set_wanted(items: Vec<FarItem>) {
-    with(|r| r.set_wanted(items));
+/// the preset's resolved list for the camera's sky model).
+pub fn set_wanted(epoch: u64, model: u32, items: Vec<FarItem>) {
+    with(|r| r.set_wanted(epoch, model, items));
 }
 
 /// [`Registry::clear`]: a map load.
@@ -88,13 +111,23 @@ pub fn clear() {
     with(Registry::clear);
 }
 
-/// The items in force under the 3D sky: with the original sky nothing
-/// stands in the painted parts' place.
-pub fn items() -> Vec<FarItem> {
+/// The far items of the map load in force, each with the sky model it was
+/// resolved for, whether the 3D sky is on or not: what the map's objects
+/// load reads, so a far model is part of the level and is there whenever
+/// the sky is chosen.
+pub fn wanted() -> Vec<(u32, FarItem)> {
+    let epoch = crate::sky_paint::map_loaded();
+    with(|r| r.wanted(epoch))
+}
+
+/// The items sky model `model` draws under the 3D sky: with the original
+/// sky nothing stands in the painted parts' place.
+pub fn items_for(model: u32) -> Vec<FarItem> {
     if !crate::day_cycle::sky_3d() {
         return Vec::new();
     }
-    with(|r| r.items())
+    let epoch = crate::sky_paint::map_loaded();
+    with(|r| r.items(epoch, model))
 }
 
 /// [`Registry::first_time`].
@@ -102,18 +135,14 @@ pub fn first_time(line: &str) -> bool {
     with(|r| r.first_time(line))
 }
 
-/// The painted parts the sky draw leaves out for far items (the
-/// counterpart of `sky_bodies::hidden_parts`): empty under the original sky.
-pub fn hidden_parts() -> Vec<String> {
+/// [`Registry::hides`] for the painted part `shader` of sky model `model`
+/// under the 3D sky.
+pub fn hides_for(model: u32, shader: &str) -> bool {
     if !crate::day_cycle::sky_3d() {
-        return Vec::new();
+        return false;
     }
-    with(|r| r.hidden_parts())
-}
-
-/// [`Registry::hides`] under the 3D sky.
-pub fn hides(shader: &str) -> bool {
-    crate::day_cycle::sky_3d() && with(|r| r.hides(shader))
+    let epoch = crate::sky_paint::map_loaded();
+    with(|r| r.hides(epoch, model, shader))
 }
 
 /// What a far load made, kept under a byte budget.
@@ -264,9 +293,16 @@ pub fn pose(item: &FarItem, eye: [f32; 3], far_plane: f32, centre: [f32; 3], rad
     }
     let real = match item.distance {
         FarDistance::Km(km) => km * WORLD_UNITS_PER_KM,
-        FarDistance::Subtends(angle) => radius * item.scale / angle.tan().max(1e-6),
+        // A sphere of radius R at distance d subtends the angular radius
+        // asin(R / d), not atan: the tangent cone of a sphere.
+        FarDistance::Subtends(angle) => radius * item.scale / angle.sin().max(1e-6),
     };
-    if !(real.is_finite() && real > 0.0) {
+    // An eye on or inside the sphere has no far item to see: refused, so
+    // the sphere is wholly in front of the eye (and, drawn at most
+    // [`NEAR_FRACTION`] of the far plane out at an angle under 60 degrees,
+    // wholly inside the depth range: its far side is under 0.84 and its
+    // near side over 0.06 of the far plane).
+    if !(real.is_finite() && real > radius * item.scale * 1.02) {
         return None;
     }
     let shrink = (NEAR_FRACTION * far_plane / real).min(1.0);
@@ -354,18 +390,30 @@ mod tests {
     const CARRIER: &str = r"scenarios\skies\solo\deltatemple\shaders\capital_ship";
 
     /// The painted parts an item replaces are hidden whenever the preset
-    /// has the item: nothing is asked of a load.
+    /// has the item: nothing is asked of a load. They are those of the sky
+    /// model and the map load the item was resolved for, by the part's whole
+    /// name.
     #[test]
-    fn the_replaced_parts_are_hidden_whenever_the_preset_has_the_item() {
+    fn the_replaced_parts_are_hidden_for_the_sky_and_map_the_items_were_resolved_for() {
         let mut r = Registry::default();
-        assert!(r.hidden_parts().is_empty() && !r.hides(CARRIER));
-        r.set_wanted(vec![item(0, CARRIER), item(1, "bridge")]);
-        assert_eq!(r.hidden_parts(), [CARRIER, "bridge"]);
-        assert!(r.hides(r"other\shaders\Capital_Ship") && r.hides("bridge") && !r.hides("dome"), "by the part's name");
-        assert_eq!(r.items().len(), 2);
+        assert!(r.hidden_parts(1, 7).is_empty() && !r.hides(1, 7, CARRIER));
+        r.set_wanted(1, 7, vec![item(0, CARRIER), item(1, r"sky\shaders\bridge")]);
+        assert_eq!(r.hidden_parts(1, 7), [CARRIER, r"sky\shaders\bridge"]);
+        assert!(r.hides(1, 7, r"Scenarios\Skies\Solo\DeltaTemple\Shaders\Capital_Ship") && r.hides(1, 7, r"sky\shaders\bridge") && !r.hides(1, 7, "dome"));
+        assert!(!r.hides(1, 7, r"other\shaders\capital_ship"), "a part of another path with the same last segment is another part");
+        assert!(!r.hides(1, 8, CARRIER), "another sky model of the map has its own items");
+        assert!(!r.hides(2, 7, CARRIER), "another map load has none");
+        assert_eq!((r.items(1, 7).len(), r.wanted(1).len()), (2, 2));
+        // The same sky resolved again replaces its items; another's stay.
+        r.set_wanted(1, 8, vec![item(0, "x")]);
+        r.set_wanted(1, 7, vec![item(0, CARRIER)]);
+        assert_eq!((r.items(1, 7).len(), r.items(1, 8).len(), r.wanted(1).len()), (1, 1, 2));
+        // A later map load's first resolution drops the earlier load's.
+        r.set_wanted(2, 7, vec![item(0, CARRIER)]);
+        assert!(r.wanted(1).is_empty() && r.wanted(2).len() == 1);
         // A map load takes them all away.
         r.clear();
-        assert!(r.hidden_parts().is_empty() && r.items().is_empty());
+        assert!(r.hidden_parts(2, 7).is_empty() && r.items(2, 7).is_empty());
     }
 
     #[test]
@@ -422,8 +470,22 @@ mod tests {
         let (centre, radius, far_plane, eye) = ([4.0, 0.0, 1.0], 100.0, 1000.0, [10.0, 20.0, 30.0]);
         let p = pose(&it, eye, far_plane, centre, radius).unwrap();
         assert!(p.distance <= NEAR_FRACTION * far_plane + 1e-3, "{}", p.distance);
-        let angle = (radius * p.scale / p.distance).atan();
+        // A sphere subtends asin(R / d); 30 degrees asked for is 30 degrees
+        // (the tangent formula gave about 35).
+        let angle = (radius * p.scale / p.distance).asin();
         assert!((angle - 5.0f32.to_radians()).abs() < 1e-4, "{angle}");
+        let mut wide = it.clone();
+        wide.distance = FarDistance::Subtends(30.0f32.to_radians());
+        let w = pose(&wide, eye, 1.0e9, centre, radius).unwrap();
+        assert!(((radius * w.scale / w.distance).asin() - 30.0f32.to_radians()).abs() < 1e-4);
+        // The sphere is wholly in front of the eye and inside the depth range.
+        let sphere = radius * p.scale;
+        assert!(p.distance - sphere > 0.0 && p.distance + sphere < far_plane, "{} {}", p.distance, sphere);
+        // An eye inside the sphere (a distance in km shorter than its radius)
+        // has nothing to draw.
+        let mut inside = it.clone();
+        inside.distance = FarDistance::Km(0.01);
+        assert!(pose(&inside, eye, far_plane, centre, 1000.0).is_none());
         // The sphere's centre in the world: position + axes * centre * scale.
         let at = [0, 1, 2].map(|i| p.position[i] + (p.forward[i] * centre[0] + p.left[i] * centre[1] + p.up[i] * centre[2]) * p.scale);
         let d = it.direction();

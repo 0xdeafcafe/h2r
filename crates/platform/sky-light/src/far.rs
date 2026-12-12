@@ -276,9 +276,18 @@ impl FarItem {
 
     /// Whether the painted part with shader `shader` is one it replaces.
     pub fn replaces_part(&self, shader: &str) -> bool {
-        let want = leaf(shader);
-        self.replaces.iter().any(|r| leaf(r) == want)
+        self.replaces.iter().any(|r| same_part(r, shader))
     }
+}
+
+/// Whether two shader names are one painted part: by the whole tag path
+/// (any case and slash) when both have one, else by the last segment (a
+/// name written without its path, as an old save or a short preset has it).
+/// Skies share last segments (`moon`, `capital_ship`) for different art.
+pub fn same_part(a: &str, b: &str) -> bool {
+    let whole = |s: &str| s.to_ascii_lowercase().replace('/', "\\");
+    let (a, b) = (whole(a), whole(b));
+    if a.contains('\\') && b.contains('\\') { a == b } else { leaf(&a) == leaf(&b) }
 }
 
 /// The far list checked: its length, each item, and that no painted part is
@@ -328,7 +337,7 @@ pub fn resolve(far: &[Far], parts: &[SurveyPart]) -> (Vec<FarItem>, Vec<String>)
             FarPlace::Fixed(s) => (s.yaw, s.pitch, s.roll, FarDistance::Km(s.distance_km), s.scale),
             FarPlace::Survey(_) => {
                 let held: Vec<&SurveyPart> =
-                    parts.iter().filter(|p| !p.directions.is_empty() && f.replaces.iter().any(|r| leaf(r) == leaf(&p.shader))).collect();
+                    parts.iter().filter(|p| !p.directions.is_empty() && f.replaces.iter().any(|r| same_part(r, &p.shader))).collect();
                 if held.is_empty() {
                     said.push(format!("far {} {}: the loaded sky paints none of the parts it replaces", kind.name(), name_of(&kind)));
                     continue;
@@ -462,7 +471,9 @@ mod tests {
         let FarDistance::Subtends(r) = it.distance else { panic!("survey subtends") };
         assert!(r > 2.0f32.to_radians() && r < 8.0f32.to_radians(), "{r}");
         assert_eq!((it.index, it.lod, it.scale), (0, 0, 1.0));
-        assert!(it.replaces_part(CARRIER) && it.replaces_part("Other\\Shaders\\CAPITAL_SHIP") && !it.replaces_part("other"));
+        // By the whole name (any case or slash); a bare name by its last segment.
+        assert!(it.replaces_part(CARRIER) && it.replaces_part(&CARRIER.to_ascii_uppercase().replace('\\', "/")) && it.replaces_part("CAPITAL_SHIP") && !it.replaces_part("other"));
+        assert!(!it.replaces_part("Other\\Shaders\\CAPITAL_SHIP"), "another sky's part with the same last segment is another part");
         let (fixed, _) = resolve(&[city()], &[]);
         assert_eq!(fixed[0].distance, FarDistance::Km(6.0));
         assert_eq!(fixed[0].lod, 2, "a structure drops detail unless told");

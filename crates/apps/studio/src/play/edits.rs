@@ -1125,6 +1125,11 @@ impl Play {
         let id = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
         let dir = launch::scratch().join(format!("reload-{id}"));
         let file = launch::write_copy(&app.session, level, &dir)?;
+        // A reload's copy is exact too: the 3D sky's copied tags (its donor
+        // sky and far models, in the map's package) are applied to it.
+        if let Some(document) = app.session.map_name().map(crate::play::look::bare) {
+            app.sky_takes_into(&file, &document)?;
+        }
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()
             .map_err(|e| e.to_string())?;
