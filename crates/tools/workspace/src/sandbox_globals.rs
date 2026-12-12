@@ -496,7 +496,7 @@ pub(crate) fn append_for_level(
     if src.bytes.len() != src.count as usize * x::ELEMENT || node.bytes.len() != n * SIZE {
         return Err("invalid materials block length".into());
     }
-    let names: Vec<Option<String>> = (0..n).map(|i| string_at(&node, i * SIZE + x::NAME)).collect();
+    let names: Vec<Option<String>> = (0..exported).map(|i| string_at(&node, i * SIZE + x::NAME)).collect();
     for k in 0..src.count as usize {
         let e = k * x::ELEMENT;
         let name = string_at(src, e + x::NAME).unwrap_or_default();
