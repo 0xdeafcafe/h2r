@@ -590,12 +590,17 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
             if let Some(r) = data_root.and_then(|d| installed_request(d, disc, name, difficulty)) {
                 return Ok(r);
             }
+            // A Map Pack map: its own content package's slot, unless the
+            // map override folder holds a play copy of it (Studio's edits).
+            let local = std::env::var_os("H2_MAP_DIR").map(std::path::PathBuf::from);
+            if let Some(r) = data_root.and_then(|d| map_pack_request(d, local.as_deref(), name, difficulty)) {
+                return Ok(r);
+            }
             if let Some(r) = data_root.and_then(|d| store_request(d, name, difficulty)) {
                 return Ok(r);
             }
             // A level of the tags: a play copy in the map override folder
             // (Studio's open map, edits included) or a map of the tag store.
-            let local = std::env::var_os("H2_MAP_DIR").map(std::path::PathBuf::from);
             if let Some(r) = tags_request(local.as_deref(), data_root, name, difficulty) {
                 return Ok(r);
             }
@@ -674,6 +679,76 @@ pub fn store_request(data_root: &Path, name: &str, difficulty: Difficulty) -> Op
     let n = name.trim().trim_end_matches(".map");
     let levels = crate::sandbox::store_levels(data_root);
     store_level_request(find_store(&levels, n)?, difficulty)
+}
+
+/// An installed Map Pack map (`h2 import-mappack`), called by its file's
+/// name (`deltatap`) or the name the game shows (`sanctuary`): a local
+/// multiplayer game on the map list slot its content package fills. The
+/// options carry what the menu's own start carries for that slot: the
+/// slot's map id (the record's, `patch.lvl +0x10c`) and its load path
+/// `t:\$C\<offer ID>\<map>` (slot `+0xb4c`), which `0x214db0` turns into
+/// `t:\$C\<offer ID>\<map>.map`. The scenario path in the map's header
+/// would instead become `d:\maps\<map>.map`, a file the disc does not
+/// hold, and the load would fail (docs/formats/content/map-pack-playing.md
+/// 8.1). `None` when `map_dir` holds a play copy of the map (the override
+/// serves that under `d:\maps`), or no installed package is the map's.
+pub fn map_pack_request(
+    data_root: &Path,
+    map_dir: Option<&Path>,
+    name: &str,
+    difficulty: Difficulty,
+) -> Option<Request> {
+    let root = vfs::Config::new(data_root, crate::new_maps::HALO2_TITLE)
+        .title_data_dir()
+        .join(vfs::CONTENT_DIR);
+    map_pack_request_in(&root, map_dir, name, difficulty)
+}
+
+fn map_pack_request_in(
+    content_root: &Path,
+    map_dir: Option<&Path>,
+    name: &str,
+    difficulty: Difficulty,
+) -> Option<Request> {
+    let n = name.trim().trim_end_matches(".map");
+    if n.is_empty() || n.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let has_copy = map_dir
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .is_some_and(|rd| {
+            rd.flatten().any(|e| {
+                let p = e.path();
+                p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map"))
+                    && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(n))
+            })
+        });
+    if has_copy {
+        return None;
+    }
+    let mut dirs: Vec<_> = std::fs::read_dir(content_root).ok()?.flatten().map(|e| e.path()).collect();
+    dirs.sort();
+    let packs = dirs
+        .iter()
+        .filter_map(|d| crate::map_select::map_of_package(d))
+        .filter(|m| crate::map_select::is_map_pack(&m.path));
+    packs.into_iter().find_map(|m| {
+        let file = m.file();
+        let by_title = content::map_pack::title(&file).is_some_and(|t| t.eq_ignore_ascii_case(n));
+        if !(file.eq_ignore_ascii_case(n) || by_title) || m.path.len() >= OPT_PATH_LEN as usize {
+            return None;
+        }
+        Some(Request {
+            name: file,
+            scenario: m.path,
+            campaign: u32::MAX,
+            map: m.id,
+            difficulty,
+            kind: Kind::Multiplayer,
+            variant: None,
+            options: None,
+        })
+    })
 }
 
 fn kind_of(cache: map::CacheType) -> Option<Kind> {
@@ -1789,6 +1864,40 @@ mod tests {
         assert_eq!(none("gapeland"), None);
         assert_eq!(none(""), None);
         assert_eq!(none(r"..\gapeland"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_map_pack_map_boots_from_its_content_package_slot() {
+        let dir = std::env::temp_dir().join(format!("h2-mappack-request-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("c");
+        // Package 2, Sanctuary: the record names the scenario, the id is the slot's.
+        let pkg = root.join("4d53006400000201");
+        std::fs::create_dir_all(&pkg).unwrap();
+        let v3 = content::patch_lvl::testing::v3_record(r"scenarios\multi\deltatap\deltatap", 0x4242, 7);
+        std::fs::write(pkg.join("patch.lvl"), content::patch_lvl::v2_from_v3(&v3).unwrap()).unwrap();
+        // Content that is not the Map Pack's is not offered.
+        let other = root.join("4d53006400010001");
+        std::fs::create_dir_all(&other).unwrap();
+        let v3 = content::patch_lvl::testing::v3_record(r"scenarios\multi\mod\mod", 0x99, 7);
+        std::fs::write(other.join("patch.lvl"), content::patch_lvl::v2_from_v3(&v3).unwrap()).unwrap();
+
+        let get = |n: &str, copy: Option<&Path>| map_pack_request_in(&root, copy, n, Difficulty::default());
+        let r = get("deltatap", None).unwrap();
+        assert_eq!(r.scenario, r"t:\$C\4d53006400000201\deltatap");
+        assert_eq!((r.map, r.campaign, r.kind, r.name.as_str()), (0x4242, u32::MAX, Kind::Multiplayer, "deltatap"));
+        assert_eq!(get("Sanctuary.map", None), Some(r.clone()));
+        assert_eq!(get("DELTATAP", None), Some(r));
+        assert_eq!(get("mod", None), None);
+        assert_eq!(get("lockout", None), None);
+        assert_eq!(get(r"..\deltatap", None), None);
+        // A play copy in the override folder keeps the d:\maps route.
+        let copies = dir.join("copies");
+        std::fs::create_dir_all(&copies).unwrap();
+        std::fs::write(copies.join("DeltaTap.map"), b"x").unwrap();
+        assert_eq!(get("deltatap", Some(&copies)), None);
+        assert_eq!(get("deltatap", Some(&dir.join("none"))).unwrap().map, 0x4242);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
