@@ -269,6 +269,7 @@ pub mod local_shadows;
 pub mod sun_world;
 #[cfg(feature = "gpu")]
 pub mod bundle_world;
+pub mod cluster_light;
 #[cfg(feature = "gpu")]
 pub mod live_bounce;
 #[cfg(feature = "gpu")]
