@@ -733,6 +733,7 @@ impl Editor {
         });
         json!({
             "session":"local", "role":"editor", "monitor":self.tool.monitor,
+            "free_camera":matches!(self.swap, body::Swap::Free { .. }),
             "camera":self.tool.camera.map(|c| json!({"position":c.position,"yaw":c.yaw,"pitch":c.pitch})),
             "aimed":self.tool.aimed, "held":self.tool.held, "placing":self.tool.placing,
             "aimed_thing":self.tool.aimed_thing, "held_thing":self.tool.held_thing,
@@ -1931,7 +1932,7 @@ impl Editor {
                 }
             }
         }
-        self.player = body::local_player(memory).map(|p| p.0);
+        self.observe_player(memory);
         self.poll_body(tick);
         if !self.busy() {
             // Reconcile even if the screen changed outside the UI update.

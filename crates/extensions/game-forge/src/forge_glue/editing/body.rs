@@ -10,8 +10,10 @@
 //! back where the body is and deletes the body. The biped is left in the
 //! world while the player flies, undamageable and not drawn
 //! (`forge_controls::render::park`).
+//! A bare local map has no body kit. Its editor flies the same camera
+//! with the player's own unit parked in place for the duration.
 use agent::sim::calls::{self, BodyStep, Call, PendingCall};
-use guest_layout::GuestMemory;
+use guest_layout::{GuestMemory, handle::DatumHandle};
 use guest_layout::view::{objects, players};
 use forge::camera::Camera;
 use forge_doc::bodies::Body;
@@ -23,6 +25,8 @@ use super::Editor;
 pub enum Swap {
     /// In their own biped.
     Biped,
+    /// A local map with no kit. No new unit is assigned.
+    Free { biped: u32 },
     /// Enter is queued.
     Entering {
         body: Body,
@@ -51,6 +55,7 @@ impl Swap {
     pub fn parked(&self) -> Option<u32> {
         match self {
             Swap::In(f) | Swap::Leaving { flying: f, .. } => Some(f.biped),
+            Swap::Free { biped } => Some(*biped),
             Swap::Biped | Swap::Entering { .. } => None,
         }
     }
@@ -59,7 +64,7 @@ impl Swap {
     pub fn flying(&self) -> Option<(Body, u32)> {
         match self {
             Swap::In(f) | Swap::Leaving { flying: f, .. } => Some((f.body, f.unit)),
-            Swap::Biped | Swap::Entering { .. } => None,
+            Swap::Biped | Swap::Entering { .. } | Swap::Free { .. } => None,
         }
     }
 }
@@ -99,12 +104,29 @@ fn handle(v: &Value, key: &str) -> Option<u32> {
 }
 
 impl Editor {
+    /// An external respawn or unit change ends free flight. A new unit
+    /// must never inherit another unit's park.
+    pub fn observe_player(&mut self, m: &dyn GuestMemory) {
+        let local = local_player(m);
+        self.player = local.map(|p| p.0);
+        if let Swap::Free { biped } = self.swap
+            && local.map(|p| p.1) != Some(biped)
+        {
+            self.out_of_body();
+            self.area = None;
+        }
+    }
+
     /// D-pad Up: into the chosen body, or back into the biped. A body the
     /// map's kit lacks is refused by name, and with it Forge, when it is
     /// the Monitor; nothing is swapped for another body.
     pub fn toggle_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
         match std::mem::replace(&mut self.swap, Swap::Biped) {
             Swap::Biped => self.enter_body(m),
+            Swap::Free { .. } => {
+                self.out_of_body();
+                Ok(())
+            }
             Swap::In(flying) => match self.leave_body(m, &flying) {
                 Ok(call) => {
                     self.tool.clear_selection();
@@ -140,13 +162,32 @@ impl Editor {
     }
 
     fn enter_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
-        let tag = self.bodies.unit(self.body)?;
-        let (player, _, position, forward) =
+        let (player, biped, position, forward) =
             local_player(m).ok_or("You have no unit to swap: wait for your spawn.")?;
         let camera = crate::forge_controls::eye().unwrap_or_else(|| {
             let [x, y, z] = position;
             camera_along([x, y, z + EYE], forward)
         });
+        if !self.is_shared()
+            && !self.session.has_kit()
+            && self.bodies.carried.is_empty()
+            && self.bodies.refused.is_empty()
+        {
+            let Some((objects::BIPED, unit)) = objects::get(m, DatumHandle(biped)).ok().flatten()
+            else {
+                return Err("Free camera needs a player on foot.".into());
+            };
+            if unit.parent(m).ok() != Some(None) {
+                return Err("Get out of the vehicle first.".into());
+            }
+            self.tool.clear_selection();
+            self.tool.monitor = true;
+            self.tool.camera = Some(camera);
+            self.swap = Swap::Free { biped };
+            self.say("Free camera. This map has no Forge kit.".into(), self.now);
+            return Ok(());
+        }
+        let tag = self.bodies.unit(self.body)?;
         let call = calls::submit(
             &self.calls,
             Call::ForgeBody {
@@ -172,6 +213,7 @@ impl Editor {
     pub fn poll_body(&mut self, tick: u32) {
         match std::mem::replace(&mut self.swap, Swap::Biped) {
             Swap::Biped => {}
+            free @ Swap::Free { .. } => self.swap = free,
             Swap::Entering { body, camera, call } => match call.outcome() {
                 None => self.swap = Swap::Entering { body, camera, call },
                 Some(Ok(v)) => match (handle(&v, "body"), handle(&v, "biped")) {

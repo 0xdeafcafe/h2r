@@ -2266,6 +2266,7 @@ fn local_player_guest(at: [f32; 3]) -> (guest_layout::testing::FakeGuest, u32, u
     g.map(BODY, 0x400);
     header.set_body(&mut g, BODY).unwrap();
     let body = objects::Body::at(BODY);
+    body.set_parent(&mut g, None).unwrap();
     body.set_position(&mut g, at).unwrap();
     body.set_forward(&mut g, [0., 1., 0.]).unwrap();
     let (player, p) = fake::push(&mut g, &ps);
@@ -2409,6 +2410,39 @@ fn the_body_swap_enters_the_monitor_and_comes_back() {
     assert_eq!(e.swap.parked(), None);
 }
 
+#[test]
+fn bare_local_maps_fly_a_camera_and_restore_the_park_without_a_unit_swap() {
+    let (m, _, biped) = local_player_guest([1., 2., 3.]);
+    let mut e = editor();
+    calls::lock(&e.calls).arm();
+    e.bodies = Default::default();
+    e.observe_player(&m);
+    e.toggle_body(&m).unwrap();
+    e.poll_body(1);
+    assert!(e.monitor());
+    assert_eq!(e.swap.parked(), Some(biped));
+    assert_eq!(e.flying(), None);
+    let status = e.status();
+    assert_eq!(status["free_camera"], true);
+    assert!(status["notice"].as_str().unwrap().contains("Free camera"));
+    let eye = e.tool.camera.unwrap();
+    assert_eq!(eye.position, [1., 2., 3. + 0.64]);
+    e.tool.camera.as_mut().unwrap().fly([0., 1., 0.], [0.; 2], 0.1);
+    assert!(e.tool.camera.unwrap().position[1] > eye.position[1]);
+    e.fly_body();
+    e.toggle_body(&m).unwrap();
+    assert!(!e.monitor());
+    assert_eq!(e.swap.parked(), None);
+    assert_eq!(e.tool.camera, None);
+    assert_eq!(body::local_player(&m).unwrap().2, [1., 2., 3.]);
+    assert!(calls::lock(&e.calls).drain().is_empty());
+
+    e.toggle_body(&m).unwrap();
+    e.observe_player(&guest_layout::testing::FakeGuest::new());
+    assert!(!e.monitor());
+    assert_eq!(e.swap.parked(), None);
+}
+
 /// A body the kit lacks is refused by name, and nothing is queued; with
 /// no Monitor, Forge itself is.
 #[test]
@@ -2423,6 +2457,7 @@ fn a_body_the_kit_lacks_is_refused_by_name() {
     );
     e.set_body(forge_doc::bodies::Body::Monitor);
     e.bodies = forge::body::Kit::default();
+    e.session = Arc::new((*e.session).clone().with_kit(Default::default()).unwrap());
     assert!(e.toggle_body(&m).unwrap_err().starts_with("Forge needs the Monitor"));
     assert!(calls::lock(&e.calls).drain().is_empty());
     assert!(!e.monitor());
