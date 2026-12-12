@@ -152,19 +152,27 @@ maps = ["coagulation"]
 # no preset (Halo PC Custom Edition maps, a level with no sky model) stays on
 # the original sky.
 
-# What a map's name can and cannot route (the manifest matches a bare level
-# name, not a game or a sky slot): a map takes one preset for the whole map,
-# and a level that cuts between skies (00a, 07a, 03b, 04a, 06b, 07b) gets its
-# first sky here and the others from the picker, until a slot-aware route
-# exists. Imported Halo 1 Battle Creek's stem is `h1_beavercreek` (the bare
-# `beavercreek` is Halo 2's, on Delta Halo). Warlock, Colossus, Foundation and
-# Waterworks share their parent's art, which is their sky's own model.
+# A preset's `maps` entry is `[game:]map[#slot,...]`: the game (`h1`, `h2`,
+# `h3`) and the scenario's sky index (an element of its `skies` block, which a
+# cluster's `sky_index` names) are optional, and a bare name is every game and
+# every sky of the map (`content::package::SkyRoute`). The most specific
+# entry that takes the level wins, the later of equals; with the sky not yet
+# known (the game selects it at the first draw) a whole-map entry, else the
+# lowest named slot, is the level's first sky. A level whose game no entry
+# names, a user-made Halo PC Custom Edition level among them, has no preset
+# and stays on the original sky. A level that cuts between skies without a
+# slot named here (04a, 04b, 06b, 03b's bridge and tunnel, 07b's later areas)
+# gets its whole-map sky and the others from the picker; 00a's stars (slot 10)
+# and 07a's orbit (slot 10) are named, so the city (slot 15) stays the map's. Halo 2 owns the bare `beavercreek` (Delta
+# Halo, `h2:beavercreek`); Halo 1's Battle Creek is `h1:beavercreek` or its
+# imported stem `h1_beavercreek`. Warlock, Colossus, Foundation and Waterworks
+# share their parent's art, which is their sky's own model.
 
 # Halo 2: Delta Halo.
 [[item]]
 kind = "sky-preset"
 source = "tags/delta_halo.skyp.yaml"
-maps = ["coagulation", "beavercreek"]
+maps = ["coagulation", "h2:beavercreek"]
 
 [[item]]
 kind = "sky-preset"
@@ -266,7 +274,7 @@ maps = []
 [[item]]
 kind = "sky-preset"
 source = "tags/earth_coast.skyp.yaml"
-maps = ["zanzibar", "foundation", "waterworks"]
+maps = ["h2:zanzibar", "foundation", "waterworks"]
 
 [[item]]
 kind = "sky-preset"
@@ -286,7 +294,7 @@ maps = ["turf"]
 [[item]]
 kind = "sky-preset"
 source = "tags/earth_city_downtown.skyp.yaml"
-maps = ["03b_newmombasa"]
+maps = ["h2:03b_newmombasa"]
 
 [[item]]
 kind = "sky-preset"
@@ -306,7 +314,7 @@ maps = ["highplains2"]
 [[item]]
 kind = "sky-preset"
 source = "tags/earth_orbit.skyp.yaml"
-maps = ["01a_tutorial", "01b_spacestation", "elongation"]
+maps = ["01a_tutorial", "01b_spacestation", "elongation", "h2:07a_highcharity#10"]
 
 [[item]]
 kind = "sky-preset"
@@ -316,18 +324,18 @@ maps = ["midship"]
 [[item]]
 kind = "sky-preset"
 source = "tags/deep_space.skyp.yaml"
-maps = []
+maps = ["h2:00a_introduction#10"]
 
 # Halo 2: High Charity and the Forerunner ship.
 [[item]]
 kind = "sky-preset"
 source = "tags/high_charity.skyp.yaml"
-maps = ["00a_introduction", "07a_highcharity"]
+maps = ["h2:00a_introduction", "h2:07a_highcharity"]
 
 [[item]]
 kind = "sky-preset"
 source = "tags/forerunner_ship.skyp.yaml"
-maps = ["07b_forerunnership"]
+maps = ["h2:07b_forerunnership"]
 
 [[item]]
 kind = "sky-preset"
@@ -343,7 +351,7 @@ maps = ["bloodgulch", "h1_bloodgulch", "hangemhigh", "prisoner", "wizard", "infi
 [[item]]
 kind = "sky-preset"
 source = "tags/alpha_halo_coast.skyp.yaml"
-maps = ["b30", "dangercanyon", "deathisland", "h1_beavercreek"]
+maps = ["b30", "dangercanyon", "deathisland", "h1_beavercreek", "h1:beavercreek"]
 
 [[item]]
 kind = "sky-preset"
@@ -461,4 +469,4 @@ maps = ["snowbound"]
 [[item]]
 kind = "sky-preset"
 source = "tags/h3_last_resort.skyp.yaml"
-maps = []
+maps = ["h3:zanzibar", "halo3_zanzibar"]

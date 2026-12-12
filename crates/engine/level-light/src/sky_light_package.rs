@@ -173,6 +173,25 @@ pub fn ensure_in(map: &str, generation: u64, package: PathBuf) {
 /// Read the active match only on the first BSP of a new map load. Going
 /// through a portal between BSPs must not wind the clock back to dawn.
 pub fn ensure_for_match(map: &str, generation: u64, package: PathBuf, cycle: impl FnOnce() -> bool) {
+    ensure_for_level(map, generation, package, cycle, &Level::default());
+}
+
+/// What a map load knows of the level beyond its name: the game its preset
+/// routes by (`sky_preset_package::At`) and whether its sky preset is bound to
+/// the load (`native_render::sky_paint::Pending::generation`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Level {
+    /// `h1`, `h2` or `h3`; `None` when the host does not know (Studio's
+    /// session names a level by its stem alone).
+    pub game: Option<String>,
+    /// The sky preset resolves only from this load's skies: the game's, whose
+    /// `generation` is the object load's (`sky_paint::begin_map`). Studio's
+    /// counter is its own, so it does not bind.
+    pub bound: bool,
+}
+
+/// [`ensure_for_match`] for a level whose [`Level`] is known.
+pub fn ensure_for_level(map: &str, generation: u64, package: PathBuf, cycle: impl FnOnce() -> bool, level: &Level) {
     {
         let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
         if installed.as_ref().is_some_and(|i| i.map == map && i.generation == generation) {
@@ -180,8 +199,8 @@ pub fn ensure_for_match(map: &str, generation: u64, package: PathBuf, cycle: imp
         }
     }
     let loaded = install(&package, map);
-    let environment = start_for_match(
-        &content::store::default_data_root(), map, Some(package.as_path()), cycle(),
+    let environment = start_for_level(
+        &content::store::default_data_root(), map, Some(package.as_path()), cycle(), level, level.bound.then_some(generation),
     );
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, package, loaded, environment });
@@ -206,7 +225,13 @@ pub fn start_environment(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, 
 /// `package`. `None` under the original sky, with bodies saved, with no
 /// package, or when no preset takes the map; a pick the package lacks is
 /// logged once.
+#[cfg(test)]
 fn preset_for(start: &Start, map: &str, package: Option<&Path>) -> Option<crate::sky_selection::Plan> {
+    preset_at(start, map, package, crate::sky_preset_package::At::default())
+}
+
+/// [`preset_for`] for a level of `at.game`, its sky `at.slot` when known.
+fn preset_at(start: &Start, map: &str, package: Option<&Path>, at: crate::sky_preset_package::At<'_>) -> Option<crate::sky_selection::Plan> {
     if start.sky != sky_light::environment::SkyChoice::Threed || !start.bodies.is_empty() {
         return None;
     }
@@ -214,7 +239,7 @@ fn preset_for(start: &Start, map: &str, package: Option<&Path>) -> Option<crate:
     for problem in &presets.problems {
         logging::warn!(target: "environment", "sky presets: {problem}");
     }
-    match crate::sky_selection::plan(&presets, map, start.preset.as_deref(), &start.edits) {
+    match crate::sky_selection::plan_at(&presets, map, at, start.preset.as_deref(), &start.edits) {
         Ok(found) => found,
         Err(why) => {
             logging::warn!(target: "environment", "map environment: {why}; {map} draws no 3D sky bodies");
@@ -251,6 +276,19 @@ fn start_for_match(
     package: Option<&Path>,
     cycle: bool,
 ) -> Result<Option<EnvDoc>, String> {
+    start_for_level(data_root, map, package, cycle, &Level::default(), None)
+}
+
+/// [`start_for_match`] for `level`; `generation` binds the map's sky preset
+/// to that map load (`sky_paint::Pending::generation`).
+fn start_for_level(
+    data_root: &Path,
+    map: &str,
+    package: Option<&Path>,
+    cycle: bool,
+    level: &Level,
+    generation: Option<u64>,
+) -> Result<Option<EnvDoc>, String> {
     let map = bare(map);
     let doc = sky_light::environment::load_repairing(data_root, &map).map(|(doc, repaired)| {
         // A sky that did not read was set aside; the rest of the file stands.
@@ -267,7 +305,7 @@ fn start_for_match(
             Start::default()
         }
     };
-    let plan = preset_for(&start, &map, package);
+    let plan = preset_at(&start, &map, package, crate::sky_preset_package::At { game: level.game.as_deref(), slot: None });
     // The preset's layers and air, for a preset picked: its atmosphere dials
     // as the one overlay over the map's own item, the eye, the cloud layer
     // and the cards (`sky_preset_package::hand`). A map's own default sets
@@ -279,7 +317,7 @@ fn start_for_match(
         }
         Some((hand, own))
     });
-    put_start(&start, plan, hand);
+    put_start(&start, plan, hand, generation);
     doc
 }
 
@@ -297,7 +335,10 @@ fn put_start(
     start: &Start,
     plan: Option<crate::sky_selection::Plan>,
     hand: Option<(crate::sky_preset_package::Hand, bool)>,
+    generation: Option<u64>,
 ) {
+    #[cfg(not(feature = "gpu"))]
+    let _ = generation;
     #[cfg(not(feature = "gpu"))]
     let _ = &plan;
     // The preset's layers and air, before the map's saved cloud dials go over the layer.
@@ -314,7 +355,7 @@ fn put_start(
         native_render::day_cycle::set_night(|n| *n = native_render::day_cycle::Night::from_set(&start.night));
         // The preset's bodies: resolved against the sky as it loads
         // (`sky_paint::set_preset`), or now when its bodies are fixed.
-        native_render::sky_paint::set_preset(plan.map(|p| native_render::sky_paint::Pending { preset: p.preset, own: p.own, edits: p.edits }));
+        native_render::sky_paint::set_preset(plan.map(|p| native_render::sky_paint::Pending { preset: p.preset, own: p.own, edits: p.edits, generation }));
         if let Some([yaw, pitch]) = start.angles {
             sun_live::set(yaw.to_radians(), pitch.to_radians());
         }

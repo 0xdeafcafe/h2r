@@ -135,7 +135,7 @@ pub fn entries_of(found: &Presets, map: &str) -> Vec<Entry> {
             about: l.preset.about.clone(),
             seed: l.preset.seed.clone(),
             family: l.preset.family(&l.name),
-            own: crate::play::look::takes(&l.maps, &crate::play::look::bare(map)),
+            own: l.takes_at(map, level_light::sky_preset_package::At::default()),
             bodies: l.preset.bodies.iter().filter_map(|b| BodyKind::parse(&b.kind)).map(BodyKind::name).collect(),
             layers: l.preset.layer_names(),
             refused: None,

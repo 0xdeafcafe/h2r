@@ -228,7 +228,7 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         // The selection stays installed: the sky's parts that arrive later
         // resolve it again, so an edit is never overwritten by a stale offer.
         level_light::sky_preset_package::apply(hand);
-        native_render::sky_paint::set_preset(Some(native_render::sky_paint::Pending { preset: plan.preset, own: plan.own, edits: plan.edits }));
+        native_render::sky_paint::set_preset(Some(native_render::sky_paint::Pending { preset: plan.preset, own: plan.own, edits: plan.edits, generation: None }));
     } else if let Some(bodies) = &bodies {
         level_light::sky_preset_package::apply(None);
         native_render::sky_paint::set_preset(None);
@@ -281,7 +281,8 @@ fn selected_sky(
     let presets = level_light::sky_preset_package::load_dir(&dir);
     let state = level_light::sky_light_package::state();
     let map = state["map"].as_str().unwrap_or_default().to_owned();
-    let plan = level_light::sky_selection::plan(&presets, &map, pick, edits)
+    let at = level_light::sky_preset_package::At { game: Some(crate::sandbox::game_word(&map)), slot: None };
+    let plan = level_light::sky_selection::plan_at(&presets, &map, at, pick, edits)
         .map_err(|why| format!("preset: {why}"))?
         .ok_or_else(|| "preset: no preset is picked and none is this map's own".to_owned())?;
     let resolved = plan.resolve(&native_render::sky_paint::surveyed());

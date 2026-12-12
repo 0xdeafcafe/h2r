@@ -276,6 +276,64 @@ pub fn bare_map(map: &str) -> String {
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }
 
+/// The games a `sky-preset` route can name: `h1`, `h2`, `h3`.
+pub const SKY_GAMES: [&str; 3] = ["h1", "h2", "h3"];
+
+/// One entry of a `sky-preset` item's `maps`: a map by game and sky slot,
+/// `[game:]map[#slot[,slot]...]` (`h2:03b_newmombasa#4`, `h1:beavercreek`,
+/// `07a_highcharity#10,15`). The game is `h1`, `h2` or `h3`; the slot is the
+/// scenario's sky index (an element of its `skies` block, which a cluster's
+/// `sky_index` names). A bare map name (`coagulation`) is every game and
+/// every slot, which is what the entries of every other item kind are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkyRoute {
+    pub game: Option<String>,
+    /// The bare map name, lower case.
+    pub map: String,
+    /// Empty: every sky of the map.
+    pub slots: Vec<u32>,
+}
+
+impl SkyRoute {
+    /// The route `entry` writes, or `None` when it is not one.
+    pub fn parse(entry: &str) -> Option<Self> {
+        let (game, rest) = match entry.split_once(':') {
+            Some((g, rest)) => {
+                let g = g.to_ascii_lowercase();
+                if !SKY_GAMES.contains(&g.as_str()) {
+                    return None;
+                }
+                (Some(g), rest)
+            }
+            None => (None, entry),
+        };
+        let (map, slots) = match rest.split_once('#') {
+            Some((m, slots)) => {
+                let parsed: Option<Vec<u32>> = slots.split(',').map(|n| n.parse().ok()).collect();
+                (m, parsed?)
+            }
+            None => (rest, Vec::new()),
+        };
+        map_name_ok(map).then(|| Self { game, map: bare_map(map), slots })
+    }
+
+    /// Whether this route takes the map `map` (a bare name) of `game` at sky
+    /// `slot`. An unknown game or slot (`None`: the caller does not know it
+    /// yet) is not refused; a known one must be named when the route names
+    /// one.
+    pub fn takes(&self, game: Option<&str>, map: &str, slot: Option<u32>) -> bool {
+        self.map == bare_map(map)
+            && match (self.game.as_deref(), game) {
+                (Some(want), Some(have)) => want.eq_ignore_ascii_case(have),
+                _ => true,
+            }
+            && match (self.slots.is_empty(), slot) {
+                (true, _) | (false, None) => true,
+                (false, Some(have)) => self.slots.contains(&have),
+            }
+    }
+}
+
 impl Maps {
     /// Whether these `maps` take `map`, a bare map name (`ascension`,
     /// `03a_oldmombasa`): a scope word by the map's kind (campaign levels
@@ -548,7 +606,8 @@ impl Manifest {
                         name: String::new(),
                     });
                 }
-                if let Some(name) = names.iter().find(|n| !map_name_ok(n)) {
+                let ok = |n: &String| if item.kind == Kind::SkyPreset { SkyRoute::parse(n).is_some() } else { map_name_ok(n) };
+                if let Some(name) = names.iter().find(|n| !ok(*n)) {
                     return Err(ManifestError::BadMaps {
                         index,
                         name: name.clone(),

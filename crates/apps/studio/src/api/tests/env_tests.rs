@@ -524,7 +524,7 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
         [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(a, b)| unit([c[0] + a, c[1], c[2] + b])).collect()
     };
     let white = Image { width: 2, height: 2, rgba: vec![200; 16] };
-    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new() };
+    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new(), bitmap: None };
     let scene = Scene {
         textures: vec![white],
         sky: Some(SceneSky {
@@ -606,7 +606,7 @@ fn coag_scene() -> scenario_edit::scene::Scene {
     let quad = |c: [f32; 3], h: f32| -> Vec<[f32; 3]> {
         [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(a, b)| unit([c[0] + a, c[1], c[2] + b])).collect()
     };
-    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new() };
+    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new(), bitmap: None };
     Scene {
         textures: vec![Image { width: 2, height: 2, rgba: vec![200; 16] }],
         sky: Some(SceneSky {

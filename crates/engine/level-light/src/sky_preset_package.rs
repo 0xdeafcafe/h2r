@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use content::package::{Kind, MANIFEST_FILE, Manifest, Maps};
+use content::package::{Kind, MANIFEST_FILE, Manifest, Maps, SkyRoute};
 use sky_clouds::SkyClouds;
 use sky_light::preset::{self, Art, SkyPreset};
 
@@ -88,6 +88,56 @@ pub fn load_dir(dir: &Path) -> Presets {
     out
 }
 
+/// Where a map load stands, for routing a preset: the level's game and the
+/// scenario sky the camera draws. Either is `None` while it is not known
+/// (Studio names a level by its stem; the game knows its sky only once the
+/// camera has selected one), and an unknown does not refuse a route.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct At<'a> {
+    /// `h1`, `h2` or `h3` (`content::package::SKY_GAMES`).
+    pub game: Option<&'a str>,
+    /// The scenario's sky index (an element of its `skies` block).
+    pub slot: Option<u32>,
+}
+
+impl Listed {
+    /// How well this preset is the sky of `map` at `at`, `None` when it is
+    /// not. A scope word takes by the map's kind (rank 0). A route naming
+    /// the very slot beats one naming the whole map; with the slot unknown
+    /// the whole map is the default and, failing it, the lowest slot a
+    /// route names (a level's first sky).
+    fn rank(&self, map: &str, at: At<'_>) -> Option<(u8, u32)> {
+        let names = match &self.maps {
+            Maps::Names(names) => names,
+            other => return takes(other, map).then_some((0, 0)),
+        };
+        names
+            .iter()
+            .filter_map(|n| SkyRoute::parse(n))
+            .filter(|r| r.takes(at.game, map, at.slot))
+            .map(|r| {
+                // A host that does not know the game names a level by its
+                // stem, which is Halo 2's: another game's route is the last
+                // choice then.
+                if at.game.is_none() && r.game.as_deref().is_some_and(|g| g != "h2") {
+                    return (1, 0);
+                }
+                match (at.slot, r.slots.iter().min()) {
+                    (Some(_), Some(_)) => (4, 0),
+                    (Some(_), None) => (3, 0),
+                    (None, None) => (4, 0),
+                    (None, Some(&lowest)) => (3, u32::MAX - lowest),
+                }
+            })
+            .max()
+    }
+
+    /// Whether this preset is the sky of `map` at `at`.
+    pub fn takes_at(&self, map: &str, at: At<'_>) -> bool {
+        self.rank(&bare(map), at).is_some()
+    }
+}
+
 impl Presets {
     /// The preset named `name`.
     pub fn named(&self, name: &str) -> Option<&Listed> {
@@ -97,8 +147,16 @@ impl Presets {
     /// The preset that is `map`'s own sky's (a bare or a path name): the
     /// last item whose `maps` take it.
     pub fn default_for(&self, map: &str) -> Option<&Listed> {
+        self.default_at(map, At::default())
+    }
+
+    /// The preset that is the sky of `map` at `at` (its game and sky slot):
+    /// the best-ranked item that takes it (`Listed::rank`), the later of
+    /// equals. A game that names no item takes none: a user-made Halo PC
+    /// Custom Edition level stays on the original sky.
+    pub fn default_at(&self, map: &str, at: At<'_>) -> Option<&Listed> {
         let map = bare(map);
-        self.items.iter().rev().find(|l| takes(&l.maps, &map))
+        self.items.iter().filter_map(|l| Some((l.rank(&map, at)?, l))).max_by_key(|(rank, _)| *rank).map(|(_, l)| l)
     }
 }
 
@@ -106,6 +164,11 @@ impl Presets {
 /// is that preset's own (`SkyPreset::resolve`'s `own`): the picked one, else
 /// the map's own. `Err` names a pick the package does not have.
 pub fn pick_for<'a>(presets: &'a Presets, map: &str, pick: Option<&str>) -> Result<Option<(&'a Listed, bool)>, String> {
+    pick_at(presets, map, At::default(), pick)
+}
+
+/// [`pick_for`] for a level at `at` (its game and sky slot).
+pub fn pick_at<'a>(presets: &'a Presets, map: &str, at: At<'_>, pick: Option<&str>) -> Result<Option<(&'a Listed, bool)>, String> {
     let map = bare(map);
     match pick {
         Some(name) => {
@@ -113,9 +176,9 @@ pub fn pick_for<'a>(presets: &'a Presets, map: &str, pick: Option<&str>) -> Resu
                 let names: Vec<&str> = presets.items.iter().map(|l| l.name.as_str()).collect();
                 format!("no sky preset {name:?} in the package ({})", names.join(", "))
             })?;
-            Ok(Some((l, takes(&l.maps, &map))))
+            Ok(Some((l, l.takes_at(&map, at))))
         }
-        None => Ok(presets.default_for(&map).map(|l| (l, true))),
+        None => Ok(presets.default_at(&map, at).map(|l| (l, true))),
     }
 }
 
@@ -354,17 +417,49 @@ mod tests {
     #[test]
     fn no_map_is_the_default_of_two_presets() {
         let p = load_dir(&shipped());
-        let mut seen: std::collections::BTreeMap<String, String> = Default::default();
+        let mut seen: std::collections::BTreeMap<(Option<String>, String, Vec<u32>), String> = Default::default();
         for l in &p.items {
             let Maps::Names(names) = &l.maps else { panic!("{}: a preset names maps, not a scope", l.name) };
             for n in names {
-                let n = bare(n);
-                if let Some(first) = seen.insert(n.clone(), l.name.clone()) {
-                    panic!("{n} is the default of {first} and {}", l.name);
+                let r = SkyRoute::parse(n).unwrap_or_else(|| panic!("{}: {n} is no route", l.name));
+                let key = (r.game, r.map, r.slots);
+                if let Some(first) = seen.insert(key.clone(), l.name.clone()) {
+                    panic!("{key:?} is the default of {first} and {}", l.name);
                 }
             }
         }
         assert!(seen.len() >= 70, "{} maps claimed", seen.len());
+    }
+
+    /// A preset routes by game, level and sky slot, not the bare name:
+    /// Halo 2's Beaver Creek is Delta Halo and Halo 1's is the Alpha coast;
+    /// Zanzibar is Earth's coast in Halo 2 and Last Resort in Halo 3; 00a's and
+    /// 07a's orbit and stars are their slot 10 and the city the rest; a game no
+    /// entry names (a user-made Halo PC Custom Edition level) has none.
+    #[test]
+    fn a_map_routes_by_game_level_and_sky_slot() {
+        let p = load_dir(&shipped());
+        let name = |map: &str, game: Option<&str>, slot: Option<u32>| p.default_at(map, At { game, slot }).map(|l| l.name.as_str());
+        assert_eq!(name("beavercreek", Some("h2"), None), Some("delta_halo"));
+        assert_eq!(name("beavercreek", Some("h1"), None), Some("alpha_halo_coast"));
+        assert_eq!(name("h1_beavercreek", Some("h1"), None), Some("alpha_halo_coast"));
+        assert_eq!(name("beavercreek", None, None), Some("delta_halo"), "a host that does not know the game names Halo 2's");
+        assert_eq!(name("zanzibar", Some("h2"), None), Some("earth_coast"));
+        assert_eq!(name("zanzibar", Some("h3"), None), Some("h3_last_resort"));
+        assert_eq!(name("halo3_zanzibar", Some("h3"), None), Some("h3_last_resort"));
+        assert_eq!(name("zanzibar", None, None), Some("earth_coast"));
+        // A level cut between skies: the slot named wins, the map's own default is the rest.
+        assert_eq!(name("07a_highcharity", Some("h2"), None), Some("high_charity"));
+        assert_eq!(name("07a_highcharity", Some("h2"), Some(15)), Some("high_charity"));
+        assert_eq!(name("07a_highcharity", Some("h2"), Some(10)), Some("earth_orbit"));
+        assert_eq!(name("00a_introduction", Some("h2"), Some(10)), Some("deep_space"));
+        assert_eq!(name("00a_introduction", Some("h2"), Some(15)), Some("high_charity"));
+        // A map no entry takes, or a game none names, stays on the original sky.
+        assert_eq!(name("my_custom_level", Some("h1"), None), None);
+        assert_eq!(name("coagulation", Some("h1"), None), Some("delta_halo"), "a bare name is every game; the game's levels are named by game");
+        // The pick's `own` follows the route.
+        let (listed, own) = pick_at(&p, "zanzibar", At { game: Some("h3"), slot: None }, Some("earth_coast")).unwrap().unwrap();
+        assert_eq!((listed.name.as_str(), own), ("earth_coast", false), "Halo 3's Zanzibar is not Earth coast's own");
     }
 
     /// The names a preset points at exist in the package: the `world` as a

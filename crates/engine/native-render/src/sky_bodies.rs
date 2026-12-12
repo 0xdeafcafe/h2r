@@ -1077,7 +1077,19 @@ static WANTED: Mutex<Vec<Body>> = Mutex::new(Vec::new());
 /// lights from a part that was not found or whose picture did not read, and
 /// the sky keeps that original part. The set is read again when the sky's
 /// parts or the camera's sky change ([`reapply`]).
+///
+/// This is an explicit set (a map's saved bodies, Studio's edit,
+/// `render.environment`'s list): it supersedes the preset a map load left
+/// waiting for the sky's parts ([`crate::sky_paint::override_with`]), so a
+/// later part, a cached sky's return or a map's offer never writes over it.
+/// A preset's own resolution publishes through [`set_bodies_resolved`].
 pub fn set_bodies(bodies: &[Body]) {
+    crate::sky_paint::override_with(|| set_bodies_resolved(bodies));
+}
+
+/// [`set_bodies`] for a preset's resolution (`sky_paint`, under its
+/// publication): the preset in force stays installed.
+pub(crate) fn set_bodies_resolved(bodies: &[Body]) {
     *WANTED.lock().unwrap_or_else(|e| e.into_inner()) = bodies.iter().take(MAX_BODIES).cloned().collect();
     apply(true);
 }

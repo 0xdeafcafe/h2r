@@ -108,7 +108,14 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 /// (`sky_bodies::set_bodies`) and the sky keeps drawing the original part. A
 /// part whose environment term would add (stages 0 and 2 not the additive
 /// defaults) is a named gap: its body leaves that term out.
-fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section, mode: TagId, section: u16, drawn: &[(u8, u32, u8)]) {
+///
+/// `generation` is the map load the offers belong to
+/// (`native_render::sky_paint::begin_model_in`): they go into the sky model's
+/// stage and are put in force only when the whole model has loaded and the
+/// map load still owns it; `false` comes back the moment the load is stale,
+/// and the caller stops. `None` offers at once (a host with one sky and no
+/// map load).
+fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section, mode: TagId, section: u16, drawn: &[(u8, u32, u8)], generation: Option<u64>) -> bool {
     let vertices = &loaded.vertices;
     for (index, part) in loaded.geometry.parts.iter().enumerate().filter(|(_, p)| sky_part(p)) {
         // Only a part the sky draws (a layer-15 pass, not a stored Halo 3
@@ -136,9 +143,11 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
             }
         }
         let (bitmap, look) = picture_stage(opened, shader, &name);
-        let image = bitmap
-            .or_else(|| native_render::load::base_map(&mut opened.map, shader))
-            .and_then(|bitmap| native_render::load::decode_first(&mut opened.map, &mut opened.raw.0, bitmap));
+        // The bitmap the part's picture is read from, by its tag name: the
+        // identity a preset's `bitmap` is checked against (`SurveyPart::bitmap`).
+        let picked = bitmap.or_else(|| native_render::load::base_map(&mut opened.map, shader));
+        let bitmap_name = picked.and_then(|id| opened.map.tags().iter().find(|t| t.id == id).and_then(|t| t.name.clone()));
+        let image = picked.and_then(|bitmap| native_render::load::decode_first(&mut opened.map, &mut opened.raw.0, bitmap));
         let Some(image) = image else {
             logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body is not drawn and the sky keeps the part");
             continue;
@@ -146,18 +155,34 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
         let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
         let origin = native_render::sky_paint::Origin { model: mode.0, section, part: u8::try_from(index).unwrap_or(u8::MAX) };
         if far {
-            native_render::sky_paint::offer_far_survey(origin, &name, &picture);
+            match generation {
+                Some(g) => {
+                    if !native_render::sky_paint::offer_far_survey_in(g, origin, &name, &picture, bitmap_name.clone()) {
+                        return false;
+                    }
+                }
+                None => native_render::sky_paint::offer_far_survey(origin, &name, &picture, bitmap_name.clone()),
+            }
         }
         if sky_light::sky3d::part_kind(&name).is_none() {
             continue;
         }
         match native_render::sky_paint::prepare(&name, &picture, look) {
             Ok(read) => {
-                native_render::sky_paint::offer_prepared(origin, &name, read);
+                let read = read.with_bitmap(bitmap_name);
+                match generation {
+                    Some(g) => {
+                        if !native_render::sky_paint::offer_prepared_in(g, origin, &name, read) {
+                            return false;
+                        }
+                    }
+                    None => native_render::sky_paint::offer_prepared(origin, &name, read),
+                }
             }
             Err(why) => logging::warn!(target: "native_objects", "3D sky: no paint for its body, the sky keeps the part: {why}"),
         }
     }
+    true
 }
 
 /// Which of a sky part's four texture stages holds its picture, and that
@@ -327,15 +352,29 @@ fn faded_parts(section: &Section, band: impl Fn(u32) -> Option<[f32; 2]>) -> Vec
 
 /// Uploads sky model `mode`: `read` when the object load's reader read it
 /// ahead ([`LoadAhead`]), else read here.
+///
+/// With `generation` (the map load that owns it) the model's paint is one
+/// stage of that load: nothing is surveyed, worn or turned into bodies until
+/// the caller commits the whole of it
+/// (`native_render::sky_paint::commit_model_in`), and a load that is no
+/// longer the current map's stops at its first stale offer with `Err`. With
+/// `None` the parts are offered at once (a host with a single sky).
 pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &wgpu::Device, queue: &wgpu::Queue,
-    lit: &mut Option<LitObjects>, h3: &mut Option<h3_render::objects::H3Objects>) -> Result<Vec<Section>, String> {
+    lit: &mut Option<LitObjects>, h3: &mut Option<h3_render::objects::H3Objects>, generation: Option<u64>) -> Result<Vec<Section>, String> {
     let (mut cpu, _, geo) = match read {
         Some(read) => read?,
         None => load_model(opened, mode).map_err(|e| e.to_string())?,
     };
     // This model's parts are its own survey: the other skies of the map keep
     // theirs, and a reload of this one drops its last.
-    native_render::sky_paint::begin_model(mode.0);
+    match generation {
+        Some(g) => {
+            if !native_render::sky_paint::begin_model_in(g, mode.0) {
+                return Err("the map load that asked for this sky is no longer the current one".into());
+            }
+        }
+        None => native_render::sky_paint::begin_model(mode.0),
+    }
     let mut sections = Vec::new();
     let mut drawn_h3 = HashSet::new();
     for region in &geo.regions {
@@ -359,7 +398,9 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, de
             }
         }
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
-        offer_paints(opened, &geo, loaded, mode, index, &parts);
+        if !offer_paints(opened, &geo, loaded, mode, index, &parts, generation) {
+            return Err("the map load that asked for this sky is no longer the current one".into());
+        }
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
         if !parts.is_empty() || !h3_parts.is_empty() {
