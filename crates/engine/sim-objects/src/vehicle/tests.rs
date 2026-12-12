@@ -784,9 +784,11 @@ fn a_registered_step_reads_the_body_and_control_and_its_body_is_placed() {
     assert_eq!(host.handed, Some(([0.5, -0.25, 0.0], [0.0, 0.0, 0.5])));
 
     // Recorded descent holds action 0 without setting the biped flag.
+    host.format = sim_tags::formats::TagFormat::Halo1;
+    host.model = crate::movement::MovementModel::Halo2;
     body.set_unit_field(crate::UnitPart::FLAGS, 1 << 22);
     body.set_unit_field(crate::UnitPart::CONTROL_FLAGS, 1);
-    run(&mut host, &mut body);
+    assert_eq!(run(&mut host, &mut body), 1);
     assert_eq!(body.field(ObjectCore::POSITION)[2], 3.0);
     assert_eq!(host.handed.unwrap().1[2], 0.25);
     body.set_unit_field(crate::UnitPart::CONTROL_FLAGS, 0);
