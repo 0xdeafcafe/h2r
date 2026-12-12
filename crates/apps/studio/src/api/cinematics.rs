@@ -12,6 +12,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::cinematics::seek;
 use crate::app::cinematics::set_piece::SetPiece;
 use crate::app::cinematics::set_piece::edit::CutStyle;
 use crate::app::cinematics::timeline::{self, Target};
@@ -51,9 +52,9 @@ const STOP: MethodDef = def(
 
 const SCRUB: MethodDef = def(
     m::CINEMATIC_SCRUB,
-    "Put the playhead at a tick of a cutscene (held to its length) and read the camera its timeline has there: at the last camera_set's point, or on the straight line to it from the one before while its ticks run. With look_through, Studio's own game draws from that camera through the Game panel's free view (no roll); look_through false gives the view back to the player. The game is not seeked: its own play runs from the top",
-    r#"{"name?":"string (default the shown one)","tick":"integer","look_through?":"boolean"}"#,
-    r#"{"name":"string","tick":"integer","ticks":"integer","camera":"{position,orientation}|null","look_through":"boolean"}"#,
+    "Put the playhead at a tick of a cutscene (held to its length) and read the camera its timeline has there: at the last camera_set's point, or on the straight line to it from the one before while its ticks run. With look_through, Studio's own game draws from that camera through the Game panel's free view (no roll); look_through false gives the view back to the player. Without in_game the game is not seeked. With in_game true the cutscene is also scrubbed in Studio's own held game, which runs it unpaced and holds at the tick (the first seek takes a snapshot of the game as it is, and Stop puts it back): exactly one of tick (seek: forward goes on, back loads the nearest checkpoint before it, and a run past 150 ticks leaves checkpoints), pause (true holds, false runs in real time), step (ticks, 1 to 600, a held game runs and holds) or restore (the game back as before the first seek). REFUSED without Studio's own game, while it plays (Stop it), while it is paused, or in a co-op session",
+    r#"{"name?":"string (default the shown one)","tick?":"integer","look_through?":"boolean","in_game?":"boolean","pause?":"boolean","step?":"integer","restore?":"boolean"}"#,
+    r#"{"name":"string","tick":"integer","ticks":"integer","camera":"{position,orientation}|null","look_through":"boolean","game?":"{name,tick,held,loaded?,ran,saved,checkpoints,restored}"}"#,
     r#"{"name":"intro","tick":15}"#,
 );
 
@@ -306,8 +307,30 @@ pub(crate) fn play_on(app: &mut App, name: &str) -> Reply {
     Ok(answer)
 }
 
+/// What a stop says after a scrub: the game is as before the first seek.
+const RESTORED_NOTE: &str = "the game is back as it was before the first seek: camera, letterbox and objects";
+
 /// Stop `name`, or every played cutscene, in the paired game.
 pub(crate) fn stop_on(app: &mut App, name: Option<&str>) -> Reply {
+    // A cutscene scrubbed in the game is put back from the snapshot taken
+    // before the first seek: its camera, letterbox and objects.
+    if app.cinematics.scrubbing {
+        let restored = app.cinematic_seek_call(seek::Op::Restore);
+        app.cinematics.scrubbing = false;
+        app.cinematics.playing = None;
+        match restored {
+            Ok(report) => {
+                return Ok(json!({
+                    "stopped": report.name.into_iter().collect::<Vec<_>>(),
+                    "note": RESTORED_NOTE,
+                    "restored": true,
+                }));
+            }
+            Err(why) => {
+                app.cinematics.game = Some(Err(format!("the game was not put back: {why}")));
+            }
+        }
+    }
     let params = match name {
         Some(name) => json!({"name": name}),
         None => json!({}),
@@ -327,7 +350,69 @@ fn stop(app: &mut App, p: &P) -> Reply {
     stop_on(app, name)
 }
 
+/// The game's report as the API words it.
+fn seek_json(r: &seek::Report) -> Value {
+    json!({
+        "name": r.name, "tick": r.tick, "held": r.held, "loaded": r.loaded,
+        "ran": r.ran, "saved": r.saved, "checkpoints": r.checkpoints, "restored": r.restored,
+    })
+}
+
+/// `cinematic.scrub {in_game: true}`: one of tick, pause, step or restore,
+/// run in Studio's own game.
+fn scrub_in_game(app: &mut App, p: &P) -> Reply {
+    let tick = p.opt_u64("tick")?;
+    let pause = p
+        .get("pause")
+        .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "pause is true or false")))
+        .transpose()?;
+    let step = p.opt_u64("step")?;
+    let restore = p.bool("restore")?;
+    let given = [tick.is_some(), pause.is_some(), step.is_some(), restore];
+    if given.iter().filter(|g| **g).count() != 1 {
+        return Err(err(code::INVALID_PARAMS, "in_game takes one of tick, pause, step or restore"));
+    }
+    // Nothing moves before the game can follow.
+    app.cinematic_seek_gate().map_err(|why| err(code::REFUSED, why))?;
+    let op = if let Some(n) = step {
+        let n = u32::try_from(n)
+            .ok()
+            .filter(|n| (1..=agent_proto::cinematic::MAX_STEP).contains(n))
+            .ok_or_else(|| err(code::INVALID_PARAMS, "step: 1 to 600 ticks"))?;
+        seek::Op::Step(n)
+    } else if let Some(on) = pause {
+        seek::Op::Pause(on)
+    } else if restore {
+        seek::Op::Restore
+    } else {
+        let tick = u32::try_from(tick.unwrap_or(0))
+            .map_err(|_| err(code::INVALID_PARAMS, "tick: past any cutscene's length"))?;
+        let name = cine_name(app, p)?;
+        if app.cinematics.selected.as_deref() != Some(name.as_str()) {
+            app.cinematic_select(&name).map_err(refusal)?;
+        }
+        // The playhead and its camera go first, and are what the game lands on.
+        app.cinematic_scrub(tick).map_err(refusal)?;
+        seek::Op::Seek { name, tick: app.cinematics.playhead }
+    };
+    let report = app.cinematic_seek_call(op).map_err(|why| err(code::REFUSED, why))?;
+    let tool = &app.cinematics;
+    let mut out = json!({
+        "name": tool.selected,
+        "tick": tool.playhead,
+        "ticks": tool.row().map_or(0, |r| r.timeline.ticks),
+        "camera": placed(tool.camera()),
+        "look_through": tool.look_through,
+    });
+    out["game"] = seek_json(&report);
+    Ok(out)
+}
+
 fn scrub(app: &mut App, p: &P) -> Reply {
+    if p.bool("in_game")? {
+        open(app)?;
+        return scrub_in_game(app, p);
+    }
     let tick = u32::try_from(p.u64("tick")?)
         .map_err(|_| err(code::INVALID_PARAMS, "tick: past any cutscene's length"))?;
     let name = p.opt_str("name")?;

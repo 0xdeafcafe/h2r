@@ -307,12 +307,19 @@ h2 agent recording.play '{"recording": "arrive", "mode": "hover"}'
 | `cinematic.stop` | act | `{name?}` | `{stopped: [name], note}` |
 | `cinematic.skip` | act | none | `{skipped, why, tick?}` |
 | `cinematic.point.set` | act | `{index or name, position?, orientation?}` | the point as the scenario then holds it |
+| `cinematic.seek` | act | `{name?, tick?, from?}` | `{name?, tick, target?, left, running, held}` |
+| `cinematic.pause` | act | `{on?}` | the same |
+| `cinematic.step` | act | `{ticks?}` | the same |
+| `cinematic.restore` | act | none | `{stopped: [name], was_scrubbing}` |
 
 ```sh
 h2 agent cinematic.list
 h2 agent cinematic.play '{"name": "intro"}'
 h2 agent cinematic.stop
 h2 agent cinematic.skip
+h2 agent cinematic.seek '{"name": "intro", "tick": 90}'
+h2 agent cinematic.seek
+h2 agent cinematic.step '{"ticks": 3}'
 ```
 
 Game methods of `crates/extensions/agent/src/cinematic.rs` (`install`,
@@ -370,6 +377,30 @@ panel calls them ([cinematics.md](../../apps/studio/cinematics.md)).
   the tick of a revert (`cinematic_skip::after_scripts`, from
   `engine::hs_update`). `h2 run` and `h2 serve` read the variable when
   they have no `--settings`. It is a sim setting, so a film keeps it.
+- **Seek, pause, step, restore.** Scrubbing a cutscene in a game whose
+  simulation is held (`sim.mount`; `crates/extensions/agent/src/cinematic/scrub.rs`,
+  the gate in `game_core::sim_mount`). `cinematic.seek {name, tick, from}`
+  holds the simulation, plays `name` from its top when `from` is 0 or
+  absent, and has the frame loop run `tick - from` ticks, up to 60 a frame
+  and unpaced, then hold; it answers at once with `running: true`, and
+  `cinematic.seek {}` reads where it is (poll until `running` is false;
+  `tick` is `from` plus the ticks run since). A later `from` is for a
+  machine the caller has put at that cutscene tick (`state.load` of a
+  checkpoint saved there, or the place it already is): no script is
+  played. `tick` before `from` is `INVALID_PARAMS`; a run over 54000 ticks
+  too. `cinematic.pause {on: true}` holds, `{on: false}` runs in real time
+  (the scrub's place is then the count of ticks run), `{}` reads.
+  `cinematic.step {ticks}` (1 to 600, default 1) runs a held simulation and
+  holds; a running one is `INVALID_REQUEST`. `cinematic.restore` ends the
+  scrub: stops played scripts, forgets the seek and holds; it takes no
+  snapshot, so the camera and letterbox are put back by the caller's
+  `state.load` of the machine before the first seek (Studio does both,
+  [cinematics.md](../../apps/studio/cinematics.md#seek-in-the-game)).
+  Saving and loading are the caller's: they run between slices on the
+  connection's job, which a game method cannot wait for. Seek, step,
+  restore and pause with `on` are refused where a host write is
+  (`SimHandle::writable_session`), a co-op session included; a game with no
+  `sim.mount` answers `UNAVAILABLE`.
 - **Point set.** Writes the position and the orientation (yaw, pitch,
   roll, radians) of one camera point of the loaded scenario, in memory.
   The map file is not touched; Studio saves the same edit to the map.

@@ -31,6 +31,7 @@
 
 pub mod curves;
 pub mod curves_edit;
+pub mod seek;
 pub mod set_piece;
 pub mod take;
 pub mod timeline;
@@ -168,8 +169,11 @@ pub enum CinematicAction {
     Select(String),
     /// The camera point the viewport's gizmo and the panel's fields edit.
     SelectPoint(Option<usize>),
-    /// Put the playhead at a tick of the selected cutscene.
+    /// Put the playhead at a tick of the selected cutscene; Studio's own
+    /// game follows, a few times a second while it is dragged.
     Scrub(u32),
+    /// The playhead was let go: the own game lands on its last tick.
+    ScrubEnd,
     /// Have the Game panel look through the playhead's camera, or give
     /// the view back to the player.
     LookThrough(bool),
@@ -326,6 +330,11 @@ pub struct CinematicsTool {
     pub hide_points: bool,
     /// The cutscene last sent to the game, until it is stopped.
     pub playing: Option<String>,
+    /// Seeks of the own game, on a thread of their own ([`seek`]).
+    pub seek: seek::Driver,
+    /// A seek has put the own game's cutscene at a tick and Stop has not
+    /// yet put it back.
+    pub scrubbing: bool,
     /// What the game said to the last call or live write: `Ok` a line,
     /// `Err` why not.
     pub game: Option<Result<String, String>>,
@@ -664,6 +673,10 @@ impl super::App {
         if !same {
             curves.draft = None;
         }
+        let (seek, scrubbing) = {
+            let t = &mut self.cinematics;
+            (std::mem::take(&mut t.seek), t.scrubbing)
+        };
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
             read_rev: rev,
@@ -671,6 +684,8 @@ impl super::App {
             take,
             follow,
             curves,
+            seek,
+            scrubbing,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -1000,7 +1015,17 @@ impl super::App {
                     }
                 }
             }
-            CinematicAction::Scrub(tick) => self.cinematic_scrub(tick).map(|_| ()),
+            CinematicAction::Scrub(tick) => {
+                let done = self.cinematic_scrub(tick).map(|_| ());
+                if done.is_ok() {
+                    self.cinematic_seek_follow(true);
+                }
+                done
+            }
+            CinematicAction::ScrubEnd => {
+                self.cinematic_seek_follow(false);
+                Ok(())
+            }
             CinematicAction::LookThrough(on) => self.cinematic_look(on),
             CinematicAction::Gesture {
                 index,
@@ -1079,6 +1104,7 @@ impl super::App {
             CinematicAction::RecordStop => self.cinematic_record_stop().map(|_| ()),
             CinematicAction::Preview(on) => self.cinematic_preview(on),
             CinematicAction::Tick => {
+                self.cinematic_seek_pump();
                 self.cinematic_preview_tick(std::time::Instant::now());
                 Ok(())
             }
