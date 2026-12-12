@@ -406,7 +406,12 @@ impl SunShared {
         };
         let texture = make_array(
             "sun cascades",
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            // COPY_SRC: a scrolled cascade copies the live layer back to its
+            // static cache (`Refresh::Scroll`).
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
         );
         let map = texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some("sun cascades"),
