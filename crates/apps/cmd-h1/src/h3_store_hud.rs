@@ -86,13 +86,11 @@ fn owners<R: Read + Seek>(set: &MapSet<R>, group: &str, name: &str, prefix: &str
         .collect()
 }
 
-/// The shader a meter piece's ramp is for: Halo 2's legacy meter shader
-/// (alpha plus, filled, green) for a meter the plan fills from an input;
-/// the scoreboard's fed-as-retail meters take it too, shown only while
-/// filled (Halo 3 draws a score bar only with a score).
-fn ramp_shader(p: &hud::Piece) -> h3_assets::ramp::Shader {
-    match p.role {
-        hud::Role::Retail(_) => h3_assets::ramp::Shader::LegacyFilledOnly,
+/// The score text stays visible at zero. Keep its backing in the ramp's
+/// alpha channel, including when the meter has no filled texels.
+fn ramp_shader(role: hud::Role) -> h3_assets::ramp::Shader {
+    match role {
+        hud::Role::Retail(r) if *r == hud::retail::BOMB_DEFUSAL => h3_assets::ramp::Shader::LegacyFilledOnly,
         _ => h3_assets::ramp::Shader::Legacy,
     }
 }
@@ -151,7 +149,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             // One ramp a meter sprite, of its size and shape.
             for p in plan.pieces.iter().filter(|p| p.role.meter()) {
                 let Some(bitmap) = p.bitmap else { continue };
-                let shader = ramp_shader(p);
+                let shader = ramp_shader(p.role);
                 let legacy = shader == h3_assets::ramp::Shader::Legacy;
                 if ramps.contains_key(&(bitmap.0, p.sequence, legacy)) {
                     continue;
@@ -222,7 +220,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
             let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &shaders, |p, _| {
                 if p.role.meter() {
-                    ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p) == h3_assets::ramp::Shader::Legacy)).cloned()
+                    ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p.role) == h3_assets::ramp::Shader::Legacy)).cloned()
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
                     tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()
@@ -264,4 +262,19 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
         }
     }
     report.hud = step;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use h3_assets::ramp::Shader;
+
+    #[test]
+    fn both_score_rows_keep_a_backing_at_zero_without_changing_the_arming_meter() {
+        for score in [&hud::retail::PLAYER_SCORE, &hud::retail::OTHER_PLAYER_SCORE] {
+            assert_eq!(ramp_shader(hud::Role::Retail(score)), Shader::Legacy);
+        }
+        assert_eq!(ramp_shader(hud::Role::Retail(&hud::retail::BOMB_DEFUSAL)), Shader::LegacyFilledOnly);
+        assert_eq!(ramp_shader(hud::Role::Meter(0)), Shader::Legacy);
+    }
 }

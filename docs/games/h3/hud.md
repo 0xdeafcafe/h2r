@@ -104,7 +104,9 @@ The shield border and meter use linear 311 × 28 DXT5 images. Each of their seve
 
 Where the shape lives depends on the shader (`ramp::Shader`).
 
-Halo 2's legacy meter shader (`ammo_meter`) shows a texel's alpha plus, on the filled side, its green (`h1hud::legacy_meter_alpha`, **V**), so its ramp splits the shape (`ramp::legacy_split`): alpha a quarter of it, green the rest. A filled texel shows the shape whole, an unfilled one a quarter, as Halo 3's empty ticks and shield segments dim. The scoreboard's score bars (`Role::Retail`, drawn through `widget_meter_custom`) take `Shader::LegacyFilledOnly`: the shape all green, alpha 0, so an empty bar shows nothing and the bar appears with a score (stored as `<bitmap path>_ramp<sequence>_filled`; **S** that `widget_meter_custom` adds green as `ammo_meter` does: if it does not, the bars never show). A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline).
+Halo 2's legacy meter shader (`ammo_meter`) shows a texel's alpha plus, on the filled side, its green (`h1hud::legacy_meter_alpha`, **V**), so its ramp splits the shape (`ramp::legacy_split`): alpha a quarter of it, green the rest. A filled texel shows the shape whole, an unfilled one a quarter, as Halo 3's empty ticks and shield segments dim.
+
+Both score rows use this split so a score of zero has a dim backing. The quarter-strength backing is an approximation. The bomb arming meter uses `Shader::LegacyFilledOnly` with all coverage in green and zero alpha, stored as `<bitmap path>_ramp<sequence>_filled`. A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline).
 
 | Halo 3 external input | Halo 2 input |
 |---|---|

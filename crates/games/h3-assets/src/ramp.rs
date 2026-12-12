@@ -34,7 +34,7 @@ pub enum Shader {
     /// on the filled side, green ([`legacy_split`]).
     Legacy,
     /// The legacy meter shader for a meter that shows nothing while empty
-    /// (the scoreboard's score bars: Halo 3 draws them only with a score):
+    /// (the bomb arming meter):
     /// the whole shape is the green, the alpha 0 ([`legacy_split`]'s
     /// unfilled share is none).
     LegacyFilledOnly,
