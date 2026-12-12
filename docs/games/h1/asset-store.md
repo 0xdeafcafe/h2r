@@ -235,6 +235,8 @@ flowchart TD
 
 The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
 
+A level loads only when every raw file its extents name is in the store at the extent's length (`StoreFile::check_raws`): otherwise the open is refused with one line naming the hash and the range (`Loaded::Failed`), and the game's map copy never meets the gap mid-file. `workspace::level::open_image` applies the same check, so a cached image whose raw file is gone or short is built again (`put_raw` writes a raw file of another length anew). Tests: `level_map_an_image_with_a_raw_file_gone_refuses_the_open`, `an_image_whose_raw_file_is_gone_or_short_is_not_a_hit`.
+
 `workspace::level_sandbox::assemble_sandbox` is `assemble` with the
 sandbox. With the native sandbox (or one with an empty prefix) over a retail
 level that has a skeleton and no Halo 1 entry, it delegates to

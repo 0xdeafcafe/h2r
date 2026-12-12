@@ -91,7 +91,19 @@ Blended decals join the sorted transparent list as the other blended materials d
 
 ## Effect decals
 
-A weapon effect's `decs` part is not projected by the converter: Halo 2 places it at run time. `effects::decal` converts the system to a Halo 2 `deca` (`Cx::decal` in `arsenal.rs`, written once at the `decs` path): the first `decal_system` element's `radius`, `lifespan` and `decay_time` ranges, `maximum_overlapping`, white tint, and the render method's `base_map` (else `alpha_map`) as the `halo3\<path>.bitm` the bitmap step stored, as a converted `prt3` names its bitmap ([weapons.md](weapons.md), "Effects and sounds"). The effect part is of type `deca`. Halo 2's `deca` draws that bitmap with its own blend, so the render method's blend and parameters, the clamp and cull angles and the distance fade are named losses; the effect's losses list them.
+A weapon effect's `decs` part is not projected by the converter: Halo 2 places it at run time. `effects::decal` converts the system to a chain of Halo 2 `deca`s (`Cx::decal` in `arsenal.rs`), one per `decal_system` element whose render method names a `base_map` (else `alpha_map`) bitmap, the first written at the `decs` path and the rest at `<path>_<n>`, each named by the one before it in `next_decal`. Halo 3 draws every element, so the chain does. The effect part is of type `deca` naming the first.
+
+| Halo 3 | Halo 2 `deca` |
+|---|---|
+| element `radius`, `lifespan`, `decay_time` ranges | `radius`, `lifetime_bounds` (30 s when none), `decay_time_bounds` |
+| `maximum_overlapping` | `max_overlapping` (4 when 0) |
+| `base_map`, else `alpha_map`, as the stored `halo3\<path>.bitm` | `bitmap` |
+| `blend_mode`: `alpha_blend`, `double_multiply`, `multiply`, `pre_multiplied_alpha`, `additive`, `opaque` | `layer` 1, 2, 3, 5, 4, 1 (`effects::decal_layer`); the layers are the five decal modes of [native-decals.md](../../engine/native-render/objects/native-decals.md); the layer-to-mode order is **S**, and `additive` (max) and `opaque` (alpha blend) are named losses |
+| `albedo_color`, or `tint_color` for `tinting=fully_modulated` | `colour_lower` and `colour_upper`, clamped to 0..1 (a clamp is a named loss) |
+| any other option pick (`bump_mapping`, `specular`, ...) | named, "(by design: Halo 2's deca draws its bitmap with a layer and colour bounds, not a shader with options)" |
+| `clamp_angle`, `cull_angle`, `distance_fade_range` | named when they restrict, "(by design: ...)": Halo 2's `deca` has no angle or fade field; its builder clips by its own angle test and the decal fades by its decay time |
+
+An element whose render method names no bitmap is not drawn and is named on the first `deca`. Tests: `a_decal_system_converts_to_halo_2_s_deca`, `the_elements_of_a_decal_system_are_a_chain`, `a_decal_s_blend_tint_and_angles_are_carried_or_named` in `effects_tests.rs`.
 
 ## Not verified
 
@@ -102,3 +114,4 @@ Rolled up in [import.md](import.md), "What's left".
 - The tangent's and binormal's signs against Halo 3's vertex writer (0x82231c70).
 - The `decs` layout is Assembly's retail plugin, proven by the Riverworld round trip only once the disc test runs.
 - Random rotation and mirror; animated and palettized decals.
+- The `deca` `layer` order against the decal modes, and that Halo 3 draws every element of a system (the chain draws them all, on top of each other).

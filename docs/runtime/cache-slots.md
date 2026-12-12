@@ -106,6 +106,15 @@ retail's 80 MiB. Shared and single-player shared keep retail's
 capacities. Code: `crates/extensions/game-core/src/campaign_cache.rs`
 (the `multiplayer-cache` feature, always on, no switch).
 
+A boot whose store holds a multiplayer level (`<data>/tags/<game>/levels`,
+kind `multiplayer`) gives slot 3 `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT`
+(`0x20800000`, the validator's absolute bound) instead: the level is built
+on open, so its image size is not known at boot, and an imported Halo 3 map
+(Deadlock, Snowbound) with its sounds and effects passes 200 MiB. The
+validator answers slot 3's word, so it accepts the same size, and
+`level_sandbox::file_size_limit` checks such a level's build against it.
+Every other boot keeps 200 MiB (`campaign_cache::multiplayer_slot`).
+
 The slot table at `0x448f98` holds `{first slot, last slot, capacity}`
 rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 `0x214c90`, `0x214cc0`:
@@ -115,15 +124,15 @@ rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 | main menu | `0x448f98` | 2 | `0x05000000` | `0x0c800000` |
 | shared | `0x448fa4` | 0 | `0x0b400000` | the same |
 | single-player shared | `0x448fb0` | 1 | `0x20800000` | the same |
-| multiplayer | `0x448fbc` | 3 | `0x05000000` | `0x0c800000` |
+| multiplayer | `0x448fbc` | 3 | `0x05000000` | `0x0c800000`, or `0x20800000` with a store multiplayer level |
 | campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x20800000` ([above](#converted-halo-1-campaign-slots)) |
 
 | Limit | Where | Multiplayer |
 |---|---|---|
-| Slot 3's and slot 2's capacities | the rows' words, written at boot before guest code runs | `NATIVE_MULTIPLAYER_FILE_LIMIT`, `NATIVE_MAINMENU_FILE_LIMIT` |
+| Slot 3's and slot 2's capacities | the rows' words, written at boot before guest code runs | `NATIVE_MULTIPLAYER_FILE_LIMIT` (`NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` with a store multiplayer level), `NATIVE_MAINMENU_FILE_LIMIT` |
 | Header validator | `0x122870` calls `0x214ed0` for the type; the hook answers slot 3's capacity for type 1 and slot 2's for type 2 at that call (return `0x1228bd`) | the same words |
 | Absolute | `0x12289b`, `0x20800000` | unchanged |
-| Map writer and builds | `map::writer::cache_size_limit` | `NATIVE_MULTIPLAYER_FILE_LIMIT`, `NATIVE_MAINMENU_FILE_LIMIT` |
+| Map writer and builds | `map::writer::cache_size_limit`; `level_sandbox::file_size_limit` for a store multiplayer level | `NATIVE_MULTIPLAYER_FILE_LIMIT`, `NATIVE_MAINMENU_FILE_LIMIT`; `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` for a store level |
 | Editor reload | `campaign_cache::reload_limits` for slots 2 and 3 | the slot's capacity |
 
 **Disk.** Each slot is its own file, sized to its capacity at boot, so

@@ -1144,11 +1144,20 @@ fn material_step<R: Read + Seek>(
     let mut wanted: Vec<(h3_map::FourCc, h3_map::TagId)> = Vec::new();
     for m in &materials {
         for r in m.sweeteners.iter().flatten() {
+            // A water ripple (`rwrd`) is read by the map's ripple pack (`h3_convert::water::ripples`),
+            // which carries each liquid material's three sizes; the sheet's slot stays empty.
+            if r.0.to_string() == "rwrd" {
+                continue;
+            }
             if !wanted.contains(r) {
                 wanted.push(*r);
             }
         }
     }
+    losses.push((
+        key.clone(),
+        "the water ripple sweeteners (`rwrd`) are not in the sheet's slots (by design: the map's ripple pack carries each liquid material's ripples, `h3_convert::water::ripples`)".into(),
+    ));
     let mut sounds = match ItemSounds::new(set) {
         Ok(s) => Some(s),
         Err(why) => {

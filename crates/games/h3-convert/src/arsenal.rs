@@ -1163,8 +1163,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         if palette {
             spec.lost.insert(0, particles::PALETTE_LOSS.into());
         }
-        if let Some(p) = read.physics {
-            let (mk, root) = particles::movement_tag(self.prefix, p)?;
+        if let Some(m) = read.movement {
+            let (mk, root) = particles::movement_tag_of(self.prefix, &m)?;
             self.push(Out { key: mk.clone(), root, raw: Vec::new(), refs: Refs::new() });
             spec.movement = Some(mk);
         }
@@ -1172,27 +1172,28 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     }
 
     /// The `prt3` `base` as the system `read` plays it: `base`, or when the
-    /// emitter's size or alpha is a curve of the particle's age, a copy of
-    /// it carrying the curves ([`particles::with_curves`]), written once
-    /// under its own key ([`particles::curve_key`]).
+    /// emitter's size or alpha is a curve, or its particle rotates, a copy of
+    /// it carrying them ([`particles::with_look`]), written once under its
+    /// own key ([`particles::look_key`]).
     fn particle_curves(&mut self, base: &TagKey, read: &particles::Emitter) -> TagKey {
-        if read.size_curve.is_none() && read.alpha_curve.is_none() {
+        let look = particles::Look::of(read);
+        if look.is_plain() {
             return base.clone();
         }
-        let key = particles::curve_key(base, read.size_curve, read.alpha_curve);
+        let key = particles::look_key(base, &look);
         if self.tags.iter().any(|o| o.key == key) {
             return key;
         }
         let Some(from) = self.tags.iter().find(|o| o.key == *base).map(|o| (o.root.clone(), o.refs.clone())) else {
             return base.clone();
         };
-        match particles::with_curves(&from.0, read.size_curve, read.alpha_curve) {
+        match particles::with_look(&from.0, &look) {
             Ok(root) => {
                 self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: from.1 });
                 key
             }
             Err(why) => {
-                self.loss(base, format!("its size and alpha curves did not carry: {why}"));
+                self.loss(base, format!("its size, alpha and rotation did not carry: {why}"));
                 base.clone()
             }
         }
@@ -1208,10 +1209,20 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         let shaders = self.particles.ok_or_else(|| "no Halo 2 particle stems were given".to_owned())?;
         let made = particles::convert_prt3(&mut self.set.main, id, key.clone(), self.prefix, shaders);
-        let r = made.map(|p| {
+        let r = made.map(|mut p| {
             let blend = p.blend;
-            let tint = p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]);
-            let palette = p.palette.is_some();
+            // The gradient's colour over the particle's age is the `prt3`'s
+            // colour (the emitter tint then stays white); a gradient that does
+            // not read stays a tint, and its colour over the age a loss.
+            let stops = p.palette.as_deref().and_then(|path| particles::palette_stops(&mut *self.set, path));
+            let carried = stops.and_then(|s| particles::with_colour(&p.root, s).ok());
+            let (tint, palette) = match carried {
+                Some(root) => {
+                    p.root = root;
+                    ([1.0; 3], false)
+                }
+                None => (p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]), p.palette.is_some()),
+            };
             self.push(Out { key: p.key, root: p.root, raw: Vec::new(), refs: p.refs });
             (blend, tint, palette)
         });
@@ -1308,26 +1319,51 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
-    /// The decal system `id` as a Halo 2 `deca` ([`effects::decal`]), written
-    /// once at its Halo 3 path: its key, or why not. The bitmap is the render
-    /// method's `base_map` (else `alpha_map`), the one the bitmap step stored.
+    /// The decal system `id` as a chain of Halo 2 `deca`s ([`effects::decal`]),
+    /// one per element, the first written at its Halo 3 path and the rest at
+    /// `<path>_<n>`: the first's key, or why not. Each element's bitmap is its
+    /// render method's `base_map` (else `alpha_map`), the one the bitmap step
+    /// stored.
     fn decal(&mut self, id: H3Id) -> std::result::Result<TagKey, String> {
         let h3 = self.key(id).map_err(|e| e.to_string())?;
         let key = TagKey::new(FourCC(*b"deca"), h3.path.clone());
         if self.done.contains(&key) {
             return Ok(key);
         }
-        let sys = decals::system(&mut self.set.main, id).map_err(|e| e.to_string())?;
-        let path = ["base_map", "alpha_map"]
+        let systems = decals::elements(&mut self.set.main, id).map_err(|e| e.to_string())?;
+        let prefix = self.prefix;
+        let looks: Vec<Option<effects::DecalLook>> = systems
             .iter()
-            .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))
-            .ok_or("its render method names no base_map or alpha_map bitmap")?;
+            .map(|sys| {
+                let path = ["base_map", "alpha_map"]
+                    .iter()
+                    .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))?;
+                let pick = |c: &str| sys.method.picks.iter().find(|(pc, _)| pc == c).map(|(_, o)| o.as_str());
+                let tint = if pick("tinting") == Some("fully_modulated") { "tint_color" } else { "albedo_color" };
+                Some(effects::DecalLook {
+                    bitmap: shader::bitmap_key(prefix, &path),
+                    picks: sys.method.picks.clone(),
+                    tint: sys.method.params.float(tint).map(|c| [c[0], c[1], c[2]]),
+                    clamp: sys.shape.clamp,
+                    cull: sys.shape.cull,
+                    fade: sys.fade,
+                })
+            })
+            .collect();
         let tag = self.set.main.read_typed(id).map_err(|e| e.to_string())?;
-        let d = effects::decal(&tag.root, &shader::bitmap_key(self.prefix, &path)).map_err(|e| e.to_string())?;
-        for why in d.losses {
-            self.loss(&key, why);
+        let base = h3.path.clone();
+        let key_of = |n: usize| TagKey::new(FourCC(*b"deca"), if n == 0 { base.clone() } else { format!("{base}_{n}") });
+        let chain = effects::decal(&tag.root, &looks, &key_of).map_err(|e| e.to_string())?;
+        if chain.is_empty() {
+            return Err("its render method names no base_map or alpha_map bitmap".into());
         }
-        self.push(Out { key: key.clone(), root: d.root, raw: Vec::new(), refs: d.refs });
+        for (n, d) in chain.into_iter().enumerate() {
+            let at = key_of(n);
+            for why in d.losses {
+                self.loss(&at, why);
+            }
+            self.push(Out { key: at, root: d.root, raw: Vec::new(), refs: d.refs });
+        }
         Ok(key)
     }
 
@@ -2042,7 +2078,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         for (i, e) in elements(s, "first_person")?.iter().enumerate() {
             out.push(None);
             let Some(graph) = reference(e, "first_person_animations", "jmad")? else {
-                self.loss(key, format!("first person {i}: no graph, left out"));
+                self.loss(key, format!("first person {i}: no graph, left out (by design: Halo 3's own element names no first-person animation graph either, so it has no first-person arms to carry)"));
                 continue;
             };
             let gkey = self.key(graph)?;
@@ -2443,7 +2479,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 self.loss(
                     &key,
                     format!(
-                        "{what}: the deployed item's phantom volumes and effects are not converted; the equipment step's reach and rates stand in ({})",
+                        "{what}: what the deployed item's volumes do is the equipment step's reach and rates (by design: Halo 2 has no volume that heals, drains or lifts; {})",
                         "docs/games/h3/equipment.md"
                     ),
                 );
@@ -2758,7 +2794,9 @@ pub fn convert_refs<R: Read + Seek>(
                     None
                 }
             },
-            "snd!" => match cx.sound(id) {
+            // A looping sound (a material's rolling or grinding sweetener) goes through the same
+            // sound store, which converts it as it does a vehicle's engine loop.
+            "snd!" | "lsnd" => match cx.sound(id) {
                 Ok(k) => Some(k),
                 Err(why) => {
                     cx.loss(owner, format!("{named}: the sound is not stored: {why}"));

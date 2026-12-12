@@ -120,6 +120,20 @@ impl EquipmentStep for Halo3Equipment {
         }
     }
 
+    fn attached(&self, item: u32, object: u32, host: &mut dyn EquipmentStepHost) {
+        if let Ok(h3) = store(host) {
+            if let Some(mut state) = h3.equipment(item).copied() {
+                state.child = object;
+                h3.set_equipment(state);
+            }
+        }
+    }
+
+    fn children(&self, item: u32, host: &mut dyn EquipmentStepHost) -> Vec<u32> {
+        let Ok(h3) = store(host) else { return Vec::new() };
+        h3.equipment(item).map(|s| s.child).filter(|c| *c != state::NO_CHILD).into_iter().collect()
+    }
+
     fn pickup(
         &self,
         format: TagFormat,

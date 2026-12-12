@@ -66,7 +66,7 @@ pub fn water<R: Read + Seek>(
 ) -> (Option<Water>, Vec<String>) {
     let mut why = Vec::new();
     if class == CLASS_NONE {
-        why.push("water density class none: no lift".to_owned());
+        why.push("water density class none: no lift (by design: Halo 3 gives an object of class none no buoyancy either, so it takes none here)".to_owned());
         return (None, why);
     }
     let body = match physics.map(|p| physics_water(&mut set.main, p)) {

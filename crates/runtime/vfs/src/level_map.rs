@@ -416,7 +416,9 @@ impl<B: Backend> LevelMapBackend<B> {
         let got = self.builds.with(|b| b.image(level, &sandbox));
         let (loaded, id) = match got {
             Ok(None) => (Loaded::Native, None),
-            Ok(Some(img)) => match open_image(level, &img, self.root.join("raw")) {
+            Ok(Some(img)) => match open_image(level, &img, self.root.join("raw"))
+                .and_then(|f| f.check_raws().map(|()| f).map_err(|e| e.to_string()))
+            {
                 Ok(f) => {
                     eprintln!(
                         "level maps: maps\\{level}.map under sandbox {sandbox} from its image {} ({} bytes: {} in the image, {} extents)",

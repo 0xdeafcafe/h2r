@@ -210,7 +210,21 @@ fn only_a_readable_changing_curve_is_an_age_curve() {
     };
     assert_eq!(age_samples(&constant), None);
     assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])), None);
-    assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])), None);
+    assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(5, f32::MAX, &[0.0; 7])]])), None);
+}
+
+/// A spline 2 piece (type `0xa`: a cubic of the piece's own age, three more
+/// words) is carried: the second of two pieces runs 0 to 1 over its own span.
+#[test]
+fn a_spline_2_piece_is_a_cubic_of_its_own_age() {
+    // Piece 1 holds 0.5 up to age 0.5; piece 2 is `t` over ages 0.5..1.
+    let blob = curve([0.0, 1.0], 0x34, &[&[(4, 0.5, &[0.0, 0.5]), (0xa, f32::MAX, &[0.0, 0.0, 1.0, 0.0, 0.1, 0.2, 0.3])]]);
+    assert!(curve_readable(&blob) && has_spline2(&blob));
+    let s = age_samples(&blob).expect("a curve");
+    // Ages 0, 1/3 (piece 1), 2/3 (t = 1/3), 1 (t = 1).
+    assert!((s[0] - 0.5).abs() < 1e-5 && (s[1] - 0.5).abs() < 1e-5, "{s:?}");
+    assert!((s[2] - 1.0 / 3.0).abs() < 1e-4 && (s[3] - 1.0).abs() < 1e-5, "{s:?}");
+    assert!(!has_spline2(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])));
 }
 
 /// The curves land on the `prt3`'s size and alpha properties as a linear
@@ -262,7 +276,8 @@ fn one_key_is_one_content() {
 fn a_curve_is_readable_when_every_piece_is_a_line_or_a_cubic() {
     assert!(curve_readable(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])));
     assert!(curve_readable(&curve([0.0, 1.0], 0x35, &[&[(7, f32::MAX, &[0.0, 0.0, 0.8, 0.2])], &[(4, f32::MAX, &[-1.0, 1.0])]])));
-    assert!(!curve_readable(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])));
+    assert!(curve_readable(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])));
+    assert!(!curve_readable(&curve([0.0, 1.0], 0x34, &[&[(5, f32::MAX, &[0.0; 7])]])));
     assert!(!curve_readable(&[8]));
 }
 
@@ -276,4 +291,162 @@ fn the_effect_names_what_its_systems_lost_once() {
     let l = losses_of(&[a, b]).unwrap();
     assert_eq!(l.matches("the swarm movement").count(), 1, "{l}");
     assert_eq!(l, format!("particle systems: {PALETTE_LOSS}, the swarm movement, the wind movement not carried"));
+}
+
+/// Halo 3's input variables map onto Halo 2's particle inputs where Halo 2
+/// has one (the age 0, the system age 4, the phase 11); the rest have none.
+#[test]
+fn halo_3_inputs_map_onto_halo_2_s() {
+    assert_eq!(h2_input(0), Some(0));
+    assert_eq!(h2_input(1), Some(4));
+    assert_eq!(h2_input(15), Some(11));
+    assert_eq!(h2_input(3), None, "the system random");
+    assert_eq!(h2_input(17), None, "the distance from the emitter");
+}
+
+/// The size scale curves multiply when they read one feed; two feeds keep
+/// the first and say so; a curve and a flat function is the curve.
+#[test]
+fn two_size_curves_multiply_on_one_feed_and_mix_on_two() {
+    let age = Feed::default();
+    let phase = Feed { input: 11, modifier: None };
+    let a = Curved::Carried([1.0, 0.5, 0.5, 0.0], age);
+    let b = Curved::Carried([0.5, 0.5, 1.0, 1.0], age);
+    assert_eq!(size_curve(a, b), (Some(([0.5, 0.25, 0.5, 0.0], age)), false));
+    let c = Curved::Carried([0.5, 0.5, 1.0, 1.0], phase);
+    assert_eq!(size_curve(a, c), (Some(([1.0, 0.5, 0.5, 0.0], age)), true));
+    assert_eq!(size_curve(Curved::Flat, c), (Some(([0.5, 0.5, 1.0, 1.0], phase)), false));
+    assert_eq!(size_curve(Curved::Flat, Curved::Piece), (None, false));
+}
+
+/// A gradient's four stops are its colour at 0, 1/3, 2/3 and 1 of its long
+/// axis; a black one has none.
+#[test]
+fn a_gradient_has_four_stops_along_its_long_axis() {
+    // 8 by 1: black, then red, green, blue in pairs.
+    let mut px = Vec::new();
+    for c in [[0, 0, 0], [0, 0, 0], [255, 0, 0], [255, 0, 0], [0, 255, 0], [0, 255, 0], [0, 0, 255], [0, 0, 255]] {
+        px.extend([c[0], c[1], c[2], 255]);
+    }
+    let s = gradient_stops(8, 1, &px).unwrap();
+    assert_eq!(s[0], 0xff00_0000, "{s:x?}");
+    assert_eq!(s[3], 0xff00_00ff, "{s:x?}");
+    // A column reads down its height.
+    assert_eq!(gradient_stops(1, 8, &px).unwrap(), s);
+    assert_eq!(gradient_stops(4, 1, &[0; 16]), None);
+    assert_eq!(gradient_stops(0, 0, &[]), None);
+}
+
+/// The colour function blends its stops over its input: Halo 2's own
+/// evaluator (`Function::output_colour`) gives each stop at its place.
+#[test]
+fn the_colour_function_hits_each_stop() {
+    let stops = [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_ffff];
+    let f = Function::parse(&colour_function(stops)).unwrap();
+    for (i, want) in stops.iter().enumerate() {
+        assert_eq!(f.output_colour(i as f32 / 3.0), *want, "stop {i}");
+    }
+    let mid = f.output_colour(1.0 / 6.0);
+    assert_eq!(mid >> 24, 0xff);
+    assert!(((mid >> 16) & 255) > 100 && ((mid >> 8) & 255) > 100, "{mid:x}");
+}
+
+/// The colour lands on the `prt3`'s colour property over the age.
+#[test]
+fn the_palette_is_the_prt3_s_colour_over_the_age() {
+    let d = Defs::builtin().group(FourCC(*b"prt3")).unwrap();
+    let root = defs::to_built(d, &defs::default_record(d), &mut |_| None).unwrap();
+    let stops = [0xffff_ff00, 0xffff_8000, 0xffff_0000, 0xff00_0000];
+    let made = with_colour(&root, stops).unwrap();
+    let r = defs::from_built(d, &made).unwrap();
+    assert_eq!(r.at("color.input"), Some(&Val::Int(0)));
+    let Some(Val::Data(bytes)) = r.at("color.function") else { panic!("colour function") };
+    assert_eq!(Function::parse(bytes).unwrap().output_colour(0.0), stops[0]);
+    assert_eq!(Function::parse(bytes).unwrap().output_colour(1.0), stops[3]);
+}
+
+/// A curve of another input keeps its feed on the property, and a rotation is
+/// the particle's phase; each variant has its own key.
+#[test]
+fn a_feed_and_a_rotation_land_on_the_prt3() {
+    let d = Defs::builtin().group(FourCC(*b"prt3")).unwrap();
+    let root = defs::to_built(d, &defs::default_record(d), &mut |_| None).unwrap();
+    let feed = Feed { input: 4, modifier: Some((2, 9)) };
+    let look = Look { size: None, alpha: Some(([1.0, 1.0, 0.5, 0.0], feed)), rotates: true };
+    let r = defs::from_built(d, &with_look(&root, &look).unwrap()).unwrap();
+    assert_eq!(r.at("alpha.input"), Some(&Val::Int(4)));
+    assert_eq!(r.at("alpha.output_modifier"), Some(&Val::Int(2)));
+    assert_eq!(r.at("alpha.modifier_input"), Some(&Val::Int(9)));
+    assert_eq!(r.at("rotation.input"), Some(&Val::Int(11)));
+    let base = TagKey::new(FourCC(*b"prt3"), "halo3\\fx\\smoke");
+    let plain = Look { alpha: look.alpha.map(|(s, _)| (s, Feed::default())), ..look };
+    assert_ne!(look_key(&base, &look), look_key(&base, &plain));
+    assert_ne!(look_key(&base, &plain), curve_key(&base, None, Some([1.0, 1.0, 0.5, 0.0])), "a rotation has its own key");
+    assert!(Look::default().is_plain() && !look.is_plain());
+}
+
+/// The shape, its radius and the spin land on the emitter's properties.
+#[test]
+fn the_shape_the_radius_and_the_spin_land_on_the_emitter() {
+    let key = TagKey::new(FourCC(*b"prt3"), "p");
+    let mut e = flash();
+    e.shape = 4;
+    e.radius = 0.05;
+    e.spin = 90.0;
+    let s = spec(&e, &key, 0, 1.0, 0).unwrap();
+    let r = system_record(&s, map::TagId(0x1234_0000), None, 1.0).unwrap();
+    assert_eq!(r.at("emitters[0].emission_shape"), Some(&Val::Int(4)));
+    let Some(Val::Data(radius)) = r.at("emitters[0].shape_input.function") else { panic!("radius") };
+    assert_eq!(radius[4..8], 0.05f32.to_le_bytes());
+    let Some(Val::Data(spin)) = r.at("emitters[0].property_38.function") else { panic!("spin") };
+    assert_eq!(spin[4..8], 90.0f32.to_le_bytes());
+    // The sprayer without spin or radius writes shape 0 and leaves the rest.
+    let s = spec(&flash(), &key, 0, 1.0, 0).unwrap();
+    let r = system_record(&s, map::TagId(0x1234_0000), None, 1.0).unwrap();
+    assert_eq!(r.at("emitters[0].emission_shape"), Some(&Val::Int(0)));
+}
+
+/// A collider, a swarm and a wind stage are `pmov` stages of their kinds with
+/// their flags and words; the physics alone keeps its own name.
+#[test]
+fn movement_stages_are_pmov_stages_of_the_same_kinds() {
+    let mut m = Movement::physics([1.0, 2.0, 0.0]);
+    assert_eq!(movement_tag_of("halo3\\", &m).unwrap().0, movement_tag("halo3\\", [1.0, 2.0, 0.0]).unwrap().0);
+    let mut collider = [None; STAGE_IDS];
+    collider[0] = Some(0.5);
+    collider[1] = Some(0.25);
+    m.stages[1] = Some(collider);
+    m.stages[3] = Some([Some(0.1), None, None, None, None, None, None, None, None]);
+    m.flags |= 0x02 | 0x80;
+    let (key, root) = movement_tag_of("halo3\\", &m).unwrap();
+    assert!(key.path.starts_with("halo3\\particle_movement\\f83_k0_"), "{}", key.path);
+    let d = Defs::builtin().group(FourCC(*b"pmov")).unwrap();
+    let r = defs::from_built(d, &root).unwrap();
+    assert_eq!(r.at("flags"), Some(&Val::Flags(0x83)));
+    assert_eq!(r.at("movements[0].kind"), Some(&Val::Int(0)));
+    assert_eq!(r.at("movements[1].kind"), Some(&Val::Int(1)));
+    assert_eq!(r.at("movements[2].kind"), Some(&Val::Int(3)));
+    let Some(Val::Block(ps)) = r.at("movements[1].parameters") else { panic!("collider parameters") };
+    assert_eq!(ps.len(), 2, "kind 1 has ids 0 and 1");
+    assert_eq!(ps[1].at("id"), Some(&Val::Int(1)));
+    assert_eq!(stage_ids(1), 2);
+    assert_eq!(stage_ids(2), 9);
+}
+
+/// The differences by design are their own line, which says so; the real
+/// losses stay in theirs.
+#[test]
+fn by_design_losses_are_their_own_line() {
+    let design = format!("{BY_DESIGN}the particle's starting angle (Halo 2 starts every particle at a random phase of its spin)");
+    let design_2 = format!("{BY_DESIGN}the breakable_surface emission shape (Halo 2's shapes end at the line)");
+    let real = "a size or alpha curve with a piece beyond lines and cubics".to_owned();
+    let lost = [vec![design.clone(), real.clone()], vec![design.clone(), design_2]];
+    let l = losses_of(&lost).unwrap();
+    assert_eq!(l, format!("particle systems: {real} not carried"));
+    let d = design_losses_of(&lost).unwrap();
+    assert!(d.starts_with("particle systems (by design: the particle's starting angle") && d.contains("; the breakable_surface"), "{d}");
+    assert_eq!(d.matches("starting angle").count(), 1, "{d}");
+    assert!(d.ends_with(") not carried"), "{d}");
+    assert_eq!(design_losses_of(&[vec![real]]), None);
+    assert_eq!(losses_of(&[vec![design]]), None);
 }

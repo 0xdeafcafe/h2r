@@ -771,6 +771,11 @@ fn run_configured(
     let store_campaign = campaigns
         .as_ref()
         .is_some_and(|s| s.built.iter().any(|b| b.key == campaigns::HALO1_KEY));
+    // A store multiplayer level is built on open, over the 200 MiB slot 3
+    // has otherwise (`campaign_cache::multiplayer_slot`).
+    let store_multiplayer = game::sandbox::store_levels(&opts.data_root)
+        .iter()
+        .any(|l| l.kind == game::level_boot::Kind::Multiplayer);
     // The discoverable socket can adopt this boot's DVD on a file reload.
     let agent_socket = agent_glue::socket_from_env().or_else(|| {
         host.discoverable_agent.then(agent_glue::discoverable_socket).flatten()
@@ -799,7 +804,7 @@ fn run_configured(
     };
     let maps = map_override::dir();
     campaign_cache::configure(
-        &mut features, &loaded.runtime, &mut cfg, store_campaign, maps.as_deref(),
+        &mut features, &loaded.runtime, &mut cfg, store_campaign, store_multiplayer, maps.as_deref(),
     )?;
     // The packages folder the precision and HUD swaps read their manifests from.
     let packages = map_override::packages_dir(&opts.data_root);

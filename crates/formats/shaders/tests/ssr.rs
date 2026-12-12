@@ -672,7 +672,7 @@ fn a_lake_pass_falls_back_to_the_views_mirror() {
     assert!(m.contains("@group(2) @binding(3) var xps_ssr_lake0: texture_2d<f32>;"), "{m}");
     assert!(m.contains("@group(2) @binding(4) var xps_ssr_lake1: texture_2d<f32>;"), "{m}");
     assert!(m.contains("t0 = xps_ssr_fetch_lake(textureSampleBias(xps_tex0, xps_samp0, i.t0.xyz"), "{m}");
-    assert!(m.contains("var c = mix(select(cube.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);"), "{m}");
+    assert!(m.contains("if (lake.z > 0.5 && h.a < 1.0) {") && m.contains("    c = mix(c, h.rgb, h.a);"), "{m}");
     let ocean = psh::translate(&water_def(), &PixelOptions { ssr_mirror: true, ..water_options(0b01) }).module();
     assert!(ocean.contains("xps_ssr_fetch_planar(") && !ocean.contains("xps_ssr_lake"), "{ocean}");
     // The lake row: the heights, the count, the distortion; the camera's

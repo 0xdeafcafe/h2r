@@ -386,7 +386,7 @@ fn world_of(items: impl IntoIterator<Item = ItemState>) -> sim_world::World {
 }
 
 fn tripped(handle: u32) -> ItemState {
-    ItemState { age: 90, trigger: 4, fired: true, ..ItemState::new(handle, Kind::TripMine, OWNER) }
+    ItemState { age: 90, trigger: 4, fired: true, child: 0x6002_0007, ..ItemState::new(handle, Kind::TripMine, OWNER) }
 }
 
 #[test]
@@ -424,7 +424,7 @@ fn a_section_with_equipment_out_of_order_or_a_bad_item_is_refused() {
     bad[kind_at] = 0;
     assert!(s.decode(crate::store::VERSION, &bad).is_err(), "kind 0");
     let mut flag = body(&[tripped(4)]);
-    let last = flag.len() - 5;
+    let last = flag.len() - 9;
     flag[last] = 2;
     assert!(s.decode(crate::store::VERSION, &flag).is_err(), "a flag past 1");
 }
@@ -569,4 +569,51 @@ fn a_regenerator_with_recharge_scales_speeds_the_shield_and_heals_the_body_itsel
     assert_eq!(out, [Action::Heal { unit: FRIEND, shield: 0.0, health: body }]);
     let plain = rules::tick(&params(&Root::new(Kind::Regenerator)), &mut state(Kind::Regenerator), &item([0.0; 3]), &[hurt]);
     assert_eq!(plain, [Action::Heal { unit: FRIEND, shield: rules::REGEN_SHIELD_PER_SECOND * dt, health: body }]);
+}
+
+const DOME: u32 = 0x6001_0099;
+
+#[test]
+fn every_deployed_kind_with_a_spawned_object_attaches_it_once_on_its_first_tick() {
+    for kind in [Kind::BubbleShield, Kind::PowerDrain, Kind::Regenerator, Kind::TripMine, Kind::GravLift, Kind::Flare, Kind::Jammer] {
+        let p = params(&Root::new(kind).word_at(params::SPAWNED_OBJECT_AT, DOME));
+        let mut s = state(kind);
+        let outs = run(&p, &mut s, &[], 3);
+        assert_eq!(outs[0].first(), Some(&Action::Attach { object: DOME }), "{kind:?}");
+        assert!(outs[1..].iter().flatten().all(|a| !matches!(a, Action::Attach { .. })), "{kind:?} attaches once");
+    }
+}
+
+#[test]
+fn a_kind_with_no_spawned_object_attaches_nothing_and_the_cover_spawns_its_own() {
+    let bare = params(&Root::new(Kind::BubbleShield));
+    assert!(run(&bare, &mut state(Kind::BubbleShield), &[], 3).iter().flatten().all(|a| !matches!(a, Action::Attach { .. })));
+    let cover = params(&Root::new(Kind::InstantCover).word_at(params::SPAWNED_OBJECT_AT, DOME));
+    let outs = run(&cover, &mut state(Kind::InstantCover), &[], 2);
+    assert!(outs.iter().flatten().all(|a| !matches!(a, Action::Attach { .. })));
+    assert!(matches!(outs[0][..], [Action::SpawnCover { .. }]));
+}
+
+#[test]
+fn the_attached_bubble_still_stops_enemy_shots_and_the_mine_still_trips() {
+    let bubble = params(&Root::new(Kind::BubbleShield).word_at(params::SPAWNED_OBJECT_AT, DOME));
+    let outs = run(&bubble, &mut state(Kind::BubbleShield), &[shot(SHOT, [0.1, 0.0, 0.0], false)], 1);
+    assert_eq!(outs[0], [Action::Attach { object: DOME }, Action::Stop { projectile: SHOT, detonate: false }]);
+}
+
+#[test]
+fn the_step_keeps_the_spawned_object_and_names_it_when_the_item_ends() {
+    let r = Root::new(Kind::GravLift).word_at(params::SPAWNED_OBJECT_AT, DOME);
+    let mut host = Host::new(Vec::new());
+    let step = Halo3Equipment;
+    let here = item([0.0; 3]);
+    // An item the step never saw owns nothing.
+    step.attached(ITEM, DOME, &mut host);
+    assert_eq!(step.children(ITEM, &mut host), Vec::<u32>::new());
+    step.deployed(TagFormat::Halo3, &r.word(), &here, &mut host).unwrap();
+    assert_eq!(step.children(ITEM, &mut host), Vec::<u32>::new());
+    step.attached(ITEM, 0x6002_0001, &mut host);
+    assert_eq!(step.children(ITEM, &mut host), [0x6002_0001]);
+    step.forget(ITEM, &mut host);
+    assert_eq!(step.children(ITEM, &mut host), Vec::<u32>::new());
 }

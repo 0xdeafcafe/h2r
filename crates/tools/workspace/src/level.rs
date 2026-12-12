@@ -132,8 +132,11 @@ fn err(level: &str, e: impl std::fmt::Display) -> String {
     format!("level {level}: {e}")
 }
 
-/// Open the image of `id`, checking that its parts tile the file; `None`
-/// when it is missing or does not read.
+/// Open the image of `id`, checking that its parts tile the file and that
+/// every raw file its extents name is in the store at the extent's length;
+/// `None` when it is missing or does not read, so the caller builds it
+/// again (a copy of the whole map would meet a raw file that is gone only
+/// at its extent, far into the file).
 pub fn open_image(images: &Path, raw_root: &Path, id: &LevelId) -> Option<(Image, StoreFile)> {
     let (sp, xp) = image_paths(images, id);
     let ext = Extents::parse(&std::fs::read_to_string(&xp).ok()?).ok()?;
@@ -141,6 +144,10 @@ pub fn open_image(images: &Path, raw_root: &Path, id: &LevelId) -> Option<(Image
     let file: Sha256 = ext.file.parse().ok()?;
     let len = ext.len;
     let f = StoreFile::from_parts(&id.to_string(), skel, ext, raw_root.to_path_buf()).ok()?;
+    if let Err(e) = f.check_raws() {
+        eprintln!("level image {id}: {e}; it is built again");
+        return None;
+    }
     Some((
         Image {
             skeleton: sp,
@@ -376,7 +383,8 @@ pub(crate) fn find_stem(store: &Path, key: &str) -> Option<String> {
 pub(crate) fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
     let hash = Sha256::of(bytes).to_string();
     let path = raw_root.join(&hash[..2]).join(&hash);
-    if !path.is_file() {
+    // A file of another length is not these bytes: written again.
+    if std::fs::metadata(&path).map_or(true, |m| !m.is_file() || m.len() != bytes.len() as u64) {
         content::store::write_atomic(&path, bytes)
             .map_err(|e| format!("storing raw {hash}: {e}"))?;
     }

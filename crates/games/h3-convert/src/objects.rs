@@ -132,6 +132,11 @@ pub fn halo2_group(source: &[u8; 4], collision: bool) -> Option<&'static [u8; 4]
         b"bloc" if collision => Some(b"bloc"),
         b"bloc" => Some(b"scen"),
         b"crea" => Some(b"crea"),
+        // The object a deployable spawns is itself an `eqip` (the bubble's dome, the mine, the
+        // lift's column): Halo 2's `eqip` is a pickup, so it stands as scenery with the model
+        // and collision the Halo 3 tag names. Only a deployable's spawner reaches this;
+        // a level's equipment is placed through items.
+        b"eqip" => Some(b"scen"),
         _ => None,
     }
 }
