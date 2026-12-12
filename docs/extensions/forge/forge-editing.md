@@ -4,18 +4,12 @@ Status: Partly built. The Halo 3 button table, flying with thrust and fine movem
 Code: `crates/extensions/forge/src/tool.rs` (`Tool`, `Action`, `Input`, `Command`), `crates/extensions/forge/src/session.rs` and `session/groups.rs` (`Session`), `crates/extensions/game-forge/src/forge_controls.rs` and `forge_controls/bindings.rs` (pad, keyboard and agent input; the bindings table), `crates/extensions/game-forge/src/forge_screens/sheet.rs` (the menus' tables), `crates/extensions/game-forge/src/forge_glue/editing.rs` (the host). Tests: `crates/extensions/forge/src/tool_tests.rs`, `link_tests.rs`, `props_tests.rs`, `group_tests.rs`, `tests.rs`; `forge_controls.rs`, `bindings.rs`, `forge_screens/tests.rs` and `forge_glue/editing/tests.rs` in `crates/extensions/game/src`.
 Switch: `forge`, listed in [switches.md](../../runtime/switches.md). No switch of its own.
 
-What a player can do as a monitor in a Forge session, and which button
-does it. The behaviour takes after Halo 3's and Halo: Reach's Forge,
-with the parts of Halo Infinite's that Halo 2's engine can carry. The
-look is Halo 2's: every screen and HUD piece named here is drawn as
-[forge-firefight-ui.md](forge-firefight-ui.md) says.
+The monitor controls draw on Halo 3, Reach and Infinite. The
+[Forge interface](forge-firefight-ui.md) keeps the map in view.
 
-The architecture
-under it (the document, the log, the kit, the network modes) is
-[forge-design.md](forge-design.md). The rule that must hold: **every
-edit is one op in the session's log**, made by `forge::Session` from a
-`tool::Command`, so the pad, the keyboard, the agent API and a peer all
-edit through the same path and undo the same way.
+Each edit adds one operation to the [session log](forge-design.md).
+`forge::Session` takes the same `tool::Command` from a controller,
+keyboard, agent or peer, so each can undo an edit the same way.
 
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md),
 plus **C**: the retail games as publicly documented, with the source in
