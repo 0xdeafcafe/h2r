@@ -184,7 +184,26 @@ impl Store {
     /// files are in `<root>/<game dir>/`.
     pub fn open_game(game: Game, root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
-        let repo = TagRepo::create(&root)?;
+        Self::open_repo(game, TagRepo::create(&root)?)
+    }
+
+    /// The same repository view supplies the templates at conversion and
+    /// the dependencies checked when the scenario is registered.
+    pub fn open_repo(game: Game, repo: TagRepo) -> Result<Self> {
+        let root = repo.root().to_owned();
+        let mut s = Self::load_game(game, root, repo)?;
+        s.revision = s.compute_revision();
+        Ok(s)
+    }
+
+    /// Read the current per-tag choices without creating a store or
+    /// serializing the entire index again to compute its revision.
+    pub fn exported_copies(game: Game, root: &Path, kind: LevelKind) -> Result<BTreeMap<TagKey, String>> {
+        let s = Self::load_game(game, root.to_owned(), TagRepo::open(root)?)?;
+        Ok(s.disc_copies(kind))
+    }
+
+    fn load_game(game: Game, root: PathBuf, repo: TagRepo) -> Result<Self> {
         let mut s = Store {
             game,
             root,
@@ -200,7 +219,6 @@ impl Store {
             memo: Default::default(),
         };
         s.load()?;
-        s.revision = s.compute_revision();
         Ok(s)
     }
 

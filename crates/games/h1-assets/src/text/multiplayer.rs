@@ -26,8 +26,7 @@ impl PickupText {
     }
 
     /// Bind only rebuilt object slots and attach the event tag to the
-    /// pinned scenario. The normal scenario relocator carries the reference
-    /// into fresh maps.
+    /// scenario, either a new tree or the standalone converter's cache.
     pub fn install(&self, set: &mut TagSet, objects: Range<usize>) -> Result<()> {
         let mut ids = HashMap::new();
         for slot in set
@@ -92,12 +91,13 @@ impl PickupText {
         let id = converted.install(set, &name)?;
 
         let scenario = set.scenario;
-        let Some(TagPayload::Pinned { bytes, .. }) =
-            set.tag_mut(scenario).map(|tag| &mut tag.payload)
-        else {
-            return Err(Error::Invalid(
-                "expected pinned scenario for pickup text".into(),
-            ));
+        let bytes = match set.tag_mut(scenario).map(|tag| &mut tag.payload) {
+            Some(TagPayload::Built(root)) => {
+                root.tag_ref(hud::SCENARIO_HMT, id);
+                return Ok(());
+            }
+            Some(TagPayload::Pinned { bytes, .. }) => bytes,
+            _ => return Err(Error::Invalid("missing scenario for pickup text".into())),
         };
         let start = hud::SCENARIO_HMT as usize;
         let reference = bytes

@@ -1,5 +1,9 @@
-//! The retail Halo 2 map the converted objects are built on: where the
-//! templates come from.
+//! Halo 2 templates for the object converter. Store imports index loose
+//! gameplay tags. Standalone map tools can also read a map directly.
+
+#[path = "base_store.rs"]
+mod store;
+pub use store::stored_materials;
 
 pub(crate) use tags::bytes::u32_at;
 use std::io::{Read, Seek};
@@ -9,10 +13,10 @@ use tags::object::{GroupDef, Metadata};
 
 use crate::{Error, Result};
 
-/// A Halo 2 map's tag list and metadata, read once.
+/// The gameplay tag index and template metadata, read once.
 pub struct Base {
     pub meta: Metadata,
-    /// Every tag with a payload: datum, group, name, payload address.
+    /// Datum, group, name and template address (zero for a key alone).
     pub tags: Vec<(TagId, FourCC, String, u32)>,
     /// Resources for building model shaders. A material needs this library.
     pub model_shader: h1_convert::textures::ModelTemplate,
@@ -52,9 +56,10 @@ impl Base {
     }
 
     pub fn name(&self, id: TagId) -> Option<(FourCC, &str)> {
-        self.tags
-            .iter()
-            .find(|t| t.0 == id)
+        // The loose index is dense. A directly read map may have holes.
+        self.tags.get(id.index())
+            .filter(|t| t.0 == id)
+            .or_else(|| self.tags.iter().find(|t| t.0 == id))
             .map(|t| (t.1, t.2.as_str()))
     }
 

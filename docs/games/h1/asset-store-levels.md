@@ -1,16 +1,19 @@
 # Halo 1 levels in the tag store
 
 Status: Built ([asset-store.md](asset-store.md) is the store). The Xbox disc import is written and not run on real data; the Custom Edition import is run.
-Code: `crates/games/h1-convert/src/level.rs`, `crates/games/h1-convert/src/fresh.rs` (`Prepared::level_set`), `crates/games/h1-campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
+Code: `crates/games/h1-convert/src/level.rs`, `crates/games/h1-convert/src/convert/multiplayer.rs`, `crates/games/h1-campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
 Switch: none.
 
 A level is a scenario, its BSPs and lightmaps, and the few tags only it has.
 `h1_convert::level::to_loose` turns what a level conversion made into
-`Built` tags. The conversions are the ones that wrote a Halo 2 map:
-`h1_convert::convert::Prepared::level_set` (a multiplayer map, the Halo 1
-sandbox) and `h1_campaign::convert_set` (a campaign level). Each stops where
-the old path began to build its map: a `TagSet` of the tags it made, the
-base's tags it edited, and the scenario and BSPs as block trees.
+`Built` tags.
+
+The multiplayer path (`convert::multiplayer::level_set`) starts
+with an empty scenario. It assigns the Halo 1 scenario path to its `scnr`,
+`sbsp` and `ltmp` and uses exported gameplay tags for the object templates,
+shader programs and material indices. It writes the trees directly, without
+opening a Halo 2 multiplayer map or building an intermediate map.
+The campaign path calls `h1_campaign::convert_set`.
 
 | In the conversion's set | In the store |
 |---|---|
@@ -19,7 +22,7 @@ base's tags it edited, and the scenario and BSPs as block trees.
 | its lightmap | `halo1\<path>.ltmp`, and its bitmap pages as `.bitm` (below) |
 | a BSP descriptor of the scenario | one `Bsp` field; the build fills its three words |
 | a tag the conversion built or edited | `halo1\<its name>.<group>`: a reference to it is a `Ref` |
-| any other tag (the retail base's) | its retail key: a reference to it is a Halo 2 template, listed in `LevelTags::templates` |
+| a shared Halo 2 tag | its retail key: a reference to it is a Halo 2 template, listed in `LevelTags::templates` |
 | a datum word of the scenario's scripts | a `Ref`; the scenario's words are read untyped, as `h1_convert::scratch` reads them |
 
 The simulation table and the sound gestalt are not in the set: they are made
@@ -55,7 +58,7 @@ on the scenario's key (`Store::record_error`, `Store::refuse_level`).
 | a `bitm` or `unic` no asset step gave (lightmap pages, the level's text) | put with the level (`level_made`); each `unic` of the level's text (`halo1\h1\<path>`) carries its rows as its payload (`LevelSet::payloads`), and a level `snd!`, `unic` or `sky ` without its payload is a named error at the import (`h1_store::PAYLOAD_GROUPS`, `h1_convert::level::to_loose`) |
 | such a tag an earlier import or another map put | put again, so a converter change reaches it: the store's dedup reuses the copy with the same bytes, payload included (`Store::put_built`), and the level names it; other bytes are the level's variant. Only a key this source's asset or object step gave this run is that step's and stays (`level_held`). |
 | the `char` its actors become, and the `bipd` an actor variant with its own colours names (keyed by the `actv` path, `Converter::actor_biped`); an `effe` or `jpt!` only its scripts name, and the particles, movement, contrails, point physics and lights (`prt3`, `pmov`, `cont`, `pphy`, `ligh`) such an effect is built with (d40's `large explosion small flare`) | put with the level |
-| the `hmt ` pickup text, the `itmc` and `vehc` collections its spawns name (Halo 1 has no tag they convert from) | put with the level |
+| the `hmt ` pickup text, the machines and lights unique to a fixture placement, the `itmc` and `vehc` collections its spawns name (Halo 1 has no tag they convert from) | put with the level |
 | an error recorded for a `char`, `hmt `, `itmc` or `vehc` by any level | does not refuse a level before its conversion runs (`only_level_made`) |
 | any other key the level names that nothing put | a named error; `Store::add_level` refuses a closure naming a key the store lacks (a Halo 2 template when Halo 2 is not extracted) |
 | a `halo1\` `snd!`, `unic` or `sky ` the closure reaches whose copy the level names (its variant, else the main file) has no payload | `Store::add_level` refuses the entry (`Error::NoPayload`), as `level_sandbox::settle` would at load |

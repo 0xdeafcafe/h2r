@@ -254,15 +254,16 @@ fn multiplayer_pickup_text_routes_only_the_rebuilt_item_slots() {
     ]);
     let weapon = FourCC(*b"weap");
     let equipment = FourCC(*b"eqip");
-    for weapons in [true, false] {
+    for (weapons, fresh) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut set = TagSet::new(CacheType::Multiplayer, "fixture", "fixture");
         let scenario = set
             .add_tag(
                 FourCC(*b"scnr"),
                 "fixture",
-                TagPayload::Pinned {
-                    address: 0,
-                    bytes: vec![0; 0x210],
+                if fresh {
+                    TagPayload::Built(Block::zeroed(0x210))
+                } else {
+                    TagPayload::Pinned { address: 0, bytes: vec![0; 0x210] }
                 },
             )
             .unwrap();
@@ -287,12 +288,19 @@ fn multiplayer_pickup_text_routes_only_the_rebuilt_item_slots() {
         let TagPayload::Built(equipment) = &set.tag(pack).unwrap().payload else {
             panic!()
         };
-        let TagPayload::Pinned { bytes, .. } = &set.tag(scenario).unwrap().payload else {
-            panic!()
+        let hud = match &set.tag(scenario).unwrap().payload {
+            TagPayload::Pinned { bytes, .. } => {
+                let reference = &bytes[SCENARIO_HMT as usize..];
+                assert_eq!(reference[..4], GROUP.as_u32().to_le_bytes());
+                TagId(u32::from_le_bytes(reference[4..8].try_into().unwrap()))
+            }
+            TagPayload::Built(root) => {
+                let reference = root.fixups.iter().find(|f| f.offset == SCENARIO_HMT).unwrap();
+                let FixupKind::TagRef(id) = reference.kind else { panic!() };
+                id
+            }
+            _ => panic!(),
         };
-        let reference = &bytes[SCENARIO_HMT as usize..];
-        assert_eq!(reference[..4], GROUP.as_u32().to_le_bytes());
-        let hud = TagId(u32::from_le_bytes(reference[4..8].try_into().unwrap()));
         let TagPayload::Built(hud) = &set.tag(hud).unwrap().payload else {
             panic!()
         };
