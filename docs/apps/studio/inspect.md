@@ -403,6 +403,10 @@ editor view and leaving the simulation unchanged. In the World
 the View menu's **Shading** picks the views it offers (Game, Flat,
 Lightmap only, Texel density, Collision: [frame.md](frame.md#one-world)); the rest are
 reached through the API.
+Every view but Lit draws the structure with the fixed pass from each batch's base
+map and lightmap page, in the game's view too (`GpuWorld::write_debug_frame`): the
+first such `render.mode` reloads the world with them bound (`debug_mode::take_world_reload`),
+and the structure's passes in other layers stand aside (`debug_mode::world_debug_view`).
 
 | View group | Modes | API projection |
 |---|---|---|

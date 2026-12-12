@@ -40,6 +40,12 @@ const HUD_SHOWN: u32 = 0x1d2;
 /// The HUD flags block pointer (the help text's shown byte at `+1`).
 const HUD_FLAGS: u32 = 0x0051_0c98;
 const HELP_SHOWN: u32 = 1;
+/// The HUD help flash block pointer (`+0x1380` the start tick, `+0x1384` the
+/// on byte), and the breakable surface block pointer: `0x1080` words and one
+/// byte are set to -1 by its reset.
+const HELP_FLASH: u32 = 0x0050_23f4;
+const BREAKABLE_SURFACES: u32 = 0x004e_d280;
+const BREAKABLE_RESET: usize = 0x1080 * 4 + 1;
 /// The scenario pointer (`+0x210`: the structure BSP count), and the pending
 /// structure BSP switch: the request word and the pending byte.
 const SCENARIO: u32 = 0x004e_0350;
@@ -221,6 +227,25 @@ fn vitality(m: &dyn GuestMemory, handle: u32, field: u32) -> Result<Vitality, Me
 /// A pointer-held record: the word at `global`, then the field.
 fn record(m: &dyn GuestMemory, global: u32, field: u32) -> Result<u32, MemFault> {
     Ok(m.u32(global)?.wrapping_add(field))
+}
+
+/// The in-cinematic byte (`[0x00510c50] + 5`) as the guest holds it, `None`
+/// before the cinematic block exists.
+pub fn in_cinematic(m: &dyn GuestMemory) -> Option<bool> {
+    let block = m.u32(CINEMATIC).ok().filter(|b| *b != 0)?;
+    Some(m.u8(block.wrapping_add(5)).ok()? != 0)
+}
+
+/// Tell the [`on_cinematic`](super::on_cinematic) watchers what the guest's
+/// in-cinematic byte now holds. A checkpoint revert puts the byte back as
+/// the save had it without `cinematic_start` or `cinematic_stop` running (a
+/// skipped cutscene that began after its save is passed over by the restored
+/// script, so its own `cinematic_stop` never runs), so the watchers' last
+/// word is stale until this runs. Returns what the byte holds.
+pub fn resync_cinematic(m: &dyn GuestMemory) -> Option<bool> {
+    let on = in_cinematic(m)?;
+    super::cinematic_changed(on);
+    Some(on)
 }
 
 impl GameHost for GuestHost<'_> {
@@ -644,6 +669,9 @@ impl CameraHost for GuestHost<'_> {
     fn set_far_clip(&mut self, bits: u32) -> HostResult<()> {
         self.at(|m| m.set_u32(record(m, CAMERA_SETTINGS, 0x194)?, bits))
     }
+    fn set_near_clip(&mut self, bits: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, CAMERA_SETTINGS, 0x190)?, bits))
+    }
     fn set_bloom_override(&mut self, enabled: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(m.u32(BLOOM_OVERRIDE)?, enabled))
     }
@@ -832,6 +860,30 @@ impl WorldHost for GuestHost<'_> {
     fn set_ambience_details(&mut self, on: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x240)?, on))
     }
+    fn help_flash_on(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(record(m, HELP_FLASH, 0x1384)?))
+    }
+    fn set_help_flash_on(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, HELP_FLASH, 0x1384)?, on))
+    }
+    fn set_help_flash_start(&mut self, tick: i32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, HELP_FLASH, 0x1380)?, tick as u32))
+    }
+    fn set_bsp_object_suppression(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, CINEMATIC, 7)?, on))
+    }
+    fn set_breakable_surfaces_enabled(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(m.u32(BREAKABLE_SURFACES)?, on))
+    }
+    fn reset_breakable_surfaces(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(BREAKABLE_SURFACES)?;
+            m.write(block, &[0xff; BREAKABLE_RESET])
+        })
+    }
+    fn player_control_byte_5(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(record(m, PLAYER_CONTROL, 5)?))
+    }
     fn set_bloom_threshold(&mut self, bits: u32) -> HostResult<()> {
         self.at(|m| m.set_u32(record(m, BLOOM_OVERRIDE, 8)?, bits))
     }
@@ -947,5 +999,23 @@ mod cinematic_watch_tests {
         GuestHost::new(&mut g).set_in_cinematic(false).unwrap();
         assert_eq!(state.load(Ordering::SeqCst), SEEN);
         assert_eq!(g.u8(0x0061_0005).unwrap(), 0);
+    }
+
+    /// A revert restores the byte without the builtins running: the
+    /// watchers are told what it holds, and nothing before the block exists.
+    #[test]
+    fn a_resync_tells_watchers_what_the_byte_holds_after_a_revert() {
+        let mut g = FakeGuest::new();
+        assert_eq!(resync_cinematic(&g), None);
+        g.map(CINEMATIC, 4).map(0x0061_0000, 0x40).put_u32(CINEMATIC, 0x0061_0000);
+        let state = Arc::new(AtomicU8::new(0));
+        let seen = state.clone();
+        super::super::on_cinematic("test-resync", Arc::new(move |on| seen.store(0b10 | u8::from(on), Ordering::SeqCst)));
+        GuestHost::new(&mut g).set_in_cinematic(true).unwrap();
+        assert_eq!(state.load(Ordering::SeqCst), 0b11);
+        // The revert: the byte goes back to 0 with no `cinematic_stop`.
+        g.set_u8(0x0061_0005, 0).unwrap();
+        assert_eq!(resync_cinematic(&g), Some(false));
+        assert_eq!(state.load(Ordering::SeqCst), 0b10);
     }
 }

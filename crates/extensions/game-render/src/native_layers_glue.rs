@@ -553,6 +553,17 @@ impl Stage for LayerViewPass {
                 return nothing();
             }
         }
+        // A debug view (`render.mode`: flat, lightmap, ...) draws the
+        // structure with the fixed pass in layer 3 alone; its passes in the
+        // other layers (texaccum's layer 1 writes depth the fixed pass does
+        // not match) stand aside, as in Studio's own view of the level.
+        if native_render::debug_mode::world_debug_view() {
+            self.runs.retain(|r| !matches!(r, LayerRun::World(_)));
+            self.copy_at = None;
+            if self.runs.is_empty() {
+                return nothing();
+            }
+        }
         // The draws made here march the frame's copies (Reflections: Full)
         // and read the view's lake mirrors: layer 8's, and the water passes
         // of any layer (a pool's in layer 15).

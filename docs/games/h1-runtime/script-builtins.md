@@ -42,6 +42,18 @@ Slot 312 also serves the native `ai_braindead_by_unit`. The runtime reads the
 function name from the current expression and dispatches only the authored
 flashlight call to the light handler; both names share the retail descriptor.
 
+## Rust bodies for the retail equivalents
+
+A retail evaluator with no Rust body is a named gap: it logs once and answers zero or none, so a script that waits on its answer waits for ever (docs/formats/hs/hs_vm.md, "Builtins in Rust"). The Halo 1 campaign's calls to these evaluators run in `sim_script::natives`:
+
+| Builtins | Evaluator | Body |
+|---|---|---|
+| `object_set_facing`, `unit_suspended`, `unit_set_emotion`, `vehicle_riders`, `object_pvs_set_camera`, `hud_clear_messages` | `0x2a2530`, `0x2a4570`, `0x2a3b70`, `0x2a4230`, `0x2a8e30`, `0x2aae20` | `hand_calls`: one guest call each (`0x29ffb0`, `0x11a770`, `0x10e9f0`, `0x11b040`, `0x138a40`, `0x24cdaf`) |
+| `cinematic_set_near_clip_distance` | `0x2ab3b0` | `camera`: settings `+0x190`, as the far clip's `+0x194` |
+| `cinematic_suppress_bsp_object_creation`, `breakable_surfaces_enable`, `breakable_surfaces_reset` | `0x2a9910`, `0x2a2c70`, `0x2a2cb0` | `world`: byte stores |
+| `enable_hud_help_flash`, `hud_help_flash_restart` | `0x2aa700`, `0x2aa770` | `world`: the flash block's on byte and start tick |
+| `game_safe_to_speak` | `0x2a9bd0` | `world`: true with no projectile alive and the player-control byte `+5` clear |
+
 ## Converted-campaign hooks
 
 | Builtin | Slot | Behaviour and evidence |
