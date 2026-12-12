@@ -133,20 +133,20 @@ One table holds every value that makes the night, with its preset, its range and
 | Dial | Preset | Range | Reference |
 |---|---|---|---|
 | `moon.on` | 1 | 0 to 1 | the moon lights the night |
-| `moon.strength` | NaN | 0 to 1 | NaN is the world's own: a planet's 1/70, a ring's planet-shine 1/150. 1/70 is the geometric mean of Halo 1's night over day (a50 1/7.4) and Halo 3's (010_jungle's moon setting 1/650) |
-| `moon.colour` | 1 | 0 to 2 | 0 white to 1 blue-teal 0.40, 0.52, 1.0 (measured mean 0.37, 0.43, 1.0, green lifted towards teal) |
+| `moon.strength` | NaN | 0 to 1 | NaN is the world's own: a planet's 1/25, a ring's planet-shine 1/150. 1/25 is the geometric mean of the night over day of Halo 1 a50 (0.135), c10 (0.093), Halo 3 Floodgate (0.12) and Sierra 117's opening moon (1/650) |
+| `moon.colour` | 1 | 0 to 2 | 0 white to 1 blue-teal 0.40, 0.52, 1.0 (measured mean 0.38, 0.42, 1.0 over a50, c10 and Sierra 117's moon, green lifted towards teal) |
 | `moon.offset` | 0 | -180 to 180 | degrees past the sun's opposite |
 | `ring.shine` | 1 | 0 to 4 | the 3D sky's ring (Ringshine, below) |
 | `night.floor` | 0.03 | 0 to 0.2 | the night sky's least light over the authored sky's |
-| `night.sky.up.r` | 0.036 | 0 to 1 | sky light from above at night, luminance 0.046: a tenth of a day fallback's 0.45, the geometric mean of Halo 1 a50's zenith fill (15% of its day's) and Halo 3's moon setting (1.2%), 4.8%, lifted 2x for readable silhouettes; in the moon's hue |
+| `night.sky.up.r` | 0.036 | 0 to 1 | sky light from above at night, luminance 0.046: a tenth of a day fallback's 0.45; the geometric mean of Halo 1 a50's zenith fill (15% of its day's), c10's (26%) and Sierra 117's moon (1.2%) is 7.9%, lifted 1.3x for silhouettes; in the moon's hue |
 | `night.sky.up.g` | 0.045 | 0 to 1 | as above |
 | `night.sky.up.b` | 0.085 | 0 to 1 | as above |
-| `night.sky.down.r` | 0.016 | 0 to 1 | the ground's bounce, 0.47 of the sky's luminance (Halo 1 a50's ambient 2 over 1 is 0.32, raised so shadows read) |
+| `night.sky.down.r` | 0.016 | 0 to 1 | the ground's bounce, 0.47 of the sky's luminance: the mean of Halo 1 a50's ambient 2 over 1 (0.32) and c10's (0.63) |
 | `night.sky.down.g` | 0.022 | 0 to 1 | as above |
 | `night.sky.down.b` | 0.034 | 0 to 1 | as above |
-| `night.fog.r` | 0.095 | 0 to 1 | fog colour at night: between H1 a50's fog A 0.086, 0.086, 0.153 and c10's 0.157, 0.176, 0.275, and H2 Midship's 0.086, 0.118, 0.373 |
-| `night.fog.g` | 0.115 | 0 to 1 | as above |
-| `night.fog.b` | 0.190 | 0 to 1 | as above |
+| `night.fog.r` | 0.095 | 0 to 1 | fog colour at night, luminance 0.119: the mean of Halo 1 a50's fog A (0.091), c10's (0.179) and Halo 2 High Charity's (0.133); blue-normalised 0.54, 0.69, 1.0 |
+| `night.fog.g` | 0.120 | 0 to 1 | as above |
+| `night.fog.b` | 0.180 | 0 to 1 | as above |
 | `night.dusk.day` | 8 | -20 to 30 | the sun's elevation, degrees, where the evening's night begins (the golden hour) |
 | `night.dusk.night` | -8 | -30 to 20 | where it is full (two degrees past civil twilight's end at -6) |
 | `night.dawn.night` | -10 | -30 to 20 | where the morning's night begins to go: dawn starts a little later and ends sooner |

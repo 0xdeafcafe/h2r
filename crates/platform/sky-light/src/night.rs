@@ -31,8 +31,8 @@ pub struct Dial {
 }
 
 /// The moonlight's colour, blue-teal. Halo's night lights measure
-/// R:G:B 0.37:0.43:1.0 over blue on average (H1 a50 and c10's zenith
-/// fills, H2 Sentinel Walls' light, H3 010_jungle's moon setting); the
+/// R:G:B 0.38:0.42:1.0 over blue on average (H1 a50 and c10's zenith
+/// fills, H3 010_jungle's moon setting); the
 /// preset lifts green towards teal for readable silhouettes (reference
 /// note, "Moon").
 pub const MOON_COLOUR: [f32; 3] = [0.40, 0.52, 1.0];
@@ -40,7 +40,7 @@ pub const MOON_COLOUR: [f32; 3] = [0.40, 0.52, 1.0];
 /// Every night dial, in the order the Studio panel shows them.
 pub const DIALS: &[Dial] = &[
     Dial { name: "moon.on", default: 1.0, min: 0.0, max: 1.0, doc: "the moon lights the night (1 on, 0 off)" },
-    Dial { name: "moon.strength", default: f32::NAN, min: 0.0, max: 1.0, doc: "the moon's strength over the sun's (NaN: the world's own, 1/70 a planet's, 1/150 a ring's planet-shine)" },
+    Dial { name: "moon.strength", default: f32::NAN, min: 0.0, max: 1.0, doc: "the moon's strength over the sun's (NaN: the world's own, 1/25 a planet's, 1/150 a ring's planet-shine)" },
     Dial { name: "moon.colour", default: 1.0, min: 0.0, max: 2.0, doc: "the moonlight's colour, 0 white to 1 blue-teal (2 twice as far)" },
     Dial { name: "moon.offset", default: 0.0, min: -180.0, max: 180.0, doc: "the moon's degrees past the sun's opposite" },
     Dial { name: "ring.shine", default: 1.0, min: 0.0, max: 4.0, doc: "the light the 3D sky's sunlit ring sends the level, over its own (0 off)" },
@@ -52,8 +52,8 @@ pub const DIALS: &[Dial] = &[
     Dial { name: "night.sky.down.g", default: 0.022, min: 0.0, max: 1.0, doc: "the ground's bounce from below at night, green" },
     Dial { name: "night.sky.down.b", default: 0.034, min: 0.0, max: 1.0, doc: "the ground's bounce from below at night, blue" },
     Dial { name: "night.fog.r", default: 0.095, min: 0.0, max: 1.0, doc: "the fog's colour at night, red (linear)" },
-    Dial { name: "night.fog.g", default: 0.115, min: 0.0, max: 1.0, doc: "the fog's colour at night, green" },
-    Dial { name: "night.fog.b", default: 0.190, min: 0.0, max: 1.0, doc: "the fog's colour at night, blue" },
+    Dial { name: "night.fog.g", default: 0.120, min: 0.0, max: 1.0, doc: "the fog's colour at night, green" },
+    Dial { name: "night.fog.b", default: 0.180, min: 0.0, max: 1.0, doc: "the fog's colour at night, blue" },
     Dial { name: "night.dusk.day", default: 8.0, min: -20.0, max: 30.0, doc: "dusk: the sun's elevation, degrees, at which the night begins to come" },
     Dial { name: "night.dusk.night", default: -8.0, min: -30.0, max: 20.0, doc: "dusk: the sun's elevation, degrees, at which it is full night" },
     Dial { name: "night.dawn.night", default: -10.0, min: -30.0, max: 20.0, doc: "dawn: the sun's elevation, degrees, at which the night begins to go" },

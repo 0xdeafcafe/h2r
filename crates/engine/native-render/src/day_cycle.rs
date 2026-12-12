@@ -285,7 +285,7 @@ pub struct Night {
     /// `moon.on`: the moon lights the night.
     pub moon: bool,
     /// `moon.strength`: the moon's strength over the sun's; `None` the
-    /// world's (a planet's 1/70, a ring's planet-shine 1/150).
+    /// world's (a planet's 1/25, a ring's planet-shine 1/150).
     pub strength: Option<f32>,
     /// `moon.colour`: its light's colour.
     pub colour: [f32; 3],
@@ -315,7 +315,7 @@ pub struct Night {
 /// The moonlight's colour: blue-teal (`sky_light::night::MOON_COLOUR`).
 pub const MOON_COLOUR: [f32; 3] = sky_light::night::MOON_COLOUR;
 /// A planet's moon over its sun.
-pub const MOON_STRENGTH: f32 = 1.0 / 70.0;
+pub const MOON_STRENGTH: f32 = 1.0 / 25.0;
 /// A ring's planet-shine over its sun.
 pub const PLANET_SHINE: f32 = 1.0 / 150.0;
 
