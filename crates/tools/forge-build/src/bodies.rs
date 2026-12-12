@@ -5,7 +5,7 @@
 //! A kit build copies each body of `forge_doc::bodies::SPECS` in order,
 //! the Monitor first: its unit tag (and the chair it sits in, for the
 //! Prophet) with everything they reference, from the first donor map that
-//! holds them, with their sounds merged into the map's gestalt
+//! supplies a complete copy, with their sounds merged into the map's gestalt
 //! (`firefight_kit::copy_unit`). The bodies go in before the block-out
 //! set, so the starter set is what the cut order drops to make room for
 //! them (docs/extensions/forge/forge-blockout.md, "The cut order").
@@ -61,10 +61,9 @@ impl Report {
 /// Copies a body's tags into a set: the donors in the tag tree
 /// ([`Tree`]), or a test's.
 pub trait Copier {
-    /// Copy `spec`'s chair, then its unit, into `set` from one donor; the
-    /// donor's name. Refused when no donor holds them or one cannot be
-    /// copied. `set` may be left part-written on a refusal.
-    fn copy(&mut self, set: &mut TagSet, spec: &Spec) -> Result<String, (Refused, String)>;
+    /// Return the donor and a copy of `set` with the complete body added.
+    /// Each candidate starts from the same set, even after a failed copy.
+    fn copy(&mut self, set: &TagSet, spec: &Spec) -> Result<(String, TagSet), (Refused, String)>;
 }
 
 /// The donors' tags in the tag tree (`<data>/tags`), each read as its
@@ -87,7 +86,7 @@ fn listed(tree: &std::path::Path, donor: &str) -> Option<std::collections::HashS
 }
 
 impl Copier for Tree<'_> {
-    fn copy(&mut self, set: &mut TagSet, spec: &Spec) -> Result<String, (Refused, String)> {
+    fn copy(&mut self, set: &TagSet, spec: &Spec) -> Result<(String, TagSet), (Refused, String)> {
         let Some(tree) = self.tree else {
             return Err((
                 Refused::NoDonor,
@@ -98,6 +97,7 @@ impl Copier for Tree<'_> {
             ));
         };
         let tags: Vec<&TagPath> = spec.chair.iter().chain([&spec.unit]).collect();
+        let mut failures = Vec::new();
         for &donor in spec.donors {
             let Some(held) = listed(tree, donor) else { continue };
             if !tags
@@ -106,18 +106,25 @@ impl Copier for Tree<'_> {
             {
                 continue;
             }
-            for tag in &tags {
+            let mut trial = set.clone();
+            let copy = tags.iter().try_for_each(|tag| {
                 firefight_kit::copy_unit(
-                    set,
+                    &mut trial,
                     tree,
                     &[donor],
                     spec.body.name(),
                     FourCC(tag.group),
                     tag.path,
                 )
-                .map_err(|e| (Refused::CannotCopy, format!("{e:#}")))?;
+                .map(|_| ())
+            });
+            match copy {
+                Ok(()) => return Ok((donor.to_owned(), trial)),
+                Err(e) => failures.push(format!("{donor}: {e:#}")),
             }
-            return Ok(donor.to_owned());
+        }
+        if !failures.is_empty() {
+            return Err((Refused::CannotCopy, failures.join("; ")));
         }
         Err((
             Refused::NoDonor,
@@ -166,11 +173,10 @@ pub fn install(
     let mut carried = false;
     for body in Body::ALL {
         let spec = body.spec();
-        let mut trial = set.clone();
-        let (slots, raw) = (trial.slots.len(), trial.raw.len());
-        let row = match copier.copy(&mut trial, spec) {
+        let (slots, raw) = (set.slots.len(), set.raw.len());
+        let row = match copier.copy(&set, spec) {
             Err((why, detail)) => Row::Refused { why, detail },
-            Ok(donor) => {
+            Ok((donor, trial)) => {
                 let cost = cost_since(&trial, slots, raw);
                 if used + cost.tag_memory > headroom {
                     Row::Refused {
@@ -211,16 +217,17 @@ mod tests {
     struct Fake(Vec<(Body, Result<usize, Refused>)>);
 
     impl Copier for Fake {
-        fn copy(&mut self, set: &mut TagSet, spec: &Spec) -> Result<String, (Refused, String)> {
+        fn copy(&mut self, set: &TagSet, spec: &Spec) -> Result<(String, TagSet), (Refused, String)> {
             match self.0.iter().find(|(b, _)| *b == spec.body).map(|(_, r)| *r) {
                 Some(Ok(size)) => {
+                    let mut set = set.clone();
                     let block = Block::new(vec![0; size]);
                     // As `tags::schema::transplant` does: the group is
                     // declared before its tag.
                     set.add_group(FourCC(spec.unit.group), None, None);
                     set.add_tag(FourCC(spec.unit.group), spec.unit.path, TagPayload::Built(block))
                         .map_err(|e| (Refused::CannotCopy, e.to_string()))?;
-                    Ok("invented_donor".into())
+                    Ok(("invented_donor".into(), set))
                 }
                 Some(Err(why)) => Err((why, "invented".into())),
                 None => Err((Refused::NoDonor, "invented".into())),
@@ -230,6 +237,32 @@ mod tests {
 
     fn base() -> Vec<u8> {
         content_kit::blockout::fixture::fixture()
+    }
+
+    #[test]
+    fn a_donor_with_a_missing_unit_variant_cannot_leave_its_chair_behind() {
+        let tree = firefight_kit::testkit::Tree::donor();
+        let repo = tags::repo::TagRepo::open(tree.path()).unwrap();
+        let mut manifest = repo.manifest("donor").unwrap();
+        let unit = TagPath { group: *b"bipd", path: r"donor\units\grunt" };
+        let chair = TagPath { group: *b"vehi", path: r"objects\vehicles\phantom\phantom" };
+        manifest.map = "partial".into();
+        let row = manifest.tags.iter_mut().find(|(key, _)| key.path == unit.path).unwrap();
+        row.1 = Some("123456789abc".into());
+        repo.write_manifest(&manifest).unwrap();
+        let mut copier = Tree::new(Some(tree.path()));
+        let mut map = Map::from_reader(Cursor::new(base())).unwrap();
+        let mut set = TagSet::from_map(&mut map).unwrap();
+        content_kit::blockout::make_index_room(&mut set);
+        let spec = Spec { body: Body::Prophet, unit, chair: Some(chair), donors: &["partial"] };
+        assert!(matches!(copier.copy(&set, &spec), Err((Refused::CannotCopy, _))));
+        assert!(set.find(FourCC(chair.group), chair.path).is_none());
+        let spec = Spec { donors: &["partial", "donor"], ..spec };
+        let (donor, copied) = copier.copy(&set, &spec).unwrap();
+        assert_eq!(donor, "donor");
+        for tag in [unit, chair] {
+            assert!(copied.find(FourCC(tag.group), tag.path).is_some());
+        }
     }
 
     #[test]

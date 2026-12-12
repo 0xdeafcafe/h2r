@@ -114,7 +114,10 @@ set, in the order of forge-blockout.md, "Reaching the game"; spare
 entries; then recipes are refused by name), so two machines cut alike.
 
 A session document requests the kit with the `forge_kit` generate
-recipe. F2 reserves up to eight slots per block, in scenario root
+recipe. Its `bodies` parameter versions the campaign donor list, so
+changing that list invalidates only session packages.
+
+F2 reserves up to eight slots per block, in scenario root
 offset order, and reduces a reservation to fit the writer's bounds.
 The recipe is part of the hashed document. A published play document
 omits the kit recipe.

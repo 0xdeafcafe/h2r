@@ -12,7 +12,7 @@
 //! a placement set or removal by running index, a block-out piece) is a
 //! Forge map. The tier is computed from the ops, never declared, and judged
 //! on the play form: the session's kit recipe does not count.
-use crate::{Edit, Forge, ForgeDoc, Placement, Recipe, Refusal, Result};
+use crate::{Edit, FieldWrite, Forge, ForgeDoc, Placement, Recipe, Refusal, Result, Value};
 
 /// The generate recipe that makes the session kit part of a document
 /// (docs/extensions/forge/forge-design.md, "The kit"). A session's document has it and
@@ -127,14 +127,17 @@ pub fn play_form(doc: &ForgeDoc) -> ForgeDoc {
 }
 
 /// The form a session opens: the document with the kit recipe, appended
-/// after its other recipes. A document that has it is returned as it is;
-/// otherwise its `expect` is dropped, as the identity changes.
+/// after its other recipes. Refresh an unversioned kit so it cannot
+/// reuse a package with stale donors. Drop `expect` on identity changes.
 pub fn session_form(doc: &ForgeDoc) -> ForgeDoc {
     let mut session = doc.clone();
-    if !session.recipes.iter().any(is_kit) {
-        session.recipes.push(kit());
-        session.expect = None;
+    let current = kit();
+    match session.recipes.iter_mut().find(|r| is_kit(r)) {
+        Some(existing) if *existing == current => return session,
+        Some(existing) => *existing = current,
+        None => session.recipes.push(current),
     }
+    session.expect = None;
     session
 }
 
@@ -142,13 +145,19 @@ pub fn session_form(doc: &ForgeDoc) -> ForgeDoc {
 pub fn kit() -> Recipe {
     Recipe::Generate {
         generator: KIT_RECIPE.into(),
-        parameters: vec![],
+        // Part of the session package ID only. Saved variants and
+        // play maps keep their IDs when the kit's body inputs change.
+        parameters: vec![FieldWrite {
+            field: "bodies".into(),
+            value: Value::Int(2),
+        }],
     }
 }
 
 fn is_kit(recipe: &Recipe) -> bool {
     matches!(
         recipe,
-        Recipe::Generate { generator, parameters } if generator == KIT_RECIPE && parameters.is_empty()
+        Recipe::Generate { generator, parameters }
+            if generator == KIT_RECIPE && (parameters.is_empty() || *recipe == kit())
     )
 }

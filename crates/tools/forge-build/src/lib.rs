@@ -544,9 +544,9 @@ fn requests_kit(recipes: &[Recipe]) -> Result<bool, Error> {
                 generator,
                 parameters,
             } if generator == KIT_RECIPE => {
-                if requested || !parameters.is_empty() {
+                if requested || (!parameters.is_empty() && *recipe != forge_doc::kit()) {
                     return Err(Error::Recipe(format!(
-                        "{KIT_RECIPE} takes no parameters and may appear once"
+                        "{KIT_RECIPE} needs the current body revision and may appear once"
                     )));
                 }
                 requested = true;
