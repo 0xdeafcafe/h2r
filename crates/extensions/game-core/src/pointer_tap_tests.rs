@@ -348,3 +348,19 @@ fn input_pointer_drives_the_pad_bits() {
     pointer::set_pos(PointerId::Mouse, None);
     pointer::set_menu_up(false);
 }
+
+#[test]
+fn a_forge_click_waits_for_the_logical_row_even_when_the_list_has_focus() {
+    let (mut m, _) = fixture();
+    let mut r = rig(FULL);
+    r.read(&m);
+    r.tap.goal = Some(Goal {
+        widget: LIST_AT, kind: Kind::Row, list: Some(LIST_AT), row: Some(2),
+        rect: [0.; 4], click_at: Some(0), steps: 0, before: None,
+    });
+    assert_eq!(r.pulse(&m), DOWN);
+    focus(&mut m, row_at(1));
+    assert_eq!(r.pulse(&m), DOWN);
+    focus(&mut m, row_at(2));
+    assert_eq!(r.pulse(&m), A);
+}

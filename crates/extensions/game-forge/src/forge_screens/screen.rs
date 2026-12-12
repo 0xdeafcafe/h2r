@@ -107,6 +107,10 @@ pub struct ForgeScreen {
 }
 
 impl ForgeScreen {
+    pub(super) fn panel(&self, focus: Option<usize>) -> crate::forge_view::Panel {
+        super::panel::sheet(&lock(&self.sheet), focus)
+    }
+
     pub fn new(kind: Kind) -> Self {
         Self::with_texts(kind, SlotTexts::new(kind.family()))
     }

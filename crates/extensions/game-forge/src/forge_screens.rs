@@ -30,6 +30,7 @@ pub mod map_limits;
 pub mod object_menu;
 pub mod menu;
 pub mod pages;
+mod panel;
 pub mod props;
 pub(crate) mod recent;
 pub mod screen;
@@ -288,6 +289,17 @@ pub fn publish(facts: Facts) {
     if waves::take_stale() || changed {
         waves::refresh(set.as_ref());
     }
+}
+
+/// Snap settings for the monitor without copying the document or palette.
+pub(crate) fn snap() -> (f32, f32, bool, bool) {
+    let f = lock(&hub().facts);
+    (
+        sheet::MOVE_STEPS[f.movement_snap],
+        sheet::ANGLE_STEPS[f.rotation_snap],
+        f.local_axes,
+        f.dirty,
+    )
 }
 
 fn facts() -> Facts {
@@ -774,7 +786,10 @@ impl Feature for Driver {
             .optional();
         b.raw()
             .observe_after(&points::UI_UPDATE, "route Forge input after UI update", |o| {
-                crate::forge_controls::publish_screen(ui_up(&*o.guest()));
+                let mem = o.guest();
+                let busy = ui_up(&*mem);
+                crate::forge_controls::publish_screen(busy);
+                crate::forge_view::publish_ui(busy, panel::focused(&*mem));
             })
             .optional();
 

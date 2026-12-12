@@ -10,8 +10,13 @@ section is how each piece is drawn.
 
 ### The monitor HUD
 
-A HUD kit `Hud` named `forge`, registered by `forge_glue` and published
-when the tool's state changes.
+The native renderer draws a centre crosshair and a compact tool strip
+at the lower right (`game-render/src/hud_overlay/forge.rs`). It shows
+the target, usage, grid, angle, axes and the current actions. Gold on
+the left marks unsaved work. The strip hides when a screen takes input.
+
+`forge_glue` also registers the HUD kit named `forge` and publishes
+its values when the tool's state changes.
 
 In play, the native HUD walks the current
 biped's definition. While flying, `native_hud_glue` selects the parked
@@ -21,7 +26,6 @@ monitor widgets within that definition.
 
 | Element | Kind | Place | Shows |
 |---|---|---|---|
-| `forge.reticle` (not built) | Icon, `Art::Widget` of a retail weapon reticle | centre | always in the monitor |
 | `forge.prompt` | Prompt | the prompt line | the one action A does: "Press (A) to pick up Beacon", "Press (A) to place Beacon", "Press (X) for the object menu"; while manipulating, the value that is changing ("Heading 45") |
 | `forge.notice` | Message | the notification list | a refusal ("The object budget is full."), Saved, Loaded, a setting changed by a button ("Fine movement on"); it fades as a pickup line does |
 | `forge.teach` | Training | the training box | the first time a state is reached: hold Y to delete, hold RT to turn, Start for the menu |
@@ -42,15 +46,11 @@ monitor widgets within that definition.
   (`Handle::retail(user, false)`, slice K1), except the motion
   tracker, which stays drawn (decision 3). The grenade row's origins
   (`Origin::NextGrenadePill`) then resolve to the row's first place.
-- **No reticle yet.** The kit has no reticle element until a retail
-  weapon's reticle widget is chosen from the disc census (**S**): a text
-  at the screen's centre is inside the retail reticle's reserved
-  rectangle and fails the `retail` check, so the monitor draws none.
 - **Copy** is the game's form: sentence case, the button as the font's
   glyph, one line. The count is digits only, as the LCD font has no
   slash. A prompt's button is read from the bindings table
   (`forge_controls::bindings::BINDINGS`), never written in the string.
-- **No legend bar.** The full control list is the **Controls** page.
+- The **Controls** page lists the full bindings.
 - **The feed** (`forge_hud.rs`): the editor publishes the kit's `View`
   each tick (`Editor::monitor_hud`), the tool, what the hand has, the
   budget, the rebuilds pending, and the heading while a held thing is
@@ -66,12 +66,25 @@ monitor widgets within that definition.
 
 ### The screens
 
-Each is a list class of ours on a retail screen tag
+In a game, Forge shows the focused list in a translucent right-hand
+panel. Seven rows fit at once. The item count, scroll thumb and help
+follow the cursor. A child picker takes the same space. Its parent
+keeps its position when the player goes back. The world stays sharp.
+
+`forge_screens::panel` reads the active screen and list focus after
+each UI update. `forge_view` passes the visible rows to the native
+renderer. Only a Forge list or its picker replaces the menu drawing
+and blur. The keyboard and the game's own pause menu draw normally.
+Studio's screen preview shows the underlying list and its content.
+
+Each list uses a retail screen tag
 (`forge_screens::sheet::Look`): the large dialog, `error_dialog_large`
 (screen 240), laid out as the value picker for the object menu and
 Tools and with a body for Link and the questions; the in-game Controller
 Settings (screen 200) for the list pages. Both are in `shared.map`
-(`each_base_resolves_in_shared`). A screen asked for opens at the next
+(`each_base_resolves_in_shared`).
+
+A screen asked for opens at the next
 UI update for player one, once nothing is pending on the dialogs'
 window (`forge_screens::step`): a dialog class over the screen beneath,
 a list page through the game's screen opener. While a screen is up, ours
@@ -100,7 +113,7 @@ camera and tool take no input (`forge_screens::ui_up`, published to
 | Screen | Opened by | Built as | Slice |
 |---|---|---|---|
 | Object menu | X with nothing aimed at | `kit.picker.game` twice: groups, then the group's objects | U4 |
-| Object actions | X on the thing aimed at or held | a [floating menu](../game/ui-screens.md#the-floating-menu) at the object (`forge.object-actions`, `forge_screens::object_menu`): Edit, Duplicate, Delete, Properties | U4 |
+| Object actions | X on the thing aimed at or held | the selected object’s action list (`forge.object-actions`, `forge_screens::object_menu`): Edit, Duplicate, Delete, Properties | U4 |
 | Properties | the Properties row of Object actions; X on a thing being placed | a list page on the in-game Controller Settings host; rows from a table by kind | U4 |
 | Tools | D-pad Right | `kit.picker.game` over the tools that are built | U4 |
 | Tool settings | D-pad Down; a row of the Forge menu | a list page on the same host, a row per setting | U4, rows in P1 |

@@ -232,6 +232,7 @@ pub struct Editor {
     bodies: forge::body::Kit,
     /// The body D-pad Up swaps into: the profile's choice ([`Editor::set_body`]).
     body: forge_doc::bodies::Body,
+    camera_only: bool,
     /// Where the local player's unit is in the swap ([`body`]).
     swap: body::Swap,
     /// Swap into the body as soon as the player has a unit: a Forge
@@ -329,6 +330,7 @@ impl Editor {
             wave_presets,
             bodies: opened.bodies,
             body: forge_doc::bodies::Body::Monitor,
+            camera_only: false,
             swap: body::Swap::Biped,
             enter_at_start,
             player: None,
@@ -341,6 +343,7 @@ impl Editor {
     /// (`forge::body::load`).
     pub fn set_body(&mut self, body: forge_doc::bodies::Body) {
         self.body = body;
+        self.camera_only = false;
     }
 
     /// The body the player flies and its unit, for `forge.status`.
@@ -731,6 +734,11 @@ impl Editor {
     }
 
     fn local_status(&self) -> Value {
+        let panel = crate::forge_view::panel().map(|p| json!({
+            "title":p.title, "tab":p.tab.map(|(name, ..)| name), "focus":p.focus, "start":p.start,
+            "total":p.total, "help":p.help,
+            "rows":p.rows.iter().map(|r| json!({"label":r.label,"value":r.value,"enabled":r.enabled})).collect::<Vec<_>>()
+        }));
         let screen = screens::shown().map(|s| {
             json!({
                 "name":s.kind.screen(), "title":s.title, "focus":(!s.rows.is_empty()).then_some(s.focus),
@@ -747,7 +755,7 @@ impl Editor {
             "show":self.tool.show.name(), "game":self.tool.game,
             "area_edit":self.area.as_ref().map(area::Draft::status),
             "variant":local_api::variant_status(self.session.document(), self.filename.as_deref(), self.dirty()),
-            "screen":screen, "head":self.session.head(), "pending_rebuild":self.session.pending_rebuild(),
+            "screen":screen, "panel":panel, "head":self.session.head(), "pending_rebuild":self.session.pending_rebuild(),
             "tool":if self.tool.nav { "nav" } else if self.tool.ai { "ai" } else if self.tool.links { "links" } else { "objects" }, "fine":controls::fine(),
             "rotation_snap":ANGLE_STEPS[self.rotation_step], "movement_snap":sheet::MOVE_STEPS[self.movement_step],
             "axes":self.tool.axes.name(),
@@ -1546,7 +1554,10 @@ impl Editor {
             )
         } else {
             let ai = self.tool.ai;
-            let hand = if self.tool.placing.is_some() {
+            let hand = if self.tool.placing.is_some()
+                || self.tool.placing_piece.is_some()
+                || self.tool.draft.is_some()
+            {
                 Hand::Placing
             } else if self.tool.held_thing.is_some() {
                 Hand::Holding
@@ -1988,6 +1999,9 @@ impl Editor {
         if swap {
             self.enter_at_start = false;
             if let Err(why) = self.toggle_body(memory) {
+                if matches!(self.swap, body::Swap::Biped) && self.bodies.unit(self.body).is_err() {
+                    self.offer_bodies(&why);
+                }
                 self.refuse(why, tick);
             }
         }
@@ -2570,6 +2584,20 @@ impl Editor {
     fn choose(&mut self, tick: u32, choice: Choice) -> Result<(), String> {
         self.recent.remember(&choice, &self.prefabs);
         match choice {
+            Choice::Fly(body) => {
+                if !matches!(self.swap, body::Swap::Biped) {
+                    return Err("Return to player mode before changing bodies.".into());
+                }
+                if let Some(body) = body {
+                    self.bodies.unit(body)?;
+                    self.set_body(body);
+                } else if !self.is_shared() {
+                    self.camera_only = true;
+                } else {
+                    return Err("Free camera is local only.".into());
+                }
+                self.enter_at_start = true;
+            }
             Choice::Select(i) => {
                 self.selected = i;
                 self.tool.select(i);

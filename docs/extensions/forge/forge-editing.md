@@ -21,6 +21,13 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md),
 plus **C**: the retail games as publicly documented, with the source in
 [notes/forge-prior-art.md](notes/forge-prior-art.md).
 
+Choose **Forge Body** in **Settings** or **Game Setup**. If the map
+lacks the preferred body, pick another for this session or use **Free
+camera** locally. A bare local map opens directly in free camera.
+
+Press **X** or **F** for the side panel and **Back** or **M** for the
+Forge menu. Use left and right to change tabs.
+
 ## What it takes after
 
 | From | Taken | Not taken |

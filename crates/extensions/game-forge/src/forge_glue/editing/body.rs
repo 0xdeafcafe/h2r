@@ -25,7 +25,7 @@ use super::Editor;
 pub enum Swap {
     /// In their own biped.
     Biped,
-    /// A local map with no kit. No new unit is assigned.
+    /// A local camera with no new unit assigned.
     Free { biped: u32 },
     /// Enter is queued.
     Entering {
@@ -43,6 +43,8 @@ pub struct Flying {
     pub body: Body,
     /// The body's unit.
     pub unit: u32,
+    /// Live vehicle owned by this swap, only for the Prophet.
+    chair: Option<u32>,
     /// The player's own biped, kept to come back to.
     pub biped: u32,
     /// The camera the last Fly sent: an unmoved camera sends none.
@@ -115,11 +117,24 @@ impl Editor {
             self.out_of_body();
             self.area = None;
         }
+        // A seat can be broken without changing the player's unit.
+        // Return the parked biped before polling any outstanding Fly
+        // refusal, which otherwise assumes the player lost their unit.
+        if let Swap::In(flying) = &self.swap
+            && let Some(chair) = flying.chair
+            && local.map(|p| p.1) == Some(flying.unit)
+            && let Some((_, unit)) = objects::get(m, DatumHandle(flying.unit)).ok().flatten()
+            && unit.parent(m).ok().flatten() != Some(DatumHandle(chair))
+        {
+            match self.toggle_body(m) {
+                Ok(()) => self.say("The Prophet left the throne. Returning to play.".into(), self.now),
+                Err(why) => self.refuse(why, self.now),
+            }
+        }
     }
 
-    /// D-pad Up: into the chosen body, or back into the biped. A body the
-    /// map's kit lacks is refused by name, and with it Forge, when it is
-    /// the Monitor; nothing is swapped for another body.
+    /// Enter the chosen body or return to the parked biped. A missing
+    /// body reports its own reason so the player can choose again.
     pub fn toggle_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
         match std::mem::replace(&mut self.swap, Swap::Biped) {
             Swap::Biped => self.enter_body(m),
@@ -155,10 +170,32 @@ impl Editor {
                 player,
                 step: BodyStep::Leave {
                     body: flying.unit,
+                    chair: flying.chair,
                     biped: flying.biped,
                 },
             },
         )
+    }
+
+    /// The saved preference stays intact. A map may have room for only
+    /// some bodies. Show the precise refusal and let the player choose.
+    pub(super) fn body_sheet(&self, reason: &str) -> super::Sheet {
+        use super::{Choice, Kind, Sheet, sheet::{Act, SheetRow}};
+        let mut rows: Vec<_> = self.body_rows().into_iter().map(|r| match r.refused {
+            Some(why) => SheetRow::new(r.label, Act::Info).value("Unavailable").describe(&why),
+            None => SheetRow::new(r.label, Act::Choose(Choice::Fly(Some(r.body)))).describe(reason),
+        }).collect();
+        if !self.is_shared() {
+            rows.push(SheetRow::new("Free camera", Act::Choose(Choice::Fly(None))).describe(reason));
+        }
+        let focus = rows.iter().position(|r| matches!(r.act, Act::Choose(_))).unwrap_or(0);
+        Sheet { kind: Kind::Tools, title: "FORGE BODY".into(), body: String::new(), rows, focus }
+    }
+
+    pub(super) fn offer_bodies(&self, reason: &str) {
+        if let Err(e) = super::screens::open(self.body_sheet(reason)) {
+            logging::warn!(target: "forge", "Cannot show Forge bodies: {e}");
+        }
     }
 
     fn enter_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
@@ -169,9 +206,9 @@ impl Editor {
             camera_along([x, y, z + EYE], forward)
         });
         if !self.is_shared()
-            && !self.session.has_kit()
-            && self.bodies.carried.is_empty()
-            && self.bodies.refused.is_empty()
+            && (self.camera_only || (!self.session.has_kit()
+                && self.bodies.carried.is_empty()
+                && self.bodies.refused.is_empty()))
         {
             let Some((objects::BIPED, unit)) = objects::get(m, DatumHandle(biped)).ok().flatten()
             else {
@@ -184,7 +221,7 @@ impl Editor {
             self.tool.monitor = true;
             self.tool.camera = Some(camera);
             self.swap = Swap::Free { biped };
-            self.say("Free camera. This map has no Forge kit.".into(), self.now);
+            self.say("Free camera".into(), self.now);
             return Ok(());
         }
         let tag = self.bodies.unit(self.body)?;
@@ -195,6 +232,7 @@ impl Editor {
                 player,
                 step: BodyStep::Enter {
                     tag,
+                    chair: self.bodies.chairs.get(&self.body).copied(),
                     pos: camera.position,
                     forward: camera.forward(),
                 },
@@ -224,6 +262,7 @@ impl Editor {
                         self.swap = Swap::In(Flying {
                             body,
                             unit,
+                            chair: handle(&v, "chair"),
                             biped,
                             sent: Some(camera),
                             fly: None,
@@ -231,7 +270,10 @@ impl Editor {
                     }
                     _ => self.refuse("The body swap gave no body.".into(), tick),
                 },
-                Some(Err(e)) => self.refuse(e.message, tick),
+                Some(Err(e)) => {
+                    self.offer_bodies(&e.message);
+                    self.refuse(e.message, tick);
+                }
             },
             Swap::In(mut flying) => {
                 if let Some(call) = &flying.fly {
@@ -286,6 +328,7 @@ impl Editor {
         let Some(player) = self.player else { return };
         let step = BodyStep::Fly {
             body: flying.unit,
+            chair: flying.chair,
             pos: camera.position,
             forward: camera.forward(),
         };

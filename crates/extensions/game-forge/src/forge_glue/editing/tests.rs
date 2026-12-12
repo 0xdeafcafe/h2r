@@ -134,6 +134,7 @@ fn opened_with(own: Option<forge::BaseRows>) -> Opened {
         // The kit carries the Monitor alone.
         bodies: forge::body::Kit {
             carried: [(forge_doc::bodies::Body::Monitor, MONITOR_TAG)].into(),
+            chairs: Default::default(),
             refused: [(forge_doc::bodies::Body::Sentinel, forge_doc::bodies::Refused::NoRoom)].into(),
         },
         // The rifles hold a weapon; the grenades do not.
@@ -2308,6 +2309,35 @@ fn a_failed_leave_request_keeps_the_monitor_and_parked_biped() {
     assert!(matches!(e.swap, body::Swap::Leaving { .. }));
 }
 
+#[test]
+fn the_prophet_needs_both_roots_and_passes_the_chair_to_the_swap() {
+    use agent::sim::calls::{BodyStep, Call};
+    use forge_doc::{TagKey, bodies::Body};
+    let mut names = std::collections::BTreeMap::from([(
+        0xe300_0001,
+        TagKey {
+            group: "bipd".into(),
+            path: r"objects\characters\prophet\regret\prophet_regret".into(),
+        },
+    )]);
+    let kit = crate::forge_map::kit_bodies(&names, &[]);
+    assert!(kit.unit(Body::Prophet).is_err());
+    names.insert(0xe300_0002, TagKey {
+        group: "vehi".into(),
+        path: r"objects\vehicles\gravity_throne\gravity_throne".into(),
+    });
+    let (m, _, _) = local_player_guest([1., 2., 3.]);
+    let mut e = editor();
+    e.bodies = crate::forge_map::kit_bodies(&names, &[]);
+    e.set_body(Body::Prophet);
+    calls::lock(&e.calls).arm();
+    e.toggle_body(&m).unwrap();
+    let (_, call) = calls::lock(&e.calls).drain().pop().unwrap();
+    assert!(matches!(call, Call::ForgeBody {
+        step: BodyStep::Enter { tag: 0xe300_0001, chair: Some(0xe300_0002), .. }, ..
+    }));
+}
+
 /// D-pad Up queues Enter with the kit's Monitor where the player stands;
 /// its answer puts the tool in the monitor with the biped parked, and a
 /// second press queues Leave with that biped. Fly follows a moved camera.
@@ -2398,7 +2428,7 @@ fn the_body_swap_enters_the_monitor_and_comes_back() {
     assert!(calls::lock(&e.calls).drain().is_empty(), "release does not swap");
     tick(&mut e, 7, true, false);
     let (ticket, call) = calls::lock(&e.calls).drain().pop().unwrap();
-    assert!(matches!(call, Call::ForgeBody { step: BodyStep::Leave { body: 0xe200_0009, biped: b }, .. } if b == biped));
+    assert!(matches!(call, Call::ForgeBody { step: BodyStep::Leave { body: 0xe200_0009, biped: b, chair: None }, .. } if b == biped));
     calls::lock(&e.calls).finish(ticket, Ok(json!({"biped":format!("{biped:08x}"),"placed":true})));
     e.poll_body(7);
     assert!(!e.monitor());
@@ -2539,4 +2569,21 @@ fn snapshot_blocker_names_edits_and_work_in_flight_only() {
     assert_eq!(e.snapshot_blocker(), None, "saved as a variant: nothing unsaved");
     e.reloading = true;
     assert_eq!(e.snapshot_blocker(), Some("a file job, reload or edit in flight"));
+}
+
+#[test]
+fn unavailable_body_offers_only_valid_choices_and_the_local_camera() {
+    use forge_doc::bodies::Body;
+    let mut e = editor();
+    e.set_body(Body::Sentinel);
+    let sheet = e.body_sheet("Choose a body for this map.");
+    assert_eq!(sheet.rows[sheet.focus].act, sheet::Act::Choose(Choice::Fly(Some(Body::Monitor))));
+    assert_eq!(sheet.rows[1].act, sheet::Act::Info);
+    assert!(e.choose(1, Choice::Fly(Some(Body::Sentinel))).is_err());
+    e.choose(1, Choice::Fly(None)).unwrap();
+    assert!(e.camera_only && e.enter_at_start);
+    assert_eq!(e.body, Body::Sentinel);
+    e.choose(1, Choice::Fly(Some(Body::Monitor))).unwrap();
+    assert_eq!(e.body, Body::Monitor);
+    assert!(!e.camera_only);
 }

@@ -107,11 +107,11 @@ impl Host for Glue {
     }
 
     fn ui_pass(&self, mem: &mut dyn GuestMemory, part: &Arc<frame_scene::Overlay>) -> bool {
-        crate::hud_overlay::place_menu(mem, part)
+        crate::hud_overlay::forge::covers_menu() || crate::hud_overlay::place_menu(mem, part)
     }
 
     fn modal_blur(&self, mem: &mut dyn GuestMemory, call: &render_bridge::native_hud::modal_blur::ModalBlur) -> bool {
-        crate::modal_blur_glue::arm(mem, call)
+        crate::hud_overlay::forge::covers_menu() || crate::modal_blur_glue::arm(mem, call)
     }
 
     fn finish_modal_blur(&self, mem: &mut dyn GuestMemory, esp: u32) -> bool {

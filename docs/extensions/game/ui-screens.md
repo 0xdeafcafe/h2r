@@ -434,6 +434,11 @@ logs"); the sign-in prompt logs `signin prompt: ...` lines ([live.md](../../live
 
 ## Pointer
 
+Forge uses the panel's visible row bounds for hit testing
+(`forge_view::Panel::hit`). The pointer follows the absolute row index
+as the list scrolls, since the game can reuse a widget for another row.
+Hover and click use the same focus and selection handlers as the pad.
+
 A mouse or a VR hand drives the retail menus through the pad. The pointer
 tap (`crates/extensions/game-core/src/pointer_tap.rs`) sits on controller 0's
 `XInputGetState`, hit-tests the guest's widget tree and adds d-pad, A and B

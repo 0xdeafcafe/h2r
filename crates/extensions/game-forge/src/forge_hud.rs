@@ -23,8 +23,8 @@
 //!   distances, which the view shows as the navpoints' numbers.
 //!
 //! It is presentation: it reads the session and never writes it. The
-//! monitor has no reticle until the kit's `forge.reticle` is built. While
-//! the monitor is up the user's retail widgets are off but the motion
+//! native renderer draws the reticle and tool strip from `forge_view`.
+//! While the monitor is up the user's retail widgets are off but the motion
 //! tracker (`hud_kit::Handle::retail`, slice K1).
 
 use std::collections::BTreeSet;
@@ -186,7 +186,7 @@ pub const fn glyph(b: HostButton) -> char {
 /// button, and whether it is held.
 pub fn cue(does: Does) -> Cue {
     let (glyph, hold) = match bindings::binding(does).pad {
-        Pad::Tap(b) | Pad::Down(b) => (glyph(b), false),
+        Pad::Tap(b) | Pad::Down(b) | Pad::Chord(_, b) => (glyph(b), false),
         Pad::Hold(b) => (glyph(b), true),
         Pad::Trigger(Side::Left) => ('\u{e106}', true),
         Pad::Trigger(Side::Right) => ('\u{e107}', true),
@@ -261,11 +261,42 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What the HUD shows from the next tick on.
 pub fn publish(p: Published) {
+    crate::forge_view::publish_hud(p.view.monitor.then(|| {
+        let v = &p.view;
+        let (grid, angle, local, dirty) = crate::forge_screens::snap();
+        crate::forge_view::Monitor {
+            tool: v.tool.name(),
+            target: v.changing.clone().unwrap_or_else(|| v.target.clone()),
+            grid, angle, local, dirty,
+            fine: crate::forge_controls::fine(),
+            used: v.used,
+            limit: v.limit,
+            action: shortcuts(v),
+        }
+    }));
     *lock(&PUBLISHED) = Some(p);
+}
+
+fn shortcuts(v: &View) -> String {
+    use kit::Hand;
+    let keyboard = crate::icons::keyboard_select_word_now().is_some();
+    let button = |d| if keyboard { bindings::binding(d).mouse.to_string() } else { bindings::prompt_button(d) };
+    let act = |a| button(Does::Act(Gesture::Do(a)));
+    let x = button(Does::Act(Gesture::ObjectsOrProperties));
+    match v.hand {
+        Hand::Placing | Hand::Holding => format!("{}  Place     {}  Rotate     {}  Cancel",
+            act(Action::Accept), if keyboard { "RMB" } else { "RT" }, act(Action::Back)),
+        Hand::Aimed if v.tool == kit::Tool::Objects =>
+            format!("{}  Grab     {x}  Properties     {}  Duplicate", act(Action::Accept), act(Action::Duplicate)),
+        Hand::Linking => format!("{}  Link     {}  Cancel", act(Action::Accept), act(Action::Back)),
+        _ => format!("{x}  Objects     {}  Tools     {}  Menu", act(Action::Tools), act(Action::Menu)),
+    }
 }
 
 /// The HUD shows nothing from the next tick on.
 pub fn clear() {
+    crate::forge_view::publish_hud(None);
+    crate::forge_view::publish_ui(false, None);
     *lock(&PUBLISHED) = None;
 }
 

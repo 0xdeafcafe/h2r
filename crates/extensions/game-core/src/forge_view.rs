@@ -9,7 +9,7 @@
 //! No answer put in is the true answer where there is no Forge or no
 //! Theater film: no monitor, no film, no bodies. It is not a gap.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use forge::look::body::{Bodies, Draw};
 
@@ -184,4 +184,102 @@ pub fn dev_model_path(path: &str) -> Option<String> {
 #[cfg(feature = "gpu")]
 pub fn placement_ghost() -> Option<PlacementGhost> {
     render().and_then(|r| (r.placement_ghost)())
+}
+
+/// The visible part of the game's focused Forge list. Guest list widgets
+/// still handle navigation, stick repeat, confirmation and cancellation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    pub screen: u32,
+    pub title: String,
+    pub tab: Option<(&'static str, usize, usize)>,
+    pub start: usize,
+    pub focus: usize,
+    pub total: usize,
+    pub rows: Vec<PanelRow>,
+    pub help: String,
+}
+
+/// Shared display and pointer geometry in a 720-line, aspect-correct frame.
+impl Panel {
+    pub const WIDTH: f32 = 312.;
+    pub const MARGIN: f32 = 32.;
+    pub const TOP: f32 = 108.;
+    pub const HEADER: f32 = 60.;
+    pub const ROW: f32 = 31.;
+
+    pub fn canvas((w, h): (u32, u32)) -> [u32; 2] {
+        let width = (720. * w as f32 / h.max(1) as f32).round().max(640.);
+        [width as u32, 720]
+    }
+
+    /// The hovered absolute row, including rows outside the original
+    /// dialog's visible range. All coordinates are normalized to the frame.
+    pub fn hit(&self, pos: [f32; 2], output: (u32, u32)) -> Option<(usize, [f32; 4])> {
+        let [width, height] = Self::canvas(output).map(|n| n as f32);
+        let right = 1. - Self::MARGIN / width;
+        let left = right - Self::WIDTH / width;
+        let top = Self::TOP + Self::HEADER;
+        if !(left..right).contains(&pos[0]) {
+            return None;
+        }
+        let row = (pos[1] * height - top) / Self::ROW;
+        if !(0.0..self.rows.len() as f32).contains(&row) {
+            return None;
+        }
+        let y = top + row.floor() * Self::ROW;
+        Some((self.start + row as usize, [left, y / height, right, (y + Self::ROW) / height]))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelRow {
+    pub label: String,
+    pub value: Option<String>,
+    pub enabled: bool,
+}
+
+/// Editing feedback in addition to the world anchors in the HUD kit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Monitor {
+    pub tool: &'static str,
+    pub target: String,
+    pub grid: f32,
+    pub angle: f32,
+    pub local: bool,
+    pub fine: bool,
+    pub dirty: bool,
+    pub used: u32,
+    pub limit: u32,
+    pub action: String,
+}
+
+static PANEL: Mutex<Option<Arc<Panel>>> = Mutex::new(None);
+static MONITOR_HUD: Mutex<Option<Arc<Monitor>>> = Mutex::new(None);
+static UI_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn publish_ui(busy: bool, panel: Option<Panel>) {
+    UI_BUSY.store(busy, std::sync::atomic::Ordering::Relaxed);
+    let mut held = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+    if held.as_deref() != panel.as_ref() {
+        *held = panel.map(Arc::new);
+    }
+}
+
+pub fn panel() -> Option<Arc<Panel>> {
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub fn publish_hud(hud: Option<Monitor>) {
+    let mut held = MONITOR_HUD.lock().unwrap_or_else(|e| e.into_inner());
+    if held.as_deref() != hud.as_ref() {
+        *held = hud.map(Arc::new);
+    }
+}
+
+pub fn monitor_hud() -> Option<Arc<Monitor>> {
+    if UI_BUSY.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    MONITOR_HUD.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }

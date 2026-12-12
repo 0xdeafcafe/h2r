@@ -293,6 +293,9 @@ pub fn draw(
     at: &HudTagQuad,
     vertices: &HudVertices,
 ) -> bool {
+    if !at.widget && crate::hud_overlay::forge::covers_menu() {
+        return true;
+    }
     let p = match predict(mem, at, vertices) {
         Ok(p) => p,
         Err(why) => {

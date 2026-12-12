@@ -250,6 +250,11 @@ pub fn screen() -> Option<u32> {
     with_offer(|offer| offer.screen)
 }
 
+/// Read the list without cloning the entire palette for a frame.
+pub fn inspect<T>(f: impl FnOnce(&Pick) -> T) -> Option<T> {
+    with_pick(|p| p.as_ref().map(f))
+}
+
 /// The pick showing now.
 pub fn current() -> Option<Pick> {
     with_pick(|p| p.clone())

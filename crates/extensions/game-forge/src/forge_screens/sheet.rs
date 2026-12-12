@@ -420,6 +420,8 @@ pub struct TypeSpec {
 /// What a screen sends the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
+    /// Fly this body for the current session, or explicitly use the local camera.
+    Fly(Option<forge_doc::bodies::Body>),
     /// Hold a new object: palette index `i` (the object menu).
     Select(usize),
     PlaceBarrier,

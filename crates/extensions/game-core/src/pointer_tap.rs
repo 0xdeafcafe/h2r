@@ -252,6 +252,18 @@ fn rect_of(m: &dyn GuestMemory, widget: u32) -> Option<[f32; 4]> {
 /// `None` with no menu, during a screen transition, or off every widget.
 pub fn hit(m: &dyn GuestMemory, pos: [f32; 2], output: (u32, u32)) -> Option<Under> {
     let owner = ui_audit::pointed(m)?;
+    if let Some(panel) = crate::forge_view::panel().filter(|p| p.screen == owner.target.screen) {
+        let (row, [l, t, r, b]) = panel.hit(pos, output)?;
+        let [x0, y0] = frame_to_canvas([l, t], output);
+        let [x1, y1] = frame_to_canvas([r, b], output);
+        // A scrolled item can be rebound to another widget en route.
+        // Aim at the logical list row and let the usual handler select it.
+        let list = owner.list?;
+        return Some(Under {
+            target: owner.target, widget: list, kind: Kind::Row, list: Some(list),
+            row: Some(row as u32), rect: [x0, y0, x1, y1],
+        });
+    }
     let tree = Widget::read(m, owner.target.screen, &mut HashSet::new(), 0, true)?;
     let mut cands = Vec::new();
     collect(m, &tree, 0, &mut cands);
@@ -439,7 +451,12 @@ impl PointerTap {
             self.goal = None;
             return 0;
         }
-        if focused(m, owner.leaf, goal.widget) {
+        let arrived = if goal.kind == Kind::Row && goal.list == Some(goal.widget) {
+            owner.list == goal.list && owner.row == goal.row
+        } else {
+            focused(m, owner.leaf, goal.widget)
+        };
+        if arrived {
             let click = goal.click_at.is_some();
             self.goal = None;
             if click {

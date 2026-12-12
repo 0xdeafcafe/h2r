@@ -12,6 +12,8 @@
 pub(crate) mod menu_text;
 pub(crate) mod widen;
 
+pub(crate) mod forge;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -676,10 +678,9 @@ fn is_loading(overlay: &Overlay) -> bool {
     overlay.textures().any(|t| t == back_buffer)
 }
 
-/// The loading screen's pass for a frame the host makes
-/// (`crate::loading_host`): `overlay` drawn from `assets` over the bound
-/// target in the rasterizer's own pixels, as [`place_with`] places the guest's.
-pub(crate) fn loading_stage(overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>) -> native_render::FrameOp {
+/// An unfitted pass for a host screen (loading or Forge) whose overlay
+/// already accounts for the display aspect ratio.
+pub(crate) fn screen_stage(overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>) -> native_render::FrameOp {
     let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects: None, fit: None, tail: false, widen: false };
     native_render::FrameOp::Stage { slot: frame_types::SlotAt { slot: FrameSlot::Overlay, view: 0 }, stage: Box::new(pass) }
 }
