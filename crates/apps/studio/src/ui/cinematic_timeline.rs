@@ -136,8 +136,11 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
             actions.push(Action::Cinematic(CinematicAction::Scrub(tick)));
         }
     }
+    if ui.is_item_deactivated() {
+        actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
+    }
     if ui.is_item_hovered() {
-        ui.set_item_tooltip("Click or drag to scrub. Ctrl/Cmd + wheel zooms, Shift + wheel pans");
+        ui.set_item_tooltip("Click or drag to scrub; Studio's own game follows. Ctrl/Cmd + wheel zooms, Shift + wheel pans");
     }
 
     let marks = timeline::marks(&tracks);
@@ -165,6 +168,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
     if over && !ui.is_any_item_hovered() && ui.is_mouse_clicked(MouseButton::Left) {
         let tick = view.tick(ui.io().mouse_pos()[0] - x0).round().clamp(0.0, ticks as f32) as u32;
         actions.push(Action::Cinematic(CinematicAction::Scrub(tick)));
+        actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
         if tool.picked.is_some() {
             actions.push(Action::Cinematic(CinematicAction::Pick(None)));
         }

@@ -684,6 +684,52 @@ fn play_stop_and_a_moved_point_reach_the_paired_game() {
     assert!(e.message.contains("paused"), "{}", e.message);
 }
 
+/// `cinematic.scrub {in_game}`: one thing to do a call, and only in Studio's
+/// own game, which this one is not.
+#[test]
+#[cfg(unix)]
+fn scrubbing_in_the_game_takes_one_op_and_refuses_a_game_that_is_not_studios_own() {
+    let t = Temp::new("cinematics-seek-refused");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let scrub = |api: &mut Api, app: &mut App, p: Value| api.call(app, m::CINEMATIC_SCRUB, p).unwrap_err();
+
+    // The params are read before any game is asked.
+    for p in [
+        json!({"in_game": true}),
+        json!({"in_game": true, "tick": 5, "restore": true}),
+        json!({"in_game": true, "pause": true, "step": 2}),
+        json!({"in_game": true, "pause": "yes"}),
+    ] {
+        let e = scrub(&mut api, &mut app, p.clone());
+        assert_eq!(e.code, code::INVALID_PARAMS, "{p}: {e}");
+    }
+    // No game at all.
+    let e = scrub(&mut api, &mut app, json!({"in_game": true, "tick": 30}));
+    assert_eq!(e.code, code::REFUSED);
+    assert_eq!(app.cinematics.playhead, 0, "a refused seek leaves the playhead");
+    // A game paired with, not started by Studio.
+    let (game, asked) = game("cine-seek-paired", true);
+    pair(&mut app, &game, false);
+    for p in [
+        json!({"in_game": true, "tick": 30}),
+        json!({"in_game": true, "pause": true}),
+        json!({"in_game": true, "step": 3}),
+        json!({"in_game": true, "restore": true}),
+    ] {
+        let e = scrub(&mut api, &mut app, p.clone());
+        assert_eq!(e.code, code::REFUSED, "{p}: {e}");
+        assert!(e.message.contains("own game"), "{}", e.message);
+    }
+    assert_eq!(app.cinematics.playhead, 0);
+    assert!(!app.cinematics.scrubbing);
+    assert!(asked.lock().unwrap().is_empty(), "no call reached the game");
+    // Without in_game it is Studio's own scrub, as before.
+    let v = call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"tick": 30}));
+    assert_eq!(v["tick"], 30);
+    assert!(v.get("game").is_none());
+}
+
 #[test]
 #[cfg(unix)]
 fn a_game_without_the_methods_is_refused_by_name() {
