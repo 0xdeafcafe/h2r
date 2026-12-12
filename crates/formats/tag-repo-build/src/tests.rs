@@ -2422,9 +2422,18 @@ fn compile_prepares_the_map_packs_maps_and_refuses_one_name_for_two_maps() {
     assert!(p.plan.is_empty());
     assert!(TagRepo::create(&root).unwrap().has_manifest("warlock"));
 
+    // An unchanged pack stamp must not hide a stale layout. The pack
+    // source is gone, so only its exported data can supply this update.
+    std::fs::remove_file(&disc[1].path).unwrap();
+    let (p, done) = prepare_run(&root, &b, Some(&disc[..1])).unwrap();
+    assert_eq!(p.input, Input::Disc);
+    assert_eq!(done, ["alpha", "warlock"]);
+    assert_eq!(reassembled(&root, "warlock"), invented_map(3));
+    assert!(prepare_run(&root, &b, Some(&disc[..1])).unwrap().0.plan.is_empty());
+
     // Without the disc, a layout change takes both from the store.
     std::fs::remove_dir_all(dir.0.join("disc")).unwrap();
-    let (p, done) = prepare_run(&root, &b, None).unwrap();
+    let (p, done) = prepare_run(&root, &a, None).unwrap();
     assert_eq!(p.input, Input::Store);
     assert_eq!(done, ["alpha", "warlock"]);
     let repo = TagRepo::create(&root).unwrap();
