@@ -210,7 +210,7 @@ fn multiplayer_species_draw_their_hud_axis_interfaces() {
     for arms in ["elite_arms", r"h1\elite_arms"] {
         tags.push(LooseTag { key: k(b"mode", arms), body: Body::Tree(Default::default()) });
     }
-    let held = tags.iter().map(|t| t.key.clone()).collect();
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
     let h2 = sandbox_with(
         "aa",
         "",

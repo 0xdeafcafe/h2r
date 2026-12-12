@@ -900,6 +900,7 @@ fn sandbox_elite_body_and_first_person_rig_are_independent() {
 
 #[test]
 fn sandbox_shipped_elites_draw_the_hud_axiss_player_hud() {
+    use crate::facets::Rung;
     let mut r = shipped3();
     let elite_mp = k("bipd", r"halo1\characters\elite\elite");
     let mp_elite = k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite");
