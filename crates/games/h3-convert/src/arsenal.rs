@@ -1266,6 +1266,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"ligh"), k),
                 Err(e) => effects::Part::Lost(format!("its light did not convert: {e}")),
             },
+            "lens" => match self.lens(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"lens"), k),
+                Err(e) => effects::Part::Lost(format!("its lens flare did not convert: {e}")),
+            },
             "decs" => match self.decal(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"deca"), k),
                 Err(why) => effects::Part::Lost(format!("its decal did not convert: {why}")),
@@ -1275,6 +1279,11 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
             "beam" => self.beam(datum, cx.lifetime),
+            // The effect's looping sound (`effe` `looping_sound`) goes through the same sound store.
+            "lsnd" => match self.sound(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"lsnd"), k),
+                Err(why) => effects::Part::Lost(format!("its looping sound is not stored: {why}")),
+            },
             "rwrd" => effects::Part::Kept(FourCC(*b"deca"), TagKey::new(FourCC(*b"deca"), effects::RIPPLE_DECAL)),
             other => effects::Part::Lost(effects::lost_kind(other)),
         }, planned.as_ref(), true)?;
@@ -1316,6 +1325,26 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             self.loss(&key, why);
         }
         self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
+    /// The lens flare `id` as a Halo 2 `lens` ([`effects::lens`]), written
+    /// once, its bitmap the stored `bitm` of the flare's bitmap reference.
+    fn lens(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let bitmap = match tag.root.tag_ref("bitmap").filter(|t| !t.datum.is_none()) {
+            Some(t) => Some(self.key(t.datum)?),
+            None => None,
+        };
+        let l = effects::lens(&tag.root, bitmap.as_ref())?;
+        for why in l.losses {
+            self.loss(&key, why);
+        }
+        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: l.refs });
         Ok(key)
     }
 

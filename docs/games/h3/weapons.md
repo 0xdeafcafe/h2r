@@ -70,8 +70,27 @@ Every slot that names an effect or a sound takes Halo 3's own: an `effe` is conv
 | a part naming a `decs` | a part of type `deca` naming the converted decal chain (`effects::decal`, `Cx::decal`): one `deca` per `decal_system` element with a bitmap, chained by `next_decal`, with radius, lifespan, decay, overlap, the blend pick as `layer`, the tint as the colour bounds; what a `deca` has no field for is a named loss ([decals.md](decals.md), "Effect decals") |
 | a part naming a `beam` (the Spartan laser's tracer and beam, the sentinel beam) | a part of type `obje` naming a projectile that carries the beam's contrails ([Beams](#beams)); a beam for the first person alone is left out, its third-person twin drawing it |
 | a part naming a `cntl` (a projectile's trail) | none in the effect: the projectile that attaches the effect carries the contrail ([Contrails](#contrails)) |
-| parts of other kinds (light volumes, screen effects, shield impacts, ripples, lens flares), accelerations, looping sound, conical distribution | not written, named |
+| `looping_sound` (an `lsnd`) | the effect's `looping_sound`, converted through the same sound store as a material's loop (`effects::convert_in` offers the `lsnd` to the part closure, `Cx::sound`); one that does not store is named. An effect that is only a looping sound is written |
+| a part naming a `lens` | a part of type `lens` naming the converted lens flare ([Lens flares](#lens-flares)) |
+| parts of other kinds (light volumes, screen effects, shield impacts, ripples), accelerations, conical distribution | not written, named |
 | `particle_systems` (one emitter each) | a Halo 2 particle system with one emitter, its `prt3` converted ([Particles](#particles)); one that does not convert is named |
+
+### Lens flares
+
+A part naming a `lens` is a part of type `lens` naming the Halo 2 `lens` at the Halo 3 path (`effects::lens`, `Cx::lens`); the flare's `bitmap` is the stored `halo3\<path>.bitm`. The layout is `h3_map` `defs/lens.txt`, read from the 55 lens flares of Riverworld (root to `+0x4c`; the function blocks after it are not read):
+
+| Halo 3 `lens` | Halo 2 `lens` |
+|---|---|
+| `+0`, `+4` angles (radians; both 0 is "no angle test") | `falloff_angle`, `cutoff_angle` and their cosines; both 0 is written as pi, Halo 2's omni |
+| `+8` occlusion radius, `+0xc` offset direction (0, 2) | `occlusion_radius`, `kind_14` |
+| `+0x18`, `+0x1c` near and far fade distance | the same |
+| `+0x20` bitmap | `bitmap` |
+| reflection `+0` flags, `+4` bitmap index, `+8` rotation offset (degrees), `+0xc` radius bounds, `+0x14` brightness bounds, `+0x20` tint | the same fields; flag bits 0 to 3 only; position 0 (at the light); scales 1 |
+| root flags `+0x30`, `+0x32`; reflection flag bits above 3, `+0x1c` (modulation, 0 to 1) and `+0x2c` (0 to 12) | not written, named |
+
+**Not verified:** the reflection's `+0x1c` and `+0x2c` and the root's `+0xe` and flags have no retail reader traced; the first two are left out rather than guessed as Halo 2's position. Halo 2's lens flags are zero because bits 2 and 3 drop the flare by the caller's kind ([effects.md](../../formats/tags/effects.md), "lens"). A `ligh`'s `lens_flare` is still left out ([weapons.md](weapons.md), "Effects and sounds").
+
+Tests: `h3-convert/src/effects_tests.rs` (`a_lens_flare_becomes_a_halo_2_lens`, `a_lens_with_no_angles_is_omni_and_its_flags_are_named`, `a_lens_part_is_kept`).
 
 ### Beams
 

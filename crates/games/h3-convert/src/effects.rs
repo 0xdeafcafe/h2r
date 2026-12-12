@@ -5,11 +5,13 @@
 //! | Halo 3 `effe` (`h3_map` `defs/effe.txt`) | Halo 2 `effe` (`tags::defs` `effe.txt`) |
 //! |---|---|
 //! | `loop_start_event_index` | `loop_start_event` |
+//! | `looping_sound` (an `lsnd`, offered to the part closure) | `looping_sound` naming the converted `lsnd` |
 //! | `locations` marker names | `locations` `marker` |
 //! | event skip fraction, delay and duration bounds | the same |
 //! | a part naming a `snd!` | a part of type `snd!` naming the stored sound ([`Part::Kept`]) |
 //! | a part naming a `jpt!` | a part of type `jpt!` naming the converted damage effect |
 //! | part environment, location, velocity, cone, angular velocity, radius modifier, scale bits | the same fields |
+//! | a part naming a `lens` | a part of type `lens` naming the converted lens flare ([`lens`]) |
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //! | a part naming a `decs` | a part of type `deca` naming the converted decal ([`decal`]) |
 //! | a part naming a `proj` | a part of type `obje` naming the converted projectile (a firebomb's sibling projectiles) |
@@ -27,9 +29,9 @@
 //! Left out, named: parts of other kinds (contrails,
 //! particles' objects, light volumes, beams when the caller does not offer
 //! them, screen effects, shield
-//! impacts, water ripples when the caller does not offer them, lens flares), particle systems when none are
+//! impacts, water ripples when the caller does not offer them), particle systems when none are
 //! planned (Halo 3's `prt3` is not Halo 2's), accelerations (they move particles only), the
-//! looping sound, conical distribution and Halo 3's part flags. An effect
+//! conical distribution and Halo 3's part flags. An effect
 //! with no part Halo 2 plays is not written ([`Effect::parts`] is 0): the
 //! slot that names it stays empty.
 
@@ -67,10 +69,10 @@ pub struct Effect {
 }
 
 /// The Halo 3 groups a part may keep: a sound, a damage effect, a light, a
-/// decal system (written as a part of type `deca`, [`decal`]) and a
-/// projectile (a part of type `obje`, [`type_group`]). Every other kind is a
-/// named loss ([`lost_kind`]).
-pub const KEPT_GROUPS: [&str; 5] = ["snd!", "jpt!", "ligh", "decs", "proj"];
+/// lens flare ([`lens`]), a decal system (written as a part of type `deca`,
+/// [`decal`]) and a projectile (a part of type `obje`, [`type_group`]).
+/// Every other kind is a named loss ([`lost_kind`]).
+pub const KEPT_GROUPS: [&str; 6] = ["snd!", "jpt!", "ligh", "lens", "decs", "proj"];
 
 /// Halo 2's retail water ripple decal: the stand-in of a Halo 3 render water
 /// ripple part (`rwrd`), whose ripple the engine's water draws where an
@@ -275,8 +277,18 @@ pub fn convert_in(
     if particles > 0 {
         losses.push(format!("{particles} particle systems left out: no Halo 2 particle stems were given to convert Halo 3's prt3 on (no smoke, sparks or flash sprites)"));
     }
-    if s.tag_ref("looping_sound").is_some_and(|t| !t.datum.is_none()) {
-        losses.push("looping sound left out".into());
+    if let Some(t) = s.tag_ref("looping_sound").filter(|t| !t.datum.is_none()) {
+        // The `lsnd` is offered to the closure like any part's tag; Halo 2's `effe` names it at
+        // `looping_sound`.
+        match part(t.group, t.datum, PartCx { lifetime: 0.0 }) {
+            Part::Kept(g, key) if g == FourCC(*b"lsnd") => {
+                set(&mut r, "looping_sound", Val::tag(g, refs.id(&key)))?;
+                // An effect that is only a looping sound is still one Halo 2 plays.
+                kept += 1;
+            }
+            Part::Kept(g, _) => losses.push(format!("looping sound left out: the closure answered a {g:?}")),
+            Part::Lost(why) => losses.push(format!("looping sound left out: {why}")),
+        }
     }
     if s.block("conical_distribution").is_some_and(|b| !b.is_empty()) {
         losses.push("conical distribution left out".into());
@@ -485,6 +497,89 @@ pub fn light(s: &Struct) -> Result<Light> {
     }
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
     Ok(Light { root, losses })
+}
+
+// ---- lens flares ----------------------------------------------------------
+
+/// A converted lens flare.
+#[derive(Debug, Clone)]
+pub struct Lens {
+    pub root: Block,
+    /// The stand-in of the bitmap's key.
+    pub refs: Refs,
+    pub losses: Vec<String>,
+}
+
+/// Halo 2 `lens` reflection flags Halo 3's reflection flags share (bits 0
+/// to 3: align rotation with the screen centre, radius not scaled by
+/// distance, radius scaled by the occlusion factor, occluded by solid
+/// objects).
+const LENS_REFLECTION_FLAGS: i64 = 0xf;
+
+/// Converts the Halo 3 lens flare `s` (its typed root, `h3_map`
+/// `defs/lens.txt`) to a Halo 2 `lens`, its bitmap named by `bitmap` (the
+/// stored `halo3\<path>.bitm`). Carried: the angles (with their cosines;
+/// both 0, Halo 3's "no angle test", are written as pi, Halo 2's omni), the
+/// occlusion radius and offset direction, the fade distances, the bitmap and
+/// each reflection's flags (bits 0 to 3), bitmap index, rotation offset,
+/// radius and brightness bounds and tint (position 0: at the light, scales
+/// 1). Named: the lens flags, a reflection's modulation and its last word
+/// (no Halo 2 field is known for either); the flare's functions are not read.
+pub fn lens(s: &Struct, bitmap: Option<&TagKey>) -> Result<Lens> {
+    let d = Defs::builtin().group(FourCC(*b"lens")).expect("a Halo 2 lens definition");
+    let rd = d.child("reflections").expect("lens reflections");
+    let mut r = defs::default_record(d);
+    let mut refs = Refs::new();
+    let mut losses = Vec::new();
+    let angles = [s.float("falloff_angle").unwrap_or(0.0), s.float("cutoff_angle").unwrap_or(0.0)];
+    let angles = if angles == [0.0, 0.0] { [std::f32::consts::PI; 2] } else { angles };
+    set(&mut r, "falloff_angle", Val::Float(angles[0]))?;
+    set(&mut r, "cutoff_angle", Val::Float(angles[1]))?;
+    set(&mut r, "falloff_cosine", Val::Float(angles[0].cos()))?;
+    set(&mut r, "cutoff_cosine", Val::Float(angles[1].cos()))?;
+    set(&mut r, "occlusion_radius", Val::Float(s.float("occlusion_radius").unwrap_or(0.0)))?;
+    set(&mut r, "kind_14", Val::Int(s.int("occlusion_offset_direction").unwrap_or(0)))?;
+    set(&mut r, "near_fade_distance", Val::Float(s.float("near_fade_distance").unwrap_or(0.0)))?;
+    set(&mut r, "far_fade_distance", Val::Float(s.float("far_fade_distance").unwrap_or(0.0)))?;
+    set(&mut r, "scale_34", Val::Float(1.0))?;
+    set(&mut r, "scale_38", Val::Float(1.0))?;
+    if let Some(k) = bitmap {
+        set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), refs.id(k)))?;
+    } else {
+        losses.push("its bitmap is not stored: the flare draws no reflection".into());
+    }
+    let flags = [s.int("flags").unwrap_or(0), s.int("flags_32").unwrap_or(0)];
+    if flags != [0, 0] {
+        losses.push(format!("lens flags {:#x} and {:#x} left out (Halo 2's lens flags would drop the flare)", flags[0], flags[1]));
+    }
+    let (mut modulation, mut last, mut flag_bits) = (0, 0, 0);
+    let mut reflections = Vec::new();
+    for x in s.block("reflections").unwrap_or_default() {
+        let mut y = defs::default_record(rd);
+        let f = x.int("flags").unwrap_or(0);
+        flag_bits += usize::from(f & !LENS_REFLECTION_FLAGS != 0);
+        set(&mut y, "flags", Val::Int(f & LENS_REFLECTION_FLAGS))?;
+        set(&mut y, "bitmap_index", Val::Int(x.int("bitmap_index").unwrap_or(0)))?;
+        set(&mut y, "rotation_offset", Val::Float(x.float("rotation_offset").unwrap_or(0.0)))?;
+        set(&mut y, "radius_bounds", Val::floats(&floats2(x, "radius_bounds")))?;
+        set(&mut y, "brightness_bounds", Val::floats(&floats2(x, "brightness_bounds")))?;
+        set(&mut y, "tint_colour", Val::floats(x.floats("tint_colour").unwrap_or(&[1.0; 3])))?;
+        modulation += usize::from(x.float("modulation").is_some_and(|m| m != 0.0));
+        last += usize::from(x.float("unknown_2c").is_some_and(|m| m != 0.0));
+        reflections.push(y);
+    }
+    if flag_bits > 0 {
+        losses.push(format!("{flag_bits} reflections' flag bits above bit 3 left out"));
+    }
+    if modulation > 0 {
+        losses.push(format!("{modulation} reflections' modulation left out (Halo 2's reflection has no field for it)"));
+    }
+    if last > 0 {
+        losses.push(format!("{last} reflections' last word left out (its meaning is not known)"));
+    }
+    set(&mut r, "reflections", Val::Block(reflections))?;
+    let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
+    Ok(Lens { root, refs, losses })
 }
 
 // ---- beams ----------------------------------------------------------------
