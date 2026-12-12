@@ -421,7 +421,7 @@ a few days holds a dozen copies of the big crates (`game`, `engine`,
 `render-bridge`), most of its `deps`.
 
 `cargo xtask test` (after its nextest run) and `cargo xtask prune
-[--dry-run] [--target DIR | DIR]` delete the superseded workspace-crate units
+[--dry-run] [--compact] [--target DIR | DIR]` delete the superseded workspace-crate units
 (`crates/tools/xtask/src/superseded.rs`). `TARGET` defaults to the
 workspace's target directory; every `debug`/`release` directory in it,
 and under a target triple, is a pass. `--dry-run` reads and prints, takes
@@ -443,9 +443,11 @@ for it.
    that coexist: the game's lib built for its tests and for its bin are
    two groups, so is each profile, and a `cargo check` unit is not a
    variant of a build.
-2. The newest unit of each group is current. So is every unit built in
-   the last hour, every unit named by a test executable nextest listed,
-   and the running xtask.
+2. The newest unit of each group is current. A test whose executable
+   and check metadata are both gone cannot keep its dependencies alive
+   by its fingerprint alone. Even an empty `.rmeta` counts as a check
+   output. The last hour of builds, hashes named by nextest and the
+   running xtask stay protected.
 3. What a current unit links is current: the closure over its `deps` and
    its `local` build-script outputs. This keeps the older dependency
    variant a current test executable was built against, whichever
@@ -454,6 +456,21 @@ for it.
    directory, its `build` directory and each `deps` file named
    `<stem>-<hash>[.ext]` go; cargo rebuilds one it later needs, usually
    as a kache hit.
+
+For a large target, preview `cargo xtask prune --compact --dry-run`.
+Remove `--dry-run` to apply it to that target. Compact mode groups
+workspace libraries across feature sets while keeping profiles, targets,
+rustflags and check outputs separate. It retains the newest library in
+each group, all libraries built in the last 48 hours and the dependency
+graphs of retained units.
+
+The age is time since compilation. A reused
+variant can be old, so switching back may require a rebuild. Automatic
+passes use the normal policy. Compact mode refuses `--builds`.
+
+The byte count excludes hard-linked files on Unix. Filesystem clones
+can share blocks even with a link count of one, so the volume's free
+space can grow by less than the reported size.
 
 Registry crates are never touched. The pass runs only while holding
 cargo's build lock on the directory (`.cargo-lock`, and the target
@@ -581,7 +598,9 @@ It takes the files that differ between the merge base with `--base` and
 the working tree (committed, staged, unstaged and untracked), maps each
 to its package by the manifest directories `cargo metadata --no-deps`
 reports, and adds every workspace package that builds against one of
-those. `cargo metadata --no-deps` resolves nothing and compiles nothing.
+those. The runner deserializes only package paths, names, local
+dependencies, target details and workspace directories. To find the
+owner of a file it walks up its parent directories to the first package.
 The rules:
 
 - A change under a package's `tests/`, `benches/` or `examples/`

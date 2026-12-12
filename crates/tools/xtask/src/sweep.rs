@@ -135,12 +135,12 @@ pub fn prune_files(profile: &Path, keep: &BTreeSet<String>, dry_run: bool) -> Fi
 
 /// The full sweep of one target directory: the superseded units, the
 /// other entries, and the bytes of incremental directories freed.
-pub fn sweep(target: &Path, packages: &BTreeSet<String>, dry_run: bool) -> (Outcome, Files, u64) {
+pub fn sweep(target: &Path, packages: &BTreeSet<String>, dry_run: bool, retention: superseded::Retention) -> (Outcome, Files, u64) {
     let keep = superseded::keep_hashes(&[]);
     let (mut sup, mut files, mut inc) = (Outcome::default(), Files::default(), 0u64);
     let now = SystemTime::now();
     for p in superseded::profile_dirs(target) {
-        sup.merge(superseded::prune_profile(&p, packages, &keep, dry_run));
+        sup.merge(superseded::prune_profile(&p, packages, &keep, dry_run, retention));
         let f = prune_files(&p, &keep, dry_run);
         files.entries += f.entries;
         files.bytes += f.bytes;

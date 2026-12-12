@@ -9,9 +9,10 @@ publish = false
 [package.metadata.h2]
 doc = ["dev/build-speed.md", "dev/crate-structure.md"]
 
-# Kept to three small crates so `cargo xtask` builds in seconds.
+# Keep the dependency list small so `cargo xtask` builds in seconds.
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 # The cache directory the test ledger lives in (ledger::dir).
 host-dirs.workspace = true
