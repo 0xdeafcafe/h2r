@@ -969,6 +969,7 @@ int xr_run(void) {
             running = false;
             continue;
         }
+        stream_display_period(frame.predictedDisplayPeriod);
         CHK(xrBeginFrame(g_session,
             &(XrFrameBeginInfo){.type = XR_TYPE_FRAME_BEGIN_INFO}));
 

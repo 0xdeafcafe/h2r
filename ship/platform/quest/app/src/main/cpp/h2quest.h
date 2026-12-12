@@ -122,6 +122,8 @@ void stream_request_reconnect(void);
 void stream_last_close(char *out, size_t cap);
 /// When the game was last knocked (view_now_ms clock), 0 never.
 uint64_t stream_last_knock_ms(void);
+/// Runtime display period for HELLO and STATS, independent of video cadence.
+void stream_display_period(int64_t period_ns);
 /// The decoder's reports to the game on the eye wire (queued; the
 /// connection's writer thread sends them). Times are CLOCK_MONOTONIC ns, 0
 /// where the frame never got there.

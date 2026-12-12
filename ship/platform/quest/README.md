@@ -66,11 +66,14 @@ is not dropped there: its bytes wait on the heap, each slice asks again,
 and the last one waits up to 6 ms (`codec.c`, `take_input`). A frame
 with still no buffer is `DONE` busy and followed by `RECOVER`. A
 recovery that no key or refresh answers within 250 ms is asked for again,
-since the game drops a key request that follows the last one too closely.
+so a lost request cannot leave the decoder waiting indefinitely.
 A decoder that reports an error is deleted by the reader thread and the
 next key configures another. A frame whose slices do not add up to its
-size is not fed to the decoder.
+size or arrive out of order is rejected. After draining any read-ahead,
+the reader receives bulk slices directly into the destination.
 
+The feedback writer sends `STATS` once a second even during continuous
+acknowledgements. The display rate uses OpenXR’s predicted display period.
 The periodic `codec:` log reports received units, decoder outputs and
 texture updates. The `wire:` lines say when the eye wire opens and why it
 closed. The XR loop runs faster than the stream, so it latches the same

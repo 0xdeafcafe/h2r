@@ -60,7 +60,7 @@ static struct {
     uint64_t t_recv, t_queued, t_out;
 } g_records[RECORDS];
 static struct render_record g_latched; // the last updateTexImage's record
-static volatile uint64_t g_decode_ns;  // the newest picture's time in the decoder
+static _Atomic uint64_t g_decode_ns;  // the newest picture's time in the decoder
 float codec_last_decode_ms(void) { return (float)((double)g_decode_ns / 1e6); }
 
 /// The HUD layer. Units' HUD payloads wait by frame id (the stream thread
@@ -92,9 +92,7 @@ static const float k_identity[16] = IDENTITY;
 
 /// How long the last slice's frame waits for an input buffer.
 #define INPUT_WAIT_US 6000
-/// A recovery not answered this long is asked for again: the game drops a
-/// key request too soon after the last one, and the app's queue may drop
-/// the message.
+/// Retry a recovery if the feedback or its reply got lost.
 #define REASK_NS 250000000ull
 
 static unsigned slot_of(uint64_t pts) {
@@ -108,11 +106,10 @@ static uint64_t now_ns(void) {
 }
 
 /// What the stage log sums up once a second ([`stage_report`]): counts,
-/// and per stage the sum and the worst, in ns. Written by the reader
-/// thread (rx, fed, dropped, age) and the GL thread (the rest) under no
-/// lock: a line off by a unit now and then is still the right size.
-static struct {
-    unsigned rx, fed, dropped, decoded, skipped, shown, fresh_textures;
+/// and per stage the sum and the worst, in ns. The GL thread owns these
+/// fields except for the reader's counts and ages under g_codec_lock.
+static struct stage_stats {
+    unsigned rx, fed, dropped, aged, decoded, skipped, shown, fresh_textures;
     uint64_t n;
     double recv_queued, queued_out, out_shown, total, age;
     double max_queued_out, max_total, max_age;
@@ -140,9 +137,15 @@ static void stage_report(uint64_t now) {
     }
     if (now - g_stage.since < 1000000000ull)
         return;
-    double n = g_stage.n ? (double)g_stage.n : 1.0;
-    double elapsed_s = (double)(now - g_stage.since) / 1e9;
-    double fresh_rate = elapsed_s > 0.0 ? g_stage.fresh_textures / elapsed_s : 0.0;
+    pthread_mutex_lock(&g_codec_lock);
+    struct stage_stats sample = g_stage;
+    memset(&g_stage, 0, sizeof g_stage);
+    g_stage.since = now;
+    pthread_mutex_unlock(&g_codec_lock);
+    double aged = sample.aged ? (double)sample.aged : 1.0;
+    double n = sample.n ? (double)sample.n : 1.0;
+    double elapsed_s = (double)(now - sample.since) / 1e9;
+    double fresh_rate = elapsed_s > 0.0 ? sample.fresh_textures / elapsed_s : 0.0;
     uint64_t current_texture_gap_ns = texture_stats_current_gap(&g_texture_stats, now);
     char fresh_textures[160];
     if (g_texture_stats.last_ns) {
@@ -164,14 +167,12 @@ static void stage_report(uint64_t now) {
     LOGI("codec: 1 s rx %u fed %u dropped %u | out %u skipped %u shown %u | "
          "recv->queued %.1f, queued->out %.1f (max %.0f), out->shown %.1f, "
          "recv->shown %.1f (max %.0f) ms | unit age at recv %.0f (max %.0f) ms | %s",
-         g_stage.rx, g_stage.fed, g_stage.dropped, g_stage.decoded,
-         g_stage.skipped, g_stage.shown, g_stage.recv_queued / n / 1e6,
-         g_stage.queued_out / n / 1e6, g_stage.max_queued_out / 1e6,
-         g_stage.out_shown / n / 1e6, g_stage.total / n / 1e6,
-         g_stage.max_total / 1e6, g_stage.age / n / 1e6, g_stage.max_age / 1e6,
+         sample.rx, sample.fed, sample.dropped, sample.decoded,
+         sample.skipped, sample.shown, sample.recv_queued / n / 1e6,
+         sample.queued_out / n / 1e6, sample.max_queued_out / 1e6,
+         sample.out_shown / n / 1e6, sample.total / n / 1e6,
+         sample.max_total / 1e6, sample.age / aged / 1e6, sample.max_age / 1e6,
          fresh_textures);
-    memset(&g_stage, 0, sizeof g_stage);
-    g_stage.since = now;
 }
 
 static bool g_started;      // configured and running
@@ -243,7 +244,7 @@ static void main10_unusable(const char *why) {
 /// deletes it at the next frame.
 static bool g_dead;
 /// Main10 decoder failures with no picture out between them.
-static int g_ten_fails;
+static _Atomic int g_ten_fails;
 
 /// Deletes the decoder; the next key configures another. Reader thread.
 static void decoder_destroy(void) {
@@ -412,7 +413,6 @@ static struct {
     // where the bytes go: a decoder input buffer, or the heap (a key unit,
     // or a delta still waiting for a buffer)
     uint32_t received; // slice bytes so far
-    uint32_t end;      // the furthest of them
     ssize_t idx;
     uint8_t *buf;
     uint8_t *heap;
@@ -456,6 +456,11 @@ static void connection_began(void) {
 /// A frame the decoder never takes: its DONE, and (for a loss the game
 /// does not know of) a RECOVER so the encoder repairs the picture.
 static void drop_frame(enum wire_outcome why, bool recover, bool want_key) {
+    if (!g_cur.drop) {
+        pthread_mutex_lock(&g_codec_lock);
+        g_stage.dropped++;
+        pthread_mutex_unlock(&g_codec_lock);
+    }
     g_cur.drop = true;
     g_cur.why = why;
     if (recover)
@@ -493,7 +498,7 @@ static bool take_input(int64_t wait_us) {
     }
     g_cur.buf = buf;
     if (g_cur.heap) {
-        memcpy(buf, g_cur.heap, g_cur.end);
+        memcpy(buf, g_cur.heap, g_cur.received);
         free(g_cur.heap);
         g_cur.heap = NULL;
     }
@@ -533,10 +538,10 @@ void codec_frame_begin(const struct wire_frame *f, const struct render_record *r
     g_seen_seq = f->seq;
     pthread_mutex_lock(&g_codec_lock);
     bool dead = g_dead;
+    g_stage.rx++;
     pthread_mutex_unlock(&g_codec_lock);
     if (dead)
         decoder_failed("dequeueOutputBuffer", 0);
-    g_stage.rx++;
     if (f->bytes == 0 || f->bytes > (8u << 20)) {
         drop_frame(WIRE_ERROR, true, false);
         return;
@@ -567,7 +572,6 @@ void codec_frame_begin(const struct wire_frame *f, const struct render_record *r
     if (take_input(0) && !g_cur.buf) {
         g_cur.heap = malloc(f->bytes);
         if (!g_cur.heap) {
-            g_stage.dropped++;
             drop_frame(WIRE_BUSY, true, false);
         }
     }
@@ -576,8 +580,8 @@ void codec_frame_begin(const struct wire_frame *f, const struct render_record *r
 uint8_t *codec_frame_at(uint32_t offset, size_t len) {
     if (!g_cur.active || g_cur.drop)
         return NULL;
-    if ((uint64_t)offset + len > g_cur.bytes) {
-        LOGW("frame %llu: a slice past its %u bytes", (unsigned long long)g_cur.seq, g_cur.bytes);
+    if (offset != g_cur.received || (uint64_t)offset + len > g_cur.bytes) {
+        LOGW("frame %llu: a misplaced slice in %u bytes", (unsigned long long)g_cur.seq, g_cur.bytes);
         return_input();
         drop_frame(WIRE_ERROR, true, false);
         return NULL;
@@ -586,8 +590,6 @@ uint8_t *codec_frame_at(uint32_t offset, size_t len) {
     if (g_cur.heap && g_started && !(g_cur.flags & WIRE_FRAME_KEY) && !take_input(0))
         return NULL;
     g_cur.received += (uint32_t)len;
-    if (offset + (uint32_t)len > g_cur.end)
-        g_cur.end = offset + (uint32_t)len;
     return (g_cur.heap ? g_cur.heap : g_cur.buf) + offset;
 }
 
@@ -621,10 +623,9 @@ static bool queue_frame(ssize_t idx, size_t len, uint64_t t_done) {
     g_records[slot].t_queued = now_ns();
     g_records[slot].t_out = 0;
     media_status_t st = AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len, pts_us, 0);
-    if (st != AMEDIA_OK)
-        g_records[slot].used = false;
-    pthread_mutex_unlock(&g_codec_lock);
     if (st != AMEDIA_OK) {
+        g_records[slot].used = false;
+        pthread_mutex_unlock(&g_codec_lock);
         decoder_failed("queueInputBuffer", (int)st);
         return false;
     }
@@ -635,10 +636,12 @@ static bool queue_frame(ssize_t idx, size_t len, uint64_t t_done) {
         // (the display time it was predicted for, so a frame or two of
         // the prediction horizon is in it).
         double age = (double)((int64_t)t_done - g_cur.rec.time_ns);
+        g_stage.aged++;
         g_stage.age += age;
         if (age > g_stage.max_age)
             g_stage.max_age = age;
     }
+    pthread_mutex_unlock(&g_codec_lock);
     g_last_good = g_cur.seq;
     return true;
 }
@@ -700,7 +703,6 @@ void codec_frame_end(uint64_t t_done_ns) {
     } else if (!g_cur.drop) {
         // A delta that never got its buffer while it arrived: one last wait.
         if (!g_cur.buf && take_input(INPUT_WAIT_US) && !g_cur.buf) {
-            g_stage.dropped++;
             drop_frame(WIRE_BUSY, true, false);
         }
         if (!g_cur.drop) {
@@ -923,10 +925,12 @@ void codec_update_texture(float *matrix16, int64_t display_ns) {
     // queue. Taken now, or the texture stays a picture behind.
     if (pts_us && pts_us < g_rendered_pts)
         update_tex_image(&pts_us);
-    if (pts_us && pts_us != g_texture_pts) {
-        g_texture_pts = pts_us;
-        latched_new(pts_us, display_ns);
+    if (!pts_us || pts_us == g_texture_pts) {
+        stage_report(now_ns());
+        return;
     }
+    g_texture_pts = pts_us;
+    latched_new(pts_us, display_ns);
     stage_report(now_ns());
     jfloatArray m = (*g_jni)->NewFloatArray(g_jni, 16);
     if (!m) {

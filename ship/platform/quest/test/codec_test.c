@@ -262,6 +262,15 @@ static void a_short_frame_is_not_fed(void) {
     CHECK(codec_frame_at(0, 32) != NULL);
     codec_frame_end(now_ns());
     CHECK(!queued_len && done[0].why == WIRE_ERROR && recovers == 1);
+
+    reset();
+    queued_len = 0;
+    f.seq = seq++;
+    codec_frame_begin(&f, NULL, 1);
+    CHECK(codec_frame_at(0, 32) != NULL);
+    CHECK(codec_frame_at(0, 32) == NULL); // overlapping slices leave a hole
+    codec_frame_end(now_ns());
+    CHECK(!queued_len && done[0].why == WIRE_ERROR);
 }
 
 static void a_repeat_latch_counts_once(void) {

@@ -72,8 +72,7 @@ static int connect_server(bool pose_socket) {
     struct timeval tv = {.tv_sec = pose_socket ? 0 : 2,
                          .tv_usec = pose_socket ? 350000 : 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    if (pose_socket)
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     // No Nagle: the pose goes out as one small write per sample, and
     // held back for the ACK of the last (the peer's delayed ACK is
     // 40 ms) each would be a frame of delay.
@@ -170,6 +169,16 @@ static ssize_t reader_fill(struct reader *r) {
 static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
     size_t done = 0;
     while (done < n) {
+        // Drain bytes read ahead with the header first. For bulk slices
+        // let recv write directly to MediaCodec, keeping small tail reads
+        // buffered so they can take the next header with them.
+        if (r->pos == r->len && n - done >= 4096) {
+            ssize_t got = recv_stream(r->fd, out + done, n - done, r->wait_out_timeout);
+            if (got <= 0)
+                break;
+            done += (size_t)got;
+            continue;
+        }
         ssize_t have = reader_fill(r);
         if (have <= 0)
             return done ? (ssize_t)done : 0;
@@ -216,7 +225,12 @@ static int g_fb_fd = -1;     // the connection's socket, under g_fb_lock
 static bool g_fb_run;        // the writer runs, under g_fb_lock
 static pthread_t g_fb_thread;
 // What DONE reported, for STATS.
-static uint64_t g_shown_total, g_dropped_total;
+static _Atomic uint64_t g_shown_total, g_dropped_total;
+static _Atomic float g_display_hz;
+
+void stream_display_period(int64_t period_ns) {
+    g_display_hz = period_ns > 0 ? (float)(1e9 / (double)period_ns) : 0.0f;
+}
 
 static uint64_t wire_now(void) {
     struct timespec ts;
@@ -270,14 +284,19 @@ static void *fb_loop(void *unused) {
         int fd = g_fb_fd;
         pthread_mutex_unlock(&g_fb_lock);
         uint64_t now = wire_now();
-        if (n == 0 && now - last_stats >= 1000000000ull) {
+        bool sent = !n || send_all(fd, msg, n);
+        // A steady stream always has an acknowledgement ready. Report
+        // after it instead of waiting for a quarter-second idle gap.
+        if (sent && now - last_stats >= 1000000000ull) {
             double secs = (double)(now - last_stats) / 1e9;
-            float fps = (float)((double)(g_shown_total - shown_at_stats) / secs);
-            n = wire_stats(msg, fps, 0.0f, g_shown_total, g_dropped_total);
+            uint64_t shown = g_shown_total;
+            float fps = (float)((double)(shown - shown_at_stats) / secs);
+            n = wire_stats(msg, fps, g_display_hz, shown, g_dropped_total);
             last_stats = now;
-            shown_at_stats = g_shown_total;
+            shown_at_stats = shown;
+            sent = send_all(fd, msg, n);
         }
-        if (n > 0 && !send_all(fd, msg, n)) {
+        if (!sent) {
             // The reader sees the socket end and reconnects.
             shutdown(fd, SHUT_RDWR);
             pthread_mutex_lock(&g_fb_lock);
@@ -413,7 +432,7 @@ static void *eyes_loop(void *unused) {
         // the game streams 8-bit Main to a HELLO without the bit.
         uint8_t hello[WIRE_APP_MAX];
         uint16_t caps = codec_hevc_main10() != 0 && !codec_wants_eight_bit() ? WIRE_APP_CAP_MAIN10 : 0;
-        fb_push(hello, wire_app_hello(hello, caps, 0.0f, wire_now()), false);
+        fb_push(hello, wire_app_hello(hello, caps, g_display_hz, wire_now()), false);
         g_connected = true;
         set_last_close("");
         LOGI("wire: streaming");

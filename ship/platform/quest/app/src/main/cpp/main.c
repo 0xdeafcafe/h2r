@@ -23,8 +23,9 @@ static void *render_thread(void *unused) {
     int r = xr_run();
     LOGI("render thread done: %d", r);
     ui_on_exit();
-    codec_stop();
+    // Join the reader before deleting a decoder it may still be feeding.
     stream_stop();
+    codec_stop();
     audio_stop();
     xr_teardown();
     __atomic_store_n(&g.thread_started, 0, __ATOMIC_SEQ_CST);

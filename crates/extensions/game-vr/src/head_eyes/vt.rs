@@ -183,7 +183,8 @@ unsafe extern "C" {
 /// Where a session's units go: the Annex-B access unit, and the LTR
 /// token VideoToolbox asks to have acknowledged when the unit is a
 /// long-term reference (`kVTSampleAttachmentKey_RequireLTRAcknowledgementToken`).
-pub type Sink = Box<dyn Fn(Vec<u8>, Option<i64>) + Send + Sync>;
+/// A dropped sample delivers None so the matching pose retires in order.
+pub type Sink = Box<dyn Fn(Option<Vec<u8>>, Option<i64>) + Send + Sync>;
 
 /// What the output callback needs: where the units go, the first failure
 /// it saw, and whether the encoder dropped the frame just submitted.
@@ -209,13 +210,14 @@ extern "C" fn output(refcon: *mut c_void, _frame: *mut c_void, status: OSStatus,
         ctx.fail(format!("a frame failed with OSStatus {status}"));
         return;
     }
-    // A dropped frame is no error and gives the sink nothing.
+    // Retire exactly one input even when no compressed bytes follow.
     if flags & FRAME_DROPPED != 0 || sample.is_null() {
         ctx.dropped.store(true, Ordering::Release);
+        (ctx.sink)(None, None);
         return;
     }
     match unsafe { unit_of(sample) } {
-        Ok(unit) => (ctx.sink)(unit, unsafe { ltr_token_of(sample) }),
+        Ok(unit) => (ctx.sink)(Some(unit), unsafe { ltr_token_of(sample) }),
         Err(why) => ctx.fail(why),
     }
 }
@@ -385,6 +387,26 @@ pub fn live_sessions() -> usize {
     LIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Rate control budgets bits on the input timeline. At half refresh a
+/// fixed 72 fps timeline only advances half a second per second. Follow
+/// actual submissions, bounding the credit from a loading pause to two
+/// refresh periods so a resume cannot buy a multi-second burst.
+#[derive(Default)]
+struct EncodeClock {
+    previous: Option<std::time::Instant>,
+    us: i64,
+}
+
+impl EncodeClock {
+    fn next(&mut self, now: std::time::Instant) -> CMTime {
+        const LIMIT_US: u128 = 2_000_000 / hevc_units::FRAME_RATE as u128;
+        if let Some(last) = self.previous.replace(now) {
+            self.us += now.saturating_duration_since(last).as_micros().clamp(1, LIMIT_US) as i64;
+        }
+        CMTime { value: self.us, timescale: 1_000_000, flags: VALID, epoch: 0 }
+    }
+}
+
 /// One live compression session for one picture size and bitrate.
 pub struct Session {
     raw: CFTypeRef,
@@ -397,7 +419,7 @@ pub struct Session {
     /// The encoder epoch whose units this session's output is stamped
     /// with (set by the maker; a session of an older epoch is replaced).
     pub epoch: u64,
-    frame: i64,
+    clock: EncodeClock,
     /// The pool handle given out to the readback, withdrawn on drop.
     lent: Option<Arc<Lender>>,
     /// The session took `EnableLTR`: a refresh is a P frame from an
@@ -407,10 +429,6 @@ pub struct Session {
     refresh: bool,
     /// LTR tokens the headset decoded, handed to the encoder with the next frame.
     acked: Vec<i64>,
-    /// The encoder dropped the frame of the last encode call: the sink was
-    /// not called for it, so the caller takes back what it queued for that
-    /// unit.
-    pub dropped: bool,
     /// A dropped frame was to be a key: the next one is.
     rekey: bool,
 }
@@ -472,12 +490,11 @@ impl Session {
                 mbps,
                 ten_bit,
                 epoch: 0,
-                frame: 0,
+                clock: EncodeClock::default(),
                 lent: None,
                 ltr: false,
                 refresh: false,
                 acked: Vec::new(),
-                dropped: false,
                 rekey: false,
             };
             let mut delay_status = None;
@@ -564,6 +581,10 @@ impl Session {
         self.acked.extend(tokens);
     }
 
+    pub fn refresh_pending(&self) -> bool {
+        self.refresh
+    }
+
     /// The first failure the output callback or an encode call saw.
     pub fn failure(&self) -> Option<String> {
         // SAFETY: `ctx` lives until `drop`.
@@ -574,7 +595,6 @@ impl Session {
     /// interleaved chroma) from a pool buffer the rows are written into.
     /// `force_key` makes it a key picture.
     pub fn encode(&mut self, nv12: &[u8], force_key: bool) -> Result<(), String> {
-        self.dropped = false;
         if let Some(why) = self.failure() {
             return Err(why);
         }
@@ -639,7 +659,6 @@ impl Session {
     /// Encodes a pool buffer the readback already wrote ([`Picture`]):
     /// no copy. An error when it is not of this session's size.
     pub fn encode_picture(&mut self, picture: Picture, force_key: bool) -> Result<(), String> {
-        self.dropped = false;
         if let Some(why) = self.failure() {
             return Err(why);
         }
@@ -681,8 +700,7 @@ impl Session {
             ] {
                 CVBufferSetAttachment(buffer, key, value, PROPAGATE);
             }
-            let pts = CMTime { value: self.frame, timescale: hevc_units::FRAME_RATE, flags: VALID, epoch: 0 };
-            self.frame += 1;
+            let pts = self.clock.next(std::time::Instant::now());
             let mut flags = 0u32;
             // A key, or the LTR options (tokens the headset decoded, a
             // refresh) made for this frame alone.
@@ -739,8 +757,7 @@ impl Session {
                     eprintln!("head eyes: CompleteFrames failed (OSStatus {status}); frames may leave the encoder late");
                 }
             }
-            self.dropped = (*self.ctx).dropped.swap(false, Ordering::AcqRel);
-            if self.dropped {
+            if (*self.ctx).dropped.swap(false, Ordering::AcqRel) {
                 self.rekey = force_key;
                 self.refresh |= refreshing;
                 self.acked.splice(0..0, tokens);
@@ -938,12 +955,23 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_frame_is_marked_and_gives_the_sink_nothing() {
+    fn the_clock_tracks_submissions_without_banking_a_pause() {
+        use std::time::{Instant, Duration};
+        let mut clock = EncodeClock::default();
+        let t = Instant::now();
+        assert_eq!(clock.next(t).value, 0);
+        assert_eq!(clock.next(t + Duration::from_millis(25)).value, 25_000);
+        assert_eq!(clock.next(t + Duration::from_secs(4)).value, 52_777);
+        assert_eq!(clock.next(t + Duration::from_secs(4)).value, 52_778);
+    }
+
+    #[test]
+    fn a_dropped_frame_retires_its_record_without_a_picture() {
         let units = Arc::new(AtomicUsize::new(0));
         let seen = units.clone();
         let ctx = Ctx {
-            sink: Box::new(move |_, _| {
-                seen.fetch_add(1, Ordering::Relaxed);
+            sink: Box::new(move |unit, _| {
+                seen.fetch_add(usize::from(unit.is_none()), Ordering::Relaxed);
             }),
             failed: Mutex::new(None),
             dropped: AtomicBool::new(false),
@@ -957,7 +985,7 @@ mod tests {
         output(refcon, ptr::null_mut(), -1, 0, ptr::null());
         assert!(!ctx.dropped.load(Ordering::Relaxed), "a failed frame is not a dropped one");
         assert!(ctx.failed.lock().unwrap().is_some());
-        assert_eq!(units.load(Ordering::Relaxed), 0);
+        assert_eq!(units.load(Ordering::Relaxed), 2);
     }
 }
 
@@ -974,7 +1002,7 @@ mod bench {
     fn run(size: (u32, u32), n: u32) -> f64 {
         let units = Arc::new(AtomicU64::new(0));
         let seen = units.clone();
-        let mut s = Session::new(size, 150, false, Box::new(move |_, _| { seen.fetch_add(1, Ordering::Relaxed); })).expect("session");
+        let mut s = Session::new(size, 150, false, Box::new(move |unit, _| { if unit.is_some() { seen.fetch_add(1, Ordering::Relaxed); } })).expect("session");
         let (w, h) = (size.0 as usize, size.1 as usize);
         let mut nv12 = vec![0u8; w * h * 3 / 2];
         let mut total = 0.0;

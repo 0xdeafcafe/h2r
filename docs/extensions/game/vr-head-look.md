@@ -919,7 +919,7 @@ up to them, so a later version can append. The app's clock is
 
 The app takes a decoder input buffer at `FRAME` and reads each `SLICE`
 straight into it (`codec_frame_begin`, `codec_frame_at`), then queues it at
-the last slice with the wire seq as its PTS (`codec_frame_end`): one copy
+the last slice under a unique PTS mapped to the wire sequence (`codec_frame_end`): one copy
 off the socket, no splitter. The first frame is a key one, which
 configures the decoder. VideoToolbox makes one slice NAL a frame (it has
 no HEVC slice setting), so the decoder gets the whole unit and
@@ -929,10 +929,10 @@ no HEVC slice setting), so the decoder gets the whole unit and
 |---|---|
 | Window | at most two frames on the link without a `RECEIVED` (`eye_feedback::WINDOW`) |
 | Clock | NTP's offset and round trip from each `PING`/`PONG`, keeping the least round trip of the newest 16 (`eye_wire::ClockSync`); a `RECEIVED` time maps onto the game's clock with it (until the first pong, the receipt's arrival stands in) |
-| Rate | in place: `head_eyes::set_immersive_rate`, which the in-process session sets live (`vt::Session::set_rate`, no new session, no key; the sidecar restarts). Down by 15 % when a delta's one-way time passes 21 ms or the app's decode passes 11 ms for 18 frames in a row; up by 5 % after a second of neither; floor 20 Mbit/s, ceiling the configured rate (`Pacer::observe`, `Pacer::tick`) |
+| Rate | The live session adjusts in place. A streak of 18 slow delta receipts (over 20.83 ms one way) or decoder reports (over 25 ms including one polling interval) cuts the rate by 15%. The two streaks are independent. A calm second and 18 healthy receipts restore 5%, up to the configured rate. The floor is 20 Mbit/s (`eye_feedback::Pacer`). |
 | Stale on the game | a ring of three or more units waiting is dropped whole and the encoder asked to recover; any unit after a gap that is neither a key nor a refresh is dropped, until one is (`eye_wire_serve::run`) |
-| Stale in the app | a frame that finds no free input buffer in 2 ms is dropped (`DONE` 2) and `RECOVER` sent; after a loss only a key or refresh is fed (`wire_decodable`); the GL thread renders only the newest decoded picture (`DONE` 1 for the others) |
-| Recovery | `head_eyes::request_recovery`: a refresh P frame from an acknowledged long-term reference (`ForceLTRRefresh`) where the session took `EnableLTR`, else a key (`ForceKeyFrame`), at most one key per 100 ms. Each decoded frame's LTR token goes back to the encoder (`head_eyes::ltr_decoded`, `AcknowledgedLTRTokens`) |
+| Stale in the app | A busy decoder gets another chance at each slice and up to 6 ms at the end. On failure the app sends `DONE` 2 and `RECOVER`. Only a key or refresh resumes decoding. A missing decoder requires a key. The GL thread shows the newest picture and reports superseded pictures as `DONE` 1. |
+| Recovery | `head_eyes::request_recovery`: a refresh P frame from an acknowledged long-term reference (`ForceLTRRefresh`) where the session took `EnableLTR`, else a key (`ForceKeyFrame`), at most one key per 100 ms. A request inside that interval waits until it expires. The app repeats unanswered requests after 250 ms. Each decoded frame's LTR token goes back to the encoder (`head_eyes::ltr_decoded`, `AcknowledgedLTRTokens`) |
 | Keys | the first frame of a connection or an epoch, a feed gap of 250 ms, and recoveries; no periodic key (`hevc_units::KEY_INTERVAL` 0) |
 | End | no `RECEIVED` for two seconds, a newer client (the same one-viewer ticket as `/eyes`), the encoder giving up, or no key within `EYES_KEY_TIMEOUT` (5 s) while none is pending (`key_wait_over`); a stream with no unit for `EYES_SILENT` (3 s) gets a new session and key |
 
@@ -961,8 +961,8 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Zero copy (macOS) | when the in-process encoder's sink lends a pool buffer's IOSurface (`RowSink::surface`, an IOSurface-backed `'420v'` NV12 buffer, or `'x420'` P010 for the Main10 session), the NV12 pass writes rows at the copy pitch and the same submission copies them into the surface's two planes, wrapped as Metal textures (R8 and RG8 unorm for NV12, R16 and RG16 uint for P010: the copy moves the samples' bytes) (`gfx::surface::nv12_planes`, `Nv12Pass::convert_into`). The read is done when that submission is (`PipelinedReader::start_surface`): no staging copy, map or CPU row copy, and the same ring, tag order and stamps as a mapped read. A sink that lends none, a device that cannot wrap one (not Metal, no unified memory: off for that depth for the process, said once in the log) or `H2_VR_EYE_READBACK=1` takes the readback below (`native_render::zero_copy`) | 0 |
 | Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). A pose id below the newest seen starts a new run of ids (a reconnected headset, `vr.replay`, `vr.pose.set`), so the order restarts there and the reads still in flight from the old run go untagged. Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
 | Thread priority | the render thread, the `gfx-readback` worker and its answer thread, `head-eyes-encode`, `head-eyes-read` and the `head-pose-serve` threads that write the stream run at `QOS_CLASS_USER_INTERACTIVE` (`background::raise_current`); none is lowered | 0 |
-| Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
-| In-process encoder | at most `hevc_units::MAX_IN_FLIGHT` (2) frames are inside the VideoToolbox session; the submit of a third waits for one to leave (`hevc_units::InFlight`), and each frame is flushed by `VTCompressionSessionCompleteFrames` on its own thread (`vt-complete`), not on the encoder thread, so the next submit does not wait for the last encode | 0 (the encoder thread submits while the previous frame encodes) |
+| Encoder inbox | One raw frame waits for the encoder. While an immersive unit waits for the socket, a newer raw frame replaces that slot and takes over recovery requests and feed gaps. Encoded deltas keep their reference chain. | 1 replaceable |
+| In-process encoder | The encoder thread calls `VTCompressionSessionCompleteFrames` immediately after each submission. Moving the flush to another thread can stall output. | 1 encoding |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
 | Unit end | the immersive FFmpeg sidecar sends each encoded packet's length on a control pipe, then the Annex-B bytes on stdout. The reader sends the picture as soon as all of its bytes arrive (`head_eyes::packet_pipe`) | 0 |
 | Ring and socket | `TCP_NODELAY` on the served sockets; at most two frames on the link without a receipt; three units waiting are dropped and the encoder recovers ("The eye wire") | 0 |
@@ -1040,14 +1040,16 @@ a figure nobody can measure is `null`, never zero); the producer is
 | `process` | `cpu_percent`, `guest_`/`render_`/`encoder_`/`sender_cpu_percent` (threads named `guest`, `render`, `head-eyes-*`/`*encode*`, `head-pose-serve`; `thread_role`), `hot_threads` (the eight busiest), `resident_bytes`, `gpu_ms` (the `gpu` stage's median, not the GPU's busy time) | Mach `thread_info`/`task_info` (`stream_perf/process.rs`), macOS only |
 
 CPU figures are the use since the previous status call, so the first call has
-none, and a status polled at 2 Hz reads half-second averages. `pose_to_photon_ms`
-is an estimate: the `total` median plus the headset's reported decode and
+none, and a status polled at 2 Hz reads half-second averages.
+`wire.pose_to_photon_ms` measures pose time to predicted display on the headset clock.
+`transport.pose_to_photon_ms` estimates that interval from the `total` median plus the headset's reported decode and
 display times, absent until the app reports them.
 
 The app's `STATS` (once a second) fills `client_fps`, `client_displayed`
 and `client_dropped`; its `DONE` times fill `client_decode_ms` and
-`client_display_ms`. `display_hz` and `repeated_per_s` stay `null` while
-the app reports no display rate. Studio's Performance view charts these
+`client_display_ms`. `display_hz` comes from OpenXR's predicted display
+period, independent of fresh pictures shown. `repeated_per_s` stays
+`null` without a count of repeated frames. Studio's Performance view charts these
 ([game-view.md](../../apps/studio/game-view.md#enable-vr)).
 
 ### Eye frames in flight
@@ -1152,6 +1154,7 @@ extensions. Each profile binds the same sticks, buttons and hand poses.
 The wire names controls, not actions; `headset::BINDINGS` (`crates/platform/input-hands/src/headset.rs`)
 is the one map from controls to actions, and the
 [control mapping](../../platform/input/input.md#headset-controllers-cratesplatforminput-hands-headsetrs-handsrs) lists it.
+
 `lt`, `rt`, `lg` and `rg` carry the index triggers and grips as 0..1; the
 game reads `rg` as fire and `lg` as the left trigger, and the index
 triggers through their bits. Grips and index triggers press at 0.6 and
@@ -1899,9 +1902,9 @@ replaced by a new size is dropped, not encoded.
 |---|---|
 | Codec, profile | HEVC, Main10 over P010 by default (`stream.ten_bit`, "Ten-bit stream"), Main over NV12 when it is off; level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
-| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` for each submitted frame, called from the session's `vt-complete` thread, so a frame is out when its encode is done and not when the next one arrives, and the encoder thread is free to submit the next one meanwhile |
-| Frames inside | one: `VTCompressionSessionCompleteFrames` runs on the encoder thread right after each submit (`hevc_units::InFlight`, whose depth of 2 is built only for its tests). The serial encode bounds the stream near 31 frames a second at the stream's size |
-| Rate | AverageBitRate = the stream's Mbps, ExpectedFrameRate 72; the eye wire's rate is set on the live session before the next frame (`vt::Session::set_rate`), without a new session or a key |
+| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort) |
+| Frames inside | One. The encoder thread flushes each picture before submitting another. A dropped picture retires its own pose. The next submission retries its forced key, refresh or reference acknowledgements. A retried refresh carries the whole HUD. |
+| Rate | AverageBitRate follows the configured and feedback-limited Mbps. ExpectedFrameRate is 72. `vt::EncodeClock` advances presentation timestamps by actual submission time, capped at two refresh intervals after a pause. `vt::Session::set_rate` changes rate without a restart. |
 | Key picture | the first frame, the first after a feed gap of 250 ms, and a recovery the session cannot answer with a refresh (ForceKeyFrame); no periodic key (`KEY_INTERVAL` 0, MaxKeyFrameInterval unset), so no once-a-second burst |
 | Long-term references | EnableLTR, optional: where the encoder takes it, each sample's `RequireLTRAcknowledgementToken` rides the wire as the `FRAME`'s token, the decoded ones come back as `AcknowledgedLTRTokens` on the next frame, and a recovery is a `ForceLTRRefresh` P frame instead of a key (`head_eyes::feed_direct`, `prepare`) |
 | Speed, references | none set: the encoder's own quality and reference choices stand (RealTime, no reordering and MaxFrameDelayCount 0 keep it low-latency) |
@@ -1911,10 +1914,12 @@ replaced by a new size is dropped, not encoded.
 The output callback frames each sample as the headset already reads it
 (`hevc_units::annexb_unit`): the access-unit delimiter (type 35) first, on a
 key picture the VPS, SPS and PPS from the sample's format description, then
-each length-prefixed NAL behind a four-byte start code. The unit is stamped
-with the render record and HUD SEI of the frame fed (frames come out in the
-order they went in, no reordering) and pushed to the ring as the sidecar's
-packets were. A new size or encoder epoch makes a new session; a new rate
+each length-prefixed NAL behind a four-byte start code.
+
+A contiguous CoreMedia sample is read in place. A split
+sample uses a copy. The ring stores the record and HUD beside the unit,
+so the wire writes the headers and payloads together with `write_vectored`
+without copying the video into slice packets. A new size or encoder epoch makes a new session; a new rate
 does not.
 
 The fallback is the sidecar below. When the session cannot be made, a
@@ -1948,7 +1953,7 @@ HEVC, 107 for H.264, against 59 for H.264 with `-realtime 1`); the numbers
 at the stream's own sizes are in the bench note's "HEVC at 150 Mbit/s"
 section ([the bench note](notes/2026-12-02-immersive-encoder-bench.md)).
 
-The SEI carriage and the wire's `take_apart` read HEVC's
+The elementary stream's SEI encoder reads HEVC's
 two-byte NAL headers (`render_record::Codec`): the AUD is type 35, the
 parameter sets 32 to 34, a slice 0 to 9 or 16 to 21, the IDR 16 to 21, and
 the SEI NALs are prefix SEI, type 39 (`0x4e 0x01`).
@@ -2006,7 +2011,7 @@ starts a new one, so the first unit after a gap is an IDR.
 
 ### Frame identity
 
-Every access unit, keyframes included, carries the frame's render
+On immersive `/eyes`, every access unit carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game-vr/src/render_record.rs`): the NAL is an HEVC prefix
 SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 5)
@@ -2017,12 +2022,11 @@ both eye rectangles, the foveation's four parameters, the HUD layer quad's field
 both insets' rectangles (zero: no inset) and windows and the feather ("Inset foveation"); the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame
 fed and no B-frames reorder them, so the units take the records of the
-frames fed, in order (`head_eyes::stamp`). The ring keeps the SEIs for
-`/eyes` (the preview and `questsim` read them there); the eye wire takes
-them out (`eye_wire::take_apart`) and carries the record's body in the
-`FRAME` and the HUD payload in a `HUD` message. The headset reads the body
+frames fed, in order. `head_eyes::Entry::elementary` inserts SEIs for
+`/eyes`. The eye wire sends the record body in `FRAME` and tile bytes in
+`HUD` directly from the ring entry. The headset reads the body
 with `record_decode` (`ship/platform/quest/app/src/main/cpp/record.c`);
-`codec.c` sets each frame's PTS from its wire seq and, after each
+`codec.c` maps each frame's PTS to its wire seq and, after each
 `updateTexImage`, finds the picture's record by the SurfaceTexture
 timestamp (`codec_latched_record`).
 
@@ -2052,11 +2056,9 @@ screen keeps passthrough and the alpha blend.
 
 ### The HUD layer in the app
 
-The quad holds the HUD of the picture shown. The unit's HUD SEI (UUID
-`h2recomp-hud` 00 00 00 01, a second SEI NAL beside the record; payload
-layout in `ship/platform/quest/app/src/main/cpp/record.h`) is read in `codec_feed`
-(`record_hud_payload`), kept by frame id and cut out of the bytes the
-decoder gets (`record_strip_hud`). `codec_update_texture` latches the
+The quad holds the HUD of the picture shown. `codec_frame_hud` keeps each
+wire `HUD` payload by frame id, separate from the decoder input.
+`codec_update_texture` latches the
 picture and applies every payload up to its frame id, in order, to a
 1280x960 canvas (`hud_apply`: a `full` payload clears first, each tile is
 a QOI file at a pixel origin, decoded by `qoi_decode`, each pixel through `hud_layer_pixel`: colour
