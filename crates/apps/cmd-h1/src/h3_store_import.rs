@@ -940,6 +940,13 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         let result = (|| -> Result<_> {
             let geometry = compose_opening(r.data, &source.stem, &mut set, &mission, &opening, members)?;
             let c = &geometry.structure;
+            // Member losses are already recorded by structures(). These arise
+            // only when linking the two navigation graphs.
+            for (why, count) in &c.left_out {
+                if why.starts_with("navigation ") {
+                    report.structure_losses.push(format!("{}: {why} ({count} piece(s))", c.sbsp));
+                }
+            }
             for built in &c.to_store(&map_globals)? {
                 let outcome = store.put_built(&source, CONVERTER, built)?;
                 report.bsps.add(&outcome);

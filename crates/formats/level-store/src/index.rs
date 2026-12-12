@@ -205,3 +205,58 @@ fn disc_read(
     }
     best.map(|(copy, _)| copy.map(str::to_owned))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exported_copies_follow_mode_and_keep_scenarios_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = Game::Halo3;
+        let root = dir.path();
+        let folder = root.join(game.dir());
+        assert!(
+            exported_copies(game, root, LevelKind::Campaign)
+                .unwrap()
+                .is_empty()
+        );
+        fs::create_dir_all(folder.join("levels")).unwrap();
+        let hash = "00".repeat(32);
+        let mut index = String::new();
+        for (stem, kind, copy) in [("yard", "multiplayer", "-"), ("forest", "campaign", "solo")] {
+            for group in ["mode", "scnr"] {
+                index.push_str(&format!(
+                    "{group}\thalo3\\model\t{hash}\tdisc\t{stem}\t1\t{copy}\n"
+                ));
+            }
+            let mut entry = format!(
+                r#"stem = "{stem}"
+kind = "{kind}"
+source = "disc"
+sandbox = "halo3"
+scenario = 'scnr:halo3\{stem}'
+"#
+            );
+            if copy != "-" {
+                entry.push_str(
+                    "[variants]\n'mode:halo3\\model' = 'solo'\n'scnr:halo3\\model' = 'solo'\n",
+                );
+            }
+            fs::write(folder.join(format!("levels/{stem}.toml")), entry).unwrap();
+        }
+        fs::write(folder.join("index"), &index).unwrap();
+        assert!(
+            exported_copies(game, root, LevelKind::Multiplayer)
+                .unwrap()
+                .is_empty()
+        );
+        let key = TagKey::new(FourCC(*b"mode"), r"halo3\model");
+        assert_eq!(
+            exported_copies(game, root, LevelKind::Campaign).unwrap(),
+            BTreeMap::from([(key, "solo".into())])
+        );
+        fs::write(folder.join("index"), format!("{index}truncated")).unwrap();
+        assert!(exported_copies(game, root, LevelKind::Campaign).is_err());
+    }
+}

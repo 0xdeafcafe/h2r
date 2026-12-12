@@ -39,7 +39,7 @@ sets its game's marker on every tag (Halo 3's store, `halo3\`, sets Halo
 | a scenario, its BSPs, its lightmaps | `halo1\<scenario path>.scnr`, `halo1\<bsp path>.sbsp`, `.ltmp` |
 | a Halo 2 tag | its retail path, no prefix |
 
-The path is Halo 1's own, read from the source map; `h1_store::key`
+The path is Halo 1's own, read from the source map; `level_store::key`
 lower-cases it. A reference inside a converted tag is a `Ref(key)` to a
 `halo1\` key, or to a Halo 2 key where the engine needs a Halo 2 tag (a
 shader template, a HUD definition), written on purpose and never as a
@@ -200,11 +200,7 @@ The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the mu
 
 The `player_globals` row names the globals sheet (`matg`, `h3_convert::player_globals`) whose engine extension a build copies into the globals it builds (`workspace::sandbox_globals::copy_extension`): Halo 3's player information, falling damage effects, the grenade slots past Halo 2's and the biped movement table. The globals then carry that game's format (`matg·h3`), which is what the registered movement step looks for in the match's globals ([h3/bipeds.md](../h3/bipeds.md#the-engine-host)). A store without the sheet does not offer the sandbox. The `starting` row lists the roles a player spawns holding when the level has no starting profile of its own; a sandbox without one spawns the player unarmed on a Halo 1 level.
 
-For a level with starting profiles, `SandboxSource::swap_starting_weapons`
-maps each profile's primary and secondary weapon by role. These references
-live directly in the scenario's `+0xf8` block, outside the weapon palette.
-A `none` role clears that slot. Profile indices stay stable for scripts,
-and the level keeps its ammo counts, grenades and starting damage.
+Campaign profiles keep their names and indices so scripts can still select them. `SandboxSource::swap_campaign_profiles` resolves each primary and secondary weapon (`scnr +0xf8`) by the same roles and aliases as placed weapons. An explicit `none` clears just that slot, and a missing target role fails the build. The profile keeps its authored round counts, damage and grenades.
 
 The `materials` row names the global materials sheet whose elements a build appends to the globals' materials with their own values; a Halo 3 level under a sandbox without one gets each element's Halo 2 alias ([h3/geometry.md](../h3/geometry.md#global-materials)).
 

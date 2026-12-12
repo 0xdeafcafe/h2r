@@ -256,6 +256,12 @@ The reader checks all four starts against their teleport flags and the active BS
 
 `print_difficulty` also calls `game_save_immediate` before insertion. The only explicit `game_revert` belongs to `cinematic_skip_stop`, outside the opening dependencies. The opt-in `disc_sierra_opening_dependencies_and_checkpoint_continuation` test distinguishes these sites. Runtime save timing and restoration require the script VM and checkpoint system.
 
+`crates/games/h3-convert/src/campaign_scripts.rs` lowers the selected startup trees to typed H2 expressions. Direct calls, wakes and globals keep their source indices until linking by name. The independent continuous threads remain separate. A missing operation, a cut branch or a trigger name without exactly one destination row prevents emission of the enclosing expression.
+
+`Lowered::checkpoint_body` selects the contiguous statements from the encounter's first wait through its next wait. Each `volume_test_players` lowers to `volume_test_objects` with a fresh `(players)` list. The destination trigger index comes from `Lowered::resolve`. The debug conditional, assignment, save request and both polling periods come from the source tree.
+
+The importer leaves this partial body unscheduled. The compiler test supplies invented H2 descriptors and script tables. It verifies reordered trigger indices and distinct polling intervals.
+
 ## Import CLI
 
 ```sh

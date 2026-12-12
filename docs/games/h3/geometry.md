@@ -231,7 +231,7 @@ The checksum includes both BSP indices, tag IDs and source checksums.
 material ranges and each original face to its surviving index, if any.
 The lighting pass uses the original member indices and checksums. The
 normal structure writer builds MOPPs from the joined geometry. This
-step does not join navigation graphs or switch zones at runtime.
+step does not switch zones at runtime.
 
 Composition rejects an unmatched or ambiguous seam, a 2D search tree
 mixing a seam with a solid face, breakable surfaces, incompatible
@@ -239,6 +239,35 @@ atmosphere tables and counts outside Halo 2's limits.
 `disc_sierra_chief_crater_joins_both_sides` checks the opening zone's
 source geometry, ground under the player start and collision across each
 shared face against the two source trees.
+
+### Campaign navigation
+
+`structure::zone::navigation` reads each active member’s authored graph
+from Halo 3 `sbsp+0xf0`. The composed structure writes one Halo 2
+[`PathfindingData`](../../formats/tags/pathfinding.md) at `sbsp+0xc4`
+through `pathfind::build::element`. Standalone source structures and
+multiplayer exports leave this field empty. The composer accepts a pair
+without navigation only when both input graphs are absent.
+
+| Source records | Zone indices |
+|---|---|
+| Sectors and links | Keep the source rings. Rebase each side’s sector and successor, preserving the absent side. |
+| Surface refs and 2D nodes | Keep one ref per surviving collision surface. Rebase node and sector targets separately, preserving the high bit and null values. |
+| Compiled hints | Rebase intersection links (kind 0), jump vertices and landing sectors (1), hoist sectors, endpoints and directions (5), and their chains. |
+| Seam hints (9) | Require matching seam identifiers, slot tables, reversed endpoints and an unused side on each edge. Both rings share the joined link and vertex indices. |
+| Geometry identity | Check both source checksums, surface and placement counts. Write the combined structure checksum. |
+
+`Converted::left_out` counts unjoined navigation seam ends and unsupported
+object projections. A mismatched or already occupied edge keeps its own
+sector adjacency. Halo 3’s instance projections can name noncontiguous
+sectors through additional 2D trees. Halo 2’s object records require
+sector ranges.
+
+The static graph retains those sectors, with each
+placement’s object reference set to none. This leaves actor lookup on
+instance surfaces and in-game traversal of hints unverified. The
+converter rejects other hint kinds and nonempty door, giant and jump
+seam tables.
 
 ## Interfaces
 

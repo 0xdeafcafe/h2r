@@ -6,7 +6,7 @@
 //!
 //! | Tag | What the build changes |
 //! |---|---|
-//! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); starting profile weapons and netgame item spawns the same |
+//! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns and campaign starting profile weapons the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role, the entry's variant picking the role among those naming its tag ([`Resolved::object_variant`]: `warthog` with `gauss` is the rocket warthog) and the swapped entry taking the target row's variant (none when it has none); an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
 //! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera` (Halo 1's does not: the biped's own), its standing and crouched camera heights |
@@ -145,9 +145,9 @@ const KINDS: &[Kind] = &[
 /// What the swap did, for the report and the tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
-    /// Placements, starting weapons and spawn items moved to the target's tag.
+    /// Placements, items and campaign profile weapons moved to the target's tag.
     pub swapped: usize,
-    /// Placements, starting weapons and spawn items removed.
+    /// Placements and items removed, and campaign profile weapon slots cleared.
     pub dropped: usize,
     /// Placements a script names, left as the level has them.
     pub kept: usize,
@@ -569,41 +569,10 @@ impl<S: TagSource> SandboxSource<S> {
             }
         }
         self.renumber_names(&mut rec, &removed);
-        self.swap_starting_weapons(&mut rec)?;
+        self.swap_campaign_profiles(&key, &mut rec)?;
         self.swap_netgame(&key, &mut rec)?;
         self.swap_character_palette(&key, &mut rec)?;
         self.tag_of(&key, &tag, &rec)
-    }
-
-    /// Starting profiles (`scnr +0xf8`) refer to weapons directly, outside
-    /// the placement palette. Scripts index the profiles, so keep every row
-    /// and its ammunition counts even when a role clears one of its slots.
-    fn swap_starting_weapons(&mut self, rec: &mut Record) -> Result<()> {
-        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
-            return Ok(());
-        };
-        for profile in profiles {
-            for field in ["tagref_28", "tagref_34"] {
-                let Some(Val::Ref { group, target }) = profile.get_mut(field) else {
-                    continue;
-                };
-                let Target::Key(k) = target else { continue };
-                match self.object(k)? {
-                    Swap::Itself => {}
-                    Swap::Drop => {
-                        *group = u32::MAX;
-                        *target = Target::Null;
-                        self.applied.dropped += 1;
-                    }
-                    Swap::Replace { key, .. } => {
-                        *group = key.group.as_u32();
-                        *target = Target::Key(key);
-                        self.applied.swapped += 1;
-                    }
-                }
-            }
-        }
-        Ok(())
     }
 
     /// One object kind's placements and palette. Returns the numbers of the
@@ -759,6 +728,43 @@ impl<S: TagSource> SandboxSource<S> {
             };
             let _ = n.set("placement_index", Val::Int(new));
         }
+    }
+
+    /// Scripts pass an index into scnr +0xf8 to unit_add_equipment. Keep every
+    /// profile in place, including empty rows. The runtime skips a null slot
+    /// before reading its round counts (sim_grenade::profile_apply).
+    fn swap_campaign_profiles(&mut self, key: &TagKey, rec: &mut Record) -> Result<()> {
+        if !matches!(rec.get("scenario_type"), Some(Val::Int(0))) {
+            return Ok(());
+        }
+        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
+            return Ok(());
+        };
+        for (index, profile) in profiles.iter_mut().enumerate() {
+            for slot in ["tagref_28", "tagref_34"] {
+                let Some(Val::Ref { target, .. }) = profile.get_mut(slot) else {
+                    continue;
+                };
+                let Target::Key(from) = target else { continue };
+                match self.object(from)? {
+                    Swap::Itself => {}
+                    Swap::Replace { key: to, .. } => {
+                        if to.group != FourCC(*b"weap") {
+                            return Err(self.fail(key, format!(
+                                "profile {index} {slot} requires a weapon, got {to}"
+                            )));
+                        }
+                        set_ref(profile, slot, &to);
+                        self.applied.swapped += 1;
+                    }
+                    Swap::Drop => {
+                        *target = Target::Null;
+                        self.applied.dropped += 1;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Netgame item spawns name a weapon, vehicle or collection.

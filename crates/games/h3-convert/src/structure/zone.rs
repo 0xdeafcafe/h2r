@@ -3,6 +3,7 @@
 //! spans keep lighting and pathfinding indices tied to their source BSP.
 
 mod collision;
+mod navigation;
 mod seam;
 #[cfg(test)]
 mod tests;
@@ -37,8 +38,8 @@ pub struct Member {
     pub surfaces: Vec<Option<u16>>,
 }
 
-/// Composed geometry. Lightmap packs and pathfinding still need to be
-/// linked through the member maps before a campaign zone can be installed.
+/// Composed geometry and static navigation. Lightmap packs use the same
+/// member maps before a campaign zone can be installed.
 #[derive(Debug)]
 pub struct Geometry {
     /// Both original members in scenario order.
@@ -111,6 +112,12 @@ pub fn compose<R: Read + Seek>(
             );
         }
     }
+    geometry.structure.pathfinding = navigation::convert(
+        [&left.root, &right.root],
+        &geometry.members,
+        geometry.structure.checksum,
+        &mut geometry.structure.left_out,
+    )?;
     geometry.structure.sbsp = key(prefix, FourCC(*b"sbsp"), &path);
     geometry.structure.ltmp = key(prefix, FourCC(*b"ltmp"), &path);
     Ok(geometry)
