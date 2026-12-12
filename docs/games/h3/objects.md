@@ -6,6 +6,8 @@ Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-
 
 The export visits all named scenery, machine, control, crate, creature, sound scenery and effect scenery tags. It processes placed objects and skies first. The scenario controls which placements to write. Shaders for unplaced objects enter the tag store without adding those objects to the level's texture pack.
 
+The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type, and the importer reports equipment with no known type. Each supported render method and decal system has a key without a lightmap chart (`@none`), even when no model names it.
+
 ```mermaid
 flowchart LR
   scnr[Halo 3 scnr: scenery, machines, controls, crates, skies] --> step[h3_store_level::object_step]
