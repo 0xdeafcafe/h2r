@@ -191,7 +191,12 @@ impl super::Play {
             return Err("Wait for this level to load in the sandbox".into());
         }
         check_store_edits(app)?;
-        if std::mem::take(&mut app.pairing.held) {
+        let held = std::mem::take(&mut app.pairing.held);
+        if self.sim_paused() {
+            // Pause unmounts the simulation without pausing the host. The
+            // host resume in finish_playtest cannot release that pause.
+            self.resume_request(app);
+        } else if held {
             app.pairing.figure = None;
             if !self.paused {
                 self.resume();

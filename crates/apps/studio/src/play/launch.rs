@@ -248,7 +248,7 @@ pub(super) fn write_launch_copy(
     dir: &Path,
     variant: Option<&str>,
 ) -> Result<String, String> {
-    prepare_map(session, disc, data, dir, variant, super::setup::Sandbox::Native).map(|(name, _)| name)
+    prepare_map(session, disc, data, dir, variant, super::setup::Sandbox::Native, None).map(|(name, _)| name)
 }
 
 /// Apply and launch must agree on the installed level, including aliases.
@@ -271,6 +271,7 @@ pub(super) fn prepare_map(
     dir: &Path,
     variant: Option<&str>,
     sandbox: super::setup::Sandbox,
+    ready: Option<super::warm_copy::Ready>,
 ) -> Result<(String, bool), String> {
     let document = session.map_name().ok_or("open a scenario first")?;
     let (level, stem) = match document_level(session, disc, data)? {
@@ -282,14 +283,14 @@ pub(super) fn prepare_map(
                 return Ok((level.name, true));
             }
             let stem = served_stem(&level, disc);
-            write_copy(session, &stem, dir)?;
+            place_copy(session, &stem, dir, ready)?;
             (level, stem)
         }
         Err(why) => {
             if sandbox != super::setup::Sandbox::Native {
                 return Err(format!("{document} needs Map native. {why}"));
             }
-            let mut level = tags_launch(session, data, dir, document).ok_or(why)?;
+            let mut level = tags_launch(session, data, dir, document, ready).ok_or(why)?;
             if let Some(text) = variant {
                 level.set_variant(text).map_err(|e| e.to_string())?;
             }
@@ -318,9 +319,10 @@ fn tags_launch(
     data: &Path,
     dir: &Path,
     document: &str,
+    ready: Option<super::warm_copy::Ready>,
 ) -> Option<boot::level_boot::Request> {
     let probe = dir.join(".tags-probe");
-    let file = write_copy(session, document, &probe).ok()?;
+    let file = place_copy(session, document, &probe, ready).ok()?;
     let level = boot::level_boot::tags_request(Some(&probe), Some(data), document, Default::default());
     let target = dir.join(format!("{document}.map"));
     let moved = level.filter(|_| std::fs::create_dir_all(dir).is_ok() && std::fs::rename(&file, &target).is_ok());
@@ -411,10 +413,29 @@ pub(super) fn write_copy(
     level: &str,
     dir: &Path,
 ) -> Result<PathBuf, String> {
+    place_copy(session, level, dir, None)
+}
+
+fn place_copy(
+    session: &scenario_edit::Session,
+    level: &str,
+    dir: &Path,
+    ready: Option<super::warm_copy::Ready>,
+) -> Result<PathBuf, String> {
     let name = Path::new(level).file_name().ok_or("missing map name")?;
     let name = name.to_str().ok_or("invalid map name")?.trim_end_matches(".map");
     let file = dir.join(format!("{name}.map"));
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if let Some(copy) = ready {
+        let source = session.source().ok_or("no map source")?;
+        if let Ok(existing) = file.canonicalize()
+            && source.path.canonicalize().is_ok_and(|p| p == existing)
+        {
+            return Err("Refusing to replace the source map with the play copy".into());
+        }
+        copy.publish(&file)?;
+        return Ok(file);
+    }
     scenario_edit::save::save_preview(
         session.source().ok_or("no map source")?,
         session.scenario().ok_or("open a scenario first")?,
@@ -923,7 +944,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         // The invented map's header names no scenario, so the game could not
         // open it: refused, and the override folder stays empty.
-        assert!(tags_launch(&session, &t.0, &dir, "gapeland").is_none());
+        assert!(tags_launch(&session, &t.0, &dir, "gapeland", None).is_none());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
 

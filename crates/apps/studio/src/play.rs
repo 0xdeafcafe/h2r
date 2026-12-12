@@ -44,6 +44,7 @@ pub mod stream;
 pub mod sync;
 pub mod tag_sync;
 pub mod warm;
+mod warm_copy;
 pub mod world_cut;
 mod capabilities;
 pub mod notes;
@@ -366,6 +367,7 @@ pub struct Play {
     own_document: Option<String>,
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
+    rest_copy: Option<warm_copy::Pending>,
     /// When the game at rest that exited is started again (`play::exit`).
     rest_due: Option<Instant>,
     /// The Spartan's eye while the World shows it (`play::fly_out`): the
@@ -522,6 +524,7 @@ impl Play {
             pause_on_return: false,
             launches: 0,
             rest_tried: None,
+            rest_copy: None,
             rest_due: None,
             spartan: None,
             spawned_at: None,
@@ -982,6 +985,16 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
+        self.prepare_with_copy(app, variant, package, None)
+    }
+
+    fn prepare_with_copy(
+        &mut self,
+        app: &mut App,
+        variant: Option<&str>,
+        package: Option<&launch::PackageMap>,
+        ready: Option<warm_copy::Ready>,
+    ) -> Result<launch::Launch, String> {
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
         }
@@ -1006,7 +1019,7 @@ impl Play {
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = launch::scratch().join("maps");
-            let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox)?;
+            let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox, ready)?;
             if from_store {
                 setup::check_store_edits(app)?;
             }
@@ -1263,13 +1276,12 @@ impl Play {
     }
 
     /// Once a frame: the open map's game boots at rest in the background,
-    /// so Play drops in at once. Its picture is not shown at rest: Studio
-    /// draws the World with the same renderer.
+    /// so the World shows its picture and Play can mount it in place.
     /// Once per map: a failure stays said (with Retry) until Retry or
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
     fn drive_rest(&mut self, app: &mut App, now: Instant) {
-        if !app.pairing.live_world || self.child.is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
+        if !app.pairing.live_world || self.child.is_some() || self.endpoint().is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };
@@ -1283,8 +1295,6 @@ impl Play {
             app.pairing.restarts = 0;
         }
         self.rest_tried = Some(map);
-        // Studio draws the World itself at rest; this game is only kept
-        // ready so Play drops in at once.
         app.pairing.requests.push(Request::StartAtRest);
     }
 
@@ -1463,10 +1473,9 @@ impl Play {
             return;
         }
         let here = app.session.map_name();
-        let on_here = self
-            .own_game
-            .as_ref()
-            .is_some_and(|(level, _)| here.is_some_and(|map| map.eq_ignore_ascii_case(level)));
+        // The installed level name can differ from a renamed document.
+        let started = self.own_document.as_deref().or_else(|| self.own_game.as_ref().map(|(name, _)| name.as_str()));
+        let on_here = started.zip(here).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
         let rests = self.rests();
         if !app.pairing.keep_game_loaded {
             app.log_debug("the kept engine ended: the setting is off");
@@ -1497,6 +1506,7 @@ impl Play {
 
     /// End the game this editor started.
     pub fn stop_game(&mut self, app: &mut App) {
+        self.rest_copy = None;
         if let Some(mut c) = self.child.take() {
             if matches!(c.try_wait(), Ok(None)) {
                 let _ = c.kill();
@@ -1638,6 +1648,7 @@ impl Play {
         }
         // Revalidate queued controls against the newest map, session and local unit.
         self.take_requests(app, now);
+        self.poll_rest_copy(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
@@ -1755,20 +1766,7 @@ impl Play {
                         app.error(format!("Package preview: {why}"));
                     }
                 }
-                Request::StartAtRest => {
-                    // Booted held: the level's load unmounts the simulation
-                    // and the picture is the Editor camera's.
-                    app.pairing.hold_next = true;
-                    app.pairing.view.choose(camera::Mode::Editor, None);
-                    match self.start_own(app) {
-                        Ok(()) => app.pairing.start_failure = None,
-                        Err(why) => {
-                            app.pairing.hold_next = false;
-                            app.error(format!("Live view: {why}"));
-                            app.pairing.start_failure = Some(why);
-                        }
-                    }
-                }
+                Request::StartAtRest => self.begin_rest_copy(app),
                 Request::GameAudio(on) => self.set_game_audio(app, on),
                 Request::SetupChanged(document) => self.setup_changed(app, &document),
                 Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {

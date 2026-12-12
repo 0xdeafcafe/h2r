@@ -100,3 +100,70 @@ fn a_failed_preview_leaves_no_partial() {
     assert!(out.join("kept").is_dir());
     assert!(!t.0.join("preview.map.partial").exists());
 }
+
+#[test]
+fn snapshots_are_equal_until_an_edit() {
+    let t = Temp::new("snapshot-eq");
+    let (_, source) = t.map("source.map", &fixture_at_end());
+    let mut s = read(&source);
+    let before = PreviewSnapshot::new(&s);
+    assert_eq!(PreviewSnapshot::new(&s), before);
+    assert_eq!(PreviewSnapshot::new(&read(&source)), before);
+
+    let e = s
+        .new_entry(BlockKind::NetgameEquipment, Some(0), Some([4.0, 5.0, 6.0]))
+        .unwrap();
+    s.add(BlockKind::NetgameEquipment, e).unwrap();
+    let grown = PreviewSnapshot::new(&s);
+    assert_ne!(grown, before);
+    s.set(
+        BlockKind::Weapons,
+        1,
+        "position",
+        Value::Vec3([10.0, 11.5, 12.0]),
+    )
+    .unwrap();
+    assert_ne!(PreviewSnapshot::new(&s), grown);
+}
+
+#[test]
+fn a_snapshot_writes_what_was_taken_on_another_thread() {
+    let t = Temp::new("snapshot-write");
+    let src = fixture_at_end();
+    let (path, source) = t.map("source.map", &src);
+    let mut s = read(&source);
+    s.set(
+        BlockKind::Weapons,
+        1,
+        "position",
+        Value::Vec3([10.0, 11.5, 12.0]),
+    )
+    .unwrap();
+    let snapshot = PreviewSnapshot::new(&s);
+    let kept = t.0.join("kept.map");
+    let n = save_as(&source, &s, &kept).unwrap();
+
+    // A later edit does not reach the snapshot.
+    s.set(
+        BlockKind::Weapons,
+        1,
+        "position",
+        Value::Vec3([1.0, 2.0, 3.0]),
+    )
+    .unwrap();
+    let preview = t.0.join("preview.map");
+    let (from, out) = (source.clone(), preview.clone());
+    let written = std::thread::spawn(move || snapshot.write(&from, &out))
+        .join()
+        .unwrap()
+        .unwrap();
+    assert_eq!(written, n);
+    assert_eq!(
+        std::fs::read(preview).unwrap(),
+        std::fs::read(kept).unwrap()
+    );
+
+    // The writer's defences are the same from a snapshot.
+    assert!(PreviewSnapshot::new(&s).write(&source, &path).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), src);
+}

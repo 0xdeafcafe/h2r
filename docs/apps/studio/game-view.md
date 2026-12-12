@@ -362,11 +362,18 @@ the panel shows "Preparing the live view of <level>…" while the level loads, a
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
-**The play copy's write.** The override copy and `map.reload`'s copy go
-through `scenario_edit::save::save_preview` (`launch::write_copy`): the bytes
-of a saved map, written to a sibling `.partial` file and renamed into place,
-never over the source, and not synced to disk, as the document can write
-them again. Maps the user keeps are synced (`save::save_as`).
+**Preparing the play copy.** For an automatic start with Map native,
+Studio captures the document's edits and area record in a
+`scenario_edit::save::PreviewSnapshot`. A worker opens the source map and
+writes the private copy while the editor stays usable (`play::warm_copy`).
+Studio checks the open document, source and edits again before publishing
+the result. A changed document gets a fresh copy. Switching maps, attaching
+a game or launching manually supersedes the pending start.
+
+Explicit launches and reloads write their copies through
+`scenario_edit::save::save_preview` (`launch::write_copy`). Both paths use
+the same checksums and atomic rename as Save. Only a map the user keeps
+waits for a disk sync. A foreign sandbox built by the game skips the copy.
 
 **Cameras.** Outside Play (the simulation unmounted) there is one
 camera, the editor camera, flown over the picture with the editor's

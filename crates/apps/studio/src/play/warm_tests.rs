@@ -523,6 +523,20 @@ fn changing_setup_cancels_a_pending_spawn_only_on_that_document() {
 }
 
 #[test]
+fn a_sandbox_playtest_remounts_a_paused_simulation_without_moving_the_player() {
+    let (_t, game, mut app, mut play) = playing("sandbox-pause");
+    play.sandbox_preview = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Pause);
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused() && game.agent.is_unmounted());
+    play.play_store(&mut app).unwrap();
+    until(&mut play, &mut app, "playing", |p, _| !p.sim_paused() && !game.agent.is_unmounted());
+    assert!(game.calls("sim.state.set").is_empty());
+    assert!(app.pairing.figure.is_none());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+}
+
+#[test]
 fn a_sandbox_playtest_cannot_resume_after_a_save() {
     let (t, _game, mut app, mut play) = playing("sandbox-saved-edits");
     play.sandbox_preview = true;
