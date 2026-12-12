@@ -363,10 +363,10 @@ fn a_crate_with_a_phantom_pushes_through_one_more_fixed_body() {
     let (n, t6) = child(&root, 0x108).expect("type 6 shapes");
     assert_eq!((n, t6.bytes.len()), (1, 0x20));
     assert_eq!((u16_at(&t6.bytes, 0xc), u16_at(&t6.bytes, 0xe)), (4, 1));
+    assert_eq!(u32_at(&t6.bytes, 0x1c), 1, "the callback key skips the solid material");
     let (n, polys) = child(&root, 0x70).expect("polyhedra");
     assert_eq!((n, polys.bytes.len()), (2, 0x200));
-    // The solid piece names no phantom type and the first material; the
-    // phantom's names type 0 and the second material.
+    // The solid names no wrapper. The phantom names wrapper 0 and material 1.
     assert_eq!((polys.bytes[0x1e], u16_at(&polys.bytes, 4)), (0xff, 0));
     assert_eq!((polys.bytes[0x100 + 0x1e], u16_at(&polys.bytes, 0x100 + 4)), (0, 1));
     // The materials: the solid's with no phantom type, the phantom's with 0.
@@ -379,6 +379,33 @@ fn a_crate_with_a_phantom_pushes_through_one_more_fixed_body() {
     assert_eq!(u32_at(&types.bytes, 0), 2);
     assert_eq!(&types.bytes[4..6], &[1, 4]);
     assert_eq!((f32_at(&types.bytes, 0x30), f32_at(&types.bytes, 0x34)), (8.0, 12.5));
+}
+
+#[test]
+fn phantom_callbacks_resolve_reordered_and_shared_materials() {
+    let mut ph = lift_phantoms();
+    ph.types.push(h1_objects::rebuild::PhantomType { direction: (11.2, 11.2), ..Default::default() });
+    let mut launch = ph.bodies[0].clone();
+    launch.phantom_type = 1;
+    ph.bodies.insert(0, launch.clone());
+    // A list shares one callback and material across all its children.
+    launch.pieces.push(launch.pieces[0].clone());
+    ph.bodies.push(launch);
+    let root = h1_objects::rebuild::physics_model_phantoms(&[], &[], h1_objects::rebuild::fixed_body(2.0), &[], None, &ph)
+        .unwrap();
+    let (_, callbacks) = child(&root, 0x108).unwrap();
+    let (_, polys) = child(&root, 0x70).unwrap();
+    let wrappers: Vec<_> = polys.bytes.chunks_exact(0x100).map(|row| row[0x1e]).collect();
+    assert_eq!(wrappers, [0, 1, 2, 2]);
+    let (_, mats) = child(&root, 0x40).unwrap();
+    let (_, types) = child(&root, 0x28).unwrap();
+    assert_eq!(u16_at(&callbacks.bytes, 2 * 0x20 + 0xc), 0xe);
+    for (i, key, speed) in [(0, 1, 11.2), (1, 2, 12.5), (2, 1, 11.2)] {
+        let material = u32_at(&callbacks.bytes, i * 0x20 + 0x1c) as usize;
+        assert_eq!(material, key);
+        let force = u16_at(&mats.bytes, material * 12 + 8) as usize;
+        assert_eq!(f32_at(&types.bytes, force * 0x68 + 0x34), speed);
+    }
 }
 
 #[test]
