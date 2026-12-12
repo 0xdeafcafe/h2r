@@ -222,6 +222,14 @@ impl CampaignPage {
 }
 
 impl Rows for CampaignPage {
+    fn title_text(&self) -> Option<String> {
+        self.text(self.title())
+    }
+    fn text(&self, id: u32) -> Option<String> {
+        crate::skulls_menu::page_text(id)
+    }
+
+
     fn content_spec(&self) -> Option<ScreenSpec> {
         Some(self.spec())
     }
@@ -491,8 +499,12 @@ mod tests {
         let cells = |i| {
             let text = page.texts(i);
             assert_eq!((text[0].0, text[1].0), (LABEL_SLOT, VALUE_SLOT));
+            for (_, id) in &text {
+                assert_eq!(page.text(*id).as_deref(), Some(strings[id]));
+            }
             (strings[&text[0].1], strings[&text[1].1])
         };
+        assert_eq!(page.title_text().as_deref(), Some(TITLE));
         assert_eq!(page.count(), 7);
         for (i, option) in CAMPAIGN.iter().enumerate() {
             let row = i as i16;

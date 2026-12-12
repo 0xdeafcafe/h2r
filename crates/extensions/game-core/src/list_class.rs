@@ -2534,6 +2534,9 @@ pub async fn row_text(
                 )
                 .await?;
             }
+            if let Some(text) = footer.and_then(|id| rows.text(id)) {
+                cx.write(|m| write_literal(m, screen.wrapping_add(FOOTER), &text))?;
+            }
             set_panel_texts(&cx, screen, &shown, rows.as_ref(), focused).await?;
             if let Some(id) = description {
                 cx.call(
@@ -3440,6 +3443,7 @@ impl hooks::Feature for ListClass {
         let setup_pane_at = b.entry("set up pane", move |cx| -> EntryFuture {
             let (description, ready) = (description.clone(), pane_ready.clone());
             let title_text = title_rows.title_text();
+            let footer_text = footer.and_then(|id| title_rows.text(id));
             Box::pin(async move {
                 let screen = cx.entry().ecx;
                 let description = menu_description(description, menu_pane, cx.read(ingame));
@@ -3450,6 +3454,9 @@ impl hooks::Feature for ListClass {
                 // header would stay empty.
                 if let Some(text) = title_text {
                     cx.write(|m| write_literal(m, Screen::at(screen).header(), &text))?;
+                }
+                if let Some(text) = footer_text {
+                    cx.write(|m| write_literal(m, screen.wrapping_add(FOOTER), &text))?;
                 }
                 if let Some(ready) = ready {
                     ready(cx, screen).await?;

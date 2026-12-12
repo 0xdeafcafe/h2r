@@ -220,6 +220,10 @@ const FIELDS: [&str; 16] = [
 ];
 
 impl Rows for Start {
+    fn title_text(&self) -> Option<String> {
+        self.text(self.title())
+    }
+
     fn count(&self) -> usize {
         1
     }
@@ -244,7 +248,9 @@ impl Rows for Start {
         (row == 0).then_some(skulls_menu::START_DESCRIPTION_ID)
     }
     fn text(&self, id: u32) -> Option<String> {
-        (id == skulls_menu::START_DESCRIPTION_ID).then(|| self.0.enabled_skulls())
+        (id == skulls_menu::START_DESCRIPTION_ID)
+            .then(|| self.0.enabled_skulls())
+            .or_else(|| crate::skulls_menu::page_text(id))
     }
     fn focused_panel(&self, row: i16) -> Option<Vec<String>> {
         (row == 0).then(|| self.presented().texts.into_iter().map(|t| t.text).collect())

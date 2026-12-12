@@ -785,8 +785,7 @@ pub fn install(
         served.extend(crate::lobby_status::STRINGS);
         served.extend(crate::lobby_tabs::strings());
         if with_skulls {
-            served.extend(skulls_menu::strings());
-            served.extend(crate::h1_options::strings());
+            served.extend(skulls_menu::PAGE_STRINGS.iter().copied());
         }
         served.extend(crate::campaign_menu::strings());
         let variant_page = crate::variant_page::strings();

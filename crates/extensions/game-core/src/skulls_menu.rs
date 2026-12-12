@@ -509,6 +509,21 @@ pub fn strings() -> Vec<(u32, &'static str)> {
     v
 }
 
+/// Static page strings serve both the locale source and the widget buffers.
+/// Level-select screens can have a missing locale list after map assembly.
+pub(crate) static PAGE_STRINGS: LazyLock<Vec<(u32, &'static str)>> = LazyLock::new(|| {
+    let mut table = strings();
+    table.extend(crate::h1_options::strings());
+    table
+});
+
+pub(crate) fn page_text(id: u32) -> Option<String> {
+    PAGE_STRINGS
+        .iter()
+        .find(|(key, _)| *key == id)
+        .map(|(_, text)| (*text).to_owned())
+}
+
 /// Whether the menu is on: for a store that has the skull settings.
 pub fn enabled(store: &Store) -> bool {
     store.def(SKULLS[0].key).is_some()
@@ -815,6 +830,14 @@ impl SkullsScreen {
 }
 
 impl Rows for SkullsScreen {
+    fn title_text(&self) -> Option<String> {
+        self.text(self.title())
+    }
+    fn text(&self, id: u32) -> Option<String> {
+        page_text(id)
+    }
+
+
     fn content_spec(&self) -> Option<crate::ui_kit::spec::ScreenSpec> {
         Some(crate::ui_kit::spec::Describe::spec(self))
     }

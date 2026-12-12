@@ -137,6 +137,21 @@ impl Entry {
     }
 }
 impl Rows for Home {
+    fn title_text(&self) -> Option<String> {
+        self.text(self.title())
+    }
+    fn text(&self, id: u32) -> Option<String> {
+        if let Some(i) = id.checked_sub(detail(0)).filter(|&i| i < MAX_ROWS as u32) {
+            return self
+                .written
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(i as usize)
+                .cloned();
+        }
+        super::fixed_text(id)
+    }
+
     fn content_spec(&self) -> Option<ScreenSpec> {
         Some(self.spec())
     }
@@ -180,10 +195,10 @@ impl Rows for Home {
         for entry in entries(&self.state, &self.picker) {
             if let Entry::Resume(i, run) = entry {
                 let text = super::stats::saved_caption(&run);
-                if written[i] != text
-                    && let Some(at) = crate::layout_glue::string_address(detail(i))
-                {
-                    live.writes.push((at, served(&text)));
+                if written[i] != text {
+                    if let Some(at) = crate::layout_glue::string_address(detail(i)) {
+                        live.writes.push((at, served(&text)));
+                    }
                     live.redraw = true;
                     written[i] = text;
                 }
@@ -355,6 +370,9 @@ mod tests {
             assert!(top - bottom >= 20 && bottom > -187);
         }
         let detail = home.spec().rows[0].description.clone().unwrap();
+        assert!(home.live_text().redraw);
+        assert_eq!(home.text(home.description(0).unwrap()), Some(detail.clone()));
+        assert!(!home.live_text().redraw);
         assert!(detail.contains("Saved checkpoint"));
         assert!(detail.contains("Blind, Mythic"));
         // Campaign progress belongs to New Campaign, setup belongs to Resume.

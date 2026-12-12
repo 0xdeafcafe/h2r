@@ -134,6 +134,17 @@ pub fn strings() -> Vec<(u32, &'static str)> {
     STRINGS.get().cloned().unwrap_or_default()
 }
 
+// The level-select tag does not always have a usable locale list. Keep
+// the installed labels available to the widget's literal text path too.
+fn fixed_text(id: u32) -> Option<String> {
+    STRINGS
+        .get()?
+        .iter()
+        .find(|(key, _)| *key == id)
+        .map(|(_, text)| (*text).to_owned())
+        .or_else(|| crate::skulls_menu::page_text(id))
+}
+
 /// The picker's class, once [`prepare`]d.
 pub fn class() -> Option<ListClass> {
     let state = PREPARED.get()?;
@@ -227,6 +238,23 @@ pub fn served(text: &str) -> Vec<u8> {
 }
 
 impl Rows for PickerRows {
+    fn title_text(&self) -> Option<String> {
+        self.text(self.title())
+    }
+
+    fn text(&self, id: u32) -> Option<String> {
+        if INFO_IDS.owns(id) {
+            let row = (id - INFO_IDS.base) as usize;
+            return self
+                .written
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(row)
+                .cloned();
+        }
+        fixed_text(id)
+    }
+
     fn content_spec(&self) -> Option<crate::ui_kit::spec::ScreenSpec> {
         Some(crate::ui_kit::spec::Describe::spec(self))
     }
@@ -712,6 +740,9 @@ pub mod tests {
         );
         // Without the installed strings there is nowhere to write.
         assert!(rows.live_text().writes.is_empty());
+        for (row, info) in infos.iter().enumerate() {
+            assert_eq!(rows.text(INFO_IDS.id(row as u32)), Some(stats::caption(info)));
+        }
         // A text is cut to its room at a character boundary.
         let long = "é".repeat(INFO_ROOM);
         let b = served(&long);

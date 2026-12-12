@@ -222,7 +222,13 @@ Laid out as the level select is (`skulls_menu::LIST_LAYOUT`, `FRAME`,
   independently. B returns to the skulls. Review Mission shows the mission,
   difficulty, enabled skulls and resolved choices before Start Level. See [Skulls](../../extensions/game/skulls.md).
 
-The texts are our strings (family `campaign picker info`), installed as
+The list class writes the campaign title, row labels, caption and button
+legend into the widgets from the same strings it registers for lookup.
+This keeps the text visible when the level-select tag has no matching
+locale list. Mission Setup, Sandbox and Review Mission share
+`skulls_menu::PAGE_STRINGS`.
+
+Campaign captions (family `campaign picker info`) are installed as
 placeholders of `INFO_ROOM` bytes and rewritten in place while the picker is
 up (`PickerRows::live_text`). Profiles and pictures are read as the picker
 opens, in the `SCREEN_REQUEST` hook. `Describe for PickerRows` (screen
