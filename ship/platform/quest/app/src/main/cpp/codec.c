@@ -7,13 +7,9 @@
 // arrive, the bytes waiting on the heap meanwhile. The first frame is a key one;
 // its VPS/SPS/PPS (everything ahead of the IDR slice) become csd-0 -
 // Annex-B is what Android expects for video/hevc. The decoder is configured into a Surface wrapped around a
-// SurfaceTexture the GL thread owns; each rendered frame the GL thread
-// drains the codec's output (surface mode still needs the dequeue /
-// release-with-render dance) and pulls the newest image with
-// updateTexImage. Every MediaCodec complaint lands in logcat.
-//
-// Two threads: the eye wire's reader alone creates, feeds and deletes the
-// decoder; the GL thread drains it under `g_codec_lock`.
+// SurfaceTexture the GL thread owns. The reader creates, feeds and deletes
+// the decoder. Its output thread releases decoded pictures to the surface
+// as soon as they are ready. Only the GL thread calls updateTexImage.
 // ship/platform/quest/test/codec_test.c runs this file on the host.
 #include "h2quest.h"
 #include "eye_wire.h"
@@ -37,8 +33,8 @@ static jobject g_surface; // android.view.Surface around it (global ref)
 static JNIEnv *g_jni;   // the thread that ran codec_start (GL thread)
 static jmethodID g_update, g_matrix, g_timestamp;
 
-/// Held by the GL thread while it uses `g_codec`, and by the reader to
-/// start or delete it; it also guards `g_records`.
+/// Shared frame records, stage counters and surface queue. Never wait for
+/// a MediaCodec buffer while holding this lock.
 static pthread_mutex_t g_codec_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /// The wire frames in flight, keyed by the PTS each went in with (a frame
@@ -55,8 +51,7 @@ static struct {
     bool reported; // its DONE went out
     struct render_record rec;
     // CLOCK_MONOTONIC ns at each stage: the unit complete off the socket,
-    // queued into the decoder, its picture out of the decoder (seen by
-    // the GL thread's drain).
+    // queued into the decoder, its picture out of the decoder.
     uint64_t t_recv, t_queued, t_out;
 } g_records[RECORDS];
 static struct render_record g_latched; // the last updateTexImage's record
@@ -83,9 +78,15 @@ static bool g_have_latched;
 /// one (a zero PTS names no picture).
 #define FRAME_US 13889
 static uint64_t g_pts_us;
-/// The newest PTS released to the surface and the one in the texture, and
-/// the texture's matrix; the GL thread's.
-static uint64_t g_rendered_pts, g_texture_pts;
+/// At most two pictures handed to SurfaceTexture since the last latch.
+/// Keep one spare slot for the picture replacing a late one. If XR pauses,
+/// stop releasing buffers rather than building up a queue on the surface.
+static uint64_t g_surface_pts[2];
+static unsigned g_pending;
+static pthread_cond_t g_surface_room = PTHREAD_COND_INITIALIZER;
+static pthread_t g_output;
+static void *output_loop(void *arg);
+static uint64_t g_texture_pts; // GL thread only
 #define IDENTITY {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}
 static float g_texture_matrix[16] = IDENTITY;
 static const float k_identity[16] = IDENTITY;
@@ -107,7 +108,7 @@ static uint64_t now_ns(void) {
 
 /// What the stage log sums up once a second ([`stage_report`]): counts,
 /// and per stage the sum and the worst, in ns. The GL thread owns these
-/// fields except for the reader's counts and ages under g_codec_lock.
+/// fields except for reader and output counts under g_codec_lock.
 static struct stage_stats {
     unsigned rx, fed, dropped, aged, decoded, skipped, shown, fresh_textures;
     uint64_t n;
@@ -176,7 +177,7 @@ static void stage_report(uint64_t now) {
 }
 
 static bool g_started;      // configured and running
-static unsigned g_width, g_height;
+static _Atomic unsigned g_width, g_height;
 
 // The two eyes side by side at the tuning's largest `stream.eye_cap`
 // (3276x3600 an eye at VR Resolution 100, 125 percent at most; the
@@ -240,7 +241,7 @@ static void main10_unusable(const char *why) {
     g_reconnect = true;
 }
 
-/// Set by the GL thread when the decoder reports an error; the reader
+/// Set by the output thread when the decoder reports an error; the reader
 /// deletes it at the next frame.
 static bool g_dead;
 /// Main10 decoder failures with no picture out between them.
@@ -249,10 +250,19 @@ static _Atomic int g_ten_fails;
 /// Deletes the decoder; the next key configures another. Reader thread.
 static void decoder_destroy(void) {
     pthread_mutex_lock(&g_codec_lock);
+    bool join = g_started;
+    g_started = false;
+    pthread_cond_broadcast(&g_surface_room);
+    pthread_mutex_unlock(&g_codec_lock);
+    // The output thread may be in a bounded dequeue or releasing a buffer.
+    // Its codec stays valid through both, including on a profile change.
+    if (join)
+        pthread_join(g_output, NULL);
+    pthread_mutex_lock(&g_codec_lock);
     AMediaCodec *c = g_codec;
     g_codec = NULL;
-    g_started = false;
     g_dead = false;
+    g_pending = 0;
     pthread_mutex_unlock(&g_codec_lock);
     if (c) {
         AMediaCodec_stop(c);
@@ -393,9 +403,15 @@ static int configure(const uint8_t *csd, size_t csd_len, int profile) {
     }
     pthread_mutex_lock(&g_codec_lock);
     g_profile = profile;
-    g_started = true;
     g_dead = false;
+    int err = pthread_create(&g_output, NULL, output_loop, NULL);
+    g_started = err == 0;
     pthread_mutex_unlock(&g_codec_lock);
+    if (err) {
+        LOGE("codec: starting output thread: %d", err);
+        decoder_destroy();
+        return -1;
+    }
     LOGI("codec: running HEVC %s (csd %zu bytes)", ten ? "Main10 (10-bit, P010 decode)" : "Main (8-bit)", csd_len);
     return 0;
 }
@@ -622,7 +638,9 @@ static bool queue_frame(ssize_t idx, size_t len, uint64_t t_done) {
     g_records[slot].t_recv = t_done;
     g_records[slot].t_queued = now_ns();
     g_records[slot].t_out = 0;
+    pthread_mutex_unlock(&g_codec_lock);
     media_status_t st = AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len, pts_us, 0);
+    pthread_mutex_lock(&g_codec_lock);
     if (st != AMEDIA_OK) {
         g_records[slot].used = false;
         pthread_mutex_unlock(&g_codec_lock);
@@ -769,25 +787,29 @@ void codec_hud_clean(void) { g_hud.dirty = false; }
 /// Releases every decoded picture, only the newest to the surface: a
 /// SurfaceTexture latches the oldest queued buffer per updateTexImage, so
 /// rendering all of them shows a backlog frame by frame, each a frame of
-/// delay. Holds `g_codec_lock`.
-static void drain_outputs(void) {
+/// delay. Only the output thread dequeues. Block for the first picture,
+/// then take any backlog without waiting for the next one.
+static bool drain_outputs(void) {
     ssize_t newest = -1;
     uint64_t newest_pts = 0;
     for (int i = 0; i < 16; i++) {
         AMediaCodecBufferInfo info;
-        ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_codec, &info, 0);
+        ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_codec, &info, i == 0 ? 10000 : 0);
         if (idx >= 0) {
+            if (info.presentationTimeUs <= 0) {
+                AMediaCodec_releaseOutputBuffer(g_codec, (size_t)idx, false);
+                continue;
+            }
+            uint64_t ready = now_ns();
+            pthread_mutex_lock(&g_codec_lock);
             g_stage.decoded++;
             g_ten_fails = 0;
-            if (info.presentationTimeUs > 0) {
-                uint64_t pts = (uint64_t)info.presentationTimeUs;
-                unsigned slot = slot_of(pts);
-                if (g_records[slot].used && g_records[slot].pts_us == pts)
-                    g_records[slot].t_out = now_ns();
-            }
+            uint64_t pts = (uint64_t)info.presentationTimeUs;
+            unsigned slot = slot_of(pts);
+            if (g_records[slot].used && g_records[slot].pts_us == pts)
+                g_records[slot].t_out = ready;
             if (newest >= 0) {
                 g_stage.skipped++;
-                AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, false);
                 // Decoded, then superseded: a good reference, never shown.
                 unsigned old = slot_of(newest_pts);
                 if (g_records[old].used && g_records[old].pts_us == newest_pts &&
@@ -797,8 +819,11 @@ static void drain_outputs(void) {
                                       g_records[old].t_out, 0, 0);
                 }
             }
+            pthread_mutex_unlock(&g_codec_lock);
+            if (newest >= 0)
+                AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, false);
             newest = idx;
-            newest_pts = (uint64_t)info.presentationTimeUs;
+            newest_pts = pts;
         } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
             AMediaFormat *out = AMediaCodec_getOutputFormat(g_codec);
             int32_t w = 0, h = 0;
@@ -821,15 +846,47 @@ static void drain_outputs(void) {
         } else if (idx != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
             if (idx != AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
                 LOGE("dequeueOutputBuffer: %d", (int)idx);
-                g_dead = true;
+                if (newest >= 0)
+                    AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, false);
+                return false;
             }
             break; // nothing more right now
         }
     }
     if (newest >= 0) {
-        AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, true);
-        g_rendered_pts = newest_pts;
+        // Publish before release so even an immediate latch consumes the
+        // slot. The GL thread retries on the next XR frame if it beats us.
+        pthread_mutex_lock(&g_codec_lock);
+        g_surface_pts[g_pending++] = newest_pts;
+        pthread_mutex_unlock(&g_codec_lock);
+        media_status_t st = AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, true);
+        if (st != AMEDIA_OK) {
+            LOGE("releaseOutputBuffer: %d", (int)st);
+            return false;
+        }
     }
+    return true;
+}
+
+static void *output_loop(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&g_codec_lock);
+    while (g_started) {
+        while (g_started && g_pending == 2)
+            pthread_cond_wait(&g_surface_room, &g_codec_lock);
+        if (!g_started)
+            break;
+        pthread_mutex_unlock(&g_codec_lock);
+        bool ok = drain_outputs();
+        pthread_mutex_lock(&g_codec_lock);
+        if (!ok) {
+            g_dead = true;
+            pthread_cond_broadcast(&g_surface_room);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_codec_lock);
+    return NULL;
 }
 
 /// updateTexImage, and the PTS now in the texture (0: unknown). False when
@@ -859,6 +916,15 @@ static void latched_new(uint64_t pts_us, int64_t display_ns) {
         g_stage.fresh_textures++;
     unsigned slot = slot_of(pts_us);
     pthread_mutex_lock(&g_codec_lock);
+    if (g_pending && pts_us >= g_surface_pts[0]) {
+        if (g_pending == 2 && pts_us < g_surface_pts[1]) {
+            g_surface_pts[0] = g_surface_pts[1];
+            g_pending = 1;
+        } else {
+            g_pending = 0;
+        }
+        pthread_cond_signal(&g_surface_room);
+    }
     // Rendered but replaced in the surface before any latch took them.
     for (int i = 0; i < RECORDS; i++) {
         if (g_records[i].used && !g_records[i].reported && g_records[i].t_out &&
@@ -907,14 +973,12 @@ void codec_update_texture(float *matrix16, int64_t display_ns) {
     // picture its matrix.
     memcpy(matrix16, g_texture_matrix, sizeof g_texture_matrix);
     pthread_mutex_lock(&g_codec_lock);
-    bool running = g_started && !g_dead;
-    // Surface mode still dequeues output: each buffer returns with no
-    // bytes and renders to the surface when released.
-    if (running)
-        drain_outputs();
+    uint64_t latest = g_started && !g_dead && g_pending ? g_surface_pts[g_pending - 1] : 0;
     pthread_mutex_unlock(&g_codec_lock);
-    if (!running)
+    if (!latest) {
+        stage_report(now_ns());
         return;
+    }
 
     uint64_t pts_us = 0;
     if (!update_tex_image(&pts_us)) {
@@ -923,7 +987,7 @@ void codec_update_texture(float *matrix16, int64_t display_ns) {
     }
     // Older than the last one rendered: one more waits in the surface's
     // queue. Taken now, or the texture stays a picture behind.
-    if (pts_us && pts_us < g_rendered_pts)
+    if (pts_us && pts_us < latest)
         update_tex_image(&pts_us);
     if (!pts_us || pts_us == g_texture_pts) {
         stage_report(now_ns());
@@ -957,6 +1021,7 @@ unsigned codec_width(void) { return g_width; }
 unsigned codec_height(void) { return g_height; }
 
 void codec_stop(void) {
+    codec_frame_abort();
     decoder_destroy();
     g_profile = 0;
     g_ten_fails = 0;
@@ -976,7 +1041,6 @@ void codec_stop(void) {
         (*g_jni)->DeleteGlobalRef(g_jni, g_st);
         g_st = NULL;
     }
-    codec_frame_abort();
     g_lost = false;
     g_asked = 0;
     g_seen = false;
@@ -984,7 +1048,7 @@ void codec_stop(void) {
     memset(g_records, 0, sizeof g_records);
     pthread_mutex_unlock(&g_codec_lock);
     g_have_latched = false;
-    g_rendered_pts = g_texture_pts = 0;
+    g_texture_pts = 0;
     memcpy(g_texture_matrix, k_identity, sizeof g_texture_matrix);
     reset_texture_stats();
     pthread_mutex_lock(&g_hud_lock);

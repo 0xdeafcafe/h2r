@@ -929,7 +929,7 @@ no HEVC slice setting), so the decoder gets the whole unit and
 |---|---|
 | Window | at most two frames on the link without a `RECEIVED` (`eye_feedback::WINDOW`) |
 | Clock | NTP's offset and round trip from each `PING`/`PONG`, keeping the least round trip of the newest 16 (`eye_wire::ClockSync`); a `RECEIVED` time maps onto the game's clock with it (until the first pong, the receipt's arrival stands in) |
-| Rate | The live session adjusts in place. A streak of 18 slow delta receipts (over 20.83 ms one way) or decoder reports (over 25 ms including one polling interval) cuts the rate by 15%. The two streaks are independent. A calm second and 18 healthy receipts restore 5%, up to the configured rate. The floor is 20 Mbit/s (`eye_feedback::Pacer`). |
+| Rate | The live session adjusts in place. A streak of 18 slow delta receipts (over 20.83 ms one way) or decoder reports (over 25 ms from input queue to decoder output) cuts the rate by 15%. The two streaks are independent. A calm second and 18 healthy receipts restore 5%, up to the configured rate. The floor is 20 Mbit/s (`eye_feedback::Pacer`). |
 | Stale on the game | a ring of three or more units waiting is dropped whole and the encoder asked to recover; any unit after a gap that is neither a key nor a refresh is dropped, until one is (`eye_wire_serve::run`) |
 | Stale in the app | A busy decoder gets another chance at each slice and up to 6 ms at the end. On failure the app sends `DONE` 2 and `RECOVER`. Only a key or refresh resumes decoding. A missing decoder requires a key. The GL thread shows the newest picture and reports superseded pictures as `DONE` 1. |
 | Recovery | `head_eyes::request_recovery`: a refresh P frame from an acknowledged long-term reference (`ForceLTRRefresh`) where the session took `EnableLTR`, else a key (`ForceKeyFrame`), at most one key per 100 ms. A request inside that interval waits until it expires. The app repeats unanswered requests after 250 ms. Each decoded frame's LTR token goes back to the encoder (`head_eyes::ltr_decoded`, `AcknowledgedLTRTokens`) |
@@ -1003,11 +1003,17 @@ sidecar options are in
 savings of the late latch, eyes first, zero copy and the thread priorities
 are in [the pipeline note](notes/2026-12-07-eye-pipeline-latency.md).
 
+The decoder output thread waits in MediaCodec and releases the newest
+ready picture to SurfaceTexture without waiting for an XR frame. It can
+hand off two pictures before the next latch. If XR pauses, it waits for
+space and discards superseded decoder outputs when rendering resumes.
+Only the GL thread updates the texture and matches the pose by timestamp.
+
 The app measures its half the same way. Once a second `codec.c` logs
 `codec: 1 s rx R fed F dropped D | out O skipped K shown N | recv->queued,
 queued->out (max), out->shown, recv->shown (max) ms | unit age at recv`:
 the unit complete off the socket, queued into MediaCodec, its picture
-dequeued by the GL thread, and latched into the texture, with the
+dequeued by the decoder output thread, and latched by the GL thread, with the
 pose's age when its unit arrived (against its `XrTime` on
 `CLOCK_MONOTONIC`). `xr.c`'s `pose age` line adds the wait for display.
 The [Quest texture counters](../../../ship/platform/quest/README.md) report

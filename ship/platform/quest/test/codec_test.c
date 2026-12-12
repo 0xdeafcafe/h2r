@@ -27,6 +27,17 @@ static uint64_t queued_pts;
 static uint64_t out_pts[8];
 static int outs;
 static ssize_t output_error;
+static pthread_mutex_t fake_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t fake_changed = PTHREAD_COND_INITIALIZER;
+static uint64_t releasing;
+static struct timespec deadline(int64_t us) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    t.tv_nsec += us * 1000;
+    t.tv_sec += t.tv_nsec / 1000000000;
+    t.tv_nsec %= 1000000000;
+    return t;
+}
 
 AMediaCodec *AMediaCodec_createCodecByName(const char *n) { (void)n; return (AMediaCodec *)input; }
 AMediaCodec *AMediaCodec_createDecoderByType(const char *m) { (void)m; return NULL; }
@@ -63,26 +74,37 @@ media_status_t AMediaCodec_queueInputBuffer(AMediaCodec *c, size_t i, off_t o, s
     return AMEDIA_OK;
 }
 ssize_t AMediaCodec_dequeueOutputBuffer(AMediaCodec *c, AMediaCodecBufferInfo *info, int64_t t) {
-    (void)c, (void)t;
-    if (output_error)
-        return output_error;
-    if (!outs)
-        return AMEDIACODEC_INFO_TRY_AGAIN_LATER;
-    info->presentationTimeUs = (int64_t)out_pts[0];
-    memmove(out_pts, out_pts + 1, sizeof out_pts - sizeof out_pts[0]);
-    outs--;
-    return 0;
+    (void)c;
+    pthread_mutex_lock(&fake_lock);
+    struct timespec until = deadline(t);
+    while (t && !output_error && !outs)
+        if (pthread_cond_timedwait(&fake_changed, &fake_lock, &until))
+            break;
+    ssize_t result = output_error ? output_error : AMEDIACODEC_INFO_TRY_AGAIN_LATER;
+    if (outs && !output_error) {
+        releasing = out_pts[0];
+        info->presentationTimeUs = (int64_t)releasing;
+        memmove(out_pts, out_pts + 1, sizeof out_pts - sizeof out_pts[0]);
+        outs--;
+        result = 0;
+    }
+    pthread_mutex_unlock(&fake_lock);
+    return result;
 }
 
 // ---- the fake surface: rendered pictures queue until updateTexImage ----
 
-static uint64_t surface[8], texture_pts, releasing;
+static uint64_t surface[8], texture_pts;
 static int surface_n, late; // `late`: updates that find the newest not there yet
 
 media_status_t AMediaCodec_releaseOutputBuffer(AMediaCodec *c, size_t i, bool render) {
     (void)c, (void)i;
-    if (render)
+    if (render) {
+        pthread_mutex_lock(&fake_lock);
         surface[surface_n++] = releasing;
+        pthread_cond_broadcast(&fake_changed);
+        pthread_mutex_unlock(&fake_lock);
+    }
     return AMEDIA_OK;
 }
 AMediaFormat *AMediaCodec_getOutputFormat(AMediaCodec *c) { (void)c; return NULL; }
@@ -101,6 +123,7 @@ static void call_void(JNIEnv *e, jobject o, jmethodID m, ...) {
     (void)e, (void)o;
     if (m != g_update)
         return;
+    pthread_mutex_lock(&fake_lock);
     if (late > 0) {
         late--;
     } else if (surface_n) {
@@ -108,6 +131,7 @@ static void call_void(JNIEnv *e, jobject o, jmethodID m, ...) {
         memmove(surface, surface + 1, sizeof surface - sizeof surface[0]);
         surface_n--;
     }
+    pthread_mutex_unlock(&fake_lock);
 }
 static jlong call_long(JNIEnv *e, jobject o, jmethodID m, ...) {
     (void)e, (void)o, (void)m;
@@ -184,13 +208,22 @@ static bool input_is(uint8_t fill, uint32_t n) {
     return true;
 }
 
-/// The decoder puts out the unit with `pts`; one XR frame draws.
+/// Wait for the output thread to release a picture without an XR call.
+static void emit(uint64_t pts) {
+    pthread_mutex_lock(&fake_lock);
+    out_pts[outs++] = pts;
+    pthread_cond_broadcast(&fake_changed);
+    struct timespec until = deadline(2000000);
+    while (!surface_n || surface[surface_n - 1] != pts)
+        if (pthread_cond_timedwait(&fake_changed, &fake_lock, &until))
+            abort();
+    pthread_mutex_unlock(&fake_lock);
+}
+
 static void xr(uint64_t pts, float *m) {
     float scratch[16];
-    if (pts) {
-        out_pts[outs++] = pts;
-        releasing = pts;
-    }
+    if (pts)
+        emit(pts);
     codec_update_texture(m ? m : scratch, 5);
 }
 
@@ -244,9 +277,17 @@ static void rebuilds_a_broken_decoder(void) {
     CHECK(!g_started && done[dones - 1].why == WIRE_SKIPPED);
     frame(WIRE_FRAME_KEY, 64, 4);
     CHECK(g_started);
-    // an output error is found by the GL thread, acted on by the reader
+    // The output thread detects failure even while the GL thread is idle.
+    pthread_mutex_lock(&fake_lock);
     output_error = -10000;
-    xr(0, NULL);
+    pthread_cond_broadcast(&fake_changed);
+    pthread_mutex_unlock(&fake_lock);
+    pthread_mutex_lock(&g_codec_lock);
+    struct timespec until = deadline(2000000);
+    while (!g_dead)
+        if (pthread_cond_timedwait(&g_surface_room, &g_codec_lock, &until))
+            abort();
+    pthread_mutex_unlock(&g_codec_lock);
     CHECK(g_started && deletes == 1);
     output_error = 0;
     int asked = key_recovers;
@@ -323,6 +364,50 @@ static void a_new_connection_forgets_the_old(void) {
     CHECK(!dones); // no DONE for the last connection's frame
 }
 
+static void suspended_xr_bounds_output_and_still_stops(void) {
+    reset();
+    emit(queued_pts);
+    frame(0, 64, 2);
+    emit(queued_pts);
+    frame(0, 64, 3);
+    pthread_mutex_lock(&fake_lock);
+    out_pts[outs++] = queued_pts;
+    pthread_cond_broadcast(&fake_changed);
+    pthread_mutex_unlock(&fake_lock);
+    codec_stop();
+    CHECK(surface_n == 2 && outs == 1 && deletes == 1);
+}
+
+static void resuming_xr_releases_only_the_newest_waiting_output(void) {
+    reset();
+    emit(queued_pts);
+    frame(0, 64, 2);
+    emit(queued_pts);
+    uint64_t second = queued_pts;
+    frame(0, 64, 3);
+    uint64_t third = queued_pts;
+    frame(0, 64, 4);
+    pthread_mutex_lock(&fake_lock);
+    out_pts[outs++] = third;
+    out_pts[outs++] = queued_pts;
+    pthread_cond_broadcast(&fake_changed);
+    pthread_mutex_unlock(&fake_lock);
+    xr(0, NULL);
+    CHECK(texture_pts == second);
+    pthread_mutex_lock(&fake_lock);
+    struct timespec until = deadline(2000000);
+    while (!surface_n)
+        if (pthread_cond_timedwait(&fake_changed, &fake_lock, &until))
+            abort();
+    CHECK(surface_n == 1 && surface[0] == queued_pts);
+    pthread_mutex_unlock(&fake_lock);
+    xr(0, NULL);
+    CHECK(texture_pts == queued_pts);
+    CHECK(dones == 4);
+    CHECK(done[2].seq == 2 && done[2].why == WIRE_STALE);
+    CHECK(done[3].seq == 3 && done[3].why == WIRE_SHOWN);
+}
+
 int main(void) {
     waits_for_a_buffer();
     asks_again();
@@ -331,6 +416,8 @@ int main(void) {
     a_repeat_latch_counts_once();
     a_queued_surface_picture_is_skipped();
     a_new_connection_forgets_the_old();
+    resuming_xr_releases_only_the_newest_waiting_output();
+    suspended_xr_bounds_output_and_still_stops();
     if (failures)
         return 1;
     puts("codec_test: ok");

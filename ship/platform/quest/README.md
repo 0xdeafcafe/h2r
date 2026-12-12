@@ -72,6 +72,11 @@ next key configures another. A frame whose slices do not add up to its
 size or arrive out of order is rejected. After draining any read-ahead,
 the reader receives bulk slices directly into the destination.
 
+The decoder output thread hands the newest ready picture to SurfaceTexture
+as soon as MediaCodec returns it. It allows at most two pictures awaiting
+a latch and wakes when the GL thread takes one. Shutdown and profile
+changes join the output thread before deleting the decoder.
+
 The feedback writer sends `STATS` once a second even during continuous
 acknowledgements. The display rate uses OpenXR’s predicted display period.
 The periodic `codec:` log reports received units, decoder outputs and

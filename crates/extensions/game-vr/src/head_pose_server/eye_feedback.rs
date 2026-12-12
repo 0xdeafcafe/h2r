@@ -12,8 +12,8 @@ use crate::head_eyes::default_mbps;
 pub const WINDOW: usize = 2;
 /// A delta's one-way time past this (1.5 frames at 72 Hz) is the link falling behind.
 pub const ONE_WAY_LIMIT: Duration = Duration::from_micros(20_833);
-/// Output is observed on the 72 Hz GL thread. Allow one extra refresh
-/// for polling before treating a slow decode as pressure.
+/// Allow brief decoder bursts. Older viewers include a GL polling
+/// interval in this measurement, newer ones timestamp dequeue directly.
 pub const DECODE_LIMIT: Duration = Duration::from_micros(11_111 + 13_889);
 /// Samples over a limit before the rate steps down.
 pub const OVERSTEP_FRAMES: u32 = 18;
