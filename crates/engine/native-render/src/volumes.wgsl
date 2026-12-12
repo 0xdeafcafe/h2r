@@ -859,8 +859,8 @@ fn body_normal(i: u32, x: vec3f, d: vec3f) -> vec3f {
 // The light on bodies (sky_bodies::light_at, `soft_lit`, `sun_through`).
 // The terminator is soft: a body's share of the sun is 0 at cosine -0.1 and
 // 1 from 0.25. The sun's light is the star's through space, white.
-const SOFT_LOW: f32 = -0.1;
-const SOFT_SPAN: f32 = 0.35;
+const SOFT_LOW: f32 = -0.2;
+const SOFT_SPAN: f32 = 0.65;
 const SHINE_FLOOR: f32 = 0.03;
 const SHINE_PLANET: f32 = 1.8;
 const L_MIN: f32 = 0.15;
@@ -875,7 +875,9 @@ fn soft_lit(ndl: f32) -> f32 {
 // The sun's light on a body: through space, white at the body's authored
 // brightness, never reddened or scaled by our air or the dome's share.
 fn sun_through(ndl: f32) -> vec3f {
-    return vec3f(1.0);
+    let t = soft_lit(ndl);
+    let rim = 4.0 * t * (1.0 - t);
+    return vec3f(1.0, 1.0 - 0.35 * rim, 1.0 - 0.6 * rim);
 }
 
 // The planet: the largest sphere, 99 with none.
