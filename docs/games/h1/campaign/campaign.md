@@ -106,11 +106,18 @@ store as `maps\<map>.map`.
 
 ## 5. The sandbox setting
 
-The campaign's Skulls page has separate Sandbox and Gameplay rows.
-`game.sandbox.campaign` selects the cast, vehicles, weapons and HUD.
-`game.sandbox.gameplay` selects the movement and health rules.
-Both default to `native`. A level opens with a separate image for each
-mix ([asset-store.md](../asset-store.md), "Settings").
+The campaign’s Skulls page offers three choices.
+
+| Row | What changes | Default |
+|---|---|---|
+| Sandbox | Player, vehicles, weapons and HUD | Native |
+| Gameplay | Movement and health rules | Native |
+| AI Characters | The bodies used by the mission’s squads | Follow Sandbox |
+
+Choose Halo 2 for AI Characters and Native for Sandbox to play as the
+original player alongside Halo 2 Marines. Native on the AI row selects
+the mission’s own cast even with a different player. Each mix opens a
+separate [image](../asset-store.md#mixed-sandboxes).
 
 For Halo 2 units on a Halo 1 mission, choose Sandbox Halo 2.
 `content/core/sandboxes/halo2.sandbox.yaml` supplies the player, character,

@@ -39,7 +39,9 @@ fn source() -> BipedSource {
         bounding_radius: 0.75,
         bounding_offset: [0.0, 0.0, 0.4],
         nodes: names(&["pelvis", "spine", "head"]),
+        head_marker_node: None,
         markers: names(&["head", "right_hand", "left_hand"]),
+        hand_markers: [None, None],
         hud: Some(k(b"nhdt", "halo3\\ui\\chud\\spartan_h3_hud")),
         numbers: None,
         materials: (None, None),
@@ -102,6 +104,71 @@ fn spartan_biped_takes_its_model_over_the_template() {
     assert_eq!(losses, vec!["unit.left_hand_node: the model has no marker left_hand_halo2".to_owned()]);
 }
 
+#[test]
+fn ai_hand_markers_follow_the_converted_rig() {
+    let mut src = source();
+    src.hand_markers = [Some("left_hand".into()), Some("right_hand".into())];
+    let (tag, _) = spartan_biped(&template_tag(), &src).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let r = defs::decode(d, &tag).unwrap();
+    assert_eq!(r.at("unit.right_hand_node"), Some(&Val::text("left_hand")));
+    assert_eq!(r.at("unit.left_hand_node"), Some(&Val::text("right_hand")));
+}
+
+#[test]
+fn a_head_marker_binds_the_hunter_without_renaming_its_skeleton() {
+    let mut src = source();
+    src.nodes = names(&["pelvis", "headextend", "neck"]);
+    src.head_marker_node = Some(1);
+    src.hud = None;
+    let (tag, losses) = spartan_biped(&template_tag(), &src).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let r = defs::decode(d, &tag).unwrap();
+    assert_eq!(r.at("head_node_index"), Some(&Val::Int(1)));
+    assert!(!losses.iter().any(|l| l.contains("head_node_index")));
+}
+
+fn check_character_chain(c: &Spartan, graph: &str) {
+    let find = |key: &TagKey| c.object.tags.iter().find(|t| t.key == *key).unwrap_or_else(|| panic!("missing {key}"));
+    let hlmt = find(&c.biped.hlmt).to_store().unwrap();
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let h = defs::decode(d, &hlmt.tag).unwrap();
+    let expected = TagKey::new(FourCC(*b"jmad"), format!("halo3\\{graph}"));
+    assert_eq!(h.at("animation"), Some(&Val::Datum(Target::Key(expected.clone()))));
+    assert!(!find(&expected).to_store().unwrap().raws.is_empty());
+    for (field, group) in [("render_model", b"mode"), ("collision_model", b"coll"), ("physics_model", b"phmo")] {
+        let Some(Val::Ref { target: Target::Key(key), .. }) = h.at(field) else { panic!("missing {field}") };
+        assert_eq!(key.group.0, *group);
+        assert!(key.path.starts_with("halo3\\"));
+        find(key).to_store().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), AI_MAP).unwrap();
+    let materials = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&disc_halo2_globals(), &materials);
+    for unit in AI_UNITS {
+        let c = convert_ai_with(&mut set, "halo3\\", &globals, unit, None, None)
+            .unwrap_or_else(|e| panic!("{}: {e}", unit.role));
+        assert_eq!(c.biped.key, TagKey::new(FourCC(*b"bipd"), format!("halo3\\{}", unit.biped)));
+        assert_eq!(c.biped.hud, None);
+        assert!(!c.object.materials.is_empty(), "{}", unit.role);
+        assert!(!c.object.tags.iter().any(|t| t.key.path.contains("\\fp\\")));
+        let mut template = template_tag();
+        template.key = TagKey::new(FourCC(*b"bipd"), unit.halo2_template);
+        let (tag, losses) = spartan_biped(&template, &c.biped).unwrap();
+        assert_eq!(tag.tree().unwrap().format, TagFormat::Halo3);
+        assert!(!losses.iter().any(|l| l.contains("node_index")), "{}: {losses:?}", unit.role);
+        // Crewmen share the Marine rig on the disc.
+        let graph = if unit.role == "crewman" { r"objects\characters\marine\marine" } else { unit.biped };
+        check_character_chain(&c, graph);
+    }
+}
+
 /// Guardian's Spartan: the `hlmt`, `coll` and `phmo` beside its models and
 /// graphs, the physics model a ragdoll over several bodies, the collision's
 /// materials Halo 2's, and the biped's node and marker names on its model.
@@ -149,6 +216,7 @@ fn disc_elite_converts_from_its_own_tags() {
     let mut set =
         h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
     let s = convert_player(&mut set, "halo3\\", &halo2, &ELITE).unwrap();
+    check_character_chain(&s, r"objects\characters\dervish\dervish");
     let groups: Vec<[u8; 4]> = s.object.tags.iter().map(|t| t.key.group.0).collect();
     for g in [b"mode", b"hlmt", b"coll", b"phmo", b"jmad"] {
         assert!(groups.contains(g), "{}: {groups:?}", FourCC(*g));

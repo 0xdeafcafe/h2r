@@ -54,7 +54,9 @@ The ten Halo 1 campaign scenarios contain 552 command lists.
 `h1_campaign::scripts::compile::commands` appends a kind-5 definition for each, in
 list order after the authored scripts. A list may have the same display
 name as another list. The generated name `h1_cmd_<index>` keeps their
-references distinct. Halo 1 checks the resolved BSP at list offset
+references distinct.
+
+Halo 1 checks the resolved BSP at list offset
 `+0x2e` (`0x16a808`). Each point keeps its position and collision surface.
 Halo 2 addresses a point by set index in the high word and point index
 in the low word.
@@ -111,6 +113,18 @@ table's `characters` rows name the retail `char` and biped of each cast,
 read from the store by key (`content/core/sandboxes/halo2.sandbox.yaml`,
 [asset-store.md](../asset-store.md), "The sandbox table"); no retail map
 is opened to borrow one.
+
+Halo 1 has no Brutes or Drones, so `content/halo1/sandboxes/halo1.sandbox.yaml`
+sets `brute` and `bugger` to `keep`. A placed biped keeps its source model,
+and a squad keeps its original `char`, including the rank and the unit it
+references. Each species uses its own animation graph, collision and physics.
+Missions without those characters need no extra tags.
+
+The `character_roster` tests in `h1-convert` check role coverage and
+match the native biped keys against the Halo 1 campaign disc.
+`retained_brute_and_drone_have_their_own_ai_and_rigs` in
+`crates/games/h1-campaign/tests/ai/disc.rs` follows both characters
+through their unit and model tags on `07a_highcharity`.
 
 - **Sentinel graph.** The Halo 1 variant points to its own rebuilt biped and animation graph.
 - **Crew.** Each distinct `actv` gets a definition-built `char`.

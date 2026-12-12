@@ -1355,6 +1355,13 @@ fn level_sandbox_a_campaign_level_takes_the_campaign_axis_and_the_mixs_gameplay(
         "the hud, weapons, vehicles and bipeds axes are the campaign's"
     );
     assert_eq!(target_of(MIXED, &l, &fx.set).unwrap(), "bb");
+    let cast = format!("{MIXED},characters=aa");
+    let target = target_of(&cast, &l, &fx.set).unwrap();
+    assert_eq!(target, format!("{},characters=aa", mixed("bb", "bb", "bb", "bb", "bb", "bb")));
+    let unavailable = target_of(&format!("{MIXED},characters=absent"), &l, &fx.set).unwrap_err();
+    assert!(unavailable.contains("characters") && unavailable.contains("absent"));
+    l.cache_type = map::CacheType::Multiplayer;
+    assert_eq!(target_of(&cast, &l, &fx.set).unwrap(), target_of(MIXED, &l, &fx.set).unwrap());
     assert_eq!(target_of("bb", &l, &fx.set).unwrap(), "bb");
 }
 

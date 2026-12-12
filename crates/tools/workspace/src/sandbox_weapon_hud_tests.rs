@@ -230,3 +230,47 @@ fn a_mixed_weapons_prompts_are_the_hud_sandboxs_weapons() {
         assert_eq!(filled(&src), 0);
     }
 }
+
+/// Ranked characters carry a private biped with a shared model. Rebinding
+/// the body must leave the script key, rank progression and tuning intact.
+#[test]
+fn campaign_character_variants_keep_their_identity_and_swap_only_the_unit() {
+    use crate::sandbox::CharRow;
+    use crate::sandbox_globals as sheets;
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let character = k(b"char", r"b\officer");
+    let variant = k(b"bipd", r"b\blue");
+    let base = k(b"bipd", r"b\guard");
+    let body = k(b"bipd", "guard");
+    let rank = k(b"char", r"b\captain");
+    let def = def_of(character.group).unwrap();
+    let mut record = default_record(def);
+    record.set("unit", as_ref(&variant)).unwrap();
+    record.set("major", as_ref(&rank)).unwrap();
+    let actor = encode(def, character.clone(), &record, Region::Metadata).unwrap();
+    let mut tree = tags::repo::Tree::default();
+    let mut node = tags::repo::Node { bytes: vec![0; 0x40], count: 1, size: 0x40, ..Default::default() };
+    sheets::set_ref(&mut node, 0x34, Some(&k(b"hlmt", &base.path)));
+    tree.nodes.push(node);
+    let private = LooseTag { key: variant.clone(), body: Body::Tree(tree) };
+    let mut aa = sandbox("aa", "", "halo2", "rifle");
+    let mut bb = sandbox("bb", r"b\", "halo1", r"b\rifle");
+    aa.characters.insert("guard".into(), CharRow::Pair { biped: body.clone(), char: None });
+    bb.characters.insert("guard".into(), CharRow::Pair { biped: base.clone(), char: None });
+    let held = BTreeSet::from([base, body.clone(), k(b"bipd", "unit"), k(b"bipd", r"b\unit"),
+        k(b"weap", "rifle"), k(b"weap", r"b\rifle")]);
+    for (player, cast, expected) in [("aa", "bb", &variant), ("bb", "aa", &body)] {
+        let mut set = resolve(vec![aa.clone(), bb.clone()], &held).unwrap();
+        let m = Mix { characters: cast.into(), ..Mix::uniform(player) }.for_campaign();
+        set.add_mix(&m).unwrap();
+        let mut source = SandboxSource::new(Mem(vec![actor.clone(), private.clone()]), set, &m.id(), scnr.clone(), matg.clone()).unwrap();
+        let result = source.read(&character).unwrap().unwrap();
+        assert_eq!(result.key, character);
+        let mut want = actor.clone();
+        let Body::Tree(ref mut t) = want.body else { panic!("character tree") };
+        sheets::set_ref(&mut t.nodes[0], 0xc, Some(expected));
+        assert_eq!(result.body, want.body);
+        assert_eq!(source.applied().characters, usize::from(cast == "aa"));
+    }
+}

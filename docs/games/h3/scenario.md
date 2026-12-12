@@ -83,7 +83,9 @@ A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret
 
 ### Characters
 
-A `char` is an AI character: a unit with its perception, firing and `styl` behaviour styles. The scenario reaches one only through its `character_palette`, named by a fire team's `character_type_index` or one of that fire team's starting locations', inside a `squads` element that holds the AI's activity, patrol points and tasks (`scnr.txt`). No other block places a `char`: the AI-free creatures (sentinels, birds, fish) are `crea` tags in the scenario's creature blocks (`creatures_palette`, with the flocks that release them: "Creatures and flocks" below), and the units a player drives are `bipd`s. So a `char` has no placement without an AI squad, and Halo 3's AI is not converted (the `characters:` rows of `halo3.sandbox.yaml` are `none`).
+A `char` is an AI character: a unit with its perception, firing and `styl` behaviour styles. The scenario reaches one only through its `character_palette`, named by a fire team's `character_type_index` or one of that fire team's starting locations', inside a `squads` element that holds the AI's activity, patrol points and tasks (`scnr.txt`). No other block places a `char`: the AI-free creatures (sentinels, birds, fish) are `crea` tags in the scenario's creature blocks (`creatures_palette`, with the flocks that release them: "Creatures and flocks" below), and the units a player drives are `bipd`s.
+
+The importer leaves Halo 3 squads and their `char` tags out. The `characters` rows of `halo3.sandbox.yaml` supply [converted bipeds](animation.md#campaign-units) to existing campaign squads that already have AI.
 
 `scenario::read` keeps each palette entry with the fire teams and starting locations naming it (`CharacterUse`) and the squad count; `convert` names each as not placed (`scenario::character_loss`) under its `char` key, so a level that has them (Isolation's two) says so in `h2 h1 store errors` instead of passing them in silence. They stay a loss until the AI is ported: [import.md](import.md), "What's left".
 

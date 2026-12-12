@@ -8,6 +8,19 @@ A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its 
 
 This page is the hub: the pipeline, the slices and what is left. Each fact has one owner page; this page links to it. Evidence and measurements sit in `notes/2026-12-05-<page>-evidence.md` beside each design page ([notes](notes/)).
 
+## Campaign characters
+
+Guardian’s import supplies the multiplayer Elite for campaign casts.
+It also reads the `020_base` map once for the campaign units listed in
+`h3_convert::characters::AI_UNITS`. The donor supplies its own bitmaps,
+sounds, material indices and model shaders. The import skips the donor’s
+BSPs and scenario.
+
+`cmd_h1::h3_store_level::ai_characters` writes each converted unit over
+the corresponding Halo 2 biped template. Its model and animation graph
+must agree on the skeleton. The [AI Characters setting](../h1/asset-store.md#settings)
+selects these bodies without replacing the mission’s squads.
+
 ## Pipeline
 
 ```mermaid

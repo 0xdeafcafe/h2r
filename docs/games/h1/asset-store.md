@@ -201,16 +201,17 @@ The `materials` row names the global materials sheet whose elements a build appe
 
 ## Mixed sandboxes
 
-A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B,vehicles=C,bipeds=D,gameplay=E,campaign=F` (`vfs::level_map::Mix`). Each of A..F is `native` (the level's own game's sandbox) or an id of the set; each axis takes its rows from that sandbox.
+A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B,vehicles=C,bipeds=D,gameplay=E,campaign=F[,characters=G]` (`vfs::level_map::Mix`). Each axis takes `native` (the level’s own game) or an id of the set. Omitting `characters` selects the campaign’s cast.
 
 | Axis | Rows taken |
 |---|---|
 | `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals`; the HUD of each player unit, Elite and weapon, by the role ladder (see below) |
 | `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
-| `bipeds` | `player` units, `characters`, the falling-damage and water-sound parts of `globals` |
+| `bipeds` | `player` units, the falling-damage and water-sound parts of `globals` |
 | `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `player_globals`, the numbers the movement step reads from the globals; `movement`, whose game's biped and vehicle step and vehicle behaviours the match runs (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; `native` runs each vehicle by its own format, [physics.md](physics.md#which-objects)); `materials`, Halo 3's ported global materials |
-| `campaign` | for a campaign level, the one sandbox of the first four axes |
+| `campaign` | for a campaign level, the first four axes |
+| `characters` | the campaign’s AI bodies and character aliases |
 
 `workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts.
 
@@ -249,7 +250,7 @@ A mode already present wins. A missing donor for a required alias
 fails the build. The script, seat and marker keep their original names
 and positions. This preserves the seat admission check at `0xc8200`.
 
-A multiplayer level uses the first five axes and ignores `campaign`; its id carries the `hud` sandbox there. A campaign level takes `Mix::for_campaign`: `campaign`'s sandbox on every axis but `gameplay`, which comes from the mix. A part the set does not offer is an error naming its axis. `globals` is kept per part (`GlobalSheets`), so a build copies each part from its own sheet ([global-sounds.md](assets/global-sounds.md)). The store revisions in the image id cover every game whose tags a part uses (`Resolved::games_of`).
+`Mix::for_multiplayer` discards both campaign choices before the image key is computed. Multiplayer characters follow Bipeds. `Mix::for_campaign` retains independent choices for `gameplay` and `characters`. A part the set does not offer is an error naming its axis. `globals` is kept per part (`GlobalSheets`), so a build copies each part from its own sheet ([global-sounds.md](assets/global-sounds.md)). The store revisions in the image id cover every game whose tags a part uses (`Resolved::games_of`).
 
 ## Build on load
 
@@ -315,20 +316,25 @@ same image: the `LevelId` travels as a retail level's identity does
 | `game.sandbox.hud` | `native` (default), `halo1`, `halo2`, `halo3`: the HUD style, HUD alarms and announcer | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.vehicles` | the same: vehicles | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
-| `game.sandbox.bipeds` | the same: player units, characters, falling damage, water sounds | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.bipeds` | the same: player units, multiplayer characters, falling damage, water sounds | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.gameplay` | the same: whose movement, physics, damage and health rules run. Halo 1 uses health packs and a health meter. Halo 2 and 3 recharge health and shields. During recorded motion and scripted hover, [vehicles use their own physics](physics.md#which-objects) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
-| `game.sandbox.campaign` | the same: the one sandbox a campaign level takes for every axis but gameplay | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.campaign` | the campaign player, weapons, vehicles and HUD | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.characters` | `sandbox` (Follow Sandbox, default), `native`, `halo1`, `halo2`, `halo3` | next campaign load or [sandbox.apply](#applying-to-the-game-in-play) |
 
-The sandbox is the six axes (`vfs::level_map::Mix`); `game.sandbox` is the
-multiplayer preset over the first five (hud, weapons, vehicles, bipeds,
-gameplay). Choosing a preset other than `custom` sets those five to it;
-changing one of them sets the preset to their common value, or `custom` when
-they differ (`sandbox::install`; its writes don't start each other again).
-`game.sandbox.campaign` is outside the preset, so a multiplayer mix never
-breaks the campaign. `--set game.sandbox=<id>` sets all six for one run of
-`h2 play` or `serve`. The id in force is `Mix::id` of the six: the plain id
-when all agree, else
-`mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>,gameplay=<id>,campaign=<id>`.
+The multiplayer preset changes the first five axes. The campaign Sandbox
+and AI Characters choices are independent of that preset. A run preset
+(`--set game.sandbox=<id>`) also supplies the campaign sandbox. An
+explicit AI choice wins over Follow Sandbox.
+
+`SandboxSource::character_unit` reads the character’s unit at `+0xc`.
+Rank-specific bipeds can share a model at `+0x34` with the base biped.
+The build resolves the role by unit or by the model’s matching biped
+path, including additional source paths in `character_units`.
+
+The replacement changes that reference inside the built image. The
+variant’s character identity, perception, promotion links and squad
+orders stay intact. A role marked `keep` retains its original body and
+graph. A role marked `none` cannot supply a required squad member.
 
 The rows are on the pregame pages (`game_core::h1_options`,
 `content/ui/screens/h1-options.yaml`):
@@ -336,7 +342,7 @@ The rows are on the pregame pages (`game_core::h1_options`,
 | Page | Rows |
 |---|---|
 | a custom game's "Sandbox..." page, opened from its Game Setup list (`game_core::h1_options_row`) | Sandbox (preset, with Custom), Gameplay, HUD, Weapons, Vehicles, Bipeds, in that order |
-| the campaign's Skulls page | Sandbox (`game.sandbox.campaign`, no Custom: a mix is multiplayer only), then Gameplay |
+| the campaign's Skulls page | Sandbox, Gameplay and AI Characters |
 
 A on a row opens its select dialog. The lobby's "Sandbox: Other Game" line
 shows when any axis is not `native`.
@@ -530,5 +536,5 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | Halo 1 levels' names and descriptions | the list shows the stem; Halo 1's data has none read into the entry's `info` | `game_core::new_maps` |
 | Live map gate | knows no store level's id | Live |
 | h2x levels | not listed | `game_core::new_maps` |
-| Halo 1 AI characters | stay retail Halo 2 `char` tags in every sandbox | `characters` rows |
+| Halo 1 AI characters | use converted `char` variants with a selectable unit | `characters` rows |
 | Halo 1's flashlight, melee material and co-op teleport sounds | stay Halo 2's | [global-sounds.md](assets/global-sounds.md) |
