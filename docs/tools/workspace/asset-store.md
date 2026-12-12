@@ -177,6 +177,10 @@ written.
   moved re-extracts that group's tags only, an extractor or format
   version change takes everything, and a stopped run redoes one map. A
   map file only touched is hashed again, and plans nothing.
+- **Installed maps.** The default incremental plan checks the layouts of
+  installed maps even when only the game disc is present. A Map Pack map
+  with an unchanged disc stamp and a stale group is re-exported from the
+  store. Explicit map selections stay limited to the requested sources.
 - **From the store itself.** Because the skeleton and extents give each
   map back exactly, `prepare` called with no disc image reads the maps
   from the store (`compile::Reader`, a `Read + Seek` over a disc region or
