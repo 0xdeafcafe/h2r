@@ -396,6 +396,31 @@ pub fn picture_stats(rgba: &[u8]) -> ([f32; 3], f32) {
     (sum.map(|s| (s / n as f32).clamp(0.0, 1.0)), n as f32 / all as f32)
 }
 
+/// An RGBA8 picture that draws nothing as it is (no texel with alpha over
+/// half and colour) but holds colour: an additive part's bitmap, whose
+/// drawing is its light and whose alpha is left clear. The same picture
+/// with each texel's brightest channel as its alpha and its colour scaled
+/// up to match, so [`drawn_directions`] and [`picture_stats`] read the
+/// drawing as the sky's additive combiner draws it. `None` for a picture
+/// that holds no colour, or that already has texels drawn.
+pub fn alpha_from_light(rgba: &[u8]) -> Option<Vec<u8>> {
+    let lit = |p: &[u8]| p[..3].iter().any(|&c| c > 10);
+    if rgba.chunks_exact(4).any(|p| p[3] > 127 && lit(p)) || !rgba.chunks_exact(4).any(lit) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(rgba.len());
+    for p in rgba.chunks_exact(4) {
+        let peak = p[..3].iter().copied().max().unwrap_or(0);
+        if peak <= 10 {
+            out.extend_from_slice(&[p[0], p[1], p[2], 0]);
+        } else {
+            let up = |c: u8| (f32::from(c) * 255.0 / f32::from(peak)).round().min(255.0) as u8;
+            out.extend_from_slice(&[up(p[0]), up(p[1]), up(p[2]), peak]);
+        }
+    }
+    Some(out)
+}
+
 /// The words a part's shader name (its last path segment) is read by.
 const RING_WORDS: [&str; 2] = ["ring", "halo_arc"];
 /// A ring round the sun or a glow is no Halo: H3 Narrows' (chill), Isolation's,
@@ -904,6 +929,41 @@ mod tests {
         // A saved body's distance is derived, never read back.
         let saved = json!({"kind": "planet", "yaw": 10, "pitch": 5, "size": 8, "distance_km": 400_000, "tilt": 0, "colour": [0.5, 0.5, 0.5]});
         assert_eq!(Body::from_json(&saved).unwrap().radius_km, PLANET_RADIUS_KM);
+    }
+
+    /// Sanctuary's ring is the part `ring_afternoon`: a ring named by a
+    /// suffix after `ring_` reads as a ring, and its survey makes the body.
+    #[test]
+    fn a_ring_named_ring_and_a_suffix_is_read_as_a_ring() {
+        let afternoon = r"scenarios\skies\solo\deltatemple\shaders\ring_afternoon";
+        assert_eq!(part_kind(afternoon), Some(BodyKind::Ring));
+        for name in ["ring_morning", "ring_dusk_2", "x\\Ring_Afternoon"] {
+            assert_eq!(part_kind(name), Some(BodyKind::Ring), "{name}");
+        }
+        for name in ["sun_ring_afternoon", "ring_glow", "afternoon"] {
+            assert_eq!(part_kind(name), None, "{name}");
+        }
+        let part = SurveyPart { shader: afternoon.into(), ..arch(30.0, 1.8) };
+        let (bodies, said) = bodies_from_survey(&[part]);
+        assert_eq!(bodies.len(), 1, "{said:?}");
+        assert_eq!((bodies[0].kind, bodies[0].source.as_deref()), (BodyKind::Ring, Some(afternoon)));
+        assert!(said.iter().any(|s| s == "ring from ring_afternoon"), "{said:?}");
+    }
+
+    /// An additive part's bitmap holds its drawing in colour and clear alpha:
+    /// the survey reads it as the brightness drawn.
+    #[test]
+    fn a_picture_that_draws_in_colour_alone_is_read_by_its_light() {
+        // Two texels of light with alpha 0, two empty.
+        let px = [200u8, 180, 100, 0, 0, 0, 0, 0, 40, 60, 80, 0, 5, 5, 5, 0];
+        assert_eq!(picture_stats(&px).1, 0.0, "as it is, it draws nothing");
+        let lit = alpha_from_light(&px).unwrap();
+        assert_eq!(&lit[..4], &[255, 230, 128, 200], "the brightest channel is the alpha, the colour scaled to it");
+        assert_eq!(lit[7], 0);
+        assert_eq!(picture_stats(&lit).1, 0.25, "the 200-bright texel draws; the 80-bright one is too dim");
+        // A picture that draws already, or holds no light, is left as it is.
+        assert_eq!(alpha_from_light(&[255, 255, 255, 255, 0, 0, 0, 0]), None);
+        assert_eq!(alpha_from_light(&[0, 0, 0, 255, 4, 4, 4, 0]), None);
     }
 
     #[test]
