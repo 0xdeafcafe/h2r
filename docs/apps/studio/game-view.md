@@ -11,14 +11,14 @@ game of its own in editor mode on the map open in Studio) or **connected**
 (the game link menu, [Pair over lab](#pair-over-lab) or `game.connect`
 attaches Studio to a running game).
 
-The panel,
-F5, edits, the camera, Stage, the mirror and `vr.*` all resolve the same
-session. The game is always another process; only its frames and Studio's
-input cross. The rule that must hold: process origin decides what Studio
-may do to a game. Studio launched it, so Studio may stop it, replace its
-map and edit it from the first frame. Someone else started it, so Studio
-watches it, edits it only under the pairing's existing consent
-([live-mirror.md](../live-mirror/live-mirror.md)) and never ends it.
+The panel, F5, edits, the camera, Stage, the mirror and `vr.*` all use
+the same session. The game runs in a separate process.
+
+Studio may stop a game it launched, replace its map and edit it from the
+first frame. When someone else started the game, Studio may watch it and
+edit it with [pairing consent](../live-mirror/live-mirror.md). Studio
+never ends that game. A read-only lab link also blocks control calls on
+the host.
 
 **Walk here** and **Launch** ([editor-play.md](editor-play.md), "Walk here and Launch") are the World's two ways to play the level.
 
