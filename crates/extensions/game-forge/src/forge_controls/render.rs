@@ -160,7 +160,11 @@ pub fn camera_hooks(b: &mut Builder) -> Result<(), BuildError> {
             }
         },
     )
-    .context_only();
+    // Both prediction and the film lens can replace the view record.
+    // Apply the editing camera to the final record for this seat.
+    .context_only()
+    .after_feature("coop-look-prediction")
+    .after_feature("theater-camera");
     b.tick()
         .before("park the Forge body's biped",
             |call| {
