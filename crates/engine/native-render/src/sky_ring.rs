@@ -183,9 +183,19 @@ fn span_of(b: &Placed, triangles: Triangles<'_>) -> Option<(f32, f32)> {
 /// premultiplied rgba.
 fn paint_at(d: [f32; 3], triangles: Triangles<'_>, sample: Sample<'_>, near: &[usize]) -> [f32; 4] {
     let mut art = [0.0f32; 4];
+    // The edge two triangles share is one edge, not two layers
+    // ([`crate::sky_compose::edge_blends_with`], as the shader's `paint_art`).
+    let mut last_edge: Option<usize> = None;
     for &k in near {
         let (p, st) = &triangles[k];
         let Some((a, c)) = crate::sky_paint::through(d, p[0], p[1], p[2]) else { continue };
+        let edge = a.min(c).min(1.0 - a - c) < crate::sky_compose::EDGE_BAND;
+        if edge && last_edge.is_some_and(|last| crate::sky_compose::shares_edge(&triangles[last].0, p)) {
+            continue;
+        }
+        if edge {
+            last_edge = Some(k);
+        }
         let at = [0, 1].map(|m| st[0][m] * (1.0 - a - c) + st[1][m] * a + st[2][m] * c);
         let t = sample(at).map(|v| v.clamp(0.0, 1.0));
         for m in 0..3 {
@@ -227,6 +237,21 @@ pub fn unroll(frame: &Placed, triangles: Triangles<'_>, sample: Sample<'_>, rows
     let mut out = Unrolled { columns, rows, phi0: lo, dphi, colour, alpha };
     fill_edges(&mut out);
     Some(out)
+}
+
+/// The ring's pixel at the band's edge (the shader's `paint_layer`): the
+/// painted `art` (premultiplied rgba) over the band's opaque `fill`, then
+/// the edge's `cover` (0 to 1) applied once to the two. Applied to the art
+/// and again to the fill's share (`art * cover`, then the fill over it times
+/// `cover`) opaque art at half coverage came to three quarters.
+pub fn edge_composite(art: [f32; 4], fill: [f32; 3], cover: f32) -> [f32; 4] {
+    let k = (1.0 - art[3]).max(0.0);
+    [
+        (art[0] + k * fill[0]) * cover,
+        (art[1] + k * fill[1]) * cover,
+        (art[2] + k * fill[2]) * cover,
+        (art[3] + k) * cover,
+    ]
 }
 
 /// Fills each column's rows where the art is thin (alpha under a half) with
@@ -492,6 +517,39 @@ mod tests {
     /// across: a point goes to its coordinates and back, the eye is
     /// `phi = 0`, overhead `phi = pi`, and a ray at in-plane elevation `e`
     /// meets it at `phi = 2 e`.
+    /// The ring's edge coverage applies once: opaque art at half coverage is
+    /// half, and the fill shows through a thin art by the same law.
+    #[test]
+    fn the_edges_coverage_is_applied_once_to_the_art_over_its_fill() {
+        let opaque = edge_composite([0.2, 0.3, 0.4, 1.0], [0.9; 3], 0.5);
+        assert_eq!(opaque, [0.1, 0.15, 0.2, 0.5]);
+        let thin = edge_composite([0.0; 4], [0.6; 3], 0.5);
+        assert_eq!(thin, [0.3, 0.3, 0.3, 0.5], "no art: the fill alone at the coverage");
+        assert_eq!(edge_composite([0.1, 0.1, 0.1, 0.25], [0.8; 3], 1.0)[3], 1.0, "the band's fill is opaque inside the edge");
+    }
+
+    /// The strip blends a quad's shared diagonal once, as the shader does,
+    /// and two layers that overlap there both blend.
+    #[test]
+    fn the_strip_blends_a_shared_diagonal_once() {
+        let st = [[0.0, 0.0]; 3];
+        let tris: Vec<([[f32; 3]; 3], [[f32; 2]; 3])> = vec![
+            ([[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]], st),
+            ([[1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]], st),
+        ];
+        let half = |_: [f32; 2]| [1.0, 1.0, 1.0, 0.5];
+        let d = unit([0.5, 0.5, 1.0]);
+        let art = paint_at(d, &tris, &half, &[0, 1]);
+        assert!((art[3] - 0.5).abs() < 1e-6, "{art:?}");
+        // Inside one triangle, away from the edge: an ordinary single hit.
+        let inside = paint_at(unit([0.2, 0.2, 1.0]), &tris, &half, &[0, 1]);
+        assert!((inside[3] - 0.5).abs() < 1e-6);
+        // Two unrelated layers over one edge both blend.
+        let layers = vec![tris[0], ([[0.0, 0.0, 1.0], [2.0, 0.0, 1.0], [0.0, 2.0, 1.0]], st)];
+        let both = paint_at(d, &layers, &half, &[0, 1]);
+        assert!((both[3] - 0.75).abs() < 1e-6, "{both:?}");
+    }
+
     #[test]
     fn the_band_is_unrolled_by_arc_and_across() {
         let b = ring();

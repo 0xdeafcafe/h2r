@@ -49,5 +49,12 @@ fn cutouts_disc_coagulations_cedar_boughs_layer3_has_holes() {
         // (alpha near 0); an inverted test would keep those and drop the
         // needles.
         assert!(fails > cut.alpha.len() / 2, "{name}: the holes fail ({fails} of {})", cut.alpha.len());
+        // Not an empty mask: the needles pass, and the raw alpha is kept
+        // (a step test is a comparison on it), so the sampler filters the
+        // real alpha: a texel at each end of the alpha range decides
+        // opposite ways, and a filtered 191 sits with the opaque side.
+        assert!(fails < cut.alpha.len(), "{name}: some texels pass (the needles)");
+        assert_ne!(cut.compare.passes(0, cut.reference), cut.compare.passes(255, cut.reference), "{name}: alpha 0 and 255 decide opposite ways");
+        assert_eq!(cut.compare.passes(191, cut.reference), cut.compare.passes(255, cut.reference), "{name}: a filtered 191 decides as the opaque texel");
     }
 }

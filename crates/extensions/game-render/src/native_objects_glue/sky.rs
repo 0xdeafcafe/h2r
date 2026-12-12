@@ -660,12 +660,21 @@ pub(super) fn plan(
             }
         }
         let (gpu, colour, depth) = target;
+        // The painted parts the reflections wear in place of the bodies and
+        // far items are asked for with the rest, so a lake or an ocean finds
+        // them compiled when it first draws them rather than a frame or
+        // more later. They never hold the view's frame, and a variant that
+        // fails here costs only the reflection its painted part.
+        let extra: Vec<_> = body_draws.iter().map(|(_, d)| d.clone()).chain(far_painted.iter().cloned()).collect();
+        if !extra.is_empty() {
+            let _warming = lit.frame_pipeline_states(&gpu, colour, depth, &extra);
+        }
         if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws).map_err(|why| format!("sky pipeline: {why}"))? {
             return Ok(Planned::Held);
         }
     }
     // Said once per layout, not per plan.
-    if !hidden.is_empty() && layout_changed(&parts) {
+    if !hidden.is_empty() && layout_changed(mode.0, native_map_work::generation(), &parts) {
         logging::info!(target: "native_objects", "3D sky: the sky's parts in draw order, a body's part as its mask: {parts:?}");
     }
     let runs = split_runs(&parts, draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect());
@@ -679,17 +688,29 @@ pub(super) fn plan(
     }).collect())))
 }
 
-/// Whether `parts` differs from the layout the last call saw (the first
-/// call says yes), so the sky's part order is logged once per layout.
-fn layout_changed(parts: &[((u16, u8), u32)]) -> bool {
+/// Whether `parts` differs from the layout last said for sky model `model`
+/// in map load `generation` (the first call says yes), so the sky's part
+/// order is logged once per layout of each model and load: another sky
+/// planned in between (a mirror, a second view, a swap and back) does not
+/// make this one say its layout again.
+fn layout_changed(model: u32, generation: u64, parts: &[((u16, u8), u32)]) -> bool {
     use std::sync::Mutex;
-    static LAST: Mutex<Option<Vec<((u16, u8), u32)>>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if last.as_deref() == Some(parts) {
-        return false;
+    type Said = Vec<((u32, u64), Vec<((u16, u8), u32)>)>;
+    static SAID: Mutex<Said> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    // A load's layout of this model is of no use to the next one's.
+    said.retain(|((m, g), _)| *m != model || *g == generation);
+    match said.iter_mut().find(|(k, _)| *k == (model, generation)) {
+        Some((_, last)) if last.as_slice() == parts => false,
+        Some((_, last)) => {
+            *last = parts.to_vec();
+            true
+        }
+        None => {
+            said.push(((model, generation), parts.to_vec()));
+            true
+        }
     }
-    *last = Some(parts.to_vec());
-    true
 }
 
 /// The sky's parts in draw order (`parts`: each part's key and the bodies
@@ -765,10 +786,24 @@ mod split_tests {
     fn the_part_order_is_logged_once_per_layout() {
         let a = [((0u16, 0u8), 1u32), ((0, 1), 0)];
         let b = [((0u16, 0u8), 0u32)];
-        assert!(layout_changed(&a));
-        assert!(!layout_changed(&a));
-        assert!(layout_changed(&b));
-        assert!(layout_changed(&a));
+        assert!(layout_changed(7, 1, &a));
+        assert!(!layout_changed(7, 1, &a));
+        assert!(layout_changed(7, 1, &b));
+        assert!(layout_changed(7, 1, &a));
+    }
+
+    /// Two skies planned in turn (A, B, A) say their layouts once each, and
+    /// a new map load says them again.
+    #[test]
+    fn alternating_skies_and_loads_log_each_layout_once() {
+        let a = [((0u16, 0u8), 1u32), ((0, 1), 0)];
+        let b = [((0u16, 0u8), 0u32)];
+        assert!(layout_changed(1, 10, &a));
+        assert!(layout_changed(2, 10, &b));
+        assert!(!layout_changed(1, 10, &a), "model 1 kept its layout while model 2 was planned");
+        assert!(!layout_changed(2, 10, &b));
+        assert!(layout_changed(1, 11, &a), "the next map load says it again");
+        assert!(!layout_changed(2, 10, &b), "another model's layout is its own");
     }
 
     /// A reflection gets the painted parts the bodies replace, each at the

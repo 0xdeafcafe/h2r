@@ -758,11 +758,14 @@ impl Volumes {
     /// (bit `i` for body `i`: each body draws where its painted part was in
     /// the sky's order, `frame_graph::volumes::body_runs`) and `tinting` where
     /// the sky's tint goes ([`SkyTinting`]). `None` with no body to draw, no sun
-    /// noted yet, or no usable rectangle.
+    /// noted yet, or no usable rectangle (an empty body set is no stage: the
+    /// planner schedules none for it, [`crate::frame_graph::volumes::plan`]).
+    /// With the commands, the number of full-screen draws they issue
+    /// ([`sky_draw_count`]), so the frame's counters are what ran.
     pub fn encode_sky(
         &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool, mask: u32, tinting: SkyTinting,
         first_body: bool, disc: bool,
-    ) -> Option<Commands> {
+    ) -> Option<(Commands, usize)> {
         let live = sky_stage_live(live, crate::day_cycle::sky_3d());
         let depth_texture = w.depth.texture();
         if !depth_texture.format().has_depth_aspect() || w.size.0 == 0 || w.size.1 == 0 {
@@ -813,6 +816,7 @@ impl Volumes {
         let residual = crate::sky_bodies::residual_of(crate::sun_live::day_hours(), sky_tint.to_sun, then);
         block.bodies = crate::sky_bodies::rows(&bodies, residual, sky_tint.light, then, &wear, cut_sun, split && !dusk);
         crate::sky_bodies::mark_profiles(&mut block.bodies, &bodies, &self.paint.wear);
+        crate::sky_bodies::inert_unworn(&mut block.bodies, &crate::sky_bodies::sources(), &self.paint.wear);
         // Row 2's x: the bodies the hole pass draws (`fs_sky_hole`).
         for i in 0..sky_light::sky3d::MAX_BODIES {
             if hole >> i & 1 != 0 {
@@ -844,6 +848,14 @@ impl Volumes {
             let staged: Vec<_> = writes.iter().map(|(buffer, offset, bytes)| (stage(bytes), buffer.clone(), *offset, bytes.len() as u64)).collect();
             planned.map(|planned| (atmosphere, planned, staged))
         };
+        let draws = sky_draw_count(&SkyDraws {
+            tinting,
+            cut: cut_pipe.is_some(),
+            hole: hole_pipe.is_some(),
+            bodies: mask != 0 && !dusk,
+            night: night_pipe.is_some(),
+            disc: disc_pipe.is_some(),
+        });
         let layout = &self.sky_layout;
         let block_buffer = &self.sky_block;
         let paint = &self.paint;
@@ -858,7 +870,7 @@ impl Volumes {
             (depth_only, group)
         });
         let colour = w.colour.clone();
-        Some(Box::new(move |encoder: &mut wgpu::CommandEncoder| {
+        let commands: Commands = Box::new(move |encoder: &mut wgpu::CommandEncoder| {
             encoder.copy_buffer_to_buffer(&src, src_at, &dst, 0, len);
             if let Some((atmosphere, planned, staged)) = &luts {
                 for ((source, at), buffer, offset, length) in staged {
@@ -921,7 +933,8 @@ impl Volumes {
                     pass.draw(0..3, 0..1);
                 }
             }
-        }))
+        });
+        Some((commands, draws))
     }
 
     /// The commands that build `w.view`'s grid (unless this two-eye draw
@@ -1148,6 +1161,7 @@ impl Volumes {
             let residual = crate::sky_bodies::residual_of(crate::sun_live::day_hours(), t.to_sun, noon);
             apply_block.bodies = crate::sky_bodies::rows(&bodies, residual, t.light, noon, &self.paint.wear, crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours()), false);
             crate::sky_bodies::mark_profiles(&mut apply_block.bodies, &bodies, &self.paint.wear);
+            crate::sky_bodies::inert_unworn(&mut apply_block.bodies, &crate::sky_bodies::sources(), &self.paint.wear);
             // The sky passes lay the 3D sky's own air over its pixels (the
             // early stage or this one); the grid's aerial slice then takes
             // only the dome's share of them (`fs_apply`).
@@ -1292,6 +1306,54 @@ fn bodies_tint(
 /// (a stage that draws no bodies) the sky tag's sun at the level's time.
 pub(crate) fn sky_stage_live(live: bool, sky_3d: bool) -> bool {
     live || sky_3d
+}
+
+/// Which full-screen draws a sky-only stage's pass issues
+/// ([`Volumes::encode_sky`]).
+struct SkyDraws {
+    tinting: SkyTinting,
+    /// The star cut ([`SkyPass::StarCut`]) is laid with the tint.
+    cut: bool,
+    /// The night's hole at the stage's bodies.
+    hole: bool,
+    /// The bodies drawn in place (not through the night's after-the-tint lay).
+    bodies: bool,
+    /// The night's bodies, laid after the tint.
+    night: bool,
+    /// The sun's disc.
+    disc: bool,
+}
+
+/// How many draws the pass issues for `d`: what the stage reports to the
+/// frame's counters, in the order the pass runs them.
+fn sky_draw_count(d: &SkyDraws) -> usize {
+    let before = if d.tinting == SkyTinting::Before { usize::from(d.cut) + 1 } else { 0 };
+    let after = if d.tinting == SkyTinting::After { usize::from(d.cut) + 1 } else { 0 };
+    let air = if d.tinting != SkyTinting::Later { 2 + usize::from(d.disc) } else { 0 };
+    before + usize::from(d.hole) + usize::from(d.bodies) + after + usize::from(d.night) + air
+}
+
+#[cfg(test)]
+mod sky_draw_tests {
+    use super::*;
+
+    /// The counters follow the draws the pass makes: a run that only holds a
+    /// place (tint later, no bodies) is no draw, and the air, floor and disc
+    /// are counted where they run.
+    #[test]
+    fn the_draw_count_is_what_the_pass_issues() {
+        let draws = |tinting, cut, hole, bodies, night, disc| sky_draw_count(&SkyDraws { tinting, cut, hole, bodies, night, disc });
+        // The unsplit sky: tint, bodies, air, floor.
+        assert_eq!(draws(SkyTinting::Before, false, false, true, false, false), 4);
+        // With the star cut and the disc.
+        assert_eq!(draws(SkyTinting::Before, true, false, true, false, true), 6);
+        // A run between others: its bodies only.
+        assert_eq!(draws(SkyTinting::Later, false, false, true, false, false), 1);
+        // A run that holds a place and draws nothing.
+        assert_eq!(draws(SkyTinting::Later, false, false, false, false, false), 0);
+        // The last night stage: tint after, the night's bodies, air, floor.
+        assert_eq!(draws(SkyTinting::After, true, false, false, true, false), 6);
+    }
 }
 
 /// The sun the sky passes light with: the frame's noted light, else under
