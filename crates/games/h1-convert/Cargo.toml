@@ -13,13 +13,12 @@ h1-map = { path = "../h1-map" }
 h1-store = { path = "../h1-store" }
 # The structure's lightmap pages, converted to a Halo 2 bitmap.
 h1-assets = { path = "../h1-assets" }
-# The level's own sky.
 # Its cloud layer as a `sky-clouds` document (sky_clouds.rs).
 sky-clouds = { path = "../../platform/sky-clouds" }
 serde.workspace = true
 serde_yaml_ng.workspace = true
-# The map list's names and descriptions (ui.map).
-# The sound gestalt, rebuilt for a fresh map.
+# Map list, sky and sound gestalt writers for a fresh map.
+tag-writers.workspace = true
 # The names the game's Halo 1 hooks read back (docs/dev/crate-structure.md).
 h1-contract.workspace = true
 map.workspace = true
@@ -42,7 +41,6 @@ variants = { path = "../../formats/variants" }
 
 [dev-dependencies]
 tag-repo-build.workspace = true
-tag-writers.workspace = true
 tag-defs-data.workspace = true
 # Converted maps' bitmaps decoded against the base's (tests/disc_maps.rs).
 assets.workspace = true

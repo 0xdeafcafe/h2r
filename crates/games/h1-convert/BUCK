@@ -50,6 +50,7 @@ workspace_library(
         "//crates/formats/mopp:mopp",
         "//crates/formats/rules:rules",
         "//crates/formats/shaders:shaders",
+        "//crates/formats/tag-writers:tag-writers",
         "//crates/formats/tags-material:tags-material",
         "//crates/formats/tags:tags",
         "//crates/formats/variants:variants",
