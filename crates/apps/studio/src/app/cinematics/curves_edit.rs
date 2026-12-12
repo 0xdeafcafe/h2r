@@ -66,6 +66,17 @@ pub fn move_keys(name: &str, keys: &[Key], picked: &BTreeSet<u32>, dt: i64, dv: 
     sorted(out)
 }
 
+/// The ticks the moved keys of [`move_keys`] are at: what the drag leaves
+/// selected.
+pub fn moved_ticks(keys: &[Key], picked: &BTreeSet<u32>, dt: i64, ticks: u32) -> BTreeSet<u32> {
+    let last = i64::from(ticks.max(1)) - 1;
+    let moving: Vec<i64> = keys.iter().filter(|k| picked.contains(&k.tick)).map(|k| i64::from(k.tick)).collect();
+    let lo = moving.iter().copied().min().unwrap_or(0);
+    let hi = moving.iter().copied().max().unwrap_or(0);
+    let dt = dt.clamp(-lo, (last - hi).max(-lo));
+    moving.into_iter().map(|t| (t + dt) as u32).collect()
+}
+
 /// A key at `tick` (replacing one there), its value held to the range.
 pub fn add_key(name: &str, keys: &[Key], tick: u32, value: f32, ticks: u32) -> Vec<Key> {
     let interp = if kind(name) == Some(Kind::Curve) { Interp::Linear } else { Interp::Step };

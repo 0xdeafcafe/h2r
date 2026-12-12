@@ -395,6 +395,12 @@ impl super::App {
         })
     }
 
+    /// Steps on the Recordings tool's undo stack (0 when no scenario is
+    /// open): what a curve edit's selection record is checked against.
+    pub(crate) fn recording_undo_depth(&mut self) -> usize {
+        self.recording_doc().map_or(0, |d| d.undo.len())
+    }
+
     /// Undo (or, with `redo`, redo) the last recording edit; `false` when
     /// there is none.
     pub fn recording_step(&mut self, redo: bool) -> Result<bool, Refusal> {

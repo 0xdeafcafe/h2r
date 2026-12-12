@@ -269,7 +269,7 @@ stream stays the truth, there is no other file.
 flowchart LR
   R[recording stream] -- hs::recording_curves::Curves::decode --> C[channels of keys]
   C -- drag, add, delete, interpolation --> K[new keys]
-  K -- Curves::encode --> S[stream, version 4]
+  K -- recording_curves::rewrite --> S[the stream, patched]
   S -- App::recording_take --> R
 ```
 
@@ -284,7 +284,7 @@ flowchart LR
 |---|---|
 | Decode to a sample a tick, reduce to keys within a tolerance (0.01 throttle, 0.5 degrees an angle, exact flags and slots) | `hs::recording_curves::decode_samples`, `curves_of` |
 | A key: tick, value, `step`, `linear` or `smooth` (smoothstep) up to the next key | `hs::recording_curves::Key`, `Channel::value_at` |
-| Keys back to samples, then the stream | `Curves::samples`, `Curves::encode` (`hs::recording_capture::encode`); a write into an existing recording is `recording_curves::rewrite` |
+| Keys to a new take's stream | `Curves::samples`, `Curves::encode` (`hs::recording_capture::encode`); a write into an existing recording is `recording_curves::rewrite` |
 | Key and block edits | `crates/apps/studio/src/app/cinematics/curves_edit.rs` |
 | Document: expand, pick, draft, commit | `crates/apps/studio/src/app/cinematics/curves.rs` (`App::cinematic_curves`, `cinematic_recording_set`) |
 | Lanes and the curve editor | `crates/apps/studio/src/ui/cinematic_curves.rs` |
@@ -307,12 +307,25 @@ other edit is one `CurveSet`. Each write is one step of the Recordings tool's
 undo (the Undo and Redo buttons, `recording.*` undo). A stream longer than
 its slot needs **Allow growing full blocks**, as a take does.
 
+A write is `recording_curves::rewrite`: it patches the original stream and
+rebakes only what the edit changed.
+
 | What a write keeps | How |
 |---|---|
-| Every other channel's events | `hs::recording_curves::rewrite` takes the original's per-tick values for them, so they encode to the events they had |
-| Events the encoder never writes (animation state, aiming speed, any other type) | merged back at their absolute ticks, delays rebuilt |
-| The initial state's animation state, weapon set, grenade, zoom and trigger | copied from the original |
-| The edited channel | the encoder's, from its reduced keys |
+| Every tick the edit leaves alone | compared with the keys the stream reads as; a tick whose value is the same keeps its exact sample, not the reduced line (so a small variation between two keys survives an edit elsewhere in the channel). No tick changed: the original bytes, unchanged |
+| Every event, in order | the original events stay at their absolute ticks, ties in their order, with their delay forms, payloads, the end event and any bytes after it; a zero-length take stays zero ticks |
+| The initial state and trailer | copied raw (distinct initial vectors, accumulators, throttle, slots, animation state, weapon set, grenade, zoom, trigger), except the edited channel's own field when the edit reaches tick 0 with no event to patch |
+| A throttle, flag or slot edit | patches the event that last set it in a tick (the other axis or bits as the stream has them, raw); a tick with none gets an event after the tick's others |
+| An angle edit | adds delta events at the end of the tick where the stream's own events leave the accumulators off target (one a vector, vectors with one target share an event); the stream's events are not changed |
+| An edit that cannot be written this way | refused: an angle of a take of no ticks, a stream of another game, a delta the handler's yaw wrap cannot reach |
+| A stream past `MAX_TICKS` (32767) | refused before any per-tick work, on read and on write; Studio decodes a recording once per stream change and reuses it for each frame |
+
+A drag is `CurveDraft` frames that write nothing and one `CurveCommit`; a
+release back at the press is `CurveCancel`, and a `CurveSet` drops a draft
+that is still open rather than writing it first. The write leaves the
+dragged keys selected (the draft carries their ticks), and undo and redo
+bring the selection back with the edit (`SelStep`, checked against the
+Recordings undo depth, dropped if another tool wrote between).
 
 | Flag bit | Meaning | Read in |
 |---|---|---|
