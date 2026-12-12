@@ -56,7 +56,7 @@ pub fn survey_parts(app: &App) -> Result<Vec<SurveyPart>, String> {
             let img = p.texture.and_then(|i| scene.textures.get(i));
             let (colour, coverage) = img.map_or(([0.5; 3], 1.0), |img| sky3d::picture_stats(&img.rgba));
             let drawn = img.map_or_else(Vec::new, |img| sky3d::drawn_directions(&p.corners, &img.rgba, img.width, img.height));
-            SurveyPart { shader: p.shader.clone(), directions: p.directions.clone(), colour, coverage, drawn, bitmap: None }
+            SurveyPart { shader: p.shader.clone(), directions: p.directions.clone(), colour, coverage, drawn, bitmap: p.bitmap.clone() }
         })
         .collect())
 }
@@ -264,7 +264,7 @@ pub(super) fn held_parts(app: &App) -> Option<Vec<SurveyPart>> {
     Some(
         sky.parts
             .iter()
-            .map(|p| SurveyPart { shader: p.shader.clone(), directions: Vec::new(), colour: [0.5; 3], coverage: 0.0, drawn: Vec::new(), bitmap: None })
+            .map(|p| SurveyPart { shader: p.shader.clone(), directions: Vec::new(), colour: [0.5; 3], coverage: 0.0, drawn: Vec::new(), bitmap: p.bitmap.clone() })
             .collect(),
     )
 }

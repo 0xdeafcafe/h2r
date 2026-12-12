@@ -1893,11 +1893,17 @@ fn load_objects(
     let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
         ahead.wait_for(definitions.len() + n);
         let read = ahead.take(mode);
-        let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3);
-        // A sky the preset reads its art from: its parts are offered, now
-        // the survey and the bodies' art take them after the camera's own.
-        if donors.contains(&mode) {
-            native_render::sky_paint::mark_donor(mode.0);
+        let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3, Some(generation));
+        // The sky's whole paint is put in force at once, only while this
+        // map load still owns it: a sky that failed, or a load that was
+        // replaced meanwhile, leaves none of its parts in force. A sky the
+        // preset reads its art from (a donor) is marked with it: its parts
+        // are the survey's and the bodies' art after the camera's own.
+        match &loaded {
+            Ok(_) => {
+                native_render::sky_paint::commit_model_in(generation, mode.0, donors.contains(&mode));
+            }
+            Err(_) => native_render::sky_paint::abort_model_in(generation, mode.0),
         }
         (mode, loaded)
     }).collect();

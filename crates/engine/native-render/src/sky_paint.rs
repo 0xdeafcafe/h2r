@@ -156,6 +156,14 @@ impl Prepared {
         &self.survey
     }
 
+    /// The part with the bitmap its picture is read from named (the tag
+    /// path, `SurveyPart::bitmap`): the identity a preset's `bitmap` is
+    /// checked against.
+    pub fn with_bitmap(mut self, bitmap: Option<String>) -> Self {
+        self.survey.bitmap = bitmap;
+        self
+    }
+
     /// The part's own body.
     pub fn frame(&self) -> &Placed {
         &self.frame
@@ -632,11 +640,25 @@ struct Store {
     /// one; its parts are the survey's and the bodies' art after the
     /// camera's own sky's.
     donors: Vec<u32>,
+    /// The sky models whose load is in flight, each its own immutable result
+    /// until it is whole: the loader offers into its stage, and
+    /// [`commit_model_in`] puts the whole of it in force at once, or
+    /// [`abort_model_in`] drops it. Nothing here is surveyed or worn.
+    staging: Vec<Staged>,
+}
+
+/// One sky model's load, offered to and not yet in force.
+struct Staged {
+    /// The map load that began it ([`begin_model_in`]).
+    map: u64,
+    model: u32,
+    slots: Vec<Slot>,
+    far: Vec<(Origin, SurveyPart)>,
 }
 
 impl Store {
     const fn new() -> Self {
-        Self { map: 0, slots: Vec::new(), begun: Vec::new(), selected: None, key: 1, far: Vec::new(), donors: Vec::new() }
+        Self { map: 0, slots: Vec::new(), begun: Vec::new(), selected: None, key: 1, far: Vec::new(), donors: Vec::new(), staging: Vec::new() }
     }
 
     /// The sky model whose parts count: the camera's, else the last loaded
@@ -716,24 +738,51 @@ fn store() -> std::sync::MutexGuard<'static, Store> {
     STORE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Held by whoever changes what is in force (a map begun, a sky model
+/// committed or selected, a preset set, an explicit body set): one
+/// publication at a time, each reading the store and the preset it resolves
+/// from under the lock, so a slow older resolution can never write over a
+/// newer one. Taken before the store, the preset and the bodies' own locks,
+/// never while holding one.
+static PUBLISH: Mutex<()> = Mutex::new(());
+
+fn publishing() -> std::sync::MutexGuard<'static, ()> {
+    PUBLISH.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An explicit set of bodies (Studio's edit, `render.environment`'s list,
+/// a map's saved bodies, [`sky_bodies::set_bodies`]) supersedes the preset
+/// still waiting for the sky's parts, and any resolution under way: runs
+/// `set` with the pending preset dropped, in one publication.
+pub(crate) fn override_with(set: impl FnOnce()) {
+    let _publish = publishing();
+    *PRESET.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    set();
+}
+
 /// Starts a map load's skies: the parts and surveys of the last map are
 /// dropped, with their pictures and mips, whatever the new map holds (a map
 /// with no sky model starts a survey too: it has none), and the bodies in
 /// force are read again against what is offered next.
 pub fn begin_map(map: u64) {
     {
-        let mut s = store();
-        s.map = map;
-        s.slots.clear();
-        s.far.clear();
-        s.begun.clear();
-        s.donors.clear();
-        s.selected = None;
-        s.key = s.key.wrapping_add(1);
+        let _publish = publishing();
+        {
+            let mut s = store();
+            s.map = map;
+            s.slots.clear();
+            s.far.clear();
+            s.begun.clear();
+            s.donors.clear();
+            s.staging.clear();
+            s.selected = None;
+            s.key = s.key.wrapping_add(1);
+        }
+        refresh_locked();
     }
-    // The last map's pictures, strips and albedos leave every device too.
+    // The last map's pictures, strips and albedos leave every device too,
+    // outside the publication: a frame holding its device's lock asks for it.
     crate::sky_draw::release_paint_everywhere();
-    refresh();
 }
 
 /// The map load whose skies are offered ([`begin_map`]'s), 0 before any.
@@ -761,6 +810,97 @@ pub fn begin_model(model: u32) {
         s.key = s.key.wrapping_add(1);
     }
     refresh();
+}
+
+/// Starts sky model `model`'s load for map load `map`, as a stage of its own
+/// ([`Staged`]): what the loader offers next ([`offer_prepared_in`],
+/// [`offer_far_survey_in`]) is invisible to the survey, the replacement set
+/// and the bodies until [`commit_model_in`] puts it all in force at once, so
+/// a half-read sky never publishes a partial body list. `false` when `map` is
+/// no longer the map load whose skies are offered ([`begin_map`]): the load
+/// is stale and must stop offering.
+pub fn begin_model_in(map: u64, model: u32) -> bool {
+    let mut s = store();
+    if s.map != map {
+        return false;
+    }
+    s.staging.retain(|g| g.model != model);
+    s.staging.push(Staged { map, model, slots: Vec::new(), far: Vec::new() });
+    true
+}
+
+/// [`offer_prepared`] into the stage [`begin_model_in`] made for
+/// `origin.model`. `false` when the map load is no longer `map` or no stage
+/// is open: the part is dropped.
+pub fn offer_prepared_in(map: u64, origin: Origin, shader: &str, part: Prepared) -> bool {
+    let slot = Slot { origin, name: normal(shader), ring: part.frame.ring, survey: part.survey.clone(), state: Built::Raw(Box::new(part)) };
+    let mut s = store();
+    if s.map != map {
+        return false;
+    }
+    let Some(stage) = s.staging.iter_mut().find(|g| g.map == map && g.model == origin.model) else { return false };
+    stage.slots.retain(|o| !(o.origin == slot.origin && o.name == slot.name));
+    stage.slots.push(slot);
+    true
+}
+
+/// [`offer_far_survey`] into the stage of `origin.model`, the part's picture
+/// named `bitmap`. `false` when the map load is no longer `map` or no stage
+/// is open. A picture that reads as nothing is said and is not a stale load.
+pub fn offer_far_survey_in(map: u64, origin: Origin, shader: &str, picture: &Picture<'_>, bitmap: Option<String>) -> bool {
+    let part = match far_survey(shader, picture) {
+        Ok(part) => SurveyPart { bitmap, ..part },
+        Err(why) => {
+            logging::warn!(target: "native_render", "3D sky: no survey for a far item's painted part: {why}");
+            return store().map == map;
+        }
+    };
+    let mut s = store();
+    if s.map != map {
+        return false;
+    }
+    let Some(stage) = s.staging.iter_mut().find(|g| g.map == map && g.model == origin.model) else { return false };
+    stage.far.retain(|(o, p)| !(*o == origin && p.shader == part.shader));
+    stage.far.push((origin, part));
+    true
+}
+
+/// Puts sky model `model`'s whole load in force: its parts and far parts
+/// replace the ones an earlier load of it offered, it is marked a donor when
+/// `donor`, and the bodies are read again once, against the whole of it (an
+/// empty sky publishes its emptiness, [`resolve_preset`]). `false`, and
+/// nothing in force, when `map` is no longer the map load or the stage is
+/// gone (a new map began meanwhile).
+pub fn commit_model_in(map: u64, model: u32, donor: bool) -> bool {
+    let _publish = publishing();
+    {
+        let mut s = store();
+        if s.map != map {
+            return false;
+        }
+        let Some(at) = s.staging.iter().position(|g| g.map == map && g.model == model) else { return false };
+        let stage = s.staging.remove(at);
+        s.slots.retain(|slot| slot.origin.model != model);
+        s.far.retain(|(origin, _)| origin.model != model);
+        s.begun.retain(|m| *m != model);
+        s.donors.retain(|m| *m != model);
+        s.begun.push(model);
+        if donor {
+            s.donors.push(model);
+        }
+        s.slots.extend(stage.slots);
+        s.far.extend(stage.far);
+        s.key = s.key.wrapping_add(1);
+    }
+    refresh_locked();
+    true
+}
+
+/// Drops sky model `model`'s open stage (its load failed, or the map load it
+/// belongs to is gone): what it offered never was.
+pub fn abort_model_in(map: u64, model: u32) {
+    let mut s = store();
+    s.staging.retain(|g| !(g.map == map && g.model == model));
 }
 
 /// [`begin_model`] for a caller that has one sky (the agent's survey, tests).
@@ -877,6 +1017,12 @@ fn push(slot: Slot) {
 /// Reads the bodies in force again against what is offered: a preset's from
 /// the survey, a saved set's by which of their parts the camera's sky holds.
 fn refresh() {
+    let _publish = publishing();
+    refresh_locked();
+}
+
+/// [`refresh`] by a caller that holds [`publishing`].
+fn refresh_locked() {
     resolve_preset();
     sky_bodies::reapply();
 }
@@ -916,9 +1062,10 @@ pub fn far_survey(shader: &str, picture: &Picture<'_>) -> Result<SurveyPart, Str
 /// replace it ([`names_far_part`]); the preset's far list resolves again.
 /// It is no body: it joins the survey only (`sky3d::bodies_from_survey`
 /// reads the parts named for a ring, a planet or a moon).
-pub fn offer_far_survey(origin: Origin, shader: &str, picture: &Picture<'_>) {
+pub fn offer_far_survey(origin: Origin, shader: &str, picture: &Picture<'_>, bitmap: Option<String>) {
     match far_survey(shader, picture) {
         Ok(part) => {
+            let part = SurveyPart { bitmap, ..part };
             {
                 let mut s = store();
                 s.far.retain(|(o, p)| !(*o == origin && p.shader == part.shader));
@@ -942,6 +1089,11 @@ pub struct Pending {
     /// The owner's edits of single bodies, applied after the preset resolves
     /// (`sky_light::selection::apply_edits`).
     pub edits: Vec<sky_light::selection::BodyEdit>,
+    /// The map load the preset was made for (`native_map_work::generation`,
+    /// [`begin_map`]'s): it resolves only from that load's skies, so a map's
+    /// preset never reads the last map's survey while its own is still to
+    /// begin. `None`: whatever map is loaded (an agent's or Studio's set).
+    pub generation: Option<u64>,
 }
 
 static PRESET: Mutex<Option<Pending>> = Mutex::new(None);
@@ -953,6 +1105,7 @@ static PRESET: Mutex<Option<Pending>> = Mutex::new(None);
 /// preset of fixed bodies is put in force now. The saved bodies of a map
 /// are not a preset's: a load that has them sets none.
 pub fn set_preset(pending: Option<Pending>) {
+    let _publish = publishing();
     // A map load's far items go with the map's: the new preset's are
     // resolved below, and a load with none leaves none.
     crate::sky_far::clear();
@@ -962,8 +1115,18 @@ pub fn set_preset(pending: Option<Pending>) {
 
 /// The bodies and far items the preset in force gives for the parts
 /// offered so far (`sky_far`: the far items the render glue loads).
+///
+/// Called under [`publishing`] only: the preset and the survey it resolves
+/// from are read inside the one publication, and a preset made for another
+/// map load than the one whose skies are offered ([`Pending::generation`])
+/// resolves nothing yet (the last map's survey is not its own). A sky that
+/// offers no part publishes its emptiness: the bodies the last sky read are
+/// not the new one's.
 fn resolve_preset() {
     let Some(p) = PRESET.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    if p.generation.is_some_and(|g| g != store().map) {
+        return;
+    }
     let parts = surveyed();
     // A far item placed by survey waits for the sky's parts; fixed ones
     // need none.
@@ -982,6 +1145,7 @@ fn resolve_preset() {
         crate::sky_far::set_wanted(epoch, model, far);
     }
     if p.preset.needs_survey() && parts.is_empty() {
+        sky_bodies::set_bodies_resolved(&[]);
         return;
     }
     let r = p.preset.resolve_with_edits(&parts, p.own, &p.edits);
@@ -991,7 +1155,7 @@ fn resolve_preset() {
         logging::info!(target: "native_render", "3D sky preset {:?}: not yet whole: {}", p.preset.label, r.failures.join("; "));
     }
     logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, r.notes.join(", "));
-    sky_bodies::set_bodies(&r.bodies);
+    sky_bodies::set_bodies_resolved(&r.bodies);
 }
 
 /// The part the camera's sky offered for `shader`, by its whole name (a
@@ -1463,6 +1627,88 @@ mod tests {
         begin_map(2);
         assert!(surveyed().is_empty() && replacement(a, BodyKind::Moon).is_none() && replacement(b, BodyKind::Moon).is_none());
         assert!(worn_of(&[(BodyKind::Moon, Some(a.into()))]).parts[0].is_none());
+    }
+
+    /// A preset of one moon wearing `shader`, placed from the survey.
+    fn moon_preset(shader: &str) -> Pending {
+        let yaml = format!("format: 1\nlabel: t\nbodies:\n  - kind: moon\n    art: {{shader: '{shader}'}}\n");
+        Pending { preset: SkyPreset::parse(&yaml).expect("a preset"), own: true, edits: Vec::new(), generation: Some(40) }
+    }
+
+    /// A sky model's load is one immutable result per map load and model:
+    /// nothing it offers is surveyed, worn or turned into bodies until the
+    /// whole of it commits, a sky that offers nothing publishes its
+    /// emptiness (the last sky's bodies do not stay), and the cached sky
+    /// that returns brings its bodies back.
+    #[test]
+    fn a_sky_model_commits_whole_and_an_empty_sky_clears_the_bodies() {
+        let _one = alone();
+        let a = r"skies\a\shaders\moon";
+        sky_bodies::set_bodies(&[]);
+        begin_map(40);
+        set_preset(Some(moon_preset(a)));
+        assert!(begin_model_in(40, 1));
+        assert!(offer_prepared_in(40, origin(1, 0), a, read(a, dir(100.0, 20.0))));
+        assert!(surveyed().is_empty() && sky_bodies::placed().is_empty(), "a half-read sky publishes nothing");
+        assert!(commit_model_in(40, 1, false));
+        assert_eq!(surveyed().len(), 1);
+        assert_eq!(sky_bodies::placed().len(), 1, "the whole sky's body is in force at once");
+        // The camera cuts to a sky that offered nothing: its emptiness is published.
+        assert!(begin_model_in(40, 2) && commit_model_in(40, 2, false));
+        assert!(select(2));
+        assert!(surveyed().is_empty());
+        assert!(sky_bodies::placed().is_empty(), "no body of the last sky stays over an empty one");
+        // The cached sky comes back with no fresh offer.
+        assert!(select(1));
+        assert_eq!(sky_bodies::placed().len(), 1);
+        sky_bodies::set_bodies(&[]);
+        begin_map(41);
+    }
+
+    /// A load that a newer map load replaced offers nothing, commits nothing
+    /// and leaves nothing in force; a preset made for one map load does not
+    /// resolve from another's survey.
+    #[test]
+    fn a_stale_job_publishes_nothing() {
+        let _one = alone();
+        let a = r"skies\a\shaders\moon";
+        sky_bodies::set_bodies(&[]);
+        begin_map(50);
+        assert!(begin_model_in(50, 1));
+        begin_map(51);
+        assert!(!offer_prepared_in(50, origin(1, 0), a, read(a, dir(100.0, 20.0))), "the old load's offer is refused");
+        assert!(!commit_model_in(50, 1, false), "and so is its commit");
+        assert!(!begin_model_in(50, 2));
+        assert!(surveyed().is_empty() && replacement(a, BodyKind::Moon).is_none());
+        // Map 52 holds a moon; a preset made for map 53 (still to begin) does not read it.
+        begin_map(52);
+        assert!(begin_model_in(52, 1) && offer_prepared_in(52, origin(1, 0), a, read(a, dir(100.0, 20.0))) && commit_model_in(52, 1, false));
+        set_preset(Some(Pending { generation: Some(53), ..moon_preset(a) }));
+        assert!(sky_bodies::placed().is_empty(), "the next map's preset does not read this map's survey");
+        begin_map(53);
+        assert!(sky_bodies::placed().is_empty(), "and its own sky is empty until it loads");
+        assert!(begin_model_in(53, 1) && offer_prepared_in(53, origin(1, 0), a, read(a, dir(100.0, 20.0))) && commit_model_in(53, 1, false));
+        assert_eq!(sky_bodies::placed().len(), 1);
+        sky_bodies::set_bodies(&[]);
+        begin_map(54);
+    }
+
+    /// An explicit set of bodies supersedes the preset still waiting for the
+    /// sky: a part that arrives later never writes over it.
+    #[test]
+    fn an_explicit_override_supersedes_the_pending_preset() {
+        let _one = alone();
+        let a = r"skies\a\shaders\moon";
+        sky_bodies::set_bodies(&[]);
+        begin_map(40);
+        set_preset(Some(moon_preset(a)));
+        let own = sky3d::Body::of(BodyKind::Planet);
+        sky_bodies::set_bodies(&[own.clone()]);
+        assert!(begin_model_in(40, 1) && offer_prepared_in(40, origin(1, 0), a, read(a, dir(100.0, 20.0))) && commit_model_in(40, 1, false));
+        assert_eq!(sky_bodies::wanted(), [own], "the late offer did not resolve the preset over the edit");
+        assert!(donor_seed().is_none(), "the preset is gone");
+        sky_bodies::set_bodies(&[]);
+        begin_map(41);
     }
 
     /// A donor sky (a `sky ` tag Studio copied into a custom map for a

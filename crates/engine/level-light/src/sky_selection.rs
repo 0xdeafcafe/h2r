@@ -42,7 +42,13 @@ pub struct Plan {
 /// when no preset takes the map and none is picked; `Err` for a pick the
 /// package lacks or one that cannot be drawn (`SkyPreset::support`).
 pub fn plan(presets: &Presets, map: &str, pick: Option<&str>, edits: &[BodyEdit]) -> Result<Option<Plan>, String> {
-    let Some((listed, own)) = package::pick_for(presets, map, pick)? else { return Ok(None) };
+    plan_at(presets, map, package::At::default(), pick, edits)
+}
+
+/// [`plan`] for a level at `at`: the map's own preset is the one that takes
+/// its game and sky slot, not the bare name.
+pub fn plan_at(presets: &Presets, map: &str, at: package::At<'_>, pick: Option<&str>, edits: &[BodyEdit]) -> Result<Option<Plan>, String> {
+    let Some((listed, own)) = package::pick_at(presets, map, at, pick)? else { return Ok(None) };
     if pick.is_some() {
         listed.preset.support().map_err(|why| format!("preset {:?} is unavailable: {why}", listed.preset.label))?;
     }
