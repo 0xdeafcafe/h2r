@@ -4,6 +4,7 @@
 # storm walls and lightning with the moon, darker and thicker than the
 # mine's sky.
 format: 1
+family: halo2
 label: Threshold storm
 about: The gas giant's storm walls and lightning, thicker and darker, with its moon.
 seed: 'scenarios\skies\solo\alphagasgiant\alphagasgiant_stormy'

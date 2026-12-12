@@ -4,6 +4,7 @@
 # 07b_forerunnership.map): the rear supports, a volume of light and
 # bright points, with no body. Flat cards (N4a, N5a).
 format: 1
+family: halo2
 label: Forerunner ship
 about: The ship's rear supports, a light volume and bright points, as flat cards.
 seed: 'scenarios\skies\solo\highcharity\high_charity_2'

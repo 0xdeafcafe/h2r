@@ -58,6 +58,10 @@ pub struct Placed {
     /// ([`Placed::turned`]); its paint and the sun it was painted under
     /// turn with it.
     pub turn: [f32; 4],
+    /// A sphere that is the sky's moon by its role (`BodyKind::Moon`), not by
+    /// its size: never the planet, whatever its radius, and a sky with a moon
+    /// and no planet has no planet. False for the ring and the planet.
+    pub moon: bool,
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -117,6 +121,7 @@ impl Placed {
                     frame: [[0.0; 3]; 2],
                     reach: mm,
                     turn: [0.0, 0.0, 1.0, 0.0],
+                    moon: false,
                 }
             }
             BodyKind::Planet | BodyKind::Moon => {
@@ -131,6 +136,7 @@ impl Placed {
                     frame: sphere_frame(b.direction()),
                     reach: mm,
                     turn: [0.0, 0.0, 1.0, 0.0],
+                    moon: b.kind == BodyKind::Moon,
                 }
             }
         }
@@ -259,9 +265,10 @@ pub fn spin_of(bodies: &[Placed]) -> Option<Spin> {
     bodies.iter().find(|b| b.ring).map(|r| Spin { axis: r.axis, centre: r.centre })
 }
 
-/// The planet among `bodies`: the largest sphere (by index).
+/// The planet among `bodies`: the largest sphere that is not the moon by
+/// role (by index). A ring with only a moon has no planet.
 pub fn planet_of(bodies: &[Placed]) -> Option<usize> {
-    bodies.iter().enumerate().filter(|(_, b)| !b.ring).max_by(|a, b| a.1.radius.total_cmp(&b.1.radius)).map(|(i, _)| i)
+    bodies.iter().enumerate().filter(|(_, b)| !b.ring && !b.moon).max_by(|a, b| a.1.radius.total_cmp(&b.1.radius)).map(|(i, _)| i)
 }
 
 /// The authored hour: the retail sky paints its bodies where they stand
@@ -309,7 +316,7 @@ pub fn moon_orbit_days(bodies: &[Placed]) -> Option<f32> {
     spin_of(bodies)?;
     let p = planet_of(bodies)?;
     let planet = bodies[p];
-    let moon = bodies.iter().enumerate().find(|(i, b)| !b.ring && *i != p)?.1;
+    let moon = bodies.iter().enumerate().find(|(i, b)| !b.ring && *i != p && (b.moon || !bodies.iter().any(|o| o.moon)))?.1;
     let d = sub(moon.centre, planet.centre);
     let km = |mm: f32| f64::from(mm) * 1000.0;
     let hours = sky_light::sky3d::orbit_period_hours(km(planet.radius), km(dot(d, d).sqrt()));
@@ -789,7 +796,7 @@ pub fn spins() -> bool {
 /// |---|---|---|
 /// | 0 | centre | radius |
 /// | 1 | axis | half-width (0 a sphere) |
-/// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band, 16 a moon with a painted phase (its albedo at binding 28), 32 a ring whose band has a width profile and 64 a ring worn with none ([`mark_profiles`]: set from what is worn, not what the stage draws) |
+/// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band, 16 a moon with a painted phase (its albedo at binding 28), 128 a sphere that is the moon by role (never the planet, whatever its radius), 32 a ring whose band has a width profile and 64 a ring worn with none ([`mark_profiles`]: set from what is worn, not what the stage draws) |
 /// | 3 | a sphere's view frame right now ([`Placed::view_frame`]) | a sphere's scale against its part's ([`crate::sky_paint::view_scale`]) |
 /// | 3 | a ring's band ([`crate::sky_ring::BandRows`]): the strip's phi at its left edge, the arc it spans, the arc of one tile period | the `phi` of the tile's column 0 |
 /// | 4 | a sphere's view frame up now; a ring's: [`crate::sky_ring::ACROSS`] (the strip's rows, in half-widths), 0, 0 | 0 |
@@ -829,7 +836,8 @@ pub fn rows(
         // A body wears a part of its own kind only.
         let worn = wear.get(i).copied().flatten().filter(|w| w.part.ring == b.ring);
         let flags = if b.ring { 1.0 } else { 0.0 } + if worn.is_some() { 2.0 } else { 0.0 } + if untinted { 4.0 } else { 0.0 } + if worn.is_some_and(|w| w.band.is_some()) { 8.0 } else { 0.0 }
-            + if worn.is_some_and(|w| w.phase) { 16.0 } else { 0.0 };
+            + if worn.is_some_and(|w| w.phase) { 16.0 } else { 0.0 }
+            + if b.moon { 128.0 } else { 0.0 };
         let then = b.turn_now(noon);
         let at = HEADER_ROWS + BODY_ROWS * i;
         out[at] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
@@ -1755,7 +1763,7 @@ mod tests {
         // A point on the band's middle: the arch's leg 45 degrees up, +y.
         let q = [0.0f32, 5.0, 5.0];
         let to_sun = unit(scale(dir(200.0, 30.0), -1.0));
-        let planet = Placed { ring: false, centre: sub(q, scale(to_sun, 500.0)), radius: 69.911, axis: [0.0, 0.0, 1.0], half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0] };
+        let planet = Placed { ring: false, centre: sub(q, scale(to_sun, 500.0)), radius: 69.911, axis: [0.0, 0.0, 1.0], half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0], moon: false };
         let bodies = vec![r, planet];
         let x = sub(q, scale(to_sun, 500.0 - 69.911 - 1e-3));
         let (i, _, lit) = seen(&bodies, unit(x), to_sun).expect("the planet");
@@ -1805,7 +1813,7 @@ mod tests {
         // shadow's edge through it, the shade towards +y.
         let top = [0.0, 0.0, 10.0];
         let edge = 69.911;
-        let planet = Placed { ring: false, centre: add(add(top, scale(night, 500.0)), [0.0, edge, 0.0]), radius: edge, axis: up, half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0] };
+        let planet = Placed { ring: false, centre: add(add(top, scale(night, 500.0)), [0.0, edge, 0.0]), radius: edge, axis: up, half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0], moon: false };
         let bodies = [r, planet];
         let towards = |phi: f32| unit([0.0, 5.0 * phi.to_radians().sin(), 5.0 - 5.0 * phi.to_radians().cos()]);
         let (i, lit) = at(&bodies, towards(135.0), night).unwrap();
@@ -2000,6 +2008,29 @@ mod tests {
             let exact = gain([then; 3], [then; 3], 1.0)[0];
             assert!((exact - 1.0).abs() < 1e-6, "the authored hour is the paint: then {then} {exact}");
         }
+    }
+
+    /// A body's role, not its radius, says which sphere is the planet: a
+    /// ring with only a moon has no planet, and a moon whose radius rounds
+    /// level with the planet's in f32 stays the moon.
+    #[test]
+    fn the_planet_is_the_planet_by_role_not_by_radius() {
+        let planet = Body::of(BodyKind::Planet);
+        let moon = Body::of(BodyKind::Moon);
+        let both = [Placed::of(&Body::of(BodyKind::Ring)), Placed::of(&planet), Placed::of(&moon)];
+        assert!(!both[1].moon && both[2].moon && !both[0].moon);
+        assert_eq!(planet_of(&both), Some(1));
+        // A moon only: no planet, and so no orbit.
+        let lone = [both[0], both[2]];
+        assert_eq!(planet_of(&lone), None);
+        assert_eq!(moon_orbit_days(&lone), None);
+        // A moon as large as the planet (the renderer's old tie): still the moon.
+        let tied = Placed { radius: both[1].radius, ..both[2] };
+        assert_eq!(planet_of(&[both[0], tied, both[1]]), Some(2), "the planet by role, wherever it stands in the list");
+        // The GPU is told: flag 128 on the moon, none on the planet.
+        let out = rows(&both, 1.0, [0.0; 3], [0.0, 0.0, 1.0], &[], false, false);
+        let flags = |i: usize| out[HEADER_ROWS + BODY_ROWS * i + 2][3];
+        assert_eq!((flags(1), flags(2)), (0.0, 128.0));
     }
 
     /// With no clock (the sun set by hand) the residual follows the sun: the

@@ -3,6 +3,7 @@
 # shaders and clouds, at dusk. Shader leaves from the coverage review (the
 # Halo 1 maps cannot be read by `h2 tags`).
 format: 1
+family: halo1
 label: Timberland dusk
 about: The ring, Threshold and Basis over Timberland's forest at dusk.
 seed: 'sky\sky_timberland\sky_timberland'

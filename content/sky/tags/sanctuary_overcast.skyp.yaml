@@ -5,6 +5,7 @@
 # header says). UNVERIFIED names: the Sanctuary map is not on the disc; the
 # ring shader is the temple's `ring_afternoon` from the coverage review.
 format: 1
+family: halo2
 label: Sanctuary overcast
 about: The temple ring under an overcast dome with a painted sunlit bank.
 seed: 'scenarios\skies\multi\deltatap\deltatap_sky'

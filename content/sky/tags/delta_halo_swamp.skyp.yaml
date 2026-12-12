@@ -3,29 +3,26 @@
 # range and a low sun, as Sacred Icon and Quarantine Zone paint them. The
 # art is the sentinelhq sky's parts (read from the disc's 06a_sentinelwalls.map).
 # The mist is the preset's atmosphere: more Mie than the open Delta Halo.
+# Only parts the seed model references are named: it holds `temple_ring`,
+# `sky_shq_stars`, `sky_shq_sunset` and `sky_shq_stormcloud3` (checked against
+# the model's tag references); a planet, mountain range and gradient horizon
+# of this look belong to other sentinelhq slots and are not in this recipe.
 format: 1
+family: halo2
 label: Delta Halo swamp
-about: The ring and Substance through swamp mist, a low sun behind the Sentinel HQ ridge.
+about: The ring through swamp mist under a low sun and storm cloud, over Sentinel HQ.
 seed: 'scenarios\skies\solo\sentinelhq\sentinelhq'
 bodies:
   - kind: ring
     art:
       shader: 'scenarios\skies\solo\sentinelhq\shaders\temple_ring'
-  - kind: planet
-    art:
-      shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_planet'
 layers:
   stars:
     shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stars'
   horizon:
-    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_mountainrange'
-      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_mountainrange'
-    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_gradient_horizon'
-      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_gradient_horizon'
     - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_sunset'
       bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_sunset_grad'
-    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloud'
-      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_layer_mask'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloud3'
   cloud: delta
 atmosphere:
   eye: ground

@@ -4,6 +4,7 @@
 # stand inside the giant, so there is no planet body. Names from the disc's
 # 04a_gasgiant.map. `moon` is `sky_two_alpha_clouds` and draws as a base map.
 format: 1
+family: halo2
 label: Threshold clouds
 about: The gas giant's storm walls and lightning round the mine, with its moon.
 seed: 'scenarios\skies\solo\alphagasgiant\alphagasgiant'

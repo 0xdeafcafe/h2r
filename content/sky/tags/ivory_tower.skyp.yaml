@@ -3,6 +3,7 @@
 # `ivory_sky` overlay. Names from the disc's cyclotron.map; the moon
 # bitmap is Zanzibar's.
 format: 1
+family: earth
 label: Ivory Tower
 about: A moon over the coast with the tower's ivory overlay.
 seed: 'scenarios\skies\multi\cyclotron\cyclotron'

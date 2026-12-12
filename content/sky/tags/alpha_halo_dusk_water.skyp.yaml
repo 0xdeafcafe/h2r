@@ -3,6 +3,7 @@
 # Shader leaves from the coverage review (the Halo 1 maps cannot be read by
 # `h2 tags`).
 format: 1
+family: halo1
 label: Alpha Halo dusk over water
 about: The ring, Threshold and Basis at dusk over water and land.
 seed: 'sky\mp_dusk\mp_dusk'

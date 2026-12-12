@@ -4,6 +4,7 @@
 # disc's headlong.map). Flat cards under the new atmosphere (N4a). The sky's
 # rotation (190 degrees) is the sky tag's, not the preset's.
 format: 1
+family: earth
 label: Headlong dusk
 about: A dusk dome, low cloud and mist with scattered sunlight, as flat cards.
 seed: 'scenarios\skies\multi\headlong\headlong'

@@ -3,6 +3,7 @@
 # an atmosphere record with no model, so no body and no card (the review
 # keeps snow as fog). The preset holds only the air.
 format: 1
+family: halo1
 label: Halo 1 snow
 about: Snow fog with no sky model.
 seed: 'levels\b40\b40 snowy sky'

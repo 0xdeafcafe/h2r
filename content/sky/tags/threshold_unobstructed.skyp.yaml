@@ -3,6 +3,7 @@
 # (`gasgiant_no_structure`; names from the disc's 04a_gasgiant.map): the
 # storm walls, haze and lightning and the moon, with no lattice. Picker-only.
 format: 1
+family: halo2
 label: Threshold unobstructed
 about: The gas giant's storm walls and moon with the mine's structure removed.
 seed: 'scenarios\skies\solo\alphagasgiant\no_structure\gasgiant_no_structure'

@@ -4,6 +4,7 @@
 # (the sun's ring is glare). The art is the converted level's `sky_strips`
 # model; UNVERIFIED: no Halo 3 map is on the disc this lane could read.
 format: 1
+family: halo3
 label: Halo 3 Valhalla
 about: Snow mountains under heaped cumulus and a pale haze, no sky bodies.
 seed: 'halo3\levels\multi\riverworld\sky\riverworld'

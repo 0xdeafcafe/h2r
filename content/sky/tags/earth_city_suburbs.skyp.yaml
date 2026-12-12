@@ -1,34 +1,23 @@
 # Earth city suburbs (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
 # "Presets"): Old Mombasa's sky (`earthcity` `ec_*`, names from the disc's
-# 03a_oldmombasa.map): the suburbs' dome, land and tether, a low cloud deck
-# and lightning, with no ring, planet or moon. A 3D skyline does not exist,
+# 03a_oldmombasa.map): the suburbs' dome and low cloud deck (`bsp1`'s own
+# `ec_sky_dome2` and `clouds_low2`; its land, bridge, tether and lightning
+# cards are other source slots and tiled/faded variants, not named here),
+# with no ring, planet or moon. A 3D skyline does not exist,
 # so retail's flat cards ship marked `flat` under the new atmosphere
 # (owner 2026-12-11, N4a). The beach, tunnel and bridge skies cut to
 # their own cards: picker-only presets are not made for them.
 format: 1
+family: earth
 label: Earth city suburbs
-about: Old Mombasa's dome, land and tether under low cloud, as flat cards.
+about: Old Mombasa's dome under a low cloud deck, as flat cards.
 seed: 'scenarios\skies\solo\earthcity\bsp1'
 layers:
   backdrop:
-    shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_dome'
-    bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_sky_dome'
+    shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_dome2'
     flat: true
   horizon:
-    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_land'
-      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_sky_land'
-      flat: true
-    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_tether'
-      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_sky_tether'
-      flat: true
-    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_bridge'
-      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_sky_bridge'
-      flat: true
-    - shader: 'scenarios\skies\solo\earthcity\shaders\clouds_low'
-      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\clouds_low_mask'
-      flat: true
-    - shader: 'scenarios\skies\solo\earthcity\shaders\lightning_a'
-      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\lightning_a'
+    - shader: 'scenarios\skies\solo\earthcity\shaders\clouds_low2'
       flat: true
   cloud: earth
 atmosphere:

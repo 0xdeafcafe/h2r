@@ -371,6 +371,9 @@ pub struct SurveyPart {
     /// painted body itself, not the card it is painted on. Empty when the
     /// part's triangles or picture are not known; the vertices stand in.
     pub drawn: Vec<[f32; 3]>,
+    /// The bitmap tag its picture stage reads, when the sky's source names
+    /// it (`None`: unknown; a preset's bitmap is then not checked).
+    pub bitmap: Option<String>,
 }
 
 /// Samples a side of each triangle's barycentric grid (`SAMPLES * (SAMPLES
@@ -433,6 +436,25 @@ pub fn picture_stats(rgba: &[u8]) -> ([f32; 3], f32) {
     (sum.map(|s| (s / n as f32).clamp(0.0, 1.0)), n as f32 / all as f32)
 }
 
+/// Whether an RGBA8 picture draws at the survey's opacity threshold: at least
+/// one lit texel in [`DRAWS_SHARE`] has alpha over half. A lone stray texel
+/// does not make a picture drawn: Sanctuary's `ring_cloudy` has seven bright
+/// texels of 65,536 with alpha over 127 (the most is 135) off the arch's
+/// footprint, and its arch is translucent throughout.
+fn draws_as_is(rgba: &[u8]) -> bool {
+    let (mut lit, mut opaque) = (0usize, 0usize);
+    for p in rgba.chunks_exact(4) {
+        if p[..3].iter().any(|&c| c > 10) {
+            lit += 1;
+            opaque += usize::from(p[3] > 127);
+        }
+    }
+    opaque > 0 && opaque * DRAWS_SHARE >= lit
+}
+
+/// One lit texel in this many must be opaque for a picture to draw as it is.
+const DRAWS_SHARE: usize = 100;
+
 /// An RGBA8 picture that draws nothing as it is (no texel with alpha over
 /// half and colour) but holds colour: an additive part's bitmap, whose
 /// drawing is its light and whose alpha is left clear. The same picture
@@ -442,7 +464,7 @@ pub fn picture_stats(rgba: &[u8]) -> ([f32; 3], f32) {
 /// that holds no colour, or that already has texels drawn.
 pub fn alpha_from_light(rgba: &[u8]) -> Option<Vec<u8>> {
     let lit = |p: &[u8]| p[..3].iter().any(|&c| c > 10);
-    if rgba.chunks_exact(4).any(|p| p[3] > 127 && lit(p)) || !rgba.chunks_exact(4).any(lit) {
+    if draws_as_is(rgba) || !rgba.chunks_exact(4).any(lit) {
         return None;
     }
     let mut out = Vec::with_capacity(rgba.len());
@@ -474,7 +496,7 @@ const RELATIVE_ALPHA_FLOOR: u8 = 24;
 /// texel, or whose lit texels are all under [`RELATIVE_ALPHA_FLOOR`].
 pub fn alpha_relative(rgba: &[u8]) -> Option<Vec<u8>> {
     let lit = |p: &[u8]| p[..3].iter().any(|&c| c > 10);
-    if rgba.chunks_exact(4).any(|p| p[3] > 127 && lit(p)) {
+    if draws_as_is(rgba) {
         return None;
     }
     let peak = rgba.chunks_exact(4).filter(|p| lit(p)).map(|p| p[3]).max().unwrap_or(0);
@@ -980,7 +1002,7 @@ mod tests {
     /// A painted quad of half-side `h` degrees about `c`.
     fn quad(shader: &str, yaw: f32, pitch: f32, h: f32, coverage: f32, colour: [f32; 3]) -> SurveyPart {
         let directions = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(a, b)| dir(yaw + a / pitch.to_radians().cos(), pitch + b)).to_vec();
-        SurveyPart { shader: shader.into(), directions, colour, coverage, drawn: Vec::new() }
+        SurveyPart { shader: shader.into(), directions, colour, coverage, drawn: Vec::new(), bitmap: None }
     }
 
     /// An arch about the axis at `yaw`, `w` degrees wide overhead.
@@ -996,7 +1018,7 @@ mod tests {
                 directions.push(unit([0, 1, 2].map(|k| in_plane[k] * off.cos() + a[k] * off.sin())));
             }
         }
-        SurveyPart { shader: r"scenarios\skies\multi\halo\coagulation\shaders\coag_ring".into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9, drawn: Vec::new() }
+        SurveyPart { shader: r"scenarios\skies\multi\halo\coagulation\shaders\coag_ring".into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9, drawn: Vec::new(), bitmap: None }
     }
 
     #[test]
@@ -1052,7 +1074,7 @@ mod tests {
         // 4 x 8 texels, rows down from v = 0: rows 2 to 5 drawn.
         let rgba: Vec<u8> = (0..8).flat_map(|row| [if (2..6).contains(&row) { [90u8, 110, 200, 255] } else { [255, 255, 255, 0] }; 4]).flatten().collect();
         let drawn = drawn_directions(&corners, &rgba, 4, 8);
-        let card = SurveyPart { shader: r"x\shaders\coag_ring".into(), directions: corners.iter().map(|c| c.0).collect(), colour: [0.3; 3], coverage: 0.5, drawn };
+        let card = SurveyPart { shader: r"x\shaders\coag_ring".into(), directions: corners.iter().map(|c| c.0).collect(), colour: [0.3; 3], coverage: 0.5, drawn, bitmap: None };
         let (bodies, _) = bodies_from_survey(&[card.clone()]);
         let ring = &bodies[0];
         assert!((ring.yaw.rem_euclid(180.0) - 30.0).abs() < 1.0 && ring.tilt.abs() < 1.0, "the spin axis: {ring:?}");
@@ -1073,7 +1095,7 @@ mod tests {
                 unit([0, 1, 2].map(|i| s[i] * rho.cos() + (u[i] * a.cos() + v[i] * a.sin()) * rho.sin()))
             })
             .collect();
-        SurveyPart { shader: shader.into(), directions, colour: [1.0; 3], coverage: 0.3, drawn: Vec::new() }
+        SurveyPart { shader: shader.into(), directions, colour: [1.0; 3], coverage: 0.3, drawn: Vec::new(), bitmap: None }
     }
 
     /// A ring round the sun is no Halo: not by its name, and not by its
@@ -1272,7 +1294,7 @@ mod tests {
     fn a_half_lit_disc_is_fitted_from_its_outer_limb() {
         let c = dir(100.0, 20.0);
         let drawn = lit_disc(c, 10.0, |x, _| x <= 0.0);
-        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.4, drawn };
+        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.4, drawn, bitmap: None };
         let (centre, radius) = disc_of(&part);
         assert!(off_by(centre, c) < 0.6, "the middle is {} degrees off", off_by(centre, c));
         assert!((radius.to_degrees() - 10.0).abs() < 0.7, "the radius {}", radius.to_degrees());
@@ -1288,7 +1310,7 @@ mod tests {
     fn a_crescent_is_fitted_from_its_outer_limb_not_its_terminator() {
         let c = dir(250.0, -10.0);
         let drawn = lit_disc(c, 8.0, |x, y| (x - 0.55) * (x - 0.55) + y * y > 1.0);
-        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.2, drawn };
+        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.2, drawn, bitmap: None };
         let (centre, radius) = disc_of(&part);
         assert!(off_by(centre, c) < 0.9, "the middle is {} degrees off", off_by(centre, c));
         assert!((radius.to_degrees() - 8.0).abs() < 1.0, "the radius {}", radius.to_degrees());
@@ -1299,7 +1321,7 @@ mod tests {
     fn a_whole_disc_is_fitted_where_it_is() {
         let c = dir(30.0, 50.0);
         let drawn = lit_disc(c, 6.0, |_, _| true);
-        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.8, drawn };
+        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.8, drawn, bitmap: None };
         let (centre, radius) = disc_of(&part);
         assert!(off_by(centre, c) < 0.3 && (radius.to_degrees() - 6.0).abs() < 0.4, "{} {}", off_by(centre, c), radius.to_degrees());
     }
@@ -1335,7 +1357,7 @@ mod tests {
                 directions.push(unit([0, 1, 2].map(|k| flat[k] * off.cos() + plane[k] * off.sin())));
             }
         }
-        let lockout = SurveyPart { shader: r"multi\lockout\shaders\ring_dusk".into(), directions, colour: [0.7; 3], coverage: 0.8, drawn: Vec::new() };
+        let lockout = SurveyPart { shader: r"multi\lockout\shaders\ring_dusk".into(), directions, colour: [0.7; 3], coverage: 0.8, drawn: Vec::new(), bitmap: None };
         assert!(!round_a_point(&lockout.directions));
         assert!(ring_shaped(&lockout), "a short wide arch is a ring");
         let (bodies, said) = bodies_from_survey(&[lockout]);
@@ -1358,5 +1380,40 @@ mod tests {
         assert_eq!(alpha_relative(&[255, 255, 255, 255]), None, "it draws already");
         assert_eq!(alpha_relative(&[255, 255, 255, 10]), None, "too faint to be a drawing");
         assert_eq!(alpha_relative(&[0, 0, 0, 200]), None, "no light");
+    }
+
+    /// Sanctuary's `ring_cloudy` as measured: 65,536 texels, the arch's lit
+    /// texels translucent (alpha 126), seven bright texels elsewhere with
+    /// alpha 135. The stray seven do not veto the picture's own-opacity
+    /// reading, and a picture most of whose lit texels are opaque still draws
+    /// as it is.
+    #[test]
+    fn a_few_stray_opaque_texels_do_not_make_a_translucent_picture_drawn() {
+        let mut px = vec![0u8; 256 * 256 * 4];
+        for (i, p) in px.chunks_exact_mut(4).enumerate() {
+            if i < 6000 {
+                p.copy_from_slice(&[200, 180, 100, 126]);
+            } else if i >= 60_000 && i < 60_007 {
+                p.copy_from_slice(&[255, 255, 255, 135]);
+            }
+        }
+        assert!(!draws_as_is(&px), "7 opaque of 6007 lit texels");
+        let rel = alpha_relative(&px).expect("read at its own opacity");
+        assert_eq!(rel[3], 238, "126 rescaled so the brightest lit texel (135) is opaque");
+        let mut opaque = px.clone();
+        for p in opaque.chunks_exact_mut(4).take(3000) {
+            p[3] = 255;
+        }
+        assert!(draws_as_is(&opaque));
+        assert_eq!(alpha_relative(&opaque), None);
+        // An additive part's light-only picture, with the same stray texels.
+        let mut additive = vec![0u8; 256 * 256 * 4];
+        for p in additive.chunks_exact_mut(4).take(6000) {
+            p.copy_from_slice(&[200, 180, 100, 0]);
+        }
+        for p in additive.chunks_exact_mut(4).skip(60_000).take(7) {
+            p.copy_from_slice(&[255, 255, 255, 200]);
+        }
+        assert!(alpha_from_light(&additive).is_some(), "the light is its alpha");
     }
 }

@@ -16,6 +16,7 @@
 # replaced parts (Headlong's holds only the dome, clouds and haze) draws
 # none.
 format: 1
+family: earth
 label: Earth city
 about: New Mombasa's skyline and bridge, standing far out.
 seed: 'scenarios\skies\solo\earthcity\newmombasa\newmombasa'

@@ -3,6 +3,7 @@
 # set on a bare dome, with no water or cloud parts. Shader leaves from the
 # coverage review (the Halo 1 maps cannot be read by `h2 tags`).
 format: 1
+family: halo1
 label: Sidewinder dusk
 about: The ring, Threshold and Basis at dusk over a bare dome.
 seed: 'sky\sky_sidewinder\sky_sidewinder'

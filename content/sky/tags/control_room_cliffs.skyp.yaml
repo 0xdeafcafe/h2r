@@ -3,6 +3,7 @@
 # stars, a glow, a cloud cover and a fog band. Names from the disc's
 # 08a_deltacliffs.map. The ring is `dcr_ring`; the sky has no planet or moon.
 format: 1
+family: halo2
 label: Control room cliffs
 about: The ring over the control room's cliffs, in cloud cover and a glow.
 seed: 'scenarios\skies\solo\deltacontrolroom\deltacontrolroom'

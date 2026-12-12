@@ -60,6 +60,7 @@ fn dialog(ui: &Ui, app: &mut App, on: Option<&str>) -> Option<String> {
     let mut want = picker.open;
     let mut query = std::mem::take(&mut picker.query);
     let rows = picker.rows.take();
+    let (problems, refusal) = (picker.problems.clone(), picker.refusal.clone());
     let mut picked = None;
     controls::dialog(ui, POPUP, &mut want, [440.0, 320.0], [600.0, 680.0], || {
         let width = ui.content_region_avail()[0];
@@ -73,8 +74,15 @@ fn dialog(ui: &Ui, app: &mut App, on: Option<&str>) -> Option<String> {
             }
             None => &[],
         };
+        // A package that did not read is said, never "No preset matches".
+        for why in &problems {
+            crate::ui::states::empty(ui, why);
+        }
+        if let Some(why) = &refusal {
+            crate::ui::states::empty(ui, why);
+        }
         let groups = sky_presets::grouped(rows, &query);
-        if groups.is_empty() {
+        if groups.is_empty() && problems.is_empty() {
             crate::ui::states::empty(ui, "No preset matches");
         }
         let count: usize = groups.iter().map(|g| g.entries.len() + 1).sum();
@@ -84,11 +92,12 @@ fn dialog(ui: &Ui, app: &mut App, on: Option<&str>) -> Option<String> {
                 theme::list_caption(ui, g.family.label());
                 for e in &g.entries {
                     let mut item = controls::MenuItem::new((), format!("env-sky-preset-{}", e.name), theme::icon::MAP, e.label.clone(), sky_presets::summary(e))
-                        .current(on == Some(e.name.as_str()));
+                        .current(on == Some(e.name.as_str()))
+                        .off(e.unavailable.clone().or_else(|| e.refused.clone()));
                     if e.own {
                         item = item.shortcut("This level's");
                     }
-                    if controls::rich_row(ui, &item, inner) {
+                    if controls::rich_row(ui, &item, inner) && item.off.is_none() {
                         picked = Some(e.name.clone());
                     }
                     if let Some(about) = &e.about {
@@ -97,13 +106,26 @@ fn dialog(ui: &Ui, app: &mut App, on: Option<&str>) -> Option<String> {
                 }
             }
         });
-        picked.is_some() | controls::ghost(ui, "Close", "env-sky-preset-close")
+        controls::ghost(ui, "Close", "env-sky-preset-close")
     });
     let picker = &mut app.pairing.environment.sky_picker;
     picker.open = want;
     picker.query = query;
     picker.rows = rows;
-    picked.map(|name| sky3d::choose_preset(app, &name).unwrap_or_else(|why| why))
+    // A pick that is refused keeps the dialog up, with its query, and says
+    // why in it; one that is made closes it.
+    let name = picked?;
+    match sky3d::choose_preset(app, &name) {
+        Ok(said) => {
+            let picker = &mut app.pairing.environment.sky_picker;
+            (picker.open, picker.refusal) = (false, None);
+            Some(said)
+        }
+        Err(why) => {
+            app.pairing.environment.sky_picker.refusal = Some(why.clone());
+            Some(why)
+        }
+    }
 }
 
 /// The ball's size.

@@ -4,6 +4,7 @@
 # disc; the ring is the coverage review's own-path `ring_afternoon` with the
 # temple's picture.
 format: 1
+family: halo2
 label: Desolation green peaks
 about: The ring over green peaks and haze.
 seed: 'scenarios\skies\multi\halo\derelict\derelict_sky'

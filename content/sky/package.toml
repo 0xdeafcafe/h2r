@@ -152,11 +152,19 @@ maps = ["coagulation"]
 # no preset (Halo PC Custom Edition maps, a level with no sky model) stays on
 # the original sky.
 
+# What a map's name can and cannot route (the manifest matches a bare level
+# name, not a game or a sky slot): a map takes one preset for the whole map,
+# and a level that cuts between skies (00a, 07a, 03b, 04a, 06b, 07b) gets its
+# first sky here and the others from the picker, until a slot-aware route
+# exists. Imported Halo 1 Battle Creek's stem is `h1_beavercreek` (the bare
+# `beavercreek` is Halo 2's, on Delta Halo). Warlock, Colossus, Foundation and
+# Waterworks share their parent's art, which is their sky's own model.
+
 # Halo 2: Delta Halo.
 [[item]]
 kind = "sky-preset"
 source = "tags/delta_halo.skyp.yaml"
-maps = ["coagulation", "beavercreek", "05a_deltaapproach", "05b_deltatowers"]
+maps = ["coagulation", "beavercreek"]
 
 [[item]]
 kind = "sky-preset"
@@ -176,7 +184,7 @@ maps = []
 [[item]]
 kind = "sky-preset"
 source = "tags/temple_storm.skyp.yaml"
-maps = []
+maps = ["05a_deltaapproach", "05b_deltatowers"]
 
 [[item]]
 kind = "sky-preset"
@@ -335,7 +343,7 @@ maps = ["bloodgulch", "h1_bloodgulch", "hangemhigh", "prisoner", "wizard", "infi
 [[item]]
 kind = "sky-preset"
 source = "tags/alpha_halo_coast.skyp.yaml"
-maps = ["b30", "dangercanyon", "deathisland"]
+maps = ["b30", "dangercanyon", "deathisland", "h1_beavercreek"]
 
 [[item]]
 kind = "sky-preset"
@@ -397,8 +405,9 @@ kind = "sky-preset"
 source = "tags/h1_swamp_fog.skyp.yaml"
 maps = ["c10"]
 
-# Halo 3: the ten multiplayer maps the disc import loads (Last Resort's stem
-# is Halo 2 Zanzibar's, so it is picker-only).
+# Halo 3: eleven levels, ten assigned: the ten multiplayer maps the disc import
+# loads by their stems; Last Resort's stem is Halo 2 Zanzibar's, so it is
+# picker-only and a bare `zanzibar` stays on Earth's coast.
 [[item]]
 kind = "sky-preset"
 source = "tags/h3_narrows.skyp.yaml"

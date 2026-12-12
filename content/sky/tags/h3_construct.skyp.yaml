@@ -4,6 +4,7 @@
 # UNVERIFIED: no Halo 3 map is on the disc this lane could read). The sun's
 # ring is glare, not a sky part.
 format: 1
+family: halo3
 label: Halo 3 Construct
 about: A planetoid and a nebula over an ocean and a storm.
 seed: 'halo3\levels\multi\construct\sky\sky'

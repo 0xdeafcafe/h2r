@@ -339,6 +339,7 @@ pub fn resolve(far: &[Far], parts: &[SurveyPart]) -> (Vec<FarItem>, Vec<String>)
                     colour: [0.0; 3],
                     coverage: held.iter().map(|p| p.coverage).fold(0.0, f32::max),
                     drawn: held.iter().flat_map(|p| p.drawn.iter().copied()).collect(),
+                    bitmap: None,
                 };
                 let (c, r) = sky3d::disc_of(&merged);
                 let yaw = c[1].atan2(c[0]).to_degrees();
@@ -375,7 +376,7 @@ mod tests {
     /// A painted quad `h` degrees half-size at (`yaw`, `pitch`).
     fn quad(shader: &str, yaw: f32, pitch: f32, h: f32) -> SurveyPart {
         let directions = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(a, b)| dir(yaw + a / pitch.to_radians().cos(), pitch + b)).to_vec();
-        SurveyPart { shader: shader.into(), directions, colour: [0.5; 3], coverage: 0.8, drawn: Vec::new() }
+        SurveyPart { shader: shader.into(), directions, colour: [0.5; 3], coverage: 0.8, drawn: Vec::new(), bitmap: None }
     }
 
     fn ship() -> Far {

@@ -3,6 +3,7 @@
 # below the tower, stars and sun beams (Warlock wears the Ascension model
 # with its own light). Names from the disc's ascension.map.
 format: 1
+family: halo2
 label: Ascension heights
 about: The ring alone, stars and sun beams over a cloud sea.
 seed: 'scenarios\skies\multi\ascension\ascension'

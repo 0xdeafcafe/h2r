@@ -7,6 +7,7 @@
 # Heretic and Gravemind open on High Charity and cut to this sky: they take
 # the High Charity preset and pick this one for the cut.
 format: 1
+family: space
 label: Earth orbit
 about: The Earth and the moon as flat mattes over the stars, from above the air.
 seed: 'scenarios\skies\solo\spacestation\space'

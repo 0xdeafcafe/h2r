@@ -2,6 +2,7 @@
 # "Presets"): 343 Guilty Spark's `swamp atmosphere`: an atmosphere record
 # with no model, so no body and no card. The preset holds only the air.
 format: 1
+family: halo1
 label: Halo 1 swamp
 about: Swamp haze with no sky model.
 seed: 'levels\c10\swamp atmosphere'

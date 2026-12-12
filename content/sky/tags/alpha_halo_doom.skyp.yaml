@@ -4,6 +4,7 @@
 # last cut (`space_x10`) drops the ring: pick Threshold orbit for it. Shader
 # leaves from the coverage review (the Halo 1 maps cannot be read by `h2 tags`).
 format: 1
+family: halo1
 label: Alpha Halo doom
 about: The ring, Threshold and Basis under the Maw's doom sky.
 seed: 'sky\sky_d40\skyofdoom\skyofdoom'

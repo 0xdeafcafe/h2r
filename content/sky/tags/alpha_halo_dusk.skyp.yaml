@@ -3,6 +3,7 @@
 # Threshold and Basis of the dusk set. Shader leaves from the coverage
 # review; the Halo 1 maps cannot be read by `h2 tags`.
 format: 1
+family: halo1
 label: Alpha Halo dusk
 about: The ring, Threshold and Basis in Halo's dusk.
 seed: 'sky\sky_a30\skydusk0\skydusk0'

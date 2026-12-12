@@ -4,6 +4,7 @@
 # and Basis of the multiplayer clear sky, with more air at the horizon.
 # Shader leaves as in `alpha_halo` (the Halo 1 maps cannot be read by `h2 tags`).
 format: 1
+family: halo1
 label: Alpha Halo coast
 about: The ring, Threshold and Basis in the clear afternoon over water and a fog band.
 seed: 'sky\clear afternoon\clear afternoon'

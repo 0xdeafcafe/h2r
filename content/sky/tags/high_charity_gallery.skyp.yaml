@@ -5,6 +5,7 @@
 # disc; the cards are the High Charity sky's shaders, the model's own parts
 # are the review's one-line description only.
 format: 1
+family: halo2
 label: High Charity gallery
 about: A High Charity gallery sky, as flat cards, with no body.
 seed: 'scenarios\skies\multi\gemini\sky_gemini'

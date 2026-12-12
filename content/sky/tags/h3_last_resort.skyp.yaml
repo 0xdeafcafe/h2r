@@ -5,6 +5,7 @@
 # `sky_strips` model; UNVERIFIED: no Halo 3 map is on the disc this lane
 # could read.
 format: 1
+family: halo3
 label: Halo 3 Last Resort
 about: Islands, sea and palms under a north cloud matte, no sky bodies.
 seed: 'halo3\levels\multi\zanzibar\sky\sky'

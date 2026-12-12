@@ -4,6 +4,7 @@
 # model; part names are not read here (UNVERIFIED: no Halo 3 map is on the
 # disc this lane could read), so the preset names the sky and holds the air.
 format: 1
+family: halo3
 label: Halo 3 Narrows
 about: A snow bridge under cloud banks, no sky bodies.
 seed: 'halo3\levels\multi\chill\sky\sky'

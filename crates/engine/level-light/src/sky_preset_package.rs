@@ -17,7 +17,6 @@ use std::sync::Mutex;
 
 use content::package::{Kind, MANIFEST_FILE, Manifest, Maps};
 use sky_clouds::SkyClouds;
-use sky_light::SkyLight;
 use sky_light::preset::{self, Art, SkyPreset};
 
 use crate::sky_light_package::{bare, takes};
@@ -55,6 +54,7 @@ pub fn load_dir(dir: &Path) -> Presets {
             return out;
         }
     };
+    let mut seen_bad: Vec<String> = Vec::new();
     for item in manifest.items.iter().filter(|i| i.kind == Kind::SkyPreset) {
         let Some(source) = item.source.as_deref() else {
             out.problems.push("a sky-preset item has no source".into());
@@ -64,8 +64,23 @@ pub fn load_dir(dir: &Path) -> Presets {
             out.problems.push(format!("{source}: a sky-preset's source is a `*{}` document", preset::SUFFIX));
             continue;
         };
+        // The name is the preset's one canonical id: the picker, a pick, the
+        // saved file and the pair all say it, and the environment file's
+        // name rule is the one it keeps.
+        if !sky_light::environment::valid_preset_name(&name) {
+            out.problems.push(format!("{source}: a preset's file name is lower case letters, digits and _, not {name:?}"));
+            continue;
+        }
+        if out.items.iter().any(|l| l.name == name) || seen_bad.contains(&name) {
+            out.problems.push(format!("{source}: another item is already {name:?}: a preset's name is unique"));
+            continue;
+        }
         let path = dir.join(source);
-        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| SkyPreset::parse(&t)) {
+        let read = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| SkyPreset::parse(&t));
+        if read.is_err() {
+            seen_bad.push(name.clone());
+        }
+        match read {
             Ok(preset) => out.items.push(Listed { name, source: path, maps: item.maps.clone(), preset }),
             Err(e) => out.problems.push(format!("{}: {e}", path.display())),
         }
@@ -120,14 +135,32 @@ pub struct Card {
     pub art: Art,
 }
 
+/// The sky-light dials a preset sets over the map's own item; a dial left
+/// `None` is the map's. One removable overlay ([`apply`]), never a change of
+/// the map's item.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dials {
+    pub rayleigh: Option<f32>,
+    pub mie: Option<f32>,
+    pub albedo: Option<f32>,
+    pub scale: Option<f32>,
+}
+
+impl Dials {
+    /// Whether it sets no dial.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// What a preset hands the renderer besides its bodies (`sky_paint`): the
 /// layers and the air. Made by [`hand`], put in force by [`apply`] and read
 /// back by [`handed`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hand {
-    /// The look the preset's atmosphere dials give over the map's own
-    /// `sky-light` item; `None` when it sets no dial.
-    pub look: Option<SkyLight>,
+    /// The dials the preset's atmosphere sets over the map's own `sky-light`
+    /// item.
+    pub dials: Dials,
     /// `atmosphere.eye: above` (`native_render::atmosphere::set_eye_above`).
     pub eye_above: bool,
     /// The cloud layer `layers.cloud` names (`tags/<name>.clds.yaml`).
@@ -141,18 +174,16 @@ pub struct Hand {
     pub problems: Vec<String>,
 }
 
-/// The layers and the air of `preset`, read from the package in `dir`;
-/// `base` is the map's own `sky-light` item (or the defaults).
-pub fn hand(preset: &SkyPreset, dir: &Path, base: SkyLight) -> Hand {
+/// The layers and the air of `preset`, read from the package in `dir`.
+pub fn hand(preset: &SkyPreset, dir: &Path) -> Hand {
     let a = &preset.atmosphere;
-    let sets_dial = [a.rayleigh, a.mie, a.albedo, a.scale].iter().any(Option::is_some);
     let l = &preset.layers;
     let mut cards = Vec::new();
     cards.extend(l.backdrop.iter().map(|art| Card { role: Role::Backdrop, art: art.clone() }));
     cards.extend(l.stars.iter().map(|art| Card { role: Role::Stars, art: art.clone() }));
     cards.extend(l.horizon.iter().map(|art| Card { role: Role::Horizon, art: art.clone() }));
     let mut out = Hand {
-        look: sets_dial.then(|| preset.look_over(base)),
+        dials: Dials { rayleigh: a.rayleigh, mie: a.mie, albedo: a.albedo, scale: a.scale },
         eye_above: a.eye == preset::Eye::Above,
         cloud: None,
         cards,
@@ -160,6 +191,8 @@ pub fn hand(preset: &SkyPreset, dir: &Path, base: SkyLight) -> Hand {
         problems: Vec::new(),
     };
     if let Some(name) = &l.cloud {
+        // A name is a file stem (`SkyPreset::check` holds it to one), so the
+        // path stays inside the package's tags.
         let path = dir.join("tags").join(format!("{name}.clds.yaml"));
         match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| SkyClouds::parse(&t)) {
             Ok(layer) => out.cloud = Some(layer),
@@ -170,29 +203,53 @@ pub fn hand(preset: &SkyPreset, dir: &Path, base: SkyLight) -> Hand {
 }
 
 static HANDED: Mutex<Option<Hand>> = Mutex::new(None);
+/// The map's own cloud layer, kept while a preset's is over it.
+static CLOUD_BASE: Mutex<Option<Option<SkyClouds>>> = Mutex::new(None);
 
-/// What the last map load handed on ([`apply`]): the renderer's sky pass
-/// reads the cards and whether they are flat from here.
+/// What the last map load or pick handed on ([`apply`]): the renderer's sky
+/// pass reads the cards and whether they are flat from here.
 pub fn handed() -> Option<Hand> {
     HANDED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Puts a map load's hand in force (`None`: no preset, so the ground eye and
-/// the map's own look and clouds): the atmosphere dials as the renderer's
-/// look (`atmosphere::set_look`), the eye (`atmosphere::set_eye_above`), and
-/// the cloud layer when the map is not the preset's own (`own` false; a
-/// map the preset names has its `clds` tag in force already).
+/// Puts a preset's hand in force, or takes it off (`None`: no preset, the
+/// original sky, or a map's own default, whose frame stays as it was): the
+/// atmosphere dials as the renderer's one overlay over the map's look
+/// (`atmosphere::set_overlay`, so the base look comes back exactly with no
+/// reload), the eye (`atmosphere::set_eye_above`), and the cloud layer when
+/// the map is not the preset's own (`own` false; a map the preset names has
+/// its `clds` tag in force already), the map's own layer kept to come back.
 pub fn apply(hand: Option<(Hand, bool)>) {
     #[cfg(feature = "gpu")]
     {
-        let (above, look) = hand.as_ref().map_or((false, None), |(h, _)| (h.eye_above, h.look));
-        native_render::atmosphere::set_eye_above(above);
-        if let Some(look) = look {
-            native_render::atmosphere::set_look(Some(crate::sky_light_package::look_of(&look)));
-        }
+        let overlay = hand.as_ref().map(|(h, _)| native_render::atmosphere::Overlay {
+            rayleigh: h.dials.rayleigh,
+            mie: h.dials.mie,
+            albedo: h.dials.albedo,
+            scale: h.dials.scale,
+        });
+        native_render::atmosphere::set_overlay(overlay);
+        native_render::atmosphere::set_eye_above(hand.as_ref().is_some_and(|(h, _)| h.eye_above));
     }
-    if let Some((Hand { cloud: Some(layer), .. }, false)) = &hand {
-        sky_clouds::set(Some(layer.clone()));
+    let cloud = match &hand {
+        Some((Hand { cloud: Some(layer), .. }, false)) => Some(*layer),
+        _ => None,
+    };
+    {
+        let mut base = CLOUD_BASE.lock().unwrap_or_else(|e| e.into_inner());
+        match cloud {
+            Some(layer) => {
+                if base.is_none() {
+                    *base = Some(sky_clouds::get());
+                }
+                sky_clouds::set(Some(layer));
+            }
+            None => {
+                if let Some(own) = base.take() {
+                    sky_clouds::set(own);
+                }
+            }
+        }
     }
     *HANDED.lock().unwrap_or_else(|e| e.into_inner()) = hand.map(|(h, _)| h);
 }
@@ -210,8 +267,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("tags")).unwrap();
         std::fs::write(d.join(MANIFEST_FILE), MANIFEST).unwrap();
-        std::fs::write(d.join("tags/delta_halo.skyp.yaml"), "format: 1\nlabel: Delta Halo\nbodies: [{kind: ring}]\n").unwrap();
-        std::fs::write(d.join("tags/earth_coast.skyp.yaml"), "format: 1\nlabel: Earth coast\nbodies: [{kind: moon}]\n").unwrap();
+        std::fs::write(d.join("tags/delta_halo.skyp.yaml"), "format: 1\nlabel: Delta Halo\nbodies: [{kind: ring, art: {shader: 'a\\b\\ring'}}]\n").unwrap();
+        std::fs::write(d.join("tags/earth_coast.skyp.yaml"), "format: 1\nlabel: Earth coast\nbodies: [{kind: moon, art: {shader: 'a\\b\\moon'}}]\n").unwrap();
         d
     }
 
@@ -264,20 +321,28 @@ mod tests {
             .unwrap()
             .filter_map(|e| preset::name_of(&e.unwrap().file_name().to_string_lossy()))
             .collect();
+        // A far structure's draw is not built, so `earth_city` waits unlisted
+        // (its header says so); nothing else may.
+        const UNLISTED: [&str; 1] = ["earth_city"];
+        files.retain(|f| !UNLISTED.contains(&f.as_str()));
         let mut names: Vec<String> = p.items.iter().map(|l| l.name.clone()).collect();
         files.sort();
         names.sort();
         assert_eq!(names, files, "every preset source is an item, once");
         assert!(names.len() >= 50, "{} presets", names.len());
         for l in &p.items {
-            // A preset resolves against no sky: its fixed bodies, none placed by a missing part.
-            let (bodies, said) = l.preset.resolve(&[], true);
-            assert!(bodies.len() <= l.preset.bodies.len(), "{}: {said:?}", l.name);
+            // A preset resolves against no sky: its fixed bodies stand, and
+            // every body that needs a part fails and says which.
+            let r = l.preset.resolve_all(&[], true);
+            assert!(r.bodies.len() <= l.preset.bodies.len(), "{}: {:?}", l.name, r.said());
             if !l.preset.needs_survey() {
-                assert_eq!(bodies.len(), l.preset.bodies.len(), "{}: {said:?}", l.name);
+                assert!(r.complete(), "{}: {:?}", l.name, r.said());
+                assert_eq!(r.bodies.len(), l.preset.bodies.len(), "{}: {:?}", l.name, r.said());
+            } else {
+                assert_eq!(r.failures.len() + r.bodies.len(), l.preset.bodies.len(), "{}: every body places or fails", l.name);
             }
         }
-        for (map, want) in [("coagulation", "delta_halo"), ("05a_deltaapproach", "delta_halo"), ("zanzibar", "earth_coast")] {
+        for (map, want) in [("coagulation", "delta_halo"), ("05a_deltaapproach", "temple_storm"), ("zanzibar", "earth_coast")] {
             assert_eq!(p.default_for(map).map(|l| l.name.as_str()), Some(want), "{map}");
         }
     }
@@ -313,7 +378,7 @@ mod tests {
                 let text = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{}: {}: {e}", l.name, f.display()));
                 sky_light::world::SkyWorld::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", l.name));
             }
-            let h = hand(&l.preset, &dir, SkyLight::default());
+            let h = hand(&l.preset, &dir);
             assert_eq!(h.problems, Vec::<String>::new(), "{}", l.name);
             assert_eq!(h.cloud.is_some(), l.preset.layers.cloud.is_some(), "{}", l.name);
         }
@@ -326,22 +391,21 @@ mod tests {
     fn the_layers_and_the_air_reach_their_consumers() {
         let dir = shipped();
         let p = load_dir(&dir);
-        let base = SkyLight { rayleigh: 1.0, mie: 1.0, ..SkyLight::default() };
-        let swamp = hand(&listed(&p, "delta_halo_swamp").preset, &dir, base);
-        let look = swamp.look.expect("the swamp sets dials");
-        assert_eq!((look.rayleigh, look.mie, look.albedo), (1.2, 2.0, base.albedo), "its dials over the map's, the rest the map's");
+        let swamp = hand(&listed(&p, "delta_halo_swamp").preset, &dir);
+        let look = swamp.dials;
+        assert_eq!((look.rayleigh, look.mie, look.albedo), (Some(1.2), Some(2.0), None), "its dials, the rest the map's");
         assert!(!swamp.eye_above && swamp.cloud.is_some());
         assert_eq!(swamp.cards.first().map(|c| c.role), Some(Role::Stars));
-        assert_eq!(swamp.cards.iter().filter(|c| c.role == Role::Horizon).count(), 4);
+        assert_eq!(swamp.cards.iter().filter(|c| c.role == Role::Horizon).count(), 2);
         // A preset that sets no dial leaves the map's look alone.
-        assert_eq!(hand(&listed(&p, "delta_halo").preset, &dir, base).look, None);
+        assert!(hand(&listed(&p, "delta_halo").preset, &dir).dials.is_empty());
         // The orbit's eye is above the air, and a body-only preset is not flat.
         for orbit in ["earth_orbit", "midship_africa", "deep_space", "threshold_orbit"] {
-            assert!(hand(&listed(&p, orbit).preset, &dir, base).eye_above, "{orbit}");
+            assert!(hand(&listed(&p, orbit).preset, &dir).eye_above, "{orbit}");
         }
-        assert!(!hand(&listed(&p, "alpha_halo").preset, &dir, base).eye_above);
+        assert!(!hand(&listed(&p, "alpha_halo").preset, &dir).eye_above);
         // The hand is kept for the sky pass, and a map that is not the preset's own takes its cloud layer.
-        let valhalla = hand(&listed(&p, "h3_valhalla").preset, &dir, base);
+        let valhalla = hand(&listed(&p, "h3_valhalla").preset, &dir);
         let layer = valhalla.cloud.clone().expect("valhalla's cloud layer");
         apply(Some((valhalla.clone(), false)));
         assert_eq!(handed(), Some(valhalla));
@@ -366,7 +430,7 @@ mod tests {
         got.sort_unstable();
         assert_eq!(got, want);
         for l in &p.items {
-            let h = hand(&l.preset, &dir, SkyLight::default());
+            let h = hand(&l.preset, &dir);
             assert_eq!(h.flat, flat.contains(&l.name.as_str()), "{}", l.name);
         }
         // A city preset's horizon cards are all flat.

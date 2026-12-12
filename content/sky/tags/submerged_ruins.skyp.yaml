@@ -4,23 +4,14 @@
 # 05b_deltatowers.map). No ring and no body: an arch must never be carried
 # through this sky. Picker-only; the level cuts to it.
 format: 1
-label: Submerged ruins
-about: Ruins and light cones under the lake, with no sky bodies.
+family: halo2
+label: Submerged lake
+about: The picture under the lake's surface, with no sky bodies.
 seed: 'scenarios\skies\solo\deltatemple\sky_underwater'
 layers:
   backdrop:
     shader: 'scenarios\skies\solo\deltatemple\shaders\sky_underwater'
     bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\sky_underwater'
-  horizon:
-    - shader: 'scenarios\skies\solo\deltatemple\shaders\underwater_terrain'
-      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\underwater_terrain'
-    - shader: 'scenarios\skies\solo\deltatemple\shaders\underwater_ruins_background'
-      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\underwater_ruins_background'
-    - shader: 'scenarios\skies\solo\deltatemple\shaders\underwater_ruins_midground'
-      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\underwater_ruins_midground'
-    - shader: 'scenarios\skies\solo\deltatemple\shaders\underwater_ruins_foreground'
-      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\underwater_ruins_foreground'
-    - shader: 'scenarios\skies\solo\deltatemple\shaders\light_cone_underwater'
 atmosphere:
   eye: ground
   rayleigh: 0.5

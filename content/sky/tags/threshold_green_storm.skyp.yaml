@@ -3,6 +3,7 @@
 # (names from the disc's 04b_floodlab.map): no moon, no structure, one
 # green storm picture. Picker-only; the level cuts to it.
 format: 1
+family: halo2
 label: Threshold green storm
 about: A single green storm panorama with no sky bodies.
 seed: 'scenarios\skies\solo\alphagasgiant\gasgiant_rob'

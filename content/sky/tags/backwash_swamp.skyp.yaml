@@ -4,6 +4,7 @@
 # never be borrowed from the Delta Halo skies. UNVERIFIED: the map is not on
 # the disc; the sky tag is the coverage review's `multi\backwash\swamp`.
 format: 1
+family: halo2
 label: Backwash swamp fog
 about: A bare dome under heavy swamp fog, with no sky bodies.
 seed: 'scenarios\skies\multi\backwash\swamp'

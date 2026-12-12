@@ -4,6 +4,7 @@
 # UNVERIFIED names: the map is not on the disc; the ring's shader is the
 # review's `ring_clear_afternoon`.
 format: 1
+family: halo2
 label: Containment noon
 about: The ring by daylight over mountains, with a beam and a high sun.
 seed: 'scenarios\skies\multi\containment\sky_sentinelhq_noon'

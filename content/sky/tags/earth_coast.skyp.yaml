@@ -4,6 +4,7 @@
 # is the retail sky's own part, placed where the loaded sky paints it
 # (`place: survey`). Names read from the disc's zanzibar.map.
 format: 1
+family: earth
 label: Earth coast
 about: A moon over the coast, under a thin low deck of cloud.
 seed: 'scenarios\skies\multi\zanzibar\zanzibar'

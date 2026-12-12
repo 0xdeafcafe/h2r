@@ -686,9 +686,20 @@ fn a_preset_pick_round_trips_and_reset_takes_the_dials_back() {
     let v = call(&mut api, &mut app, m::ENV_SKY, json!({"body": {"index": 1, "size": 12.0, "pitch": 3.0}}));
     assert_ne!(v["sky"]["bodies"], before, "the dials are overrides on the pick");
     assert_eq!(v["sky"]["preset"], "delta", "tuning keeps the pick");
+    assert_eq!((v["sky"]["resolved"].clone(), v["sky"]["edits"].as_array().map(Vec::len)), (json!(true), Some(1)), "a tuned dial is an edit of the part it wears, apart from the pick: {v}");
     crate::app::sky3d::reset_to_preset(&mut app).unwrap();
     let v = call(&mut api, &mut app, m::ENV_SKY, json!({}));
     assert_eq!(v["sky"]["bodies"], before, "Reset to preset: every dial back");
+    assert_eq!(v["sky"]["edits"], json!([]), "and no edit left");
+
+    // A request is checked whole before any of it is done: a bad body index
+    // after a good pick leaves the draft as it was.
+    let was = call(&mut api, &mut app, m::ENV_SKY, json!({}))["sky"].clone();
+    let bad = json!({"preset": "moon_only", "body": {"index": 9, "yaw": 1.0}});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, bad)), code::INVALID_PARAMS);
+    assert_eq!(call(&mut api, &mut app, m::ENV_SKY, json!({}))["sky"], was, "a refused request changes nothing");
+    let both = json!({"preset": "moon_only", "resurvey": true});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, both)), code::REFUSED);
 
     // A preset that is not this level's draws only the bodies its sky holds.
     let v = call(&mut api, &mut app, m::ENV_SKY, json!({"preset": "moon_only"}));

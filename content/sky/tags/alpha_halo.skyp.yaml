@@ -8,6 +8,7 @@
 # Halo 1 maps cannot be read by `h2 tags`, so the path before the leaf is
 # not written.
 format: 1
+family: halo1
 label: Alpha Halo
 about: The ring, Threshold and Basis in Halo 1's clear afternoon.
 seed: 'sky\clear afternoon\clear afternoon'

@@ -4,6 +4,7 @@
 # picture is the bitmap `ring\ring_clear_afternoon`; it fails the survey's
 # thinness test today, so the original ring stays until the band fits.
 format: 1
+family: halo2
 label: Lockout frozen mountains
 about: A dusk ring behind frozen mountains, with clouds below.
 seed: 'scenarios\skies\multi\lockout\lockout'

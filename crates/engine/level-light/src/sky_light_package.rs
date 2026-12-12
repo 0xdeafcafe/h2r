@@ -206,7 +206,7 @@ pub fn start_environment(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, 
 /// `package`. `None` under the original sky, with bodies saved, with no
 /// package, or when no preset takes the map; a pick the package lacks is
 /// logged once.
-fn preset_for(start: &Start, map: &str, package: Option<&Path>) -> Option<(sky_light::preset::SkyPreset, bool)> {
+fn preset_for(start: &Start, map: &str, package: Option<&Path>) -> Option<crate::sky_selection::Plan> {
     if start.sky != sky_light::environment::SkyChoice::Threed || !start.bodies.is_empty() {
         return None;
     }
@@ -214,8 +214,8 @@ fn preset_for(start: &Start, map: &str, package: Option<&Path>) -> Option<(sky_l
     for problem in &presets.problems {
         logging::warn!(target: "environment", "sky presets: {problem}");
     }
-    match crate::sky_preset_package::pick_for(&presets, map, start.preset.as_deref()) {
-        Ok(found) => found.map(|(l, own)| (l.preset.clone(), own)),
+    match crate::sky_selection::plan(&presets, map, start.preset.as_deref(), &start.edits) {
+        Ok(found) => found,
         Err(why) => {
             logging::warn!(target: "environment", "map environment: {why}; {map} draws no 3D sky bodies");
             None
@@ -252,7 +252,13 @@ fn start_for_match(
     cycle: bool,
 ) -> Result<Option<EnvDoc>, String> {
     let map = bare(map);
-    let doc = sky_light::environment::load(data_root, &map);
+    let doc = sky_light::environment::load_repairing(data_root, &map).map(|(doc, repaired)| {
+        // A sky that did not read was set aside; the rest of the file stands.
+        for said in &repaired {
+            logging::warn!(target: "environment", "map environment: {said}");
+        }
+        doc
+    });
     let start = match &doc {
         Ok(saved) => match_start(saved.as_ref(), cycle),
         Err(why) => {
@@ -261,18 +267,19 @@ fn start_for_match(
             Start::default()
         }
     };
-    let preset = preset_for(&start, &map, package);
-    // The preset's layers and air: its atmosphere dials over the map's own
-    // item, the eye, the cloud layer and the cards (`sky_preset_package::hand`).
-    let hand = preset.as_ref().zip(package).map(|((p, own), dir)| {
-        let base = load_dir(dir, &map).item.unwrap_or_default();
-        let hand = crate::sky_preset_package::hand(p, dir, base);
+    let plan = preset_for(&start, &map, package);
+    // The preset's layers and air, for a preset picked: its atmosphere dials
+    // as the one overlay over the map's own item, the eye, the cloud layer
+    // and the cards (`sky_preset_package::hand`). A map's own default sets
+    // none: it draws the frame it drew before presets.
+    let hand = plan.as_ref().zip(package).and_then(|(plan, dir)| {
+        let (hand, own) = plan.hand(dir)?;
         for problem in &hand.problems {
-            logging::warn!(target: "environment", "sky preset {:?}: {problem}", p.label);
+            logging::warn!(target: "environment", "sky preset {:?}: {problem}", plan.label);
         }
-        (hand, *own)
+        Some((hand, own))
     });
-    put_start(&start, preset, hand);
+    put_start(&start, plan, hand);
     doc
 }
 
@@ -288,11 +295,11 @@ pub fn drop_start_clouds() {
 /// Puts one [`Start`] in force.
 fn put_start(
     start: &Start,
-    preset: Option<(sky_light::preset::SkyPreset, bool)>,
+    plan: Option<crate::sky_selection::Plan>,
     hand: Option<(crate::sky_preset_package::Hand, bool)>,
 ) {
     #[cfg(not(feature = "gpu"))]
-    let _ = &preset;
+    let _ = &plan;
     // The preset's layers and air, before the map's saved cloud dials go over the layer.
     crate::sky_preset_package::apply(hand);
     #[cfg(feature = "gpu")]
@@ -302,7 +309,7 @@ fn put_start(
         native_render::sky_bodies::set_bodies(&start.bodies);
         // The preset's bodies: resolved against the sky as it loads
         // (`sky_paint::set_preset`), or now when its bodies are fixed.
-        native_render::sky_paint::set_preset(preset.map(|(preset, own)| native_render::sky_paint::Pending { preset, own }));
+        native_render::sky_paint::set_preset(plan.map(|p| native_render::sky_paint::Pending { preset: p.preset, own: p.own, edits: p.edits }));
         if let Some([yaw, pitch]) = start.angles {
             sun_live::set(yaw.to_radians(), pitch.to_radians());
         }
@@ -520,7 +527,7 @@ mod tests {
         std::fs::write(d.join("tags/delta_halo.skyp.yaml"), "format: 1\nlabel: Delta Halo\nbodies: [{kind: ring}]\n").unwrap();
         std::fs::write(d.join("tags/earth_coast.skyp.yaml"), "format: 1\nlabel: Earth coast\nbodies: [{kind: moon}]\n").unwrap();
         let threed = Start { sky: SkyChoice::Threed, ..Start::default() };
-        let label = |s: &Start, map: &str| preset_for(s, map, Some(d.as_path())).map(|(p, own)| (p.label, own));
+        let label = |s: &Start, map: &str| preset_for(s, map, Some(d.as_path())).map(|p| (p.label, p.own));
         assert_eq!(label(&threed, "coagulation"), Some(("Delta Halo".to_owned(), true)), "the map's own sky's preset");
         let pick = Start { preset: Some("earth_coast".into()), ..threed.clone() };
         assert_eq!(label(&pick, "coagulation"), Some(("Earth coast".to_owned(), false)), "a pick put on another map");

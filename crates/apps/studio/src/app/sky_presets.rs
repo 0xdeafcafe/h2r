@@ -21,6 +21,17 @@ pub struct Picker {
     pub rows: Option<Result<Vec<Entry>, String>>,
     /// The level the rows were read for.
     pub map: Option<String>,
+    /// Which items of the package did not read, each with its reason: shown
+    /// in the dialog, so a broken package is not "No preset matches".
+    pub problems: Vec<String>,
+    /// Why the last pick was refused: the dialog stays up, with the query,
+    /// and says it.
+    pub refusal: Option<String>,
+}
+
+/// The package's items that did not read.
+fn problems_for(app: &App) -> Vec<String> {
+    super::sky3d::presets(app).map(|p| p.problems).unwrap_or_default()
 }
 
 /// Reads the rows once, and again when the open level changes (a frame's
@@ -30,8 +41,10 @@ pub fn refresh(app: &mut App) {
     let p = &app.pairing.environment.sky_picker;
     if p.rows.is_none() || p.map != map {
         let rows = rows_for(app);
+        let problems = problems_for(app);
         let p = &mut app.pairing.environment.sky_picker;
         p.rows = Some(rows);
+        p.problems = problems;
         p.map = map;
     }
 }
@@ -63,12 +76,15 @@ pub fn current(app: &App) -> Option<&Entry> {
 /// Opens the dialog with a fresh search and the package read again.
 pub fn open(app: &mut App) {
     let rows = rows_for(app);
+    let problems = problems_for(app);
     let map = super::sky3d::open_map(app).ok();
     let p = &mut app.pairing.environment.sky_picker;
     p.map = map;
     p.open = true;
     p.query.clear();
     p.rows = Some(rows);
+    p.problems = problems;
+    p.refusal = None;
 }
 
 /// One preset as a row of the dialog.
@@ -90,6 +106,11 @@ pub struct Entry {
     pub layers: Vec<&'static str>,
     /// Why a pick would be refused (a far source that cannot be found).
     pub refused: Option<String>,
+    /// Why nothing of the preset can be drawn yet (`SkyPreset::support`): the
+    /// row is listed, marked, and not picked.
+    pub unavailable: Option<String>,
+    /// What of it is held and not drawn (`SkyPreset::support`'s notes).
+    pub held: Vec<String>,
 }
 
 /// A group of the dialog: a family's rows that match the search.
@@ -115,6 +136,8 @@ pub fn entries_of(found: &Presets, map: &str) -> Vec<Entry> {
             bodies: l.preset.bodies.iter().filter_map(|b| BodyKind::parse(&b.kind)).map(BodyKind::name).collect(),
             layers: l.preset.layer_names(),
             refused: None,
+            unavailable: l.preset.support().as_ref().err().cloned(),
+            held: l.preset.support().unwrap_or_default(),
         })
         .collect()
 }
@@ -137,16 +160,23 @@ pub fn summary(e: &Entry) -> String {
     if let Some(seed) = &e.seed {
         parts.push(format!("from {}", seed_name(seed)));
     }
+    if let Some(why) = &e.unavailable {
+        parts.push(format!("unavailable: {why}"));
+    }
     parts.join(" \u{b7} ")
 }
 
 /// Whether `e` matches the search `query`: every word of it is in the
-/// row's label, name, about, seed sky, family, bodies or layers (case
-/// does not matter). `own` also matches the word `own`. An empty query
-/// matches every row.
+/// row's label, name, about, seed sky, family, bodies or layers (case, and
+/// spaces and punctuation in a word, do not matter: `halo2` is `Halo 2`).
+/// The word `own` means exactly this level's own preset and the word
+/// `unavailable` exactly one that cannot be drawn: neither is looked for in
+/// the text, so `own` does not find "downtown". An empty query matches every
+/// row.
 pub fn matches(e: &Entry, query: &str) -> bool {
-    let hay = format!(
-        "{} {} {} {} {} {} {} {}",
+    let squash = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let hay = squash(&format!(
+        "{} {} {} {} {} {} {}",
         e.label,
         e.name,
         e.about.as_deref().unwrap_or(""),
@@ -154,10 +184,15 @@ pub fn matches(e: &Entry, query: &str) -> bool {
         e.family.label(),
         e.bodies.join(" "),
         e.layers.join(" "),
-        if e.own { "own default" } else { "" },
-    )
-    .to_lowercase();
-    query.split_whitespace().all(|w| hay.contains(&w.to_lowercase()))
+    ));
+    query.split_whitespace().all(|w| match w.to_lowercase().as_str() {
+        "own" => e.own,
+        "unavailable" => e.unavailable.is_some(),
+        _ => {
+            let w = squash(w);
+            w.is_empty() || hay.contains(&w)
+        }
+    })
 }
 
 /// The rows that match `query`, in the picker's families (Halo 1, Halo 2,
@@ -235,5 +270,23 @@ mod tests {
         assert!(grouped(&rows, "nothing like it").is_empty());
         let all = grouped(&rows, "");
         assert_eq!(all[1].entries[0].name, "delta_halo");
+    }
+
+    /// `own` is the level's own and nothing else: it does not find
+    /// "downtown"; `halo2` finds "Halo 2"; a row that cannot be drawn says
+    /// why and is found by `unavailable`.
+    #[test]
+    fn the_special_words_are_exact_and_a_word_ignores_spaces() {
+        let mut rows = entries_of(&package(), "coagulation");
+        let mut town = rows[2].clone();
+        town.label = "Earth city downtown".into();
+        town.own = false;
+        assert!(!matches(&town, "own"), "own is a flag, not a substring of downtown");
+        assert!(matches(&rows[0], "own") && !matches(&rows[1], "own"));
+        assert!(matches(&rows[0], "halo2") && matches(&rows[0], "Halo 2") && !matches(&rows[1], "halo2"));
+        assert!(matches(&rows[0], "halo-2"), "punctuation aside");
+        rows[1].unavailable = Some("it is flat cards and mattes alone".into());
+        assert!(matches(&rows[1], "unavailable") && !matches(&rows[0], "unavailable"));
+        assert!(summary(&rows[1]).contains("unavailable: it is flat cards"));
     }
 }

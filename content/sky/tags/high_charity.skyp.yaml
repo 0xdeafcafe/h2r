@@ -5,6 +5,7 @@
 # moon. Retail's flat cards ship marked `flat` (N4a, N5a). Earth orbit is
 # the cut's other sky: pick the Earth orbit preset for it.
 format: 1
+family: halo2
 label: High Charity
 about: The Covenant city, its ground, scrapers and a ship in cloud, as flat cards.
 seed: 'scenarios\skies\solo\highcharity\high_charity_0'

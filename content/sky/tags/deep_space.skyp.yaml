@@ -4,6 +4,7 @@
 # body, the eye above the air. The cutaway skies of Delta Approach, Sacred
 # Icon, The Great Journey and Cairo's outro use it. Picker-only.
 format: 1
+family: space
 label: Deep space
 about: A dense star field and a nebula, from above the air.
 seed: 'scenarios\skies\generic\space\space'

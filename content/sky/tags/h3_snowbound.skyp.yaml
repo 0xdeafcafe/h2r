@@ -5,6 +5,7 @@
 # horizon card is a layer. UNVERIFIED: no Halo 3 map is on the disc this lane
 # could read; verify the horizon crop and the roles first.
 format: 1
+family: halo3
 label: Halo 3 Snowbound
 about: An icefield and an aurora under a huge planet.
 seed: 'halo3\levels\multi\snowbound\sky\sky_snowbound'

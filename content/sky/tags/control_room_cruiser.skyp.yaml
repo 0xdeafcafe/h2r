@@ -3,6 +3,7 @@
 # Covenant cruiser, the changed glow and cloud cover of the `_b` shaders.
 # Names from the disc's 08b_deltacontrol.map.
 format: 1
+family: halo2
 label: Control room cruiser
 about: The ring over the control room with a cruiser, in the changed glow.
 seed: 'scenarios\skies\solo\deltacontrolroom\deltacontrolroom_08b'

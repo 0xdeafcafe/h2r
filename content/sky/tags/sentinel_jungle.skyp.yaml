@@ -3,6 +3,7 @@
 # a canopy horizon and the Covenant fleet in the haze (06a's `sentinelhq_jungle`
 # sky). Picker-only: the level cuts to it from the swamp.
 format: 1
+family: halo2
 label: Sentinel jungle
 about: The ring and Substance over the jungle canopy, with the fleet in the haze.
 seed: 'scenarios\skies\solo\sentinelhq\sentinelhq_jungle'

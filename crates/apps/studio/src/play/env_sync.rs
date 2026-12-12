@@ -55,6 +55,19 @@ pub fn params(sky: SkyChoice, bodies: &[Body], cloud: Cloud) -> Value {
     p
 }
 
+/// The `render.environment` params for a sky that is a preset's pick and
+/// its edits: the game resolves the pick on its own level's sky with the
+/// one resolution a reload uses (the bodies are not sent).
+pub fn params_for_pick(sky: SkyChoice, preset: Option<&str>, edits: &[sky_light::selection::BodyEdit], cloud: Cloud) -> Value {
+    let mut p = params(sky, &[], cloud);
+    p.as_object_mut().map(|o| o.remove("bodies"));
+    if let Some(name) = preset {
+        p["preset"] = json!(name);
+    }
+    p["edits"] = sky_light::selection::edits_json(edits);
+    p
+}
+
 /// What a game starts with: the original sky, no bodies, its own layer.
 fn start() -> Value {
     params(SkyChoice::Original, &[], Cloud::Untouched)
@@ -157,7 +170,13 @@ impl Play {
             (false, true, Some(layer)) => Cloud::Layer(layer),
             _ => Cloud::Untouched,
         };
-        let want = params(e.draft.sky, &e.draft.bodies, cloud);
+        // A sky that is a selection (a pick, or the map's own preset, and its
+        // edits) is sent as that selection; a sky of bodies of its own as them.
+        let want = if e.draft.resolved && e.draft.sky == SkyChoice::Threed {
+            params_for_pick(e.draft.sky, e.draft.preset.as_deref(), &e.draft.edits, cloud)
+        } else {
+            params(e.draft.sky, &e.draft.bodies, cloud)
+        };
         let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
         let pairing = self.pairing_id;
         if let Err(why) = app.pairing.env.step_clouds_row(&mut Queued(self), pairing, clouds_on) {

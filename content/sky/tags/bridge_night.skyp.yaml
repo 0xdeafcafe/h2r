@@ -4,6 +4,7 @@
 # Shader leaves from the coverage review (the Halo 1 maps cannot be read by
 # `h2 tags`).
 format: 1
+family: halo1
 label: Bridge night
 about: The ring, Threshold and Basis at night over the bridge.
 seed: 'sky\sky_gephyrophobia\gephyrophobia_skynight'

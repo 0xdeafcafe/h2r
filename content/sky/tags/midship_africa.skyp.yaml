@@ -4,6 +4,7 @@
 # a scale of 4000 against 400 and another crop and sun. The Earth and the
 # moon are retail's flat mattes (N4a) over a star field, the eye above the air.
 format: 1
+family: space
 label: Midship Africa orbit
 about: Africa and the moon as flat mattes over the stars, from above the air.
 seed: 'scenarios\skies\multi\midship\midship_sky'

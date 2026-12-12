@@ -1,24 +1,23 @@
 # Turf bridge and tether (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
 # "Presets"): Turf's sky (`turf_new`): its own dome, the bridge and the
-# tether, with Zanzibar's moon. The bridge and tether are Mombasa's flat
-# cards (N4a); the moon is a body. UNVERIFIED names: the map is not on the
-# disc; the cards are Mombasa's `ec_*` shaders and the moon is Zanzibar's.
+# tether. The bridge and tether are flat cards (N4a); the moon is a body. The
+# shaders are Turf's own (`moon`, `nm_bridge`, `tether` under its sky's
+# folder); the moon's picture is Zanzibar's.
 format: 1
+family: earth
 label: Turf bridge and tether
 about: A moon over the bridge and tether, as flat cards.
 seed: 'scenarios\skies\multi\turf\turf_new'
 bodies:
   - kind: moon
     art:
-      shader: 'scenarios\skies\multi\zanzibar\shaders\moon'
+      shader: 'scenarios\skies\multi\turf\shaders\moon'
     phase: painted
 layers:
   horizon:
-    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_bridge'
-      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_sky_bridge'
+    - shader: 'scenarios\skies\multi\turf\shaders\nm_bridge'
       flat: true
-    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_sky_tether'
-      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_sky_tether'
+    - shader: 'scenarios\skies\multi\turf\shaders\tether'
       flat: true
 atmosphere:
   eye: ground
