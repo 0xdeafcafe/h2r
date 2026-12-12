@@ -110,6 +110,14 @@ pub fn t_view(tables: &model::Tables, z: f32) -> [f32; 3] {
     tables.trans(model::EYE_ALTITUDE, z)
 }
 
+/// A body's value on the 0..1 target after the dome's multiplier `k`: laid
+/// before the tint it is divided by `k` (stored clamped) and multiplied back
+/// by the tint pass, so a lit side over a small `k` clamps and comes back
+/// `k`; laid after the tint (the dusk path) it stands as it is.
+pub fn body_on_target(body: f32, k: f32, after_tint: bool) -> f32 {
+    if after_tint { body.clamp(0.0, 1.0) } else { (body / k.max(K_MIN)).clamp(0.0, 1.0) * k.max(K_MIN) }
+}
+
 /// What the draw threads saw this frame (`render.environment`'s
 /// `compose.seen`): the values the fog and the sky passes read as they ran,
 /// not as the call thread reads them.
@@ -333,6 +341,25 @@ mod tests {
             assert!(v >= last && v - last < 0.1, "no line at {i}: {v} after {last}");
             last = v;
         }
+    }
+
+    /// The lit side of a body at 00:15 comes out at its noon value times
+    /// `T_view`: divided by the night's small multiplier and stored on the
+    /// 0..1 target it came back a tenth of it; laid after the tint it stands.
+    #[test]
+    fn the_lit_side_at_night_is_not_lost_to_the_targets_range() {
+        let t = tables();
+        let tv = t_view(&t, 0.55);
+        let w = dome_weight(0.0);
+        let k = dome_k([1.0; 3], tv, w);
+        let noon_lit = 0.9;
+        let night_lit = noon_lit * body_through(tv, 0.55, false, w)[1];
+        let old = body_on_target(night_lit, k[1], false);
+        let new = body_on_target(night_lit, k[1], true);
+        assert!(old < 0.3 * night_lit, "the divide overflows: {old}");
+        assert!(new >= 0.8 * noon_lit * tv[1], "the lit side stands: {new} for noon {noon_lit}");
+        let day = body_on_target(noon_lit, 1.0, false);
+        assert_eq!(day, noon_lit, "by day the divide is exact");
     }
 
     /// The dome's multiplier never falls under the least a body can be

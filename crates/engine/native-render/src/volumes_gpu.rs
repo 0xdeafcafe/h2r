@@ -723,6 +723,13 @@ impl Volumes {
         let cut_sun = crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours());
         let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&sky_tint));
         let split = tinting != SkyTinting::Before;
+        // As the dome gives way the tint's multiplier is small, and a body
+        // divided by it overflows the target's 0..1 (a lit side of 0.9 over
+        // 0.08 stores 1 and comes back 0.08): so a split sky's bodies are
+        // not divided but laid once after the tint, by the last stage, over
+        // everything (`sky_compose::body_on_target`).
+        let dusk = split && crate::day_cycle::sky_3d() && sky_tint.dome < 1.0;
+        let mask = if dusk { if tinting == SkyTinting::After { (1u32 << sky_light::sky3d::MAX_BODIES) - 1 } else { 0 } } else { mask };
         // A body outside `mask` wears nothing here, so draws nothing.
         let mut wear = self.paint.wear;
         for (i, w) in wear.iter_mut().enumerate() {
@@ -730,7 +737,7 @@ impl Volumes {
                 *w = None;
             }
         }
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::noon_residual(crate::sun_live::day_hours()), sky_tint.light, then, &wear, cut_sun, split);
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::noon_residual(crate::sun_live::day_hours()), sky_tint.light, then, &wear, cut_sun, split && !dusk);
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
@@ -788,12 +795,17 @@ impl Volumes {
                 pass.set_pipeline(&tint_pipe);
                 pass.draw(0..3, 0..1);
             }
-            if mask != 0 {
+            let after_tint = dusk && tinting == SkyTinting::After;
+            if mask != 0 && !after_tint {
                 pass.set_pipeline(&body_pipe);
                 pass.draw(0..3, 0..1);
             }
             if tinting == SkyTinting::After {
                 pass.set_pipeline(&tint_pipe);
+                pass.draw(0..3, 0..1);
+            }
+            if mask != 0 && after_tint {
+                pass.set_pipeline(&body_pipe);
                 pass.draw(0..3, 0..1);
             }
             // The air over the sky and its bodies, once (the stage that lays
