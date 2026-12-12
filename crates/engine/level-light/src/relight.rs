@@ -704,9 +704,9 @@ mod tests {
     fn a_version_2_bundle_is_refused_by_name_and_the_bsp_draws_retail() {
         let dir = Temp::new();
         let path = write_bundle(&dir.0, "v2.h2lm", 89);
-        let mut bytes = std::fs::read(&path).unwrap();
+        let mut bytes = level_packs::frame::unpack(std::fs::read(&path).unwrap()).unwrap();
         bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
-        std::fs::write(&path, bytes).unwrap();
+        std::fs::write(&path, level_packs::frame::pack(&bytes).unwrap()).unwrap();
         let Err(why) = read_bundle(&dir.0, "invented", 1, 89, 71, None) else { panic!("a version 2 bundle was taken") };
         let why = format!("{why:#}");
         assert!(why.contains("v2.h2lm") && why.contains("version 2") && why.contains("bake it again"), "{why}");
@@ -746,9 +746,9 @@ mod tests {
         assert!(why.contains("old.h2lm: for another revision"), "{why}");
         // A layer that fails its digest refuses the bundle by name.
         let path = write_bundle(&dir.0, "bad.h2lm", 89);
-        let mut bytes = std::fs::read(&path).unwrap();
+        let mut bytes = level_packs::frame::unpack(std::fs::read(&path).unwrap()).unwrap();
         *bytes.last_mut().unwrap() ^= 1;
-        std::fs::write(&path, bytes).unwrap();
+        std::fs::write(&path, level_packs::frame::pack(&bytes).unwrap()).unwrap();
         let why = format!("{:#}", read(&dir.0).err().expect("refused"));
         assert!(why.contains("bad.h2lm refused") && why.contains("digest"), "{why}");
         // A file that is no bundle at all.
