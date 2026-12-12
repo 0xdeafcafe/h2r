@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- page-meta -->
     <title>%H2_DASH_NAME%</title>
-    <meta name="description" content="A community online service for h2recomp: who is online, live games, service records, clans and matchmaking." />
+    <meta name="description" content="Find Halo 2 matches, friends, clans and service records on h2 live, the community multiplayer service for h2recomp." />
     <meta name="theme-color" content="#0c4406" />
     <meta property="og:site_name" content="%H2_DASH_NAME%" />
     <meta property="og:type" content="website" />
@@ -27,6 +27,17 @@
       <!-- game-header -->
       <!-- /game-header -->
     </template>
+    <noscript>
+      <main style="max-width: 38rem; margin: 3rem auto; padding: 1rem; font: 1rem/1.5 system-ui; color: white; background: #071a35">
+        <h1>%H2_DASH_NAME%</h1>
+        <p>Enable JavaScript to see live Halo 2 matches, player records and clans.</p>
+        <p>
+          <a style="color: #71caef" href="https://github.com/0xdeafcafe/h2r">h2recomp source and setup</a>
+          explains how to play Halo 2 on macOS and Linux using your own original Xbox disc image.
+        </p>
+        <a style="color: #71caef" href="/llms.txt">Plain-text index of project guides</a>
+      </main>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/index.tsx"></script>
   </body>
