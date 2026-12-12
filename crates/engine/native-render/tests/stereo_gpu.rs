@@ -689,7 +689,7 @@ fn lit_stereo_and_mono(ctx: &gfx::GfxContext) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
     }
     let blocks = views.each_ref().map(|v| SunBlock::new(v, &cover, &cascades, SUN).expect("the view's rows invert"));
     let mut encoder = device.create_command_encoder(&Default::default());
-    depth.record(&mut encoder, &shared, &cascades, &lit_world(ctx), &[]);
+    depth.record(&mut encoder, &shared, &lit_world(ctx), &[]);
     ctx.queue.submit([encoder.finish()]);
 
     let source = format!("{}{}{LIT_SHADER}", shaders::psh::SUN_WGSL, eye_views_wgsl(0, 0));

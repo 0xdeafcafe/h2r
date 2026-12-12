@@ -290,7 +290,7 @@ fn render_geometry(
     let target_view = target.create_view(&Default::default());
 
     let mut enc = ctx.device.create_command_encoder(&Default::default());
-    depth.record(&mut enc, &shared, &cascades, world, casters);
+    depth.record(&mut enc, &shared, world, casters);
     {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun test"),
