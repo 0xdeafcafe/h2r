@@ -301,7 +301,8 @@ The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 
 
 | Step | How |
 |---|---|
-| tags (bitmaps, sounds, HUD, structures, level) | one thread, map after map: they all write one tag store |
+| tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
+| consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
 | lightmap bundles and texture packs | after the tags, one job per map on up to 4 threads (`h3_store_import::finish_deferred`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
 

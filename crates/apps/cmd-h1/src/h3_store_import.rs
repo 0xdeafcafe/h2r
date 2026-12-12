@@ -1602,27 +1602,28 @@ fn texture_packs<R: std::io::Read + std::io::Seek>(
     let mut packed_checksums = BTreeMap::new();
     let prefix = Game::Halo3.prefix();
     let names = structure::bsp_names(set).unwrap_or_default();
+    let mut packs = h3_convert::textures::BspPacks::new(set);
     for (n, checksum) in checksums.iter().enumerate() {
         let Some(checksum) = *checksum else { continue };
         let name = names.get(n).cloned().unwrap_or_else(|| format!("bsp{n}"));
         let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
         let packed = catch_unwind(AssertUnwindSafe(|| {
-            let p = h3_convert::textures::pack(set, n, checksum, objects).map_err(|e| e.to_string())?;
+            let p = packs.build(n, checksum, objects).map_err(|e| e.to_string())?;
             let path = level_packs::texture_pack::path_for(data, stem, n as u16);
             p.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            Ok::<_, String>((path, p))
+            Ok::<_, String>((path, p.maps.len(), p.pack.bytes(), p.losses.clone()))
         }))
         .unwrap_or_else(|_| Err("the texture pack panicked".into()));
         match packed {
-            Ok((path, p)) => {
+            Ok((path, maps, bytes, losses)) => {
                 packed_checksums.insert(n, checksum);
                 report.lightmaps.push(format!(
                     "{key}: texture pack {} ({} maps, {:.1} MiB)",
                     path.display(),
-                    p.maps.len(),
-                    p.pack.bytes() as f64 / f64::from(1 << 20)
+                    maps,
+                    bytes as f64 / f64::from(1 << 20)
                 ));
-                for why in p.losses {
+                for why in losses {
                     // A by-design difference (an image no map of the disc
                     // holds pixels for) is a loss in `losses.txt`, not an
                     // error.
