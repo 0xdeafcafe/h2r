@@ -223,14 +223,18 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
     Ok(json!({
         "sky": if on { SkyChoice::Threed.name() } else { SkyChoice::Original.name() },
         "bodies": native_render::sky_bodies::placed().len(),
+        // Those asked for, of which a body whose part the camera's sky does
+        // not offer is not in force.
+        "bodies_wanted": native_render::sky_bodies::wanted_placed().len(),
         "clouds": sky_clouds::loaded().is_some(),
         "compose": native_render::sky_compose::report(),
     }))
 }
 
-/// The bodies the loaded level's own sky model reads as
-/// (`sky_paint::surveyed`, `sky3d::bodies_from_survey`), as Studio's
-/// `env.sky` survey reads them; `Err` naming why when it reads none.
+/// The bodies the camera's sky model of the loaded level reads as
+/// (`sky_paint::surveyed`: the parts of the sky model the last view drew, of
+/// this map load only; `sky3d::bodies_from_survey`), as Studio's `env.sky`
+/// survey reads them; `Err` naming why when it reads none.
 #[cfg(feature = "gpu")]
 fn surveyed_bodies() -> Result<Vec<sky_light::sky3d::Body>, String> {
     let parts = native_render::sky_paint::surveyed();
