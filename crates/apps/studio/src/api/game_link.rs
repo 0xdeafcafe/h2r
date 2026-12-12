@@ -119,6 +119,13 @@ const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
+        m::GAME_MODE,
+        "The Edit/Play switch (the Play bar's button, P). `edit` freezes the Spartan in place (the pause path: simulation unmounted, free editor camera); `play` carries on from the same tick when he is frozen, else stands him at the camera's ground point (Walk here). `here: true` is Spartan to camera: Walk here again, replacing him. Answers the mode asked for. game.stop still ends the game. Refused with no game of Studio's at rest or playing. Needs the window or --serve",
+        r#"{"mode":"edit|play","here?":"boolean"}"#,
+        r#"{"mode":"edit|play","requested":"boolean"}"#,
+        r#"{"mode":"play"}"#,
+    ),
+    def(
         m::GAME_CONTROL,
         "Pause, step or resume through the editor's game link. Needs the window or --serve",
         r#"{"action":"string","ticks?":"integer"}"#,
@@ -210,6 +217,22 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 return Err(err(code::REFUSED, if pause { "the game is already paused" } else { "the game is not paused" }));
             }
             enqueue(app, if pause { Request::Pause } else { Request::Resume })
+        }
+        m::GAME_MODE => {
+            let want_play = match p.opt_str("mode")? {
+                Some("play") => true,
+                Some("edit") => false,
+                _ => return Err(err(code::INVALID_PARAMS, "mode is edit or play")),
+            };
+            let here = match p.get("here") {
+                None => false,
+                Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "here is true or false"))?,
+            };
+            if want_play && here && !matches!(app.game_at(), crate::app::world::GameAt::Here) {
+                return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
+            }
+            enqueue(app, Request::Mode { play: want_play, here })?;
+            Ok(json!({"mode": if want_play { "play" } else { "edit" }, "requested": true}))
         }
         m::GAME_DISCONNECT => {
             need_window(app)?;

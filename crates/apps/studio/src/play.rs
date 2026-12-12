@@ -68,6 +68,7 @@ pub mod stage;
 pub mod stage_act;
 mod subject;
 mod sim_pause;
+pub mod mode_switch;
 mod light_reload;
 mod water;
 pub use edits::Apply;
@@ -1836,6 +1837,7 @@ impl Play {
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
+                Request::Mode { play, here } => self.mode_request(app, play, here),
                 Request::Launch(variant) => {
                     app.pairing.hold_next = false;
                     app.pairing.start_failure = None;
