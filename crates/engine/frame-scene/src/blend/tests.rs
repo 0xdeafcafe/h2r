@@ -368,6 +368,20 @@ fn the_first_persons_native_parts_blend_in_the_blended_camera() {
 }
 
 #[test]
+fn a_native_palette_is_checked_and_identifies_the_captured_frame() {
+    let pose = node([1., 0., 0.], 0.);
+    let mut s = with_native(scene(ViewKind::FirstPerson, camera(), pose, 1), 9, &pose, PartFlags::AUX_DEPTH);
+    s.order.push(0);
+    s.views[0].order = 0..1;
+    s.check().unwrap();
+    let hash = crate::summary_hash(&s);
+    s.rows[3][3] += 0.5;
+    assert_ne!(hash, crate::summary_hash(&s));
+    s.native_parts[0].rows.end += 1;
+    assert!(s.check().unwrap_err().contains("native part 0 rows"));
+}
+
+#[test]
 fn a_native_part_with_no_earlier_twin_draws_at_the_newer_tick() {
     let ahead = |yaw: f32| node([yaw.cos(), yaw.sin(), 0.0], yaw);
     let a = scene(ViewKind::FirstPerson, looking(0.0, [0.0; 3]), ahead(0.0), 1);
@@ -490,6 +504,8 @@ fn first_person_hand_rows_blend_in_world_and_snap_on_release() {
     let b_node = node([1., 0., 0.], 0.);
     let mut a = with_layer_item(scene(ViewKind::FirstPerson, looking(0., [0.; 3]), a_node, 1));
     let mut b = with_layer_item(scene(ViewKind::FirstPerson, looking(1.1, [0.; 3]), b_node, 2));
+    a = with_native(a, 9, &a_node, PartFlags::AUX_DEPTH);
+    b = with_native(b, 9, &b_node, PartFlags::AUX_DEPTH);
     let placed = crate::AuxDepth { at_hand: true, rows: [[0.; 4]; 4], rest_rows: [[0.; 4]; 4],
         scale: 0.125, clip: [0.1, 100.], rest_clip: [0.8, 100.] };
     a.views[0].aux_depth = Some(placed);
@@ -502,6 +518,7 @@ fn first_person_hand_rows_blend_in_world_and_snap_on_release() {
     b.nodes[0] = node([0.3, 0.2, 0.1], 0.4);
     for chunk in b.rows.chunks_exact_mut(3) { chunk.copy_from_slice(&rows_of(&b.nodes[0])); }
     let released = blend(&a, &b, 0.5);
+    assert_eq!(released.counts.parts_snapped, 2);
     assert_eq!(released.nodes, b.nodes);
     assert_eq!(released.rows, b.rows);
     assert_eq!(released.apply(&b).views[0].aux_depth, b.views[0].aux_depth);

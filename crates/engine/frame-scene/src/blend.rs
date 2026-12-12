@@ -409,6 +409,7 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
         {
             out.aux_depth[vi] = None;
             out.counts.instances_snapped += vb.instances.len() as u32;
+            out.counts.parts_snapped += b.native_parts.iter().filter(|p| p.view == vb.key).count() as u32;
             out.counts.parts_snapped += b.instances_of(vb).iter().map(|i| i.parts.len() as u32).sum::<u32>();
         } else {
             blend_instances(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
@@ -631,14 +632,14 @@ fn blend_native_parts(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, came
     use std::collections::HashMap;
     let space = space(va, vb, camera);
     let t = out.alpha;
-    type Key = (InstanceKey, u32, u16, u8);
+    type Key = (InstanceKey, u32, u16, u8, PartFlags);
     let mut earlier: HashMap<Key, Vec<&[Row]>> = HashMap::new();
     for n in a.native_parts.iter().filter(|n| n.view == va.key) {
-        earlier.entry((n.owner, n.model, n.section, n.part)).or_default().push(a.rows_of_native(n));
+        earlier.entry((n.owner, n.model, n.section, n.part, n.flags)).or_default().push(a.rows_of_native(n));
     }
     let mut seen: HashMap<Key, usize> = HashMap::new();
     for n in b.native_parts.iter().filter(|n| n.view == vb.key) {
-        let key = (n.owner, n.model, n.section, n.part);
+        let key = (n.owner, n.model, n.section, n.part, n.flags);
         let nth = *seen.entry(key).and_modify(|c| *c += 1).or_insert(0);
         let rows = earlier
             .get(&key)

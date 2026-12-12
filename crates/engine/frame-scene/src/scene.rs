@@ -809,6 +809,12 @@ impl FrameScene {
                 within(&p.rows, self.rows.len(), &format!("instance {n} part {k} rows"))?;
             }
         }
+        for (n, part) in self.native_parts.iter().enumerate() {
+            if self.view(part.view).is_none() {
+                return Err(format!("native part {n} names an absent view {}", part.view));
+            }
+            within(&part.rows, self.rows.len(), &format!("native part {n} rows"))?;
+        }
         for (n, l) in self.lights.iter().enumerate() {
             within(&l.steps, self.light_steps.len(), &format!("light {n} steps"))?;
         }

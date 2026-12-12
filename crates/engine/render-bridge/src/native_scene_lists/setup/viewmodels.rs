@@ -407,19 +407,7 @@ fn extract(
             // The rows go into the scene too, for the display loop's blend.
             let flags = if flags & MOVED_WITH_GUN != 0 { PartFlags::AUX_DEPTH } else { PartFlags::NONE };
             let scene_rows = builder
-                .push_native_part(
-                    frame_scene::NativePart {
-                        // The builder sets the open view's key.
-                        view: frame_scene::ViewKey { kind: frame_scene::ViewKind::FirstPerson, player: 0, view: 0 },
-                        owner: InstanceKey(handle),
-                        model,
-                        section,
-                        part: part_index,
-                        flags,
-                        rows: 0..0,
-                    },
-                    &rows,
-                )
+                .push_native_part(InstanceKey(handle), model, section, part_index, flags, &rows)
                 .ok()?;
             Some(Some(FirstPersonNative { model, section, part: part_index, rows, scene_rows, centre, change_colours, functions }))
         };
