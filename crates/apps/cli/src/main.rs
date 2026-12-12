@@ -117,9 +117,9 @@ use cmd_dev::movies_cmd;
 #[cfg(feature = "desktop")]
 mod play_cloud;
 #[cfg(feature = "desktop")]
+mod lightmap_bake;
 #[cfg(feature = "desktop")]
 mod play_cmd;
-#[cfg(feature = "desktop")]
 #[cfg(feature = "desktop")]
 mod vr_cmd;
 #[cfg(feature = "desktop")]
@@ -239,6 +239,9 @@ fn main() -> Result<()> {
 fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Result<()> {
     if cmd == "lighting" {
         let args: Vec<String> = args.collect();
+        if matches!(args.first().map(String::as_str), Some("lightmaps" | "bake")) {
+            return lightmap_bake::run(args);
+        }
         return lighting::run(args);
     }
     if cmd == "server-map" {

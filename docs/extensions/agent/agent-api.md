@@ -777,8 +777,11 @@ In [agent-api-checks.md](agent-api-checks.md#the-tag-store).
 `lighting.state` (read, no params) says, per loaded BSP, what the loader
 took at its load ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md),
 "Install"): the bundle of the BSP's state hash, a stale bundle of its
-structure, or the retail lightmap. `game::lightmap_state` answers it. The
-game's process never bakes, and a retail BSP is always `retail`: it loads no bundle. `installed` says whether the
+structure, or the lightmap the map ships. `game::lightmap_state` answers it. The
+game's process never bakes. Only a custom map takes a bundle
+([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#who-bakes)):
+a shipped disc map and a converted Halo 1 or Halo 3 level are not custom, and
+their BSPs are always `retail`. `installed` says whether the
 world bound the bundle it took (`ProgramSet::install_bundle`): a refused
 bundle draws nowhere, under any Lightmaps or Lighting value. `drawn`
 counts the last frame walk's world draws of lightmapped parts by the
@@ -787,20 +790,13 @@ rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
 ```json
-{"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
+{"bsps": [{"map": "yard", "bsp": 0, "source": "stale",
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
-           "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
+           "tier": "final", "path": "…/lightmaps/yard-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final", "texels_per_metre": null},
-           "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null}],
- "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},
-            "state": "running", "running": true, "map": "ascension", "bsps": [0], "bsp": 0,
-            "phase": "transport traced; baking the pages", "percent": 50, "bsp_seconds_left": 610,
-            "log_tail": ["lightmaps: ascension BSP 0: baking at standard", "…"],
-            "error": null, "results": [], "retail_while_baking": [0],
-            "note": "baking: retail lightmaps until done"},
   "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sky": 0, "relight": 0}}
 ```
 

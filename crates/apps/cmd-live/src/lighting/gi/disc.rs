@@ -1,7 +1,7 @@
-//! One BSP of the owner's disc as the transport's inputs: the render
+//! One BSP of the served map as the transport's inputs: the render
 //! triangles with their cutouts, each material's bounce colour and glow,
 //! the sources (sky lights, skies, baked placed spheres) and the
-//! receivers with their retail values.
+//! receivers on its existing charts.
 use super::transport::{At, Receiver};
 use super::{Cutout, Material, PointLight, Sources, SunLight, Tri, V3, luminance, scale, unit};
 use crate::lighting::solver::{self, ClusterLookup, GiGeometry};
@@ -99,22 +99,12 @@ pub(super) struct Level {
     pub materials: Vec<Material>,
     pub geometry: GiGeometry,
     pub sources: Sources,
-    /// Each of `sources.suns`' scenario sky index and index within that
-    /// sky: the receivers' suns are matched to the fit's by these.
-    pub sun_ids: Vec<(usize, usize)>,
+    pub sky_colours: Vec<V3>,
+    pub sun_colours: Vec<V3>,
     pub receivers: Vec<Receiver>,
-    pub targets: Vec<Option<V3>>,
-    /// Per receiver: its retail value is unreliable (`GiReceiver::noisy`);
-    /// the fit and its error leave it out.
-    pub flagged: Vec<bool>,
     pub lookup: ClusterLookup,
     pub warnings: Vec<String>,
-    /// Glow groups' shader names, light definitions' names.
-    pub glow_names: Vec<String>,
-    pub light_names: Vec<String>,
     pub pages: usize,
-    /// The page level of the texel receivers (`GiReceivers::level`).
-    pub receiver_level: u32,
 }
 
 impl Cutout for GiGeometry {
@@ -149,7 +139,6 @@ pub(super) fn load(
     // Materials: one per material index of the geometry.
     let mut means: HashMap<TagId, Option<V3>> = HashMap::new();
     let mut glow_of: BTreeMap<TagId, u32> = BTreeMap::new();
-    let mut glow_names = Vec::new();
     let mut materials = Vec::new();
     for &shader in &geometry.shaders {
         let name = map
@@ -180,10 +169,7 @@ pub(super) fn load(
             let power = if p.power > 0.0 { p.power } else { 1.0 };
             m.emission = std::array::from_fn(|k| p.colour[k] * map_mean[k] * power);
             let next = glow_of.len() as u32;
-            let g = *glow_of.entry(shader).or_insert_with(|| {
-                glow_names.push(name.clone());
-                next
-            });
+            let g = *glow_of.entry(shader).or_insert(next);
             m.glow = Some(g);
         }
         materials.push(m);
@@ -251,7 +237,8 @@ pub(super) fn load(
         .with_context(|| format!("BSP {bsp_index} sky lights"))?;
     let SkySources {
         suns,
-        sun_ids,
+        sun_colours,
+        sky_colours,
         cluster_sky,
         skies,
     } = sky_sources(&bsp_skies, &mut warnings);
@@ -266,12 +253,10 @@ pub(super) fn load(
         light_colours,
     };
 
-    // Receivers and their retail values.
+    // Only receiver positions and chart coordinates enter the solve.
     let read = solver::gi_inputs::gi_receivers(map, files, bsp, ltmp)?;
     warnings.extend(read.warnings);
     let mut receivers = Vec::new();
-    let mut targets = Vec::new();
-    let mut flagged = Vec::new();
     let mut outside = 0;
     for r in read.receivers {
         // The shading normal comes from the vertex normals; the cluster
@@ -299,8 +284,6 @@ pub(super) fn load(
             chart: r.chart,
             at,
         });
-        targets.push(Some(r.retail));
-        flagged.push(r.noisy);
     }
     if outside > 0 {
         warnings.push(format!("{outside} receivers lie in no cluster; left out"));
@@ -311,16 +294,12 @@ pub(super) fn load(
         materials,
         geometry,
         sources,
-        sun_ids,
+        sun_colours,
+        sky_colours,
         receivers,
-        targets,
-        flagged,
         lookup,
         warnings,
-        glow_names,
-        light_names,
         pages: read.pages,
-        receiver_level: read.level,
     })
 }
 
@@ -371,12 +350,12 @@ pub(in crate::lighting) fn placed_lights(
 
 /// The transport's skies and suns: the lighting selector's
 /// (`solver::bsp_sky_lights`, 0x00130f60), the one the receivers light
-/// by, so the fit has every sun a receiver can pick. A cluster's sky is
+/// by. A cluster's sky is
 /// numbered among the BSP's used skies in scenario order.
 pub(in crate::lighting) struct SkySources {
     pub suns: Vec<SunLight>,
-    /// Each sun's scenario sky index and index within that sky.
-    pub sun_ids: Vec<(usize, usize)>,
+    pub sun_colours: Vec<V3>,
+    pub sky_colours: Vec<V3>,
     pub cluster_sky: Vec<Option<u32>>,
     pub skies: u32,
 }
@@ -387,7 +366,8 @@ pub(in crate::lighting) fn sky_sources(b: &solver::BspSkies, warnings: &mut Vec<
     used.dedup();
     let number = |sky: usize| used.binary_search(&sky).ok().map(|i| i as u32);
     let mut suns = Vec::new();
-    let mut sun_ids = Vec::new();
+    let mut sun_colours = Vec::new();
+    let sky_colours = used.iter().map(|&i| b.colours[i].map(|c| c.max(0.0))).collect();
     for light in &b.lights {
         let Some(sky) = number(light.sky_index) else {
             continue;
@@ -399,15 +379,22 @@ pub(in crate::lighting) fn sky_sources(b: &solver::BspSkies, warnings: &mut Vec<
             ));
             continue;
         }
+        let Some(params) = &light.params else { continue };
+        let colour = params.color.map(|c| (c * params.power).max(0.0));
+        if !colour.iter().all(|c| c.is_finite()) {
+            warnings.push(format!("{}: nonfinite sun colour", light.name));
+            continue;
+        }
         suns.push(SunLight {
             direction: solver::receiver_to_sky(light.yaw, light.pitch),
             sky,
         });
-        sun_ids.push((light.sky_index, light.within));
+        sun_colours.push(colour);
     }
     SkySources {
         suns,
-        sun_ids,
+        sun_colours,
+        sky_colours,
         cluster_sky: b.cluster_skies.iter().map(|s| s.and_then(number)).collect(),
         skies: used.len() as u32,
     }

@@ -63,28 +63,30 @@ pub struct Chosen {
     pub bytes: u64,
 }
 
-/// Whether BSP `index` of `level` is a custom map's: it ships no retail
-/// lightmap. A retail map (a BSP whose scenario names a lightmap, or a list
-/// that does not read) draws the lightmap it shipped with, as it is, and
-/// never loads a bundle of ours ([`for_shipping`]).
-pub fn is_custom_bsp<R: std::io::Read + std::io::Seek>(level: &mut map::Map<R>, index: u16) -> bool {
-    tags::lighting::bsp_lightmaps(level).is_ok_and(|shipped| ships_no_lightmap(&shipped, index))
+/// Map provenance, supplied by the loader. An authored BSP can carry an
+/// existing lightmap for its chart layout, and a shipped BSP can lack one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapOrigin {
+    Shipped,
+    Custom,
 }
 
-/// [`is_custom_bsp`] over the scenario's BSP list: BSP `index` is in it and
-/// names no lightmap.
-pub fn ships_no_lightmap(shipped: &[(map::TagId, Option<map::TagId>)], index: u16) -> bool {
-    shipped.get(usize::from(index)).is_some_and(|(_, lightmap)| lightmap.is_none())
+impl MapOrigin {
+    pub fn require_custom(self, name: &str) -> Result<(), String> {
+        match self {
+            Self::Custom => Ok(()),
+            Self::Shipped => Err(format!("{name}: cannot bake a retail map. Shipped maps use their original lighting. Select a Studio map package.")),
+        }
+    }
 }
 
-/// The bundle choice behind the gate: `load` runs only for a custom BSP;
-/// a retail one is `Source::Retail` and `load` is never called, so no
-/// bundle on disk is read, checked or drawn for it.
-pub fn for_shipping(custom: bool, load: impl FnOnce() -> Chosen) -> Chosen {
-    if custom {
-        load()
-    } else {
-        Chosen { bundle: None, source: Source::Retail, why: "the lightmaps the map ships".into(), path: None, bytes: 0 }
+/// Never open a custom bundle directory for a shipped level.
+fn for_shipping(origin: MapOrigin, load: impl FnOnce() -> Chosen) -> Chosen {
+    match origin {
+        MapOrigin::Custom => load(),
+        MapOrigin::Shipped => Chosen {
+            bundle: None, source: Source::Retail, why: "the lightmaps the map ships".into(), path: None, bytes: 0,
+        },
     }
 }
 
@@ -95,7 +97,7 @@ pub fn for_shipping(custom: bool, load: impl FnOnce() -> Chosen) -> Chosen {
 /// structure marked stale, the retail lightmap. `expected` is the BSP's
 /// state hash, or why it could not be taken. A BSP with a bundle does not
 /// read a sun split. `root` is the runtime data directory (none: retail).
-pub fn load_bundle(
+fn load_bundle(
     root: Option<&Path>,
     map: &str,
     index: u16,
@@ -155,6 +157,7 @@ impl LevelBake {
 /// from `root` for a custom BSP and none for a retail one ([`for_shipping`]).
 pub fn level_bake<R: std::io::Read + std::io::Seek>(
     level: &mut map::Map<R>,
+    origin: MapOrigin,
     index: u16,
     checksum: u32,
     checkout: &Path,
@@ -165,8 +168,7 @@ pub fn level_bake<R: std::io::Read + std::io::Seek>(
         (header.name.clone(), header.checksum)
     };
     let (expected, recipe) = crate::lightmap_state::expected_state(level, &name, checksum, map_checksum, checkout, root);
-    let custom = is_custom_bsp(level, index);
-    let chosen = for_shipping(custom, || load_bundle(root, &name, index, checksum, map_checksum, &expected));
+    let chosen = for_shipping(origin, || load_bundle(root, &name, index, checksum, map_checksum, &expected));
     LevelBake { expected, recipe, chosen }
 }
 
@@ -756,28 +758,68 @@ mod tests {
         assert!(why.contains("junk.h2lm"), "{why}");
     }
 
-    /// A BSP is custom only when the scenario's list names no lightmap for
-    /// it; a retail BSP (or one past the list) is never custom.
-    #[test]
-    fn a_bsp_is_custom_only_when_it_ships_no_lightmap() {
-        let list = [(map::TagId(1), Some(map::TagId(10))), (map::TagId(2), None)];
-        assert!(!ships_no_lightmap(&list, 0), "BSP 0 ships a lightmap");
-        assert!(ships_no_lightmap(&list, 1), "BSP 1 ships none");
-        assert!(!ships_no_lightmap(&list, 2), "no such BSP");
-        assert!(!ships_no_lightmap(&[], 0));
+    /// A scenario with one BSP and optional chart data, as a Studio
+    /// template can carry. Both origins use exactly the same cache bytes.
+    fn fixture(with_lightmap: bool) -> map::Map<std::io::Cursor<Vec<u8>>> {
+        use map::{CacheType, FourCC, TagId, build::{Block, TagPayload, TagSet}};
+        let mut set = TagSet::new(CacheType::Multiplayer, "invented", "test");
+        for group in [*b"matg", *b"scnr", *b"sbsp", *b"ltmp"] {
+            set.add_group(FourCC(group), None, None);
+        }
+        let empty = || TagPayload::Built(Block::zeroed(4));
+        set.globals = set.add_tag(FourCC(*b"matg"), "globals", empty()).unwrap();
+        let bsp = set.add_tag(FourCC(*b"sbsp"), "room", empty()).unwrap();
+        let ltmp = if with_lightmap {
+            set.add_tag(FourCC(*b"ltmp"), "charts", empty()).unwrap()
+        } else {
+            TagId::NULL
+        };
+        let mut row = Block::zeroed(0x44);
+        row.tag_id(0x14, bsp).tag_id(0x1c, ltmp);
+        let mut scenario = Block::zeroed(0x3e0);
+        scenario.block(0x210, 1, row);
+        set.scenario = set.add_tag(FourCC(*b"scnr"), "test", TagPayload::Built(scenario)).unwrap();
+        map::Map::from_reader(std::io::Cursor::new(set.build().unwrap().0)).unwrap()
     }
 
-    /// A retail map never loads a bundle: the loader is not called, so a
-    /// bundle on disk is not read, checked or drawn, current or stale.
+    #[test]
+    fn a_shipped_bsp_without_a_lightmap_is_still_retail() {
+        let mut map = fixture(false);
+        assert!(tags::lighting::bsp_lightmaps(&mut map).unwrap()[0].1.is_none());
+        let why = MapOrigin::Shipped.require_custom("invented").unwrap_err();
+        assert!(why.contains("invented") && why.contains("retail"));
+        let dir = Temp::new();
+        let picked = level_bake(&mut map, MapOrigin::Shipped, 0, 89, &dir.0, Some(&dir.0));
+        assert_eq!(picked.chosen.source, Source::Retail);
+        assert_eq!(picked.chosen.why, "the lightmaps the map ships");
+    }
+
     #[test]
     fn a_retail_map_never_loads_a_bundle() {
-        let retail = for_shipping(false, || panic!("a retail map's bundle directory was read"));
+        let retail = for_shipping(MapOrigin::Shipped, || panic!("a retail map's bundle directory was read"));
         assert!(retail.bundle.is_none() && retail.path.is_none());
         assert_eq!(retail.source, Source::Retail);
-        // A custom map takes the loader's choice.
+    }
+
+    #[test]
+    fn a_studio_map_with_a_lightmap_tag_loads_its_baked_pages() {
         let dir = Temp::new();
-        let none = for_shipping(true, || load_bundle(Some(&dir.0), "invented", 1, 89, 71, &Err("none".into())));
-        assert_eq!(none.source, Source::Retail, "no bundle yet: its lightmap, until it bakes");
+        let mut map = fixture(true);
+        assert!(tags::lighting::bsp_lightmaps(&mut map).unwrap()[0].1.is_some());
+        MapOrigin::Custom.require_custom("invented").unwrap();
+        let load = |map: &mut _, origin| level_bake(map, origin, 0, 89, &dir.0, Some(&dir.0));
+        let state = load(&mut map, MapOrigin::Custom).expected.unwrap();
+        let path = lightmap_bundle::path_for(&dir.0, "invented", 0, &state);
+        let mut bundle = Bundle::read(&write_bundle(&dir.0, "test.h2lm", 89)).unwrap();
+        bundle.manifest.map_checksum = map.header().checksum;
+        bundle.manifest.bsp = 0;
+        bundle.manifest.state_hash = state;
+        bundle.write(&path).unwrap();
+
+        let picked = load(&mut map, MapOrigin::Custom).chosen;
+        assert_eq!(picked.source, Source::Bundle);
+        assert_eq!(picked.bundle.unwrap().pages[0].index, 4);
+        assert_eq!(load(&mut map, MapOrigin::Shipped).chosen.source, Source::Retail);
     }
 
     struct Bake {

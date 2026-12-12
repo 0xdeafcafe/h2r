@@ -24,14 +24,15 @@ pub(crate) fn load(
 
 /// `level_light::relight::level_bake` over the game's checkout and its data
 /// root: a retail BSP draws the lightmap it ships and loads no bundle; a
-/// custom BSP (no retail lightmap) takes its bundle.
+/// custom BSP takes its bundle.
 pub(crate) fn level_bake<R: std::io::Read + std::io::Seek>(
     map: &mut map::Map<R>,
+    origin: level_light::relight::MapOrigin,
     index: u16,
     checksum: u32,
 ) -> level_light::relight::LevelBake {
     let root = crate::native_map::data_root();
-    level_light::relight::level_bake(map, index, checksum, &game_core::native_map::checkout(), root.as_deref())
+    level_light::relight::level_bake(map, origin, index, checksum, &game_core::native_map::checkout(), root.as_deref())
 }
 
 /// The object lighting query's light from our bundle, as the engine's

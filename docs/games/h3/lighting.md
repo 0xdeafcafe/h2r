@@ -88,11 +88,11 @@ The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-
 
 The launch rebuild runs it for a level whose import is missing or outdated: `h3_convert::rebuild::Halo3Import` is Halo 3's `level_light::auto_rebake::ImportSource` ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Rebuild at launch"). A level's import is current when each `lightmaps/<stem>-bsp<N>` directory holds an import of basis `halo3` that reads and none is of an older layout (`rebuild::import_state`); the levels are those of the store's `halo3/levels/`. The Halo 3 disc is found as `h2 import halo3` finds it (`disc/halo3.iso` of the checkout).
 
-The game takes the newest bundle of basis `halo3` and tier `import` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum as the level's own (`halo3_bundles` in `native_world_glue.rs`, `lightmap_bundle::of_structure`). An import and our bake never supersede each other (`Manifest::is_import`).
+The game takes the newest bundle of basis `halo3` and tier `import` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum as the level's own (`halo3_import` in `native_world_glue.rs`, `lightmap_bundle::of_structure`). The renderer ignores non-import bundles (`Manifest::is_import`).
 
 ## No rebake
 
-Halo 3 levels are never baked again: Retail draws the import's bundle as it is, under every Lighting value. Our light bake is Studio's offline tool for custom maps, which have no retail lightmap.
+Halo 3 levels draw the imported pages under every Lighting value. Studio’s offline baker accepts [custom map sources](../../engine/native-render/lighting/gpu-lightmaps.md#who-bakes) only.
 
 ## Draw to chart
 

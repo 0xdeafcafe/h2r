@@ -942,10 +942,9 @@ fn buildtime_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     finished_ok(&v)
 }
 
-/// `h2 lab bake` is refused: it ran `h2 lighting lightmaps`, which is gone.
-/// A retail map is never rebaked; the game draws the lightmaps it ships.
+/// Baking is an offline Studio job for custom maps.
 fn bake_cmd(_r: &Remote, _args: Vec<String>) -> Result<()> {
-    anyhow::bail!("`h2 lab bake` is gone: retail maps are never rebaked, the game draws the lightmaps each map ships")
+    anyhow::bail!("Use Studio to bake custom maps. Retail maps use their shipped lightmaps.")
 }
 
 fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {

@@ -11,7 +11,7 @@
 //!
 //! The game's process never bakes, whatever the tier or the Lightmaps row,
 //! and a retail map is never rebaked: it draws the lightmaps it ships. A
-//! custom BSP (no retail lightmap) with no bundle or a stale one draws what
+//! custom BSP with no bundle or a stale one draws what
 //! the loader chose; a bundle Studio bakes is drawn at the BSP's next load
 //! or a `lighting.reload`.
 use std::collections::BTreeMap;

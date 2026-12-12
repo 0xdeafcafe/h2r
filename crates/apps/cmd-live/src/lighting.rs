@@ -42,7 +42,9 @@ static HELP: Help = Help {
     commands: &[
         ("measure", "count the populated texels of baked lightmap bundles"),
         ("split", "compare one light's baked share with the retail lightmap"),
+        ("bake", "trace and solve light transport for one custom BSP"),
         ("rays", "time the light bake's GPU ray tracer"),
+        ("lightmaps", "bake a custom map's BSPs into lightmap bundles"),
         ("seams", "measure a bundle's lightmap steps across shared triangle edges against retail"),
     ],
     options: &[
@@ -64,6 +66,7 @@ static HELP: Help = Help {
         "h2 lighting lockout",
         "h2 lighting lockout --bsp 0 --page 3 --out /tmp/pages",
         "h2 lighting --all",
+        "h2 lighting lightmaps --help",
     ],
     see: &["docs/engine/native-render/lighting/lighting-tiers.md"],
 };
@@ -218,6 +221,9 @@ impl Stats {
         }
     }
 }
+
+pub use gi::bake::parse as parse_bake;
+pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap, lightmaps, set_boot_seconds};
 
 pub fn run(args: Vec<String>) -> Result<()> {
     if args.first().is_some_and(|a| a == "measure") {
