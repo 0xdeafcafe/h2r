@@ -267,7 +267,7 @@ mod tests {
             }
         }
         assert_eq!(CaptureOptions::VALUES.map(|(f, _)| f), native_render::options::FIELDS);
-        assert_eq!(names(&RenderOptions::ENHANCED).shadows.as_deref(), Some("high"));
+        assert_eq!(names(&RenderOptions::ENHANCED).shadows.as_deref(), Some("ultra"));
     }
 
     #[test]

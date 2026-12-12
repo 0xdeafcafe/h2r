@@ -556,8 +556,9 @@ mod tests {
         let (s, problems) = with_env(&[("H2_LIGHTING", "relight-on")]);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(get(&s, &LIGHTING), 0);
-        for old in ["evolved", "vibey"] {
-            let (s, problems) = with_env(&[("H2_LIGHTING", old)]);
+        const OLD: [(&str, &[(&str, &str)]); 2] = [("evolved", &[("H2_LIGHTING", "evolved")]), ("vibey", &[("H2_LIGHTING", "vibey")])];
+        for (old, env) in OLD {
+            let (s, problems) = with_env(env);
             assert!(problems.is_empty(), "{problems:?}");
             assert_eq!(get(&s, &LIGHTING), 2, "{old}, a removed name, reads as Dynamic");
         }

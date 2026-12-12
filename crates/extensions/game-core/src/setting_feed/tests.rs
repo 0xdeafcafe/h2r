@@ -291,8 +291,8 @@ fn the_preset_follows_the_rows_through_the_feed() {
     let preset = number(&feed, "preset");
     let lighting = number(&feed, "lighting");
     assert_eq!(feed.get(preset, &record(), &store), Some(2)); // Glamour starts On
-    store.set(LIGHTING.key, Value::Int(1)).unwrap();
-    assert_eq!(feed.get(lighting, &record(), &store), Some(1));
+    store.set(LIGHTING.key, Value::Int(2)).unwrap();
+    assert_eq!(feed.get(lighting, &record(), &store), Some(2));
     assert_eq!(feed.get(preset, &record(), &store), Some(2), "custom");
     feed.set(preset, 0, &mut record(), &store).unwrap();
     assert_eq!(feed.get(lighting, &record(), &store), Some(0), "Retail writes every row");
