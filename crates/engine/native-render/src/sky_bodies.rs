@@ -1343,7 +1343,9 @@ mod tests {
             assert!((gain(night, l, 0.0)[k] - night[k] / l[k]).abs() < 1e-6);
         }
         let dark = [0.05; 3];
-        assert!((gain([0.5; 3], dark, 1.0)[0] - (GAIN_MAX + (1.0 - 0.05 / L_MIN))).abs() < 1e-5, "the dark painted side keeps its paint at noon, and is held to the art's own at most");
+        let residual = 1.0 - dark[0] / L_MIN;
+        assert!((gain([0.0; 3], dark, 1.0)[0] - residual).abs() < 1e-5, "the dark side keeps its residual");
+        assert_eq!(gain([0.5; 3], dark, 1.0), [GAIN_MAX; 3], "the residual and light together are capped at the art's own brightness");
         // Night: a texel the noon sun lit (art 0.9) and the night sun lights
         // comes out at the noon crescent's value; one that was dark at noon
         // (art 0.1) is never brighter than the art; no channel passes 1.

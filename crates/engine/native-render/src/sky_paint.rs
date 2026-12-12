@@ -726,7 +726,8 @@ mod tests {
         }
         let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
         let planet = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("read by its light");
-        assert!(planet.levels[0].chunks_exact(4).any(|t| t[3] > 200), "the light is its alpha");
+        let peak_alpha = planet.levels[0].chunks_exact(4).map(|t| t[3]).max();
+        assert_eq!(peak_alpha, Some(200), "the peak alpha matches the disc's brightest channel");
         let blank = vec![0u8; 64 * 64 * 4];
         let picture = Picture { corners: &corners, rgba: &blank, width: 64, height: 64 };
         assert!(part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).is_err_and(|e| e.contains("draws nothing")));
@@ -920,7 +921,7 @@ mod tests {
     fn the_shader_reads_the_rows_as_laid_out_and_holds_no_fill() {
         let wgsl = include_str!("sky_draw.wgsl");
         for line in [
-            format!("return apply.bodies[{}u + {}u * i + k];", sky_bodies::HEADER_ROWS, sky_bodies::BODY_ROWS),
+            format!("return block.bodies[{}u + {}u * i + k];", sky_bodies::HEADER_ROWS, sky_bodies::BODY_ROWS),
             format!("bodies: array<vec4f, {}>,", sky_bodies::ROWS),
         ] {
             assert!(wgsl.contains(&line), "sky_draw.wgsl lacks {line}");
