@@ -80,10 +80,11 @@ The checks compare the decoded render geometry with each shape's independent col
 
 ## Collision
 
-`collision::decode` reads a BSP's eight blocks and checks it against `h1_convert::collision::check_bounds`. Planes, 2D references, 2D nodes, edges and vertices keep their fields; a count or index Halo 2's narrower field cannot hold is an error. Three layouts differ:
+`collision::decode` reads a BSP's eight blocks and checks it against `h1_convert::collision::check_bounds`. Planes, 2D references, 2D nodes and edges keep their fields. The converter rejects counts and indices that exceed Halo 2's limits.
 
 | Block | Halo 3 | Halo 2 |
 |---|---|---|
+| vertex, 16 | position, incident edge `u16` at `+0xc`, separate word at `+0xe` | position, edge widened to `u32` at `+0xc` |
 | 3D node, 8 | big-endian `u64`: plane 0-15, back 16-39, front 40-63 | same, little-endian |
 | leaf, 8 → 4 | flags `u8` (bit 0 only), zero byte, count `u16`, first `u32` | flags `u8`, count `u8`, first `u16`; first's bits 16-22 in flags bits 1-7 (up to 2^23 - 1); empty -1 becomes `0xffff` |
 | surface, 12 → 8 | plane, edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, unread byte | plane, edge, flags, breakable `u8`, material `u16` |
