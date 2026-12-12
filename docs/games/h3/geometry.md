@@ -210,6 +210,36 @@ Halo 2's main view draws the clusters its portal flood reaches from the camera's
 
 An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. It gets six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
 
+### Active campaign zones
+
+Halo 2's renderer and collision walk each read one active structure.
+`structure::zone::compose` takes both converted BSPs of a two-member
+zone in scenario order. It checks their keys and counts against the
+mission and gives the joined `sbsp` and `ltmp` their own zone path.
+The checksum includes both BSP indices, tag IDs and source checksums.
+
+| Source | Zone |
+|---|---|
+| Active seam identifiers | Match the index and ID, then pair collision faces with opposing planes and exactly reversed vertex rings. |
+| Seam cluster mappings | Locate the first cluster just inside its face. Match the other side by the authored cluster centre. Each face becomes a visibility portal. |
+| Open collision cells | Keep the first BSP's open leaves. Clip the second tree into each solid cell of the first, pruning unreachable branches. |
+| Collision surfaces | Remove the paired interior faces and their 2D references. Rebase the surviving rings, signed planes, materials and leaf references. |
+| Render sections | Both sets of original clusters precede the two sets of spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
+| Instance collision | Include collidable placements from the adjoining member when their sphere bounds overlap a cluster's box. |
+
+`Geometry::members` maps each source to its cluster, placement and
+material ranges and each original face to its surviving index, if any.
+The lighting pass uses the original member indices and checksums. The
+normal structure writer builds MOPPs from the joined geometry. This
+step does not join navigation graphs or switch zones at runtime.
+
+Composition rejects an unmatched or ambiguous seam, a 2D search tree
+mixing a seam with a solid face, breakable surfaces, incompatible
+atmosphere tables and counts outside Halo 2's limits.
+`disc_sierra_chief_crater_joins_both_sides` checks the opening zone's
+source geometry, ground under the player start and collision across each
+shared face against the two source trees.
+
 ## Interfaces
 
 | Call | Gives |

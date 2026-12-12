@@ -114,6 +114,12 @@ The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and th
 
 ## The texture pack
 
+For a composed campaign zone, `h3_convert::textures::pack_zone` collects
+render methods from both structures and the level's objects before decoding
+images. Shared methods are read once. Animated maps keep the union of
+requested frames. The pack uses the combined structure's checksum, matching
+its lighting bundle.
+
 The maps sit outside the built map, one pack per BSP (`level_packs::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
 
 | Piece | Rule |
