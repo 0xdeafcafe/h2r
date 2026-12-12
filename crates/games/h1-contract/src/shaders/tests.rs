@@ -197,6 +197,26 @@ fn a_generic_reads_maps_stages_and_extra_layers() {
     check(Group::Generic, &d, &resolve).unwrap();
 }
 
+/// A ripples block's elements read their contribution, angle, velocity and
+/// repeats; at most four are read; a ripple's vector gives them back.
+#[test]
+fn water_ripples_read_and_travel_in_a_vector() {
+    let element = |c: f32, a: f32, v: f32, r: u16| {
+        let mut e = vec![0u8; water::RIPPLE_STRIDE];
+        e[water::RIPPLE_CONTRIBUTION..][..4].copy_from_slice(&c.to_le_bytes());
+        e[water::RIPPLE_ELEMENT_ANGLE..][..4].copy_from_slice(&a.to_le_bytes());
+        e[water::RIPPLE_ELEMENT_VELOCITY..][..4].copy_from_slice(&v.to_le_bytes());
+        e[water::RIPPLE_ELEMENT_REPEATS..][..2].copy_from_slice(&r.to_le_bytes());
+        e
+    };
+    let bytes: Vec<u8> = (0..5).flat_map(|k| element(0.1 * (k + 1) as f32, k as f32, 0.01, 2 + k as u16)).collect();
+    let all = water::Ripple::read_all(&bytes);
+    assert_eq!(all.len(), water::MAX_RIPPLES);
+    assert_eq!(all[1], water::Ripple { contribution: 0.2, angle: 1.0, velocity: 0.01, repeats: 3 });
+    assert_eq!(water::Ripple::from_vector(all[1].vector()), all[1]);
+    assert!(water::Ripple::read_all(&bytes[..water::RIPPLE_STRIDE - 1]).is_empty());
+}
+
 #[test]
 fn water_glass_meter_and_plasma_read_their_maps() {
     let mut d = root(Group::Water);
