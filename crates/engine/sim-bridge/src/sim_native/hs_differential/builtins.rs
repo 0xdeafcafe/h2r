@@ -779,14 +779,13 @@ const STORE_UNCASED: [u32; 7] = [
 ];
 
 /// The `sim_script::natives::cinematic_calls` bodies: the camera, title,
-/// fade and depth-of-field calls into the camera, HUD and render systems
-/// (and the two unported stubs), which this harness's world cannot answer;
+/// fade and depth-of-field calls into the camera, HUD and render systems,
+/// which this harness's world cannot answer;
 /// `sim_script::natives::tests::cinematic_calls` checks each call's
 /// registers and stack against the disassembly.
-const CINEMATIC_CALL_ONLY: [u32; 18] = [
+const CINEMATIC_CALL_ONLY: [u32; 16] = [
     0x002a_8a00, 0x002a_8a50, 0x002a_8aa0, 0x002a_8af0, 0x002a_8b40, 0x002a_8c70, 0x002a_8cc0, 0x002a_9640,
     0x002a_9870, 0x002a_98c0, 0x002a_9960, 0x002a_99b0, 0x002a_99d0, 0x002a_b210, 0x002a_b4e0, 0x002a_b620,
-    0x002a_b130, 0x002a_b6c0,
 ];
 
 /// The `sim_script::natives::campaign` bodies that have no case yet: the

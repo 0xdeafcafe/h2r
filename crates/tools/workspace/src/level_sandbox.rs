@@ -554,13 +554,18 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// header validator reads for it), so that is its limit. Retail's campaign
 /// limit (`0x1180_0000`) holds for every other level. A store multiplayer
 /// level of any game is served from slot 3, which the boot grows to
-/// `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` when the store holds one.
+/// `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` when the store holds one. So is a
+/// retail Halo 2 multiplayer level built here (`game` is `None`): it is built
+/// only under another game's sandbox, which needs that game's levels in the
+/// store, so slot 3 is grown for it (Zanzibar under the Halo 3 sandbox holds
+/// Halo 3's weapons, effects and sounds past the 200 MiB of
+/// `NATIVE_MULTIPLAYER_FILE_LIMIT`).
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     match (level.cache_type, level.game) {
         (CacheType::Campaign, Some(h1_store::key::Game::Halo1)) => {
             Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
         }
-        (CacheType::Multiplayer, Some(_)) => {
+        (CacheType::Multiplayer, _) => {
             Some(u64::from(map::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT))
         }
         _ => None,

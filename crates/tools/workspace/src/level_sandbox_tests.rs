@@ -1357,7 +1357,9 @@ fn a_halo_1_campaign_level_is_built_under_the_native_campaign_limit() {
     let store_mp = Some(u64::from(map::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT));
     assert_eq!(file_size_limit(&level_of(Multiplayer, h1)), store_mp);
     assert_eq!(file_size_limit(&level_of(Multiplayer, Some(h1_store::key::Game::Halo3))), store_mp);
-    assert_eq!(file_size_limit(&level_of(Multiplayer, None)), None);
+    // A retail Halo 2 level built under another game's sandbox (Zanzibar
+    // under halo3) is served from the same grown slot.
+    assert_eq!(file_size_limit(&level_of(Multiplayer, None)), store_mp);
     assert!(store_mp.unwrap() > u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT));
     assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
     assert_eq!(file_size_limit(&level_of(Campaign, Some(h1_store::key::Game::Halo3))), None);

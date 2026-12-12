@@ -261,6 +261,7 @@ Halo 2 structure maps its material to one through a table in `h1-contract`
 | Vehicle against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
 | Biped against structure | the Halo 1 step, stages 5 and 6 |
 | Vehicle against vehicle, crate, scenery, biped | Havok contacts on the converted `phmo` body |
+| Havok's contact of a vehicle's body with the structure (a body with no owner, the fixed island) | refused: `h1_sim::contact_filter::Halo1Vehicles` on `sim-havok`'s contact filter seam, which the contact listener answers by rejecting the contact before the solver ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md), "Keeping a body off the structure"); the body stays dynamic, on its own layer |
 | Biped against vehicle, crate, scenery, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps with the objects made solid (the ground probe's query rejects an object whose body state bit 22 is clear, and a vehicle or a crate has none, as retail's: the host drops that test and names biped, vehicle, scenery, crate and creature, `BipedHost::step_solid_objects`), and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
 | Gravity on the body | the Halo 1 step; the body's gravity factor is 0 |
 
@@ -582,9 +583,13 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe` (`h
   so what the Halo 1 biped step takes from it.
 - Whether a converted model keeps Halo 1's node order (the `nodes` part
   assumes it may not).
-- Which motion type makes a Havok body dynamic with the structure filtered
-  out ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md)), and so
-  whether the wheels in a converted vehicle's body touch the ground.
+- Whether the converted body's wheels and hull stop touching the structure
+  with the contact filter in place (needs a run on b30's Pelican landing;
+  the `havok.contacts` against a fixed body should be empty).
+- Whether a pair-level filter (no agent, no per-tick re-add) is worth
+  having over the listener's reject
+  ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md), "Keeping a
+  body off the structure").
 - Whether ramming damage in `0x846e0` ports cleanly beside Halo 2's contact
   response.
 

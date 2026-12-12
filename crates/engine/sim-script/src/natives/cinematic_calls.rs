@@ -25,7 +25,13 @@
 //! | `0x2ab210` | `cinematic_screen_effect_set_depth_of_field` | `0x1fc30(a1..a6; xmm0 a0)` |
 //! | `0x2ab4e0` | the bitmap call | `0x204b0(; edx a0)` |
 //! | `0x2ab620` | the long and two reals call | `0x204f0(a2; esi a0, xmm5 a1)` |
-//! | `0x2ab130`, `0x2ab6c0` | the unported builtins | answer void, nothing else |
+//!
+//! `0x2ab130` and `0x2ab6c0`, the stubs unimplemented slots share, have no
+//! body here: the Halo 1 campaign hooks both (`HS_UNUSED_EVALUATOR`,
+//! `HS_DISCARDED_EVALUATE`), so they run in the guest
+//! (`engine::hs_runtime::builtins::HOOKED`). A body here would answer them
+//! before the hook and let the lift prune their entries, which turns the
+//! features that hook them off at install.
 use super::sound::{SoundCall, SoundThen};
 use super::{Body, Host, HostResult, Spec, VOID};
 use hs::vm::Cell;
@@ -66,8 +72,6 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_b210, "cinematic_screen_effect_set_depth_of_field", depth_of_field),
     Spec::new(0x002a_b4e0, "cinematic_call_204b0", call_204b0),
     Spec::new(0x002a_b620, "cinematic_call_204f0", call_204f0),
-    Spec::new(0x002a_b130, "unported_stub", nothing),
-    Spec::new(0x002a_b6c0, "unported_stub_2", nothing),
 ];
 
 /// A short read zero-extended.
@@ -82,10 +86,6 @@ fn run(h: &mut dyn Host, call: SoundCall) -> HostResult<Cell> {
 
 fn void(entry: u32) -> SoundCall {
     SoundCall::new(entry, SoundThen::Void)
-}
-
-fn nothing(_: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
-    Ok(VOID)
 }
 
 /// `0x2a8a00`.

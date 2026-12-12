@@ -42,6 +42,7 @@ const FILES: &[(&str, &str)] = &[
     ("ssce", include_str!("defs/ssce.txt")),
     ("mach", include_str!("defs/mach.txt")),
     ("ctrl", include_str!("defs/ctrl.txt")),
+    ("lens", include_str!("defs/lens.txt")),
     ("lsnd", include_str!("defs/lsnd.txt")),
     ("snd!", include_str!("defs/snd!.txt")),
     ("ugh!", include_str!("defs/ugh!.txt")),
@@ -68,6 +69,8 @@ const FILES: &[(&str, &str)] = &[
     ("cntl", include_str!("defs/cntl.txt")),
     ("efsc", include_str!("defs/efsc.txt")),
     ("drdf", include_str!("defs/drdf.txt")),
+    ("sefc", include_str!("defs/sefc.txt")),
+    ("trak", include_str!("defs/trak.txt")),
 ];
 
 /// Bytes of a block field in a struct: count, address, one more word.

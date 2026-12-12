@@ -391,6 +391,30 @@ fn read_in<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3Id>)
     g
 }
 
+/// What a Halo 3 sound event's `sound_index` means for a graph with `count`
+/// sound references.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SoundEventKind {
+    /// It names one of the references.
+    Plays,
+    /// -1: the event has no sound set, and Halo 3 plays none (every retail
+    /// one is frame 0 or a frame with no marker: an authoring leftover).
+    NoSound,
+    /// A reference the graph does not have.
+    PastReferences,
+}
+
+/// Classifies a sound event's `sound_index` ([`SoundEventKind`]).
+pub(crate) fn sound_event_kind(index: i64, count: usize) -> SoundEventKind {
+    if index == -1 {
+        SoundEventKind::NoSound
+    } else if (0..count as i64).contains(&index) {
+        SoundEventKind::Plays
+    } else {
+        SoundEventKind::PastReferences
+    }
+}
+
 fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3Id>) -> Result<Graph> {
     let path = set
         .main
@@ -483,9 +507,15 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
         let mut sound_events = Vec::new();
         for e in block(a, "sound_events")? {
             let index = int(e, "sound_index")?;
-            if !(0..g.sounds.len() as i64).contains(&index) {
-                lose("sound events naming no sound reference", 1);
-                continue;
+            match sound_event_kind(index, g.sounds.len()) {
+                SoundEventKind::Plays => {}
+                // Halo 3 plays nothing for an event whose sound is -1 (an authoring leftover: the
+                // marker is none too), so nothing is lost.
+                SoundEventKind::NoSound => continue,
+                SoundEventKind::PastReferences => {
+                    lose("sound events naming no sound reference", 1);
+                    continue;
+                }
             }
             sound_events.push(SoundEvent {
                 index: index as i16,

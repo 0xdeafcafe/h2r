@@ -1,0 +1,110 @@
+//! The contact filter seam (docs/dev/multi-game.md, "Seams"; docs/games/h1/physics.md,
+//! "Havok interplay"): a game whose objects meet the level's structure in
+//! its own step, not in Havok, registers a [`ContactFilter`] at startup,
+//! and Halo's contact listener ([`super::callback::listener`]) rejects a
+//! contact the filter refuses before the callback sees it. A rejected
+//! contact never reaches the solver: the commit takes it out of its
+//! manager again (`commit::tail`).
+//!
+//! The listener sees two rigid bodies. [`classify`] reads each as
+//!
+//! | Body | Read |
+//! |---|---|
+//! | [`Body::Structure`] | no owner property (`0x2001`): the level's bodies in the fixed island (docs/engine/sim-havok/havok-runtime.md, "Entities") |
+//! | [`Body::Object`] | the owner's object: its type byte (header `+3`) and its definition tag (object `+0`, the full datum) |
+//!
+//! The engine names no game: a filter gets those two words and decides by
+//! the definition's format as the gravity seam does.
+//!
+//! With no filter registered nothing is read, so a Halo 2 run behaves as
+//! the lifted listener.
+
+use std::sync::{Arc, RwLock};
+
+use super::{COMPONENTS, Fallback, OBJECT_HEADERS, byte, callback, datum, word};
+use crate::mem::Journal;
+
+/// What a rigid body is, as a filter sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Body {
+    /// A body with no owner object: the level's structure.
+    Structure,
+    /// A body an object owns.
+    Object {
+        /// The object's type (`0` biped, `1` vehicle, ..., the header's byte `+3`).
+        kind: u8,
+        /// The object's definition tag, the full datum.
+        definition: u32,
+    },
+}
+
+/// A game's refusal of contacts Havok would solve.
+pub trait ContactFilter: Send + Sync {
+    /// Names the game in logs; a second registration of a name is ignored.
+    fn name(&self) -> &'static str;
+    /// Whether a contact between `a` and `b` is refused. Called with the
+    /// pair in the listener's entity order; a filter answers either order.
+    fn rejects(&self, a: Body, b: Body) -> bool;
+}
+
+/// The registered filters, asked in order.
+#[derive(Clone, Default)]
+pub struct ContactFilters(Vec<Arc<dyn ContactFilter>>);
+
+impl ContactFilters {
+    pub fn register(&mut self, filter: Arc<dyn ContactFilter>) {
+        if !self.0.iter().any(|f| f.name() == filter.name()) {
+            self.0.push(filter);
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether any filter refuses the pair.
+    pub fn rejects(&self, a: Body, b: Body) -> bool {
+        self.0.iter().any(|f| f.rejects(a, b))
+    }
+}
+
+static REGISTRY: RwLock<ContactFilters> = RwLock::new(ContactFilters(Vec::new()));
+
+/// Registers a game's filter in the process's registry (the composition
+/// root, once at startup).
+pub fn register(filter: Arc<dyn ContactFilter>) {
+    REGISTRY.write().unwrap_or_else(|e| e.into_inner()).register(filter);
+}
+
+/// The owner property key of a rigid body: the physics component's handle.
+const OWNER: u32 = 0x2001;
+
+/// What the rigid body `entity` is.
+pub fn classify(j: &Journal, entity: u32) -> Result<Body, Fallback> {
+    let Some(handle) = callback::find_property(j, entity, OWNER)? else {
+        return Ok(Body::Structure);
+    };
+    let component = datum(j, COMPONENTS, handle, 0xa0)?;
+    let object_handle = word(j, component.wrapping_add(8))?;
+    let header = datum(j, OBJECT_HEADERS, object_handle, 12)?;
+    let kind = byte(j, header.wrapping_add(3))?;
+    let object = word(j, header.wrapping_add(8))?;
+    Ok(Body::Object { kind, definition: word(j, object)? })
+}
+
+/// Whether the registered filters refuse a contact between the rigid
+/// bodies `a` and `b`. Nothing is read when no filter is registered.
+pub fn rejects(j: &Journal, a: u32, b: u32) -> Result<bool, Fallback> {
+    rejects_with(&REGISTRY.read().unwrap_or_else(|e| e.into_inner()), j, a, b)
+}
+
+/// [`rejects`] over the filters `filters`.
+pub fn rejects_with(filters: &ContactFilters, j: &Journal, a: u32, b: u32) -> Result<bool, Fallback> {
+    if filters.is_empty() {
+        return Ok(false);
+    }
+    Ok(filters.rejects(classify(j, a)?, classify(j, b)?))
+}
+
+#[cfg(test)]
+mod tests;

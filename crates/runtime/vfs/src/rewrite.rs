@@ -285,6 +285,11 @@ enum Cached {
 struct Entry {
     contents: Cached,
     last_use: u64,
+    /// The inner file's length when the rewrite was made. A file the inner
+    /// backend serves differently later (a store level under another
+    /// sandbox) is another file: the entry is dropped and the rewrite made
+    /// again ([`RewriteBackend::drop_if_changed`]).
+    inner_len: u64,
 }
 
 pub struct RewriteBackend<B, R> {
@@ -322,6 +327,7 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
         let key = path.to_ascii_lowercase();
         let map_name = crate::map_override::is_map_path(path);
         let level = map_name.is_some_and(|name| !shared_map(name));
+        self.drop_if_changed(path);
         self.access += 1;
         if self
             .files
@@ -376,6 +382,7 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
                 Entry {
                     contents,
                     last_use: self.access,
+                    inner_len: meta.end_of_file,
                 },
             );
             if level {
@@ -388,6 +395,33 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
             Cached::Served(served) => Ok(Some(served.clone())),
             Cached::Unchanged => Ok(None),
             Cached::Evicted(_) => unreachable!("the current entry is retained"),
+        }
+    }
+
+    /// Forgets the cached rewrite of `path` when the inner backend now
+    /// serves it at another length than the rewrite was made over: the
+    /// cache is by path, and a store level is another file under another
+    /// sandbox. Kept, the entry would give the game the old file's length
+    /// (an evicted entry remembers only that) or its old rewritten bytes.
+    fn drop_if_changed(&mut self, path: &str) {
+        if !level_map(path) {
+            return;
+        }
+        let key = path.to_ascii_lowercase();
+        let Some(entry) = self.files.get(&key) else { return };
+        let was = entry.inner_len;
+        let now = self.inner.stat(path).map(|m| m.end_of_file);
+        if now.as_ref().is_ok_and(|n| *n == was) {
+            return;
+        }
+        if let Some(Entry { contents: Cached::Served(served), .. }) = self.files.remove(&key) {
+            let held = served.held();
+            let gauge = match crate::map_override::is_map_path(path) {
+                Some(name) if shared_map(name) => &mut self.shared_map_bytes,
+                Some(_) => &mut self.map_bytes,
+                None => return,
+            };
+            gauge.set(gauge.get().saturating_sub(held));
         }
     }
 
@@ -421,6 +455,7 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
         if !self.rewrite.wants(path) {
             return Ok(None);
         }
+        self.drop_if_changed(path);
         let evicted_size = self
             .files
             .get(&path.to_ascii_lowercase())
@@ -816,6 +851,25 @@ mod tests {
         let entries = backend.read_directory("maps").unwrap();
         assert!(entries.iter().all(|e| e.metadata.end_of_file == 4));
         assert_eq!(backend.map_bytes.get(), 0);
+    }
+
+    /// A store level is another file under another sandbox: the rewrite
+    /// cache, by path, must not give the game the old file's length (an
+    /// evicted entry remembers only that) or its old rewritten bytes.
+    #[test]
+    fn a_map_the_inner_backend_serves_differently_is_rewritten_again() {
+        let mut backend = map_backend();
+        assert_eq!(backend.stat(MAP_A).unwrap().end_of_file, 4);
+        // Another map displaces A's payload: A is now an evicted length.
+        assert_eq!(read_all(&mut backend, MAP_B), b"cdcd");
+        assert!(matches!(backend.files["maps\\a.map"].contents, Cached::Evicted(4)));
+        backend.inner.files[0].1 = b"abcdef".to_vec();
+        assert_eq!(backend.stat(MAP_A).unwrap().end_of_file, 12);
+        assert_eq!(read_all(&mut backend, MAP_A), b"abcdefabcdef");
+        // Shrunk while its payload is held.
+        backend.inner.files[0].1 = b"z".to_vec();
+        assert_eq!(read_all(&mut backend, MAP_A), b"zz");
+        assert_eq!(backend.stat(MAP_A).unwrap().end_of_file, 2);
     }
 
     #[test]

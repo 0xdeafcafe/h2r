@@ -1877,6 +1877,7 @@ pub fn bsp_ref(c: &h3_convert::structure::Converted) -> BspRef {
             })
             .collect(),
         acoustics: c.acoustics.clone(),
+        camera_slots: c.camera_slots,
     }
 }
 
@@ -1904,8 +1905,10 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3_map::H3Map<R>, k: &TagKey) -> Res
     let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
     let mut stored = sh::stored(family, &rm.picks, &rm.params, chart);
-    let (atmosphere, atmosphere_lost) = h3_convert::atmosphere::of(m, id).map_err(|e| format!("{k}: {e}"))?;
-    stored.shader.atmosphere = atmosphere;
+    let drawn = h3_convert::atmosphere::drawn(m, id).map_err(|e| format!("{k}: {e}"))?;
+    let atmosphere_lost = drawn.lost;
+    stored.shader.atmosphere = drawn.atmosphere;
+    stored.shader.camera_atmospheres = drawn.camera;
     let root = Block::new(stored.shader.to_bytes());
     let lost = sh::approximations_of(rm.group, &rm.picks).into_iter().chain(sh::value_approximations(&rm.params)).map(str::to_owned).chain(atmosphere_lost).collect();
     let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;

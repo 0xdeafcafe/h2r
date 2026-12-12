@@ -752,6 +752,19 @@ pub fn damage_response_classes(
     Ok((out, lost))
 }
 
+/// A damage response's (`drdf`) classes as a whole Halo 2 damage effect of no
+/// damage: its radius and damage are zero, its player responses and camera
+/// are the classes' ([`damage_response_classes`]); what Halo 2 has no field
+/// for is returned named. A weapon's firing, misfire and empty damage name a
+/// `drdf` in Halo 3 (the shake, rumble and flash of the shot).
+pub fn damage_response_effect(classes: &[Struct]) -> Result<(Record, Vec<String>)> {
+    let d = def(b"jpt!");
+    let mut r = defs::default_record(d);
+    let (responses, lines) = damage_response_classes(&mut r, child(d, "player_responses"), classes, false)?;
+    set(&mut r, "player_responses", Val::Block(responses))?;
+    Ok((r, lines))
+}
+
 /// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
 /// (Halo 2's obsolete multiplayer headshot bit, Halo 3's transfer damage).
 pub const DAMAGE_FLAGS_KEPT: u32 = 0xffff & !(1 << 11);
@@ -919,7 +932,7 @@ pub fn reference(s: &Struct, name: &str, group: &str) -> Result<Option<H3Id>> {
 }
 
 /// Whether reference field `name` names a tag (of any group).
-fn names_tag(s: &Struct, name: &str) -> bool {
+pub(crate) fn names_tag(s: &Struct, name: &str) -> bool {
     s.tag_ref(name).is_some_and(|r| !r.datum.is_none())
 }
 
@@ -1266,6 +1279,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"ligh"), k),
                 Err(e) => effects::Part::Lost(format!("its light did not convert: {e}")),
             },
+            "lens" => match self.lens(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"lens"), k),
+                Err(e) => effects::Part::Lost(format!("its lens flare did not convert: {e}")),
+            },
             "decs" => match self.decal(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"deca"), k),
                 Err(why) => effects::Part::Lost(format!("its decal did not convert: {why}")),
@@ -1274,7 +1291,16 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
+            "sefc" => match self.screen_effect(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"sefc"), k),
+                Err(e) => effects::Part::Lost(format!("its screen effect did not convert: {e}")),
+            },
             "beam" => self.beam(datum, cx.lifetime),
+            // The effect's looping sound (`effe` `looping_sound`) goes through the same sound store.
+            "lsnd" => match self.sound(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"lsnd"), k),
+                Err(why) => effects::Part::Lost(format!("its looping sound is not stored: {why}")),
+            },
             "rwrd" => effects::Part::Kept(FourCC(*b"deca"), TagKey::new(FourCC(*b"deca"), effects::RIPPLE_DECAL)),
             other => effects::Part::Lost(effects::lost_kind(other)),
         }, planned.as_ref(), true)?;
@@ -1304,6 +1330,22 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(out)
     }
 
+    /// The area screen effect `id` as a native `sefc` ([`effects::screen_effect`]), written once.
+    fn screen_effect(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let m = &self.set.main;
+        let e = effects::screen_effect(&tag.root, &|sid| m.string_id(sid).unwrap_or("").to_owned())?;
+        for why in e.losses {
+            self.loss(&key, why);
+        }
+        self.push(Out { key: key.clone(), root: e.root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
     /// The light `id` as a Halo 2 `ligh` ([`effects::light`]), written once.
     fn light(&mut self, id: H3Id) -> Result<TagKey> {
         let key = self.key(id)?;
@@ -1316,6 +1358,26 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             self.loss(&key, why);
         }
         self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
+    /// The lens flare `id` as a Halo 2 `lens` ([`effects::lens`]), written
+    /// once, its bitmap the stored `bitm` of the flare's bitmap reference.
+    fn lens(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let bitmap = match tag.root.tag_ref("bitmap").filter(|t| !t.datum.is_none()) {
+            Some(t) => Some(self.key(t.datum)?),
+            None => None,
+        };
+        let l = effects::lens(&tag.root, bitmap.as_ref())?;
+        for why in l.losses {
+            self.loss(&key, why);
+        }
+        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: l.refs });
         Ok(key)
     }
 
@@ -1922,9 +1984,41 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
+    /// The damage response `id` (`drdf`) as a Halo 2 `jpt!` of the same path, converted once: no
+    /// damage of its own (zero radius and damage), its classes as the player responses (shake,
+    /// rumble, flash) and its camera impulse and shake in the effect's camera fields
+    /// ([`damage_response_classes`]).
+    fn response_damage(&mut self, id: H3Id) -> Result<TagKey> {
+        let drdf = self.key(id)?;
+        let key = TagKey::new(FourCC(*b"jpt!"), drdf.path.clone());
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let (r, lines) = damage_response_effect(tag.root.block("classes").unwrap_or_default())?;
+        for why in lines {
+            self.loss(&key, why);
+        }
+        let d = def(b"jpt!");
+        let root = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
     /// The damage effect a reference names, converted; a slot whose damage
     /// does not convert is left null, named.
     fn damage_slot(&mut self, refs: &mut Refs, owner: &TagKey, s: &Struct, name: &str) -> Result<Val> {
+        // A slot that names a damage response (`drdf`: what a player feels; a weapon's firing,
+        // misfire and empty damage) takes a `jpt!` carrying its player responses and camera.
+        if let Some(r3) = s.tag_ref(name).filter(|t| !t.datum.is_none() && t.group.to_string() == "drdf").copied() {
+            return match self.response_damage(r3.datum) {
+                Ok(k) => Ok(Val::tag(FourCC(*b"jpt!"), refs.id(&k))),
+                Err(e) => {
+                    self.loss(owner, format!("{name}: its damage response did not convert, left null: {e}"));
+                    Ok(Val::tag(FourCC(*b"jpt!"), TagId::NULL))
+                }
+            };
+        }
         let id = match reference(s, name, "jpt!") {
             Ok(Some(id)) => id,
             Ok(None) => return Ok(Val::tag(FourCC(*b"jpt!"), TagId::NULL)),

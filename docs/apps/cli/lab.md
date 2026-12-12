@@ -374,7 +374,7 @@ the game has no window. Use `--note` for additional context.
 | Flag | Becomes |
 |---|---|
 | `--name TEXT` | Required job label, kept in the metadata and window title |
-| `--level MAP [--difficulty D]` | `h2 play --level MAP --difficulty D` |
+| `--level MAP [--difficulty D]` | `h2 play --level MAP --difficulty D`; `MAP` may name its source (`halo2/zanzibar`) where the disc and the store both hold the name |
 | `--frames N` | `H2_BOOT_STOP_AT_PRESENT=N` |
 | `--stats-from N` | `H2_FRAME_STATS_FROM=N` |
 | (always, unless `--no-stats`) | `H2_FRAME_STATS=1`, `H2_FRAME_STATS_CSV=runs/<id>/frames.csv` |

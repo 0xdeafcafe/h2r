@@ -9,10 +9,17 @@
 //! weapon `+0x3c`, `+0x4c`, `+0x4e`, fragmentation and plasma grenades
 //! `i8 +0x50`, `+0x51`.
 //!
-//! Halo 2 (`0x44` each; **V** on 05a's and 03a's profiles): name (32), the
-//! two modifiers `+0x20`, `+0x24`, primary weapon reference (8 bytes)
+//! Halo 2 (`0x44` each; **V** on 05a's and 03a's profiles): name (32),
+//! starting health damage `+0x20` and shield damage `+0x24`, primary weapon reference (8 bytes)
 //! `+0x28`, rounds `i16 +0x30`, `+0x32`, secondary `+0x34`, `+0x3c`,
 //! `+0x3e`, fragmentation and plasma grenades `u8 +0x40`, `+0x41`.
+
+//! The two vitality fields mean opposite things. Halo 1's are the fraction
+//! of full the player starts with (every level's are 1.0, a full player).
+//! Halo 2's are the damage taken: the profile call `0xcce00` subtracts them
+//! from the unit's body and shield fractions (`0xccec0`..`0xccee2`), so a
+//! copied 1.0 spawned the player with no body and no shield. [`damage`]
+//! turns one into the other.
 
 use tags::bytes::{f32_at, i16_at};
 use h1_map::H1Map;
@@ -78,7 +85,7 @@ pub fn elements(
             let name = p.name.as_bytes();
             let n = name.len().min(31);
             b.bytes[..n].copy_from_slice(&name[..n]);
-            b.put_f32(0x20, p.health).put_f32(0x24, p.shield);
+            b.put_f32(0x20, damage(p.health)).put_f32(0x24, damage(p.shield));
             for (k, (w, loaded, total)) in p.weapons.iter().enumerate() {
                 let at = 0x28 + 0xc * k;
                 b.tag_ref(at as u32, w.and_then(&mut weapon).unwrap_or(TagId::NULL));
@@ -92,6 +99,12 @@ pub fn elements(
         .collect()
 }
 
+/// Halo 2's starting damage for Halo 1's starting fraction: `1 - fraction`,
+/// none for a fraction outside `(0, 1]` (an unset field starts full).
+pub fn damage(fraction: f32) -> f32 {
+    if fraction > 0.0 && fraction <= 1.0 { 1.0 - fraction } else { 0.0 }
+}
+
 /// Halo 2's equipment evaluator reads a signed profile index from the
 /// argument's low word and indexes the rebuilt scenario block (`0x0cce00`).
 /// The rebuild keeps the Halo 1 block order.
@@ -101,4 +114,26 @@ pub fn script_index(profiles: &[Profile], name: &str) -> Option<u32> {
     }
     let index = profiles.iter().position(|p| p.name.eq_ignore_ascii_case(name))?;
     Some(u32::from(i16::try_from(index).ok()? as u16))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_halo1_start_is_no_halo2_damage() {
+        let p = Profile {
+            name: "player0_starting_profile".into(),
+            health: 1.0,
+            shield: 0.25,
+            weapons: [(None, 0, 0), (None, 0, 0)],
+            frags: 0,
+            plasmas: 0,
+        };
+        let b = &elements(&[p], |_| None)[0];
+        assert_eq!(f32_at(&b.bytes, 0x20), 0.0);
+        assert_eq!(f32_at(&b.bytes, 0x24), 0.75);
+        assert_eq!(damage(0.0), 0.0);
+        assert_eq!(damage(2.0), 0.0);
+    }
 }

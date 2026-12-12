@@ -8,6 +8,7 @@
 //! | Module | Code |
 //! |---|---|
 //! | [`callback`] | `0x00277a00`, `0x00277b80`, `0x00277ec0` and the shape and body reads they make |
+//! | [`contact_filter`] | not Halo's code: the seam a game registers a filter on, which the listener asks to reject a contact |
 //! | [`object_contacts`] | a component's contact array: append `0x001d0400`, remove `0x001d06c0`, the entry fill `0x001cf400`, the contact response `0x001d87b0` |
 //! | [`contact_effects`] | `0x001cf520` (the entry's response numbers and the impulse), `0x002055f0`, `0x00205680` |
 //! | [`datum`] | `datum_new` `0x0016b840`, `datum_delete` `0x0016ba40` |
@@ -27,6 +28,7 @@ pub mod activity_hold;
 pub mod activity_pool;
 pub mod callback;
 pub mod calls;
+pub mod contact_filter;
 pub mod contact_effects;
 pub mod datum;
 pub mod object_contacts;

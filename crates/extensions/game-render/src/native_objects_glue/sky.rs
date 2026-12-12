@@ -62,6 +62,12 @@ impl Section {
         !hidden.is_empty() && self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_part(hidden, n))
     }
 
+    /// Whether part `shader` is the painted sun's glow or volume
+    /// (`sky_bodies::names_painted_sun`).
+    fn names_painted_sun(&self, shader: u32) -> bool {
+        self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_painted_sun(n))
+    }
+
     /// The bodies (bit `i` for body `i`) whose source part `shader` is:
     /// `sources` are the bodies' source part names in body order.
     fn body_mask(&self, shader: u32, sources: &[Option<String>]) -> u32 {
@@ -495,13 +501,16 @@ pub(super) fn plan(
             ));
         }
     }
+    // The painted sun's glow and volume go with the day (the air's in-scatter
+    // is the glow round the sun at night).
+    let sun_off = native_render::sky_bodies::painted_sun_off();
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = rows(section).map_err(|why| format!("sky section {} pose: {why}", section.index))?;
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
         for &(part, shader, passes) in &section.parts {
             let bodies = section.body_mask(shader, &sources);
             parts.push(((section.index, part), bodies));
-            if bodies != 0 {
+            if bodies != 0 || (sun_off && section.names_painted_sun(shader)) {
                 continue;
             }
             for pass in 0..passes {

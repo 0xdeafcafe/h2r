@@ -145,9 +145,9 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
     if body.ring && band.is_none() {
         logging::warn!(target: "native_render", "3D sky: the ring part {shader} holds no solid run of art to carry round the arch; it draws its own triangles alone");
     }
-    let phase = (kind == BodyKind::Moon).then(|| sky_phase::build(&body, &triangles, &levels[0], (bw, bh))).flatten().map(Arc::new);
+    let phase = (kind != BodyKind::Ring).then(|| sky_phase::build(&body, &triangles, &levels[0], (bw, bh))).flatten().map(Arc::new);
     if phase.is_some() {
-        logging::info!(target: "native_render", "3D sky: the moon {shader} is painted with a phase; its albedo is mirrored across the painted terminator and lit live");
+        logging::info!(target: "native_render", "3D sky: the {kind:?} {shader} is painted with a phase; its albedo is mirrored across the painted terminator and lit live");
     }
     Ok(Part { frame: body, triangles, levels, size: (bw, bh), look, margin, survey, band, phase })
 }

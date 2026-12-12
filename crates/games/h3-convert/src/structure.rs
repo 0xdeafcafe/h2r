@@ -354,6 +354,18 @@ pub struct Converted {
     /// (docs/games/h3/scenario.md, "Fog and the structure"). [`convert`]
     /// sets it; the import clears it for a level without `[fog]`.
     pub fogged: bool,
+    /// Each section's camera atmosphere slot ([`crate::atmosphere::cluster_slot`]),
+    /// a spilled cluster its parent's; empty when the level's camera
+    /// selection is one setting ([`Self::camera_slots`] 0).
+    pub cluster_slots: Vec<u8>,
+    /// How many settings the level's camera selection chooses between
+    /// ([`crate::atmosphere::camera_table`]) when the palettes name more
+    /// than one, else 0. On a level without authored fog every cluster
+    /// then names its slot ([`Self::cluster_atmospheres`]) and the scenario
+    /// carries one marked element per slot ([`crate::scenario`]).
+    pub camera_slots: usize,
+    /// Why part of the camera table is not read, when it is not.
+    pub camera_lost: Option<String>,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -503,6 +515,15 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         .ok_or_else(|| invalid("the structure BSP has no name"))?
         .to_owned();
     let sbsp = set.main.read_typed(sbsp_ref.datum)?;
+    // The camera's atmosphere setting follows its cluster's palette entry
+    // (docs/games/h3/objects.md, "The sky's atmosphere"): the table is the
+    // map's, the slots this BSP's clusters'.
+    let (camera_table, camera_lost) = crate::atmosphere::camera_table(&crate::atmosphere::palettes(&mut set.main)?);
+    let own_palette = crate::atmosphere::palette_of(&mut set.main, sbsp_ref.datum)?;
+    let source_slots: Vec<u8> = block(&sbsp.root, "clusters")?
+        .iter()
+        .map(|c| crate::atmosphere::cluster_slot(&camera_table, &own_palette, c.int("atmosphere_index").unwrap_or(-1)))
+        .collect();
     let light = set.main.read_typed(light_ref.datum)?;
     let lit = block(&light.root, "lightmap_bsp_s")?
         .iter()
@@ -973,6 +994,12 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     let vis = crate::visibility::build(portals, lists, &spill_parents, &mut collision, bounds)?;
     let (entries, cluster_acoustics) = crate::acoustics::read(&set.main, &sbsp.root)?;
     let acoustics = crate::acoustics::convert(&entries, &cluster_acoustics, &spill_parents, prefix)?;
+    let cluster_slots: Vec<u8> = if camera_table.len() > 1 {
+        let extra = spill_parents.iter().map(|&p| source_slots.get(usize::from(p)).copied().unwrap_or(0));
+        source_slots.iter().copied().chain(extra).collect()
+    } else {
+        Vec::new()
+    };
     Ok(Converted {
         sbsp: key(prefix, FourCC(*b"sbsp"), &sbsp_name),
         ltmp: key(prefix, FourCC(*b"ltmp"), &sbsp_name),
@@ -1000,6 +1027,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         decals,
         water,
         fogged: true,
+        cluster_slots,
+        camera_slots: if camera_table.len() > 1 { camera_table.len() } else { 0 },
+        camera_lost,
     })
 }
 
@@ -1118,6 +1148,17 @@ impl Converted {
         if self.fogged { ATMOSPHERE_ELEMENT } else { NO_ATMOSPHERE }
     }
 
+    /// Each section's `+0x6f`: the authored fog's element on a fogged
+    /// level; else its camera atmosphere slot when the level's camera
+    /// selection has more than one setting (the scenario's marked element
+    /// of that slot, which draws no Halo 2 fog), else none.
+    pub fn cluster_atmospheres(&self) -> Vec<u8> {
+        if !self.fogged && self.camera_slots > 1 && self.cluster_slots.len() == self.sections.len() {
+            return self.cluster_slots.clone();
+        }
+        vec![self.cluster_atmosphere(); self.sections.len()]
+    }
+
     /// The `sbsp` and `ltmp` as store tags. Every material reference is a
     /// `Ref` to its placeholder key. `halo2_globals` are the names of Halo
     /// 2's global materials in order
@@ -1189,7 +1230,7 @@ impl Converted {
         // Every cluster takes its fog from the scenario's atmosphere element
         // 0, the level's authored fog (`crate::scenario`, cluster +0x6f);
         // with none authored, from no element (its sky's, which has none).
-        let atmosphere = vec![self.cluster_atmosphere(); self.sections.len()];
+        let atmosphere = self.cluster_atmospheres();
         let mopp = self.level_mopp()?;
         let s = Structure {
             collision: &self.collision,

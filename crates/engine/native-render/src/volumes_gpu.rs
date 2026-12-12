@@ -39,10 +39,11 @@ const TILE: u32 = 8;
 /// and the sky tint's constants ([`crate::atmosphere::tint_wgsl`]).
 pub fn source() -> String {
     format!(
-        "{WGSL}\n{}\n{}\n{}",
+        "{WGSL}\n{}\n{}\n{}\n{}",
         shaders::psh::local_shadow_wgsl_at(LOCAL_GROUP, [0, 1, 2, 3]),
         crate::live_bounce::attached::WINDOW_WGSL,
-        crate::atmosphere::tint_wgsl()
+        crate::atmosphere::tint_wgsl(),
+        crate::sky_compose::wgsl()
     )
 }
 
@@ -163,7 +164,11 @@ struct Paint {
     table: wgpu::Buffer,
     /// The albedo of a moon painted with a phase ([`crate::sky_phase`],
     /// binding 28), the picture's size.
-    albedo: wgpu::TextureView,
+    albedos: [wgpu::TextureView; sky_light::sky3d::MAX_BODIES],
+    /// The atmosphere's sky-view (binding 29) and transmittance (30) LUTs,
+    /// the device's own ([`crate::atmosphere::registered`]).
+    sky_view: wgpu::TextureView,
+    transmittance: wgpu::TextureView,
     sampler: wgpu::Sampler,
 }
 
@@ -182,6 +187,7 @@ impl Paint {
             ..Default::default()
         });
         let blank = || picture_texture(device, "volumes no sky picture", 1, 1, 1).create_view(&Default::default());
+        let atmosphere = crate::atmosphere::registered(device);
         Self {
             key: 1,
             worn: 0,
@@ -191,7 +197,9 @@ impl Paint {
             strip: blank(),
             tile: blank(),
             table: paint_buffer(device, "volumes no ring table", &[0u8; 16]),
-            albedo: blank(),
+            albedos: std::array::from_fn(|_| blank()),
+            sky_view: atmosphere.sky_view().clone(),
+            transmittance: atmosphere.transmittance_view().clone(),
             sampler,
         }
     }
@@ -216,7 +224,6 @@ impl Paint {
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, worn: &crate::sky_paint::Worn) {
         let mut triangles: Vec<[f32; 4]> = Vec::new();
         let mut fresh = Self { sampler: self.sampler.clone(), ..Self::new(device) };
-        let mut phased = false;
         for (i, part) in worn.parts.iter().enumerate() {
             let Some(part) = part else { continue };
             let base = (triangles.len() / 4) as u32;
@@ -260,10 +267,10 @@ impl Paint {
                 let table: Vec<[f32; 4]> = band.table.iter().map(|&[ratio, weight]| [ratio, weight, 0.0, 0.0]).collect();
                 fresh.table = paint_buffer(device, "volumes ring table", bytemuck::cast_slice(&table));
             }
-            // One painted-phase moon's albedo is bound (binding 28).
-            let phase = part.phase.as_ref().filter(|_| !phased);
+            // A painted-phase body's albedo (a planet's or a moon's), body
+            // `i`'s at binding 28, 31 or 32.
+            let phase = part.phase.as_ref();
             if let Some(phase) = phase {
-                phased = true;
                 let levels = crate::sky_paint::chain(phase.albedo.clone(), w, h);
                 let albedo = picture_texture(device, "volumes moon albedo", w, h, levels.len() as u32);
                 for (level, bytes) in levels.iter().enumerate() {
@@ -275,7 +282,7 @@ impl Paint {
                         wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
                     );
                 }
-                fresh.albedo = albedo.create_view(&Default::default());
+                fresh.albedos[i] = albedo.create_view(&Default::default());
             }
             fresh.wear[i] = Some(crate::sky_paint::Wear {
                 part: part.frame,
@@ -295,9 +302,10 @@ impl Paint {
         *self = fresh;
     }
 
-    /// The sky passes' paint entries (19, 20 and 22 to 27).
-    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 9] {
+    /// The sky passes' paint entries (19, 20, 22 to 30, 31 and 32).
+    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 13] {
         let [p0, p1, p2] = &self.pictures;
+        let [a0, a1, a2] = &self.albedos;
         [
             entry(19, self.triangles.as_entire_binding()),
             entry(20, wgpu::BindingResource::Sampler(&self.sampler)),
@@ -307,7 +315,11 @@ impl Paint {
             entry(25, wgpu::BindingResource::TextureView(&self.strip)),
             entry(26, wgpu::BindingResource::TextureView(&self.tile)),
             entry(27, self.table.as_entire_binding()),
-            entry(28, wgpu::BindingResource::TextureView(&self.albedo)),
+            entry(28, wgpu::BindingResource::TextureView(a0)),
+            entry(29, wgpu::BindingResource::TextureView(&self.sky_view)),
+            entry(30, wgpu::BindingResource::TextureView(&self.transmittance)),
+            entry(31, wgpu::BindingResource::TextureView(a1)),
+            entry(32, wgpu::BindingResource::TextureView(a2)),
         ]
     }
 }
@@ -432,6 +444,8 @@ pub struct Volumes {
     sun_discs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The 3D sky's bodies', by format (`fs_sky_bodies`).
     sky_bodies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The air laid over the 3D sky's, by format (`fs_sky_air`).
+    sky_airs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The sky passes' one layout: the apply block, the scene's depth and
     /// the bodies' paint.
     sky_layout: wgpu::BindGroupLayout,
@@ -564,6 +578,7 @@ impl Volumes {
             sky_tints: Vec::new(),
             sun_discs: Vec::new(),
             sky_bodies: Vec::new(),
+            sky_airs: Vec::new(),
             sky_layout: sky_layout(device),
             paint: Paint::new(device),
             linear,
@@ -635,6 +650,16 @@ impl Volumes {
         pipeline
     }
 
+    /// The air over the 3D sky (`fs_sky_air`): added to the scene's colour.
+    fn sky_air_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        if let Some((_, p)) = self.sky_airs.iter().find(|(f, _)| *f == format) {
+            return p.clone();
+        }
+        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Air);
+        self.sky_airs.push((format, pipeline.clone()));
+        pipeline
+    }
+
     /// The sun's disc (`fs_sun_disc`): added to the scene's colour.
     fn sun_disc_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
         if let Some((_, p)) = self.sun_discs.iter().find(|(f, _)| *f == format) {
@@ -691,7 +716,7 @@ impl Volumes {
         let sky_tint = if live {
             // As the apply pass takes them ([`Self::encode`]).
             let light = crate::sun_live::noted_light();
-            bodies_tint(crate::atmosphere::noted_tint(), true, light.map(|l| l.to_sun).or(noon))?
+            bodies_tint(crate::atmosphere::noted_tint(), true, live_sun(light), noon)?
         } else {
             let sun = noon?;
             crate::atmosphere::tint(sun, sun)
@@ -700,6 +725,13 @@ impl Volumes {
         let cut_sun = crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours());
         let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&sky_tint));
         let split = tinting != SkyTinting::Before;
+        // As the dome gives way the tint's multiplier is small, and a body
+        // divided by it overflows the target's 0..1 (a lit side of 0.9 over
+        // 0.08 stores 1 and comes back 0.08): so a split sky's bodies are
+        // not divided but laid once after the tint, by the last stage, over
+        // everything (`sky_compose::body_on_target`).
+        let dusk = split && crate::day_cycle::sky_3d() && sky_tint.dome < 1.0;
+        let mask = if dusk { if tinting == SkyTinting::After { (1u32 << sky_light::sky3d::MAX_BODIES) - 1 } else { 0 } } else { mask };
         // A body outside `mask` wears nothing here, so draws nothing.
         let mut wear = self.paint.wear;
         for (i, w) in wear.iter_mut().enumerate() {
@@ -707,28 +739,45 @@ impl Volumes {
                 *w = None;
             }
         }
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::noon_residual(crate::sun_live::day_hours()), sky_tint.light, then, &wear, cut_sun, split);
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::noon_residual(crate::sun_live::day_hours()), sky_tint.light, then, &wear, cut_sun, split && !dusk);
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
         let tint_pipe = self.sky_tint_pipeline(device, w.format);
         let body_pipe = self.sky_bodies_pipeline(device, w.format);
+        let air_pipe = self.sky_air_pipeline(device, w.format);
+        // The air's LUTs under any Lighting but Dynamic (whose frames draw
+        // them): the sky-view for the live sun at the painted sky's scale.
+        let luts = {
+            let (look, tables) = crate::atmosphere::tables();
+            let atmosphere = crate::atmosphere::registered(device);
+            let block = crate::atmosphere::AtmoBlock::for_sky(&look, sky_tint.to_sun, crate::atmosphere::lut_light(&tables, then));
+            let (planned, writes) = atmosphere.plan_sky(block);
+            let staged: Vec<_> = writes.iter().map(|(buffer, offset, bytes)| (stage(bytes), buffer.clone(), *offset, bytes.len() as u64)).collect();
+            planned.map(|planned| (atmosphere, planned, staged))
+        };
         let layout = &self.sky_layout;
         let block_buffer = &self.sky_block;
         let paint = &self.paint;
         let (_, group) = kept(&mut self.sky_groups, (w.format, depth_texture.clone(), paint.key), || {
             let depth_only = depth_view(depth_texture);
-            let [p19, p20, p22, p23, p24, p25, p26, p27, p28] = paint.entries();
+            let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32] = paint.entries();
             let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("volumes sky only"),
                 layout,
-                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28],
+                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32],
             });
             (depth_only, group)
         });
         let colour = w.colour.clone();
         Some(Box::new(move |encoder: &mut wgpu::CommandEncoder| {
             encoder.copy_buffer_to_buffer(&src, src_at, &dst, 0, len);
+            if let Some((atmosphere, planned, staged)) = &luts {
+                for ((source, at), buffer, offset, length) in staged {
+                    encoder.copy_buffer_to_buffer(source, *at, buffer, *offset, *length);
+                }
+                atmosphere.record(encoder, planned);
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("volumes sky only"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -748,12 +797,23 @@ impl Volumes {
                 pass.set_pipeline(&tint_pipe);
                 pass.draw(0..3, 0..1);
             }
-            if mask != 0 {
+            let after_tint = dusk && tinting == SkyTinting::After;
+            if mask != 0 && !after_tint {
                 pass.set_pipeline(&body_pipe);
                 pass.draw(0..3, 0..1);
             }
             if tinting == SkyTinting::After {
                 pass.set_pipeline(&tint_pipe);
+                pass.draw(0..3, 0..1);
+            }
+            if mask != 0 && after_tint {
+                pass.set_pipeline(&body_pipe);
+                pass.draw(0..3, 0..1);
+            }
+            // The air over the sky and its bodies, once (the stage that lays
+            // the tint).
+            if tinting != SkyTinting::Later {
+                pass.set_pipeline(&air_pipe);
                 pass.draw(0..3, 0..1);
             }
         }))
@@ -808,13 +868,14 @@ impl Volumes {
         let bodies = crate::sky_bodies::drawn();
         // With no live sun (Evolved), the sky tag's own sun at the level's
         // time: the bodies draw as the retail sky paints them.
-        let tint = bodies_tint(noted, !bodies.is_empty(), light.map(|l| l.to_sun).or_else(crate::sky_bodies::noon_now));
+        let tint = bodies_tint(noted, !bodies.is_empty(), live_sun(light), crate::sky_bodies::noon_now());
         // Drawn after the sky, before its fog, when the bodies were
         // (`ViewWork::early_sky`).
         let sky_tint = tint.filter(|_| !w.early_sky).map(|_| self.sky_tint_pipeline(device, w.format));
         // The moving disc only where the sun moved off the painted one.
         let sun_disc = noted.map(|_| self.sun_disc_pipeline(device, w.format));
         let body_pipe = tint.filter(|_| !bodies.is_empty() && !w.early_sky).map(|_| self.sky_bodies_pipeline(device, w.format));
+        let air_pipe = body_pipe.as_ref().map(|_| self.sky_air_pipeline(device, w.format));
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
         // A flat view's grid is its own lens: the tile pass's early out.
@@ -1006,11 +1067,11 @@ impl Volumes {
         let sky_group = tint.as_ref().map(|_| {
             kept(&mut grid.groups.sky, (w.format, depth_texture.clone(), paint.key), || {
                 let depth_only = depth_view(depth_texture);
-                let [p19, p20, p22, p23, p24, p25, p26, p27, p28] = paint.entries();
+                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32] = paint.entries();
                 let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                     label: Some("volumes sky tint"),
                     layout: sky_layout,
-                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28],
+                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32],
                 });
                 (depth_only, group)
             })
@@ -1070,6 +1131,10 @@ impl Volumes {
                     pass.set_pipeline(bodies);
                     pass.draw(0..3, 0..1);
                 }
+                if let Some(air) = &air_pipe {
+                    pass.set_pipeline(air);
+                    pass.draw(0..3, 0..1);
+                }
                 if let Some(disc) = &sun_disc {
                     pass.set_pipeline(disc);
                     pass.draw(0..3, 0..1);
@@ -1091,8 +1156,31 @@ impl Volumes {
 /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md). `None` with
 /// neither, or with no live sun noted (a Lighting value that draws no live
 /// sky).
-fn bodies_tint(noted: Option<crate::atmosphere::SkyTint>, bodies: bool, to_sun: Option<[f32; 3]>) -> Option<crate::atmosphere::SkyTint> {
-    noted.or_else(|| to_sun.filter(|_| bodies).map(|s| crate::atmosphere::tint(s, s)))
+fn bodies_tint(
+    noted: Option<crate::atmosphere::SkyTint>, bodies: bool, to_sun: Option<[f32; 3]>, authored: Option<[f32; 3]>,
+) -> Option<crate::atmosphere::SkyTint> {
+    noted.or_else(|| to_sun.filter(|_| bodies).map(|s| crate::atmosphere::tint(s, authored.unwrap_or(s))))
+}
+
+/// The sun the sky passes light with: the frame's noted light, else under
+/// the 3D sky the live light the clock gives for the tag's sun
+/// (`sun_live::light`, as `GpuWorld::sky_frame` notes it), never the tag's
+/// own (the noon sun), so a frame that noted none (a walk after an original
+/// sky, whose end clears the note) still draws the hour; else the tag's.
+fn live_sun(noted: Option<crate::day_cycle::Light>) -> Option<[f32; 3]> {
+    // Noted again for what reads it after (the fog, the clouds, the next
+    // passes): the walk end cleared it and no sun frame made it this walk.
+    if noted.is_none()
+        && crate::day_cycle::sky_3d()
+        && let Some(tag) = crate::sun_live::noted_tag()
+    {
+        crate::sun_live::note_light(Some(crate::sun_live::light(tag)));
+    }
+    live_sun_of(noted.map(|l| l.to_sun), crate::day_cycle::sky_3d(), crate::sun_live::noted_tag(), |tag| crate::sun_live::light(tag).to_sun)
+}
+
+fn live_sun_of(noted: Option<[f32; 3]>, sky_3d: bool, tag: Option<[f32; 3]>, live: impl Fn([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
+    noted.or_else(|| if sky_3d { tag.map(live) } else { tag })
 }
 
 /// The two sky passes over the scene's sky pixels.
@@ -1104,6 +1192,8 @@ enum SkyPass {
     Disc,
     /// `fs_sky_bodies`: premultiplied over the scene.
     Bodies,
+    /// `fs_sky_air`: the air's in-scatter added.
+    Air,
 }
 
 /// The sky passes' layout: the apply block (11), the scene's depth (12) and
@@ -1159,6 +1249,10 @@ fn sky_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             picture(26),
             storage(27),
             picture(28),
+            picture(29),
+            picture(30),
+            picture(31),
+            picture(32),
         ],
     })
 }
@@ -1171,6 +1265,7 @@ fn sky_pipeline(
         SkyPass::Tint => ("fs_sky_tint", F::Zero, F::Src, "volumes sky tint"),
         SkyPass::Disc => ("fs_sun_disc", F::One, F::One, "volumes sun disc"),
         SkyPass::Bodies => ("fs_sky_bodies", F::One, F::OneMinusSrcAlpha, "volumes sky bodies"),
+        SkyPass::Air => ("fs_sky_air", F::One, F::One, "volumes sky air"),
     };
     let colour = wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
     let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: wgpu::BlendOperation::Add };
@@ -1227,7 +1322,7 @@ mod tests {
     fn the_passes_are_in_the_module() {
         let (module, _) = shaders::validate(&source()).expect("volumes WGSL");
         let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies"] {
+        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies", "fs_sky_air"] {
             assert!(entries.contains(&name), "{name} in {entries:?}");
         }
         assert!(!entries.contains(&"cs_inject") && !entries.contains(&"cs_integrate"), "no separate inject: the lit result is never kept");
@@ -1322,8 +1417,8 @@ mod tests {
             label: Some("volumes test"),
             layout: &layout,
             entries: &{
-                let [p19, p20, p22, p23, p24, p25, p26, p27, p28] = painted.entries();
-                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28]
+                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32] = painted.entries();
+                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32]
             },
         });
         let tint_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Tint);
@@ -1575,6 +1670,22 @@ mod tests {
         assert_eq!(at_pixel(&f, EDGE / 2, row_of(30.0)), at_pixel(&plain, EDGE / 2, row_of(30.0)), "the sky off the planet");
     }
 
+    /// Under the 3D sky a frame with no noted light takes the live hour's
+    /// sun, never the tag's noon one; the original sky keeps the tag's.
+    #[test]
+    fn the_3d_sky_never_falls_back_to_noon() {
+        let noon = [0.0, 0.6f32.cos(), 0.6f32.sin()];
+        let night = [0.0, 0.124_034_73, -0.992_277_9];
+        let live = |_: [f32; 3]| night;
+        assert_eq!(live_sun_of(None, true, Some(noon), live), Some(night));
+        assert_eq!(live_sun_of(Some(noon), true, Some(noon), live), Some(noon), "a noted light stands");
+        assert_eq!(live_sun_of(None, false, Some(noon), live), Some(noon), "the original sky: the tag's");
+        assert_eq!(live_sun_of(None, true, None, live), None);
+        let tint = bodies_tint(None, true, live_sun_of(None, true, Some(noon), live), Some(noon)).unwrap();
+        assert_eq!((tint.to_sun, tint.authored), (night, noon));
+        assert_eq!(tint.dome, 0.0, "night: not the full day dome");
+    }
+
     /// The 3D sky draws at the sun the map was lit for, where no tint is
     /// noted (the live sun has not moved): its bodies take the tint at the
     /// live sun itself, the sun's full light and no change to the painted
@@ -1582,16 +1693,16 @@ mod tests {
     #[test]
     fn the_3d_sky_draws_at_the_authored_sun_too() {
         let up = [0.0, 0.6f32.cos(), 0.6f32.sin()];
-        let at_rest = bodies_tint(None, true, Some(up)).expect("bodies at the authored sun draw");
+        let at_rest = bodies_tint(None, true, Some(up), Some(up)).expect("bodies at the authored sun draw");
         assert_eq!((at_rest.to_sun, at_rest.authored), (up, up));
         for c in 0..3 {
             assert!((at_rest.light[c] - 1.0).abs() < 1e-4, "the sun's full light: {:?}", at_rest.light);
             assert!((at_rest.zenith[c] - 1.0).abs() < 1e-3, "the painted sky unchanged: {:?}", at_rest.zenith);
         }
-        assert!(bodies_tint(None, false, Some(up)).is_none(), "the original sky: no pass");
-        assert!(bodies_tint(None, true, None).is_none(), "no live sun: no pass");
+        assert!(bodies_tint(None, false, Some(up), Some(up)).is_none(), "the original sky: no pass");
+        assert!(bodies_tint(None, true, None, None).is_none(), "no live sun: no pass");
         let low = [0.0, 0.05f32.cos(), 0.05f32.sin()];
         let moved = crate::atmosphere::tint(low, up);
-        assert_eq!(bodies_tint(Some(moved), true, Some(low)).map(|t| t.to_sun), Some(low), "the noted tint wins");
+        assert_eq!(bodies_tint(Some(moved), true, Some(low), Some(up)).map(|t| t.to_sun), Some(low), "the noted tint wins");
     }
 }

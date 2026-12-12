@@ -52,7 +52,7 @@ pub const NOT_INSTANCES: u32 = 1 << 8;
 
 /// The picks the [`Family::Decal`] family draws: category and the options
 /// it covers. A category not listed takes any option; what is lost of
-/// those is [`DECAL_LOSSES`].
+/// those is [`render_pass_loss`] and [`approximations`].
 pub const DECAL: &[(&str, &[&str])] = &[
     ("albedo", &["diffuse_only", "change_color"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
@@ -60,10 +60,32 @@ pub const DECAL: &[(&str, &[&str])] = &[
     ("tinting", &["none", "fully_modulated"]),
 ];
 
-/// What [`Family::Decal`] does not draw of the decals it covers.
-pub const DECAL_LOSSES: &[&str] = &[
-    "render_pass: pre_lighting decals are lit by the surface's light and blended after it, not blended into the albedo before it",
-];
+/// What a `pre_lighting` decal of `blend_mode` loses by being drawn after
+/// the surface's light, or `None` when the draw is the pre-lighting one.
+///
+/// Halo 3 blends a pre-lighting decal into the albedo (and normal)
+/// buffers, then lights the result once. The surface and the decal here
+/// share the same lightmap coordinates and the lighting is linear in the
+/// albedo, so `lit(A * D) = lit(A) * D` and `lit(D)` over `A` replaced
+/// by `D`: `multiply`, `double_multiply` (the frame multiplied by the
+/// albedo's gamma-2 root, `standard.wgsl`) and `opaque` come out the
+/// same. A mix (`alpha_blend`), a sum (`additive`) and a premultiplied
+/// mix are taken in the frame's tone-mapped gamma space after lighting,
+/// where `lit(mix(A, D, a))` would be taken in linear light; the frame
+/// cannot be read inside the sorted pass (fixed-function blend only), so
+/// a mid-alpha decal's edge is lighter than retail's.
+pub fn render_pass_loss(picks: &[(String, String)]) -> Option<&'static str> {
+    let pick = |c: &str| picks.iter().find(|(pc, _)| pc == c).map_or("", |(_, o)| o.as_str());
+    if pick("render_pass") != "pre_lighting" {
+        return None;
+    }
+    match pick("blend_mode") {
+        "alpha_blend" | "additive" | "pre_multiplied_alpha" => Some(
+            "render_pass: a pre_lighting mix or sum is blended in the frame's tone-mapped gamma space after lighting, not in linear albedo before it (a partly transparent decal reads lighter)",
+        ),
+        _ => None,
+    }
+}
 
 /// The family that draws a decal's render method with `picks`, or why
 /// none does (the first category it does not cover).
@@ -203,9 +225,8 @@ pub fn stored<R: Read + Seek>(m: &mut H3Map<R>, id: TagId, chart: Chart) -> std:
     let family = s.family.clone()?;
     let mut out = shader::stored(family, &s.method.picks, &s.method.params, chart);
     out.shader.fade = Some(s.fade);
-    let lost = DECAL_LOSSES
-        .iter()
-        .copied()
+    let lost = render_pass_loss(&s.method.picks)
+        .into_iter()
         .chain(approximations(&s.method.picks))
         .chain(shader::value_approximations(&s.method.params))
         .map(str::to_owned)

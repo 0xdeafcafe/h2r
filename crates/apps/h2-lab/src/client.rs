@@ -67,7 +67,7 @@ pub(crate) static HELP_RUN: Help = Help {
     commands: &[],
     options: &[
         ("--name <TEXT>", "the job's label, up to 60 characters (required)"),
-        ("--level <MAP>", "the map to start"),
+        ("--level <MAP>", "the map to start; halo2/<MAP> or halo3/<MAP> where both hold it"),
         ("--difficulty <D>", "easy, normal, heroic or legendary"),
         ("--frames <N>", "stop after N presents"),
         ("--stats-from <N>", "report frame stats from present N"),
@@ -1356,7 +1356,7 @@ pub fn record(args: Vec<String>) -> Result<()> {
         if proto::check_name("recording", &req.name).is_ok() {
             req.name.clone()
         } else {
-            format!("{level:.40}-{secs}")
+            format!("{:.40}-{secs}", level.replace('/', "_"))
         }
     });
     req.record = Some(name.clone());

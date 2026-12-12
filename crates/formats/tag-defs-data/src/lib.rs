@@ -79,6 +79,7 @@ pub static FILES: &[(&str, &str)] = &[
     // (docs/engine/native-render/post/clouds.md, "The cloud tag").
     ("clds.txt", include_str!("../defs/clds.txt")),
     ("wrld.txt", include_str!("../defs/wrld.txt")),
+    ("sefc.txt", include_str!("../defs/sefc.txt")),
 ];
 
 /// Installs [`FILES`] into `tags` before a test binary's tests run, so no
