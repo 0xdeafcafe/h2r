@@ -30,6 +30,13 @@ pub const EDGE: u32 = 1024;
 /// the open sky takes all of it, a wall half. A **Guess**, to be set on
 /// the lab against the live bounce's sky term.
 pub const OPEN_SKY: [f32; 3] = [0.28, 0.34, 0.45];
+/// What a point no tap sees the sky from still takes of it, a share of the
+/// open sky: a height field sees only straight up, so the underside of an
+/// overhang, a cave mouth or a canopy's shade reads shut though the sky
+/// reaches it sideways and by the rock's own bounce. Retail's shade there
+/// is lit rock, not black. A **Guess**, set against Retail's overhang on
+/// Coagulation; `xps_sky_open` carries the same number.
+pub const OCCLUDED_SKY: f32 = 0.25;
 /// The taps' distance from the point, world units: the soft edge at an
 /// eave, a doorway or a wall's foot.
 pub const TAP_RADIUS: f32 = 0.5;
@@ -167,7 +174,8 @@ impl RoofField {
         let q = [p[0] + n[0] * b, p[1] + n[1] * b, p[2] + n[2] * b];
         let r = TAP_RADIUS;
         let taps = [[0.0, 0.0], [r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]];
-        0.2 * taps.iter().map(|[x, y]| self.roof([q[0] + x, q[1] + y, q[2]])).sum::<f32>()
+        let seen = 0.2 * taps.iter().map(|[x, y]| self.roof([q[0] + x, q[1] + y, q[2]])).sum::<f32>();
+        OCCLUDED_SKY + (1.0 - OCCLUDED_SKY) * seen
     }
 
     /// The tops as the texture's `R32Uint` words.
@@ -376,12 +384,12 @@ mod tests {
         let f = room();
         assert_eq!(f.cell, 0.25);
         let up = [0.0, 0.0, 1.0];
-        assert_eq!(f.open([5.0, 5.0, 0.0], up), 0.0, "the floor under the roof");
+        assert_eq!(f.open([5.0, 5.0, 0.0], up), OCCLUDED_SKY, "the floor under the roof keeps the occluded share, not black");
         assert_eq!(f.open([-10.0, -10.0, 0.0], up), 1.0, "the open ground");
         assert_eq!(f.open([5.0, 5.0, 3.0], up), 1.0, "the roof's own top");
         // At the roof's edge some taps see the sky.
         let edge = f.open([10.1, 5.0, 0.0], up);
-        assert!(edge > 0.0 && edge < 1.0, "{edge}");
+        assert!(edge > OCCLUDED_SKY && edge < 1.0, "{edge}");
         assert_eq!(f.open([100.0, 0.0, -5.0], up), 1.0, "outside the field: open");
     }
 

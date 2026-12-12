@@ -170,18 +170,16 @@ const SETTINGS_SET: &str = "settings.set";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lighting {
     Retail,
-    Evolved,
     Dynamic,
 }
 
 impl Lighting {
-    pub const ALL: [Lighting; 3] = [Lighting::Retail, Lighting::Evolved, Lighting::Dynamic];
+    pub const ALL: [Lighting; 2] = [Lighting::Retail, Lighting::Dynamic];
 
     /// The name `graphics.lighting` and `H2_LIGHTING` take.
     pub fn name(self) -> &'static str {
         match self {
             Self::Retail => "retail",
-            Self::Evolved => "evolved",
             Self::Dynamic => "dynamic",
         }
     }
@@ -189,7 +187,6 @@ impl Lighting {
     pub fn label(self) -> &'static str {
         match self {
             Self::Retail => "Retail",
-            Self::Evolved => "Evolved",
             Self::Dynamic => "Dynamic",
         }
     }
@@ -198,13 +195,15 @@ impl Lighting {
     pub fn blurb(self) -> &'static str {
         match self {
             Self::Retail => "the game's own lights; changes live",
-            Self::Evolved => "our lightmaps, 16 lights a pixel, High shadows, contact shade; changes live",
             Self::Dynamic => "the live sun over split lightmaps; changes live",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|l| l.name().eq_ignore_ascii_case(text.trim()))
+        let text = text.trim();
+        // The removed Evolved value's names read as Dynamic.
+        let text = if text.eq_ignore_ascii_case("evolved") || text.eq_ignore_ascii_case("vibey") { "dynamic" } else { text };
+        Self::ALL.into_iter().find(|l| l.name().eq_ignore_ascii_case(text))
     }
 }
 
@@ -214,7 +213,6 @@ impl Lighting {
     /// default, Retail). Read from the game's own code, not typed here.
     pub fn game_default() -> Self {
         match native_render::lighting::lighting() {
-            Ok(native_render::Lighting::Vibey) => Self::Evolved,
             Ok(native_render::Lighting::Dynamic) => Self::Dynamic,
             _ => Self::Retail,
         }
@@ -887,14 +885,15 @@ mod tests {
     }
 
     #[test]
-    fn the_lighting_menu_offers_retail_evolved_and_dynamic_each_with_a_line() {
+    fn the_lighting_menu_offers_retail_and_dynamic_each_with_a_line() {
         let names: Vec<_> = Lighting::ALL.iter().map(|l| (l.label(), l.name())).collect();
-        assert_eq!(names, [("Retail", "retail"), ("Evolved", "evolved"), ("Dynamic", "dynamic")]);
+        assert_eq!(names, [("Retail", "retail"), ("Dynamic", "dynamic")]);
         for l in Lighting::ALL {
             assert!(!l.blurb().is_empty() && !l.blurb().contains('\n'));
             assert_eq!(Lighting::parse(l.name()), Some(l));
         }
-                assert_eq!(Lighting::parse("e3"), None);
+        assert_eq!(Lighting::parse("e3"), None);
+        assert_eq!(Lighting::parse("Evolved"), Some(Lighting::Dynamic), "the removed name reads as Dynamic");
     }
 
     fn dynamic(path: &str, state: &str, percent: Option<u64>, why: Option<&str>) -> Engine {
@@ -1021,9 +1020,9 @@ mod tests {
     #[test]
     fn a_choice_is_kept_and_left_for_the_game() {
         let mut e = Engine::default();
-        e.choose_lighting(Lighting::Evolved);
-        assert_eq!(e.lighting, Some(Lighting::Evolved));
-        assert_eq!(e.asks, [Ask::Lighting(Lighting::Evolved)]);
+        e.choose_lighting(Lighting::Dynamic);
+        assert_eq!(e.lighting, Some(Lighting::Dynamic));
+        assert_eq!(e.asks, [Ask::Lighting(Lighting::Dynamic)]);
     }
 
     #[test]

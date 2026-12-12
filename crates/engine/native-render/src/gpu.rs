@@ -1007,7 +1007,7 @@ impl GpuWorld {
     /// floor once it has set), and the painted sky takes its tint. Nothing
     /// casts: the light is noted for `render.sun` alone. Answers the light.
     pub fn sky_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> crate::day_cycle::Light {
-        // The bundle's Evolved and Dynamic blocks follow the stereo draw
+        // The bundle's Dynamic blocks follow the stereo draw
         // (the four-tap `ambient` is off in it).
         if let Some(programs) = self.programs.as_ref() {
             for (buffer, offset, bytes) in programs.bundle_look_writes() {
