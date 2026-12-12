@@ -210,8 +210,17 @@ For any selected zone, `Mission::zone_members` returns each source BSP index, it
 
 The reader checks all four starts against their teleport flags and the active BSP mask. It retains the authored yaw and pitch in radians and the separate short value of `g_player_start_pitch` used after teleport.
 
-The encounter references `tv_cc_01`, `g_cc_obj_control`, `game_save` and `tv_cc_02` in that order.
-This is a static check of script references. It does not run a mission or create a checkpoint.
+`h3_map::campaign::scripts::Program::read` walks script bodies and global initializers. It checks salted links, function heads, direct call arity, wake targets and variable bindings. It keeps call arguments nested under their parents and ignores unused expression slots.
+
+`sierra_117_scripts` follows the two startups through insertion point zero. It stops the mission thread at the Jungle Walk gate and the crater encounter at its first wait after `game_save`. It includes both sides of conditions inside the selected branch and tracks continuous threads separately.
+
+| Source path | What the reader preserves |
+|---|---|
+| `mission_jungle → start → ins_chief_crater` | Player-count condition, insertion index, equipment and teleport calls, transition to black |
+| `enc_chief_crater` | Conditional squad placements, dialogue and navigation wakes, `tv_cc_01`, the assignment to `g_cc_obj_control`, the save request and the next wait on `tv_cc_02` |
+| Concurrent scripts | Source calls and predicates, including saves in `cinematic_title_to_gameplay` and `md_cc_johnson_move_out` |
+
+`print_difficulty` also calls `game_save_immediate` before insertion. The only explicit `game_revert` belongs to `cinematic_skip_stop`, outside the opening dependencies. The opt-in `disc_sierra_opening_dependencies_and_checkpoint_continuation` test distinguishes these sites. Runtime save timing and restoration require the script VM and checkpoint system.
 
 ## Import CLI
 
