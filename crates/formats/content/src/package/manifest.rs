@@ -172,7 +172,7 @@ pub enum Kind {
     SkyLight,
     /// Per-material look dials: a `material-look` YAML naming shader tags
     /// by path glob and how much more specular, reflective or glowing they
-    /// draw under Lighting Evolved and Dynamic, scoped to the maps it
+    /// draw under Lighting Dynamic, scoped to the maps it
     /// names (docs/engine/native-render/material-look.md). Changes no map;
     /// the game reads the doc.
     MaterialLook,

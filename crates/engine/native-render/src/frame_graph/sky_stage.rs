@@ -1,40 +1,40 @@
-//! The volumetrics in the frame graph (docs/engine/native-render/lighting/dynamic-live-gi.md,
-//! "Haze and shafts"): under Lighting Dynamic each game view gets one
-//! stage after its last stage before the sorted transparents, ahead of the
-//! particles' stage there, so the air lies over every opaque surface and
-//! under every transparent one. The stage builds the view's grid and
-//! composites it ([`crate::volumes_gpu::Volumes::encode`]); its GPU time is
-//! `render.frame`'s "volumes grid" and "volumes apply".
+//! The 3D sky in the frame graph (docs/engine/native-render/notes/2026-12-07-3d-sky.md):
+//! the sky's bodies, the painted sky's tint for the live sun and the moving
+//! sun's disc, each drawn by [`crate::sky_draw::Volumes::encode_sky`].
 //!
-//! The 3D sky's bodies draw earlier, in a sky-only stage right after the
-//! view's sky (its last [`sky_stages`] op), where the retail sky drew the
-//! painted parts they wear, each at its own part's place in the sky's own
-//! order: the sky's parts are cut into runs at each body's part (one sky
-//! stage per run, [`Stage::bodies_after`] naming the bodies whose part came
-//! next), and each body draws, alone, after the run before its part
-//! ([`body_runs`]). Every stage after the sky (the planar fog's
-//! screen quad, the other fog setups, the weather) then lies over them as
-//! it lies over the painted sky. A view with no sky stage puts them before
-//! its first fog stage instead ([`body_stages`])
-//! (docs/engine/native-render/notes/2026-12-07-3d-sky.md).
+//! The bodies draw in a stage right after the view's sky (its last
+//! [`sky_stages`] op), where the retail sky drew the painted parts they
+//! wear, each at its own part's place in the sky's own order: the sky's
+//! parts are cut into runs at each body's part (one sky stage per run,
+//! [`Stage::bodies_after`] naming the bodies whose part came next), and each
+//! body draws, alone, after the run before its part ([`body_runs`]). Every
+//! stage after the sky (the planar fog's screen quad, the other fog setups,
+//! the weather) then lies over them as it lies over the painted sky. A view
+//! with no sky stage puts them before its first fog stage instead
+//! ([`body_stages`]).
+//!
+//! Under Lighting Dynamic (`live`) the tint and the sun are the frame's, and
+//! each view has one more stage at its last stage before the sorted
+//! transparents ([`before_transparents`]): the sun's disc, over the fog the
+//! stages between laid, and the whole sky draw where no stage before it
+//! drew. Under any other Lighting only the bodies draw, lit by the sky tag's
+//! sun at the level's own time.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use frame_scene::{FrameScene, Light, ViewKind};
 use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 
 use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
-use crate::passes::Pass;
 use crate::lighting::Lighting;
+use crate::passes::Pass;
 use crate::program::ViewInputs;
+use crate::sky_draw::{SkyCamera, SkyDisc, SkyTinting};
 use crate::stage::{FrameOp, Stage, StageWork};
-use crate::volumes::GridCamera;
-use crate::volumes_gpu::SkyTinting;
 
 /// The stage's name.
-pub const NAME: &str = "volumes";
+pub const NAME: &str = "sky bodies";
 
 /// The slots before a view's sorted transparents (the particles' anchor).
 pub(super) fn before_transparents(slot: Slot) -> bool {
@@ -137,7 +137,7 @@ pub(super) fn tinted_places(places: &[(usize, u32)], split: bool, last_sky: Opti
 /// - with no sky stage, the view's last stage before its first fog-pass
 ///   stage (`Pass::Fog`, ahead of the transparents), so that fog still lies
 ///   over them;
-/// - with neither, none: the caller draws them with the air.
+/// - with neither, none: the caller draws them at the anchor.
 pub(super) fn body_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
     let mut out = sky_stages(ops);
     let mut views: Vec<u8> = Vec::new();
@@ -173,7 +173,7 @@ pub(super) fn body_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
 
 /// Logs once, the first frame the 3D sky's bodies draw, where they go in
 /// each view: the stage they follow and the view's stages after it up to
-/// the air, which lie over them (the fog's among them). The fog quad's
+/// the anchor, which lie over them (the fog's among them). The fog quad's
 /// colour is logged by its own stage.
 fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -191,14 +191,14 @@ fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
                         .collect();
                     logging::info!(
                         target: "sky_bodies",
-                        "3D sky: view {view}'s bodies draw after op {sky} {}; over them before the air: [{}]",
+                        "3D sky: view {view}'s bodies draw after op {sky} {}; over them before the anchor: [{}]",
                         name(sky),
                         over.join(", ")
                     );
                 }
                 None => logging::info!(
                     target: "sky_bodies",
-                    "3D sky: view {view} has no sky or fog stage this frame; its bodies draw with the air after op {anchor} {}",
+                    "3D sky: view {view} has no sky or fog stage this frame; its bodies draw at the anchor after op {anchor} {}",
                     name(anchor)
                 ),
             }
@@ -206,162 +206,135 @@ fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
     });
 }
 
-/// The chosen lights of game view `view` (Vibey lighting's choice,
-/// `light_choice::choose`, whatever the Lighting value), each with its
-/// datum.
-fn lights_of(scene: &FrameScene, choice: &crate::light_choice::LightChoice, view: u8) -> Vec<(u32, Light)> {
-    let Some(index) = scene.views.iter().position(|v| v.key.kind == ViewKind::Game && v.key.view == view) else {
-        return Vec::new();
-    };
-    let Some(chosen) = choice.views.iter().find(|c| c.view as usize == index) else {
-        return Vec::new();
-    };
-    chosen
-        .lit
-        .iter()
-        .filter_map(|&i| scene.lights.get(i as usize))
-        .map(|l| (l.handle, l.clone()))
-        .take(crate::volumes::MAX_LIGHTS)
-        .collect()
-}
-
-/// The volumetrics stage of each game view with a usable camera, by the
-/// index of the op it follows; none unless `lighting` is Evolved or
-/// Dynamic and `vol.on` ([`crate::volumes::runs`]).
-pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    // Under a Lighting with no grid (Retail), the 3D sky's bodies still draw:
-    // a sky-only stage, lit by the sky tag's sun at the level's own time.
-    let sky_only = !crate::volumes::runs(lighting);
-    if sky_only && crate::sky_bodies::drawn().is_empty() {
+/// The sky stages of each game view with a usable camera, by the index of
+/// the op each follows: the bodies after the sky (or, with none, before the
+/// view's first fog), and under Lighting Dynamic the sun's disc at the
+/// view's last stage before its transparents. None with no 3D sky and no
+/// live sun to draw.
+pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+    // The frame's own tint and sun, not the level's own hour.
+    let live = matches!(lighting, Lighting::Dynamic);
+    let bodies = !crate::sky_bodies::drawn().is_empty();
+    if !bodies && !live {
         return Vec::new();
     }
     let anchors = last_stages(ops, before_transparents);
     if anchors.is_empty() {
         return Vec::new();
     }
-    let bodies = !crate::sky_bodies::drawn().is_empty();
     let skies = if bodies { body_stages(ops) } else { Vec::new() };
     let runs = if bodies { body_runs(ops) } else { Vec::new() };
     let split = if bodies { split_views(ops) } else { Vec::new() };
     if bodies {
         note_order(ops, &skies, &anchors);
     }
-    let choice = crate::light_choice::choose(scene);
-    let cut = scene.cut.0 != 0;
     let mut out: Vec<(usize, SlotAt, Box<dyn Stage>)> = Vec::new();
     for (index, view) in anchors {
         let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        let lights = if sky_only { Vec::new() } else { lights_of(scene, &choice, view) };
-        let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
         let sky_at = runs.iter().find(|(_, v, _)| *v == view).map(|&(i, _, _)| i);
-        // The bodies after the sky (or, with none, before the view's first
-        // fog), under the fog, in the frame's tint and sun (`live`) when
-        // the air draws too.
-        // Whether the early stage drew its bodies this frame: with nothing
+        // Whether the early stages drew their bodies this frame: with nothing
         // noted yet (the first frame of a map, before the world stage has
-        // noted the sun) it draws none, and the view's air then draws them.
+        // noted the sun) they draw none, and the view's anchor stage then
+        // draws them.
         let drew = Arc::new(AtomicBool::new(false));
         // One stage per place; the sky's tint where the unsplit sky had it.
         let places: Vec<(usize, u32)> = runs.iter().filter(|(_, v, _)| *v == view).map(|&(at, _, mask)| (at, mask)).collect();
         let last_sky = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
+        let mut first_body = true;
         for (at, mask, tinting) in tinted_places(&places, split.contains(&view), last_sky) {
-            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting };
+            let early = SkyStage { camera, rect, live, mask, tinting, first_body: first_body && mask != 0, disc: SkyDisc::Off, early_drew: Some(drew.clone()), early: true };
+            first_body &= mask == 0;
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
-        if sky_only {
-            // Neither a sky nor a fog stage: the bodies go with the air's
-            // anchor.
-            if sky_at.is_none() {
-                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None, mask: ALL_BODIES, tinting: SkyTinting::Before };
-                out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
-            }
-            continue;
+        // Neither a sky nor a fog stage puts the bodies with the anchor;
+        // under a live Lighting the anchor also lays the sun's disc.
+        if sky_at.is_none() && !live {
+            let late = SkyStage { camera, rect, live, mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false, disc: SkyDisc::Off, early_drew: None, early: false };
+            out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
+        } else if live {
+            let anchor = SkyStage {
+                camera,
+                rect,
+                live,
+                mask: ALL_BODIES,
+                tinting: SkyTinting::Before,
+                first_body: false,
+                disc: SkyDisc::With,
+                early_drew: sky_at.map(|_| drew.clone()),
+                early: false,
+            };
+            out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(anchor)));
         }
-        crate::volumes::note_planned(view);
-        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tinting: SkyTinting::Before };
-        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
 }
 
-/// One view's grid and apply pass.
-struct VolumesStage {
-    view: u8,
+/// One view's sky draw at one place.
+struct SkyStage {
     /// The view's camera as this walk draws it (a VR eye's own).
     camera: frame_scene::RenderCamera,
     rect: (u32, u32, u32, u32),
-    cut: bool,
-    lights: Vec<(u32, Light)>,
-    /// The level's planar fog from the view's fog block, as density.
-    planar: Option<[f32; 4]>,
-    /// No grid: only the 3D sky's bodies ([`crate::volumes_gpu::Volumes::encode_sky`]).
-    sky_only: bool,
-    /// The sky-only stage takes the frame's tint and sun (a Lighting whose
-    /// air draws), not the level's own hour.
+    /// The stage takes the frame's tint and sun (Lighting Dynamic), not the
+    /// level's own hour.
     live: bool,
-    /// The bodies and the tint already drew after the sky.
-    early_sky: bool,
-    /// The flag the sky-only stage sets when it drew its bodies; the air's
-    /// stage reads it, so a frame whose early stage drew nothing is not left
-    /// without bodies. `None` for a stage with no early partner.
-    early_drew: Option<Arc<AtomicBool>>,
-    /// The bodies (bit `i` for body `i`) a sky-only stage draws.
+    /// The bodies (bit `i` for body `i`) the stage draws.
     mask: u32,
-    /// Where a sky-only stage lays the sky's tint.
+    /// Where the stage lays the sky's tint.
     tinting: SkyTinting,
+    /// The view's first stage that draws bodies: at night its hole pass
+    /// sets the alpha the later ones lay over
+    /// ([`crate::sky_draw::Volumes::encode_sky`]).
+    first_body: bool,
+    /// The sun's disc, which the anchor stage lays.
+    disc: SkyDisc,
+    /// The flag the stages after the sky set when they drew their bodies; the
+    /// anchor stage reads it, so a frame whose early stages drew nothing is
+    /// not left without bodies, and draws only the disc when they did. `None`
+    /// for a stage with no early partner.
+    early_drew: Option<Arc<AtomicBool>>,
+    /// The stage is one of the early ones (after the sky), which set
+    /// `early_drew`.
+    early: bool,
 }
 
-impl Stage for VolumesStage {
+impl Stage for SkyStage {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         let eyes = crate::immersive::walk_eyes();
-        // A two-eye draw has its grid only under `vol.vr`, until measured.
-        if eyes.is_some() && !crate::volumes::dials().vr && !self.sky_only {
+        // The anchor stage (the disc, and the bodies where no early stage drew
+        // them) draws in neither eye of a two-eye draw.
+        if eyes.is_some() && self.disc != SkyDisc::Off {
             return StageWork::Encoded(nothing());
         }
-        let (Some(lens), Some(grid)) = (GridCamera::of(&self.camera), GridCamera::of(&crate::immersive::walk_cover_or(self.camera))) else {
+        let Some(lens) = SkyCamera::of(&self.camera) else {
             return StageWork::Encoded(nothing());
         };
-        let volumes = crate::volumes_gpu::shared_for(&t.device);
+        let volumes = crate::sky_draw::shared_for(&t.device);
         let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
         // The 3D sky's bodies wear their painted parts' pictures.
         volumes.sync_paint(&t.device, &t.queue);
-        let work = crate::volumes_gpu::ViewWork {
-            colour: &t.color,
-            format: t.color_format,
-            depth: &t.depth,
-            size: t.size,
-            rect: texel_viewport(self.rect, t.size),
-            view: self.view,
-            lens,
-            far: self.camera.far,
-            grid,
-            draw: eyes.map(|w| w.draw),
-            cut: self.cut,
-            lights: &self.lights,
-            planar: self.planar,
-            early_sky: self.early_sky && self.early_drew.as_ref().is_none_or(|d| d.load(Ordering::Relaxed)),
-        };
-        // The blocks are staged in the submission's upload ring and copied
-        // in by the commands, ahead of the passes.
+        let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect: texel_viewport(self.rect, t.size), lens };
+        // The block is staged in the submission's upload ring and copied in
+        // by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
-        if self.sky_only {
-            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting) else {
-                return StageWork::Encoded(nothing());
-            };
-            if let Some(drew) = &self.early_drew {
-                drew.store(true, Ordering::Relaxed);
-            }
-            return StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands });
-        }
-        let Some((commands, builds)) = volumes.encode(&t.device, &work, &stage) else {
+        // The anchor lays only its disc where the early stages drew the rest.
+        let disc = match (&self.early_drew, self.disc) {
+            (Some(drew), SkyDisc::With) if drew.load(Ordering::Relaxed) => SkyDisc::Only,
+            (_, disc) => disc,
+        };
+        let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body, disc) else {
             return StageWork::Encoded(nothing());
         };
-        StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 1, passes: 1 + usize::from(builds), commands })
+        if self.early
+            && let Some(drew) = &self.early_drew
+        {
+            drew.store(true, Ordering::Relaxed);
+        }
+        StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands })
     }
 }
 
@@ -548,8 +521,8 @@ mod tests {
 
     /// A view with no sky stage puts the bodies before its first fog
     /// stage, so the fog lies over them; a fan among the transparents
-    /// is not that fog, and a view with neither has none (the air's
-    /// anchor).
+    /// is not that fog, and a view with neither has none (the
+    /// anchor's place).
     #[test]
     fn with_no_sky_the_bodies_go_before_the_views_first_fog() {
         let ops = vec![
@@ -580,10 +553,10 @@ mod tests {
         assert_eq!(body_stages(&ops), [(1, 0), (4, 1)]);
     }
 
-    /// The grid follows each view's last opaque or light stage, never a
-    /// transparent one: the transparents draw over the air.
+    /// The anchor follows each view's last opaque or light stage, never a
+    /// transparent one: the transparents draw over the sky.
     #[test]
-    fn the_air_goes_before_each_views_transparents() {
+    fn the_anchor_goes_before_each_views_transparents() {
         let ops = vec![
             stage(Slot::Opaque, 0),
             stage(Slot::AfterLights, 0),
@@ -595,13 +568,11 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_planned_under_retail_or_without_a_camera() {
-        let scene = Arc::new(FrameScene::default());
+    fn nothing_is_planned_without_bodies_or_a_live_lighting_or_a_camera() {
+        let scene = Arc::new(frame_scene::FrameScene::default());
         let cameras = Cameras::of(&scene, None);
         let ops = vec![stage(Slot::Opaque, 0)];
-        for lighting in [Lighting::Retail] {
-            assert!(plan(&ops, &cameras, &scene, lighting).is_empty(), "{lighting:?}");
-        }
-        assert!(plan(&ops, &cameras, &scene, Lighting::Dynamic).is_empty(), "no camera for the view, no stage");
+        assert!(plan(&ops, &cameras, Lighting::Retail).is_empty(), "no 3D sky, no live sun");
+        assert!(plan(&ops, &cameras, Lighting::Dynamic).is_empty(), "no camera for the view, no stage");
     }
 }

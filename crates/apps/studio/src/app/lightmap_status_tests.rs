@@ -14,19 +14,18 @@ fn bundle(data: &Path, folder: &str, name: &str, bytes: usize) -> PathBuf {
 fn a_bsps_newest_bundle_is_its_lightmap() {
     let t = Temp::new("lightmap-disk");
     bundle(&t.0, "ascension-bsp0", "aaa.h2lm", 10);
-    let live = bundle(&t.0, "ascension-bsp1", "bbb.h2lm", 20);
-    std::fs::write(level_packs::live_bounce::LiveBounce::path_beside(&live), b"x").unwrap();
+    bundle(&t.0, "ascension-bsp1", "bbb.h2lm", 20);
     // Another map's, and a map whose name starts with this one's.
     bundle(&t.0, "ascension2-bsp0", "ccc.h2lm", 5);
     bundle(&t.0, "other-bsp0", "ddd.h2lm", 5);
     std::fs::create_dir_all(t.0.join("lightmaps/ascension-bsp2")).unwrap();
     let disk = read_disk(&t.0, "ascension");
     assert_eq!(disk.iter().map(|b| b.bsp).collect::<Vec<_>>(), [0, 1], "an empty folder is no lightmap");
-    assert_eq!((disk[0].state.as_str(), disk[0].bytes, disk[0].live_bounce), ("aaa", 10, false));
-    assert_eq!((disk[1].state.as_str(), disk[1].bytes, disk[1].live_bounce), ("bbb", 20, true));
+    assert_eq!((disk[0].state.as_str(), disk[0].bytes), ("aaa", 10));
+    assert_eq!((disk[1].state.as_str(), disk[1].bytes), ("bbb", 20));
     assert!(disk[0].baked_ms.is_some());
     let j = disk[1].json();
-    assert_eq!((j["baked"].clone(), j["live_bounce"].clone()), (json!(true), json!(true)));
+    assert_eq!(j["baked"], json!(true));
     assert!(read_disk(&t.0, "nothing").is_empty());
 }
 

@@ -4,7 +4,7 @@ Status: Built; the live check is pending (see "Not verified").
 Code: `crates/engine/render-bridge/src/native_lights/emitters.rs` (which objects, colours, the shield tracker, the cap), `crates/extensions/game-render/src/native_glow_lights.rs` (`emitted`, the frame step's source), `crates/engine/native-render/src/glow_lights.rs` (the switch). Tests: `render_bridge::native_lights::emitters::tests`, `game_render::lights_agent::tests::an_emitted_light_lists_with_its_kind_as_source`, `game_core::hot_glue::tests::the_emitted_light_and_spot_params_switch_them`.
 Switch: `render.param emitted.lights` (1), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
-Under Lighting Evolved and Dynamic every plasma projectile in flight casts
+Under Lighting Dynamic every plasma projectile in flight casts
 a coloured sphere light, and a Spartan's or Elite's shield flashes a short
 light when it is hit and when it pops. Retail draws none of them. They are
 host lights drawn as the glow lights are
@@ -42,7 +42,7 @@ flowchart LR
   S --> T[shield tracker: hits, pops, once a tick]
   B --> N[nearest 8 bolts, 4 flashes within 60]
   T --> N
-  N --> H[host lights, Evolved and Dynamic frames]
+  N --> H[host lights, Dynamic frames]
 ```
 
 | Step | Rule | Code |
@@ -56,7 +56,7 @@ flowchart LR
 | Fade | linear over the flash's life, by game tick (`[0x00510c54] + 8`); the light follows the unit's sphere. A tick that goes back forgets every flash | `Flash::weight`, `Shields::lights` |
 | Cap | per view the 8 nearest bolts (`BOLT_CAP`) and the 4 nearest flashes (`FLASH_CAP`) within 60 world units (`MAX_DISTANCE`) | `emitters::nearest` |
 | Draw | a host light of the colour times its weight, beside the view's glow lights | `Emitted::light`, `native_glow_lights::source` |
-| Which frames | Evolved and Dynamic; none is made while the last walk drew Retail (`glow_lights::emitted_active`) | `glow_lights` |
+| Which frames | Dynamic; none is made while the last walk drew Retail (`glow_lights::emitted_active`) | `glow_lights` |
 
 | Projectile (path's last part) | Colour | Reach | Retail light the colour is from |
 |---|---|---|---|
@@ -95,7 +95,7 @@ Elite 0.42 0.62 1.00 (`ghost_plasma_vent`, the Covenant blue).
 
 ## Not verified
 
-- Firing the plasma pistol and rifle down a dark corridor under Evolved:
+- Firing the plasma pistol and rifle down a dark corridor under Dynamic:
   `sim.lights` lists `plasma` rows while the bolts fly and the walls take
   their colour.
 - A shield hit and pop on an Elite (blue) and on the Chief (gold) in a
@@ -106,4 +106,4 @@ Elite 0.42 0.62 1.00 (`ghost_plasma_vent`, the Covenant blue).
 ## Related
 
 [glow-lights.md](glow-lights.md), [flashlight-spot.md](flashlight-spot.md),
-[native-lights.md](native-lights.md), [vibey-lighting-lights.md](vibey-lighting-lights.md).
+[native-lights.md](native-lights.md).

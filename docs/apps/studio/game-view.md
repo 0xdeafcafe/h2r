@@ -1005,7 +1005,6 @@ row "Lighting"):
 | Choice | Reaches the game as |
 |---|---|
 | Retail | `settings.set {"key":"graphics.lighting","value":"retail"}`, live |
-| Evolved | the same with `evolved`, live |
 | Dynamic | the same with `dynamic`, live |
 
 The choice starts as the game's own (`Engine::lighting` is `None`, shown as
@@ -1030,20 +1029,11 @@ Dynamic, once the strip is set, Studio's own drawing takes the same sun
 (`viewport::level::Inputs::of`, `level_frame::Look::sun_scale`), so the
 Draft and the game stand under one clock.
 
-Dynamic draws its no-bake live sun at once; the bake only adds bounce
-light. With Dynamic selected, the menu and the Environment tool carry a
-line from `lighting.state`'s `dynamic.path` (`Engine::dynamic_line`):
-"Bounce light baking · 40%" while a bake runs, nothing when none does or
-when the bounce is blending in or ready, and "Bounce light bake failed:
-<reason>" with **Retry** (`lighting.rebake`) and **Log** (the bake's last
-output lines, `rebake.log_tail`) when it failed. Editor launches disable
-automatic rebuilds. Only custom maps can use the offline bake queue.
+Dynamic draws the live sun and the sky term at once; it never waits on a bake.
 
-**Live light only (no bake)** in Environment selects the live path for
-Dynamic lighting. Studio keeps this choice in its layout and sends it
-through `game.settings {live_only}`. The game always starts with
-`lighting.background_rebuild` off for that run. Studio's [offline baker](light-bake-background.md#which-maps-bake)
-handles custom maps separately.
+Studio's own background bake of the level
+([light-bake-background.md](light-bake-background.md)) is unaffected; a
+finished bake still swaps in.
 
 The sun is the **Environment** tool's ([light-lens.md](light-lens.md), `ui::light_env`); the viewport's menus hold none of it.
 The controls drive the game's live sun through

@@ -203,7 +203,7 @@ fn the_uploaded_frame_is_the_block_then_the_words_after_it() {
     assert_eq!((FRAME_COLOUR_A, FRAME_COLOUR_B), (24, 28));
 }
 
-/// Evolved and Dynamic draw the first-person flashlight's layer 12 with
+/// Dynamic draw the first-person flashlight's layer 12 with
 /// the gel implementation (docs/engine/native-render/lighting/flashlight-spot.md);
 /// every other light, layer and shadowed or context-zero case keeps
 /// retail's choice.

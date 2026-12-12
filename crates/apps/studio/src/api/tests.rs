@@ -2138,14 +2138,14 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     for field in ["sandbox", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
-    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false, "live_only":true}));
+    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false}));
     assert!(app.pairing.pause_while_editing);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
     assert_eq!(kept["keep_game_loaded"], false);
     assert!(!app.pairing.keep_game_loaded);
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
-    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "live_only":true, "paused":false, "figure":null}));
+    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 

@@ -124,12 +124,11 @@ frame, against a 16.7 ms frame at 60 fps. All are **Estimate**. The base:
 
 Notes on the estimates:
 
-- **The sun in d and a**: three cascades of 2048 texels, static casters
-  cached per cascade and redrawn only when the cascade scrolls, object
-  casters every frame: 0.6 to 1.2 ms. The lookup in layer 3 and on
-  objects, four taps through a comparison sampler: 1 to 2 ms at 4.92 M
-  pixels. Three cascades hold a fifth of the texels of shadowlab's one
-  map, and its nine taps become four.
+- **The sun in d and a**: one static map of 1024 texels over the play
+  space, kept until the sun or the camera leaves it, and a 512 map of the
+  objects near the camera drawn every frame. The lookup in layer 3 and on
+  objects, two 2 by 2 sets of comparison taps: 1 to 2 ms at 4.92 M pixels.
+  (The estimate predates the one-map design; "The frame" has what is built.)
 - **Local lights**: shadowlab's six-face point light at 1x, with 1024
   faces, is 0.76 ms on the M1 Max. A sphere with 512 faces covers part
   of the screen; a spot is one face.
@@ -138,9 +137,9 @@ Notes on the estimates:
   rays a frame, at the ray cost above) plus eight probe taps per pixel
   in layer 3. c at half resolution is a quarter of the rays plus a
   filter.
-- **Memory**: three 2048 depth cascades are 48 MB; the split doubles the
-  lightmap pages.
-- **Split screen** multiplies the cascades by the views.
+- **Memory**: the sun's depth array is three 1024 layers, 12 MiB; the
+  split doubles the lightmap pages.
+- **Split screen** multiplies the maps by the views.
 
 ### Hardware ray tracing on Apple, as wgpu has it
 
@@ -326,26 +325,31 @@ incomplete and damaged bundles.
 
 ### The frame
 
-1. **Cascades.** At the start of a view's stage the renderer draws the
-   sun's shadow cascades, fitted to the view's camera and snapped to
-   their texel grid. Each cascade keeps its static world's depth (the
-   BSP and static instances, from GPU-resident geometry) in a cache layer
-   and the cell its centre was snapped to. The depth range is anchored to
-   the world (its origin steps down to a quarter of the world's extent
-   along the sun), so a centre that moves is a shift of whole texels of
-   the same depth values: the overlap is moved, only the strips that came
-   into view are drawn from the world, and the whole layer is drawn again
-   only when the sun, the lens, the anchor step or the world changes, or
-   the shift is an edge or more
-   ([notes/2026-12-12-sun-cascade-cache.md](../notes/2026-12-12-sun-cascade-cache.md)).
-   Each frame the cache layer is copied over the live layer, then the
-   scene's casters that meet that cascade's volume (`sun_world::meeting`)
-   are drawn on top with the palette rows they are drawn with: depth is
-   a minimum, so the layer is what drawing both together gives.
+1. **Sun maps.** At the start of a view's stage the renderer draws the
+   sun's two shadow maps (`sun_world::SunDepth::plan`, `record`). The
+   *static map* is the BSP and static instances (from GPU-resident
+   geometry) in 1024 texels over a sphere of `STATIC_HALF` (128 world
+   units) around where the camera was, snapped to its texel grid. It lives
+   in its own layer of the depth array, is read from there and is copied
+   nowhere. It is drawn again only when the camera comes within
+   `DISTANCE` (100) of its edge, the world changes or a frame's writes
+   were lost (whole, at once), or when the sun has turned more than
+   `REDRAW_ANGLE_DEG` (0.25 degrees) from the sun it holds: then the new
+   map is drawn into the array's other static layer one of `STAGE_BANDS`
+   (4) bands a frame while the block keeps naming the old map, and the
+   last band swaps them. A sun that turns `JUMP_ANGLE_DEG` (3 degrees) at
+   once (a time skip) is drawn whole at once. The *moving map* is 512 texels
+   over `MOVING_HALF` (24) around the camera, in the corner of the third
+   layer, cleared and drawn every frame with the scene's casters that meet
+   it (`sun_world::meeting`), with the palette rows they are drawn with.
+   With neither sun nor moon casting no map is drawn at all (night). The
+   lookup takes the lesser of the two maps
+   ([sun-soft-shadows.md](sun-soft-shadows.md)). `sun_world::coverage()`
+   reports where the static map is and how far a redraw is, for tooling.
 2. **Layer 3.** The world's lightmap pass is the game's own, translated
    as today. One thing changes: the stage bound to the lightmap (engine
    texture source 11, [shader-instances.md](../../../formats/tags/shader-instances.md))
-   fetches `I + D · S`, where `S` is the cascades' soft lookup ([sun-soft-shadows.md](sun-soft-shadows.md)) at the fragment's
+   fetches `I + D · S`, where `S` is the maps' lookup ([sun-soft-shadows.md](sun-soft-shadows.md)) at the fragment's
    world position, rebuilt from the fragment position and W. The switch
    is an option of the pixel translator, as the hard shadow tap is
    (`shaders::psh::PixelOptions::hard_shadow`,
@@ -409,7 +413,7 @@ translator option, before any shadow map exists.
 - **FrameScene.** The typed lights and shadow maps of its slice 3 are
   reused. Two additions (**Design**): the view's sky index in
   `WorldState` (the camera cluster's sky, structure-bsp.md `6e`), and a
-  per-view range of *casters*: objects inside the cascades' volume that
+  per-view range of *casters*: objects inside the moving map's volume that
   the view itself does not draw, with model, level of detail and node
   matrices. Extraction gathers them from the cluster object partitions
   the scene lists already walk ([native-renderer.md](../native-renderer.md),
@@ -420,15 +424,14 @@ translator option, before any shadow map exists.
   at map load, keyed by map and structure checksum, and uploads `I` and
   `D` beside the retail layers. A missing or refused bake is a named
   error and the level draws with retail lighting.
-- **Stages.** The cascades are the first passes of a view's stage,
+- **Stages.** The sun maps are the first passes of a view's stage,
   batched as framescene.md's slice 3 batches shadow maps. Layer 3 and the
   object stage read them. Nothing after the opaque block changes.
-- **Blending for 60 and 120 fps.** The sun does not move. The cascades
-  follow the blended camera, and casters use the blended palette rows
-  they are drawn with, so shadows move at the display rate
-  (framescene.md 7, "Shadow maps"). The cascade fit is a pure function
-  of the camera, so a frame at `alpha = 1` is the 30 fps frame of that
-  tick.
+- **Blending for 60 and 120 fps.** The moving map follows the blended
+  camera, and casters use the blended palette rows they are drawn with,
+  so object shadows move at the display rate (framescene.md 7, "Shadow
+  maps"). The static map follows the camera only in whole redraws, which
+  depend on the sun and where the camera has been, not on `alpha`.
 - **The setting.** `[graphics] lighting = "dynamic"`, a third value of
   the Lighting row ([settings-menu.md](../../../formats/settings/settings-menu.md)), live
   at a frame boundary as the row is today.
@@ -502,9 +505,9 @@ them on the tenant path would be written twice.
 | 5 | **Objects receive.** Read what the lighting record's inputs mean from the lit vertex programs, shadow the record's direct term per pixel, split the per-vertex buckets | a differential on invented records; captures of a character under a ledge |
 | 6 | **Local lights.** A shadow map for every typed light, no cap on lights in view | shared with Vibey lighting's per-pixel lights; `render.compare` with one light, shadow on and off |
 
-Slices 3 and 4 as built: `h2 lighting split <map> --light <sky id> --install` writes the `I` and `D` pages and a manifest with the sun's direction under `<data>/sunlight/<map>-bsp<N>/`. At map load, with that bundle present and the same gate as the lamp bake, the world's layer-3 programs are translated with `sun_stage` (the lightmap fetch becomes `I + D * S`) and `Lighting::Dynamic` selects that program arm. Each view fits three cascades (2048 squared, practical splits, texel-snapped spheres) and draws the static world and the scene's `nearby_casters` into them (skinned on the CPU by `sun_casters::skin_cut`: the caster's node matrices (a display frame's blended instance nodes, `Stage::set_casters`) over the caster model, a triangle reaching past 1.5 radii of the object's sphere left out, none drawn under Shadows Off; the model is `Model::build_skinned`, which reads blend rows past the nodes from the highest detail level's blend group and binds a section without vertex nodes to its own node, `section +0x2c`; the caster's own record LOD is not known there) ahead of the world draws, through `ExternalDraws::writes`. Without a split or a bundle the row draws the no-bake path: the sun the level's sky names under the cascades and the live sky term ([dynamic-live-gi.md](dynamic-live-gi.md), "No bake"). Alpha-tested parts and casters cast their holes ([native-shadows.md](native-shadows.md#cutout-casters)); the mirror pass keeps retail lightmaps, a live shader refresh drops the sun arm, and the cascades are redrawn every frame.
+Slices 3 and 4 as built: `h2 lighting split <map> --light <sky id> --install` writes the `I` and `D` pages and a manifest with the sun's direction under `<data>/sunlight/<map>-bsp<N>/`. At map load, with that bundle present and the same gate as the lamp bake, the world's layer-3 programs are translated with `sun_stage` (the lightmap fetch becomes `I + D * S`) and `Lighting::Dynamic` selects that program arm. Each view plans a static map (the world, 1024 squared, texel-snapped, kept) and a moving map (the scene's `nearby_casters`, 512 squared, every frame) and draws them (skinned on the CPU by `sun_casters::skin_cut`: the caster's node matrices (a display frame's blended instance nodes, `Stage::set_casters`) over the caster model, a triangle reaching past 1.5 radii of the object's sphere left out, none drawn under Shadows Off; the model is `Model::build_skinned`, which reads blend rows past the nodes from the highest detail level's blend group and binds a section without vertex nodes to its own node, `section +0x2c`; the caster's own record LOD is not known there) ahead of the world draws, through `ExternalDraws::writes`. Without a split or a bundle the row draws the no-bake path: the sun the level's sky names under the cascades and the live sky term ([dynamic-live-gi.md](dynamic-live-gi.md), "No bake"). Alpha-tested parts and casters cast their holes ([native-shadows.md](native-shadows.md#cutout-casters)); the mirror pass keeps retail lightmaps, a live shader refresh drops the sun arm, and the static map is redrawn only as "The frame" says.
 
-Slice 5 gives objects the sun's shadow. An object's base layer-3 pass that reads its lighting is translated with `PixelOptions::sun_receive`, and scales its diffuse by `(1 - share) + share * S * strength`, `S` the cascade lookup, `share` the direct part of its lighting record (`sun_world::direct_share`) and `strength` the live sun's scale with the Glamour boost, so a strength of 0 leaves only the indirect share, as the world's `I + D * S` does; at strength 1 it is retail's `1 - share * (1 - S)`. A zero share or a block that is off leaves the colour retail's.
+Slice 5 gives objects the sun's shadow. An object's base layer-3 pass that reads its lighting is translated with `PixelOptions::sun_receive`, and scales its diffuse by `(1 - held) + held * S * strength`, `S` the cascade lookup, `held` the direct part of the diffuse the face holds: `share`, the direct part of its lighting record (`sun_world::direct_share`), scaled by how much the face turns to the sun (the geometric normal toward the eye, `smoothstep(-0.2, 0.3, n.L)`), so a face the sun does not reach keeps its whole ambient diffuse (`sun_receive_factor` is the CPU form; `xps_sun_receive_n`) and `strength` the live sun's scale with the Glamour boost, so a strength of 0 leaves only the indirect share, as the world's `I + D * S` does; at strength 1 it is retail's `1 - share * (1 - S)`. A zero share or a block that is off leaves the colour retail's.
 
 Slice 6 gives each typed light a shadow, behind the same Lighting `dynamic` value. A light the guest draws with a sphere or frustum volume is a local light (`local_shadows::Candidate::of`), unless its definition forbids shadows (`cone_shadows::NO_SHADOW`, bit 3): that one, the Chief's flashlight (`flashlight_1p`) among them, draws retail's unshadowed layers 12 and 13 only. The light stages offer the lights once a tick (`local_shadows::offer`), and every draw until the next tick's offer plans from that offer (`take_offer`), a flat draw and a two-eye draw alike (both eyes and a scope ring read one copy, the draw's), so a shadow holds between ticks and a stereo draw does not use it up. Each game view's world stage ranks its lights, the edge of their reach nearest the eye first and then the brighter, and `local_shadows::plan` gives them faces in that order until the depth array's layers are used: the device's layer limit, held to `local_shadows::BYTE_BUDGET` (256 MiB, 64 faces at 1024: ten sphere lights, taken only as lights need it; a plan that wants more keeps the lights ranked first and refuses the rest). The array grows to the need rounded up to a multiple of `GROW_STEP` (8) within that and is given back after `SHRINK_AFTER` (120) frames of needing half of it or less. The face rows live in kept slots (`SunDepth::face_writes`), and a face whose layer already holds the same rows over the same world and casters is not drawn again (`SunDepth::record_faces`; [dynamic-gpu-memory.md](dynamic-gpu-memory.md)). A later walk of a two-eye draw neither plans nor publishes again: it reads the frame the first walk published (`GpuWorld::sun_frame`), so the buffers are written once a draw, not once an eye. There is no cap on lights, because `cone_shadows::SHADOW_CAP` is Vibey's atlas slots and does not apply in Dynamic.
 

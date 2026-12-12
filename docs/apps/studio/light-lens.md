@@ -24,7 +24,7 @@ page's subject; every value is dragged, none is typed into a box
 ([design-standards.md](design-standards.md), "Visual tools"):
 
 ```text
- [Retail|Evolved|Dynamic] │ (save) (revert)             lighting segments; Save environment and Revert icons
+ [Retail|Dynamic] │ (save) (revert)             lighting segments; Save environment and Revert icons
  ┌──────────────────────────────────────────────────┐
  │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
  └──────────────────────────────────────────────────┘
@@ -61,8 +61,7 @@ page's subject; every value is dragged, none is typed into a box
 | Sky | the sky and atmosphere dials and their **Save to scenario…** |
 | Clouds | [Clouds](#clouds): where the `clds` tag lives with **Add clouds** or **Remove clouds**, the cover tiles, the Clouds editor inline and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
 | World | the `wrld` tag's kind and fields, **Add world** or **Remove world**, and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
-| Fog | the haze and shafts (`vol.*`) |
-| Bounce | the lightmap and live bounce dials |
+| Lightmaps | the lightmap dials |
 | Bake | [Bake](#bake) and [Recipe](#recipe) |
 | More | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
 | Foot | one quiet line: what the last change said, else whether the environment is saved and where it is kept (`ui::light_env::foot`) |
@@ -157,9 +156,9 @@ A dial set this session has a Reset icon beside it.
 |---|---|---|
 | Sun | `sun.*`, the Sun strip of the viewport's Lighting menu (`world.sun`, [game-view.md](game-view.md), "Sun"); the tool draws none of them as dials | the sky bar for the time of day (midnight to midnight, noon in the middle: sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns, [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"), the ball for yaw and pitch (-90 to 90; either stops the time), the sweep, the strength bar; under Lighting Dynamic |
 | Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a bar; segments of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
-| Live bounce | every `gi.*` and `nobake.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others bars (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5; `nobake.sun`, `nobake.sky` 0 to 4) |
+| No-bake light | every `nobake.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | bars |
 | Clouds | not drawn as dials: the `clouds.*` params are render overrides over the `clds` tag (`clouds.set`); the Clouds section says how many are set and **Clear** resets them | |
-| Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` and `ao.source` segments or a menu of their values |
+| Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` segments or a menu of their values |
 
 ```text
 tool drawn ──> params_wanted ──> Play::engine_pump: Engine::refresh reads the hub, 10 a second
@@ -273,7 +272,7 @@ clock from when the cycle was put on the draft; the renderer's own hour is
 
 `env.get` groups the dials by name as `panels`
 (`environment::PANELS`): Sky & atmosphere (`sky.*`, `atmo.*`, `haze.*`),
-Clouds (`clouds.*`), Fog & volumetrics (`vol.*`, `fog.*`, `rays.*`,
+Clouds (`clouds.*`), Fog (`fog.*`, `rays.*`,
 `shafts.*`) and Lightmaps (`lightmap.*`).
 
 **Save environment** keeps the draft's time of day for the map through
@@ -611,9 +610,8 @@ in use, and another store repoints where a save lands.
 ## Quick row
 
 The dials the owner turns most, first under **More** in this order, each
-under its parameter's name: `gi.sky`, `gi.lamps`, `gi.glow`, `gi.water`,
-`gi.exposure`, `gi.shoulder`, `gi.floor`; `vol.density`, `vol.g`,
-`vol.sun`, `vol.lamps`; `clouds.coverage`, `clouds.opacity`,
+under its parameter's name: `nobake.sun`, `nobake.sky`;
+`clouds.coverage`, `clouds.opacity`,
 `clouds.height`, `clouds.altitude`; `sky.authored`, `sky.cloud`,
 `atmo.rayleigh`, `atmo.mie`; then the sun's yaw, pitch and time of day
 (`light_sets::QUICK`, `quick`). A dial shows only when the game lists it,
@@ -628,7 +626,7 @@ sections.
 | Control | Does |
 |---|---|
 | **A \| B** | turns a slot on and applies it; the `\` key flips while no text field has focus |
-| **A: …▾**, **B: …▾** | what the slot flips to: Retail, Evolved or Dynamic (`graphics.lighting`, the dials left as they are), or one of the map's sets |
+| **A: …▾**, **B: …▾** | what the slot flips to: Retail, Dynamic (`graphics.lighting`, the dials left as they are), or one of the map's sets |
 | **Save set** | keeps every dial set now, the lighting chosen and the Sun strip's pose (once set) as a named set of this map's; a set of the same name is replaced |
 | **Apply set▾**, **Delete set▾** | a set on the game, or gone (a slot naming it goes back to Retail or Dynamic) |
 
@@ -645,16 +643,12 @@ takes its place by a new `SetStore` and that one function.
 
 ## Term views
 
-**All terms | Ambient term | Sky term | Bounce term**: Dynamic's light whole,
-or one term alone. Each sets the two view dials (the other back to its
-default) and chooses Lighting Dynamic (`light_sets::Term::sets`):
+**All terms | Ambient term**: Dynamic's light whole, or the ambient term alone. Each sets `lightmap.view` and chooses Lighting Dynamic (`light_sets::Term::sets`):
 
-| View | `lightmap.view` | `gi.view` |
-|---|---|---|
-| All terms (`dynamic`) | default | default |
-| Ambient term (`ambient`) | 5 | default |
-| Sky term (`sky`) | default | 1 |
-| Bounce term (`bounce`) | default | 2 |
+| View | `lightmap.view` |
+|---|---|
+| All terms (`dynamic`) | default |
+| Ambient term (`ambient`) | 5 |
 
 The view the dials show now is underlined; a term whose dial the game
 does not list is greyed with the reason.

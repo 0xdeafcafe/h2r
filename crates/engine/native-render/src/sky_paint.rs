@@ -537,7 +537,7 @@ pub fn part_of(shader: &str) -> Option<Arc<Part>> {
 
 /// What one body's rows carry of its part (`sky_bodies::rows`): the part's
 /// own body, its combiner terms and where its triangles start, and how
-/// many, among the bodies' triangles on the GPU (`volumes_gpu`).
+/// many, among the bodies' triangles on the GPU (`sky_draw`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wear {
     pub part: Placed,
@@ -550,7 +550,7 @@ pub struct Wear {
     pub margin: f32,
     /// A ring's band ([`sky_ring::RingBand::rows`]).
     pub band: Option<sky_ring::BandRows>,
-    /// A moon painted with a phase, whose albedo is bound (`volumes_gpu`,
+    /// A moon painted with a phase, whose albedo is bound (`sky_draw`,
     /// binding 28).
     pub phase: bool,
 }
@@ -845,18 +845,18 @@ mod tests {
     /// and the shader holds none of the fill the triangles replaced.
     #[test]
     fn the_shader_reads_the_rows_as_laid_out_and_holds_no_fill() {
-        let wgsl = include_str!("volumes.wgsl");
+        let wgsl = include_str!("sky_draw.wgsl");
         for line in [
             format!("return apply.bodies[{}u + {}u * i + k];", sky_bodies::HEADER_ROWS, sky_bodies::BODY_ROWS),
             format!("bodies: array<vec4f, {}>,", sky_bodies::ROWS),
         ] {
-            assert!(wgsl.contains(&line), "volumes.wgsl lacks {line}");
+            assert!(wgsl.contains(&line), "sky_draw.wgsl lacks {line}");
         }
         for gone in [
             "paint_place", "paint_seen", "paint_bary", "paint_triangle", "paint_read", "paint_around", "paint_fill", "paint_over", "plain_layer", "paint_maps",
             "PAINT_RING_MARGIN", "PAINT_SPHERE_MAP", "PAINT_RING_MAP", "binding(21)",
         ] {
-            assert!(!wgsl.contains(gone), "volumes.wgsl still holds {gone}");
+            assert!(!wgsl.contains(gone), "sky_draw.wgsl still holds {gone}");
         }
     }
 

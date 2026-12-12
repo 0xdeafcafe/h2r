@@ -58,7 +58,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [Tab::Sun, Tab::Sky, Tab::Clouds, Tab::World, Tab::Fog, Tab::Bounce, Tab::Bake, Tab::More];
+    pub const ALL: [Tab; 7] = [Tab::Sun, Tab::Sky, Tab::Clouds, Tab::World, Tab::Bounce, Tab::Bake, Tab::More];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -66,7 +66,6 @@ impl Tab {
             Tab::Sky => "Sky",
             Tab::Clouds => "Clouds",
             Tab::World => "World",
-            Tab::Fog => "Fog",
             Tab::Bounce => "Bounce",
             Tab::Bake => "Bake",
             Tab::More => "More",
@@ -80,7 +79,6 @@ impl Tab {
             Tab::Sky => "sky",
             Tab::Clouds => "clouds",
             Tab::World => "world",
-            Tab::Fog => "fog",
             Tab::Bounce => "bounce",
             Tab::Bake => "bake",
             Tab::More => "more",
@@ -100,8 +98,7 @@ impl Tab {
             Tab::Sky => "The level's sky: original or 3D, and its atmosphere",
             Tab::Clouds => "The cloud layer: styles, cover and wind",
             Tab::World => "The world's moon, stars and horizon",
-            Tab::Fog => "Fog and light volumes",
-            Tab::Bounce => "Lightmap and bounce light",
+            Tab::Bounce => "The lightmap dials",
             Tab::Bake => "Bake the level's lightmaps and edit their recipe",
             Tab::More => "Every other value, and A/B compare",
         }
@@ -113,7 +110,6 @@ impl Tab {
             Tab::Sky => Mark::Drawn(ToolGlyph::Sky),
             Tab::Clouds => Mark::Drawn(ToolGlyph::Cloud),
             Tab::World => Mark::Font(theme::icon::DISC),
-            Tab::Fog => Mark::Drawn(ToolGlyph::Fog),
             Tab::Bounce => Mark::Drawn(ToolGlyph::Bounce),
             Tab::Bake => Mark::Font(theme::icon::ZAP),
             Tab::More => Mark::Font(theme::icon::SLIDERS),
@@ -124,8 +120,7 @@ impl Tab {
     pub const fn groups(self) -> &'static [Group] {
         match self {
             Tab::Sky => &[Group::Atmosphere],
-            Tab::Fog => &[Group::Volumes],
-            Tab::Bounce => &[Group::Lightmaps, Group::Bounce],
+            Tab::Bounce => &[Group::Lightmaps],
             Tab::More => &[Group::Other],
             Tab::Sun | Tab::Clouds | Tab::World | Tab::Bake => &[],
         }
@@ -194,7 +189,6 @@ pub fn draw(
     theme::group_header(ui, st.tab.label());
     controls::note(ui, st.tab.about(), Some(theme::FAINT));
 
-    let dynamic = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     match st.tab {
         Tab::Sun => {
             super::light_env::sun(ui, app);
@@ -225,7 +219,7 @@ pub fn draw(
                 st.said = said;
             }
         }
-        Tab::Sky | Tab::Fog | Tab::Bounce => {
+        Tab::Sky | Tab::Bounce => {
             // The Sky section leads with the map's sky: the original, or
             // the 3D sky and its bodies.
             if st.tab == Tab::Sky
@@ -244,9 +238,6 @@ pub fn draw(
                     theme::group_header(ui, group.label());
                 }
                 any = true;
-                if !dynamic && matches!(group, Group::Volumes | Group::Bounce) {
-                    controls::note(ui, "Drawn under Lighting \u{b7} Dynamic", None);
-                }
                 rows(ui, app, &list, &dials);
             }
             if !any {
@@ -280,10 +271,9 @@ pub fn draw(
 }
 
 /// The head row: the lighting as segments, then Save environment and
-/// Revert as icons; under it Dynamic's one status line, when it has one.
+/// Revert as icons.
 fn head(ui: &Ui, app: &mut App) {
     let chosen = Some(app.pairing.engine.lighting_shown());
-    app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
     let names: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
     let mut at = chosen.and_then(|c| Lighting::ALL.iter().position(|l| *l == c)).unwrap_or(usize::MAX);
     if theme::segmented(ui, "light-lighting", &names, &mut at)
@@ -295,48 +285,6 @@ fn head(ui: &Ui, app: &mut App) {
     let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
     ui.set_item_tooltip(about.join(" \u{b7} "));
     super::light_env::save_tools(ui, app);
-    live_only_toggle(ui, app);
-    dynamic_line(ui, app);
-}
-
-/// "Live light only (no bake)": the game Studio starts holds Dynamic on its
-/// live sun and sky term and never bakes bounce light (`Pairing::live_only`,
-/// default on, saved with the layout).
-fn live_only_toggle(ui: &Ui, app: &mut App) {
-    let mut on = app.pairing.live_only;
-    if controls::toggle(ui, "Live light only (no bake)", "light-live-only", &mut on) {
-        app.pairing.live_only = on;
-        app.pairing.requests.push(crate::play::pair::Request::LiveOnly(on));
-    }
-    ui.set_item_tooltip("Use live sun and sky lighting. Studio bakes custom maps separately.");
-}
-
-/// Dynamic's bounce-light line: quiet while a bake runs, a warning with
-/// **Retry** and **Log** when it failed (`Engine::dynamic_line`).
-pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
-    let Some(line) = app.pairing.engine.dynamic_line() else { return };
-    controls::note(ui, &line.text, line.failed.then_some(theme::WARN));
-    if !line.failed {
-        return;
-    }
-    if ui.small_button("Retry##bounce-retry") {
-        app.pairing.engine.retry_bake();
-    }
-    ui.set_item_tooltip("Bake the bounce light again");
-    ui.same_line();
-    if ui.small_button("Log##bounce-log") {
-        ui.open_popup("bounce-bake-log");
-    }
-    ui.set_item_tooltip("The last lines of the bake's output");
-    if let Some(_popup) = ui.begin_popup("bounce-bake-log") {
-        let log = app.pairing.engine.bake_log();
-        if log.is_empty() {
-            ui.text_disabled("The bake wrote no output.");
-        }
-        for l in log {
-            ui.text(l);
-        }
-    }
 }
 
 /// A section with no dial to draw: one quiet line.

@@ -1243,4 +1243,3 @@ fn the_memory_profile_picks_the_group_sizes() {
 
 mod bundle;
 mod shade;
-mod live_bounce;

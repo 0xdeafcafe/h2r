@@ -246,18 +246,13 @@ pub struct BspOutcome {
     /// The transport's steps, when this run traced it (the first bake
     /// after a trace change).
     pub transport_phases: Option<String>,
-    /// The `.h2lm` written, and the live bounce `.h2lb` beside it.
+    /// The `.h2lm` written.
     pub bundle: Option<PathBuf>,
     pub error: Option<String>,
 }
 
 impl BspOutcome {
     pub fn json(&self) -> Value {
-        let live_bounce = self
-            .bundle
-            .as_deref()
-            .map(level_packs::live_bounce::LiveBounce::path_beside)
-            .filter(|p| p.is_file());
         json!({
             "bsp": self.bsp,
             "state": self.state,
@@ -269,7 +264,6 @@ impl BspOutcome {
             "phases_line": self.phases,
             "transport_phases": self.transport_phases,
             "bundle": self.bundle,
-            "live_bounce": live_bounce,
             "error": self.error,
         })
     }
@@ -654,9 +648,8 @@ impl App {
             self.light_bake.reload_for = Some(job);
             studio_retake = true;
         }
-        // Studio's own World view takes the new bundle and live bounce too,
-        // as the game's world reload does: a world on the no-bake path
-        // fades to the bounce (docs/apps/studio/frame.md, "One World").
+        // Studio's own World view takes the new bundle too, as the game's
+        // world reload does (docs/apps/studio/frame.md, "One World").
         if studio_retake {
             self.session.bake_roots = self.bake_roots();
             if let Err(why) = self.session.retake_bakes() {

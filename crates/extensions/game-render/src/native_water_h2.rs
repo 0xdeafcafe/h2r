@@ -25,6 +25,15 @@
 //! whose ripples are the bump, a clear body that shows the scene behind
 //! it, and the reflection by Fresnel.
 //!
+//! Halo 1's water (`swat`, converted to `water\water_pool` under a `halo1\`
+//! tag name) takes the same path with a Halo 1 look
+//! ([`Shader::h1`], [`h1_slopes`]): its reflection is the cube, or the live
+//! probe where the frame has one, never a planar mirror
+//! (`Options::cube_reflection`), and its ripple map, the root ripple's
+//! animation and the ripples block's layers (up to four) are the look's slope
+//! layers. The mapping and its guesses are in
+//! docs/engine/native-render/water.md, "Halo 1".
+//!
 //! The light ([`light`]): the lightmap page of the part's lightmap key at
 //! its lightmap coordinates for `water_light`; no dynamic lights
 //! (`water_dynamic` is zero: **G**, the engine's Halo 2 light list is not
@@ -35,6 +44,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use gfx::external::ExternalAttachments;
+use h1_render::water_ripples::{self as water, Ripple};
 use level_packs::texture_pack::{self, Curve, Format, Texture};
 use level_packs::water_pack::{self, Layout, Look, MapRef, Options, Pack, Surface, Vertex};
 use map::{Map, TagId};
@@ -54,10 +64,17 @@ pub const BUMP_BITMAP: usize = 0;
 pub const REFLECTION_BITMAP: usize = 1;
 
 /// The largest side a bump map or a cube face keeps; a bigger map, or one
-/// that is not a power of two square, is resampled (nearest) to the side
-/// that holds it.
-pub const BUMP_SIDE: u32 = 256;
-pub const CUBE_SIDE: u32 = 128;
+/// that is not a power of two square, is resampled (box-filtered down,
+/// bilinear up: [`resample`]) to the side that holds it.
+pub const BUMP_SIDE: u32 = 512;
+pub const CUBE_SIDE: u32 = 256;
+
+/// The tag name prefix of a converted Halo 1 tag (`h1_store::key::PREFIX`).
+pub const HALO1_PREFIX: &str = "halo1\\";
+/// A Halo 1 ripple's weight in the sum of slopes is its contribution over
+/// the sum of every contribution and the root ripple's 1 (**S**: retail
+/// mixes the four layers by weight; the root ripple is counted as one more).
+pub const H1_ROOT_CONTRIBUTION: f32 = 1.0;
 
 /// The slope array's range: a full texel is a slope of half of it (**S**:
 /// the bump's strength has no field in the compiled shader).
@@ -110,24 +127,60 @@ pub enum Reflection {
 pub struct Shader {
     /// The shader's tag name.
     pub name: String,
+    /// `Some` for a converted Halo 1 `swat`: the look reflects the cube (or
+    /// the live probe), never a planar mirror, and reads the ripples.
+    pub h1: Option<H1Water>,
     /// The bump map's tile (vector 0's u and v scale).
     pub tile: [f32; 2],
     pub bump: Option<Bump>,
     pub reflection: Option<Reflection>,
 }
 
-/// The nearest-neighbour resample of a `w` x `h` RGBA8 image to `side`
-/// square.
+/// What a converted Halo 1 `swat` holds beyond a Halo 2 pool's
+/// (`h1_contract::shaders::water`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct H1Water {
+    /// The root ripple's angle (radians), velocity and scale; `None` for a
+    /// shader converted before the ripples were carried.
+    pub root: Option<[f32; 3]>,
+    /// The ripples block, at most four.
+    pub ripples: Vec<Ripple>,
+}
+
+/// The resample of a `w` x `h` RGBA8 image to `side` square: each output
+/// texel the mean of the source texels it covers when the image shrinks
+/// (a box filter, exact for a power of two), the bilinear blend of the four
+/// nearest when it grows. The image's texels are slopes biased 128, so the
+/// mean of the bytes is the mean of the slopes.
 pub fn resample(rgba: &[u8], w: u32, h: u32, side: u32) -> Vec<u8> {
     let (w, h, side) = (w.max(1) as usize, h.max(1) as usize, side.max(1) as usize);
     let mut out = vec![0u8; side * side * 4];
+    let at = |x: usize, y: usize, c: usize| rgba.get((y.min(h - 1) * w + x.min(w - 1)) * 4 + c).copied().map_or(0.0, f32::from);
     for y in 0..side {
-        let sy = y * h / side;
         for x in 0..side {
-            let sx = x * w / side;
-            let from = (sy * w + sx) * 4;
-            if let Some(t) = rgba.get(from..from + 4) {
-                out[(y * side + x) * 4..(y * side + x) * 4 + 4].copy_from_slice(t);
+            for c in 0..4 {
+                let v = if side < w || side < h {
+                    // The source box this texel covers, at least one texel.
+                    let (x0, x1) = (x * w / side, ((x + 1) * w).div_ceil(side).max(x * w / side + 1));
+                    let (y0, y1) = (y * h / side, ((y + 1) * h).div_ceil(side).max(y * h / side + 1));
+                    let mut sum = 0.0;
+                    for sy in y0..y1.min(h) {
+                        for sx in x0..x1.min(w) {
+                            sum += at(sx, sy, c);
+                        }
+                    }
+                    sum / ((x1.min(w) - x0).max(1) * (y1.min(h) - y0).max(1)) as f32
+                } else {
+                    // The source point of the texel's centre.
+                    let fx = ((x as f32 + 0.5) * w as f32 / side as f32 - 0.5).max(0.0);
+                    let fy = ((y as f32 + 0.5) * h as f32 / side as f32 - 0.5).max(0.0);
+                    let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
+                    let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+                    let top = at(x0, y0, c) * (1.0 - tx) + at(x0 + 1, y0, c) * tx;
+                    let bottom = at(x0, y0 + 1, c) * (1.0 - tx) + at(x0 + 1, y0 + 1, c) * tx;
+                    top * (1.0 - ty) + bottom * ty
+                };
+                out[(y * side + x) * 4 + c] = v.round().clamp(0.0, 255.0) as u8;
             }
         }
     }
@@ -237,6 +290,57 @@ pub fn key(material: u16, slot: u8) -> u64 {
     u64::from(material) << 8 | u64::from(slot)
 }
 
+/// A Halo 1 water's slope layers: the root ripple's scroll and weight, and
+/// each ripple's `[scale x, scale y, offset x, offset y, scroll x, scroll y,
+/// weight]` (`water_pack::param::LAYER`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct H1Slopes {
+    /// How far the root ripple's offset moves a second, x and y.
+    pub root_scroll: [f32; 2],
+    /// The root ripple's weight in the sum of slopes.
+    pub root_weight: f32,
+    pub layers: Vec<[f32; water_pack::param::LAYER_FLOATS]>,
+}
+
+/// A ripple's scroll: `velocity` tiles a second along `angle` (u by its
+/// cosine, v by its sine), as the converter's tree scrolls the root ripple
+/// (`h1_convert::shad::swat_water`).
+fn scroll_of(angle: f32, velocity: f32) -> [f32; 2] {
+    if !(angle.is_finite() && velocity.is_finite()) {
+        return [0.0; 2];
+    }
+    [velocity * angle.cos(), velocity * angle.sin()]
+}
+
+/// What a Halo 1 water gives the slope layers, over the bump's `tile` (the
+/// root ripple scale on both axes):
+///
+/// | Halo 1 | Look |
+/// |---|---|
+/// | root angle and velocity | the aux slope's scroll |
+/// | a ripple's contribution | its weight, over [`H1_ROOT_CONTRIBUTION`] plus every contribution (**S**), so the layers average and never add |
+/// | a ripple's repeats (0 is 1) | its tile, times the root's (**S**) |
+/// | a ripple's angle and velocity | its scroll, on top of the root's (**S**: the block's ripples scroll the map "again") |
+///
+/// A contribution that is not finite or is negative is 0. A shader without
+/// a root keeps [`SLOPE_SCROLL`], the Halo 2 pool's.
+pub fn h1_slopes(h1: &H1Water, tile: [f32; 2]) -> H1Slopes {
+    let root_scroll = h1.root.map_or(SLOPE_SCROLL, |r| scroll_of(r[0], r[1]));
+    let weigh = |c: f32| if c.is_finite() { c.max(0.0) } else { 0.0 };
+    let total = H1_ROOT_CONTRIBUTION + h1.ripples.iter().map(|r| weigh(r.contribution)).sum::<f32>();
+    let layers = h1
+        .ripples
+        .iter()
+        .take(water_pack::param::LAYERS)
+        .map(|r| {
+            let own = scroll_of(r.angle, r.velocity);
+            let repeats = f32::from(r.repeats.max(1));
+            [tile[0] * repeats, tile[1] * repeats, 0.0, 0.0, root_scroll[0] + own[0], root_scroll[1] + own[1], weigh(r.contribution) / total]
+        })
+        .collect();
+    H1Slopes { root_scroll, root_weight: H1_ROOT_CONTRIBUTION / total, layers }
+}
+
 /// The look of `shader`, for material `material`.
 pub fn look_of(shader: &Shader, material: u16) -> Look {
     use water_pack::param as q;
@@ -248,7 +352,11 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
     // No displacement: the range is zero and no vertex carries an
     // amplitude. The slope array is the aux wave, at full weight.
     put(q::WAVE_VISUAL_DAMPING_DISTANCE, &[DAMPING_DISTANCE]);
-    put(q::WAVE_HEIGHT_AUX, &[1.0]);
+    // The aux wave's weight in the shader is the root of this (the wave
+    // amplitude's root in the vertex stage), so a Halo 1 root ripple
+    // of weight `w` asks for `w * w`.
+    let slopes = shader.h1.as_ref().map(|h| h1_slopes(h, shader.tile));
+    put(q::WAVE_HEIGHT_AUX, &[slopes.as_ref().map_or(1.0, |s| s.root_weight * s.root_weight)]);
     put(q::REFLECTION_COEFFICIENT, &[1.0]);
     // The cube's alpha is opaque, so the whole of it is sky and none sun.
     put(q::SUNSPOT_CUT, &[1.0]);
@@ -257,7 +365,12 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
     put(q::FRESNEL_COEFFICIENT, &[FRESNEL_F0]);
     put(q::FOAM_XFORM, &[1.0, 1.0, 0.0, 0.0]);
     put(q::FOAM_DETAIL_XFORM, &[1.0, 1.0, 0.0, 0.0]);
-    put(q::SLOPE_SCROLL, &SLOPE_SCROLL);
+    put(q::SLOPE_SCROLL, &slopes.as_ref().map_or(SLOPE_SCROLL, |s| s.root_scroll));
+    if let Some(s) = &slopes {
+        for (k, layer) in s.layers.iter().enumerate() {
+            put(q::LAYER + k * q::LAYER_FLOATS, layer);
+        }
+    }
     let mut maps = [MapRef::default(); water_pack::MAPS];
     if shader.bump.is_some() {
         maps[water_pack::map::SLOPE] = MapRef { key: key(material, 1), layout: Layout::Array, layers: 0, clamp: false };
@@ -265,7 +378,7 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
     if shader.reflection.is_some() {
         maps[water_pack::map::ENVIRONMENT] = MapRef { key: key(material, 2), layout: Layout::Cube, layers: 6, clamp: true };
     }
-    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: REFRACTION_FIXED, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false };
+    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: REFRACTION_FIXED, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false, cube_reflection: shader.h1.is_some() };
     Look { name: shader.name.clone(), options, params: p, maps }
 }
 
@@ -273,7 +386,7 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
 /// (`level_packs::water_authored::PLAIN`): a flat, clear water with no
 /// bump and no reflection map, so no pack texture names it.
 pub fn plain_look() -> Look {
-    let shader = Shader { name: level_packs::water_authored::PLAIN.to_owned(), tile: [1.0, 1.0], bump: None, reflection: None };
+    let shader = Shader { name: level_packs::water_authored::PLAIN.to_owned(), h1: None, tile: [1.0, 1.0], bump: None, reflection: None };
     look_of(&shader, u16::MAX)
 }
 
@@ -414,6 +527,17 @@ pub fn build(world: &World, shaders: &BTreeMap<u16, Shader>, checksum: u32) -> B
     }
 }
 
+/// The Halo 1 water a converted shader's `vectors` hold: the root ripple at
+/// vector [`water::RIPPLE_VECTOR`] and the ripples after it
+/// (`h1_contract::shaders::water`); a shader with only the tile has neither.
+pub fn h1_water(vectors: &[[f32; 4]]) -> H1Water {
+    let at = |k: usize| vectors.get(k).copied();
+    let root = at(water::RIPPLE_VECTOR).map(|v| [v[0], v[1], v[2]]);
+    let count = at(water::RIPPLE_VECTOR).map_or(0, |v| (v[3].max(0.0) as usize).min(water::MAX_RIPPLES));
+    let ripples = (0..count).filter_map(|k| at(water::RIPPLE_VECTOR + 1 + k)).map(Ripple::from_vector).collect();
+    H1Water { root, ripples }
+}
+
 /// The water of `world`: each transparent part's material whose shader's
 /// template is a water one and which `foreign` (another game's looks)
 /// does not hold, with the bump and reflection maps decoded as the world's
@@ -470,7 +594,8 @@ pub fn discover<R: std::io::Read + std::io::Seek>(
             }
             got
         });
-        out.insert(m, Shader { name, tile, bump, reflection });
+        let h1 = name.to_ascii_lowercase().starts_with(HALO1_PREFIX).then(|| h1_water(&pp.vectors));
+        out.insert(m, Shader { name, h1, tile, bump, reflection });
     }
     out
 }
@@ -605,6 +730,7 @@ mod tests {
     fn pool(bump: bool, reflection: Option<Reflection>) -> Shader {
         Shader {
             name: "levels\\test\\shaders\\pool".into(),
+            h1: None,
             tile: [4.0, 2.0],
             bump: bump.then(|| Bump { side: 2, rgba: vec![128, 128, 0, 255, 255, 1, 0, 255, 128, 128, 0, 255, 0, 255, 0, 255] }),
             reflection,
@@ -685,7 +811,7 @@ mod tests {
         use water_pack::param as q;
         let l = look_of(&pool(true, Some(Reflection::Flat([1, 2, 3]))), 5);
         assert_eq!(l.name, "levels\\test\\shaders\\pool");
-        assert_eq!(l.options, Options { global_shape: 0, foam: 0, reflection: 1, refraction: REFRACTION_FIXED, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false });
+        assert_eq!(l.options, Options { global_shape: 0, foam: 0, reflection: 1, refraction: REFRACTION_FIXED, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false, cube_reflection: false });
         assert_eq!(l.options.refraction, 2, "no depth term in the shift");
         assert_eq!(&l.params[q::SLOPE_XFORM..q::SLOPE_XFORM + 4], &[4.0, 2.0, 0.0, 0.0]);
         assert_eq!(&l.params[q::SLOPE_RANGE..q::SLOPE_RANGE + 2], &[SLOPE_RANGE, SLOPE_RANGE]);
@@ -712,6 +838,108 @@ mod tests {
         // The block's refraction mode (row 14, z) is the fixed offset's 2,
         // which the shader reads as no thickness or distance scaling.
         assert_eq!(block[14 * 4 + 2], 2.0);
+    }
+
+    /// A shrunk map is the mean of the texels each output covers (a box
+    /// filter, not the nearest texel); a grown one blends its neighbours; a
+    /// map kept at its size is itself.
+    #[test]
+    fn a_bump_is_box_filtered_down_and_blended_up() {
+        // 4 x 4, red alternating 0 and 200 by column: nearest would keep
+        // 0 or 200, the box mean is 100.
+        let rgba: Vec<u8> = (0..16).flat_map(|i| [if i % 2 == 0 { 0 } else { 200 }, 128, 0, 255]).collect();
+        let half = resample(&rgba, 4, 4, 2);
+        assert!(half.chunks_exact(4).all(|t| t == [100, 128, 0, 255]), "{half:?}");
+        assert_eq!(resample(&rgba, 4, 4, 4), rgba);
+        // 2 x 2 grown to 4 x 4: the corners keep their values, between them
+        // a blend.
+        let two = [0u8, 0, 0, 255, 200, 0, 0, 255, 0, 0, 0, 255, 200, 0, 0, 255];
+        let up = resample(&two, 2, 2, 4);
+        assert_eq!((up[0], up[4 * 3]), (0, 200));
+        assert!(up[4] > 0 && up[4] < 200 && up[8] > up[4], "{:?}", &up[..16]);
+        // A big map keeps up to the cap.
+        let image = Image::from_rgba(1024, 1024, vec![9; 1024 * 1024 * 4], Vec::new());
+        let b = Bump::of(&image);
+        assert_eq!((b.side, b.rgba.len(), b.rgba[0]), (512, 512 * 512 * 4, 9));
+    }
+
+    fn h1_pool(h1: H1Water) -> Shader {
+        Shader { h1: Some(h1), ..pool(true, Some(Reflection::Flat([1, 2, 3]))) }
+    }
+
+    /// A Halo 1 water's ripples become the look's slope layers: the root
+    /// ripple's angle and velocity the aux scroll, each ripple's
+    /// contribution its weight over the sum with the root's one, its repeats
+    /// its tile, its angle and velocity its scroll over the root's.
+    #[test]
+    fn a_halo1_waters_ripples_become_slope_layers() {
+        use water_pack::param as q;
+        let ripples = vec![
+            Ripple { contribution: 1.0, angle: 0.0, velocity: 0.02, repeats: 3 },
+            Ripple { contribution: 2.0, angle: std::f32::consts::FRAC_PI_2, velocity: 0.01, repeats: 0 },
+        ];
+        let h1 = H1Water { root: Some([std::f32::consts::FRAC_PI_2, 0.05, 4.0]), ripples };
+        let s = h1_slopes(&h1, [4.0, 4.0]);
+        assert!(s.root_scroll[0].abs() < 1e-6 && (s.root_scroll[1] - 0.05).abs() < 1e-6, "{:?}", s.root_scroll);
+        assert!((s.root_weight - 0.25).abs() < 1e-6, "1 over 1 + 1 + 2");
+        assert_eq!(s.layers.len(), 2);
+        assert_eq!(&s.layers[0][..4], &[12.0, 12.0, 0.0, 0.0], "repeats 3");
+        assert!((s.layers[0][4] - 0.02).abs() < 1e-6 && (s.layers[0][5] - 0.05).abs() < 1e-6);
+        assert_eq!(&s.layers[1][..4], &[4.0, 4.0, 0.0, 0.0], "repeats 0 is 1");
+        assert!((s.layers[1][4]).abs() < 1e-5 && (s.layers[1][5] - 0.06).abs() < 1e-6);
+        let total = s.root_weight + s.layers.iter().map(|l| l[6]).sum::<f32>();
+        assert!((total - 1.0).abs() < 1e-6, "the layers average: {total}");
+        // On the look: the aux's weight is the root of the amplitude, the
+        // layers sit after the aux values, a fifth is none.
+        let l = look_of(&h1_pool(h1.clone()), 5);
+        assert!((l.params[q::WAVE_HEIGHT_AUX] - 0.25 * 0.25).abs() < 1e-6);
+        assert_eq!(l.params[q::SLOPE_SCROLL..q::SLOPE_SCROLL + 2], s.root_scroll);
+        assert_eq!(&l.params[q::LAYER..q::LAYER + 7], &s.layers[0]);
+        assert_eq!(&l.params[q::LAYER + 7..q::LAYER + 14], &s.layers[1]);
+        assert!(l.params[q::LAYER + 14..].iter().all(|v| *v == 0.0));
+        // A bad contribution is no weight; more than four ripples read four.
+        let bad = H1Water { root: None, ripples: vec![Ripple { contribution: f32::NAN, angle: f32::INFINITY, velocity: 1.0, repeats: 1 }; 6] };
+        let s = h1_slopes(&bad, [1.0, 1.0]);
+        assert_eq!((s.layers.len(), s.root_weight, s.root_scroll), (4, 1.0, SLOPE_SCROLL), "no root keeps the pool's scroll");
+        assert!(s.layers.iter().all(|l| l[6] == 0.0 && l[4] == 0.0 && l[5] == 0.0));
+    }
+
+    /// A Halo 1 water reflects its cube or the probe, never a mirror: the
+    /// look's option says so; a Halo 2 pool's does not, and its look takes
+    /// the shader's one tile with no layers.
+    #[test]
+    fn a_halo1_water_chooses_the_cube_and_a_halo2_pool_the_mirror() {
+        use water_pack::param as q;
+        let h1 = look_of(&h1_pool(H1Water::default()), 5);
+        assert!(h1.options.cube_reflection);
+        assert_eq!(h1.options.reflection, 1);
+        let h2 = look_of(&pool(true, Some(Reflection::Flat([1, 2, 3]))), 5);
+        assert!(!h2.options.cube_reflection);
+        assert!(h2.params[q::LAYER..].iter().all(|v| *v == 0.0));
+        assert_eq!((h2.params[q::WAVE_HEIGHT_AUX], &h2.params[q::SLOPE_SCROLL..q::SLOPE_SCROLL + 2]), (1.0, &SLOPE_SCROLL[..]));
+        // The frame plans a mirror for the Halo 2 pool's plane only.
+        let plan = |look: Look| {
+            let mut s = Pack { looks: vec![look], ..Default::default() };
+            let v = |x: f32, y: f32| Vertex { position: [x, y, 1.0], ..Default::default() };
+            s.surfaces = vec![Surface { look: 0, page: -1, cluster: 0, vertices: vec![v(0.0, 0.0), v(4.0, 0.0), v(0.0, 4.0)], triangles: vec![[0, 1, 2]] }];
+            native_render::water::planes(&s).len()
+        };
+        assert_eq!((plan(h1), plan(h2)), (0, 1));
+    }
+
+    /// The ripple vectors of a converted shader give the Halo 1 water: the
+    /// root, then the layers its count names; a shader with only the tile
+    /// gives neither.
+    #[test]
+    fn the_converted_shaders_vectors_give_the_halo1_water() {
+        let r = |c: f32| Ripple { contribution: c, angle: 1.0, velocity: 0.5, repeats: 2 };
+        let v = [[4.0, 4.0, 0.0, 0.0], [1.5, 0.05, 4.0, 2.0], r(0.5).vector(), r(0.25).vector(), r(0.125).vector()];
+        let w = h1_water(&v);
+        assert_eq!(w, H1Water { root: Some([1.5, 0.05, 4.0]), ripples: vec![r(0.5), r(0.25)] });
+        assert_eq!(h1_water(&v[..1]), H1Water::default());
+        // A count past the vectors present reads those present.
+        let short = [v[0], [1.5, 0.05, 4.0, 4.0], r(0.5).vector()];
+        assert_eq!(h1_water(&short).ripples, vec![r(0.5)]);
     }
 
     /// The bump's signed slopes come out of the shader's decode as the slope
@@ -763,8 +991,9 @@ mod tests {
         let image = Image::from_rgba(4, 2, vec![1; 4 * 2 * 4], Vec::new());
         let b = Bump::of(&image);
         assert_eq!((b.side, b.rgba.len()), (4, 4 * 4 * 4));
-        assert_eq!(fit_side(300, 200, BUMP_SIDE), 256);
+        assert_eq!(fit_side(300, 200, BUMP_SIDE), 512);
         assert_eq!(fit_side(100, 100, BUMP_SIDE), 128);
+        assert_eq!(fit_side(1024, 1024, BUMP_SIDE), 512, "capped");
     }
 
     /// The pack's page number holds a key and gives it back.

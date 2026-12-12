@@ -12,8 +12,8 @@
 //! hand-written from the retail microcode; [`reference`] is the CPU copy
 //! the WGSL is checked against. [`water`] is its water on the engine's
 //! game-neutral water module, and [`exposure`] its luminance-driven camera
-//! exposure, measured by a frame stage ([`exposure_stage`]) the app
-//! registers ([`register`]).
+//! exposure, measured by the engine's measure stage
+//! (`native_render::exposure`).
 
 pub mod bundles;
 pub mod camera_atmosphere;
@@ -21,7 +21,6 @@ pub mod colour_fns;
 pub mod day;
 pub mod draw_slots;
 pub mod exposure;
-pub mod exposure_stage;
 pub mod lights;
 pub mod object_light;
 pub mod objects;
@@ -43,14 +42,38 @@ pub const ATMOSPHERE: &str = include_str!("atmosphere.wgsl");
 /// ([`objects::source`]): skinned by the palette, lit by the probe.
 pub const OBJECT: &str = include_str!("object.wgsl");
 
-/// Registers Halo 3's render seams: its frame stage, the luminance
-/// measure, and its probes as the Halo 2 object passes' light on a Halo 3
+/// The word Halo 3's cluster source claims its levels by: the render glue
+/// gives it to a BSP that has a Halo 3 import bundle
+/// (`native_render::cluster_light::LevelFacts::marker`).
+pub const MARKER: u32 = u32::from_le_bytes(*b"h3lm");
+
+/// Halo 3's source of Dynamic's cluster constants
+/// (`native_render::cluster_light`). A Halo 3 level's lighting is all
+/// baked (its SH lightmaps; the live passes draw gameplay lights only), so
+/// every light placement is counted, and the bundle's sky sun is the sun.
+pub struct ImportedClusters;
+
+impl native_render::cluster_light::ClusterSource for ImportedClusters {
+    fn name(&self) -> &'static str {
+        "halo 3"
+    }
+
+    fn claims(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> bool {
+        facts.marker == Some(MARKER)
+    }
+
+    fn lights(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> Vec<native_render::cluster_light::PlacedLight> {
+        facts.lights.iter().map(|l| native_render::cluster_light::PlacedLight { bake_only: true, ..*l }).collect()
+    }
+}
+
+/// Registers Halo 3's render seams: its probes as the Halo 2 object passes' light on a Halo 3
 /// level ([`object_light`]). The app calls it at startup; a later call (a
 /// second boot in one process) registers nothing more.
 pub fn register() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        native_render::frame_graph::game_stages::register(Box::new(exposure_stage::Measure));
         engine::render::level_light::register(Box::new(object_light::ProbeLight));
+        native_render::cluster_light::register(Box::new(ImportedClusters));
     });
 }

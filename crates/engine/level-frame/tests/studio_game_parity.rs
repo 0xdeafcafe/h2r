@@ -153,7 +153,7 @@ fn invented_bake(ambient: [f32; 3]) -> Baked {
         sh_pages: Vec::new(),
         streams: Vec::new(),
     };
-    Baked { bundle: Arc::new(bundle), live: None, path: None }
+    Baked { bundle: Arc::new(bundle), path: None }
 }
 
 /// The world as the game's world stage records it: the shared draw on the

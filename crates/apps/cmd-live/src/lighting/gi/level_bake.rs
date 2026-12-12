@@ -11,7 +11,7 @@
 //! lighting) and the bundle the game draws. Every cluster takes one sky,
 //! whose radiance the fit finds. The transport, the fit, the paths and the
 //! cache are the Halo 2 bake's.
-use super::lightmaps::{Bake, Done, LiveInputs, fitted_suns, keeps, live_bounce_line, load_cache, same_receivers, write_cache};
+use super::lightmaps::{Bake, Done, fitted_suns, keeps, load_cache, same_receivers, write_cache};
 use super::{Material, PointLight, Sources, SunLight, Tri, World, bake, cache, disc, fit};
 use crate::lighting::solver::{self, ClusterLookup};
 use anyhow::{Context, Result, anyhow};
@@ -44,7 +44,7 @@ pub(super) fn material_tags(map: &mut crate::lighting::Cache, shaders: &[TagId])
 }
 
 /// Bakes the BSP `b` names through `source` into the bundle the game draws
-/// under Evolved and Dynamic, named by the state of its recipe and lights
+/// under Dynamic, named by the state of its recipe and lights
 /// and of the lighting it is fitted to (`lightmap_recipe::fitted_state`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bake(
@@ -84,10 +84,7 @@ pub(super) fn bake(
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
         .map(|m| m.tier)
-        .filter(|t| keeps(t, tier.into(), b.resume))
-        // Without its live bounce file a kept bundle is baked again: the
-        // file comes from this bake and Dynamic needs it.
-        .filter(|_| level_packs::live_bounce::LiveBounce::path_beside(&path).is_file());
+        .filter(|t| keeps(t, tier.into(), b.resume));
     if let Some(held) = held {
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         return Ok(Done {
@@ -266,32 +263,9 @@ pub(super) fn bake(
         .write(&pages, &key, state_hash, tier.name())
         .map_err(|e| anyhow!("{name} BSP {bsp_index}: {e}"))?;
     bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
-    // The live sun's bounce beside it, as the Halo 2 bake writes it
-    // (`lightmaps::write_live_bounce`): the transport above, the level's
-    // sun (its sky's, else the one its lightmaps fit: `Open::suns`) and
-    // the receivers' layout. Dynamic needs it (dynamic-live-gi.md).
-    let live = LiveInputs {
-        bundle: &path,
-        transport: &transport,
-        world: &world,
-        baseline: &baseline,
-        sky_gain: rcp.sky_gain,
-        fill: rcp.fill,
-        gain: baseline.gain,
-        sun: suns.first(),
-        sun_ids: &sun_ids,
-        sources: &sources,
-        pages: &laid.pages,
-        mesh: &laid.mesh,
-        level: receiver_level,
-        state_hash,
-    };
-    // The level's own pages are on its own layout (`world_pages`): no
-    // remap, at their own scale.
-    let live_line = live_bounce_line(&live, &[], 1, name, bsp_index);
     let bytes = std::fs::metadata(&path)?.len();
     let line = format!(
-        "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, fitted to {} ({} receivers at page level {receiver_level}), {} suns, state {state_hash}\n  {}\n  phases, memory {}: {}{live_line}",
+        "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, fitted to {} ({} receivers at page level {receiver_level}), {} suns, state {state_hash}\n  {}\n  phases, memory {}: {}",
         tier.name(),
         baked.seconds,
         started.elapsed().as_secs_f64(),

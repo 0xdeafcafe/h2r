@@ -1137,6 +1137,31 @@ pub fn bundle_scope() -> BundleScope {
 }
 
 thread_local! {
+    /// Whether a bundle program this thread compiles takes Dynamic's own
+    /// lightmap stage ([`dynamic_light_scope`]).
+    static DYNAMIC_LIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`dynamic_light_scope`]'s value until it is dropped.
+pub struct DynamicLightScope(bool);
+
+impl Drop for DynamicLightScope {
+    fn drop(&mut self) {
+        DYNAMIC_LIGHT.set(self.0);
+    }
+}
+
+/// Until the result is dropped, a lit pass compiled under [`bundle_scope`]
+/// takes Lighting Dynamic's own lightmap stage
+/// (`shaders::psh::PixelOptions::dynamic_light`,
+/// [`crate::cluster_light`]): no lightmap page, remap or layer is read or
+/// bound; the stage binds the device's cluster buffer
+/// ([`crate::cluster_light::registered`]) in their place.
+pub fn dynamic_light_scope() -> DynamicLightScope {
+    DynamicLightScope(DYNAMIC_LIGHT.replace(true))
+}
+
+thread_local! {
     /// Whether the passes this thread now compiles supply a stage's border
     /// in the shader ([`border_scope`]).
     static BORDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1579,6 +1604,11 @@ fn translate_program(
         sun_stage: if BUNDLE.get() { None } else { p.sun_stage },
         // Its bump and dot are found below, once the stages' signs are known.
         lightmap_arm: if BUNDLE.get() { p.sun_stage.map(|stage| psh::LightmapArm { stage, bump: None, dot: None }) } else { None },
+        dynamic_light: BUNDLE.get() && DYNAMIC_LIGHT.get() && p.sun_stage.is_some(),
+        // Every bundle program holds Dynamic's own stage as a branch the
+        // Dynamic groups' draw block turns on ([`crate::cluster_light`]):
+        // one program draws every Lighting value.
+        dynamic_branch: BUNDLE.get() && !DYNAMIC_LIGHT.get() && p.sun_stage.is_some(),
         sun_receive: p.sun_receive,
         local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
@@ -1628,6 +1658,8 @@ fn translate_program(
     // The arm lights the bump normal where the pass's bump term is a
     // replaceable dot with the lighting vector, else the flat normal.
     let arm_bump = match options.lightmap_arm {
+        // Dynamic's stage lights the geometric normal: no bump dot to replace.
+        Some(_) if options.dynamic_light => None,
         Some(arm) => {
             let found = arm_bump_dot(&program, &def, p, &options, arm.stage);
             if let Ok(f) = &found {
@@ -2856,6 +2888,8 @@ pub struct ProgramSet {
     /// lightmap batch drawn by the arm with the live sky term and no baked
     /// layer ([`ProgramSet::install_sky`]). `None` with a bundle.
     sky: Option<SkyBatches>,
+    /// Dynamic's cluster constants ([`ProgramSet::install_clusters`]).
+    clusters: Option<ClusterState>,
     /// The cull the passes that inherit it draw with
     /// ([`ProgramSet::pipelines`]).
     cull: InheritedCull,
@@ -2895,7 +2929,7 @@ const ARM_RETAIL: usize = 0;
 const ARM_DYNAMIC: usize = 1;
 const ARM_EVOLVED: usize = 2;
 
-/// Whether Evolved's and Dynamic's arm reads `ambient` with four bilinear
+/// Whether Dynamic's arm reads `ambient` with four bilinear
 /// taps (a B-spline, `xps_bicubic`). Off where the stereo draw runs
 /// ([`crate::stereo::active`], read each frame by
 /// [`ProgramSet::bundle_look_writes`]): the taps cost a draw twice in two
@@ -2908,6 +2942,36 @@ struct BakedFile {
     path: std::path::PathBuf,
     state_hash: content_hash::Sha256,
     queue: wgpu::Queue,
+}
+
+/// The BSP cluster a world batch draws in, for Dynamic's cluster constants
+/// ([`crate::cluster_light`]): the cluster its draws belong to (a lightmap
+/// page and palette are one cluster's), or [`crate::cluster_light::OUTDOOR`]
+/// for a batch of placements, which no cluster owns.
+pub(crate) fn batch_cluster(world: &World, batch: &crate::world::Batch) -> u32 {
+    let from = batch.first_draw as usize;
+    let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
+    world
+        .draws
+        .get(from..to)
+        .unwrap_or_default()
+        .iter()
+        .find_map(|d| match d.owner {
+            Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
+            _ => None,
+        })
+        .unwrap_or(crate::cluster_light::OUTDOOR)
+}
+
+/// What Dynamic's cluster constants follow each frame
+/// ([`ProgramSet::cluster_writes`]).
+struct ClusterState {
+    set: crate::cluster_light::SharedClusters,
+    /// The level's authored sky (the day the time of day moves).
+    day: crate::cluster_light::SkyFollow,
+    shared: std::sync::Arc<crate::cluster_light::Shared>,
+    /// The set's generation the buffer last took.
+    written: std::sync::atomic::AtomicU64,
 }
 
 struct BundleBatches {
@@ -2937,16 +3001,6 @@ struct BundleBatches {
     /// which both arms bind: the live layers lie on the bundle page's
     /// layout as the baked ones do.
     remaps: HashMap<u16, wgpu::TextureView>,
-    /// The live `ambient` each page with live bounce gathers draws under
-    /// Evolved and Dynamic in place of its baked one ([`crate::live_bounce`]).
-    live_ambient: HashMap<u16, wgpu::TextureView>,
-    /// The smooth shading normals of each page whose live bounce gathers
-    /// carry them ([`crate::live_bounce::live_normal`]): Dynamic's arm
-    /// binds them in the `shade` layer's place, which it does not read,
-    /// and lights the live sun's facing on them (live-sun-facing.md).
-    live_normal: HashMap<u16, wgpu::TextureView>,
-    /// The live sun's bounce, when the bundle has its file.
-    live: Option<std::sync::Arc<crate::live_bounce::LiveBounce>>,
     /// The unit vector towards the bundle's sun, when it has one.
     to_sun: Option<[f32; 3]>,
     /// Dynamic's arm binds these in place of every baked layer
@@ -2954,8 +3008,8 @@ struct BundleBatches {
     /// baked page draws (dynamic-live-gi.md, "What Dynamic draws").
     dynamic: crate::bundle_world::DynamicLayers,
     /// Each page's Dynamic block (the second of `pages`' buffers, which is
-    /// writable): what the fade from the no-bake look mixes
-    /// ([`ProgramSet::bundle_fade_writes`]).
+    /// writable), rewritten when the stereo draw starts or stops
+    /// ([`ProgramSet::bundle_look_writes`]).
     dynamic_blocks: HashMap<u16, psh::LightmapArmBlock>,
     /// Each page's Evolved block, rewritten when the stereo draw starts
     /// or stops ([`ProgramSet::bundle_look_writes`]).
@@ -2964,7 +3018,7 @@ struct BundleBatches {
     bicubic: std::sync::atomic::AtomicBool,
 }
 
-/// Whether Evolved's and Dynamic's arm reads `ambient` with four taps now:
+/// Whether Dynamic's arm reads `ambient` with four taps now:
 /// not while the stereo draw runs ([`BICUBIC_AMBIENT`]).
 fn bicubic_now() -> bool {
     BICUBIC_AMBIENT && !crate::stereo::active()
@@ -2975,60 +3029,38 @@ fn bicubic_now() -> bool {
 pub(crate) enum LayerSource {
     /// The bundle page's own baked layer.
     Baked,
-    /// The page's live `ambient`, which the live bounce writes.
-    LiveAmbient,
     /// A black texel the arm does not read: its block takes the live sky
     /// term in the ambient's place (`LightmapArmBlock::with_sky_ambient`).
     SkyTerm,
     /// A zero texel: no vector, no baked sun, no shade.
     Zero,
-    /// The page's smooth shading normals from the live bounce file.
-    LiveNormal,
 }
 
 /// The source of each of a bundle page's six layers (`ambient`, `red`,
 /// `green`, `blue`, `sun0`, `shade0`) under arm `n` (0 the baked `V`:
-/// Retail's and Evolved's; 1 the cascades: Dynamic's), for a page with a
-/// live ambient or not and its smooth normals or not. Dynamic's arm binds
+/// Retail's and Evolved's; 1 the cascades: Dynamic's). Dynamic's arm binds
 /// no baked layer whatever the page has (dynamic-live-gi.md, "What Dynamic
-/// draws"): the ambient is the live one, or the live sky term before the
-/// bounce exists; the vectors, the baked sun and its shade are zero (the
-/// cascades give the sun, its facing turned through no baked frame); the
-/// shade binding holds the live normals where the file has them.
-pub(crate) fn layer_sources(n: usize, live_ambient: bool, live_normal: bool) -> [LayerSource; 6] {
+/// draws"): the ambient is the live sky term; the vectors, the baked sun
+/// and its shade are zero (the cascades give the sun).
+pub(crate) fn layer_sources(n: usize) -> [LayerSource; 6] {
     use LayerSource::*;
-    if n == 1 {
-        let ambient = if live_ambient { LiveAmbient } else { SkyTerm };
-        let shade = if live_normal { LiveNormal } else { Zero };
-        [ambient, Zero, Zero, Zero, Zero, shade]
-    } else {
-        [if live_ambient { LiveAmbient } else { Baked }, Baked, Baked, Baked, Baked, Baked]
-    }
+    if n == 1 { [SkyTerm, Zero, Zero, Zero, Zero, Zero] } else { [Baked; 6] }
 }
 
 impl BundleBatches {
     /// The layers of retail page `page` under arm `n` of `batches`
-    /// ([`layer_sources`]): both arms bind the page's live `ambient` where
-    /// it has one, which holds Evolved's ambient (the baked one with the
-    /// sun's bounce moved) or Dynamic's, whichever the walk draws
-    /// (`crate::live_bounce::mode`). Dynamic's arm (`n` 1) binds no baked
-    /// layer: the page's smooth normals, where it has them, in the `shade`
-    /// layer's place, and the live sky term where it has no live ambient;
-    /// its block says both.
+    /// ([`layer_sources`]). Dynamic's arm (`n` 1) binds no baked layer: the
+    /// live sky term in the ambient's place; its block says so.
     fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
         let (baked, blocks) = self.pages.get(&page)?;
-        let live = self.live_ambient.get(&page);
-        let normal = self.live_normal.get(&page);
-        let sources = layer_sources(n, live.is_some(), normal.is_some());
+        let sources = layer_sources(n);
         let views: [wgpu::TextureView; 6] = std::array::from_fn(|i| match sources[i] {
             LayerSource::Baked => baked[i].clone(),
-            LayerSource::LiveAmbient => live.cloned().unwrap_or_else(|| self.dynamic.ambient.clone()),
             LayerSource::SkyTerm => self.dynamic.ambient.clone(),
             LayerSource::Zero => self.dynamic.zero.clone(),
-            LayerSource::LiveNormal => normal.cloned().unwrap_or_else(|| self.dynamic.zero.clone()),
         });
         let remap = self.remaps.get(&page).cloned().unwrap_or_else(|| self.dynamic.remap.clone());
-        Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone(), remap })
+        Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone(), remap, draw: None })
     }
 }
 
@@ -3179,6 +3211,12 @@ pub(crate) fn material_gpu(
     })
 }
 
+/// Whether stage `n` is the lightmap stage of a program with Dynamic's own
+/// light: its page is not bound.
+pub(crate) fn dynamic_page(options: &PixelOptions, n: usize) -> bool {
+    options.dynamic_light && options.lightmap_arm.is_some_and(|a| usize::from(a.stage) == n)
+}
+
 pub(crate) fn uniform_entry(
     binding: u32,
     visibility: wgpu::ShaderStages,
@@ -3313,16 +3351,19 @@ impl Gpu {
         let mut entries = Vec::new();
         for (n, &dim) in program.dims.iter().enumerate() {
             let Some(dim) = dim else { continue };
-            entries.push(wgpu::BindGroupLayoutEntry {
-                binding: 2 * n as u32,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: peek_dimension(&program.pixel_options, n, crate::light_gpu::view_dimension(dim)),
-                    multisampled: false,
-                },
-                count: None,
-            });
+            // Dynamic's lightmap stage binds no page, only its sampler.
+            if !dynamic_page(&program.pixel_options, n) {
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: 2 * n as u32,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: peek_dimension(&program.pixel_options, n, crate::light_gpu::view_dimension(dim)),
+                        multisampled: false,
+                    },
+                    count: None,
+                });
+            }
             entries.push(wgpu::BindGroupLayoutEntry {
                 binding: 2 * n as u32 + 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -3335,12 +3376,16 @@ impl Gpu {
         }
         // The bundle's arm reads the sun's block and cascades as well, and
         // its layers ([`crate::bundle_world`]).
-        if program.pixel_options.lightmap_arm.is_some() {
+        if program.pixel_options.dynamic_light {
+            // Dynamic's own stage: the cluster constants, no page or layer.
+            entries.extend(crate::cluster_light::layout_entries());
+        } else if program.pixel_options.lightmap_arm.is_some() {
             entries.extend(crate::bundle_world::layout_entries());
-            // And the cloud shadow map under Dynamic ([`crate::cloud_shadow`]).
-            entries.extend(crate::cloud_shadow::arm_layout_entries());
-            // And the static world's sky visibility, Dynamic's sky term
-            // before the bounce exists ([`crate::sky_visibility`]).
+            if program.pixel_options.dynamic_branch {
+                entries.extend(crate::cluster_light::branch_layout_entries());
+            }
+            // And the sky's stand-in field, Dynamic's sky term
+            // ([`crate::sky_visibility`]).
             entries.extend(crate::sky_visibility::arm_layout_entries());
         }
         let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -3557,6 +3602,11 @@ impl Gpu {
                 continue;
             }
             let view = match self.program.stages[n] {
+                // Dynamic's lightmap stage binds no page, only its sampler.
+                Stage::Lightmap if dynamic_page(&self.program.pixel_options, n) => {
+                    views.push((n, None));
+                    continue;
+                }
                 Stage::Lightmap => page?.clone(),
                 Stage::Engine(_) => supplied.get(&n)?.clone(),
                 _ => match frames[n] {
@@ -3564,15 +3614,17 @@ impl Gpu {
                     None => self.stage_views[n].clone()?,
                 },
             };
-            views.push((n, view));
+            views.push((n, Some(view)));
         }
         let raised = self.raised_samplers(device);
         let mut entries = Vec::new();
         for (n, view) in &views {
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 * *n as u32,
-                resource: wgpu::BindingResource::TextureView(view),
-            });
+            if let Some(view) = view {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 2 * *n as u32,
+                    resource: wgpu::BindingResource::TextureView(view),
+                });
+            }
             entries.push(wgpu::BindGroupEntry {
                 binding: 2 * *n as u32 + 1,
                 resource: wgpu::BindingResource::Sampler(raised[*n].as_ref().unwrap_or(&self.samplers[*n])),
@@ -3592,22 +3644,29 @@ impl Gpu {
         // A bundle program binds the bundle page's layers, or the black
         // ones whose block draws the retail page.
         let retail_layers = match (options.lightmap_arm, layers) {
-            (Some(_), None) => Some(crate::bundle_world::registered(device)?),
+            (Some(_), None) if !options.dynamic_light => Some(crate::bundle_world::registered(device)?),
             _ => None,
         };
-        // The arm binds the device's one cloud shadow map, whose block
-        // reads no shadow unless Dynamic's clouds drew it.
-        let cloud = options.lightmap_arm.is_some().then(|| crate::cloud_shadow::registered(device));
-        // And the device's one sky visibility field, which holds the active
-        // BSP's static world ([`crate::sky_visibility`]).
-        let sky = options.lightmap_arm.is_some().then(|| crate::sky_visibility::registered(device));
-        if options.lightmap_arm.is_some()
+        // The paged arm binds the device's one sky visibility stand-in
+        // ([`crate::sky_visibility`]); Dynamic's stage binds the device's
+        // cluster constants and a draw block instead ([`crate::cluster_light`]).
+        let paged = options.lightmap_arm.is_some() && !options.dynamic_light;
+        let sky = paged.then(|| crate::sky_visibility::registered(device));
+        let shared = options.dynamic_light.then(|| crate::cluster_light::registered(device));
+        if let Some(shared) = &shared {
+            entries.extend(shared.clusters.entries(&shared.draw));
+        }
+        // A branch program binds the cluster constants beside the page, and
+        // the batch's draw block (off unless the group is Dynamic's).
+        let branch = (paged && options.dynamic_branch).then(|| crate::cluster_light::registered(device));
+        if let Some(shared) = &branch {
+            let draw = layers.and_then(|l| l.draw.as_ref()).unwrap_or(&shared.draw);
+            entries.extend(shared.clusters.branch_entries(draw));
+        }
+        if paged
             && let Some(layers) = layers.or(retail_layers.as_ref())
         {
             entries.extend(layers.entries());
-        }
-        if let Some(cloud) = &cloud {
-            entries.extend(cloud.entries(shaders::psh::CLOUD_SHADOW_BINDINGS[0]));
         }
         if let Some(sky) = &sky {
             entries.extend(sky.entries());
@@ -4180,6 +4239,7 @@ impl ProgramSet {
             sun: None,
             bundle: None,
             sky: None,
+            clusters: None,
             cull: InheritedCull::default(),
             pages,
             frame_groups,
@@ -4596,19 +4656,11 @@ impl ProgramSet {
     /// each texel's frame (`LightmapArmBlock::with_baked_sun`). Published only when every
     /// lightmap batch has both groups and every lightmap material's program
     /// is a bundle program ([`bundle_scope`]).
-    ///
-    /// `live`, the bundle's live sun's bounce (`.h2lb`,
-    /// docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-    /// bounce"), gives each page it has gathers on a live `ambient` that both of the
-    /// bundle's groups bind (Evolved and Dynamic), which [`crate::live_bounce::LiveBounce`]
-    /// writes. One the bundle cannot take (another state, no sun, no page
-    /// drawn) is logged and the bundle draws without it.
     pub fn install_bundle(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
         bundle: &level_packs::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
-        live: Option<&level_packs::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
-        self.install_bundle_from(device, queue, world, bundle, None, k, to_sun, live)
+        self.install_bundle_from(device, queue, world, bundle, None, k, to_sun)
     }
 
     /// [`Self::install_bundle`] with `file`, the bundle's path: the set keeps
@@ -4619,15 +4671,14 @@ impl ProgramSet {
     pub fn install_bundle_kept(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
         bundle: &level_packs::lightmap_bundle::Bundle, file: Option<&std::path::Path>, k: [f32; 3], to_sun: Option<[f32; 3]>,
-        live: Option<&level_packs::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
-        self.install_bundle_from(device, queue, world, bundle, file, k, to_sun, live)
+        self.install_bundle_from(device, queue, world, bundle, file, k, to_sun)
     }
 
     fn install_bundle_from(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
         bundle: &level_packs::lightmap_bundle::Bundle, file: Option<&std::path::Path>,
-        k: [f32; 3], to_sun: Option<[f32; 3]>, live: Option<&level_packs::live_bounce::LiveBounce>,
+        k: [f32; 3], to_sun: Option<[f32; 3]>,
     ) -> Result<(), &'static str> {
         use level_packs::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
         use psh::LightmapArmBlock;
@@ -4639,16 +4690,6 @@ impl ProgramSet {
             None => return Err("the bundle names no transfer: it was baked before page units"),
         };
         let base = |live| LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun);
-        let live = match live {
-            Some(lb) if lb.state_hash != bundle.manifest.state_hash => {
-                logging::warn!(target: "native_world", "the live bounce is another bundle's ({}): the sun's bounce stays baked", lb.state_hash);
-                None
-            }
-            Some(_) if to_sun.is_none() => None,
-            other => other,
-        };
-        let live_pages: HashMap<u32, &level_packs::live_bounce::Page> =
-            live.map(|lb| lb.pages.iter().map(|p| (p.page, p)).collect()).unwrap_or_default();
         let mut out = BundleBatches {
             batches: [Vec::new(), Vec::new(), Vec::new()],
             pages: HashMap::new(),
@@ -4658,18 +4699,16 @@ impl ProgramSet {
             mode_dynamic: crate::sun_world::receive_enabled(),
             source: file.map(|path| BakedFile { path: path.to_owned(), state_hash: bundle.manifest.state_hash, queue: queue.clone() }),
             remaps: HashMap::new(),
-            live_ambient: HashMap::new(),
-            live_normal: HashMap::new(),
-            live: None,
             to_sun,
             dynamic: crate::bundle_world::dynamic_layers(device, queue),
             dynamic_blocks: HashMap::new(),
             evolved_blocks: HashMap::new(),
             bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
-        // Each page with gathers: its live `ambient` and what the passes read.
-        let mut live_inputs: Vec<(u16, wgpu::Texture, [u32; 2])> = Vec::new();
-        let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 3]> = HashMap::new();
+        let mut groups: HashMap<(u16, LightmapKey, u32), [BatchTextures; 3]> = HashMap::new();
+        // Dynamic's draw block of each cluster (its index, the bundle's
+        // units, the stage on).
+        let mut draws: HashMap<u32, wgpu::Buffer> = HashMap::new();
         for batch in &world.batches {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
             if !gpu.program.samples_lightmap() {
@@ -4685,29 +4724,10 @@ impl ProgramSet {
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
             if let std::collections::hash_map::Entry::Vacant(e) = out.pages.entry(key.page) {
                 let page = bundle.pages.iter().find(|p| p.index == u32::from(key.page)).ok_or("the bundle has no page the world samples")?;
-                if let Some(lp) = live_pages.get(&page.index)
-                    && let Some((texture, view)) = crate::live_bounce::live_ambient(device, queue, page)
-                {
-                    out.live_ambient.insert(key.page, view);
-                    live_inputs.push((key.page, texture, [page.width, page.height]));
-                    if let Some(lb) = live
-                        && let Some(normal) = crate::live_bounce::live_normal(device, queue, lb, lp)
-                    {
-                        out.live_normal.insert(key.page, normal);
-                    }
-                }
-                let smooth = out.live_normal.contains_key(&key.page);
-                // Dynamic's arm takes the live sky term where the page has
-                // no live ambient ([`layer_sources`]).
-                let sky = !out.live_ambient.contains_key(&key.page);
                 let bicubic = bicubic_now();
                 let blocks = [(false, false), (true, true), (false, true)].map(|(live, soft)| {
-                    let block = crate::bundle_world::page_block(page, base(live))
-                        .with_live_normal(live && smooth)
-                        .with_sky_ambient(live && sky)
-                        .with_look(soft, soft && bicubic);
+                    let block = crate::bundle_world::page_block(page, base(live)).with_sky_ambient(live).with_look(soft, soft && bicubic);
                     if live {
-                        // The fade from the no-bake look rewrites it.
                         out.dynamic_blocks.insert(key.page, block);
                         crate::bundle_world::block_writable(device, block)
                     } else if soft {
@@ -4727,13 +4747,20 @@ impl ProgramSet {
                 let layers: [wgpu::TextureView; 6] = std::array::from_fn(|i| if i == 0 { ambient.clone() } else { rest[i - 1].clone() });
                 e.insert((layers, blocks));
             }
-            let pair = match groups.get(&(batch.material, key)) {
+            let cluster = batch_cluster(world, batch);
+            let pair = match groups.get(&(batch.material, key, cluster)) {
                 Some(pair) => pair.clone(),
                 None => {
                     let page = self.pages.get(&key).and_then(Option::as_ref).ok_or("a retail lightmap page did not decode")?;
                     let mut made = Vec::with_capacity(3);
                     for n in 0..3 {
-                        let layers = out.layers(key.page, n).ok_or("bundle page missing")?;
+                        let mut layers = out.layers(key.page, n).ok_or("bundle page missing")?;
+                        if n == ARM_DYNAMIC && gpu.program.pixel_options.dynamic_branch {
+                            let buffer = draws
+                                .entry(cluster)
+                                .or_insert_with(|| crate::cluster_light::draw_buffer(device, crate::cluster_light::DrawBlock::dynamic(cluster, gamma)));
+                            layers.draw = Some(buffer.clone());
+                        }
                         // An accumulating pass (a lighting pass over the
                         // colour its layer-1 pass left in the target) binds
                         // the target per draw, beside these layers.
@@ -4744,7 +4771,7 @@ impl ProgramSet {
                         });
                     }
                     let pair: [BatchTextures; 3] = made.try_into().map_err(|_| "bundle binding unavailable")?;
-                    groups.insert((batch.material, key), pair.clone());
+                    groups.insert((batch.material, key, cluster), pair.clone());
                     pair
                 }
             };
@@ -4754,23 +4781,6 @@ impl ProgramSet {
         }
         if out.batches[0].iter().flatten().next().is_none() {
             return Err("no native world batch samples a lightmap page");
-        }
-        if let Some(lb) = live {
-            let inputs: Vec<crate::live_bounce::PageInput<'_>> = live_inputs
-                .into_iter()
-                .filter_map(|(n, live, size)| {
-                    Some(crate::live_bounce::PageInput {
-                        page: live_pages.get(&u32::from(n))?,
-                        baked: out.pages.get(&n)?.0[0].clone(),
-                        live,
-                        size,
-                    })
-                })
-                .collect();
-            match crate::live_bounce::LiveBounce::new(device, lb, inputs) {
-                Ok(made) => out.live = Some(std::sync::Arc::new(made)),
-                Err(why) => logging::warn!(target: "native_world", "the live bounce is refused ({why}): the sun's bounce stays baked"),
-            }
         }
         self.bundle = Some(out);
         Ok(())
@@ -4798,9 +4808,11 @@ impl ProgramSet {
             views: [d.ambient.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone()],
             block: buffer.clone(),
             remap: d.remap.clone(),
+            draw: None,
         };
         let mut stand_in: Option<wgpu::TextureView> = None;
-        let mut groups: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
+        let mut groups: HashMap<(u16, Option<LightmapKey>, u32), Option<BatchTextures>> = HashMap::new();
+        let mut draws: HashMap<u32, wgpu::Buffer> = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
         for batch in &world.batches {
@@ -4809,8 +4821,19 @@ impl ProgramSet {
                 continue;
             };
             let group = if gpu.program.pixel_options.lightmap_arm.is_some() && !gpu.has_frames() {
+                let cluster = batch_cluster(world, batch);
+                // The sky groups are Dynamic's alone: the stage is on, in
+                // the batch's cluster.
+                let layers = if gpu.program.pixel_options.dynamic_branch {
+                    let buffer = draws
+                        .entry(cluster)
+                        .or_insert_with(|| crate::cluster_light::draw_buffer(device, crate::cluster_light::DrawBlock::dynamic(cluster, false)));
+                    crate::bundle_world::BundleLayers { draw: Some(buffer.clone()), ..layers.clone() }
+                } else {
+                    layers.clone()
+                };
                 groups
-                    .entry((batch.material, batch.lightmap))
+                    .entry((batch.material, batch.lightmap, cluster))
                     .or_insert_with(|| {
                         // The arm under Dynamic draws no page texel (its
                         // alpha only): a level with no lightmap, or a page
@@ -4839,6 +4862,45 @@ impl ProgramSet {
         Ok(missing)
     }
 
+    /// Dynamic's cluster constants: `set` (shared with tooling) is followed
+    /// each frame from `day`, the level's authored sky
+    /// ([`Self::cluster_writes`]). Call before the set is moved into a world.
+    pub fn install_clusters(&mut self, device: &wgpu::Device, set: crate::cluster_light::SharedClusters, day: crate::cluster_light::SkyFollow) {
+        self.clusters = Some(ClusterState {
+            set,
+            day,
+            shared: crate::cluster_light::registered(device),
+            written: std::sync::atomic::AtomicU64::new(u64::MAX),
+        });
+    }
+
+    /// Whether cluster constants are installed.
+    pub fn has_clusters(&self) -> bool {
+        self.clusters.is_some()
+    }
+
+    /// The frame's cluster constants: the authored sky under the live
+    /// light's tint (`tint`, 1 at the authored sun;
+    /// `atmosphere::sky_mean_tint`) and the night's share, followed into the
+    /// set, and the buffer's writes when the set changed (the sky, an
+    /// override or the first frame). The sun's direction, colour and strength
+    /// are the sun block's: the record holds the authored sun.
+    pub(crate) fn cluster_writes(&self, tint: [f32; 3], night: Option<&crate::cluster_light::NightShare>) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
+        use std::sync::atomic::Ordering;
+        let Some(state) = &self.clusters else { return Vec::new() };
+        let mut sky = state.day;
+        sky.hemisphere = sky.hemisphere.map(|h| std::array::from_fn(|c| h[c] * tint[c]));
+        if let Some(n) = night {
+            sky = sky.with_night(n);
+        }
+        let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
+        set.follow(&sky);
+        if state.written.swap(set.generation(), Ordering::Relaxed) == set.generation() {
+            return Vec::new();
+        }
+        state.shared.clusters.writes(&set)
+    }
+
     /// The sun the sky groups light with ([`Self::install_sky`]): the
     /// no-bake path's, `None` with a bundle or with no sky sun.
     pub fn sky_sun(&self) -> Option<crate::nobake::AuthoredSun> {
@@ -4853,26 +4915,9 @@ impl ProgramSet {
         Some((sky.block.clone(), 0, sky_block(k, sky.sun, gain).to_bytes()))
     }
 
-    /// The bundle's Dynamic blocks mixed with `share` of the no-bake look
-    /// (the sky term at `sky_gain`, the sun at `sun` page units): the fade
-    /// from the no-bake path to the bounce (dynamic-live-gi.md, "No bake").
-    /// A share of 0 writes each page's own block. Empty without a bundle.
-    pub(crate) fn bundle_fade_writes(&self, share: f32, sky_gain: f32, sun: f32) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
-        let Some(b) = self.bundle.as_ref() else { return Vec::new() };
-        b.dynamic_blocks
-            .iter()
-            .filter_map(|(page, block)| {
-                let (_, buffers) = b.pages.get(page)?;
-                let block = block.with_look(true, bicubic_now());
-                Some((buffers[ARM_DYNAMIC].clone(), 0, block.with_nobake_fade(share, sky_gain, sun).to_bytes()))
-            })
-            .collect()
-    }
-
-    /// The Evolved and Dynamic blocks again when the stereo draw has
+    /// The Dynamic blocks again when the stereo draw has
     /// started or stopped since they were written, with the four-tap
-    /// `ambient` off in it; empty otherwise (and with no bundle). A
-    /// Dynamic block mid-fade is rewritten as its page's own for a frame.
+    /// `ambient` off in it; empty otherwise (and with no bundle).
     pub(crate) fn bundle_look_writes(&self) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
         use std::sync::atomic::Ordering;
         let Some(b) = self.bundle.as_ref() else { return Vec::new() };
@@ -4894,12 +4939,6 @@ impl ProgramSet {
     /// Whether Dynamic's sky groups are installed ([`Self::install_sky`]).
     pub fn has_sky(&self) -> bool {
         self.sky.is_some()
-    }
-
-    /// The bundle's live sun's bounce, when it has one
-    /// ([`Self::install_bundle`]).
-    pub(crate) fn live_bounce(&self) -> Option<&std::sync::Arc<crate::live_bounce::LiveBounce>> {
-        self.bundle.as_ref().and_then(|b| b.live.as_ref())
     }
 
     pub(crate) fn has_relight(&self) -> bool {
@@ -7062,12 +7101,12 @@ mod tests {
             streams: Vec::new(),
         };
         assert_eq!(
-            set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None).err(),
+            set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None).err(),
             Some("the bundle names no transfer: it was baked before page units"),
             "a bundle baked before page units would draw 255 times over"
         );
         bundle.manifest.transfer = Some(level_packs::lightmap_bundle::Transfer::Linear);
-        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None)
+        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);
         let installed = set.bundle.as_ref().expect("installed");
@@ -7237,7 +7276,7 @@ mod tests {
             streams: Vec::new(),
         };
         bundle.manifest.transfer = Some(Transfer::Linear);
-        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None)
+        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
             .expect("both levels take the bundle");
         for arm in &set.bundle.as_ref().expect("installed").batches {
             assert!(matches!(arm[0], Some(BatchTextures::Accumulation { layers: Some(_), .. })));
@@ -7245,23 +7284,16 @@ mod tests {
         }
     }
 
-    /// Dynamic's arm binds no baked layer of a bundle page, with the live
-    /// bounce file (the page's live ambient and normals) or without it (the
-    /// live sky term); Retail's and Evolved's arm keep the page's layers.
+    /// Dynamic's arm binds no baked layer of a bundle page (the live sky
+    /// term in the ambient's place); Retail's and Evolved's arm keep the
+    /// page's layers.
     #[test]
-    fn dynamics_arm_binds_no_baked_layer_with_or_without_the_bounce() {
-        for live_ambient in [false, true] {
-            for live_normal in [false, true] {
-                let dynamic = layer_sources(1, live_ambient, live_normal);
-                assert!(!dynamic.contains(&LayerSource::Baked), "Dynamic, live ambient {live_ambient}, normals {live_normal}: {dynamic:?}");
-                assert_eq!(dynamic[0], if live_ambient { LayerSource::LiveAmbient } else { LayerSource::SkyTerm });
-                assert_eq!(dynamic[1..5], [LayerSource::Zero; 4], "no baked vectors or sun");
-                assert_eq!(dynamic[5], if live_normal { LayerSource::LiveNormal } else { LayerSource::Zero }, "no baked shade");
-                let baked = layer_sources(0, live_ambient, live_normal);
-                assert_eq!(baked[1..], [LayerSource::Baked; 5], "Retail's and Evolved's arm: the page's layers");
-                assert_eq!(baked[0], if live_ambient { LayerSource::LiveAmbient } else { LayerSource::Baked });
-            }
-        }
+    fn dynamics_arm_binds_no_baked_layer() {
+        let dynamic = layer_sources(1);
+        assert!(!dynamic.contains(&LayerSource::Baked), "Dynamic: {dynamic:?}");
+        assert_eq!(dynamic[0], LayerSource::SkyTerm);
+        assert_eq!(dynamic[1..], [LayerSource::Zero; 5], "no baked vectors, sun or shade");
+        assert_eq!(layer_sources(0), [LayerSource::Baked; 6], "Retail's and Evolved's arm: the page's layers");
     }
 
     /// A BSP with no bundle of ours under Dynamic: the world compiled with
@@ -7314,7 +7346,7 @@ mod tests {
         assert!(set.has_sun(), "the sky's sun casts: the cascades draw");
         assert_eq!(set.sun_direction(), Some(sun.to_sun));
         assert_eq!(set.sky_sun(), Some(sun));
-        assert!(set.live_bounce().is_none() && !set.has_bundle());
+        assert!(!set.has_bundle());
         let sky = set.sky.as_ref().expect("installed");
         // No baked layer: one black ambient texel the block replaces with
         // the sky term, and zero vectors, sun and shade.
@@ -7333,7 +7365,6 @@ mod tests {
         // the dials move with no bake.
         let (buffer, offset, bytes) = set.sky_write([0.9, 0.8, 0.7], 1.4).expect("sky groups");
         assert_eq!((buffer, offset, bytes), (sky.block.clone(), 0, block.to_bytes()));
-        assert!(set.bundle_fade_writes(1.0, 1.4, 0.9).is_empty(), "no bundle: nothing to fade");
         for index in 0..2 {
             let (_, source) = set.lit_batch_pick(index, crate::lighting::Lighting::Dynamic).expect("a group");
             assert_eq!(source, crate::bundle_world::LightmapSource::Sky, "batch {index} under Dynamic");

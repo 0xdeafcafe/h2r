@@ -18,7 +18,6 @@ ascension BSP 0: transport phases: setup 0.1 s, surfels 0.2, shoot 0.3; 1.0 M ra
 ascension BSP 0: standard 5.9 s (6.3 s with the read), 12 pages, 100 texels, 4 samples, 52428800 bytes, paths gpu (12 of 12 pages on the GPU), sky fitted, state abc
   /d/lightmaps/ascension-bsp0/abc.h2lm
   phases, memory balanced: setup 0.12 s, raster 0.30 s, sun 1.50 s, paths 3.00 s; 3 groups
-  live bounce: 100 surfels
 lightmaps: ascension BSP 0 standard: baked in 6.3 s, 52428800 bytes";
 
 #[test]

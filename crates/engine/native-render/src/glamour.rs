@@ -10,12 +10,11 @@
 //! the scene is written), so the walk's hashes do not move with it, and it
 //! runs per eye on the eye's own targets and camera ([`Glamour::apply`]).
 //!
-//! It also gives the frame shape and contact where retail's reads flat
+//! It also gives the frame shape where retail's reads flat
 //! (glamour.md, "Depth and contact"): a cavity term from the scene's
 //! depth (creases darkened, ridges lifted, worked out at 1/4 size in the
-//! bright pass and carried in the bloom level's alpha), deeper object
-//! shadows ([`shadow_strength`], `frame_graph::shadows`) and a stronger
-//! Contact occlusion ([`contact_strength`], `frame_graph::contact`).
+//! bright pass and carried in the bloom level's alpha) and deeper object
+//! shadows ([`shadow_strength`], `frame_graph::shadows`).
 //!
 //! Cost (estimates, about 0.5 ms a frame at 4x, per eye in stereo): bloom
 //! works at 1/4 and 1/16 of the scene's size, so its six passes touch a
@@ -71,8 +70,6 @@ pub struct Look {
     /// never under `s`.
     pub shadow: f32,
     pub shadow_cap: f32,
-    /// The Contact row's strength is scaled by this ([`contact_strength`]).
-    pub contact: f32,
     /// The luma-only sharpen's strength (`glamour.wgsl`, `fs_composite`):
     /// the pixel's luma less its four neighbours' mean, times this, added
     /// to every channel. 0 draws none ([`Look::with`] turns it on).
@@ -100,7 +97,6 @@ impl Look {
         cavity_reach: 1.5,
         shadow: 0.8,
         shadow_cap: 0.85,
-        contact: 1.5,
         sharpen: 0.0,
     };
 
@@ -239,11 +235,6 @@ pub fn shadow_strength(strength: f32, on: bool) -> f32 {
     let s = strength.clamp(0.0, 1.0);
     let deep = 1.0 - (1.0 - s).powf(1.0 + l.shadow);
     deep.min(l.shadow_cap).max(s)
-}
-
-/// The Contact row's strength under the Glamour row `on`.
-pub fn contact_strength(on: bool) -> f32 {
-    crate::contact_ao::STRENGTH * if on { Look::GLAMOUR.contact } else { 1.0 }
 }
 
 /// The block the shader reads (`glamour.wgsl`, `Params`): six vectors.
@@ -652,7 +643,16 @@ mod tests {
 
     #[test]
     fn a_lens_is_the_projections_vertical_scale_over_half_the_view() {
-        let c = crate::contact_ao::tests::camera();
+        let c = frame_scene::RenderCamera {
+            position: [-4.0, 0.0, 2.0],
+            forward: [1.0, 0.0, -0.3],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        };
         let ys = c.projection()[1][1];
         let lens = Lens::of(&c, [0.0, 60.0, 1280.0, 720.0]).unwrap();
         assert!((lens.pixels_per_unit - ys * 360.0).abs() < 1e-3);
@@ -753,12 +753,6 @@ mod tests {
     }
 
     #[test]
-    fn glamour_strengthens_contact_occlusion() {
-        assert_eq!(contact_strength(false), crate::contact_ao::STRENGTH);
-        assert_eq!(contact_strength(true), crate::contact_ao::STRENGTH * Look::GLAMOUR.contact);
-    }
-
-    #[test]
     fn the_grade_is_retails_below_the_shoulder() {
         let l = Look::GLAMOUR;
         assert_eq!((l.contrast, l.saturation), (0.0, 1.0), "toned to retail: no S curve, no saturation lift");
@@ -797,7 +791,7 @@ mod tests {
         assert!((0.0..=0.5).contains(&l.contrast) && (1.0..=1.3).contains(&l.saturation));
         assert!(l.near_gain + l.far_gain < 1.0 && l.glare <= 1.0);
         assert!((0.0..=0.6).contains(&l.crease) && (0.0..=0.25).contains(&l.ridge), "shape, not ink");
-        assert!(l.shadow_cap < 1.0 && (1.0..=2.0).contains(&l.contact));
+        assert!(l.shadow_cap < 1.0);
     }
 
     #[test]

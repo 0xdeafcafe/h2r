@@ -71,16 +71,16 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set sandbox (native or a game) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it), and whether the game holds Lighting Dynamic on its live, no-bake path (live_only, default true: the game never starts the bounce bake; sent to a running game as lighting.live_only; the editor game always leaves automatic baking off)",
-        r#"{"sandbox?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean","live_only?":"boolean"}"#,
-        r#"{"sandbox":"string","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean","live_only":"boolean"}"#,
+        "Read or set sandbox (native or a game) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
+        r#"{"sandbox?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
+        r#"{"sandbox":"string","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
         m::PLAY_STATE,
         "Where Studio's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows Studio's own render and the next Play unpauses it). A game Studio did not start is always idle. Works without a window",
         "{}",
-        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean","live_only":"boolean (the game holds Lighting Dynamic on its live, no-bake path; game.settings sets it)","paused":"boolean","figure":"{tick,unit,definition,position,forward,up,scale,animation:{graph,index,frame}|null,weapon}|null (the Spartan Stop or Pause left standing)"}"#,
+        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean","paused":"boolean","figure":"{tick,unit,definition,position,forward,up,scale,animation:{graph,index,frame}|null,weapon}|null (the Spartan Stop or Pause left standing)"}"#,
         "null",
     ),
     def(
@@ -155,7 +155,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::PLAY_STATE => Ok(json!({
             "state": app.pairing.play_state.name(),
             "keep_game_loaded": app.pairing.keep_game_loaded,
-            "live_only": app.pairing.live_only,
             "paused": app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true),
             "figure": app.pairing.figure.as_ref().map(|f| f.wire()),
         })),
@@ -293,7 +292,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Some("selection") => Some(Spawn::Selection),
                 Some(_) => return Err(err(code::INVALID_PARAMS, "unknown spawn choice")),
             };
-            for field in ["pause_while_editing","keep_game_loaded","live_world","game_audio","live_only"] {
+            for field in ["pause_while_editing","keep_game_loaded","live_world","game_audio"] {
                 if p.get(field).is_some() { p.bool(field)?; }
             }
             if p.get("sandbox").is_some() || p.get("loadout").is_some() {
@@ -319,10 +318,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 game_audio = p.bool("game_audio")?;
                 app.pairing.requests.push(Request::GameAudio(game_audio));
             }
-            if p.get("live_only").is_some() {
-                app.pairing.requests.push(Request::LiveOnly(p.bool("live_only")?));
-                app.pairing.live_only = p.bool("live_only")?;
-            }
             app.pairing.spawn = spawn;
             let name = match spawn {
                 None => "auto",
@@ -344,8 +339,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "keep_game_loaded": app.pairing.keep_game_loaded,
                 "live_world": app.pairing.live_world,
                 "game_audio": game_audio,
-                "live_only": app.pairing.live_only,
-            }))
+                }))
         }
         m::GAME_EDIT => {
             let enabled = p.bool("enabled")?;

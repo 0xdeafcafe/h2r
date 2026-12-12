@@ -32,18 +32,13 @@
 //   fs_shaft_source, fs_shafts  the march's size (a quarter of the
 //                 history): the sun's shafts, a radial blur of the clear
 //                 sky round the sun towards the sun's place on the screen
-//                 (one channel). Not drawn where Dynamic's froxel grid drew
-//                 the view: its sun term is the shafts there.
+//                 (one channel).
 //   fs_composite  full size, over the scene: the history upsampled, and
 //                 zero where the pixel's surface is in front of the cloud,
 //                 its opacity carved by the painting's full-resolution
 //                 grain (`grained`, the item's `paint_grain`), plus the
 //                 shafts in the sun's colour.
 //                 The blend state does scene * a + rgb.
-//   fs_cloud_shadow  one band of the cloud shadow map (Dynamic,
-//                 `cloud_shadow`): each texel the layer's optical depth
-//                 along the sun from the layer's base over its place on
-//                 the BSP, in 12 steps.
 //
 // Lengths are world units; `t` along a ray is view depth (the ray's
 // direction has a unit component along the camera's forward), so it
@@ -69,7 +64,7 @@ struct Params {
     light2: vec4f,    // powder, multiple scattering, bounce, the forward lobe's weight
     light3: vec4f,    // the sky's light's strength, the edge's softness, the contrast, the paint grade
     cirrus: vec4f,    // the cirrus's amount, its altitude, 1 / its tile size, its stretch along the wind
-    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers; 1 when the froxel grid drew this view (the shafts then light sky pixels alone)
+    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers
     shadow_tone: vec4f, // the painted shadow tone (display); unused
     mid_tone: vec4f,  // the painted middle tone (display); unused
     lit_tone: vec4f,  // the painted lit tone (display); unused
@@ -119,13 +114,6 @@ struct PaintStats {
 @group(1) @binding(1) var tex_b: texture_2d<f32>;
 @group(1) @binding(2) var dist_tex: texture_2d<f32>;
 @group(1) @binding(3) var shaft_tex: texture_2d<f32>;
-// fs_cloud_shadow's block (`cloud_shadow::DrawBlock`), in a group of its own.
-struct ShadowDraw {
-    map: vec4f,   // xy: the map's world x, y at texel (0, 0)'s corner; zw: its world size
-    sun: vec4f,   // xyz: towards the sun; w: the map's plane (the layer's base)
-    info: vec4f,  // x: the map's edge in texels
-};
-@group(1) @binding(4) var<uniform> shadow_draw: ShadowDraw;
 
 // A coarse step is COARSE fine ones; at most MAX_STEPS samples a ray. A
 // fine step is the item's shortest (`cp.march.z`: a share of the layer's
@@ -1671,34 +1659,8 @@ fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // 0 where the pixel's surface stands in front of the cloud.
     let shown = smoothstep(front * 0.9, front, surface);
     // The shafts light the air in front of whatever is there, in the sun's
-    // colour. When Dynamic's froxel grid drew this view it lights the air in
-    // front of surfaces in true depth, so the screen shafts keep to the sky.
-    // Where the grid drew the view its sun term is the shafts, sky too; the
-    // screen shafts are not drawn then.
-    let froxels = cp.blend.w > 0.5;
+    // colour.
     let shaft_uv = pos.xy / (2.0 * cp.march.x * vec2f(textureDimensions(shaft_tex)));
-    let shafts = select(textureSampleLevel(shaft_tex, edge_smp, shaft_uv, 0.0).r * sun_colour(), vec3f(0.0), froxels);
+    let shafts = textureSampleLevel(shaft_tex, edge_smp, shaft_uv, 0.0).r * sun_colour();
     return vec4f(c.rgb * shown + shafts, mix(1.0, c.a, shown));
-}
-
-// ---------------------------------------------------------------- cloud shadow
-
-const SHADOW_STEPS: i32 = 12;
-
-@fragment
-fn fs_cloud_shadow(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let uv = pos.xy / shadow_draw.info.x;
-    let start = vec3f(shadow_draw.map.xy + uv * shadow_draw.map.zw, shadow_draw.sun.w);
-    let s = shadow_draw.sun.xyz;
-    let span = slab(start.z, s.z, cp.layer.x, cp.layer.y);
-    if s.z <= 0.0 || span.x >= span.y {
-        return vec4f(0.0);
-    }
-    let len = (span.y - span.x) / f32(SHADOW_STEPS);
-    var od = 0.0;
-    for (var i = 0; i < SHADOW_STEPS; i++) {
-        let w = start + s * (span.x + (f32(i) + 0.5) * len);
-        od += cloud_in(w, weather_at(w, len), large_at(w, len), SHADE, len, 0.0).x * len;
-    }
-    return vec4f(od * cp.layer.w, 0.0, 0.0, 0.0);
 }

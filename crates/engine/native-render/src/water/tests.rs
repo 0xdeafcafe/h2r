@@ -217,7 +217,7 @@ fn look() -> Look {
     params[param::TIME_WARP_PERIOD] = 0.8;
     params[param::TIME_WARP_AUX_PERIOD] = 1.2;
     params[param::FRESNEL_COEFFICIENT] = 0.1;
-    Look { name: "w".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false }, params, maps: [MapRef::default(); MAPS] }
+    Look { name: "w".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false, cube_reflection: false }, params, maps: [MapRef::default(); MAPS] }
 }
 
 /// The block steps the animation: the slices' positions are the time over
@@ -248,6 +248,45 @@ fn flat_water_makes_mirror_planes_by_height() {
     assert_eq!(planes[0].height, 1.0);
     assert_eq!((planes[0].bounds.min[0], planes[0].bounds.max[0]), (0.0, 6.0), "the two at 1 are one plane");
     assert_eq!(planes[1].height, 3.0);
+}
+
+/// A cube-reflecting look is no mirror plane: its flat water gets no lake
+/// mirror, where another look's does.
+#[test]
+fn a_cube_reflecting_look_makes_no_mirror_plane() {
+    let mut cube = look();
+    cube.options.cube_reflection = true;
+    let mut other = quad([2.0; 4]);
+    other.look = 1;
+    let pack = Pack { looks: vec![look(), cube], surfaces: vec![quad([1.0; 4]), other], ..Default::default() };
+    let planes = planes(&pack);
+    assert_eq!(planes.len(), 1, "{planes:?}");
+    assert_eq!(planes[0].height, 1.0);
+}
+
+/// The block carries the slope layers: weights in row 19, each layer's
+/// transform in rows 20 to 23 with its offset scrolled and wrapped (a
+/// layer of weight 0 neutral), the cube-reflection flag in row 24; Full
+/// is Planar for a cube-reflecting look and nothing else's.
+#[test]
+fn the_look_block_carries_the_slope_layers_and_the_cube_flag() {
+    let mut l = look();
+    let at = |k: usize| param::LAYER + k * param::LAYER_FLOATS;
+    l.params[at(0)..at(0) + 7].copy_from_slice(&[4.0, 5.0, 0.25, 0.5, 0.1, -0.2, 0.5]);
+    l.params[at(2)..at(2) + 7].copy_from_slice(&[8.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.25]);
+    let b = look_block(&l, 10.0, 1.0, Mode::Full, [0.0; 3], [0.0; 2]);
+    let row = |r: usize| &b[4 * r..4 * r + 4];
+    assert_eq!(row(19), [0.5, 0.0, 0.25, 0.0]);
+    assert_eq!(row(20)[..2], [4.0, 5.0]);
+    assert!((row(20)[2] - 0.25).abs() < 1e-5 && (row(20)[3] - (0.5 - 2.0f32).rem_euclid(1.0)).abs() < 1e-5, "{:?}", row(20));
+    assert_eq!(row(21), [1.0, 1.0, 0.0, 0.0], "no weight, neutral");
+    assert_eq!(row(22), [8.0, 8.0, 0.0, 0.0]);
+    assert_eq!((row(24)[0], row(14)[1]), (0.0, 2.0), "an ordinary look keeps Full");
+    l.options.cube_reflection = true;
+    let b = look_block(&l, 10.0, 1.0, Mode::Full, [0.0; 3], [0.0; 2]);
+    assert_eq!((b[4 * 24], b[4 * 14 + 1]), (1.0, 1.0), "a cube look takes Planar's row");
+    let b = look_block(&l, 10.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
+    assert_eq!(b[4 * 14 + 1], 0.0);
 }
 
 /// The Fresnel term: f0 seen straight on, 1 at grazing; Reflections

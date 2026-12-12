@@ -90,13 +90,7 @@ pub fn exposure_of_stops(stops: f32) -> f32 {
 /// bounds as default.xex 0x8216b4b8 does it (a target at or past the
 /// maximum, or a minimum past it, takes the maximum).
 pub fn clamp_stops(target: f32, e: &Exposure) -> f32 {
-    if target.max(e.minimum) >= e.maximum {
-        e.maximum
-    } else if target > e.minimum {
-        target
-    } else {
-        e.minimum
-    }
+    native_render::exposure::clamp_stops(target, e.minimum, e.maximum)
 }
 
 /// The exposure a level starts at, `g_exposure.x`, from the camera
@@ -1497,7 +1491,7 @@ pub const NAME: &str = "halo 3";
 
 /// Binds the level's stored Halo 3 shaders (`looks`, by material) to
 /// `set`'s world batches, lit by the BSP's Halo 3 lightmap `bundle` or,
-/// under Evolved and Dynamic, by `ours` ([`crate::bundles::pick`],
+/// under Dynamic, by `ours` ([`crate::bundles::pick`],
 /// [`H3World`]), under the level's `fog`, and drives its camera block
 /// from the luminance feedback ([`H3World::drive`]). Without a batch of
 /// theirs it holds nothing.

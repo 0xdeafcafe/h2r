@@ -31,6 +31,8 @@ The Rust frame publishes the view camera and projection before its visibility ga
 
 The first-person owner goes through the first-person producer. The frame producer in `native_objects_glue/frame.rs` copies the chosen rows, sphere, node matrices and material keys into the open `FrameScene`.
 
+The owner is left out as a child as well as a root: a vehicle the player rides draws without its seated owner (`Walk::visit` skips the child that is the view's first-person owner when the geometry is mounted). The owner's rows name first-person models (arms, hands) that the first-person producer mounts, not the objects' coverage, so preparing them would refuse the whole vehicle (`node maps: model .. is not mounted`) and hide it from its rider.
+
 #### The LOD and permutation rows across frames
 
 Retail keeps two rows per object and view (`[0x004ba050]` 0 to 3) in the object's lighting record (`[0x00509434]`), and the setup reads last frame's before it writes this frame's:

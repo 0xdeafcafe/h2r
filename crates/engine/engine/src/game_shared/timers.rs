@@ -163,12 +163,26 @@ pub async fn time_limit(rt: Rt<'_>) -> R<()> {
     Ok(())
 }
 
+static ANNOUNCER_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Holds the announcer's queue update [`announcer`] while `held`: a line a
+/// game extension plays itself (the medal announcer's) keeps the game's
+/// queue from starting one over it, its delays held. Set by the extension
+/// each tick; the update reads it and nothing else.
+pub fn hold_announcer(held: bool) {
+    ANNOUNCER_HELD.store(held, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// `0x23f000`: the announcer's queue of 12-byte entries. The head's wait
 /// (`[0x50235a]`, an `i16`) counts down; reaching -1 starts the head's
 /// sound (`0x189710(1.0, [0x502350])` unless it is -1) and records the
 /// handle, and the head being started is flagged; a head with a wait below
-/// zero that is not started yet is dropped, the queue moving up one.
+/// zero that is not started yet is dropped, the queue moving up one. Does
+/// nothing while [`hold_announcer`] holds it.
 pub async fn announcer(rt: Rt<'_>) -> R<()> {
+    if ANNOUNCER_HELD.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
+    }
     let cx = rt.cx;
     let m = Mem(cx);
     let count = m.i32(QUEUE_COUNT)?;

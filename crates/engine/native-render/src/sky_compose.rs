@@ -8,7 +8,7 @@
 //! `T_view` is the transmittance LUT along the view ray from the eye
 //! ([`crate::atmosphere`]'s `cs_transmittance`), the in-scatter the sky-view
 //! LUT's radiance ([`crate::atmosphere::Atmosphere::sky_view`]), both read
-//! by `volumes.wgsl` (`trans_view`, `inscatter`). The painted sky has the
+//! by `sky_draw.wgsl` (`trans_view`, `inscatter`). The painted sky has the
 //! day's air painted into it, so by day the dome is the painted dome times
 //! the model's change (the sky tint) and the bodies are as lit; the air
 //! takes over as the day's share `w` ([`dome_weight`]) falls to nothing, so
@@ -22,7 +22,7 @@
 //! | The ring's foot | gone under [`FOOT_DEGREES`] at every hour ([`foot`]) | the same |
 //!
 //! This file is the CPU mirror of that arithmetic (the tests), and the
-//! constants `volumes.wgsl` shares ([`wgsl`]).
+//! constants `sky_draw.wgsl` shares ([`wgsl`]).
 
 use crate::atmosphere::model;
 
@@ -36,6 +36,12 @@ pub const DAY_HIGH: f32 = 0.06;
 /// dome's share is 0), so its texels are the stars: bright against the
 /// air's blue-black, without blooming. Behind the bodies (laid after).
 pub const STAR_GAIN: f32 = 0.4;
+/// The share of a starless sky's dome that stays at night (`T_view` times
+/// it, no twinkle): a sky with no stars part (`sky_bodies::names_stars`,
+/// Zanzibar's) keeps its clouds and gradient in the dome at night, so they
+/// stay a faint shape under the air rather than standing at the stars'
+/// gain and scintillating cell by cell.
+pub const DOME_GAIN: f32 = 0.1;
 /// The stars' scintillation: the most a star's brightness moves either way
 /// at full air mass (near the horizon). Under 0.5 so no star strobes to dark;
 /// two sines of 0.4 s and 0.6 s share a 1.2 s period, so the mean brightness
@@ -89,8 +95,31 @@ pub fn twinkle(phase: f32, seconds: f32, t_view: [f32; 3]) -> [f32; 3] {
 /// displayed air: the blue-black the in-scatter lacks once the sun is
 /// well down.
 pub const NIGHT_AIR: f32 = 0.5;
+/// The night sky's least luminance on the target (about 12 of 255): the
+/// night's floor colour (`day_cycle::Night::floor_colour`, blue-white) at
+/// this brightness, laid as a max after the air ([`night_floor`],
+/// `sky_draw.wgsl`'s `fs_sky_floor`), so a map whose night shows only the
+/// air's floor (Sanctuary's, about 4) reads blue-black and a brighter one
+/// is left as it is.
+pub const NIGHT_FLOOR: f32 = 0.047;
+
+/// The night sky's floor at the dome's share `w`, for the night's floor
+/// colour `floor` (its hue only; the moon's blue-white with none).
+pub fn night_floor(floor: [f32; 3], w: f32) -> [f32; 3] {
+    let l = 0.2126 * floor[0] + 0.7152 * floor[1] + 0.0722 * floor[2];
+    let hue = if l > 1e-6 { floor.map(|c| c / l) } else { [0.86, 1.03, 1.39] };
+    hue.map(|h| (1.0 - w.clamp(0.0, 1.0)) * NIGHT_FLOOR * h)
+}
+
+/// A sky pixel after the floor: the larger of it and [`night_floor`], a
+/// channel (the shader's max blend).
+pub fn floored(pixel: [f32; 3], floor: [f32; 3], w: f32) -> [f32; 3] {
+    let f = night_floor(floor, w);
+    std::array::from_fn(|c| pixel[c].max(f[c]))
+}
+
 /// The least the dome's multiplier is, so a body drawn divided by it
-/// (`volumes.wgsl`'s `sky_k`) stays in range.
+/// (`sky_draw.wgsl`'s `sky_k`) stays in range.
 pub const K_MIN: f32 = 0.03;
 /// The ring's foot: under this elevation its band never leaves the air.
 pub const FOOT_DEGREES: f32 = 5.0;
@@ -107,11 +136,19 @@ pub fn dome_weight(day: f32) -> f32 {
     smooth(DAY_LOW, DAY_HIGH, day)
 }
 
+/// The night's share of the dome's own texels: [`STAR_GAIN`] when the sky
+/// has a stars part (all that is left of the dome at night), else
+/// [`DOME_GAIN`].
+pub fn night_gain(stars: bool) -> f32 {
+    if stars { STAR_GAIN } else { DOME_GAIN }
+}
+
 /// The dome's multiplier at a direction: the painted dome's tint by day,
-/// its own texels at the star gain through the air at night, never under
-/// [`K_MIN`].
-pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32) -> [f32; 3] {
-    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * STAR_GAIN * t_view[c]).max(K_MIN))
+/// its own texels at the night's gain ([`night_gain`]) through the air at
+/// night, never under [`K_MIN`]. Only a sky with a stars part twinkles
+/// (`sky_draw.wgsl`'s `sky_k`).
+pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool) -> [f32; 3] {
+    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * night_gain(stars) * t_view[c]).max(K_MIN))
 }
 
 /// The air laid over everything, bodies included: the in-scatter and the
@@ -155,7 +192,7 @@ pub fn pixel(paint: [f32; 3], body: ([f32; 3], f32), k: [f32; 3], air: [f32; 3])
 }
 
 /// The transmittance from the eye along elevation sine `z` to the top of
-/// the air (`volumes.wgsl`'s `trans_view`), from the CPU tables.
+/// the air (`sky_draw.wgsl`'s `trans_view`), from the CPU tables.
 pub fn t_view(tables: &model::Tables, z: f32) -> [f32; 3] {
     tables.trans(model::EYE_ALTITUDE, z)
 }
@@ -166,6 +203,69 @@ pub fn t_view(tables: &model::Tables, z: f32) -> [f32; 3] {
 /// `k`; laid after the tint (the dusk path) it stands as it is.
 pub fn body_on_target(body: f32, k: f32, after_tint: bool) -> f32 {
     if after_tint { body.clamp(0.0, 1.0) } else { (body / k.max(K_MIN)).clamp(0.0, 1.0) * k.max(K_MIN) }
+}
+
+/// The night's bodies through the clouds drawn after them
+/// (`sky_draw.wgsl`'s `fs_sky_hole`, `fs_sky_bodies_night`; the 3D sky note,
+/// "The night's bodies"). One target channel of a sky pixel at the three
+/// steps: the body's stage cuts a hole, a part drawn after it blends over,
+/// the last stage lays the body.
+///
+/// ```text
+///  hole    rgb = dst x (1 - c)               alpha = c
+///  cloud   rgb = dst x (1 - a) + cloud x a   alpha = alpha x (1 - a)
+///  body    rgb = dst + alpha x body          (the body unpremultiplied, 0 off it)
+/// ```
+///
+/// The sum is `body x c x (1 - a) + k x (cloud x a + dome x (1 - c) x (1 - a))`
+/// for a tint `k` laid between the cloud and the body.
+pub fn hole(dst: f32, alpha: f32, cover: f32, first: bool) -> (f32, f32) {
+    let alpha = if first { cover } else { cover + alpha * (1.0 - cover) };
+    (dst * (1.0 - cover), alpha)
+}
+
+/// A part of alpha `a` drawn over the target at night ([`survive_blend`]'s
+/// `OneMinusSrcAlpha`): the colour as it blends, and the alpha keeping the
+/// body's visibility the part leaves.
+pub fn cloud_over(dst: f32, alpha: f32, cloud: f32, a: f32) -> (f32, f32) {
+    (dst * (1.0 - a) + cloud * a, alpha * (1.0 - a))
+}
+
+/// The body laid last: its unpremultiplied colour added, weighted by the
+/// visibility left in alpha (`BlendFactor::DstAlpha`, `One`), on the 0..1
+/// target.
+pub fn night_body(dst: f32, alpha: f32, body: f32) -> f32 {
+    (dst + alpha * body).clamp(0.0, 1.0)
+}
+
+/// The blend a sky part draws with while the night's bodies are laid last
+/// ([`night_sky_now`]): its colour blend as it was, and an alpha blend that
+/// keeps in the target's alpha the share of the bodies' visibility its colour
+/// blend leaves of the background: `OneMinusSrcAlpha` as it blends, `Zero` for
+/// a replace, `One` for the additive and multiply parts (which leave the
+/// background whole). A part that does not write alpha is left as it was.
+pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites) -> Option<wgpu::BlendState> {
+    use wgpu::BlendFactor as F;
+    if !writes.contains(wgpu::ColorWrites::ALPHA) {
+        return blend;
+    }
+    let replace = wgpu::BlendComponent { src_factor: F::One, dst_factor: F::Zero, operation: wgpu::BlendOperation::Add };
+    let colour = blend.map_or(replace, |b| b.color);
+    let dst = match (colour.operation, colour.dst_factor) {
+        (wgpu::BlendOperation::Add, F::Zero) => F::Zero,
+        (wgpu::BlendOperation::Add, F::OneMinusSrcAlpha) => F::OneMinusSrcAlpha,
+        _ => F::One,
+    };
+    let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: dst, operation: wgpu::BlendOperation::Add };
+    Some(wgpu::BlendState { color: colour, alpha })
+}
+
+/// Whether the sky's parts draw under the night's alpha ([`survive_blend`]):
+/// the 3D sky with bodies and a dome given way (`SkyTint::dome` under 1), the
+/// condition `Volumes::encode_sky` takes for its dusk path (a cut sky, the
+/// last stage laying the bodies).
+pub fn night_sky_now() -> bool {
+    crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && crate::atmosphere::noted_tint().is_some_and(|t| t.dome < 1.0)
 }
 
 /// What the draw threads saw this frame (`render.environment`'s
@@ -247,9 +347,7 @@ pub fn report() -> serde_json::Value {
         "tint": tint_json,
         "luts": {
             "by": built.by,
-            "dynamic_frames": built.dynamic,
             "sky_frames": built.sky,
-            "sky_left_to_dynamic": built.sky_left_to_dynamic,
         },
         "seen": {
             "sky_3d": seen.sky_3d,
@@ -266,12 +364,12 @@ pub fn report() -> serde_json::Value {
     })
 }
 
-/// The constants `volumes.wgsl` shares, as WGSL.
+/// The constants `sky_draw.wgsl` shares, as WGSL.
 pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
          const TWINKLE_AMP: f32 = {:?};\nconst TWINKLE_P0: f32 = {:?};\nconst TWINKLE_P1: f32 = {:?};\n\
-         const STAR_GAIN: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
+         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_FLOOR: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
         model::BOTTOM,
         model::TOP - model::BOTTOM,
         model::EYE_ALTITUDE,
@@ -279,6 +377,8 @@ pub fn wgsl() -> String {
         TWINKLE_PERIODS[0],
         TWINKLE_PERIODS[1],
         STAR_GAIN,
+        DOME_GAIN,
+        NIGHT_FLOOR,
         NIGHT_AIR,
         K_MIN,
         FOOT_DEGREES.to_radians().sin(),
@@ -307,11 +407,11 @@ mod tests {
         let w = dome_weight(1.0);
         assert_eq!(w, 1.0);
         let tint = [0.8, 0.9, 1.1];
-        assert_eq!(dome_k(tint, tv, w), tint);
+        assert_eq!(dome_k(tint, tv, w, true), tint);
         assert_eq!(body_through(tv, 0.5, true, w), [1.0; 3]);
         assert_eq!(body_through(tv, 0.5, false, w), [1.0; 3]);
         assert_eq!(air_add([0.3; 3], [0.02; 3], w), [0.0; 3]);
-        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w), air_add([0.3; 3], [0.0; 3], w));
+        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w, true), air_add([0.3; 3], [0.0; 3], w));
         assert_eq!(p, [0.4 * 0.8, 0.5 * 0.9, 0.6 * 1.1]);
     }
 
@@ -329,7 +429,7 @@ mod tests {
         let tv = t_view(&t, 0.8);
         let floor = [0.02, 0.025, 0.035];
         let air = air_add(night, floor, w);
-        let k = dome_k([1.0; 3], tv, w);
+        let k = dome_k([1.0; 3], tv, w, true);
         let star = [1.0, 1.0, 1.0];
         let sky = pixel(star, ([0.0; 3], 0.0), k, air);
         let empty_sky = pixel([0.0; 3], ([0.0; 3], 0.0), k, air);
@@ -406,7 +506,7 @@ mod tests {
         let t = tables();
         let tv = t_view(&t, 0.55);
         let w = dome_weight(0.0);
-        let k = dome_k([1.0; 3], tv, w);
+        let k = dome_k([1.0; 3], tv, w, true);
         let noon_lit = 0.9;
         let night_lit = noon_lit * body_through(tv, 0.55, false, w)[1];
         let old = body_on_target(night_lit, k[1], false);
@@ -415,6 +515,36 @@ mod tests {
         assert!(new >= 0.8 * noon_lit * tv[1], "the lit side stands: {new} for noon {noon_lit}");
         let day = body_on_target(noon_lit, 1.0, false);
         assert_eq!(day, noon_lit, "by day the divide is exact");
+    }
+
+    /// The night's floor lifts a sky that shows only the air's floor
+    /// (Sanctuary's, about 4 of 255) to a readable blue-black of 10 to 15,
+    /// leaves a brighter one (a star, a lit dome) as it is, and is nothing
+    /// by day.
+    #[test]
+    fn the_night_sky_never_falls_under_a_readable_blue_black() {
+        let floor = crate::day_cycle::Night::default().floor_colour();
+        let air_only = air_add([0.0; 3], floor, 0.0);
+        let lum255 = |c: [f32; 3]| 255.0 * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+        assert!(lum255(air_only) < 6.0, "the air alone is about 4: {}", lum255(air_only));
+        let lifted = floored(air_only, floor, 0.0);
+        assert!((10.0..=15.0).contains(&lum255(lifted)), "{}", lum255(lifted));
+        assert!(lifted[2] > lifted[1] && lifted[1] > lifted[0], "blue-black: {lifted:?}");
+        let star = [0.4, 0.42, 0.45];
+        assert_eq!(floored(star, floor, 0.0), star, "a brighter pixel is left as it is");
+        assert_eq!(floored([0.0; 3], floor, 1.0), [0.0; 3], "nothing by day");
+    }
+
+    /// A sky with no stars part keeps its dome at night at the low gain,
+    /// under the stars' gain, and never under the floor.
+    #[test]
+    fn a_starless_skys_dome_stays_faint_at_night() {
+        let tv = t_view(&tables(), 0.5);
+        let starless = dome_k([1.0; 3], tv, 0.0, false);
+        let starred = dome_k([1.0; 3], tv, 0.0, true);
+        assert!(starless[1] < 0.3 * starred[1], "{starless:?} against {starred:?}");
+        assert!(starless.iter().all(|k| *k >= K_MIN));
+        assert_eq!(dome_k([0.7; 3], tv, 1.0, false), dome_k([0.7; 3], tv, 1.0, true), "by day the same");
     }
 
     /// No air, no twinkle; more at 20 degrees than overhead; the mean over a
@@ -446,7 +576,7 @@ mod tests {
     /// divided by.
     #[test]
     fn the_domes_multiplier_has_a_floor() {
-        let k = dome_k([0.0; 3], [0.0; 3], 0.0);
+        let k = dome_k([0.0; 3], [0.0; 3], 0.0, true);
         assert_eq!(k, [K_MIN; 3]);
     }
 
@@ -459,7 +589,7 @@ mod tests {
         for k in ["sky_3d", "tint", "luts", "seen"] {
             assert!(r.get(k).is_some(), "{k} in {r}");
         }
-        for k in ["by", "dynamic_frames", "sky_frames", "sky_left_to_dynamic"] {
+        for k in ["by", "sky_frames"] {
             assert!(r["luts"].get(k).is_some(), "luts.{k}");
         }
         for k in ["sky_3d", "tint", "dome", "block_w", "screen_fog_in", "screen_fog_drawn", "fog_of", "fog_other_in", "fog_other_drawn", "plate"] {
@@ -481,5 +611,58 @@ mod tests {
         assert!(s.contains(&format!("const AIR_BOTTOM: f32 = {:?};", model::BOTTOM)));
         assert!(s.contains(&format!("const AIR_EYE: f32 = {:?};", model::EYE_ALTITUDE)));
         assert!(s.contains("const AIR_SPAN: f32 = 100.0;"));
+    }
+
+    /// A cloud over a lit body at night leaves the body's share the cloud does
+    /// not cover plus the cloud at the dome's multiplier; none leaves it whole;
+    /// every step stays on the 0..1 target.
+    #[test]
+    fn a_cloud_after_a_body_lies_over_it_at_night() {
+        let (k, dome, cloud, body) = (0.08f32, 0.6f32, 0.9f32, 0.8f32);
+        for (c, a) in [(1.0f32, 0.0f32), (1.0, 0.5), (1.0, 1.0), (0.5, 0.5), (0.0, 0.7)] {
+            // The sky so far, a hole at the body, the cloud, the tint, the body.
+            let (rgb, alpha) = hole(dome, 0.37, c, true);
+            let (rgb, alpha) = cloud_over(rgb, alpha, cloud, a);
+            let out = night_body(rgb * k, alpha, body);
+            let want = body * c * (1.0 - a) + k * (cloud * a + dome * (1.0 - c) * (1.0 - a));
+            assert!((out - want).abs() < 1e-6, "c {c} a {a}: {out} vs {want}");
+            assert!((0.0..=1.0).contains(&out) && (0.0..=1.0).contains(&alpha) && (0.0..=1.0).contains(&rgb));
+        }
+        let (rgb, alpha) = hole(0.5, 0.9, 1.0, true);
+        let (rgb, alpha) = cloud_over(rgb, alpha, cloud, 0.0);
+        assert_eq!(night_body(rgb * k, alpha, body), body, "no cloud: the body whole");
+        let (rgb, alpha) = hole(0.5, 0.9, 1.0, true);
+        let (rgb, alpha) = cloud_over(rgb, alpha, cloud, 1.0);
+        assert!((night_body(rgb * k, alpha, body) - k * cloud).abs() < 1e-6, "an opaque cloud hides it");
+    }
+
+    /// A second body's hole unions its cover with the visibility the first
+    /// left after the cloud between them.
+    #[test]
+    fn a_later_hole_unions_with_the_first() {
+        let (_, a1) = hole(0.5, 0.0, 0.6, true);
+        let (_, a1) = cloud_over(0.0, a1, 0.9, 0.5);
+        let (_, a2) = hole(0.0, a1, 0.3, false);
+        assert!((a2 - (0.3 + 0.3 * 0.7)).abs() < 1e-6, "{a2}");
+    }
+
+    /// The part blends keep the background's share in alpha.
+    #[test]
+    fn a_part_blend_keeps_the_backgrounds_share_in_alpha() {
+        use wgpu::{BlendComponent as C, BlendFactor as F, BlendState as B};
+        let over = B { color: C { src_factor: F::SrcAlpha, dst_factor: F::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add }, alpha: C::REPLACE };
+        let add = B { color: C { src_factor: F::One, dst_factor: F::One, operation: wgpu::BlendOperation::Add }, alpha: C::REPLACE };
+        let multiply = B { color: C { src_factor: F::Zero, dst_factor: F::Src, operation: wgpu::BlendOperation::Add }, alpha: C::REPLACE };
+        let all = wgpu::ColorWrites::ALL;
+        let factors = |b| {
+            let a = survive_blend(b, all).unwrap().alpha;
+            (a.src_factor, a.dst_factor)
+        };
+        assert_eq!(factors(Some(over)), (F::Zero, F::OneMinusSrcAlpha));
+        assert_eq!(factors(Some(add)), (F::Zero, F::One));
+        assert_eq!(factors(Some(multiply)), (F::Zero, F::One));
+        assert_eq!(factors(None), (F::Zero, F::Zero), "a replace hides the body");
+        assert_eq!(survive_blend(Some(over), all).unwrap().color, over.color, "the colour blend is as it was");
+        assert_eq!(survive_blend(Some(over), wgpu::ColorWrites::COLOR), Some(over), "no alpha write: left as it was");
     }
 }

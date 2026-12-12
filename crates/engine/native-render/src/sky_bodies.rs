@@ -17,7 +17,7 @@
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
 //! | Light in space: the soft terminator, the sun's exoatmospheric light, the planet's shine on the dark side, the model against the paint at the authored hour (the noon residual) | [`soft_lit`], [`sun_through`], [`light_at`], [`gain`], [`noon_residual`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
-//! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
+//! | The shader's rows (`sky_draw.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
 //!
 //! Drawn and counted only while the map's sky is the 3D sky
 //! ([`crate::day_cycle::sky_3d`]); the original sky is never touched.
@@ -851,6 +851,21 @@ pub fn names_part(hidden: &[String], shader: &str) -> bool {
     let leaf = |s: &str| s.rsplit(['\\', '/']).next().unwrap_or(s).to_ascii_lowercase();
     let l = leaf(shader);
     hidden.iter().any(|h| leaf(h) == l)
+}
+
+static STARS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Notes whether the sky drawn has a stars part ([`names_stars`]), from
+/// the sky draw (`native_objects_glue::sky`).
+pub fn note_stars(stars: bool) {
+    STARS.store(stars, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the sky drawn has a stars part: only then does the 3D sky's
+/// night keep the dome at the stars' gain and twinkle
+/// (`sky_compose::night_gain`).
+pub fn stars() -> bool {
+    STARS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());

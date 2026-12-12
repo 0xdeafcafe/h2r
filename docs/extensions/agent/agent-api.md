@@ -87,7 +87,6 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun`, `render.environment` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.live_only` | act | `{on?}` | holds Lighting Dynamic on its live, no-bake path (`true`) or lets it bake (`false`, when the game bakes on its own: `lighting.background_rebuild`, off by default); answers `{live_only}`, also `lighting.state`'s `dynamic.live_only`; `h2 play --editor-live-only` starts a game with it on |
 | `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `water.state` | read | [`water`](#water-the-packages-placed-water) |
@@ -789,26 +788,6 @@ light their lightmap stage drew, so a check of the Lightmaps and Lighting
 rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
-`dynamic` says whether Lighting Dynamic draws its live bounce and, if not,
-why (`level_light::dynamic_prep`): `state` is `off` (Lighting is not
-Dynamic), `preparing` (the bake of the live bounce file runs beside the
-game; `percent` is its progress), `waiting`, `loading` (the file is there,
-the world is taking it), `live`, or `unavailable` (`why`: no `h2` to bake
-with, the bake failed, or the bundle has no sun), or `live_only` (the run
-is held to live light only, or the game bakes nothing on its own).
-Under Dynamic the game starts that bake itself, once a BSP, when the active
-BSP has no `.h2lb` beside its bundle and the game bakes on its own
-(`lighting.background_rebuild`, off by default; with it off `live_only` is
-the state, `auto_bake` is false and `why` names the setting, until it is
-turned on or a `lighting.rebake` is asked for) (the `lighting.rebake`
-path, so the world reloads in place when it ends); there is no step to
-run. `path` says which light
-draws ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
-"No bake"): `nobake` (the sky's sun and the sky term while the bake is
-waited on), `blending` (the bounce fading in; `nobake_share` is the no-bake
-look's share, 1 to 0 over a second), `ready`, `failed` (no bounce is
-coming; the no-bake path stays) or `off`.
-
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
@@ -817,19 +796,14 @@ coming; the no-bake path stays) or `off`.
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final", "texels_per_metre": null},
            "bake_command": "h2 lighting lightmaps ascension --bsp 0",
-           "installed": true, "refused": null, "live_bounce_refused": null}],
+           "installed": true, "refused": null}],
  "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},
             "state": "running", "running": true, "map": "ascension", "bsps": [0], "bsp": 0,
             "phase": "transport traced; baking the pages", "percent": 50, "bsp_seconds_left": 610,
             "log_tail": ["lightmaps: ascension BSP 0: baking at standard", "…"],
             "error": null, "results": [], "retail_while_baking": [0],
             "note": "baking: retail lightmaps until done"},
-  "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sky": 0, "relight": 0},
-  "live_bounce": {"surfels": 151000, "links": 7200000, "pages": 12, "reference": "solved",
-                  "settled": true, "mode": "live", "phase": "settled", "passes": 51,
-                  "lamps": 14, "lamp_taps": 88000, "clusters": 40, "sun_maps": 3, "attached": 1},
-  "volumes": {"grid": [160, 90, 64], "grids": 1, "lights": 6, "history": true, "sun": true,
-              "far_map": true, "aerial": false, "cloud_shadow": false, "vr": false}}
+  "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sky": 0, "relight": 0}}
 ```
 
 | Field | Is |
@@ -840,10 +814,7 @@ coming; the no-bake path stays) or `off`.
 | `bake_command` | for `stale` and `retail`: the command that bakes the BSP; null under `bundle` |
 | `baking` | true while a rebake holds the BSP on retail lightmaps; `why` is then `baking: retail lightmaps until done` |
 | `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
-| `live_bounce_refused` | why the live bounce file beside the bundle was not taken (it does not read, it is another bundle's, the bundle names no sun); null when taken or none is there. Dynamic bakes such a BSP again ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Before the bounce exists") |
 | `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sky` (Dynamic on a BSP with no bundle: the no-bake path, the sky term and the sky's sun), `relight` |
-| `live_bounce` | the live solve of the drawn BSP under Lighting Evolved and Dynamic ([live-bounce.md](../../engine/native-render/lighting/live-bounce.md), [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md)): its surfels, links and pages, `reference` (`solving` or `solved`), `settled` (no passes for a still sun and dials), `mode` (`live` under Dynamic, `alone` for the bounce view; under Evolved `drawn`, `alone` or `off` from `gi.bounce` and `gi.bounce.view`), `phase` (`reference`, `burst`, `trickle` or `settled`: wait for `settled` before a Dynamic capture), `passes` (full bounce passes since the install), the file's `lamps`, `lamp_taps` and `clusters`, and `sun_maps` drawn since the install, `attached` (the flashlights lit into the solve, at most 4); null when no BSP holds one or before its first Evolved or Dynamic frame |
-| `volumes` | Dynamic's froxel grid in the last frame walk ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md#haze-and-shafts)): `grid` (columns, rows, slices), `grids` built, `lights` in the last grid, `history` (last frame's grid blended in), `sun` (the cascades bound), `far_map` (the live solve's whole-level sun map bound), `aerial` and `cloud_shadow` (the atmosphere's aerial-perspective volume and cloud shadow map bound, else neutral), `vr` (the last grid was a two-eye draw's); null before the BSP's first grid (Dynamic with `vol.on` 1 draws one) |
 | `rebake` | the rebake beside the game: `ok` when `lighting.rebake` can run one (the game was started by `h2 play`, `h2 run` or `h2 serve`), else `why`; `restart.ok` when the `restart: true` fallback can (an `h2 play` offered it); then the bake: `state` (`idle`, `running`, `reloading`, `done`, `failed`, `cancelled`), `running`, `map`, `bsps`, `bsp` (the one baking), `phase`, `percent` (0 to 100, from the bake's phase and progress lines), `bsp_seconds_left` (the time the BSP baking said it has left, or null), `log_tail` (its last 12 output lines but the progress lines), `error`, `results` (each ended BSP: `baked`, `kept`, `no lightmap`, `failed`), `retail_while_baking`, `note` |
 
 `lighting.rebake` (act, `{all?, bsp?, difficulty?, restart?}`) bakes the
@@ -880,9 +851,7 @@ ends; Studio sends it when any of its bakes ends, with no button,
 [light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
 world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
 map stays loaded and the game keeps running, and the load takes the BSP's
-state hash again, the recipe as it is now, the bundle of it, and the live
-bounce (`.h2lb`) beside it, read again from disk, with a new live-bounce
-schedule that starts with a burst. With no params the active BSP reloads
+state hash again, the recipe as it is now, the bundle of it. With no params the active BSP reloads
 whatever it is; with `bsp` or `bsps`, only when the active BSP is one of
 them, and the others take their bundle at their next load (`next_load`).
 `pages` names the lightmap pages a bake rewrote, for a page-at-a-time

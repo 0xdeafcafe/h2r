@@ -54,6 +54,13 @@ struct Look {
     curves: vec4<f32>,
     // The underwater fog colour (linear, unexposed); w its murkiness.
     under: vec4<f32>,
+    // The slope layers' weights (`water_pack::param::LAYER`), then each
+    // layer's transform, its offset scrolled.
+    layer_w: vec4<f32>,
+    layers: array<vec4<f32>, 4>,
+    // x 1 when the look reflects its cube or the live probe only
+    // (`Options::cube_reflection`): no mirror, no march.
+    reflect: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> look: Look;
@@ -313,7 +320,21 @@ fn fs_main(v: V) -> Out {
     let detail = water_slope(water_xform(v.uv, detail_xform), look.chop.w * look.detail.z);
     let hk = v.shape.x;
     let hak = v.shape.y;
-    let rest = aux * hak + detail * look.detail.w;
+    // The slope layers, each only where it has weight.
+    var layered = vec2<f32>(0.0);
+    if (look.layer_w.x != 0.0) {
+        layered = layered + water_slope(water_xform(v.uv, look.layers[0]), look.bank.w) * look.layer_w.x;
+    }
+    if (look.layer_w.y != 0.0) {
+        layered = layered + water_slope(water_xform(v.uv, look.layers[1]), look.bank.w) * look.layer_w.y;
+    }
+    if (look.layer_w.z != 0.0) {
+        layered = layered + water_slope(water_xform(v.uv, look.layers[2]), look.bank.w) * look.layer_w.z;
+    }
+    if (look.layer_w.w != 0.0) {
+        layered = layered + water_slope(water_xform(v.uv, look.layers[3]), look.bank.w) * look.layer_w.w;
+    }
+    let rest = aux * hak + detail * look.detail.w + layered;
     let slope = (rest + main * hk) / lod + rip_slope;
     let bent = (rest + main * max(hk, look.waves.w)) / lod + rip_slope;
     let nt = normalize(vec3<f32>(slope, 1.0));
@@ -380,10 +401,14 @@ fn fs_main(v: V) -> Out {
             base = probe.rgb;
         }
         let lake = xps_ssr.lake;
-        let near = (lake.z > 0.5 && abs(v.world.z - lake.x) < WATER_MIRROR_REACH) || (lake.z > 1.5 && abs(v.world.z - lake.y) < WATER_MIRROR_REACH);
+        let cube_only = look.reflect.x > 0.5;
+        let near = !cube_only && ((lake.z > 0.5 && abs(v.world.z - lake.x) < WATER_MIRROR_REACH) || (lake.z > 1.5 && abs(v.world.z - lake.y) < WATER_MIRROR_REACH));
         var got = vec3<f32>(0.0);
         if (near) {
             got = xps_ssr_fetch_lake(vec4<f32>(base, 1.0), r).rgb;
+        } else if (cube_only) {
+            // The cube, or the live probe where the frame has one.
+            got = base;
         } else {
             let h = xps_ssr_trace(r);
             got = mix(base, h.rgb, h.a);

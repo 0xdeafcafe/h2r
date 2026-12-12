@@ -5,7 +5,7 @@ Code: `crates/engine/engine/src/light_passes.rs` (`takes_spot`, `spot_implementa
 Switch: `render.param flashlight.spot` (1), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 Retail's first-person flashlight lights every surface its volume reaches,
-inside its cone or not. Under Lighting Evolved and Dynamic it draws as a
+inside its cone or not. Under Lighting Dynamic it draws as a
 spot: the light reaches only the cone the `ligh` tag describes, with the
 gel's soft edge, the distance falloff, the bump's N·L and nothing behind
 the lamp. Retail frames draw retail's program unchanged.
@@ -33,7 +33,7 @@ flowchart LR
   T -- yes --> R[stage: implementation 4, Draws::Replaced]
   T -- yes --> S[stage: implementation 3, Draws::Spot]
   R --> F[Retail frames]
-  S --> V[Evolved and Dynamic frames]
+  S --> V[Dynamic frames]
 ```
 
 | Step | Rule | Code |
@@ -45,8 +45,8 @@ flowchart LR
 | Soft edge | the gel's own falloff; outside the frustum the stage reads its border colour (`border_scope`), behind the lamp too (`behind_scope`) | [native-lights.md](native-lights.md), "Behind the light" |
 | Distance | the fog word `c[35]` the frame block holds from the falloff and cutoff distances | the guest program |
 | Bump | the material's bump stage dotted with the normalisation cube's light vector | the guest program |
-| Shadow | under Evolved with Shadows Ultra the flashlight holds cone slot 0 ([vibey-lighting-cones.md](vibey-lighting-cones.md)); the shadowed sequence's layer 12 multiplies by layer 11's marks, which carry the gel. Its unshadowed stages, both of them, take `Cones::Unshadowed` as before | `Glue::cone_sequence` |
-| Switch | `flashlight.spot` 0 draws the one retail stage under every Lighting | `glow_lights::spot_enabled`; the host makes the spot only while `glow_lights::spot_active` (the last walk drew Evolved or Dynamic) |
+| Shadow | the guest's shadowed path draws it, its layer 12 multiplied by layer 11's marks, which carry the gel | `native_lights_glue/host/shadow.rs` |
+| Switch | `flashlight.spot` 0 draws the one retail stage under every Lighting | `glow_lights::spot_enabled`; the host makes the spot only while `glow_lights::spot_active` (the last walk drew Dynamic) |
 
 ## Rules and limits
 
@@ -66,7 +66,7 @@ flowchart LR
 ## Not verified
 
 - In a dark corridor on 03a with the flashlight on: under Retail the
-  wall beside the beam is lit; under Evolved and Dynamic only the gel's
+  wall beside the beam is lit; under Dynamic only the gel's
   circle is, softly edged, fading by 6 units.
 - That every lit material of the corridor has implementation 3 (no
   `part_refused` lines naming the spot).
@@ -77,7 +77,5 @@ flowchart LR
 ## Related
 
 [native-lights-constants.md](native-lights-constants.md),
-[vibey-lighting-lights.md](vibey-lighting-lights.md),
-[vibey-lighting-cones.md](vibey-lighting-cones.md),
 [dynamic-lighting.md](dynamic-lighting.md),
 [emitted-lights.md](emitted-lights.md).

@@ -153,7 +153,7 @@ mod tests {
     fn look(name: &str) -> Look {
         Look {
             name: name.into(),
-            options: Options { global_shape: 0, foam: 0, reflection: 0, refraction: 0, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false },
+            options: Options { global_shape: 0, foam: 0, reflection: 0, refraction: 0, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false, cube_reflection: false },
             params: [0.0; param::COUNT],
             maps: [MapRef::default(); MAPS],
         }

@@ -2,7 +2,7 @@
 
 Research for [lighting-tiers.md](../lighting/lighting-tiers.md),
 [gpu-lightmaps.md](../lighting/gpu-lightmaps.md),
-[live-bounce.md](../lighting/live-bounce.md) and
+live-bounce.md and
 [dynamic-live-gi.md](../lighting/dynamic-live-gi.md). Nothing here states
 what the code does; the design pages do. Public papers and talks only.
 

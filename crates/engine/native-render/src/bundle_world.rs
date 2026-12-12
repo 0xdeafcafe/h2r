@@ -29,6 +29,10 @@ pub struct BundleLayers {
     pub block: wgpu::Buffer,
     /// The page's chart remap (`R32Uint`, [`upload_remap`]).
     pub remap: wgpu::TextureView,
+    /// Dynamic's draw block of the batch's cluster
+    /// ([`crate::cluster_light::DrawBlock`]); `None` binds the shared block,
+    /// which is off (a branch program draws the arm).
+    pub draw: Option<wgpu::Buffer>,
 }
 
 impl BundleLayers {
@@ -308,6 +312,7 @@ pub fn retail(device: &wgpu::Device, queue: &wgpu::Queue) -> BundleLayers {
         views: upload_page(device, queue, &page),
         block: block(device, LightmapArmBlock::retail()),
         remap: identity_remap(device, queue),
+        draw: None,
     };
     all.push((device.clone(), made.clone()));
     made

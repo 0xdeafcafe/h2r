@@ -285,7 +285,7 @@ pub fn gel(flags: u32, definition_flags: u32, gel_shader: u32, gel: u32) -> Opti
     (!other && gel != u32::MAX).then_some(gel)
 }
 
-/// Whether Lighting Evolved and Dynamic draw `light` as a spot
+/// Whether Lighting Dynamic draw `light` as a spot
 /// (docs/engine/native-render/lighting/flashlight-spot.md): a first-person
 /// light ([`DEFINITION_BIT_5`], the Chief's `flashlight_1p`) whose pass
 /// flags have neither [`flag::CONTEXT_ZERO`] nor [`flag::SHADOW`] and whose
@@ -309,7 +309,7 @@ pub fn takes_spot(flags: u32, definition_byte: u8, has_gel: bool) -> bool {
 /// distance falloff, and drops the fragments behind the light (`oD0.w`).
 pub const SPOT_IMPLEMENTATION: u32 = 3;
 
-/// [`implementation`] under Lighting Evolved and Dynamic: a spot
+/// [`implementation`] under Lighting Dynamic: a spot
 /// ([`takes_spot`]) takes [`SPOT_IMPLEMENTATION`] in layer 12; every other
 /// light and layer is retail's choice.
 pub fn spot_implementation(layer: u32, flags: u32, definition_byte: u8, int_input: u16, has_gel: bool) -> Option<u32> {

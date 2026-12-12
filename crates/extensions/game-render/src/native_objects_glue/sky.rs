@@ -97,7 +97,7 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 /// from its resolved material. Under the 3D sky the body read from that
 /// part draws in its place from the same triangles and picture. A part whose picture
 /// does not load or read as its body is said; its body draws nothing (the gap
-/// `volumes_gpu` names). A part of another template, or whose environment
+/// `sky_draw` names). A part of another template, or whose environment
 /// term would add (stages 0 and 2 not the additive defaults), is a named
 /// gap: its body wears its base map without the other terms.
 fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section) {
@@ -509,6 +509,9 @@ pub(super) fn plan(
     // The painted sun's glow and volume go with the day (the air's in-scatter
     // is the glow round the sun at night).
     let sun_off = native_render::sky_bodies::painted_sun_off();
+    native_render::sky_bodies::note_stars(
+        sections.iter().any(|s| s.names.iter().any(|(_, n)| native_render::sky_bodies::names_stars(n))),
+    );
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = rows(section).map_err(|why| format!("sky section {} pose: {why}", section.index))?;
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
@@ -537,6 +540,9 @@ pub(super) fn plan(
     // Layer fifteen never binds the layer-one/bloom material constant.
     let entry = ObjectLayerEntry { states: sky_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
     let mut draws = Vec::new();
+    // At night under the 3D sky the bodies are laid last, through the alpha
+    // the sky's parts leave of them (`sky_compose::survive_blend`).
+    let night = native_render::sky_compose::night_sky_now();
     {
         let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("sky GPU geometry is not uploaded")?;
@@ -544,6 +550,9 @@ pub(super) fn plan(
             let planned = lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry)
                 .map_err(|why| format!("sky {:?} pass {}: {why:?}", item.key, item.pass))?;
             draws.extend(planned.into_iter().map(|mut draw| {
+                if night {
+                    draw.state.blend = native_render::sky_compose::survive_blend(draw.state.blend, draw.state.color_writes);
+                }
                 draw.sky_fade = faded.iter().find(|(key, _)| *key == draw.key).map(|&(_, band)| band);
                 (mode.0, draw)
             }));

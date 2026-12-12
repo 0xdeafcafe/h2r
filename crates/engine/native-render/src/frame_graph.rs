@@ -13,7 +13,7 @@
 pub mod display_rate;
 pub mod observe;
 mod bodies;
-mod contact;
+mod exposure;
 pub mod game_stages;
 pub mod lake;
 mod markers;
@@ -25,7 +25,7 @@ mod ribbons;
 mod shadows;
 mod stereo_run;
 pub mod targets;
-mod volumes;
+mod sky_stage;
 
 use std::collections::HashMap;
 
@@ -35,9 +35,9 @@ use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
 use crate::masked_clear;
-use crate::options::{AmbientOcclusion, AntiAliasing, Clouds, Glamour, Reflections, RenderOptions};
+use crate::options::{AntiAliasing, Clouds, Glamour, Reflections, RenderOptions};
 use crate::program::ViewInputs;
-use crate::stage::{ConeMark, Cones, Frame, FrameOp, Stage, StageWork};
+use crate::stage::{Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
 pub use targets::{GUEST, Target, Targets};
 
@@ -52,91 +52,6 @@ pub struct FrameReport {
     pub draws: u64,
     pub render_passes: u64,
     pub submits: u64,
-    /// What Vibey lighting chose and drew; `None` under the other lightings.
-    pub vibey: Option<VibeyCounts>,
-}
-
-/// What the Lighting row's Vibey did in one frame (docs/graphics/
-/// vibey-lighting-lights.md): the render thread's own choice of lights
-/// ([`crate::light_choice::choose`]) and the draws of the stages only an
-/// Vibey frame records ([`Stage::lighting_only`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct VibeyCounts {
-    /// Lights lit in the frame, across its views.
-    pub lights_lit: u32,
-    /// Candidates the views' shares of the cap left unlit.
-    pub lights_over_cap: u32,
-    /// Lit game lights the guest did not draw.
-    pub lights_beyond_guest: u32,
-    /// Lights in the views' first-person sets.
-    pub first_person_lights: u32,
-    /// Draws of the lights only Vibey records: the beyond-guest lights and
-    /// the first-person set.
-    pub light_draws: u32,
-    /// Shadows Ultra (docs/engine/native-render/lighting/vibey-lighting-cones.md): the cones the
-    /// renderer shadows itself, of which the content flagged off, the
-    /// views whose flashlight holds a slot, the lit cones the four slots
-    /// left unshadowed, and the frustums that make no projection.
-    pub cones_shadowed: u32,
-    pub cones_flagged_off: u32,
-    pub flashlight_shadowed: u32,
-    pub shadows_over_cap: u32,
-    pub cones_refused: u32,
-    /// Chosen cones whose shadow sequence the frame carries, and those it
-    /// could not carry and draws unshadowed (`FrameOp::Cone`).
-    pub cones_drawn: u32,
-    pub cones_kept: u32,
-    /// The object-shadow stage's sun tiles (`frame_graph::shadows`,
-    /// docs/engine/native-render/lighting/vibey-lighting-sun.md): the tiles planned, the
-    /// offscreen casters among those drawn onto receivers, the tiles
-    /// redrawn, the atlas halvings, the casters refused a tile, the caster
-    /// draws into tiles and the receiver draws. A two-eye draw's plan is
-    /// shared: its tiles are drawn on the first eye's walk, which the
-    /// report (the second eye's) does not count.
-    pub sun_tiles: u32,
-    pub sun_tiles_offscreen: u32,
-    pub sun_tiles_redrawn: u32,
-    pub atlas_halved: u32,
-    pub sun_refused: u32,
-    pub sun_tile_draws: u32,
-    pub sun_receiver_draws: u32,
-}
-
-impl VibeyCounts {
-    /// The counts of `choice`, with no draws yet.
-    pub fn of(choice: &crate::light_choice::LightChoice) -> Self {
-        Self {
-            lights_lit: choice.lit(),
-            lights_over_cap: choice.over_cap(),
-            lights_beyond_guest: choice.beyond_guest(),
-            first_person_lights: choice.first_person(),
-            light_draws: 0,
-            ..Self::default()
-        }
-    }
-
-    /// These counts plus what an object-shadow stage did.
-    pub fn add_sun(&mut self, work: crate::sun_tiles::SunWork) {
-        self.sun_tiles += work.sun_tiles;
-        self.sun_tiles_offscreen += work.sun_tiles_offscreen;
-        self.sun_tiles_redrawn += work.sun_tiles_redrawn;
-        self.atlas_halved += work.atlas_halved;
-        self.sun_refused += work.refused;
-        self.sun_tile_draws += work.tile_draws;
-        self.sun_receiver_draws += work.receiver_draws;
-    }
-
-    /// These counts with the choice of cones to shadow `work` records.
-    pub fn with_cones(self, work: crate::cone_shadows::ConeWork) -> Self {
-        Self {
-            cones_shadowed: work.cones_shadowed,
-            cones_flagged_off: work.cones_flagged_off,
-            flashlight_shadowed: work.flashlight_shadowed,
-            shadows_over_cap: work.shadows_over_cap,
-            cones_refused: work.cones_refused,
-            ..self
-        }
-    }
 }
 
 /// Pixels of a private draw, with the scene they came from.
@@ -337,12 +252,12 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 
 /// The op each game view's clouds follow, with the view: the view's last
 /// stage before its sorted transparents (the anchor of the air,
-/// [`volumes::before_transparents`]), so the clouds are in the scene's
+/// [`sky_stage::before_transparents`]), so the clouds are in the scene's
 /// colour before the air, the transparents, the screen effects, the
 /// cinematic grade and bloom (all of the transparents slot or later), and
 /// before Edge and Glamour. A view with no stage there takes its last stage.
 pub(crate) fn cloud_anchors(ops: &[FrameOp]) -> Vec<(usize, u8)> {
-    let early = last_stages(ops, volumes::before_transparents);
+    let early = last_stages(ops, sky_stage::before_transparents);
     last_stages(ops, Slot::in_game_view)
         .into_iter()
         .map(|(last, view)| (early.iter().find(|(_, v)| *v == view).map_or(last, |(i, _)| *i), view))
@@ -355,7 +270,6 @@ fn graph_stages(
     frame: &Frame,
     cameras: &Cameras,
     options: &RenderOptions,
-    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
     lakes: &[lake::LakeMirror],
     probes: &[probe::ProbePlan],
     early: Option<&wgpu::Buffer>,
@@ -367,20 +281,16 @@ fn graph_stages(
             after.entry(i).or_default().push((at, stage));
         }
     };
-    // Contact occlusion follows the base layers, before the additive ones.
-    // Glamour deepens both (`glamour::contact_strength`, `shadow_strength`).
+    // Glamour deepens the object shadows (`glamour::shadow_strength`).
     let glamour = options.glamour == Glamour::On;
-    if options.ambient_occlusion == AmbientOcclusion::Contact {
-        add(contact::plan(ops, cameras, scene, contact_pipes, crate::glamour::contact_strength(glamour)));
-    }
     // A Halo 1 level's early rows go before each view's first stage; the
     // late rows (`reflection_copy`) before its layer 8.
     add(reflections::plan_early(ops, cameras, scene.halo1, reflections::march(), probes, early));
     add(reflections::plan(ops, cameras, *options, reflections::march(), lakes, probes));
     add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, crate::sun_world::cascades_live(), glamour));
-    // Dynamic's air (dynamic-live-gi.md, "Haze and shafts") over the opaque
-    // surfaces, before the particles and transparents at the same op.
-    add(volumes::plan(ops, cameras, scene, options.lighting));
+    // The 3D sky's bodies and the sun's tint over the opaque surfaces, before
+    // the particles and transparents at the same op.
+    add(sky_stage::plan(ops, cameras, options.lighting));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
@@ -479,7 +389,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             encoder: gpu.device.create_command_encoder(&Default::default()),
             arena: gpu.uploads.begin(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
-            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None },
+            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0 },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
             tree: crate::pass_tree::tracking().then(|| (crate::pass_tree::Recorder::new(), crate::pass_tree::overrides())),
             timing: gpu.timer.begin(gpu.device, source),
@@ -578,18 +488,6 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.targets.get(self.gpu.device, r)
     }
 
-    /// The edges of a cone's tile in target 9, `[ordinary, flashlight]`
-    /// ([`crate::cone_shadows::tile_edge`]) in a frame that shadows cones;
-    /// `[0, 0]` in one that does not.
-    fn tile_edges(&self) -> [u32; 2] {
-        if !self.options.cones_shadowed() {
-            return [0, 0];
-        }
-        let scale = self.targets.scale().uniform_integer().unwrap_or(1);
-        let factor = crate::lighting::shadow_scale(scale, self.options.shadows);
-        [crate::cone_shadows::tile_edge(factor, false), crate::cone_shadows::tile_edge(factor, true)]
-    }
-
     /// The encoder and its uploads, submitted on the device's turn
     /// ([`gfx::turn`]): the window's present does not come in while the
     /// encoder is finished, where it would stall this submit.
@@ -609,19 +507,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Stage { slot, stage } => self.stage(*slot, &mut **stage, view),
             // Drawn by the walk, which holds the ops before it.
             FrameOp::Mirror { .. } => {}
-            FrameOp::OnCones(inner) => {
-                if self.options.cones_shadowed() {
-                    self.op(inner, view);
-                }
-            }
-            FrameOp::Cone(mark) => {
-                if let (true, Some(vibey)) = (self.options.cones_shadowed(), self.report.vibey.as_mut()) {
-                    match mark {
-                        ConeMark::Drawn => vibey.cones_drawn += 1,
-                        ConeMark::Kept => vibey.cones_kept += 1,
-                    }
-                }
-            }
             // Planned before every walk (`Frame::plan`): never met here.
             FrameOp::Plan(plan) => crate::stage::unplanned(plan.name()),
         }
@@ -980,13 +865,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
         mirrored: Option<mirror::Replay<'_>>,
     ) {
-        if stage.lighting_only().is_some_and(|m| m != self.options.lighting)
-            || crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
+        if crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
             || crate::glow_lights::skips_replaced(stage.evolved_replaced(), self.options.lighting)
         {
-            return;
-        }
-        if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
             return;
         }
         // A pass switched off live (`render.toggle pass.*`) or bypassed by
@@ -1099,7 +980,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             sharp_shadows: matches!(self.options.shadows, crate::options::Shadows::High | crate::options::Shadows::Ultra),
             reflections,
             full_reflections: self.options.reflections == Reflections::Full,
-            tile_edges: self.tile_edges(),
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
@@ -1111,8 +991,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             Some(replay) => replay.inputs(&inputs),
             None => inputs,
         };
-        let vibey_only = stage.lighting_only() == Some(crate::lighting::Lighting::Vibey);
-        let draws_before = self.report.draws;
         self.report.stages += 1;
         if self.watch.recording {
             self.enter(colour, depth);
@@ -1155,12 +1033,6 @@ impl<'a, 'g> Walk<'a, 'g> {
                     self.note_draw(&c, gfx::DrawSummary::default());
                 }
             }
-        }
-        if let (true, Some(vibey)) = (vibey_only, self.report.vibey.as_mut()) {
-            vibey.light_draws += (self.report.draws - draws_before) as u32;
-        }
-        if let (Some(work), Some(vibey)) = (stage.sun_work(), self.report.vibey.as_mut()) {
-            vibey.add_sun(work);
         }
     }
 
@@ -1310,9 +1182,7 @@ pub(crate) fn walk(
     options: RenderOptions,
     source: gfx::timing::Source,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
-    let contact_pipes = (options.ambient_occlusion == AmbientOcclusion::Contact)
-        .then(|| contact::frame_override(gpu.device)).flatten();
-    walk_with(gpu, targets, frame, cameras, options, source, contact_pipes.as_ref(), true)
+    walk_with(gpu, targets, frame, cameras, options, source, true)
 }
 
 /// Draws `frame` once per eye (the stereo draw, [`crate::stereo`]): the
@@ -1348,14 +1218,11 @@ pub(crate) fn walk_eyes(
     insets: Option<(&mut [Targets; 2], [[f32; 4]; 2])>,
     source: gfx::timing::Source,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
-    let contact_pipes = (options.ambient_occlusion == AmbientOcclusion::Contact)
-        .then(|| contact::frame_override(gpu.device)).flatten();
-    let contact_pipes = contact_pipes.as_ref();
     crate::immersive::set_layered(crate::immersive::Layered::NONE);
     let Some((view, camera)) = cameras.views.first().copied() else {
         let [left, right] = eyes;
-        walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, contact_pipes, false);
-        return walk_with(gpu, right, frame, cameras, options, source, contact_pipes, true);
+        walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, false);
+        return walk_with(gpu, right, frame, cameras, options, source, true);
     };
     // On a Halo 1 level both eyes read one probe cube per view, which the
     // first eye's walk draws (`probe::Schedules::plan`); a Halo 2 level's
@@ -1469,7 +1336,7 @@ pub(crate) fn walk_eyes(
             scopes: std::array::from_fn(|n| scopes[n].map(|ring| (ring, table_of(n, ring.camera(&pair[n]))))),
             immersive: immersive.is_some(),
         };
-        report = Some(stereo_run::walk(gpu, eyes, scope, frame, &eyes_drawn, options, source, contact_pipes, runs));
+        report = Some(stereo_run::walk(gpu, eyes, scope, frame, &eyes_drawn, options, source, runs));
     }
     let walked_apart = report.is_none();
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate().filter(|_| walked_apart) {
@@ -1479,11 +1346,11 @@ pub(crate) fn walk_eyes(
         // the caller's source, so the frame's timing is the last eye's.
         let eye_source = if n == 0 { gfx::timing::Source::Private } else { source };
         crate::immersive::set_walk_camera(Some(eye));
-        let drawn = walk_with(gpu, targets, frame, &table_of(n, eye), options, eye_source, contact_pipes, n == 1);
+        let drawn = walk_with(gpu, targets, frame, &table_of(n, eye), options, eye_source, n == 1);
         if let Some(ring) = scopes[n] {
             let zoomed = ring.camera(&eye);
             crate::immersive::set_walk_camera(Some(zoomed));
-            draw_scope(gpu, targets, scope, frame, &table_of(n, zoomed), options, &ring, contact_pipes);
+            draw_scope(gpu, targets, scope, frame, &table_of(n, zoomed), options, &ring);
         }
         if n == 1 {
             report = Some(drawn);
@@ -1491,7 +1358,7 @@ pub(crate) fn walk_eyes(
     }
     if let (Some((targets, fovs)), Some(pose)) = (insets, immersive) {
         let walk = InsetWalk { view, camera, pose, fovs, main_menu, cue_facts };
-        walk_insets(gpu, eyes, targets, scope, frame, cameras, options, &walk, contact_pipes);
+        walk_insets(gpu, eyes, targets, scope, frame, cameras, options, &walk);
     }
     crate::immersive::set_walk_camera(None);
     crate::immersive::set_eye(None);
@@ -1550,7 +1417,6 @@ fn walk_insets(
     cameras: &Cameras,
     options: RenderOptions,
     walk: &InsetWalk<'_>,
-    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
 ) {
     let pose = walk.pose.with_eye_fovs(walk.fovs);
     let pair = crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&walk.camera), &pose);
@@ -1589,17 +1455,17 @@ fn walk_insets(
             scopes: std::array::from_fn(|n| scopes[n].map(|ring| (ring, table_of(n, ring.camera(&pair[n]))))),
             immersive: true,
         };
-        stereo_run::walk(gpu, targets, scope, frame, &drawn, options, private, contact_pipes, runs);
+        stereo_run::walk(gpu, targets, scope, frame, &drawn, options, private, runs);
     } else {
         for (n, (eye, inset)) in pair.into_iter().zip(targets.iter_mut()).enumerate() {
             crate::immersive::set_eye(Some(n));
             crate::pass_tree::set_eye(Some(n));
             crate::immersive::set_walk_camera(Some(eye));
-            walk_with(gpu, inset, frame, &table_of(n, eye), options, private, contact_pipes, false);
+            walk_with(gpu, inset, frame, &table_of(n, eye), options, private, false);
             if let Some(ring) = scopes[n] {
                 let zoomed = ring.camera(&eye);
                 crate::immersive::set_walk_camera(Some(zoomed));
-                draw_scope(gpu, inset, scope, frame, &table_of(n, zoomed), options, &ring, contact_pipes);
+                draw_scope(gpu, inset, scope, frame, &table_of(n, zoomed), options, &ring);
             }
         }
     }
@@ -1696,7 +1562,6 @@ fn draw_scope(
     cameras: &Cameras,
     options: RenderOptions,
     ring: &crate::immersive::Scope,
-    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
 ) {
     // A sight's lens is drawn smaller than the eye (`sight.lens_scale`): it
     // is a small part of the view, sampled linearly into the ring.
@@ -1705,7 +1570,7 @@ fn draw_scope(
     scratch.set_scale(scale);
     // The ring reads its eye's probes and draws none of their faces.
     scratch.share_probes(eye, frame.scene.halo1);
-    walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, contact_pipes, false);
+    walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, false);
     let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
         return;
     };
@@ -1748,11 +1613,10 @@ fn walk_with(
     cameras: &Cameras,
     options: RenderOptions,
     source: gfx::timing::Source,
-    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
     reported: bool,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     frame.plan();
-    let mut walk = Stepped::begin(gpu, targets, frame, cameras, options, source, contact_pipes, reported);
+    let mut walk = Stepped::begin(gpu, targets, frame, cameras, options, source, reported);
     let all = 0..frame.ops.len();
     walk.ops(frame, cameras, all);
     walk.finish(frame)
@@ -1793,7 +1657,6 @@ impl<'a, 'g> Stepped<'a, 'g> {
         cameras: &Cameras,
         options: RenderOptions,
         source: gfx::timing::Source,
-        contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
         reported: bool,
     ) -> Self {
         // A value whose stage is not built is named, never drawn as retail.
@@ -1820,9 +1683,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::glamour::note_enabled(options.glamour == Glamour::On);
         // The guest's shadow maps are tiles at `shadow_scale` of the guest's
         // size ("Shadows"): the map target is made at least that big.
-        // A frame that shadows cones makes it at least the flashlight's tile.
-        let floor = crate::lighting::shadow_scale(1, options.shadows);
-        targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
+        targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
         crate::sun_world::set_receive_live(options.lighting == crate::lighting::Lighting::Dynamic);
         // The sun's cascades are held only while a mode that draws them does
         // (48 MiB); a switch builds or frees them here, ahead of every holder.
@@ -1831,21 +1692,6 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::sun_live::note_tick(frame.scene.id.tick);
         // A script's cloud-cover fade runs on it too (`cloud_cover`).
         crate::cloud_cover::advance(frame.scene.id.tick);
-        // The live sun's bounce runs once in this walk, whatever its views.
-        crate::live_bounce::note_frame();
-        // Evolved keeps the baked ambient with the sun's bounce moved; Dynamic
-        // solves it all live (dynamic-live-gi.md, "Bright Dynamic").
-        crate::live_bounce::note_lighting(options.lighting == crate::lighting::Lighting::Dynamic);
-        // Dynamic's attached lights into the live solve (slice 3): the
-        // first game view's chosen lights, offered before the world stage
-        // plans the solve; none under any other value.
-        crate::live_bounce::attached::offer(if options.lighting == crate::lighting::Lighting::Dynamic {
-            crate::live_bounce::attached::choose(&frame.scene)
-        } else {
-            Vec::new()
-        });
-        // No view has its air yet (the clouds read which have, `volumes::drawn`).
-        crate::volumes::note_walk();
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
@@ -1854,28 +1700,16 @@ impl<'a, 'g> Stepped<'a, 'g> {
             probe::publish(targets.probe_stats(&probes));
         }
         let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
-        let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes, &probes, early.as_ref());
+        let extra = graph_stages(frame, cameras, &options, &lakes, &probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
-        // A walk an observer watches keeps its counts whatever its report.
-        let reported = reported || observer.is_some();
+        let _ = reported;
         let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
         walk.lakes = !lakes.is_empty();
         walk.probes = !probes.is_empty();
         walk.early_frame = early.is_some();
         walk.early_rows = probes.iter().map(|p| (p.view, reflections::Rows { probe: p.ready, mirror: false })).collect();
         walk.late_rows = rows_of_views(ops, &lakes, &probes);
-        // Vibey chooses its lights from every view's candidates, as the stages
-        // beyond the guest's were chosen when the frame was built.
-        walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
-            .then(|| {
-                let lit = crate::light_choice::choose(scene);
-                let counts = VibeyCounts::of(&lit);
-                match options.shadows {
-                    crate::options::Shadows::Ultra => counts.with_cones(crate::cone_shadows::choose(scene, &lit).work),
-                    _ => counts,
-                }
-            });
         // The graph opens every frame on the scene's targets, cleared: no
         // guest view setup binds or clears them (`render_bridge::one_frame`).
         let (colour, depth) = FRAME_TARGETS;
@@ -1889,22 +1723,11 @@ impl<'a, 'g> Stepped<'a, 'g> {
             .flatten();
         // Clouds draw over each game view after its last op, before Edge and
         // Glamour take them in, on a map with a cloud layer (its `clds` tag).
-        let clouds = (options.clouds == Clouds::On).then(sky_clouds::get).flatten().map(|mut layer| {
-            // A layer lowered to the ground is fog (`cloud_fog`) where the
-            // volumetrics lay it: the cloud keeps what the fog leaves.
-            if let Some(ground) = crate::cloud_shadow::ground().filter(|_| crate::volumes::runs(options.lighting)) {
-                layer.coverage *= crate::cloud_fog::cloud_share(&layer, ground);
-            }
-            layer
-        });
+        let clouds = (options.clouds == Clouds::On).then(sky_clouds::get).flatten();
         // The sky's painted cloud layers crossfade with this layer while it
         // draws (`sky_clouds::fade_band_now`, read where the next frame's
         // sky records its parts).
         sky_clouds::note_drawn(clouds.is_some());
-        // No layer drawn: no cover, so no dimmed sun and no cloud fog.
-        if clouds.is_none() {
-            crate::cloud_shadow::note_layer(0.0, 0.0);
-        }
         let cloud_views = if clouds.is_some() { cloud_anchors(ops) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)
@@ -1962,7 +1785,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
             self.walk.probe(ops, p, self.lake_clear, view);
         }
         // The clouds draw first among the graph's stages here: ahead of the
-        // air (`volumes`), the particles and every transparent, which lie
+        // air (`sky_stage`), the particles and every transparent, which lie
         // over them, and ahead of the guest's screen effects, the cinematic
         // grade, bloom and Glamour, which grade the sky and the clouds alike.
         if let Some(look) = &self.clouds {

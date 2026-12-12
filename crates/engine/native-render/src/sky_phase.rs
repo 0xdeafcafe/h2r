@@ -11,7 +11,7 @@
 //! | Divide out the light | The albedo is the picture over its painted light (never over less than [`crate::sky_bodies::L_MIN`]) | [`build`] |
 //! | Mirror | The unlit side takes the albedo of the lit side across the terminator plane: the point's normal reflected through it | [`build`] |
 //!
-//! The shader (`volumes.wgsl` `paint_layer`) then lights the albedo with the
+//! The shader (`sky_draw.wgsl` `paint_layer`) then lights the albedo with the
 //! live sun like the planet, and the noon residual keeps 12:00 on the
 //! painted picture (`sky_bodies::gain`).
 

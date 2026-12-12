@@ -4,7 +4,7 @@
 //! nearby_casters` over the sim's objects): the roots in its frustum and
 //! those outside it whose shadow reaches it. A view with a caster above
 //! retail's draw threshold gets one stage before its first layer-7 stage
-//! (`contact::anchors`, where retail draws its object shadows; the view's
+//! (`anchors`, where retail draws its object shadows; the view's
 //! last opaque stage when it has no base layer).
 //!
 //! The stage is the sun tiles' pass (`sun_tiles_gpu::SunShadows`, the
@@ -55,8 +55,40 @@ use crate::sun_tiles_gpu::{ReceiverPass, SunFrame, SunMesh, SunReceiver, SunShad
 /// from the draws that laid the depth, so they differ by rounding.
 pub const RECEIVER_DEPTH_BIAS: f32 = 0.005;
 
+/// For each game view, the index of the op retail draws its object shadows
+/// after and the view: the last stage of layers 3 to 5 in its opaque slot before its
+/// first stage of layer 7 or above. A view with no such stage has none.
+pub(crate) fn anchors(ops: &[FrameOp]) -> Vec<(usize, u8)> {
+    // View, the anchor so far, whether a layer from 7 up has been met.
+    let mut views: Vec<(u8, Option<usize>, bool)> = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        let FrameOp::Stage { slot, stage } = op else { continue };
+        if slot.slot != Slot::Opaque {
+            continue;
+        }
+        let Some(layer) = stage.layer() else { continue };
+        let at = match views.iter().position(|(v, _, _)| *v == slot.view) {
+            Some(at) => at,
+            None => {
+                views.push((slot.view, None, false));
+                views.len() - 1
+            }
+        };
+        let (_, anchor, closed) = &mut views[at];
+        if *closed {
+            continue;
+        }
+        match layer {
+            3..=5 => *anchor = Some(i),
+            7.. => *closed = true,
+            _ => {}
+        }
+    }
+    views.into_iter().filter_map(|(view, anchor, _)| anchor.map(|i| (i, view))).collect()
+}
+
 /// The object-shadow stage of each game view with casters, by the index
-/// of the op it follows ([`super::contact::anchors`]). Empty when Shadows
+/// of the op it follows ([`anchors`]). Empty when Shadows
 /// is Off, the scene has no caster, or no caster models or world receivers are offered for its map.
 /// The Dynamic `lighting` shadows objects in its cascades, which would
 /// darken the same ground twice with these tiles: it plans none while the
@@ -84,7 +116,7 @@ pub(crate) fn plan(
     };
     // Before the view's first layer-7 stage, where retail draws its object
     // shadows; a view with no base layer takes its last opaque stage.
-    let before_seven = super::contact::anchors(ops);
+    let before_seven = anchors(ops);
     let last = last_stages(ops, |s| matches!(s, Slot::Opaque));
     let mut views = Vec::new();
     for (index, v) in scene.views.iter().enumerate() {
@@ -821,7 +853,7 @@ mod tests {
         );
 
         for on in [Shadows::Retail, Shadows::High, Shadows::Ultra] {
-            assert_eq!(plan(&ops, &cameras, &with, on, Lighting::Vibey, false, false).len(), 1, "{on:?} draws object shadows");
+            assert_eq!(plan(&ops, &cameras, &with, on, Lighting::Dynamic, false, false).len(), 1, "{on:?} draws object shadows");
         }
         assert!(plan(&ops, &cameras, &with, Shadows::Off, Lighting::Retail, false, false).is_empty(), "Shadows Off: no object shadows");
         assert!(

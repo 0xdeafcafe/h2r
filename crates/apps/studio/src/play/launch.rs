@@ -462,14 +462,6 @@ pub struct Launch {
     /// The game plays its sound: the light engine's `--no-audio` is left
     /// off (the View menu's "Game audio", `Pairing::game_audio`).
     pub audio: bool,
-    /// The game holds Lighting Dynamic on its live, no-bake path
-    /// (`--editor-live-only`; the Environment tool's "Live light only (no
-    /// bake)", `Pairing::live_only`): the game never starts the bounce bake.
-    /// Whatever the toggle, the editor's game never rebuilds lighting by
-    /// itself: `lighting.background_rebuild` is pinned off for the run, as
-    /// Studio's offline baker is the one baker and it takes custom maps only
-    /// (docs/apps/studio/light-bake-background.md, "Which maps bake").
-    pub live_only: bool,
     /// A film to replay in place of the level: `h2 theater play <film>
     /// --editor`, the film's game on its own map
     /// (docs/apps/studio/films.md, "The film player").
@@ -493,12 +485,6 @@ impl Launch {
             format!("Halo 2 - {} (h2-editor)", self.level),
         ];
         if self.editor {
-            // The editor's game never rebuilds lighting by itself, whatever
-            // the map: Halo 1, 2 and 3 maps keep their shipped lighting, and
-            // a custom map is baked by Studio's offline baker
-            // (`app::light_bake::gate`). Pinned for this run only: nothing is
-            // saved.
-            args.extend(["--set".to_owned(), "lighting.background_rebuild=off".to_owned()]);
             // The World is the game's picture: the game presents at the
             // window's rate, not the player's Frame Rate setting (30 by
             // default, the game's own), so a camera move in the World is as
@@ -524,9 +510,6 @@ impl Launch {
             }
             if self.walkthrough {
                 args.push("--editor-walkthrough".to_owned());
-            }
-            if self.live_only {
-                args.push("--editor-live-only".to_owned());
             }
         }
         if let Some(path) = &self.variant_file {
@@ -963,7 +946,6 @@ mod tests {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         };
         let (prog, args, env) = l.command();
@@ -1013,7 +995,6 @@ mod tests {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         };
         let (_, args, env) = l.command();
@@ -1031,18 +1012,6 @@ mod tests {
         assert!(env.iter().all(|(k, _)| !k.starts_with("H2_IMPORT") && !k.starts_with("H2_HALO") && k != "H2_MAPPACK"));
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
-        // "Live light only" (Studio's default, `Pairing::live_only`) holds
-        // Dynamic on its no-bake path; off, the flag is left out. Either
-        // way the game never rebuilds lighting by itself: no retail map
-        // rebakes, and a custom map is Studio's offline baker's.
-        let default = crate::play::pair::Bridge::default().live_only;
-        assert!(default, "Studio's games start live light only");
-        let pinned = |l: &Launch| l.command().1.iter().find(|a| a.starts_with("lighting.background_rebuild=")).cloned();
-        let live = Launch { live_only: default, ..l.clone() };
-        assert!(live.command().1.contains(&"--editor-live-only".to_owned()));
-        assert_eq!(pinned(&live).as_deref(), Some("lighting.background_rebuild=off"), "the toggle on pins it off");
-        assert!(!l.command().1.contains(&"--editor-live-only".to_owned()));
-        assert_eq!(pinned(&l).as_deref(), Some("lighting.background_rebuild=off"), "the toggle off pins it off too");
         let fps = l.command().1.iter().find(|a| a.starts_with("graphics.fps=")).cloned();
         assert_eq!(editor_fps(Some(60)), 60);
         assert_eq!(editor_fps(Some(120)), 120);
@@ -1092,7 +1061,6 @@ mod tests {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         };
         let (_, args, env) = l.command();
@@ -1121,7 +1089,6 @@ mod tests {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         };
         let args = l.command().1;
@@ -1159,7 +1126,6 @@ mod tests {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         };
         let (_, args, _) = l.command();
@@ -1198,7 +1164,6 @@ mod tests {
             hold: true,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
@@ -1229,7 +1194,6 @@ mod tests {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         };
         let args = l.command().1;
@@ -1298,7 +1262,6 @@ mod tests {
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: Some("/d/films/auto-1.h2film".into()),
         };
         let (prog, args, env) = l.command();

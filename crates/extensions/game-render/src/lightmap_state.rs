@@ -46,10 +46,6 @@ pub(crate) struct BspLighting {
     /// (`ProgramSet::install_bundle`), or why it was refused; `None` with
     /// no bundle taken or before the BSP's upload says.
     pub installed: Option<Result<(), String>>,
-    /// Why the live bounce file beside the bundle (`.h2lb`) was not taken:
-    /// it did not read, it is another bundle's, or the bundle names no
-    /// sun. `None` when it was taken, or there is none.
-    pub live_refused: Option<String>,
 }
 
 impl BspLighting {
@@ -68,7 +64,6 @@ impl BspLighting {
             "recipe": self.recipe.as_ref().and_then(|r| serde_json::to_value(r).ok()),
             "installed": self.installed.as_ref().map(Result::is_ok),
             "refused": self.installed.as_ref().and_then(|r| r.as_ref().err()),
-            "live_bounce_refused": self.live_refused,
             "bake_command": (self.source != Source::Bundle).then(|| bake_command(&self.map, self.bsp)),
         })
     }
@@ -115,68 +110,14 @@ impl Ledger {
         }
     }
 
-    /// Records why the live bounce beside `map`'s BSP `bsp`'s bundle was
-    /// not taken (`None`: taken, or none there); false when the BSP is
-    /// not recorded.
-    pub(crate) fn live_refused(&mut self, map: &str, bsp: u16, why: Option<String>) -> bool {
-        match self.bsps.get_mut(&(map.to_owned(), bsp)) {
-            Some(entry) => {
-                entry.live_refused = why;
-                true
-            }
-            None => false,
-        }
-    }
-
     /// `lighting.state`'s answer, with `drawn`: the last frame walk's world
     /// draws of lightmapped parts by the light their lightmap stage drew.
     pub(crate) fn json_with(&self, drawn: &[(native_render::bundle_world::LightmapSource, u64)]) -> Value {
         let drawn: serde_json::Map<String, Value> = drawn.iter().map(|(s, n)| (s.name().to_owned(), json!(n))).collect();
         let offered = agent_proto::rebake::offered();
-        // The live light of the BSP drawn under Evolved or Dynamic
-        // (docs/engine/native-render/lighting/live-bounce.md, "The live sun's bounce").
-        let live_bounce = native_render::live_bounce::status().map(|s| {
-            json!({
-                "surfels": s.surfels,
-                "links": s.links,
-                "pages": s.pages,
-                "reference": if s.live { "solved" } else { "solving" },
-                "settled": s.settled,
-                "mode": match s.mode {
-                    level_packs::live_bounce::Mode::Live => "live",
-                    level_packs::live_bounce::Mode::Drawn => "drawn",
-                    level_packs::live_bounce::Mode::Alone => "alone",
-                    level_packs::live_bounce::Mode::Off => "off",
-                },
-                "phase": s.stage.name(),
-                "passes": s.passes,
-                "lamps": s.lamps,
-                "lamp_taps": s.taps,
-                "clusters": s.clusters,
-                "sun_maps": s.maps,
-                "attached": s.attached,
-            })
-        });
-        // Dynamic's froxel grid in the last walk
-        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and shafts").
-        let volumes = native_render::volumes::status().map(|s| {
-            json!({
-                "grid": s.grid,
-                "grids": s.grids,
-                "lights": s.lights,
-                "history": s.history,
-                "sun": s.sun,
-                "far_map": s.far_map,
-                "aerial": s.aerial,
-                "cloud_shadow": s.cloud_shadow,
-                "vr": s.vr,
-            })
-        });
         json!({
             "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>(),
             "drawn": drawn,
-            "live_bounce": live_bounce,
-            "volumes": volumes,
             "rebake": rebake_json(agent_proto::rebake::env().is_some(), offered, crate::rebake_job::state()),
         })
     }
@@ -243,7 +184,6 @@ pub(crate) fn loaded(
         bytes: chosen.bytes,
         recipe,
         installed: None,
-        live_refused: None,
     };
     let line = match entry.source {
         Source::Bundle => format!(
@@ -277,21 +217,12 @@ pub(crate) fn installed(map: &str, bsp: u16, result: Result<(), String>) {
     with(|l| l.installed(map, bsp, result));
 }
 
-/// Records why the active load did not take the live bounce beside its
-/// bundle ([`Ledger::live_refused`]): `dynamic_prep` bakes such a BSP
-/// again rather than wait on a file the world will never take.
-pub(crate) fn live_refused(map: &str, bsp: u16, why: Option<String>) {
-    with(|l| l.live_refused(map, bsp, why));
-}
-
 /// `lighting.state`: each loaded BSP's source and whether its bundle is
 /// bound, and the last walk's world draws by lightmap source.
 pub fn state() -> Value {
     let drawn = native_render::bundle_world::DRAWN.drawn();
     let mut v = with(|l| l.json_with(&drawn));
     mark_baking(&mut v, crate::rebake_job::holds_retail);
-    // Whether Dynamic draws its live bounce, and why not (`dynamic_prep`).
-    v["dynamic"] = crate::dynamic_prep::status();
     // The rebuild at launch (`auto_rebake`, gpu-lightmaps.md "Rebuild at launch").
     v["rebuild"] = crate::auto_rebake::state();
     v
@@ -324,23 +255,6 @@ fn mark_baking(v: &mut Value, holds: impl Fn(&str, u16) -> bool) {
             b["why"] = json!(crate::rebake_job::BAKING_WHY);
         }
     }
-}
-
-/// The active BSP and whether its bundle has a live bounce file beside it
-/// (`dynamic_prep`).
-pub(crate) use level_light::dynamic_prep::Active as ActiveLive;
-
-pub(crate) fn active_live() -> Option<ActiveLive> {
-    with(|l| {
-        let k = l.active.clone()?;
-        let file = l
-            .bsps
-            .get(&k)
-            .and_then(|e| e.path.as_deref())
-            .is_some_and(|p| level_packs::live_bounce::LiveBounce::path_beside(p).is_file());
-        let refused = l.bsps.get(&k).and_then(|e| e.live_refused.clone());
-        Some(ActiveLive { map: recipe::bare_map(&k.0), bsp: k.1, file, refused })
-    })
 }
 
 /// The BSP the world draws: the one loaded last.
@@ -480,10 +394,7 @@ fn reload_plan(active: Option<u16>, asked: Option<&[u16]>) -> (bool, Vec<u16>) {
 /// game open. The active BSP's world reloads as a BSP switch does
 /// (`native_map_work::reload_bsp`): the map stays loaded and the game
 /// keeps running, and the world's load takes the BSP's state hash again
-/// (the recipe as it is now) and the newest bundle of it, the live bounce
-/// (`.h2lb`) beside it read again from disk, and a new live-bounce state
-/// whose schedule starts with a burst (`native_world_glue`'s BSP load:
-/// `live_bounce::retire`, then `install_bundle`'s `LiveBounce::new`). With
+/// (the recipe as it is now) and the newest bundle of it. With
 /// `bsp` or `bsps`, only when the active BSP is one of them; the others
 /// take their bundle at their next load (`next_load`). The answer is
 /// `lighting.state` as it was when asked, with `reloading`; the BSP's new
@@ -534,8 +445,7 @@ mod tests {
             bytes: if tier.is_some() { 1234 } else { 0 },
             recipe: Some(Recipe::default()),
             installed: None,
-            live_refused: None,
-        }
+            }
     }
 
     #[test]
