@@ -506,7 +506,7 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | Stored `snd!`, `unic`, `sky ` carrying what the per-build gestalt, locale table and model scale need | payload round trips tested; Blood Gulch's built sounds read back offline ([census](assets/notes/2026-12-06-bloodgulch-store-sounds.md)); text not read back | `level_sandbox.rs`, `h1_assets::*::store` |
 | Build time on a miss behind the loading screen | not timed on the largest campaign level | `level_sandbox::warm` |
 | Package set laid over a built campaign level | in the key, handled separately from multiplayer | `level_sandbox.rs` |
-| `none` character-palette row | an error (squads cannot be dropped) | `sandbox.rs` |
+| `none` character-palette row | clears the reference on a multiplayer map with no squads. Otherwise the build refuses to drop a character | `sandbox_source.rs` |
 | Precision swaps and Halo 1 HUD swaps | read from package manifests under `<data>/maps`, not the sandbox rows | `precision::install`, `hud_swap::install` |
 | Halo 1 levels' names and descriptions | the list shows the stem; Halo 1's data has none read into the entry's `info` | `game_core::new_maps` |
 | Live map gate | knows no store level's id | Live |
