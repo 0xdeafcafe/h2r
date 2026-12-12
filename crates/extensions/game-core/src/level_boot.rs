@@ -552,12 +552,13 @@ fn choose<'a>(disc: &'a [DiscLevel], data_root: Option<&Path>, name: &str) -> Re
 }
 
 fn store_level_request(level: &crate::sandbox::StoreLevel, difficulty: Difficulty) -> Option<Request> {
-    if level.scenario.len() >= OPT_PATH_LEN as usize {
+    let scenario = level.open_scenario();
+    if scenario.len() >= OPT_PATH_LEN as usize {
         return None;
     }
     Some(Request {
         name: level.map().to_owned(),
-        scenario: level.open_scenario(),
+        scenario,
         campaign: u32::MAX,
         map: u32::MAX,
         difficulty,
@@ -1910,7 +1911,7 @@ mod tests {
         let get = |name| store_request(&dir, name, Difficulty::Heroic);
         let island = get("island_ce").expect("by stem");
         assert_eq!(get("ISLAND.map"), Some(island.clone()), "by its scenario's basename");
-        assert_eq!((island.name.as_str(), island.scenario.as_str()), ("halo1_island_ce", r"levels\ce\island"));
+        assert_eq!((island.name.as_str(), island.scenario.as_str()), ("halo1_island_ce", r"levels\ce\halo1_island_ce"));
         assert_eq!(get("halo1_island_ce"), Some(island.clone()), "by its map name");
         assert_eq!((island.kind, island.campaign, island.map), (Kind::Multiplayer, u32::MAX, u32::MAX));
         let a30 = get("a30").unwrap();
@@ -1954,6 +1955,7 @@ mod tests {
         assert!(matches!(choose(&l, root, "halo1_lockout").unwrap(), Choice::Elsewhere(_)));
         let r = store_request(&dir, "halo1_lockout", Difficulty::default()).unwrap();
         assert_eq!(r.name, "halo1_lockout");
+        assert_eq!(short(&r.scenario), "halo1_lockout");
         // A name the source lacks lists what it has.
         let e = choose(&l, root, "halo1/nope").unwrap_err().to_string();
         assert!(e.contains("bloodgulch, lockout"), "{e}");

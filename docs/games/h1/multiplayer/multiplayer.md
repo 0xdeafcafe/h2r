@@ -204,10 +204,9 @@ changed.
 - **Where the choice happens:** the setting selects the sandbox at boot;
   the pregame screen can change it, and the level backend builds for it on
   the map's next open.
-- **Names:** a level's map is its scenario's basename (`bloodgulch`), listed
-  under that name. A name a disc map has (Halo 1's
-  `beavercreek`, Halo 2's Beaver Creek) stays the disc's: that level is
-  left out of the list.
+- Each imported map opens by its game and stem (`halo1_beavercreek`).
+  Both versions of Beaver Creek can appear in the list. Direct loads
+  accept `halo1/beavercreek` and `halo2/beavercreek`.
 - **In the map select:** a store level's offer is listed under **Halo: CE**
   ([map-select.md](../../../extensions/game/map-select.md)).
 - **Identity:** one list ID per level, from its stem; the image's
