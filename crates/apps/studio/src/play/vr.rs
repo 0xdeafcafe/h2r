@@ -23,6 +23,7 @@ use super::Play;
 use super::link::Purpose;
 use crate::app::App;
 
+mod quest;
 mod shot;
 pub use shot::{SIZES as WIDE_SIZES, WideSettings};
 
@@ -39,6 +40,8 @@ pub enum VrOp {
     },
     Disable,
     Status,
+    /// Check the apps on this computer's USB headset without pairing a game.
+    CheckQuest,
     /// One synthetic rig sample: head yaw and pitch (degrees) at a position
     /// (metres), hands on or off.
     Pose {
@@ -72,7 +75,7 @@ impl VrOp {
         use VrOp::*;
         let writes = match self {
             Enable { .. } | Disable | Pose { .. } | Replay(_) | ReplayStop => true,
-            Status | Capture(_) | Frame | CaptureWide(_) | Recordings | PerfWatch => false,
+            Status | CheckQuest | Capture(_) | Frame | CaptureWide(_) | Recordings | PerfWatch => false,
         };
         (lab_read_only && writes).then_some(
             "read-only lab session. Pair again with Allow player controls to change the game",
@@ -98,6 +101,7 @@ pub struct State {
     pub error: bool,
     /// The USB route: what `adb reverse` said.
     pub usb: String,
+    pub(crate) quest: quest::Probe,
     adb: Option<Receiver<Result<String, String>>>,
     next_poll: Option<Instant>,
     synthetic_at: Option<Instant>,
@@ -173,6 +177,7 @@ impl State {
             "line": self.line,
             "error": self.error,
             "usb": self.usb,
+            "quest": self.quest.view(),
             "busy": self.busy(),
             "pose": {
                 "yaw_deg": self.pose.yaw_deg,
@@ -278,7 +283,7 @@ pub fn adb_reverse(port: u16, remove: bool) -> Result<String, String> {
 }
 
 impl Play {
-    fn over_lab(&self) -> bool {
+    pub(crate) fn over_lab(&self) -> bool {
         matches!(self.endpoint(), Some(agent_proto::Endpoint::Lab { .. }))
     }
 
@@ -300,6 +305,12 @@ impl Play {
             return;
         }
         let (name, params, what) = match op {
+            VrOp::CheckQuest => {
+                if !self.over_lab() {
+                    self.vr.quest.start();
+                }
+                return;
+            }
             VrOp::Status => (method::VR_STREAM_STATUS, Value::Null, "status"),
             VrOp::Enable { lan } => (
                 method::VR_STREAM_START,
@@ -404,6 +415,7 @@ impl Play {
     /// Polls the service while it is on, reads the USB route's answer and
     /// forgets everything when the session is gone.
     pub(super) fn vr_tick(&mut self, now: Instant) {
+        self.vr.quest.tick(now);
         if !self.is_paired() {
             if self.vr.status.take().is_some() {
                 self.vr.say(

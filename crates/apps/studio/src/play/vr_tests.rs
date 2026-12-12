@@ -358,3 +358,27 @@ fn adb_missing_is_a_named_refusal() {
     }
     assert!(why.unwrap_err().contains("adb is not on the PATH"));
 }
+
+#[test]
+fn quest_apps_can_be_checked_without_a_game_but_never_through_lab() {
+    let mut app = App::new();
+    let play = Play::new();
+    play.publish(&mut app);
+    let mut api = crate::api::Api::new();
+    let method = studio_proto::method::GAME_VR;
+    let status = api.call(&mut app, method, json!({"op": "status"})).unwrap();
+    assert_eq!(status["quest"]["state"], "idle");
+    let editor = api.call(&mut app, studio_proto::method::VR_EDITOR_STATUS, json!({})).unwrap();
+    assert_eq!(editor["vr"]["quest"], status["quest"]);
+    assert!(app.pairing.requests.is_empty());
+    let check = json!({"op": "check_quest"});
+    let reply = api.call(&mut app, method, check.clone()).unwrap();
+    assert_eq!(reply["requested"], true);
+    // Read the queued request without ever touching a real USB device.
+    assert_eq!(app.pairing.requests.pop(), Some(Request::Vr(VrOp::CheckQuest)));
+    Arc::make_mut(app.pairing.link.as_mut().unwrap()).over_lab = true;
+    let error = api.call(&mut app, method, check).unwrap_err();
+    assert_eq!(error.code, studio_proto::code::REFUSED);
+    assert!(error.message.contains("local USB"));
+    assert!(app.pairing.requests.is_empty());
+}

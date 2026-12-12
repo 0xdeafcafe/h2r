@@ -41,7 +41,7 @@ const METHODS: &[MethodDef] = &[
         m::VR_EDITOR_STATUS,
         "The VR editor's state: the Video settings read from the game (graphics), the headset stream (on, fps, frames drawn), the body view's orbit and mirror, the weapons and the one equipped with its grip, the key map's rows (slot, input, whether it moved, the slot listening), the headset recording (the game's ring, the last file saved) and the last line. Needs the window or --serve",
         "{}",
-        r#"{"graphics":"{read,reading,rows:[{key,label,help,kind,value,shown,apply,pending,locked}]}","stream":"{on,fps,frames}","orbit":"{azimuth_deg,distance_m,height_m}","mirror":"boolean","weapons":"[{name,tag,class}]","equipped":"{name,tag,class}|null","grip":"the game.grip state","keys":"{rows:[{slot,name,does,input,input_name,factory,changed}],listening,dirty,path,applied}","record":"{status,last}","vr":"{on,recordings,picked,replay,shot}","line":"string","error":"boolean"}"#,
+        r#"{"graphics":"{read,reading,rows:[{key,label,help,kind,value,shown,apply,pending,locked}]}","stream":"{on,fps,frames}","orbit":"{azimuth_deg,distance_m,height_m}","mirror":"boolean","weapons":"[{name,tag,class}]","equipped":"{name,tag,class}|null","grip":"the game.grip state","keys":"{rows:[{slot,name,does,input,input_name,factory,changed}],listening,dirty,path,applied}","record":"{status,last}","vr":"{on,recordings,picked,replay,shot,quest}","line":"string","error":"boolean"}"#,
         "{}",
     ),
     def(
@@ -127,7 +127,7 @@ fn status(app: &App) -> Reply {
     let vr = &w["vr"];
     v["vr"] = json!({
         "on": vr["on"], "recordings": vr["recordings"], "picked": vr["picked"],
-        "replay": vr["replay"], "shot": vr["shot"],
+        "replay": vr["replay"], "shot": vr["shot"], "quest": vr["quest"],
     });
     Ok(v)
 }

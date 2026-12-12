@@ -146,7 +146,15 @@ One game session per Studio instance, launched or connected locally or through a
   [`vr.capture`'s](../../../extensions/agent/agent-api-input.md#vrposeset-vrcapture-and-vrrig-the-rig-without-a-headset)),
   `recordings` (`vr.recordings`), `replay {file}` (`vr.replay`), `replay_stop`
   (`vr.replay.stop`), `perf` (Studio's rolling 60 s window of `vr.stream.status` samples: `series`, `stats`, `latest`, `latency`, `wire`, `bottleneck`, `recording`; a read keeps it filling for 30 s, so ask twice; [game-view.md](../game-view.md#performance)) and `status`, which reads `{on, status, line, error, usb, busy, pose,
-  recordings, picked, replay, shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+  recordings, picked, replay, shot, quest}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+- **Local Quest apps.** `game.vr {"op":"check_quest"}` queues a read-only
+  USB check with or without a game. Lab links return `REFUSED`. Read
+  `game.vr {"op":"status"}` at `quest` or `vr.editor.status` at `vr.quest`.
+  Both report the same snapshot. Status reads leave USB alone.
+  `state` is `idle`, `checking`, `checked` or `failed`. Completed checks give
+  `age_s` and either `error` or the booleans `viewer`, `standalone`, `files`,
+  the suggested `next` step and an optional `command` to copy.
+  See [Quest apps on USB](../vr-editor.md#quest-apps-on-usb).
 - **Saved performance.** `vr.editor.perf {}` lists Studio's local recordings.
   Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with
   no game connected. See [Saved Performance records](../vr-editor.md#saved-performance-records).
@@ -811,7 +819,9 @@ PNG to, and `edits` (`send`, the default, or `skip`). `view` is `render`
 Pending edits reach the game first, through the pairing's own path. With
 edits waiting and the editor in View, the job queues `mirror.apply
 send`'s request. It is `sending` until the window has sent every waiting
-row (up to 15 s, else `failed`). A conflict, a refused write or an edit
+row (up to 15 s, else `failed`).
+
+A conflict, a refused write or an edit
 that needs a reload stays in Pending. The result lists those rows under
 `edits.left`, with a warning. A preview of a paused game is `REFUSED`,
 except for `ui`.

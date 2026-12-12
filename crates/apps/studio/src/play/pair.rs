@@ -352,6 +352,9 @@ impl Request {
                 Self::StartOwn.refusal(link)
             }
             Self::Stop | Self::EndGame if !link.can_stop => Some("the editor has no game of its own to stop"),
+            Self::Vr(super::vr::VrOp::CheckQuest) => link.over_lab.then_some(
+                "Quest app checks use local USB. Disconnect the lab session first",
+            ),
             Self::Vr(_) if !link.paired => Some("pair with a game first"),
             Self::Vr(op) => op.refusal(link.lab_read_only),
             // The key map is a file: it is edited with no game. Listening for a press needs the pad.

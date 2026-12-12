@@ -27,9 +27,29 @@ Every value is a labelled row with its number beside the bar, a switch, a segmen
 | Settings | a Pause menu button, then the rows of Settings > Video, grouped Picture, Comfort, Input (VR) and Video (the flat picture's) | segments for a few choices, a menu for many, a row for a range (sent when let go) | `settings.list {screen: "video"}`, `settings.set {key, value}` |
 | ● Rec | the game's ring of headset motion, and its saved recordings (read when the list opens; seven rows, then it scrolls) | **Save the last minutes**, a recording, speed, Replay and Stop | `vr.record.status`, `vr.record.save`, `vr.recordings`, `vr.replay`, `vr.replay.stop` |
 
+## Quest apps on USB
+
+Open the status menu and choose **Check Quest apps** to inspect the headset
+on this computer's USB port, even with no game running. Studio keeps the
+last result and its age until another check or a new game connection.
+Lab sessions hide this local check. Streaming and pairing work independently.
+
+| Row | What Studio checks |
+|---|---|
+| Viewer | The streaming app `com.h2recomp.quest` |
+| Standalone | The on-device game `com.h2recomp.quest.game` |
+| Game files | A non-empty `disc/default.xbe`, `disc/maps/mainmenu.map` and `libh2game.so.stamp` in the standalone app's files |
+
+**Copy command** copies the missing installation step for the repository
+root. Studio leaves the headset unchanged. The [standalone app](../h2host/quest.md)
+checks the pack against its APK on launch. File presence alone cannot
+confirm a matching build or a successful boot.
+
 ## Settings
 
-The rows are the game's own registry (`settings::Def`, `crates/extensions/game-core/src/setting_defs.rs`), the one Settings > Video lists. `settings.list` takes a `screen` and answers that screen's rows in the menu's order, each with its `screen` and `order`. The tab shows every row of that screen, in groups (`play::vr_editor::SettingGroup::of`): keys under `vr.` or named `*.vr_*` go to Picture, Comfort or Input, the rest (field of view, lighting, shadows) to Video. The headset has no debug menu, so these rows are where the graphics change. **Pause menu** (`vr.editor.pause_menu`, the game's `editor.pause_menu`) opens the game's own pause menu: a game Studio holds hides Start from its guest (`NoStart`), and this request is the one press the gate lets through. A change is one `settings.set`; its answer replaces the row, so the tab shows what the game holds, including `pending` for a setting whose `apply` is `restart` or `next_map`. The page sets only keys that the Video list holds.
+The rows are the game's own registry (`settings::Def`, `crates/extensions/game-core/src/setting_defs.rs`), the one Settings > Video lists. `settings.list` takes a `screen` and answers that screen's rows in the menu's order, each with its `screen` and `order`. The tab shows every row of that screen, in groups (`play::vr_editor::SettingGroup::of`): keys under `vr.` or named `*.vr_*` go to Picture, Comfort or Input, the rest (field of view, lighting, shadows) to Video. The headset has no debug menu, so these rows are where the graphics change.
+
+**Pause menu** (`vr.editor.pause_menu`, the game's `editor.pause_menu`) opens the game's own pause menu: a game Studio holds hides Start from its guest (`NoStart`), and this request is the one press the gate lets through. A change is one `settings.set`; its answer replaces the row, so the tab shows what the game holds, including `pending` for a setting whose `apply` is `restart` or `next_map`. The page sets only keys that the Video list holds.
 
 ## Headset
 
