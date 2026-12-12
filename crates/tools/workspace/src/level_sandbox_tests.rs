@@ -1360,8 +1360,16 @@ fn level_sandbox_a_campaign_level_takes_the_campaign_axis_and_the_mixs_gameplay(
     assert_eq!(target, format!("{},characters=aa", mixed("bb", "bb", "bb", "bb", "bb", "bb")));
     let unavailable = target_of(&format!("{MIXED},characters=absent"), &l, &fx.set).unwrap_err();
     assert!(unavailable.contains("characters") && unavailable.contains("absent"));
+    let custom = format!("{cast},campaign_hud=aa,campaign_vehicles=aa,campaign_gameplay=aa");
+    let campaign = target_of(&custom, &l, &fx.set).unwrap();
+    assert_eq!(
+        campaign,
+        format!("{},characters=aa,campaign_hud=aa,campaign_vehicles=aa", mixed("aa", "bb", "aa", "bb", "aa", "bb"))
+    );
+    assert_eq!(target_of(&campaign, &l, &fx.set).unwrap(), campaign);
     l.cache_type = map::CacheType::Multiplayer;
     assert_eq!(target_of(&cast, &l, &fx.set).unwrap(), target_of(MIXED, &l, &fx.set).unwrap());
+    assert_eq!(target_of(&custom, &l, &fx.set).unwrap(), target_of(MIXED, &l, &fx.set).unwrap());
     assert_eq!(target_of("bb", &l, &fx.set).unwrap(), "bb");
 }
 

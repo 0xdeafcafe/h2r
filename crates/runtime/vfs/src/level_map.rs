@@ -893,6 +893,33 @@ mod mix_campaign_tests {
     use super::*;
 
     #[test]
+    fn campaign_choices_survive_resume_and_never_change_multiplayer() {
+        let legacy = "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,gameplay=halo1,campaign=halo3";
+        let raw = format!(
+            "{legacy},characters=halo2,campaign_hud=native,campaign_weapons=halo1,\
+             campaign_vehicles=halo2,campaign_bipeds=halo1,campaign_gameplay=native"
+        );
+        let mix = Mix::parse(&raw).unwrap();
+        assert_eq!(mix.id(), raw);
+        let old = Mix::parse(legacy).unwrap();
+        assert_eq!(mix.for_multiplayer(), old.for_multiplayer());
+        assert_eq!(old.for_campaign().gameplay, "halo1");
+        let run = mix.for_campaign();
+        assert_eq!(run.hud, NATIVE);
+        assert_eq!(run.weapons, "halo1");
+        assert_eq!(run.vehicles, "halo2");
+        assert_eq!(run.bipeds, "halo1");
+        assert_eq!(run.characters, "halo2");
+        assert_eq!(run.gameplay, NATIVE);
+        assert_eq!(Mix::parse(&run.id()).unwrap().for_campaign(), run);
+        let resolved = run.resolve_native("halo2");
+        assert_eq!(resolved.hud, "halo2");
+        assert_eq!(resolved.gameplay, "halo2");
+        assert_eq!(Mix::parse(&resolved.id()).unwrap().for_campaign().id(), resolved.id());
+        assert!(Mix::parse(&format!("{raw},campaign_hud=halo1")).is_err());
+    }
+
+    #[test]
     fn a_campaign_level_takes_one_sandbox_and_the_gameplay_axis() {
         let mut m = Mix::uniform("halo2");
         m.weapons = "halo1".into();

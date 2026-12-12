@@ -1962,6 +1962,70 @@ mod tests {
     }
 
     #[test]
+    fn campaign_axes_follow_the_campaign_preset_and_persist_separately() {
+        let data = tmp("campaign-axes");
+        let (s, problems) = with_env(&data, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        for d in &SANDBOX_ALL[6..] {
+            assert_eq!(choice_name(d, &s), "sandbox", "{}", d.key);
+        }
+        s.set(GAME_SANDBOX_GAMEPLAY.key, Value::Int(SANDBOX_HALO2)).unwrap();
+        s.set(GAME_SANDBOX_CAMPAIGN.key, Value::Int(SANDBOX_HALO3)).unwrap();
+        let base = sandbox_mix(&s);
+        assert_eq!(base.for_campaign().id(), "halo3");
+        for (d, value) in [
+            (&GAME_SANDBOX_CAMPAIGN_HUD, SANDBOX_HALO1),
+            (&GAME_SANDBOX_CAMPAIGN_WEAPONS, SANDBOX_NATIVE),
+            (&GAME_SANDBOX_CAMPAIGN_VEHICLES, SANDBOX_HALO2),
+            (&GAME_SANDBOX_CAMPAIGN_BIPEDS, SANDBOX_HALO1),
+            (&GAME_SANDBOX_CAMPAIGN_GAMEPLAY, SANDBOX_NATIVE),
+        ] {
+            s.set(d.key, Value::Int(value)).unwrap();
+        }
+        let (saved, problems) = with_env(&data, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let mix = sandbox_mix(&saved);
+        assert_eq!(mix.for_multiplayer(), base.for_multiplayer());
+        let run = mix.for_campaign();
+        assert_eq!(run.hud, "halo1");
+        assert_eq!(run.weapons, "native");
+        assert_eq!(run.vehicles, "halo2");
+        assert_eq!(run.bipeds, "halo1");
+        assert_eq!(run.gameplay, "native");
+        assert_eq!(run.characters, "halo3");
+        assert_eq!(vfs::level_map::Mix::parse(&run.id()).unwrap().for_campaign(), run);
+    }
+
+    #[test]
+    fn legacy_gameplay_flag_supplies_only_an_unset_campaign_choice() {
+        let data = tmp("campaign-gameplay-flag");
+        let path = settings::path_in(&data);
+        let flags = |args: &[&str]| {
+            let args: Vec<_> = args.iter().map(|s| Flag::parse_set(s).unwrap()).collect();
+            let (s, problems) = Store::load(ALL, Some(&path), &|_| None, &args);
+            assert!(problems.is_empty(), "{problems:?}");
+            let id = crate::sandbox::boot_id_of(&s);
+            assert_eq!(crate::sandbox::boot_id_of(&s), id);
+            vfs::level_map::Mix::parse(&id).unwrap()
+        };
+        let old = "game.sandbox.gameplay=halo2";
+        let legacy = flags(&[old]);
+        assert_eq!(legacy.gameplay, "halo2");
+        assert_eq!(legacy.for_campaign().gameplay, "halo2");
+        assert_eq!(legacy.for_campaign().hud, "native");
+        let custom = flags(&[old, "game.sandbox.campaign.gameplay=halo1"]);
+        assert_eq!(custom.gameplay, "halo2");
+        assert_eq!(custom.for_campaign().gameplay, "halo1");
+        assert!(!path.exists(), "a run flag must not write the profile");
+        settings::write_value(&path, &GAME_SANDBOX_GAMEPLAY, Value::Int(SANDBOX_HALO1)).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        assert_eq!(flags(&[]).for_campaign().gameplay, "native");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        settings::write_value(&path, &GAME_SANDBOX_CAMPAIGN_GAMEPLAY, Value::Int(SANDBOX_FOLLOW)).unwrap();
+        assert_eq!(flags(&[old]).for_campaign().gameplay, "native");
+    }
+
+    #[test]
     fn ai_characters_use_stable_setting_and_mix_ids() {
         let data = tmp("sandbox-characters");
         let (s, problems) = with_env(&data, &[]);
