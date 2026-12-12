@@ -689,6 +689,12 @@ pub fn noted_tick() -> u32 {
     tick()
 }
 
+/// The game's tick count (it stops with the game): what the stars'
+/// scintillation runs on ([`crate::sky_compose::twinkle`]).
+pub fn game_tick() -> u32 {
+    tick()
+}
+
 fn tick() -> u32 {
     TICK.load(Ordering::Relaxed)
 }

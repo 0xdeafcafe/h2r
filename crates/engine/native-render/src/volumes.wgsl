@@ -740,12 +740,34 @@ fn sky_tint(d: vec3f) -> vec3f {
 // under the original sky (the dome's share 1), the dome's own texels at the
 // star gain through the air as the 3D sky's night comes, never under K_MIN
 // (a body drawn divided by it stays in range).
+// sky_compose::star_phase, twinkle_strength and twinkle: a star's brightness
+// by the game clock (apply.sky_glow.w, seconds), per sky direction cell, with
+// the air's depth along the view (none in space).
+fn star_twinkle(d: vec3f, tv: vec3f) -> vec3f {
+    let c = vec3u(vec3i(floor(d * 256.0)));
+    var h = (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u);
+    h = h ^ (h >> 13u);
+    h = h * 0x5bd1e995u;
+    h = h ^ (h >> 15u);
+    let phase = f32(h) / 4294967296.0 * TAU;
+    let mean = clamp((tv.x + tv.y + tv.z) / 3.0, 1e-4, 1.0);
+    let s = TWINKLE_AMP * clamp(-log(mean) * 3.0, 0.0, 1.0);
+    let sec = apply.sky_glow.w;
+    var out = vec3f(1.0);
+    for (var k = 0; k < 3; k++) {
+        let p = phase + 0.6 * f32(k);
+        out[k] = 1.0 + s * 0.5 * (sin(TAU * sec / TWINKLE_P0 + p) + sin(TAU * sec / TWINKLE_P1 + 1.7 * p));
+    }
+    return out;
+}
+
 fn sky_k(d: vec3f) -> vec3f {
     let w = apply.sky_zenith.w;
     if w >= 1.0 {
         return sky_tint(d);
     }
-    let night = vec3f(STAR_GAIN) * trans_view(d.z);
+    let tv = trans_view(d.z);
+    let night = vec3f(STAR_GAIN) * tv * star_twinkle(d, tv);
     return max(mix(night, sky_tint(d), w), vec3f(K_MIN));
 }
 
