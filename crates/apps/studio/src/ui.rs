@@ -564,6 +564,7 @@ impl Studio {
         // game link sends the reload they queue.
         game_script::poll(app);
         self.play.update(app);
+        self.playtest_ui.service(app, api);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
         // What the agent API opened or closed since the last frame. The

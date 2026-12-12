@@ -18,7 +18,7 @@ pub const DISTANCES: [f32; 2] = [0.3, 0.6];
 /// heights fallen from.
 pub const ACROSS: [f32; 5] = [-0.1, -0.05, 0.0, 0.05, 0.1];
 pub const ALONG: [f32; 1] = [0.0];
-pub const HEIGHTS: [f32; 3] = [1.5, 2.5, 3.5];
+pub const HEIGHTS: [f32; 3] = [3.40, 3.45, 3.50];
 /// Tick defaults ([`VerifyParams`]'s fields of those names).
 pub const SETTLE_TICKS: u32 = 20;
 pub const HOLD_TICKS: u32 = 15;
@@ -115,6 +115,7 @@ pub struct Config {
     pub prime: Prime,
     pub drift_stick: f32,
     pub carry: f32,
+    pub follow_rise: bool,
     pub settle: u32,
     pub hold: u32,
     pub out: u32,
@@ -348,7 +349,16 @@ pub fn plan(p: &VerifyParams, scanned: &[Spot]) -> Result<Plan, String> {
     if p.chain.is_some() && kind != TrialKind::Drop {
         return Err("chain requires a drop trial".into());
     }
-    let carry = p.carry.unwrap_or_default();
+    if p.follow_rise && kind != TrialKind::Drop {
+        return Err("follow_rise requires a drop trial".into());
+    }
+    let carry = p
+        .carry
+        .unwrap_or(if kind == TrialKind::Drop && p.drift_stick.is_none() {
+            0.38
+        } else {
+            0.0
+        });
     if !carry.is_finite()
         || carry.abs() > sim_bench::drops::MAX_CARRY
         || (p.carry.is_some() && (kind != TrialKind::Drop || drift_stick != 0.0))
@@ -357,6 +367,7 @@ pub fn plan(p: &VerifyParams, scanned: &[Spot]) -> Result<Plan, String> {
     }
     let config = Config {
         carry,
+        follow_rise: p.follow_rise,
         chain: ticks(
             p.chain,
             1,
@@ -693,7 +704,9 @@ pub fn estimate(plan: &Plan) -> u64 {
         TrialKind::Crouch => {
             2 + c.settle + CROUCH_FIRST_MAX + IN_TICKS + c.hold + RELEASE_TICKS + c.out
         }
-        TrialKind::Drop => 4 + c.settle + c.chain * (c.fall + AFTER_TICKS),
+        TrialKind::Drop => {
+            4 + c.settle + c.chain * (c.fall + AFTER_TICKS) + u32::from(c.follow_rise) * MAX_FALL
+        }
         TrialKind::Route => c.route,
     };
     u64::from(each) * plan.trials.len() as u64

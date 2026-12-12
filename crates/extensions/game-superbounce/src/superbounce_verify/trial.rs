@@ -57,7 +57,7 @@ pub struct Read {
     /// The crouch amount, 0 to 1.
     pub crouch: Option<f32>,
     pub standing_fits: Option<bool>,
-    /// The level pair word; `None` with no single pair.
+    /// The combined level word, absent without a readable fixed pair.
     pub word: Option<u32>,
 }
 
@@ -104,6 +104,7 @@ enum Phase {
     // Keep the window for the report even for unprimed control drops
     // whose contacts never open a window in Chain.
     After(Pending),
+    Rise(u32),
     Done,
 }
 
@@ -197,6 +198,7 @@ impl Run {
             Phase::Fall(_) if self.drop.launched() => "return",
             Phase::Fall(_) => "fall",
             Phase::After(_) => "after",
+            Phase::Rise(_) => "rise",
             Phase::Done => "done",
         }
     }

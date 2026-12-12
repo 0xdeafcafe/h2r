@@ -418,9 +418,88 @@ fn measure_rows(m: &Measures, o: &mut Vec<Row>) {
     }
 }
 
-/// The panel's own state: none past what imgui keeps (the folds).
-#[derive(Default)]
-pub(super) struct PlaytestUi;
+/// Use the same runner as the socket API. The panel only keeps form
+/// inputs, the displayed tab and the ID of the run it started.
+pub(super) struct PlaytestUi {
+    seeds: i64,
+    minutes: i64,
+    bots: i64,
+    request: Option<(&'static str, serde_json::Value)>,
+    watching: Option<String>,
+    last: Option<std::time::Instant>,
+    show_level: bool,
+}
+
+impl Default for PlaytestUi {
+    fn default() -> Self {
+        Self { seeds: 8, minutes: 2, bots: 4, request: None, watching: None, last: None, show_level: false }
+    }
+}
+
+impl PlaytestUi {
+    pub(super) fn service(&mut self, app: &mut App, api: &mut crate::api::Api) {
+        use studio_proto::method as m;
+        use serde_json::json;
+        let (method, params) = if let Some(request) = self.request.take() {
+            request
+        } else if let Some(id) = &self.watching {
+            if self.last.is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(600)) {
+                return;
+            }
+            // A newer API run supersedes this one. Never select an old
+            // result again just because the timer expired.
+            if app.playtest.run != *id {
+                self.watching = None;
+                return;
+            }
+            (m::PLAYTEST_STATUS, json!({"run":id}))
+        } else {
+            return;
+        };
+        self.last = Some(std::time::Instant::now());
+        match api.call(app, method, params) {
+            Ok(v) if method == m::PLAYTEST_RUN => {
+                self.show_level = false;
+                self.watching = v["run"].as_str().map(str::to_owned);
+            }
+            Ok(v) if v["state"] == "running" => {}
+            Ok(_) => self.watching = None,
+            Err(e) => {
+                self.watching = None;
+                app.error(e.message);
+            }
+        }
+    }
+
+    fn practice(&mut self, ui: &Ui, shown: &Shown) {
+        use crate::app::playtest::{BOTS, MAX_MINUTES, MAX_SEEDS, SUPERBOUNCE};
+        use studio_proto::method as m;
+        use serde_json::json;
+        theme::group_header(ui, "Headless practice");
+        ui.text_disabled("Play full bot matches on the saved level.");
+        let running = shown.state == "running";
+        {
+            let _off = ui.begin_disabled_with_cond(running);
+            for (label, id, value, min, max) in [
+                ("Seeds", "##practice-seeds", &mut self.seeds, 1, MAX_SEEDS),
+                ("Minutes", "##practice-minutes", &mut self.minutes, 1, MAX_MINUTES),
+                ("Bots", "##practice-bots", &mut self.bots, *BOTS.start(), *BOTS.end()),
+            ] {
+                ui.align_text_to_frame_padding();
+                ui.text_disabled(label);
+                ui.same_line();
+                theme::number_i64(ui, id, value, 70.0, 0.1, i64::from(min), i64::from(max));
+                *value = (*value).clamp(i64::from(min), i64::from(max));
+            }
+            if theme::button(ui, "Run practice##practice-start", ButtonKind::Secondary) {
+                self.request = Some((m::PLAYTEST_RUN, json!({
+                    "game_types":[SUPERBOUNCE], "seeds":self.seeds,
+                    "minutes":self.minutes, "bots":self.bots,
+                })));
+            }
+        }
+    }
+}
 
 /// What a click in the level check asks for, run once the body is drawn.
 enum Click {
@@ -490,7 +569,7 @@ pub fn checked_ago(secs: u64) -> String {
 /// The level check: a summary line, a card per game type and the
 /// findings grouped by kind. It runs on its own after each edit
 /// ([`App::poll_readiness`]).
-fn static_checks(ui: &Ui, app: &mut App) {
+fn static_checks(ui: &Ui, app: &mut App, st: &mut PlaytestUi) {
     if app.session.map_name().is_none() {
         states::empty(ui, "Open a level to check it is ready to play.");
         return;
@@ -513,6 +592,7 @@ fn static_checks(ui: &Ui, app: &mut App) {
             let mut sims = Vec::new();
             super::simulation::section(ui, sim, session, &mut sims);
             clicks.extend(sims.into_iter().map(Click::Sim));
+            st.practice(ui, &app.playtest);
         }
         Some(Err(error)) => states::failed(ui, "The level check failed", error),
         None if loading => states::loading_step(ui, "Loading the bots' walkable floor"),
@@ -771,9 +851,23 @@ fn findings(
 
 /// Draw the panel.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Vec<Action>) {
-    if !app.playtest.is_shown() {
-        let _ = st;
-        static_checks(ui, app);
+    if app.playtest.is_shown() {
+        let mut tab = usize::from(!st.show_level);
+        if theme::segmented(ui, "playtest-view", &["Level and simulations", "Match results"], &mut tab) {
+            st.show_level = tab == 0;
+        }
+        if st.watching.as_deref() == Some(app.playtest.run.as_str()) && app.playtest.state == "running" {
+            if let Some(run) = app.playtest.current_run() {
+                ui.text_disabled(format!("{} / {} matches", run.done(), run.total()));
+                ui.same_line();
+            }
+            if theme::button(ui, "Stop practice", ButtonKind::Danger) {
+                st.request = Some((studio_proto::method::PLAYTEST_CANCEL, serde_json::json!({"run":app.playtest.run})));
+            }
+        }
+    }
+    if !app.playtest.is_shown() || st.show_level {
+        static_checks(ui, app, st);
         return;
     }
     let mut layers = app.layers.clone();

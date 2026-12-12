@@ -436,6 +436,7 @@ pub fn verify_params(kind: Kind, seats: u32, goal: u32, stands: &[[f32; 3]]) -> 
         "brief": true, "save": false,
     });
     if kind != Kind::Crouch {
+        params["follow_rise"] = json!(true);
         params["carry"] = json!(0.38);
         params["across"] = json!([-0.08, -0.04, 0.0, 0.04, 0.08]);
         params["heights"] = json!([3.40, 3.45, 3.50]);
@@ -1223,6 +1224,47 @@ mod tests {
         };
         assert_eq!(best_text(Kind::Crouch, Some(&b)), "primed 0.3 out");
         assert_eq!(best_text(Kind::Crouch, None), "");
+    }
+
+    #[test]
+    fn setup_failures_are_inconclusive_and_never_saved() {
+        let mut report = report();
+        report.state = "done".into();
+        report.results[1].trials = 15;
+        report.results[1].why.insert("setup".into(), 15);
+        let targets = [Target {
+            spot: 8,
+            stand: [3., 0., 0.],
+        }];
+        let rows = rows(Kind::Chain, &report, &targets);
+        assert_eq!(rows[0].mark, Mark::Inconclusive);
+        let sim = Sim {
+            rows,
+            phase: Phase::Done,
+            ..Default::default()
+        };
+        assert!(!sim.can_save());
+        assert!(colours(&sim.rows).is_empty());
+    }
+
+    #[test]
+    fn a_stop_during_start_is_sent_to_the_acknowledged_job() {
+        let mut app = App::new();
+        app.sim.phase = Phase::Waiting;
+        app.sim.inflight = Some(Inflight {
+            what: What::Start,
+            rx: mpsc::channel().1,
+        });
+        app.sim_cancel();
+        assert_eq!(app.sim.want, Some(What::Cancel));
+        app.sim.inflight = None;
+        app.sim_answer(
+            What::Start,
+            Ok(json!({"job": 7, "total": 15, "seats":["Red"]})),
+        );
+        assert_eq!(app.sim.job, Some(7));
+        assert_eq!(app.sim.want, Some(What::Cancel));
+        assert_eq!(app.sim.phase, Phase::Running);
     }
 
     /// Save is offered once, after a finished run that proved or failed

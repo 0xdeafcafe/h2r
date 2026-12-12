@@ -476,7 +476,7 @@ A trial that did not prime fails as `not_under` (never within 0.2 of
 
 **Drop trials** start from the edge midpoint, offset `across` toward the
 drift (−0.1 to 0.1 in 0.05 steps) and `along` the edge (0), at heights
-1.5, 2.5 and 3.5 above the stand. The verifier stops the body, places it
+3.40, 3.45 and 3.50 above the stand. The verifier stops the body, places it
 near the target, checks it has settled and lifts it.
 
 During setup and the first descent, `set` primes the level pairs with −3,
@@ -485,7 +485,10 @@ leaves them alone. A write covers all fixed pairs (`havok_agents::set_fixed_pair
 word before contact is a setup failure.
 
 Use `drift_stick` for pad input or `carry` for signed speed along the
-drift. A carried drop starts back by its expected travel. Obstruction or
+drift. The default carry is 0.38 units/s unless a stick is specified.
+Use `carry: 0` for a vertical control.
+
+A carried drop starts back by its expected travel. Obstruction or
 contact releases the velocity control. The verifier records the speed
 and origin just before contact and the peak upward speed through the
 next three ticks, as in [Landings](#landings).
@@ -501,7 +504,8 @@ gets `fall_ticks` (120 by default, 600 for a chain longer than one).
 
 `ok` records the first launch even if the return fails. `launches` gives
 each confirmed touchdown tick, origin, speed and Monster flag (over 16
-units/s). `stop` explains the ending.
+units/s). `stop` explains the ending. With `follow_rise: true`, the last ascent
+stays on screen until vertical speed falls to zero or 600 ticks pass.
 
 Compare `best_chain`, `chains`
 (runs of at least two), `monsters`, `peak` and `stops` across starts.

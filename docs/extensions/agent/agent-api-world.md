@@ -660,9 +660,10 @@ and the wire types are `agent_proto::superbounce::Verify*`.
 | `seat` | Default `player.0` uses the first pad and needs `superbounce-assist`. Select a brain-driven bot by name, handle or `player.<n>`. Routes require one bot |
 | `seats` | Instead of `seat`, request 1–15 bots for crouch or drop, capped at the number of distinct spots. Each spot stays on one bot. Existing bots come first. Adding temporary bots requires a local host. The batch removes those it added when it ends |
 | `turns`, `distances`, `offsets` | Crouch approach in degrees `[0,25,-25]`, distances out `[0.3,0.6]`, XY offsets `[[0,0]]` |
-| `across`, `along`, `heights` | Drop grid in world units from the edge midpoint toward the drift `[-0.1,-0.05,0,0.05,0.1]`, along the edge `[0]`, and above stand height `[1.5,2.5,3.5]` |
+| `across`, `along`, `heights` | Drop grid in world units from the edge midpoint toward the drift `[-0.1,-0.05,0,0.05,0.1]`, along the edge `[0]`, and above stand height `[3.40,3.45,3.50]` |
 | `prime` | First fall only. `set` requests −3 (default), `none` requests 0 for a control, `keep` leaves the word alone |
-| `carry`, `drift_stick` | First fall only. Signed speed along the drift (−3 to 3 units/s) or stick input along it (0 to 1). Both default to zero. Omit `carry` for a nonzero stick |
+| `carry`, `drift_stick` | First fall only. Signed speed along the drift (−3 to 3 units/s) or stick input along it (0 to 1). Default carry is 0.38. Specifying a stick disables the default carry. Use `carry: 0` for vertical drops |
+| `follow_rise` | Include the final ascent in the measured path until the apex or 600 ticks. Defaults to false |
 | `chain` | Drop only. Follow 1–6 consecutive launches on the same body, including the first (default 1) |
 | `settle_ticks`, `hold_ticks`, `out_ticks`, `fall_ticks`, `route_ticks` | Defaults 20, 15, 30, 120 and 3600. For `chain` above 1 the fall budget defaults to 600 ticks per flight |
 | `to`, `mode`, `repeat` | Route target (default 6 units above the stand), `help` or `fun` (default), attempts per spot (3) |

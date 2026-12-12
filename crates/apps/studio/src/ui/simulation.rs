@@ -478,6 +478,22 @@ fn table(ui: &Ui, sim: &Sim, clicks: &mut Vec<SimClick>) {
         ui.set_item_tooltip("Proven means at least one start succeeded. Chains count trials with two or more launches.\nLongest is the most launches in one trial. Peak is launch speed in units/s.");
     }
 
+    if !crouch {
+        let stats = || sim.rows.iter().map(|r| &r.stats);
+        let starts: u32 = stats().map(|s| s.ok).sum();
+        let monsters: usize = stats().map(|s| s.monsters).sum();
+        let mut summary = format!("{starts} starts");
+        if sim.run_kind == Kind::Chain {
+            let complete: u32 = stats().filter_map(|s| s.stops.get("complete")).sum();
+            let _ = write!(summary, "  ·  {complete} reached x{}", sim.goal);
+        }
+        let _ = write!(summary, "  ·  {monsters} Monsters");
+        if let Some(peak) = stats().filter_map(|s| s.peak).max_by(f32::total_cmp) {
+            let _ = write!(summary, "  ·  {peak:.1} units/s peak");
+        }
+        ui.text_wrapped(summary);
+    }
+
     // Freeze spot IDs and headers so a narrow dock can scroll both axes.
     let mut flags = theme::table_flags();
     flags.flags |= TableFlags::SCROLL_X | TableFlags::SCROLL_Y;

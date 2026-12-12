@@ -88,6 +88,11 @@ Parallel matches are half the cores, at most four. The run's `playtest.status`,
 
 ### Superbounce as a game type
 
+In **Playtests and Simulations**, **Headless practice** runs 1–256 seeds
+with 2–16 bots for 1–120 game minutes each. **Run practice** uses the
+saved level and opens **Match results**. Use **Stop practice** to keep
+finished matches, or **Level and simulations** to return to the live trials.
+
 `game_types: ["superbounce"]` plays the bounce practice on the map: the
 match file has `[rules] script = "superbounce"`, `team_play`, a tick limit
 (the minutes, 10 when a soak names none) and every bot at its best skill, so
@@ -304,7 +309,9 @@ and failed spots. Select a result to frame it. Setup errors do not count
 as failed landings.
 
 The altitude graph replays measured samples from the longest chain,
-breaking ties by peak launch. Scrub, pause or replay at 1x, 2x or 4x.
+breaking ties by peak launch. The final ascent runs to the apex or 600 ticks.
+
+Scrub, pause or replay at 1x, 2x or 4x.
 Graph speed is independent of game speed.
 
 Stop cancels the trials.

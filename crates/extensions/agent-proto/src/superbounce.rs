@@ -1042,13 +1042,16 @@ pub struct VerifyParams {
     /// `[0]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub along: Option<Vec<f32>>,
-    /// Drop: heights over the strip to fall from, at rest (world units).
-    /// Default `[1.5, 2.5, 3.5]`.
+    /// Drop: release heights over the strip in world units.
+    /// Default `[3.40, 3.45, 3.50]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heights: Option<Vec<f32>>,
     /// Drop: follow a continuous run for this many launches including the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chain: Option<u32>,
+    /// After reaching the goal, keep watching the last rise for the measured replay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_rise: bool,
     /// Omit the per-trial plan from the start reply for large runs.
     #[serde(default)]
     pub brief: bool,
@@ -1061,10 +1064,11 @@ pub struct VerifyParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prime: Option<String>,
     /// Horizontal speed along the seam normal during the first fall, in world units/s.
+    /// Defaults to 0.38 unless drift_stick is specified. Set 0 for a vertical control.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carry: Option<f32>,
     /// Drop: the stick along the strip's drift while falling, 0..1
-    /// (default 0: straight down).
+    /// (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift_stick: Option<f32>,
     /// Ticks: settle after a teleport (default 20), crouch held under the

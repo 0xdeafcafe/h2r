@@ -17,6 +17,7 @@ pub(super) struct DropRun {
     drift_stick: f32,
     fall: u32,
     goal: u32,
+    follow_rise: bool,
     unit: Option<u32>,
     spots: Vec<Spot>,
     chain: Chain,
@@ -36,6 +37,7 @@ impl DropRun {
             drift_stick: c.drift_stick,
             fall: c.fall,
             goal: c.chain,
+            follow_rise: c.follow_rise,
             unit: None,
             spots: Vec::new(),
             chain: Chain::default(),
@@ -183,6 +185,24 @@ impl Run {
         if self.t == 0 && landing::distance(pos, self.trial.start) > landing::LANDING_RADIUS {
             return self.abort("teleport: lift missed the drop start");
         }
+        // A successful final contact otherwise has only three rows of
+        // ascent before the seat is teleported into the next trial.
+        if let Phase::Rise(n) = self.phase {
+            if self
+                .path
+                .last()
+                .is_some_and(|&prev| landing::distance(prev, pos) > TELEPORT)
+            {
+                return self.finish_drop("complete");
+            }
+            self.path.push(pos);
+            self.t += 1;
+            if velocity[2] <= 0.0 || n + 1 >= crate::superbounce_verify::plan::MAX_FALL {
+                return self.finish_drop("complete");
+            }
+            self.phase = Phase::Rise(n + 1);
+            return;
+        }
         self.path.push(pos);
         let tick = self.t;
         self.t += 1;
@@ -261,7 +281,7 @@ impl Run {
                 return;
             }
         }
-        if !self.done() {
+        if !self.done() && !matches!(self.phase, Phase::Rise(_)) {
             if !self.drop.chain.live() {
                 return self.finish_drop("grounded");
             }
@@ -321,6 +341,11 @@ impl Run {
             monster,
         });
         if chain >= d.goal {
+            if d.follow_rise {
+                d.stop = Some("complete");
+                self.phase = Phase::Rise(0);
+                return;
+            }
             return self.finish_drop("complete");
         }
         d.aim = None;

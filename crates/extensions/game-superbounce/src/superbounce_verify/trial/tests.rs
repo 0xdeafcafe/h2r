@@ -33,10 +33,22 @@ struct Seat {
 
 impl Seat {
     fn new(chain: u32, spots: &[Spot], prime: plan::Prime, fall: u32) -> Self {
+        Self::with_replay(chain, spots, prime, fall, false)
+    }
+
+    fn with_replay(
+        chain: u32,
+        spots: &[Spot],
+        prime: plan::Prime,
+        fall: u32,
+        follow_rise: bool,
+    ) -> Self {
         let mut p = plan::plan(
             &VerifyParams {
                 kind: "drop".into(),
                 chain: Some(chain),
+                carry: Some(0.0),
+                follow_rise,
                 fall_ticks: Some(fall),
                 settle_ticks: Some(1),
                 across: Some(vec![0.0]),
@@ -292,4 +304,17 @@ fn a_monster_waits_for_the_return_to_enter_the_flight_models_horizon() {
         }
     }
     panic!("no steering once the other strip became reachable");
+}
+
+#[test]
+fn the_final_ascent_records_real_samples_without_steering_or_a_second_award() {
+    let mut seat = Seat::with_replay(1, &[strip(0.0)], plan::Prime::Set, 120, true);
+    seat.step(sample(0.0, 2.0, -0.1));
+    assert!(!seat.first().done);
+    assert_eq!(seat.run.phase(), "rise");
+    let act = seat.step(sample(0.0, 1.1, 6.0));
+    assert_eq!(act, Act::default());
+    assert!(seat.step(sample(0.0, 1.2, 0.0)).done);
+    assert_eq!(seat.run.path.last(), Some(&[0.0, 0.0, 1.2]));
+    assert_eq!(seat.run.outcome().launches.len(), 1);
 }
