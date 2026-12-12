@@ -376,15 +376,28 @@ impl Opened {
     }
 }
 
-/// The disc, opened once.
+/// The importer's disc reader, also used for shared asset extraction.
 pub(crate) struct DiscSource {
     path: PathBuf,
     iso: Xiso<BufReader<File>>,
     disc: Disc,
 }
 
+/// Only the directory and palette are shared by source workers. A cloned
+/// file handle would share the importer's seek position.
+struct DiscIndex {
+    path: PathBuf,
+    disc: Disc,
+}
+
+impl From<&DiscSource> for DiscIndex {
+    fn from(d: &DiscSource) -> Self {
+        Self { path: d.path.clone(), disc: d.disc.clone() }
+    }
+}
+
 fn open_source(
-    disc: Option<&mut DiscSource>,
+    disc: Option<&DiscIndex>,
     s: &Source,
     ce_dirs: &[PathBuf],
     donors: &Arc<Vec<TextDonor>>,
@@ -395,9 +408,10 @@ fn open_source(
             let e = d
                 .disc
                 .map(&s.stem)
-                .with_context(|| format!("no map {} on the disc", s.stem))?
-                .clone();
-            let bytes = d.iso.read(&e)?;
+                .with_context(|| format!("no map {} on the disc", s.stem))?;
+            let file = File::open(&d.path).with_context(|| format!("opening {}", d.path.display()))?;
+            let mut iso = Xiso::open(file).with_context(|| d.path.display().to_string())?;
+            let bytes = iso.read(e)?;
             // P8 bump maps convert through the disc's own palette.
             let h1 = H1Map::from_bytes(&bytes)
                 .with_context(|| e.path.clone())?
@@ -412,7 +426,7 @@ fn open_source(
             let file = s.file.as_ref().context("a Custom Edition map has a file")?;
             let bytes = std::fs::read(file).with_context(|| file.display().to_string())?;
             let bump = match s.kind {
-                SourceKind::Pc => pc_bump_palette(disc.as_deref()),
+                SourceKind::Pc => pc_bump_palette(disc),
                 _ => Err(NO_BUMP_PALETTE_CE.into()),
             };
             let h1 = open_pc_file(file, &bytes, ce_dirs, donors, bump)?;
@@ -423,6 +437,23 @@ fn open_source(
             })
         }
     }
+}
+
+/// Keep the window small because each result owns an inflated map. Only
+/// the caller performs conversion and decides whether a source is current.
+fn prefetch<'a>(
+    sources: Vec<&'a Source>,
+    disc: Option<&DiscIndex>,
+    ce_dirs: &[PathBuf],
+    donors: &Arc<Vec<TextDonor>>,
+    emit: impl FnMut((&'a Source, Result<Opened>)) -> Result<()>,
+) -> Result<()> {
+    crate::import_workers::ordered(
+        sources,
+        2,
+        |s| (s, open_source(disc, s, ce_dirs, donors)),
+        emit,
+    )
 }
 
 /// A Halo PC or community map file (`bytes`, read from `file`) with its
@@ -469,7 +500,7 @@ pub const NO_BUMP_PALETTE_CE: &str = "a community map is given no bump palette: 
 /// against that table (docs/games/h1/assets/bitmaps.md, "P8 bump on Halo PC"). No
 /// disc, or a palette that did not read, is the reason the image fails
 /// with.
-pub(crate) fn pc_bump_palette(disc: Option<&DiscSource>) -> std::result::Result<h1_map::BumpPalette, String> {
+fn pc_bump_palette(disc: Option<&DiscIndex>) -> std::result::Result<h1_map::BumpPalette, String> {
     let d = disc.ok_or_else(|| {
         "Halo PC's P8 bump images index Halo 1's bump palette, which is read from the Halo 1 \
          Xbox disc's default.xbe: give the disc (halo1.iso)"
@@ -683,7 +714,8 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut shared_arms = None;
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
     let menu = menu_cards(disc.as_mut(), &stems, &mut say);
-    for s in wanted {
+    let index = disc.as_ref().map(DiscIndex::from);
+    prefetch(wanted, index.as_ref(), &ce_dirs, &donors, |(s, opened)| {
         log.borrow_mut().section(&s.stem);
         let stem = s.stem.clone();
         // What a map says while it converts: kept, and printed after the
@@ -692,7 +724,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             log.borrow_mut().push(l.clone());
             notes.add(&stem, &l);
         };
-        let opened = match open_source(disc.as_mut(), s, &ce_dirs, &donors) {
+        let opened = match opened {
             Ok(o) => o,
             Err(e) => {
                 let why = format!("{e:#}");
@@ -706,7 +738,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
                     result: LevelResult::Refused(vec![why]),
                     stages: Stages::default(),
                 });
-                continue;
+                return Ok(());
             }
         };
         // Where a PC-format map's resource references resolve, once, each
@@ -746,7 +778,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             };
             say(line.console_line());
             sum.sources.push(line);
-            continue;
+            return Ok(());
         }
         let h1_path = disc.as_ref().map(|d| d.path.clone());
         let mut cx = Cx {
@@ -786,8 +818,8 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
         sum.sources.push(report);
         store
             .add_source(s, &opened.name, &opened.sha, std::slice::from_ref(&s.stem))
-            .map_err(|e| anyhow!("{e}"))?;
-    }
+            .map_err(|e| anyhow!("{e}"))
+    })?;
     glyphs.finish(&mut say)?;
     // The log is what the maps said; the notes and timings below are its summary.
     let full = log.take();
