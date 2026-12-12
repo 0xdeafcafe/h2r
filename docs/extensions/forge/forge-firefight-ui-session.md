@@ -66,10 +66,10 @@ monitor widgets within that definition.
 
 ### The screens
 
-In a game, Forge shows the focused list in a translucent right-hand
-panel. Seven rows fit at once. The item count, scroll thumb and help
-follow the cursor. A child picker takes the same space. Its parent
-keeps its position when the player goes back. The world stays sharp.
+Forge keeps the world in focus and shows up to seven rows in a
+translucent right-hand panel. The count, scroll thumb and help follow
+the cursor. A child picker uses the same space and restores the
+parent's selection when the player goes back.
 
 `forge_screens::panel` reads the active screen and list focus after
 each UI update. `forge_view` passes the visible rows to the native
