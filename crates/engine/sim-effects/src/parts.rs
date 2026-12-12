@@ -13,10 +13,6 @@ pub mod group {
     pub const COLN: u32 = 0x636F_6C6E; // coln
     /// `tdtl`: returns at `0x17adb1` like `lens`.
     pub const TDTL: u32 = 0x7464_746C;
-    /// `sefc`: an area screen effect, a Halo 3 effect part Halo 2's switch
-    /// has no arm for (retail would warn); Rust returns like `lens` and queues
-    /// a [`crate::scene::Kind::Screen`] event for the renderer's post pass.
-    pub const SEFC: u32 = 0x7365_6663;
 }
 
 /// What a part's arm does.
@@ -38,7 +34,7 @@ pub enum PartClass {
     Character,
     /// `coln` (`0x17a94f`): one draw from word +4, nothing else.
     Coln,
-    /// `lens`, `MGS2`, `tdtl` and `sefc`: the arm is the epilogue; nothing is
+    /// `lens`, `MGS2` and `tdtl`: the arm is the epilogue; nothing is
     /// made in the sim.
     Nothing,
     /// Any other group: retail sets the warning byte `0x55e756` and returns.
@@ -55,7 +51,7 @@ impl PartClass {
             group::LIGHT => PartClass::Light,
             group::CHARACTER => PartClass::Character,
             group::COLN => PartClass::Coln,
-            group::LENS | group::MGS2 | group::TDTL | group::SEFC => PartClass::Nothing,
+            group::LENS | group::MGS2 | group::TDTL => PartClass::Nothing,
             _ => PartClass::Other,
         }
     }
@@ -104,7 +100,6 @@ mod tests {
             (group::LENS, PartClass::Nothing),
             (group::MGS2, PartClass::Nothing),
             (group::TDTL, PartClass::Nothing),
-            (group::SEFC, PartClass::Nothing),
             (group::DECAL, PartClass::Decal),
             (group::LIGHT, PartClass::Light),
             (group::DAMAGE, PartClass::Damage),
@@ -119,7 +114,6 @@ mod tests {
         }
         assert_eq!(&group::DAMAGE.to_be_bytes(), b"jpt!");
         assert_eq!(&group::TDTL.to_be_bytes(), b"tdtl");
-        assert_eq!(&group::SEFC.to_be_bytes(), b"sefc");
         assert!(PartClass::Damage.touches_sim() && !PartClass::Damage.visual());
         assert!(PartClass::Decal.touches_sim() && PartClass::Decal.visual());
         assert!(!PartClass::Nothing.touches_sim());

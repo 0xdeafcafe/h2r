@@ -853,6 +853,21 @@ pub fn names_part(hidden: &[String], shader: &str) -> bool {
     hidden.iter().any(|h| leaf(h) == l)
 }
 
+static STARS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Notes whether the sky drawn has a stars part ([`names_stars`]), from
+/// the sky draw (`native_objects_glue::sky`).
+pub fn note_stars(stars: bool) {
+    STARS.store(stars, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the sky drawn has a stars part: only then does the 3D sky's
+/// night keep the dome at the stars' gain and twinkle
+/// (`sky_compose::night_gain`).
+pub fn stars() -> bool {
+    STARS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
 static SOURCES: Mutex<Vec<(BodyKind, Option<String>)>> = Mutex::new(Vec::new());
 

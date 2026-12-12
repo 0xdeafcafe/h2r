@@ -1291,10 +1291,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
-            "sefc" => match self.screen_effect(datum) {
-                Ok(k) => effects::Part::Kept(FourCC(*b"sefc"), k),
-                Err(e) => effects::Part::Lost(format!("its screen effect did not convert: {e}")),
-            },
             "beam" => self.beam(datum, cx.lifetime),
             // The effect's looping sound (`effe` `looping_sound`) goes through the same sound store.
             "lsnd" => match self.sound(datum) {
@@ -1330,22 +1326,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(out)
     }
 
-    /// The area screen effect `id` as a native `sefc` ([`effects::screen_effect`]), written once.
-    fn screen_effect(&mut self, id: H3Id) -> Result<TagKey> {
-        let key = self.key(id)?;
-        if self.done.contains(&key) {
-            return Ok(key);
-        }
-        let tag = self.set.main.read_typed(id)?;
-        let m = &self.set.main;
-        let e = effects::screen_effect(&tag.root, &|sid| m.string_id(sid).unwrap_or("").to_owned())?;
-        for why in e.losses {
-            self.loss(&key, why);
-        }
-        self.push(Out { key: key.clone(), root: e.root, raw: Vec::new(), refs: Refs::new() });
-        Ok(key)
-    }
-
     /// The light `id` as a Halo 2 `ligh` ([`effects::light`]), written once.
     fn light(&mut self, id: H3Id) -> Result<TagKey> {
         let key = self.key(id)?;
@@ -1353,11 +1333,23 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             return Ok(key);
         }
         let tag = self.set.main.read_typed(id)?;
-        let l = effects::light(&tag.root)?;
+        // The light's lens flare is the same converted `lens` a lens part
+        // names, written once.
+        let lens = match tag.root.tag_ref("lens_flare").filter(|t| !t.datum.is_none()) {
+            Some(t) => match self.lens(t.datum) {
+                Ok(k) => Some(k),
+                Err(e) => {
+                    self.loss(&key, format!("its lens flare did not convert: {e}"));
+                    None
+                }
+            },
+            None => None,
+        };
+        let l = effects::light(&tag.root, lens.as_ref())?;
         for why in l.losses {
             self.loss(&key, why);
         }
-        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: Refs::new() });
+        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: l.refs });
         Ok(key)
     }
 

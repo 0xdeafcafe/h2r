@@ -300,6 +300,11 @@ fn a_function_colour_reads_its_first_word() {
     assert_eq!(function_colour(&[1, 0, 0]), None);
 }
 
+/// [`light`] with no lens flare converted.
+fn light_of(s: &Struct) -> Result<Light> {
+    light(s, None)
+}
+
 /// A Halo 3 light on invented memory: reach, type, colour function and
 /// destroy-after time.
 fn invented_light(frustum: bool, function: &[u8]) -> Struct {
@@ -308,6 +313,11 @@ fn invented_light(frustum: bool, function: &[u8]) -> Struct {
 
 /// [`invented_light`] with an intensity function and its input variable.
 fn invented_light_with(frustum: bool, function: &[u8], intensity: &[u8], input: u32) -> Struct {
+    invented_light_flare(frustum, function, intensity, input, false)
+}
+
+/// [`invented_light_with`], the light naming a lens flare when `flare`.
+fn invented_light_flare(frustum: bool, function: &[u8], intensity: &[u8], input: u32, flare: bool) -> Struct {
     const FN_DATA: u32 = 0x4000_5000;
     const INTENSITY_DATA: u32 = 0x4000_6000;
     let g = h3_map::def::group(FourCc::new("ligh").unwrap()).expect("a Halo 3 ligh definition");
@@ -324,6 +334,9 @@ fn invented_light_with(frustum: bool, function: &[u8], intensity: &[u8], input: 
     for name in ["gel_bitmap", "lens_flare"] {
         put32(&mut root, f(name) + 12, 0xffff_ffff);
     }
+    if flare {
+        put32(&mut root, f("lens_flare") + 12, 0x1234_0005);
+    }
     put32(&mut root, f("intensity_function"), intensity.len() as u32);
     put32(&mut root, f("intensity_function") + 12, INTENSITY_DATA);
     put32(&mut root, f("intensity_input_variable"), input);
@@ -339,13 +352,13 @@ fn invented_light_with(frustum: bool, function: &[u8], intensity: &[u8], input: 
 #[test]
 fn a_light_converts_to_halo_2_s_ligh() {
     let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
-    let l = light(&invented_light(false, &[1, 0, 0, 0, 0xff, 255, 128, 0])).unwrap();
+    let l = light_of(&invented_light(false, &[1, 0, 0, 0, 0xff, 255, 128, 0])).unwrap();
     let r = defs::from_built(d, &l.root).unwrap();
     assert_eq!(r.at("radius"), Some(&Val::Float(6.0)));
     assert_eq!(r.at("duration"), Some(&Val::Float(0.1)));
     assert_eq!(r.at("diffuse_colour_lower"), Some(&Val::floats(&[1.0, 128.0 / 255.0, 0.0])));
     assert!(l.losses.is_empty(), "{:?}", l.losses);
-    let l = light(&invented_light(true, &[])).unwrap();
+    let l = light_of(&invented_light(true, &[])).unwrap();
     let r = defs::from_built(d, &l.root).unwrap();
     assert_eq!(r.at("cutoff_distance"), Some(&Val::Float(6.0)));
     assert_eq!(r.at("diffuse_colour_upper"), Some(&Val::floats(&DEFAULT_LIGHT_COLOUR)));
@@ -364,7 +377,7 @@ fn a_lights_intensity_function_is_its_intensity_bounds() {
     constant.extend(10.0f32.to_be_bytes());
     constant.extend(10.0f32.to_be_bytes());
     constant.resize(32, 0);
-    let l = light(&invented_light_with(false, &colour, &constant, 0)).unwrap();
+    let l = light_of(&invented_light_with(false, &colour, &constant, 0)).unwrap();
     assert_eq!(defs::from_built(d, &l.root).unwrap().at("intensity_bounds"), Some(&Val::floats(&[10.0, 10.0])));
     assert!(l.losses.is_empty(), "{:?}", l.losses);
     // 0..2 over a line from 1 down to 0.
@@ -378,16 +391,16 @@ fn a_lights_intensity_function_is_its_intensity_bounds() {
     curve.extend(f32::MAX.to_be_bytes());
     curve.extend((-1.0f32).to_be_bytes());
     curve.extend(1.0f32.to_be_bytes());
-    let l = light(&invented_light_with(false, &colour, &curve, 0)).unwrap();
+    let l = light_of(&invented_light_with(false, &colour, &curve, 0)).unwrap();
     assert_eq!(defs::from_built(d, &l.root).unwrap().at("intensity_bounds"), Some(&Val::floats(&[0.0, 2.0])));
     assert!(l.losses.iter().any(|x| x.starts_with("by design: the intensity function")), "{:?}", l.losses);
     // A named input variable is named.
-    let l = light(&invented_light_with(false, &colour, &curve, 7)).unwrap();
+    let l = light_of(&invented_light_with(false, &colour, &curve, 7)).unwrap();
     assert!(l.losses.iter().any(|x| x.starts_with("intensity function of an input variable")), "{:?}", l.losses);
     // A periodic function is not read.
     let mut wave = constant.clone();
     wave[0] = 3;
-    let l = light(&invented_light_with(false, &colour, &wave, 0)).unwrap();
+    let l = light_of(&invented_light_with(false, &colour, &wave, 0)).unwrap();
     assert_eq!(defs::from_built(d, &l.root).unwrap().at("intensity_bounds"), Some(&Val::floats(&[1.0, 1.0])));
     assert!(l.losses.iter().any(|x| x.contains("not read")), "{:?}", l.losses);
 }
@@ -461,23 +474,17 @@ fn a_projectile_part_is_an_object_part() {
     assert_eq!(type_group(FourCC(*b"snd!")), FourCC(*b"snd!"));
 }
 
-/// A part naming an area screen effect is a part of type `sefc` naming the converted tag.
+/// A part naming an area screen effect is not written: it is a named loss.
 #[test]
-fn a_screen_effect_part_is_kept() {
+fn a_screen_effect_part_is_a_named_loss() {
     let s = invented(&[(b"sefc", 5)]);
-    let key = TagKey::new(FourCC(*b"sefc"), "halo3\\fx\\screen_effects\\flash");
-    let e = convert(&s, &[String::new()], &mut |group, _| {
-        assert_eq!(group.to_string(), "sefc");
-        Part::Kept(FourCC(*b"sefc"), key.clone())
-    })
-    .unwrap();
-    assert_eq!(e.parts, 1);
-    assert!(e.losses.iter().all(|l| !l.contains("screen effect")), "{:?}", e.losses);
-    let r = h2_record(&e);
-    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
-    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
-    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"sefc").into())));
-    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
+    let e = convert(&s, &[String::new()], &mut |_, _| panic!("a sefc part is not converted")).unwrap();
+    assert_eq!(e.parts, 0);
+    assert!(
+        e.losses.iter().any(|l| l.contains("area screen effect: Halo 2 has no screen effect with a distance falloff")),
+        "{:?}",
+        e.losses
+    );
 }
 
 /// A beam part is left out and named as before unless the caller offers
@@ -833,4 +840,25 @@ fn a_lens_part_is_kept() {
     let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
     assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"lens").into())));
     assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
+}
+
+/// A light's lens flare is the Halo 2 `lens` converted for it: its reference
+/// is written to the light's `lens_flare`; with no converted lens the flare
+/// is a named loss, and a light naming none has no loss.
+#[test]
+fn a_lights_lens_flare_becomes_the_halo_2_lens() {
+    let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
+    let colour = [1, 0, 0, 0, 0xff, 255, 128, 0];
+    let lens_key = TagKey::new(FourCC(*b"lens"), "halo3\\fx\\flare");
+    let l = light(&invented_light_flare(false, &colour, &[], 0, true), Some(&lens_key)).unwrap();
+    let r = defs::from_built(d, &l.root).unwrap();
+    // The built block holds the reference as a fixup; its group word is filled at store time.
+    assert!(matches!(r.at("lens_flare"), Some(Val::Ref { target: tags::defs::Target::Id(map::TagId(0xfc00_0000)), .. })), "{:?}", r.at("lens_flare"));
+    assert_eq!(l.refs.key(map::TagId(0xfc00_0000)), Some(&lens_key));
+    assert!(l.losses.is_empty(), "{:?}", l.losses);
+    let l = light(&invented_light_flare(false, &colour, &[], 0, true), None).unwrap();
+    assert!(l.losses.iter().any(|x| x.contains("lens flare left out")), "{:?}", l.losses);
+    let l = light(&invented_light(false, &colour), Some(&lens_key)).unwrap();
+    assert_eq!(defs::from_built(d, &l.root).unwrap().at("lens_flare"), defs::default_record(d).at("lens_flare"));
+    assert!(l.refs.key(map::TagId(0xfc00_0000)).is_none());
 }
