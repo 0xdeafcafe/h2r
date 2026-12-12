@@ -15,6 +15,8 @@ use super::proto::{self, BuildSpec, RunReq, SimReq};
 use super::transfer::Artifacts;
 use super::{HELP, buildtime, default_socket, discovery, forensics, lan, simbench, transfer, watch};
 
+mod studio;
+
 /// The flags every client command takes (see `remote`).
 pub(crate) const CONNECT: &[Row] = &[
     ("--host <NAME|IP[:PORT]|local>", "the lab host: a Bonjour name, an address, or this Mac (default: $H2_LAB_HOST)"),
@@ -288,6 +290,20 @@ pub(crate) static HELP_RUNS: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
+pub(crate) static HELP_STUDIO: Help = Help {
+    name: "h2 lab studio",
+    usage: &["h2 lab studio <ID|player> [--pid <N>] [--act]"],
+    summary: "Relay agent API requests from stdin to one game on the host, one session, responses on stdout.",
+    commands: &[],
+    options: &[
+        ("--pid <N>", "with `player`, which of several games"),
+        ("--act", "allow calls that may change the game, not only reads"),
+    ],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab studio --host mac player", "h2 lab studio --host mac 0003 --act"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
 pub(crate) static HELP_LOGS: Help = Help {
     name: "h2 lab logs",
     usage: &["h2 lab logs <ID|current> [--follow]"],
@@ -498,6 +514,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         }
         "run" => run_cmd(&r, args),
         "agent" => agent_cmd(&r, args),
+        "studio" => studio::run(&r, args),
         "games" => {
             no_more(&args)?;
             let v = r.connect()?.call(json!({"cmd": "games"}))?;
@@ -1800,7 +1817,7 @@ mod tests {
         // --abbrev-ref and --porcelain are arguments to git.
         // The other flags are the play flags a run passes on after `--`; proto.rs checks them.
         cli_help::assert_help_documented!(
-            [super::HELP_RUN, super::HELP_AGENT, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
+            [super::HELP_RUN, super::HELP_AGENT, super::HELP_STUDIO, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
             &[
             "--abbrev-ref",
             "--porcelain",

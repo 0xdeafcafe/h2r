@@ -24,6 +24,7 @@ h2 lab run --name City ...    --TLS-->  h2 lab host (Aqua LaunchAgent)
 h2 lab fetch <id>              <--TLS--  archive of runs/<id>
 h2 lab logs current --follow   <--TLS--  job and LaunchAgent logs
 h2 lab agent <id> <call>        --TLS-->  h2 agent <call> --socket a/<id>.sock
+h2 lab studio <id|player>       --TLS-->  one agent session on that game
 ```
 
 ## Pages
@@ -518,6 +519,13 @@ one over the paired link. It is no job: no consent prompt, and it works while
 the queue is held for the player or the disk is under the floor. Calls that
 claim control or change the game need `--act`. Detail:
 [lab-runs.md](lab-runs.md#looking-at-the-players-own-game).
+
+### Studio over the lab
+
+`h2 lab studio --host H <ID|player>` relays agent API requests on stdin to
+one game on the host and prints the responses, so a tool on the driving Mac
+works with a headset game on the other one. Reads only, unless `--act`.
+Detail: [lab-runs.md](lab-runs.md#studio-over-the-lab).
 
 ### The player's sessions
 

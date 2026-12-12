@@ -2134,6 +2134,121 @@ fn player_game(path: &Path, map: &str) {
     });
 }
 
+/// A player's game that keeps each connection: enough of the agent API for
+/// a `studio` session. `vr.capture` writes `PNG!` where it is told;
+/// `vr.hands` closes the connection, as a game that quit.
+fn session_game(path: &Path) {
+    let listener = UnixListener::bind(path).unwrap();
+    std::thread::spawn(move || {
+        for (connection, stream) in listener.incoming().enumerate() {
+            let Ok(mut stream) = stream else { break };
+            std::thread::spawn(move || {
+                let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                for line in lines.map_while(Result::ok) {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let result = match request["method"].as_str().unwrap() {
+                        "session.status" => json!({
+                            "at": {"ticks": 90, "map_ticks": 60, "present": 3, "map": "ascension",
+                                   "phase": "gameplay", "paused": false, "boundary": "tick"},
+                            "protocol": 1, "controller": false, "claimed": false}),
+                        "session.methods" => json!(["session.status", "vr.stream.start", "session.subscribe"]),
+                        "session.claim" => json!({ "connection": connection }),
+                        "vr.stream.start" => json!({"on": true, "port": 8771, "lan": true}),
+                        "vr.capture" => {
+                            let out = request["params"]["out"].as_str().unwrap();
+                            fs::write(out, "PNG!").unwrap();
+                            json!({"path": out, "size": [1, 1]})
+                        }
+                        "vr.hands" => {
+                            let _ = stream.shutdown(std::net::Shutdown::Both);
+                            break;
+                        }
+                        method => panic!("unexpected game API method {method}"),
+                    };
+                    let reply = json!({"jsonrpc": "2.0", "id": request["id"], "result": result});
+                    if writeln!(stream, "{reply}").is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// `h2 lab studio` over the paired link with these request lines on stdin.
+fn studio(lab: &Lab, args: &[&str], requests: &[Value]) -> Output {
+    let mut c = Command::new(LAB);
+    c.args(["studio", "--host", &lab.endpoint])
+        .args(args)
+        .env("HOME", lab.dir.join("driver-home"))
+        .env("H2_DATA", lab.dir.join("driver-data"))
+        .env_remove("H2_LAB_HOST")
+        .env_remove("XDG_CONFIG_HOME")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for request in requests {
+        // A session that has ended no longer reads.
+        let _ = writeln!(stdin, "{request}");
+    }
+    drop(stdin);
+    child.wait_with_output().unwrap()
+}
+
+fn responses(o: &Output) -> Vec<Value> {
+    ok(o).lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+}
+
+#[test]
+fn lab_studio_keeps_one_session_that_reads_unless_it_acts() {
+    let lab = Lab::named("studio");
+    let none = studio(&lab, &["player"], &[]);
+    assert!(err(&none).contains("no game"));
+    assert!(none.stdout.is_empty());
+
+    session_game(&host_agents_dir(&lab).join("4001.sock"));
+    let call = |id: u64, method: &str| json!({"jsonrpc": "2.0", "id": id, "method": method});
+
+    let read = responses(&studio(
+        &lab,
+        &["player"],
+        &[
+            call(1, "session.status"),
+            call(2, "vr.stream.start"),
+            // A notification: not made, not answered.
+            json!({"jsonrpc": "2.0", "method": "session.claim"}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "vr.capture", "params": {"out": "/nowhere/eyes.png"}}),
+            call(4, "session.methods"),
+        ],
+    ));
+    assert_eq!(read.iter().map(|r| r["id"].as_u64().unwrap()).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert_eq!(read[0]["result"]["at"]["map"], "ascension");
+    assert!(read[1]["error"]["message"].as_str().unwrap().contains("--act"), "{}", read[1]);
+    assert_eq!(read[2]["result"]["lab_png_base64"], "UE5HIQ==");
+    let path = PathBuf::from(read[2]["result"]["path"].as_str().unwrap());
+    assert_eq!(path.parent().unwrap().file_name().unwrap(), "scratch");
+    assert!(!path.exists());
+    assert_eq!(read[3]["result"], json!(["session.status"]));
+
+    let acted = responses(&studio(
+        &lab,
+        &["player", "--act"],
+        &[call(1, "session.claim"), call(2, "session.claim"), call(3, "vr.stream.start"), call(4, "session.subscribe")],
+    ));
+    // Both claims on the one connection.
+    assert_eq!(acted[0]["result"]["connection"], acted[1]["result"]["connection"]);
+    assert_eq!(acted[2]["result"]["lab_usb"], "LAN route: no USB mapping made");
+    assert!(acted[3]["error"].is_object(), "{}", acted[3]);
+
+    // The game going away ends the command.
+    let gone = studio(&lab, &["player"], &[call(1, "vr.hands")]);
+    assert!(err(&gone).contains("agent connection ended"));
+    assert!(gone.stdout.is_empty());
+    let _ = fs::remove_dir_all(host_home_of(&lab.dir));
+}
+
 /// The agents directory the host scans: where its own `h2 agent games`
 /// says (the host runs under `host-home`).
 #[test]
