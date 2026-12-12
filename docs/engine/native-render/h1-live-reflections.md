@@ -6,8 +6,7 @@ Switch: none. The row is Settings > Video > Reflections (`graphics.reflections`)
 
 ```text
                       Retail                 Planar                          Full
- swat water (flat)    its cube               lake mirror (replay)            mirror, march first
- swat water (other)   its cube               probe                           probe
+ swat water          its cube               probe                           probe (no mirror, no march)
  soso objects         its cube               probe (world + sky)             probe (world + sky + objects)
  first-person weapon  its cube               probe, read along R             probe, read along R
  senv world           its cube               probe                           probe; march first (native senv)
@@ -22,7 +21,7 @@ On a Halo 1 level, Planar and Full replace the texel a reflection fetch reads an
 
 | # | Question | Picked | Why |
 |---:|---|---|---|
-| 1 | Water | the lake mirror (`frame_graph::lake`), unchanged | a flat `swat` converts to `water\water_pool`, which `world::is_water_template` names (`h1_contract::shader::is_water_template`, the converter's rule too); one technique for Halo 1 and Halo 2 water |
+| 1 | Water | the cube, or the probe where the frame has one; no lake mirror | Halo 1 retail has no planar mirror: it draws a cube through a four-layer ripple. A `swat` converts to `water\water_pool` and takes the game-neutral water renderer with `Options::cube_reflection`, so `water::planes` leaves it out and the mirror replay (a full-resolution redraw of world, objects and sky) is never planned for it ([water.md](water.md), "Halo 1") |
 | 2 | Objects | a live cube probe per player view, amortised at 2 faces a frame | a weapon or a visor reflects what is beside and behind the camera, which a screen march cannot find; one probe serves every object, where a cube per object costs a world replay each |
 | 3 | March (SSR) on objects | none where the cube is read before the copy (layer 3, the family's opaque pass); the march stays first in passes drawn after it (layer 8, glass) | `reflection_copy` is taken before layer 8; a layer-3 fragment has no colour to march |
 | 4 | Planar against Full | Planar: mirrors and the probe of the world and sky. Full: objects in the probe, and the march where a pass can take it | Planar is the cheap tier and already gives both owner asks; Full adds what costs more |
@@ -39,7 +38,7 @@ Not picked: a cube rendered per object (six world replays per shiny object); a m
 
 | Group | Halo 1's reflection (Retail) | Converted to | Where the cube is fetched | Live today |
 |---|---|---|---|---|
-| `swat` | a cube through the ripple (**V** eight disc tags, `h1_convert::shad::SWAT_REFLECTION`) | `water\water_pool` (`shad::WATER_POOL`), sorted layer 15 | stage 1, a cube on a 2D bump stage: `xps_ssr_fetch_pool`, `xps_ssr_pool_r` | **S** yes when the part is one flat plane: the lake mirror at Planar and Full |
+| `swat` | a cube through the ripple (**V** eight disc tags, `h1_convert::shad::SWAT_REFLECTION`) | `water\water_pool` (`shad::WATER_POOL`), sorted layer 15 | stage 1, a cube on a 2D bump stage: `xps_ssr_fetch_pool`, `xps_ssr_pool_r` | no: the water renderer draws it with `cube_reflection` (the cube, or the probe at Planar and Full), so no plane reaches the lake mirrors |
 | `soso` with a reflection | `base × light + cube × tint × mask`, mask the multipurpose red times the vertex alpha (**E** `0x6f340`) | `opaque\tex_bump_env` (`shad::TEX_BUMP_ENV`); the mask is the base copy's alpha (`h1_assets::bitmaps::mask::halo2_reflection_mask`) | layer 3, pass `lightmap_env`, stage 1 (`CUBEMAP`) | no: `program::march_scope` marks layer 8 only |
 | `soso` with a change colour | the same | `opaque\tex_bump_env_four_change_color` | layer 8, pass `default_environment_map_tangent_space`, stage 3 (`DOT_RFLCT_SPEC`) | the march at Full; the probe in a campaign at Full |
 | `senv` with a reflection | `mix(cube^8, cube, tint) × brightness`, weighed by the diffuse alpha (**E** `0x75c10`) | `opaque\tex_bump_env` | layer 3, `lightmap_env`, stage 1 | no |
@@ -57,7 +56,7 @@ The stems' layers are read from retail shaders on those templates (**V** `h2 sha
 | Stage | Planned by | When | Does |
 |---|---|---|---|
 | `reflection_view` | `frame_graph::reflections::plan_early` | a game view of a Halo 1 level at Planar or Full | writes the view's early rows (`Targets::early_view`) after the op before its first stage: lake rows none, probe rows of the cube where it was whole before the frame (`ProbePlan::ready`), else none, march steps 0 (`reflections::glass_march`); binds one-texel copies. A view whose first stage opens the frame has no op to follow: it is named once and gets none. The view's stages between it and the view's `reflection_copy` bind these rows; before it, or with none (Retail), they bind nothing and a marked pass reads its cube (`Walk::stage_with`) |
-| lake mirrors | `frame_graph::lake::plan` | Planar, Full; a view above a flat water plane | unchanged: the two largest planes, each a replay of the world, objects and sky |
+| lake mirrors | `frame_graph::lake::plan` | Planar, Full; a view above a flat water plane | unchanged for Halo 2/3 water: the two largest planes, each a replay of the world, objects and sky; a Halo 1 level's `swat` water adds none |
 | probe faces | `frame_graph::probe::sites`, `plan` | Planar, Full on a Halo 1 level; each game view | `FACES_PER_FRAME` faces across all views in turn (`probe::Rota`); all six for a new cube, a cut or a jump past `probe::JUMP` |
 | `reflection_copy` | `reflections::plan` | as built, and at Planar for a view with a probe (no copy, no march steps); a probed view with no layer 8 or water gets it at its probe's op | unchanged; its probe rows are the same cube's |
 
@@ -83,7 +82,7 @@ flowchart LR
   F[reflection fetch, direction R] --> M{"Full, pass drawn after the copy: march"}
   M -- hit --> S[colour copy at the hit]
   M -- "miss, or no march" --> W{"what does the view hold?"}
-  W -- "flat water, a lake mirror" --> L[mirror at the pixel, moved by the ripple]
+  W -- "flat Halo 2/3 water, a lake mirror" --> L[mirror at the pixel, moved by the ripple]
   W -- "a probe" --> P["probe along R (moved onto its sphere; first person: R alone)"]
   W -- "nothing: Retail" --> C[Halo 1's cube]
   S --> X["Halo 1's combine: tint, multipurpose mask, brightness"]
