@@ -517,6 +517,8 @@ pub struct Piece {
     pub name: String,
     /// The anchor corner.
     pub anchor: Anchor,
+    /// The source group's pivot for fitting the laid-out widget to the view.
+    pub fit: u16,
     /// The offset from the corner, screen directions, Halo 2 pixels.
     pub offset: (i16, i16),
     /// The registration, fractions of the sprite.
@@ -635,6 +637,12 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
     Ok(Piece {
         name: w.name.clone(),
         anchor: corner,
+        fit: match anchor_name {
+            "top_center" => tags::hud_fit::TOP,
+            "center" | "center2" => tags::hud_fit::CENTRE,
+            "bottom_center" => tags::hud_fit::BOTTOM,
+            _ => 0,
+        },
         offset,
         registration,
         scale: [scale[0] * SCALE, scale[1] * SCALE],
@@ -1346,7 +1354,7 @@ pub fn nhdt<R: Read + Seek>(
                 inputs,
                 state: p.state,
                 anchor: p.anchor,
-                flags,
+                flags: flags | p.fit,
                 shader,
                 string,
                 justification: p.justify,
@@ -1392,7 +1400,7 @@ pub fn nhdt<R: Read + Seek>(
             inputs,
             state: p.state,
             anchor: p.anchor,
-            flags: p.flags,
+            flags: p.flags | p.fit,
             bitmap: refs.id(&bitmap),
             shader,
             sequence,
