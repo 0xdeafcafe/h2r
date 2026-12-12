@@ -47,18 +47,18 @@ Studio writes a package):
 | `lighting.lightmaps` and the Lightmaps window | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay |
 | the Environment tool's Bake section, BSP editing's "Needs rebake" | not shown |
 
-The editor's own game never bakes either: Studio starts it with
-`lighting.background_rebuild` off for the run, whatever the "Live light only"
-toggle (`play::launch::Launch::command`).
+Bakes are offline, in a process of Studio's own. The game's own rebuild
+(`lighting.background_rebuild`) is off by default.
 
-The level's lighting (the Dynamic bundle and the live bounce `.h2lb` beside
-it) is kept track of as you edit and never baked by itself: once edits settle,
+The level's lightmap bundle (`.h2lm`) is kept track of as you edit and never baked by itself: once edits settle,
 the World shows a "Lighting out of date · Bake ✕" chip, and nothing starts
-until **Bake** is pressed (below, "Asking, not baking"). Until a bake lands the viewport shows
-Dynamic's no-bake path, the sky's sun and the sky term ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
-"No bake"); each piece that finishes reloads the paired
-game's lighting as a bake from the lens does. The Environment tool's foot
-line says where it stands, in the editor's words.
+until **Bake** is pressed (below, "Asking, not baking"). A bundle is drawn
+where Lightmaps is Rebaked
+([graphics-options.md](../../engine/native-render/post/graphics-options.md),
+"Lighting"): Retail keeps the map's own lighting and Dynamic binds no baked
+layer. Each piece that finishes reloads the paired game's lighting as a bake
+from the lens does. The Environment tool's foot line says where it stands, in
+the editor's words.
 
 | Foot line | When |
 |---|---|

@@ -48,6 +48,8 @@ level by the lightmap root's marker word at `+0x38`).
 loaded world's `SharedClusters` (`Arc<Mutex<ClusterSet>>`). Studio's tools
 use `ClusterSet::info`, `info_at`, `set_cluster_override`,
 `clear_cluster_override`, `generation` and `OverrideFile`.
+`override_generation()` tracks only authored changes, so the editor can
+apply a conditional write while the day cycle advances.
 
 ## Sun coverage
 

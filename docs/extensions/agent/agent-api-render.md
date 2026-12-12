@@ -836,8 +836,11 @@ override with the file's, so empty `clusters` clears all, and applies
 nothing if any entry is bad. A written `upper`, `ground` or `bounce` shows
 in `info` from the next rendered frame.
 
-`revision` changes when a set is built and on every write. A write naming
-another map or an old revision fails with `MISMATCH`. A bad index, value
+`revision` changes on publication and on override writes. A moving sun or
+sky updates the rendered colours while leaving the override revision
+alone. The next write can use the previous reply’s revision.
+
+A write naming another map or an old revision fails with `MISMATCH`. A bad index, value
 or light id fails with `INVALID_PARAMS`. With no map loaded, no renderer
 source, no built set or a set of another map, the call fails with
 `UNAVAILABLE`.

@@ -7,6 +7,18 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The publish generation above the set's own, so no two publications share
+/// a revision, the same set published again included. Below 2^53 (exact as
+/// a JSON number) for 2^21 publications.
+pub fn cluster_revision(publication: u64, generation: u64) -> u64 {
+    (publication << 32) | (generation & u64::from(u32::MAX))
+}
+
+/// True for a freshly published set that has received no edits.
+pub fn fresh_cluster_set(previous: u64, current: u64) -> bool {
+    previous >> 32 != current >> 32 && current as u32 == 0
+}
+
 /// The most lights a cluster's record holds (`cluster_light::MAX_LIGHTS`).
 pub const CLUSTER_MAX_LIGHTS: usize = 4;
 /// The largest bounce scale (`cluster_light::MAX_BOUNCE_SCALE`).

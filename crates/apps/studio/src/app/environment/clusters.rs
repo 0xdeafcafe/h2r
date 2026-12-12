@@ -312,7 +312,17 @@ impl Clusters {
             (Flight::Info, Ok(v)) => match serde_json::from_value::<RenderClusterInfo>(v) {
                 Ok(info) if info.map == map => {
                     if self.revision != Some(info.revision) {
-                        // Someone else wrote, or the set was built again.
+                        // Restore the saved state on a new, untouched set of
+                        // this map. A change from another editor is not a rebuild.
+                        if self.revision.is_some_and(|old| agent_proto_render::fresh_cluster_set(old, info.revision))
+                            && self.read_only.is_none()
+                            && self.pending.is_empty()
+                            && self.apply.is_none()
+                            && self.live == self.saved
+                            && self.saved.as_ref().is_some_and(|f| !f.clusters.is_empty())
+                        {
+                            self.reapply = true;
+                        }
                         self.stale_file = true;
                     }
                     self.revision = Some(info.revision);
@@ -327,6 +337,10 @@ impl Clusters {
             },
             (Flight::File, Ok(v)) => match serde_json::from_value::<RenderClusterFileReply>(v) {
                 Ok(r) if r.file.map == map => {
+                    if self.revision.is_some_and(|seen| seen != r.revision) {
+                        // A write won the race between the info and file reads.
+                        self.reapply = false;
+                    }
                     self.revision = Some(r.revision);
                     self.live = Some(r.file);
                 }
@@ -356,9 +370,13 @@ impl Clusters {
             },
             // A stale revision: read the overrides again, then send again.
             (Flight::Set(..), Err((c, _))) if c == code::MISMATCH => self.stale_file = true,
-            (Flight::Apply(file), Err((c, _))) if c == code::MISMATCH => {
+            (Flight::Apply(_), Err((c, _))) if c == code::MISMATCH => {
+                // Retrying a whole-file replace could erase a concurrent
+                // edit to an unrelated cluster.
                 self.stale_file = true;
-                self.apply.get_or_insert(file);
+                self.stale_info = true;
+                self.wanted = true;
+                self.said = Some("Cluster edits changed. Review them before applying the file again.".into());
             }
             // No set to write to yet: the edit waits.
             (Flight::Set(..), Err((c, why))) if c == code::UNAVAILABLE => {
@@ -704,7 +722,7 @@ pub fn save(root: &Path, map: &str, file: &RenderClusterOverrideFile, count: Opt
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let text = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
-    std::fs::write(&at, text + "\n").map_err(|e| format!("{}: {e}", at.display()))?;
+    content::store::write_atomic(&at, (text + "\n").as_bytes()).map_err(|e| format!("{}: {e}", at.display()))?;
     Ok(at)
 }
 
@@ -903,6 +921,43 @@ mod tests {
         assert_eq!(s.save(&root).unwrap(), path(&root, "lockout"));
         assert!(load(&root, "lockout").unwrap().is_none(), "saving no edits removes the file");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_fresh_set_restores_the_saved_file_but_a_concurrent_write_wins() {
+        use agent_proto_render::cluster_revision;
+        let root = root();
+        let mut s = Clusters::default();
+        s.rescope(1, "lockout");
+        s.saved_for = Some("lockout".into());
+        s.saved = Some(RenderClusterOverrideFile {
+            map: "lockout".into(),
+            clusters: vec![(2, RenderClusterOverride { bounce: Some(1.5), ..Default::default() })],
+        });
+        s.live = s.saved.clone();
+        s.revision = Some(cluster_revision(1, 4));
+        s.stale_file = false;
+        s.observe();
+        let new = cluster_revision(2, 0);
+        let writes = drive(&mut s, &game(true), &root, |method, p| match method {
+            RENDER_CLUSTER_INFO => Ok(info(new)),
+            RENDER_CLUSTER_FILE if p["action"] == "get" => Ok(file(new, json!([]))),
+            _ => Ok(json!({"revision": new + 1, "file": p["file"]})),
+        });
+        assert_eq!(writes.last().unwrap().1["action"], "apply");
+        assert_eq!(s.saved, s.live);
+
+        s.observe();
+        let next = cluster_revision(3, 0);
+        let calls = drive(&mut s, &game(true), &root, |method, p| match method {
+            RENDER_CLUSTER_INFO => Ok(info(next)),
+            _ => {
+                assert_eq!(p["action"], "get");
+                Ok(file(next + 1, json!([[2, {"bounce": 2.0}]])))
+            }
+        });
+        assert_eq!(calls.len(), 2);
+        assert_ne!(s.saved, s.live);
     }
 
     #[test]

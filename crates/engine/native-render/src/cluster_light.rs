@@ -334,6 +334,7 @@ pub struct ClusterSet {
     overrides: std::collections::BTreeMap<usize, ClusterOverride>,
     outdoor: GpuCluster,
     generation: u64,
+    override_generation: u64,
 }
 
 impl ClusterSet {
@@ -364,6 +365,7 @@ impl ClusterSet {
             overrides: Default::default(),
             outdoor: GpuCluster::default(),
             generation: 0,
+            override_generation: 0,
         };
         set.fill(&SkyFollow::default());
         set.last = None;
@@ -433,14 +435,14 @@ impl ClusterSet {
             self.overrides.insert(cluster, ov);
         }
         self.last = None;
-        self.generation += 1;
+        self.overrides_changed();
     }
 
     /// Clears cluster `cluster`'s override.
     pub fn clear_cluster_override(&mut self, cluster: usize) {
         if self.overrides.remove(&cluster).is_some() {
             self.last = None;
-            self.generation += 1;
+            self.overrides_changed();
         }
     }
 
@@ -449,7 +451,7 @@ impl ClusterSet {
         if !self.overrides.is_empty() {
             self.overrides.clear();
             self.last = None;
-            self.generation += 1;
+            self.overrides_changed();
         }
     }
 
@@ -466,7 +468,7 @@ impl ClusterSet {
         }
         self.overrides = file.clusters.iter().filter(|(i, _)| (*i as usize) < self.fixed.len()).map(|(i, o)| (*i as usize, o.clone())).collect();
         self.last = None;
-        self.generation += 1;
+        self.overrides_changed();
         true
     }
 
@@ -518,6 +520,17 @@ impl ClusterSet {
         self.last = Some(*sky);
         self.generation += 1;
         true
+    }
+
+    fn overrides_changed(&mut self) {
+        self.generation += 1;
+        self.override_generation += 1;
+    }
+
+    /// Revision for conditional override writes. Following a moving sky
+    /// updates the GPU records without changing any authored overrides.
+    pub fn override_generation(&self) -> u64 {
+        self.override_generation
     }
 
     /// The revision: bumped by every [`Self::follow`] that changed a record
@@ -1125,12 +1138,19 @@ mod tests {
         assert_eq!(set.generation(), 1);
         assert!(!set.follow(&day()));
         assert_eq!(set.generation(), 1, "an unchanged sky is no revision");
+        assert_eq!(set.override_generation(), 0);
         set.set_cluster_override(0, ClusterOverride { bounce: Some(2.0), ..Default::default() });
         assert_eq!(set.generation(), 2);
         set.clear_cluster_override(0);
         assert_eq!(set.generation(), 3);
         set.clear_cluster_override(0);
         assert_eq!(set.generation(), 3, "clearing nothing is no revision");
+        assert_eq!(set.override_generation(), 2);
+        let file = set.overrides_file("map");
+        assert!(!set.apply_overrides_file("other", &file));
+        assert_eq!(set.override_generation(), 2);
+        assert!(set.apply_overrides_file("map", &file));
+        assert_eq!(set.override_generation(), 3);
     }
 
     #[test]

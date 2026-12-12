@@ -51,7 +51,10 @@ section drawn / env.get ──> Clusters.wanted
    keeps it and waits a second.
 6. **Reapply.** On a new link or map with a saved file, the pump reads the
    game's overrides and, when they differ, applies the saved file whole.
-   This happens even with the section closed.
+   This happens even with the section closed. When the same map rebuilds
+   its light data, the next inspection restores saved edits to a fresh set
+   if they matched the last live state. A concurrent change cancels the
+   whole-file replacement. Review the edits before applying again.
 
 ## Interfaces
 

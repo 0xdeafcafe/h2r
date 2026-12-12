@@ -8,6 +8,9 @@
 //! time bar calls.
 mod clusters;
 
+mod exposure;
+mod night;
+
 use std::time::Instant;
 
 use dear_imgui_rs::Ui;
@@ -341,6 +344,12 @@ pub(super) fn foot(ui: &Ui, app: &mut App) {
     if let Some(words) = app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
         controls::note(ui, &words, Some(theme::DIM));
     }
+}
+
+/// Per-map settings under World.
+pub(super) fn night_controls(ui: &Ui, app: &mut App) {
+    exposure::draw(ui, app);
+    night::draw(ui, app);
 }
 
 /// Under Sun: the shadow coverage, then cluster light

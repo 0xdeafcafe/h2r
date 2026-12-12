@@ -18,6 +18,7 @@
 //! yaw and pitch; a scripted map leaves the sun to its script.
 pub mod clusters;
 pub mod shadows;
+pub mod night;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -492,7 +493,7 @@ pub fn hour_on_path(world: &World, tag: [f32; 3], dir: [f32; 3]) -> Option<f32> 
 }
 
 /// The moon's light in Studio's preview over the sun's: enough to see by
-/// and to show its direction (the game's is `moon.strength`, 1/70, over a
+/// and to show its direction (the game's is `moon.strength`, 1/25, over a
 /// night floor its exposure lifts).
 pub const PREVIEW_MOON: f32 = 0.3;
 /// The open sky's light at night over the day's, in the preview.
@@ -755,6 +756,7 @@ fn put(app: &mut App) -> Sent {
         CycleKind::Scripted => sent.param(e, PERIOD_PARAM, None),
     }
     // The map's sky: the original, or the 3D sky and its bodies.
+    night::put(e, &mut sent, &doc.night);
     super::sky3d::put(&doc);
     let env = &mut app.pairing.environment;
     env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
@@ -770,6 +772,8 @@ pub fn overridden(app: &App) -> bool {
     e.lighting.is_some()
         || e.sun.touched
         || any_dial_set()
+        || !d.night.is_empty()
+        || d.exposure != Default::default()
         || d.kind == CycleKind::Cycle
         || d.hour.is_some()
         || d.sun.is_some()
@@ -798,6 +802,8 @@ pub fn reset_to_game(app: &mut App) {
     doc.sun = None;
     doc.strength = 1.0;
     doc.clouds.clear();
+    doc.night.clear();
+    doc.exposure = Default::default();
     env.take(doc);
     env.said = Some("Reset to the game's own light".into());
     sync_world(app);
@@ -1041,6 +1047,8 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         "place": place,
         "lighting": app.pairing.engine.lighting.map(Lighting::name),
         "shadows": shadows,
+        "night": night::json(&env.draft.night),
+        "exposure": env.draft.exposure.json(),
         "clusters": clusters,
         "selected_lighting": app.pairing.engine.lighting_shown().name(),
         "saved": env.saved.as_ref().map(EnvDoc::json),

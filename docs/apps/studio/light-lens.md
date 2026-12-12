@@ -29,7 +29,7 @@ page's subject; every value is dragged, none is typed into a box
  │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
  └──────────────────────────────────────────────────┘
  [Dawn] [Noon] [Dusk] [Night] [Sky's own]               tiles, each a picture of that sky
- (☀ Sun) (◠) (☁) (◎) (≋) (↘↗) (⚡) (≡)                       section tabs: Sun Sky Clouds World Fog Bounce Bake More (the one shown has its name beside its icon)
+ (☀ Sun) (◠) (☁) (◎) (↘↗) (⚡) (≡)                           section tabs: Sun Sky Clouds World Bounce Bake More (the one shown has its name beside its icon)
  ┌ Sun ───────────────────────────────────────────────┐
  │  ◉ ball   (Yaw) (Pitch)  ↺                         │
  │           [Strength ▓▓▓░░]                         │
@@ -60,7 +60,7 @@ page's subject; every value is dragged, none is typed into a box
 | Sun | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
 | Sky | the sky and atmosphere dials and their **Save to scenario…** |
 | Clouds | [Clouds](#clouds): where the `clds` tag lives with **Add clouds** or **Remove clouds**, the cover tiles, the Clouds editor inline and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
-| World | the `wrld` tag's kind and fields, **Add world** or **Remove world**, and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
+| World | the `wrld` tag's kind and fields, **Add world** or **Remove world**, **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)), then the map's [Night and Adaptive exposure](#time-of-day) |
 | Lightmaps | the lightmap dials |
 | Bake | [Bake](#bake) and [Recipe](#recipe) |
 | More | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
@@ -68,10 +68,6 @@ page's subject; every value is dragged, none is typed into a box
 
 A dial with no value is not drawn; a section with none to draw says
 **Nothing to tune here** once, as one quiet line.
-
-Under the head row the tool carries Dynamic's one status line: the
-game's bake of the live bounce with its progress, or why Dynamic is not
-live ([game-view.md](game-view.md), "Lighting").
 
 ### The day
 
@@ -158,12 +154,12 @@ A dial set this session has a Reset icon beside it.
 | Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a bar; segments of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
 | No-bake light | every `nobake.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | bars |
 | Clouds | not drawn as dials: the `clouds.*` params are render overrides over the `clds` tag (`clouds.set`); the Clouds section says how many are set and **Clear** resets them | |
-| Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` segments or a menu of their values |
+| Other values | any other parameter, the `moon.*` and `night.*` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` segments or a menu of their values |
 
 ```text
 tool drawn ──> params_wanted ──> Play::engine_pump: Engine::refresh reads the hub, 10 a second
 dial moved ──> environment_undo::set_dial ──> Engine::set_param ──> local::set ──> hub.set_param
-hub setter ──> sun_live / day_cycle / atmosphere / sky_clouds / live_bounce / volumes
+hub setter ──> sun_live / day_cycle / atmosphere / sky_clouds / options
 the renderer reads that state at its next frame
 ```
 
@@ -188,7 +184,7 @@ what the game draws on its own. The rule:
   takes what is set (`live_params`, `Sun::resend`), nothing else.
 - **Reset to game** (`app::environment::reset_to_game`, `Engine::reset_to_game`)
   clears every set dial, the cloud overrides, the live sun and the lighting
-  choice, and the draft's time, sun and strength, and sends each reset
+  choice, and the draft's time, sun, strength, night and exposure, and sends each reset
   (`render.param` with a null value, `render.sun` with `reset`). It is greyed
   while nothing is set (`app::environment::overridden`).
 
@@ -200,6 +196,13 @@ process-global parameters, written in Studio's process
 tool's own last edit ([Undo](environment-state.md#undo)).
 
 ## Time of day
+
+World groups Night and Adaptive exposure. Night controls the upper and lower
+sky, moon, floor, fog, ring and twilight. The night stop range contains the
+day range. The adaptation rate is the fraction per tick at 30 Hz.
+`env.set` accepts partial `night` and `exposure` objects. Null resets a
+single field or a whole section. Save keeps both in the map environment.
+Retail bypasses Dynamic exposure.
 
 The Sun panel requests shadow coverage from the paired game. The static
 and moving maps each show their centre, width and world units per texel.
@@ -220,7 +223,7 @@ camera without resetting the draft or the cycle. The agent equivalent is
 Under the game's Lighting with a native world the viewport draws the time of
 day through the game's frame graph (`viewport/level.rs`, [frame.md](frame.md),
 "One World"): the sun at the hour or angles, the moon, the atmosphere, the
-clouds and the volumes are the game's passes, with the Lighting the Environment
+clouds are the game's passes, with the Lighting the Environment
 chose. The one-pass preview below remains the picture of a map with no
 native world and of a window with no device context.
 
@@ -242,11 +245,10 @@ set every ratio is 1 and the picture is the map's.
 | | Studio's preview | The game |
 |---|---|---|
 | Sun direction, rise and set | the map's world, as the game; a direction is always towards the sun, one conversion ([day-night.md](../../engine/native-render/lighting/day-night.md), "The convention") | the map's world |
-| Moon | casts at 0.3 of the sun (`PREVIEW_MOON`) so its direction reads | `moon.strength` (1/70) over the night floor and exposure |
+| Moon | casts at 0.3 of the sun (`PREVIEW_MOON`) so its direction reads | `moon.strength` (1/25) over the night floor and exposure |
 | Shadows | none: a facing term only | cascades |
 | Sky and fog | a tint ratio (night 0.14, `PREVIEW_NIGHT`; warm twilight) | the atmosphere model, `SkyTint`, fog tint |
 | Clouds | the cover's weather over the light and the sky | the volumetric layer, lit by the tag's fields |
-| Bounce | none | the live solve |
 
 The game is the real look.
 
@@ -279,7 +281,8 @@ Clouds (`clouds.*`), Fog (`fog.*`, `rays.*`,
 one trait, `environment::EnvironmentStore`, which one function picks
 (`environment::store`). The store in use is one JSON file a map,
 `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`:
-`cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`); the
+`cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`,
+`exposure`); the
 `atmosphere` tag takes its place by a new store and that one function.
 The file holds no cloud fields: a save writes none and a read drops any,
 since the clouds are the `clds` tag's. **Revert** puts the saved time
@@ -288,8 +291,8 @@ back.
 **At a map load** the game reads the same file
 (`level_light::sky_light_package::start_environment`, from the map load
 that installs the `content/sky` items) and puts its `Start` in force:
-`sun.time` and `sun.time.speed`, a dragged sun's angles and the strength. A map
-with no file keeps its own sky; a file that does not read is logged once
+`sun.time` and `sun.time.speed`, a dragged sun's angles, the strength, the
+night dials and the exposure envelope. A map with no file keeps its own sky; a file that does not read is logged once
 and changes nothing. `render.clouds`' `sky_light` answer carries the doc
 in force as `environment`.
 
@@ -470,8 +473,8 @@ success ──> light_bake_settle ──> reload outbox ──> play: lighting.r
 
 The bake is the console's `bake-lightmaps` job ([studio-console.md](studio-console.md)),
 so its output, log file and Problems rows are the Console's. It writes
-`<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` and the live bounce
-`.h2lb` beside it, under the data root the paired game reads. The game
+`<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm`, under the data root the
+paired game reads. The game
 never bakes: Studio runs the bake as its own process, then sends the game
 `lighting.reload` ([agent-api.md](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)),
 which swaps the active BSP's world: the game keeps running and keeps drawing the old world and its lightmaps until the new world is complete, then draws the new one in one frame (never a flat or missing ground in the picture); the world's load takes the BSP's state hash again and the
@@ -543,7 +546,7 @@ behind a confirm in this window.
 | Row | Shows |
 |---|---|
 | Shading | the World's look, one segmented row: Game, Flat, Lightmap only, Texel density, Collision (the View menu's Shading; `view.lighting`). While Texel density is chosen a legend line says what the ramp is: the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit |
-| BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the window never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age, and `Live bounce beside it` when the `.h2lb` sits there; the tooltip of a thumbnail says whether it is still being read |
+| BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the window never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age; the tooltip of a thumbnail says whether it is still being read |
 | Out of date | marked on each BSP row (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), or edits to the level's geometry or lights the background bake has not baked (`bake_dirty`) |
 | **Bake** | asks first: `Bake every BSP of <map>? About 6 seconds a BSP at Standard.`, a Draft, Standard or Final choice, **Bake** and **Not now**. Off while a bake or the queue runs. It is `lighting.bake` for every BSP (`App::lightmaps_bake`) |
 | **Several maps...** | the [Generate lightmaps](#generate-lightmaps) dialog |
@@ -569,8 +572,9 @@ the World forward with the window, which opens centred.
 
 ## Bake in the background
 
-The level's lighting bakes as edits settle, and the foot line says where it
-stands (`Lighting up to date`, `Updating lighting for 3 areas…`); see
+The level's lighting is tracked as edits settle and bakes when asked. The
+foot line says where it stands (`Lighting up to date`, `Lighting out of date`);
+see
 [light-bake-background.md](light-bake-background.md).
 
 ## Recipe
@@ -610,8 +614,7 @@ in use, and another store repoints where a save lands.
 ## Quick row
 
 The dials the owner turns most, first under **More** in this order, each
-under its parameter's name: `nobake.sun`, `nobake.sky`;
-`clouds.coverage`, `clouds.opacity`,
+under its parameter's name: `clouds.coverage`, `clouds.opacity`,
 `clouds.height`, `clouds.altitude`; `sky.authored`, `sky.cloud`,
 `atmo.rayleigh`, `atmo.mie`; then the sun's yaw, pitch and time of day
 (`light_sets::QUICK`, `quick`). A dial shows only when the game lists it,
@@ -700,10 +703,10 @@ and `render.pick {lights: true}`
 | Which sky-light item | the last `sky-light` item whose `maps` take the map. One naming the map alone is edited in place: only the set fields' lines change, comments stay. A map sharing an item, or with none, gets a file of its own and an item naming it alone added last to `package.toml`, so the other maps keep theirs (`sky_light.save` writes it alone): the set dials `sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` and `fog.aerial` go to the item's `authored`, `cloud`, `repaint`, `rayleigh`, `mie`, `albedo`, `scale` and `aerial`; a new file is `<map>.light.yaml`, copied from the item in force (the defaults when no item takes the map). |
 | Which package | the one the map's sky light was read from (`local::layer`'s `package`), else `content/sky` above Studio's working directory |
 | When it shows | at once, from the renderer's state; the game reads the item at the map's next load |
-| Not saved | the sun, lightmap and bounce values: no package holds them yet |
+| Not saved | the sun and lightmap values: no package holds them yet |
 | One bake | a second Bake or `lighting.bake` is refused while one runs |
 | Reload | the active BSP only: a BSP the game is not drawing reads its bundle at its own next load |
-| Not saved to a package | the sun, lightmap and bounce values; a named dial set keeps them per map in Studio's data root (A/B); the time of day and cycle type are the Environment store's |
+| Not saved to a package | the sun and lightmap values; a named dial set keeps them per map in Studio's data root (A/B); the time of day and cycle type are the Environment store's |
 
 ## Not verified
 

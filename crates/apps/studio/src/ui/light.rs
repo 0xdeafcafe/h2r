@@ -1,7 +1,7 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md). The
 //! sky is the page's subject: the day as a bar of sky with the sun on its
 //! arc, the times of day as tiles, then one section at a time behind icon
-//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Sky leads
+//! tabs (Sun, Sky, Clouds, World, Bounce, Bake, More). Sky leads
 //! with the map's **Original sky | 3D sky** choice and the 3D sky's bodies
 //! (`ui::light_sky3d`). Clouds is the
 //! Clouds editor inline (`ui::clouds_editor::inline`). Every value
@@ -51,7 +51,6 @@ pub enum Tab {
     Sky,
     Clouds,
     World,
-    Fog,
     Bounce,
     Bake,
     More,
@@ -160,7 +159,13 @@ pub fn draw(
     app.pairing.engine.params_wanted = true;
     app.pairing.engine.refresh(std::time::Instant::now());
     let dials = look::dials(&app.pairing.engine);
-    let of = |group: Group| dials.iter().filter(|d| d.group == group && valued(d)).collect::<Vec<&Dial>>();
+    // The per-map controls under World own the night dials. A second
+    // raw slider in More would bypass draft history and saving.
+    let of = |group: Group| {
+        dials.iter()
+            .filter(|d| d.group == group && valued(d) && sky_light::night::dial(&d.name).is_none())
+            .collect::<Vec<&Dial>>()
+    };
 
     head(ui, app);
 
@@ -218,6 +223,7 @@ pub fn draw(
             if said.is_some() {
                 st.said = said;
             }
+            super::light_env::night_controls(ui, app);
         }
         Tab::Sky | Tab::Bounce => {
             // The Sky section leads with the map's sky: the original, or

@@ -20,7 +20,8 @@ use std::collections::BTreeSet;
 /// The published cluster set of one map.
 pub trait ClusterStore {
     fn map(&self) -> String;
-    /// Changes when a set is published and on every [`Self::replace`].
+    /// Changes on publication or [`Self::replace`]. Following a moving sky
+    /// does not invalidate a pending edit.
     fn revision(&self) -> u64;
     fn count(&self) -> u32;
     /// Cluster `index` as it is, with its override.

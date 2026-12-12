@@ -153,7 +153,7 @@ fn add_pass_methods(agent: &agent::Agent) {
 
 /// `render.environment` (docs/extensions/agent/agent-api-render-passes.md):
 /// puts the sky choice (`day_cycle::set_sky_3d`), the 3D sky's bodies
-/// (`sky_bodies::set_bodies`) and the cloud layer (`sky_clouds::set`) in
+/// (`sky_bodies::set_bodies`), adaptive exposure and the cloud layer in
 /// force, each only when given, as a map load's saved environment does
 /// (`level_light::sky_light_package`). Every value is checked before any is
 /// put, so a refusal changes nothing. `clouds` is a layer's fields by
@@ -167,8 +167,8 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         Value::Object(o) => o.clone(),
         _ => return Err("render.environment takes an object".into()),
     };
-    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "clouds"].contains(&k.as_str())) {
-        return Err(format!("unknown field {k} (sky, bodies, clouds)"));
+    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "clouds", "exposure"].contains(&k.as_str())) {
+        return Err(format!("unknown field {k} (sky, bodies, clouds, exposure)"));
     }
     let sky = match obj.get("sky") {
         None => None,
@@ -196,6 +196,10 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         }
         Some(_) => return Err("clouds is an object of fields or null".into()),
     };
+    if let Some(v) = obj.get("exposure") {
+        let settings = sky_light::exposure::ExposureDoc::from_json(v)?;
+        native_render::exposure::set_settings(settings)?;
+    }
     if let Some(sky) = sky {
         native_render::day_cycle::set_sky_3d(sky == SkyChoice::Threed);
     }
@@ -210,6 +214,7 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         "sky": if on { SkyChoice::Threed.name() } else { SkyChoice::Original.name() },
         "bodies": native_render::sky_bodies::placed().len(),
         "clouds": sky_clouds::loaded().is_some(),
+        "exposure": native_render::exposure::settings().json(),
         "compose": native_render::sky_compose::report(),
     }))
 }
@@ -239,8 +244,17 @@ mod environment_tests {
     #[test]
     fn the_environment_is_put_in_force_and_a_refusal_changes_nothing() {
         let was = (native_render::day_cycle::sky_3d(), sky_clouds::loaded());
+        let initial_exposure = native_render::exposure::settings();
         let ring = json!({"kind": "ring"});
         let a = environment_call(&json!({"sky": "3d", "bodies": [ring], "clouds": {"coverage": 0.7}})).unwrap();
+        let exposure = environment_call(&json!({"exposure": {"target": -3.5, "day_max": 0.75}})).unwrap();
+        assert_eq!(exposure["exposure"]["target"], -3.5);
+        assert_eq!(native_render::exposure::settings().day_max, 0.75);
+        let invalid = json!({"sky":"original", "exposure": {"day_max": 2.0, "night_max": 1.0}});
+        assert!(environment_call(&invalid).is_err());
+        assert!(native_render::day_cycle::sky_3d());
+        assert_eq!(native_render::exposure::settings().target, -3.5);
+        native_render::exposure::set_settings(initial_exposure).unwrap();
         let compose = a["compose"].clone();
         assert!(compose["luts"].is_object() && compose["seen"].is_object(), "the compose report: {compose}");
         assert_eq!((&a["sky"], &a["bodies"], &a["clouds"]), (&json!("3d"), &json!(1), &json!(true)));
