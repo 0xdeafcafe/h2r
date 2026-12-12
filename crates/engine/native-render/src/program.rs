@@ -7562,20 +7562,20 @@ mod tests {
         let shader = |gpu: &mut GpuWorld| {
             let selection = gpu.select_unculled(&[(Owner::Cluster(0), 0)]).expect("the wall is resident");
             assert!(gpu.prepare_selection(&ctx.device, color, depth, &selection));
-            gpu.write_debug_frame(&ctx.queue, &camera);
+            gpu.write_debug_frame(&camera, [0.0, 0.0, 64.0, 64.0], (64, 64));
             let draws = gpu.selection_draws(color, depth, (64, 64), &selection, &view).expect("the wall draws");
             draws.packets[0].summary().shader
         };
         let mut plain = GpuWorld::with_programs(&ctx.device, &ctx.queue, world.clone(), set(&world));
         let mut mapped = GpuWorld::with_programs_and_debug_maps(
             &ctx.device, &ctx.queue, world.clone(), set(&world),
-            &mut |_| Some(Image::solid([200, 100, 50, 255])), &mut |_| None,
+            &mut |_| Some(Image::solid([200, 100, 50, 255])), &mut |_| None, &HashMap::new(),
         );
         debug_mode::set(DebugMode::Lit);
         let lit = shader(&mut mapped);
-        assert!(!mapped.write_debug_frame(&ctx.queue, &camera), "the lit view draws the programs");
+        assert!(!mapped.write_debug_frame(&camera, [0.0, 0.0, 64.0, 64.0], (64, 64)), "the lit view draws the programs");
         debug_mode::set(DebugMode::Flat);
-        assert!(!plain.write_debug_frame(&ctx.queue, &camera), "no maps: the programs draw");
+        assert!(!plain.write_debug_frame(&camera, [0.0, 0.0, 64.0, 64.0], (64, 64)), "no maps: the programs draw");
         assert_eq!(shader(&mut plain), lit);
         assert!(mapped.draws_debug_view());
         assert_ne!(shader(&mut mapped), lit, "the fixed pass draws the debug view");

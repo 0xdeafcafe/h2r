@@ -1,6 +1,7 @@
 // The native world's lightmap pass (docs/engine/native-render/native-renderer.md):
 // base map times the lightmap page, depth written the way the game's
-// W-buffer stores it.
+// W-buffer stores it. `GpuWorld` appends the casters' alpha test
+// (`sun_tiles_gpu::CUT_TEST_WGSL`: `Cut`, `alpha`, `passes`).
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -26,6 +27,10 @@ struct Batch {
 @group(1) @binding(1) var base_map: texture_2d<f32>;
 @group(1) @binding(2) var lightmap: texture_2d<f32>;
 @group(1) @binding(3) var linear: sampler;
+// The batch material's alpha test (`sun_casters::Cutout`), or one whose
+// comparison is Always (7) for a material with none.
+@group(1) @binding(4) var<uniform> cut: Cut;
+@group(1) @binding(5) var<storage, read> texels: array<u32>;
 
 struct V {
     @builtin(position) @invariant position: vec4<f32>,
@@ -131,6 +136,11 @@ fn materialise(v: V, tint: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_main(v: V) -> Out {
     let base = textureSample(base_map, linear, v.uv);
+    // A cut-out material (leaves, grates) keeps its holes, as its program
+    // and its sun shadow do.
+    if (cut.test.x != 7u && !passes(alpha(v.uv * cut.transform.xy + cut.transform.zw))) {
+        discard;
+    }
     var light = vec3<f32>(1.0);
     let has_lightmap = batch.flags.x != 0.0;
     if (has_lightmap) {

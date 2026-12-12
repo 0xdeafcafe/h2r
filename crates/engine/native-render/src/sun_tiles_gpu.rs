@@ -209,6 +209,28 @@ fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
 /// light passes the hole. A vertex stage `vs_cut` writes [`CutIn`]'s
 /// coordinate already through `cut.transform`.
 pub(crate) const CUT_FRAGMENT_WGSL: &str = r#"
+@group(1) @binding(0) var<uniform> cut: Cut;
+@group(1) @binding(1) var<storage, read> texels: array<u32>;
+
+struct CutIn {
+    @builtin(position) pos: vec4f,
+    @location(0) uv: vec2f,
+};
+
+@fragment
+fn fs_cut(i: CutIn) {
+    if !passes(alpha(i.uv)) {
+        discard;
+    }
+}
+"#;
+
+/// The alpha test itself, with no bindings: the `Cut` block, `alpha(uv)`
+/// (the image's alpha at a coordinate already through `cut.transform`)
+/// and `passes(a)`. The shader that appends it declares `cut: Cut` and
+/// `texels: array<u32>` (the casters' [`CUT_FRAGMENT_WGSL`], the world's
+/// fixed pass in `world.wgsl`).
+pub(crate) const CUT_TEST_WGSL: &str = r#"
 struct Cut {
     // xy scale, zw offset of the texture coordinate.
     transform: vec4f,
@@ -218,13 +240,6 @@ struct Cut {
     // the comparison (sun_casters::AlphaCompare::code), the reference,
     // bilinear, the border's alpha.
     test: vec4u,
-};
-@group(1) @binding(0) var<uniform> cut: Cut;
-@group(1) @binding(1) var<storage, read> texels: array<u32>;
-
-struct CutIn {
-    @builtin(position) pos: vec4f,
-    @location(0) uv: vec2f,
 };
 
 // Index `i` of `n` under addressing `mode`; -1 outside a bordered image.
@@ -302,19 +317,12 @@ fn passes(a: f32) -> bool {
     }
     return true;
 }
-
-@fragment
-fn fs_cut(i: CutIn) {
-    if !passes(alpha(i.uv)) {
-        discard;
-    }
-}
 "#;
 
 /// `vertex` (a `vs_cut`) with the shared fragment stage
 /// [`CUT_FRAGMENT_WGSL`].
 pub(crate) fn cut_wgsl(vertex: &str) -> String {
-    format!("{vertex}{CUT_FRAGMENT_WGSL}")
+    format!("{vertex}{CUT_TEST_WGSL}{CUT_FRAGMENT_WGSL}")
 }
 
 /// Each device's cutout group layout and the cutouts' groups, by the
@@ -404,7 +412,7 @@ pub fn cut_group(device: &wgpu::Device, cutout: &Arc<Cutout>) -> wgpu::BindGroup
     })
 }
 
-/// One `Cut` uniform block of [`CUT_FRAGMENT_WGSL`]: transform, shape, test.
+/// One `Cut` uniform block of [`CUT_TEST_WGSL`]: transform, shape, test.
 const CUT_BYTES: usize = 48;
 
 /// A mesh in world space: positions and per-vertex normals; a caster's
@@ -642,8 +650,8 @@ impl SunMesh {
     }
 }
 
-/// A cutout's `Cut` block ([`CUT_FRAGMENT_WGSL`]).
-fn cut_block(c: &Cutout) -> [u8; CUT_BYTES] {
+/// A cutout's `Cut` block ([`CUT_TEST_WGSL`]).
+pub(crate) fn cut_block(c: &Cutout) -> [u8; CUT_BYTES] {
     let mode = |a: CutoutAddress| match a {
         CutoutAddress::Repeat => 0u32,
         CutoutAddress::Mirror => 1,
@@ -681,7 +689,7 @@ fn cut_block(c: &Cutout) -> [u8; CUT_BYTES] {
 }
 
 /// A cutout's alpha, four texels a word (at least one word).
-fn cut_texels(c: &Cutout) -> Vec<u8> {
+pub(crate) fn cut_texels(c: &Cutout) -> Vec<u8> {
     let texels = (c.width as usize).saturating_mul(c.height as usize).min(c.alpha.len());
     let mut bytes = c.alpha[..texels].to_vec();
     bytes.resize(texels.div_ceil(4).max(1) * 4, 0);

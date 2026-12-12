@@ -567,7 +567,7 @@ impl GameWorld {
         let mut gpu = match base_map {
             None => GpuWorld::with_programs(device, queue, self.world.clone(), set),
             Some(base_map) => GpuWorld::with_programs_and_debug_maps(
-                device, queue, self.world.clone(), set, base_map, &mut |k| self.pages.get(&k).cloned(),
+                device, queue, self.world.clone(), set, base_map, &mut |k| self.pages.get(&k).cloned(), &self.cutouts,
             ),
         };
         // The cascades' casters as the game's load gives them: the
