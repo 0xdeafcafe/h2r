@@ -11,10 +11,10 @@
 //! | Body | Read |
 //! |---|---|
 //! | [`Body::Structure`] | no owner property (`0x2001`): the level's bodies in the fixed island (docs/engine/sim-havok/havok-runtime.md, "Entities") |
-//! | [`Body::Object`] | the owner's object: its type byte (header `+3`) and its definition tag (object `+0`, the full datum) |
+//! | [`Body::Object`] | the owner's object: its address, type byte (header `+3`) and definition tag (object `+0`, the full datum) |
 //!
-//! The engine names no game: a filter gets those two words and decides by
-//! the definition's format as the gravity seam does.
+//! The engine names no game: a filter can inspect the object's state,
+//! the definition's format and, when needed, its tag data ([`tag_data`]).
 //!
 //! With no filter registered nothing is read, so a Halo 2 run behaves as
 //! the lifted listener.
@@ -36,6 +36,8 @@ pub enum Body {
         kind: u8,
         /// The object's definition tag, the full datum.
         definition: u32,
+        /// Start of the owner object in the listener's journal.
+        address: u32,
     },
 }
 
@@ -45,7 +47,9 @@ pub trait ContactFilter: Send + Sync {
     fn name(&self) -> &'static str;
     /// Whether a contact between `a` and `b` is refused. Called with the
     /// pair in the listener's entity order; a filter answers either order.
-    fn rejects(&self, a: Body, b: Body) -> bool;
+    /// Read tag data through the current journal. A listener already holds
+    /// the memory borrow, so a filter cannot reopen it through the host.
+    fn rejects(&self, a: Body, b: Body, j: &Journal) -> bool;
 }
 
 /// The registered filters, asked in order.
@@ -64,8 +68,8 @@ impl ContactFilters {
     }
 
     /// Whether any filter refuses the pair.
-    pub fn rejects(&self, a: Body, b: Body) -> bool {
-        self.0.iter().any(|f| f.rejects(a, b))
+    pub fn rejects(&self, a: Body, b: Body, j: &Journal) -> bool {
+        self.0.iter().any(|f| f.rejects(a, b, j))
     }
 }
 
@@ -102,6 +106,23 @@ pub fn register(filter: Arc<dyn ContactFilter>) {
     REGISTRY.write().unwrap_or_else(|e| e.into_inner()).register(filter);
 }
 
+/// The tag data for a filter's definition or one of its references.
+/// Check the slot bound, group and full datum before following the address
+/// (docs/hooking/guest-layout/tag_get_checked.md).
+pub fn tag_data(j: &Journal, datum: u32, group: [u8; 4]) -> Option<u32> {
+    let index = j.get(0x0054_7f00)?;
+    let entries = j.get(crate::deactivation::TAG_INSTANCES)?;
+    let slot = datum & 0xffff;
+    if index == 0 || entries == 0 || datum == u32::MAX || j.get(index.checked_add(0x18)?)? as i32 <= slot as i32 {
+        return None;
+    }
+    let row = entries.checked_add(slot * 0x10)?;
+    if j.get(row)? != u32::from_be_bytes(group) || j.get(row.checked_add(4)?)? != datum {
+        return None;
+    }
+    j.get(row.checked_add(8)?).filter(|&at| at != 0)
+}
+
 /// The owner property key of a rigid body: the physics component's handle.
 const OWNER: u32 = 0x2001;
 
@@ -115,7 +136,7 @@ pub fn classify(j: &Journal, entity: u32) -> Result<Body, Fallback> {
     let header = datum(j, OBJECT_HEADERS, object_handle, 12)?;
     let kind = byte(j, header.wrapping_add(3))?;
     let object = word(j, header.wrapping_add(8))?;
-    Ok(Body::Object { kind, definition: word(j, object)? })
+    Ok(Body::Object { kind, definition: word(j, object)?, address: object })
 }
 
 /// Whether the registered filters refuse a contact between the rigid
@@ -135,7 +156,7 @@ pub fn rejects_with(filters: &ContactFilters, j: &Journal, a: u32, b: u32) -> Re
         .inspect_err(|_| {
             UNREAD.fetch_add(1, Ordering::Relaxed);
         })?;
-    let refused = filters.rejects(a, b);
+    let refused = filters.rejects(a, b, j);
     if refused {
         REJECTED.fetch_add(1, Ordering::Relaxed);
     }

@@ -472,7 +472,31 @@ fn listed(datum: u32) -> bool {
 }
 
 #[test]
-fn gameplay_halo_2_runs_halo_2s_update_on_every_vehicle() {
+fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
+    use crate::movement::MovementModel::Halo2;
+    use sim_tags::formats::TagFormat;
+
+    let datum = 0x00f1_0002;
+    let mut body = vehicle();
+    body.set_field(ObjectCore::DEFINITION, Datum(datum));
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    let (_, mut host) = under(Halo2, false, TagFormat::Halo1, datum);
+    for (flags, state, expected) in [(1 << 22, 0, true), (0, HOVER, true), (1 << 23, 0, false)] {
+        body.set_unit_field(crate::UnitPart::FLAGS, flags);
+        body.set_part_field(VehiclePart::STATE, state);
+        host.handed = None;
+        run(&mut host, &mut body);
+        assert_eq!(host.handed.is_some(), expected, "flags {flags:#x}, state {state}");
+    }
+    // Changing the vehicle data changes which step owns the recording.
+    host.format = TagFormat::Halo2;
+    body.set_unit_field(crate::UnitPart::FLAGS, 1 << 22);
+    run(&mut host, &mut body);
+    assert!(host.handed.is_none());
+}
+
+#[test]
+fn gameplay_halo_2_runs_halo_2s_update_on_unscripted_vehicles() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
     for (format, datum) in [(TagFormat::Halo1, 0x00f1_0001), (TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
@@ -729,7 +753,7 @@ impl crate::steps::MovementStep for Lift {
             return crate::steps::Step::Unported("no body or control");
         };
         assert_eq!(host.definition(object), Some(0x00e1_0001), "the definition's datum");
-        b.position[2] += 1.0;
+        b.position[2] += if c.crouch { -1.0 } else { 1.0 };
         b.velocity = c.throttle;
         b.angular = [0.0, 0.0, if c.jump { 0.5 } else { 0.25 }];
         host.set_body(object, &b);
@@ -758,6 +782,16 @@ fn a_registered_step_reads_the_body_and_control_and_its_body_is_placed() {
     assert_eq!(host.calls, ["step_velocity"], "nothing of Halo 2's update runs");
     assert_eq!(body.field(ObjectCore::POSITION), [1.0, 2.0, 4.0]);
     assert_eq!(host.handed, Some(([0.5, -0.25, 0.0], [0.0, 0.0, 0.5])));
+
+    // Recorded descent holds action 0 without setting the biped flag.
+    body.set_unit_field(crate::UnitPart::FLAGS, 1 << 22);
+    body.set_unit_field(crate::UnitPart::CONTROL_FLAGS, 1);
+    run(&mut host, &mut body);
+    assert_eq!(body.field(ObjectCore::POSITION)[2], 3.0);
+    assert_eq!(host.handed.unwrap().1[2], 0.25);
+    body.set_unit_field(crate::UnitPart::CONTROL_FLAGS, 0);
+    run(&mut host, &mut body);
+    assert_eq!(body.field(ObjectCore::POSITION)[2], 4.0);
 }
 
 /// A registered step that emits `events` (and, with `thrusters`, an effect

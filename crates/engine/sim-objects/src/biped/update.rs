@@ -128,9 +128,9 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         _ => None,
     };
     let data = Data { claim, globals: table.is_some() };
-    // A registered step moves the biped in place of Halo 2's movement input,
-    // movement step and mode moves (below); its facing, look, animation and
-    // post update stay Halo 2's (docs/games/h3/bipeds.md, "How it works").
+    // A registered step replaces the movement step and mode moves. The
+    // input and vectors also drive the animation request, so both paths
+    // need them (docs/games/h1/physics.md, "Biped step").
     let mut registered = None;
     match route(model, Kind::Biped, data) {
         Route::Registered(model) => registered = Some(model),
@@ -259,40 +259,28 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             Some(model) => super::step_host::run(host, &steps, model, object, datum, table).await,
             None => false,
         };
+        if !stepped && owns_facing {
+            // The step did not run (a named gap): Halo 2's update turns
+            // the biped as it moves it.
+            let did = host.facing_update(object, record).await;
+            result |= did;
+        }
+        host.movement_input(object, out).await;
+        let body = host.body_addr(object);
+        host.move_vectors(
+            out,
+            at(body, ObjectCore::UP.offset),
+            at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
+            at(body, ObjectCore::FORWARD.offset),
+        )
+        .await;
         if stepped {
+            // A registered step still needs the clip request (e2e90) for
+            // the next tick's root motion. Only the full e24f0 moves the
+            // body, and the step has already done that.
             result = true;
-            // Halo 2's animation request is a by-product of its movement
-            // step (`e2e90` inside `e24f0`): a biped the Halo 3 step moved
-            // asks for its move clip the same way, from the same input,
-            // with nothing moved twice.
-            if registered == Some(MovementModel::Halo3) {
-                host.movement_input(object, out).await;
-                let body = host.body_addr(object);
-                host.move_vectors(
-                    out,
-                    at(body, ObjectCore::UP.offset),
-                    at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
-                    at(body, ObjectCore::FORWARD.offset),
-                )
-                .await;
-                host.animation_request(object, record, out).await;
-            }
+            host.animation_request(object, record, out).await;
         } else {
-            if owns_facing {
-                // The step did not run (a named gap): Halo 2's update turns
-                // the biped as it moves it.
-                let did = host.facing_update(object, record).await;
-                result |= did;
-            }
-            host.movement_input(object, out).await;
-            let body = host.body_addr(object);
-            host.move_vectors(
-                out,
-                at(body, ObjectCore::UP.offset),
-                at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
-                at(body, ObjectCore::FORWARD.offset),
-            )
-            .await;
             let did = host.movement_step(object, record, out).await;
             result |= did;
         }
@@ -440,6 +428,23 @@ mod tests {
             assert!(block_on(update(&mut f, o)));
             assert!(f.step_log.lock().unwrap().is_empty(), "{model}");
         }
+    }
+
+    #[test]
+    fn a_step_that_owns_facing_still_requests_the_next_move_clip() {
+        let (mut f, o) = biped();
+        f.model = MovementModel::Halo1;
+        f.format = TagFormat::Halo1;
+        f.turns = Some((f.model, f.format));
+        f.registered = Some(crate::steps::Step::Ran);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
+        let calls: Vec<_> = f.log.iter().filter_map(|l| l.split_once('(').map(|(name, _)| name))
+            .filter(|name| matches!(*name, "facing_update" | "movement_input" | "move_vectors"
+                | "animation_request" | "movement_step" | "unit_animation"))
+            .collect();
+        assert_eq!(calls, ["movement_input", "move_vectors", "animation_request", "unit_animation"]);
     }
 
     #[test]

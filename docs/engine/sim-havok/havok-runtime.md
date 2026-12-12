@@ -408,24 +408,24 @@ moving the vehicle off it also moves it off the crates and scenery it must
 hit), and a fixed or keyframed motion would stop the host's gravity and
 velocities from moving it.
 
-The seam is the contact listener's, at both of its forms. The contact
-commit's listener walk calls the guest listener `0x00277a00`
-(`engine::sim_physics::contact_commit`: the callback stays guest code), so a
-hook at its entry (`HAVOK_CONTACT_LISTENER`, `sim_bridge::sim_physics`,
-`contact_filter::refuses_event`) runs the filters and sets the reject word
-that the listener's first test answers by returning. Where the Rust commit
-tail runs the listener, `halo::callback::listener` (its Rust port) asks the
-registered filters
-(`halo::contact_filter::ContactFilter`) about the pair before anything
-else it does, and a refused contact has the event's reject word (`+0x20`,
-`commit::event::REJECT`) set: the commit's tail takes the point out of its
-manager (`commit::tail`, the `0x7c` word of its frame), so the solver never
-sees it. A filter gets each body as `Body::Structure` (no owner property
-`0x2001`: the level's bodies of the fixed island) or `Body::Object { kind,
-definition }` (the owner's type byte and its definition's full datum). The
-engine names no game; `h1_sim::contact_filter::Halo1Vehicles` claims a
-vehicle by its definition's format. With no filter registered the listener
-reads nothing extra.
+The contact manager calls the game filters on both listener paths.
+
+| Path | Where the filter runs |
+|---|---|
+| Rust commit | `halo::callback::listener` in the listener walk of `commit::tail` |
+| Lifted commit | `sim_bridge::sim_physics` hooks `HAVOK_CONTACT_LISTENER` (`0x00277a00`) and calls `contact_filter::refuses_event` before the listener |
+
+A refusal sets the event's reject word (`commit::event::REJECT`, `+0x20`).
+The listener returns and the commit removes the point before the solver
+sees it.
+
+The filter receives the two bodies and the current read-only
+journal. `Body::Structure` has no owner property (`0x2001`).
+`Body::Object` carries the owner's address, type byte and full definition datum.
+
+`contact_filter::tag_data` checks the index bound, group and salted
+datum when a filter needs a tag. This keeps tag reads within the
+listener's memory borrow. With no filters the listener reads nothing extra.
 
 The pair and its agent still exist, so each tick the agent re-adds the
 point and the listener rejects it again. A pair-level filter (a failure at

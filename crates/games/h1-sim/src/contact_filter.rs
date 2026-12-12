@@ -1,11 +1,10 @@
 //! Halo 1's vehicles against the structure (docs/games/h1/physics.md,
 //! "Havok interplay"): the Halo 1 step owns a vehicle's contact with the
-//! level (stage 3), so a Havok contact between a converted Halo 1 vehicle's
-//! body and a body with no owner (the level's structure in the fixed
-//! island) is rejected by the contact listener's seam
-//! ([`sim_havok::halo::contact_filter`]). A vehicle's contacts with
-//! vehicles, crates, scenery and bipeds stay Havok's, and so does a Halo 2
-//! vehicle's against the structure.
+//! level (stage 3). The listener ([`sim_havok::halo::contact_filter`])
+//! refuses that contact only while the step drives the vehicle. The match
+//! chooses the movement model unless a recording or hover runs the
+//! vehicle's own model ([`vehicle::scripted_motion`]). Two such vehicles
+//! with positive `phys` radii also pass each other ([`single`]).
 //!
 //! Without this the body, which has no gravity of its own (factor 0) and
 //! is carried by the step's velocities, is solved against the structure's
@@ -16,22 +15,73 @@
 
 use std::sync::Arc;
 
-use sim_havok::halo::contact_filter::{self, Body, ContactFilter};
+use h1_contract::physics::{entry, phys};
+use sim_havok::halo::contact_filter::{self, Body, ContactFilter, tag_data};
+use sim_havok::mem::Journal;
+use sim_objects::movement::{self, MovementModel};
+use sim_objects::{UnitPart, VehiclePart, unit_part, vehicle};
 use sim_tags::formats::{self, TagFormat};
 
 /// The object type byte of a vehicle (the object header's `+3`).
 pub const VEHICLE: u8 = 1;
 
-/// Rejects the structure's contacts with Halo 1 vehicles.
+/// The branch of `0x84d40` a vehicle takes, from the same `phys` word
+/// as [`crate::physics::entry::entry`]. Only a positive radius selects
+/// `0x824b0`. An absent or unreadable entry leaves the contact to Havok.
+fn single(j: &Journal, definition: u32) -> Option<bool> {
+    let def = tag_data(j, definition, *b"vehi")?;
+    let id = crate::lookup::named(
+        j.get(def.checked_add(entry::MARK_AT as u32)?)?,
+        j.get(def.checked_add(entry::ID_AT as u32)?)?,
+    )?;
+    let root = tag_data(j, id, entry::GROUP)?;
+    let part = root.checked_add(entry::PARTS[0] as u32)?;
+    // Vehicle kind 0 at +0, version at +2.
+    if j.get(root)? != u32::from(entry::VERSION) << 16 || j.get(part)? < phys::ROOT_LEN as u32 {
+        return None;
+    }
+    let data = j.get(part.checked_add(4)?).filter(|&at| at != 0)?;
+    let radius = f32::from_bits(j.get(data.checked_add(phys::RADIUS as u32)?)?);
+    Some(radius > 0.0)
+}
+
+/// Read the same two fields as [`vehicle::update`] in the listener's
+/// existing memory borrow. An unreadable object has no scripted override.
+fn scripted(j: &Journal, address: u32) -> Option<bool> {
+    let part = address.checked_add(unit_part::BODY_OFFSET as u32)?;
+    let flags = j.get(part.checked_add(UnitPart::FLAGS.offset)?)?;
+    let state = j.byte(part.checked_add(VehiclePart::STATE.offset)?)?;
+    Some(vehicle::scripted_motion(flags, state))
+}
+
+/// Rejects contacts the Halo 1 step owns or excludes.
 pub struct Halo1Vehicles;
 
 impl Halo1Vehicles {
-    /// The refusal with `format` the format of a tag by its datum.
-    fn rejects_by(a: Body, b: Body, format: impl Fn(u32) -> TagFormat) -> bool {
-        let halo1_vehicle =
-            |x: Body| matches!(x, Body::Object { kind: VEHICLE, definition } if format(definition) == TagFormat::Halo1);
+    fn rejects_by(
+        a: Body,
+        b: Body,
+        format: impl Fn(u32) -> TagFormat,
+        gameplay: impl Fn() -> (MovementModel, bool),
+        j: &Journal,
+    ) -> bool {
+        let drives = |definition, address| {
+            let format = format(definition);
+            if format != TagFormat::Halo1 {
+                return false;
+            }
+            let (model, own_game) = gameplay();
+            movement::vehicle_game(model, own_game, format) == MovementModel::Halo1 || scripted(j, address) == Some(true)
+        };
         match (a, b) {
-            (Body::Structure, other) | (other, Body::Structure) => halo1_vehicle(other),
+            (Body::Structure, Body::Object { kind: VEHICLE, definition, address })
+            | (Body::Object { kind: VEHICLE, definition, address }, Body::Structure) => drives(definition, address),
+            // Neither side calls 0x84c00. A staged vehicle can pair with a
+            // single-routine one from its side (0x84ce0..0x84cf7).
+            (
+                Body::Object { kind: VEHICLE, definition: x, address: ax },
+                Body::Object { kind: VEHICLE, definition: y, address: ay },
+            ) => drives(x, ax) && drives(y, ay) && single(j, x) == Some(true) && (x == y || single(j, y) == Some(true)),
             _ => false,
         }
     }
@@ -42,8 +92,8 @@ impl ContactFilter for Halo1Vehicles {
         "halo1-vehicles"
     }
 
-    fn rejects(&self, a: Body, b: Body) -> bool {
-        Self::rejects_by(a, b, formats::of)
+    fn rejects(&self, a: Body, b: Body, j: &Journal) -> bool {
+        Self::rejects_by(a, b, formats::of, || (movement::model(), movement::own_game()), j)
     }
 }
 
@@ -56,9 +106,27 @@ pub fn register() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim_havok::mem::Words;
+
+    #[derive(Default)]
+    struct Tags(std::collections::BTreeMap<u32, u32>);
+
+    impl Words for Tags {
+        fn get(&self, addr: u32) -> Option<u32> {
+            self.0.get(&addr).copied()
+        }
+    }
+
+    fn halo1() -> (MovementModel, bool) {
+        (MovementModel::Halo1, false)
+    }
+
+    fn refuses(a: Body, b: Body) -> bool {
+        Halo1Vehicles::rejects_by(a, b, format, halo1, &Journal::new(&Tags::default()))
+    }
 
     fn object(kind: u8, definition: u32) -> Body {
-        Body::Object { kind, definition }
+        Body::Object { kind, definition, address: 0x9000 }
     }
 
     /// Halo 1 tags are the ones with the datum's high bit set.
@@ -71,35 +139,112 @@ mod tests {
 
     #[test]
     fn a_halo_1_vehicle_against_the_structure_is_the_steps_in_either_order() {
-        assert!(Halo1Vehicles::rejects_by(Body::Structure, object(VEHICLE, H1), format));
-        assert!(Halo1Vehicles::rejects_by(object(VEHICLE, H1), Body::Structure, format));
+        assert!(refuses(Body::Structure, object(VEHICLE, H1)));
+        assert!(refuses(object(VEHICLE, H1), Body::Structure));
     }
 
     #[test]
-    fn a_halo_1_vehicle_against_objects_is_havoks() {
-        assert!(!Halo1Vehicles::rejects_by(object(VEHICLE, H1), object(VEHICLE, H1), format));
-        assert!(!Halo1Vehicles::rejects_by(object(VEHICLE, H1), object(0, H1), format), "a biped");
-        assert!(!Halo1Vehicles::rejects_by(object(VEHICLE, H1), object(0xb, H1), format), "a crate");
+    fn an_unmarked_vehicle_against_objects_is_havoks() {
+        assert!(!refuses(object(VEHICLE, H1), object(VEHICLE, H1)));
+        assert!(!refuses(object(VEHICLE, H1), object(0, H1)), "a biped");
+        assert!(!refuses(object(VEHICLE, H1), object(0xb, H1)), "a crate");
+    }
+
+    #[test]
+    fn gameplay_keeps_host_contacts_except_during_recordings_and_hover() {
+        let tags = Tags::default();
+        let mut j = Journal::new(&tags);
+        let a = object(VEHICLE, H1);
+        let wall = Body::Structure;
+        let pair = |model, own_game, j: &Journal| {
+            Halo1Vehicles::rejects_by(a, wall, format, || (model, own_game), j)
+        };
+        assert!(pair(MovementModel::Halo2, true, &j));
+        assert!(pair(MovementModel::Halo1, false, &j));
+        for model in [MovementModel::Halo2, MovementModel::Halo3] {
+            for (flags, state, refused) in [(0, 0, false), (1 << 22, 0, true), (0, 4, true), (1 << 23, 2, false)] {
+                j.put(0x9000 + 0x134, flags).unwrap();
+                j.put(0x9000 + 0x348, state).unwrap();
+                assert_eq!(pair(model, false, &j), refused);
+                assert!(!Halo1Vehicles::rejects_by(a, wall, |_| TagFormat::Halo2, || (model, false), &j));
+            }
+        }
+    }
+
+    #[test]
+    fn only_two_single_routine_vehicles_pass_through_each_other() {
+        // Two definitions, each with its own h1mv and phys. Both planes
+        // in the b30 insertion actually share one definition.
+        const OTHER: u32 = 0x8000_0002;
+        let mut tags = Tags::default();
+        tags.0.extend([(0x0054_7f00, 0x1000), (0x1018, 5), (0x004e_3b44, 0x2000)]);
+        for (id, def, root, data) in [(H1, 0x3000, 0x4000, 0x5000), (OTHER, 0x6000, 0x7000, 0x8000)] {
+            let row = 0x2000 + (id & 0xffff) * 16;
+            tags.0.extend([
+                (row, u32::from_be_bytes(*b"vehi")),
+                (row + 4, id),
+                (row + 8, def),
+                (def + 0xa4, entry::MARK),
+                (def + 0xa8, id + 2),
+                (row + 32, u32::from_be_bytes(entry::GROUP)),
+                (row + 36, id + 2),
+                (row + 40, root),
+                (root, u32::from(entry::VERSION) << 16),
+                (root + 4, phys::ROOT_LEN as u32),
+                (root + 8, data),
+                (data, 1.0f32.to_bits()),
+            ]);
+        }
+        let a = object(VEHICLE, H1);
+        let b = object(VEHICLE, OTHER);
+        let pair = |x, y, j: &Journal| Halo1Vehicles::rejects_by(x, y, format, halo1, j);
+        let mut j = Journal::new(&tags);
+        assert!(pair(a, a, &j));
+        assert!(pair(a, b, &j) && pair(b, a, &j));
+        assert!(!pair(a, object(0, OTHER), &j));
+        assert!(!Halo1Vehicles::rejects_by(a, b, |_| TagFormat::Halo2, halo1, &j));
+        // Two vehicles sharing a definition can have different controllers.
+        let second = Body::Object { kind: VEHICLE, definition: H1, address: 0xa000 };
+        let swapped = || (MovementModel::Halo2, false);
+        j.put(0x9134, 1 << 22).unwrap();
+        j.put(0x9348, 0).unwrap();
+        j.put(0xa134, 0).unwrap();
+        j.put(0xa348, 0).unwrap();
+        assert!(!Halo1Vehicles::rejects_by(a, second, format, swapped, &j));
+        j.put(0xa348, 4).unwrap();
+        assert!(Halo1Vehicles::rejects_by(a, second, format, swapped, &j));
+
+        // The journal's writes take precedence over the map's original
+        // words. A staged vehicle can still collide with a plane.
+        for radius in [0.0f32, -1.0, f32::NAN] {
+            j.put(0x8000, radius.to_bits()).unwrap();
+            assert!(!pair(a, b, &j) && !pair(b, a, &j));
+        }
+        j.put(0x8000, 1.0f32.to_bits()).unwrap();
+        j.put(0x6000 + 0xa8, OTHER + 2 + 0x10000).unwrap();
+        assert!(!pair(a, b, &j), "a stale entry datum");
     }
 
     #[test]
     fn other_objects_against_the_structure_are_not_refused() {
-        assert!(!Halo1Vehicles::rejects_by(Body::Structure, object(0xb, H1), format), "a crate");
-        assert!(!Halo1Vehicles::rejects_by(Body::Structure, object(0, H1), format), "a biped");
-        assert!(!Halo1Vehicles::rejects_by(Body::Structure, object(VEHICLE, H2), format), "a Halo 2 vehicle");
+        assert!(!refuses(Body::Structure, object(0xb, H1)), "a crate");
+        assert!(!refuses(Body::Structure, object(0, H1)), "a biped");
+        assert!(!refuses(Body::Structure, object(VEHICLE, H2)), "a Halo 2 vehicle");
     }
 
     #[test]
     fn a_vehicle_of_a_halo_2_tag_is_havoks_against_the_structure() {
         // No format table installed: every tag is Halo 2's.
-        assert!(!Halo1Vehicles.rejects(Body::Structure, object(VEHICLE, 0xe000_0001)));
-        assert!(!Halo1Vehicles.rejects(object(VEHICLE, 0xe000_0001), Body::Structure));
+        let tags = Tags::default();
+        let j = Journal::new(&tags);
+        assert!(!Halo1Vehicles.rejects(Body::Structure, object(VEHICLE, 0xe000_0001), &j));
+        assert!(!Halo1Vehicles.rejects(object(VEHICLE, 0xe000_0001), Body::Structure, &j));
     }
 
     #[test]
     fn two_objects_and_two_structures_are_havoks() {
-        assert!(!Halo1Vehicles.rejects(object(VEHICLE, 1), object(VEHICLE, 2)));
-        assert!(!Halo1Vehicles.rejects(Body::Structure, Body::Structure));
+        assert!(!refuses(object(VEHICLE, 1), object(VEHICLE, 2)));
+        assert!(!refuses(Body::Structure, Body::Structure));
     }
 
     #[test]

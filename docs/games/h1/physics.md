@@ -43,12 +43,23 @@ object creation each biped and vehicle looks for that model's data:
 A vehicle asks with its own game (`movement::vehicle_game`): the match's
 model, or, when the sandbox's Gameplay is the level's own game ("Native";
 `game::sandbox::gameplay_is_native`, `movement::own_game`), the game of its
-definition's format. So under Gameplay Halo 2 every vehicle runs Halo 2's
+definition's format. Under Gameplay Halo 2 a free vehicle runs Halo 2's
 update, a converted one on the Halo 2 fields its converter writes; under
 Halo 1 or Halo 3 that game's step or behaviours run on its own vehicles and
 the rest run Halo 2's update quietly; under the level's own game each
 vehicle runs the game of its format. A rules override of the model sets the
 vehicles' game too.
+
+During recorded control or scripted hover, `sim_objects::vehicle::scripted_motion`
+selects the vehicle definition's game. Playback sets unit flag 22 at
+`0x1fb48d` and clears it at `0x1fb696`. The hover hold uses vehicle state
+bit 2 and can continue after playback. Clearing both returns control to
+the match's Gameplay setting on the next vehicle update.
+
+A vehicle reads crouch and jump from bits 0 and 1 of the unit control
+word at `+0x148`. The recording player writes that word through
+`0xc6de0`. Crouch lowers a plane's lift during the recorded approach.
+The biped crouch state at `+0x134` bit 23 stays clear on the vehicle.
 
 A Halo 1 biped moves at the globals' run and sneak speeds (player physics, `bipd` flag bit 1) when its tag has the bit or a player drives it (`h1_sim::biped::drive`). Halo 1 lets a player drive only the cyborg, which has the bit, so retail is unchanged; the Halo 1 sandbox's multiplayer Elite is the campaign Elite biped, which has not, and a player in it runs at the cyborg's speeds ([multiplayer-sandbox.md](multiplayer/multiplayer-sandbox.md), "The Elite").
 
@@ -192,6 +203,15 @@ Order is Halo 1's biped update (`0x0004c980`, **E**): a seated biped takes the p
 
 The physics stage is `h1_sim::biped::Walk`, a `Stages` that runs the head of `0x4b9d0` (`drive::block`: the pill `0x487e0`, the slope words, the speed variance, the move request, the root motion, the flying and player speeds, the crouch) and the target part of `0x49600` (`walk::target`: the set target, the air change held to the air acceleration, the walk projected on the ground plane with the slope falloff and cutoff and the climber's frame, the acceleration limit, the push into the ground, gravity) and the rest of `0x49600` (`walk::step`): the collide part (`collide::collide`, `0x172bf0`, which gathers with `0x171f10` and slides in `0x170c10`), the edge walk over the ground surface's ring, the ground pick, the riding part (`walk::riding`: the record owner underfoot and the machine that lets the biped ride, read through `World::object`, which the structure world answers with none), the out part with a player's head probe. Then `0x4b9d0`'s writeback (`drive::writeback`, `0x4c4b0` to `0x4c96d`): the riding unit's 60-tick timer, position, velocity, ground surface and plane, the flags, then `biped::land`: the landing `0x47520` (the action word and its length from the `bipd`'s landing times and speeds), the stand `0x4b330` (the landing counter, a held jump), the ride through `+0x44c` in unit mode 3 (`Stages::ride`), the object underfoot `0x4b720` (`Stages::bumped`, `Stages::actor_bumps`, the bump possession cheat's `Stages::possess`) and the fall `0x4b820` (`Stages::falling_damage`, `Stages::terminal_damage`, the removal below the world), and the rest bits. A root motion turn that passes the desired facing takes it and calls `Stages::root_snap` (`0x40880`). `0x4bc90` is a branch inside `0x4b9d0`'s request part, not a routine. `H1Store::step_walk` builds `Walk` from the biped's `bipd` and unit words (`drive::Tag`); `h1_sim::host::frame` fills the `Frame` from the host's `Motion` (position, velocity times a tick, forward, up, throttle, desired facing, the unit's aim, crouch, jump and melee requests, the animation state, stun, player and its speed, the animation's root motion, the game time) and `h1_sim::host::motion` writes back position (`Motion::placed`: the step moved the biped itself), velocity, forward, up, crouch, the ground normal and the melee action's timing when the step ran.
 
+On the ground a non-player biped takes its speed from the playing
+animation. After the registered step moves and turns it,
+`sim_objects::biped::update` builds the movement input and vectors.
+`movement_step::animation_request` asks for the next clip through
+`0x1e55d0` and `0xe2e90`. The host uses the resulting animation names
+and leaves the step's position, facing and velocity in place. Compare
+the throttle, clip and velocity at one tick with
+[`world.ai` with movement enabled](../../extensions/agent/agent-api-world.md#worldai).
+
 | Host word | Halo 1 word | From |
 |---|---|---|
 | the unit's aim (`UnitPart::aim`, `Motion::aim`) | `+0x1ec`, the aim the flying move's up reads | Halo 2's unit update (`c60c0`) turns it toward the desired aim, as Halo 1's unit update does (`0x452c9` on); the biped update `0x4c980` writes no aim or look (**E**: no store to `+0x1e0..+0x21c` in `0x478d0..0x4ea00`). The step's forward and up are the unit's frame that turn and the look update (`de190`) read, and Halo 2's animation reads the aim words |
@@ -260,18 +280,45 @@ Halo 2 structure maps its material to one through a table in `h1-contract`
 |---|---|
 | Vehicle against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
 | Biped against structure | the Halo 1 step, stages 5 and 6 |
-| Vehicle against vehicle, crate, scenery, biped | Havok contacts on the converted `phmo` body |
+| Two Halo 1 vehicles with positive `phys` radii | `Halo1Vehicles` rejects the contact. Neither vehicle runs the object pair pass. |
+| Other vehicle pairs, vehicle against crate, scenery or biped | Havok contacts on the converted `phmo` body |
 | Havok's contact of a vehicle's body with the structure (a body with no owner, the fixed island) | refused: `h1_sim::contact_filter::Halo1Vehicles` on `sim-havok`'s contact filter seam, which the contact listener answers by rejecting the contact before the solver ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md), "Keeping a body off the structure"); the body stays dynamic, on its own layer |
 | Biped against vehicle, crate, scenery, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps with the objects made solid (the ground probe's query rejects an object whose body state bit 22 is clear, and a vehicle or a crate has none, as retail's: the host drops that test and names biped, vehicle, scenery, crate and creature, `BipedHost::step_solid_objects`), and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
 | Gravity on the body | the Halo 1 step; the body's gravity factor is 0 |
+
+The filter follows the step chosen by `vehicle::update`. A Halo 1 vehicle
+running another game's movement keeps its Havok contacts. During a
+recording or scripted hover, `vehicle::scripted_motion` selects the
+vehicle's own game. Each vehicle is checked separately, even when both
+use the same definition.
+
+**Vehicle pairs.** For a positive `phys` radius the entry calls
+`0x824b0` and returns at `0x84dbb`, before the pair pass at `0x84f22`.
+The move at `0x83653` places the vehicle directly.
+
+Its ground probe
+(`0x823f8`) and hover ray (`0x83120`) use `0xc0a0`. Both test
+`1 << (8 + object type)` (`0x171793`, `0x171b42`), which excludes
+vehicles (type 1, bit `0x200`). This lets b30's two Pelicans pass.
+
+A vehicle on the staged path can still pair with one on the single
+path (`0x84ce0` to `0x84cf7`). The filter reads each `h1mv` entry's
+`phys` radius only for two Halo 1 vehicles. If either entry cannot be
+read, Havok keeps the contact.
 
 Halo 1 keeps its own pose (the centre of mass, velocities a tick); the host
 keeps the model's origin and velocities a second. The origin is the centre
 of mass moved by the centre of mass negated through the body's frame, as
 `0x81900` places the model. At the end of a step the object gets the step's
 pose as its origin and axes, and the body the velocities that carry it from
-where it is to that pose in one tick: the linear velocity the move times 30,
-the angular the small-angle rotation from the body's axes to the target's
+where it is to that pose in one tick.
+
+Linear velocity is the displacement
+of the centre of mass times 30. Havok advances that centre, then subtracts
+the rotated local offset to recover the origin (`sim_havok::motion_solve`).
+Using the displacement of the origin would count that rotation twice.
+
+Angular velocity is the small-angle rotation from the body's axes to the target's
 (half the sum of the axes' cross products) times 30 (`h1_sim::reconcile::hand_off`;
 written through `b77d0`, `VehicleHost::step_velocity`). At the head of the
 next step `h1_sim::reconcile::reconcile` compares the body with that target:

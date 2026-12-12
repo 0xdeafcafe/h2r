@@ -74,8 +74,8 @@ impl ContactFilter for Refuses {
         self.0
     }
 
-    fn rejects(&self, a: Body, b: Body) -> bool {
-        let vehicle = |x: Body| matches!(x, Body::Object { kind: VEHICLE, definition: GAME_A });
+    fn rejects(&self, a: Body, b: Body, _: &Journal) -> bool {
+        let vehicle = |x: Body| matches!(x, Body::Object { kind: VEHICLE, definition: GAME_A, .. });
         (a == Body::Structure && vehicle(b)) || (b == Body::Structure && vehicle(a))
     }
 }
@@ -90,13 +90,35 @@ const A: u32 = 0x4000;
 const B: u32 = 0x5000;
 
 #[test]
+fn filter_tag_reads_check_slot_group_salt_and_address() {
+    let mut m = world();
+    m.0.extend([
+        (0x0054_7f00, 0x6000),
+        (0x6018, 2),
+        (0x004e_3b44, 0x7000),
+        (0x7010, u32::from_be_bytes(*b"vehi")),
+        (0x7014, GAME_A),
+        (0x7018, 0x8000),
+    ]);
+    let mut j = Journal::new(&m);
+    assert_eq!(tag_data(&j, GAME_A, *b"vehi"), Some(0x8000));
+    assert_eq!(tag_data(&j, GAME_A, *b"bipd"), None);
+    assert_eq!(tag_data(&j, GAME_A ^ 0x10000, *b"vehi"), None);
+    j.put(0x6018, 1).unwrap();
+    assert_eq!(tag_data(&j, GAME_A, *b"vehi"), None);
+    j.put(0x6018, 2).unwrap();
+    j.put(0x7018, 0).unwrap();
+    assert_eq!(tag_data(&j, GAME_A, *b"vehi"), None);
+}
+
+#[test]
 fn a_body_with_no_owner_is_the_structure_and_an_owned_one_is_its_object() {
     let mut m = world();
     structure(&mut m, A);
     owned(&mut m, 3, VEHICLE, GAME_A, B);
     let j = Journal::new(&m);
     assert_eq!(classify(&j, A), Ok(Body::Structure));
-    assert_eq!(classify(&j, B), Ok(Body::Object { kind: VEHICLE, definition: GAME_A }));
+    assert_eq!(classify(&j, B), Ok(Body::Object { kind: VEHICLE, definition: GAME_A, address: OBJECTS + 3 * 0x40 }));
 }
 
 #[test]
@@ -104,7 +126,7 @@ fn an_owner_of_component_zero_is_not_the_structure() {
     let mut m = world();
     owned(&mut m, 0, BIPED, OTHER, A);
     let j = Journal::new(&m);
-    assert_eq!(classify(&j, A), Ok(Body::Object { kind: BIPED, definition: OTHER }));
+    assert_eq!(classify(&j, A), Ok(Body::Object { kind: BIPED, definition: OTHER, address: OBJECTS }));
 }
 
 #[test]
@@ -154,14 +176,14 @@ fn a_second_registration_of_a_name_is_ignored() {
         fn name(&self) -> &'static str {
             "a"
         }
-        fn rejects(&self, _: Body, _: Body) -> bool {
+        fn rejects(&self, _: Body, _: Body, _: &Journal) -> bool {
             false
         }
     }
     let mut f = filters();
     f.register(Arc::new(Never));
     assert_eq!(f.0.len(), 1);
-    assert!(f.rejects(Body::Structure, Body::Object { kind: VEHICLE, definition: GAME_A }));
+    assert!(f.rejects(Body::Structure, Body::Object { kind: VEHICLE, definition: GAME_A, address: OBJECTS }, &Journal::new(&world())));
 }
 
 /// The listener marks the event rejected for a refused pair and leaves it
@@ -178,8 +200,10 @@ fn the_listener_rejects_a_refused_contact_and_only_that() {
     m.0.insert(EVENT + 0x0c, cb);
     m.0.insert(EVENT + 0x20, 0);
     let mut j = Journal::new(&m);
+    assert_eq!(refuses_event(&j, EVENT), Ok(true), "the guest listener's hook");
     assert_eq!(callback::listener(&mut j, FPU, 0, EVENT, 0x8000), Ok(()));
     assert_eq!(j.get(EVENT + 0x20), Some(1), "the structure against the vehicle");
+    assert_eq!(refuses_event(&j, EVENT), Ok(false), "already rejected");
 
     // The same body as a Halo 2 vehicle: the pair is left to Havok, and the
     // listener goes on (and declines for the world this test does not build).
@@ -191,6 +215,7 @@ fn the_listener_rejects_a_refused_contact_and_only_that() {
     m.0.insert(EVENT + 0x0c, cb);
     m.0.insert(EVENT + 0x20, 0);
     let mut j = Journal::new(&m);
+    assert_eq!(refuses_event(&j, EVENT), Ok(false));
     let _ = callback::listener(&mut j, FPU, 0, EVENT, 0x8000);
     assert_eq!(j.get(EVENT + 0x20), Some(0), "not rejected");
 }
