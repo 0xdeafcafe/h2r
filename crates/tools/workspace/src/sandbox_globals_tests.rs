@@ -604,6 +604,8 @@ mod materials {
         wrong.nodes[i].bytes[x::HALO3_INDEX] = 1;
         assert!(append_for_level(&mut level, &wrong, true, remap).is_err());
         assert!(append_for_level(&mut level, &sheet(3, "hard_metal_thin"), true, remap).is_err());
+        let extra_alias = sheet(2, "tough_inorganic_plastic_container");
+        assert!(append_for_level(&mut level, &extra_alias, true, remap).is_err());
         assert_eq!(append_for_level(&mut level, &sheet(2, "hard_metal_thin"), true, remap), Ok(1));
         let m = materials(&level);
         assert_eq!(m.count, 4);
@@ -648,6 +650,30 @@ mod materials {
         let Body::Tree(t) = tag.body else { panic!() };
         assert_eq!(&t.nodes[sound].bytes[0x14..0x16], &3i16.to_le_bytes());
         assert_eq!(&t.nodes[effect].bytes[0x14..0x16], &4i16.to_le_bytes());
+    }
+
+    #[test]
+    fn map_pack_remaps_collision_and_unit_fields_at_their_own_stride() {
+        let remap = MaterialRemap::between(&globals(), &map_pack()).unwrap().unwrap();
+        for (group, root, block, offset) in [
+            (b"sbsp", 0x23c, Some((0xc, 0x14)), 0x8),
+            (b"vehi", 0x3d8, Some((0x2f0, 0x4c)), 0x40),
+            (b"proj", 0x1ec, Some((0x19c, 0x58)), 0x10),
+            (b"bipd", 0x39c, None, 0x280),
+            (b"crea", 0x180, None, 0xf0),
+        ] {
+            let mut t = T::new(root);
+            let (node, at) = match block {
+                Some((at, size)) => (t.block(0, at, 2, size, 0), size + offset),
+                None => (0, offset),
+            };
+            t.put(node, at, &3i16.to_le_bytes());
+            t.put(node, at - 2, &2i16.to_le_bytes());
+            let mut tag = t.loose(k(group, r"halo3\test"));
+            remap.apply(&mut tag, 2).unwrap();
+            let Body::Tree(t) = tag.body else { panic!() };
+            assert_eq!(&t.nodes[node].bytes[at - 2..at + 2], &[2, 0, 4, 0]);
+        }
     }
 
     const NATIVE: &str = r"
