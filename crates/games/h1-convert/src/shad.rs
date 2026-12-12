@@ -1042,6 +1042,20 @@ pub struct Extras {
     /// Separate Halo 1 operations after the details are blended, then
     /// after sampling the micro detail. The retail stem already does [0, 0].
     pub detail_blend: [DetailBlend; 2],
+    /// A `swat`'s ripples, carried after vector 0 of [`WATER_POOL`]
+    /// ([`water::RIPPLE_VECTOR`]) for the renderer to read; `None`: the
+    /// shader has the one vector.
+    pub ripples: Option<WaterRipples>,
+}
+
+/// What a `swat` has beyond the one ripple the layout's vector 0 and tree
+/// hold: the root ripple's animation and the ripples block's layers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WaterRipples {
+    /// The root ripple's angle (radians), velocity and scale.
+    pub root: [f32; 3],
+    /// The ripples block, at most [`water::MAX_RIPPLES`].
+    pub layers: Vec<water::Ripple>,
 }
 
 impl Extras {
@@ -1231,6 +1245,12 @@ impl Library {
                 if let Some(x) = vectors.get_mut(k) {
                     *x = v;
                 }
+            }
+        }
+        if let Some(r) = &extras.ripples {
+            if layout.stem == WATER_POOL.stem && vectors.len() == water::RIPPLE_VECTOR {
+                vectors.push([r.root[0], r.root[1], r.root[2], r.layers.len() as f32]);
+                vectors.extend(r.layers.iter().take(water::MAX_RIPPLES).map(water::Ripple::vector));
             }
         }
         let picture = match layout.root {
@@ -2341,7 +2361,9 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
         }
         "swat" => {
             let plain = one(&ONE_ALPHA_ENV, crate::textures::h1_maps_of(h1, tag)?.base);
-            let Some((maps, extras)) = swat_water(h1.tag_data(tag).ok()?) else {
+            let data = h1.tag_data(tag).ok()?;
+            let ripples = water::ripples(data, &crate::h1_shaders::resolver(h1)).ok().flatten().unwrap_or(&[]);
+            let Some((maps, extras)) = swat_water(data, ripples) else {
                 return plain;
             };
             Some(H1Shader {
@@ -3183,7 +3205,11 @@ pub const SWAT_RIPPLE_MAP: usize = water::RIPPLE_MAP;
 /// cube; the ripple scrolls at the ripple velocity along the ripple
 /// angle (u by its cosine, v by its sine), one ripple tile per
 /// `1 / speed` seconds. `None` without a ripple map.
-fn swat_water(d: &[u8]) -> Option<(Vec<(Role, H1Bound)>, Extras)> {
+///
+/// `ripples` is the ripples block's elements (`h1_contract::shaders::water::ripples`),
+/// empty for none; the root ripple's animation and the block's layers ride
+/// the shader's later vectors ([`Extras::ripples`]).
+fn swat_water(d: &[u8], ripples: &[u8]) -> Option<(Vec<(Role, H1Bound)>, Extras)> {
     let bitmap = |o: usize| {
         let r = h1_map::TagRef::read(d, o)?;
         (r.group == h1_map::Group::new(b"bitm") && !r.id.is_none()).then_some(r.id)
@@ -3218,8 +3244,13 @@ fn swat_water(d: &[u8]) -> Option<(Vec<(Role, H1Bound)>, Extras)> {
         })
     };
     let scroll = [slide(velocity * angle.cos()), slide(velocity * angle.sin())];
+    let layers = water::Ripple::read_all(ripples);
     let extras = Extras {
         scroll: scroll.iter().any(Option::is_some).then_some(scroll),
+        ripples: (!layers.is_empty()).then_some(WaterRipples {
+            root: [angle, velocity, scale],
+            layers,
+        }),
         ..Extras::default()
     };
     Some((maps, extras))
@@ -4101,7 +4132,7 @@ mod tests {
         put(&mut d, SWAT_RIPPLE_ANGLE, 3.0 * std::f32::consts::FRAC_PI_2);
         put(&mut d, SWAT_RIPPLE_VELOCITY, 0.05);
         put(&mut d, SWAT_RIPPLE_SCALE, 4.0);
-        let (maps, extras) = swat_water(&d).unwrap();
+        let (maps, extras) = swat_water(&d, &[]).unwrap();
         let bound = |id: u32, s: f32| H1Bound {
             bitmap: h1_map::TagId(id),
             scale: [s, s],
@@ -4150,11 +4181,36 @@ mod tests {
         assert_eq!(n("postprocess[0].animations"), 2);
         assert_eq!(n("postprocess[0].property_refs"), 10);
 
+        // The ripples block rides the shader's later vectors: the root
+        // ripple's angle, velocity and scale and the layer count, then a
+        // vector a layer; a shader with no block keeps the one vector.
+        assert_eq!(extras.ripples, None);
+        let element = |c: f32, a: f32, v: f32, r: u16| {
+            let mut e = vec![0u8; water::RIPPLE_STRIDE];
+            e[water::RIPPLE_CONTRIBUTION..][..4].copy_from_slice(&c.to_le_bytes());
+            e[water::RIPPLE_ELEMENT_ANGLE..][..4].copy_from_slice(&a.to_le_bytes());
+            e[water::RIPPLE_ELEMENT_VELOCITY..][..4].copy_from_slice(&v.to_le_bytes());
+            e[water::RIPPLE_ELEMENT_REPEATS..][..2].copy_from_slice(&r.to_le_bytes());
+            e
+        };
+        let block: Vec<u8> = [element(0.5, 1.0, 0.02, 3), element(0.25, 2.0, 0.03, 5)].concat();
+        let (_, with) = swat_water(&d, &block).unwrap();
+        let rec = lib.record_with(&WATER_POOL, &on, &with).unwrap();
+        let vec = |k: usize| rec.at(&format!("postprocess[0].vectors[{k}].vector")).cloned();
+        assert_eq!(
+            vec(water::RIPPLE_VECTOR),
+            Some(Val::floats(&[3.0 * std::f32::consts::FRAC_PI_2, 0.05, 4.0, 2.0]))
+        );
+        assert_eq!(vec(water::RIPPLE_VECTOR + 1), Some(Val::floats(&[0.5, 1.0, 0.02, 3.0])));
+        assert_eq!(vec(water::RIPPLE_VECTOR + 2), Some(Val::floats(&[0.25, 2.0, 0.03, 5.0])));
+        assert_eq!(vec(water::RIPPLE_VECTOR + 3), None);
+        assert_eq!(vec(0), Some(Val::floats(&[4.0, 4.0, 0.0, 0.0])));
+
         // Still water has no tree; no ripple map, no water.
         put(&mut d, SWAT_RIPPLE_VELOCITY, 0.0);
-        assert_eq!(swat_water(&d).unwrap().1.scroll, None);
+        assert_eq!(swat_water(&d, &[]).unwrap().1.scroll, None);
         d[SWAT_RIPPLE_MAP + 12..SWAT_RIPPLE_MAP + 16].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(swat_water(&d).is_none());
+        assert!(swat_water(&d, &[]).is_none());
     }
 
     /// A `swat` with a ripple lands on the one stem the renderer takes for
