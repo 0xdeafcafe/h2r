@@ -6,7 +6,7 @@ use std::io::{BufReader, Cursor};
 
 use h1_assets::models::{h1, mode};
 
-use map::build::{TagPayload, TagSet};
+use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC, Map, ResourceFile};
 use scenario_edit::geometry::RawFiles;
 use tags::defs::{self, Defs, Str, Target, Val};
@@ -108,7 +108,8 @@ fn geometry(built: &h1_store::Built) -> RenderModelGeometry {
         .filter(|k| k != &built.tag.key)
     {
         set.add_group(key.group, None, None);
-        set.add_tag(key.group, &key.path, TagPayload::Empty)
+        // Slot zero anchors ordinary metadata, even in a geometry-only fixture.
+        set.add_tag(key.group, &key.path, TagPayload::Built(Block::zeroed(4)))
             .unwrap();
     }
     let added = tag_repo_build::build::add_closure(
