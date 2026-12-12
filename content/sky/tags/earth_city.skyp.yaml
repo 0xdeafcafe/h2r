@@ -4,6 +4,11 @@
 # structure of 03b_newmombasa's own downtown BSP, drawn at reduced detail
 # far out. No ring, planet or moon: the preset holds only the far item.
 #
+# Not an item of `package.toml` yet: a far structure's draw is not built, so
+# Studio refuses a preset that holds one, and a map taking it would lose its
+# painted skyline for nothing. List it with its maps (03a_oldmombasa,
+# 03b_newmombasa, headlong) when the draw is built.
+#
 # The clusters are not listed: the BSP's clusters have not been read from the
 # tags, so the whole BSP is the source, its clusters in view drawn nearest
 # first under the lod's triangle budget (`sky_far::select_clusters`). Narrow

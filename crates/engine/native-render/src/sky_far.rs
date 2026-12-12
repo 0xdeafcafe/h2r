@@ -5,109 +5,52 @@
 //!
 //! ```text
 //!  preset.far --resolve_far--> sky_paint::resolve_preset --set_wanted--> Registry
-//!                                                                         |  wanted()
-//!  game-render native_objects_glue/far.rs: load (another map), draw  <----+
-//!                                                                         |  note_loaded / note_failed
+//!                                                                         |  items()
+//!  game-render native_objects_glue/far.rs: load with the map, draw  <-----+
+//!                                                                         |  hidden_parts()
 //!  native_objects_glue/sky.rs: the sky draw leaves out hidden_parts()  <--+
 //! ```
 //!
-//! A painted part a far item replaces is hidden only once the item has
-//! loaded ([`Registry::hidden_parts`]); one that did not load (its map is
-//! not installed, its model does not read, its GPU upload is refused) logs
-//! once and the painted part stays: the sky is never empty. The registry
-//! is cleared at each map load ([`clear`]), so what a map loaded is freed
-//! with it.
+//! Far items are part of the level: their tags are in the map that runs
+//! (Studio copies them into a map that lacks them, with their dependency
+//! closure), the glue loads them with the map's other tags before the first
+//! frame, and the painted parts they replace are left out whenever the
+//! preset has the item. There is no loaded-yet state and no painted
+//! fallback: a source the load cannot find is one named gap in the log.
+//! The registry is cleared at each map load ([`clear`]).
 //!
 //! [`FarCache`] holds what a load made, by the source's key, under a byte
-//! budget: a model is kept for the session (read from the user's installed
-//! maps once), a structure for the map. [`select_clusters`] picks a
-//! structure's clusters to draw.
+//! budget: a model is kept for the session (read from the installed maps
+//! once), a structure for the map. [`select_clusters`] picks a structure's
+//! clusters to draw.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use sky_light::far::FarItem;
 
-/// Where a far item stands in its load.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Status {
-    /// Resolved; the glue has not loaded it.
-    Wanted,
-    /// Loaded and drawing: its painted parts are hidden.
-    Loaded,
-    /// Did not load; its painted parts stay.
-    Failed(String),
-}
-
-/// The far items in force and how each loaded.
+/// The far items in force.
 #[derive(Debug, Default)]
 pub struct Registry {
-    items: Vec<(FarItem, Status)>,
-    /// Counts each change of the list, so a load that began for an older
-    /// one does not report into this one.
-    generation: u64,
+    items: Vec<FarItem>,
     said: HashSet<String>,
 }
 
 impl Registry {
-    /// Puts `items` in force. Items already in force keep their status; a
-    /// list that changes nothing changes no generation.
+    /// Puts `items` in force.
     pub fn set_wanted(&mut self, items: Vec<FarItem>) {
-        if items.len() == self.items.len() && items.iter().zip(&self.items).all(|(a, (b, _))| a == b) {
-            return;
-        }
-        let old = std::mem::take(&mut self.items);
-        self.items = items
-            .into_iter()
-            .map(|item| {
-                let status = old.iter().find(|(o, _)| *o == item).map_or(Status::Wanted, |(_, s)| s.clone());
-                (item, status)
-            })
-            .collect();
-        self.generation += 1;
+        self.items = items;
     }
 
-    /// Drops every item (a map load): what was loaded is the glue's to
-    /// free, and no painted part stays hidden for it.
+    /// Drops every item (a map load).
     pub fn clear(&mut self) {
         self.items.clear();
         self.said.clear();
-        self.generation += 1;
     }
 
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    /// The items the glue still has to load, with the generation they were
-    /// read at.
-    pub fn wanted(&self) -> (u64, Vec<FarItem>) {
-        (self.generation, self.items.iter().filter(|(_, s)| *s == Status::Wanted).map(|(i, _)| i.clone()).collect())
-    }
-
-    /// Item `index` loaded, for a load that read the list at `generation`.
-    /// False when the list has changed since (the load is stale).
-    pub fn note_loaded(&mut self, generation: u64, index: usize) -> bool {
-        self.note(generation, index, Status::Loaded)
-    }
-
-    /// Item `index` did not load. The reason is said once; false when the
-    /// list has changed since `generation`.
-    pub fn note_failed(&mut self, generation: u64, index: usize, why: &str) -> bool {
-        self.note(generation, index, Status::Failed(why.to_owned()))
-    }
-
-    fn note(&mut self, generation: u64, index: usize, status: Status) -> bool {
-        if generation != self.generation {
-            return false;
-        }
-        match self.items.iter_mut().find(|(i, _)| i.index == index) {
-            Some((_, s)) => {
-                *s = status;
-                true
-            }
-            None => false,
-        }
+    /// The items in force.
+    pub fn items(&self) -> Vec<FarItem> {
+        self.items.clone()
     }
 
     /// Said once per reason: whether `line` is new.
@@ -115,26 +58,15 @@ impl Registry {
         self.said.insert(line.to_owned())
     }
 
-    /// The items that loaded, for the draw.
-    pub fn loaded(&self) -> Vec<FarItem> {
-        self.items.iter().filter(|(_, s)| *s == Status::Loaded).map(|(i, _)| i.clone()).collect()
-    }
-
-    /// Every item and its status.
-    pub fn status(&self) -> Vec<(FarItem, Status)> {
-        self.items.clone()
-    }
-
-    /// The painted part shaders the sky draw leaves out: those of the items
-    /// that loaded. Never one of an item that did not.
+    /// The painted part shaders the sky draw leaves out: every part any
+    /// item replaces.
     pub fn hidden_parts(&self) -> Vec<String> {
-        self.items.iter().filter(|(_, s)| *s == Status::Loaded).flat_map(|(i, _)| i.replaces.iter().cloned()).collect()
+        self.items.iter().flat_map(|i| i.replaces.iter().cloned()).collect()
     }
 
-    /// Whether the painted part with shader `shader` is left out for a far
-    /// item that loaded.
+    /// Whether the painted part with shader `shader` is one an item replaces.
     pub fn hides(&self, shader: &str) -> bool {
-        self.items.iter().any(|(i, s)| *s == Status::Loaded && i.replaces_part(shader))
+        self.items.iter().any(|i| i.replaces_part(shader))
     }
 }
 
@@ -156,38 +88,18 @@ pub fn clear() {
     with(Registry::clear);
 }
 
-/// [`Registry::wanted`].
-pub fn wanted() -> (u64, Vec<FarItem>) {
-    with(|r| r.wanted())
-}
-
-/// [`Registry::note_loaded`].
-pub fn note_loaded(generation: u64, index: usize) -> bool {
-    with(|r| r.note_loaded(generation, index))
-}
-
-/// [`Registry::note_failed`].
-pub fn note_failed(generation: u64, index: usize, why: &str) -> bool {
-    with(|r| r.note_failed(generation, index, why))
+/// The items in force under the 3D sky: with the original sky nothing
+/// stands in the painted parts' place.
+pub fn items() -> Vec<FarItem> {
+    if !crate::day_cycle::sky_3d() {
+        return Vec::new();
+    }
+    with(|r| r.items())
 }
 
 /// [`Registry::first_time`].
 pub fn first_time(line: &str) -> bool {
     with(|r| r.first_time(line))
-}
-
-/// [`Registry::loaded`] under the 3D sky: with the original sky nothing
-/// stands in the painted parts' place.
-pub fn loaded() -> Vec<FarItem> {
-    if !crate::day_cycle::sky_3d() {
-        return Vec::new();
-    }
-    with(|r| r.loaded())
-}
-
-/// [`Registry::status`].
-pub fn status() -> Vec<(FarItem, Status)> {
-    with(|r| r.status())
 }
 
 /// The painted parts the sky draw leaves out for far items (the
@@ -441,41 +353,19 @@ mod tests {
 
     const CARRIER: &str = r"scenarios\skies\solo\deltatemple\shaders\capital_ship";
 
-    /// Nothing is hidden until the item has loaded; one that did not load
-    /// leaves its painted part, and a stale load changes nothing.
+    /// The painted parts an item replaces are hidden whenever the preset
+    /// has the item: nothing is asked of a load.
     #[test]
-    fn a_painted_part_is_hidden_only_when_its_item_loaded() {
+    fn the_replaced_parts_are_hidden_whenever_the_preset_has_the_item() {
         let mut r = Registry::default();
+        assert!(r.hidden_parts().is_empty() && !r.hides(CARRIER));
         r.set_wanted(vec![item(0, CARRIER), item(1, "bridge")]);
-        let (generation, wanted) = r.wanted();
-        assert_eq!(wanted.len(), 2);
-        assert!(r.hidden_parts().is_empty() && !r.hides(CARRIER), "wanted is not loaded");
-        assert!(r.note_loaded(generation, 0));
-        assert!(r.note_failed(generation, 1, "the map is not installed"));
-        assert_eq!(r.hidden_parts(), [CARRIER]);
-        assert!(r.hides(r"other\shaders\Capital_Ship") && !r.hides("bridge"), "by the part's name; the failed one keeps its paint");
-        assert_eq!(r.loaded().len(), 1);
-        assert_eq!(r.wanted().1.len(), 0, "a failed item is not asked for again");
-        // A load that read an older list is refused.
+        assert_eq!(r.hidden_parts(), [CARRIER, "bridge"]);
+        assert!(r.hides(r"other\shaders\Capital_Ship") && r.hides("bridge") && !r.hides("dome"), "by the part's name");
+        assert_eq!(r.items().len(), 2);
+        // A map load takes them all away.
         r.clear();
-        assert!(!r.note_loaded(generation, 0));
-        assert!(r.hidden_parts().is_empty() && r.loaded().is_empty());
-    }
-
-    /// The same list again keeps what loaded; a changed one asks again only
-    /// for what changed.
-    #[test]
-    fn the_same_list_keeps_its_loads() {
-        let mut r = Registry::default();
-        r.set_wanted(vec![item(0, CARRIER)]);
-        let (g, _) = r.wanted();
-        r.note_loaded(g, 0);
-        r.set_wanted(vec![item(0, CARRIER)]);
-        assert_eq!((r.generation(), r.loaded().len()), (g, 1), "an unchanged list is no change");
-        r.set_wanted(vec![item(0, CARRIER), item(1, "bridge")]);
-        assert_eq!(r.loaded().len(), 1);
-        assert_eq!(r.wanted().1.iter().map(|i| i.index).collect::<Vec<_>>(), [1]);
-        assert_ne!(r.generation(), g);
+        assert!(r.hidden_parts().is_empty() && r.items().is_empty());
     }
 
     #[test]

@@ -160,10 +160,3 @@ maps = ["a30", "b30", "bloodgulch", "h1_bloodgulch"]
 kind = "sky-preset"
 source = "tags/earth_coast.skyp.yaml"
 maps = ["zanzibar"]
-
-# Earth's cities: the painted skyline and bridge as 03b_newmombasa's own
-# structure, far out ("Far models and geometry").
-[[item]]
-kind = "sky-preset"
-source = "tags/earth_city.skyp.yaml"
-maps = ["03a_oldmombasa", "03b_newmombasa", "headlong"]

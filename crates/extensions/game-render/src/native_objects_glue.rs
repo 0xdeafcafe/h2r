@@ -1888,8 +1888,8 @@ fn load_objects(
         (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit, &mut h3))
     }).collect();
     // The far models the 3D sky preset names, read from their own maps now
-    // the sky's parts have been offered (`sky_far::wanted`).
-    let far = far::load_wanted(opened.decoder.used(), &opened.formats, &device, &queue);
+    // the sky's parts have been offered (`sky_far::items`).
+    let far = far::load_wanted(name, opened.decoder.used(), &opened.formats, &device, &queue);
     // Every model's textures are uploaded: no decoded copy stays. Released
     // once here, not per definition, so a bitmap several models share is
     // decoded once.
