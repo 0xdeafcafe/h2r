@@ -56,11 +56,46 @@ impl LiveCubeLevel for ConvertedLevel {
     }
 }
 
+/// Halo 1's source of Dynamic's cluster constants
+/// (`native_render::cluster_light`): a converted level is claimed by the
+/// marker its lightmap carries ([`engine::render::object_lighting::light::HALO1_MARKER`]).
+/// A Halo 1 sky is one colour with no ground gradient, so the lower
+/// hemisphere is half the upper; every light placement was baked.
+pub struct ConvertedClusters;
+
+impl native_render::cluster_light::ClusterSource for ConvertedClusters {
+    fn name(&self) -> &'static str {
+        "halo 1"
+    }
+
+    fn claims(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> bool {
+        facts.marker == Some(engine::render::object_lighting::light::HALO1_MARKER)
+    }
+
+    fn lights(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> Vec<native_render::cluster_light::PlacedLight> {
+        facts.lights.iter().map(|l| native_render::cluster_light::PlacedLight { bake_only: true, ..*l }).collect()
+    }
+
+    fn day(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> native_render::cluster_light::SkyFollow {
+        let mut day = native_render::cluster_light::SkyFollow {
+            light: facts.sky.sun,
+            hemisphere: facts.sky.hemisphere,
+            fog_tint: facts.sky.fog_tint,
+            exposure: 1.0,
+        };
+        day.hemisphere[1] = day.hemisphere[0].map(|c| c * 0.5);
+        day
+    }
+}
+
 /// Registers Halo 1's render seams. The app calls it at startup; a later
 /// call (a second boot in one process) registers nothing more.
 pub fn register() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| live_cubes::register(Box::new(ConvertedLevel)));
+    ONCE.call_once(|| {
+        live_cubes::register(Box::new(ConvertedLevel));
+        native_render::cluster_light::register(Box::new(ConvertedClusters));
+    });
 }
 
 #[cfg(test)]
@@ -76,6 +111,26 @@ mod tests {
         GuestMemory::write(&mut mem, 0x004e_0344, &0x0050_0000u32.to_le_bytes()).unwrap();
         GuestMemory::write(&mut mem, 0x0050_0038, &marker.to_le_bytes()).unwrap();
         mem
+    }
+
+    #[test]
+    fn a_converted_level_builds_its_own_cluster_inputs() {
+        use native_render::cluster_light::{AuthoredSky, ClusterGeom, ClusterSource, LevelFacts, PlacedLight};
+        let clusters = [ClusterGeom { bounds: Some([0.0, 10.0, 0.0, 10.0, 0.0, 4.0]), sees_sky: true }];
+        let live = PlacedLight { id: 1, position: [5.0, 5.0, 2.0], colour: [1.0; 3], range: 6.0, bake_only: false };
+        let facts = LevelFacts {
+            map: "a10",
+            marker: Some(HALO1_MARKER),
+            clusters: &clusters,
+            portals: &[],
+            lights: &[live],
+            sky: AuthoredSky { hemisphere: [[0.4, 0.5, 0.6], [0.2; 3]], fog_tint: [0.5; 3], sun: [1.0; 3] },
+        };
+        assert!(ConvertedClusters.claims(&facts));
+        assert!(!ConvertedClusters.claims(&LevelFacts { marker: None, ..facts.clone() }));
+        let inputs = ConvertedClusters.build(&facts);
+        assert_eq!(inputs.day.hemisphere[1], [0.2, 0.25, 0.3], "half the sky: no ground colour");
+        assert_eq!(inputs.clusters[0].lights.len(), 1, "every Halo 1 placement was baked");
     }
 
     #[test]

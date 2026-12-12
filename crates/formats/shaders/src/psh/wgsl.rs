@@ -238,6 +238,15 @@ pub struct PixelOptions {
     /// for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dynamic_light: bool,
+    /// With [`Self::lightmap_arm`], the arm program also holds Dynamic's own
+    /// stage ([`DYNAMIC_LIGHT_WGSL`]) as a branch: where the draw block's
+    /// `w` ([`DYNAMIC_BRANCH_BINDINGS`]) is 1 the stage is the cluster's
+    /// light on the bumped normal; where it is 0 the bundle's arm is, as
+    /// without the option. One program draws every Lighting value, so the
+    /// page, its layers and the cluster constants are all bound. `false`
+    /// (the default) is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dynamic_branch: bool,
     /// The pass is an object's lit pass that receives the live sun's
     /// shadow (docs/engine/native-render/lighting/dynamic-lighting.md, slice 5): the vertex-lit
     /// diffuse `v0` is scaled by [`sun_receive_wgsl`]'s `xps_sun_receive`
@@ -734,6 +743,42 @@ impl LightmapArmBlock {
     }
 }
 
+/// The bump stage Dynamic's stage lights on: stage `b` before `i` with a
+/// texture, and whether its texel is signed (as it is) or biased (`2t - 1`).
+fn dynamic_bump(
+    options: &PixelOptions,
+    arm: Option<LightmapArm>,
+    i: usize,
+    textures: &[Option<TextureDim>; 4],
+) -> Option<(usize, bool)> {
+    let b = usize::from(arm?.bump?);
+    if b >= i || textures[b].is_none() {
+        return None;
+    }
+    let rgb = bits::SIGN_R | bits::SIGN_G | bits::SIGN_B;
+    Some((b, options.color_sign[b] & rgb == rgb))
+}
+
+/// The statement block of Dynamic's lightmap stage `i` ([`DYNAMIC_LIGHT_WGSL`]):
+/// the cluster's light on the geometric normal, turned by the bump stage's
+/// texel where there is one (a fragment entry; a compute entry has no
+/// derivatives and lights the geometric normal).
+fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool) -> String {
+    let normal = if explicit_lod { "vec3f(0.0)" } else { "cross(dpdx(wpos), dpdy(wpos))" };
+    let turned = match bump {
+        Some((b, signed)) if !explicit_lod => {
+            let raw = if signed { format!("t{b}.xyz") } else { format!("t{b}.xyz * 2.0 - 1.0") };
+            format!(
+                "        let dl_b = xps_dl_bump(dl_n, wpos, (i.t{b}.xy / i.t{b}.w) * xps.tex_scale[{b}].xy, {raw});\n"
+            )
+        }
+        _ => "        let dl_b = dl_n;\n".to_string(),
+    };
+    format!(
+        "{{\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let dl_g = {normal};\n        let dl_n = xps_dl_normal(dl_g, xps_sun_world(xps_frag, 0.0) - wpos);\n{turned}        let dl_lit = xps_sun_lit(xps_frag, dl_g);\n        t{i} = vec4f(xps_dl_stage(wpos, dl_b, dl_lit), 1.0);\n    }}"
+    )
+}
+
 /// The group 1 bindings a program with [`PixelOptions::dynamic_light`] adds
 /// after the stages' and the sun's ([`SUN_BINDINGS`]): the draw's block
 /// (`XpsDynDraw`, a uniform, `native_render::cluster_light::DrawBlock`) and
@@ -741,6 +786,11 @@ impl LightmapArmBlock {
 /// `native_render::cluster_light::GpuCluster`, indexed by the block's
 /// cluster). No lightmap page, remap or layer is bound.
 pub const DYNAMIC_LIGHT_BINDINGS: [u32; 2] = [22, 28];
+
+/// [`PixelOptions::dynamic_branch`]'s bindings: the cluster constants
+/// (28) and the draw block (29, `XpsDynDraw`; its `w` is 1 where Dynamic's
+/// stage draws), the block moved off the arm block's binding.
+pub const DYNAMIC_BRANCH_BINDINGS: [u32; 2] = [29, 28];
 
 /// The size in bytes of one cluster's record in the storage buffer
 /// ([`DYNAMIC_LIGHT_WGSL`]'s `XpsDynCluster`): twelve `vec4f`.
@@ -787,6 +837,28 @@ fn xps_dl_normal(geo: vec3f, to_eye: vec3f) -> vec3f {
     }
     let n = geo / l;
     return select(n, -n, dot(n, to_eye) < 0.0);
+}
+
+// The unit normal `n` (the side the eye sees) turned by the bump texel `tn`
+// (tangent frame, any length; zero for none): the frame comes from the
+// derivatives of the world position and of the bump stage's coordinates
+// `buv`. A fragment shader only.
+fn xps_dl_bump(n: vec3f, wpos: vec3f, buv: vec2f, tn: vec3f) -> vec3f {
+    let l = length(tn);
+    if l < 1e-6 {
+        return n;
+    }
+    let b = tn / l;
+    let dp1 = dpdx(wpos);
+    let dp2 = dpdy(wpos);
+    let duv1 = dpdx(buv);
+    let duv2 = dpdy(buv);
+    let dp2perp = cross(dp2, n);
+    let dp1perp = cross(n, dp1);
+    let t = dp2perp * duv1.x + dp1perp * duv2.x;
+    let bt = dp2perp * duv1.y + dp1perp * duv2.y;
+    let inv = inverseSqrt(max(max(dot(t, t), dot(bt, bt)), 1e-20));
+    return normalize(t * inv * b.x + bt * inv * b.y + n * b.z);
 }
 
 // The live sun's colour through the atmosphere over the fitted one, and its
@@ -2044,6 +2116,9 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         if arm.is_some() && options.dynamic_light {
             s.push_str(DYNAMIC_LIGHT_WGSL);
         } else if arm.is_some() {
+            if options.dynamic_branch {
+                s.push_str(&DYNAMIC_LIGHT_WGSL.replace("@group(1) @binding(22) var<uniform> xps_dl", "@group(1) @binding(29) var<uniform> xps_dl"));
+            }
             s.push_str(LIGHTMAP_WGSL);
             s.push_str(LIGHTMAP_ARM_WGSL);
             s.push_str(CLOUD_SHADOW_WGSL);
@@ -2381,14 +2456,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                     TextureDim::D2 if options.dynamic_light && arm_stage == Some(i) && mode == TexMode::Project2d => {
                         // Dynamic's own light where the page's colour was:
                         // no fetch, no page (DYNAMIC_LIGHT_WGSL).
-                        let normal = if options.explicit_lod {
-                            "vec3f(0.0)"
-                        } else {
-                            "cross(dpdx(wpos), dpdy(wpos))"
-                        };
-                        format!(
-                            "{{\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let dl_g = {normal};\n        let dl_n = xps_dl_normal(dl_g, xps_sun_world(xps_frag, 0.0) - wpos);\n        let dl_lit = xps_sun_lit(xps_frag, dl_g);\n        t{i} = vec4f(xps_dl_stage(wpos, dl_n, dl_lit), 1.0);\n    }}"
-                        )
+                        dynamic_stage_code(i, dynamic_bump(&options, arm, i, &textures), options.explicit_lod)
                     }
                     TextureDim::D2 if arm_stage == Some(i) && mode == TexMode::Project2d => {
                         // Our bundle's light where the page's colour was:
@@ -2426,7 +2494,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         } else {
                             "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
                         };
-                        format!(
+                        let existing = format!(
                             "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let luv = xps_lm_packed(suv);\n        let page = {};\n        var lm_a: vec4f;\n        if xps_lm.s.y > 0.5 {{\n            lm_a = xps_bicubic(xps_lm_ambient, xps_samp{i}, luv);\n        }} else {{\n            lm_a = {};\n        }}\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = luv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, luv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_sv = xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos);\n        let lm_sg = select(1.0, xps_lm.a.z, xps_lm.a.z > 0.0);\n        let lm_am = select(lm_a, vec4f(lm_sv * select(lm_sg, 1.0, xps_lm.a.y > 0.0), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint() * xps_lm_live_strength(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade, xps_lm.s.x > 0.5);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        var lm_out = xps_lm_encode(select(e, xps_lm_expose(e), live));\n        if live && xps_lm.a.y > 0.0 {{\n            lm_out = mix(lm_out, xps_lm_expose(xps_lm_nobake(lm_sv * lm_sg, lm_s, lm_k, {n}, shade)), min(xps_lm.a.y, 1.0));\n        }}\n        t{i} = select(page, vec4f(lm_out, page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
@@ -2434,7 +2502,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             layer("xps_lm_green"),
                             layer("xps_lm_blue"),
                             layer("xps_lm_sun"),
-                        )
+                        );
+                        if options.dynamic_branch {
+                            let dynamic = dynamic_stage_code(i, dynamic_bump(&options, arm, i, &textures), options.explicit_lod);
+                            format!("if xps_dl.c.w > 0.5 {dynamic} else {existing}")
+                        } else {
+                            existing
+                        }
                     }
                     TextureDim::D2 if sun_stage == Some(i) && mode == TexMode::Project2d => {
                         // I + D * S: the indirect page, plus the direct page
