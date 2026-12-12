@@ -1502,6 +1502,12 @@ impl WorldPass {
             gfx::external::Lighting::Dynamic => gfx::external::Lighting::Retail,
             other => other,
         };
+        // A debug view (`render.mode`) draws the reflection with the fixed
+        // pass too, from the mirrored view's clip rows, keeping the
+        // water's side of a mirror's plane (`c[2]`).
+        let c = &request.constants;
+        let clip = if native_render::frame_graph::mirror::turned(request) { c[2] } else { [0.0; 4] };
+        gpu.write_debug_frame_rows([c[0], c[1], c[3]], self.camera.far, clip, stage_viewport(request, t.size), t.size);
         let drawn = gpu.selection_draws_bound(t.color_format, t.depth_format, t.size, selection, &view, lighting, accumulation);
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         match drawn {
