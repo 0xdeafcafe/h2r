@@ -7,7 +7,7 @@ use tags::repo::{LooseTag, Region, TagKey};
 
 use super::*;
 use crate::arsenal::Num;
-use crate::objects::{HlmtVariant, hlmt_variants};
+use crate::objects::{HlmtState, HlmtVariant, hlmt_variants};
 use crate::tests::{disc_halo2_globals, iso_path};
 
 fn k(g: &[u8; 4], p: &str) -> TagKey {
@@ -333,6 +333,7 @@ fn a_variant_draws_its_listed_permutations_else_the_first() {
         name: "gauss".into(),
         regions: vec![("turret".into(), vec![("gauss".into(), 1.0), ("rocket".into(), 1.0)])],
         objects: Vec::new(),
+        states: Vec::new(),
     };
     let (regions, lost) = variant_regions(&m, &v);
     assert_eq!(regions, vec![(0, vec![(0, 1.0)]), (1, vec![(1, 1.0)]), (2, vec![(0, 1.0)])]);
@@ -349,6 +350,7 @@ fn a_written_variant_maps_each_region_to_its_entry() {
         name: "default".into(),
         regions: vec![(1, vec![(1, 1.0)]), (0, vec![(0, 1.0)])],
         objects: vec![("turret".into(), String::new(), FourCC(*b"vehi"), map::TagId(0xfc00_0001))],
+        states: Vec::new(),
     };
     let out = hlmt_variants(&m, &[v]).unwrap();
     assert_eq!(out.len(), 1);
@@ -361,8 +363,81 @@ fn a_written_variant_maps_each_region_to_its_entry() {
     assert!(matches!(regions[0].get("region"), Some(Val::String(Str::Text(t))) if t == "turret"));
     let Some(Val::Block(objects)) = out[0].get("objects") else { panic!("objects") };
     assert!(matches!(objects[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "turret"));
-    let bad = HlmtVariant { name: "x".into(), regions: vec![(5, vec![(0, 1.0)])], objects: Vec::new() };
+    let bad = HlmtVariant { name: "x".into(), regions: vec![(5, vec![(0, 1.0)])], objects: Vec::new(), states: Vec::new() };
     assert!(hlmt_variants(&m, &[bad]).is_err());
+}
+
+/// A state is on the permutation it names (or on every one the variant
+/// lists for the region when that permutation copies its states), draws a
+/// permutation the model has, and keeps only the property flags Halo 2
+/// has; what Halo 2 lacks is named.
+#[test]
+fn a_variants_permutation_states_land_on_its_permutations() {
+    let m = model(&[("hull", &["base", "damaged"]), ("bed", &["base"])]);
+    let state = |region: &str, on: &str, copy_to_all: bool, name: &str, flags: u8| H3State {
+        region: region.into(),
+        on: on.into(),
+        copy_to_all,
+        name: name.into(),
+        flags,
+        state: 2,
+        effect: Some(H3Id(7)),
+        marker: "smoke".into(),
+        probability: 0.5,
+    };
+    let v = H3Variant {
+        name: "wrecked".into(),
+        regions: vec![("hull".into(), vec![("base".into(), 1.0), ("damaged".into(), 1.0)])],
+        objects: Vec::new(),
+        states: vec![
+            state("hull", "base", false, "damaged", 0b1101),
+            state("hull", "damaged", true, "base", 0),
+            state("hull", "base", false, "scorched", 0),
+            state("hull", "cab", false, "damaged", 0),
+            state("wing", "base", false, "damaged", 0),
+        ],
+    };
+    let (regions, _) = variant_regions(&m, &v);
+    let (states, lost) = variant_states(&m, &v, &regions);
+    // The first state on slot 0; the copying one on both slots.
+    let on: Vec<_> = states.iter().map(|(s, _)| (s.region, s.slot, s.permutation, s.flags, s.state)).collect();
+    assert_eq!(on, [(0, 0, 1, 0b01, 2), (0, 0, 0, 0, 2), (0, 1, 0, 0, 2)]);
+    assert!(states.iter().all(|(s, e)| s.marker == "smoke" && s.probability == 0.5 && e.is_some() && s.effect.is_none()));
+    assert!(lost.iter().any(|l| l.contains("unshielded")), "{lost:?}");
+    assert!(lost.iter().any(|l| l.contains("scorched")), "{lost:?}");
+    assert!(lost.iter().any(|l| l.contains("cab")), "{lost:?}");
+    assert!(lost.iter().any(|l| l.contains("wing")), "{lost:?}");
+    assert_eq!(lost.len(), 4, "{lost:?}");
+}
+
+/// The written permutation carries each state: the drawn permutation's
+/// name and index, flags, state, effect, marker and probability.
+#[test]
+fn a_written_permutation_carries_its_states() {
+    let m = model(&[("hull", &["base", "damaged"])]);
+    let v = HlmtVariant {
+        name: "default".into(),
+        regions: vec![(0, vec![(0, 1.0)])],
+        objects: Vec::new(),
+        states: vec![HlmtState {
+            region: 0,
+            slot: 0,
+            permutation: 1,
+            flags: 1,
+            state: 3,
+            effect: Some((FourCC(*b"effe"), map::TagId(0xfc00_0002))),
+            marker: "smoke".into(),
+            probability: 0.25,
+        }],
+    };
+    let out = hlmt_variants(&m, &[v]).unwrap();
+    let Some(Val::Block(regions)) = out[0].get("regions") else { panic!("regions") };
+    let Some(Val::Block(perms)) = regions[0].get("permutations") else { panic!("permutations") };
+    let Some(Val::Block(states)) = perms[0].get("block_c") else { panic!("states") };
+    assert_eq!(states.len(), 1);
+    assert!(matches!(states[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "damaged"));
+    assert!(matches!(states[0].get("string_10"), Some(Val::String(Str::Text(t))) if t == "smoke"));
+    assert!(matches!(states[0].get("tagref_8"), Some(Val::Ref { group, target: Target::Id(_) }) if *group == FourCC(*b"effe").as_u32()));
 }
 
 // ---- the Hornet and the Chopper ---------------------------------------------------

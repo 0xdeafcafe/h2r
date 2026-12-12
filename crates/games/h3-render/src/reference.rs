@@ -178,6 +178,39 @@ pub fn detail_albedo(option: h3_tags::shader::Albedo, b: [f32; 4], d1: [f32; 4],
     })
 }
 
+/// A decal's albedo and alpha for the options only `rmd ` has, from its
+/// `default` pixel shaders (docs/games/h3/materials.md, "The decal
+/// family"); `base` the base map's texel and `map` the change colour map's,
+/// colours linear (the maps through their curves), `None` for another
+/// option.
+/// - change_color (`mp_personal_decals`): `(m.r p + 1 - m.r) (m.g s + 1 -
+///   m.g) (m.b t + 1 - m.b)` for the primary, secondary and tertiary
+///   change colours, alpha `m.a`;
+/// - tinting=fully_modulated (`elite_inscriptions`): `b * lerp(tint, 1,
+///   |b| / sqrt 3) * intensity`, alpha `b.a`.
+pub fn decal_albedo(
+    option: h3_tags::shader::Albedo,
+    base: [f32; 4],
+    map: [f32; 4],
+    tint: [f32; 3],
+    intensity: f32,
+    colours: &ChangeColours,
+) -> Option<([f32; 3], f32)> {
+    use h3_tags::shader::Albedo;
+    match option {
+        Albedo::DecalChangeColor => {
+            let mix = |k: usize| std::array::from_fn::<f32, 3, _>(|c| map[k] * colours[k][c] + 1.0 - map[k]);
+            let (p, s, t) = (mix(0), mix(1), mix(2));
+            Some((std::array::from_fn(|c| p[c] * s[c] * t[c]), map[3]))
+        }
+        Albedo::DecalFullyModulated => {
+            let len = (base[0] * base[0] + base[1] * base[1] + base[2] * base[2]).sqrt() / 3f32.sqrt();
+            Some((std::array::from_fn(|c| base[c] * (tint[c] + (1.0 - tint[c]) * len) * intensity), base[3]))
+        }
+        _ => None,
+    }
+}
+
 /// A standard material's self-illumination inputs at a pixel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PixelSelfIllum {
@@ -827,6 +860,41 @@ mod atmosphere_tests {
         let (ext, insc) = atmosphere(&haze_level(), [10.0, 0.0, 2.0], [0.0, 0.0, 2.0]);
         assert_eq!(ext, [1.0; 3]);
         assert_eq!(insc, [0.0; 3]);
+    }
+
+    /// A decal's change_color: each channel of the map mixes its colour in,
+    /// the map's alpha is the decal's.
+    #[test]
+    fn a_decals_change_color_mixes_three_colours_by_the_map() {
+        use h3_tags::shader::Albedo;
+        let colours: ChangeColours = [[0.5, 0.25, 1.0], [0.2, 0.4, 0.6], [1.0, 0.5, 0.0], [0.0; 3]];
+        // Each channel of the map fades its colour in; its alpha is the alpha.
+        let (c, a) = decal_albedo(Albedo::DecalChangeColor, [0.0; 4], [1.0, 0.0, 0.0, 0.75], [1.0; 3], 1.0, &colours).unwrap();
+        assert_eq!((c, a), ([0.5, 0.25, 1.0], 0.75));
+        let (c, _) = decal_albedo(Albedo::DecalChangeColor, [0.0; 4], [0.0, 0.0, 1.0, 1.0], [1.0; 3], 1.0, &colours).unwrap();
+        assert_eq!(c, [1.0, 0.5, 0.0]);
+        let (c, _) = decal_albedo(Albedo::DecalChangeColor, [0.0; 4], [0.0; 4], [1.0; 3], 1.0, &colours).unwrap();
+        assert_eq!(c, [1.0; 3], "an empty map leaves the base white");
+        let (c, _) = decal_albedo(Albedo::DecalChangeColor, [0.0; 4], [0.5, 0.5, 0.0, 1.0], [1.0; 3], 1.0, &colours).unwrap();
+        assert!((c[0] - 0.75 * 0.6).abs() < 1e-6 && (c[2] - 1.0 * 0.8).abs() < 1e-6, "{c:?}");
+    }
+
+    /// tinting=fully_modulated: a dark texel takes the tint, a bright one
+    /// goes toward white, the intensity scales all.
+    #[test]
+    fn a_decals_fully_modulated_tint_fades_to_white_with_the_texel() {
+        use h3_tags::shader::Albedo;
+        let none = [[0.0; 3]; 4];
+        let of = |base: [f32; 4], intensity| decal_albedo(Albedo::DecalFullyModulated, base, [0.0; 4], [0.5; 3], intensity, &none).unwrap();
+        let (c, a) = of([0.0, 0.0, 0.0, 0.5], 1.0);
+        assert_eq!((c, a), ([0.0; 3], 0.5));
+        // A white texel's length over sqrt 3 is 1: the tint is white.
+        let (c, _) = of([1.0, 1.0, 1.0, 1.0], 1.0);
+        assert!(c.iter().all(|v| (v - 1.0).abs() < 1e-6), "{c:?}");
+        // A grey one: the tint lerped by 0.5, times the base and the intensity.
+        let (c, _) = of([0.5, 0.5, 0.5, 1.0], 2.0);
+        assert!(c.iter().all(|v| (v - 0.5 * 0.75 * 2.0).abs() < 1e-6), "{c:?}");
+        assert_eq!(decal_albedo(Albedo::Default, [0.0; 4], [0.0; 4], [1.0; 3], 1.0, &none), None);
     }
 
     /// four_change_color: each channel of the map mixes its colour in,
