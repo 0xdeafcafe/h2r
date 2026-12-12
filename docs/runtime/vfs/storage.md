@@ -283,6 +283,13 @@ bytes in `read_at`:
 | `workspace::PackageRewrite` on a map | `Over`: only what the package build changes ([studio-redesign.md](../../apps/studio/studio-redesign.md), "How the game consumes packages") |
 | `Chain(a, b)` | `b` reads `a`'s output; two overlays compose into one (`Overlay::then`) |
 
+The rewrite is cached by path (`RewriteBackend::files`), with the length of the
+inner file it was made over. A level map the inner backend serves at another
+length than that (a store level under another sandbox,
+`LevelMapBackend`) is rewritten again (`RewriteBackend::drop_if_changed`), so
+`stat` never gives the game the old file's length while `read_at` serves the
+new bytes (the copy machine's total is that length).
+
 There is no size limit: a map of any size takes its packages. A short
 source read is rejected instead of rewriting a truncated file. A failed
 inner read fails the `stat` or `read_at` with the inner backend's error.
