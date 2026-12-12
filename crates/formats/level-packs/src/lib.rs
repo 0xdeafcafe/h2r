@@ -18,7 +18,6 @@
 pub mod frame;
 pub mod lightmap_bundle;
 pub mod lightmap_recipe;
-pub mod live_bounce;
 pub mod relight;
 pub mod texture_pack;
 pub mod water_authored;

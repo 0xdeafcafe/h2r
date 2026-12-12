@@ -945,7 +945,7 @@ pub enum CaptureLighting {
 }
 
 /// The Graphics rows (docs/engine/native-render/post/graphics-options.md) and the
-/// knobs the Lighting row drives (`shadows`, `ambient_occlusion`,
+/// knobs the Lighting row drives (`shadows`,
 /// `lightmaps`) by name: what a private capture draws with, or what a frame
 /// was drawn with. A row left out is the setting's value, so default
 /// options are the same as none; a knob named beside `lighting` overrides
@@ -963,8 +963,6 @@ pub struct CaptureOptions {
     pub anti_aliasing: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub texture_filtering: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ambient_occlusion: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glamour: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -988,7 +986,6 @@ impl CaptureOptions {
             ("reflections", &self.reflections),
             ("anti_aliasing", &self.anti_aliasing),
             ("texture_filtering", &self.texture_filtering),
-            ("ambient_occlusion", &self.ambient_occlusion),
             ("glamour", &self.glamour),
             ("clouds", &self.clouds),
             ("sun_glare", &self.sun_glare),
@@ -1008,13 +1005,12 @@ impl CaptureOptions {
 
     /// The values each row takes, as the renderer's options spell them
     /// (`native_render::options`, which a test holds this table to).
-    pub const VALUES: [(&'static str, &'static [&'static str]); 12] = [
+    pub const VALUES: [(&'static str, &'static [&'static str]); 11] = [
         ("lighting", &["retail", "dynamic", "relight-on", "relight-off"]),
         ("shadows", &["retail", "high", "ultra", "off"]),
         ("reflections", &["retail", "planar", "full"]),
         ("anti_aliasing", &["off", "edge"]),
         ("texture_filtering", &["retail", "4x", "8x", "16x"]),
-        ("ambient_occlusion", &["off", "contact"]),
         ("glamour", &["off", "on"]),
         ("clouds", &["off", "on"]),
         ("sun_glare", &["off", "on"]),
@@ -1063,28 +1059,9 @@ pub struct FrameCaptureParams {
     /// Live capture game. Only whole frames from a spawn view qualify.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_id: Option<String>,
-    /// `converged` asks Lighting Dynamic's live bounce to run to its fixed
-    /// point and takes the frame once it has (at most
-    /// [`FrameCaptureParams::GI_WAIT_PRESENTS`] presents later, else an
-    /// error). Excludes `lighting` and `options`, which draw private
-    /// targets. Any other value is refused.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gi: Option<CaptureGi>,
-}
-
-/// `render.capture`'s `gi`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CaptureGi {
-    /// Wait for the live bounce's fixed point.
-    Converged,
 }
 
 impl FrameCaptureParams {
-    /// How many presents a `gi: "converged"` capture waits for the bounce
-    /// before it answers with a timeout.
-    pub const GI_WAIT_PRESENTS: u32 = 120;
-
     /// Draws a sealed scene again into private targets: `lighting` or
     /// `options` was given.
     pub fn is_private(&self) -> bool {
@@ -2646,12 +2623,6 @@ mod tests {
             assert_eq!(serde_json::to_value(p).unwrap(), serde_json::json!({"lighting": name}));
         }
         assert!(serde_json::from_value::<FrameCaptureParams>(serde_json::json!({"tik": 3})).is_err());
-        let g: FrameCaptureParams = serde_json::from_value(serde_json::json!({"gi": "converged"})).unwrap();
-        assert_eq!(g.gi, Some(CaptureGi::Converged));
-        assert_eq!(serde_json::to_value(g).unwrap(), serde_json::json!({"gi": "converged"}));
-        for bad in ["settled", "Converged", ""] {
-            assert!(serde_json::from_value::<FrameCaptureParams>(serde_json::json!({"gi": bad})).is_err(), "{bad}");
-        }
         assert!(serde_json::from_value::<CompareParams>(serde_json::json!({"a": "x"})).is_err());
         let v = serde_json::to_value(CaptureReply::default()).unwrap();
         assert_eq!(v["scene_hash"], Value::Null, "null, not missing");

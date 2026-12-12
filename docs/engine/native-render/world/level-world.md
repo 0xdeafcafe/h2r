@@ -58,7 +58,7 @@ One loader for both hosts: `level_light::relight::level_bake` takes the
 BSP's state hash (`lightmap_state::expected_state`), loads the newest
 bundle of it (`load_bundle`, [gpu-lightmaps.md](../lighting/gpu-lightmaps.md)),
 and the live bounce written beside it (`live_beside`,
-[live-bounce.md](../lighting/live-bounce.md)). It answers retail while a
+live-bounce.md). It answers retail while a
 rebake holds the BSP. `install_light` then binds the bundle with its first
 sun and live bounce, or, with none bound, the sky groups and the sky's
 sun. The structure's cutout casters (`cutouts::world_cutouts`) go to the

@@ -719,9 +719,8 @@ impl Session {
     }
 
     /// Takes each loaded native world's bake again from [`Self::bake_roots`]
-    /// (a background bake wrote a bundle and its live bounce): the Game mode
-    /// binds the new one at the next upload, and a world that drew the
-    /// no-bake path fades to it (`nobake::Fade`). Returns how many BSPs'
+    /// (a background bake wrote a bundle): the Game mode
+    /// binds the new one at the next upload. Returns how many BSPs'
     /// bakes changed; with any, [`Self::bake_rev`] moves on. With no native
     /// art read, nothing is held to retake: the first read takes the bake
     /// from the roots as they stand.

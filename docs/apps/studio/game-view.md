@@ -1016,31 +1016,8 @@ Dynamic, once the strip is set, Studio's own drawing takes the same sun
 (`viewport::level::Inputs::of`, `level_frame::Look::sun_scale`), so the
 Draft and the game stand under one clock.
 
-Dynamic draws its no-bake live sun at once; the bake only adds bounce
-light. With Dynamic selected, the menu and the Environment tool carry a
-line from `lighting.state`'s `dynamic.path` (`Engine::dynamic_line`):
-"Bounce light baking · 40%" while a bake runs, nothing when none does or
-when the bounce is blending in or ready, and "Bounce light bake failed:
-<reason>" with **Retry** (`lighting.rebake`) and **Log** (the bake's last
-output lines, `rebake.log_tail`) when it failed. The game starts the bake
-itself, unless **Live light only (no bake)** is on.
+Dynamic draws the live sun and the sky term at once; it never waits on a bake.
 
-**Live light only (no bake)** is a toggle in the Environment tool's Lighting
-section, on by default and saved with the layout (`Pairing::live_only`,
-`game.settings {live_only}`). On, Studio starts each game with
-`--editor-live-only` and the game's `lighting.background_rebuild` off for
-that run, and sends a running one `lighting.live_only {on: true}`:
-Dynamic keeps the live sun, the sky term and any live bounce file already
-there, the game never starts the bounce bake
-(`game_render::dynamic_prep::frame`), `lighting.state`'s `dynamic.state` is
-`live_only` and Studio shows no "Bounce light baking" line. Off, each game
-starts with that setting on for its run: it is off by default in a player's
-game and holds the bounce bake too ("Before the bounce exists" in
-[dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md#before-the-bounce-exists)),
-so Dynamic bakes as above.
-
-Turned off while a game rests, that game starts again; while one plays, the
-bake waits for its next start. Nothing is saved to the settings file.
 Studio's own background bake of the level
 ([light-bake-background.md](light-bake-background.md)) is unaffected; a
 finished bake still swaps in.

@@ -537,9 +537,6 @@ struct SunState {
     /// The two-eye draw whose cascades and local faces were last drawn
     /// ([`crate::immersive::WalkEyes::draw`]): its other walks reuse them.
     cascades_drawn_for: std::sync::Mutex<Option<u64>>,
-    /// A world with a bounce's fade from the no-bake look
-    /// ([`crate::nobake::Fade`]), decided at its first Dynamic frame.
-    fade: std::sync::Mutex<crate::nobake::Fade>,
 }
 
 /// One view's sun: the writes to run ahead of the world's packets, and the
@@ -569,12 +566,6 @@ struct SunPass {
     /// is off or down, `day_cycle::Light::casts`): the cascades are not
     /// drawn, as the light they would shadow is 0. The local faces are.
     sun_off: bool,
-    /// The live sun's bounce and this frame's work for it (planned once a
-    /// frame, by the first view: [`crate::live_bounce::LiveBounce::plan`]).
-    bounce: Option<(Arc<crate::live_bounce::LiveBounce>, crate::live_bounce::Planned)>,
-    /// Under Dynamic's live light, the atmosphere's LUTs that are due and
-    /// the view's aerial perspective ([`crate::atmosphere::Atmosphere::plan`]).
-    atmosphere: Option<(Arc<crate::atmosphere::Atmosphere>, crate::atmosphere::Planned, wgpu::Device)>,
 }
 
 /// The depth pass shared with [`GpuWorld`] so a recorded pass outlives the
@@ -585,14 +576,6 @@ impl SunFrame {
     /// Records the cascades: the static world, then the scene's casters.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let p = &self.pass;
-        // The live sun's bounce first: its own sun map of the static world,
-        // its passes and its pages' copies, before any world draw samples them.
-        if let Some((bounce, planned)) = &p.bounce {
-            bounce.record(encoder, planned, &p.geometry);
-        }
-        if let Some((atmosphere, planned, _)) = &p.atmosphere {
-            atmosphere.record(encoder, planned);
-        }
         if p.cascades_drawn {
             return;
         }
@@ -923,7 +906,6 @@ impl GpuWorld {
             local: std::sync::Mutex::new(crate::local_shadows::LocalShadowMaps::new(device)),
             device: device.clone(),
             cascades_drawn_for: std::sync::Mutex::new(None),
-            fade: std::sync::Mutex::new(crate::nobake::Fade::default()),
         });
         true
     }
@@ -972,39 +954,6 @@ impl GpuWorld {
         crate::sun_live::note_light(light);
         crate::glamour::note_world_sun(tag, programs.is_some_and(ProgramSet::sun_is_sky), |t| light.map_or(t, |l| l.to_light));
         light
-    }
-
-    /// Under a Lighting value that casts no live sun (Evolved), the live
-    /// bounce's frame alone (docs/engine/native-render/lighting/live-bounce.md,
-    /// "The live sun's bounce"): its plan and passes, no cascade and no sun
-    /// block. `None` where the Lightmaps row draws no bundle, the bundle
-    /// has no live bounce, or the frame has nothing to do.
-    pub fn bounce_frame(&self) -> Option<SunFrame> {
-        if !crate::options::lightmaps_rebaked() {
-            return None;
-        }
-        let sun = self.sun.as_ref()?;
-        let lb = self.programs.as_ref().and_then(ProgramSet::live_bounce)?;
-        let light = self.note_light()?;
-        let (planned, writes) = lb.plan(&light, crate::sun_live::scale())?;
-        Some(SunFrame {
-            writes,
-            pass: SunPass {
-                shared: crate::sun_world::current(&sun.device, &sun.shared),
-                depth_draws: Arc::clone(&sun.depth),
-                geometry: sun.geometry.clone(),
-                // Never drawn: the maps are the draw's earlier walk's.
-                plan: crate::sun_world::SunPlan::night(),
-                casters: Vec::new(),
-                local: None,
-                // Nothing of the cascades is drawn: the pass records the
-                // bounce and stops.
-                cascades_drawn: true,
-                sun_off: false,
-                bounce: Some((Arc::clone(lb), planned)),
-                atmosphere: None,
-            },
-        })
     }
 
     /// Under Lighting Dynamic on a world with no sun at all (no bundle, no
@@ -1082,54 +1031,33 @@ impl GpuWorld {
         let plan = sun.depth.plan(camera, to_light, sun.reach, &sun.geometry, !sun_off, !cascades_drawn);
         let boost = crate::glamour::sun_boost();
         let scale = crate::sun_live::scale();
-        // The clouds' cover dims the sun's direct light under every lighting
-        // that casts it ([`crate::cloud_shadow::sun_share`]); Retail's own
-        // sun does not come here.
-        let strength = scale * light.weight * crate::cloud_shadow::sun_share();
+        let strength = scale * light.weight;
         // The no-bake path (a BSP with no bundle of ours: the sky's own sun,
         // dynamic-live-gi.md, "No bake").
         let nobake = self.programs.as_ref().and_then(ProgramSet::sky_sun);
-        // Bright Dynamic's exposure and shoulder on the bundle arm's light,
-        // where the bundle draws with its live light
-        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Staying bright").
-        // Dynamic draws the bundle whatever the Lightmaps row says. The
-        // no-bake path takes the same dials, so the fade to the bounce
-        // changes no tone curve.
-        let exposure = if self.programs.as_ref().and_then(ProgramSet::live_bounce).is_some() {
-            crate::live_bounce::exposure()
-        } else if nobake.is_some() {
-            crate::live_bounce::exposure_dials()
-        } else {
-            None
-        };
         // Dynamic's adaptive exposure (docs/engine/native-render/lighting/
         // adaptive-exposure.md): the live light's exposure follows the
         // frame's brightness inside the map's band, by day or night
         // (the night look's own factor, `day_cycle::night_light`; no clock
         // set is the sky's own day sun). Under Retail nothing is measured
-        // and the exposure is the dials' alone.
-        let exposure = {
-            let night = crate::sun_live::time_now().map_or(0.0, |h| crate::day_cycle::night_light(h, &crate::day_cycle::world()).night);
-            let gain = crate::exposure::apply(crate::live_bounce::dynamic(), night);
-            exposure.map(|(x, knee)| (x * gain, knee))
-        };
-        // Under the live light, the atmosphere's sun colour (`k' / k`,
-        // dynamic-live-gi.md, "Sky light") on the arm's sun.
-        let live_bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).filter(|_| exposure.is_some());
-        let shape = live_bounce.map(|lb| crate::atmosphere::shape(to_sun, lb.authored_sun()));
+        // and the block keeps the arm's light as it is.
+        let dynamic = crate::material_look::weight() > 0.5;
+        let night = crate::sun_live::time_now().map_or(0.0, |h| crate::day_cycle::night_light(h, &crate::day_cycle::world()).night);
+        let gain = crate::exposure::apply(dynamic, night);
+        let exposure = dynamic.then_some((gain, 0.0));
         // The moon's light is its own colour, not the atmosphere's sun,
         // with or without the bundle's atmosphere (a family's level reads
         // it too: day-night.md, "Other games").
         // The no-bake sun takes the atmosphere's colour from the sky's sun
         // the same way.
-        let nobake_shape = nobake.filter(|_| shape.is_none()).map(|n| crate::atmosphere::shape(to_sun, n.to_sun));
-        let tint = shape.or(nobake_shape).map(|s| light.moon.unwrap_or(s.sun)).or(light.moon);
+        let nobake_shape = nobake.map(|n| crate::atmosphere::shape(to_sun, n.to_sun));
+        let tint = nobake_shape.map(|s| light.moon.unwrap_or(s.sun)).or(light.moon);
         // The painted sky, the fog and the clouds follow the true sun
         // (atmosphere::SkyTint), under the live light alone, from the sun
         // the world was lit for: the bundle's, else the tag's (a converted
         // Halo 1 level's sun bake, a Halo 3 level's sky). At that sun the
         // tint is 1 and no pass draws it.
-        let authored = live_bounce.map(|lb| lb.authored_sun()).or_else(crate::sun_live::noted_tag);
+        let authored = crate::sun_live::noted_tag();
         let moved = authored.filter(|a| to_sun != *a);
         crate::atmosphere::note_tint(moved.map(|a| crate::atmosphere::tint(to_sun, a)));
         // The bundle arm's live sun is the fitted sun in the light's colour:
@@ -1166,60 +1094,11 @@ impl GpuWorld {
             writes.extend(programs.sky_write(k, crate::nobake::sky_gain()));
             crate::nobake::note_drawn(k);
         }
-        // A world with a bounce that replaces a no-bake one fades to it
-        // over a second (no pop): the bundle's Dynamic blocks take a
-        // falling share of the no-bake look.
-        if nobake.is_none()
-            && let Some(programs) = self.programs.as_ref().filter(|p| p.live_bounce().is_some())
-        {
-            let step = sun.fade.lock().unwrap_or_else(|e| e.into_inner()).step(std::time::Instant::now(), crate::nobake::drawn_lately);
-            if let Some(share) = step {
-                writes.extend(programs.bundle_fade_writes(share, crate::nobake::sky_gain(), crate::nobake::sun_strength() * strength));
-            }
-            crate::nobake::note_fade(step);
-        }
-        // The bundle's live sun's bounce follows the same live sun
-        // (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-        // bounce"): Dynamic draws the bundle whatever the Lightmaps row says.
-        let bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).and_then(|lb| {
-            let (planned, bounce_writes) = lb.plan(&light, scale)?;
-            writes.extend(bounce_writes);
-            Some((Arc::clone(lb), planned))
-        });
-        // A later walk of a two-eye draw keeps the frame the first walk
-        // published: the plan is the draw's (one offer, the eyes' cover),
-        // so planning it again would only write the lights' buffers and
-        // face rows a second time.
-        // The cloud shadow map's block the arm and the surfels read
-        // (strength 0 unless the clouds drew it for the live light), and
-        // the atmosphere's LUTs and the view's aerial perspective; the
-        // aerial seam's block goes back to no haze outside the live light.
-        writes.push(crate::cloud_shadow::registered(&sun.device).write());
-        // The live sky term's light follows `gi.sky`, and the time of day
-        // and the clouds from the sun the world was lit for
+        // The live sky term's light follows the time of day
+        // from the sun the world was lit for
         // (crate::sky_visibility::day_of): at night the night's floor.
         crate::sky_visibility::note_day(authored.map_or([1.0; 3], |a| crate::sky_visibility::day_of(to_sun, a)));
         writes.push(crate::sky_visibility::registered(&sun.device).sky_write());
-        // The froxel grid reads the same map and the view's aerial volume
-        // (volumes.rs's seams).
-        crate::cloud_shadow::offer_to_volumes(&sun.device);
-        crate::atmosphere::offer_to_volumes(&sun.device, shape.is_some());
-        // The LUTs are made at the first Dynamic frame; after it, a frame
-        // under any other value writes the aerial seam back to no haze.
-        let lut = if shape.is_some() { Some(crate::atmosphere::registered(&sun.device)) } else { crate::atmosphere::existing(&sun.device) };
-        let atmosphere = lut.and_then(|lut| {
-            let look = crate::atmosphere::in_force();
-            let light = match (live_bounce, shape.as_ref()) {
-                // The haze's sun is the true sun's; the moon lights none.
-                (Some(lb), Some(s)) if light.moon.is_none() => crate::atmosphere::sun_light(lb.k(), s).map(|c| c * strength.max(0.0)),
-                _ => [0.0; 3],
-            };
-            let ground = live_bounce.and_then(|lb| lb.bounds()).map_or(0.0, |b| b[0][2]);
-            let atmo = crate::atmosphere::AtmoBlock::new(&look, to_sun, light, camera.position, ground, crate::clouds::rays(camera), shape.is_some());
-            let (planned, atmo_writes) = lut.plan(atmo, shape.is_some());
-            writes.extend(atmo_writes);
-            planned.map(|p| (lut, p, sun.device.clone()))
-        });
         let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights, &mut writes) };
         // The casters are skinned and their bytes written only where this
         // walk draws the cascades.
@@ -1242,8 +1121,6 @@ impl GpuWorld {
                 local,
                 cascades_drawn,
                 sun_off,
-                bounce,
-                atmosphere,
             },
         })
     }

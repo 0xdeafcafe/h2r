@@ -10,12 +10,12 @@
 //! | Unroll | The part's triangles, in draw order, are rasterised once at load into a strip: uniform `u` and `z` (the same km a texel everywhere), as the retail sky draws them, so the strip is the art with no stretch | [`unroll`] |
 //! | Solid run | The longest run of columns whose band is at least [`SOLID`] covered | [`solid_run`] |
 //! | Tile | The solid run cut to a period with a [`OVERLAP`] cross-faded overlap whose tail is luminance matched column by column to the head, and the step left at the wrap taken out by a gain along the tile, so it wraps with no seam | [`tile_of`] |
-//! | Two offsets | The shader lays the tile at two offsets and mixes them by a large slow mask, so its period does not read (`volumes.wgsl` `ring_art`) | [`slow_mask`] |
+//! | Two offsets | The shader lays the tile at two offsets and mixes them by a large slow mask, so its period does not read (`sky_draw.wgsl` `ring_art`) | [`slow_mask`] |
 //! | Join | Under the painted span the band is the strip itself, handed over to the tile across [`HANDOFF`] of the solid run's length at each end, so a fading painted end is over identical art and the luminance has no step | [`table_of`] |
 //! | Width | The band's half-width across is the law `atan(w / 4 sin e)` seen from the eye (a constant `w` over the radius) everywhere, blended over [`BLEND_ARC_DEGREES`] of arc into the width the art measures inside its solid run, held past it so no taper pinches it | [`ratio_at`], [`half_angle`] |
 //!
 //! The retail triangles still draw exactly over the band
-//! (`sky_paint`, `volumes.wgsl` `ring_layer`), their alpha the blend weight.
+//! (`sky_paint`, `sky_draw.wgsl` `ring_layer`), their alpha the blend weight.
 
 use crate::sky_bodies::Placed;
 
@@ -702,14 +702,14 @@ mod tests {
     /// these.
     #[test]
     fn the_shader_reads_the_band_as_laid_out() {
-        let wgsl = include_str!("volumes.wgsl");
+        let wgsl = include_str!("sky_draw.wgsl");
         for line in [
             format!("let f = phi / TAU * {BINS}.0 - 0.5;"),
             format!("let i0 = u32(i32(b) + {BINS}) % {BINS}u;"),
             "let m = 0.5 + 0.25 * sin(TAU * x / 7.3 + 0.7) + 0.25 * sin(TAU * x / 12.1 + 2.1);".to_owned(),
             "let t = clamp((m - 0.1) / 0.8, 0.0, 1.0);".to_owned(),
         ] {
-            assert!(wgsl.contains(&line), "volumes.wgsl lacks {line}");
+            assert!(wgsl.contains(&line), "sky_draw.wgsl lacks {line}");
         }
     }
 

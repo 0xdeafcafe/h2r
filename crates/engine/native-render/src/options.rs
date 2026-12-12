@@ -1,15 +1,14 @@
 //! The view's render options (docs/engine/native-render/post/graphics-options.md, "The
 //! rows" and "Interfaces"): one field per Graphics row ([`ROW_FIELDS`]) and
-//! the three the Lighting row drives ([`LIGHTING_KNOBS`]: Shadows,
-//! Lightmaps, Ambient Occlusion), read by the render thread at a frame's
+//! the two the Lighting row drives ([`LIGHTING_KNOBS`]: Shadows,
+//! Lightmaps), read by the render thread at a frame's
 //! start and passed to `frame_graph::walk`. Every option is render-only:
 //! nothing of it reaches the guest, the scene or the simulation.
 //!
 //! [`RenderOptions::default`] is retail everywhere. A value whose stage is
 //! not built panics by name in the walk (`frame_graph::walk`), so the
 //! Graphics page offers only the built ones (Reflections: Planar is
-//! built, `frame_graph::mirror`, and Full, `frame_graph::reflections`;
-//! Ambient Occlusion: Contact, `frame_graph::contact`).
+//! built, `frame_graph::mirror`, and Full, `frame_graph::reflections`).
 
 use crate::lighting::{Lighting, lighting_from};
 
@@ -80,12 +79,6 @@ row_values!(
     TextureFiltering, "H2_ANISO", [Retail = "retail", X4 = "4x", X8 = "8x", X16 = "16x"]
 );
 row_values!(
-    /// The ambient occlusion the Lighting row picks (Retail: Off,
-    /// Dynamic: Contact; [`RenderOptions::set_lighting`]). The
-    /// `ao.source` render param forces it live ([`set_ao_source`]).
-    AmbientOcclusion, [Off = "off", Contact = "contact"]
-);
-row_values!(
     /// The Glamour row: On draws the post layer of `crate::glamour` (bloom,
     /// sun glare, highlight shoulder, contrast and saturation) before the
     /// HUD; Off is the retail look. The player's setting defaults to On
@@ -113,8 +106,9 @@ row_values!(
     LightmapFiltering, "H2_LIGHTMAP", [Retail = "retail", Bicubic = "bicubic"]
 );
 row_values!(
-    /// The lightmaps the Lighting row picks (Retail: Retail,
-    /// Dynamic: Rebaked; [`RenderOptions::set_lighting`]): Rebaked draws our
+    /// The lightmaps the Lighting row picks (Retail and Dynamic: Retail;
+    /// [`RenderOptions::set_lighting`]): Rebaked, which only the knob or the
+    /// `lightmap.source` render param picks, draws our
     /// own lightmap bundle where a BSP has one that matches it
     /// (`shaders::psh::PixelOptions::lightmap_arm`,
     /// docs/engine/native-render/lighting/gpu-lightmaps.md); Retail, and a
@@ -232,10 +226,8 @@ pub fn lightmaps_rebaked() -> bool {
 /// row ([`RenderOptions::with_forced_knobs`];
 /// docs/engine/native-render/post/graphics-options.md, "Internal knobs"),
 /// for an A/B on one running game: per knob, 0 follows the row and `n`
-/// forces the knob's `ALL[n - 1]`. Slots: shadows, lightmaps, ambient
-/// occlusion.
-static FORCED: [std::sync::atomic::AtomicU8; 3] =
-    [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0)];
+/// forces the knob's `ALL[n - 1]`. Slots: shadows, lightmaps.
+static FORCED: [std::sync::atomic::AtomicU8; 2] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0)];
 
 /// Stores `value` for the knob in `slot` with `len` values: a whole number
 /// from 1 to `len` forces that value; anything else follows the row.
@@ -259,11 +251,6 @@ pub fn set_shadows_source(value: f32) {
 /// The `lightmap.source` param: 0 the Lighting row's, 1 Retail, 2 Rebaked.
 pub fn set_lightmap_source(value: f32) {
     force(1, Lightmaps::ALL.len(), value);
-}
-
-/// The `ao.source` param: 0 the Lighting row's, 1 Off, 2 Contact.
-pub fn set_ao_source(value: f32) {
-    force(2, AmbientOcclusion::ALL.len(), value);
 }
 
 /// The Reflections row the frame now drawing was planned under
@@ -310,18 +297,17 @@ pub const ROW_FIELDS: [&str; 9] = [
 /// The fields the Lighting row sets ([`RenderOptions::set_lighting`]) and
 /// no page row names: internal knobs that `render.capture {options}`,
 /// `RenderOptions::apply` after the Lighting row, and tests can set apart.
-pub const LIGHTING_KNOBS: [&str; 3] = ["shadows", "ambient_occlusion", "lightmaps"];
+pub const LIGHTING_KNOBS: [&str; 2] = ["shadows", "lightmaps"];
 
 /// The keys a field is named by in [`RenderOptions::apply`] and
 /// `render.capture {options}`: every row and knob, Lighting first, so a
 /// knob named after it overrides what it set.
-pub const FIELDS: [&str; 12] = [
+pub const FIELDS: [&str; 11] = [
     "lighting",
     "shadows",
     "reflections",
     "anti_aliasing",
     "texture_filtering",
-    "ambient_occlusion",
     "glamour",
     "clouds",
     "sun_glare",
@@ -339,7 +325,6 @@ pub struct RenderOptions {
     pub reflections: Reflections,
     pub anti_aliasing: AntiAliasing,
     pub texture_filtering: TextureFiltering,
-    pub ambient_occlusion: AmbientOcclusion,
     pub glamour: Glamour,
     pub clouds: Clouds,
     pub sun_glare: SunGlare,
@@ -354,15 +339,14 @@ impl RenderOptions {
     pub const ENHANCED: RenderOptions = RenderOptions {
         lighting: Lighting::Dynamic,
         shadows: Shadows::Ultra,
-        reflections: Reflections::Planar,
+        reflections: Reflections::Retail,
         anti_aliasing: AntiAliasing::Edge,
         texture_filtering: TextureFiltering::X16,
-        ambient_occlusion: AmbientOcclusion::Contact,
         glamour: Glamour::On,
         clouds: Clouds::Off,
         sun_glare: SunGlare::On,
         lightmap_filtering: LightmapFiltering::Bicubic,
-        lightmaps: Lightmaps::Rebaked,
+        lightmaps: Lightmaps::Retail,
         sharpen: Sharpen::On,
     };
 
@@ -380,9 +364,6 @@ impl RenderOptions {
             "texture_filtering" => {
                 self.texture_filtering = pick(field, text, TextureFiltering::parse(text), TextureFiltering::expected())?
             }
-            "ambient_occlusion" => {
-                self.ambient_occlusion = pick(field, text, AmbientOcclusion::parse(text), AmbientOcclusion::expected())?
-            }
             "glamour" => self.glamour = pick(field, text, Glamour::parse(text), Glamour::expected())?,
             "clouds" => self.clouds = pick(field, text, Clouds::parse(text), Clouds::expected())?,
             "sun_glare" => self.sun_glare = pick(field, text, SunGlare::parse(text), SunGlare::expected())?,
@@ -399,28 +380,25 @@ impl RenderOptions {
     /// Sets the Lighting row and the knobs it drives
     /// (docs/engine/native-render/post/graphics-options.md, "Lighting"):
     ///
-    /// | Lighting | `lighting` | Shadows | Lightmaps | Ambient Occlusion | The bundle's `ambient` |
-    /// |---|---|---|---|---|---|
-    /// | Retail | Retail | Retail | Retail | Off | (the retail page) |
-    /// | Dynamic | Dynamic | Ultra | Rebaked | Contact | all live, none baked (`Mode::Live`) |
+    /// | Lighting | `lighting` | Shadows | Lightmaps |
+    /// |---|---|---|---|
+    /// | Retail | Retail | Retail | Retail |
+    /// | Dynamic | Dynamic | Ultra | Retail |
     ///
-    /// The `ambient` column follows from `lighting` (`crate::live_bounce::mode`,
-    /// docs/engine/native-render/lighting/dynamic-live-gi.md). The relight
-    /// review values set `lighting` alone.
+    /// The relight review values set `lighting` alone.
     pub fn set_lighting(&mut self, lighting: Lighting) {
         self.lighting = lighting;
-        let (shadows, lightmaps, ambient_occlusion) = match lighting {
-            Lighting::Retail => (Shadows::Retail, Lightmaps::Retail, AmbientOcclusion::Off),
-            Lighting::Dynamic => (Shadows::Ultra, Lightmaps::Rebaked, AmbientOcclusion::Contact),
+        let (shadows, lightmaps) = match lighting {
+            Lighting::Retail => (Shadows::Retail, Lightmaps::Retail),
+            Lighting::Dynamic => (Shadows::Ultra, Lightmaps::Retail),
             Lighting::RelightOn | Lighting::RelightOff => return,
         };
         self.shadows = shadows;
         self.lightmaps = lightmaps;
-        self.ambient_occlusion = ambient_occlusion;
     }
 
     /// These options with the knobs the `*.source` render params force
-    /// ([`set_shadows_source`], [`set_lightmap_source`], [`set_ao_source`])
+    /// ([`set_shadows_source`], [`set_lightmap_source`])
     /// in place of the Lighting row's; a knob no param forces keeps its
     /// value. The frame owner's options read through it
     /// (`game::render_glue::render_options`), so `render.frame` names the
@@ -431,9 +409,6 @@ impl RenderOptions {
         }
         if let Some(i) = forced(1) {
             self.lightmaps = Lightmaps::ALL[i];
-        }
-        if let Some(i) = forced(2) {
-            self.ambient_occlusion = AmbientOcclusion::ALL[i];
         }
         self
     }
@@ -506,7 +481,6 @@ impl RenderOptions {
             "reflections" => self.reflections.name(),
             "anti_aliasing" => self.anti_aliasing.name(),
             "texture_filtering" => self.texture_filtering.name(),
-            "ambient_occlusion" => self.ambient_occlusion.name(),
             "glamour" => self.glamour.name(),
             "clouds" => self.clouds.name(),
             "sun_glare" => self.sun_glare.name(),
@@ -518,7 +492,7 @@ impl RenderOptions {
     }
 
     /// Each row and the name it holds, in [`FIELDS`] order.
-    pub fn names(&self) -> [(&'static str, &'static str); 12] {
+    pub fn names(&self) -> [(&'static str, &'static str); 11] {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
@@ -604,12 +578,11 @@ mod tests {
                 reflections: Reflections::Planar,
                 anti_aliasing: AntiAliasing::Edge,
                 texture_filtering: TextureFiltering::X8,
-                ambient_occlusion: AmbientOcclusion::Contact,
                 glamour: Glamour::On,
                 clouds: Clouds::On,
                 sun_glare: SunGlare::On,
                 lightmap_filtering: LightmapFiltering::Bicubic,
-                lightmaps: Lightmaps::Rebaked,
+                lightmaps: Lightmaps::Retail,
                 sharpen: Sharpen::On,
             }
         );
@@ -649,31 +622,30 @@ mod tests {
     /// it, and `evolved` and `vibey`, removed names, read as Dynamic.
     #[test]
     fn the_lighting_row_sets_its_knobs() {
-        let knobs = |o: &RenderOptions| (o.lighting, o.shadows, o.lightmaps, o.ambient_occlusion);
+        let knobs = |o: &RenderOptions| (o.lighting, o.shadows, o.lightmaps);
         let mut o = RenderOptions::ENHANCED;
         o.apply("lighting", "retail").unwrap();
-        assert_eq!(knobs(&o), (Lighting::Retail, Shadows::Retail, Lightmaps::Retail, AmbientOcclusion::Off));
+        assert_eq!(knobs(&o), (Lighting::Retail, Shadows::Retail, Lightmaps::Retail));
         o.apply("lighting", "dynamic").unwrap();
-        assert_eq!(knobs(&o), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Rebaked, AmbientOcclusion::Contact));
+        assert_eq!(knobs(&o), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Retail));
         for old in ["evolved", "vibey"] {
             o.apply("lighting", old).unwrap();
             assert_eq!(o.name_of("lighting"), Some("dynamic"), "{old} reads as Dynamic");
         }
-        o.apply("lightmaps", "retail").unwrap();
-        assert_eq!(knobs(&o), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Retail, AmbientOcclusion::Contact));
+        o.apply("lightmaps", "rebaked").unwrap();
+        assert_eq!(knobs(&o), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Rebaked));
         // The `*.source` params force a knob over the row; 0 and a value
         // out of range follow it again. The one test that sets them.
         let mut dynamic_row = RenderOptions::default();
         dynamic_row.set_lighting(Lighting::Dynamic);
         assert_eq!(dynamic_row.with_forced_knobs(), dynamic_row, "nothing forced");
         set_shadows_source(3.0);
-        set_lightmap_source(1.0);
-        set_ao_source(1.0);
+        set_lightmap_source(2.0);
         let forced = dynamic_row.with_forced_knobs();
-        assert_eq!(knobs(&forced), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Retail, AmbientOcclusion::Off));
+        assert_eq!(knobs(&forced), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Rebaked));
         set_shadows_source(9.0);
         set_lightmap_source(0.0);
-        set_ao_source(f32::NAN);
+        set_lightmap_source(f32::NAN);
         assert_eq!(dynamic_row.with_forced_knobs(), dynamic_row, "following the row again");
         assert_eq!(FIELDS[0], "lighting", "the row first, so a knob after it overrides it");
         let mut both: Vec<&str> = ROW_FIELDS.iter().chain(&LIGHTING_KNOBS).copied().collect();
@@ -694,7 +666,6 @@ mod tests {
                 "reflections" => Reflections::ALL.iter().map(|v| v.name()).collect(),
                 "anti_aliasing" => AntiAliasing::ALL.iter().map(|v| v.name()).collect(),
                 "texture_filtering" => TextureFiltering::ALL.iter().map(|v| v.name()).collect(),
-                "ambient_occlusion" => AmbientOcclusion::ALL.iter().map(|v| v.name()).collect(),
                 "glamour" => Glamour::ALL.iter().map(|v| v.name()).collect(),
                 "clouds" => Clouds::ALL.iter().map(|v| v.name()).collect(),
                 "sun_glare" => SunGlare::ALL.iter().map(|v| v.name()).collect(),
@@ -739,13 +710,13 @@ mod tests {
         set_texture_filtering(TextureFiltering::Retail);
     }
 
-    /// The Lightmaps knob: Retail in the launch options, Rebaked in Enhanced
-    /// (Lighting Dynamic), and the one the walk sets is the one the world's
-    /// groups read.
+    /// The Lightmaps knob: Retail in the launch options and in Enhanced
+    /// (Lighting Dynamic reads no lightmap), and the one the walk sets is the
+    /// one the world's groups read.
     #[test]
-    fn lightmaps_are_retail_at_launch_and_rebaked_in_enhanced() {
+    fn lightmaps_are_retail_at_launch_and_in_enhanced() {
         assert_eq!(RenderOptions::default().lightmaps, Lightmaps::Retail);
-        assert_eq!(RenderOptions::ENHANCED.lightmaps, Lightmaps::Rebaked);
+        assert_eq!(RenderOptions::ENHANCED.lightmaps, Lightmaps::Retail);
         assert_eq!(Lightmaps::ALL.iter().map(|v| v.name()).collect::<Vec<_>>(), ["retail", "rebaked"]);
         set_lightmaps(Lightmaps::Rebaked);
         assert!(lightmaps_rebaked());
@@ -792,12 +763,6 @@ mod tests {
         assert_eq!(lightmap_bicubic(), 1);
         set_lightmap_filtering(LightmapFiltering::Retail);
         assert_eq!(lightmap_bicubic(), 0);
-    }
-
-    #[test]
-    fn contact_is_built() {
-        let o = RenderOptions { ambient_occlusion: AmbientOcclusion::Contact, ..Default::default() };
-        assert_eq!(o.unbuilt(), None, "Contact has its stage (frame_graph::contact)");
     }
 
     #[test]

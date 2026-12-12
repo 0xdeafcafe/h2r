@@ -2,7 +2,7 @@
 
 Status: Built, untested on a GPU (the CPU parts have tests; the passes are checked on the next lab run).
 Code: `crates/apps/studio/src/app/clouds.rs` (`drawn`, `sync`, `remove`, `overrides`, `clear_overrides`), `crates/apps/studio/src/viewport/level.rs`, `crates/engine/level-frame/src/lib.rs` (`Look`), `crates/engine/native-render/src/cloud_shadow.rs` (`sun_share`, `note_layer`, `note_level`), `cloud_fog.rs`, `volumes.rs` (`runs`, `grid_block`), `frame_graph.rs`, `gpu.rs` (`sun_frame`), `crates/engine/level-light/src/sky_light_package.rs` (`drop_start_clouds`). Tests: `api::tests::env_tests` (`the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source`), `cloud_shadow::tests`, `cloud_fog::tests`, `volumes::tests`, `level_frame::tests`, `sky_light_package::tests`.
-Switch: none (`vol.on`, the Lighting row).
+Switch: none (the Lighting row).
 
 The clouds, the sun's light under them and the fog are one picture. This
 page says where each comes from, in Studio's viewport and in the game.

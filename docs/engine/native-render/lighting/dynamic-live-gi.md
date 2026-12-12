@@ -1,8 +1,9 @@
-# Dynamic, fully live: sky light, bounces, haze and shafts
+# Dynamic: sky light, atmosphere and the no-bake path
 
-Status: Slices 1-3 built, untested. Slice 1, Bright Dynamic ("Slice 1: Bright Dynamic"); slice 2, Atmosphere ("Slice 2: Atmosphere"); slice 3, Volumetrics ("Haze and shafts": the froxel grid, sun shafts, lamp volumes, attached lights in the solve, the VR grid, the aerial haze and cloud shadows from slice 2). Tests are written but not yet run, nothing is seen on screen and no cost is measured.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 5, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slice 2: `native-render/src/atmosphere.rs` and `atmosphere.wgsl` (the model on the CPU, the sky SH and `k'`, the four LUTs, the aerial seam and `offer_to_volumes`, the `sky.*`, `atmo.*` and `fog.aerial` dials), `cloud_shadow.rs` (the map, its schedule, its seam, `uv_rows` and `offer_to_volumes`), `clouds.wgsl`'s `fs_cloud_shadow`, `shaders::psh` `CLOUD_SHADOW_WGSL` and `xps_lm_sun_tint`, `live_bounce.wgsl`'s `sky_scale`, `SunBlock::tinted`, `live_bounce::{request_converged, live_ambient_at, set_lamps_live}`, `game-render/src/render_agent.rs` (`gi: "converged"`) and `level-light/src/relight.rs` (`at_live`). The `sky-light` content item beside `sky-clouds` (`crates/platform/sky-light`, `crates/engine/level-light/src/sky_light_package.rs`, `crates/tools/workspace/src/sky_light.rs`; Studio's Save in `play/look.rs`; tests `sky_light::tests`, `sky_light_package::tests`, `play::look::tests`, `api::tests::world_tests`). Slice 3: `crates/engine/native-render/src/volumes.rs` (the grid, blocks, dials, seams, status), `volumes.wgsl` (inject, integrate, apply), `volumes_gpu.rs` (textures, pipelines, encode), `frame_graph/volumes.rs` (the stage), `live_bounce/attached.rs` (attached lights' slots and cubes), `local_shadows.rs` (`cube_face_at`), `clouds.rs` and `clouds.wgsl` (`fs_composite` keeps its shafts to the sky), `game-render/src/lightmap_state.rs` (`lighting.state`'s `volumes`), `studio/src/ui/light.rs` (the Volumetrics group); tests in `volumes.rs`, `live_bounce/attached.rs`, `frame_graph/volumes.rs`, `live_bounce.rs`, `cloud_shadow.rs` (`uv_rows`), `level-packs/src/live_bounce/tests.rs` (`Schedule::stir`), `hot_glue/tests.rs` and `look.rs`. No baked page under Dynamic: `crates/engine/native-render/src/sky_visibility.rs` (`RoofField`, `SkyMap`, `ambient_at`), `shaders::psh::SKY_VISIBILITY_WGSL` and `LightmapArmBlock::with_sky_ambient`, `program.rs` (`layer_sources`, `install_sky`, `lit_batch_pick`), `live_bounce::mode_of`, `level-light/src/relight.rs` (`ObjectLight::at_dynamic`, `SkyLight`; `game-render/src/relight.rs` gives them the engine's `PageLight`), `engine::sim_lightmap::bundle` (the sample's point); tests in `sky_visibility.rs`, `program.rs` (`dynamics_arm_binds_no_baked_layer_with_or_without_the_bounce`, `dynamic_with_no_bundle_draws_the_sky_term_not_the_page`, `a_no_bundle_dynamic_batch_binds_the_live_sun_and_no_baked_layer`, `a_world_with_no_lightmap_page_takes_the_sky_groups`), `live_bounce.rs` (`dynamic_never_picks_a_baked_ambient`), `shaders/tests/lightmap_arm.rs` (`dynamic_takes_the_sky_term_in_the_ambients_place`), `level-light`'s `relight.rs` (`the_object_query_samples_the_bundles_ambient_and_sun`) and `rebake_job/tests.rs` (`dynamic_holds_no_bsp_on_retail_pages`). No bake: `crates/engine/native-render/src/nobake.rs` (`AuthoredSun`, the dials, `Fade`, `texel`), `program.rs` (`install_sky`, `sky_sun`, `sky_write`, `bundle_fade_writes`), `gpu.rs` (`sun_frame`), `shaders::psh` (`xps_lm_nobake`, `LightmapArmBlock::with_sky_gain`, `with_nobake_fade`), `native-render/src/level_world.rs` (`sky_sun`, shared by the game and Studio), `level-light/src/relight.rs` (`SkyLight`), `level-light/src/dynamic_prep.rs` (`path`); tests in `nobake.rs`, `program.rs` (above), `shaders/tests/lightmap_arm.rs` (`dynamic_fades_from_the_nobake_look`, `gpu_the_nobake_share_mixes_the_arms_light`), `relight.rs` (`the_object_query_with_no_bundle_takes_the_sky_term_and_the_live_sun`) and `dynamic_prep.rs` (`the_path_reports_nobake_blending_ready_and_failed`).
+Status: The live bounce solve, the froxel volumes, contact AO, the cloud shadow map on the world, Dynamic's Rebaked lightmaps and `dynamic_prep`'s background bake are removed ([not-adopted.md](../../notes/not-adopted.md)); Dynamic is a cheap analytic light. Sections below that still describe those stages are history awaiting the analytic Dynamic's rewrite.
+Code: `crates/engine/native-render/src/{nobake,sky_visibility,atmosphere,sky_compose,sky_draw,level_world}.rs`, `frame_graph/sky_stage.rs`, `crates/engine/native-render/src/hot_params.rs` (the `nobake.*`, `sky.*` and `atmo.*` dials).
 Switch: none of its own. It is what Lighting Dynamic draws ([graphics-options.md](../post/graphics-options.md), "Lighting"); the `render.param` dials are in "Dials".
+
 
 Lighting Dynamic with no baked ambient: every texel's light is solved
 from the live sun, the sky, every emitter and two to three bounces, and
@@ -38,91 +39,6 @@ The arm's Dynamic sun has no baked tangent frame (the sun layer is zero),
 so a bump map's sun is turned along the tangent's x: a flat normal's
 facing is exact, a bumped texel's azimuth is not (`xps_lm_live_sun`'s
 "no azimuth to carry" case, [live-sun-facing.md](live-sun-facing.md)).
-
-### Before the bounce exists
-
-The bounce needs the bundle's `.h2lb`, which `h2 lighting lightmaps`
-writes beside a bundle that has a sun (`write_live_bounce`; a bundle of
-the state already on disc but with no `.h2lb` is baked again, not kept).
-The game starts that bake itself, once a BSP, when Dynamic is drawn, the
-active BSP has none, and the game bakes on its own:
-`lighting.background_rebuild` (off by default,
-[switches.md](../../../runtime/switches.md#settings)) is the one switch
-for both this bake and the launch rebuild
-([gpu-lightmaps.md](gpu-lightmaps.md#rebuild-at-launch)).
-
-With it off the BSP stays on the no-bake path below until the setting is
-turned on or a `lighting.rebake` is asked for, and `lighting.state`'s
-`dynamic.state` is `live_only` with the setting named in `dynamic.why`
-(`dynamic.auto_bake` is false). The run can also be held to live light
-only (`--editor-live-only`, `lighting.live_only`), whatever the setting.
-A BSP that may bake has it started when it has none
-(`level_light::dynamic_prep` decides and reports, `game_render::dynamic_prep` starts it; the rebake's child
-process; `lighting.state`'s `dynamic` has its progress and, when Dynamic is
-not live, why).
-
-A file the world will not take counts as none: one that does not read in
-this version, another bundle's, or one beside a bundle with no sun
-(`lightmap_state::live_refused`, the BSP's `live_bounce_refused` in
-`lighting.state`). The game bakes that BSP again once, and the bake keeps
-a bundle only when its file reads and is its own; Dynamic then says
-`unavailable` with the reason, never `loading` for ever.
-
-Until the file loads, a page's ambient under Dynamic is
-the live sky term: the open sky's light times the static world's sky
-visibility at the fragment (`shaders::psh::SKY_VISIBILITY_WGSL`, the
-block's `a.x`, `native_render::sky_visibility`). With a bundle the sun is
-the cascades'; with none (retail pages, or a BSP whose bake has not run)
-the sun is the one the level's sky names ("No bake"), and only a level
-whose sky names none draws the sky term and the local lights alone.
-
-The sky term follows the time of day and the clouds as the bounce's sky
-does: its open sky is `OPEN_SKY * gi.sky / 1.5` times the atmosphere's
-open floor at the live sun over the sun the world was lit for
-(`sky_visibility::day_of`: `sky_scale` of `atmosphere::shape`, never under
-the night's floor), noted each Dynamic frame (`GpuWorld::sun_frame`). A
-world with no sun at all (no bundle and no sky sun) stands a sun in at 50
-degrees up (`sky_visibility::STAND_IN_SUN`, `GpuWorld::sky_frame`): with no
-time set the sky term is `OPEN_SKY`.
-
-A time moves the live sun from it on the map's world, the sky
-term, the objects' sky and the painted sky's tint with it, and at night
-the world falls to the night's floor. The sky's sun casts from the start
-("No bake"); the world reloads when the bake ends and the bounce fades in. The Halo 3 level bake writes the `.h2lb` through the same
-making (`lightmaps::live_bounce_line`; [lighting.md](../../../games/h3/lighting.md), "Our
-bake"), so Dynamic's automatic rebake gives a converted level its bounce.
-
-```text
-field     the static world from straight above, at the BSP's load (RoofField::of_world):
-          1024 x 1024 cells over the world's bounds, each the highest surface's z
-          (every draw's triangles: the cell centres a footprint holds, and the cells an edge crosses)
-open(p)   five taps: p lifted along its normal by the bias (1.5 cells), and four on a cross 0.5 units out;
-          a tap is open where nothing stands more than the bias over it
-sky(p)    OPEN_SKY * gi.sky / 1.5 * (0.5 + 0.5 n.z) * open(p)     a floor all of it, a wall half, a ceiling none
-```
-
-| Part | Built |
-|---|---|
-| Why a height field | it is the one sky visibility there is with no bake: the cascades see along the sun alone, Contact (`contact_ao`) only around objects, and the volumes' roof map is the live solve's. An interior or an overhang under a roof keeps `OCCLUDED_SKY` (a quarter) of the open sky, not black: a height field cannot tell a sealed room from a ledge, and Retail's overhang is lit rock |
-| Its limits | it sees only straight up: an overhang, a bridge or a canopy roofs the ground under it whole; a cave mouth or a window lets no sky in sideways; a wall's own cell is roofed, a dark band about a cell wide at its foot; a ceiling of sky-portal geometry would roof the whole level. No light bounces: an interior is the local lights and the sun through its openings until the bounce comes |
-| Memory | 4 MB on the GPU (`R32Uint`, one a device, rewritten for each BSP) and 4 MB on the CPU for the objects |
-| Cost | five `textureLoad`s a lit pixel on pages with no live ambient (**Estimate**, unmeasured); building the field is CPU work at the BSP's load |
-| The sky's light | `sky_visibility::OPEN_SKY`, a **Guess** to set on the lab against the live bounce's sky term; it follows `gi.sky` (written each Dynamic frame) but not the day's turn |
-| No field | a world with no extent publishes none: the sky is shut (black, never glowing) |
-
-What to capture: an interior (03a's corridor) and an open view (05a's
-field), Dynamic with no `.h2lb` and with it, at the authored sun.
-Unverified on screen.
-
-Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
-("Evidence labels"). Every cost is an **Estimate** until the lab sheet
-measures it.
-
-```text
-Drawn      ambient' = max(0, baked + E_live - E_ref)            first sun's bounce only
-Dynamic    ambient' = max(floor, key * auto * (E_sky + E_bounce + E_lamps + fill * F))
-           light(n) = shoulder(X * (ambient' * (1 + s * dot(vec, n - z)) + k' * max(0, dot(sun, n)) * S * cloud))
-```
 
 ### No bake
 
@@ -170,18 +86,6 @@ dials are unmeasured.
 
 Unverified on screen; no frame of it is measured.
 
-## Why the bounce-only sheet is dark
-
-The lab's `coagulation-bounceonly-v13.jpg` (middle column: direct sun and
-the live bounce alone) reads well on lit surfaces and black in every shadow.
-
-| Seen | Cause | Answered by |
-|---|---|---|
-| Every shadow is black | the gathers leave the sky senders out, so a shaded texel gets no sky light ([live-bounce.md](live-bounce.md), "Gathers") | "Sky light" |
-| Bounce is weak in the open | physics: most of an open texel's 256 rays leave the level, so its bounce share is small. Retail's shade outdoors is sky light, not bounce | "Sky light"; `gi.bounce.gain` |
-| Base interiors are black | placed lights and glow reach only the baked `ambient` | "Emitters" |
-| Sunlit ground is under Retail | the fit sits under Retail and leaves the rest to the fill ([note](../notes/2026-12-07-coagulation-sunlit-dark.md)) | "The fill is an emitter"; "Staying bright" |
-
 ## How it works
 
 ### Slice 1: Bright Dynamic
@@ -201,7 +105,6 @@ full design below:
 | Bounces | burst and trickle ("Bounces"), `gi.bounces`, `gi.bounce.gain`. A burst receives every page, not those in view first | pages in view first |
 | Key | per cluster at the bake: the log-mean luminance of the fit's light less the sun's direct term over that of the live light at the authored state, from the CPU solve (`live::key`), held in 0.5 to 2. No low-pass across portals | low-passed across portals |
 | Auto | the log-mean of `D + I` over every surfel of the BSP against the bake's (`meter_ref`), in 0.7 to 2.5, computed by the passes on the GPU each working frame (`cs_meter`); it follows the solve, so no easing | the clusters in view, eased over 45 frames |
-| Exposure and shoulder | `key * auto` in the page; `gi.exposure` and the shoulder on the arm's whole light, sun included (`xps_lm_expose`, the sun block's `info[0].zw`) | as built |
 | Objects | the bundle's baked `ambient` (`relight::ObjectLight`) | the live texel |
 | Captures | wait for `lighting.state`'s `live_bounce.phase` `settled` | `render.capture {gi: "converged"}` |
 
@@ -371,182 +274,7 @@ keeps it as a static emitter, apart from `ambient`, at `F` a texel
 `mix(1, sky_now / sky_ref, o)`: indoors it stays (unseen lamps), in the
 open it follows the live sky and goes down with the sun.
 
-### Keeping the bake current
-
-In Studio the bounce is not made once: `level_light::bake_dirty` names what
-an edit invalidates and `level_light::bake_sched` bakes it in the background
-([light-bake-background.md](../../../apps/studio/light-bake-background.md)).
-The bake's inputs are the recipe, each BSP's structure checksum and the light
-state (`tags::bake_lights::read`); an edit is their difference. A sun, sky or
-recipe edit bakes every BSP from its caches, a geometry edit bakes and traces
-its BSP, and a moved light bakes the pages it reaches once the page seam
-(`h2 lighting lightmaps --bsp N --pages`, `light_bake::bake_bsp_pages`) has an
-area to page table. Until a piece lands the viewport draws the sky term and
-the local lights, as above.
-
-### Bounces
-
-One pass of the links adds one bounce; the fixed point is every bounce.
-Two to three is how fast a change shows, and it is the energy too: at a
-mean reflectance of 0.3, three bounces hold 97% of the series.
-
-| Phase | Each frame | Ends |
-|---|---|---|
-| Burst, after a change of sun, sky or a lamp over a threshold | relight every surfel; bounce every surfel `gi.bounces` times over that many frames (3), reading the newest values; receive the pages in view | 3 frames: bounce 1 shows in the frame of the change, 3 by the third |
-| Trickle, while clouds drift, a lamp flickers or a glow animates | relight and bounce every surfel; receive pages `p = f (mod 8)`, every page on the frame it settles | 9 frames after the burst (12 bounce passes in all) |
-| Settled | nothing | the next change |
-
-A day cycle or a dragged sun stays in the burst's first row at one bounce
-pass a frame. The schedule counts frames, never the clock, as
-`live_bounce::Schedule` does, so a sun moved every frame settles where one
-set there does. `render.capture {gi: "converged"}` runs the passes to the
-fixed point before the frame.
-
-`gi.bounce.gain` scales `rho` in the links (1.0; held under the value that
-makes the series diverge), for the owner's "make that better" where sky
-light alone leaves the open flat.
-
-**Objects** read the same texel as the world. The live pages are read
-back while the solve works (a few frames late), and
-`relight::ObjectLight` takes the live ambient of the texel under the
-object (`live_bounce::live_ambient_at`) in place of the bundle's, the sun
-term unchanged. SH probes
-stay [lighting-tiers.md](lighting-tiers.md) slice 8.
-
-**Bump vectors** (`red`, `green`, `blue`) stay the bake's. The design
-writes one live direction a texel (**Design**; it changes `.h2lb`): the bent sky direction and the
-gather's mean sender direction, weighted by their light.
-
-### Haze and shafts
-
-One froxel grid a view carries the sun's shafts, the sky's fill and lamp
-volumes, and reads the aerial haze (Wronski; Hillaire's unified
-volumetrics). `volumes.rs`, `volumes.wgsl`, `volumes_gpu.rs`.
-
-```text
-grid      160 x rows x 64, rows from the view's aspect (90 at 16:9, 64..160)
-          slices in Unreal's mixed spacing, 0.1 to 400 units (or the far plane):
-          z(t) = (exp2(t * 64 / 14) - o) / b; first slice ends at 1 unit, 9 inside 10 units
-tiles     flat views: the farthest scene depth under each column (cs_tiles)
-froxels   a thread a column, front to back, to the farthest depth of its 3 x 3 tiles (cs_froxels):
-          sigma = DENSITY * vol.density * exp(-(z - floor) / vol.height)
-                + PLANAR_DENSITY * vol.planar * depth under the view's fog plane / its depth
-          V_sun = cascades | solve's whole-level map, * cloud         } blended with last frame's
-          V_sky = 4 roof-map taps (static world seen from above)     } V, reprojected, w = exp(-dt / vol.history)
-          L_in  = k * vol.sun * P(theta) * V_sun                     fresh every frame
-                + sky * vol.sky * V_sky / 2                          the open upper hemisphere, isotropic
-                + sum of the column's lamps * window * shadow * P * vol.lamps
-          P = mix((HG(g) + HG(g/2) / 2) / 1.5, 1 / 4pi, 0.1), one phase for sun and lamps
-          the sample jittered over the whole froxel by 64 x 64 x 16 blue noise; 4 samples where V has no history
-          integrated in place, Frostbite's energy-conserving step
-apply     one full-size pass at the view's last opaque op: scene * T + L, a trilinear fetch at the
-          pixel's depth, then the aerial volume over it, plus a triangular blue-noise dither of 2 LSB
-```
-
-| Part | Built |
-|---|---|
-| The stage | `frame_graph/volumes.rs`: one stage a game view, at its last `Opaque`, `AfterOpaque` or `AfterLights` op (the particles' anchor), before particles and transparents. It runs under Dynamic with `vol.on` 1 (`volumes::runs`); Retail never builds it ([clouds-sun-fog.md](clouds-sun-fog.md), "One fog"). Passes: tiles and froxels (a column a thread, 8 x 8 columns a group, one compute pass), apply (a full-screen triangle, src One, dst SrcAlpha, the scene's alpha kept). No CPU work runs per froxel; the blocks, buffers and groups are kept across frames |
-| Memory | 16 bytes a froxel: two `Rgba8Unorm` visibility volumes and one `Rgba16Float` integrated volume (R16Float and Rg16Float are not WebGPU storage formats). A 16:9 view's grid (160 x 90 x 64) is 14.7 MB, a two-eye cover's (160 x 150 x 64) 24.6 MB; a grid's tiles 100 KB; the blue noise 64 KB a device; the roof map 4 MB a BSP |
-| Cost (**Estimate**, unmeasured) | a 1080p flat view: tiles about 0.05 ms, froxels 0.3 to 0.8 ms (a fifth to a half of it skipped indoors by the early out; up to about 1.5 ms on a cut, every froxel taking four samples), apply 0.15 to 0.25 ms. A two-eye grid: froxels 0.5 to 1.3 ms once, apply 0.3 to 0.5 ms an eye. `render.frame`'s "volumes grid" and "volumes apply" measure them |
-| Sun shafts | the sun from the view's own `SunBlock` and cascades (`sun_world::registered`); past the cascades, the live solve's 2048 x 2048 whole-BSP sun map (`volumes::FarMap`, noted by `LiveBounce::plan`), so a beam through a doorway or a cloud gap keeps its shape in true depth with the sun off screen |
-| Phase | one for the medium (RDR2): two Henyey-Greenstein octaves, `vol.g` (0.7) then half of it at half weight, over a tenth of even scatter (`PHASE_FLOOR`, a **Guess**), so a flashlight's cone still shows from behind |
-| Sun colour and sky | the solve's `k` and the mean of the clusters' flat skies times `gi.sky / pi` (`volumes::LiveSun`); the block's own sun colour and a flat 0.2 sky when the solve has not run. The sky fill is the radiance of the open upper hemisphere scattered evenly, `L / 2`, times the froxel's sky visibility; the ground's light is left out |
-| Sky visibility | the live solve's roof map (`live_bounce::ROOF_EDGE` 1024 x 1024 `Depth32Float`, the static world's depth from straight above, drawn once a BSP by its own `SunDepth` and redrawn after a world edit; `volumes::LiveSun::roof`): four compare taps `ROOF_TAPS` (2 units) out on a cross turned by the noise. Under a roof the haze takes no sky; an overhang reads as a roof. Open with no solve |
-| Lamp volumes | the view's chosen lights (`light_choice::choose`, at most 16), binned once a column (a light's sphere against the column's cone, with the slices it spans), never looped per froxel. Each gives the air the irradiance the solve's relight gives a wall: its colour through the shared window (`live_bounce::attached::WINDOW_WGSL`: a sphere's `(1 - t^2)^2`, a cone's soft edge times `(1 - t)^2`), its local shadow map (`local_shadows::published`), through the phase, times `vol.lamps` alone. Two rules keep a lamp's light inside its walls: a chosen light with no local shadow record (no map drawn, or refused a layer) lights no air (`volumes::light_of`, a `native_render` warning once), since nothing else tells the air behind a wall from the air in front of it; and a lamp lights no sample past its column's own farthest scene depth (the tiles' `tile_far`), so a slice that straddles a wall does not carry the lit air inside a base onto the wall's outer face |
-| Density | `DENSITY` (0.0015 a unit, a **Guess**) thinning above the level's floor (`LiveSun::floor`, the surfels' lowest z) by `exp(-h / vol.height)` (40 units; even with no solve), plus the level's planar fog: the view's fog block's plane (`c[13]`, `volumes::planar_row`; the view in a fog plane's cluster, `+0xac` not 0) as `PLANAR_DENSITY` (0.05, a **Guess**) times its depth under the plane over the fog's depth, clamped to 1. The fog quad still draws the retail fog's own colour over it |
-| History | on the sun's and sky's visibility only (RDR2), never on the lit result: a flashlight, a plasma bolt or a shield flash is lit fresh every frame and leaves no trail. Two `Rgba8Unorm` visibility volumes (r sun, g sky, b held), written with a blue-noise dither of one step; last frame's read through last frame's grid camera, weight `exp(-dt / vol.history)` (`volumes::history_weight`, 0.1 s, at most 0.98), so 30, 60 and 120 Hz and VR keep one look. A cut, a new grid, a froxel off the old grid or past last frame's reach takes none and four samples instead (Unreal's `HistoryMissSupersampleCount`). `vol.history 0` makes a capture one frame ([lighting-tiers.md](lighting-tiers.md), "Dynamic" rules) |
-| Jitter | each sample's offset is over the whole froxel, from a 64 x 64 x 16 spatiotemporal blue-noise mask (`volumes::NOISE`, made by `scripts/stbn.c`, Wolfe et al. 2022's energy), three reads a quarter tile apart, each slice shifted, the frame the grid's build count (never the clock) |
-| Early out | a flat view's tile pass gives each column the farthest scene depth under it; the froxel pass stops one slice past the farthest of its 3 x 3 tiles (the apply's trilinear read) and marks the rest of the column's history missing. A sky pixel lets the column run to the far slice. A two-eye grid (the cover is not an eye's lens) runs every slice |
-| Bands | 64 slices, the blue-noise jitter and visibility history, and a triangular-PDF blue-noise dither over two 8-bit steps on the apply's result (Gjøl 2016) |
-| Sky pixels | a stored depth past `SKY_DEPTH` takes the grid's far slice's light, not its extinction: the painted sky is not darkened |
-| The clouds' shafts | `fs_composite`'s screen shafts (`clouds.wgsl`) light sky pixels only where the grid drew the view (`volumes::drawn`, the cloud block's `blend.w`), and everywhere elsewhere |
-| Aerial perspective | slice 2's camera volume, read through `volumes::AerialBinding` (below) in the apply pass at the pixel's view uv and depth (a sky pixel at the far slice), laid on at `fog.aerial`'s share: `scene * mix(1, T, s) + L * s` |
-| Cloud shadows | slice 2's map, read through `volumes::CloudShadowBinding` (below) on the sun term; fully lit while the map is not fresh |
-| VR | under `vol.vr` (0 until measured), one grid over both eyes' cover (`immersive::walk_cover_or`) a two-eye draw, built by the first eye and read by both. 160 columns; rows from the cover's aspect, so a nearly square cover has about 150 |
-| Halo's fog | untouched in slice 3: the sky's atmospheric fog stays in the passes. Slice 2 scales it by `1 - fog.aerial` and gives it the live sky's colour |
-| The painted sky | sky pixels times the sky tint, `M(d) / M_ref(d)` fitted at the zenith and the horizon towards and away from the sun, its colour at `sky.repaint`'s share, in a pass ahead of the apply (`fs_sky_tint`, [day-night.md](day-night.md)) |
-
-**The seams from slice 2.** Two registries in `volumes.rs`, keyed by the
-device. `gpu.rs`'s `sun_frame` feeds them each frame from slice 2's own
-seams (`atmosphere::offer_to_volumes`, `cloud_shadow::offer_to_volumes`),
-and withdraws them outside the live light. Unset, the grid binds a
-neutral texture.
-
-| Seam | Offered by | Texture | Neutral |
-|---|---|---|---|
-| `volumes::AerialBinding { view, reach, share }`, `volumes::offer_aerial(device, Some(..))` | `atmosphere::offer_to_volumes`, from `atmosphere::aerial(device)` | 3D `Rgba16Float`, slice 2's convention: rgb the in-scattered light, a the transmittance; u, v the pixel's place in the view, slice `z` view depth `(z + 1) / 32 * reach` (3000), fading in from none before the first; `share` is `fog.aerial` | no LUT bound: no haze |
-| `volumes::CloudShadowBinding { view, rows, scale }`, `volumes::offer_cloud_shadow(device, Some(..))` | `cloud_shadow::offer_to_volumes`, from `cloud_shadow::registered(device)` and `block()` | 2D `R16Float` optical depth of the clouds towards the sun; `rows` (`cloud_shadow::uv_rows`) the sun's ray through a world point onto the map's plane as two affine rows, clamped at the edge; `scale` the block's strength | none offered: fully lit |
-
-**Attached lights in the solve** (`live_bounce/attached.rs`). The first
-game view's chosen dynamic lights (the frame's lights: a flashlight, a
-plasma shot), the first four of the choice, light the surfels' relight with their own
-shadows: a 128-texel depth cube each (`cube_face_at`), 24 layers, at most
-12 faces drawn a frame, the never-drawn first, then the most moved (more
-than 0.05 units). A light lights from where its cube was drawn, so a wall
-lights and goes dark a few ticks behind it. The relight adds
-`rho * A` to the surfel's light; the meter leaves it out, so a flashlight
-does not move the exposure. A change stirs the solve into its trickle
-(`Schedule::stir`), never a burst. `gi.attached` (1) scales it.
-
-This is the god-rays lane the owner queued behind the cloud sign-off
-(cloud shadow map plus volumetric shafts), and it replaces row 7 and slice
-11 of [lighting-tiers.md](lighting-tiers.md) (a quarter-resolution march).
-Transparents drawn after the apply pass take no haze of their own.
-
-### Staying bright
-
-The frame is 8-bit display values with no tone-mapping chain
-(`COLOUR_FORMAT`, `Rgba8Unorm`), and a float chain would retune every glow
-and screen effect ([graphics-options.md](../post/graphics-options.md),
-"Considered and given no row"). So exposure lives in the light, in page
-units, and the HUD, effects and sky keep retail's values.
-
-| Step | Formula | Why |
-|---|---|---|
-| Key, baked per cluster | `key = logmean(retail page) / logmean(live light)` at the authored state, low-passed across cluster portals | the map is as bright as Retail where it starts, whatever the fit explained |
-| Exposure | `X = gi.exposure * key * auto` | one dial for the owner |
-| Auto | `auto = clamp(target / meter, 0.7, 2.5)`, `meter` the area-weighted log-mean of `D + I` over the surfels of the clusters in view, eased over 45 frames (faster when brightening) | a turned sun or a dark hall stays readable; the range is narrow so night is still night |
-| Floor | `max(floor, .)`, `floor = gi.floor * tint * contact` (0.03) | no pixel is black: the lowest shade is a dim sky colour with its creases |
-| Shoulder | `light` unchanged under `gi.shoulder` (0.8), rolled off to 1.5 above | the sun at `X` over 1 does not clip the base map flat (Hable's and Narkowicz's curves, on light) |
-| Look terms | Vibey's `contrast`, `bounce_sat` and `shade_depth` apply after, at the identity by default | one arm, [lighting-tiers.md](lighting-tiers.md) "Vibey" |
-| Post | Glamour's bloom and highlight shoulder, unchanged ([glamour.md](../post/glamour.md)) | |
-
 ## Interfaces
-
-**The file.** `.h2lb` version 5 (`level_packs::live_bounce::VERSION`; 4 adds the water patches and each surfel's and texel's water taps, [live-bounce.md](live-bounce.md), "Water"; 5 each gather's smooth shading normal, [live-sun-facing.md](live-sun-facing.md), "The smooth normal"),
-still keyed by the bundle's state hash; `BAKE_VERSION` 17
-(`lightmap_recipe.rs`). Water leaves the transport's trace
-(`cache::TRACE_SINCE` 13), so a bake traces every BSP once more; after that a re-bake is a fit and a fold, about a
-minute a BSP. `light_bake::live::make` writes it from `Inputs::dynamic`,
-which `write_live_bounce` (`cmd-live/src/lighting/gi/lightmaps.rs`) fills
-from the fit's `Baseline`.
-
-**Slice 2's seams.** Both live in native-render, one a device, with a
-neutral default, so a reader needs no check. The froxel grid reads them
-through its own seams ("Haze and shafts"):
-
-| Seam | What | Bind | Neutral |
-|---|---|---|---|
-| `atmosphere::AerialLut` (`atmosphere::aerial(device)`) | the camera volume: `rgb` in-scatter (light units, the sun's `k'` in it), `a` transmittance; `u, v` the screen, `w` depth over 3000 world units | `AerialLut::layout_entries(first, stages)` and `entries(first)`: a 3D texture, a filtering sampler and a 16-byte block; WGSL from `aerial_wgsl(group, first)`, which defines `atmo_aerial(uv, view_depth) -> vec4f` | `(0, 0, 0, 1)`: no haze, also under Retail and Evolved |
-| `cloud_shadow::CloudShadowMap` (`cloud_shadow::registered(device)`) | optical depth towards the sun over the BSP's square; its `CloudBlock` holds the square, the sun and the strength | `cloud_shadow::layout_entries(first, stages)` and `entries(first)`: an unfilterable `R16Float` texture and a 48-byte block; WGSL from `cloud_shadow::wgsl(group, first)`, which defines `xps_cloud_lit(world) -> f32` | 1, fully lit: the strength is 0 until Dynamic's clouds draw a band |
-| `atmosphere::Atmosphere::sky_view` | the sky-view LUT (192 x 108, world azimuth, `(1 - cos zenith) / 2`) | a 2D `Rgba16Float` view | drawn only under Dynamic |
-
-The arm binds the map at `shaders::psh::CLOUD_SHADOW_BINDINGS` (23, 24);
-the solve's shared group at 13 and 14 (`live_bounce::CLOUD_BINDING`),
-after the attached lights' 10 to 12.
-
-| Version 3 adds | Per | Bytes | From |
-|---|---|---:|---|
-| Sky visibility (`b`, `o`; `sky_word`) | gather (texel), surfel | 4 | the receivers' and surfels' links to the 32 sky senders |
-| Lamp taps (`lamp`: light, unorm16 share) | gather | 4 a tap, at most 8 | `light_bake::placed::light_share` at unit strength |
-| Lamp strengths | placed light | 12 | each definition's fitted scale (`Baseline::lights`), one strength in its `ligh` tag's colour ([fit-tints.md](fit-tints.md)) |
-| Lamp footprints | surfel | 4 a light | the transport's `footprints` |
-| Fill `F` | gather | 12 | `Baseline::fill`, as irradiance |
-| Smooth normal (version 5; `normal_word`) | gather | 4 | the receiver's shading normal |
-| Glow `M_glow` | surfel | 12 | each surfel's emission times its group's fitted scale (`Baseline::glows`) |
-| Cluster | gather, surfel | 4 | the receiver's or surfel's |
-| Flat sky `C` and key | cluster | 16 | the fitted sky senders (`flat_skies`); the CPU solve against the fit's light (`live::key`) |
-| `tint`, `meter_ref` | BSP | 16 | the clusters' skies; the CPU solve's meter |
 
 ### Dials
 
@@ -564,41 +292,13 @@ into the item.
 
 | Group | Param (default) | Does | Built |
 |---|---|---|---|
-| | `gi.sky` (1.5) | the sky term's strength, on texels and surfels | yes |
-| | `gi.bounces` (3, at most 8), `gi.bounce.gain` (1) | bounce passes a burst; the bounce colour's scale, held under 0.95 | yes |
-| | `gi.lamps` (3), `gi.glow` (2.5) | placed lights' and glowing materials' strength | yes |
-| | `gi.water` (1) | the sun's glint and the sky's mirror image that water sends to its surroundings, also in the `Drawn` mode ([live-bounce.md](live-bounce.md), "Water") | yes |
-| | `gi.fill` (1), `gi.floor` (0.03) | the fill emitter's share; the floor, `gi.floor * tint` | yes |
-| | `gi.view` (0) | one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure (`key * auto`) as grey | yes |
-| Exposure | `gi.exposure` (1), `gi.exposure.auto` (1), `gi.shoulder` (0.8; 0 none) | "Staying bright" | yes |
 | Sky | `sky.authored` (0.6), `sky.cloud` (0.5), `sky.repaint` (0.5) | painted against model; cloud dimming; how far the painted sky's colour follows the model as the sun moves | yes (`sky.repaint` in the sky tint, "Day and night") |
 | Atmosphere | `atmo.rayleigh` (1), `atmo.mie` (1), `atmo.albedo` (0.3), `atmo.scale` (0.05 km a world unit) | the model's two scales; ground albedo; distance stretch | yes; `atmo.scale` not fitted |
-| | `gi.attached` (1, at most 8) | the attached lights' strength in the solve | yes |
 | No bake | `nobake.sun` (0.9, at most 8), `nobake.sky` (1.4, at most 8) | the no-bake path's sun strength and sky term gain ("No bake"); **Guess** | yes |
-| Volumetrics | `vol.on` (1), `vol.vr` (0) | the grid under Dynamic; the grid in a two-eye draw | yes |
-| | `vol.density` (1, at most 16), `vol.g` (0.7, ±0.95) | the air's density over `DENSITY`; the medium's anisotropy, sun and lamps alike | yes |
-| | `vol.height` (40 units, 0 even), `vol.planar` (1, at most 16) | the haze's height scale over the level's floor; the level's planar fog over `PLANAR_DENSITY` | yes |
-| | `vol.sun` (1, at most 8), `vol.lamps` (150, at most 256), `vol.sky` (1, at most 4) | the sun's and the sky's light in the air; the chosen lights' over the light they give a wall | yes |
-| | `vol.history` (0.1 s, at most 1) | the sun and sky visibility history's time constant; 0 a one-frame capture | yes |
-| Haze | `fog.aerial` (0.5) | the aerial haze's share in the grid's apply pass | yes; Halo's fog is not yet scaled by it |
 | Day and night | `sun.time` (NaN), `sun.time.speed` (0), `sun.time.real` (0) | the clock hour on the map's world; clock hours a game second; 1 runs at the world's day length ("Day and night") | yes |
 | | `moon.on` (1), `moon.strength` (NaN: a planet's 1/25, a ring's planet-shine 1/150), `moon.colour` (1: blue-teal 0.40, 0.52, 1; 0 white, 2 twice as far), `moon.offset` (0 degrees) | the moon as the night's light | yes |
 | | `night.floor` (0.03) | the night sky's least light over the authored sky's open-floor luminance, tinted the moon's colour | yes |
 | | `night.sky.up.r/g/b`, `night.sky.down.r/g/b`, `night.fog.r/g/b`, `night.dusk.day`, `night.dusk.night`, `night.dawn.night`, `night.dawn.day` | the night look's hemisphere colours, fog and the dusk and dawn blends; presets, ranges and references in [day-night.md](day-night.md), "The night look" | yes |
-
-`gi.bounce` and `gi.bounce.view` keep their meaning
-([live-bounce.md](live-bounce.md), "Switches").
-
-`lighting.state`'s `live_bounce` ([live-bounce.md](live-bounce.md),
-"Interfaces") gives the mode (`live` under Dynamic), the `phase`
-(`reference`, `burst`, `trickle`, `settled`), the full bounce `passes` run since
-the install, the file's `lamps`, `lamp_taps` and `clusters`, and the
-`attached` lights in the solve. Its `volumes` gives the last grid's
-`grid` size, the `grids` built in the last walk, its `lights`, and
-whether it took `history`, the `sun`'s cascades, the `far_map`, the
-`aerial` volume and the `cloud_shadow` map, and was a `vr` grid
-([agent-api.md](../../../extensions/agent/agent-api.md)). The LUTs' and
-the cloud map's last redraw are not in it.
 
 ## Slices
 
@@ -637,7 +337,6 @@ M3's 0.09 ms a million, a **Guess**, [notes/live-gi-technique.md](../notes/live-
 | Cloud shadow map | an eighth of 1024 x 1024, 12 steps | 0.1 to 0.2 |
 | Froxels: inject and integrate | 0.92 M froxels, about 6 taps each | 0.4 to 0.6 |
 | Froxels: apply | 8.3 M pixels, one 3D fetch and a blend | 0.6 to 0.9 |
-| Exposure meter | one reduce over the surfels | under 0.05 |
 | **All, sun and clouds moving** | | **under 3.0** |
 | **All, sun still, Clouds Off** | the apply pass and the grid | **under 1.6** |
 
@@ -665,7 +364,7 @@ of version 2's `.h2lb` and pages:
   has no sky term yet.
 - Moving geometry neither blocks nor reflects the bounce, as in live-gi.md.
 - Under Retail nothing here runs. The `Drawn` mode, sun only
-  ([live-bounce.md](live-bounce.md)), is reached by no Lighting value.
+  (live-bounce.md), is reached by no Lighting value.
 - Slice 1's and 2's limits: one mip of live ambient; glow
   at its fitted strength (no animation); the lamps' live colour and state
   only through `set_lamps_live`, which nothing calls yet; auto exposure
@@ -762,7 +461,7 @@ Read 2026-12-07, all public, nothing copied.
 
 ## Related
 
-[live-bounce.md](live-bounce.md) (the surfels, links, gathers and passes
+live-bounce.md (the surfels, links, gathers and passes
 this extends), [live-gi.md](live-gi.md) (the transport, the fit, the fill,
 G2 to G5), [lighting-tiers.md](lighting-tiers.md) ("Dynamic": rows 3, 7
 and 10), [gpu-lightmaps.md](gpu-lightmaps.md) ("Units"),

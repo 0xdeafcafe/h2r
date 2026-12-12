@@ -1,6 +1,6 @@
 # A Coagulation rebake's critical path: the live bounce's gathers, then the shade's round trips
 
-Supports [live-bounce.md](../lighting/live-bounce.md) ("The file",
+Supports live-bounce.md ("The file",
 "Gathers") and [gpu-lightmaps.md](../lighting/gpu-lightmaps.md) ("The
 shade step's time", "Tiers and times").
 

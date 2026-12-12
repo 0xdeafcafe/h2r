@@ -94,7 +94,7 @@ impl Stage for FogQuadPass {
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
         // Once: what the quad lays over the sky, the 3D sky's bodies
-        // among it (`frame_graph::volumes`, which logs where they draw).
+        // among it (`frame_graph::sky_stage`, which logs where they draw).
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
             // The final combiner's constant 0 (`PSFinalCombinerConstant0`),
