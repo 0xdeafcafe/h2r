@@ -123,7 +123,7 @@ The level step stores the materials as a sheet, `halo3\globals\materials` (`matg
 |---|---|
 | name, parent, general and specific armor | their Halo 2 slots |
 | friction, restitution, density | their Halo 2 slots |
-| sweeteners | inherited down the parent chain first (`materials::inherit`: an empty slot whose inheritance bit is clear takes the parent's); each `effe` and `snd!` converted as an item's are (`arsenal::convert_refs`); one that does not convert is left empty and named; the render models those tags store (a sweetener effect's projectile) report their shader keys (`Converted::materials`), so the level stores those shaders too |
+| sweeteners | inherited down the parent chain first (`materials::inherit`: an empty slot whose inheritance bit is clear takes the parent's); each `effe`, `snd!` and `lsnd` (the rolling and grinding loops) converted as an item's are (`arsenal::convert_refs`), and each `rwrd` water ripple left to the map's ripple pack (`water::ripples`; named by design); one that does not convert is left empty and named; the render models those tags store (a sweetener effect's projectile) report their shader keys (`Converted::materials`), so the level stores those shaders too |
 | flags, physics flags, water drag, melee small and large, water ripples, Halo 3 inheritance flags, first underwater proxy | the extension |
 | breakable surface (`bsdt`), material effects (`foot`) | not converted, named: the alias's Halo 2 ones stand |
 | water drag and underwater proxies past the first | named |

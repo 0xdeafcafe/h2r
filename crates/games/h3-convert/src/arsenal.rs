@@ -2443,7 +2443,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 self.loss(
                     &key,
                     format!(
-                        "{what}: the deployed item's phantom volumes and effects are not converted; the equipment step's reach and rates stand in ({})",
+                        "{what}: what the deployed item's volumes do is the equipment step's reach and rates (by design: Halo 2 has no volume that heals, drains or lifts; {})",
                         "docs/games/h3/equipment.md"
                     ),
                 );
@@ -2758,7 +2758,9 @@ pub fn convert_refs<R: Read + Seek>(
                     None
                 }
             },
-            "snd!" => match cx.sound(id) {
+            // A looping sound (a material's rolling or grinding sweetener) goes through the same
+            // sound store, which converts it as it does a vehicle's engine loop.
+            "snd!" | "lsnd" => match cx.sound(id) {
                 Ok(k) => Some(k),
                 Err(why) => {
                     cx.loss(owner, format!("{named}: the sound is not stored: {why}"));

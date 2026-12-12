@@ -45,7 +45,7 @@ The role decides the kind, as it decides a grenade's type ([weapons.md](weapons.
 | `h3_noise_radius`, `h3_flash_radius` | `motion_tracker_noise` | jammer, flare |
 | `h3_shield_recharge_delay_scale`, `h3_shield_recharge_rate_scale`, `h3_shield_ceiling_scale` | `super_shield` | bubble shield |
 | `h3_spawn_radius`, `h3_spawn_velocity` | `spawner` | instant cover |
-| `h3_spawned_object` (a tag reference) | `spawner` `spawned_object`, converted as a level's object of its group is ([`objects::convert_object_with`](objects.md): a crate, or scenery when it has no collision) and stored with the item | instant cover |
+| `h3_spawned_object` (a tag reference) | `spawner` `spawned_object`, converted as a level's object of its group is ([`objects::convert_object_with`](objects.md): a crate, or scenery when it has no collision; the spawned object of every deployable is itself an `eqip`, which converts as scenery, its model, collision and phantom volumes) and stored with the item | instant cover |
 
 `item.detonation_damage_effect` is the tag's `detonation_damage_effect`, or the mine's `explosion_damage_effect` when the tag names none; the damage effect converts with the item ([weapons.md](weapons.md#effects-and-sounds)). A block the tag leaves empty writes zeros, and the step takes its own default for a zero ([What each kind does](#what-each-kind-does)). A spawned object that does not convert is a named loss on the tag and leaves the reference null.
 
@@ -155,7 +155,7 @@ Each is named; the converter, the step and the host's calls are done.
 | The jammed tracker's look | a jammed tracker shows no blips; Halo 3 draws noise on it | `native_hud::sensor::plan` |
 | Mine placement reach | the ray's reach (1.0) and eye height (0.62) are this port's; Halo 3 keeps the placement's reach in the equipment's own use | `equipment_use::SURFACE_REACH` |
 | Picking up | walking over a deployable takes it; Halo 3's press-to-take and swap are not modelled | `sim_equipment::pickup` |
-| The deployed object's volumes | the bubble's dome, the lift's column and the regenerator's field are phantom volumes and effects in the Halo 3 tag; the converter reads none, so the radii above stand in | `h3_convert::arsenal` (left out, named on each tag) |
+| The deployed object's volumes | the bubble's dome, the lift's column and the regenerator's field are phantom volumes in the spawned object's physics model, which convert with it; what they do is the step's reach and rates (by design: Halo 2 has no volume that heals, drains or lifts), and only the instant cover's step places the spawned object | `h3_convert::arsenal` (left out, named on each tag) |
 | The cover's spread | the spawner's area radius, z offset and type are not read: one cover object spawns at the item, not over an area along the aim | `h3_convert::arsenal::deployable_extension`, `sim_equipment::spawn_cover` |
 | Custom powerup traits | the variant's traits are not read | `arsenal::CUSTOM_POWERUP` |
 | A dying unit's equipment | the slot is cleared, not dropped | `sim_grenade::destroyed` |

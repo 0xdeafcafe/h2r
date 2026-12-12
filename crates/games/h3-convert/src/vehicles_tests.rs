@@ -973,10 +973,12 @@ fn a_vehicle_s_engine_loop_is_halo_3_s_over_the_template_s_attachment() {
     let (tag, losses) = vehicle_tag(&t, &src, &names(&["default_material", "tough_inorganic_rubber_hum_tire"])).unwrap();
     let r = defs::decode(d, &tag).unwrap();
     let Some(Val::Block(b)) = r.at("unit.obje.attachments") else { panic!("attachments") };
-    assert_eq!(b.len(), 1, "the engine attachment stays though its marker is the template's");
+    assert_eq!(b.len(), 2, "the second loop rides a copy of the template's attachment");
     assert!(matches!(b[0].get("type"), Some(Val::Ref { target: Target::Key(x), .. }) if *x == h3));
     assert!(matches!(b[0].get("primary_scale"), Some(Val::String(Str::Text(m))) if m == "engine_speed"));
-    assert!(losses.iter().any(|l| l.contains("1 Halo 3 looping sounds are left out")), "{losses:?}");
+    assert!(matches!(b[1].get("type"), Some(Val::Ref { target: Target::Key(x), .. }) if x.path.ends_with("second")));
+    assert!(matches!(b[1].get("primary_scale"), Some(Val::String(Str::Text(m))) if m == "engine_speed"));
+    assert!(!losses.iter().any(|l| l.contains("looping sounds are left out")), "{losses:?}");
 }
 
 /// With no Halo 3 engine loop the template's attachment is untouched.

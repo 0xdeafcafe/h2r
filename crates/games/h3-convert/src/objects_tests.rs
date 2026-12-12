@@ -401,6 +401,8 @@ fn a_crate_with_no_collision_model_becomes_scenery() {
     assert_eq!(halo2_group(b"bloc", false), Some(b"scen"));
     assert_eq!(halo2_group(b"scen", false), Some(b"scen"));
     assert_eq!(halo2_group(b"ctrl", true), Some(b"mach"));
+    assert_eq!(halo2_group(b"eqip", true), Some(b"scen"));
+    assert_eq!(halo2_group(b"eqip", false), Some(b"scen"));
     assert_eq!(halo2_group(b"weap", true), None);
     assert!(CRATE_NO_COLLISION.contains("neither a collision model nor a physics model"));
 }

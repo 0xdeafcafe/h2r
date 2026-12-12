@@ -955,9 +955,24 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
                 None => {}
             }
         }
-        let extra = engine.count();
-        if extra > 0 {
-            losses.push(format!("{extra} Halo 3 looping sounds are left out: the template has no attachment for them"));
+        // A Halo 3 vehicle that attaches more loops than the template: each extra rides a copy of
+        // the template's last looping attachment (its marker and its speed-driven pitch and gain),
+        // as Halo 2's engine loops play. With no template loop, a default attachment on the
+        // object's origin.
+        let extra: Vec<&TagKey> = engine.collect();
+        if !extra.is_empty() {
+            let base = match att.iter().rev().find(|a| is_looping(a)) {
+                Some(a) => a.clone(),
+                None => {
+                    let ad = d.child("unit.obje.attachments").expect("vehi attachments");
+                    defs::default_record(ad)
+                }
+            };
+            for k in extra {
+                let mut a = base.clone();
+                set(&mut a, "type", Val::Ref { group: FourCC(*b"lsnd").as_u32(), target: Target::Key(k.clone()) })?;
+                att.push(a);
+            }
         }
         let (kept, dropped): (Vec<Record>, Vec<Record>) = att.into_iter().partition(|a| {
             is_looping(a)
@@ -1058,7 +1073,7 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         }
         let kept = seat_label(label, &tmpl_label, &src.graph_modes);
         if kept != label {
-            losses.push(format!("seat {i}: label {label:?} has no mode in the vehicle's graph; Halo 2's {kept:?} animates the rider"));
+            losses.push(format!("seat {i}: label {label:?} has no mode in the vehicle's graph; Halo 2's {kept:?} animates the rider (by design: Halo 2 finds the rider's animation by the seat label in its own graph)"));
             set(&mut e, "label", Val::text(&kept))?;
         }
         set(&mut e, "built_in_gunner", Val::Ref { group: u32::MAX, target: Target::Null })?;
