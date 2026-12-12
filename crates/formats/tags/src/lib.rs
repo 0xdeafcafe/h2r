@@ -61,6 +61,15 @@ pub mod object;
 pub mod shader;
 pub mod scope_zoom;
 pub mod weapon_hud;
+/// View-relative group fitting for converted `nhdt` widgets. The high
+/// byte of the bitmap or text flags (+0x1e) carries the fit, independent
+/// of the retail corner used to lay out the widget in the 4:3 frame.
+pub mod hud_fit {
+    pub const MASK: u16 = 0xff00;
+    pub const TOP: u16 = 0xa100;
+    pub const CENTRE: u16 = 0xa200;
+    pub const BOTTOM: u16 = 0xa300;
+}
 /// The digit widget: a HUD bitmap widget drawing one decimal digit of its
 /// first input as a sprite; see `docs/engine/native-render/ui/native-hud-overlay.md`.
 pub mod hud_digit;

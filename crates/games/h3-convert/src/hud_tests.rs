@@ -270,13 +270,14 @@ fn the_centre_anchors_are_placed_from_the_frames_corners() {
     let at = |anchor: &str| {
         let c = collection("c", "shield", Some(place(anchor, [0.0; 2], [0.0; 2], [1.0; 2])), vec![widget("meter", "meter", "shield_amount", None, &SHIELD_STATES)]);
         let p = plan_unit(&Chud { collections: vec![c] }).pieces.remove(0);
-        (p.anchor, p.offset)
+        (p.anchor, p.offset, p.fit)
     };
-    assert_eq!(at("top_center"), (Anchor::TopLeft, (272, 0)));
-    assert_eq!(at("center"), (Anchor::TopLeft, (272, 204)));
-    assert_eq!(at("bottom_center"), (Anchor::BottomLeft, (272, 0)));
-    assert_eq!(at("crosshair"), (Anchor::Centre, (0, 0)));
-    assert_eq!(at("bottom_right"), (Anchor::BottomRight, (0, 0)));
+    assert_eq!(at("top_center"), (Anchor::TopLeft, (272, 0), tags::hud_fit::TOP));
+    assert_eq!(at("center"), (Anchor::TopLeft, (272, 204), tags::hud_fit::CENTRE));
+    assert_eq!(at("center2"), at("center"));
+    assert_eq!(at("bottom_center"), (Anchor::BottomLeft, (272, 0), tags::hud_fit::BOTTOM));
+    assert_eq!(at("crosshair"), (Anchor::Centre, (0, 0), 0));
+    assert_eq!(at("bottom_right"), (Anchor::BottomRight, (0, 0), 0));
 }
 
 // Halo 2 accepts any show word, then vetoes the widget on any hide word.
@@ -438,6 +439,7 @@ fn disc_guardians_player_hud_plans_a_shield_meter_and_its_frame() {
     let plan = plan_unit(&chud);
     let meter = plan.pieces.iter().find(|p| p.name == "meter").expect("the shield meter");
     assert_eq!(meter.role, Role::Meter(input::SHIELD));
+    assert_eq!(meter.fit, tags::hud_fit::TOP);
     assert!(plan.pieces.len() > 3, "{} pieces", plan.pieces.len());
     assert!(plan.pieces.iter().any(|p| matches!(p.role, Role::Count(i) if i == input::GRENADE_COUNT)), "a frag count");
     // Written: every piece one widget, a meter left out without a ramp.

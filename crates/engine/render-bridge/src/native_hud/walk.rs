@@ -55,6 +55,8 @@ pub struct WalkQuad {
 /// A bitmap widget laid out in Rust.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WalkWidget {
+    /// Optional view-relative pivot, independent of the layout corner.
+    pub fit: Option<canvas_fit::Anchor>,
     /// The anchor and its point: what the group's fit is taken at.
     pub anchor: u32,
     pub point: [f32; 2],
@@ -69,6 +71,8 @@ pub struct WalkWidget {
 /// A text widget laid out in Rust.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WalkText {
+    /// Optional view-relative pivot, independent of the layout corner.
+    pub fit: Option<canvas_fit::Anchor>,
     /// The anchor and its point: what the group's fit is taken at.
     pub anchor: u32,
     pub point: [f32; 2],
@@ -388,8 +392,23 @@ fn lay_out(
         let vertices = v.map(|v| [(9, [1.0; 4]), (3, [v[4], v[5], 0.0, 1.0]), (0, [v[0], v[1], v[2], v[3]])]);
         quads.push(WalkQuad { writes: quad.writes, image: index, vertices });
     }
-    let widget = WalkWidget { anchor: u32::from(draw.anchor), point: draw.point, bitmap: draw.bitmap, shader: draw.shader, colour: seam::colour(mem, at), quads };
+    let widget = WalkWidget {
+        fit: widget_fit(draw.anchor, u16::from_le_bytes([w[0x1e], w[0x1f]])),
+        anchor: u32::from(draw.anchor), point: draw.point, bitmap: draw.bitmap, shader: draw.shader, colour: seam::colour(mem, at), quads,
+    };
     Ok(Some((widget, draw.writes)))
+}
+
+/// Only recognise the extension on its matching layout corner. In
+/// particular, a projected reticle always keeps its tracking point.
+fn widget_fit(anchor: u16, flags: u16) -> Option<canvas_fit::Anchor> {
+    use tags::hud_fit;
+    match (anchor, flags & hud_fit::MASK) {
+        (1, hud_fit::TOP) => Some(canvas_fit::Anchor::Top),
+        (1, hud_fit::CENTRE) => Some(canvas_fit::Anchor::Centre),
+        (2, hud_fit::BOTTOM) => Some(canvas_fit::Anchor::Bottom),
+        _ => None,
+    }
 }
 
 /// The measure's rectangle (`0x0022abc9`): 0, 0 to 1000, 1000.
@@ -452,6 +471,7 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
     let white: Vec<u32> = units.iter().filter(|&&u| walk::untinted(u)).map(|&u| fonts.glyph(font, u).ok_or("shape")).collect::<Result<_, _>>()?;
     let writes = walk::text_globals(inputs, hud::text_tint(mem).ok_or("read")?);
     Ok(Some(WalkText {
+        fit: widget_fit(place.anchor, place.flags),
         anchor: u32::from(place.anchor),
         point: place.point,
         shader: place.shader,
@@ -477,6 +497,18 @@ pub fn owned(drawn: bool) {
 mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn held_widgets_keep_their_view_pivot_separate_from_the_aim_point() {
+        use canvas_fit::Anchor;
+        use tags::hud_fit;
+        assert_eq!(widget_fit(1, hud_fit::TOP | 3), Some(Anchor::Top));
+        assert_eq!(widget_fit(1, hud_fit::CENTRE | walk::TEXT_NUMBER), Some(Anchor::Centre));
+        assert_eq!(widget_fit(2, hud_fit::BOTTOM), Some(Anchor::Bottom));
+        assert_eq!(widget_fit(1, 0x1f), None);
+        assert_eq!(widget_fit(4, hud_fit::TOP), None);
+        assert_eq!(widget_fit(0, 0xffff), None);
+    }
 
     /// Every glyph 8 by 10, 2 under the rectangle's top, 10 apart; its
     /// index is its character.
