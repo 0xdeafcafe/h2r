@@ -107,6 +107,21 @@ any other left-out entry.
 Keep each Rust module's finite guest targets in its `GUEST_CALLS` list
 beside the address constants.
 
+A hook on a pruned entry never runs, and the plan turns its feature off at
+install (`<point> has no generated original`). The cure is a seam in the Rust
+port that owns the behaviour, not a kept body to hang the hook on:
+
+| Pruned entry | Where the behaviour is now | Seam |
+|---|---|---|
+| `RENDER_SCREEN_EFFECTS` (a callee of the pruned scene passes) | `one_frame::late::draw` | `render_bridge::late_seam::before_screen_effects` |
+| `ANNOUNCER_QUEUE_UPDATE` | `game_shared::timers::announcer` | `timers::hold_announcer` |
+| `SCREEN_CONVOLUTION_BLUR`'s scope arm | `native_post_glue::plan_effect` | `scope_zoom_hud::zoom_blur`, in the plan |
+| `UNIT_DIALOGUE_UPDATE`, `UNIT_LIGHT_UPDATE` | the typed unit update (`sim_units`) | `sim_units::keep_guest_body`: a feature that hooks one keeps its guest body, and the update runs it through the chain |
+| `HUD_GLYPH_PIXELS` | `game_render::hud_overlay::fill_glyphs` | none yet: the hook is `optional`, so the rest of `h1-hud-text` installs |
+
+A hook that is not essential to its feature is marked
+`HookRef::optional()`: install drops it with a note and the feature stays on.
+
 The list covers more than direct calls: a call a
 Rust body hands a driver to make later (a HaloScript builtin's `SoundCall`,
 `sim_script::natives::GUEST_CALLS`), a callback it pushes for a guest loop,

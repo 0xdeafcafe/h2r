@@ -93,7 +93,7 @@ entry or site of a table body at pc
 
   Seven callees stay guest calls: `e1670` (calls `1ec640`, float), `1d3920` (component nodes, a large frame and a long body), `16d940` (the orientation seed, an `xmm` loop), `bdb60` (the animation, calls `13e530` and more), `1c6440` (calls `1daea0`), `a98b0` and `a9940` (the motion position and basis, each a large body). None is a leaf of the small kind.
 - A float environment outside the body's assumptions is counted as `float_env`. The Rust body still answers the call.
-- **Shared points:** a type callback another feature hooks too is guarded (`Table::guard`, through `HookRef::when_shared`), so the dispatcher's call goes through the chain and that feature's hooks run around the body. The Halo 1 features' `before`s on the dialogue update `114c60` and the integrated light `c50a0` are such hooks, and so are the opt-in creature probe's (`game::actor_net::creature`) on `118700` and `118b80`, which skip a replica's update. The Assassins skull gate at `c683f`, inside `c6810`, is read by the body itself (`engine::skull_gate`).
+- **Shared points:** a type callback another feature hooks too is guarded (`Table::guard`, through `HookRef::when_shared`), so the dispatcher's call goes through the chain and that feature's hooks run around the body. The opt-in creature probe's (`game::actor_net::creature`) on `118700` and `118b80`, which skip a replica's update. The Assassins skull gate at `c683f`, inside `c6810`, is read by the body itself (`engine::skull_gate`).
 - The pre- and post-physics walks, node matrices, function value and direction clamp use runner continuations for their callouts. The continuations finish the retail frames in Rust. Their hooks carry `replaces_guest` and register no image resumes ([lift-pruning.md](../../recompiler/emit/lift-pruning.md#the-replaced-list)). Finalize and the per-object updates still register image resumes.
 - **Events:** finalize appends an `ObjectDeleted` before each `b83b0` ("Slice 8 body"), so the walk table's installer empties the buffer at `GAME_TICK`'s entry (one extra chain beside the table's, `sim_objects::walk_chains`). The `Damage`, `Kill` and `ActorKilled` observers are always recorded.
 - **Callouts:** a table body with image resumes calls the guest in place (`sim_bridge::sim_objects::drive_in_place`, `ExecCtx::call_inline`) and the Rust carries on at the site; the runtime leaves it to the runner, by a named fallback, when the runner would have work ([sim-10x-callouts.md](../../runtime/sim-10x-callouts.md)).
@@ -137,9 +137,15 @@ virtual addresses; bare numbers in tables are hex. Names are ours.
   `hooks::install::guard_shared_bodies`): `drive` hands calls into it to the
   runtime, so the point's chain runs its hooks around the body. The Halo
   1 health model's `before` and `after` on `OBJECT_DAMAGE_UPDATE` make
-  that body guarded whenever both are on; so do the Halo 1 search
-  dialogue's `before` on `UNIT_DIALOGUE_UPDATE`, and the Halo 1
-  flashlight's and scope's `before`s on `UNIT_LIGHT_UPDATE`.
+  that body guarded whenever both are on.
+- The typed unit update (`sim_bridge::sim_units`) runs the dialogue update
+  `114c60` and the integrated light `c50a0` as Rust kernels, so the lift
+  prunes their guest bodies. A feature that hooks one calls
+  `sim_units::keep_guest_body` in its `build`: the lift keeps the body
+  (`calls_guest`) and the unit update runs it through the hook chain
+  (`UnitHost::dialogue_guest`, `UnitHost::light_guest`) instead of the
+  kernel. The Halo 1 search dialogue (`UNIT_DIALOGUE_UPDATE`) and the
+  flashlight and scope (`UNIT_LIGHT_UPDATE`) do.
 - `sim_bridge::sim_objects` also installs the event observers: the buffer is
   emptied at `GAME_TICK`'s entry. `DAMAGE_REPORT` appends `Damage` and
   appends `ActorKilled` when the report depletes an actor unit's body.

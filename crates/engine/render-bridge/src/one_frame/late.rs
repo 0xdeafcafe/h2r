@@ -93,6 +93,9 @@ pub(super) fn draw(
             .expect("one_frame: flare read host")
             .expect("one_frame: flare visibility read");
     }
+    // A game's draw ahead of the post passes, where the guest called
+    // `render_screen_effects` (`crate::late_seam`).
+    crate::late_seam::run(mem);
     let float = fp;
     let mut post = scene_extract::late::post(&Mem(mem), late, colour)
         .expect("one_frame: post scene parameters");
