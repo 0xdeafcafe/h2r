@@ -154,6 +154,10 @@ One game session per Studio instance, launched or connected locally or through a
   `state` is `idle`, `checking`, `checked` or `failed`. Completed checks give
   `age_s` and either `error` or the booleans `viewer`, `standalone`, `files`,
   the suggested `next` step and an optional `command` to copy.
+  `last_launch` is null without a report or `{state, elapsed_ms}` for the
+  latest standalone attempt. States are `starting`, `frame` and `failed`.
+  Elapsed time starts at local guest startup. A frame means the shell
+  presented a game image, excluding its loading screen.
   See [Quest apps on USB](../vr-editor.md#quest-apps-on-usb).
 - **Saved performance.** `vr.editor.perf {}` lists Studio's local recordings.
   Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with

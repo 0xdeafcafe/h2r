@@ -39,6 +39,11 @@ Lab sessions hide this local check. Streaming and pairing work independently.
 | Viewer | The streaming app `com.h2recomp.quest` |
 | Standalone | The on-device game `com.h2recomp.quest.game` |
 | Game files | A non-empty `disc/default.xbe`, `disc/maps/mainmenu.map` and `libh2game.so.stamp` in the standalone app's files |
+| Last launch | The most recent standalone attempt and time to its first game image, when reported |
+
+The launch report can outlive the running process. A first game image
+confirms the local renderer submitted a frame. It cannot tell whether the
+headset displayed it or whether a level loaded.
 
 **Copy command** copies the missing installation step for the repository
 root. Studio leaves the headset unchanged. The [standalone app](../h2host/quest.md)

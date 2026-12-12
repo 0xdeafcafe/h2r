@@ -137,6 +137,7 @@ back through the same two OpenXR haptic actions as the viewer.
 | --- | --- |
 | `disc/`, `bootcache/` | The packer and `push-game.sh` |
 | `libh2game.so.stamp` | Published after both copies succeed |
+| `quest-launch.txt` | Last guest startup attempt, first non-loading present or error and elapsed milliseconds, read by Studio |
 | `h2data/`, `h2boot-cache/` | Local saves, settings and writable caches, preserved by the transfer |
 
 If the first copy is missing, finish the transfer and press A to retry.

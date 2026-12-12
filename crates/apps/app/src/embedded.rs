@@ -188,6 +188,13 @@ impl Embedded {
         self.presented.is_some()
     }
 
+    /// Sequence zero belongs to the loading screen. Studio waits for an
+    /// actual guest image before reporting the first game frame.
+    #[cfg(target_os = "android")]
+    pub fn has_game_frame(&self) -> bool {
+        self.presented.is_some_and(|seq| seq != 0)
+    }
+
     /// A single logcat entry for the Android host. These are the driver's
     /// advertised texture formats and limits, alongside the actual surface.
     #[cfg(target_os = "android")]

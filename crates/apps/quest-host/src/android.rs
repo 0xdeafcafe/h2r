@@ -9,7 +9,7 @@ unsafe extern "C" {
     fn __android_log_write(priority: i32, tag: *const c_char, msg: *const c_char) -> i32;
 }
 
-fn log(priority: i32, message: &str) {
+pub(crate) fn log(priority: i32, message: &str) {
     if let Ok(s) = CString::new(message) {
         // SAFETY: both strings live through the log call.
         unsafe { __android_log_write(priority, c"h2quest".as_ptr(), s.as_ptr()) };
@@ -36,6 +36,7 @@ pub struct Game {
     shell: app::embedded::Embedded,
     pad: Headset,
     shown: bool,
+    launch: crate::launch::Launch,
 }
 
 /// # Safety
@@ -68,16 +69,21 @@ pub unsafe extern "C" fn quest_start(
     stamp_len: usize,
     error: *mut c_char,
 ) -> *mut Game {
-    let start = || -> Result<Game, String> {
+    // SAFETY: files points to the activity's NUL-terminated data path.
+    let Ok(root) = unsafe { CStr::from_ptr(files) }.to_str() else {
+        unsafe { report(error, "Invalid game directory") };
+        return std::ptr::null_mut();
+    };
+    let files = Path::new(root);
+    let launch = crate::launch::Launch::new(files);
+    let start = || -> Result<app::embedded::Embedded, String> {
         // SAFETY: the activity provides both strings and the mapped asset for this call.
-        let (files, libs, expected) = unsafe {
+        let (libs, expected) = unsafe {
             (
-                CStr::from_ptr(files),
                 CStr::from_ptr(libs),
                 std::slice::from_raw_parts(stamp, stamp_len),
             )
         };
-        let files = Path::new(files.to_str().map_err(|_| "Invalid game directory")?);
         let libs = Path::new(libs.to_str().map_err(|_| "Invalid app directory")?);
         super::check_pack(files, expected)?;
         let layout = h2host::Layout::for_android(files, libs);
@@ -86,17 +92,19 @@ pub unsafe extern "C" fn quest_start(
             .map_err(|e| format!("{e:#}"))?;
         log(4, &shell.adapter_summary());
         log(4, "Standalone guest started");
-        Ok(Game {
-            shell,
-            pad: Headset::global(),
-            shown: false,
-        })
+        Ok(shell)
     };
     match std::panic::catch_unwind(start)
         .unwrap_or_else(|_| Err("Game startup failed. Check the h2quest log.".into()))
     {
-        Ok(game) => Box::into_raw(Box::new(game)),
+        Ok(shell) => Box::into_raw(Box::new(Game {
+            shell,
+            pad: Headset::global(),
+            shown: false,
+            launch,
+        })),
         Err(e) => {
+            launch.mark("failed");
             unsafe { report(error, &e) };
             std::ptr::null_mut()
         }
@@ -124,6 +132,9 @@ pub unsafe extern "C" fn quest_frame(
 ) -> i32 {
     if let Some(exit) = game.shell.guest_exit() {
         let (code, text) = h2host::stopped(exit);
+        if code != 1 || !game.shown {
+            game.launch.mark("failed");
+        }
         unsafe { report(error, &text) };
         return -code;
     }
@@ -146,11 +157,12 @@ pub unsafe extern "C" fn quest_frame(
     let rumble = game.pad.rumble();
     *motors = [rumble.left_motor, rumble.right_motor];
     game.shell.redraw();
-    if !game.shown && game.shell.has_picture() {
+    if !game.shown && game.shell.has_game_frame() {
+        game.launch.mark("frame");
         log(4, "First local game frame presented");
         game.shown = true;
     }
-    i32::from(game.shown)
+    i32::from(game.shell.has_picture())
 }
 
 #[unsafe(no_mangle)]

@@ -5,6 +5,8 @@
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(target_os = "android", test))]
+mod launch;
 
 #[cfg(any(target_os = "android", test))]
 fn check_pack(files: &std::path::Path, expected: &[u8]) -> Result<(), &'static str> {

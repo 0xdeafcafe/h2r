@@ -20,6 +20,9 @@ if [ -s "$files/disc/default.xbe" ] && [ -s "$files/disc/maps/mainmenu.map" ] &&
 else
     echo files=missing
 fi
+if [ -f "$files/quest-launch.txt" ]; then
+    echo "launch=$(head -c 48 "$files/quest-launch.txt" 2>/dev/null)"
+fi
 "#;
 
 #[derive(Debug, PartialEq)]
@@ -27,9 +30,19 @@ pub(crate) struct Apps {
     pub viewer: bool,
     pub game: bool,
     pub files: bool,
+    pub launch: Option<(&'static str, u64)>,
 }
 
 impl Apps {
+    pub fn last_launch(&self) -> String {
+        match self.launch {
+            Some(("frame", ms)) => format!("First game frame in {:.2} s", ms as f64 / 1000.0),
+            Some(("failed", _)) => "Game reported an error".into(),
+            Some(("starting", _)) => "Started, no game frame recorded".into(),
+            _ => "No report".into(),
+        }
+    }
+
     /// Offered for copying only. Studio never runs an install.
     pub fn command(&self) -> Option<&'static str> {
         if !self.game {
@@ -47,7 +60,11 @@ impl Apps {
         } else if !self.files {
             "Close the game and run ship/platform/quest/push-game.sh."
         } else {
-            "Open the standalone game on Quest. Hold Menu to centre the screen."
+            if let Some(("failed", _)) = self.launch {
+                "Open H2 Standalone and check the error card. Reinstall the matching APK and game files if they differ."
+            } else {
+                "Open the standalone game on Quest. Hold Menu to centre the screen."
+            }
         }
     }
 }
@@ -60,10 +77,23 @@ fn parse(text: &str) -> Answer {
     }
     let has = |line: &str| text.lines().any(|s| s.trim() == line);
     let files = has("files=present");
+    // A marker is optional, including on older installations. Read it
+    // strictly so a corrupt marker never becomes a claim about a frame.
+    let launch = text.lines().find_map(|line| {
+        let (state, elapsed) = line.trim().strip_prefix("launch=")?.split_once(' ')?;
+        let state = match state {
+            "starting" => "starting",
+            "frame" => "frame",
+            "failed" => "failed",
+            _ => return None,
+        };
+        Some((state, elapsed.parse::<u64>().ok()?))
+    });
     if files == has("files=missing")
         || !text.lines().map(str::trim).all(|s| {
             s.is_empty()
                 || s.starts_with("package:")
+                || s.starts_with("launch=")
                 || matches!(s, "files=present" | "files=missing")
         })
     {
@@ -73,6 +103,7 @@ fn parse(text: &str) -> Answer {
         viewer: has("package:com.h2recomp.quest"),
         game: has("package:com.h2recomp.quest.game"),
         files,
+        launch,
     })
 }
 
@@ -165,6 +196,7 @@ impl Probe {
         match &self.result {
             Some((at, Ok(apps))) => json!({
                 "state": "checked", "age_s": at.elapsed().as_secs(),
+                "last_launch": apps.launch.map(|(state, ms)| json!({"state": state, "elapsed_ms": ms})),
                 "viewer": apps.viewer, "standalone": apps.game, "files": apps.files, "next": apps.next(), "command": apps.command(),
             }),
             Some((at, Err(why))) => {
@@ -201,6 +233,32 @@ mod tests {
                 .unwrap();
         assert!(complete.viewer && complete.game && complete.files);
         assert!(complete.command().is_none());
+    }
+
+    #[test]
+    fn only_a_reported_game_frame_confirms_a_present() {
+        let reply = |line| {
+            parse(&format!(
+                "package:com.h2recomp.quest.game\nfiles=present\nlaunch={line}\n"
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            reply("frame 1210").last_launch(),
+            "First game frame in 1.21 s"
+        );
+        assert!(reply("starting 0").last_launch().contains("no game frame"));
+        assert!(reply("failed 18").next().contains("error card"));
+        for bad in [
+            "",
+            "frame",
+            "frame 1x",
+            "frame -1",
+            "frame 88 99",
+            "unknown 0",
+        ] {
+            assert_eq!(reply(bad).launch, None);
+        }
     }
 
     #[test]

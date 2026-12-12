@@ -285,6 +285,7 @@ impl super::PlayUi {
                         row("Standalone", installed(apps.game));
                         if apps.game {
                             row("Game files", if apps.files { "Present" } else { "Missing or unreadable" });
+                            row("Last launch", &apps.last_launch());
                         }
                         ui.text_wrapped(apps.next());
                         if let Some(command) = apps.command() {
