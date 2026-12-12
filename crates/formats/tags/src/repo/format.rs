@@ -289,6 +289,14 @@ fn bad(what: &str) -> Error {
 
 /// Read a tag file.
 pub fn decode(bytes: &[u8]) -> Result<LooseTag> {
+    decode_with_data(bytes).map(|(tag, _)| tag)
+}
+
+/// Also return the validated tag's packed node bytes, for decoders that
+/// follow block addresses relative to the root. String, raw and tag fields
+/// in this slice are file-local indices, not resolved cache identifiers.
+/// An alias has no packed data.
+pub fn decode_with_data(bytes: &[u8]) -> Result<(LooseTag, Option<&[u8]>)> {
     let mut r = Reader { b: bytes, at: 0 };
     if r.take(4)? != MAGIC {
         return Err(bad("not a tag file"));
@@ -320,13 +328,14 @@ pub fn decode(bytes: &[u8]) -> Result<LooseTag> {
         let og = FourCC::from_u32(r.u32()?);
         let op = string(r.u32()?)?;
         let offset = r.u32()?;
-        return Ok(LooseTag {
+        let tag = LooseTag {
             key,
             body: Body::Alias {
                 owner: TagKey::new(og, op),
                 offset,
             },
-        });
+        };
+        return Ok((tag, None));
     }
     if kind != KIND_TREE {
         return Err(bad("unknown kind"));
@@ -450,7 +459,7 @@ pub fn decode(bytes: &[u8]) -> Result<LooseTag> {
     if nodes.is_empty() {
         return Err(bad("no root"));
     }
-    Ok(LooseTag {
+    let tag = LooseTag {
         key,
         body: Body::Tree(Tree {
             region,
@@ -459,5 +468,6 @@ pub fn decode(bytes: &[u8]) -> Result<LooseTag> {
             losses,
             format,
         }),
-    })
+    };
+    Ok((tag, Some(data)))
 }

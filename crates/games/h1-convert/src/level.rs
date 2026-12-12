@@ -1,7 +1,7 @@
 //! A converted level as loose tags in the Halo 1 store
 //! (docs/games/h1/asset-store.md, "Levels into the store").
 //!
-//! The level conversions ([`crate::fresh`] for a multiplayer map,
+//! The level conversions ([`crate::convert::multiplayer`] for a multiplayer map,
 //! `h1_campaign::convert_set` for a campaign level) end, before any map is
 //! written, in a [`TagSet`]: the Halo 2 tags they built, the base's tags they
 //! edited, and the scenario and BSPs, built as block trees whose datums are

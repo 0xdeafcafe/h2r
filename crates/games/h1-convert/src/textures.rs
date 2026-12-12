@@ -284,8 +284,19 @@ pub fn plan<R: Read + Seek>(
     _templates: &Templates,
     materials: &[(usize, String)],
 ) -> Result<Retexture> {
+    plan_with(h1, shad::Library::read(base), materials, |library| {
+        library.load_detail_program(base)
+    })
+}
+
+fn plan_with(
+    h1: &H1Map,
+    library: shad::Library,
+    materials: &[(usize, String)],
+    mut detail: impl FnMut(&mut shad::Library) -> Result<()>,
+) -> Result<Retexture> {
     let mut out = Retexture {
-        library: shad::Library::read(base),
+        library,
         ..Retexture::default()
     };
     let mut converted = HashMap::<(h1_map::TagId, Option<u32>), usize>::new();
@@ -320,7 +331,7 @@ pub fn plan<R: Read + Seek>(
         }
         let chosen = &s;
         if shad::uses_detail_program(chosen.layout, &chosen.extras) {
-            out.library.load_detail_program(base)?;
+            detail(&mut out.library)?;
         }
         let mut maps = Vec::new();
         let mut swapped = Vec::new();
@@ -613,6 +624,32 @@ pub fn plan_bsp<R: Read + Seek>(
     let meta =
         tags::object::Metadata::read(base).map_err(|e| crate::Error::Textures(e.to_string()))?;
     let globals = crate::materials::global_materials(base, &meta).map_err(crate::Error::Textures)?;
+    plan_materials(h1, &globals, materials, collision, |all| {
+        plan(h1, base, &Templates::default(), all)
+    })
+}
+
+/// Compile the material palettes against the exported gameplay tags.
+pub(crate) fn stored_bsp(
+    h1: &H1Map,
+    globals: &[String],
+    library: &shad::Library,
+    materials: &[(usize, String)],
+    collision: &[TagRef],
+) -> Result<Retexture> {
+    plan_materials(h1, globals, materials, collision, |all| {
+        // The exported library includes the compiled detail program.
+        plan_with(h1, library.clone(), all, |_| Ok(()))
+    })
+}
+
+fn plan_materials(
+    h1: &H1Map,
+    globals: &[String],
+    materials: &[(usize, String)],
+    collision: &[TagRef],
+    make: impl FnOnce(&[(usize, String)]) -> Result<Retexture>,
+) -> Result<Retexture> {
     let mut all = materials.to_vec();
     let mut palette = Vec::with_capacity(collision.len());
     for r in collision {
@@ -641,7 +678,7 @@ pub fn plan_bsp<R: Read + Seek>(
             all.push((all.len(), tag.name.clone()));
         }
     }
-    let mut textures = plan(h1, base, &Templates::default(), &all)?;
+    let mut textures = make(&all)?;
     textures.collision = palette;
     Ok(textures)
 }
@@ -804,6 +841,16 @@ pub fn model_template<R: Read + Seek>(base: &mut Map<R>) -> ModelTemplate {
     let mut library = shad::Library::read(base);
     library.load_model_lighting(base);
     ModelTemplate { library }
+}
+
+/// Model and terrain programs from the shared, relocated loose tags.
+pub fn stored_model_template(
+    meta: &tags::object::Metadata,
+    tags: &[(TagId, map::FourCC, String, u32)],
+) -> Result<ModelTemplate> {
+    Ok(ModelTemplate {
+        library: shad::Library::stored(meta, tags)?,
+    })
 }
 
 impl ModelTemplate {

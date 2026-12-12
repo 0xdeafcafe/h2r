@@ -1,9 +1,8 @@
-//! A Halo 1 multiplayer map's conversion onto a Halo 2 base map
+//! Halo 1 multiplayer geometry, objects and placements
 //! (docs/games/h1/multiplayer/multiplayer.md, "Converting a map").
 //!
-//! [`halo1::prepare_halo1`] does everything that needs no MOPP code and
-//! reports it; [`Prepared::level_set`] (`crate::fresh`) gives the level's
-//! tags for the tag store, with the MOPP code from [`structure_mopp`].
+//! [`multiplayer::level_set`] writes the level trees for the store. The
+//! cache comparison tests use [`halo1::prepare_halo1`] with a retail map.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
@@ -19,6 +18,7 @@ use crate::structure::{Mesh, Section, Structure, Templates};
 use crate::{Error, Result, collision, placements, slots, structure};
 
 pub mod halo1;
+pub mod multiplayer;
 
 /// Size of a collection's (`itmc`, `vehc`) root.
 pub const COLLECTION_ROOT: usize = 0xc;
@@ -108,7 +108,7 @@ pub struct Prepared {
     pub display_name: String,
     /// SHA-256 of the Halo 1 map file.
     pub source_sha256: Sha256,
-    /// The placements written into the base's scenario.
+    /// The placements written into the scenario.
     pub applied: Applied,
     /// Placements with no Halo 2 equivalent.
     pub dropped: Vec<String>,
@@ -182,9 +182,9 @@ pub struct Prepared {
     /// among the added objects), written over the globals' when the map
     /// is built ([`crate::globals::set_grenades`]); empty keeps the base's.
     pub grenades: Vec<crate::globals::Grenade<TagId>>,
-    /// The base's scenario with the placements applied.
+    /// The scenario with the placements applied.
     scenario: Scenario,
-    /// The base's structure BSP and lightmap slots, reused.
+    /// The structure BSP and lightmap slots.
     sbsp: TagId,
     ltmp: TagId,
     templates: Templates,
@@ -308,6 +308,69 @@ fn prepare_plan<R: Read + Seek>(
     base: &mut Map<R>,
     plan: placements::Plan,
 ) -> Result<Prepared> {
+    let scenario = Scenario::read(base)?;
+    let scnr = base
+        .scenario()
+        .ok_or(Error::Invalid("the base has no scenario"))?;
+    let (scnr_id, scnr_at) = (
+        scnr.id,
+        scnr.location
+            .ok_or(Error::Invalid("base scenario has no data"))?
+            .address,
+    );
+    let scnr_bytes = base.read_tag_bytes(scnr_id)?;
+    let (_, sbsp, ltmp) = bsp_descriptor(&scnr_bytes, scnr_at)?;
+    let trigger_volumes = park_trigger_volumes(&mut scnr_bytes.clone(), scnr_at)?;
+    // Ambient sound: the palettes go into the base's storage, as many as
+    // it holds (`ambience::patch_scenario`); each cluster names its zone's.
+    let ambience = crate::ambience::read(h1)?;
+    let room = crate::ambience::room(&scnr_bytes)?;
+    ambience.check_capacity(&h1.header().name, room)?;
+    let lightmap = slots::lightmap_bitmap(base, ltmp)?
+        .map(|id| Ok::<_, map::Error>((id, base.tag(id)?.name.clone().unwrap_or_default())))
+        .transpose()?;
+    let input = PlanInput {
+        scenario,
+        sbsp,
+        ltmp,
+        lightmap,
+        trigger_volumes,
+        ambience,
+        sky: crate::sky_shaders::sky_templates(base),
+    };
+    prepare_with(h1, source_sha256, input, plan, |materials, collision| {
+        crate::textures::plan_bsp(h1, base, materials, collision)
+    })
+}
+
+/// Destination slots and resource bindings for the same Halo 1 geometry
+/// and placement conversion, whether editing a cache or writing loose tags.
+struct PlanInput {
+    scenario: Scenario,
+    sbsp: TagId,
+    ltmp: TagId,
+    lightmap: Option<(TagId, String)>,
+    trigger_volumes: usize,
+    ambience: crate::ambience::Ambience,
+    sky: crate::sky_shaders::SkyTemplates,
+}
+
+fn prepare_with(
+    h1: &H1Map,
+    source_sha256: Sha256,
+    input: PlanInput,
+    plan: placements::Plan,
+    textures: impl FnOnce(&[(usize, String)], &[h1_map::TagRef]) -> Result<crate::textures::Retexture>,
+) -> Result<Prepared> {
+    let PlanInput {
+        mut scenario,
+        sbsp,
+        ltmp,
+        lightmap: lightmap_slot,
+        trigger_volumes,
+        ambience,
+        sky,
+    } = input;
     let h1_name = h1.header().name.clone();
     let display_name = known(&h1_name).map_or_else(|| h1_name.clone(), |(d, _)| d.to_owned());
 
@@ -318,7 +381,6 @@ fn prepare_plan<R: Read + Seek>(
         items: mp.equipment.len(),
         vehicles: mp.vehicles.len(),
     };
-    let mut scenario = Scenario::read(base)?;
 
     let refs = h1.structure_bsps()?;
     let [bsp] = refs.as_slice() else {
@@ -368,23 +430,6 @@ fn prepare_plan<R: Read + Seek>(
     let laid = crate::clusters::lay_out(h1, &src, &mut meshes, &material, col.planes.len())?;
     let sections = laid.sections;
 
-    let scnr = base
-        .scenario()
-        .ok_or(Error::Invalid("the base has no scenario"))?;
-    let (scnr_id, scnr_at) = (
-        scnr.id,
-        scnr.location
-            .ok_or(Error::Invalid("base scenario has no data"))?
-            .address,
-    );
-    let scnr_bytes = base.read_tag_bytes(scnr_id)?;
-    let (_, sbsp, ltmp) = bsp_descriptor(&scnr_bytes, scnr_at)?;
-    let trigger_volumes = park_trigger_volumes(&mut scnr_bytes.clone(), scnr_at)?;
-    // Ambient sound: the palettes go into the base's storage, as many as
-    // it holds (`ambience::patch_scenario`); each cluster names its zone's.
-    let ambience = crate::ambience::read(h1)?;
-    let room = crate::ambience::room(&scnr_bytes)?;
-    ambience.check_capacity(&h1.header().name, room)?;
     let written = [ambience.backgrounds.len(), ambience.environments.len()];
     let (sound_clusters, sound_leaves) =
         crate::clusters::sound_zones(&src, collision.leaves.len(), |z| {
@@ -393,23 +438,21 @@ fn prepare_plan<R: Read + Seek>(
     let templates = Templates::default();
     let material_shaders: Vec<_> = materials.iter().cloned().enumerate().collect();
     let mut textures =
-        crate::textures::plan_bsp(h1, base, &material_shaders, &src.collision_materials()?)?;
+        textures(&material_shaders, &src.collision_materials()?)?;
     textures
         .notes
         .extend(no_draw.iter().map(|n| crate::textures::no_draw_note(n)));
 
-    // The base's lightmap bitmap's slot takes the converted lightmap.
-    let lightmap_slot = slots::lightmap_bitmap(base, ltmp)?;
     let lightmap = match (
         crate::clusters::lightmap_bitmap(h1, &src, &laid.pages)?,
         lightmap_slot,
     ) {
-        (Some((source, bm, bitmap)), Some(slot)) => Some(Lightmap {
+        (Some((source, bm, bitmap)), Some((slot, replaces))) => Some(Lightmap {
             source,
             pages: bm.images.len(),
             bitmap,
             slot,
-            replaces: base.tag(slot)?.name.clone().unwrap_or_default(),
+            replaces,
         }),
         (Some((source, _, _)), None) => {
             return Err(Error::no_rebuild(
@@ -436,7 +479,7 @@ fn prepare_plan<R: Read + Seek>(
         material_shaders,
         textures,
         skies: crate::sky::Skies {
-            templates: crate::sky_shaders::sky_templates(base),
+            templates: sky,
             ..crate::sky::read(h1)?
         },
         ambience,
@@ -495,6 +538,63 @@ impl Prepared {
                 })
                 .collect()
         })
+    }
+
+    /// Write the BSP and lightmap trees, returning their section and checksum.
+    fn write_structure(
+        &self,
+        set: &mut TagSet,
+        mopp: &[u8],
+        ambience: &crate::ambience::Installed,
+        room: [usize; 2],
+    ) -> Result<(usize, u32)> {
+        let lightmap_bitmap = match &self.lightmap {
+            Some(l) => l.bitmap.clone().install_at(
+                set,
+                l.slot,
+                &format!("{}_lightmap", scenario_path(&self.h1_name)),
+            )?,
+            None => TagId::NULL,
+        };
+
+        let mut geometry = Vec::new();
+        for s in &self.sections {
+            s.vertices.iter().for_each(|v| {
+                v.position
+                    .iter()
+                    .for_each(|f| geometry.extend(f.to_le_bytes()))
+            });
+        }
+        // Halo 1's own textures: new bitmaps and shader copies, and the
+        // material heads naming them.
+        let (templates, materials) =
+            self.textures
+                .install(set, &self.templates, &self.texture_picks())?;
+        let [backgrounds, environments] = ambience.palettes(room);
+        let sound = structure::Sound {
+            backgrounds: ambience.backgrounds[..backgrounds.len()].to_vec(),
+            environments: ambience.environments[..environments.len()].to_vec(),
+            clusters: self.sound_clusters.clone(),
+            leaves: self.sound_leaves.clone(),
+        };
+        let structure = Structure {
+            collision: &self.collision,
+            collision_materials: self.collision_materials,
+            sections: &self.sections,
+            materials: &materials,
+            bounds: self.bounds,
+            vehicle_limits: self.vehicle_limits,
+            mopp,
+            checksum: fnv(&geometry),
+            templates: &templates,
+            lightmap_bitmap,
+            sound: &sound,
+            visibility: &self.visibility,
+            // Every multiplayer cluster takes its sky's fog.
+            atmosphere: &[],
+        };
+        let section = structure.write(set, self.sbsp, self.ltmp)?;
+        Ok((section, structure.checksum))
     }
 
     /// The pinned map: the set it was built from (the base decomposed,
@@ -588,28 +688,6 @@ impl Prepared {
             crate::globals::set_grenades(&mut set, &self.grenades)?;
         }
 
-        let lightmap_bitmap = match &self.lightmap {
-            Some(l) => l.bitmap.clone().install_at(
-                &mut set,
-                l.slot,
-                &format!("{}_lightmap", scenario_path(&self.h1_name)),
-            )?,
-            None => TagId::NULL,
-        };
-
-        let mut geometry = Vec::new();
-        for s in &self.sections {
-            s.vertices.iter().for_each(|v| {
-                v.position
-                    .iter()
-                    .for_each(|f| geometry.extend(f.to_le_bytes()))
-            });
-        }
-        // Halo 1's own textures: new bitmaps and shader copies, and the
-        // material heads naming them.
-        let (templates, materials) =
-            self.textures
-                .install(&mut set, &self.templates, &self.texture_picks())?;
         let skies = self.skies.install(&mut set)?;
         let ambience = self.ambience.install(&mut set)?;
         let room = {
@@ -619,31 +697,7 @@ impl Prepared {
             };
             crate::ambience::room(bytes)?
         };
-        let [backgrounds, environments] = ambience.palettes(room);
-        let sound = structure::Sound {
-            backgrounds: ambience.backgrounds[..backgrounds.len()].to_vec(),
-            environments: ambience.environments[..environments.len()].to_vec(),
-            clusters: self.sound_clusters.clone(),
-            leaves: self.sound_leaves.clone(),
-        };
-        let structure = Structure {
-            collision: &self.collision,
-            collision_materials: self.collision_materials,
-            sections: &self.sections,
-            materials: &materials,
-            bounds: self.bounds,
-            vehicle_limits: self.vehicle_limits,
-            mopp,
-            checksum: fnv(&geometry),
-            templates: &templates,
-            lightmap_bitmap,
-            sound: &sound,
-            visibility: &self.visibility,
-            // A multiplayer level keeps the base's scenario, with no
-            // atmosphere block to name: every cluster takes its sky's fog.
-            atmosphere: &[],
-        };
-        let section = structure.write(&mut set, self.sbsp, self.ltmp)?;
+        let (section, _) = self.write_structure(&mut set, mopp, &ambience, room)?;
 
         // The scenario's own edits (none depends on the layout), before
         // the pruning below, so the base's sky, decorators and ambience

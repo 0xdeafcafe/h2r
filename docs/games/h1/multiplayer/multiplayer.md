@@ -112,14 +112,14 @@ either placed or one of the known gaps (health packs, ammo,
 
 ## Placements onto the base (**Built** as `h1_convert::apply`)
 
-`apply` writes a plan into a base map's scenario through `scenario-edit`
-(without its egui panel): it removes the base level's object placements
-(scenery, vehicles, equipment, weapons, machines, sound scenery, crates),
-replaces every starting location, netgame flag and netgame equipment entry
-with the plan's (each a copy of the base's first entry, so unset fields
-keep retail values), and reports item roles the base has no collection
-for. `scenario_edit::save::write_patched` then writes the map; blocks that
-grow go to the end of the metadata. Item and vehicle spawns share the
+The importer starts with an empty multiplayer scenario.
+`apply` writes the Halo 1 plan through `scenario-edit`, creating one record
+per starting location and netgame flag. `convert::halo1::prepare_objects`
+adds netgame equipment and starting equipment. `convert::multiplayer::level_set`
+writes those four blocks, scenery and light fixtures directly into the
+scenario tree. All records start with the editor's defaults.
+
+Item and vehicle spawns share the
 netgame equipment block, which the engine holds to 255 entries (retail
 100; [netgame-equipment.md](../../../engine/engine/netgame-equipment.md)): a level
 with more is refused before its objects convert, naming the block, both

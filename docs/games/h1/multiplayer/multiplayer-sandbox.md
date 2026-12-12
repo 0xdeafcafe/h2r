@@ -11,15 +11,15 @@ Moved to [Halo 1 multiplayer: the converted structure BSP](multiplayer-structure
 `h2 import halo1` converts the structure, spawns and flags, and places every Halo 1 item and vehicle spawn as
 the Halo 1 object itself: `h1-objects` converts each `weap`, `eqip` and
 `vehi` (and what they reference: `proj`, models, collision, animations)
-onto a Halo 2 template ([objects.md](../objects/objects.md)), and
-the conversion adds the tags to the pinned base after its own slots.
-Nothing is left out: race flags are race checkpoints ([race.md](race.md)). Slot `n` of a set made from a map gets
-salt `0xe174 + n` (`TagSet::from_map`), so the spawns name each new tag's
-datum before it exists (`convert::halo1::added_datum`), and the build
-checks the datums came out so.
-**Each netgame equipment spawn names a collection built from Halo 1's.** The spawner (`0x0015aad0`) places only an `itmc` or `vehc`, so `convert::halo1` builds one `itmc` per Halo 1 item collection a spawn uses and one `vehc` per Halo 1 vehicle, added right after the objects so the spawns name their datums. Spawner reads, item types and the Blood Gulch disc check (68 tags added): [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#netgame-equipment-spawns-name-collections).
+using the exported Halo 2 templates ([objects.md](../objects/objects.md)).
 
-**A fresh map rehomes the templates' blocks.** A converted object keeps its template's block addresses, which hold other bytes in a fresh map; `build_fresh` copies every block field that still holds a pinned metadata address (`Unpinner::rehome`). The fault it prevents and its disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#a-fresh-map-rehomes-the-templates-blocks).
+The level writer reserves the exported keys, then its own scenario and
+structure slots. It can calculate the datums of the objects and collections
+before adding them (`convert::halo1::added_datum`). It checks them on
+installation, then stores references by key. Race flags are race checkpoints
+([race.md](race.md)).
+
+**Each netgame equipment spawn names a collection built from Halo 1's.** The spawner (`0x0015aad0`) places only an `itmc` or `vehc`, so `convert::halo1` builds one `itmc` per Halo 1 item collection a spawn uses and one `vehc` per Halo 1 vehicle, added right after the objects so the spawns name their datums. Spawner reads, item types and the Blood Gulch disc check (68 tags added): [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#netgame-equipment-spawns-name-collections).
 
 **The Chief is the cyborg (Built, `h1_convert::globals`).** A profile's species byte picks multiplayer representation element 2 (the Chief) or 3 (the Elite) of `matg +0x138`. The sandbox's `player.multiplayer` row makes element 2 the converted cyborg (`globals::set_player_unit` with `Players::MultiplayerChief` in a converter build); `Players::Campaign` does elements 0 and 1. Engine read and disc survey: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-player-is-the-cyborg).
 
@@ -90,7 +90,7 @@ sandbox's `health` field, Halo 1's in the Halo 1 sandbox and Halo 2's in
 the Halo 2 one; a level served from its own file keeps Halo 2's, except
 Halo 1's campaign level names (`a10` to `d40`). `H2_HEALTH_MODEL` overrides. The HUD meter is in the converted HUD
 ([health.md](../../h1-runtime/health.md), "The health meter in the HUD").
-**Halo 1's scenery, in both sandboxes (Built: `convert::halo1::plan_scenery`, `fresh::put_scenery`).** The conversion empties the base's placements and places Halo 1's trees, rocks and shrubs instead, through `h1-objects`; the fresh build's scenario takes the palette and placements, the pinned build places none. Block layouts and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#halo-1s-scenery-in-both-sandboxes).
+**Halo 1's scenery, in both sandboxes (Built: `convert::halo1::plan_scenery`, `fresh::put_scenery`).** The scenario takes Halo 1's own trees, rocks and shrubs as a palette and placement block. Block layouts and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#halo-1s-scenery-in-both-sandboxes).
 
 **Placed scenery is solid as structure (Built:
 `h1_convert::scenery_collision`, `convert::halo1::merge_scenery_collision`).**
