@@ -1,46 +1,54 @@
-//! The multiplayer Elite borrows its art from the Pillar of Autumn. A
-//! multiplayer-only import needs the same shader and pixels as a campaign
-//! import, including derived bitmaps such as the soso reflection mask.
+//! Export the shared Elite mesh and its materials by key, including for
+//! a multiplayer-only import. Keep only the decoded asset between sources.
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail};
 use h1_assets::models::h1::Node;
 use h1_assets::store::Ctx as AssetCtx;
 use h1_convert::{elite_arms, shad};
-use h1_map::{Group, H1Map};
-use h1_store::{LevelKind, Outcome, Source, SourceKind, Store, View, key};
+use h1_map::Group;
+use h1_store::{LevelKind, Outcome, Source, Store, View, key};
 use map::FourCC;
 use tags::repo::{TagKey, TagSource};
 
 use super::{Counts, Cx, DiscSource, LEVEL_CONVERTER};
 
-const DONOR_MAP: &str = "a10";
-
-pub(super) struct Donor {
-    map: H1Map,
-    /// Exact material copies written by the ordinary campaign converters.
+pub(super) struct SharedArms {
+    mesh: elite_arms::Arms,
     materials: BTreeMap<TagKey, Option<String>>,
 }
 
-impl Donor {
-    fn open(disc: &mut DiscSource, store: &mut Store, counts: &mut Counts) -> Result<Self> {
-        let map = disc.disc.read_map(&mut disc.iso, DONOR_MAP)?;
-        let source = Source {
-            kind: SourceKind::Disc,
-            level: LevelKind::Campaign,
-            stem: DONOR_MAP.into(),
-            file: None,
-        };
-        let mut ctx = AssetCtx {
-            map: &map,
-            source: &source,
-            store,
-        };
+impl SharedArms {
+    fn export(disc: &mut DiscSource, store: &mut Store, counts: &mut Counts) -> Result<Self> {
+        // Disc order is deterministic. Keep a model and its shader from
+        // the same source, regardless of which scenario contains them.
+        for source in super::disc_sources(&disc.disc)? {
+            if source.level != LevelKind::Campaign {
+                continue;
+            }
+            let map = disc.disc.read_map(&mut disc.iso, &source.stem)?;
+            if map.find(Group::new(b"bipd"), elite_arms::SOURCE).is_none() {
+                continue;
+            }
+            return Self::from_tags(&map, &source, store, counts)
+                .with_context(|| format!("{}: exporting Elite arms", source.stem));
+        }
+        bail!("missing {}.bipd on the Halo 1 disc", elite_arms::SOURCE)
+    }
+
+    fn from_tags(
+        map: &h1_map::H1Map,
+        source: &Source,
+        store: &mut Store,
+        counts: &mut Counts,
+    ) -> Result<Self> {
+        let mesh = elite_arms::extract(map).map_err(anyhow::Error::msg)?;
+        let mut ctx = AssetCtx { map, source, store };
         let shader = map
             .find(Group::new(b"soso"), elite_arms::ARM_SHADER)
-            .context("a10 has no Elite arm model shader")?;
-        let definition = shad::read_h1(&map, shader).context("cannot read the Elite arm shader")?;
-        let (bindings, _) = shad::bindings(&map, shader, &definition);
+            .context("missing Elite arm model shader")?;
+        let definition = shad::read_h1(map, shader).context("cannot read the Elite arm shader")?;
+        let (bindings, _) = shad::bindings(map, shader, &definition);
         let shader_key = ctx.key(shader, b"shad")?;
         let mut outputs = shad::to_store(&mut ctx, shader, &shad::StoreTemplates::default())?;
         // The shader converter writes derived images. Plain bindings use
@@ -58,9 +66,9 @@ impl Donor {
             materials.insert(stored.key, variant(stored.outcome)?);
         }
         if !materials.contains_key(&shader_key) {
-            bail!("a10 conversion produced no arm shader at {shader_key}");
+            bail!("conversion produced no arm shader at {shader_key}");
         }
-        Ok(Self { map, materials })
+        Ok(Self { mesh, materials })
     }
 }
 
@@ -102,17 +110,17 @@ impl Cx<'_> {
             counts.reused += 1;
             return Ok(());
         };
-        if self.elite_donor.is_none() {
-            *self.elite_donor = Some(Donor::open(disc, self.store, counts)?);
+        if self.shared_arms.is_none() {
+            *self.shared_arms = Some(SharedArms::export(disc, self.store, counts)?);
         }
-        let donor = self.elite_donor.as_ref().expect("opened above");
-        let built = elite_arms::build(&donor.map, &nodes).map_err(anyhow::Error::msg)?;
+        let arms = self.shared_arms.as_ref().expect("opened above");
+        let built = elite_arms::build(&arms.mesh, &nodes).map_err(anyhow::Error::msg)?;
         let out = self
             .store
             .put_generated_built(self.source, LEVEL_CONVERTER, &built)?;
         counts.add(&out);
         select(variants, &built.tag.key, variant(out)?.as_ref());
-        for (k, v) in &donor.materials {
+        for (k, v) in &arms.materials {
             select(variants, k, v.as_ref());
         }
         Ok(())

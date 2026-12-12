@@ -35,9 +35,9 @@ when no tag its Halo 1 scenario reaches errored.
 
 For a multiplayer level, the import builds the Elite first-person arms at
 `halo1\characters\elite\fp\fp.mode`. The shoulder-cut mesh and its shader
-come from the Halo 1 disc's `a10` Elite. The level's converted cyborg hands
-supply the bind pose. The import selects the donor's converted shader
-and bitmaps even for a multiplayer-only import.
+come from the disc's first Elite biped by tag key. The importer exports
+its shader and bitmaps even for a multiplayer-only import, then releases
+the source cache. The converted cyborg hands supply the bind pose.
 
 A later PC-only import can reuse the stored arms if the converter version
 and cyborg bind pose match and all material dependencies are present.
