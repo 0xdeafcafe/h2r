@@ -386,6 +386,16 @@ impl UnitCalls {
         self.table.at_slot_of(raw).map_or(NONE, |(_, r)| r.field(field).raw())
     }
 
+    /// The guest body of `point` for the unit, through its hook chain, when a
+    /// feature kept it ([`keep_guest_body`]); false when none did.
+    async fn guest_body(&mut self, point: &'static points::Point, what: &str, unit: Datum) -> bool {
+        let kept = body_bit(point).is_some_and(|bit| GUEST_BODIES.load(std::sync::atomic::Ordering::Relaxed) & bit != 0);
+        if kept {
+            self.callout(what, GuestCall::new(point.base).eax(unit.raw())).await;
+        }
+        kept
+    }
+
     /// One awaited guest call: the table goes out before it and comes back
     /// after it.
     async fn callout(&mut self, what: &str, g: GuestCall) -> guest_layout::entry::Regs {
@@ -460,6 +470,39 @@ impl UnitCalls {
     }
 }
 
+/// Which guest bodies a game's hooks sit on ([`keep_guest_body`]).
+static GUEST_BODIES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The bit of `point` in [`GUEST_BODIES`]: the two child bodies of the unit
+/// update that a hook can still ask to keep.
+fn body_bit(point: &points::Point) -> Option<u8> {
+    [&points::UNIT_DIALOGUE_UPDATE, &points::UNIT_LIGHT_UPDATE]
+        .iter()
+        .position(|p| p.base == point.base)
+        .map(|i| 1 << i)
+}
+
+/// Keeps the guest body of `point` (`UNIT_DIALOGUE_UPDATE` `114c60` or
+/// `UNIT_LIGHT_UPDATE` `c50a0`) for a feature whose hook sits on it. The
+/// typed unit update runs both children as Rust and never reaches their
+/// guest bodies, so the lift prunes them and a hook on one has no original
+/// to wrap. A feature that hooks one calls this in its `build`: the lift
+/// keeps the body (`calls_guest`), and the typed update runs the guest
+/// body through the hook chain instead of its kernel once a feature has
+/// asked (the kernel is the port of that body, so a run with no hook on it
+/// answers the same either way).
+pub fn keep_guest_body(b: &mut Builder, point: &'static points::Point) -> Result<(), hooks::BuildError> {
+    let Some(bit) = body_bit(point) else {
+        return Err(hooks::BuildError(format!(
+            "units: {} is not a guest body the typed unit update can keep for a hook",
+            point.name
+        )));
+    };
+    b.calls_guest(point);
+    GUEST_BODIES.fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
 /// The parameter block `114c60` hands `1891d0`: the flags (`[body+8]`), the
 /// speaker (`[body+0x10]`), `1.0`, and the address of the dialogue record
 /// (`body+0x18`). `0x1890c0` reads `+8` as the scale and `+0xc` as the
@@ -511,6 +554,12 @@ impl UnitHost for UnitCalls {
     }
     fn grenade_host(&mut self) -> Option<&mut dyn sim_objects::grenade_steps::GrenadeStepHost> {
         Some(self)
+    }
+    async fn dialogue_guest(&mut self, unit: Datum) -> bool {
+        self.guest_body(&points::UNIT_DIALOGUE_UPDATE, "dialogue update 114c60", unit).await
+    }
+    async fn light_guest(&mut self, unit: Datum) -> bool {
+        self.guest_body(&points::UNIT_LIGHT_UPDATE, "integrated light c50a0", unit).await
     }
     async fn equipment_use(&mut self, unit: Datum) {
         if sim_objects::equipment_steps::registered().is_empty() {
@@ -1096,3 +1145,18 @@ fn light_state_call(unit: Datum, state: u16, body: u32) -> GuestCall {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod keep_tests {
+    use super::*;
+
+    /// Only the two child bodies a hook can ask to keep have a bit, each its
+    /// own; any other point is refused by name.
+    #[test]
+    fn only_the_dialogue_and_light_bodies_can_be_kept() {
+        let dialogue = body_bit(&points::UNIT_DIALOGUE_UPDATE).expect("dialogue");
+        let light = body_bit(&points::UNIT_LIGHT_UPDATE).expect("light");
+        assert_ne!(dialogue, light);
+        assert!(body_bit(&points::UNIT_UPDATE).is_none());
+    }
+}

@@ -238,6 +238,18 @@ fn grow_constraint(j: &mut Journal, manager: u32, a: u32, a3: u32, a4: u32) -> R
     put_word(j, k, event)
 }
 
+/// The two rigid bodies of a contact event, as the listener finds them
+/// (each collidable's root, then its entity), or `None` when the event is
+/// already rejected or either side has no entity.
+pub fn event_bodies(j: &Journal, event: u32) -> Result<Option<(u32, u32)>, Fallback> {
+    if word(j, event.wrapping_add(EVENT_REJECT))? == 1 {
+        return Ok(None);
+    }
+    let a = entity(j, root(j, word(j, event.wrapping_add(EVENT_A))?)?)?;
+    let b = entity(j, root(j, word(j, event.wrapping_add(EVENT_B))?)?)?;
+    Ok((a != 0 && b != 0).then_some((a, b)))
+}
+
 /// Halo's contact listener `0x00277a00`: thiscall on the listener object
 /// (`this`; the callback's object is `this - 4`), the event on the stack,
 /// `ret 4`. `esp` is the stack pointer at the entry.
@@ -251,7 +263,9 @@ pub fn listener(j: &mut Journal, fpu: Fpu, this: u32, event: u32, esp: u32) -> R
         return Ok(());
     }
     // A game's contact filter ([`contact_filter`]): a refused contact is
-    // rejected, and the commit takes it out of its manager.
+    // rejected, and the commit takes it out of its manager. The guest
+    // listener gets the same test from a hook at its entry
+    // (`HAVOK_CONTACT_LISTENER`, [`event_bodies`]).
     if contact_filter::rejects(j, ent_a, ent_b)? {
         return put_word(j, event.wrapping_add(EVENT_REJECT), 1);
     }

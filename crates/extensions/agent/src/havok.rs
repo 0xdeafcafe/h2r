@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use agent_proto::havok::{
     Bodies, BodiesParams, Body, Contact, Contacts, ContactsParams, Digest, DigestParams,
-    IslandFallback, Islands, TakeoverArm, IslandsParams, Point, Shape, Side, method,
+    FilterCounts, IslandFallback, Islands, TakeoverArm, IslandsParams, Point, Shape, Side, method,
 };
 use agent_proto::{Kind, Object, ObjectId, RpcError, code};
 use live_telemetry::havok::{self as hk, IslandState};
@@ -334,7 +334,11 @@ pub(crate) fn answer_contacts(
                 .collect(),
         });
     }
-    Ok(Contacts { contacts: out })
+    let c = sim_havok::halo::contact_filter::counts();
+    Ok(Contacts {
+        contacts: out,
+        filter: FilterCounts { asked: c.asked, rejected: c.rejected, unread: c.unread },
+    })
 }
 
 #[cfg(test)]

@@ -150,6 +150,17 @@ pub trait UnitHost {
     /// game's equipment step deploys what its slot holds
     /// (`crate::equipment_steps`). A host with no equipment does nothing.
     async fn equipment_use(&mut self, _unit: Datum) {}
+    /// A game hooks the guest's dialogue update `114c60` or integrated
+    /// light `c50a0` (a feature kept that body with `calls_guest`): the host
+    /// runs the guest body, through its hook chain, and answers true. False
+    /// (the default) runs the typed kernel.
+    async fn dialogue_guest(&mut self, _unit: Datum) -> bool {
+        false
+    }
+    /// As [`UnitHost::dialogue_guest`], for the integrated light `c50a0`.
+    async fn light_guest(&mut self, _unit: Datum) -> bool {
+        false
+    }
 
     // Reads.
     /// The game time's tick length in seconds (`[[0x510c54] + 4]`).
@@ -517,10 +528,14 @@ pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     did |= movement(h, unit).await;
     did |= seats(h, unit).await;
     did |= timers(h, unit).await;
-    dialogue(h, unit).await;
+    if !h.dialogue_guest(unit).await {
+        dialogue(h, unit).await;
+    }
     team(h, unit);
     camo(h, unit).await;
-    light(h, unit).await;
+    if !h.light_guest(unit).await {
+        light(h, unit).await;
+    }
     equipment(h, unit).await;
     // Last: a detach deletes the unit's parent and takes it out of its seat.
     detach::detach(h, unit).await;
