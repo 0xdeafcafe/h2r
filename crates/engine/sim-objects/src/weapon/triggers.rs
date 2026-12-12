@@ -186,7 +186,11 @@ impl<H: WeaponHost> Tr<'_, H> {
         }
         if !self.not_ready() {
             let at = (0x1c + i32::from(self.t.input)) as usize;
-            let (down, held) = (self.frame.get(at), self.frame.get(at + 4));
+            let (mut down, mut held) = (self.frame.get(at), self.frame.get(at + 4));
+            // An AI in a seat that disallows AI shooting does not fire.
+            if (down != 0 || held != 0) && self.host.ai_fire_held(self.body, self.object) {
+                (down, held) = (0, 0);
+            }
             self.frame.set(Frame::DOWN, down);
             self.frame.set(Frame::HELD, held);
             if self.body.b8(self.ts + 4) & 0x80 != 0 {

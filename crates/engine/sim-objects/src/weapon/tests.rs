@@ -22,9 +22,13 @@ struct Fake {
     model: crate::movement::MovementModel,
     format: Option<sim_tags::formats::TagFormat>,
     link_marker: u8,
+    ai_held: bool,
 }
 
 impl WeaponHost for Fake {
+    fn ai_fire_held(&mut self, _: &ObjectRecord, _: u32) -> bool {
+        self.ai_held
+    }
     fn constants(&self) -> Constants {
         Constants { tick: 0.5, heat_scale: 2.0, heat_weight: 4.0, spin_max: 10.0, spin_min: -10.0 }
     }
@@ -568,3 +572,16 @@ fn the_animation_call_names_the_block_inside_the_body() {
 }
 
 mod registered;
+
+#[test]
+fn an_ai_in_a_seat_that_disallows_ai_shooting_does_not_pull_the_trigger() {
+    let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };
+    // The body's input bits: trigger 0's down (bit 1) and held (bit 3).
+    for (held_back, starts) in [(false, true), (true, false)] {
+        let mut host = Fake { def: with_trigger(t), start_ok: true, ai_held: held_back, ..Default::default() };
+        let mut body = weapon();
+        body.put16(FLAGS_16E, 1 << 1 | 1 << 3);
+        run(&mut host, &mut body);
+        assert_eq!(host.calls.iter().any(|c| c == "start 1"), starts, "held back {held_back}: {:?}", host.calls);
+    }
+}
