@@ -257,9 +257,14 @@ fn faded_parts(section: &Section, band: impl Fn(u32) -> Option<[f32; 2]>) -> Vec
     section.parts.iter().filter_map(|part| band(part.1).map(|b| ((section.index, part.0), b))).collect()
 }
 
-pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
+/// Uploads sky model `mode`: `read` when the object load's reader read it
+/// ahead ([`LoadAhead`]), else read here.
+pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &wgpu::Device, queue: &wgpu::Queue,
     lit: &mut Option<LitObjects>, h3: &mut Option<h3_render::objects::H3Objects>) -> Result<Vec<Section>, String> {
-    let (mut cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
+    let (mut cpu, _, geo) = match read {
+        Some(read) => read?,
+        None => load_model(opened, mode).map_err(|e| e.to_string())?,
+    };
     native_render::sky_paint::begin_survey();
     let mut sections = Vec::new();
     let mut drawn_h3 = HashSet::new();

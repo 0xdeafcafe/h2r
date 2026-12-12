@@ -80,7 +80,7 @@ impl HostSky {
         };
         let mut lit = None;
         let mut h3 = None;
-        let sections = sky::load(&mut o, mode, device, queue, &mut lit, &mut h3)?;
+        let sections = sky::load(&mut o, mode, None, device, queue, &mut lit, &mut h3)?;
         queue.submit([]);
         let nodes = sections.iter().filter_map(|s| Some((s.index, geo.sections.get(usize::from(s.index))?.wire.rigid_node))).collect();
         let mut gaps = Vec::new();
