@@ -100,6 +100,7 @@ compare by content (`format::encode`, `format::decode`).
 <repo>/maps/<map>.header         its 0x800-byte header
 <repo>/maps/<map>.skel           its skeleton: the bytes that are not raw files, at their offsets (deflate)
 <repo>/maps/<map>.extents        its extent table: every other range as offset, length, raw hash
+<repo>/maps/<sha256>.locale      names of the string IDs in one set of locale resources
 <repo>/assets.idx                the asset catalogue (catalogue.rs): each asset by hash, the maps reading it
 <repo>/conflicts.txt             per key with variants, the maps that differ
 <repo>/extract.toml              the disc's identity and the versions it was extracted under
@@ -197,8 +198,12 @@ layout from `tags::schema` (nothing else):
 - a tag `Relocator::check` accepts (99.8 % of retail tags) is taken whole:
   every array inside it tiles it, no word outside a known field holds an
   address;
-- a tag in a BSP region (`sbsp`, `ltmp`) is checked the same way against its
-  region's bytes;
+- a tag in a BSP region (`sbsp`, `ltmp`) is checked against its own
+  part of the region. The walk follows the collision arrays, portals,
+  materials, clusters, instanced definitions and their geometry resources
+  ([structure-bsp.md](structure-bsp.md)). The packed children of a collision
+  node can have the bits of a valid address. The layout marks them as data.
+  Each lightmap palette contains 256 colours, aligned to 64 bytes;
 - a tag the whole-tag check refuses (every `scnr`, some `ugh!`, `sbsp`,
   `ltmp`, a few others) is taken **field by field**: no word of the root
   outside a block field may hold an address, and each root block is checked
@@ -208,23 +213,42 @@ layout from `tags::schema` (nothing else):
   tag is read from the file when its layout has no block or raw field. A
   block that still fails is left empty and becomes a loss line. Because
   nothing then checks that the arrays found cover the tag, the nonzero bytes
-  no array reaches are counted and recorded as a loss too;
+  no array reaches are counted and recorded as a loss too. Inside a BSP,
+  padding up to the next array's declared alignment may hold stale bytes.
+  A lightmap with a complete walk may also include the rest of its last
+  4 KiB page. Neither range contributes to the loss count;
 - a tag with no bytes of its own (index size 0) at the start of another tag
   is an alias of it. One that starts inside another tag gets a copy of what
   its own layout reaches (a depth-first owner has no fixed offset for it).
 
-Datums naming no tag become null. A raw resource's length is its paired
-size field when the schema has one, plus two pairs the inference misses: a
-bitmap's level 0 (`bitm [0x44] 0x1c`, size at `0x34`) and a sound gestalt
-chunk (`ugh! [0x40] 0x0`, size at `+4` without its top bit). Paired sizes in
-`matg` and `scnr` are noise (one instance per map) and only a lower bound.
-Otherwise the length runs to the next raw start of that file (every raw
-pointer any of its tags holds, its BSP regions, the low-detail region, the
-tag index). Resources in the shared caches are read from them and stored
-like local ones, with their origin kept. A shared cache's own resources
-are named by that cache and offset too, as every level names them, so a
-tag reads the same from the cache and from a level. `--verify` reads every stored file
-back and checks it decodes to the same tag.
+The level lists at `scnr +0x398` and `matg +0x178` hold a picture
+reference for each level and inline UTF-16 text in nine languages
+(`tags::ui_levels`). The text stays in the tag. Shader pass entries in
+`prt3` use the same 16-bit implementation ranges as `shad`.
+
+Dangling datums become null. The extractor uses the paired resource size,
+including bitmap level 0 (`bitm [0x44] 0x1c`, size at `0x34`) and sound chunks
+(`ugh! [0x40] 0x0`, size at `+4` with the top bit cleared). For unpaired
+resources it reads to the next known start in that file. Inferred sizes in
+`matg` and `scnr` give lower bounds except where locale descriptors apply.
+
+Shared resources keep their cache and offset whichever map names them.
+`--verify` decodes every stored file and checks it against the extracted tag.
+
+`tag_repo_build::locales::store_keys` resolves the packed IDs in all locale
+indices through the map's string table and records each key once, in
+numeric order, as the eight-digit hexadecimal ID, a tab and the escaped name.
+The file name hashes the nonempty locale fields of the globals (`matg`) in
+order, each field's offset followed by the SHA-256 of its index or text
+bytes. The `matg` extraction fingerprint covers this step, so `--update`
+refreshes older stores. The raw bytes remain available for reassembly.
+
+For a sandbox build, `tag_repo_build::locales::place` uses the selected
+globals' resources to find the names. It interns each name in the output
+string table and replaces the key on every matching index row. Row order,
+duplicate keys and text offsets stay intact, so the `unic` lists keep
+their ranges. All nine languages use file offsets local to the built map,
+including resources extracted from a shared cache.
 
 After a map's tags and manifest, the extractor writes its skeleton and
 extent table, reads the whole map back through them
@@ -238,11 +262,9 @@ h2 tags reassemble [--repo REPO] --all [--compare disc/halo2.iso]
 h2 tags build ~/h2-data/tags a10 --sandbox halo2 [--sandboxes DIR] --out a10.map
 ```
 
-`--sandbox ID` builds a level for that sandbox from the store alone (no
-retail manifest), through `build::from_source`; `native` is the level's own
-game ([asset-store.md](../../games/h1/asset-store.md), "Build on load").
-`--sandboxes` defaults to `content/core/sandboxes` and
-`content/halo1/sandboxes` found upward from the working directory.
+A plain build uses the imported level's native sandbox. `--sandbox ID` selects another one ([Build on load](../../games/h1/asset-store.md#build-on-load)). The checkout supplies the sandbox rows under `content/{core,halo1,halo3}/sandboxes` unless `--sandboxes` names a directory.
+
+Retail scenario builds include the sound table and remap locale keys by name. Multiplayer headers are generated from scratch.
 
 `reassemble` writes one map from the store, or reads every map the
 record names back and checks its SHA-256 against `extract.toml` and, with
@@ -480,36 +502,15 @@ H2_DISC=disc/halo2.iso cargo test --release -p tag-repo-build --test it tag_repo
 cargo test -p tags --lib repo   # unit tests, no disc
 ```
 
-Unit tests: every kind of tag file round-trips and re-encodes to the same
-bytes; truncated, unknown-version and foreign files are refused; closure
-follows references and reports missing tags; loose tags built into a map
-and read back with a schema extract to the same canonical form and raw
-bytes; a repository keeps a variant and reads it for its map only. On
-invented maps: unchanged input plans nothing and writes nothing; a run
-stopped at a map redoes that map only, and a changed map file is taken
-whole alone; a moved layout hash takes that group's tags only, in every
-map; settling makes the first map's content the main file with every map
-reading what it read. Skeletons: a file split into skeleton, named and
-unnamed parts tiles it (merged structural ranges, a resource inside the
-skeleton or overlapping an earlier one left unnamed, long ranges split);
-skeletons and extent tables round-trip and parts that leave a gap or
-overlap are refused; an invented map with two BSP regions, overlapping
-resources and unnamed ranges reads back equal at every border; a missing
-or short raw file is an error naming its hash; extraction writes each
-map's skeleton (bytes past the declared size included) and the plan
-takes a map lacking one whole again. Normal forms: a sound at two indices
-of two gestalts has one form and another when a sample differs, and a
-form encodes and reads back; a bitmap's low-detail picture at two places
-is one; the build's low-detail region
-([low-detail-region.md](low-detail-region.md)); a resource of the globals is cut to its stored size and a
-locale's, another group's or one with no layout is not. The catalogue
-lists each asset by hash with its maps, files and the keys that reference
-it; one rebuilt from the manifests equals the one kept; a changed
-manifest makes it stale and an unreadable file is a problem line, not a
-failure; `prepare` writes it, leaves a current one alone and a reset
-takes it. The disc test extracts through the
-same plan, checks that planning again (`--update`) finds nothing to do,
-and checks every map reassembles to the disc's SHA-256.
+Synthetic tests cover encoding, malformed files, dependency closure, variants,
+interrupted updates and per-group invalidation. They also check partitioning,
+reassembly, raw hashes, normal forms, the [low-detail region](low-detail-region.md)
+and catalogue refresh. The disc test checks that a second `--update` is empty
+and that every reassembled map matches the disc's SHA-256.
+
+`scenario_rebuild_keeps_bsp_geometry_collision_and_lightmap` builds a fresh
+map from a scenario and globals. It checks every tag after re-extraction,
+including packed collision, geometry bytes, level strings and palette alignment.
 
 **Extraction and rebuild, V** (2026-11-17, lockout and `01a_tutorial`
 into one repository; every stored file read back and decoded equal):
@@ -562,18 +563,9 @@ name is the open question `h1_convert::fresh` keeps them for
 
 ## Open
 
-- **BSP tags are lossy.** The schema's `sbsp` and `ltmp` layouts come from
-  one instance per BSP and are weak. Lockout's `sbsp` loses its block
-  `+0x138` (13 elements; `tags::structure` knows it as the instanced
-  geometry definitions, `0xc8` bytes each per the XBE's `imul 0C8h`, while
-  the schema says `0x11`) and 380 KB of nonzero bytes no array reaches; its
-  `ltmp` misses 33 KB. A rebuilt BSP is therefore not the retail one, and the
-  comparison cannot see that (both sides lose the same). The fix is better
-  `sbsp`/`ltmp` layouts: `tags::structure` already has the cluster (`0xb0`),
-  instanced definition (`0xc8`) and geometry header (`0x54`) strides.
-- **`scnr` is lossy too**: lockout 8.9 KB and `01a_tutorial` 97 KB of
-  nonzero bytes no schema block reaches (as in `h1_convert::fresh`). One
-  `coll` (the 55-gallon drum) loses a block with an undescribed pointer.
+- **Coverage.** Comparing two extracted trees cannot expose data that
+  both walks omit. Check each tree's losses separately. An edited scenario
+  can put a nested block outside its tag.
 - **Per-map couplings.** A `snd!` indexes its map's sound gestalt (`ugh!`),
   and bitmaps index their map's low-detail region (header `+0x158`). A
   retail map rebuilds from its own variants, so both stay right; a new map

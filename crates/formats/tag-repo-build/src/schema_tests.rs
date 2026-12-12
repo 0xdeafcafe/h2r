@@ -269,3 +269,192 @@ fn matg_locales_use_descriptor_lengths_across_a_large_raw_gap() {
         [8, 2, 0]
     );
 }
+
+#[test]
+fn scenario_rebuild_keeps_bsp_geometry_collision_and_lightmap() {
+    use crate::build::{BuildOptions, from_source};
+    use map::build::{BspField, FixupKind};
+    use tags::repo::{TagKey, Value};
+
+    let opts = BuildOptions {
+        cache_type: CacheType::Multiplayer,
+        name: "structure".into(),
+        scenario: TagKey::new(FourCC(*b"scnr"), "levels\\structure"),
+        globals: TagKey::new(FourCC(*b"matg"), "globals"),
+        strings: Vec::new(),
+        header_template: None,
+        low_detail: None,
+        index_word_14: 0,
+    };
+    let mut set = TagSet::new(opts.cache_type, &opts.name, &opts.scenario.path);
+    for group in [b"matg", b"scnr", b"sbsp", b"ltmp"] {
+        set.add_group(FourCC(*group), None, None);
+    }
+    set.globals = set
+        .add_tag(
+            opts.globals.group,
+            &opts.globals.path,
+            TagPayload::Built(Block::zeroed(0x284)),
+        )
+        .unwrap();
+    set.scenario = set
+        .add_tag(opts.scenario.group, &opts.scenario.path, TagPayload::Empty)
+        .unwrap();
+    let bsp = set
+        .add_tag(FourCC(*b"sbsp"), "world", TagPayload::Empty)
+        .unwrap();
+    let mut collision = Block::zeroed(0x40);
+    collision.block(0, 1, Block::zeroed(8).aligned(8));
+    let raw = set.add_raw(vec![0x37; 49], 0x200);
+    let mut clusters = Block::zeroed(2 * 0xb0);
+    clusters
+        .raw(0xb0 + 0x28, RawRef::Local(raw))
+        .put_u32(0xb0 + 0x2c, 49)
+        .tag_id(0xb0 + 0x40, bsp);
+    let mut definitions = Block::zeroed(0xc8);
+    definitions.block(0x70, 1, Block::zeroed(8).aligned(8));
+    let mut world = Block::zeroed(0x23c);
+    world
+        .block(0x14, 1, collision)
+        .block(0x9c, 2, clusters)
+        .block(0x138, 1, definitions);
+    set.tag_mut(bsp).unwrap().payload = TagPayload::Built(world);
+
+    let mut group = Block::zeroed(0x68);
+    group.block(8, 1, Block::new(vec![0x71; 0x400]).aligned(64));
+    let mut lightmap = Block::zeroed(0x104);
+    lightmap.block(0x80, 1, group);
+    let light = set
+        .add_tag(FourCC(*b"ltmp"), "light", TagPayload::Built(lightmap))
+        .unwrap();
+    let section = set.add_bsp(bsp, Some(light));
+    let mut descriptor = Block::zeroed(0x44);
+    for (offset, field) in [
+        (0, BspField::FileOffset),
+        (4, BspField::Size),
+        (8, BspField::Address),
+    ] {
+        descriptor.fixup(offset, FixupKind::Bsp { section, field });
+    }
+    descriptor.tag_ref(0x10, bsp).tag_ref(0x18, light);
+    let mut slot = Block::zeroed(0xc64);
+    slot.put_u32(0x8cc, 0x1234_5678);
+    let mut menu = Block::zeroed(0x18);
+    menu.block(0x10, 1, slot);
+    let mut scenario = Block::zeroed(0x3e0);
+    scenario.block(0x210, 1, descriptor).block(0x398, 1, menu);
+    let scnr = set.scenario;
+    set.tag_mut(scnr).unwrap().payload = TagPayload::Built(scenario);
+
+    let (mut image, layout) = set.build().unwrap();
+    let (file, size) = layout.bsps[0];
+    let bytes = &mut image[file as usize..(file + size) as usize];
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let child = |b: &[u8], at: usize| (word(b, at + 4) - layout.bsp_base) as usize;
+    // A packed child pair and two UTF-16 code units that look like pointers.
+    let nodes = child(bytes, child(bytes, 16 + 0x14));
+    bytes[nodes + 4..nodes + 8].copy_from_slice(&layout.bsp_base.to_le_bytes());
+    let group = child(bytes, (word(bytes, 8) - layout.bsp_base) as usize + 0x80);
+    let palette = child(bytes, group + 8);
+    bytes[group + 0x68..palette].fill(0xaf);
+    let used = word(bytes, 0);
+    bytes[used as usize..].fill(0xaf);
+    bytes[..4].copy_from_slice(&size.to_le_bytes());
+    let map = Map::from_reader(Cursor::new(&image[..])).unwrap();
+    let loc = map.tag(scnr).unwrap().location.unwrap();
+    let file_at = loc.file_offset().unwrap() as usize;
+    let child = |b: &[u8], at: usize| file_at + (word(b, at + 4) - loc.address) as usize;
+    let slot = child(&image, child(&image, file_at + 0x398) + 0x10);
+    image[slot + 0x974..slot + 0x978].copy_from_slice(&loc.address.to_le_bytes());
+
+    let mut shared = SharedFiles::default();
+    let read = |data| Map::from_reader(Cursor::new(data)).unwrap();
+    let mut source = MapSource::new(Schema::builtin(), read(image.clone()), &mut shared).unwrap();
+    let roots = [opts.scenario.clone(), opts.globals.clone()];
+    let (built, report, closure) = from_source(&mut source, &roots, &opts).unwrap();
+    assert_eq!(report.bsps, 1);
+    assert_eq!(report.raw, (1, 49));
+    assert_eq!(built.raw[0].bytes, [0x37; 49]);
+    assert_eq!(closure.tags.len(), 4);
+    let mut rebuilt_shared = SharedFiles::default();
+    let mut rebuilt = MapSource::new(
+        Schema::builtin(),
+        read(built.build().unwrap().0),
+        &mut rebuilt_shared,
+    )
+    .unwrap();
+    for tag in &closure.tags {
+        let tree = tag.tree().unwrap();
+        assert!(tree.losses.is_empty(), "{}: {:?}", tag.key, tree.losses);
+        let id = built.find(tag.key.group, &tag.key.path).unwrap();
+        assert_eq!(rebuilt.extract(id).unwrap().unwrap(), *tag);
+        if tag.key.group == FourCC(*b"sbsp") {
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|n| n.size == 8 && word(&n.bytes, 4) == layout.bsp_base)
+            );
+            assert!(tree.nodes.iter().any(|n| {
+                n.size == 0xc8
+                    && n.fields
+                        .iter()
+                        .any(|(o, v)| *o == 0x70 && matches!(v, Value::Block(_)))
+            }));
+            assert!(tree.nodes.iter().any(|n| {
+                n.size == 0xb0
+                    && n.fields
+                        .contains(&(0xb0 + 0x40, Value::Ref(tag.key.clone())))
+            }));
+        }
+        if tag.key.group == FourCC(*b"ltmp") {
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|n| n.align == 64 && n.bytes == [0x71; 0x400])
+            );
+        }
+    }
+    // Four bytes past the last array in a non-page-sized region are a loss.
+    image[file as usize..file as usize + 4].copy_from_slice(&(used + 4).to_le_bytes());
+    let mut source = MapSource::new(Schema::builtin(), read(image), &mut shared).unwrap();
+    let tag = source.extract(light).unwrap().unwrap();
+    assert_eq!(
+        tag.tree().unwrap().losses,
+        ["4 nonzero bytes in 1 ranges no array covers"]
+    );
+}
+
+#[test]
+fn packed_plane_and_shader_values_do_not_become_addresses() {
+    use tags::schema::{Memory, walk};
+
+    let schema = Schema::builtin();
+    let child = |group, path: &[u32]| {
+        let mut layout = &schema.groups[&FourCC(group)];
+        for offset in path {
+            let Field::Block(element) = &layout.fields[offset] else {
+                panic!("missing block at {offset:#x}");
+            };
+            layout = element;
+        }
+        layout
+    };
+
+    // The Z component of a plane normal can be a negative subnormal.
+    let base = 0x802c_0400u32;
+    let mut plane = vec![0; 16];
+    plane[..4].copy_from_slice(&1.0f32.to_le_bytes());
+    plane[8..12].copy_from_slice(&base.to_le_bytes());
+    let mem = Memory::from_regions(vec![(base, plane)], vec![]);
+    walk(child(*b"coll", &[0x1c, 4, 4, 0xc]), base, &mem).unwrap();
+
+    // The two bytes after the pass belong to compiler padding. The next
+    // two animation ranges are inline, even if their bits look like a file offset.
+    let pass = child(*b"prt3", &[0x8c, 0x2c]);
+    let mem = Memory::from_regions(vec![(base, base.to_le_bytes().to_vec())], vec![]);
+    let walked = walk(pass, base, &mem).unwrap();
+    assert_eq!(walked.arrays, [(0, 2)]);
+    for off in [0x1c, 0x2c, 0x34] {
+        assert_eq!(child(*b"prt3", &[0x8c, off]), child(*b"shad", &[0x20, off]));
+    }
+}
