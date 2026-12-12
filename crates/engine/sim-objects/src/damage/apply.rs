@@ -306,8 +306,10 @@ async fn sections<H: ApplyHost + Send>(
             match body_section(h, info, def2, &links) {
                 Some(body) => word = body,
                 None => {
-                    let _ = logging::gap!(
-                        false,
+                    // Content, not a port gap: a model whose every section is a head.
+                    logging::warn_once!(
+                        target: "gap",
+                        key: "blocks headshots: no body section",
                         "blocks headshots: object {:#010x} has no section that is not a head, so the hit lands on its head",
                         object.raw()
                     );

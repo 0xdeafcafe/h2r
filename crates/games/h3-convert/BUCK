@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:thiserror",
+        "//crates/engine/frame-scene:frame-scene",
         "//crates/engine/level-light:level-light",
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/level-packs:level-packs",
@@ -75,6 +76,7 @@ workspace_test(
         "//build/third-party/rust:png",
         "//build/third-party/rust:thiserror",
         "//build/third-party/rust:wgpu",
+        "//crates/engine/frame-scene:frame-scene",
         "//crates/engine/level-light:level-light",
         "//crates/engine/native-render:native-render",
         "//crates/formats/content-hash:content-hash",

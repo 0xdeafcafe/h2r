@@ -39,7 +39,7 @@ use h1_objects::rebuild::{AttachmentSpec, object_effects};
 use h1_store::Refs;
 use map::build::Block;
 use map::{FourCC, TagId};
-use native_render::decal::ADDITIVE_LAYER;
+use frame_scene::decal::ADDITIVE_LAYER;
 use tags::defs::{self, Defs, Record, StructDef, Val};
 use tags::repo::TagKey;
 
