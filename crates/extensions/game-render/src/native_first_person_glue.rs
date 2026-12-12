@@ -1037,6 +1037,7 @@ fn h3_draws(
         return out;
     }
     let resident = models.h3.lock().unwrap_or_else(|e| e.into_inner());
+    let level = h3_render::objects::level();
     let mut probe: Option<([f32; 3], h3_render::probe::Probe)> = None;
     for native in natives {
         if !set.definitions.contains_key(&(native.model as u16)) {
@@ -1047,10 +1048,11 @@ fn h3_draws(
         if resident.as_ref().and_then(|r| r.look(key)).is_none() {
             continue;
         }
-        let lit = match probe {
-            Some((at, p)) if at == native.centre => p,
-            _ => {
-                let p = h3_render::objects::probe_at(native.centre);
+        let lit = match (level.as_ref(), probe) {
+            (None, _) => h3_render::object_light::record_probe(native.lighting.as_ref()),
+            (_, Some((at, p))) if at == native.centre => p,
+            (Some(level), _) => {
+                let p = level.probes().at(native.centre);
                 probe = Some((native.centre, p));
                 p
             }
