@@ -4,7 +4,7 @@ use crate::campaign_info::{DIFFICULTIES, Info};
 use crate::campaigns::SavedRun;
 use crate::list_class::{ListLayout, Panel, PanelText, TextBlock};
 use crate::skulls_menu::{DESCRIPTION_TEXT, LIST_LAYOUT};
-use crate::ui_kit::text_fit;
+use crate::ui_kit::{text::join_sentences, text_fit};
 
 pub const LIST: ListLayout = ListLayout {
     visible: 5,
@@ -90,7 +90,7 @@ pub fn campaign(info: &Info) -> Vec<String> {
 
 pub fn caption(info: &Info) -> String {
     if let Some(mission) = &info.furthest_completed {
-        format!("Furthest mission completed\n{mission}")
+        format!("Furthest mission completed – {mission}")
     } else {
         info.description.clone()
     }
@@ -120,7 +120,9 @@ pub fn saved_caption(run: &SavedRun) -> String {
     // The picture caption fits five lines, including a two-line title
     // and two more for skull names. Keep the checkpoint status visible.
     let title = text_fit::paragraph(&run.level, text_fit::SUMMARY, 2);
-    let mut caption = format!("{title}\n{from}");
+    // The game skips bare line feeds in these widgets. Let it wrap
+    // the words and keep a separator even when the title fits one line.
+    let mut skull_summary = String::new();
     if let Some(skulls) = run.skulls.as_ref().filter(|v| !v.is_empty()) {
         let names = skulls
             .iter()
@@ -136,8 +138,7 @@ pub fn saved_caption(run: &SavedRun) -> String {
         if skulls.len() > names.len() {
             summary.push_str(&format!(" +{}", skulls.len() - names.len()));
         }
-        caption.push('\n');
-        caption.push_str(&text_fit::paragraph(&summary, text_fit::SUMMARY, 2));
+        skull_summary = text_fit::paragraph(&summary, text_fit::SUMMARY, 2);
     }
-    caption
+    join_sentences([title.as_str(), from, &skull_summary])
 }

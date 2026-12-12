@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(spec.rows[0].label, "Resume Halo 3");
         assert_eq!(
             spec.rows[0].description.as_deref(),
-            Some("Sierra 117\nRestart mission")
+            Some("Sierra 117. Restart mission.")
         );
         let cells = home.focused_panel(0).unwrap();
         assert_eq!(
@@ -373,7 +373,8 @@ mod tests {
         assert!(home.live_text().redraw);
         assert_eq!(home.text(home.description(0).unwrap()), Some(detail.clone()));
         assert!(!home.live_text().redraw);
-        assert!(detail.contains("Saved checkpoint"));
+        assert!(!detail.contains('\n'));
+        assert!(detail.contains("Saved checkpoint."));
         assert!(detail.contains("Blind, Mythic"));
         // Campaign progress belongs to New Campaign, setup belongs to Resume.
         let stats = picker.focused_panel(0).unwrap();

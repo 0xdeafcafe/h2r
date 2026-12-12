@@ -178,7 +178,7 @@ impl Start {
                 .unwrap_or_default(),
             mission
                 .as_ref()
-                .map(|m| text_fit::paragraph(&m.level, 230, 2))
+                .map(|m| text_fit::paragraph(&m.level, 230, 2).replace('\n', " "))
                 .unwrap_or_default(),
             "Difficulty".into(),
             mission
