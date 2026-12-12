@@ -46,6 +46,8 @@ The opening has no netgame flags, collections or synthesized respawn points.
 It checks the member identities, cluster and instance ranges, source centroids and output keys before writing a single descriptor for `zone_1`.
 Starts, scripting points and object origins from either member address section 0. Unbound object origins stay unbound.
 
+For each member, composition keeps the instance definitions still referenced after baking scaled collision shapes. It remaps each placement to its retained definition. Placement order stays fixed for lighting, navigation and cluster queries. The separate source BSP exports keep their original tables.
+
 The opt-in `disc_sierra_117_campaign_scenario` and `disc_sierra_117_composed_scenario` tests check the two representations and their loose tag references.
 The latter rejects swapped members and overlapping or incomplete cluster ranges.
 Runtime work remains for encounter execution, navigation and zone switching.
