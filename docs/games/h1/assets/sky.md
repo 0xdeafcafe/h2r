@@ -119,6 +119,12 @@ map has no `clds` tag (`game_core::sandbox::level_clouds`,
 `game_render::sky_tags::ensure`); `h2 agent render.clouds` shows which layer is
 in force and where it came from.
 
+The layer is Halo 1's painted layer with depth
+([clouds.md](../../../engine/native-render/post/clouds.md#the-halo-1-sheet)):
+one thin, flat sheet of small separate puffs at the scale of the cloud
+picture's tile, see-through between them, coloured by the sun's and the
+sky's light (`sky_clouds::sheet`).
+
 ```text
  sky 0 ─ model shaders ─ schi: mask (1x1, A8) + tile (NxN, slide) ─┐
  sky 0 ─ light 0: yaw, pitch, colour ──────────────────────────────┤──▶ clouds.yaml
@@ -132,8 +138,12 @@ in force and where it came from.
 | `wind` | the tile's slide | the mask spans the dome horizon to horizon (half a turn) and the tile `1/scale` of it: the slide's arc a second at the base's height over the ground. Map u is world x, v world y; a rising offset moves the picture to minus u (**Design**: the model's axes are not traced) |
 | `stretch` | the tile's u and v scale | the larger over the smaller |
 | `sun_azimuth_deg`, `sun_elevation_deg`, `sun_tint` | the sky's first light | yaw and pitch in degrees; the colour over its largest channel |
-| `altitude`, `thickness` | every BSP's world bounds | the base `max(250, level reach)` over the level's top (`CLEARANCE`, **Design**), three quarters of that deep |
-| `shape_size`, `detail_size`, `weather_size`, `max_distance`, `density` | Halo 2's multiplayer item | scaled by `(altitude - ground) / 600` (density divided), so the layer looks as that item does from under it |
+| `altitude` | every BSP's world bounds | the base `max(250, level reach)` over the level's top (`CLEARANCE`, **Design**) |
+| `thickness` | the base's height over the ground | 0.12 of it (`SHEET_DEPTH`, **Design**): a sheet, not a body |
+| `shape_size`, `detail_size` | the base's height over the ground | the shape's tile 0.6 of it (`SHEET_TILE`, **Design**: a puff about 9° overhead, as the puffs of a picture tiled six times across the dome), the detail a sixth of that |
+| `sun_strength` | the tile's mean colour | `sheet_sun`: a puff's lit rim at the tile's own brightness, held to 0.2 to 1.2 |
+| `weather_size`, `max_distance` | the defaults | scaled by `(altitude - ground) / 600` |
+| `deck`, `opacity`, `softness`, `thin`, `detail`, `style`, `cloud_type`, `curl`, `multi`, `silver`, `bounce`, `sky_strength`, `ambient_bottom`, `powder`, `shafts`, `paint`, `contrast` | the sheet's look | `sheet`: all deck (1), a fullest column 0.9 opaque, rims over 0.6 of a puff, the sun modelling each puff (`multi` 0.55, `silver` 0.55), the horizon lighting it from below (`bounce` 0.75), no grade |
 
 Of several cloud shaders on one sky, the one covering most of the sky is
 drawn. Everything else keeps `SkyClouds::default`. The file's header names
@@ -145,8 +155,8 @@ tile `clouds puffy light` (DXT1, 256², mean colour 0.774, 0.791, 0.823) at
 6x6, u sliding one tile every 30 s; light 0 at yaw 10°, pitch 40°, colour
 0.906, 0.894, 0.796; BSP bounds x 5.9 to 131.9, y -190.2 to -45.1, z -0.35
 to 26.2. The mask's mean alpha inside its circle is 0.266; the level's judged
-coverage is 0.05. A base at 276.2, 187.5 deep, wind about 4.8 units a second along
-minus x. Read with `h2 h1 bitmap` and the cache file's bytes; the
+coverage is 0.05. A base at 276.2, 33.2 deep, a shape tile of 165.9, a sun
+strength of 0.69, wind about 4.8 units a second along minus x. Read with `h2 h1 bitmap` and the cache file's bytes; the
 converter's own output on the disc is not yet read back.
 
 ## Commands
