@@ -1580,6 +1580,11 @@ impl ApplicationHandler for Runner {
         if self.app.poll_loads() {
             self.redraw.wake(std::time::Instant::now(), "level loaded");
         }
+        // A seek of the game lands, a release included, whether or not the
+        // preview plays or the Cinematics panel is open.
+        if self.app.cinematic_seek_pump() {
+            self.redraw.wake(std::time::Instant::now(), "cinematic seek");
+        }
         if self.app.update.poll() {
             self.app
                 .info("Studio update ready. Restart from the bar to use it.");
@@ -1646,6 +1651,7 @@ impl ApplicationHandler for Runner {
         let busy = held
             .or(w.studio.busy())
             .or(self.app.loads.busy().then_some("loading"))
+            .or(self.app.cinematics.seek.busy().then_some("cinematic seek"))
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {
             studio::perf::Next::Draw(_) if w.covered && now < self.redraw_covered_at => {

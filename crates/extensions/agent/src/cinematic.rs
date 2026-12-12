@@ -101,9 +101,13 @@ pub fn install(agent: &Agent, sim: SimHandle) {
     });
     let s = sim.clone();
     agent.add_game_method(wire::RESTORE, Access::Act, move |params, ctx| {
-        let _: wire::RestoreParams = parse(params)?;
+        let p: wire::RestoreParams = parse(params)?;
         s.writable_session(ctx)?;
-        scrub::restore(|| engine::hs_runtime::stop_scripts(None).unwrap_or_default())
+        // After a `state.load` of the checkpoint the machine is as it was:
+        // no thread is ended. Without one only the scrubbed script's is.
+        scrub::restore(p.loaded.unwrap_or(false), |name| {
+            engine::hs_runtime::stop_scripts(Some(name)).unwrap_or_default()
+        })
     });
     agent.add_game_method(wire::POINT_SET, Access::Act, move |params, ctx| {
         let p: PointSetParams = parse(params)?;
