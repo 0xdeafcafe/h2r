@@ -515,26 +515,11 @@ Opaque parts are drawn with the game's own vertex program and pixel shader; the 
 
 ### Object lighting
 
-A material that reads the object's lighting is drawn only with the game's own inputs, ported in `native_render::object_lighting` and checked bit for bit against the lifted original (`tests/object_lighting_differential.rs`). The constants, the implementation choice, the root value inputs and the frame copy are in [native-objects-programs.md](native-objects-programs.md).
-
-The lighting record's sample is one point under the object (`0x0003dfe0`, `engine::render::object_lighting::refresh`). Where a custom map's bundle draws and the Lightmaps row is Rebaked, that sample's light colour is the bundle's `ambient` and first sun at the same page texel (`engine::sim_lightmap::bundle`, `relight::ObjectLight`; [gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"); the tick's samples stay the page's. The query holds a slim copy of mip 0 (ambient and the sun's share per texel), not the bundle, which is freed once the world's light is installed.
-
-Under Lighting Dynamic the Lightmaps row is Retail (`RenderOptions::set_lighting`), so the query does not answer and an object's record is retail's. The record's sample state carries the query's variant (`PageLight::variant`, 0).
-
-A level that lights its objects itself answers the level-light seam (`engine::render::level_light`, [multi-game.md](../../../dev/multi-game.md), "Seams"):
-
-| Step | What |
-|---|---|
-| Ask | the refresh, with the body's bounding sphere (`+0x30`, `+0x3c`) |
-| Write | `light::write_level` over the build's light: ambient, both lights and their directions, the shadow direction, strength 1; a record with no sample is lit too |
-| Who answers | `h3-render` on a Halo 3 level, from its probes ([materials.md](../../../games/h3/materials.md), "Halo 2 and Halo 1 objects"); elsewhere the record is retail's |
-| Seen in | `render.object`: `arm` `level`, `level_source` the source's name |
+See [the object program inputs](native-objects-programs.md#object-lighting).
 
 ### Live instances
 
-The convex solids an editor puts in the level without a map build (`world.instance.set`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live instances") draw through the bodies' stage, not the object programs. `game::instance_draw::frame` runs once a frame from the native world's `begin_frame`: it builds one model per light model (`native_render::instance_models::build`: each face a fan of its ring, one part per material, vertices in world space, one identity node) when the instances' change count moves, and publishes the groups (`bodies::publish_instances`). `frame_graph::bodies` draws each group after the monitors' bodies over the world's colour and depth with `GpuModels`, keeping a group's upload per device until its change count moves. `quick` lights with the world's sun (`glamour::sun`), the ambient of the level's objects and the model path's diffuse; `draft` is flat. The ambient is the first lit object's lighting record's `+0x10` colour (`instance_models::ambient_of`, noted by `native_objects_glue::frame` each frame: `note_ambient`), the model path's default (`Lighting::DEFAULT`) until an object has been lit; a black record is not one. A material is bound as the structure's shader names it: the tag path `content/blockout/materials.yaml` picks (`blockout_build::Starter`), its base map read from the running map, else the disc map the set was picked from (`instance_draw::read_base_map`: `load::base_map`, `decode_first`, a thread per material, the models uploaded again when one finishes), on the build's texture coordinates (world position over a 2.56 tile along the face's dominant axis, `instance_models::uv`).
-
-The bodies' stage draws a base map only: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's detail and bump maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The group draws with a polygon offset (`instance_models::DEPTH_OFFSET`, `GpuModels::depth_offset`, `models.wgsl`: units plus slope times the fragment's slope in view distance, added to the W depth as the structure's passes add `pass_state::DepthOffset`), so a face coplanar with the structure draws in front of it. A group is culled by its sphere, then draw by draw by the box of the part's vertices (`instances::part_boxes`, `cull_parts`, `GpuModels::set_part_boxes`; a part is one instance's faces of one material). Tests: `instance_models::tests`, `instances::tests`, `model_gpu::tests`, `game::instance_draw::tests`.
+See [the object program inputs](native-objects-programs.md#live-instances).
 
 ### Object programs
 
@@ -542,18 +527,7 @@ The map worker compiles each material's base and scene-layer passes. A planned i
 
 ### The sky's vertex colours
 
-The sky's layer-15 passes (`native_objects_glue/sky.rs`, compiled as object passes) use `transparent_generic_reflection`, whose program reads `v10` and `v11` (mask `0x0c00`). Nothing supplies them, on the disc or in the guest (**Code**, `h2 disasm`; **V**, Lockout's `vrtx`):
-
-| Source | What it gives `v10`, `v11` |
-|---|---|
-| The stream declaration (`0x0001c330`) | nothing: every register starts as type 2 (`D3DVSDT_NONE`), and a register takes a stream only through its classification's semantic list, which stops before `v10` (three to seven entries) |
-| The section's streams (`0x0001caa0` from `0x0004c690`, no extra stream) | nothing beyond those semantics |
-| The pass (`sky_default_transparent_one_sided`) | no `SET_VERTEX_DATA4F_M` (`0x00018d70`): its implementation writes no bank-0 register |
-| The device | the last value written, which is whatever drew before. In `render_scene_passes` the sky (`0x0002c0bc`) follows the decal modes 2 to 6, whose draw writes `v10` = the decal's tint (`0x00044132`, `SetVertexData4ub`) and `v11` = 0 (`0x00044153`, method `0x196c`) |
-
-The value cannot reach the frame. The program blends the two into `oD0` only (`r7 = v11 · r11.y`, `oD0 = v10 · r11.x + r7`), and the pass's pixel shader (a cube on stage 0, plain fetches on 1 to 3, a final combiner over `t3`, `r0` and `v1.a`) never reads `v0`. The compile takes such a read as dead (`program::only_dead_outputs`): no texture mode reads the diffuse interpolant, so a cube or dot stage leaves `oD0` unread as a plain fetch does. A pass whose combiners read `v0`, or whose program carries the colours to another output, stays a named `NotCompiled`.
-
-Programs reading unbound registers on Lockout, by `vrtx` (classifications with fewer semantics than the registers read): `transparent_generic_*`, `stencil_env_*`, `stencil_light_specular_tangentspace_sphere`, `lightaccum_frustum*` (`v10`, `v11`); `stencil_texture` (`v10`); `transparent_simple_world`, `stencil_shadow_cap_proj` (`v11`); `stencil_shadow_stitch_*` (`v11`, `v15`); `lightmap_dynamic_tex_change_color_env` (`v11` to `v15`, the decorators', [native-decorators.md](native-decorators.md)); `particle` (`v15`); `particle_model` (`v12` to `v14`); `decal` (`v10`, `v11`, which the decal draw sets, [native-decals-research.md](native-decals.md)). The screen, HUD, `decal_hardcoded` and lens-flare programs have no semantics at all: their draws write every register inline.
+See [the object program inputs](native-objects-programs.md#the-skys-vertex-colours).
 
 ### The sky with no guest
 

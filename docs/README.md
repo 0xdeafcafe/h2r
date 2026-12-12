@@ -60,6 +60,8 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [storage-nt.md](runtime/vfs/storage-nt.md): xbox storage: file objects, NT behaviour and kernel integration
 - [background-work.md](runtime/background/background-work.md): work nothing on the frame waits for (nav meshes, film hashes, uploads) on threads below the game's priority, and the worker cap (`crates/runtime/background`, `H2_BACKGROUND_THREADS`)
 - [agent-api.md](extensions/agent/agent-api.md): the agent API to the running game (`h2 serve`, `h2 agent`): UI and world views, profiling by owner, snapshots, input, overrides, sim matches and tick traces
+- [Game agent connections and wire format](extensions/agent/agent-api-wire.md).
+- [Game agent method index](extensions/agent/agent-api-methods.md).
 - [agent-api-session.md](extensions/agent/agent-api-session.md): the agent API, the live mirror and `session.*`
 - [agent-api-world.md](extensions/agent/agent-api-world.md): the agent API, the world, Havok and Superbounce views
 - [agent-api-render.md](extensions/agent/agent-api-render.md): the agent API, profiling and `render.*`
@@ -223,6 +225,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [live-gi.md](engine/native-render/lighting/live-gi.md): the offline light transport, solve and cache for Studio maps.
 - [fit-tints.md](engine/native-render/lighting/fit-tints.md): how the custom bake takes source colours from the level’s tags.
 - [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md): Studio’s custom lightmap baker, the runtime bundle loader and imported lighting. See [bundle sizes](engine/native-render/notes/2026-12-06-bundle-sizes.md).
+- [Lightmap charts and GPU bake stages](engine/native-render/lighting/lightmap-baking.md).
 - [bake-cutouts.md](engine/native-render/lighting/bake-cutouts.md): the light bake's alpha-tested cutouts: palettised cutouts through the scene palette, the any-hit test on every ray, and a card's back face lit rather than a leak
 - [gpu-paths.md](engine/native-render/lighting/gpu-paths.md): the lightmap bake's paths (step 5) as a wavefront on the GPU around the compute tracer, held to the CPU's paths with the same seeds
 - [lighting-tiers.md](engine/native-render/lighting/lighting-tiers.md): what the Retail and Dynamic settings draw.
@@ -389,7 +392,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 | Topic | Guides and notes |
 |---|---|
 | Import multiplayer levels | [Import guide](games/h3/import.md) · [Map format](games/h3/map-format.md) · [Tags](games/h3/tags.md) · [Scenarios](games/h3/scenario.md) · [Level info](games/h3/level-info.md) |
-| Draw the world | [Geometry](games/h3/geometry.md) · [Bitmaps](games/h3/bitmaps.md) · [Materials](games/h3/materials.md) · [Decals](games/h3/decals.md) · [Lighting](games/h3/lighting.md) · [Dynamic lighting](games/h3/dynamic-lighting.md) |
+| Draw the world | [Geometry](games/h3/geometry.md) · [Bitmaps](games/h3/bitmaps.md) · [Materials](games/h3/materials.md) · [Decals](games/h3/decals.md) · [Lighting](games/h3/lighting.md) · [Dynamic lighting](games/h3/dynamic-lighting.md) · [Halo 3 material inputs and object lighting](games/h3/material-inputs.md) |
 | Convert objects | [Objects](games/h3/objects.md) · [Animation](games/h3/animation.md) · [HUD](games/h3/hud.md) · [Sound](games/h3/sound.md) |
 | Build the sandbox | [Audit](games/h3/sandbox-audit.md) · [Weapons](games/h3/weapons.md) · [Equipment](games/h3/equipment.md) · [Vehicles](games/h3/vehicles.md) |
 
@@ -524,7 +527,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 | Studio API | [Getting started](apps/studio/agent-api/agent-api.md) · [Methods](apps/studio/agent-api/agent-api-methods.md) · [Pairing](apps/studio/agent-api/agent-api-pairing.md) · [Live tuning](apps/studio/agent-api/agent-api-live.md) · [Workspace](apps/studio/agent-api/agent-api-workspace.md) |
 | API tools | [Media](apps/studio/agent-api/agent-api-media.md) · [Extensions](apps/studio/agent-api/agent-api-extensions.md) · [Models](apps/studio/agent-api/agent-api-models.md) · [Checks](apps/studio/agent-api/agent-api-sweep.md) · [Performance](apps/studio/agent-api/agent-api-perf.md) |
 | Editor internals | [Native app](apps/studio/editor.md) · [Browser editor](apps/studio-web/web-editor.md) · [Encounter data](tools/scenario-edit/encounters.md) · [Scenario tools](tools/scenario-edit/scenario-editor.md) · [Updates](apps/studio/update.md) |
-| Interface | [Design standards](apps/studio/design-standards.md) · [Frame](apps/studio/frame.md) · [Benches](apps/studio/benches.md) · [Native menus](apps/studio/native-menu.md) · [Workflow](apps/studio/studio-flow.md) · [Redesign](apps/studio/studio-redesign.md) · [UI checks](apps/studio/ui-quality-gate.md) |
+| Interface | [Design standards](apps/studio/design-standards.md) · [Frame](apps/studio/frame.md) · [Benches](apps/studio/benches.md) · [Native menus](apps/studio/native-menu.md) · [Workflow](apps/studio/studio-flow.md) · [Redesign](apps/studio/studio-redesign.md) · [UI checks](apps/studio/ui-quality-gate.md) · [Studio content and workspace controls](apps/studio/frame-content.md) · [Studio World and the Engine bench](apps/studio/frame-world.md) |
 | Measurements | [Game view cost and latency](apps/studio/notes/game-view.md) · [Gamma and translucent tokens](apps/studio/notes/2026-12-06-gamma-and-translucent-tokens.md) · [Studio memory](apps/studio/notes/2026-12-08-studio-memory.md) · [Whole BSP editing](apps/studio/notes/2026-12-07-whole-bsp-editing.md) |
 
 - Notes: [2026-12-07-c20-h2-ai.md](apps/studio/notes/2026-12-07-c20-h2-ai.md) (c20's Halo 2 AI setup against the Encounters tab: the gap table and what remains), [2026-12-07-level-navigation-duplicates.md](apps/studio/notes/2026-12-07-level-navigation-duplicates.md) (every path to each level thing before the two homes), [2026-12-07-live-edit-audit.md](apps/studio/notes/2026-12-07-live-edit-audit.md) (every edit Studio sends to a paired game, what the game does with it, and what moved from reload to in memory), [2026-11-24-studio-flow-survey.md](apps/studio/notes/2026-11-24-studio-flow-survey.md) (three journeys through Studio read from the code, and where each loses the person), [2026-11-23-realtime-survey.md](apps/studio/notes/2026-11-23-realtime-survey.md) (what a live edit of each tag group does today and what realtime needs, sized), [game-view.md](apps/studio/notes/game-view.md) (the game view's cost and latency, not yet measured), [tag-field-names.md](tools/workspace/notes/tag-field-names.md) (the sources of tag field names, their links and licences), [tag-workspace.md](tools/workspace/notes/tag-workspace.md) (the project build's cold, warm and one-tag timings, not yet measured)
