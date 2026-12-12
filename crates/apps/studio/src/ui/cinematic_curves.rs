@@ -293,6 +293,7 @@ fn flag_lane(
                         recording: e.recording.clone(),
                         channel: c.name.clone(),
                         keys,
+                        picked: None,
                     }));
                 }
                 ui.set_tooltip(format!("{} to {}", clock(all[si].0), clock(all[si].1)));
@@ -307,8 +308,11 @@ fn flag_lane(
                     }));
                 }
             }
-            if ui.is_item_deactivated() && moved(ui) {
-                actions.push(Action::Cinematic(CinematicAction::CurveCommit));
+            if ui.is_item_deactivated() {
+                // A release away from the press writes the drag; one back
+                // within a click of it drops the draft.
+                let end = if moved(ui) { CinematicAction::CurveCommit } else { CinematicAction::CurveCancel };
+                actions.push(Action::Cinematic(end));
             }
         }
     }
@@ -456,7 +460,13 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
             let dv = if time_only { 0.0 } else { value_at(mouse[1]) - value_at(press[1]) };
             let keys = edit::move_keys(&name, &was.keys, &group, i64::from(to) - i64::from(k.tick), dv, ticks);
             if keys != now.keys {
-                actions.push(Action::Cinematic(CinematicAction::CurveDraft { recording: e.recording.clone(), channel: name.clone(), keys }));
+                let picked = edit::moved_ticks(&was.keys, &group, i64::from(to) - i64::from(k.tick), ticks);
+                actions.push(Action::Cinematic(CinematicAction::CurveDraft {
+                    recording: e.recording.clone(),
+                    channel: name.clone(),
+                    keys,
+                    picked: Some(picked),
+                }));
             }
             let moved_to = edit::clamp_value(&name, k.value + dv);
             ui.set_tooltip(format!("tick {to}  value {moved_to:.3}"));
@@ -470,6 +480,11 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
                 (value_at(z[1]), value_at(a[1])),
             ));
         }
+    }
+    if ui.is_item_deactivated() && !moved(ui) && grabbed.is_some() {
+        // Dragged out and back to the press: no write, and nothing left to
+        // be committed by the next action.
+        actions.push(Action::Cinematic(CinematicAction::CurveCancel));
     }
     if ui.is_item_deactivated() && moved(ui) {
         if grabbed.is_some() {

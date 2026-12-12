@@ -265,9 +265,13 @@ pub enum CinematicAction {
         recording: String,
         channel: String,
         keys: Vec<hs::recording_curves::Key>,
+        /// The ticks the dragged keys are at in `keys`.
+        picked: Option<std::collections::BTreeSet<u32>>,
     },
     /// Close the drag: write the keys as one undo step.
     CurveCommit,
+    /// The gesture ended where it began: drop the draft, write nothing.
+    CurveCancel,
     /// Replace a channel's keys at once (an added or deleted key, a new
     /// interpolation): one undo step.
     CurveSet {
@@ -1131,12 +1135,18 @@ impl super::App {
                 self.cinematics.curves.selected = keys;
                 Ok(())
             }
-            CinematicAction::CurveDraft { recording, channel, keys } => {
-                self.cinematic_curve_draft(&recording, &channel, keys)
+            CinematicAction::CurveDraft { recording, channel, keys, picked } => {
+                self.cinematic_curve_drag(&recording, &channel, keys, picked)
             }
             CinematicAction::CurveCommit => self.cinematic_curve_commit(),
+            CinematicAction::CurveCancel => {
+                self.cinematic_curve_cancel();
+                Ok(())
+            }
             CinematicAction::CurveSet { recording, channel, keys } => {
-                self.cinematic_curve_commit().ok();
+                // An edit does not finish a gesture that is still a draft:
+                // that one is dropped, not written under the new edit.
+                self.cinematic_curve_cancel();
                 self.cinematic_recording_set(&recording, &channel, keys).map(|_| ())
             }
             CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo),

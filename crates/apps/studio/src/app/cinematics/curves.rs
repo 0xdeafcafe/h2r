@@ -7,12 +7,13 @@
 //! uses ([`App::recording_take`]), so each edit is one step of the
 //! Recordings tool's undo. A drag is many [`App::cinematic_curve_draft`]
 //! calls and one [`App::cinematic_curve_commit`]. The write is the
-//! original stream with that channel's events replaced
-//! ([`recording_curves::rewrite`]): every other channel's events, the
-//! events the encoder never writes (the animation state) and the initial
-//! state's other fields stay as they were.
+//! original stream patched where the edit changed the channel
+//! ([`recording_curves::rewrite`]); every other event and the initial state
+//! stay as they were.
 
 use std::collections::BTreeSet;
+use std::hash::{Hash, Hasher};
+use std::sync::Mutex;
 
 use hs::recording::Game;
 use hs::recording_curves::{self, Curves, Key};
@@ -28,7 +29,25 @@ pub struct Draft {
     pub recording: String,
     pub channel: String,
     pub keys: Vec<Key>,
+    /// The ticks the dragged keys are at in `keys`: the selection the
+    /// write leaves (`None`: the old selection's ticks that still hold a
+    /// key).
+    pub picked: Option<BTreeSet<u32>>,
 }
+
+/// A written edit's selection, for its undo and redo: the ticks picked
+/// before and after, and the recording undo stack's depth after the write,
+/// which says whether the next undo is this edit's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelStep {
+    pub depth: usize,
+    pub before: BTreeSet<u32>,
+    pub after: BTreeSet<u32>,
+}
+
+/// A recording's channels decoded once: its name, a hash of the stream and
+/// its control version, and what they read as.
+type Decoded = (String, u64, Curves);
 
 /// The curve editor's state.
 #[derive(Default)]
@@ -41,6 +60,13 @@ pub struct CurveState {
     pub selected: BTreeSet<u32>,
     /// The keys of the channel as dragged so far.
     pub draft: Option<Draft>,
+    /// Selections of the written edits, oldest first.
+    pub sel_undo: Vec<SelStep>,
+    /// Selections of the undone edits, the next redo last.
+    pub sel_redo: Vec<SelStep>,
+    /// The last recording read, so a frame that draws it does not decode
+    /// and reduce it again.
+    cache: Mutex<Option<Decoded>>,
 }
 
 fn from_recordings(r: recordings::Refusal) -> Refusal {
@@ -96,8 +122,22 @@ impl crate::app::App {
             v @ 1..=4 => v,
             _ => 1,
         };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (version, &row.recorded.stream).hash(&mut h);
+        let stamp = h.finish();
+        let cache = &self.cinematics.curves.cache;
+        if let Some((n, st, c)) = cache.lock().ok().as_deref().and_then(Option::as_ref) {
+            if *st == stamp && n.eq_ignore_ascii_case(name) {
+                return Ok((c.clone(), version));
+            }
+        }
+        // Past the most ticks a recording's curves are read for, this is
+        // the refusal, before any per-tick work.
         let curves = Curves::decode(Game::Halo2, version, &row.recorded.stream)
             .map_err(|why| Refusal::Refused(format!("recording {name}: {why}")))?;
+        if let Ok(mut g) = cache.lock() {
+            *g = Some((name.to_owned(), stamp, curves.clone()));
+        }
         Ok((curves, version))
     }
 
@@ -108,12 +148,27 @@ impl crate::app::App {
     }
 
     /// Replace `channel`'s keys in recording `name` and write the stream
-    /// back, as one undo step of the Recordings tool.
+    /// back, as one undo step of the Recordings tool. The selection is the
+    /// old one's ticks that still hold a key.
     pub fn cinematic_recording_set(
         &mut self,
         name: &str,
         channel: &str,
         keys: Vec<Key>,
+    ) -> Result<TakeSlot, Refusal> {
+        self.cinematic_recording_write(name, channel, keys, None)
+    }
+
+    /// [`Self::cinematic_recording_set`] leaving `picked` selected (when
+    /// the edit is of the channel the editor shows). The write and the
+    /// selection are one step: undo and redo bring the selection back with
+    /// it.
+    fn cinematic_recording_write(
+        &mut self,
+        name: &str,
+        channel: &str,
+        keys: Vec<Key>,
+        picked: Option<BTreeSet<u32>>,
     ) -> Result<TakeSlot, Refusal> {
         self.sync_scripts();
         // Reads the stream first: a stream that does not read is refused.
@@ -127,14 +182,33 @@ impl crate::app::App {
                     .map(|r| (r.recorded.name.clone(), r.recorded.stream.clone()))
             })
             .ok_or_else(|| Refusal::Params(format!("the map has no recording {name:?}")))?;
+        let ticks: BTreeSet<u32> = keys.iter().map(|k| k.tick).collect();
+        let shown = self
+            .cinematics
+            .curves
+            .channel
+            .as_ref()
+            .is_some_and(|(r, c)| r.eq_ignore_ascii_case(name) && c == channel);
         let slot = self
             .recording_take(&exact, |version| {
                 recording_curves::rewrite(Game::Halo2, version, &original, channel, keys)
             })
             .map_err(from_recordings)?;
+        let depth = self.recording_undo_depth();
         let c = &mut self.cinematics.curves;
         if c.draft.as_ref().is_some_and(|d| d.recording.eq_ignore_ascii_case(name) && d.channel == channel) {
             c.draft = None;
+        }
+        if shown {
+            let before = std::mem::take(&mut c.selected);
+            let after: BTreeSet<u32> = match picked {
+                Some(p) => p.into_iter().filter(|t| ticks.contains(t)).collect(),
+                None => before.iter().copied().filter(|t| ticks.contains(t)).collect(),
+            };
+            c.selected = after.clone();
+            c.sel_undo.retain(|s| s.depth < depth);
+            c.sel_undo.push(SelStep { depth, before, after });
+            c.sel_redo.clear();
         }
         Ok(slot)
     }
@@ -152,6 +226,18 @@ impl crate::app::App {
     /// One step of a drag: the channel's keys as they are now. Nothing is
     /// written until [`Self::cinematic_curve_commit`].
     pub fn cinematic_curve_draft(&mut self, recording: &str, channel: &str, keys: Vec<Key>) -> Result<(), Refusal> {
+        self.cinematic_curve_drag(recording, channel, keys, None)
+    }
+
+    /// [`Self::cinematic_curve_draft`] with the ticks the dragged keys are
+    /// at, which the commit leaves selected.
+    pub fn cinematic_curve_drag(
+        &mut self,
+        recording: &str,
+        channel: &str,
+        keys: Vec<Key>,
+        picked: Option<BTreeSet<u32>>,
+    ) -> Result<(), Refusal> {
         self.sync_scripts();
         let (curves, _) = self.cinematic_curves(recording)?;
         if recording_curves::kind(channel).is_none() {
@@ -160,7 +246,8 @@ impl crate::app::App {
         if let Some(k) = keys.iter().find(|k| k.tick >= curves.ticks.max(1)) {
             return Err(Refusal::Params(format!("a key at tick {} is past the recording's {} ticks", k.tick, curves.ticks)));
         }
-        self.cinematics.curves.draft = Some(Draft { recording: recording.to_owned(), channel: channel.to_owned(), keys });
+        self.cinematics.curves.draft =
+            Some(Draft { recording: recording.to_owned(), channel: channel.to_owned(), keys, picked });
         Ok(())
     }
 
@@ -170,13 +257,41 @@ impl crate::app::App {
         let Some(d) = self.cinematics.curves.draft.take() else {
             return Ok(());
         };
-        self.cinematic_recording_set(&d.recording, &d.channel, d.keys).map(|_| ())
+        self.cinematic_recording_write(&d.recording, &d.channel, d.keys, d.picked).map(|_| ())
     }
 
-    /// Undo (or redo) the last recording edit.
+    /// Drop the draft: a gesture that ended where it began writes nothing,
+    /// and no later action finishes it.
+    pub fn cinematic_curve_cancel(&mut self) {
+        self.cinematics.curves.draft = None;
+    }
+
+    /// Undo (or redo) the last recording edit, with the selection it left
+    /// (or had). A selection record that is not this edit's (another tool
+    /// wrote in between) is dropped with the selection.
     pub fn cinematic_curve_step(&mut self, redo: bool) -> Result<(), Refusal> {
         self.cinematics.curves.draft = None;
-        self.recording_step(redo).map(|_| ()).map_err(from_recordings)
+        let depth = self.recording_undo_depth();
+        let done = self.recording_step(redo).map_err(from_recordings)?;
+        let c = &mut self.cinematics.curves;
+        if !done {
+            return Ok(());
+        }
+        let (from, to) = if redo { (&mut c.sel_redo, &mut c.sel_undo) } else { (&mut c.sel_undo, &mut c.sel_redo) };
+        let own = from.last().is_some_and(|s| if redo { s.depth == depth + 1 } else { s.depth == depth });
+        match from.pop().filter(|_| own) {
+            Some(step) => {
+                let picked = if redo { step.after.clone() } else { step.before.clone() };
+                to.push(step);
+                c.selected = picked;
+            }
+            None => {
+                c.sel_undo.clear();
+                c.sel_redo.clear();
+                c.selected.clear();
+            }
+        }
+        Ok(())
     }
 }
 

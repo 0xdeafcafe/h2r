@@ -182,3 +182,45 @@ fn cine_set_replaces_a_channels_keys_over_the_api() {
         .unwrap_err();
     assert_eq!(e.code, code::REFUSED, "{}", e.message);
 }
+
+#[test]
+fn a_cancelled_drag_is_not_written_by_the_next_action() {
+    use crate::app::cinematics::CinematicAction;
+    let t = Temp::new("curves-cancel");
+    let mut app = open(&t);
+    let before = throttle_x(&app);
+    let drag = |peak: f32| vec![key(0, 0.0, Interp::Linear), key(2, peak, Interp::Linear), key(4, 0.5, Interp::Linear)];
+    // A drag that ends back at the press drops its draft; a commit after it
+    // has nothing to write.
+    app.cinematic_curve_draft("arrive", "throttle_x", drag(0.9)).unwrap();
+    app.run_cinematic(CinematicAction::CurveCancel);
+    assert!(app.cinematics.curves.draft.is_none());
+    app.cinematic_curve_commit().unwrap();
+    assert_eq!(throttle_x(&app), before);
+    // A stale draft is dropped by another edit, not written under it.
+    app.cinematic_curve_draft("arrive", "throttle_x", drag(0.9)).unwrap();
+    let edit = vec![key(0, 0.0, Interp::Linear), key(4, 0.25, Interp::Linear)];
+    app.run_cinematic(CinematicAction::CurveSet { recording: "arrive".into(), channel: "throttle_x".into(), keys: edit });
+    assert!(app.cinematics.curves.draft.is_none());
+    assert!(throttle_x(&app).iter().all(|k| k.value <= 0.26), "the draft's 0.9 was not written");
+    app.cinematic_curve_step(false).unwrap();
+    assert_eq!(throttle_x(&app), before, "the edit is one undo step, with no draft step under it");
+}
+
+#[test]
+fn a_move_leaves_its_keys_selected_and_undo_and_redo_bring_the_selection_back() {
+    let t = Temp::new("curves-select");
+    let mut app = open(&t);
+    app.cinematic_curve_select(Some(("arrive".into(), "throttle_x".into())));
+    let last = throttle_x(&app).last().unwrap().tick;
+    assert_eq!(last, 4);
+    app.cinematics.curves.selected = BTreeSet::from([last]);
+    let keys = vec![key(0, 0.0, Interp::Linear), key(3, 0.5, Interp::Linear)];
+    app.cinematic_curve_drag("arrive", "throttle_x", keys, Some(BTreeSet::from([3]))).unwrap();
+    app.cinematic_curve_commit().unwrap();
+    assert_eq!(app.cinematics.curves.selected, BTreeSet::from([3]), "the moved key, not the old tick");
+    app.cinematic_curve_step(false).unwrap();
+    assert_eq!(app.cinematics.curves.selected, BTreeSet::from([4]));
+    app.cinematic_curve_step(true).unwrap();
+    assert_eq!(app.cinematics.curves.selected, BTreeSet::from([3]));
+}
