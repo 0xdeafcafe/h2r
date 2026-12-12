@@ -402,6 +402,25 @@ fn a_projectile_part_is_an_object_part() {
     assert_eq!(type_group(FourCC(*b"snd!")), FourCC(*b"snd!"));
 }
 
+/// A part naming an area screen effect is a part of type `sefc` naming the converted tag.
+#[test]
+fn a_screen_effect_part_is_kept() {
+    let s = invented(&[(b"sefc", 5)]);
+    let key = TagKey::new(FourCC(*b"sefc"), "halo3\\fx\\screen_effects\\flash");
+    let e = convert(&s, &[String::new()], &mut |group, _| {
+        assert_eq!(group.to_string(), "sefc");
+        Part::Kept(FourCC(*b"sefc"), key.clone())
+    })
+    .unwrap();
+    assert_eq!(e.parts, 1);
+    assert!(e.losses.iter().all(|l| !l.contains("screen effect")), "{:?}", e.losses);
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"sefc").into())));
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
+}
+
 /// A beam part is left out and named as before unless the caller offers
 /// beams; offered, the closure is asked once with the event's lifetime (one
 /// tick for an event with no duration) and its projectile becomes a part of

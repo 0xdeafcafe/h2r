@@ -1971,7 +1971,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             &variants,
             &mut |r| {
                 if let Some(i) = &info {
-                    damage_losses = damage_information(r, i, &section_names, &damage_materials)?;
+                    damage_losses = damage_information(r, i, &section_names, &damage_materials, &|sid| self.set.main.string_id(sid).unwrap_or("").to_owned())?;
                 }
                 Ok(())
             },

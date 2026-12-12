@@ -4,12 +4,13 @@
 # crates/games/h1-objects/src/convert.rs (`h2` consts) / docs/games/h1/objects/objects.md.
 # No community tag definition was used.
 
-# hlmt 0xfc..0x104 is an engine extension: the Halo 3 damage flags Halo 2's
-# new_damage_info has no bit for, written by h3-convert and read by h3_sim for
+# hlmt 0xfc..0x108 is an engine extension: the Halo 3 damage flags Halo 2's
+# new_damage_info has no bit for and the two damage reporting types Halo 3
+# names that Halo 2's list lacks, written by h3-convert and read by h3_sim for
 # a hlmt in Halo 3's format. Every other Halo 3 damage number is a
 # new_damage_info field of the same name (docs/games/h3/bipeds.md, "The
 # extension bytes"). A Halo 2 hlmt ends at 0xfc.
-group hlmt 0x104 align 4 retail=0xfc
+group hlmt 0x108 align 4 retail=0xfc
   0x0 tagref render_model groups=mode -- V (layouts.rs:880; objects.md:157); the converter writes it (convert.rs:312,774)
   0x8 tagref collision_model groups=coll -- E 0x000b7b40: object_new sets an object flag when +0xc is not null (layouts.rs:882-888; objects.md:158)
   0x10 u32 animation_group -- D: group half of the animation reference; the converter writes a tag reference at +0x10 (convert.rs:314,776)
@@ -197,3 +198,6 @@ group hlmt 0x104 align 4 retail=0xfc
   0xf8 string string_f8
   0xfc u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail hlmt ends at 0xfc
   0x100 flags32 h3_damage_flags bits=shield_depletion_is_permanent|shield_depletion_force_hard_ping|ai_do_not_damage_without_player|health_regrows_while_dead|shield_recharge_plays_only_when_empty|ignore_force_minimum_transfer beside=physics_model -- D engine extension: Halo 3 new_damage_info flags +0x0 bits 9..14, kept from bit 0; bits 0..8 are new_damage_info.flags
+  0x104 u8 h3_collision_damage_reporting_type beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x10 as Halo 3 numbers it (Halo 3's list has types Halo 2's lacks); new_damage_info.collision_damage_reporting_type holds the Halo 2 type of the same name
+  0x105 u8 h3_response_damage_reporting_type beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x11, as above
+  0x106 pad 0x2

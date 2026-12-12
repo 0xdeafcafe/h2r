@@ -920,7 +920,7 @@ fn vehicle_hlmt_carries_its_own_damage() {
         stun_time: 0.0,
         recharge_time: 0.0,
         runtime_recharge_velocity: 0.0,
-        instant_responses: 0,
+        instant_responses: Vec::new(),
     };
     let info = DamageInformation {
         flags: 0,
@@ -939,11 +939,12 @@ fn vehicle_hlmt_carries_its_own_damage() {
         shield_recharge_velocity: 0.0,
         health_recharge_velocity: 0.0,
         sections: vec![section(0.5), section(1.0)],
+        ..Default::default()
     };
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
     let mut r = defs::default_record(d);
     let names = vec!["tire_lf".to_owned(), "hull".to_owned()];
-    crate::characters::damage_information(&mut r, &info, &names, &Default::default()).unwrap();
+    crate::characters::damage_information(&mut r, &info, &names, &Default::default(), &|_| String::new()).unwrap();
     let Some(Val::Block(b)) = r.at("new_damage_info") else { panic!("damage block") };
     assert!(matches!(b[0].at("maximum_vitality"), Some(Val::Float(v)) if *v == 350.0));
     let Some(Val::Block(s)) = b[0].at("damage_sections") else { panic!("sections") };
