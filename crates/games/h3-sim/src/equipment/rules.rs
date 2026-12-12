@@ -12,7 +12,7 @@
 
 use sim_objects::equipment_steps::{Action, Body, Deploy, Item, Near, Refused, Surface, Use, Vec3};
 
-use super::params::{Kind, Params};
+use super::params::{Kind, NO_OBJECT, Params};
 use super::state::{ItemState, NO_TRIGGER};
 
 /// The simulation's ticks a second.
@@ -168,6 +168,17 @@ fn near_enough(item: Vec3, n: &Near, radius: f32) -> bool {
 /// the answer is what the host applies. `near` is what the host read
 /// within [`reach`] of the item.
 pub fn tick(p: &Params, state: &mut ItemState, item: &Item, near: &[Near]) -> Vec<Action> {
+    let mut out = Vec::new();
+    // The item's own spawned object appears on its first tick and goes with it. The cover
+    // spawns its own (a moving crate) from its rule.
+    if state.age == 0 && p.kind.deployable() && p.kind != Kind::InstantCover && p.spawned_object != NO_OBJECT {
+        out.push(Action::Attach { object: p.spawned_object });
+    }
+    out.extend(kind_tick(p, state, item, near));
+    out
+}
+
+fn kind_tick(p: &Params, state: &mut ItemState, item: &Item, near: &[Near]) -> Vec<Action> {
     state.age = state.age.saturating_add(1);
     let dt = 1.0 / TICKS_PER_SECOND;
     let r = radius(p);
