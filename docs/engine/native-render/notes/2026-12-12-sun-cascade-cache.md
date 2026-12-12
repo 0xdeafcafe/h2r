@@ -5,6 +5,12 @@ Date: 2026-12-12. Code: `crates/engine/native-render/src/sun_world.rs`
 `BLIT_WGSL`, `meeting`), `gpu.rs` (`SunPass::cascades`). Design:
 [dynamic-lighting.md](../lighting/dynamic-lighting.md), "The frame".
 
+Not adopted as the design: the three scrolling cascades and their copies
+(about 96 MiB a frame) were replaced by one kept 1024 static map and a 512
+map of the moving casters (`sun_world::Planner`,
+[dynamic-lighting.md](../lighting/dynamic-lighting.md), "The frame"). The
+measurements below are of the cascade cache.
+
 ## What
 
 The "sun cascade" passes were the largest GPU cost under Lighting

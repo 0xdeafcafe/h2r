@@ -141,6 +141,11 @@ pub struct EnvDoc {
     /// The adaptive exposure under Dynamic lighting (`"exposure"`,
     /// [`crate::exposure::ExposureDoc`]).
     pub exposure: crate::exposure::ExposureDoc,
+    /// The night's dials set over the preset, by [`crate::night::DIALS`]
+    /// name (`night.floor`, `moon.strength`, `night.sky.up.b` ...): the
+    /// game's `render.param`s of the same names. Empty: the preset, which
+    /// is Halo's night look. Game-neutral: Halo 1, 2 and 3 maps alike.
+    pub night: crate::night::Set,
 }
 
 impl Default for EnvDoc {
@@ -156,6 +161,7 @@ impl Default for EnvDoc {
             strength: 1.0,
             clouds: BTreeMap::new(),
             exposure: crate::exposure::ExposureDoc::default(),
+            night: BTreeMap::new(),
         }
     }
 }
@@ -173,6 +179,7 @@ impl EnvDoc {
             "strength": self.strength,
             "clouds": self.clouds,
             "exposure": self.exposure.json(),
+            "night": self.night,
         })
     }
 
@@ -226,8 +233,19 @@ impl EnvDoc {
             None | Some(Value::Null) => d.exposure,
             Some(e) => crate::exposure::ExposureDoc::from_json(e)?,
         };
+        let mut night = crate::night::Set::new();
+        match v.get("night") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(m)) => {
+                for (k, x) in m {
+                    night.insert(k.clone(), x.as_f64().ok_or_else(|| format!("night.{k} is a number"))? as f32);
+                }
+            }
+            Some(_) => return Err("night is {dial: number}".into()),
+        }
         let doc = Self {
             exposure,
+            night,
             sky,
             bodies,
             kind,
@@ -259,6 +277,7 @@ impl EnvDoc {
         }
         crate::sky3d::check(&self.bodies)?;
         self.exposure.check()?;
+        crate::night::check(&self.night)?;
         if let Some((k, _)) = self.clouds.iter().find(|(_, v)| !v.is_finite()) {
             return Err(format!("clouds.{k} is a number"));
         }
@@ -307,7 +326,7 @@ impl EnvDoc {
             },
             CycleKind::Scripted => Start { scale, ..Start::default() },
         };
-        Start { clouds: self.clouds.clone(), sky: self.sky, bodies: self.bodies.clone(), exposure: self.exposure, ..sun }
+        Start { clouds: self.clouds.clone(), night: self.night.clone(), sky: self.sky, bodies: self.bodies.clone(), exposure: self.exposure, ..sun }
     }
 }
 
@@ -323,6 +342,9 @@ pub struct Start {
     pub scale: Option<f32>,
     /// The cloud fields set over the layer's (`clouds.<field>`).
     pub clouds: BTreeMap<String, f32>,
+    /// The night's dials set over the preset ([`EnvDoc::night`]); every
+    /// other dial goes back to the preset at the map load.
+    pub night: crate::night::Set,
     /// The sky the map is seen under.
     pub sky: SkyChoice,
     /// The 3D sky's bodies ([`EnvDoc::bodies`]).
@@ -372,6 +394,10 @@ mod tests {
         assert_eq!(EnvDoc::parse(&tuned.to_text()).unwrap(), tuned, "the exposure is saved with the map's environment");
         assert_eq!(tuned.start().exposure, tuned.exposure, "and goes to the map's load");
         assert!(EnvDoc::from_json(&json!({"exposure": {"rate": 9}})).is_err());
+        let dim = EnvDoc { night: crate::night::Set::from([("night.floor".to_owned(), 0.05), ("moon.strength".to_owned(), 0.2)]), ..EnvDoc::default() };
+        assert_eq!(EnvDoc::parse(&dim.to_text()).unwrap(), dim, "a map's night dials are saved with its environment");
+        assert_eq!(dim.start().night, dim.night, "and go to the map's load");
+        assert!(EnvDoc::default().night.is_empty(), "the preset is the default");
         let d = EnvDoc::from_json(&json!({"cycle": "scripted"})).unwrap();
         assert_eq!(d, EnvDoc { kind: CycleKind::Scripted, ..EnvDoc::default() });
         for bad in [
@@ -383,6 +409,9 @@ mod tests {
             json!({"sun": {"yaw": 0}}),
             json!({"clouds": {"coverage": 1.5}}),
             json!({"clouds": {"wind.x": "fast"}}),
+            json!({"night": {"night.floor": 0.9}}),
+            json!({"night": {"night.glow": 0.1}}),
+            json!({"night": {"night.floor": "dim"}}),
         ] {
             assert!(EnvDoc::from_json(&bad).is_err(), "{bad}");
         }

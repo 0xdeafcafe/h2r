@@ -255,7 +255,7 @@ pub fn world_commands(
     let packets = clipped(draws.packets);
     let late = dispatch.as_ref().is_some_and(crate::cull_gpu::GuestDispatch::has_late).then(|| clipped(late));
     let count = packets.len() + late.as_ref().map_or(0, Vec::len) + sun.as_ref().map_or(0, SunFrame::draws);
-    let passes = 1 + usize::from(late.is_some()) + sun.as_ref().map_or(0, |_| crate::sun_world::CASCADES);
+    let passes = 1 + usize::from(late.is_some()) + sun.as_ref().map_or(0, SunFrame::passes);
     let draw = move |encoder: &mut wgpu::CommandEncoder, packets: &[gfx::RecordedDraw]| {
         fn keep<T>() -> wgpu::Operations<T> {
             wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }

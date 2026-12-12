@@ -222,6 +222,9 @@ fn put_start(start: &Start) {
         native_render::sky_bodies::set_bodies(&start.bodies);
         // The map's own adaptive exposure (a doc read from the file is checked).
         let _ = native_render::exposure::set_settings(start.exposure);
+        // The saved night's dials over the preset; every other dial is the
+        // preset's again, so a map's night never carries to the next.
+        native_render::day_cycle::set_night(|n| *n = native_render::day_cycle::Night::from_set(&start.night));
         if let Some([yaw, pitch]) = start.angles {
             sun_live::set(yaw.to_radians(), pitch.to_radians());
         }

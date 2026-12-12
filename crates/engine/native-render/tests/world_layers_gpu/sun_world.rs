@@ -1,5 +1,5 @@
 //! The live sun on the world (docs/engine/native-render/lighting/dynamic-lighting.md, slices 3
-//! to 5) on invented walls and occluders: the cascades' depth pass over
+//! to 5) on invented walls and occluders: the sun maps' depth pass over
 //! the static world and over a caster's mesh, and the lookup a layer-3
 //! program does from the fragment's pixel and depth (`shaders::psh::
 //! SUN_WGSL`, driven here by a test shader with the game's vertex rows).
@@ -43,6 +43,12 @@ fn camera() -> RenderCamera {
         near: 1.0,
         far: 100.0,
     }
+}
+
+/// `cam` with its eye on the ground below it: where the maps are fitted
+/// for the top-down view, whose ground is 30 units from its eye.
+fn at_ground(cam: &RenderCamera) -> RenderCamera {
+    RenderCamera { position: [0.0, 0.0, 0.0], ..*cam }
 }
 
 #[derive(Default)]
@@ -183,10 +189,12 @@ fn render_geometry(
     let view = ViewInputs::from_camera(&cam, (SIZE, SIZE));
     let shared = SunShared::new(&ctx.device, &ctx.queue);
     let depth = SunDepth::new(&ctx.device);
-    let cascades = sun_world::fit(&cam, SUN, 100.0);
-    let block = if live { SunBlock::new(&view, &cam, &cascades, SUN).unwrap().scaled(scale) } else { SunBlock::off() };
+    // The maps are fitted over the ground the view looks at, not over the
+    // eye 30 units above it.
+    let plan = sun_world::SunPlan::whole(sun_world::fit(&at_ground(&cam), SUN, 100.0));
+    let block = if live { SunBlock::new(&view, &cam, &plan.maps, SUN).unwrap().static_layer(plan.layer).scaled(scale) } else { SunBlock::off() };
     ctx.queue.write_buffer(&shared.block, 0, bytemuck::bytes_of(&block));
-    for (buffer, offset, bytes) in depth.writes(&cascades) {
+    for (buffer, offset, bytes) in depth.writes(&plan) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
     }
 
@@ -290,7 +298,7 @@ fn render_geometry(
     let target_view = target.create_view(&Default::default());
 
     let mut enc = ctx.device.create_command_encoder(&Default::default());
-    depth.record(&mut enc, &shared, &cascades, world, casters);
+    depth.record(&mut enc, &shared, &plan, world, casters);
     {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun test"),
@@ -547,9 +555,10 @@ fn a_cutout_casters_hole_lets_the_light_through_in_the_cascades() {
     check(&render_geometry(&ctx, &ground, &world, &[], true, None, 1.0), "the static world");
 }
 
-/// Each cascade layer's depth, read back.
+/// Each depth layer, read back: the two static layers, then the moving
+/// map's (in the corner of its layer).
 fn read_layers(ctx: &GfxContext, shared: &SunShared) -> Vec<Vec<f32>> {
-    (0..sun_world::CASCADES as u32)
+    (0..sun_world::LAYERS as u32)
         .map(|k| {
             let bytes = gfx::readback::try_read_texture_layer(
                 ctx,
@@ -559,37 +568,33 @@ fn read_layers(ctx: &GfxContext, shared: &SunShared) -> Vec<Vec<f32>> {
                 (sun_world::EDGE, sun_world::EDGE),
                 k,
             )
-            .expect("cascade readback");
+            .expect("depth readback");
             bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
         })
         .collect()
 }
 
-/// One frame of `SunDepth::record` over `cascades`, under a validation
-/// error scope, and the layers it left. A validation error invalidates the
-/// frame's command buffer: the pass is never run.
+/// One frame of `SunDepth::record` over `plan`, under a validation error
+/// scope, the passes it recorded and the layers it left. A validation
+/// error invalidates the frame's command buffer: the pass is never run.
 fn record_frame(
-    ctx: &GfxContext, shared: &SunShared, depth: &SunDepth, cascades: &[sun_world::Cascade; sun_world::CASCADES],
-    world: &SunGeometry, casters: &[SunMesh], what: &str,
-) -> Vec<Vec<f32>> {
+    ctx: &GfxContext, shared: &SunShared, depth: &SunDepth, plan: &sun_world::SunPlan, world: &SunGeometry, casters: &[SunMesh], what: &str,
+) -> (usize, Vec<Vec<f32>>) {
     let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-    for (buffer, offset, bytes) in depth.writes(cascades) {
+    for (buffer, offset, bytes) in depth.writes(plan) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
     }
     let mut enc = ctx.device.create_command_encoder(&Default::default());
-    depth.record(&mut enc, shared, cascades, world, casters);
+    let passes = depth.record(&mut enc, shared, plan, world, casters);
     ctx.queue.submit([enc.finish()]);
     let layers = read_layers(ctx, shared);
     let error = pollster::block_on(scope.pop());
     assert!(error.is_none(), "{what}: {error:?}");
-    layers
+    (passes, layers)
 }
 
 /// What separates two layers: the count of texels more than `ULPS` depth
 /// ulps apart, the largest gap and the texels' bounding box (x0, y0, x1, y1).
-/// The ground is constant along the layer's columns, so a row whose
-/// interpolated depth rounds a few ulps differently differs along its whole
-/// width; a misplaced overlap or strip is a thousand ulps or more.
 fn differing(a: &[f32], b: &[f32]) -> (usize, i64, [u32; 4]) {
     const ULPS: i64 = 64;
     let (mut count, mut worst, mut bbox) = (0, 0, [u32::MAX, u32::MAX, 0, 0]);
@@ -605,63 +610,141 @@ fn differing(a: &[f32], b: &[f32]) -> (usize, i64, [u32; 4]) {
     (count, worst, bbox)
 }
 
-/// The cascades' cached static depth: a first full draw, a camera shift of
-/// a few texels (the layers scroll: the overlap blitted from the cache, the
-/// strips drawn from the world, the layer copied back), then a still frame
-/// (kept). Each frame raises no validation error, and the layers hold what
-/// a fresh full draw at the same cascades holds.
-#[test]
-fn a_scrolled_and_a_kept_cascade_hold_what_a_full_draw_holds() {
-    let Some(ctx) = test_gpu() else { return };
+/// The scene the map tests draw: a ground with a cuboid on it, and a caster.
+fn map_scene(ctx: &GfxContext) -> (SunGeometry, SunMesh) {
     let mut world_geometry = Geometry::ground();
     world_geometry.cuboid([-2.0, -2.0, 0.0], [2.0, 2.0, 3.0]);
-    let world = world_geometry.world(&ctx);
     let mut caster = Geometry::default();
     caster.cuboid([5.0, 0.0, 0.0], [6.0, 1.0, 2.0]);
-    let casters = [caster.mesh(&ctx)];
+    (world_geometry.world(ctx), caster.mesh(ctx))
+}
 
-    let cam = camera();
-    let mut moved = cam;
-    moved.position = [0.05, 0.03, 30.0];
-    let before = sun_world::fit(&cam, SUN, 100.0);
-    let after = sun_world::fit(&moved, SUN, 100.0);
-    for k in 0..sun_world::CASCADES {
-        assert_eq!(before[k].rows[2], after[k].rows[2], "cascade {k}: the depth row is the same, so the cache scrolls");
-        assert_eq!(before[k].rows[0][..3], after[k].rows[0][..3]);
-        assert_eq!(before[k].rows[1][..3], after[k].rows[1][..3]);
-    }
-    assert!(
-        (0..sun_world::CASCADES).any(|k| before[k].cell != after[k].cell),
-        "the shift moves a cascade's cell: {:?} {:?}",
-        before.map(|c| c.cell),
-        after.map(|c| c.cell)
-    );
-    for k in 0..sun_world::CASCADES {
-        let d = [after[k].cell[0] - before[k].cell[0], after[k].cell[1] - before[k].cell[1]];
-        assert!(d.iter().all(|n| n.unsigned_abs() < u64::from(sun_world::EDGE)), "cascade {k} shifts {d:?}");
-    }
+/// A frame of the kept maps: the world's reach and the sun towards `sun`.
+fn plan_frame(depth: &SunDepth, cam: &RenderCamera, sun: [f32; 3], world: &SunGeometry) -> sun_world::SunPlan {
+    depth.plan(cam, sun, 100.0, world, true, true)
+}
 
-    // A fresh full draw at the shifted cascades is the reference.
-    let reference_shared = SunShared::new(&ctx.device, &ctx.queue);
-    let reference = record_frame(&ctx, &reference_shared, &SunDepth::new(&ctx.device), &after, &world, &casters, "a full draw");
-    // The camera stands 30 units up: the nearest cascade's sphere may miss
-    // the ground; the outer ones hold it.
-    let held = reference.iter().filter(|layer| layer.iter().any(|&d| d < 0.999)).count();
-    assert!(held >= 2, "{held} cascades hold the ground");
+/// The static map holds what a full draw of the world holds, and is
+/// not drawn again while the camera stays inside its coverage: the frames
+/// after the first record the moving map's pass alone and leave the static
+/// layer as it was, bit for bit. The moving map holds the casters only.
+#[test]
+fn the_cached_map_holds_what_a_full_draw_holds_and_is_not_redrawn_in_coverage() {
+    let Some(ctx) = test_gpu() else { return };
+    let (world, caster) = map_scene(&ctx);
+    let cam = at_ground(&camera());
+
+    // The reference: the maps drawn whole by a fresh depth pass.
+    let first_plan = SunDepth::new(&ctx.device).plan(&cam, SUN, 100.0, &world, true, true);
+    let reference_plan = sun_world::SunPlan::whole(first_plan.maps);
+    let reference = record_frame(&ctx, &SunShared::new(&ctx.device, &ctx.queue), &SunDepth::new(&ctx.device), &reference_plan, &world, &[], "a full draw").1;
+    assert!(reference[0].iter().any(|&d| d < 0.999), "the static map holds the ground");
 
     let shared = SunShared::new(&ctx.device, &ctx.queue);
     let depth = SunDepth::new(&ctx.device);
-    let first = record_frame(&ctx, &shared, &depth, &before, &world, &casters, "the first frame");
-    assert!(first != reference, "the shift changes some layer, so the scroll is tested");
-    let scrolled = record_frame(&ctx, &shared, &depth, &after, &world, &casters, "the scrolled frame");
-    let kept = record_frame(&ctx, &shared, &depth, &after, &world, &casters, "the still frame");
-    for k in 0..sun_world::CASCADES {
-        let (s, kp) = (differing(&scrolled[k], &reference[k]), differing(&kept[k], &reference[k]));
-        assert!(
-            s.0 <= 8,
-            "cascade {k}: {} texels of the scrolled layer differ from a full draw, by up to {} ulps, in x0 y0 x1 y1 {:?}; cells {:?} to {:?}",
-            s.0, s.1, s.2, before[k].cell, after[k].cell
-        );
-        assert!(kp.0 <= 8, "cascade {k}: {} texels of the kept layer differ from a full draw, by up to {} ulps, in {:?}", kp.0, kp.1, kp.2);
+    let plan = plan_frame(&depth, &cam, SUN, &world);
+    assert!(plan.build.is_some(), "the first frame draws the static map");
+    let (passes, first) = record_frame(&ctx, &shared, &depth, &plan, &world, std::slice::from_ref(&caster), "the first frame");
+    assert_eq!(passes, 2, "the static map and the moving map");
+    let held = differing(&first[plan.layer as usize], &reference[0]);
+    assert!(held.0 <= 8, "{} texels of the cached map differ from a full draw, by up to {} ulps, in {:?}", held.0, held.1, held.2);
+    assert!(first[sun_world::MOVING_LAYER].iter().any(|&d| d < 0.999), "the moving map holds the caster");
+    assert!(
+        reference[sun_world::MOVING_LAYER].iter().all(|&d| d >= 0.999),
+        "and the world is not in it: a full draw with no casters leaves it clear"
+    );
+
+    // The camera moves inside the coverage, and the frames record one pass.
+    let mut moved = cam;
+    for step in 1..=5 {
+        moved.position[0] = cam.position[0] + 2.0 * step as f32;
+        let plan = plan_frame(&depth, &moved, SUN, &world);
+        assert!(plan.build.is_none(), "step {step}: still inside the coverage");
+        let (passes, now) = record_frame(&ctx, &shared, &depth, &plan, &world, std::slice::from_ref(&caster), "a frame in coverage");
+        assert_eq!(passes, 1, "step {step}: the moving map alone");
+        assert_eq!(plan.layer, 0);
+        assert_eq!(now[0], first[0], "step {step}: the static layer is untouched");
     }
+}
+
+/// A caster that moved shows in the moving map, which is redrawn each frame;
+/// the static map does not change.
+#[test]
+fn a_moved_caster_shows_in_the_moving_map_alone() {
+    let Some(ctx) = test_gpu() else { return };
+    let (world, _) = map_scene(&ctx);
+    let cam = at_ground(&camera());
+    let shared = SunShared::new(&ctx.device, &ctx.queue);
+    let depth = SunDepth::new(&ctx.device);
+    let at = |x: f32| {
+        let mut g = Geometry::default();
+        g.cuboid([x, 0.0, 0.0], [x + 1.0, 1.0, 2.0]);
+        g.mesh(&ctx)
+    };
+    let plan = plan_frame(&depth, &cam, SUN, &world);
+    let (_, before) = record_frame(&ctx, &shared, &depth, &plan, &world, &[at(5.0)], "the caster at rest");
+    let plan = plan_frame(&depth, &cam, SUN, &world);
+    let (passes, after) = record_frame(&ctx, &shared, &depth, &plan, &world, &[at(8.0)], "the caster moved");
+    assert_eq!(passes, 1);
+    let moving = sun_world::MOVING_LAYER;
+    assert_ne!(before[moving], after[moving], "the moving map follows the caster");
+    assert_eq!(before[0], after[0], "the static map is as it was");
+    // No caster: the moving map is clear again.
+    let (_, empty) = record_frame(&ctx, &shared, &depth, &plan_frame(&depth, &cam, SUN, &world), &world, &[], "no caster");
+    assert!(empty[moving].iter().all(|&d| d >= 0.999), "an empty frame clears the moving map");
+}
+
+/// A sun that turns past the threshold is drawn into the other layer a band
+/// a frame while the block keeps reading the old map; when the last band is
+/// in, the new layer is what a full draw at the new sun holds.
+#[test]
+fn a_staged_redraw_leaves_the_old_map_until_the_new_is_whole() {
+    let Some(ctx) = test_gpu() else { return };
+    let (world, _) = map_scene(&ctx);
+    let cam = at_ground(&camera());
+    let shared = SunShared::new(&ctx.device, &ctx.queue);
+    let depth = SunDepth::new(&ctx.device);
+    let first = plan_frame(&depth, &cam, SUN, &world);
+    let (_, base) = record_frame(&ctx, &shared, &depth, &first, &world, &[], "the first frame");
+    // The sun lowered by twice the threshold.
+    let tilt = (2.0 * sun_world::REDRAW_ANGLE_DEG).to_radians();
+    let lowered = [SUN[0] * tilt.cos() + SUN[2] * tilt.sin(), 0.0, SUN[2] * tilt.cos() - SUN[0] * tilt.sin()];
+    let mut last = None;
+    for band in 0..sun_world::STAGE_BANDS {
+        let plan = plan_frame(&depth, &cam, lowered, &world);
+        let draw = plan.build.expect("a band is drawn");
+        assert_eq!(draw.band[1], band * (sun_world::EDGE / sun_world::STAGE_BANDS));
+        let (passes, layers) = record_frame(&ctx, &shared, &depth, &plan, &world, &[], "a band");
+        assert_eq!(passes, 2);
+        assert_eq!(layers[first.layer as usize], base[first.layer as usize], "band {band}: the old map is untouched");
+        if band + 1 < sun_world::STAGE_BANDS {
+            assert_eq!(plan.layer, first.layer, "band {band}: the block reads the old map");
+        } else {
+            assert_ne!(plan.layer, first.layer, "the last band swaps the layers");
+            last = Some((plan, layers));
+        }
+    }
+    let (plan, layers) = last.unwrap();
+    let reference_plan = sun_world::SunPlan::whole(plan.maps);
+    let reference = record_frame(&ctx, &SunShared::new(&ctx.device, &ctx.queue), &SunDepth::new(&ctx.device), &reference_plan, &world, &[], "a full draw").1;
+    let held = differing(&layers[plan.layer as usize], &reference[0]);
+    assert!(held.0 <= 8, "{} texels of the staged map differ from a full draw, by up to {} ulps, in {:?}", held.0, held.1, held.2);
+    // And the next frame draws no static band.
+    assert!(plan_frame(&depth, &cam, lowered, &world).build.is_none());
+}
+
+/// With the sun down no shadow pass is recorded and nothing is written.
+#[test]
+fn a_night_frame_records_no_shadow_pass() {
+    let Some(ctx) = test_gpu() else { return };
+    let (world, caster) = map_scene(&ctx);
+    let cam = at_ground(&camera());
+    let shared = SunShared::new(&ctx.device, &ctx.queue);
+    let depth = SunDepth::new(&ctx.device);
+    let night = depth.plan(&cam, SUN, 100.0, &world, false, true);
+    assert_eq!(night, sun_world::SunPlan::night());
+    assert!(depth.writes(&night).is_empty());
+    let (passes, layers) = record_frame(&ctx, &shared, &depth, &night, &world, std::slice::from_ref(&caster), "night");
+    assert_eq!(passes, 0);
+    assert!(layers.iter().all(|l| l.iter().all(|&d| d == 0.0)), "no layer was drawn");
 }

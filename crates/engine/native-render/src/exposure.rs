@@ -227,13 +227,6 @@ pub const ADAPTIVE_BLEND: f32 = 0.0;
 /// The most ticks a frame catches up after a stall.
 pub const MOST_TICKS: u32 = 4;
 
-/// The night factor of a sun at `elevation_sin` (the sine of its elevation,
-/// `to_sun[2]`): 0 with the sun above 0.1 (about 6 degrees), 1 below -0.1,
-/// smooth between.
-pub fn night_of_sun(elevation_sin: f32) -> f32 {
-    1.0 - smoothstep(-0.1, 0.1, elevation_sin)
-}
-
 /// 0 below `a`, 1 above `b`, a smooth step between.
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -541,7 +534,7 @@ mod gpu {
     /// `dynamic` is whether the lighting is Dynamic; under any other
     /// (Retail) nothing is measured or changed: the state is dropped, which
     /// ends the frame graph's measure stage, and the gain is 1. `night`
-    /// (0 day to 1 night, [`super::night_of_sun`]) widens the band. A game
+    /// (0 day to 1 night, `day_cycle::night_light(..).night`) widens the band. A game
     /// that drives its own exposure has installed its own [`Live`]; it is
     /// left alone (gain 1).
     pub fn apply(dynamic: bool, night: f32) -> f32 {
@@ -619,13 +612,6 @@ mod tests {
         assert!((shade - doc.day_max).abs() < 1e-3, "{shade}");
         assert_eq!(band(&doc, 0.0, 0.0), (doc.day_min, doc.day_max));
         assert_eq!(band(&doc, 1.0, 0.0), (doc.night_min, doc.night_max));
-    }
-
-    #[test]
-    fn night_of_the_sun_is_smooth() {
-        assert_eq!(night_of_sun(0.5), 0.0);
-        assert_eq!(night_of_sun(-0.5), 1.0);
-        assert!((night_of_sun(0.0) - 0.5).abs() < 1e-6);
     }
 
     #[cfg(feature = "gpu")]

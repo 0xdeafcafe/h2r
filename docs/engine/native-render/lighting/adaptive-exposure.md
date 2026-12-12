@@ -32,10 +32,10 @@ By day the stops stay within `day_min..day_max` (half a stop either way). The ba
 
 | Input | Source | Effect |
 |---|---|---|
-| `night` 0..1 | `night_of_sun(to_sun[2])`: 0 above sun elevation sine 0.1, 1 below -0.1 | both ends lerp day to night |
+| `night` 0..1 | `day_cycle::night_light(hour, world).night` at the clock hour (0 with no clock set), the night look's own factor | both ends lerp day to night |
 | deep interior | the stops the frame wants past `day_max` (`previous + target - measure`) | the top lerps to `night_max` as the want runs from `INTERIOR_ONSET` (1) to 3 stops past |
 
-0 stops is the retail-matched Dynamic light; the gain multiplies `live_bounce::exposure()`'s exposure, so the dials (`gi.exposure`) still set the centre. `night` comes from the live sun's elevation until `day_cycle` carries a night factor of its own (**S**: swap `night_of_sun` for it).
+0 stops is the retail-matched Dynamic light; the gain multiplies `live_bounce::exposure()`'s exposure, so the dials (`gi.exposure`) still set the centre.
 
 ## Settings
 
