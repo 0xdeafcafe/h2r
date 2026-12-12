@@ -213,18 +213,41 @@ fn only_a_readable_changing_curve_is_an_age_curve() {
     assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(5, f32::MAX, &[0.0; 7])]])), None);
 }
 
-/// A spline 2 piece (type `0xa`: a cubic of the piece's own age, three more
-/// words) is carried: the second of two pieces runs 0 to 1 over its own span.
+/// A spline 2 piece (type `0xa`: a cubic, then its start, span and
+/// exponent): the cubic is of the piece's own age raised to the exponent.
+/// The piece is a plateau-then-fade alpha read off the disc (a line holding
+/// 1 to 0.61, then the cubic `-1.32452 t^3 + 0.760141 t^2 - 0.435625 t + 1`
+/// over 0.61..1 with exponent 0.628303).
 #[test]
-fn a_spline_2_piece_is_a_cubic_of_its_own_age() {
-    // Piece 1 holds 0.5 up to age 0.5; piece 2 is `t` over ages 0.5..1.
-    let blob = curve([0.0, 1.0], 0x34, &[&[(4, 0.5, &[0.0, 0.5]), (0xa, f32::MAX, &[0.0, 0.0, 1.0, 0.0, 0.1, 0.2, 0.3])]]);
-    assert!(curve_readable(&blob) && has_spline2(&blob));
+fn a_spline_2_piece_raises_its_own_age_to_its_exponent() {
+    let piece = [-1.32452, 0.760141, -0.435625, 1.0, 0.61, 0.39, 0.628303];
+    let blob = curve([0.0, 1.0], 0x34, &[&[(4, 0.61, &[0.0, 1.0]), (0xa, f32::MAX, &piece)]]);
+    assert!(curve_readable(&blob));
     let s = age_samples(&blob).expect("a curve");
-    // Ages 0, 1/3 (piece 1), 2/3 (t = 1/3), 1 (t = 1).
-    assert!((s[0] - 0.5).abs() < 1e-5 && (s[1] - 0.5).abs() < 1e-5, "{s:?}");
-    assert!((s[2] - 1.0 / 3.0).abs() < 1e-4 && (s[3] - 1.0).abs() < 1e-5, "{s:?}");
-    assert!(!has_spline2(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])));
+    // Ages 0 and 1/3 are the plateau; 2/3 and 1 are in the piece.
+    assert!((s[0] - 1.0).abs() < 1e-5 && (s[1] - 1.0).abs() < 1e-5, "{s:?}");
+    let want = |age: f32| {
+        let t = ((age - 0.61) / 0.39f32).powf(0.628303);
+        (-1.32452 * t * t * t + 0.760141 * t * t - 0.435625 * t + 1.0f32).clamp(0.0, 1.0)
+    };
+    assert!((s[2] - want(2.0 / 3.0)).abs() < 1e-4, "{s:?}");
+    assert!(s[3].abs() < 1e-4, "{s:?}");
+    // Without the exponent (1) the same age lands elsewhere.
+    let plain = [-1.32452, 0.760141, -0.435625, 1.0, 0.61, 0.39, 1.0];
+    let blob = curve([0.0, 1.0], 0x34, &[&[(4, 0.61, &[0.0, 1.0]), (0xa, f32::MAX, &plain)]]);
+    assert!((age_samples(&blob).expect("a curve")[2] - s[2]).abs() > 0.01);
+}
+
+/// A curve of one spline 2 piece from age 0 (a size, `-2 t^2 ... ` read off
+/// the disc) is carried whole.
+#[test]
+fn a_spline_2_curve_from_age_zero_is_carried() {
+    let piece = [-2.0, 3.0, 0.0, 0.0, 0.0, 1.0, 0.266667];
+    let blob = curve([0.25, 1.25], 0x34, &[&[(0xa, f32::MAX, &piece)]]);
+    assert!(curve_readable(&blob));
+    let s = age_samples(&blob).expect("a curve");
+    // Limits 0.25..1.25 as a fraction of 1.25: 0.2 at age 0, 1 at age 1.
+    assert!((s[3] - 1.0).abs() < 1e-5 && (s[0] - 0.2).abs() < 1e-5, "{s:?}");
 }
 
 /// The curves land on the `prt3`'s size and alpha properties as a linear

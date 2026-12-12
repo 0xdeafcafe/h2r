@@ -294,7 +294,13 @@ fn a_function_colour_reads_its_first_word() {
 /// A Halo 3 light on invented memory: reach, type, colour function and
 /// destroy-after time.
 fn invented_light(frustum: bool, function: &[u8]) -> Struct {
+    invented_light_with(frustum, function, &[], 0)
+}
+
+/// [`invented_light`] with an intensity function and its input variable.
+fn invented_light_with(frustum: bool, function: &[u8], intensity: &[u8], input: u32) -> Struct {
     const FN_DATA: u32 = 0x4000_5000;
+    const INTENSITY_DATA: u32 = 0x4000_6000;
     let g = h3_map::def::group(FourCc::new("ligh").unwrap()).expect("a Halo 3 ligh definition");
     let mut mem = Mem::default();
     let mut root = vec![0u8; g.root.size as usize];
@@ -309,7 +315,11 @@ fn invented_light(frustum: bool, function: &[u8]) -> Struct {
     for name in ["gel_bitmap", "lens_flare"] {
         put32(&mut root, f(name) + 12, 0xffff_ffff);
     }
+    put32(&mut root, f("intensity_function"), intensity.len() as u32);
+    put32(&mut root, f("intensity_function") + 12, INTENSITY_DATA);
+    put32(&mut root, f("intensity_input_variable"), input);
     mem.0.insert(FN_DATA, function.to_vec());
+    mem.0.insert(INTENSITY_DATA, intensity.to_vec());
     mem.0.insert(ROOT, root);
     read_root(&mut mem, H3Id::new(0, 0), ROOT, g).unwrap().root
 }
@@ -331,6 +341,46 @@ fn a_light_converts_to_halo_2_s_ligh() {
     assert_eq!(r.at("cutoff_distance"), Some(&Val::Float(6.0)));
     assert_eq!(r.at("diffuse_colour_upper"), Some(&Val::floats(&DEFAULT_LIGHT_COLOUR)));
     assert!(l.losses.iter().any(|x| x.contains("colour function")), "{:?}", l.losses);
+}
+
+/// A constant intensity function (the mongoose headlights' 10) is the
+/// light's intensity bounds, with no loss; a curve over the age gives its
+/// two ends and names the shape Halo 2 does not follow; a periodic one is
+/// named.
+#[test]
+fn a_lights_intensity_function_is_its_intensity_bounds() {
+    let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
+    let colour = [1, 0, 0, 0, 0xff, 255, 128, 0];
+    let mut constant = vec![1u8, 0x34, 0, 0];
+    constant.extend(10.0f32.to_be_bytes());
+    constant.extend(10.0f32.to_be_bytes());
+    constant.resize(32, 0);
+    let l = light(&invented_light_with(false, &colour, &constant, 0)).unwrap();
+    assert_eq!(defs::from_built(d, &l.root).unwrap().at("intensity_bounds"), Some(&Val::floats(&[10.0, 10.0])));
+    assert!(l.losses.is_empty(), "{:?}", l.losses);
+    // 0..2 over a line from 1 down to 0.
+    let mut curve = vec![8u8, 0x30, 0, 0];
+    curve.extend(0.0f32.to_be_bytes());
+    curve.extend(2.0f32.to_be_bytes());
+    curve.resize(0x1c, 0);
+    curve.extend(24u32.to_be_bytes());
+    curve.extend(1u32.to_be_bytes());
+    curve.extend([4, 0, 0, 0xcd]);
+    curve.extend(f32::MAX.to_be_bytes());
+    curve.extend((-1.0f32).to_be_bytes());
+    curve.extend(1.0f32.to_be_bytes());
+    let l = light(&invented_light_with(false, &colour, &curve, 0)).unwrap();
+    assert_eq!(defs::from_built(d, &l.root).unwrap().at("intensity_bounds"), Some(&Val::floats(&[0.0, 2.0])));
+    assert!(l.losses.iter().any(|x| x.starts_with("by design: the intensity function")), "{:?}", l.losses);
+    // A named input variable is named.
+    let l = light(&invented_light_with(false, &colour, &curve, 7)).unwrap();
+    assert!(l.losses.iter().any(|x| x.starts_with("intensity function of an input variable")), "{:?}", l.losses);
+    // A periodic function is not read.
+    let mut wave = constant.clone();
+    wave[0] = 3;
+    let l = light(&invented_light_with(false, &colour, &wave, 0)).unwrap();
+    assert_eq!(defs::from_built(d, &l.root).unwrap().at("intensity_bounds"), Some(&Val::floats(&[1.0, 1.0])));
+    assert!(l.losses.iter().any(|x| x.contains("not read")), "{:?}", l.losses);
 }
 
 fn flash_spec(key: &TagKey) -> crate::particles::SystemSpec {
