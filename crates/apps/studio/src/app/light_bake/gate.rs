@@ -43,14 +43,15 @@ pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
     if !m.package.studio_made() {
         return Err("was not made with Studio's File > New map");
     }
+    // Modes always use a retail base. Give the more specific reason first.
+    if m.package.mode.is_some() {
+        return Err("is a mode of another map");
+    }
     if !m.base.derived {
         return Err("patches a disc map");
     }
     if !m.variants.is_empty() {
         return Err("is a converted map");
-    }
-    if m.package.mode.is_some() {
-        return Err("is a mode of another map");
     }
     if !m.forge.is_empty() {
         return Err("is a Forge map");
