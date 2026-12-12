@@ -120,6 +120,50 @@ fn two_bsps_match_lighting_by_index_and_walk_salted_children_before_siblings() {
 }
 
 #[test]
+fn selected_zone_keeps_source_indices_and_requires_matching_starts() {
+    let mut b = invented();
+    // Select only the second structure. Its lighting is in row zero.
+    put(&mut b, 0x550c, &[2]);
+    put(&mut b, 0x4354, &[1, 0x5b00]);
+    put(&mut b, 0x4530, &[1, 0x5c00]);
+    put(&mut b, 0x5b00, &[1f32.to_bits(), 0, 0, 0, 0.25f32.to_bits(), 1 << 16]);
+    put(&mut b, 0x5c08, &[1f32.to_bits()]);
+    let m = read(b.clone()).unwrap();
+    assert!(m.zone_members(1).is_err());
+    let members = m.zone_members(0).unwrap();
+    assert_eq!(
+        members,
+        [ZoneMember {
+            bsp_index: 1,
+            bsp: TagId(0x10003),
+            lighting: TagId(0x10004),
+            lightmap_row: 0,
+        }]
+    );
+    let start = |bytes| {
+        let mission = read(bytes).unwrap();
+        let s = &mission.scenario.root;
+        placement(
+            &s.block("player_starting_locations").unwrap()[0],
+            &s.block("cutscene_flags").unwrap()[0],
+            0,
+            &members,
+        )
+    };
+    assert_eq!(start(b.clone()).unwrap().facing, [0.0, 0.25]);
+    for (at, bad) in [
+        (0x5b14, 0),
+        (0x5c08, 0),
+        (0x5c14, 1f32.to_bits()),
+        (0x5b10, f32::NAN.to_bits()),
+    ] {
+        let mut damaged = b.clone();
+        put(&mut damaged, at, &[bad]);
+        assert!(start(damaged).is_err(), "at {at:#x}");
+    }
+}
+
+#[test]
 fn rejects_bad_identity_lighting_switches_and_script_links() {
     for (offset, bad, reason) in [
         (0x13c, 1 << 16, "header"),
@@ -257,6 +301,15 @@ fn disc_campaign_inventory_and_sierra_117() {
             m.groups.len(),
         ];
         assert_eq!(actual, counts, "{stem}");
+        for (i, zone) in m.zones.iter().enumerate() {
+            let members = m.zone_members(i).unwrap();
+            assert_eq!(members.len(), zone.mask.count_ones() as usize);
+            for member in members {
+                assert_eq!(member.bsp, m.bsps[member.bsp_index].tag);
+                assert_eq!(member.lightmap_row, m.bsps[member.bsp_index].lightmap_row);
+                assert_eq!(map.tag_group(member.lighting).unwrap(), FourCc::new("sLdT").unwrap());
+            }
+        }
         assert_eq!(rows("cinematics"), m.groups["cine"].count);
         assert_eq!(rows("player_starting_locations"), 4);
         if id == 3010 {
@@ -271,6 +324,29 @@ fn disc_campaign_inventory_and_sierra_117() {
 
 fn sierra<R: Read + Seek>(map: &H3Map<R>, m: &Mission) {
     let s = &m.scenario.root;
+    let opening = sierra_117_opening(map, m).unwrap();
+    assert_eq!(opening.zone_index, 1);
+    assert_eq!(
+        opening
+            .members
+            .iter()
+            .map(|p| (p.bsp_index, p.lightmap_row))
+            .collect::<Vec<_>>(),
+        [(0, 0), (1, 1)]
+    );
+    assert_eq!(
+        (opening.solo_profile, opening.coop_profile, opening.script_pitch),
+        (0, 11, -16)
+    );
+    for (i, start) in opening.starts.iter().enumerate() {
+        assert_eq!(
+            (start.player_type, start.flag_index, start.bsp_index),
+            ([0, 1, 4, 4][i], 9 + i, 0)
+        );
+        assert!((start.facing[1] + 0.00456925).abs() < 1e-6);
+        let flag = &s.block("cutscene_flags").unwrap()[start.flag_index];
+        assert_eq!(&start.position[..], flag.floats("position").unwrap());
+    }
     let rows = |name| s.block(name).unwrap();
     let name = |row: &Struct| map.string_id(row.int("name").unwrap() as u32).unwrap();
     let zones: Vec<_> = m.zones[..3].iter().map(|z| (z.name.as_str(), z.mask)).collect();
@@ -325,6 +401,22 @@ fn sierra<R: Read + Seek>(map: &H3Map<R>, m: &Mission) {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(startup, [34, 372]);
+    // Insertion point zero in "start" dispatches the crater script. Its
+    // compiled script index must agree with the name used by the reader.
+    let dispatch = primitives(s, &scripts[371]).unwrap();
+    let branch = dispatch
+        .windows(6)
+        .find(|args| {
+            args[0].name == Some("if")
+                && args[1].name == Some("=")
+                && args[2].name == Some("game_insertion_point_get")
+                && args[3].expr.enum_name("value_type") == Some("short")
+                && short_operand(args[3].expr).unwrap() == 0
+                && args[4].name == Some("begin")
+        })
+        .unwrap();
+    assert_eq!(branch[5].name, Some("ins_chief_crater"));
+    assert_eq!(branch[5].expr.int("opcode"), Some(362));
     let trace = |i: usize, script_name: &str, expected: &[&str]| {
         assert_eq!(scripts[i].text("script_name").unwrap(), script_name);
         let mut atoms = script_atoms(s, &scripts[i]).unwrap().into_iter();
