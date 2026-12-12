@@ -227,8 +227,8 @@ pub struct Player {
     pub biped: &'static str,
     pub fp_hands: &'static str,
     pub fp_body: &'static str,
-    /// The folder of its first-person weapon graphs.
-    pub fp_graphs: &'static str,
+    /// First-person animation folders exported by this player step.
+    pub fp_graphs: &'static [&'static str],
     pub hud: &'static str,
     pub halo2_template: &'static str,
 }
@@ -283,7 +283,7 @@ pub const SPARTAN: Player = Player {
     biped: SPARTAN_BIPED,
     fp_hands: SPARTAN_FP_HANDS,
     fp_body: SPARTAN_FP_BODY,
-    fp_graphs: FIRST_PERSON_GRAPHS,
+    fp_graphs: &[FIRST_PERSON_GRAPHS],
     hud: SPARTAN_HUD,
     halo2_template: HALO2_PLAYER,
 };
@@ -293,6 +293,9 @@ pub const CHIEF: Player = Player {
     biped: r"objects\characters\masterchief\masterchief",
     fp_hands: r"objects\characters\masterchief\fp\fp",
     fp_body: r"objects\characters\masterchief\fp_body\fp_body",
+    // Campaign has one player export. Its first-person slots also name
+    // Arbiter graphs, independently of the AI Arbiter's third-person rig.
+    fp_graphs: &[FIRST_PERSON_GRAPHS, ELITE_FIRST_PERSON_GRAPHS],
     halo2_template: r"objects\characters\masterchief\masterchief",
     ..SPARTAN
 };
@@ -305,7 +308,7 @@ pub const ELITE: Player = Player {
     biped: "objects\\characters\\elite\\mp_elite\\mp_elite",
     fp_hands: "objects\\characters\\elite\\mp_elite\\fp\\fp",
     fp_body: "objects\\characters\\elite\\mp_elite\\fp_body\\fp_body",
-    fp_graphs: ELITE_FIRST_PERSON_GRAPHS,
+    fp_graphs: &[ELITE_FIRST_PERSON_GRAPHS],
     hud: "ui\\chud\\elite",
     halo2_template: "objects\\characters\\elite\\elite_mp",
 };
@@ -757,7 +760,7 @@ pub fn convert_character<R: Read + Seek>(
             .main
             .tags_of_group(jmad)
             .into_iter()
-            .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with(p.fp_graphs)))
+            .filter(|&id| set.main.tag_name(id).is_some_and(|n| p.fp_graphs.iter().any(|&folder| n.starts_with(folder))))
             .collect();
         for id in first_person {
             let k = h3_key(&set.main, id, prefix)?;

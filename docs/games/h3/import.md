@@ -208,6 +208,8 @@ The active lightmap, texture and water packs use `010_jungle-bsp0`. The source p
 
 The campaign entry keeps `halo3\levels\solo\010_jungle\010_jungle.scnr`, the `halo3` sandbox and no multiplayer team counts. The Chief and his globals must convert. Profiles and placements resolve directly to the mission's exported items.
 
+The campaign player export reads both the Chief’s and the Arbiter’s first-person animation graphs from the mission. Items reference both slots even in solo play. The AI Arbiter’s third-person model is a separate export.
+
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
 The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). Encounter scripting, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.

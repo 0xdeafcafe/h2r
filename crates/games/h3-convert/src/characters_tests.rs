@@ -149,6 +149,18 @@ fn disc_sierra_player_uses_the_campaign_body_and_hands() {
         assert!(s.object.tags.iter().any(|t| t.key == model), "{model}");
     }
     assert!(s.object.tags.iter().all(|t| !t.key.path.contains("mp_masterchief")));
+    // A fresh campaign store has no multiplayer player export to supply
+    // the second slot. Require every graph from both source folders.
+    for folder in [FIRST_PERSON_GRAPHS, ELITE_FIRST_PERSON_GRAPHS] {
+        let mut count = 0;
+        for id in set.main.tags_of_group(h3_map::FourCc::new("jmad").unwrap()) {
+            let Some(path) = set.main.tag_name(id).filter(|n| n.starts_with(folder)) else { continue };
+            let key = first_person_graph("halo3\\", path);
+            assert!(s.object.tags.iter().any(|t| t.key == key), "missing {key}");
+            count += 1;
+        }
+        assert!(count > 0, "missing source graphs in {folder}");
+    }
     assert!(s.biped.hud.is_some());
 }
 
