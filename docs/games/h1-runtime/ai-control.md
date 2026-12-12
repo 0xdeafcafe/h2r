@@ -179,6 +179,25 @@ at `0x46fbe4`, `ret 8`, nothing else written, for an actor with no exit order (`
 callers and Halo 2 levels are unchanged. Measured on b30 with
 `guest.watch` on `0xe68c0` (the return address names the caller).
 
+## Recorded animations at once
+
+Retail Halo 2 allocates one recorded-animation playback
+(`0x1fb2f0`, capacity 1 at `0x1fb318`, the array at `[0x4f5724]`). A second
+`recording_play` while one plays finds no slot and answers false
+(`0x1fb360`). Halo 1 runs several: b30's insertion starts both Pelicans'
+recordings on tick 60, so the second answered false and that Pelican hovered
+where it was placed.
+
+The `h1-recordings` feature (`crates/games/h1-runtime/src/h1_recordings.rs`,
+point `RECORDINGS_ALLOCATE`) answers `0x1fb2f0`: it allocates the array from
+the game-state allocator (`[0x510c2c]`) with `PLAYBACKS` (16) slots, lays it
+out as `0x16b5f0` does, sets the contiguous flag and stores the pointer.
+`playback_bytes` gives the size (`0xf0` for retail's one). The native
+playback phase (`engine::tick_phases::recording_playback`) and the AI store
+read the capacity from the array's header. The array is made once at game
+start, so Halo 2 levels get the same slots; their scripts never start a
+second recording.
+
 ## Tests
 
 Run with `cargo xtask test -p <crate>`: `h1-tags` (`ai_slots`); `h1-campaign`
