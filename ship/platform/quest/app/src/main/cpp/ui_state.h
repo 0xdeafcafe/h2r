@@ -7,6 +7,8 @@
 #ifndef H2QUEST_UI_STATE_H
 #define H2QUEST_UI_STATE_H
 
+#include "ui_link.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -88,6 +90,7 @@ enum ui_action {
     UI_DO_RESUME,
     UI_DO_RECENTER,
     UI_DO_RECONNECT,
+    UI_DO_KNOCK,
     UI_DO_STATS, // toggled in the menu already; for the log
     UI_DO_QUALITY,
     UI_DO_GAME_MENU,
@@ -100,6 +103,7 @@ struct ui_menu {
     int hover; // the row under the pointing hand, -1 none
     bool stats_on;
     enum ui_quality quality;
+    bool offline;     // only local controls and an explicit knock are available
     bool game_paused; // the game's own answer, or the press' guess until it comes
     bool pressed;     // the pointing hand's trigger last frame
 };
@@ -111,6 +115,11 @@ struct ui_in {
     float u, v;       // where, 0..1 from the top left
     bool trigger;     // the pointing hand's trigger held
 };
+
+static inline bool ui_row_enabled(const struct ui_menu *m, int row) {
+    return !m->offline || row == UI_ROW_RECENTER || row == UI_ROW_RECONNECT ||
+           row == UI_ROW_STATS || row == UI_ROW_QUIT;
+}
 
 /// One frame: Menu opens and closes; a trigger press over a row does the
 /// row. Returns what to do, or UI_NONE. The menu's own state (hover, stats,
@@ -128,6 +137,8 @@ static inline enum ui_action ui_step(struct ui_menu *m, const struct ui_in *in) 
         return UI_NONE;
     }
     m->hover = in->on_panel ? ui_hit(in->u, in->v) : -1;
+    if (!ui_row_enabled(m, m->hover))
+        m->hover = -1;
     bool press = in->trigger && !m->pressed;
     m->pressed = in->trigger;
     if (!press || m->hover < 0)
@@ -140,6 +151,10 @@ static inline enum ui_action ui_step(struct ui_menu *m, const struct ui_in *in) 
         m->open = false;
         return UI_DO_RECENTER;
     case UI_ROW_RECONNECT:
+        if (m->offline) {
+            m->open = false; // show the result on the card
+            return UI_DO_KNOCK;
+        }
         return UI_DO_RECONNECT;
     case UI_ROW_STATS:
         m->stats_on = !m->stats_on;
@@ -165,7 +180,9 @@ static inline void ui_row_label(const struct ui_menu *m, int row, char *out, siz
     switch ((enum ui_row)row) {
     case UI_ROW_PAUSE: snprintf(out, cap, "%s", m->game_paused ? "RESUME GAME" : "PAUSE GAME"); break;
     case UI_ROW_RECENTER: snprintf(out, cap, "RECENTER"); break;
-    case UI_ROW_RECONNECT: snprintf(out, cap, "RECONNECT"); break;
+    case UI_ROW_RECONNECT:
+        snprintf(out, cap, "%s", m->offline ? "ASK TO SWITCH TO VR" : "RECONNECT");
+        break;
     case UI_ROW_STATS: snprintf(out, cap, "STATS: %s", m->stats_on ? "ON" : "OFF"); break;
     case UI_ROW_QUALITY: {
         static const char *const names[UI_Q_COUNT] = {"AUTO", "SHARP", "FAST"};
@@ -212,19 +229,6 @@ static inline struct ui_auto_out ui_auto_step(struct ui_auto *a, bool focused,
     a->unfocused = false;
     a->sent = false;
     return out;
-}
-
-// ---- without a stream ----
-
-enum ui_card_kind {
-    UI_CARD_NONE,     // a picture is showing
-    UI_CARD_WAITING,  // no /eyes connection
-    UI_CARD_STARTING, // connected, no picture yet
-};
-
-static inline enum ui_card_kind ui_card_pick(bool connected, bool have_picture) {
-    if (!connected) return UI_CARD_WAITING;
-    return have_picture ? UI_CARD_NONE : UI_CARD_STARTING;
 }
 
 // ---- stats ----

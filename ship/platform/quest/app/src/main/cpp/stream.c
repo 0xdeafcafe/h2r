@@ -43,14 +43,9 @@ struct motion {
 static pthread_t g_thread;
 static pthread_t g_pose_thread;
 static bool g_thread_created, g_pose_created;
-static volatile bool g_running;
-static volatile bool g_connected;
-// what the app's own UI reads (ui.c): bytes in, a reconnect asked for, why the
-// last connection ended, when the game was last knocked
-static volatile uint64_t g_bytes_total;
-static volatile bool g_reconnect_req;
-static char g_last_close[96];
-static volatile uint64_t g_knock_ms;
+static _Atomic bool g_running;
+static _Atomic uint64_t g_bytes_total;
+static struct ui_link g_link; // under g_fb_lock with the eye socket
 
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
@@ -137,7 +132,7 @@ static ssize_t recv_stream(int fd, void *buf, size_t n, bool wait_out_timeout) {
 static bool send_all(int fd, const void *buf, size_t len) {
     const char *p = buf;
     while (len > 0) {
-        ssize_t w = send(fd, p, len, 0);
+        ssize_t w = send(fd, p, len, MSG_NOSIGNAL);
         if (w <= 0)
             return false;
         p += w;
@@ -337,9 +332,12 @@ static void fb_stop(void) {
 
 void stream_frame_done(uint64_t seq, enum wire_outcome outcome, uint64_t t_queued_ns,
                        uint64_t t_decoded_ns, uint64_t t_latched_ns, uint64_t t_display_ns) {
-    if (outcome == WIRE_SHOWN)
+    if (outcome == WIRE_SHOWN) {
         g_shown_total++;
-    else if (outcome != WIRE_STALE)
+        pthread_mutex_lock(&g_fb_lock);
+        ui_link_shown(&g_link, t_queued_ns, t_latched_ns);
+        pthread_mutex_unlock(&g_fb_lock);
+    } else if (outcome != WIRE_STALE)
         g_dropped_total++;
     uint8_t b[WIRE_APP_MAX];
     size_t n = wire_done(b, seq, outcome, t_queued_ns, t_decoded_ns, t_latched_ns, t_display_ns);
@@ -377,8 +375,8 @@ static bool wire_open(struct reader *r) {
                               "upgrade: " WIRE_UPGRADE "\r\nconnection: upgrade\r\n\r\n";
     if (!send_all(r->fd, req, sizeof(req) - 1))
         return false;
-    char line[256];
-    if (reader_line(r, line, sizeof line) <= 0 || strncmp(line, "HTTP/1.1 101", 12) != 0) {
+    char line[256] = {0};
+    if (reader_line(r, line, sizeof line) <= 0 || strncmp(line, "HTTP/1.1 101 ", 13) != 0) {
         LOGW("wire: not an upgrade: %.48s", line);
         return false;
     }
@@ -389,20 +387,29 @@ static bool wire_open(struct reader *r) {
 }
 
 static void set_last_close(const char *why) {
-    pthread_mutex_lock(&g_queue_lock);
-    snprintf(g_last_close, sizeof g_last_close, "%s", why);
-    pthread_mutex_unlock(&g_queue_lock);
+    pthread_mutex_lock(&g_fb_lock);
+    g_link.opened_ns = g_link.shown_ns = 0;
+    snprintf(g_link.last_close, sizeof g_link.last_close, "%s", why);
+    pthread_mutex_unlock(&g_fb_lock);
 }
 
-void stream_last_close(char *out, size_t cap) {
-    pthread_mutex_lock(&g_queue_lock);
-    snprintf(out, cap, "%s", g_last_close);
-    pthread_mutex_unlock(&g_queue_lock);
+struct ui_link stream_link_now(void) {
+    pthread_mutex_lock(&g_fb_lock);
+    struct ui_link link = g_link;
+    pthread_mutex_unlock(&g_fb_lock);
+    return link;
 }
 
 uint64_t stream_bytes_total(void) { return g_bytes_total; }
-void stream_request_reconnect(void) { g_reconnect_req = true; }
-uint64_t stream_last_knock_ms(void) { return g_knock_ms; }
+
+void stream_request_reconnect(uint64_t opened_ns) {
+    // fb_stop retires the descriptor under this same lock before close.
+    // Never leave a request behind for the next healthy connection.
+    pthread_mutex_lock(&g_fb_lock);
+    if (opened_ns && opened_ns == g_link.opened_ns && g_fb_run && g_fb_fd >= 0)
+        shutdown(g_fb_fd, SHUT_RDWR);
+    pthread_mutex_unlock(&g_fb_lock);
+}
 
 static void *eyes_loop(void *unused) {
     (void)unused;
@@ -415,15 +422,15 @@ static void *eyes_loop(void *unused) {
     while (g_running) {
         int fd = connect_server(false);
         if (fd < 0) {
-            g_connected = false;
-            set_last_close("cannot reach the game (h2 running, adb reverse up?)");
+            set_last_close("cannot reach the video port");
             sleep(2);
             continue;
         }
         *r = (struct reader){.fd = fd, .wait_out_timeout = true};
-        if (!wire_open(r) || !fb_start(fd)) {
+        bool upgraded = wire_open(r);
+        if (!upgraded || !fb_start(fd)) {
             close(fd);
-            g_connected = false;
+            set_last_close(upgraded ? "cannot start video feedback" : "no video handshake");
             sleep(2);
             continue;
         }
@@ -433,8 +440,9 @@ static void *eyes_loop(void *unused) {
         uint8_t hello[WIRE_APP_MAX];
         uint16_t caps = codec_hevc_main10() != 0 && !codec_wants_eight_bit() ? WIRE_APP_CAP_MAIN10 : 0;
         fb_push(hello, wire_app_hello(hello, caps, g_display_hz, wire_now()), false);
-        g_connected = true;
-        set_last_close("");
+        pthread_mutex_lock(&g_fb_lock);
+        g_link = (struct ui_link){.opened_ns = wire_now()};
+        pthread_mutex_unlock(&g_fb_lock);
         LOGI("wire: streaming");
         g_why = "the stream ended";
         struct timespec began;
@@ -540,11 +548,6 @@ static void *eyes_loop(void *unused) {
             default:
                 break; // a kind this app does not know: skipped whole
             }
-            if (g_reconnect_req) {
-                g_reconnect_req = false;
-                g_why = "reconnect asked from the menu";
-                break;
-            }
             if (codec_take_reconnect()) {
                 g_why = "the decoder asked for an 8-bit stream";
                 break; // around again, its HELLO without Main10
@@ -553,7 +556,6 @@ static void *eyes_loop(void *unused) {
     closed:
         codec_frame_abort();
         fb_stop();
-        g_connected = false;
         set_last_close(g_why);
         struct timespec ended;
         clock_gettime(CLOCK_MONOTONIC, &ended);
@@ -724,6 +726,9 @@ static void *pose_loop(void *unused) {
 }
 
 int stream_start(void) {
+    pthread_mutex_lock(&g_fb_lock);
+    g_link = (struct ui_link){0};
+    pthread_mutex_unlock(&g_fb_lock);
     pthread_mutex_lock(&g_queue_lock);
     memset(&g_slot, 0, sizeof g_slot);
     // What the last run's answers said is not this run's: a panel, a
@@ -817,7 +822,7 @@ void stream_send_recenter(void) {
     pthread_mutex_unlock(&g_queue_lock);
 }
 
-bool stream_connected(void) { return g_connected; }
+bool stream_connected(void) { return stream_link_now().opened_ns != 0; }
 
 // The knock: while no /eyes connection is live, a controller press tells
 // the game on the machine the app is open, as one short
@@ -830,11 +835,10 @@ bool stream_connected(void) { return g_connected; }
 #endif
 #define KNOCK_GAP_MS 3000
 
-static void *knock_thread(void *arg) {
-    (void)arg;
+static enum ui_knock knock_once(void) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
-        return NULL;
+        return UI_KNOCK_UNREACHABLE;
     struct timeval tv = {.tv_sec = 1, .tv_usec = 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
@@ -842,26 +846,46 @@ static void *knock_thread(void *arg) {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(H2QUEST_KNOCK_PORT);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    enum ui_knock result = UI_KNOCK_UNREACHABLE;
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
         static const char req[] =
             "POST /knock HTTP/1.1\r\nhost: localhost\r\ncontent-length: 0\r\n\r\n";
-        if (send(fd, req, sizeof req - 1, MSG_NOSIGNAL) > 0) {
-            char reply[64];
-            (void)recv(fd, reply, sizeof reply, 0);
+        result = UI_KNOCK_UNCONFIRMED;
+        if (send_all(fd, req, sizeof req - 1)) {
+            char reply[sizeof "HTTP/1.1 204 " - 1];
+            ssize_t n = recv(fd, reply, sizeof reply, MSG_WAITALL);
+            if (n > 0 && ui_knock_ack(reply, (size_t)n))
+                result = UI_KNOCK_ACK;
         }
     }
     close(fd);
+    return result;
+}
+
+static void *knock_thread(void *arg) {
+    uint64_t attempt = (uintptr_t)arg;
+    enum ui_knock result = knock_once();
+    pthread_mutex_lock(&g_fb_lock);
+    // A stream, a fresh run or a newer request supersedes this one.
+    if (g_link.knock_ms == attempt)
+        g_link.knock = result;
+    pthread_mutex_unlock(&g_fb_lock);
     return NULL;
 }
 
 void stream_knock(void) {
-    static uint64_t last_ms;
     uint64_t now = view_now_ms();
-    if (g_connected || (last_ms != 0 && now - last_ms < KNOCK_GAP_MS))
+    pthread_mutex_lock(&g_fb_lock);
+    if (g_link.opened_ns || (g_link.knock_ms && now - g_link.knock_ms < KNOCK_GAP_MS)) {
+        pthread_mutex_unlock(&g_fb_lock);
         return;
-    last_ms = now;
-    g_knock_ms = now;
+    }
+    g_link.knock_ms = now;
+    g_link.knock = UI_KNOCK_SENDING;
     pthread_t t;
-    if (pthread_create(&t, NULL, knock_thread, NULL) == 0)
+    if (pthread_create(&t, NULL, knock_thread, (void *)(uintptr_t)now) == 0)
         pthread_detach(t);
+    else
+        g_link.knock = UI_KNOCK_UNCONFIRMED;
+    pthread_mutex_unlock(&g_fb_lock);
 }
