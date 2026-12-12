@@ -1889,10 +1889,17 @@ fn load_objects(
     }
     let Loaded { coverage, mut lit, h1, mut h3, casters } = loaded;
     // The sky models follow the definitions in the reader's order.
+    let donors = sky::donor_models(&opened);
     let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
         ahead.wait_for(definitions.len() + n);
         let read = ahead.take(mode);
-        (mode, sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3))
+        let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3);
+        // A sky the preset reads its art from: its parts are offered, now
+        // the survey and the bodies' art take them after the camera's own.
+        if donors.contains(&mode) {
+            native_render::sky_paint::mark_donor(mode.0);
+        }
+        (mode, loaded)
     }).collect();
     // Every source read ahead has been asked for; what a refused model
     // left queued is not needed. The reader's decodes add their palettes.
@@ -1902,7 +1909,7 @@ fn load_objects(
     }
     drop(ahead);
     // The far models the 3D sky preset names, read now the sky's parts have
-    // been offered (`sky_far::items`).
+    // been offered (`sky_far::wanted`), their pipelines built with them.
     let far = far::load_wanted(name, &palettes, &opened.formats, &device, &queue);
     // Every model's textures are uploaded: no decoded copy stays. Released
     // once here, not per definition, so a bitmap several models share is
@@ -3443,7 +3450,11 @@ impl native_render::stage::Stage for ObjectsPass {
     /// The opaque base's objects are layer 3; the late run is the sky's.
     fn layer(&self) -> Option<u8> { (self.slot == ViewSlot::OpaqueBase).then_some(3) }
 
-    fn mirrors(&self) -> bool { true }
+    /// A far model of the 3D sky (a `sky` stage in the opaque base,
+    /// `far.rs`) is not replayed in the mirrors and probes: they draw the
+    /// painted part it replaces (`far_painted`), so each target holds one
+    /// representation of it, not a ship over a painting.
+    fn mirrors(&self) -> bool { !(self.sky && self.slot == ViewSlot::OpaqueBase) }
 
     fn bodies_after(&self) -> u32 { self.bodies_after }
 

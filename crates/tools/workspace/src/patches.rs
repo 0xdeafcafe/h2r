@@ -312,7 +312,7 @@ pub fn maps_word(maps: &Maps) -> String {
 
 /// The file a derived `new` or `take` patch writes: `patches/<id>.<group>.yaml`
 /// (the group is the file's second extension, as a `tag` item reads it).
-fn derived_tag_source(id: &str, group: &str) -> String {
+pub fn derived_tag_source(id: &str, group: &str) -> String {
     format!("{DIR}/{id}.{group}.yaml")
 }
 

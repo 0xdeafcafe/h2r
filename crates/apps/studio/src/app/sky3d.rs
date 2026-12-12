@@ -130,45 +130,76 @@ fn open_map(app: &App) -> Result<String, String> {
     app.session.map_name().map(crate::play::look::bare).ok_or_else(|| "no level open".to_owned())
 }
 
-/// Picks preset `name` for the map: the 3D sky, the preset's bodies resolved
-/// against the open level's sky ([`survey`]) and kept in the draft as the
-/// dials to tune, the pick kept with them (saved as `"sky": {"preset"}`). A
-/// preset that is not this level's own draws only the bodies whose art the
-/// level's sky holds. One undo step; live at once.
+/// The shader names of the open level's sky model's parts, with nothing
+/// read of their pictures: what a preset's art is checked against
+/// ([`crate::app::patch_store::sky_acquire::art_of`]). `None` while the
+/// level's sky is not read (no level scene, no sky model drawn): the picker
+/// works then.
+fn held_parts(app: &App) -> Option<Vec<SurveyPart>> {
+    let sky = app.session.scene()?.sky.as_ref()?;
+    Some(
+        sky.parts
+            .iter()
+            .map(|p| SurveyPart { shader: p.shader.clone(), directions: Vec::new(), colour: [0.5; 3], coverage: 0.0, drawn: Vec::new() })
+            .collect(),
+    )
+}
+
+/// Picks preset `name` for the map: the 3D sky, kept in the draft with the
+/// pick (saved as `"sky": {"preset"}`). What the preset draws is part of
+/// the level: the art its bodies wear (the donor sky it was read from) and
+/// its far models are copied from the user's installed maps into the map's
+/// package as take patches, or the pick is refused with the reason and
+/// nothing is written (`App::acquire_copy`). The picker needs no local
+/// survey: when the level's sky holds the art, the bodies are resolved
+/// against it ([`survey`]) and kept in the draft as the dials to tune; when
+/// it does not (or is not read yet) the draft keeps none, and the bodies are
+/// placed from the copied sky when the level loads. One undo step.
 pub fn choose_preset(app: &mut App, name: &str) -> Result<String, String> {
+    use super::patch_store::sky_acquire::{Art, art_of};
     env::ensure(app)?;
     let map = open_map(app)?;
     let found = presets(app)?;
     let (listed, own) = level_light::sky_preset_package::pick_for(&found, &map, Some(name))?.ok_or_else(|| format!("no sky preset {name:?}"))?;
-    let parts = survey_parts(app)?;
-    let (bodies, said) = listed.preset.resolve(&parts, own);
-    if bodies.is_empty() && listed.preset.far.is_empty() {
-        return Err(format!("preset {:?} draws no body on this level ({})", listed.preset.label, said.join("; ")));
-    }
-    // The preset's far items are part of the level: refused with the reason
-    // when a source cannot be found (or is unsupported), else their tags are
-    // brought into the open map with their dependency closure.
-    let brought = app.far_copy(&listed.preset, &map).map_err(|why| format!("preset {:?} is refused: {why}", listed.preset.label))?;
+    let have = held_parts(app);
+    // The preset is part of the level: refused with the reason when a source
+    // cannot be found (or is unsupported), else its tags are brought into
+    // the open map with their dependency closure.
+    let brought = app
+        .acquire_copy(&listed.preset, &map, own, have.as_deref())
+        .map_err(|why| format!("preset {:?} is refused: {why}", listed.preset.label))?;
+    let deferred = !matches!(art_of(&listed.preset, have.as_deref(), own), Art::Held);
+    let (bodies, mut said) = if deferred {
+        (Vec::new(), vec!["bodies placed from the copied sky when the level loads".to_owned()])
+    } else {
+        let parts = survey_parts(app)?;
+        let (bodies, said) = listed.preset.resolve(&parts, own);
+        if bodies.is_empty() && listed.preset.far.is_empty() {
+            return Err(format!("preset {:?} draws no body on this level ({})", listed.preset.label, said.join("; ")));
+        }
+        (bodies, said)
+    };
     let name = listed.name.clone();
     edit(app, |d| {
         d.sky = SkyChoice::Threed;
         d.preset = Some(name);
         d.bodies = bodies;
     });
-    let mut said = said;
-    said.extend(brought.into_iter().map(|b| format!("far: {b}")));
+    said.extend(brought.into_iter().map(|b| format!("copied: {b}")));
     Ok(format!("3D sky, preset {:?}: {}", listed.preset.label, said.join(", ")))
 }
 
-/// Before the environment is saved: a draft whose preset holds far items
-/// is refused with the reason when a source is missing or unsupported, and
-/// its tags are brought into the map when it lacks them (`App::far_copy`).
-pub fn far_for_save(app: &mut App) -> Result<(), String> {
+/// Before the environment is saved: a draft whose preset needs sources the
+/// map lacks is refused with the reason when one is missing or unsupported,
+/// and the tags are brought into the map when it lacks them
+/// (`App::acquire_copy`).
+pub fn acquire_for_save(app: &mut App) -> Result<(), String> {
     let Some(name) = app.pairing.environment.draft.preset.clone() else { return Ok(()) };
     let map = open_map(app)?;
     let found = presets(app)?;
-    let Some((listed, _)) = level_light::sky_preset_package::pick_for(&found, &map, Some(name.as_str()))? else { return Ok(()) };
-    app.far_copy(&listed.preset, &map).map(|_| ()).map_err(|why| format!("preset {:?} is refused: {why}", listed.preset.label))
+    let Some((listed, own)) = level_light::sky_preset_package::pick_for(&found, &map, Some(name.as_str()))? else { return Ok(()) };
+    let have = held_parts(app);
+    app.acquire_copy(&listed.preset, &map, own, have.as_deref()).map(|_| ()).map_err(|why| format!("preset {:?} is refused: {why}", listed.preset.label))
 }
 
 /// The seeder: a preset written from the open level's sky (`SkyPreset::
@@ -282,12 +313,16 @@ pub fn refit_stale(app: &mut App) -> Result<Option<String>, String> {
 /// kinds it holds. Empty when the package does not read.
 fn preset_list(app: &App) -> Value {
     let (Ok(found), Ok(map)) = (presets(app), open_map(app)) else { return json!([]) };
+    // Reachable before the level's sky is read: with no parts read the art is
+    // unknown and only what the Index and the preset say refuses a row.
+    let have = held_parts(app);
     let list: Vec<Value> = found
         .items
         .iter()
         .map(|l| {
             let kinds: Vec<&str> = l.preset.bodies.iter().map(|b| b.kind.as_str()).collect();
-            json!({"name": l.name, "label": l.preset.label, "own": level_light::sky_light_package::takes(&l.maps, &map), "bodies": kinds, "refused": app.far_refusal(&l.preset)})
+            let own = level_light::sky_light_package::takes(&l.maps, &map);
+            json!({"name": l.name, "label": l.preset.label, "own": own, "bodies": kinds, "refused": app.acquire_refusal(&l.preset, own, have.as_deref())})
         })
         .collect();
     Value::Array(list)

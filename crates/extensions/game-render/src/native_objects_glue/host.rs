@@ -488,10 +488,20 @@ impl HostObjects {
             .map_err(|why| format!("objects plan: {why:?}"))?;
         let built = scene.scene().ok_or("objects: no scene is open")?;
         let (view, instances, inputs) = built.object_plan(index).ok_or("objects: the plan is not in the scene")?;
-        let (draws, states) = match plan::opaque(&self.models, built, view, instances, inputs, || target) {
+        let again = target.clone();
+        let (draws, mut states) = match plan::opaque(&self.models, built, view, instances, inputs, || target) {
             plan::Opaque::Draws(draws, states) => (draws, states),
             plan::Opaque::Dropped => return Err("objects: the mounted geometry is unavailable".into()),
         };
+        if sky && !draws.is_empty() {
+            // A far model of the 3D sky is part of the level: its variants
+            // are built (at the map's load, by [`Self::prewarm`], else here),
+            // never left warming for a later frame.
+            let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(lit) = lit.as_mut() {
+                states = lit.built_pipeline_states(&again.0, again.1, again.2, &draws);
+            }
+        }
         let held = plan::held_objects(draws.iter().zip(&states).map(|((_, d), s)| (3, d.instance, s)));
         let (draws, _, waits) = plan::issue(draws, &states, &held, 0);
         out.warming = waits;
@@ -612,6 +622,50 @@ impl HostObjects {
     /// What of the objects does not draw here, each named.
     pub fn gaps(&self) -> &[String] {
         &self.gaps
+    }
+
+    /// Bytes the loaded models hold on the GPU as vertex and index
+    /// buffers (what a cache charges them).
+    pub fn geometry_bytes(&self) -> u64 {
+        self.models.lit.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |lit| lit.geometry_bytes())
+    }
+
+    /// Builds every pipeline `definition` draws, for the device and
+    /// formats of `target`, in a scene of its own that is thrown away: the
+    /// definition is placed at rest and planned as a far model of the 3D
+    /// sky is every frame ([`Self::stage_as`] with `sky`), with the
+    /// inputs' `defaults` and the material clock `time`. A map's load calls
+    /// it, so a frame's plan finds the variants built and the model never
+    /// waits on the first frame. Pipelines need the device and formats,
+    /// not the game's scene. `Err` names why nothing would draw.
+    pub fn prewarm(
+        &self, definition: TagId, defaults: frame_scene::Defaults, time: Option<f64>,
+        target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+    ) -> Result<usize, String> {
+        let mut scene = frame_scene::SceneBuilder::default();
+        scene.begin(frame_scene::SceneId { map_epoch: 0, frame: 0, tick: 0 });
+        let camera = frame_scene::Camera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let key = frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 };
+        scene.open_view(key, camera).map_err(|why| format!("prewarm: {why:?}"))?;
+        let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None };
+        let drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
+        if drawn.stage.is_none() {
+            return Err(if drawn.placed.left_out.is_empty() {
+                "no part of it has a draw".to_owned()
+            } else {
+                drawn.placed.left_out.join("; ")
+            });
+        }
+        Ok(drawn.placed.parts)
     }
 }
 

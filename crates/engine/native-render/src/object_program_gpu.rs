@@ -2584,6 +2584,29 @@ impl LitObjects {
         }).collect()
     }
 
+    /// Each of `draws`' pipeline, built now: a variant not yet compiled is
+    /// compiled on this thread (a variant a worker is on is waited for),
+    /// so no draw is left warming. For what is part of a level and cannot
+    /// wait a frame (the 3D sky's far models): the map's load calls it for
+    /// the variants it plans, and a frame's plan finds them built.
+    pub fn built_pipeline_states(
+        &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
+        draws: &[(u32, PlannedDraw)],
+    ) -> Vec<PipelineState> {
+        draws.iter().map(|(model, draw)| match self.request_draw(device, color, depth, *model, draw) {
+            None => PipelineState::Failed("model or shader variant unavailable"),
+            Some((pipeline, _)) => match pipeline.get() {
+                None => PipelineState::Failed("shader variant compilation failed"),
+                Some(_) => PipelineState::Ready,
+            },
+        }).collect()
+    }
+
+    /// Bytes the models' vertex and index buffers hold on the GPU.
+    pub fn geometry_bytes(&self) -> u64 {
+        self.models.values().flat_map(|m| m.buffers.iter()).map(|b| b.vertices.size() + b.indices.size()).sum()
+    }
+
     fn request_draw(
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         model: u32, draw: &PlannedDraw,

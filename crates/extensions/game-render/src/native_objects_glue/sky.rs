@@ -78,10 +78,10 @@ impl Section {
         })
     }
 
-    /// Whether part `shader` is one a far item that loaded replaces
-    /// (`sky_far::hides`).
-    fn hidden_for_far(&self, shader: u32) -> bool {
-        self.names.iter().any(|(s, n)| *s == shader && native_render::sky_far::hides(n))
+    /// Whether part `shader` is one a far item of sky model `mode`
+    /// replaces (`sky_far::hides_for`), by the part's whole name.
+    fn hidden_for_far(&self, mode: u32, shader: u32) -> bool {
+        self.names.iter().any(|(s, n)| *s == shader && native_render::sky_far::hides_for(mode, n))
     }
 
     /// Whether any of this section's parts is named `name` (a body's
@@ -248,6 +248,20 @@ fn picture_stage(opened: &mut Opened, shader: TagId, name: &str) -> (Option<TagI
 
 pub(super) fn model_ids(opened: &Opened) -> HashSet<TagId> {
     sky_models(opened).map(|(_, mode)| mode).collect()
+}
+
+/// The render models of the map's `sky ` tags that are donors: the tag the
+/// preset in force names as its `seed` (`sky_paint::donor_seed`), which Studio
+/// copied into a map whose own sky lacks the preset's art. The sky's load
+/// offers their parts like any sky's and marks them donors
+/// (`sky_paint::mark_donor`), so a body wears their art; the camera never
+/// draws one.
+pub(super) fn donor_models(opened: &Opened) -> HashSet<TagId> {
+    let Some(seed) = native_render::sky_paint::donor_seed() else { return HashSet::new() };
+    sky_models(opened)
+        .filter(|(tag, _)| tag.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&seed)))
+        .map(|(_, mode)| mode)
+        .collect()
 }
 
 /// Each `sky ` tag of the map with the render model it names.
@@ -449,7 +463,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // The far models the 3D sky preset stands where painted parts were
     // (the ocean's reflection keeps the painted parts, [`plan`]).
     if mirror.is_none() {
-        super::far::draw(&models.far, builder);
+        super::far::draw(&models.far, mode, &inputs, builder);
     }
     let Some(sections) = models.skies.get(&mode) else {
         render_bridge::gap::once(format_args!("one_frame: sky model {mode:?} is not loaded"));
@@ -578,7 +592,9 @@ pub(super) fn plan(
     // The parts a far model or structure replaces, by section and part.
     let mut far_keys: Vec<(u16, u8)> = Vec::new();
     for name in &hidden {
-        if !sections.iter().any(|s| s.holds(name)) {
+        // A body wearing a donor sky's art has no part of this sky to hide:
+        // that is the copied art in use, not a gap.
+        if !sections.iter().any(|s| s.holds(name)) && !native_render::sky_paint::in_donor(name) {
             render_bridge::gap::once(format_args!(
                 "one_frame: 3D sky: no part of sky model {mode:?} is {name}, the body read from it; the body draws over this sky"
             ));
@@ -604,7 +620,7 @@ pub(super) fn plan(
             }
             if bodies != 0 {
                 body_keys.push((section.index, part));
-            } else if section.hidden_for_far(shader) {
+            } else if section.hidden_for_far(mode.0, shader) {
                 // A far item that loaded stands in this painted part's
                 // place (`sky_far::hides`): the view leaves it out, a
                 // reflection keeps it.

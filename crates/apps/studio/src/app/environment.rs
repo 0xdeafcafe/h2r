@@ -964,7 +964,7 @@ pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String
 /// Saves the draft through the store.
 pub fn save(app: &mut App) -> Result<String, String> {
     let map = ensure(app)?;
-    super::sky3d::far_for_save(app)?;
+    super::sky3d::acquire_for_save(app)?;
     let s = store(app);
     let doc = app.pairing.environment.draft.clone();
     s.save(&map, &doc)?;
