@@ -34,7 +34,7 @@ impl Served {
     fn activate(&mut self, path: Option<&str>) {
         self.active = path.and_then(|p| {
             let file = p.rsplit('\\').next()?.to_ascii_lowercase();
-            let (game, bare) = h1_store::key::split_map_name(file.strip_suffix(".map")?)?;
+            let (game, bare) = level_store::key::split_map_name(file.strip_suffix(".map")?)?;
             Some((bare.to_owned(), format!("{}/{bare}", game.dir())))
         });
     }
