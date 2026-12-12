@@ -17,10 +17,9 @@
 //!
 //! A donor must itself be at home under the axis's model: an object the
 //! axis's sandbox borrows (Halo 3's Elite over Halo 2's `elite_mp`) is not
-//! its own role's donor, so it climbs to the kind donor, as does an Elite
-//! row marked `hud: donor` (Halo 1's, a campaign biped with no HUD). No code here names
-//! a game: a model is a sandbox's `hud` (or `movement`) word, compared as a
-//! word.
+//! its own role's donor, so it climbs to the kind donor. An Elite row
+//! marked `hud: donor` carries no unit HUD. An Elite under a different HUD
+//! axis can still take that sandbox's Elite HUD where available.
 //!
 //! [`crate::sandbox_source::SandboxSource`] writes each fill into the
 //! build's copy of the tag; [`explain`] prints the same steps for a mix
@@ -325,30 +324,32 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
             _ => word(m),
         },
     };
-    // An Elite made for AI carries no HUD: its row says the kind donor's is
-    // its own (`player.elite.hud: donor`).
-    let bodiless = facet.name == "unit.hud"
-        && subject.role == "player.elite"
-        && x.player_elite.as_ref().is_some_and(|e| e.hud_donor);
-    if at_home(own) && !bodiless {
+    // Check the unit's own row even when the selected HUD sandbox has an
+    // Elite of its own. Its row can be the donor, but the AI body has no HUD.
+    let lacks_hud = |s: &Sandbox, k: &TagKey| {
+        facet.name == "unit.hud"
+            && s.player_elite.as_ref().is_some_and(|e| e.hud_donor && e.unit == *k)
+    };
+    if at_home(own) && !lacks_hud(own, &subject.object) && !lacks_hud(x, &subject.object) {
         return Ok(step(Rung::Own, None));
     }
     if facet.fit == Fit::Bound {
         return Ok(step(Rung::Bound, None));
     }
     let usable = |k: &TagKey| {
+        let source = owner(set, k, x);
         *k != subject.object
             && k.group == subject.object.group
-            && at_home(owner(set, k, x))
+            && at_home(source)
+            && !lacks_hud(source, k)
+            && !lacks_hud(x, k)
     };
-    if !bodiless {
-        match own_row(x, &subject.role) {
-            Own::Tag(k) if usable(k) => return Ok(step(Rung::Role, Some(k))),
-            Own::None => return Ok(step(Rung::Absent, None)),
-            _ => {}
-        }
+    match own_row(x, &subject.role) {
+        Own::Tag(k) if usable(k) => return Ok(step(Rung::Role, Some(k))),
+        Own::None => return Ok(step(Rung::Absent, None)),
+        _ => {}
     }
-    if let Some(alias) = x.aliases.get(&subject.role).filter(|_| !bodiless) {
+    if let Some(alias) = x.aliases.get(&subject.role) {
         match own_row(x, alias) {
             Own::Tag(k) if usable(k) => return Ok(step(Rung::Alias, Some(k))),
             Own::None => return Ok(step(Rung::Absent, None)),

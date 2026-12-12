@@ -23,8 +23,8 @@ player:
   # no HUD of its own, so it draws the multiplayer cyborg's (`hud: donor`).
   # Its camera heights are the biped's own. The arms are Elite arms skinned
   # to Halo 1's first-person node names, so Halo 1's weapon graphs drive
-  # them. Without either tag in the store (the biped comes from a campaign
-  # import) the Elite is dropped by name and element 3 is the cyborg.
+  # them. The multiplayer import exports both from the disc. If a store
+  # lacks either half, the missing tag is named and slot 3 uses the cyborg.
   elite:
     hud: donor
     vitality:  { body: 90, shield: 60 }  # the cyborg's 150 total
@@ -35,12 +35,6 @@ player:
   alarms:
     multiplayer: { group: hudg, path: 'halo1\ui\hud\cyborg_mp' }
     campaign:    { group: hudg, path: 'halo1\ui\hud\cyborg' }
-# The role ladder (docs/dev/cross-game-data.md, workspace::facets).
-# Halo 1's units carry Halo 1's and Halo 2's HUD (the converter's pair,
-# which game_core::hud_swap picks from at game start), so a Halo 1 unit
-# keeps its own HUD under either.
-homes:
-  unit.hud: [halo1, halo2]
 # A unit whose facet this sandbox has no role for takes its multiplayer
 # player's: the Elite (an AI biped with no HUD) draws the multiplayer
 # cyborg's converted Halo 1 unit HUD in every HUD interface.

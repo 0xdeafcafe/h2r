@@ -8,6 +8,11 @@ hud: halo2
 player:
   multiplayer: { group: bipd, path: 'objects\characters\masterchief\masterchief_mp' }
   campaign:    { group: bipd, path: 'objects\characters\masterchief\masterchief' }
+  # Multiplayer representation 3. Mixed games choose the third-person
+  # unit from Bipeds and the hand rig from Weapons.
+  elite:
+    unit: { group: bipd, path: 'objects\characters\elite\elite_mp' }
+    arms: { group: mode, path: 'objects\characters\elite\fp_arms\fp_arms' }
   # The campaign player has the aft pair of passenger poses. The
   # insertion scripts use the forward pair, on the same respective sides.
   campaign_seats:

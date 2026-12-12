@@ -390,6 +390,57 @@ fn a_nodeless_graph_is_stored_by_the_object_stage() {
     );
 }
 
+/// The asset pass stores the native spla. An hlmt still needs the separate
+/// shad the object converter built for the shield, even without a level.
+#[test]
+fn the_elite_shield_instance_is_stored_with_its_model() {
+    use h1_map::testing::{Spec, build_with_extra_tags};
+    let shield = r"characters\elite\shaders\shield plasma";
+    let f = build_with_extra_tags(
+        &Opts::default(),
+        vec![Spec {
+            group: b"spla",
+            parent: Some(b"shdr"),
+            name: shield,
+            data: Some(vec![0; 0x100]),
+        }],
+    );
+    let h = H1Map::from_decompressed(f.file).unwrap();
+    let b = base();
+    let tree = Tree {
+        tags: vec![
+            (shield.into(), converted(b"shad", |r| {
+                r.tag_ref(0, local(1));
+            })),
+            (shield.into(), converted(b"stem", |_| {})),
+            (shield.into(), converted(b"hlmt", |r| {
+                r.tag_ref(0, local(0));
+            })),
+            (r"levels\test\tiny\shaders\floor".into(), converted(b"shad", |_| {})),
+        ],
+        ..Tree::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let report = put_tree(
+        &h,
+        &b,
+        &mut Fixed,
+        &mut store,
+        &src(h1_store::SourceKind::Disc, "mapx"),
+        &[],
+        &[],
+        None,
+        tree,
+    )
+    .unwrap();
+    let root = key::key(FourCC(*b"hlmt"), shield).unwrap();
+    let closure = tags::repo::closure(store.repo(), &[root]).unwrap();
+    assert!(closure.missing.is_empty(), "{:?}", closure.missing);
+    assert_eq!(closure.tags.len(), 3);
+    assert_eq!(report.tags.len(), 3, "ordinary shader stays with the asset pass");
+}
+
 /// A bitmap the converter derived (a campaign unit HUD's `<name>_alpha_<aa>`
 /// sprites) has no Halo 1 bitmap of its name, so no asset converter stores
 /// it: the object stage stores it with the HUD that names it. One nothing

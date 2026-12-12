@@ -1054,8 +1054,16 @@ impl Resolved {
             player_campaign: bipeds.player_campaign.clone(),
             campaign_seats: bipeds.campaign_seats.clone(),
             player_arms: weapons.player_arms.clone(),
-            // The Elite goes with its arms, which bind the weapons' graphs.
-            player_elite: weapons.player_elite.clone(),
+            // Representation 3 obeys the same two axes as the Chief. Keep
+            // eye heights, collision and vitality with the third-person body.
+            player_elite: bipeds.player_elite.clone().map(|mut body| {
+                if let Some(hands) = &weapons.player_elite {
+                    body.arms = hands.arms.clone();
+                } else if let Some(hands) = &weapons.player_arms {
+                    body.arms = hands.clone();
+                }
+                body
+            }),
             player_alarms: hud.player_alarms.clone(),
             globals: GlobalSheets {
                 water: bipeds.globals.water.clone(),
