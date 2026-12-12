@@ -77,7 +77,12 @@ fn fs_occlusion(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     let n = u32(params.counts.x);
     for (var i = 0u; i < n; i = i + 1u) {
         let s = params.spheres[i];
-        let m = 1.0 - smoothstep(s.w, 2.0 * s.w, distance(p, s.xyz));
+        // Past two radii the mask is 0 and cannot beat `mask`: skip the root.
+        let to = p - s.xyz;
+        if (dot(to, to) >= 4.0 * s.w * s.w) {
+            continue;
+        }
+        let m = 1.0 - smoothstep(s.w, 2.0 * s.w, length(to));
         if (m > mask) {
             mask = m;
             size = s.w;
@@ -136,29 +141,45 @@ fn fs_occlusion(@builtin(position) frag: vec4f) -> @location(0) vec4f {
 @fragment
 fn fs_apply(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     let q = vec2i(frag.xy);
-    if (textureLoad(scene_depth, q, 0) >= 1.0) {
-        return vec4f(1.0);
-    }
-    let w0 = view_depth(q);
     let size = vec2i(params.counts.yz);
     // The four half-resolution texels around the pixel's centre; a texel's
     // sample is the scene pixel at twice its coordinates.
     let h = frag.xy * 0.5 - 0.25;
     let base = vec2i(floor(h));
     let f = h - floor(h);
-    var sum = 0.0;
-    var total = 0.0;
-    for (var j = 0; j < 2; j = j + 1) {
-        for (var i = 0; i < 2; i = i + 1) {
-            let t = clamp(base + vec2i(i, j), vec2i(0), size - vec2i(1));
-            let bilinear = select(1.0 - f.x, f.x, i == 1) * select(1.0 - f.y, f.y, j == 1);
-            let wt = view_depth(t * 2);
-            let near = exp(-abs(wt - w0) / (0.03 * w0 + 0.01));
-            let weight = bilinear * (near + 1e-4);
-            sum = sum + weight * textureLoad(half_occlusion, t, 0).r;
-            total = total + weight;
-        }
+    let t00 = clamp(base, vec2i(0), size - vec2i(1));
+    let t10 = clamp(base + vec2i(1, 0), vec2i(0), size - vec2i(1));
+    let t01 = clamp(base + vec2i(0, 1), vec2i(0), size - vec2i(1));
+    let t11 = clamp(base + vec2i(1, 1), vec2i(0), size - vec2i(1));
+    let o00 = textureLoad(half_occlusion, t00, 0).r;
+    let o10 = textureLoad(half_occlusion, t10, 0).r;
+    let o01 = textureLoad(half_occlusion, t01, 0).r;
+    let o11 = textureLoad(half_occlusion, t11, 0).r;
+    // Every tap unshaded: the multiply is by 1 whatever the weights are, so
+    // leave the colour untouched (no depth reads, no blend read-back).
+    if (min(min(o00, o10), min(o01, o11)) >= 1.0) {
+        discard;
     }
+    let d = textureLoad(scene_depth, q, 0);
+    if (d >= 1.0) {
+        discard;
+    }
+    let w0 = d * params.depth.x;
+    let w00 = view_depth(t00 * 2);
+    let w10 = view_depth(t10 * 2);
+    let w01 = view_depth(t01 * 2);
+    let w11 = view_depth(t11 * 2);
+    let den = 0.03 * w0 + 0.01;
+    let b = vec4f(
+        (1.0 - f.x) * (1.0 - f.y),
+        f.x * (1.0 - f.y),
+        (1.0 - f.x) * f.y,
+        f.x * f.y,
+    );
+    let wt = vec4f(w00, w10, w01, w11);
+    let weight = b * (exp(-abs(wt - vec4f(w0)) / den) + vec4f(1e-4));
+    let total = weight.x + weight.y + weight.z + weight.w;
+    let sum = dot(weight, vec4f(o00, o10, o01, o11));
     let a = select(1.0, sum / total, total > 0.0);
     return vec4f(a, a, a, 1.0);
 }

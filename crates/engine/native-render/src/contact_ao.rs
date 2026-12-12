@@ -62,6 +62,43 @@ pub struct ContactView {
     pub strength: f32,
 }
 
+/// Texels of slack around the spheres' bounds: the occlusion pass reads a
+/// scene pixel per half texel, and the apply's four half-texel taps reach
+/// three pixels from the pixel.
+const BOUNDS_MARGIN: i64 = 4;
+
+/// The passes' scissors in whole texels, `([x0, y0, x1, y1] for the apply,
+/// the same over the half target)`: the view's `whole` texel rectangle
+/// cut to the spheres' `bounds` plus [`BOUNDS_MARGIN`]. `None` when the
+/// cut is empty: nothing is shaded.
+pub(crate) fn scissors(
+    whole: [u32; 4],
+    bounds: Option<[f32; 4]>,
+    half_size: (u32, u32),
+) -> Option<([u32; 4], [u32; 4])> {
+    let mut apply = whole.map(i64::from);
+    if let Some(b) = bounds {
+        apply[0] = apply[0].max(b[0].floor() as i64 - BOUNDS_MARGIN);
+        apply[1] = apply[1].max(b[1].floor() as i64 - BOUNDS_MARGIN);
+        apply[2] = apply[2].min(b[2].ceil() as i64 + BOUNDS_MARGIN);
+        apply[3] = apply[3].min(b[3].ceil() as i64 + BOUNDS_MARGIN);
+    }
+    if apply[2] <= apply[0] || apply[3] <= apply[1] {
+        return None;
+    }
+    let half = [
+        apply[0] / 2,
+        apply[1] / 2,
+        (apply[2] + 1) / 2,
+        (apply[3] + 1) / 2,
+    ];
+    let half = [half[0], half[1], half[2].min(i64::from(half_size.0)), half[3].min(i64::from(half_size.1))];
+    if half[2] <= half[0] || half[3] <= half[1] {
+        return None;
+    }
+    Some((apply.map(|v| v as u32), half.map(|v| v as u32)))
+}
+
 impl ContactView {
     /// `camera`'s view with the world spheres `(centre, radius)` that can
     /// reach its frustum: those past [`BIGGEST_SPHERE`] or not finite are
@@ -86,6 +123,45 @@ impl ContactView {
             spheres: kept,
             strength: STRENGTH,
         }
+    }
+
+    /// The scene texels `(x0, y0, x1, y1)` the masked spheres can reach, in
+    /// the view `rect` (`x, y, width, height`): every surface within two
+    /// radii of a sphere (the mask's reach) projects inside it, so the
+    /// occlusion is 1 outside. `None` when it cannot be bounded (no sphere,
+    /// a sphere that reaches the eye's plane, a value not finite): the
+    /// whole view.
+    pub fn screen_bounds(&self, rect: [f32; 4]) -> Option<[f32; 4]> {
+        let [xs, ys, dx, dy] = self.proj;
+        if self.spheres.is_empty() {
+            return None;
+        }
+        // The extremes of `v / depth` over a box of `v` in [lo, hi] and
+        // depth in [near, far].
+        let ratio = |lo: f32, hi: f32, near: f32, far: f32| {
+            let lo = if lo < 0.0 { lo / near } else { lo / far };
+            let hi = if hi > 0.0 { hi / near } else { hi / far };
+            (lo, hi)
+        };
+        let mut out = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+        for s in &self.spheres {
+            let reach = 2.0 * s[3];
+            let (near, far) = (-s[2] - reach, -s[2] + reach);
+            if near <= 1e-3 {
+                return None;
+            }
+            let (xl, xh) = ratio(s[0] - reach, s[0] + reach, near, far);
+            let (yl, yh) = ratio(s[1] - reach, s[1] + reach, near, far);
+            let (nx0, nx1) = (xs * xl - dx, xs * xh - dx);
+            let (ny0, ny1) = (ys * yl - dy, ys * yh - dy);
+            let sx = |n: f32| rect[0] + (n + 1.0) * 0.5 * rect[2];
+            let sy = |n: f32| rect[1] + (1.0 - n) * 0.5 * rect[3];
+            out[0] = out[0].min(sx(nx0)).min(sx(nx1));
+            out[2] = out[2].max(sx(nx0)).max(sx(nx1));
+            out[1] = out[1].min(sy(ny0)).min(sy(ny1));
+            out[3] = out[3].max(sy(ny0)).max(sy(ny1));
+        }
+        out.iter().all(|v| v.is_finite()).then_some(out)
     }
 
     /// The uniform block, as `Params` in the shader.
@@ -416,8 +492,9 @@ impl ContactAo {
             return None;
         }
         let half_size = (size.0.div_ceil(2), size.1.div_ceil(2));
-        let (hx0, hy0) = (x0 / 2, y0 / 2);
-        let (hx1, hy1) = (x1.div_ceil(2).min(half_size.0), y1.div_ceil(2).min(half_size.1));
+        // Cut to what the spheres' masks can reach: the rest is 1.
+        let ([x0, y0, x1, y1], [hx0, hy0, hx1, hy1]) =
+            scissors([x0, y0, x1, y1], view.screen_bounds(rect), half_size)?;
 
         let frame_pipes = frame_pipes.filter(|pipes| pipes.format == format);
         if frame_pipes.is_none() && self.pipes.as_ref().is_none_or(|p| p.format != format) {
@@ -534,6 +611,51 @@ pub(crate) mod tests {
     const BOX_MIN: [f32; 3] = [-0.5, -0.5, 0.0];
     const BOX_MAX: [f32; 3] = [0.5, 0.5, 1.0];
     pub(crate) const SPHERE: ([f32; 3], f32) = ([0.0, 0.0, 0.5], 0.87);
+
+    #[test]
+    fn the_spheres_bounds_hold_every_surface_the_mask_reaches() {
+        let c = camera();
+        let rect = [10.0, 20.0, 640.0, 480.0];
+        let view = ContactView::new(&c, [SPHERE, ([1.0, 2.0, 0.3], 0.4)]);
+        let b = view.screen_bounds(rect).expect("bounded");
+        assert!(b[0] < b[2] && b[1] < b[3]);
+        let [xs, ys, dx, dy] = view.proj;
+        for s in &view.spheres {
+            let reach = 1.999 * s[3];
+            for i in 0..24 {
+                for j in 0..12 {
+                    let (a, e) = (i as f32 / 24.0 * std::f32::consts::TAU, (j as f32 / 11.0 - 0.5) * std::f32::consts::PI);
+                    let p = [s[0] + reach * e.cos() * a.cos(), s[1] + reach * e.cos() * a.sin(), s[2] + reach * e.sin()];
+                    if -p[2] <= 0.0 {
+                        continue;
+                    }
+                    let nx = xs * p[0] / -p[2] - dx;
+                    let ny = ys * p[1] / -p[2] - dy;
+                    let (sx, sy) = (rect[0] + (nx + 1.0) * 0.5 * rect[2], rect[1] + (1.0 - ny) * 0.5 * rect[3]);
+                    assert!(sx >= b[0] && sx <= b[2] && sy >= b[1] && sy <= b[3], "{sx},{sy} outside {b:?}");
+                }
+            }
+        }
+        // A sphere that reaches the eye's plane, or none: the whole view.
+        let eye = ContactView { spheres: vec![[0.0, 0.0, -1.0, 0.8]], ..view.clone() };
+        assert_eq!(eye.screen_bounds(rect), None);
+        assert_eq!(ContactView { spheres: vec![], ..view }.screen_bounds(rect), None);
+    }
+
+    #[test]
+    fn the_scissors_cut_to_the_bounds_with_a_margin_and_stay_in_the_view() {
+        let whole = [0, 0, 640, 480];
+        let half = (320, 240);
+        assert_eq!(scissors(whole, None, half), Some((whole, [0, 0, 320, 240])));
+        let (apply, h) = scissors(whole, Some([100.5, 50.0, 200.2, 90.0]), half).unwrap();
+        assert_eq!(apply, [96, 46, 205, 94]);
+        assert_eq!(h, [48, 23, 103, 47]);
+        let (apply, h) = scissors([8, 8, 630, 470], Some([-50.0, -50.0, 900.0, 900.0]), half).unwrap();
+        assert_eq!(apply, [8, 8, 630, 470]);
+        assert_eq!(h, [4, 4, 315, 235]);
+        assert_eq!(scissors(whole, Some([700.0, 10.0, 800.0, 20.0]), half), None);
+        assert_eq!(scissors(whole, Some([-80.0, 10.0, -20.0, 20.0]), half), None);
+    }
 
     #[test]
     fn the_shader_validates() {
