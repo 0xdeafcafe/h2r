@@ -2,12 +2,26 @@
 
 ## References
 
-| Reference image | Detail to carry into Studio |
+| Reference | Detail to carry into Studio |
 |---|---|
-| Assembly, `assembly-sheet.webp`, panels 2, 5 and 6 | Flat near-black frame, active document tab, status strip, dense label/value/type columns and thin outlines around nested blocks |
+| Assembly, `assembly-sheet.webp`, panels 2, 5 and 6 | A quiet dark frame, a distinct active document, a narrow status strip and one aligned value column |
 | Baboon, `baboon-sheet.webp`, panels 2, 4 and 6 | A coloured shape beside each type name and path. Viewport title left, Camera and View menus right, layers in a checkbox list |
 | Foundation, `foundation-hr-foundation.jpg`, scenario inspector | Field help beside labels, units beside values, Open and Clear beside references, element commands on the block header, writable tags distinguished in the tree |
 | Reach Sapien, `hr-sapien.jpg`, hierarchy, properties and game window | Group instances by kind, put selection fields directly below the list and keep pointer and camera coordinates along the viewport edge |
+| [Guerilla blocks and elements](https://c20.reclaimers.net/general/intro/#blocks-and-elements) | Keep element commands on the expanded block. Identify the current element by name and zero-based index, including its parent path in a nested list |
+| [Bungie's world editor Grognok](https://www.bungie.net/7/en/News/article/10315) | Keep the scene central to authoring. Studio uses its running game for World and lets an author pin it alongside a tag |
+
+### What stays visible
+
+The document identifies the asset and where edits go. Its primary view
+keeps the space between navigation and the selected item's properties.
+Move occasional actions such as creation and retargeting into a menu
+before shrinking the work surface.
+
+In [Motion](animation-editor.md), the skeleton selects a node, the canvas
+shows the pose, and the inspector changes that node. The timeline stays
+under all three. When only one side column fits, switch it between
+Skeleton and Pose without moving the playhead.
 
 ## Toolbar controls
 
