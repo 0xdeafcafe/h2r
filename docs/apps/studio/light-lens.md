@@ -5,15 +5,11 @@ Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no 
 Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`day`, `cloud_presets`, `sun`, `save_tools`, `foot`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `level_light::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
-The Scenario home's **Environment** tool holds everything that sets how the
-open map is lit: the time of day, the weather, the sky, the lighting and
-the bake. Each live dial is one of the renderer's own parameters, held by
-Studio itself ([Where the values live](#where-the-values-live)), changed
-live; the rule is that the tool lists every parameter the renderer
-declares and no others. The clouds and the world are not dials: they
-are the map's `clds` and `wrld` tags, edited as tag data and saved into
-their `content/sky` sources ([Clouds and the world as
-tags](#clouds-and-the-world-as-tags)).
+Studio's **Environment** tool controls time, weather, sky, lighting and
+offline baking for the open map. Studio holds each live renderer parameter
+([Where the values live](#where-the-values-live)). The map's `clds` and
+`wrld` tags are edited in [Clouds and the world as tags](#clouds-and-the-world-as-tags)
+and saved in `content/sky`.
 
 ## How it works
 
