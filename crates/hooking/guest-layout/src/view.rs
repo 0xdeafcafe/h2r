@@ -468,6 +468,25 @@ pub mod objects {
     pub const VEHICLE: u8 = ObjectType::Vehicle as u8;
     pub const WEAPON: u8 = ObjectType::Weapon as u8;
 
+    /// The first seat's label (string ID), for `UNIT_ENTER_VEHICLE`.
+    /// See docs/live/bots/bots.md, "seats". The tag comes from the
+    /// vehicle in this map, where transplanted string IDs are local.
+    pub fn first_seat_label(m: &dyn GuestMemory, vehicle: u32) -> Option<u32> {
+        const SEATS: u32 = 0x1c8;
+        const LABEL: u32 = 0x04;
+        let (VEHICLE, body) = get(m, DatumHandle::from_raw(vehicle)?).ok()?? else {
+            return None;
+        };
+        let definition = body.definition(m).ok()??;
+        let tag = Tags.entry(m, definition).ok()??.address(m).ok()?;
+        if tag == 0 || m.u32(tag.checked_add(SEATS)?).ok()? == 0 {
+            return None;
+        }
+        let seats = m.u32(tag.checked_add(SEATS + 4)?).ok()?;
+        (seats != 0).then_some(())?;
+        m.u32(seats.checked_add(LABEL)?).ok()
+    }
+
     /// The objects array (`*OBJECTS`).
     pub fn array(m: &dyn GuestMemory) -> R<Option<Datums<Header>>> {
         Datums::from_global(m, crate::points::OBJECTS.base)

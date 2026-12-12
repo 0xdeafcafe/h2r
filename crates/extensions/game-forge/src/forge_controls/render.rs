@@ -57,7 +57,11 @@ fn same(m: &dyn GuestMemory, k: &Kept, scenario: Option<u32>) -> bool {
 fn park(m: &mut dyn GuestMemory, biped: Option<u32>, body: Option<u32>) {
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     let scenario = m.u32(points::SCENARIO.base).ok();
-    let want: Vec<u32> = [biped, body].into_iter().flatten().collect();
+    let chair = body.and_then(|unit| {
+        let (_, rider) = objects::get(&*m, DatumHandle::from_raw(unit)?).ok()??;
+        Some(rider.parent(&*m).ok()??.raw())
+    });
+    let want: Vec<u32> = [biped, body, chair].into_iter().flatten().collect();
     kept.retain(|k| {
         let alive = same(&*m, k, scenario);
         if want.contains(&k.unit) && alive {

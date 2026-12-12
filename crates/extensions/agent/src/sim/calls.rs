@@ -191,6 +191,7 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::OBJECT_SET_POSITION,
     addr::PLAYER_SET_FACING,
     addr::PLAYER_SET_UNIT,
+    guest_layout::points::UNIT_ENTER_VEHICLE.base,
     addr::PLAYER_PLACE_NEAR,
     addr::SOUND_START_AT_MARKER,
     addr::RECORDING_PLAYER,
@@ -331,22 +332,24 @@ pub enum ForgeStep {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BodyStep {
     /// Make the unit tag `tag` at `pos` facing `forward` and make it the
-    /// player's unit. Answers `{"body", "biped"}`: the new unit and the one
-    /// it replaced, kept in the world.
+    /// player's unit. The optional chair tag is spawned and seated first.
+    /// Answers the new body, kept biped and optional live chair handle.
     Enter {
         tag: u32,
+        chair: Option<u32>,
         pos: [f32; 3],
         forward: [f32; 3],
     },
     /// Move the player's body `body` to `pos`, facing `forward`.
     Fly {
         body: u32,
+        chair: Option<u32>,
         pos: [f32; 3],
         forward: [f32; 3],
     },
     /// Make `biped` the player's unit again at `body`'s position and
     /// facing, then delete `body`. Answers `{"biped", "placed"}`.
-    Leave { body: u32, biped: u32 },
+    Leave { body: u32, biped: u32, chair: Option<u32> },
 }
 
 /// The guest address of the loaded scenario's netgame flag `flag`, checked
@@ -1266,6 +1269,46 @@ async fn set_forge_unit(
         .map_err(unavailable))
 }
 
+/// Seat the rider before the handoff. The seat call, also used by
+/// Firefight drop pods, returns no status. Only a matching parent
+/// confirms success. The caller owns the rider on either outcome.
+async fn seat_forge_body(
+    cx: &Cx,
+    scratch: u32,
+    rider: u32,
+    tag: u32,
+    pos: [f32; 3],
+    forward: [f32; 3],
+) -> Result<Result<u32, RpcError>, EntryError> {
+    let chair = match spawn(cx, scratch, tag, pos, Some((forward, up_of(forward)))).await? {
+        Ok(chair) => chair,
+        Err(e) => return Ok(Err(e)),
+    };
+    if let Some(label) = cx.read(|m| objects::first_seat_label(m, chair)) {
+        cx.call(
+            GuestCall::new(guest_layout::points::UNIT_ENTER_VEHICLE.base)
+                .ebx(chair)
+                .args([rider, label]),
+        )
+        .await?;
+        if cx.read(|m| body_of(m, rider)?.parent(m).ok()?) == Some(DatumHandle(chair)) {
+            return Ok(Ok(chair));
+        }
+    }
+    discard_new(cx, chair).await?;
+    Ok(Err(refused("The Prophet could not take the throne's seat.")))
+}
+
+async fn discard_forge_body(cx: &Cx, rider: u32, chair: Option<u32>) -> Result<(), EntryError> {
+    discard_new(cx, rider).await?;
+    if let Some(chair) = chair
+        && cx.read(|m| body_of(m, chair)).is_some()
+    {
+        discard_new(cx, chair).await?;
+    }
+    Ok(())
+}
+
 /// A Forge body swap's step (module doc, "Forge body"). Each checks the
 /// session guard and the player's unit before its first guest call.
 async fn run_body(
@@ -1288,7 +1331,7 @@ async fn run_body(
     let (unit, body, user) = unit;
     let finite = |v: [f32; 3]| v.iter().all(|c| c.is_finite());
     match step {
-        BodyStep::Enter { tag, pos, forward } => {
+        BodyStep::Enter { tag, chair, pos, forward } => {
             if !finite(pos) || !super::edits::valid_axes(forward, up_of(forward)) {
                 return Ok(Err(super::invalid("a Forge body needs a finite place and facing")));
             }
@@ -1302,19 +1345,36 @@ async fn run_body(
             let Some(made_body) = cx.read(|m| body_of(m, made)) else {
                 return Ok(Err(unavailable("the Forge body was gone as soon as it was made")));
             };
+            let chair = if let Some(tag) = chair {
+                match seat_forge_body(cx, scratch, made, tag, pos, forward).await? {
+                    Ok(handle) => Some(handle),
+                    Err(e) => {
+                        discard_new(cx, made).await?;
+                        return Ok(Err(e));
+                    }
+                }
+            } else {
+                None
+            };
             match set_forge_unit(cx, player, made).await? {
                 Ok(true) => {}
                 Ok(false) => {
-                    discard_new(cx, made).await?;
+                    discard_forge_body(cx, made, chair).await?;
                     return Ok(Err(refused("the player did not take control of the Forge body")));
                 }
                 Err(why) => return Ok(Err(why)),
             }
-            face(cx, scratch, made, made_body.addr, user, forward).await?;
-            Ok(Ok(json!({ "body": hex(made), "biped": hex(unit) })))
+            let mut answer = json!({ "body": hex(made), "biped": hex(unit) });
+            if let Some(chair) = chair {
+                answer["chair"] = json!(hex(chair));
+            } else {
+                face(cx, scratch, made, made_body.addr, user, forward).await?;
+            }
+            Ok(Ok(answer))
         }
         BodyStep::Fly {
             body: flying,
+            chair,
             pos,
             forward,
         } => {
@@ -1324,19 +1384,33 @@ async fn run_body(
             if !finite(pos) || !super::edits::valid_axes(forward, up_of(forward)) {
                 return Ok(Err(super::invalid("a Forge body needs a finite place and facing")));
             }
+            // Child coordinates are seat-local. Move the vehicle, never
+            // the attached rider or an unrelated vehicle the unit entered.
+            let (root, address) = if let Some(chair) = chair {
+                let Some(vehicle) = cx.read(|m| {
+                    let parent = objects::Body::at(body).parent(m).ok()??;
+                    (parent.raw() == chair).then_some(())?;
+                    body_of(m, chair)
+                }) else {
+                    return Ok(Err(refused("The Prophet has left the throne.")));
+                };
+                (chair, vehicle.addr)
+            } else {
+                (flying, body)
+            };
             cx.write(|m| put_vec(m, scratch + SCRATCH_POS, pos))?;
             cx.call(
                 GuestCall::new(addr::OBJECT_SET_POSITION)
                     .eax(scratch + SCRATCH_POS)
                     .ecx(0)
                     .edx(0)
-                    .args([flying, 0, 0]),
+                    .args([root, 0, 0]),
             )
             .await?;
-            face(cx, scratch, flying, body, user, forward).await?;
+            face(cx, scratch, root, address, user, forward).await?;
             Ok(Ok(json!({ "body": hex(flying) })))
         }
-        BodyStep::Leave { body: flying, biped } => {
+        BodyStep::Leave { body: flying, biped, chair } => {
             if flying != unit {
                 return Ok(Err(refused("the player is not in that Forge body")));
             }
@@ -1344,7 +1418,7 @@ async fn run_body(
                 return Ok(Err(unavailable("the player's own biped is gone")));
             };
             let at = cx.read(|m| -> Result<_, guest_layout::MemFault> {
-                let b = objects::Body::at(body);
+                let b = chair.and_then(|id| body_of(m, id)).unwrap_or_else(|| objects::Body::at(body));
                 Ok((b.position(m)?, b.forward(m)?))
             })?;
             let (pos, forward) = at;
@@ -1372,8 +1446,7 @@ async fn run_body(
                 if len > 1e-4 { [x / len, y / len, 0.] } else { [1., 0., 0.] }
             };
             face(cx, scratch, biped, kept.addr, user, level).await?;
-            cx.call(GuestCall::new(addr::OBJECT_DELETE).args([flying]))
-                .await?;
+            discard_forge_body(cx, flying, chair).await?;
             Ok(Ok(json!({ "biped": hex(biped), "placed": placed })))
         }
     }

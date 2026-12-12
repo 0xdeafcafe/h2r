@@ -172,6 +172,10 @@ impl Glue {
             }
             sim_state::local_player(mem, crate::forge_view::USER).ok()??.unit(mem).ok()?.get()
         });
+        let chair = monitor.and_then(|unit| {
+            let rider = sim_state::object(mem, sim_state::ObjectId(unit)).ok()??;
+            Some(rider.parent().ok()??.0)
+        });
         let parked = crate::forge_view::parked();
         // `render.object`'s page of this view (`render_bridge::object_ledger`).
         let view = builder.view().map(|v| v.key.to_string()).unwrap_or_default();
@@ -198,7 +202,7 @@ impl Glue {
                     note(handle, DrawNote::Excluded("the first-person owner: its body draws as the first-person model"));
                 } else if parked == Some(handle) {
                     note(handle, DrawNote::Excluded("parked by Forge's controls"));
-                } else if monitor == Some(handle) {
+                } else if monitor == Some(handle) || chair == Some(handle) {
                     note(handle, DrawNote::Excluded("the Forge camera's own unit"));
                 } else {
                     return true;

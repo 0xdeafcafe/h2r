@@ -140,19 +140,21 @@ unit ends free flight. Kit-only operations still require a kit.
 
 | Body | Unit tag | Chair | Donor maps, in order |
 |---|---|---|---|
-| Monitor | `bipd objects\characters\monitor\monitor` | none | 06b_floodzone, 08b_deltacontrol, 06a_sentinelwalls |
-| Sentinel | `bipd objects\characters\sentinel_aggressor\sentinel_aggressor` | none | 06a_sentinelwalls, 06b_floodzone, 08b_deltacontrol |
-| Prophet in chair | `bipd objects\characters\prophet\prophet_regret` | `vehi objects\vehicles\gravity_throne\gravity_throne` | 05b_deltatowers, 07a_highcharity |
+| Monitor | `bipd objects\characters\monitor\monitor` | none | 08b_deltacontrol, 06a_sentinelwalls, 04b_floodlab, 07a_highcharity, 08a_deltacliffs |
+| Sentinel | `bipd objects\characters\sentinel_aggressor\sentinel_aggressor` | none | 04a_gasgiant, 04b_floodlab, 06a_sentinelwalls, 06b_floodzone |
+| Prophet in chair | `bipd objects\characters\prophet\regret\prophet_regret` | `vehi objects\vehicles\gravity_throne\gravity_throne` | 05b_deltatowers |
 
-The table is `forge_doc::bodies::SPECS`. Its paths and donors come from
-the campaign's tag names, not a census of the disc.
+`forge_doc::bodies::SPECS` lists the campaign manifests that carry
+each unit and its chair, when it has one.
 
-**The kit.** A Forge kit build copies each body from the first donor on
-the player's disc that holds its tags (`forge_build::bodies::install`,
-`firefight_kit::copy_unit`: the closure, with sounds merged into the
-gestalt). Bodies go in before the block-out set, so the starter set is
-what the cut order drops for them. Each body goes into a copy of the
-set, so a refused one leaves nothing behind.
+**The kit.** `forge_build::bodies::install` tries the listed donors in
+order. Each attempt starts from a clean copy of the tag set.
+`firefight_kit::copy_unit` copies each root and its references and
+merges sounds into the map's gestalt.
+
+A missing or incomplete donor lets the next map supply the same body.
+Bodies take priority over the block-out starter set. A refused body
+leaves no tags behind.
 
 | Refusal | Code | Sentence ends |
 |---|---|---|
@@ -176,6 +178,15 @@ checked against the session guard at the next tick
 | Fly | Moves the body to the Objects tool's camera (`OBJECT_SET_POSITION` `0xb75a0`) and sets its facing. One at a time, only when the camera moved |
 | Leave | Gives the biped back, places it near the body (`PLAYER_PLACE_NEAR` `0x14e970`, level facing) and deletes the body. Answers `{biped, placed}`; with no room the biped stands where it was left, and the player is told |
 
+The Prophet also needs his gravity throne. Enter reads its first seat
+label from the loaded vehicle and calls `UNIT_ENTER_VEHICLE` (`0x11ade0`),
+as Firefight does for drop pods. If the rider's parent does not match
+the new chair, Enter releases both objects and leaves the player on foot.
+
+A successful Enter returns the chair's handle as `chair`. Fly moves the
+chair, and Leave uses its world position and deletes both objects.
+Losing the seat triggers a return to play.
+
 `player_set_unit_index` takes the player on the stack (stdcall, `ret 4`)
 and the unit in EBX, -1 for none. It clears the old unit's player word
 (`+0x13c`), sets the new one's and sets the player's unit (`+0x2c`).
@@ -191,7 +202,7 @@ runs at each game tick of an admitted session:
 | Unit | Undamageable | Drawn |
 |---|---|---|
 | Kept biped | yes (`CANNOT_TAKE_DAMAGE` `0x80` at body `+0x10a`) | no |
-| Body | yes | yes |
+| Body and any chair | yes | other views only |
 
 The park clears the bit only where it set it, and only on the same object.
 The biped is left out of the main view by the "not drawn" exit at
@@ -207,7 +218,7 @@ both the gather and display cameras of that seat. The lens, viewport,
 clipping range and HUD stay with the seat.
 
 The object pass omits the
-parked biped and the camera's own unit. The first-person pass hides
+parked biped, the camera's own unit and its chair. The first-person pass hides
 the arms and weapon. Other seats and private cameras keep their views.
 
 The main menu's **Settings > Forge Body** and the Forge lobby's
@@ -227,7 +238,6 @@ which draw through `spectator_view::replace_world_view`.
 
 | Not built | |
 |---|---|
-| Prophet seating | the chair is in the kit, but Enter makes only the Prophet; no vehicle-seat entry call is known |
 | Network | the swap runs on the local machine's calls queue. F5 is to carry it as a stream item applied at its tick on every machine and recorded in the film; that needs a seat-to-player map |
 | Biped collision | the kept biped still collides while parked |
 
