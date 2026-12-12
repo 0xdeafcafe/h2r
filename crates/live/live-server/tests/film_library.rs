@@ -1,5 +1,5 @@
 #![cfg(feature = "conformance")]
-mod common;
+use crate::common;
 #[path = "support/film_library.rs"]
 mod library;
 

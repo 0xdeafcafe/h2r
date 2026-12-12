@@ -196,6 +196,12 @@ pub enum Kind {
     /// "Placed water"). Changes no map; the game's loader adds the
     /// surfaces to the level's water.
     Water,
+    /// A 3D sky preset: a `sky-preset` YAML (`tags/<name>.skyp.yaml`, the
+    /// `sky\preset` of the `content/sky` package) of bodies, layers,
+    /// atmosphere and world, scoped to the maps whose own sky it is
+    /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "Presets").
+    /// Changes no map; the game reads the doc.
+    SkyPreset,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -217,7 +223,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap | Water => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

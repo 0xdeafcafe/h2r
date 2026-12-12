@@ -502,6 +502,7 @@ fn every_kind_has_a_builder_in_manifest_order() {
             Kind::Strings,
             Kind::Lightmap,
             Kind::Water,
+            Kind::SkyPreset,
         ]
     );
 }

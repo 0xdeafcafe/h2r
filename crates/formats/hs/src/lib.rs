@@ -25,6 +25,7 @@ pub mod ide;
 pub mod recording;
 pub mod recording_edit;
 pub mod recording_capture;
+pub mod recording_curves;
 mod scenario;
 mod script_doc;
 mod source;

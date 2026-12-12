@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::abi::{self, Args, Value};
 use runtime::{CpuAbi, Event, ExecCtx, Runner};
 

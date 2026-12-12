@@ -39,14 +39,16 @@ pub fn km_text(km: f32) -> String {
     format!("{out} km")
 }
 
-/// The open level's sky model read as bodies: what its parts say and why
-/// any were left. `Err` with no level open or no sky model drawn.
-pub fn survey(app: &App) -> Result<(Vec<Body>, Vec<String>), String> {
+/// The open level's sky model's parts as the survey reads them: each part's
+/// shader, its vertex directions, its picture's colour and coverage and
+/// where its picture is drawn. `Err` with no level open or no sky model
+/// drawn.
+pub fn survey_parts(app: &App) -> Result<Vec<SurveyPart>, String> {
     let scene = app.session.scene().ok_or("no level open: the 3D sky is read from the level's own sky model")?;
     let sky = scene.sky.as_ref().ok_or_else(|| {
         format!("the level draws no sky model ({}): nothing to rebuild in 3D", scene.sky_gap.as_deref().unwrap_or("no sky"))
     })?;
-    let parts: Vec<SurveyPart> = sky
+    Ok(sky
         .parts
         .iter()
         .map(|p| {
@@ -55,7 +57,14 @@ pub fn survey(app: &App) -> Result<(Vec<Body>, Vec<String>), String> {
             let drawn = img.map_or_else(Vec::new, |img| sky3d::drawn_directions(&p.corners, &img.rgba, img.width, img.height));
             SurveyPart { shader: p.shader.clone(), directions: p.directions.clone(), colour, coverage, drawn }
         })
-        .collect();
+        .collect())
+}
+
+/// The open level's sky model read as bodies: what its parts say and why
+/// any were left. `Err` with no level open or no sky model drawn.
+pub fn survey(app: &App) -> Result<(Vec<Body>, Vec<String>), String> {
+    let parts = survey_parts(app)?;
+    let sky = app.session.scene().and_then(|s| s.sky.as_ref()).ok_or("no level open")?;
     let (bodies, mut said) = sky3d::bodies_from_survey(&parts);
     if bodies.is_empty() {
         // The parts by name, so a refusal can be checked against the model.
@@ -105,6 +114,70 @@ pub fn choose(app: &mut App, choice: SkyChoice) -> Result<String, String> {
     // The 3D sky draws under every Lighting; only Dynamic relights the level
     // from the live sun, so the choice leaves the Lighting as it is.
     Ok(said)
+}
+
+/// The `content/sky` package's sky presets, as Studio reads them (the
+/// package the paired game read, else the checkout's).
+pub fn presets(app: &App) -> Result<level_light::sky_preset_package::Presets, String> {
+    let dir = super::sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and Studio runs outside a checkout")?;
+    Ok(level_light::sky_preset_package::load_dir(&dir))
+}
+
+/// The open level's bare name.
+fn open_map(app: &App) -> Result<String, String> {
+    app.session.map_name().map(crate::play::look::bare).ok_or_else(|| "no level open".to_owned())
+}
+
+/// Picks preset `name` for the map: the 3D sky, the preset's bodies resolved
+/// against the open level's sky ([`survey`]) and kept in the draft as the
+/// dials to tune, the pick kept with them (saved as `"sky": {"preset"}`). A
+/// preset that is not this level's own draws only the bodies whose art the
+/// level's sky holds. One undo step; live at once.
+pub fn choose_preset(app: &mut App, name: &str) -> Result<String, String> {
+    env::ensure(app)?;
+    let map = open_map(app)?;
+    let found = presets(app)?;
+    let (listed, own) = level_light::sky_preset_package::pick_for(&found, &map, Some(name))?.ok_or_else(|| format!("no sky preset {name:?}"))?;
+    let parts = survey_parts(app)?;
+    let (bodies, said) = listed.preset.resolve(&parts, own);
+    if bodies.is_empty() {
+        return Err(format!("preset {:?} draws no body on this level ({})", listed.preset.label, said.join("; ")));
+    }
+    let name = listed.name.clone();
+    edit(app, |d| {
+        d.sky = SkyChoice::Threed;
+        d.preset = Some(name);
+        d.bodies = bodies;
+    });
+    Ok(format!("3D sky, preset {:?}: {}", listed.preset.label, said.join(", ")))
+}
+
+/// The seeder: a preset written from the open level's sky (`SkyPreset::
+/// from_survey`, each body fixed at what the survey reads), as the YAML of a
+/// `tags/<name>.skyp.yaml` and what the survey said. Written to the package
+/// when `write` is set, as `tags/<name>.skyp.yaml` beside the manifest (the
+/// item that gives it maps is the author's).
+pub fn seed_preset(app: &App, name: &str, label: &str, write: bool) -> Result<(String, Vec<String>, Option<std::path::PathBuf>), String> {
+    if !sky_light::environment::valid_preset_name(name) {
+        return Err(format!("a preset's name is lower case letters, digits and _, not {name:?}"));
+    }
+    let scene = app.session.scene().ok_or("no level open: a preset is read from the level's own sky")?;
+    let seed = scene.sky.as_ref().map(|s| s.name.clone());
+    let parts = survey_parts(app)?;
+    let (preset, said) = sky_light::preset::SkyPreset::from_survey(label, seed.as_deref(), &parts);
+    if preset.bodies.is_empty() {
+        return Err(format!("this level's sky has no ring, planet or moon to seed from ({})", said.join("; ")));
+    }
+    let yaml = preset.to_yaml();
+    let written = if write {
+        let dir = super::sky_tags::sky_dir(app).ok_or("no content/sky package to write to")?;
+        let path = dir.join("tags").join(format!("{name}{}", sky_light::preset::SUFFIX));
+        std::fs::write(&path, &yaml).map_err(|e| format!("{}: {e}", path.display()))?;
+        Some(path)
+    } else {
+        None
+    };
+    Ok((yaml, said, written))
 }
 
 /// Reads the bodies from the level's sky again, over the ones edited.
@@ -185,6 +258,22 @@ pub fn refit_stale(app: &mut App) -> Result<Option<String>, String> {
     Ok(Some(format!("3D sky: the saved ring was read from the sky's cards, twice the painted band; its width is refitted to the drawn band ({} ring)", widths.len())))
 }
 
+/// The package's presets for the Sky section's picker: each `name`, its
+/// `label`, whether it is the open level's own sky (`own`) and the body
+/// kinds it holds. Empty when the package does not read.
+fn preset_list(app: &App) -> Value {
+    let (Ok(found), Ok(map)) = (presets(app), open_map(app)) else { return json!([]) };
+    let list: Vec<Value> = found
+        .items
+        .iter()
+        .map(|l| {
+            let kinds: Vec<&str> = l.preset.bodies.iter().map(|b| b.kind.as_str()).collect();
+            json!({"name": l.name, "label": l.preset.label, "own": level_light::sky_light_package::takes(&l.maps, &map), "bodies": kinds})
+        })
+        .collect();
+    Value::Array(list)
+}
+
 /// The sky as `env.get` and `env.sky` give it: the choice, the bodies with
 /// their ranges, and whether it differs from what is saved.
 pub fn json(app: &App) -> Value {
@@ -205,8 +294,13 @@ pub fn json(app: &App) -> Value {
         .collect();
     json!({
         "choice": e.draft.sky.name(),
+        "preset": e.draft.preset,
+        "presets": preset_list(app),
         "bodies": bodies,
-        "dirty": saved.map_or(e.draft.sky != SkyChoice::Original || !e.draft.bodies.is_empty(), |s| s.sky != e.draft.sky || s.bodies != e.draft.bodies),
+        "dirty": saved.map_or(
+            e.draft.sky != SkyChoice::Original || !e.draft.bodies.is_empty() || e.draft.preset.is_some(),
+            |s| s.sky != e.draft.sky || s.bodies != e.draft.bodies || s.preset != e.draft.preset,
+        ),
         "drawn": native_render::day_cycle::sky_3d(),
     })
 }

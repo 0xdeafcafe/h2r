@@ -3,7 +3,7 @@
 //! made by admin accounts (`POST /v1/invites` with a signed event, the
 //! list, revoke) through the router.
 
-mod common;
+use crate::common::{self, Harness, User, now, start};
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -11,7 +11,6 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode};
-use common::{Harness, User, now, start};
 use http_body_util::BodyExt;
 use live_proto::sign::{AccountRequest, KeyPair, SignedEvent, random_id};
 use live_proto::{Gamertag, lxm};

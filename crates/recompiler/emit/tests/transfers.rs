@@ -2,7 +2,7 @@
 //! functions (no game data): where returns land, and that atomics take
 //! the runtime's operation-wide path.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 

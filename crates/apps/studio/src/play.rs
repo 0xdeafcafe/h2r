@@ -68,6 +68,7 @@ pub mod stage;
 pub mod stage_act;
 mod subject;
 mod sim_pause;
+pub mod mode_switch;
 mod light_reload;
 mod water;
 pub use edits::Apply;
@@ -1836,6 +1837,7 @@ impl Play {
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
+                Request::Mode { play, here } => self.mode_request(app, play, here),
                 Request::Launch(variant) => {
                     app.pairing.hold_next = false;
                     app.pairing.start_failure = None;
@@ -2551,7 +2553,9 @@ impl Play {
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
-        if std::mem::take(&mut app.pairing.held) {
+        // A game at rest, or one frozen by Pause, runs again under the new Spartan.
+        let held = std::mem::take(&mut app.pairing.held);
+        if held || std::mem::take(&mut self.sim_paused) {
             app.pairing.figure = None;
             self.resume();
         }

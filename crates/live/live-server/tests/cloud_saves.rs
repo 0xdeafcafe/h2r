@@ -1,13 +1,12 @@
 //! Cloud saves through the router (docs/live/cloud-saves/live-cloud-saves.md): owner
 //! only, versions and conflicts, content checks and caps. Every byte here
 //! is invented.
-mod common;
+use crate::common::*;
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::*;
 use content_hash::Sha256;
 use live_proto::lxm;
 use live_proto::storage::{StorageItem, StorageList};

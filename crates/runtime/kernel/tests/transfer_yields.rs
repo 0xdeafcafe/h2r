@@ -5,8 +5,7 @@
 //! guest call made from an atomic continuation (an async hook body) that
 //! spins on work only the host runs between steps, a flag here that the
 //! test sets between runs.
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::{Machine, RunOutcome};
 use runtime::{CpuAbi, Event, ExecCtx, TransferAbi};
 use std::sync::Arc;

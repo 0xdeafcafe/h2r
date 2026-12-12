@@ -1,7 +1,6 @@
 //! Machine::quiescent over synthetic guests that really run: what a
 //! snapshot probe sees between slices (docs/runtime/snapshot/snapshots.md).
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::quiesce::{Blocker, THREAD_RETURN};
 use kernel::{Machine, Quiescence, RunOutcome};
 

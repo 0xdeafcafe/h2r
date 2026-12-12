@@ -5,6 +5,8 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish = false
+# The test files build as one binary, tests/it.rs (docs/dev/build-speed.md).
+autotests = false
 
 [dependencies]
 live-proto.workspace = true
@@ -141,6 +143,10 @@ required-features = ["native"]
 name = "h2-live-server"
 path = "src/bin/h2-live-server.rs"
 required-features = ["native"]
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [lints]
 workspace = true

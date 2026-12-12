@@ -3,11 +3,10 @@
 //! script; anyone reads it, its file and an author's public list; its
 //! author deletes it; a second server on the log reads the same. Run with
 //! the server's own timers and with none (the Worker's Durable Object).
-mod common;
+use crate::common::*;
 #[path = "support/variant_scripts.rs"]
 mod scripts;
 use axum::{http::Method, http::StatusCode};
-use common::*;
 use live_proto::lxm;
 use live_server::app::Timers;
 use live_server::store::{MemoryStore, Store};

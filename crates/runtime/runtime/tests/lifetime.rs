@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use runtime::{CpuAbi, Event, ExecCtx, Runner, TransferAbi, abi, exec::HARNESS_EXIT, load_xbe};
 use std::sync::{
     Arc,

@@ -2,10 +2,9 @@
 //! game writes one `RankChanged` per player; unranked, custom and lost
 //! games write none; the standings, history and leaderboard read them back.
 
-mod common;
+use crate::common::*;
 
 use axum::http::StatusCode;
-use common::*;
 use live_proto::rank::{self, Standing};
 use serde_json::{Value, json};
 

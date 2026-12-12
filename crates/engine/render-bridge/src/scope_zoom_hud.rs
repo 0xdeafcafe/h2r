@@ -48,9 +48,6 @@ pub fn hud_profile(mem: &dyn GuestMemory, datum: u32, esp: u32) -> Option<Profil
     profile(mem, datum)
 }
 
-/// The return address of `0x0002d140`'s call of the blur `0x000211a0`.
-pub const CONVOLUTION_RETURN: u32 = 0x0002_da9b;
-
 /// The blur's step count and first scale (f32 bits) for a screen effect
 /// called with `values`, from the tag's `steps` and `scale`. `None` when
 /// the values are not a scope's (the fourth is not [`MAGIC`]). The third

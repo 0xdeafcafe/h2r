@@ -1,10 +1,9 @@
 //! Friends (docs/live/live-server/api/live-api.md, Friends): requests on the account streams,
 //! the answers, and the friends read, end to end through the router.
 
-mod common;
+use crate::common::*;
 
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_proto::{lxm, streams, types};
 use serde_json::{Value, json};
 

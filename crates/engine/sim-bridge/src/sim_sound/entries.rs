@@ -629,7 +629,9 @@ impl Table {
         if let Ok(Some(reverb)) = super::reverb::environment(m) {
             self.host.environment(reverb);
         }
-        let scene = Scene { tick, ears, sources, gains };
+        // Unreadable rows leave no local player: every sound plays on main.
+        let (local_objects, local_players) = super::scene::locals(m).unwrap_or_default();
+        let scene = Scene { tick, ears, sources, gains, local_objects, local_players };
         self.host.frame(&scene);
     }
 

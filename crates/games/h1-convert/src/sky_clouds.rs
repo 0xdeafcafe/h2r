@@ -12,6 +12,11 @@
 //! Clouds is On. A sky with no such shader gives no document, and the level
 //! draws no volumetric clouds.
 //!
+//! The layer is Halo 1's own painted layer with depth (clouds.md, "The Halo
+//! 1 sheet"): one thin, flat sheet of small separate puffs at the scale of
+//! the cloud picture's tile, see-through between them, its colour the
+//! sun's and the sky's light.
+//!
 //! | Field | From | Rule |
 //! |---|---|---|
 //! | `coverage` | the level's look | [`VIBE_COVERAGE`], judged once per level by its look (**Design**, the owner's call); a level not in it takes the mask's mean alpha inside its inscribed circle (the mask is a top-down picture of the dome, horizon at the circle) |
@@ -19,8 +24,12 @@
 //! | `wind` | the tile's slide | [`wind`]: the dome's arc a second, at the layer's height above the ground |
 //! | `stretch` | the tile's u and v scale | the larger over the smaller |
 //! | `sun_*` | the sky's first light | yaw and pitch as azimuth and elevation; colour over its largest channel |
-//! | `altitude`, `thickness` | the structure BSPs' bounds | [`CLEARANCE`] over the level's top; three quarters of the clearance deep |
-//! | lengths, `density` | Halo 2's multiplayer item | scaled by `altitude / 600`, so the layer looks the same from under it |
+//! | `altitude` | the structure BSPs' bounds | [`CLEARANCE`] over the level's top |
+//! | `thickness` | the base's height over the ground | [`SHEET_DEPTH`] of it: a sheet, not a body |
+//! | `shape_size`, `detail_size` | the base's height | [`SHEET_TILE`] of it (the picture's tile, six across the dome, is half that again and holds several puffs), the detail a sixth |
+//! | `sun_strength` | the tile's colour | [`sheet_sun`]: a lit rim at the tile's own brightness |
+//! | `weather_size`, `max_distance` | the defaults | scaled by the height over [`REFERENCE_ALTITUDE`] |
+//! | the sheet's look | [`sheet`] | all deck, puffs, a nearly solid core, a soft rim, the sun modelling each puff, the horizon lighting it from below, no grade |
 //!
 //! Everything not in the table keeps `SkyClouds::default`.
 use ::sky_clouds::SkyClouds;
@@ -38,9 +47,55 @@ pub const CLEARANCE: f32 = 250.0;
 /// The share of the tile's colour that lights a cloud's top (**Design**:
 /// Halo 2's multiplayer item's ambient is about 0.6 of white).
 pub const AMBIENT_SHARE: f32 = 0.75;
-/// The altitude Halo 2's multiplayer layer (`content/sky/tags/multiplayer.clds.yaml`)
-/// is tuned at: lengths scale from it.
+/// The base's height the defaults' weather tile and reach are sized for:
+/// those two lengths scale from it.
 pub const REFERENCE_ALTITUDE: f32 = 600.0;
+/// The sheet's depth over its base's height above the ground (**Design**:
+/// Halo 1's layer is a card with no depth; an eighth of the height gives a
+/// puff a top and a base without making it a body).
+pub const SHEET_DEPTH: f32 = 0.12;
+/// The shape noise's tile over the base's height above the ground
+/// (**Design**): its first cell, a puff, is about 9 degrees overhead, as
+/// the puffs of a cloud picture tiled six times across the dome (30
+/// degrees a tile overhead, several puffs a tile).
+pub const SHEET_TILE: f32 = 0.6;
+
+/// The sun's strength that puts a puff's lit rim at the display value
+/// `lit` (the tile's own brightness) under the sun's `tint`: the layer's
+/// exposure is `1 - e^(-1.3 x)`, a thin lit rim scatters about 1.33 of the
+/// sun's light at `multi` 0.55, and the sun gives three quarters of the
+/// rim's light (the sky the rest). Held to 0.2..=1.2.
+pub fn sheet_sun(lit: f32, tint: [f32; 3]) -> f32 {
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let light = -(1.0 - lit.clamp(0.0, 0.95)).ln() / 1.3;
+    (0.75 * light / (1.33 * luma(tint)).max(1e-3)).clamp(0.2, 1.2)
+}
+
+/// Halo 1's sheet over the defaults `d`: the look's fields, the same for
+/// every level (module docs).
+pub fn sheet(d: SkyClouds) -> SkyClouds {
+    SkyClouds {
+        deck: 1.0,
+        opacity: 0.9,
+        detail: 0.6,
+        cloud_type: 0.2,
+        style: 0.3,
+        curl: 0.6,
+        softness: 0.6,
+        thin: 0.3,
+        ambient_bottom: 0.6,
+        powder: 0.0,
+        multi: 0.55,
+        bounce: 0.75,
+        silver: 0.55,
+        sky_strength: 2.0,
+        shafts: 0.3,
+        contrast: 1.0,
+        paint: 0.0,
+        side: 0.0,
+        ..d
+    }
+}
 
 /// One cloud layer of a Halo 1 sky.
 #[derive(Debug, Clone, PartialEq)]
@@ -145,7 +200,7 @@ pub fn clouds(inputs: &Inputs) -> Option<SkyClouds> {
         .layers
         .iter()
         .max_by(|a, b| a.coverage.total_cmp(&b.coverage))?;
-    let d = SkyClouds::default();
+    let d = sheet(SkyClouds::default());
     let (ground, top, reach) = match inputs.bounds {
         Some(b) if b.iter().all(|x| x.is_finite()) && b[0] <= b[1] && b[2] <= b[3] && b[4] <= b[5] => {
             let size = [b[1] - b[0], b[3] - b[2], b[5] - b[4]];
@@ -155,18 +210,18 @@ pub fn clouds(inputs: &Inputs) -> Option<SkyClouds> {
     };
     let clearance = CLEARANCE.max(reach);
     let altitude = top + clearance;
-    let k = (altitude - ground).max(1.0) / REFERENCE_ALTITUDE;
+    let height = (altitude - ground).max(1.0);
+    let k = height / REFERENCE_ALTITUDE;
     let [su, sv] = layer.tile_scale.map(f32::abs);
     let stretch = if su > 0.0 && sv > 0.0 { (su.max(sv) / su.min(sv)).clamp(1.0, 16.0) } else { 1.0 };
     let mut out = SkyClouds {
         coverage: layer.coverage.clamp(0.05, 0.95),
         altitude,
-        thickness: 0.75 * clearance,
-        density: d.density / k,
+        thickness: SHEET_DEPTH * height,
         wind: wind(layer.scroll, layer.tile_scale, altitude - ground),
         stretch,
-        shape_size: d.shape_size * k,
-        detail_size: d.detail_size * k,
+        shape_size: SHEET_TILE * height,
+        detail_size: SHEET_TILE * height / 6.0,
         weather_size: d.weather_size * k,
         max_distance: d.max_distance * k,
         ambient: layer.colour.map(|c| (c * AMBIENT_SHARE).clamp(0.0, 1.0)),
@@ -180,6 +235,8 @@ pub fn clouds(inputs: &Inputs) -> Option<SkyClouds> {
             out.sun_tint = sun.colour.map(|c| (c / max).clamp(0.0, 1.0));
         }
     }
+    let lit = 0.2126 * layer.colour[0] + 0.7152 * layer.colour[1] + 0.0722 * layer.colour[2];
+    out.sun_strength = sheet_sun(lit, out.sun_tint);
     out.check().ok()?;
     Some(out)
 }
@@ -376,7 +433,6 @@ mod tests {
         let c = clouds(&bloodgulch()).expect("a cloud layer");
         assert_eq!(c.coverage, 0.27);
         assert_eq!(c.altitude, 26.23 + CLEARANCE);
-        assert_eq!(c.thickness, 0.75 * CLEARANCE);
         // One tile of six every 30 s: half a turn / 180 a second, at the
         // base's height over the ground.
         let height = 26.23 + CLEARANCE + 0.35;
@@ -388,11 +444,32 @@ mod tests {
         assert!((c.sun_elevation_deg - 40.0).abs() < 1e-4);
         assert_eq!(c.sun_tint[0], 1.0);
         assert!((c.ambient[2] - 0.823 * AMBIENT_SHARE).abs() < 1e-6);
-        // Lengths keep the reference item's look from under the layer.
+        // The weather tile and the reach keep their look from under the layer.
         let k = height / REFERENCE_ALTITUDE;
         assert!((c.weather_size - 12000.0 * k).abs() < 1e-2);
-        assert!((c.density - 0.1 / k).abs() < 1e-6);
         assert!(c.check().is_ok());
+    }
+
+    /// The layer is Halo 1's sheet: all deck, a slab an eighth of the
+    /// base's height deep, puffs at the tile's scale (a first cell 0.6 of
+    /// the height, the detail a sixth of it), a nearly solid core with a
+    /// soft rim, lit by the sun and the sky alone with no grade, the sun's
+    /// strength from the tile's own brightness.
+    #[test]
+    fn the_layer_is_halo_1s_thin_sheet_of_puffs() {
+        let c = clouds(&bloodgulch()).expect("a cloud layer");
+        let height = 26.23 + CLEARANCE + 0.35;
+        assert_eq!(c.deck, 1.0);
+        assert!((c.thickness - SHEET_DEPTH * height).abs() < 1e-3 && c.thickness < 0.2 * height);
+        assert!((c.shape_size - SHEET_TILE * height).abs() < 1e-3);
+        assert!((c.detail_size - c.shape_size / 6.0).abs() < 1e-3);
+        assert_eq!((c.opacity, c.softness, c.paint, c.contrast, c.paint_shape), (0.9, 0.6, 0.0, 1.0, 0.0));
+        assert!(c.multi <= 0.6 && c.silver >= 0.5 && c.bounce >= 0.6 && c.powder == 0.0);
+        // The tile's luma 0.79 under a tint of luma 0.98: about 0.69.
+        assert!((0.6..=0.9).contains(&c.sun_strength), "{}", c.sun_strength);
+        assert_eq!(sheet_sun(0.0, [1.0; 3]), 0.2, "held from below");
+        assert_eq!(sheet_sun(0.95, [0.1; 3]), 1.2, "and from above");
+        assert!(sheet_sun(0.9, [1.0; 3]) > sheet_sun(0.6, [1.0; 3]));
     }
 
     #[test]

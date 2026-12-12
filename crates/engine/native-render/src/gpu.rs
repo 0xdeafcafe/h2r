@@ -215,6 +215,15 @@ fn rect_clip(rect: [f32; 4], target: (u32, u32)) -> crate::camera::Mat4 {
     [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [ox, oy, 0.0, 1.0]]
 }
 
+/// A view's `x`, `y` and `w` clip rows over world points as a clip
+/// transform, column-major, its z mid-range (`z = w / 2`): the fixed pass
+/// writes its own depth from `w` (`world.wgsl`'s `w_depth`), so z only has
+/// to keep every point inside.
+fn clip_of_rows(rows: [[f32; 4]; 3]) -> crate::camera::Mat4 {
+    let [x, y, w] = rows;
+    std::array::from_fn(|c| [x[c], y[c], 0.5 * w[c], w[c]])
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct FrameUniform {
@@ -222,6 +231,10 @@ struct FrameUniform {
     depth: [f32; 4],
     /// x: seconds, for the materialising look's shimmer.
     clock: [f32; 4],
+    /// A plane over world points the pass keeps the non-negative side of
+    /// (a mirror's water plane, [`GpuWorld::write_debug_frame_rows`]);
+    /// zero keeps every point.
+    clip: [f32; 4],
 }
 
 #[repr(C)]
@@ -1289,13 +1302,32 @@ impl GpuWorld {
         if !self.draws_debug_view() {
             return false;
         }
+        let view_proj = crate::camera::mul(&rect_clip(rect, target), &camera.view_projection());
+        self.aim_debug_frame(view_proj, camera.far, [0.0; 4]);
+        true
+    }
+
+    /// [`Self::write_debug_frame`] for a view known only by its clip rows
+    /// (a mirror's or a probe face's `c[0..4]`, `frame_graph::mirror`):
+    /// `x`, `y` and `w` over world points, the depth from `w` (the W
+    /// depth against `far`), and `clip` a world plane the pass keeps the
+    /// non-negative side of (the water's side of a mirror; zero for none).
+    pub fn write_debug_frame_rows(&mut self, rows: [[f32; 4]; 3], far: f32, clip: [f32; 4], rect: [f32; 4], target: (u32, u32)) -> bool {
+        if !self.draws_debug_view() {
+            return false;
+        }
+        self.aim_debug_frame(crate::camera::mul(&rect_clip(rect, target), &clip_of_rows(rows)), far, clip);
+        true
+    }
+
+    fn aim_debug_frame(&mut self, view_proj: crate::camera::Mat4, far: f32, clip: [f32; 4]) {
         let depth = DepthRule::D24;
         self.debug_frame = Some(FrameUniform {
-            view_proj: crate::camera::mul(&rect_clip(rect, target), &camera.view_projection()),
-            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
+            view_proj,
+            depth: [depth.full_scale, 1.0 / far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
             clock: [shimmer_clock(), 0.0, 0.0, 0.0],
+            clip,
         });
-        true
     }
 
     /// Writes `image` over material `material`'s base map in the fixed
@@ -2785,6 +2817,7 @@ impl GpuWorld {
             view_proj: camera.view_projection(),
             depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
             clock: [shimmer_clock(), 0.0, 0.0, 0.0],
+            clip: [0.0; 4],
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
     }
@@ -3771,8 +3804,34 @@ fn complete_owners(parts: &[(Owner, u8)], drawable: impl Fn(&(Owner, u8)) -> Opt
 
 #[cfg(test)]
 mod rect_clip_tests {
-    use super::rect_clip;
+    use super::{clip_of_rows, rect_clip};
     use crate::camera::transform;
+
+    /// A mirror's debug frame from its clip rows lands a point where the
+    /// camera those rows came from does, inside the depth range.
+    #[test]
+    fn a_views_clip_rows_land_points_where_its_camera_does() {
+        let camera = crate::camera::RenderCamera {
+            position: [1.0, 2.0, 3.0],
+            forward: [0.6, 0.8, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 640, 480],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let vp = camera.view_projection();
+        let row = |r: usize| std::array::from_fn(|c| vp[c][r]);
+        let m = clip_of_rows([row(0), row(1), row(3)]);
+        for p in [[10.0, 12.0, 4.0, 1.0], [4.0, 20.0, -2.0, 1.0]] {
+            let (a, b) = (transform(&vp, p), transform(&m, p));
+            for k in [0, 1] {
+                assert!((a[k] / a[3] - b[k] / b[3]).abs() < 1e-5, "{p:?}: {a:?} {b:?}");
+            }
+            assert_eq!(b[2] / b[3], 0.5, "z mid-range");
+        }
+    }
 
     /// A split-screen view's debug frame lands in its own rectangle: the
     /// whole target is no change, and the top-right quarter takes the clip

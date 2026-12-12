@@ -24,8 +24,26 @@ pub const SKIP: &str = "cinematic.skip";
 /// ([`PointSetParams`]). An act.
 pub const POINT_SET: &str = "cinematic.point.set";
 
+/// `cinematic.seek`: run a cutscene to a tick, unpaced, and hold there
+/// ([`SeekParams`]); `{}` reads where it is. An act.
+pub const SEEK: &str = "cinematic.seek";
+/// `cinematic.pause`: hold the simulation, or let it run in real time
+/// again ([`PauseParams`]). An act.
+pub const PAUSE: &str = "cinematic.pause";
+/// `cinematic.step`: run a held simulation some ticks and hold again
+/// ([`StepParams`]). An act.
+pub const STEP: &str = "cinematic.step";
+/// `cinematic.restore`: end the scrub: stop the cutscene's thread, drop
+/// the game's scrub state and hold ([`RestoreParams`]). An act.
+pub const RESTORE: &str = "cinematic.restore";
+
 /// The methods above.
-pub const ALL: &[&str] = &[LIST, PLAY, STOP, POINT_SET, SKIP];
+pub const ALL: &[&str] = &[LIST, PLAY, STOP, POINT_SET, SKIP, SEEK, PAUSE, STEP, RESTORE];
+
+/// The most ticks one seek runs: 30 minutes.
+pub const MAX_RUN: u32 = 54_000;
+/// The most ticks `cinematic.step` runs in one call.
+pub const MAX_STEP: u32 = 600;
 
 /// `cinematic.play`'s params.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -182,10 +200,99 @@ pub struct Skipped {
     pub tick: Option<u64>,
 }
 
+/// `cinematic.seek`'s params. With `tick` the game holds its simulation
+/// and runs the cutscene to that tick (a burst of ticks, unpaced), then
+/// holds; with none it only reads.
+///
+/// The caller has put the machine where `from` says: `from` 0 (or absent)
+/// is the cutscene's start, so the game plays `name` from its top; a
+/// later `from` is a checkpoint (`state.load`) or the tick the machine is
+/// already at, and the cutscene's thread is whatever that state holds.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeekParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The cutscene tick to land on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u32>,
+    /// The cutscene tick the machine is at now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<u32>,
+}
+
+/// `cinematic.pause`'s params: `on` holds, `on: false` runs in real time,
+/// none reads.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PauseParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+}
+
+/// `cinematic.step`'s params.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepParams {
+    /// Ticks to run, 1 to [`MAX_STEP`] (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticks: Option<u32>,
+}
+
+/// `cinematic.restore`'s params: none.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreParams {}
+
+/// Where the scrubbed cutscene is: the answer of `cinematic.seek`,
+/// `cinematic.pause` and `cinematic.step`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Scrub {
+    /// The cutscene being scrubbed, once a seek began one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The cutscene tick the machine is at (the seek's `from` plus the
+    /// ticks run since).
+    pub tick: u32,
+    /// The tick a seek or step is running to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<u32>,
+    /// Ticks still to run.
+    pub left: u32,
+    /// A burst is running: poll `cinematic.seek {}` until it is not.
+    pub running: bool,
+    /// The simulation is held (not running in real time).
+    pub held: bool,
+}
+
+/// `cinematic.restore`'s result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Restored {
+    /// Scripts whose threads were ended (none after a `state.load` of the
+    /// checkpoint before the cutscene).
+    pub stopped: Vec<String>,
+    /// Whether a scrub was in progress.
+    pub was_scrubbing: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_scrub_methods_read_and_leave_out_what_is_absent() {
+        let s: SeekParams =
+            serde_json::from_value(json!({"name": "intro", "tick": 90, "from": 60})).unwrap();
+        assert_eq!((s.tick, s.from), (Some(90), Some(60)));
+        assert_eq!(serde_json::from_value::<SeekParams>(json!({})).unwrap(), SeekParams::default());
+        assert!(serde_json::from_value::<SeekParams>(json!({"ticks": 3})).is_err());
+        assert!(serde_json::from_value::<PauseParams>(json!({"on": 1})).is_err());
+        assert_eq!(serde_json::from_value::<StepParams>(json!({})).unwrap().ticks, None);
+        assert!(serde_json::from_value::<RestoreParams>(json!({"x": 1})).is_err());
+        let v = serde_json::to_value(Scrub { tick: 4, held: true, ..Default::default() }).unwrap();
+        assert_eq!(v, json!({"tick": 4, "left": 0, "running": false, "held": true}));
+    }
 
     #[test]
     fn params_read_and_refuse_unknown_fields() {
@@ -232,7 +339,7 @@ mod tests {
         assert!(v["cinematics"][0].get("wake").is_none());
         assert!(v.get("tick").is_none());
         assert_eq!(serde_json::from_value::<List>(v).unwrap(), list);
-        assert_eq!(ALL.len(), 5);
+        assert_eq!(ALL.len(), 9);
         assert!(serde_json::from_value::<SkipParams>(json!({})).is_ok());
         assert!(serde_json::from_value::<SkipParams>(json!({"name": "intro"})).is_err());
         let s = Skipped {

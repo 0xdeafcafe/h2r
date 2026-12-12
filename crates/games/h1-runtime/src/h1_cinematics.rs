@@ -7,6 +7,9 @@ use h1_contract::cinematics::{Field, MARKER};
 #[cfg(test)]
 mod tests;
 
+/// The feature that registers the draw ([`hooks`]).
+const FEATURE: &str = "h1-script-builtins";
+
 const OBJECT_RENDER_STATES: u32 = 0x0050_9434;
 
 /// Re-arm the illumination cache just like a fresh render record. Owners,
@@ -132,6 +135,7 @@ pub fn tint_model_reflection(sp: &mut tags::shader::ShaderPostprocess, tint: [f3
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(any(test, feature = "gpu")), allow(dead_code))]
 struct Frame {
     passes: u16,
     kernel: i16,
@@ -146,6 +150,7 @@ struct Frame {
     tick: u32,
 }
 
+#[cfg_attr(not(any(test, feature = "gpu")), allow(dead_code))]
 fn fraction(tick: u32, start: u32, seconds: f32) -> f32 {
     if seconds <= 0. {
         return 1.;
@@ -153,6 +158,7 @@ fn fraction(tick: u32, start: u32, seconds: f32) -> f32 {
     ((tick.wrapping_sub(start) as i32 as f32) / (30. * seconds)).clamp(0., 1.)
 }
 
+#[cfg_attr(not(any(test, feature = "gpu")), allow(dead_code))]
 impl Frame {
     fn read(m: &dyn GuestMemory) -> Option<Self> {
         use Field::*;
@@ -260,26 +266,21 @@ impl ReflectionTint for Reflection {
     }
 }
 
-/// Registers the reflection tint with `game-render` and adds the screen
-/// effect's hook.
-pub fn hooks(b: &mut hooks::Builder) {
+/// Registers the reflection tint with `game-render` and the screen
+/// effect's draw with the frame step (`render_bridge::late_seam`, run where
+/// the guest's `render_screen_effects` was called; the guest entry is left
+/// out of the lift, so no hook sits on it).
+pub fn hooks(_b: &mut hooks::Builder) {
     cinematic_pass::install_reflection(&Reflection);
-    b.raw()
-        .before(
-            &points::RENDER_SCREEN_EFFECTS,
-            "Draw Halo 1 cinematic screen effect",
-            |c| {
-                let mut m = c.ctx.memory();
-                #[cfg(not(feature = "gpu"))]
-                let _ = &mut m;
-                #[cfg(feature = "gpu")]
-                if let Some(frame) = Frame::read(&*m) {
-                    if let Some(request) = frame.request(&*m) {
-                        cinematic_pass::draw(&mut *m, request);
-                    }
+    #[cfg(feature = "gpu")]
+    render_bridge::late_seam::before_screen_effects(
+        FEATURE,
+        std::sync::Arc::new(|m: &mut dyn GuestMemory| {
+            if let Some(frame) = Frame::read(&*m) {
+                if let Some(request) = frame.request(&*m) {
+                    cinematic_pass::draw(m, request);
                 }
-                Ok(hooks::Flow::Continue)
-            },
-        )
-        .context_only();
+            }
+        }),
+    );
 }

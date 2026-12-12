@@ -8,7 +8,7 @@
 //! interpreter's run lifted (seconds to build); `H2_EMIT_FULL=1` builds the
 //! whole image instead (minutes, cached afterwards).
 
-mod common;
+use crate::common;
 
 use emit::host::{self, CALL, Ctx, ENTRY, JUMP, TransferAbi};
 use lift::harness::{self, Stop};

@@ -1,12 +1,11 @@
 //! `h2 live store copy --to https://…` and `--from https://…`: a log moved
 //! into a running server through its operator endpoints
 //! (live_server::logio), and back out, as the Worker migration does it.
-mod common;
+use crate::common::{self, Harness, harness};
 
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
-use common::{Harness, harness};
 use live_proto::lxm;
 use live_server::copy::{copy_log, verify};
 use live_server::httpstore::HttpStore;

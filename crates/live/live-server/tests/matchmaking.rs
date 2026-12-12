@@ -1,10 +1,9 @@
-mod common;
+use crate::common::{self, Harness, Resp, User, start_driven};
 
 use axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use common::{Harness, Resp, User, start_driven};
 use http_body_util::BodyExt;
 use live_proto::{
     hosts::{HostLease, ProviderKind},

@@ -29,6 +29,9 @@
 //! ([`CinematicsTool::pending`]), shown on its timeline and named by
 //! `cine.read`, until the compile goes through.
 
+pub mod curves;
+pub mod curves_edit;
+pub mod seek;
 pub mod set_piece;
 pub mod take;
 pub mod timeline;
@@ -166,8 +169,11 @@ pub enum CinematicAction {
     Select(String),
     /// The camera point the viewport's gizmo and the panel's fields edit.
     SelectPoint(Option<usize>),
-    /// Put the playhead at a tick of the selected cutscene.
+    /// Put the playhead at a tick of the selected cutscene; Studio's own
+    /// game follows, a few times a second while it is dragged.
     Scrub(u32),
+    /// The playhead was let go: the own game lands on its last tick.
+    ScrubEnd,
     /// Have the Game panel look through the playhead's camera, or give
     /// the view back to the player.
     LookThrough(bool),
@@ -248,6 +254,29 @@ pub enum CinematicAction {
         index: usize,
         on: bool,
     },
+    /// Expand an actor's recording bar into its channel lanes, or fold it.
+    CurveToggle(String),
+    /// Show a channel of a recording in the curve editor (`None` closes).
+    CurveSelect(Option<(String, String)>),
+    /// The ticks of the selected keys.
+    CurveKeysPicked(std::collections::BTreeSet<u32>),
+    /// One step of a drag: a channel's keys as they are now, not written.
+    CurveDraft {
+        recording: String,
+        channel: String,
+        keys: Vec<hs::recording_curves::Key>,
+    },
+    /// Close the drag: write the keys as one undo step.
+    CurveCommit,
+    /// Replace a channel's keys at once (an added or deleted key, a new
+    /// interpolation): one undo step.
+    CurveSet {
+        recording: String,
+        channel: String,
+        keys: Vec<hs::recording_curves::Key>,
+    },
+    /// Undo (or redo) the last recording edit.
+    CurveStep { redo: bool },
 }
 
 /// A source edit that did not compile into the map: what the cutscene's
@@ -301,6 +330,11 @@ pub struct CinematicsTool {
     pub hide_points: bool,
     /// The cutscene last sent to the game, until it is stopped.
     pub playing: Option<String>,
+    /// Seeks of the own game, on a thread of their own ([`seek`]).
+    pub seek: seek::Driver,
+    /// A seek has put the own game's cutscene at a tick and Stop has not
+    /// yet put it back.
+    pub scrubbing: bool,
     /// What the game said to the last call or live write: `Ok` a line,
     /// `Err` why not.
     pub game: Option<Result<String, String>>,
@@ -332,6 +366,8 @@ pub struct CinematicsTool {
     pub props: Vec<(scenario_edit::BlockKind, usize)>,
     /// The cutscene to show once the map being opened reads.
     pub want: Option<String>,
+    /// An actor's recording shown as curves.
+    pub curves: curves::CurveState,
 }
 
 impl CinematicsTool {
@@ -628,9 +664,18 @@ impl super::App {
             )
         });
         // The game's state and the open request outlive any map.
-        let (possessed, take, follow, want) = {
+        let (possessed, take, follow, want, mut curves) = {
             let t = &mut self.cinematics;
-            (t.possessed.take(), t.take.take(), t.follow, t.want.take())
+            (t.possessed.take(), t.take.take(), t.follow, t.want.take(), std::mem::take(&mut t.curves))
+        };
+        // The lanes, the channel and its picked keys outlive a re-read (a
+        // recording write is one); a half-made drag does not.
+        if !same {
+            curves.draft = None;
+        }
+        let (seek, scrubbing) = {
+            let t = &mut self.cinematics;
+            (std::mem::take(&mut t.seek), t.scrubbing)
         };
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
@@ -638,6 +683,9 @@ impl super::App {
             possessed,
             take,
             follow,
+            curves,
+            seek,
+            scrubbing,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -967,7 +1015,17 @@ impl super::App {
                     }
                 }
             }
-            CinematicAction::Scrub(tick) => self.cinematic_scrub(tick).map(|_| ()),
+            CinematicAction::Scrub(tick) => {
+                let done = self.cinematic_scrub(tick).map(|_| ());
+                if done.is_ok() {
+                    self.cinematic_seek_follow(true);
+                }
+                done
+            }
+            CinematicAction::ScrubEnd => {
+                self.cinematic_seek_follow(false);
+                Ok(())
+            }
             CinematicAction::LookThrough(on) => self.cinematic_look(on),
             CinematicAction::Gesture {
                 index,
@@ -1046,6 +1104,7 @@ impl super::App {
             CinematicAction::RecordStop => self.cinematic_record_stop().map(|_| ()),
             CinematicAction::Preview(on) => self.cinematic_preview(on),
             CinematicAction::Tick => {
+                self.cinematic_seek_pump();
                 self.cinematic_preview_tick(std::time::Instant::now());
                 Ok(())
             }
@@ -1056,6 +1115,31 @@ impl super::App {
             }
             CinematicAction::OpenMenu => self.cinematic_open_menu(),
             CinematicAction::Prop { block, index, on } => self.cinematic_prop(block, index, on),
+            CinematicAction::CurveToggle(actor) => {
+                let key = actor.to_ascii_lowercase();
+                let open = &mut self.cinematics.curves.open;
+                if !open.remove(&key) {
+                    open.insert(key);
+                }
+                Ok(())
+            }
+            CinematicAction::CurveSelect(channel) => {
+                self.cinematic_curve_select(channel);
+                Ok(())
+            }
+            CinematicAction::CurveKeysPicked(keys) => {
+                self.cinematics.curves.selected = keys;
+                Ok(())
+            }
+            CinematicAction::CurveDraft { recording, channel, keys } => {
+                self.cinematic_curve_draft(&recording, &channel, keys)
+            }
+            CinematicAction::CurveCommit => self.cinematic_curve_commit(),
+            CinematicAction::CurveSet { recording, channel, keys } => {
+                self.cinematic_curve_commit().ok();
+                self.cinematic_recording_set(&recording, &channel, keys).map(|_| ())
+            }
+            CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo),
             CinematicAction::Stop => {
                 let said = crate::api::cinematics::stop_on(self, None);
                 self.cinematics.game = Some(match said {

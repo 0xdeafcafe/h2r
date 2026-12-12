@@ -1,12 +1,11 @@
 //! Dedicated host HTTP contract through the in-memory router harness.
 
-mod common;
+use crate::common::{self, Resp, harness, start};
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
-use common::{Resp, harness, start};
 use live_proto::{Gamertag, lxm};
 use live_server::{Policy, store::MemoryStore};
 

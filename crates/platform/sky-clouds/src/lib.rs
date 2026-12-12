@@ -149,7 +149,7 @@ pub struct SkyClouds {
     /// The edge's softness, 0.1 to 1: the share of the eroded cloud over
     /// which the density rises to full. Low is a solid body with a crisp
     /// rim; high (0.8 to 1) a soft shell that thins into the sky, Halo
-    /// 2's painted veils.
+    /// 2's veil.
     pub softness: f32,
     /// The contrast, 0 to 1: the volumetric light's luma pulled towards
     /// [`Self::mid_tone`]'s (`L' = m + contrast (L - m)`); 1 leaves it, a
@@ -180,42 +180,44 @@ pub struct SkyClouds {
     /// Read only for a tag that lists painted layers.
     pub blend_low_deg: f32,
     pub blend_high_deg: f32,
-    /// The shape from the painted layer, 0 to 1: the share of the cloud
-    /// that is the sky's painted cloud layers (the ones
-    /// [`painted`] lists, captured into the clouds' paint cube) extruded
-    /// up the slab, against the procedural weather's. Over a sky whose
-    /// painted layers draw nothing this frame the procedural weather stays
-    /// (docs/engine/native-render/post/clouds.md, "The painted shape").
+    /// The painted mask, 0 to 1: how much the sky's painted cloud layers
+    /// (the ones [`painted`] lists, captured into the clouds' paint cube)
+    /// place the cloud, their cover standing in for the procedural
+    /// weather's broad field, the shape noise the pattern within it. Over
+    /// a sky whose painted layers draw nothing this frame the procedural
+    /// weather stays (docs/engine/native-render/post/clouds.md, "The
+    /// painted mask").
     pub paint_shape: f32,
-    /// A typical painted cloud's opacity, 0.02 to 0.95: the column opacity
-    /// where the painted value is the painting's mean over its cloud.
+    /// A typical painted cloud's cover, 0.02 to 0.95: the layer's coverage
+    /// where the painted value is the painting's mean over its cloud. Low
+    /// is separate puffs, high a veil with few gaps.
     pub paint_mean: f32,
-    /// How far the opacity spreads from [`Self::paint_mean`], 0 to 1: at 1
-    /// the brightest painted patches are opaque and the thin edges run to
+    /// How far the cover spreads from [`Self::paint_mean`], 0 to 1: at 1
+    /// the brightest painted patches are full and the thin edges run to
     /// nothing; at 0 every painted cloud is the mean.
     pub paint_spread: f32,
-    /// The painted value's gain before the opacity, 0.1 to 4: above 1 more
-    /// of the painting reads dense.
+    /// The painted value's gain before the cover, 0.1 to 4: above 1 more
+    /// of the painting reads full.
     pub paint_gain: f32,
     /// How much the painting's own fine texture (its value over its blurred
-    /// value) carves the edges and the insides, 0 to 2.
+    /// value) carves the cover, 0 to 2.
     pub paint_detail: f32,
-    /// How much a column's top follows its opacity, 0 to 1: at 0 every
-    /// painted column fills the slab; at 1 a thin one rises to 0.3 of it
-    /// and a dense one to all of it. The blurred painting's opacity sets
-    /// it, so the tops are domed banks, not the fine texture's needles.
+    /// How much the layer's top follows the painted cover, 0 to 1: at 0
+    /// the layer keeps its own top everywhere; at 1 it falls to 0.3 of it
+    /// where the painting is thin. The blurred painting's cover sets it,
+    /// so a painted bank is deepest in its middle.
     pub paint_height: f32,
-    /// How much the painted density follows the elevation's sine from the
-    /// map's origin, 0 to 1: at 1 the painting's opacity holds at every
-    /// elevation (a slant ray's longer path through the slab taken out);
-    /// at 0 the slab's own depth, denser towards the horizon.
+    /// How much the masked density follows the elevation's sine from the
+    /// map's origin, 0 to 1: at 1 a slant ray's longer path through the
+    /// slab is taken out, so the layer is as see-through at every
+    /// elevation; at 0 the slab's own depth, denser towards the horizon.
     pub paint_slant: f32,
     /// The share of the painting's cloud, its faintest, that is clear, 0
     /// to 0.3 (times [`Self::paint_spread`]): gaps inside the painted
     /// banks, whatever the painting's own histogram.
     pub paint_clear_share: f32,
-    /// The share of the painting's cloud, its brightest, that is opaque, 0
-    /// to 0.3 (times [`Self::paint_spread`]).
+    /// The share of the painting's cloud, its brightest, that is full
+    /// cover, 0 to 0.3 (times [`Self::paint_spread`]).
     pub paint_opaque_share: f32,
     /// The painting's full-resolution grain over the half-resolution
     /// cloud at the composite, 0 to 2: the cloud's opacity times the
@@ -902,7 +904,7 @@ mod tests {
         assert_eq!((c.softness, c.opacity, c.paint, c.blend_low_deg, c.blend_high_deg), (0.9, 0.3, 1.0, 10.0, 25.0));
     }
 
-    /// The painted shape's fields: off by default, each refused by name
+    /// The painted mask's fields: off by default, each refused by name
     /// out of its range, and read from an item.
     #[test]
     fn the_painted_shape_fields_are_checked() {

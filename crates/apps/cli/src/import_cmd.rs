@@ -20,104 +20,10 @@ use std::path::{Path, PathBuf};
 
 use boot::finish_stamp::{self, Inputs, Step};
 use cli_help::Help;
+use cmd_import::schedule::{Part, Work, parts_of, run_picks, run_stale};
 use cmd_import::{Event, Install, Installer, Kind, Scan};
 
 use crate::package_prepare::{self, Opts};
-
-/// One piece of an import: what stale means and what runs is per part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Part {
-    /// The Halo 2 tag extract (the disc, and the Xbox Live maps beside it).
-    Halo2,
-    /// The Halo 2 Multiplayer Map Pack.
-    MapPack,
-    Halo1,
-    Halo3,
-}
-
-impl Part {
-    /// What a line calls it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Part::Halo2 => "halo2",
-            Part::MapPack => "halo2 map pack",
-            Part::Halo1 => "halo1",
-            Part::Halo3 => "halo3",
-        }
-    }
-
-    /// The part a scanned kind is imported by (none: not importable).
-    pub fn of(kind: Kind) -> Option<Part> {
-        match kind {
-            Kind::Halo2Xbox | Kind::Halo2XboxDlc => Some(Part::Halo2),
-            Kind::MapPack => Some(Part::MapPack),
-            Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Some(Part::Halo1),
-            Kind::Halo3Xbox => Some(Part::Halo3),
-            Kind::Halo2Pc => None,
-        }
-    }
-}
-
-/// The parts of one source word of `h2 import <source>`: `halo2` is the
-/// extract and its Map Pack.
-pub fn parts_of(source: &str) -> Option<&'static [Part]> {
-    Some(match source {
-        "halo2" => &[Part::Halo2, Part::MapPack],
-        "halo1" => &[Part::Halo1],
-        "halo3" => &[Part::Halo3],
-        _ => return None,
-    })
-}
-
-/// What stale work to do and how: [`run_stale`] over this is the whole
-/// import, so a test can stand a fake in for the disc readers.
-pub trait Work {
-    /// Where the part stands.
-    fn state(&mut self, part: Part) -> Install;
-    /// Imports the part; the closing lines, or why it failed.
-    fn import(&mut self, part: Part, say: &mut dyn FnMut(String)) -> Result<Vec<String>, String>;
-}
-
-/// What [`run_stale`] did.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Report {
-    pub imported: Vec<Part>,
-    pub current: Vec<Part>,
-    pub failed: Vec<(Part, String)>,
-    /// One line per part, then the lines an import closed with.
-    pub lines: Vec<String>,
-}
-
-/// Imports each of `parts` that is not up to date, in order, and does
-/// nothing for one that is. One line per part says which.
-pub fn run_stale(parts: &[Part], work: &mut dyn Work, say: &mut dyn FnMut(String)) -> Report {
-    let mut rep = Report::default();
-    let mut parts = parts.to_vec();
-    parts.sort();
-    parts.dedup();
-    for p in parts {
-        let state = work.state(p);
-        if state == Install::UpToDate {
-            rep.current.push(p);
-            rep.lines.push(format!("{}: up to date", p.name()));
-            continue;
-        }
-        let why = if state == Install::New { "new" } else { "stale" };
-        say(format!("{}: {why}; importing", p.name()));
-        match work.import(p, say) {
-            Ok(lines) => {
-                rep.imported.push(p);
-                rep.lines.push(format!("{}: imported", p.name()));
-                rep.lines.extend(lines);
-            }
-            Err(e) => {
-                rep.lines.push(format!("{}: {e}", p.name()));
-                rep.failed.push((p, e));
-            }
-        }
-    }
-    rep
-}
 
 /// Which converters this run has: `--no-halo1`, `H2_HALO1=0` and the like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -294,26 +200,10 @@ impl Installer for Picker {
     }
 
     fn install(&mut self, picks: &[Kind], progress: &mut dyn FnMut(Event)) -> Result<Vec<String>, String> {
-        let mut parts: Vec<Part> = picks.iter().filter_map(|k| Part::of(*k)).collect();
-        parts.sort();
-        parts.dedup();
-        let mut lines = Vec::new();
-        let mut failed = Vec::new();
-        for part in parts {
-            let kinds: Vec<Kind> = picks.iter().copied().filter(|k| Part::of(*k) == Some(part)).collect();
-            kinds.iter().for_each(|k| progress(Event::Start(*k)));
-            // A picked part imports whether or not it looks stale: the
-            // person asked for it, and a current one does nothing.
-            let r = self.real.import(part, &mut |s| progress(Event::Log(s)));
-            match r {
-                Ok(l) => lines.extend(l),
-                Err(e) => failed.push(format!("{}: {e}", part.name())),
-            }
-            kinds.iter().for_each(|k| progress(Event::Done(*k)));
-        }
+        let mut report = run_picks(picks, &mut self.real, progress);
         let (disc, data) = (self.real.disc.clone(), self.real.data.clone());
-        lines.extend(finish(&data, &mut |step, log| run_step(step, &disc, &data, log), progress));
-        if failed.is_empty() { Ok(lines) } else { Err(failed.join("; ")) }
+        report.lines.extend(finish(&data, &mut |step, log| run_step(step, &disc, &data, log), progress));
+        report.result()
     }
 
     fn log_dir(&self) -> Option<PathBuf> {
@@ -510,88 +400,12 @@ pub fn run_halo2(args: &[String]) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
+    use cmd_import::schedule::Part::*;
 
     #[test]
     fn help_documents_every_flag() {
         // --disc is read by `run` for `h2 import`, whose help is in cmd-import.
         cli_help::assert_help_documented!(super::HELP_HALO2, &["--disc"]);
-    }
-
-    /// A fake: each part has a state, and importing makes it current.
-    struct Fake {
-        state: BTreeMap<Part, Install>,
-        ran: Vec<Part>,
-        fail: Option<Part>,
-    }
-
-    impl Fake {
-        fn new(states: &[(Part, Install)]) -> Fake {
-            Fake { state: states.iter().copied().collect(), ran: Vec::new(), fail: None }
-        }
-    }
-
-    impl Work for Fake {
-        fn state(&mut self, p: Part) -> Install {
-            self.state[&p]
-        }
-
-        fn import(&mut self, p: Part, _: &mut dyn FnMut(String)) -> Result<Vec<String>, String> {
-            self.ran.push(p);
-            if self.fail == Some(p) {
-                return Err("invented".into());
-            }
-            self.state.insert(p, Install::UpToDate);
-            Ok(Vec::new())
-        }
-    }
-
-    const ALL: [Part; 4] = [Part::Halo2, Part::MapPack, Part::Halo1, Part::Halo3];
-
-    #[test]
-    fn only_the_stale_source_runs_and_each_source_is_a_line() {
-        // Halo 3's converter went up: it is stale, the rest are current.
-        let mut w = Fake::new(&[
-            (Part::Halo2, Install::UpToDate),
-            (Part::MapPack, Install::UpToDate),
-            (Part::Halo1, Install::UpToDate),
-            (Part::Halo3, Install::Stale),
-        ]);
-        let rep = run_stale(&ALL, &mut w, &mut |_| {});
-        assert_eq!(w.ran, [Part::Halo3]);
-        assert_eq!(rep.imported, [Part::Halo3]);
-        assert_eq!(rep.current, [Part::Halo2, Part::MapPack, Part::Halo1]);
-        assert_eq!(rep.lines.len(), 4);
-        assert!(rep.lines.contains(&"halo3: imported".to_owned()));
-        // Again: everything is current, nothing runs.
-        let rep = run_stale(&ALL, &mut w, &mut |_| {});
-        assert_eq!(w.ran, [Part::Halo3]);
-        assert!(rep.imported.is_empty() && rep.failed.is_empty());
-        assert_eq!(rep.current.len(), 4);
-    }
-
-    #[test]
-    fn nothing_stale_runs_nothing() {
-        let mut w = Fake::new(&ALL.map(|p| (p, Install::UpToDate)));
-        let rep = run_stale(&ALL, &mut w, &mut |_| {});
-        assert!(w.ran.is_empty() && rep.imported.is_empty());
-    }
-
-    #[test]
-    fn a_failure_is_a_line_and_the_other_sources_still_run() {
-        let mut w = Fake::new(&ALL.map(|p| (p, Install::New)));
-        w.fail = Some(Part::Halo1);
-        let rep = run_stale(&ALL, &mut w, &mut |_| {});
-        assert_eq!(w.ran, ALL.to_vec());
-        assert_eq!(rep.failed.len(), 1);
-        assert!(rep.lines.contains(&"halo1: invented".to_owned()));
-    }
-
-    #[test]
-    fn halo2_runs_before_the_sources_that_need_its_store() {
-        let mut w = Fake::new(&ALL.map(|p| (p, Install::New)));
-        run_stale(&[Part::Halo3, Part::Halo1, Part::Halo2], &mut w, &mut |_| {});
-        assert_eq!(w.ran, [Part::Halo2, Part::Halo1, Part::Halo3]);
     }
 
     /// The old install looked at a source only if the scan named it and
@@ -617,23 +431,13 @@ mod tests {
             ],
             unknown: Vec::new(),
         };
-        assert_eq!(parts_found(&scan, Enable::ALL), ALL.to_vec());
+        assert_eq!(parts_found(&scan, Enable::ALL), [Halo2, MapPack, Halo1, Halo3]);
         let no3 = Enable { halo3: false, ..Enable::ALL };
         assert_eq!(parts_found(&scan, no3), [Part::Halo2, Part::MapPack, Part::Halo1]);
         // Wherever the scan found Halo 3 is where the converter looks.
         assert_eq!(halo3_disc(&scan), Some(PathBuf::from("disc/h3/halo3.iso")));
         assert_eq!(halo2_disc(&scan, Path::new("x")), PathBuf::from("disc/halo2.iso"));
         assert_eq!(halo2_disc(&Scan::default(), Path::new("x")), PathBuf::from("x/halo2.iso"));
-    }
-
-    #[test]
-    fn a_source_word_names_its_parts() {
-        assert_eq!(parts_of("halo2"), Some(&[Part::Halo2, Part::MapPack][..]));
-        assert_eq!(parts_of("halo1"), Some(&[Part::Halo1][..]));
-        assert_eq!(parts_of("halo3"), Some(&[Part::Halo3][..]));
-        assert_eq!(parts_of("ark"), None);
-        assert_eq!(Part::of(Kind::Halo1Pc), Some(Part::Halo1));
-        assert_eq!(Part::of(Kind::Halo2Pc), None);
     }
 
     #[test]
@@ -658,7 +462,7 @@ mod tests {
             },
             &mut |_| {},
         );
-        assert_eq!(ran, Step::ALL.to_vec());
+        assert_eq!(ran, Step::[Halo2, MapPack, Halo1, Halo3]);
         assert!(first.iter().any(|l| l.contains("bot nav meshes: no disc; left pending")));
         // Again: only the step that stopped is still pending.
         let mut ran = Vec::new();

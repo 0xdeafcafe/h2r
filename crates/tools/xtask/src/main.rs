@@ -55,6 +55,8 @@ Options:
                      (e.g. 'test(mailbox)'); no doctests, no ledger
   --failed           test: only the tests that failed in the last run, in
                      their packages (from its JUnit report)
+  --compact          prune one target more aggressively, dropping unreferenced
+                     library feature variants built over 48 hours ago
   --check            tags-gen: say whether the generated file is stale; write nothing
 ";
 
@@ -71,6 +73,7 @@ struct Opts {
     dry_run: bool,
     /// `prune --builds`: sweep the whole Builds targets root.
     builds: bool,
+    compact: bool,
     filter: Option<String>,
     failed: bool,
     check: bool,
@@ -90,6 +93,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         why: false,
         dry_run: false,
         builds: false,
+        compact: false,
         filter: None,
         failed: false,
         check: false,
@@ -122,6 +126,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             "--check" => o.check = true,
             "--dry-run" | "-n" => o.dry_run = true,
             "--builds" => o.builds = true,
+            "--compact" if inline.is_none() => o.compact = true,
             "--target" => o.target = Some(PathBuf::from(value("--target")?)),
             "-h" | "--help" | "help" => o.command = "help".into(),
             f if f.starts_with('-') => bail!("unknown option {f}\n\n{USAGE}"),
@@ -132,6 +137,9 @@ fn parse_args(args: &[String]) -> Result<Opts> {
     }
     if o.command.is_empty() {
         o.command = "help".into();
+    }
+    if o.compact && (o.command != "prune" || o.builds) {
+        bail!("--compact requires prune on a single target");
     }
     Ok(o)
 }
@@ -172,8 +180,7 @@ fn load_workspace() -> Result<Workspace> {
     if !ok {
         bail!("cargo metadata failed");
     }
-    let meta: serde_json::Value = serde_json::from_str(&out).context("reading cargo metadata")?;
-    Workspace::from_metadata(&meta)
+    Workspace::from_metadata(&out)
 }
 
 /// The packages to work on, and what the branch changed.
@@ -185,14 +192,29 @@ struct Selection {
 }
 
 fn select(ws: &Workspace, o: &Opts) -> Result<Selection> {
-    let outside = ws.outside_inputs(git::outside_grep(&ws.root)?.lines());
+    let need_ledger = o.command == "test" && !o.no_ledger;
     if !o.packages.is_empty() {
         let unknown: Vec<&String> = o.packages.iter().filter(|p| !ws.packages.contains_key(*p)).collect();
         if !unknown.is_empty() {
             bail!("no such package: {}", unknown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
         }
-        return Ok(Selection { packages: o.packages.iter().cloned().collect(), outside, affected: None, files: Vec::new() });
+        // Explicit selection only needs a scan for ledger keys. Only the test
+        // closure can contribute readers, even if they name files elsewhere.
+        let packages = o.packages.iter().cloned().collect();
+        let outside = if need_ledger {
+            let members = ws.test_members(&packages);
+            let dirs: Vec<_> = members.iter().map(|m| ws.packages[m].dir.as_str()).collect();
+            ws.outside_inputs(git::outside_grep(&ws.root, &dirs)?.lines())
+        } else {
+            OutsideInputs::new()
+        };
+        return Ok(Selection { packages, outside, affected: None, files: Vec::new() });
     }
+    let outside = if o.all && !need_ledger {
+        OutsideInputs::new()
+    } else {
+        ws.outside_inputs(git::outside_grep(&ws.root, &[])?.lines())
+    };
     if o.all {
         // The changed files only decide whether the web checks run.
         let files = git::changed_files(&ws.root, &o.base).unwrap_or_default();
@@ -510,7 +532,7 @@ fn prune_superseded(ws: &Workspace, binaries: &[PathBuf]) -> superseded::Outcome
         binaries.iter().filter_map(|b| Some(b.parent()?.parent()?.to_owned())).filter(|p| p.join(".fingerprint").is_dir()).collect();
     let mut out = superseded::Outcome::default();
     for p in profiles {
-        out.merge(superseded::prune_profile(&p, &packages, &keep, false));
+        out.merge(superseded::prune_profile(&p, &packages, &keep, false, superseded::Retention::Normal));
     }
     out
 }
@@ -530,7 +552,8 @@ fn cmd_prune(ws: &Workspace, o: &Opts) -> Result<bool> {
         bail!("{} has no profile directory with a .fingerprint", target.display());
     }
     let packages: BTreeSet<String> = ws.packages.keys().cloned().collect();
-    let (total, files, inc) = sweep::sweep(&target, &packages, o.dry_run);
+    let retention = if o.compact { superseded::Retention::Compact } else { superseded::Retention::Normal };
+    let (total, files, inc) = sweep::sweep(&target, &packages, o.dry_run, retention);
     println!("{}: {} superseded units, {} other entries ({} MiB), {} MiB of idle incremental", target.display(), total.units, files.entries, files.bytes >> 20, inc >> 20);
     let mut top: Vec<(&String, &(usize, u64))> = total.by_package.iter().collect();
     top.sort_by_key(|e| std::cmp::Reverse(e.1.1));
@@ -950,6 +973,9 @@ mod tests {
         assert_eq!(parse_args(&args("prune --target /t/x")).unwrap().target, Some(PathBuf::from("/t/x")));
         assert_eq!(parse_args(&args("prune")).unwrap().target, None);
         assert!(parse_args(&args("prune /a /b")).is_err());
+        assert!(parse_args(&args("prune --compact --dry-run")).unwrap().compact);
+        assert!(parse_args(&args("prune --compact --builds")).is_err());
+        assert!(parse_args(&args("test --compact")).is_err());
         assert_eq!(parse_args(&[]).unwrap().command, "help");
         assert!(parse_args(&args("test --frobnicate")).is_err());
         assert!(parse_args(&args("test --base")).is_err());

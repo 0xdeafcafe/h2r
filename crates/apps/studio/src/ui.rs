@@ -77,6 +77,7 @@ mod play;
 pub(crate) use play::vr_shots;
 mod playlists;
 mod cinematic_drafts;
+pub mod cinematic_curves;
 pub mod cinematic_timeline;
 pub mod cinematics;
 mod encounters;

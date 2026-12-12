@@ -4,9 +4,8 @@
 //! or the log; admins dismiss them or close them with a note. Run with the
 //! server's own timers and with none (the Worker's Durable Object), and
 //! replayed from the log by a second server.
-mod common;
+use crate::common::*;
 use axum::{body::Body, http::Method, http::StatusCode};
-use common::*;
 use live_proto::{Gamertag, lxm, reports};
 use live_server::app::Timers;
 use live_server::store::{MemoryStore, Store};

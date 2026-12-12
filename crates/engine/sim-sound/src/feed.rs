@@ -28,6 +28,43 @@ pub struct Scene {
     pub sources: Vec<(Handle, SourceParams)>,
     /// Current channel gain in dB. An unreadable row mutes the voice.
     pub gains: Vec<(Handle, Option<ChannelMix>)>,
+    /// Each local player's unit and every object whose parent chain reaches
+    /// one (its held weapons), as object datums.
+    pub local_objects: Vec<u32>,
+    /// How many local players there are.
+    pub local_players: u8,
+}
+
+/// Which speaker a table sound plays on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pad {
+    /// The main output only.
+    Main,
+    /// The controller's speaker.
+    Pad,
+}
+
+/// Where a sound goes, from its class and owner alone (no names). Only with
+/// one local player: with more, every pad would hear every player's sounds.
+///
+/// | Sound | Output |
+/// |---|---|
+/// | owned by the local player, class not weapon fire or a projectile's | pad |
+/// | not owned, class game event or ui, not the announcer's | pad |
+/// | anything else | main |
+pub fn pad_output(class: u8, owner_is_announcer: bool, owned_by_local: bool, local_players: u8) -> Pad {
+    use crate::class::{GAME_EVENT, PROJECTILE_DETONATION, PROJECTILE_FLYBY, PROJECTILE_IMPACT, UI, WEAPON_FIRE};
+    if local_players != 1 {
+        return Pad::Main;
+    }
+    if owned_by_local {
+        let loud = matches!(class, WEAPON_FIRE | PROJECTILE_IMPACT | PROJECTILE_DETONATION | PROJECTILE_FLYBY);
+        return if loud { Pad::Main } else { Pad::Pad };
+    }
+    if matches!(class, GAME_EVENT | UI) && !owner_is_announcer {
+        return Pad::Pad;
+    }
+    Pad::Main
 }
 
 impl Scene {
@@ -154,6 +191,9 @@ pub struct FeedVoice {
     /// `"no level"` (the frame gave no channel gain for it), `"no listener"`
     /// (a world sound nobody hears) or `"faded"` (a stop's fade ran out).
     pub silent: Option<&'static str>,
+    /// The mixer output it plays on: `"main"`, `"both"` or `"side"` (the
+    /// controller's speaker).
+    pub output: &'static str,
 }
 
 /// The headless table host: hears nothing.
@@ -318,5 +358,41 @@ pub struct PlaybackFx {
 impl PlaybackFx {
     pub fn is_empty(&self) -> bool {
         self.filter.is_none() && self.pitch_lfo.is_none() && self.filter_lfo.is_none() && self.effect.is_none()
+    }
+}
+
+#[cfg(test)]
+mod pad_tests {
+    use super::*;
+    use crate::class::*;
+
+    #[test]
+    fn an_owned_sound_goes_to_the_pad_except_gunfire_and_projectiles() {
+        assert_eq!(pad_output(18, false, true, 1), Pad::Pad);
+        for class in [WEAPON_FIRE, PROJECTILE_IMPACT, PROJECTILE_DETONATION, PROJECTILE_FLYBY] {
+            assert_eq!(pad_output(class, false, true, 1), Pad::Main, "class {class}");
+        }
+    }
+
+    #[test]
+    fn an_unowned_game_event_or_ui_sound_goes_to_the_pad() {
+        assert_eq!(pad_output(UI, false, false, 1), Pad::Pad);
+        assert_eq!(pad_output(GAME_EVENT, false, false, 1), Pad::Pad);
+        assert_eq!(pad_output(18, false, false, 1), Pad::Main);
+        assert_eq!(pad_output(33, false, false, 1), Pad::Main);
+    }
+
+    #[test]
+    fn the_announcer_stays_on_main() {
+        assert_eq!(pad_output(UI, true, false, 1), Pad::Main);
+        assert_eq!(pad_output(GAME_EVENT, true, false, 1), Pad::Main);
+    }
+
+    #[test]
+    fn nothing_goes_to_a_pad_without_exactly_one_local_player() {
+        for players in [0, 2, 4] {
+            assert_eq!(pad_output(18, false, true, players), Pad::Main);
+            assert_eq!(pad_output(UI, false, false, players), Pad::Main);
+        }
     }
 }
