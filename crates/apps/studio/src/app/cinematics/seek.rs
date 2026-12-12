@@ -745,20 +745,20 @@ impl crate::app::App {
     pub fn cinematic_seek_gate(&self) -> Result<Endpoint, String> {
         let (endpoint, _) = crate::api::preview::paired(self).map_err(|e| e.message)?;
         let published = self.pairing.published.as_ref();
-        let stance = match published.and_then(|p| p["stance"].as_str()) {
-            Some("edit") => Stance::Edit,
-            Some("playing") => Stance::Playing,
-            Some("session_paused") => Stance::SessionPaused,
-            _ => Stance::Foreign(
-                published
-                    .and_then(|p| p["stance_why"].as_str())
-                    .unwrap_or("not the game Studio started"),
-            ),
-        };
         // The scrub also needs the link to be on the game Studio started.
         if !self.cinematic_can_look() {
             return Err(gate(Stance::Foreign("not the game Studio started")).unwrap_err());
         }
+        let stance = match published.and_then(|p| p["stance"].as_str()) {
+            Some("edit") => Stance::Edit,
+            Some("playing") => Stance::Playing,
+            Some("session_paused") => Stance::SessionPaused,
+            _ => {
+                // The game's published reason, as gate words a foreign stance.
+                let why = published.and_then(|p| p["stance_why"].as_str()).unwrap_or("not the game Studio started");
+                return Err(format!("seeking runs in Studio's own game: start it from the Game panel ({why})"));
+            }
+        };
         gate(stance)?;
         Ok(endpoint)
     }

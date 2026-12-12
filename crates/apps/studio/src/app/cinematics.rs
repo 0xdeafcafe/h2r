@@ -945,18 +945,20 @@ impl super::App {
             Some(Err(why)) => return Err(Refusal::Refused(why.clone())),
             Some(Ok(rows)) => rows,
         };
-        let row = rows
+        let row_name = rows
             .iter()
             .find(|r| r.name.eq_ignore_ascii_case(name))
             .ok_or_else(|| {
                 Refusal::Params(format!("no cutscene {name:?} (cinematic.list names them)"))
-            })?;
+            })?
+            .name
+            .clone();
         // Another scene's lanes, channel and picked keys are not this one's:
         // a Delete or the inspector must not reach them.
-        if self.cinematics.selected.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(&row.name)) {
+        if self.cinematics.selected.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(&row_name)) {
             self.cinematic_curves_reset();
         }
-        self.cinematics.selected = Some(row.name.clone());
+        self.cinematics.selected = Some(row_name.clone());
         self.cinematics.playhead = 0;
         self.cinematic_read_piece();
         self.cinematic_show();
@@ -1215,9 +1217,13 @@ impl super::App {
             }
             CinematicAction::CurveNudge { recording, channel, keys, picked } => {
                 self.cinematic_curve_commit().ok();
-                self.cinematic_recording_set(&recording, &channel, keys)?;
-                self.cinematics.curves.selected = picked;
-                Ok(())
+                match self.cinematic_recording_set(&recording, &channel, keys) {
+                    Ok(_) => {
+                        self.cinematics.curves.selected = picked;
+                        Ok(())
+                    }
+                    Err(why) => Err(why),
+                }
             }
             CinematicAction::CurveCue { actor, cue } => {
                 self.cinematic_curve_cue(&actor, cue);
