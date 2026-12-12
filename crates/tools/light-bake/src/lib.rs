@@ -15,7 +15,6 @@ pub mod cache;
 pub mod coalesce;
 pub mod denoise;
 pub mod finish;
-pub mod fit;
 pub mod flat;
 pub mod group;
 pub mod gpu;

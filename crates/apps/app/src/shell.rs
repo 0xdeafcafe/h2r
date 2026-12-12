@@ -855,9 +855,6 @@ impl Shell {
             let at = self.status.epoch.elapsed();
             self.status.spread.shown(at);
             crate::pacing::observed(crate::pacing::FrameEvent::Shown(at));
-            // The game's pace, which a rebake beside it holds its GPU
-            // work to (agent_proto::rebake::FrameWindow).
-            agent_proto::rebake::frame_shown();
         }
         #[cfg(target_os = "macos")]
         {

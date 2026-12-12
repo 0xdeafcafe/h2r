@@ -151,6 +151,8 @@ pub(in crate::lighting) struct SkyRecord {
 pub(in crate::lighting) struct BspSkies {
     pub lights: Vec<SkyRecord>,
     pub cluster_skies: Vec<Option<usize>>,
+    /// Diffuse sky colour in scenario order.
+    pub colours: Vec<[f32; 3]>,
 }
 
 pub(in crate::lighting) fn bsp_sky_lights<R: Read + Seek>(
@@ -211,6 +213,7 @@ pub(in crate::lighting) fn bsp_sky_lights<R: Read + Seek>(
         }
     }
     Ok(BspSkies {
+        colours: skies.iter().map(|sky| sky.as_ref().map_or([0.0; 3], |s| s.fallback_rgb)).collect(),
         lights,
         cluster_skies,
     })
@@ -225,6 +228,7 @@ fn select_light<R: Read + Seek>(
     let BspSkies {
         lights,
         cluster_skies,
+        ..
     } = bsp_sky_lights(map, bsp, bsp_index)?;
     let count = lights.len();
     let Some(record) = lights.into_iter().nth(index) else {

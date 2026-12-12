@@ -912,6 +912,21 @@ impl Vfs {
         let (mount, path) = self.resolve(name).ok()?;
         self.mounts[mount].backend.map_id(&path)
     }
+    /// A user map package or whole-file override at the actual load path.
+    /// Converted variants have a common list key derived from their game
+    /// and source map, distinct from the selected file's MapId.
+    pub fn is_custom_map(&mut self, name: &str) -> bool {
+        if let Ok((mount, path)) = self.resolve(name)
+            && self.mounts[mount].device.eq_ignore_ascii_case(DATA_DEVICE)
+            && let Some(map) = self.content_maps.get(&path)
+        {
+            return map.package.list_key == map.package.id;
+        }
+        // Disc and store backends have no package identity. An ordinary
+        // package rewrite of their tags leaves that identity unchanged.
+        self.map_id(name).is_some()
+    }
+
     /// The device path of an installed package with this short name, when unique.
     pub fn content_map_path(&self, name: &str) -> Option<String> {
         let path = self.content_maps.path_for_name(name)?;

@@ -1670,7 +1670,7 @@ fn load_ready(
     let _scope = mem_watch::scope("native.world.load");
     if !key.current() { return Ok(()); }
     let retire = crate::native_map::retire_queue()?;
-    let (mut map, files) = crate::native_map::open(&key.map)?;
+    let (mut map, files, origin) = crate::native_map::open_with_origin(&key.map)?;
     let bsps = load::scenario_bsps(&mut map)?;
     // A Halo 3 level's fog: Halo 2's where its content authored one (the
     // scenario's atmosphere block), else Halo 3's own (docs/games/h3/scenario.md,
@@ -1769,29 +1769,13 @@ fn load_ready(
     let sun_world = native_render::sun_casters::SunWorld::new(&world);
     let layer3 = Layer3Materials::group(&mut world, &shaders, lightmap_bitmap.is_some(), &per_vertex_placements);
     let declared = world.materials().len();
-    // Our own lightmap bundle (docs/engine/native-render/lighting/gpu-lightmaps.md,
-    // "What layer 3 draws"). The loader takes the bundle of the BSP's state hash, else a stale one
-    // of its structure, else retail's lightmaps ("Install"); the choice and
-    // why are logged once and read by `lighting.state`, and a stale or
-    // missing bundle is logged with the command that bakes it, which the game never runs (`lightmap_state`).
-    let bundle = {
-        // The pick is the shared load's
-        // (`level_light::relight::level_bake`), which Studio's World view
-        // takes too (docs/engine/native-render/world/level-world.md, "Our bake").
-        let name = map.header().name.clone();
-        let level_light::relight::LevelBake { expected, recipe, chosen } = crate::relight::level_bake(&mut map, key.index, checksum);
-        // A converted Halo 3 BSP records our bake of it (docs/games/h3/lighting.md,
-        // "Our bake"): Halo 2's basis has no bundle there, and the level's
-        // own is the import.
-        let h3 = halo3_bundles(key, checksum, &expected);
-        match &h3 {
-            Some(h) => crate::lightmap_state::loaded(&name, key.index, &h.ours, h.fitted.clone(), recipe),
-            None => crate::lightmap_state::loaded(&name, key.index, &chosen, expected, recipe),
-        }
-        let path = chosen.path.clone();
-        (chosen.bundle.map(Arc::new), h3, path)
-    };
-    let (bundle, h3_bundles, bundle_path) = bundle;
+    // Only a custom level can install a Studio bake. Imported lighting
+    // is part of the shipped level and is loaded separately below.
+    let level_light::relight::LevelBake { expected, recipe, chosen } =
+        crate::relight::level_bake(&mut map, origin, key.index, checksum);
+    crate::lightmap_state::loaded(&map.header().name, key.index, &chosen, expected, recipe);
+    let bundle_path = chosen.path;
+    let bundle = chosen.bundle.map(Arc::new);
     // The objects' lighting samples the last BSP's bundle no more; this
     // BSP's is installed once it draws.
     if key.current() {
@@ -1855,12 +1839,7 @@ fn load_ready(
     let h2_water = crate::native_water_h2::build(&world, &h2_shaders, checksum);
     let h2_water_parts: HashSet<(Owner, u8)> = h2_water.parts.clone();
     let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
-    // The level's own Halo 3 bundle and ours: Retail draws the own,
-    // Dynamic ours when baked (h3_render::bundles).
-    let (h3_bundle, h3_ours) = match h3_bundles {
-        Some(h) if !h3_looks.is_empty() => (h.own.map(Arc::new), h.ours.bundle.map(Arc::new)),
-        _ => (None, None),
-    };
+    let h3_bundle = if h3_looks.is_empty() { None } else { halo3_import(key, checksum).map(Arc::new) };
     if h3_bundle.is_none() && !h3_looks.is_empty() {
         logging::info!(target: "native_world", "{} BSP {}: no halo 3 lightmap bundle for structure {checksum:#010x}; halo 3 materials draw in white light", key.map, key.index);
     }
@@ -1964,16 +1943,10 @@ fn load_ready(
                 h3_render::camera_atmosphere::remove();
             } else {
                 h3_render::camera_atmosphere::install(if h3_camera_slots { cluster_atmospheres.clone() } else { Vec::new() });
-                // One probe seam for every object (Halo 1, 2 or 3): the
-                // level's own probes and ours, picked by the Lighting row
-                // (h3_render::objects::Level::probes).
+                // Objects and surfaces use the same imported pages.
                 let probes = h3_render::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());
-                let ours = h3_ours.clone().map(|b| {
-                    let p = h3_render::probe::Probes::new(&world, &h3_looks, Some(&b));
-                    (b, p)
-                });
-                h3_render::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes, ours, h3_fog);
+                h3_render::objects::install_level(h3_pack.clone(), h3_bundle.clone(), probes, None, h3_fog);
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 surfaces under {}", key.map, key.index, match h3_fog {
                     h3_render::world::LevelFog::Halo2 => "halo 2's authored fog",
                     h3_render::world::LevelFog::Halo3 => "their materials' halo 3 atmosphere",
@@ -1982,7 +1955,7 @@ fn load_ready(
         }
         let water_atmosphere = h3_render::water::level_atmosphere(&h3_looks, h3_fog);
         let bc = h3_render::world::takes_bc(&device);
-        h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), h3_ours.as_deref(), h3_fog);
+        h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), None, h3_fog);
         // The level's waves are simulation state: the bodies of the last
         // level go, and this one's are registered for the sim's depth test.
         native_render::water::sim::bodies().clear();
@@ -2012,7 +1985,7 @@ fn load_ready(
             built.textures.textures.extend(extra);
             crate::native_water_h2::install(&mut set, &device, &queue, &built, &|k| lightmaps.get(&k).cloned());
         }
-        if relight_requested {
+        if relight_requested && origin == level_light::relight::MapOrigin::Custom {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
                 .and_then(|pages| {
@@ -2078,7 +2051,7 @@ fn load_ready(
             bsp_tag,
             lightmap: bsps.get(index).and_then(|b| b.1),
             index,
-            halo3: h3_bundle.is_some() || h3_ours.is_some(),
+            halo3: h3_bundle.is_some(),
             bundle_k: bundle.as_ref().and_then(|b| b.manifest.suns.first()).map(|s| s.colour),
             sky_sun: light.sky_sun,
         });
@@ -2382,28 +2355,8 @@ struct Programs {
     level_refused: Refused,
 }
 
-/// A converted Halo 3 BSP's two lightmap bundles (docs/games/h3/lighting.md,
-/// "Our bake"): the level's own, Halo 3's converted bundle, and our bake
-/// of the level, with what the loader took for ours.
-pub(crate) struct Halo3Bundles {
-    /// The import: the newest `.h2lm` of basis `halo3` and tier `import`
-    /// under `<data>/lightmaps/*-bsp<index>/` that names the structure.
-    pub own: Option<level_packs::lightmap_bundle::Bundle>,
-    /// Ours: the Halo 3 basis bundle whose state hash is
-    /// `fitted_state(expected, own's)`, else the newest other one (stale),
-    /// else none (Dynamic draw the level's own).
-    pub ours: crate::relight::Chosen,
-    /// The state hash ours should have.
-    pub fitted: Result<content_hash::Sha256, String>,
-}
-
-/// The BSP's [`Halo3Bundles`], or `None` when the BSP has no Halo 3
-/// bundle at all (not a converted Halo 3 level). `expected` is the BSP's
-/// state hash as Halo 2's bake takes it (`lightmap_state::expected_state`);
-/// ours is fitted to the import, so its hash folds in the import's
-/// (`lightmap_recipe::fitted_state`).
-fn halo3_bundles(key: &BspKey, checksum: u32, expected: &Result<content_hash::Sha256, String>) -> Option<Halo3Bundles> {
-    use crate::relight::{Chosen, Source};
+/// Only the converted level's original lightmaps, written by the importer.
+fn halo3_import(key: &BspKey, checksum: u32) -> Option<level_packs::lightmap_bundle::Bundle> {
     use level_packs::lightmap_bundle::{self as lm, Basis};
     let root = crate::native_map::data_root()?;
     let found = lm::of_structure(&root, key.index, checksum, Basis::Halo3);
@@ -2428,42 +2381,7 @@ fn halo3_bundles(key: &BspKey, checksum: u32, expected: &Result<content_hash::Sh
         }
         None => logging::info!(target: "native_world", "{} BSP {}: no halo 3 import bundle for structure {checksum:#010x}; Retail draws halo 3 materials in white light", key.map, key.index),
     }
-    let fitted = match (expected, &own) {
-        (Ok(base), Some(b)) => Ok(level_packs::lightmap_recipe::fitted_state(*base, b.manifest.state_hash)),
-        (Err(e), _) => Err(e.clone()),
-        (_, None) => Err("no halo 3 import to fit to".to_owned()),
-    };
-    let ours_found: Vec<&(std::path::PathBuf, lm::Manifest)> = found.iter().filter(|(_, m)| !m.is_import()).collect();
-    let matching = fitted.as_ref().ok().and_then(|h| ours_found.iter().copied().find(|(_, m)| m.state_hash == *h));
-    let (source, pick, why) = match (matching, ours_found.first().copied()) {
-        (Some(f), _) => (Source::Bundle, Some(f), String::new()),
-        (None, Some(f)) => (
-            Source::Stale,
-            Some(f),
-            match &fitted {
-                Ok(_) => "the level or the import changed since our bake".to_owned(),
-                Err(e) => format!("its state could not be taken ({e})"),
-            },
-        ),
-        (None, None) => (Source::Retail, None, "no bake of ours; Dynamic draw halo 3's bundle".to_owned()),
-    };
-    let ours = match pick.and_then(|(path, _)| Some((path, read(path.as_path())?))) {
-        Some((path, b)) => Chosen {
-            bytes: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
-            path: Some(path.clone()),
-            bundle: Some(b),
-            source,
-            why,
-        },
-        None => Chosen {
-            bundle: None,
-            source: Source::Retail,
-            why: if pick.is_some() { "our bake could not be read; Dynamic draw halo 3's bundle".to_owned() } else { why },
-            path: None,
-            bytes: 0,
-        },
-    };
-    Some(Halo3Bundles { own, ours, fitted })
+    own
 }
 
 /// The texture pack of the BSP whose structure checksum is `checksum`:

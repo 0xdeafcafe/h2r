@@ -5,16 +5,15 @@
 //! A bake reads the map as the game serves it: the `h2` binary boots the
 //! game to its files (the package set's rewrites over the disc) and hands
 //! [`lightmaps`] a [`Serve`] that writes each map out as
-//! `game::native_map::write_served` reads it, so the bundle records the
+//! `game::native_map::write_custom_map` reads it, so the bundle records the
 //! checksums and light state the game's loader matches
 //! (`crates/apps/cli/src/lightmap_bake.rs`).
-use super::{bake, disc, fit};
+use super::{bake, disc, level_bake};
 use super::receivers_mesh::{self, PageInfo, ReceiversInput};
 use anyhow::{Context, Result, ensure};
 use cli_help::Help;
 use light_bake::cache;
 use light_bake::mask::{Coverage, Masks};
-use light_bake::page_fill::PageFill;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
 use light_bake::{BspInput, GpuShare, LightBake, Memory, PageSpec, SunBake, Tier, World};
@@ -27,14 +26,13 @@ static HELP: Help = Help {
     name: "h2 lighting lightmaps",
     usage: &[
         "h2 lighting lightmaps MAP... [--bsp N | --all] [OPTIONS]",
-        "h2 lighting lightmaps --all [OPTIONS]",
         "h2 lighting lightmaps MAP [--bsp N | --all] --census [--disc ISO]",
     ],
-    summary: "Bake the lightmaps of a map's BSPs into .h2lm bundles under the data root, one BSP at a time.",
+    summary: "Bake the lightmaps of a custom map's BSPs into .h2lm bundles under the data root, one BSP at a time.",
     commands: &[],
     options: &[
         ("--bsp <N>", "bake only this BSP of the one map (default 0)"),
-        ("--all", "bake every BSP of each map; with no MAP, every map on the disc"),
+        ("--all", "bake every BSP of each named custom map"),
         ("--tier <draft|preview|standard|final>", "page density and ray counts (default: the recipe's tier)"),
         ("--memory <low|balanced|high>", "how much a bake holds at once (default balanced, or the lighting.bake_memory setting)"),
         ("--gpu-share <full|low|menu>", "how much of the GPU the bake takes (default full)"),
@@ -45,7 +43,7 @@ static HELP: Help = Help {
         ("--data <DIR>", "the data root (default: the game's)"),
         ("--out <DIR>", "the game image the bake boots to read the maps (default: $H2_IMAGE, then the temp folder)"),
         ("--disc <ISO>", "the disc to read (default: $H2_DISC, then disc/)"),
-        ("--census", "count the bake's inputs from the disc and bake nothing"),
+        ("--census", "count the served map's inputs and bake nothing"),
     ],
     sections: &[
         ("TIERS", &[
@@ -71,16 +69,13 @@ static HELP: Help = Help {
         ]),
     ],
     examples: &[
-        "h2 lighting lightmaps lockout",
-        "h2 lighting lightmaps lockout --bsp 1 --tier final",
-        "h2 lighting lightmaps --all --resume --summary /tmp/bake.tsv",
-        "h2 lighting lightmaps lockout --census",
+        "h2 lighting lightmaps courtyard",
+        "h2 lighting lightmaps courtyard --bsp 1 --tier final",
+        "h2 lighting lightmaps courtyard --all --resume --summary /tmp/bake.tsv",
+        "h2 lighting lightmaps courtyard --census",
     ],
     see: &["docs/engine/native-render/lighting/gpu-lightmaps.md"],
 };
-
-/// The maps on the disc that hold only shared resources and no scenario.
-const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
 
 /// The share of a paced bake's progress the transport's trace takes
 /// (light_bake::pace): it traces every surfel's and receiver's rays.
@@ -92,8 +87,9 @@ pub const SUMMARY_HEADER: &str = "map\tbsp\ttier\tseconds\tbytes\tstatus";
 /// What `h2 lighting lightmaps` was asked.
 #[derive(Debug, Default, PartialEq)]
 pub struct LightmapArgs {
-    /// The maps by name (`05a_deltaapproach`); empty with `--all` for
-    /// every map on the disc.
+    /// The trace report requested by `h2 lighting bake`.
+    pub(super) report: Option<bake::Report>,
+    /// One or more explicitly named custom maps.
     pub maps: Vec<String>,
     /// Every BSP of each map.
     pub all: bool,
@@ -178,8 +174,8 @@ impl LightmapArgs {
                 _ => return Err(HELP.unknown(&arg)),
             }
         }
-        if !o.all && o.maps.is_empty() {
-            return Err(HELP.error("name a MAP or pass --all"));
+        if o.maps.is_empty() {
+            return Err(HELP.error("name a custom MAP (retail maps cannot be baked)"));
         }
         if o.all && o.bsp.is_some() {
             return Err(HELP.error("--all and --bsp together"));
@@ -207,20 +203,19 @@ impl LightmapArgs {
         }
     }
 
-    /// The maps to bake: those named, else every map on the disc but the
-    /// shared ones, which hold no scenario.
-    pub fn names(&self) -> Result<Vec<String>> {
-        if !self.maps.is_empty() {
-            return Ok(self.maps.clone());
-        }
-        let all = crate::lighting::disc_maps(self.disc.clone())?;
-        Ok(disc_names(all.iter().map(String::as_str)))
-    }
 }
 
 /// A map's name from a name or a disc path: `maps/05a_deltaapproach.map`
 /// is `05a_deltaapproach`.
-fn map_stem(s: &str) -> String {
+pub(super) fn map_stem(s: &str) -> String {
+    // Keep the store qualifier when resolving a name shared by two maps.
+    // The mounted file still determines whether the map is shipped.
+    if let Some((game, stem)) = s.split_once(['/', '\\'])
+        && (game.eq_ignore_ascii_case("halo1") || game.eq_ignore_ascii_case("halo3"))
+        && !stem.contains(['/', '\\'])
+    {
+        return format!("{}_{}", game.to_ascii_lowercase(), map_stem(stem));
+    }
     let file = s.rsplit(['/', '\\']).next().unwrap_or(s);
     match file.len().checked_sub(4) {
         Some(n) if file.is_char_boundary(n) && file[n..].eq_ignore_ascii_case(".map") => {
@@ -228,15 +223,6 @@ fn map_stem(s: &str) -> String {
         }
         _ => file.to_owned(),
     }
-}
-
-/// The names of the disc's maps at `paths` a bake takes: every one but
-/// [`SHARED_MAPS`].
-fn disc_names<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
-    paths
-        .map(map_stem)
-        .filter(|n| !SHARED_MAPS.iter().any(|s| n.eq_ignore_ascii_case(s)))
-        .collect()
 }
 
 /// A map written out as the game serves it, for one map's bakes; the file
@@ -316,17 +302,9 @@ impl Summary {
     }
 }
 
-/// The verb: each map's BSPs `a` picks, baked one at a time (or counted
-/// with `--census`). `serve` writes each map as the game serves it; a bake
-/// without one is refused, since a bundle of the disc's bytes is not the
-/// one the game looks for when packages lay items over the map.
-/// `checkout` holds `content/lighting`.
-pub fn lightmaps(a: &LightmapArgs, checkout: &Path, mut serve: Option<Serve<'_>>) -> Result<()> {
-    ensure!(
-        a.census || serve.is_some(),
-        "a bake reads the map as the game serves it: run it as `h2 lighting lightmaps`, which boots the game to its files first"
-    );
-    let names = a.names()?;
+/// Each named map is served through the native loader's custom-map gate.
+pub fn lightmaps(a: &LightmapArgs, checkout: &Path, serve: Serve<'_>) -> Result<()> {
+    let names = &a.maps;
     // The GPU share (light_bake::pace): low paces every submission, with
     // the game's frame times read from $H2_BAKE_PRESSURE.
     light_bake::pace::configure_from_env(a.gpu_share.unwrap_or_default());
@@ -335,33 +313,28 @@ pub fn lightmaps(a: &LightmapArgs, checkout: &Path, mut serve: Option<Serve<'_>>
     let several = a.all || names.len() > 1;
     let mut gpu = None;
     let mut failures = Vec::new();
-    for name in &names {
+    for name in names {
         let started = std::time::Instant::now();
-        let served = match serve.as_deref_mut() {
-            Some(f) => match f(name) {
-                Ok(s) => Some(s),
-                Err(e) => {
-                    summary.row(name, None, "-", started.elapsed().as_secs_f64(), 0, Status::Failed)?;
-                    let e = e.context(format!("{name}: the map the game serves"));
-                    if !several {
-                        return Err(e);
-                    }
-                    eprintln!("lightmaps: {e:#}");
-                    failures.push(name.clone());
-                    continue;
+        let served = match serve(name) {
+            Ok(s) => s,
+            Err(e) => {
+                summary.row(name, None, "-", started.elapsed().as_secs_f64(), 0, Status::Failed)?;
+                let e = e.context(format!("{name}: the map the game serves"));
+                if names.len() == 1 {
+                    return Err(e);
                 }
-            },
-            None => None,
+                eprintln!("lightmaps: {e:#}");
+                failures.push(name.clone());
+                continue;
+            }
         };
-        if served.is_some() {
-            println!("lightmaps: {name}: served map written in {:.1} s", started.elapsed().as_secs_f64());
-        }
+        println!("lightmaps: {name}: served map written in {:.1} s", started.elapsed().as_secs_f64());
         let map = MapBake {
             name,
             a,
             root: &root,
             checkout,
-            served: served.as_ref(),
+            served: &served,
         };
         match map.run(several, &mut gpu, &mut summary) {
             Ok(failed) => failures.extend(failed),
@@ -384,13 +357,13 @@ pub fn lightmaps(a: &LightmapArgs, checkout: &Path, mut serve: Option<Serve<'_>>
     Ok(())
 }
 
-/// One map's BSPs, read from `served` when given, else from the disc.
+/// One custom map's BSPs.
 struct MapBake<'a> {
     name: &'a str,
     a: &'a LightmapArgs,
     root: &'a Path,
     checkout: &'a Path,
-    served: Option<&'a ServedMap>,
+    served: &'a ServedMap,
 }
 
 impl MapBake<'_> {
@@ -400,10 +373,7 @@ impl MapBake<'_> {
     fn run(&self, several: bool, gpu: &mut Option<gfx::GfxContext>, summary: &mut Summary) -> Result<Vec<String>> {
         let (name, a) = (self.name, self.a);
         let opening = std::time::Instant::now();
-        let (mut map, mut files) = match self.served {
-            Some(s) => crate::bitmap::open_with_disc_shared(s.path(), a.disc.clone())?,
-            None => crate::bitmap::open(name, a.disc.clone())?,
-        };
+        let (mut map, mut files) = crate::bitmap::open_with_disc_shared(self.served.path(), a.disc.clone())?;
         let pairs = bsp_lightmaps(&mut map)?;
         let indices: Vec<usize> = match (a.bsp, a.all) {
             (Some(b), _) => vec![b],
@@ -424,6 +394,10 @@ impl MapBake<'_> {
                 summary.row(name, Some(bsp_index), "-", 0.0, 0, Status::NoLightmap)?;
                 continue;
             };
+            if let Some(report) = &a.report {
+                bake::run(report, &mut map, &mut files, bsp_index, bsp_tag, ltmp, palette.as_ref())?;
+                continue;
+            }
             if a.census {
                 let bsp = StructureRender::read(&mut map, bsp_tag)?;
                 let input = receivers_mesh::load(&mut map, &mut files, bsp_index, &bsp, ltmp)?;
@@ -624,15 +598,7 @@ fn bake_one(
     let (name, bsp_index) = (b.name, b.bsp_index);
     let mut phases = Phases::start();
     let bsp = StructureRender::read(map, b.bsp_tag).with_context(|| format!("{name} BSP {bsp_index}: reading the structure BSP (clusters, instance definitions)"))?;
-    // A level converted from another game bakes through the source that
-    // claims its materials (gpu-lightmaps.md, "Other games").
-    let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag).with_context(|| format!("{name} BSP {bsp_index}: reading the BSP's shader list"))?;
-    let tags = super::level_bake::material_tags(map, &shaders);
     phases.lap("structure");
-    if let Some(source) = light_bake::level::claiming(&tags) {
-        println!("{name} BSP {bsp_index}: baked as {}", source.name());
-        return super::level_bake::bake(map, files, b, &bsp, source.as_ref(), &tags, device, queue);
-    }
     let started = std::time::Instant::now();
     let map_name = map.header().name.clone();
     // The native map's checksum names the bundle, not the image's
@@ -696,12 +662,11 @@ fn bake_one(
         materials,
         geometry,
         sources,
-        sun_ids,
+        sun_colours,
+        sky_colours,
         receivers,
-        targets,
-        flagged,
         lookup,
-        receiver_level,
+        warnings,
         ..
     } = level;
     phases.lap("geometry");
@@ -711,7 +676,10 @@ fn bake_one(
     let masks = Masks::new(&coverage);
     phases.lap("world");
     let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
-    let mut suns = suns(&input);
+    for warning in warnings.iter().chain(&input.warnings) {
+        eprintln!("{name} BSP {bsp_index}: {warning}");
+    }
+    let suns = suns(&input);
     // The cache sits beside the bundle.
     let dir = path
         .parent()
@@ -723,80 +691,39 @@ fn bake_one(
         bsp: u32::from(bsp_u16),
         structure_checksum,
     };
-    // The transport and the fit of the first open, once, cached. A cache
-    // whose trace reads but whose fit does not (`cache::TRACE_SINCE`) is
-    // fitted again on its transport: the trace is never redone for it.
-    let cached = load_cache(&dir, &key, name, bsp_index)
-        .filter(|(t, _)| same_receivers(t, receivers.len(), name, bsp_index));
+    let prior = load_cache(&dir, &key, name, bsp_index)
+        .filter(|t| same_receivers(t, receivers.len(), name, bsp_index));
     phases.lap("cache");
     println!("{name} BSP {bsp_index}: read phases: boot {}{phases}", boot_phase());
-    // A paced bake's progress (light_bake::pace): the transport traced
-    // takes the first TRANSPORT_SHARE of it, a fit alone a little.
-    let (transport, baseline, bake_from) = match cached {
-        Some((t, Some(fit))) => (t, fit, 0.0),
-        prior => {
-            let config = fit::Config {
-                flagged,
-                ..fit::Config::default()
-            };
-            let prior = prior.map(|(t, _)| t);
-            let bake_from = if prior.is_some() { 0.05 } else { TRANSPORT_SHARE };
-            let span = light_bake::pace::span(0.0, bake_from);
-            let gpu = Some((device, queue));
-            // The page receivers (resolved into their cache) read the
-            // geometry and the pages, never the transport or the fit: they
-            // run beside both, so the wall time is the longer of the two
-            // (live-gi.md, "Transport, offline"). A failure leaves
-            // the bake to resolve them itself.
-            let prep = light_bake::ReceiversPrep {
-                recipe: &rcp,
-                world: &world,
-                masks: &masks,
-                mesh: &input.mesh,
-                pages: &pages,
-                cache: &dir,
-            };
-            let t = std::thread::scope(|s| {
-                let receivers_done = s.spawn(|| {
-                    let at = std::time::Instant::now();
-                    match light_bake::prepare_receivers(&prep, tier, device, queue) {
-                        Ok(()) => println!("{name} BSP {bsp_index}: receivers resolved beside the transport and fit in {:.1} s", at.elapsed().as_secs_f64()),
-                        Err(e) => eprintln!("{name} BSP {bsp_index}: receivers not prepared beside the transport: {e:#}; the bake resolves them"),
-                    }
-                });
-                let t = bake::trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, gpu);
-                receivers_done.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-                t
-            })
-            .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
-            drop(span);
-            let written = std::time::Instant::now();
-            write_cache(&dir, &key, &t.transport, &t.baseline)?;
-            println!(
-                "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cache written in {:.1} s to {}",
-                t.trace.as_secs_f64(),
-                t.fit.as_secs_f64(),
-                written.elapsed().as_secs_f64(),
-                dir.display()
-            );
-            println!("{name} BSP {bsp_index}: fit phases: {}", bake::fit_phases(&t.fitted));
-            if let Some(phases) = &t.phases {
-                println!("{name} BSP {bsp_index}: transport phases: {phases}");
-            }
-            (t.transport, t.baseline, bake_from)
-        }
-    };
-    // The fit's light in page units (gpu-lightmaps.md, "Units"): the
-    // arm draws the bundle where the retail page's 0 to 1 sample was.
-    let light = baseline.page_light(rcp.sky_gain);
-    // The fill: the light retail holds that the fitted sources leave out,
-    // per receiver, on the pages' `ambient` (live-gi.md, "Calibration and
-    // the fill"), times the recipe's `fill`.
-    let fill = PageFill::new(&transport.receivers, &baseline.page_fill(rcp.fill), receiver_level, &pages);
-    for gap in fitted_suns(&mut suns, &sun_ids, &light.suns) {
-        eprintln!("{name} BSP {bsp_index}: {gap}");
+    let bake_from = if prior.is_some() { 0.05 } else { TRANSPORT_SHARE };
+    let span = light_bake::pace::span(0.0, bake_from);
+    let tracing = prior.is_none();
+    let trace = || bake::trace(&key, &world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), prior, Some((device, queue)));
+    // Page receivers depend only on the mesh, so populate their cache
+    // alongside the first transport trace.
+    let transport = if tracing {
+        let prep = light_bake::ReceiversPrep {
+            recipe: &rcp, world: &world, masks: &masks, mesh: &input.mesh, pages: &pages, cache: &dir,
+        };
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                if let Err(e) = light_bake::prepare_receivers(&prep, tier, device, queue) {
+                    eprintln!("{name} BSP {bsp_index}: receivers not prepared beside the transport: {e:#}; the bake resolves them");
+                }
+            });
+            trace()
+        })
+    } else {
+        trace()
+    }.with_context(|| format!("{name} BSP {bsp_index}: transport"))?;
+    let baseline = level_bake::solve_level(&world, &transport, &sources, &sun_colours, &sky_colours, rcp.sky_gain)?;
+    if tracing && !b.drop_caches {
+        write_cache(&dir, &key, &transport, &baseline)?;
     }
-    // The placed lights at their definition's fitted strength: the paths'
+    drop(span);
+    // Sky gain already applies to both the sky and its bounce in the solve.
+    let light = baseline.page_light(1.0);
+    // The placed lights at their definition's authored strength: the paths'
     // hits take them and each texel their direct light (`light_bake::placed`).
     let placed: Vec<LightBake> = sources
         .lights
@@ -816,25 +743,21 @@ fn bake_one(
         surfel: light.surfels,
         ..Solved::default()
     };
-    // The recipe's sky gain on the fitted sky.
-    let sky_fit = light.sky;
-    // A path's escaping ray takes the fitted radiance of the nearest bin
-    // of the sky of the cluster it left from. A ray whose origin is in
-    // no cluster, or in one with no sky, is counted and reported.
+    let sky_light = light.sky;
     let sky_misses = std::sync::atomic::AtomicU64::new(0);
     let sky = |origin: light_bake::V3, dir: light_bake::V3| {
         match lookup
             .cluster(origin)
             .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
         {
-            Some(k) => cache::sky_radiance(&transport.sky_dirs, &sky_fit, k, dir),
+            Some(k) => cache::sky_radiance(&transport.sky_dirs, &sky_light, k, dir),
             None => {
                 sky_misses.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 [0.0; 3]
             }
         }
     };
-    let sky_fitted = sky_fit.iter().any(|v| v.iter().any(|&c| c > 0.0));
+    let sky_lit = sky_light.iter().any(|v| v.iter().any(|&c| c > 0.0));
     // The same sky for the GPU's paths: a texel's sky by the cluster of
     // its centre lifted off the surface (`gpu_paths::texel_sky_point`), a
     // hit's by its triangle's cluster (`light_bake::gpu_paths::SkyTable`).
@@ -860,11 +783,11 @@ fn bake_one(
         sky: &sky,
         sky_table: Some(light_bake::gpu_paths::SkyTable {
             dirs: &transport.sky_dirs,
-            radiance: &sky_fit,
+            radiance: &sky_light,
             cluster_sky: &sources.cluster_sky,
             texel_sky: &texel_sky,
         }),
-        fill: Some(&fill),
+        fill: None,
         receivers_cache: Some(&dir),
     };
     let cache = Some((&transport, &solved));
@@ -877,7 +800,7 @@ fn bake_one(
             .ok(),
         None => None,
     };
-    let baked = if let Some((only, _)) = &partial {
+    let mut baked = if let Some((only, _)) = &partial {
         light_bake::bake_bsp_pages(&bake_input, tier, b.memory, only, device, queue, cache)
     } else if progressive {
         light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
@@ -894,7 +817,6 @@ fn bake_one(
     }
     .with_context(|| format!("{name} BSP {bsp_index}"))?;
     drop(span);
-    let mut baked = baked;
     let mut carried_line = String::new();
     if let (Some((_, previous)), Some(only)) = (&partial, &baked.only) {
         let all: Vec<(u32, [u32; 2])> = pages.iter().map(|p| (p.index, p.size.map(|v| v * tier.density(&rcp)))).collect();
@@ -928,7 +850,7 @@ fn bake_one(
         baked.tail,
         baked.gpu_pages,
         baked.pages,
-        if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
+        if sky_lit { "authored" } else { "dark" },
         path.display()
     );
     line.push_str(&carried_line);
@@ -1015,41 +937,6 @@ fn page_spec(p: &PageInfo) -> PageSpec {
     }
 }
 
-/// Sets each sun's strength to the fit's scale for it (`fitted`, in the
-/// transport's sun order, page units). `ids` holds each of the fit's suns'
-/// scenario sky index and index within that sky (`disc::Level::sun_ids`);
-/// a bake sun is the fit's with the same pair. The sky's own colour times
-/// power is not the strength: its scale is the source game's (03a's about
-/// 47, a converted Halo 1 sky's about 1).
-///
-/// The receivers and the fit both take a cluster's sky from the lighting
-/// selector (`solver::bsp_sky_lights`, 0x00130f60), so every sun a receiver
-/// can pick is fitted. A sun the fit still has none of (a cache whose
-/// suns do not match) is left out of the bake, and its gap is returned to
-/// be logged: its own colour is in the source game's units, not the page's.
-pub(super) fn fitted_suns(suns: &mut Vec<SunBake>, ids: &[(usize, usize)], fitted: &[light_bake::V3]) -> Vec<String> {
-    let mut gaps = Vec::new();
-    suns.retain_mut(|s| {
-        let id = (s.sky as usize, s.light as usize);
-        match ids.iter().position(|&i| i == id).and_then(|k| fitted.get(k)) {
-            Some(&k) => {
-                s.colour = k;
-                true
-            }
-            None => {
-                gaps.push(format!(
-                    "sky {} light {} is not among the fit's {} suns; left out of the bake",
-                    s.sky,
-                    s.light,
-                    fitted.len()
-                ));
-                false
-            }
-        }
-    });
-    gaps
-}
-
 fn suns(input: &ReceiversInput) -> Vec<SunBake> {
     input
         .suns
@@ -1064,7 +951,7 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
 }
 
 /// Whether a cached transport was traced for the `receivers` this BSP
-/// loads; a fit on another set would misalign (the reason on stderr).
+/// loads; a trace on another set would misalign (the reason on stderr).
 pub(super) fn same_receivers(t: &Transport, receivers: usize, name: &str, bsp: usize) -> bool {
     let same = t.receivers.len() == receivers;
     if !same {
@@ -1076,11 +963,8 @@ pub(super) fn same_receivers(t: &Transport, receivers: usize, name: &str, bsp: u
     same
 }
 
-/// The BSP's transport and the surfels' fitted radiance, from the
-/// `transport.h2gi` in `dir`: `None` when there is none, or when it is not
-/// this BSP's (with the reason on stderr). The fit is `None` for a cache
-/// whose trace reads but whose fit does not (`cache::TRACE_SINCE`).
-pub(super) fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, Option<cache::Baseline>)> {
+/// Reuse only a trace of the same BSP. Ignore any cached source strengths.
+fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<Transport> {
     let path = dir.join(cache::FILE);
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
@@ -1090,37 +974,21 @@ pub(super) fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -
             return None;
         }
     };
-    let (theirs, transport, baseline) = match cache::read(&bytes) {
+    let (theirs, transport, _) = match cache::read(&bytes) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("{name} BSP {bsp}: {}: {e:#}; ignored", path.display());
             return None;
         }
     };
-    if theirs.map_checksum != key.map_checksum
-        || theirs.bsp != key.bsp
-        || theirs.structure_checksum != key.structure_checksum
-    {
+    if &theirs != key {
         eprintln!(
             "{name} BSP {bsp}: {} is {theirs:?}, this BSP is {key:?}; ignored",
             path.display()
         );
         return None;
     }
-    let Some(baseline) = baseline else {
-        eprintln!("{name} BSP {bsp}: {}: an older fit; the trace is kept and fitted again", path.display());
-        return Some((transport, None));
-    };
-    if baseline.surfels.len() != transport.surfels.len() {
-        eprintln!(
-            "{name} BSP {bsp}: {} has {} fitted surfels for {}; fitted again",
-            path.display(),
-            baseline.surfels.len(),
-            transport.surfels.len()
-        );
-        return Some((transport, None));
-    }
-    Some((transport, Some(baseline)))
+    Some(transport)
 }
 
 /// Writes the cache beside the bundle, staged and renamed.
@@ -1140,70 +1008,6 @@ mod tests {
     #[test]
     fn help_documents_every_flag() {
         cli_help::assert_help_documented!(super::HELP, &[]);
-    }
-
-    #[test]
-    fn a_sun_the_fit_has_none_of_is_left_out_with_a_gap() {
-        let sun = |sky, light, direction| SunBake {
-            sky,
-            light,
-            direction,
-            colour: [47.0; 3],
-        };
-        let mut suns = vec![sun(0, 0, [0.0, 0.0, 1.0]), sun(6, 0, [1.0, 0.0, 0.0])];
-        let gaps = fitted_suns(&mut suns, &[(0, 0)], &[[0.5, 0.25, 0.125]]);
-        assert_eq!(suns.len(), 1);
-        assert_eq!((suns[0].sky, suns[0].colour), (0, [0.5, 0.25, 0.125]));
-        assert_eq!(gaps.len(), 1);
-        assert!(gaps[0].starts_with("sky 6 light 0 is not among the fit's"), "{gaps:?}");
-    }
-
-    /// 00a_introduction BSP 0: a cluster's first sky field names sky 6 and
-    /// its drawn sky is sky 2. The lighting selector picks sky 6 for the
-    /// receivers and the fit alike, so both its lights are fitted and none
-    /// is dropped, the one below the horizon too (the receivers fold its
-    /// direction up; the fit keeps it signed).
-    #[test]
-    fn a_sky_only_the_lighting_selector_picks_is_fitted() {
-        use crate::lighting::solver::{BspSkies, SkyRecord, lighting_sky};
-        let mut flags = vec![None; 7];
-        flags[2] = Some(0);
-        flags[6] = Some(0);
-        let picked = lighting_sky(6, 2, None, &flags);
-        assert_eq!(picked, Some(6));
-        let record = |within, pitch| SkyRecord {
-            sky_index: 6,
-            within,
-            name: "sky".into(),
-            yaw: 0.3,
-            pitch,
-            params: None,
-        };
-        let skies = BspSkies {
-            lights: vec![record(0, 0.8), record(1, -0.2)],
-            cluster_skies: vec![picked, None],
-        };
-        let mut warnings = Vec::new();
-        let fit = disc::sky_sources(&skies, &mut warnings);
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(fit.cluster_sky, [Some(0), None]);
-        assert_eq!(fit.skies, 1);
-        assert_eq!(fit.sun_ids, [(6, 0), (6, 1)]);
-        assert!(fit.suns.iter().all(|s| s.sky == 0));
-        // The receivers' suns, as `receivers_mesh::load` makes them.
-        let mut suns: Vec<SunBake> = skies
-            .lights
-            .iter()
-            .map(|l| SunBake {
-                sky: l.sky_index as u32,
-                light: l.within as u32,
-                direction: scenario_edit::scene::sun_direction(l.yaw, l.pitch),
-                colour: [47.0; 3],
-            })
-            .collect();
-        let gaps = fitted_suns(&mut suns, &fit.sun_ids, &[[0.5; 3], [0.25; 3]]);
-        assert!(gaps.is_empty(), "{gaps:?}");
-        assert_eq!(suns.iter().map(|s| s.colour).collect::<Vec<_>>(), [[0.5; 3], [0.25; 3]]);
     }
 
     fn parse(args: &str) -> Result<Option<LightmapArgs>> {
@@ -1227,6 +1031,8 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(a.maps, ["05a_deltaapproach", "03a_oldmombasa"]);
+        assert_eq!(map_stem("maps/zanzibar.map"), "zanzibar");
+        assert_eq!(map_stem("halo3/zanzibar"), "halo3_zanzibar");
         assert!(a.all && a.resume && !a.census);
         assert_eq!(a.tier, Some(Tier::Standard));
         assert_eq!(a.memory, None);
@@ -1238,7 +1044,7 @@ mod tests {
         assert_eq!(a.summary.as_deref(), Some(Path::new("s.tsv")));
         assert_eq!(a.out.as_deref(), Some(Path::new("o")));
         assert_eq!(a.data.as_deref(), Some(Path::new("d")));
-        assert!(parse("--all").unwrap().unwrap().maps.is_empty());
+        assert!(parse("--all").is_err(), "no disc-wide bake");
         for m in Memory::ALL {
             let mut a = parse(&format!("a --memory {}", m.name())).unwrap().unwrap();
             assert_eq!(a.memory, Some(m));
@@ -1267,18 +1073,6 @@ mod tests {
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
-    }
-
-    #[test]
-    fn every_map_on_the_disc_is_every_one_but_the_shared_ones() {
-        let paths = [
-            "maps/shared.map",
-            "maps/single_player_shared.map",
-            "maps/mainmenu.map",
-            "maps\\05a_deltaapproach.MAP",
-            "ascension",
-        ];
-        assert_eq!(disc_names(paths.into_iter()), ["mainmenu", "05a_deltaapproach", "ascension"]);
     }
 
     #[test]
@@ -1327,13 +1121,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn a_bake_without_the_served_map_is_refused() {
-        let a = parse("05a_deltaapproach").unwrap().unwrap();
-        let e = lightmaps(&a, Path::new("."), None).unwrap_err();
-        assert!(e.to_string().contains("as the game serves it"), "{e:#}");
-    }
-
     /// Each map is read through `serve`, by name, before anything opens
     /// it from the disc; a map it can't serve is a failed row and the next
     /// map goes on.
@@ -1350,7 +1137,7 @@ mod tests {
             asked.push(name.to_owned());
             bail!("no game files in a test")
         };
-        let e = lightmaps(&a, Path::new("."), Some(&mut serve)).unwrap_err();
+        let e = lightmaps(&a, Path::new("."), &mut serve).unwrap_err();
         assert_eq!(asked, ["a", "b"]);
         assert!(e.to_string().contains("2 failed: a, b"), "{e:#}");
         let text = std::fs::read_to_string(&tsv).unwrap();
@@ -1361,9 +1148,23 @@ mod tests {
         // One map alone stops at its error.
         let one = parse("a").unwrap().unwrap();
         let mut serve = |_: &str| -> Result<ServedMap> { bail!("not served") };
-        let e = lightmaps(&one, Path::new("."), Some(&mut serve)).unwrap_err();
+        let e = lightmaps(&one, Path::new("."), &mut serve).unwrap_err();
         assert!(format!("{e:#}").contains("a: the map the game serves: not served"), "{e:#}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn both_commands_surface_the_loaders_retail_refusal() {
+        let pages = parse("shipped --all").unwrap().unwrap();
+        let report = bake::parse(["shipped", "--out", "report"].map(str::to_owned)).unwrap().unwrap();
+        for args in [pages, report] {
+            let mut serve = |name: &str| -> Result<ServedMap> {
+                assert_eq!(name, "shipped");
+                bail!("cannot bake a retail map")
+            };
+            let error = lightmaps(&args, Path::new("."), &mut serve).unwrap_err();
+            assert!(format!("{error:#}").contains("cannot bake a retail map"));
+        }
     }
 
     #[test]

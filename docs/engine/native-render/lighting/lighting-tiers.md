@@ -404,11 +404,8 @@ methods that exist: `profile.gpu`, `render.capture`, `render.compare`,
 
 A running game's process never bakes, whatever the tier or the Lightmaps
 row: a first Standard bake traces the transport, which is minutes of the
-whole GPU and 6.8 GB on 05a, and that took a game down. Baking is the
-CLI's (`h2 lighting lightmaps <map> --bsp N`, or `h2 lab bake` on the lab
-Mac). `lighting.rebake` runs that command beside the game as a niced
-child process and swaps the bundle in when it ends
-([gpu-lightmaps.md](gpu-lightmaps.md#rebake-from-the-game)).
+whole GPU and 6.8 GB on 05a, and that took a game down. A retail map is never baked: it draws the lightmaps it ships
+([gpu-lightmaps.md](gpu-lightmaps.md#retail-is-never-rebaked)).
 
 | A BSP that loads | The game draws | The game logs, once |
 |---|---|---|

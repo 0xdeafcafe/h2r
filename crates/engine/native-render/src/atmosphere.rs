@@ -1265,9 +1265,7 @@ struct GpuState {
 /// ([`registered`]).
 pub struct Atmosphere {
     block: wgpu::Buffer,
-    sampler: wgpu::Sampler,
     transmittance: (wgpu::Texture, wgpu::TextureView),
-    multi: (wgpu::Texture, wgpu::TextureView),
     sky_view: (wgpu::Texture, wgpu::TextureView),
     aerial: AerialLut,
     pipes: [wgpu::ComputePipeline; 4],
@@ -1358,10 +1356,8 @@ impl Atmosphere {
         Self {
             block,
             transmittance,
-            multi,
             sky_view,
-            aerial: AerialLut { view: aerial.1, sampler: sampler.clone(), block: aerial_block },
-            sampler,
+            aerial: AerialLut { view: aerial.1, sampler, block: aerial_block },
             pipes,
             groups,
             state: Mutex::new(GpuState { drawn: None, sky_view: None }),

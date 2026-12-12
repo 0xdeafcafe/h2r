@@ -87,7 +87,7 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun`, `render.environment` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `water.state` | read | [`water`](#water-the-packages-placed-water) |
 | `water.reload` | act | [`water`](#water-the-packages-placed-water) |
@@ -777,10 +777,11 @@ In [agent-api-checks.md](agent-api-checks.md#the-tag-store).
 `lighting.state` (read, no params) says, per loaded BSP, what the loader
 took at its load ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md),
 "Install"): the bundle of the BSP's state hash, a stale bundle of its
-structure, or the retail lightmap. `game::lightmap_state` answers it. The
-game's process never bakes: a BSP that is not `bundle` carries
-`bake_command`, the command that bakes it, which `lighting.rebake` runs
-beside the game. `installed` says whether the
+structure, or the lightmap the map ships. `game::lightmap_state` answers it. The
+game's process never bakes. Only a custom map takes a bundle
+([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#who-bakes)):
+a shipped disc map and a converted Halo 1 or Halo 3 level are not custom, and
+their BSPs are always `retail`. `installed` says whether the
 world bound the bundle it took (`ProgramSet::install_bundle`): a refused
 bundle draws nowhere, under any Lightmaps or Lighting value. `drawn`
 counts the last frame walk's world draws of lightmapped parts by the
@@ -789,20 +790,13 @@ rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
 ```json
-{"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
+{"bsps": [{"map": "yard", "bsp": 0, "source": "stale",
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
-           "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
+           "tier": "final", "path": "…/lightmaps/yard-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final", "texels_per_metre": null},
-           "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null}],
- "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},
-            "state": "running", "running": true, "map": "ascension", "bsps": [0], "bsp": 0,
-            "phase": "transport traced; baking the pages", "percent": 50, "bsp_seconds_left": 610,
-            "log_tail": ["lightmaps: ascension BSP 0: baking at standard", "…"],
-            "error": null, "results": [], "retail_while_baking": [0],
-            "note": "baking: retail lightmaps until done"},
   "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sky": 0, "relight": 0}}
 ```
 
@@ -811,43 +805,19 @@ rows reads what the frame drew, not what the loader took
 | `source` | `bundle`, `stale` or `retail`; `why` says why it is not `bundle` |
 | `hash`, `hash_error` | the BSP's state hash, or why it could not be taken (then a bundle draws as `stale`) |
 | `bundle_hash`, `tier`, `path`, `bytes` | the drawn bundle; null and 0 under `retail` |
-| `bake_command` | for `stale` and `retail`: the command that bakes the BSP; null under `bundle` |
-| `baking` | true while a rebake holds the BSP on retail lightmaps; `why` is then `baking: retail lightmaps until done` |
 | `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
 | `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sky` (Dynamic on a BSP with no bundle: the no-bake path, the sky term and the sky's sun), `relight` |
-| `rebake` | the rebake beside the game: `ok` when `lighting.rebake` can run one (the game was started by `h2 play`, `h2 run` or `h2 serve`), else `why`; `restart.ok` when the `restart: true` fallback can (an `h2 play` offered it); then the bake: `state` (`idle`, `running`, `reloading`, `done`, `failed`, `cancelled`), `running`, `map`, `bsps`, `bsp` (the one baking), `phase`, `percent` (0 to 100, from the bake's phase and progress lines), `bsp_seconds_left` (the time the BSP baking said it has left, or null), `log_tail` (its last 12 output lines but the progress lines), `error`, `results` (each ended BSP: `baked`, `kept`, `no lightmap`, `failed`), `retail_while_baking`, `note` |
-
-`lighting.rebake` (act, `{all?, bsp?, difficulty?, restart?}`) bakes the
-stale and retail BSPs (`all`: every loaded one; `bsp`: that one) beside the
-running game: `h2 lighting lightmaps` in a background child process, the
-baked BSPs on retail lightmaps until it ends, then the new bundles swapped
-in without a map reload
-([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
-It answers `{closing: false, started: true, map, bsps, commands}` at once;
-follow the bake in `lighting.state`'s `rebake`. It refuses `BUSY` while a
-bake runs, and `UNAVAILABLE` with the commands to run by hand when the game
-was not started by `h2`. `restart: true` is the fallback that closes the
-game: it hands the bake to the `h2 play` that started it, which bakes on
-its terminal and starts the game again on the map (`difficulty` the one to
-come back on); it answers `{closing: true, ...}` and refuses when no
-`h2 play` offered the loop.
-
-`lighting.rebake.cancel` (act, no params) stops the running bake: its
-process is killed and its BSPs go back to what they drew before. It
-answers `lighting.state`'s `rebake` with `cancelling: true`, and refuses
-(`UNAVAILABLE`) when no bake runs.
 
 `lighting.rebuild` (act, `{pause?}`) pauses (`true`) or resumes (`false`)
-the rebuild at launch, the background bake of every disc map with no
-lightmaps of its state; with no params it only reads. It answers
+the rebuild at launch, the background import of each converted level's
+own lighting that is missing; with no params it only reads. It answers
 `lighting.state`'s `rebuild` (its state, the BSPs done of all, the map and
 BSP baking, the percent and the seconds left) and refuses
 (`UNAVAILABLE`) when no rebuild runs
 ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebuild-at-launch)).
 
 `lighting.reload` (act, `{bsp?, bsps?, pages?}`) rereads `<data>/lightmaps` after
-a bake run beside the open game (`lighting.rebake` calls it when its bake
-ends; Studio sends it when any of its bakes ends, with no button,
+a custom map's bake run beside the open game (Studio sends it when any of its bakes ends, with no button,
 [light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
 world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
 map stays loaded and the game keeps running, and the load takes the BSP's

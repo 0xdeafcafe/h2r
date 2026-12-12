@@ -922,21 +922,15 @@ pub fn add_host_methods(agent: &agent::Agent) {
     #[cfg(feature = "gpu")]
     crate::render_agent::clip::add_methods(agent);
     // lighting.state (docs/extensions/agent/agent-api.md, "lighting"): each
-    // loaded BSP's lightmap source and the rebake beside the game.
+    // loaded BSP's lightmap source and the launch rebuild's import.
     #[cfg(feature = "gpu")]
     agent.add_method(method::LIGHTING_STATE, Access::Read, |_| Ok(crate::lightmap_state::state()));
-    // lighting.rebake: bakes beside the running game in a child process
-    // and swaps the bundle in (game_render::rebake_job); with restart, hands
-    // the bake to `h2 play` and closes the window (agent_proto::rebake).
-    #[cfg(feature = "gpu")]
-    agent.add_method(agent_proto::rebake::REBAKE, Access::Act, crate::lightmap_state::rebake);
-    #[cfg(feature = "gpu")]
-    agent.add_method(agent_proto::rebake::REBAKE_CANCEL, Access::Act, crate::lightmap_state::rebake_cancel);
-    // lighting.rebuild: pauses or resumes the rebuild at launch (game_render::auto_rebake).
+    // lighting.rebuild: pauses or resumes the launch import of a converted
+    // level's own lighting (game_render::auto_rebake).
     #[cfg(feature = "gpu")]
     agent.add_method(agent_proto::rebake::REBUILD, Access::Act, crate::lightmap_state::rebuild);
-    // lighting.reload: rereads <data>/lightmaps after a bake with the game
-    // open; the active BSP's world reloads, the map stays.
+    // lighting.reload: rereads <data>/lightmaps after a custom map's bake with
+    // the game open; the active BSP's world reloads, the map stays.
     #[cfg(feature = "gpu")]
     agent.add_method(method::LIGHTING_RELOAD, Access::Act, crate::lightmap_state::reload);
     // water.state, water.reload: the package's placed water in the level's
