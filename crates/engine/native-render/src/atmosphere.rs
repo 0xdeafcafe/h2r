@@ -128,6 +128,32 @@ pub fn set_look(look: Option<Look>) {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Whether the eye stands above the air (a 3D sky preset's
+/// `atmosphere.eye: above`, `level_light::sky_preset_package::hand`): the
+/// Earth-orbit levels. Set at a map load; false on the ground.
+static EYE_ABOVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Puts the eye above the air or on the ground. The look's generation
+/// moves when it changes, so the LUTs are drawn again.
+pub fn set_eye_above(above: bool) {
+    if EYE_ABOVE.swap(above, Ordering::Relaxed) != above {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether the eye stands above the air ([`set_eye_above`]).
+pub fn eye_above() -> bool {
+    EYE_ABOVE.load(Ordering::Relaxed)
+}
+
+/// The eye's altitude over the ground, km: [`model::EYE_ALTITUDE`] on the
+/// ground, the top of the air's height above it (`model::TOP` less
+/// `model::BOTTOM`) when [`eye_above`]. The one place a view's altitude is
+/// read from the preset's `eye`.
+pub fn eye_altitude() -> f32 {
+    if eye_above() { model::TOP - model::BOTTOM } else { model::EYE_ALTITUDE }
+}
+
 /// Sets `param`'s dial over the map's item (`None`: the item's value),
 /// held in its range; refused for a param that is not one of [`FIELDS`].
 pub fn set_override(param: &str, v: Option<f32>) -> Result<(), String> {
@@ -1556,6 +1582,21 @@ mod tests {
         assert!(sky_view_due(last, (sun, light, 4), false), "the look");
         assert!(sky_view_due(last, (sun, light, 3), true), "the LUTs were drawn");
         assert!(sky_view_due(None, (sun, light, 3), false), "never drawn");
+    }
+
+    /// A preset's `eye: above` lifts the eye to the top of the air and
+    /// moves the look's generation once; back on the ground it is the
+    /// level's own altitude.
+    #[test]
+    fn the_eye_stands_above_the_air_when_a_preset_says_so() {
+        set_eye_above(false);
+        assert_eq!(eye_altitude(), model::EYE_ALTITUDE);
+        let before = generation();
+        set_eye_above(true);
+        assert!(eye_above() && generation() > before);
+        assert_eq!(eye_altitude(), model::TOP - model::BOTTOM);
+        set_eye_above(false);
+        assert!(!eye_above());
     }
 
     fn noon() -> [f32; 3] {

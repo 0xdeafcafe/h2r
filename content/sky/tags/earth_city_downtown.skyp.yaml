@@ -1,0 +1,40 @@
+# Earth city downtown (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): New Mombasa's sky (`earthcity` `nm_*`, names from the disc's
+# 03b_newmombasa.map): the downtown core, the bridge, the Covenant capital
+# ship, the tether and the storm clouds, with no ring, planet or moon.
+# Retail's flat cards ship marked `flat` under the new atmosphere (N4a);
+# a 3D skyline does not exist.
+format: 1
+label: Earth city downtown
+about: New Mombasa's core, bridge, capital ship and tether under storm cloud, as flat cards.
+seed: 'scenarios\skies\solo\earthcity\bsp4'
+layers:
+  backdrop:
+    shader: 'scenarios\skies\solo\earthcity\shaders\nm_sky_dome'
+    bitmap: 'scenarios\skies\solo\earthcity\bitmaps\nm_sky_dome_color'
+    flat: true
+  horizon:
+    - shader: 'scenarios\skies\solo\earthcity\shaders\city_core_foreground'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\city_core_foreground'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\nm_bridge'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\nm_bridge'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\nm_capitalship'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\cov_capitalship_bridge'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\nm_sky_tether_tile'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\nm_sky_tether'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\nm_clouds_low'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\clouds_low_mask_bridge'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_skysmoke'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_skysmoke'
+      flat: true
+  cloud: earth
+atmosphere:
+  eye: ground
+  rayleigh: 1.2
+  mie: 1.8
+world: earth

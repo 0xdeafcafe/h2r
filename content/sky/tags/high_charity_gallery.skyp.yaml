@@ -1,0 +1,22 @@
+# High Charity gallery (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Gemini's two skies (`sky_gemini`, `sky_gemini1`) both wear one
+# High Charity model (`high_charity_gemini1`) with no body and no Earth
+# matte. Flat cards (N4a, N5a). UNVERIFIED names: the map is not on the
+# disc; the cards are the High Charity sky's shaders, the model's own parts
+# are the review's one-line description only.
+format: 1
+label: High Charity gallery
+about: A High Charity gallery sky, as flat cards, with no body.
+seed: 'scenarios\skies\multi\gemini\sky_gemini'
+layers:
+  horizon:
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_ground'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_ground'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_scrapers'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_scrapers'
+      flat: true
+atmosphere:
+  eye: ground
+  rayleigh: 0.8
+  mie: 1.8

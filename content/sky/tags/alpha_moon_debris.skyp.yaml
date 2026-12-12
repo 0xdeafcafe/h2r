@@ -1,0 +1,18 @@
+# Alpha moon debris (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Burial Mounds' sky: a broken ring shard and a masked cloud
+# layer over a dome. Neither is a body: the survey wrongly passes the shard
+# as an arch and the cloud mask as a moon, so both are layers here and the
+# preset has no body. Names from the disc's burial_mounds.map.
+format: 1
+label: Alpha moon debris
+about: A broken ring shard and a cloud layer over the dome, no sky bodies.
+seed: 'scenarios\skies\multi\burial_mounds\burial_mounds'
+layers:
+  horizon:
+    - shader: 'scenarios\skies\multi\burial_mounds\shaders\ring_shard'
+      bitmap: 'scenarios\skies\solo\alphamoon\bitmaps\ring_shard'
+    - shader: 'scenarios\skies\multi\burial_mounds\shaders\moon_clouds'
+      bitmap: 'scenarios\skies\solo\alphamoon\bitmaps\moon_layer_tile'
+  cloud: burial_mounds
+atmosphere:
+  eye: ground

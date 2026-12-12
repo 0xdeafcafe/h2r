@@ -1,0 +1,29 @@
+# Temple stormfront (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Delta Approach and Regret's sky: the ring in a stormfront
+# with a Covenant capital ship, over the temple wall (`sky_bsp_00`; names
+# from the disc's 05a_deltaapproach.map). Picker-only: those two maps stay
+# on Delta Halo, because the temple's `ring_afternoon` holds no solid paint
+# (the survey rejects it) and the bright disc is baked into `sky_stormfront`.
+format: 1
+label: Temple stormfront
+about: The ring in a stormfront over the temple wall, a capital ship in the cloud.
+seed: 'scenarios\skies\solo\deltatemple\sky_bsp_00'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\solo\deltatemple\shaders\ring_afternoon'
+layers:
+  horizon:
+    - shader: 'scenarios\skies\solo\deltatemple\shaders\sky_stormfront'
+      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\sky_stormfront'
+    - shader: 'scenarios\skies\solo\deltatemple\shaders\stormclouds'
+      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\stormclouds'
+    - shader: 'scenarios\skies\solo\deltatemple\shaders\wall'
+      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\wall'
+    - shader: 'scenarios\skies\solo\deltatemple\shaders\capital_ship'
+      bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\capitol_ship'
+  cloud: delta
+atmosphere:
+  eye: ground
+  mie: 1.6
+world: delta

@@ -1,16 +1,17 @@
 # Delta Halo, Installation 05 (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
 # "Presets"): the ring over the horizon, Substance (the planet) and its
-# moon, as Coagulation's sky paints them; the 05a, 05b, 08a and 08b skies
-# paint the same three. A `sky-preset` item: the art is the retail sky's
-# parts by shader name (the package holds no picture), each body placed
-# where the loaded sky paints its part (`place: survey`, the survey's own
-# reading), so a map on its own preset draws what the survey drew.
-# On a map whose sky is not Delta Halo's, Studio copies the parts from the
-# user's own installed maps.
+# moon, as Coagulation's sky paints them; Beaver Creek and the 05a and 05b
+# skies take the same ring. A `sky-preset` item: the art is the retail
+# sky's parts by shader name (the package holds no picture), each body
+# placed where the loaded sky paints its part (`place: survey`, the
+# survey's own reading), so a map on its own preset draws what the survey
+# drew. On a map whose sky is not Delta Halo's, Studio copies the parts from
+# the user's own installed maps. Names read from the disc's coagulation.map
+# (`h2 tags coagulation`).
 format: 1
 label: Delta Halo
 about: The ring, Substance and its moon, over a deck of cumulus.
-seed: 'scenarios\skies\multi\halo\coagulation'
+seed: 'scenarios\skies\multi\halo\coagulation\coagulation'
 bodies:
   - kind: ring
     art:
@@ -23,6 +24,14 @@ bodies:
       shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_moon2'
     phase: painted
 layers:
+  stars:
+    shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_stars'
+    bitmap: 'scenarios\skies\multi\halo\coagulation\bitmaps\coag_stars'
+  horizon:
+    - shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_fogband'
+      bitmap: 'scenarios\skies\multi\halo\coagulation\bitmaps\coag_fogband'
+    - shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_heavenly_glow'
+      bitmap: 'scenarios\skies\multi\halo\coagulation\bitmaps\coag_heavenly_glow'
   cloud: multiplayer
 atmosphere:
   eye: ground

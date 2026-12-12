@@ -1,0 +1,12 @@
+# Halo 3 Guardian (`guardian`; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): a forest canopy, branches, a fog plane and a dark dome, with
+# no body; the forest haze is kept in the air. The art is the converted
+# level's `sky_strips` model; UNVERIFIED: no Halo 3 map is on the disc this
+# lane could read.
+format: 1
+label: Halo 3 Guardian
+about: A forest canopy and branches under a dark dome and a fog plane, no sky bodies.
+seed: 'halo3\levels\multi\guardian\sky\sky'
+atmosphere:
+  eye: ground
+  mie: 2.2

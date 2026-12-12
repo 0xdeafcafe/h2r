@@ -1,0 +1,35 @@
+# Sentinel jungle and fleet (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Sacred Icon's jungle sky, the swamp's ring and Substance with
+# a canopy horizon and the Covenant fleet in the haze (06a's `sentinelhq_jungle`
+# sky). Picker-only: the level cuts to it from the swamp.
+format: 1
+label: Sentinel jungle
+about: The ring and Substance over the jungle canopy, with the fleet in the haze.
+seed: 'scenarios\skies\solo\sentinelhq\sentinelhq_jungle'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\solo\sentinelhq\shaders\temple_ring'
+  - kind: planet
+    art:
+      shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_planet'
+layers:
+  stars:
+    shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stars'
+  horizon:
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_jungle'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\jungle'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_jungle_mountains'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\jungle_mountains'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_junglefleet'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\jungle_fleet'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_gradient_jungle'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_gradient_jungle'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloudjungle'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_layer_maskjungle'
+  cloud: delta
+atmosphere:
+  eye: ground
+  rayleigh: 1.2
+  mie: 2.4
+world: delta

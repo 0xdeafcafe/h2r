@@ -1,0 +1,21 @@
+# Threshold orbit (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): The Pillar of Autumn's `space` and `space_x10` skies (also
+# Boarding Action and Derelict): Threshold and Basis against the stars,
+# the eye above the air, no ring. The X10 model has a source animation graph
+# that a static fit does not carry. Shader leaves from the coverage review
+# (the Halo 1 maps cannot be read by `h2 tags`).
+format: 1
+label: Threshold orbit
+about: Threshold and Basis against the stars, from above the air.
+seed: 'sky\space\space'
+bodies:
+  - kind: planet
+    art:
+      shader: 'threshold'
+  - kind: moon
+    art:
+      shader: 'basis'
+    phase: painted
+atmosphere:
+  eye: above
+world: fixed

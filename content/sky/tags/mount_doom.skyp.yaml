@@ -1,0 +1,35 @@
+# Mount Doom (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Quarantine Zone's last sky, the ring and Substance over a
+# volcano with its beam and dust, under the storm's third and fourth layers
+# (`sentinelhq_mount_doom`). Picker-only: the level cuts to it.
+format: 1
+label: Mount Doom
+about: The ring over a volcano, its beam and dust, under a stormfront.
+seed: 'scenarios\skies\solo\sentinelhq\sentinelhq_mount_doom'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\solo\sentinelhq\shaders\temple_ring'
+  - kind: planet
+    art:
+      shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_planet'
+layers:
+  stars:
+    shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stars'
+  horizon:
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_mtdoom'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_mtdoom'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_mtdoom4'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_mtdoom4'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_mtdoombeam'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_mtdoombeam'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloud3'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_layer_mask3'
+    - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloud4'
+      bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_layer_mask4'
+  cloud: delta
+atmosphere:
+  eye: ground
+  rayleigh: 1.3
+  mie: 2.6
+world: delta

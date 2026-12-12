@@ -1,0 +1,20 @@
+# Relic island (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Relic's (`dune`) sky: an island under the ring and a planet,
+# no moon (`dune_ring`, `dune_planet`; coverage review). UNVERIFIED names:
+# the map is not on the disc, so the shader paths are the review's leaves
+# under the sky's own folder.
+format: 1
+label: Relic island
+about: An island under the ring and a planet, with no moon.
+seed: 'scenarios\skies\multi\dune\dune'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\multi\dune\shaders\dune_ring'
+  - kind: planet
+    art:
+      shader: 'scenarios\skies\multi\dune\shaders\dune_planet'
+layers:
+  cloud: zanzibar
+atmosphere:
+  eye: ground

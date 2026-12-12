@@ -1,0 +1,26 @@
+# Ascension heights (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Ascension's and Warlock's sky: the ring alone over a cloud sea
+# below the tower, stars and sun beams (Warlock wears the Ascension model
+# with its own light). Names from the disc's ascension.map.
+format: 1
+label: Ascension heights
+about: The ring alone, stars and sun beams over a cloud sea.
+seed: 'scenarios\skies\multi\ascension\ascension'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\multi\ascension\shaders\ascension_ring'
+layers:
+  stars:
+    shader: 'scenarios\skies\multi\ascension\shaders\ascension_stars'
+    bitmap: 'scenarios\skies\multi\ascension\bitmaps\ascension_stars'
+  horizon:
+    - shader: 'scenarios\skies\multi\ascension\shaders\ascension_fogband'
+      bitmap: 'scenarios\skies\multi\ascension\bitmaps\ascension_fogband'
+    - shader: 'scenarios\skies\multi\ascension\shaders\ascension_heavenly_glow'
+      bitmap: 'scenarios\skies\multi\ascension\bitmaps\ascension_heavenly_glow'
+    - shader: 'scenarios\skies\multi\ascension\shaders\ascension_cloudcover'
+      bitmap: 'scenarios\skies\multi\ascension\bitmaps\ascension_cloudcover_mask'
+  cloud: ascension
+atmosphere:
+  eye: ground

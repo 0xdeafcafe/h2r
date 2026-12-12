@@ -1,0 +1,24 @@
+# Alpha Halo desert night (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): The Truth and Reconciliation's two night skies (`skynight0`,
+# `skynight1`): the ring, Threshold and Basis of the night set, with a fog
+# band. Shader leaves from the coverage review (the Halo 1 maps cannot be
+# read by `h2 tags`).
+format: 1
+label: Alpha Halo night
+about: The ring, Threshold and Basis in the desert night.
+seed: 'sky\sky_a50\skynight0\skynight0'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring night'
+  - kind: planet
+    art:
+      shader: 'threshold night'
+  - kind: moon
+    art:
+      shader: 'basis night'
+    phase: painted
+atmosphere:
+  eye: ground
+  mie: 1.3
+world: alpha

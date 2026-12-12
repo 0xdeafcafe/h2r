@@ -1,0 +1,40 @@
+# Threshold clouds (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): The Arbiter's and Colossus's sky: the gas giant's storm walls,
+# haze and lightning round the mine's lattice, with Threshold's moon. We
+# stand inside the giant, so there is no planet body. Names from the disc's
+# 04a_gasgiant.map. `moon` is `sky_two_alpha_clouds` and draws as a base map.
+format: 1
+label: Threshold clouds
+about: The gas giant's storm walls and lightning round the mine, with its moon.
+seed: 'scenarios\skies\solo\alphagasgiant\alphagasgiant'
+bodies:
+  - kind: moon
+    art:
+      shader: 'scenarios\skies\solo\alphagasgiant\shaders\moon'
+    phase: painted
+layers:
+  horizon:
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\sky_floor'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\sky_floor'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\sky_haze_top'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\sky_gloom_top'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\storm_outer'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_outer'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\storm_mid'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_mid'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\storm_inner'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_inner'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\storm_clouds'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_clouds'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\structure_lattice'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\structure_lattice'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\structure_upper_a'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\structure_upper_a_dif'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\lightning_a'
+      bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\storm_lightning'
+    - shader: 'scenarios\skies\solo\alphagasgiant\shaders\lightning_b'
+atmosphere:
+  eye: ground
+  rayleigh: 1.4
+  mie: 2.5
+world: fixed
