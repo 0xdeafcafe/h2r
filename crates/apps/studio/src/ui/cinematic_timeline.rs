@@ -22,6 +22,7 @@ use crate::app::cinematics::{CinematicAction, CinematicsTool, MENU_SCRIPT, Row};
 use crate::app::{Action, App, Selection};
 use crate::theme;
 
+use super::cinematic_curves as curves_ui;
 use super::cinematics::clock;
 use super::controls;
 
@@ -108,7 +109,10 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
         actions.push(Action::Cinematic(CinematicAction::View(view)));
     }
     let props = props(app);
-    let body: f32 = tracks.iter().map(height).sum::<f32>() + TRACK * props.len() as f32;
+    // An actor's recording folded out into its channel lanes.
+    let lanes = curves_ui::expanded(app, &tracks);
+    let lanes_h: f32 = lanes.iter().flatten().map(curves_ui::lanes_height).sum();
+    let body: f32 = tracks.iter().map(height).sum::<f32>() + TRACK * props.len() as f32 + lanes_h;
     let origin = ui.cursor_screen_pos();
     let x0 = origin[0] + HEAD;
     let top = origin[1] + RULER;
@@ -141,19 +145,25 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
     }
 
     let marks = timeline::marks(&tracks);
+    let geo = curves_ui::Geo { view, origin_x: origin[0], x0, width, head: HEAD, marks: &marks };
     let mut y = top;
     for (ti, t) in tracks.iter().enumerate() {
         let h = height(t);
         header(ui, &dl, tool, t, [origin[0], y], h, actions);
+        curves_ui::toggle(ui, &dl, app, t, [origin[0], y], h, HEAD, actions);
         dl.add_line([origin[0], y + h], [x0 + width, y + h], theme::RULE).build();
-        let _clip = dl.push_clip_rect([x0, y], [x0 + width, y + h], true);
+        let clip = dl.push_clip_rect([x0, y], [x0 + width, y + h], true);
         if t.kind == Kind::Camera {
             shot_edges(ui, &dl, tool, &view, x0, y, h, &marks, actions);
         }
         for (ii, item) in t.items.iter().enumerate() {
             item_block(ui, &dl, tool, &view, x0, width, [y, h], item, (ti, ii), &marks, actions);
         }
+        drop(clip);
         y += h;
+        if let Some(e) = &lanes[ti] {
+            y += curves_ui::lanes(ui, &dl, app, e, &geo, y, actions);
+        }
     }
     for (block, index, name, position, scale) in &props {
         prop_row(ui, &dl, &view, [origin[0], x0, width], y, ticks, (*block, *index), name, *position, *scale, actions);
@@ -201,6 +211,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
     drop(dl);
     ui.set_cursor_screen_pos([origin[0], bottom + 6.0]);
     ui.dummy([1.0, 1.0]);
+    curves_ui::editor(ui, app, &tracks, &geo, actions);
     inspector(ui, app, tool, &tracks, actions);
     true
 }
@@ -325,7 +336,8 @@ fn header(
             dl.add_circle([at[0] + HEAD - 10.0, at[1] + h * 0.5], 3.5, theme::FAINT).build();
         }
     }
-    let name = controls::fit_text(ui, &t.name, at[0] + HEAD - 18.0 - x);
+    let room = if t.kind == Kind::Actor { 36.0 } else { 18.0 };
+    let name = controls::fit_text(ui, &t.name, at[0] + HEAD - room - x);
     let c = if t.kind == Kind::Actor { theme::TEXT } else { theme::DIM };
     dl.add_text([x, at[1] + (h - ui.text_line_height()) * 0.5], c, &name);
     ui.set_cursor_screen_pos(at);
