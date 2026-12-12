@@ -242,8 +242,8 @@ pub fn knobs() -> Knobs {
     }
 }
 
-/// The walk draws Lighting Dynamic (`frame_graph::walk`); any other value
-/// gets Evolved's ambient.
+/// The walk draws Lighting Dynamic (`frame_graph::walk`);
+/// any other value gets the bundle's ambient.
 pub fn note_lighting(dynamic: bool) {
     DYNAMIC.store(dynamic, Ordering::Relaxed);
 }
@@ -1667,7 +1667,7 @@ mod tests {
         set_enabled(1.0);
         set_view(0.0);
         note_lighting(false);
-        assert_eq!(mode(), Mode::Drawn, "Evolved: the baked ambient with the sun's bounce moved");
+        assert_eq!(mode(), Mode::Drawn, "outside Dynamic: the baked ambient with the sun's bounce moved");
         assert_eq!(exposure(), None);
         note_lighting(true);
         assert_eq!(mode(), Mode::Live, "Dynamic: Bright Dynamic");
@@ -1682,7 +1682,7 @@ mod tests {
         set_view(0.0);
         assert_eq!(mode(), Mode::Live, "gi.bounce 0 under Dynamic draws the live light");
         note_lighting(false);
-        assert_eq!(mode(), Mode::Off, "Evolved with gi.bounce 0: the bundle's ambient");
+        assert_eq!(mode(), Mode::Off, "outside Dynamic with gi.bounce 0: the bundle's ambient");
         set_enabled(1.0);
         set_view(0.0);
     }
@@ -1690,7 +1690,7 @@ mod tests {
     /// Lighting Dynamic, with the live bounce file (the passes run) or
     /// without (the pages' ambient is the sky term, `sky_visibility`),
     /// never picks a mode whose pages hold the bundle's baked `ambient`,
-    /// whatever `gi.bounce` and the bounce view say; Evolved still does.
+    /// whatever `gi.bounce` and the bounce view say; other values still do.
     #[test]
     fn dynamic_never_picks_a_baked_ambient() {
         for enabled in [false, true] {
