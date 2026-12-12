@@ -329,10 +329,15 @@ incomplete and damaged bundles.
 1. **Cascades.** At the start of a view's stage the renderer draws the
    sun's shadow cascades, fitted to the view's camera and snapped to
    their texel grid. Each cascade keeps its static world's depth (the
-   BSP and static instances, from GPU-resident geometry) in a cache layer,
-   drawn only when the cascade's rows (its texel-snapped fit and the
-   sun's direction), the world's buffers or an edit to them differ from
-   the last draw ([notes/2026-12-12-sun-cascade-cache.md](../notes/2026-12-12-sun-cascade-cache.md)).
+   BSP and static instances, from GPU-resident geometry) in a cache layer
+   and the cell its centre was snapped to. The depth range is anchored to
+   the world (its origin steps down to a quarter of the world's extent
+   along the sun), so a centre that moves is a shift of whole texels of
+   the same depth values: the overlap is moved, only the strips that came
+   into view are drawn from the world, and the whole layer is drawn again
+   only when the sun, the lens, the anchor step or the world changes, or
+   the shift is an edge or more
+   ([notes/2026-12-12-sun-cascade-cache.md](../notes/2026-12-12-sun-cascade-cache.md)).
    Each frame the cache layer is copied over the live layer, then the
    scene's casters that meet that cascade's volume (`sun_world::meeting`)
    are drawn on top with the palette rows they are drawn with: depth is
