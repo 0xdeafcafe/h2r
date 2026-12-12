@@ -246,6 +246,9 @@ pub enum CinematicAction {
     Tick,
     /// Have the Scene viewport look through the playhead's camera.
     Follow(bool),
+    /// Studio's own play loops at the cutscene's end (a continuous script
+    /// always does).
+    Loop(bool),
     /// Open the main menu's map and show its flythrough.
     OpenMenu,
     /// Put a placement on the timeline as a prop track, or take it off.
@@ -265,9 +268,13 @@ pub enum CinematicAction {
         recording: String,
         channel: String,
         keys: Vec<hs::recording_curves::Key>,
+        /// The ticks the dragged keys are at in `keys`.
+        picked: Option<std::collections::BTreeSet<u32>>,
     },
     /// Close the drag: write the keys as one undo step.
     CurveCommit,
+    /// The gesture ended where it began: drop the draft, write nothing.
+    CurveCancel,
     /// Replace a channel's keys at once (an added or deleted key, a new
     /// interpolation): one undo step.
     CurveSet {
@@ -275,6 +282,17 @@ pub enum CinematicAction {
         channel: String,
         keys: Vec<hs::recording_curves::Key>,
     },
+    /// Move keys: write the channel's keys, and only then pick `picked`,
+    /// the ticks the moved keys are at (a refused write keeps the pick).
+    CurveNudge {
+        recording: String,
+        channel: String,
+        keys: Vec<hs::recording_curves::Key>,
+        picked: std::collections::BTreeSet<u32>,
+    },
+    /// Show recording cue `cue` (an index into the actor's cues) in an
+    /// actor's lanes.
+    CurveCue { actor: String, cue: usize },
     /// Undo (or redo) the last recording edit.
     CurveStep { redo: bool },
 }
@@ -335,6 +353,14 @@ pub struct CinematicsTool {
     /// A seek has put the own game's cutscene at a tick and Stop has not
     /// yet put it back.
     pub scrubbing: bool,
+    /// Stop asked the game to be put back and its answer is not in.
+    pub restoring: bool,
+    /// The last tick a seek landed on: how long the cutscene is as far as
+    /// the game has shown, past the static estimate of an unresolved wait.
+    pub observed_end: u32,
+    /// Play in the game let the held game run for the cutscene; Stop holds
+    /// it again.
+    pub play_released: bool,
     /// What the game said to the last call or live write: `Ok` a line,
     /// `Err` why not.
     pub game: Option<Result<String, String>>,
@@ -362,6 +388,8 @@ pub struct CinematicsTool {
     pub preview: Option<(std::time::Instant, u32)>,
     /// The Scene viewport looks through the playhead's camera.
     pub follow: bool,
+    /// Studio's own play loops at the end.
+    pub loop_play: bool,
     /// Placements shown as prop tracks (the main menu's scenery).
     pub props: Vec<(scenario_edit::BlockKind, usize)>,
     /// The cutscene to show once the map being opened reads.
@@ -653,6 +681,7 @@ impl super::App {
         // A re-read at the revision already read is a compile's: the
         // shown cutscene, its playhead and the shot edits stay.
         let same = rev.is_some() && self.cinematics.read_rev == rev;
+        let previous_scene = self.cinematics.selected.clone();
         let kept = same.then(|| {
             let t = &mut self.cinematics;
             (
@@ -668,14 +697,29 @@ impl super::App {
             let t = &mut self.cinematics;
             (t.possessed.take(), t.take.take(), t.follow, t.want.take(), std::mem::take(&mut t.curves))
         };
+        let loop_play = self.cinematics.loop_play;
         // The lanes, the channel and its picked keys outlive a re-read (a
         // recording write is one); a half-made drag does not.
         if !same {
             curves.draft = None;
         }
-        let (seek, scrubbing) = {
+        // The map or the cutscene source changed under the scrub: what the
+        // game was asked and has not done is stale, and the running job
+        // ends. The checkpoints are obsolete too: the session sees the
+        // revision in its next job and never loads them.
+        if !self.cinematics.restoring {
+            self.cinematics.seek.invalidate();
+        }
+        // Lanes, picks and cue choices are about one map: another map's
+        // (or none) start empty, even when a recording there is named alike.
+        let map = self.loaded_map().map(str::to_owned);
+        if curves.map != map {
+            curves = crate::app::cinematics::curves::CurveState::default();
+            curves.map = map;
+        }
+        let (seek, scrubbing, restoring, play_released) = {
             let t = &mut self.cinematics;
-            (std::mem::take(&mut t.seek), t.scrubbing)
+            (std::mem::take(&mut t.seek), t.scrubbing, t.restoring, t.play_released)
         };
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
@@ -683,9 +727,12 @@ impl super::App {
             possessed,
             take,
             follow,
+            loop_play,
             curves,
             seek,
             scrubbing,
+            restoring,
+            play_released,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -751,6 +798,15 @@ impl super::App {
                 self.cinematics.selected = Some(name);
                 self.cinematics.playhead = playhead;
             }
+        }
+        // A different scene shown than the one the lanes and picks were for
+        // starts them empty; the same one keeps those keys that still exist.
+        if previous_scene.as_deref().is_none_or(|p| {
+            self.cinematics.selected.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(p))
+        }) {
+            self.cinematic_curves_reset();
+        } else {
+            self.cinematic_curves_prune();
         }
         self.cinematic_read_piece();
     }
@@ -890,13 +946,20 @@ impl super::App {
             Some(Err(why)) => return Err(Refusal::Refused(why.clone())),
             Some(Ok(rows)) => rows,
         };
-        let row = rows
+        let row_name = rows
             .iter()
             .find(|r| r.name.eq_ignore_ascii_case(name))
             .ok_or_else(|| {
                 Refusal::Params(format!("no cutscene {name:?} (cinematic.list names them)"))
-            })?;
-        self.cinematics.selected = Some(row.name.clone());
+            })?
+            .name
+            .clone();
+        // Another scene's lanes, channel and picked keys are not this one's:
+        // a Delete or the inspector must not reach them.
+        if self.cinematics.selected.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(&row_name)) {
+            self.cinematic_curves_reset();
+        }
+        self.cinematics.selected = Some(row_name.clone());
         self.cinematics.playhead = 0;
         self.cinematic_read_piece();
         self.cinematic_show();
@@ -904,15 +967,19 @@ impl super::App {
     }
 
     /// Put the playhead at `tick` of the shown cutscene (held to its
-    /// length) and give the camera there, when the timeline has one.
+    /// length: the static estimate, a lower bound when a wait could not be
+    /// timed, or the furthest tick the game has run it to) and give the
+    /// camera there, when the timeline has one.
     pub fn cinematic_scrub(&mut self, tick: u32) -> Result<Option<Placed>, Refusal> {
         self.sync_cinematics();
+        let observed = self.cinematics.observed_end;
         let ticks = self
             .cinematics
             .row()
             .ok_or_else(|| Refusal::refused("no cutscene is shown"))?
             .timeline
-            .ticks;
+            .ticks
+            .max(observed);
         self.cinematics.playhead = tick.min(ticks);
         self.cinematic_show();
         Ok(self.cinematics.camera())
@@ -934,7 +1001,7 @@ impl super::App {
         self.pairing
             .link
             .as_deref()
-            .is_some_and(|l| l.own.is_some())
+            .is_some_and(|l| l.own.as_ref().is_some_and(|own| own.running))
     }
 
     /// With look-through on, have the Game panel draw from the camera;
@@ -1113,6 +1180,10 @@ impl super::App {
                 self.cinematic_show();
                 Ok(())
             }
+            CinematicAction::Loop(on) => {
+                self.cinematics.loop_play = on;
+                Ok(())
+            }
             CinematicAction::OpenMenu => self.cinematic_open_menu(),
             CinematicAction::Prop { block, index, on } => self.cinematic_prop(block, index, on),
             CinematicAction::CurveToggle(actor) => {
@@ -1131,15 +1202,45 @@ impl super::App {
                 self.cinematics.curves.selected = keys;
                 Ok(())
             }
-            CinematicAction::CurveDraft { recording, channel, keys } => {
-                self.cinematic_curve_draft(&recording, &channel, keys)
+            CinematicAction::CurveDraft { recording, channel, keys, picked } => {
+                self.cinematic_curve_drag(&recording, &channel, keys, picked)
             }
             CinematicAction::CurveCommit => self.cinematic_curve_commit(),
+            CinematicAction::CurveCancel => {
+                self.cinematic_curve_cancel();
+                Ok(())
+            }
             CinematicAction::CurveSet { recording, channel, keys } => {
-                self.cinematic_curve_commit().ok();
+                // An edit does not finish a gesture that is still a draft:
+                // that one is dropped, not written under the new edit.
+                self.cinematic_curve_cancel();
                 self.cinematic_recording_set(&recording, &channel, keys).map(|_| ())
             }
+            CinematicAction::CurveNudge { recording, channel, keys, picked } => {
+                self.cinematic_curve_commit().ok();
+                match self.cinematic_recording_set(&recording, &channel, keys) {
+                    Ok(_) => {
+                        self.cinematics.curves.selected = picked;
+                        Ok(())
+                    }
+                    Err(why) => Err(why),
+                }
+            }
+            CinematicAction::CurveCue { actor, cue } => {
+                self.cinematic_curve_cue(&actor, cue);
+                Ok(())
+            }
             CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo),
+            CinematicAction::Stop if self.cinematics.scrubbing => {
+                // The put back runs on the seek thread: the frame is not
+                // held for a slow snapshot, and its answer comes through
+                // `cinematic_seek_pump`.
+                self.cinematics.game = Some(match self.cinematic_seek_restore() {
+                    Ok(()) => Ok("putting the game back".to_owned()),
+                    Err(why) => Err(format!("not stopped: {why}")),
+                });
+                Ok(())
+            }
             CinematicAction::Stop => {
                 let said = crate::api::cinematics::stop_on(self, None);
                 self.cinematics.game = Some(match said {

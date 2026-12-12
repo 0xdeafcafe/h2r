@@ -1,0 +1,18 @@
+# Threshold green storm (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): the single `sky_rob` cloud panorama of `gasgiant_rob`
+# (names from the disc's 04b_floodlab.map): no moon, no structure, one
+# green storm picture. Picker-only; the level cuts to it.
+format: 1
+family: halo2
+label: Threshold green storm
+about: A single green storm panorama with no sky bodies.
+seed: 'scenarios\skies\solo\alphagasgiant\gasgiant_rob'
+layers:
+  backdrop:
+    shader: 'scenarios\skies\solo\alphagasgiant\shaders\sky_rob'
+    bitmap: 'scenarios\skies\solo\alphagasgiant\bitmaps\sky_rob'
+atmosphere:
+  eye: ground
+  rayleigh: 1.2
+  mie: 2.8
+world: fixed

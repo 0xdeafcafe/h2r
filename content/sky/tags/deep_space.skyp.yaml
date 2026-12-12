@@ -1,0 +1,19 @@
+# Deep space (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): the generic space sky (`generic\space\space`, names from the
+# disc's 05a_deltaapproach.map): a dense star field and a nebula with no
+# body, the eye above the air. The cutaway skies of Delta Approach, Sacred
+# Icon, The Great Journey and Cairo's outro use it. Picker-only.
+format: 1
+family: space
+label: Deep space
+about: A dense star field and a nebula, from above the air.
+seed: 'scenarios\skies\generic\space\space'
+layers:
+  backdrop:
+    shader: 'scenarios\skies\generic\space\shaders\stars_dense'
+    bitmap: 'scenarios\skies\generic\space\bitmaps\nebula'
+  stars:
+    shader: 'scenarios\skies\generic\space\shaders\space_stars_twinkle'
+    bitmap: 'scenarios\skies\generic\sky_night\bitmaps\stars'
+atmosphere:
+  eye: above

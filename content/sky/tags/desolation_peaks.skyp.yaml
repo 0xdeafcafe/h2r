@@ -1,0 +1,17 @@
+# Desolation green peaks (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Derelict's sky: the temple ring over green peaks, haze and a
+# green panorama (`derelict_sky`). UNVERIFIED names: the map is not on the
+# disc; the ring is the coverage review's own-path `ring_afternoon` with the
+# temple's picture.
+format: 1
+family: halo2
+label: Desolation green peaks
+about: The ring over green peaks and haze.
+seed: 'scenarios\skies\multi\halo\derelict\derelict_sky'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\multi\halo\derelict\shaders\ring_afternoon'
+atmosphere:
+  eye: ground
+  mie: 1.5

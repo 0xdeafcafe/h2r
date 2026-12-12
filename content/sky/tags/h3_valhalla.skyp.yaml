@@ -1,0 +1,17 @@
+# Halo 3 Valhalla (`riverworld`; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): snow mountains and a reversed waypoint matte under a different
+# haze, with heaped cumulus (the `valhalla` cloud item and world), no body
+# (the sun's ring is glare). The art is the converted level's `sky_strips`
+# model; UNVERIFIED: no Halo 3 map is on the disc this lane could read.
+format: 1
+family: halo3
+label: Halo 3 Valhalla
+about: Snow mountains under heaped cumulus and a pale haze, no sky bodies.
+seed: 'halo3\levels\multi\riverworld\sky\riverworld'
+layers:
+  cloud: valhalla
+atmosphere:
+  eye: ground
+  mie: 1.3
+  albedo: 0.5
+world: valhalla

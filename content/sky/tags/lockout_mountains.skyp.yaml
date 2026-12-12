@@ -1,0 +1,26 @@
+# Lockout frozen mountains (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Lockout's sky: a dusk ring behind three planes of frozen
+# mountains with clouds below. Names from the disc's lockout.map. The ring's
+# picture is the bitmap `ring\ring_clear_afternoon`; it fails the survey's
+# thinness test today, so the original ring stays until the band fits.
+format: 1
+family: halo2
+label: Lockout frozen mountains
+about: A dusk ring behind frozen mountains, with clouds below.
+seed: 'scenarios\skies\multi\lockout\lockout'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\multi\lockout\shaders\ring_dusk'
+layers:
+  horizon:
+    - shader: 'scenarios\skies\multi\lockout\shaders\mountains_foreground'
+      bitmap: 'scenarios\skies\multi\lockout\bitmaps\mountains_foreground'
+    - shader: 'scenarios\skies\multi\lockout\shaders\mountains_floor'
+      bitmap: 'scenarios\skies\multi\lockout\bitmaps\mountains_floor'
+    - shader: 'scenarios\skies\multi\lockout\shaders\mountains_clouds'
+    - shader: 'scenarios\skies\multi\lockout\shaders\clouds_below'
+      bitmap: 'scenarios\skies\multi\lockout\bitmaps\clouds_below'
+    - shader: 'scenarios\skies\multi\lockout\shaders\sky_blue_clouds'
+atmosphere:
+  eye: ground

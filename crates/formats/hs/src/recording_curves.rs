@@ -19,10 +19,17 @@
 //! reducer keeps a key where a straight line between the kept keys would
 //! miss a tick's value by more than the channel's tolerance
 //! ([`tolerance`]).
+//!
+//! A write into an existing recording ([`rewrite`]) patches the original
+//! stream: only the edited channel's values change, only where the edit
+//! differs from what the stream reads as, and every other event, byte of
+//! the initial state and trailing byte stays (docs/apps/studio/cinematics.md,
+//! "Recording curves"). The curves are Halo 2's and read up to
+//! [`MAX_TICKS`].
 
 use serde::{Deserialize, Serialize};
 
-use crate::recording::{self, Field, Game, Typed, Value, initial_fields};
+use crate::recording::{self, Field, Game, initial_fields};
 use crate::recording_edit::{Ev, Stream};
 use crate::recording_capture::{self, ANGLE_UNIT, PITCH_MAX, Sample, YAW_MAX};
 
@@ -195,23 +202,52 @@ pub struct Curves {
     pub channels: Vec<Channel>,
 }
 
-fn acc_of(trailer: &[u8; 12], i: usize) -> [i16; 2] {
-    [
-        i16::from_le_bytes([trailer[i * 4], trailer[i * 4 + 1]]),
-        i16::from_le_bytes([trailer[i * 4 + 2], trailer[i * 4 + 3]]),
-    ]
-}
+/// Most ticks a recording may last for its curves to be read or edited:
+/// what a recording's tick count holds (`i16::MAX`). A longer stream is
+/// refused before any per-tick work, so a few bytes of delay events cannot
+/// ask for gigabytes of samples.
+pub const MAX_TICKS: u32 = i16::MAX as u32;
 
-fn field<'a>(fields: &'a [(&'static str, Value)], name: &str) -> Option<&'a Value> {
-    fields.iter().find(|f| f.0 == name).map(|f| &f.1)
-}
+/// Event types the curves read (the encoder's, [`recording_capture`]).
+const FLAGS: u8 = 4;
+const WEAPON: u8 = 5;
+const THROTTLE: u8 = 6;
+const BYTE_DELTA: u8 = 7;
+const SHORT_DELTA: u8 = 15;
+const SECOND_WEAPON: u8 = 23;
 
-fn int(v: Option<&Value>) -> i64 {
-    match v {
-        Some(Value::Unsigned(u)) => i64::from(*u),
-        Some(Value::Signed(s)) => i64::from(*s),
-        _ => 0,
+/// Curves are Halo 2's: Halo 1's control flags are two bytes, not four.
+fn halo2_only(game: Game, control_version: u8) -> Result<(), String> {
+    if game != Game::Halo2 {
+        return Err("recording curves read Halo 2 streams only".into());
     }
+    if control_version > 4 {
+        return Err(format!("unit control version {control_version}: 0 to 4"));
+    }
+    Ok(())
+}
+
+fn too_long(ticks: u32) -> Result<(), String> {
+    if ticks > MAX_TICKS {
+        return Err(format!("the recording lasts {ticks} ticks; its curves are read up to {MAX_TICKS}"));
+    }
+    Ok(())
+}
+
+/// Where `want` starts in the initial state.
+fn offset_of(game: Game, control_version: u8, want: Field) -> usize {
+    let mut at = 0;
+    for (field, len) in initial_fields(game, control_version) {
+        if field == want {
+            return at;
+        }
+        at += len;
+    }
+    0
+}
+
+fn le32(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
 /// Wrap the yaw as the handler does (`0x29ed0c`: past ±1000, ∓1000).
@@ -226,78 +262,135 @@ fn wrap(q: [i16; 2]) -> [i16; 2] {
     [y, q[1]]
 }
 
-/// One sample a tick, from the first, of `stream`: the unit control the
-/// player replays.
-pub fn decode_samples(game: Game, control_version: u8, stream: &[u8]) -> Result<Vec<Sample>, String> {
-    let d = recording::decode_stream(game, control_version, stream).map_err(|e| e.to_string())?;
-    let mut s = Sample {
-        throttle: match field(&d.initial.fields, "throttle") {
-            Some(Value::Reals(r)) if r.len() >= 2 => {
-                let t = |x: f32| if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
-                [t(r[0]), t(r[1])]
+/// A delta event as its vector mask and `(yaw, pitch)` delta.
+fn delta(kind: u8, p: &[u8]) -> Option<(u8, [i16; 2])> {
+    match (kind, p.len()) {
+        (7..=14, 2) => Some((kind - 7, [i16::from(p[0] as i8), i16::from(p[1] as i8)])),
+        (15..=22, 4) => {
+            Some((kind - 15, [i16::from_le_bytes([p[0], p[1]]), i16::from_le_bytes([p[2], p[3]])]))
+        }
+        _ => None,
+    }
+}
+
+/// The handler's delta: the first masked vector's accumulator plus the
+/// delta, wrapped, copied to every masked vector.
+fn step(acc: &mut [[i16; 2]; 3], mask: u8, d: [i16; 2]) {
+    if let Some(first) = (0..3usize).find(|i| mask & (1 << i) != 0) {
+        let new = wrap([acc[first][0].wrapping_add(d[0]), acc[first][1].wrapping_add(d[1])]);
+        for (i, a) in acc.iter_mut().enumerate() {
+            if mask & (1 << i) != 0 {
+                *a = new;
             }
-            _ => [0.0, 0.0],
-        },
-        flags: int(field(&d.initial.fields, "control_flags")) as u32,
-        weapon: int(field(&d.initial.fields, "weapon_index")) as i8,
-        second_weapon: int(field(&d.initial.fields, "second_weapon_index")) as i8,
-        ..Sample::default()
-    };
-    let mut acc = [acc_of(&d.initial.trailer, 0), acc_of(&d.initial.trailer, 1), acc_of(&d.initial.trailer, 2)];
-    let vectors = |s: &mut Sample, acc: &[[i16; 2]; 3]| {
-        s.facing = recording_capture::direction(acc[0]);
-        s.aiming = recording_capture::direction(acc[1]);
-        s.looking = recording_capture::direction(acc[2]);
-    };
-    vectors(&mut s, &acc);
-    let apply = |s: &mut Sample, acc: &mut [[i16; 2]; 3], e: &Typed| {
-        match e.kind {
-            4 => s.flags = u32::from_le_bytes(e.payload[..4].try_into().unwrap()),
-            5 => s.weapon = i16::from_le_bytes([e.payload[0], e.payload[1]]) as i8,
-            23 => s.second_weapon = i16::from_le_bytes([e.payload[0], e.payload[1]]) as i8,
-            6 => {
-                let f = |i: usize| f32::from_le_bytes(e.payload[i..i + 4].try_into().unwrap());
-                let t = |x: f32| if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
-                s.throttle = [t(f(0)), t(f(4))];
-            }
-            7..=22 => {
-                let (mask, d) = if e.kind < 15 {
-                    (e.kind - 7, [i16::from(e.payload[0] as i8), i16::from(e.payload[1] as i8)])
-                } else {
-                    (
-                        e.kind - 15,
-                        [
-                            i16::from_le_bytes([e.payload[0], e.payload[1]]),
-                            i16::from_le_bytes([e.payload[2], e.payload[3]]),
-                        ],
-                    )
-                };
-                if let Some(first) = (0..3usize).find(|i| mask & (1 << i) != 0) {
-                    let new = wrap([acc[first][0].wrapping_add(d[0]), acc[first][1].wrapping_add(d[1])]);
-                    for (i, a) in acc.iter_mut().enumerate() {
-                        if mask & (1 << i) != 0 {
-                            *a = new;
-                        }
-                    }
+        }
+    }
+}
+
+/// The unit control state as the stream holds it, raw: what the events
+/// set and the handlers read, before a sample's clamps.
+#[derive(Clone, Copy, Debug)]
+struct Raw {
+    flags: u32,
+    weapon: i8,
+    second: i8,
+    throttle: [f32; 2],
+    acc: [[i16; 2]; 3],
+}
+
+impl Raw {
+    /// The state `prologue` (the initial state and the trailer) starts.
+    fn of(game: Game, control_version: u8, prologue: &[u8]) -> Raw {
+        let at = |f: Field| offset_of(game, control_version, f);
+        let trailer = prologue.len() - recording::TRAILER;
+        let pair = |i: usize| {
+            let o = trailer + i * 4;
+            [i16::from_le_bytes([prologue[o], prologue[o + 1]]), i16::from_le_bytes([prologue[o + 2], prologue[o + 3]])]
+        };
+        let thr = at(Field::Throttle);
+        Raw {
+            flags: le32(prologue, at(Field::ControlFlags)),
+            weapon: prologue[at(Field::WeaponIndex)] as i8,
+            second: prologue[at(Field::SecondWeaponIndex)] as i8,
+            throttle: [f32::from_bits(le32(prologue, thr)), f32::from_bits(le32(prologue, thr + 4))],
+            acc: [pair(0), pair(1), pair(2)],
+        }
+    }
+
+    /// One event's effect.
+    fn apply(&mut self, kind: u8, p: &[u8]) {
+        match (kind, p.len()) {
+            (FLAGS, 4) => self.flags = le32(p, 0),
+            (WEAPON, 2) => self.weapon = i16::from_le_bytes([p[0], p[1]]) as i8,
+            (SECOND_WEAPON, 2) => self.second = i16::from_le_bytes([p[0], p[1]]) as i8,
+            (THROTTLE, 8) => self.throttle = [f32::from_bits(le32(p, 0)), f32::from_bits(le32(p, 4))],
+            (7..=22, _) => {
+                if let Some((mask, d)) = delta(kind, p) {
+                    step(&mut self.acc, mask, d);
                 }
-                vectors(s, acc);
             }
             _ => {}
         }
-    };
-    let mut out = Vec::with_capacity(d.ticks as usize);
+    }
+
+    /// The throttle as a sample holds it.
+    fn throttle(&self) -> [f32; 2] {
+        let t = |x: f32| if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
+        [t(self.throttle[0]), t(self.throttle[1])]
+    }
+
+    fn sample(&self) -> Sample {
+        Sample {
+            throttle: self.throttle(),
+            flags: self.flags,
+            facing: recording_capture::direction(self.acc[0]),
+            aiming: recording_capture::direction(self.acc[1]),
+            looking: recording_capture::direction(self.acc[2]),
+            weapon: self.weapon,
+            second_weapon: self.second,
+        }
+    }
+}
+
+/// `stream`'s events with the absolute tick of each.
+fn timed(stream: &Stream) -> Vec<(u32, Ev)> {
+    let mut t = 0u32;
+    stream
+        .events
+        .iter()
+        .map(|e| {
+            t = t.saturating_add(u32::from(e.delay));
+            (t, e.clone())
+        })
+        .collect()
+}
+
+/// One sample a tick (one for a take of no ticks: the initial state).
+fn samples_of(stream: &Stream, items: &[(u32, Ev)], ticks: u32) -> Vec<Sample> {
+    let mut raw = Raw::of(stream.game, stream.control_version, &stream.prologue);
+    let mut out = Vec::with_capacity(ticks.max(1) as usize);
     let mut next = 0;
-    for t in 0..d.ticks {
-        while let Some(e) = d.events.get(next).filter(|e| e.tick <= t) {
-            apply(&mut s, &mut acc, e);
+    for t in 0..ticks {
+        while let Some(it) = items.get(next).filter(|it| it.0 <= t) {
+            raw.apply(it.1.kind, &it.1.payload);
             next += 1;
         }
-        out.push(s);
+        out.push(raw.sample());
     }
     if out.is_empty() {
-        out.push(s);
+        out.push(raw.sample());
     }
-    Ok(out)
+    out
+}
+
+/// One sample a tick, from the first, of `stream`: the unit control the
+/// player replays. Halo 2 streams of up to [`MAX_TICKS`] ticks; anything
+/// else is an error, read before any per-tick allocation.
+pub fn decode_samples(game: Game, control_version: u8, stream: &[u8]) -> Result<Vec<Sample>, String> {
+    halo2_only(game, control_version)?;
+    let s = Stream::parse(game, control_version, stream).map_err(|e| e.to_string())?;
+    let ticks = s.ticks();
+    too_long(ticks)?;
+    Ok(samples_of(&s, &timed(&s), ticks))
 }
 
 /// An accumulator pair as degrees.
@@ -471,47 +564,322 @@ impl Curves {
     }
 }
 
-/// The event types the encoder writes from a [`Sample`]: control flags,
-/// weapon, throttle, the angle deltas and the second weapon.
-fn written(kind: u8) -> bool {
-    matches!(kind, 4..=23)
+/// A channel the stream holds as an absolute value: each of its events
+/// sets the whole value, so an edit patches that event (or adds one).
+#[derive(Clone, Copy, Debug)]
+enum Abs {
+    Flag(u32),
+    Weapon,
+    Second,
+    Throttle(usize),
 }
 
-/// Put `new`'s value of `channel` into `s`, leaving the rest of `s`.
-fn take_channel(s: &mut Sample, new: &Sample, channel: &str) {
-    let angle = |from: [f32; 3], to: [f32; 3], yaw: bool| {
-        let (a, b) = (recording_capture::quantize(from), recording_capture::quantize(to));
-        recording_capture::direction(if yaw { [b[0], a[1]] } else { [a[0], b[1]] })
-    };
-    let (vec, yaw) = match channel.rsplit_once('_') {
-        Some((v, "yaw")) => (v, true),
-        Some((v, "pitch")) => (v, false),
-        _ => ("", false),
-    };
-    match (channel, vec) {
-        ("throttle_x", _) => s.throttle[0] = new.throttle[0],
-        ("throttle_y", _) => s.throttle[1] = new.throttle[1],
-        ("weapon", _) => s.weapon = new.weapon,
-        ("second_weapon", _) => s.second_weapon = new.second_weapon,
-        (c, _) if kind(c) == Some(Kind::Flag) => {
-            let bit = 1u32 << c[5..].parse::<u32>().unwrap_or(0);
-            s.flags = (s.flags & !bit) | (new.flags & bit);
+impl Abs {
+    fn of(channel: &str) -> Option<Abs> {
+        match channel {
+            "weapon" => Some(Abs::Weapon),
+            "second_weapon" => Some(Abs::Second),
+            "throttle_x" => Some(Abs::Throttle(0)),
+            "throttle_y" => Some(Abs::Throttle(1)),
+            c if kind(c) == Some(Kind::Flag) => c[5..].parse().ok().map(Abs::Flag),
+            _ => None,
         }
-        (_, "facing") => s.facing = angle(s.facing, new.facing, yaw),
-        (_, "aiming") => s.aiming = angle(s.aiming, new.aiming, yaw),
-        (_, "looking") => s.looking = angle(s.looking, new.looking, yaw),
-        _ => {}
     }
+
+    /// The event type that sets it.
+    fn event(self) -> u8 {
+        match self {
+            Abs::Flag(_) => FLAGS,
+            Abs::Weapon => WEAPON,
+            Abs::Second => SECOND_WEAPON,
+            Abs::Throttle(_) => THROTTLE,
+        }
+    }
+
+    /// Its value in `r`, as a sample holds it.
+    fn read(self, r: &Raw) -> f32 {
+        match self {
+            Abs::Flag(b) => f32::from(u8::from(r.flags & (1 << b) != 0)),
+            Abs::Weapon => f32::from(r.weapon),
+            Abs::Second => f32::from(r.second),
+            Abs::Throttle(i) => r.throttle()[i],
+        }
+    }
+
+    fn of_sample(self, s: &Sample) -> f32 {
+        match self {
+            Abs::Flag(b) => f32::from(u8::from(s.flags & (1 << b) != 0)),
+            Abs::Weapon => f32::from(s.weapon),
+            Abs::Second => f32::from(s.second_weapon),
+            Abs::Throttle(i) => s.throttle[i],
+        }
+    }
+
+    /// A key's value as the field holds it.
+    fn from_key(self, v: f32) -> f32 {
+        match self {
+            Abs::Flag(_) => f32::from(u8::from(v >= 0.5)),
+            Abs::Weapon | Abs::Second => v.round().clamp(-1.0, 127.0),
+            Abs::Throttle(_) => v.clamp(-1.0, 1.0),
+        }
+    }
+
+    /// Put `want` in `r`, leaving every other field of it.
+    fn set(self, r: &mut Raw, want: f32) {
+        match self {
+            Abs::Flag(b) => r.flags = (r.flags & !(1 << b)) | (u32::from(want >= 0.5) << b),
+            Abs::Weapon => r.weapon = want as i8,
+            Abs::Second => r.second = want as i8,
+            Abs::Throttle(i) => r.throttle[i] = want,
+        }
+    }
+
+    /// The payload of its event with `r`'s values: the other component of
+    /// a throttle and the other bits of the flags are `r`'s, raw.
+    fn payload(self, r: &Raw) -> Vec<u8> {
+        match self {
+            Abs::Flag(_) => r.flags.to_le_bytes().to_vec(),
+            Abs::Weapon => i16::from(r.weapon).to_le_bytes().to_vec(),
+            Abs::Second => i16::from(r.second).to_le_bytes().to_vec(),
+            Abs::Throttle(_) => {
+                let mut p = r.throttle[0].to_le_bytes().to_vec();
+                p.extend_from_slice(&r.throttle[1].to_le_bytes());
+                p
+            }
+        }
+    }
+
+    /// Write its field of the initial state from `r`.
+    fn put(self, game: Game, control_version: u8, prologue: &mut [u8], r: &Raw) {
+        let at = |f: Field| offset_of(game, control_version, f);
+        match self {
+            Abs::Flag(_) => {
+                let o = at(Field::ControlFlags);
+                prologue[o..o + 4].copy_from_slice(&r.flags.to_le_bytes());
+            }
+            Abs::Weapon => prologue[at(Field::WeaponIndex)] = r.weapon as u8,
+            Abs::Second => prologue[at(Field::SecondWeaponIndex)] = r.second as u8,
+            Abs::Throttle(i) => {
+                let o = at(Field::Throttle) + 4 * i;
+                prologue[o..o + 4].copy_from_slice(&r.throttle[i].to_le_bytes());
+            }
+        }
+    }
+}
+
+/// An angle channel as its vector (facing, aiming, looking) and component
+/// (yaw, pitch).
+fn angle_of(channel: &str) -> Option<(usize, usize)> {
+    let (v, c) = channel.rsplit_once('_')?;
+    let vector = match v {
+        "facing" => 0,
+        "aiming" => 1,
+        "looking" => 2,
+        _ => return None,
+    };
+    let comp = match c {
+        "yaw" => 0,
+        "pitch" => 1,
+        _ => return None,
+    };
+    Some((vector, comp))
+}
+
+/// A key's degrees as one component of an accumulator.
+fn accumulator(comp: usize, degrees: f32) -> i16 {
+    let max = if comp == 0 { f32::from(YAW_MAX) } else { f32::from(PITCH_MAX) };
+    (degrees / DEGREES_PER_UNIT).round().clamp(-max, max) as i16
+}
+
+/// The delta that takes `from` to `want` through the handler's yaw wrap,
+/// or why none does.
+fn delta_to(from: [i16; 2], want: [i16; 2]) -> Result<[i16; 2], String> {
+    let pitch = want[1].wrapping_sub(from[1]);
+    let w = i32::from(want[0]);
+    for sum in [w, w + i32::from(YAW_MAX), w - i32::from(YAW_MAX)] {
+        let yaw = sum.wrapping_sub(i32::from(from[0])) as i16;
+        if wrap([from[0].wrapping_add(yaw), from[1].wrapping_add(pitch)]) == want {
+            return Ok([yaw, pitch]);
+        }
+    }
+    Err(format!("the angle {want:?} cannot be reached from {from:?} by a delta event"))
+}
+
+/// Delta events (type and payload) that take the accumulators `p` to
+/// `want`, each vector once: vectors with the same target share an event,
+/// as the handler copies the first masked vector's value to the rest.
+fn corrections(p: &mut [[i16; 2]; 3], want: &[[i16; 2]; 3]) -> Result<Vec<(u8, Vec<u8>)>, String> {
+    let mut out = Vec::new();
+    let mut done = [false; 3];
+    for i in 0..3 {
+        if done[i] || p[i] == want[i] {
+            continue;
+        }
+        let mut mask = 1u8 << i;
+        for j in i + 1..3 {
+            if !done[j] && want[j] == want[i] {
+                mask |= 1 << j;
+                done[j] = true;
+            }
+        }
+        let d = delta_to(p[i], want[i])?;
+        for (j, a) in p.iter_mut().enumerate() {
+            if mask & (1 << j) != 0 {
+                *a = want[i];
+            }
+        }
+        out.push(match (i8::try_from(d[0]), i8::try_from(d[1])) {
+            (Ok(a), Ok(b)) => (BYTE_DELTA + mask, vec![a as u8, b as u8]),
+            _ => {
+                let mut v = d[0].to_le_bytes().to_vec();
+                v.extend_from_slice(&d[1].to_le_bytes());
+                (SHORT_DELTA + mask, v)
+            }
+        });
+    }
+    Ok(out)
+}
+
+fn added(kind: u8, payload: Vec<u8>) -> Ev {
+    Ev { kind, delay: 0, head_len: 1, payload }
+}
+
+/// `items` with the absolute channel `abs` made to hold, at each tick, the
+/// value the key edit wants (`dirty`) or the sample the stream already
+/// has. The event that last set it in a tick is patched; a tick without
+/// one gets an event after the tick's others (or, at tick 0, the initial
+/// state is patched). Nothing else changes.
+fn patch_absolute(
+    stream: &Stream,
+    abs: Abs,
+    items: Vec<(u32, Ev)>,
+    old: &[Sample],
+    dirty: &[Option<f32>],
+    ticks: u32,
+) -> (Vec<u8>, Vec<(u32, Ev)>) {
+    let (game, cv) = (stream.game, stream.control_version);
+    let mut prologue = stream.prologue.clone();
+    let mut raw = Raw::of(game, cv, &prologue);
+    if ticks == 0 {
+        // The one sample is the initial state.
+        if let Some(v) = dirty[0] {
+            let want = abs.from_key(v);
+            if abs.read(&raw) != want {
+                abs.set(&mut raw, want);
+                abs.put(game, cv, &mut prologue, &raw);
+            }
+        }
+        return (prologue, items);
+    }
+    let mut out: Vec<(u32, Ev)> = Vec::with_capacity(items.len() + 8);
+    let mut i = 0;
+    for t in 0..ticks {
+        let mut last: Option<usize> = None;
+        while let Some(it) = items.get(i).filter(|it| it.0 <= t) {
+            raw.apply(it.1.kind, &it.1.payload);
+            if it.1.kind == abs.event() {
+                last = Some(out.len());
+            }
+            out.push(it.clone());
+            i += 1;
+        }
+        let want = match dirty[t as usize] {
+            Some(v) => abs.from_key(v),
+            None => abs.of_sample(&old[t as usize]),
+        };
+        if abs.read(&raw) == want {
+            continue;
+        }
+        abs.set(&mut raw, want);
+        match last {
+            Some(k) => out[k].1.payload = abs.payload(&raw),
+            None if t == 0 => abs.put(game, cv, &mut prologue, &raw),
+            None => out.push((t, added(abs.event(), abs.payload(&raw)))),
+        }
+    }
+    out.extend(items[i..].iter().cloned());
+    (prologue, out)
+}
+
+/// `items` with the angle channel (`vector`, `comp`) made to hold the
+/// edit's value where it is `dirty` and the stream's own everywhere else.
+/// Every original event stays; deltas are relative, so where the
+/// accumulators the events reach differ from what the samples want, delta
+/// events at the end of the tick take them there, one a vector (vectors
+/// with the same target share one).
+fn patch_angle(
+    stream: &Stream,
+    (vector, comp): (usize, usize),
+    items: Vec<(u32, Ev)>,
+    dirty: &[Option<f32>],
+    ticks: u32,
+) -> Result<Vec<(u32, Ev)>, String> {
+    if ticks == 0 {
+        return Err("an angle of a take with no ticks cannot be edited without rewriting its initial state".into());
+    }
+    let mut o = Raw::of(stream.game, stream.control_version, &stream.prologue).acc;
+    let mut p = o;
+    let mut out: Vec<(u32, Ev)> = Vec::with_capacity(items.len() + 8);
+    let mut i = 0;
+    for t in 0..ticks {
+        while let Some(it) = items.get(i).filter(|it| it.0 <= t) {
+            if let Some((mask, d)) = delta(it.1.kind, &it.1.payload) {
+                step(&mut o, mask, d);
+                step(&mut p, mask, d);
+            }
+            out.push(it.clone());
+            i += 1;
+        }
+        let mut want = o;
+        if let Some(v) = dirty[t as usize] {
+            want[vector][comp] = accumulator(comp, v);
+        }
+        for (kind, payload) in corrections(&mut p, &want)? {
+            out.push((t, added(kind, payload)));
+        }
+    }
+    out.extend(items[i..].iter().cloned());
+    Ok(out)
+}
+
+/// The stream of `prologue` and `items` (events with absolute ticks, in
+/// order): delays are the gaps, each event keeps the delay form it had
+/// where its delay is unchanged, and the bytes after the end are
+/// `stream`'s.
+fn assemble(stream: &Stream, prologue: Vec<u8>, items: Vec<(u32, Ev)>) -> Result<Vec<u8>, String> {
+    let mut last = 0u32;
+    let mut events = Vec::with_capacity(items.len());
+    for (at, mut e) in items {
+        let gap = at.checked_sub(last).ok_or("events out of order")?;
+        e.delay = u16::try_from(gap).map_err(|_| "an event is more than 65535 ticks after the one before it")?;
+        last = at;
+        events.push(e);
+    }
+    let out = Stream {
+        game: stream.game,
+        control_version: stream.control_version,
+        prologue,
+        events,
+        trailing: stream.trailing.clone(),
+    };
+    Ok(out.encode())
 }
 
 /// `original` with `channel`'s keys replaced, as a stream and its ticks.
 ///
-/// Every other channel keeps the per-tick values the original holds (not
-/// its reduced keys), so an untouched channel writes the events it had; the
-/// events the encoder never writes (the animation state, aiming speed, any
-/// other type) stay at their absolute ticks, and so do the initial
-/// state's fields it does not set (animation state, weapon set, grenade,
-/// zoom, trigger).
+/// Only the edited channel's values change, and only where the new keys
+/// differ from the keys the stream reads as: a tick the edit leaves alone
+/// keeps its exact value, not the channel's reduced line. The original's
+/// events stay in their order at their absolute ticks (ties included),
+/// with their delay forms, payloads, the end event and the bytes after it;
+/// the initial state and the trailer are copied raw, bar the edited
+/// channel's own field. A throttle, flags or slot edit patches the event
+/// that set it in a tick (the other component and bits as the stream has
+/// them), or adds one where the tick has none; an angle edit adds delta
+/// events (see [`patch_angle`]). An edit that cannot be written this way
+/// (an angle of a take of no ticks, a stream of another game or past
+/// [`MAX_TICKS`], a gap the delays cannot hold) is refused. Keys that
+/// leave every tick as it was give `original` back, byte for byte.
 pub fn rewrite(
     game: Game,
     control_version: u8,
@@ -519,83 +887,35 @@ pub fn rewrite(
     channel: &str,
     keys: Vec<Key>,
 ) -> Result<(Vec<u8>, u32), String> {
-    let old = decode_samples(game, control_version, original)?;
-    let mut curves = curves_of(&old);
-    curves.set_keys(channel, keys)?;
-    let edited = curves.samples();
-    let mut samples = old;
-    for (s, n) in samples.iter_mut().zip(&edited) {
-        take_channel(s, n, channel);
+    halo2_only(game, control_version)?;
+    if kind(channel).is_none() {
+        return Err(format!("{channel:?} is not a recording channel"));
     }
-    let (bytes, ticks) = recording_capture::encode(&samples, control_version)?;
-
-    let orig = Stream::parse(game, control_version, original).map_err(|e| e.to_string())?;
-    let mut new = Stream::parse(game, control_version, &bytes).map_err(|e| e.to_string())?;
-    // The initial state's fields the encoder leaves as zeros or defaults.
-    let mut at = 0;
-    for (field, len) in initial_fields(game, control_version) {
-        let set = matches!(
-            field,
-            Field::ControlFlags
-                | Field::WeaponIndex
-                | Field::SecondWeaponIndex
-                | Field::Throttle
-                | Field::Facing
-                | Field::Aiming
-                | Field::Looking
-        );
-        if !set {
-            new.prologue[at..at + len].copy_from_slice(&orig.prologue[at..at + len]);
-        }
-        at += len;
+    let stream = Stream::parse(game, control_version, original).map_err(|e| e.to_string())?;
+    let ticks = stream.ticks();
+    too_long(ticks)?;
+    let items = timed(&stream);
+    let old = samples_of(&stream, &items, ticks);
+    let before = curves_of(&old);
+    let mut after = before.clone();
+    after.set_keys(channel, keys)?;
+    let none = Channel { name: channel.to_owned(), keys: Vec::new() };
+    let (a, b) = (before.channel(channel).unwrap_or(&none), after.channel(channel).unwrap_or(&none));
+    let dirty: Vec<Option<f32>> = (0..old.len() as u32)
+        .map(|t| {
+            let (x, y) = (a.value_at(t as f32), b.value_at(t as f32));
+            (x.to_bits() != y.to_bits()).then_some(y)
+        })
+        .collect();
+    if dirty.iter().all(|d| d.is_none()) {
+        return Ok((original.to_vec(), ticks));
     }
-    // Absolute ticks of the new events, and the original's foreign ones.
-    let abs = |s: &Stream| {
-        let mut t = 0u32;
-        s.events
-            .iter()
-            .map(|e| {
-                t += u32::from(e.delay);
-                t
-            })
-            .collect::<Vec<_>>()
+    let (prologue, items) = match (Abs::of(channel), angle_of(channel)) {
+        (Some(abs), _) => patch_absolute(&stream, abs, items, &old, &dirty, ticks),
+        (None, Some(angle)) => (stream.prologue.clone(), patch_angle(&stream, angle, items, &dirty, ticks)?),
+        (None, None) => return Err(format!("{channel:?} is not a recording channel")),
     };
-    let new_abs = abs(&new);
-    let orig_abs = abs(&orig);
-    let end = new.events.len() - 1;
-    let mut foreign = orig
-        .events
-        .iter()
-        .zip(&orig_abs)
-        .filter(|(e, _)| e.kind != recording::END && e.kind != recording::DELAY && !written(e.kind))
-        .map(|(e, t)| ((*t).min(ticks), e.clone()))
-        .peekable();
-    let mut merged: Vec<(u32, Ev)> = Vec::new();
-    for (i, e) in new.events.iter().enumerate() {
-        // Foreign events before this tick go first; the end comes after
-        // every one that is left.
-        while let Some(f) = foreign.next_if(|(t, _)| *t < new_abs[i] || (i == end && *t <= new_abs[i])) {
-            merged.push(f);
-        }
-        merged.push((new_abs[i], e.clone()));
-    }
-    // Rebuild delays; a gap past 65535 is delay-only events.
-    let mut events = Vec::with_capacity(merged.len());
-    let mut last = 0u32;
-    for (t, mut e) in merged {
-        let mut gap = t - last;
-        while gap > u32::from(u16::MAX) {
-            events.push(Ev { kind: recording::DELAY, delay: u16::MAX, head_len: 3, payload: Vec::new() });
-            gap -= u32::from(u16::MAX);
-        }
-        e.delay = gap as u16;
-        e.head_len = 1;
-        events.push(e);
-        last = t;
-    }
-    new.events = events;
-    new.trailing.clear();
-    Ok((new.encode(), ticks))
+    Ok((assemble(&stream, prologue, items)?, ticks))
 }
 
 #[cfg(test)]

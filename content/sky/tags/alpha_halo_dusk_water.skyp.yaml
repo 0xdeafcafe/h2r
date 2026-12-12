@@ -1,0 +1,23 @@
+# Alpha Halo dusk over water (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Damnation's `mp_dusk` sky: the dusk set over water and land.
+# Shader leaves from the coverage review (the Halo 1 maps cannot be read by
+# `h2 tags`).
+format: 1
+family: halo1
+label: Alpha Halo dusk over water
+about: The ring, Threshold and Basis at dusk over water and land.
+seed: 'sky\mp_dusk\mp_dusk'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring dusk'
+  - kind: planet
+    art:
+      shader: 'threshold dusk'
+  - kind: moon
+    art:
+      shader: 'basis dusk'
+    phase: painted
+atmosphere:
+  eye: ground
+  mie: 1.3
