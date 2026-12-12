@@ -1078,6 +1078,36 @@ fn xps_sun_disc(i: i32, n: i32, turn: f32) -> vec2f {
     return r * vec2f(cos(a), sin(a));
 }
 
+// The Vogel disc's taps at turn 0 (xps_sun_disc(i, n, 0.0), folded at
+// compile time): a turned tap is the table's rotated by the turn's cosine
+// and sine, taken once per cascade lookup and not per tap.
+var<private> XPS_SUN_SEARCH_DISC = array<vec2f, 8>(
+    vec2f(0.25000000, 0.00000000),
+    vec2f(-0.31929008, 0.29249589),
+    vec2f(0.04887243, -0.55687654),
+    vec2f(0.40244453, 0.52491752),
+    vec2f(-0.73853513, -0.13063637),
+    vec2f(0.69960487, -0.44503150),
+    vec2f(-0.23400400, 0.87048385),
+    vec2f(-0.44627149, -0.85926815));
+var<private> XPS_SUN_FILTER_DISC = array<vec2f, 12>(
+    vec2f(0.20412415, 0.00000000),
+    vec2f(-0.26069926, 0.23882189),
+    vec2f(0.03990417, -0.45468779),
+    vec2f(0.32859458, 0.42859336),
+    vec2f(-0.60301141, -0.10666415),
+    vec2f(0.57122498, -0.36336669),
+    vec2f(-0.19106347, 0.71074708),
+    vec2f(-0.36437914, -0.70158951),
+    vec2f(0.79055674, 0.28870984),
+    vec2f(-0.82244240, 0.33949252),
+    vec2f(0.39647137, -0.84723695),
+    vec2f(0.29298275, 0.93407411));
+
+fn xps_sun_rot(v: vec2f, cs: vec2f) -> vec2f {
+    return vec2f(v.x * cs.x - v.y * cs.y, v.x * cs.y + v.y * cs.x);
+}
+
 // The filter's radius in world units for a receiver `gap` world units
 // past its blockers, never under `floor_r` (shaders::psh::sun_filter_radius).
 fn xps_sun_radius(gap: f32, floor_r: f32) -> f32 {
@@ -1103,11 +1133,14 @@ fn xps_sun_cascade(k: i32, at: vec3f, n: vec3f, turn: f32, offset: f32, floor_te
     let z = dot(xps_sun.cascade[4 * k + 2], q) - bias - lift / per_depth;
     // The receiver's plane: its depth step per texel across the map.
     var grad = vec2f(0.0);
-    let nw = dot(n, normalize(xps_sun.cascade[4 * k + 2].xyz));
-    if abs(nw) > 1e-3 {
-        let nu = dot(n, normalize(xps_sun.cascade[4 * k].xyz));
-        let nv = dot(n, normalize(xps_sun.cascade[4 * k + 1].xyz));
-        grad = clamp(vec2f(-nu, nv) * (bias / nw), vec2f(-4.0 * bias), vec2f(4.0 * bias));
+    let has_normal = dot(n, n) > 0.0;
+    if has_normal {
+        let nw = dot(n, normalize(xps_sun.cascade[4 * k + 2].xyz));
+        if abs(nw) > 1e-3 {
+            let nu = dot(n, normalize(xps_sun.cascade[4 * k].xyz));
+            let nv = dot(n, normalize(xps_sun.cascade[4 * k + 1].xyz));
+            grad = clamp(vec2f(-nu, nv) * (bias / nw), vec2f(-4.0 * bias), vec2f(4.0 * bias));
+        }
     }
     let size = vec2f(textureDimensions(xps_sun_map));
     let edge = vec2i(size) - vec2i(1);
@@ -1116,15 +1149,16 @@ fn xps_sun_cascade(k: i32, at: vec3f, n: vec3f, turn: f32, offset: f32, floor_te
     // filter; without a normal (no receiver plane) only the narrowest, so
     // a slope does not find itself.
     var search = floor_texels;
-    if dot(n, n) > 0.0 {
+    if has_normal {
         search = max(XPS_SUN_MAX_RADIUS / texel, floor_texels);
     }
+    let rot_search = vec2f(cos(turn), sin(turn));
     var gaps = 0.0;
     var found = 0;
     for (var i = -1; i < XPS_SUN_SEARCH_TAPS; i++) {
         var o = vec2f(0.0);
         if i >= 0 {
-            o = xps_sun_disc(i, XPS_SUN_SEARCH_TAPS, turn) * search;
+            o = xps_sun_rot(XPS_SUN_SEARCH_DISC[i], rot_search) * search;
         }
         let t = clamp(vec2i(floor(centre + o)), vec2i(0), edge);
         let d = textureLoad(xps_sun_map, t, k, 0);
@@ -1142,8 +1176,9 @@ fn xps_sun_cascade(k: i32, at: vec3f, n: vec3f, turn: f32, offset: f32, floor_te
         return 0.0;
     }
     var lit = 0.0;
+    let rot_filter = vec2f(cos(turn + 1.0), sin(turn + 1.0));
     for (var i = 0; i < XPS_SUN_FILTER_TAPS; i++) {
-        let o = xps_sun_disc(i, XPS_SUN_FILTER_TAPS, turn + 1.0) * r;
+        let o = xps_sun_rot(XPS_SUN_FILTER_DISC[i], rot_filter) * r;
         lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, (centre + o) / size, k, clamp(z + dot(o, grad), 0.0, 1.0));
     }
     return lit / f32(XPS_SUN_FILTER_TAPS);
