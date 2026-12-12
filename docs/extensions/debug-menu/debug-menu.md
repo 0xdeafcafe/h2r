@@ -9,7 +9,9 @@ Switch: `H2_DEBUG_MENU` (on), listed in [switches.md](../../runtime/switches.md)
 
 The retail game has no debug menu, so this one is ours. It is an overlay the
 host draws over the game image, like the perf watermark, in the same 8x8 font.
-It reads and changes the same registries `h2 agent` does. Every row is an
+It reads and changes the same registries `h2 agent` does.
+
+Every row is an
 agent answer, and every change is an agent call. A change made in the menu
 shows in `h2 agent`, and a change made by `h2 agent` shows in the menu.
 
@@ -316,7 +318,9 @@ or a film plays or records). The reload, its checks and refusals:
 
 All switches start off. Each enabled view contributes up to 2,048 lines to a
 genuine image, shared across its split-screen views. Range is 1–512 world
-units (default 48). Capture measures distance from local listeners, falling
+units (default 48).
+
+Capture measures distance from local listeners, falling
 back to player unit positions when available. Without either reference it
 takes a bounded sample. The overlay projects those lines with each view's
 camera. Hidden edges draw at full strength.
@@ -342,7 +346,9 @@ and collision nodes without a matching pose.
 The trace history holds the newest 512 queries from the owning simulation
 executor. Trace colours fade over 1–300 guest ticks (default 30). The traces
 row gives a reason if the query entry is unavailable or lockstep, film
-recording or film playback is active. Repeated images retain their sampled
+recording or film playback is active.
+
+Repeated images retain their sampled
 lines. See [Drawing world-space lines over the frame](../agent/agent-api-edit.md#drawing-world-space-lines-over-the-frame).
 
 ## Cheats

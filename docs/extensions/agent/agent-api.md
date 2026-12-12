@@ -287,9 +287,13 @@ printf 'claim\npause\nstep 30\ncount\nresume\n' | h2 agent -
 `agents/<pid>.sock` under the cache directory (`agent_proto::discover`,
 selected by `Host::discoverable_agent`). On Unix its directory has mode 0700,
 so only the user can connect. On Windows it inherits the profile directory's
-ACL. A windowed macOS game with an enabled agent also listens at this
+ACL.
+
+A windowed macOS game with an enabled agent also listens at this
 per-process socket when it has a custom endpoint, so the [lab](../../apps/cli/lab.md) can
-find it. Both sockets serve the same agent. A game started any other way
+find it. Both sockets serve the same agent.
+
+A game started any other way
 (`h2 serve`, `h2 run`, the Xbox app) opens a socket only where `H2_AGENT` or
 `--socket` says. `H2_AGENT=off` keeps `h2 play` from opening one
 ([switches.md](../../runtime/switches.md)). A client lists the directory
@@ -367,7 +371,9 @@ refused; batches are not supported. Method names are `domain.verb`.
 `map_ticks` ticks since the map loaded, `present` frames presented.
 After adoption, `activation` identifies the full game start the editor
 observes. A reload receipt reserves its own value. Only the successful
-start for that transition publishes it. A checkpoint revert, a restore
+start for that transition publishes it.
+
+A checkpoint revert, a restore
 or another start cannot satisfy the wait. `map_ticks` counts from the
 start and its first tick reports one. A machine snapshot saves and
 restores that count. Before adoption, `activation` is zero and
@@ -912,7 +918,9 @@ tests), `crates/extensions/agent/src/trace/tests.rs`, `crates/extensions/agent/s
 ## Behaviour probes
 
 **Built.** A socket-enabled serve registers these five game methods under
-`agent-probes`. Their names and wire types are in `agent-proto`'s `probe` module (`crates/extensions/agent-proto/src/probe.rs`); the implementation is `crates/extensions/agent/src/probe/`. Discover them with `session.methods`. The four acting
+`agent-probes`. Their names and wire types are in `agent-proto`'s `probe` module (`crates/extensions/agent-proto/src/probe.rs`); the implementation is `crates/extensions/agent/src/probe/`. Discover them with `session.methods`.
+
+The four acting
 methods require a writable local/host session and a ticking game. Use a
 single controller connection for a multi-call experiment. Object arguments
 are full eight-digit hex datums, as returned by `sim.give`, `sim.spawn` or
@@ -928,7 +936,9 @@ a player's `world.query` row.
 
 Weapon, hit and move captures share one slot. Their window is 1–290 ticks. A
 changed weapon, missing object, unreadable fields or discontinuous weapon
-trace fails the request. Machine snapshots preserve round history and refuse
+trace fails the request.
+
+Machine snapshots preserve round history and refuse
 an in-progress capture. Take a snapshot before a destructive experiment and
 load it afterwards.
 

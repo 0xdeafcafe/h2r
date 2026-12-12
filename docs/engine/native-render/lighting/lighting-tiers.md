@@ -130,11 +130,12 @@ width halved into the new texels), not traced again.
 The manifest's `scale` stays the base layers' density. Each page in it
 names its `shade` layers' crop, width, height and mips
 (`lightmap_bundle::ShadeShape`), beside the bytes and digest `LayerDigest`
-holds, and the bundle's version is 3. The loader refuses an older version
-by name (`BundleError::Outdated`, whose text says to bake it again), the
-BSP draws retail, and its log line names the command that re-bakes it
-(`relight::level_bake`, `lightmap_state::bake_command`). A Halo 3 import
-of version 2 is refused the same way and is imported again.
+holds, and the bundle's version is 3.
+
+The loader reports
+`BundleError::Outdated` for an older bundle. Studio can bake the custom map
+again. For an outdated Halo 3 import the importer reads the shipped pages
+again.
 
 **Crop.** A page's layers cover the bounding rectangle of its covered
 texels plus the gutter (`shade::crop`); the manifest gives the rectangle,

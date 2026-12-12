@@ -157,16 +157,15 @@ the bake sees is the saved state: a scenario edit counts once it is saved
 (`App::light_bake_saved`), as the bake process loads the map with the packages
 over the disc.
 
-**Priority.** A background bake is the console job `bake-lightmaps`
-(`JobRunner::ask`). A whole BSP (a first bake, a stale bundle) runs at the
-full share: about 40 s for Coagulation's BSP 0, where the low share took over
-20 minutes. An edit's pages run with `--gpu-share low` (small submissions
-with a rest after each, about 12% of the device) and `--memory low`, under
-`nice -n 10` as the game's rebake runs.
-It never starts while a bake from the lens runs (one GPU bake at a time) and
-starts the next piece when one ends. While the [Generate lightmaps](light-lens.md#generate-lightmaps)
-queue has work the background bake pauses (`Queue::active`). Not yet read: the editor's own frame
-time as the `H2_BAKE_PRESSURE` file the share backs off by.
+**Priority.** Studio runs the `bake-lightmaps` console job through
+`JobRunner::ask`. A first bake or a stale bundle gets the full GPU share.
+For edited pages Studio passes `--gpu-share low` and `--memory low` and runs
+the process under `nice -n 10`.
+
+The background job waits for a manual bake and for the
+[Generate lightmaps queue](light-lens.md#generate-lightmaps) to finish
+(`Queue::active`). The editor does not publish its own frame times through
+`H2_BAKE_PRESSURE`.
 
 **Large levels.** A level whose whole bake is estimated over 240 s (the BSP
 count times the last whole-BSP bake, 6 s before one is timed) is

@@ -252,6 +252,7 @@ takes `r1 = g / 2` and gives
 `p = 1 + 2 rho`, `a = (1 - rho) / (1 + rho)`, `rho = min(|r1| / r0, 1)`.
 It is never negative, its mean over the sphere is `r0` (the linear form's),
 at `r1 = 0` it is `r0`, and its slope at small `rho` is the linear form's.
+
 With `r0 <= 0` (a field the linear form takes negative everywhere) the arm
 draws the linear form clamped at zero. The four-tap `ambient` is off where
 the stereo draw runs (`stereo::active()`, read each frame: `ProgramSet::bundle_look_writes` rewrites the Dynamic blocks when it changes; `BICUBIC_AMBIENT`);
@@ -314,7 +315,9 @@ that cache is being written, the first bake of a BSP, every page bakes and
 (`--pages`, with `--bsp`, not `preview`) fills it from the BSP's newest bundle
 of another state with `Bundle::carry_pages_from`, which refuses a bundle with
 other suns, another density or another page size (`Bundle::carry_refusal`), and
-then the whole BSP bakes with the reason printed. The shade layers' gutter texels (page texels no triangle covers) are
+then the whole BSP bakes with the reason printed.
+
+The shade layers' gutter texels (page texels no triangle covers) are
 rewritten after the pages are stitched as the soft texel of the finished `V`
 there (`shade::rewrite_gutter`), for each page baked, so shade and `V` agree
 across a chart border. The shade budget
@@ -399,7 +402,9 @@ its children's refs and boxes quantised to 8 bits an axis against its own
 box, `lo + q * step` with a power-of-two step (exact in `f32`), rounded
 outward, so a quantised box holds every triangle under it
 (`wide::tests::every_triangle_is_inside_its_quantised_boxes`). One fetch
-tests four children. The walk sorts the hit children by entry distance
+tests four children.
+
+The walk sorts the hit children by entry distance
 (a four-key network), pushes them farthest first and keeps each entry's
 distance, passing over an entry that starts beyond the nearest hit when
 it is popped. A looser box only visits more nodes, so the walk finds the
