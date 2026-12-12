@@ -4,7 +4,7 @@
 python3 -I scripts/h3-mp-check.py SOCKET [halo3:halo3_guardian ...]
 
 Each case loads a fresh Slayer game. Use a disposable settings directory.
-The default covers the retail MP maps and the reverse mix on two older maps.
+The default covers all three sandboxes on 11 Halo 3 and two older maps.
 """
 import argparse
 import json
@@ -14,8 +14,8 @@ import sys
 
 MAPS = ("guardian", "salvation", "chill", "construct", "cyberdyne", "deadlock",
         "isolation", "riverworld", "shrine", "snowbound", "zanzibar")
-CASES = [f"{sandbox}:halo3_{level}" for sandbox in ("halo3", "halo2", "halo1")
-         for level in MAPS] + ["halo3:halo1_bloodgulch", "halo3:lockout"]
+LEVELS = [f"halo3_{name}" for name in MAPS] + ["halo1_bloodgulch", "lockout"]
+CASES = [f"{sandbox}:{level}" for sandbox in ("halo3", "halo2", "halo1") for level in LEVELS]
 
 
 def check_walk(report, sandbox):
@@ -28,7 +28,9 @@ def check_walk(report, sandbox):
     # stability *before* walking, so a slope or a drop ahead is legitimate.
     idle = [row["position"][2] for row in rows[:16]]
     z = idle[0]
-    if max(idle) - min(idle) > 0.1 or any(abs(r["velocity"][2]) > 1 for r in rows[:16]):
+    if not all(math.isfinite(height) for height in idle):
+        raise ValueError("non-finite spawn height")
+    if max(idle) - min(idle) > 0.1 or any(not abs(r["velocity"][2]) <= 1 for r in rows[:16]):
         raise ValueError(f"unstable spawn, z={z:.3f} to {idle[-1]:.3f}")
     origin = rows[15]["position"]
     distance = math.dist(origin[:2], rows[-1]["position"][:2])
@@ -51,6 +53,15 @@ def run(call, case):
     actual = state["at"]["map"]
     if actual != level.removeprefix("halo3_").removeprefix("halo1_"):
         raise ValueError(f"loaded {actual}")
+    rules = call("rules.state")
+    if not rules["running"] or rules.get("script", "").lower() != "slayer":
+        raise ValueError(f"expected Slayer, got {rules.get('refused') or rules.get('script')}")
+    view = call("sim.view", roots=["player"])
+    player = view["player"].get("0") or {}
+    if player.get("health", 0) <= 0:
+        raise ValueError("no live player at spawn")
+    if not player.get("ammo"):
+        raise ValueError("no starting weapon at spawn")
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
     return check_walk(report, sandbox)

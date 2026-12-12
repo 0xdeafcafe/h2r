@@ -638,6 +638,9 @@ fn convert_and_enter<R: Read + Seek>(
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
     step.object_methods = object_methods(&objects.materials);
+    // Export shaders of unplaced objects without packing them into this
+    // level's texture bundle. Another scenario can reach them by key.
+    material_keys.append(&mut objects.library_materials);
 
     // The placeholder shaders: the structure's and the objects' material
     // keys, each a copy of Halo 2's invalid shader.
@@ -1208,6 +1211,8 @@ pub struct Objects {
     pub sounds: BTreeMap<Object, Result<(TagKey, [[f32; 2]; 2]), String>>,
     /// The material keys the converted render models name.
     pub materials: BTreeSet<TagKey>,
+    /// Materials only referenced by the rest of the exported library.
+    library_materials: BTreeSet<TagKey>,
     /// Every key put, with the bytes it was put as.
     pub written: BTreeMap<TagKey, Vec<u8>>,
     /// What the converted chains leave out, by Halo 3 key.
@@ -1250,10 +1255,23 @@ fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenario::
     losses
 }
 
-/// Converts every object a scenery, machine, control or crate placement names, and
-/// every sky, and puts their tags ([`h3_convert::objects`]). A tag key two
-/// objects share is put once; a second, different conversion of it is a
-/// named loss and the first stays.
+/// Every named source tag of a supported object class, whether the
+/// current scenario places it or not.
+fn library_objects<R: Read + Seek>(set: &MapSet<R>, groups: &[&str]) -> BTreeSet<Object> {
+    let mut objects = BTreeSet::new();
+    for &group in groups {
+        let code = h3_map::FourCc::new(group).expect("object group");
+        for id in set.main.tags_of_group(code) {
+            if let Some(path) = set.main.tag_name(id) {
+                objects.insert(Object { group: group.to_owned(), path: path.to_owned() });
+            }
+        }
+    }
+    objects
+}
+
+/// Export placed objects first so an alternate conversion of a shared
+/// dependency cannot replace the copy the scenario actually uses.
 #[allow(clippy::too_many_arguments)]
 fn object_step<R: Read + Seek>(
     store: &mut Store,
@@ -1278,8 +1296,12 @@ fn object_step<R: Read + Seek>(
             .filter_map(|c| c.object.clone()),
     );
     let skies: BTreeSet<Object> = src.skies.iter().flatten().cloned().collect();
-    let jobs = wanted.into_iter().map(|o| (o, false)).chain(skies.into_iter().map(|o| (o, true)));
-    for (o, sky) in jobs {
+    let mut library = library_objects(set, &["scen", "mach", "ctrl", "bloc", "crea"]);
+    library.retain(|o| !wanted.contains(o) && !skies.contains(o));
+    let jobs = wanted.into_iter().map(|o| (o, false, true))
+        .chain(skies.into_iter().map(|o| (o, true, true)))
+        .chain(library.into_iter().map(|o| (o, false, false)));
+    for (o, sky, placed) in jobs {
         let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
         let done = match id {
             None => Err(format!("{}: not in the map", o.key(prefix))),
@@ -1287,10 +1309,8 @@ fn object_step<R: Read + Seek>(
                 if sky {
                     h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
                 } else {
-                    {
-                        let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
-                        h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, Some(&mut store_sound), inputs.particles)
-                    }
+                    let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
+                    h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, Some(&mut store_sound), inputs.particles)
                 }
             }))
             .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
@@ -1314,7 +1334,8 @@ fn object_step<R: Read + Seek>(
                 note_variant(variants, &t.key, &put);
                 out.written.insert(t.key.clone(), bytes);
             }
-            out.materials.extend(c.materials.iter().cloned());
+            let materials = if placed { &mut out.materials } else { &mut out.library_materials };
+            materials.extend(c.materials.iter().cloned());
             out.losses.extend(c.losses.iter().cloned());
             Ok(c.key)
         });
@@ -1323,7 +1344,11 @@ fn object_step<R: Read + Seek>(
         } else {
             step.objects_failed += 1;
         }
-        if sky {
+        if !placed {
+            if let Err(why) = result {
+                out.losses.push((o.key(prefix), format!("object export: {why}")));
+            }
+        } else if sky {
             out.skies.insert(o, result);
         } else {
             out.placed.insert(o, result);
@@ -1332,7 +1357,7 @@ fn object_step<R: Read + Seek>(
     out
 }
 
-/// Converts every sound scenery a placement names
+/// Exports all sound scenery and resolves each placement
 /// ([`h3_convert::sound_scenery`]): the Halo 2 `ssce` attaching the looping
 /// sound the sounds step stored, put like an object (its key joins
 /// [`Objects::written`], so its losses go under the scenario's `objects`
@@ -1349,8 +1374,10 @@ fn sound_scenery_step<R: Read + Seek>(
     step: &mut LevelStep,
 ) {
     let prefix = Game::Halo3.prefix();
-    let wanted: BTreeSet<Object> =
+    let placed: BTreeSet<Object> =
         src.placements.iter().filter(|p| p.block == "sound_scenery").filter_map(|p| p.object.clone()).collect();
+    let mut wanted = library_objects(set, &["ssce"]);
+    wanted.extend(placed.iter().cloned());
     for o in wanted {
         let result = h3_map::FourCc::new(&o.group)
             .and_then(|g| set.main.find_tag(&o.path, g))
@@ -1370,6 +1397,9 @@ fn sound_scenery_step<R: Read + Seek>(
                 out.losses.extend(c.losses.into_iter().map(|why| (s.key.clone(), why)));
                 Ok((c.out.key, [s.distance, s.cone]))
             });
+        if !placed.contains(&o) && let Err(why) = &result {
+            out.losses.push((o.key(prefix), format!("object export: {why}")));
+        }
         if result.is_ok() {
             step.objects_converted += 1;
         } else {
@@ -1399,8 +1429,10 @@ fn effect_scenery_step<R: Read + Seek>(
     step: &mut LevelStep,
 ) {
     let prefix = Game::Halo3.prefix();
-    let wanted: BTreeSet<Object> =
+    let placed: BTreeSet<Object> =
         src.placements.iter().filter(|p| scenario::is_effect_scenery(p)).filter_map(|p| p.object.clone()).collect();
+    let mut wanted = library_objects(set, &["efsc"]);
+    wanted.extend(placed.iter().cloned());
     if wanted.is_empty() {
         return;
     }
@@ -1417,7 +1449,8 @@ fn effect_scenery_step<R: Read + Seek>(
                 arsenal::convert_refs(set, prefix, inputs.globals, Some(&mut store_sound), &s.key, &refs, inputs.particles)
             }))
             .map_err(|_| format!("{}: the effect's conversion panicked", s.key))?;
-            out.materials.extend(converted.materials.iter().cloned());
+            let materials = if placed.contains(&o) { &mut out.materials } else { &mut out.library_materials };
+            materials.extend(converted.materials.iter().cloned());
             out.losses.extend(converted.losses.iter().cloned());
             for t in &converted.tags {
                 let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
@@ -1442,6 +1475,9 @@ fn effect_scenery_step<R: Read + Seek>(
             out.losses.extend(c.losses.into_iter().map(|why| (s.key.clone(), why)));
             Ok(c.out.key)
         });
+        if !placed.contains(&o) && let Err(why) = &result {
+            out.losses.push((o.key(prefix), format!("object export: {why}")));
+        }
         if result.is_ok() {
             step.objects_converted += 1;
         } else {

@@ -4,7 +4,7 @@ Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, con
 Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `h3-convert/src/ambient.rs` (`losses`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
-The level step converts every object a scenery, machine, control or crate placement names, and the scenario's sky, into Halo 2 tags under `halo3\` before the scenario places them. What does not convert, or converts without a part, is a named error.
+The export visits all named scenery, machine, control, crate, creature, sound scenery and effect scenery tags. It processes placed objects and skies first. The scenario controls which placements to write. Shaders for unplaced objects enter the tag store without adding those objects to the level's texture pack.
 
 ```mermaid
 flowchart LR

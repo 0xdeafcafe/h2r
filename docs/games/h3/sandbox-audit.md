@@ -8,7 +8,7 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 ## Spawn and movement check
 
-Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` with disposable settings. It loads each multiplayer scenario in all three sandboxes and also checks the Halo 3 sandbox on Blood Gulch and Lockout. Each case checks the map and movement model, waits for a stable spawn and measures horizontal travel. This catches a player who can walk while falling through the floor.
+Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` with disposable settings. It loads all 11 Halo 3 multiplayer scenarios plus Blood Gulch and Lockout in all three sandboxes. Each case checks the map, Slayer script, live player, starting weapon and movement model. It checks the spawn height before measuring horizontal travel. This catches a player who can walk while falling through the floor.
 
 ## Players
 

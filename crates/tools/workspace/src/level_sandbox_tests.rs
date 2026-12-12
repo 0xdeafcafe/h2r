@@ -1542,3 +1542,42 @@ fn a_retail_level_with_a_lossy_tag_is_refused_by_name() {
     assert!(why.contains("left empty"), "{why}");
     assert!(why.starts_with("1 of its tags"), "{why}");
 }
+
+/// Re-read every structure descriptor through the public map reader so a
+/// successfully written file with missing region data fails here too.
+#[test]
+#[ignore = "reads the multiplayer exports under H2_DATA"]
+fn multiplayer_exports_rebuild_with_all_structure_pairs() {
+    let store = content::store::tags_root(&content::store::default_data_root());
+    let repo = TagRepo::open(&store).unwrap();
+    let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
+    let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for stem in repo.maps().unwrap() {
+        let m = repo.manifest(&stem).unwrap();
+        if m.cache_type() != CacheType::Multiplayer {
+            continue;
+        }
+        let level = level_ref(&store, &stem).unwrap();
+        let target = target_of(NATIVE, &level, &set).unwrap();
+        let image = match build_file(&store, &set, &level, &target) {
+            Ok(image) => image,
+            Err(why) => {
+                failures.push(why);
+                continue;
+            }
+        };
+        let map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path), "{stem}");
+        assert_eq!(map.globals().unwrap().name.as_ref(), Some(&level.globals.path), "{stem}");
+        for group in [FourCC(*b"sbsp"), FourCC(*b"ltmp")] {
+            let exported = m.tags.iter().filter(|(k, _)| k.group == group).count();
+            let built = map.tags().iter().filter(|t| t.group == group && t.location.is_some()).count();
+            assert!(built > 0 && built == exported, "{stem} {group}: {built} of {exported}");
+        }
+        checked += 1;
+    }
+    assert!(failures.is_empty(), "{checked} built, failures\n{}", failures.join("\n"));
+    assert!(checked > 0, "no multiplayer manifests at {}", store.display());
+}
