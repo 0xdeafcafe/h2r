@@ -7,9 +7,9 @@
 //! A model's parts upload once at its load ([`H3Objects::add_model`]): the
 //! section's streams as [`ObjectVertex`]es (up to four nodes a vertex) and
 //! the part's triangle list. A part's material group is made at its first
-//! draw from the level's maps ([`Level`]): the maps live in the BSP's
-//! texture pack, which the world installs when its BSP loads, after the
-//! models may have. A view's draws ([`Draw`]) give a part's palette rows
+//! draw. The BSP's texture pack ([`Level`]) takes priority over the
+//! sandbox's exported images ([`textures`]). The world can install the
+//! pack after the model loads. A view's draws ([`Draw`]) give a part's palette rows
 //! and the object's light probe ([`super::probe`]); [`ObjectStage`] records
 //! them on the bound colour and depth in one render pass.
 //!
@@ -34,6 +34,8 @@ use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
 use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
+
+mod textures;
 
 /// A part by model tag, section and part index.
 pub type PartKey = (u32, u16, u8);
@@ -423,6 +425,8 @@ struct Part {
 struct Resident {
     look: H3Look,
     part: Part,
+    /// The BSP used to resolve the shader's exported maps at load.
+    texture_generation: u64,
 }
 
 /// A material group's key: its shader tag, the change colours it was
@@ -473,14 +477,15 @@ pub struct H3Objects {
     /// The groups' moving self-illumination colours, written each frame
     /// ([`H3Objects::encode`]).
     lives: Vec<crate::colour_fns::Live>,
-    /// The maps of a draw with no level (none are made: there is no pack).
+    /// Exported images the active BSP doesn't supply, and their GPU cache.
+    textures: textures::Textures,
     maps: MapCache,
     /// The lights' resources while the device has none of its own.
     fallback: super::lights::Fallback,
 }
 
 impl H3Objects {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, data_root: Option<std::path::PathBuf>) -> Self {
         let draw = super::draw_slots::layout(device);
         let zero = [[0u16; 4]];
         Self {
@@ -499,6 +504,7 @@ impl H3Objects {
             generation: 0,
             groups: HashMap::new(),
             lives: Vec::new(),
+            textures: textures::Textures::new(data_root),
             maps: MapCache::new(),
             fallback: super::lights::Fallback::new(device),
         }
@@ -513,6 +519,9 @@ impl H3Objects {
     /// upload, by name; those draw nothing.
     pub fn add_model(&mut self, queue: &wgpu::Queue, model: u32, parts: Vec<PartInput>) -> Vec<String> {
         let mut refused = Vec::new();
+        let level = level();
+        let pack = level.as_ref().and_then(|l| l.pack.as_deref());
+        let texture_generation = level.as_ref().map_or(0, |l| l.generation);
         for p in parts {
             self.unsupported.insert((model, p.section, p.part));
             let what = || format!("model {model:#x} section {} part {}: halo 3 {:?}", p.section, p.part, p.look.tag);
@@ -528,6 +537,7 @@ impl H3Objects {
                 refused.push(format!("{}: the {} family draws the structure only", what(), p.look.shader.family.name()));
                 continue;
             }
+            self.textures.prepare(pack, &p.look.shader);
             let make = |label: &str, usage, bytes: &[u8]| {
                 let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(label),
@@ -544,7 +554,7 @@ impl H3Objects {
                 index_count: p.indices.len() as u32,
             };
             self.unsupported.remove(&(model, p.section, p.part));
-            self.parts.insert((model, p.section, p.part), Resident { look: p.look, part });
+            self.parts.insert((model, p.section, p.part), Resident { look: p.look, part, texture_generation });
         }
         refused
     }
@@ -637,8 +647,8 @@ impl H3Objects {
     }
 
     /// The material group of `look` in `level` drawn for an object with
-    /// `colours`: its maps from the level's pack (each its family default
-    /// where the pack lacks it, or there is no pack), lit by the vertex
+    /// `colours`: its maps from the level's pack and the sandbox's
+    /// exported textures, lit by the vertex
     /// stage's probe. A material that reads no change colour shares one
     /// group whatever the object's. A self-illumination map whose frame
     /// the draw picks (`frame`, [`map_frame`]) reads that image of its
@@ -650,6 +660,9 @@ impl H3Objects {
         // The groups are made again with the level or past the cap; the
         // maps are the level's and stay ([`Level::maps`]).
         if generation != self.generation || self.groups.len() >= MAX_GROUPS {
+            if generation != self.generation {
+                self.maps = MapCache::new();
+            }
             self.generation = generation;
             self.groups.clear();
             self.lives.clear();
@@ -658,12 +671,18 @@ impl H3Objects {
         if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
-        let pack = level.and_then(|l| l.pack.clone());
+        let pack = level.and_then(|l| l.pack.as_deref());
+        let textures = &self.textures;
         let bc = world::takes_bc(&self.device);
-        let mut image = |key: u64| pack.as_deref().and_then(|p| world::pack_image(p, key, bc));
-        let shader = framed(&look.shader, frame.0, |k| pack.as_deref().is_some_and(|p| p.get(k).is_some()));
+        let mut image = |key: u64| world::texture_image(textures.get(pack, key)?, bc);
+        let shader = framed(&look.shader, frame.0, |key| {
+            look.shader.self_illum.as_ref().and_then(|s| s.maps[0]).is_some_and(|base| textures.frames(pack, base)(key))
+        });
         let shader = metered(&shader, frame.1);
-        let mut shared = level.map(|l| l.maps.lock().unwrap_or_else(|e| e.into_inner()));
+        // The structure cache records missing keys as well. A material
+        // using an additional exported image needs its own cache.
+        let local = pack.is_some_and(|p| shader.map_keys().all(|k| p.get(k).is_some()));
+        let mut shared = level.filter(|_| local).map(|l| l.maps.lock().unwrap_or_else(|e| e.into_inner()));
         let maps = match shared.as_deref_mut() {
             Some(m) => {
                 m.for_device(&self.device);
@@ -751,16 +770,24 @@ impl H3Objects {
         let mut recorded = Vec::with_capacity(draws.len());
         let align = super::draw_slots::alignment(&self.device.limits());
         let mut staged = 0usize;
+        let pack = level.and_then(|l| l.pack.as_deref());
+        let generation = level.map_or(0, |l| l.generation);
         for d in order {
-            let Some(resident) = self.parts.get(&d.key) else {
+            let Some(resident) = self.parts.get_mut(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
                 continue;
             };
+            // A model may have loaded against the previous BSP. Resolve
+            // the new frame sequence before picking the compass heading.
+            if resident.texture_generation != generation {
+                self.textures.prepare(pack, &resident.look.shader);
+                resident.texture_generation = generation;
+            }
             let (look, part) = (resident.look.clone(), resident.part.clone());
-            let pack = level.and_then(|l| l.pack.clone());
             let frames_of = |base: u64| {
+                let packed = self.textures.frames(pack, base);
                 let mut n = 1;
-                while n < 64 && pack.as_deref().is_some_and(|p| p.get(h3_tags::shader::frame_key(base, n)).is_some()) {
+                while n < textures::MAX_FRAMES && packed(h3_tags::shader::frame_key(base, n)) {
                     n += 1;
                 }
                 n
@@ -926,6 +953,15 @@ pub struct Encoded {
 /// and the stages that draw them.
 pub type Shared = Arc<Mutex<Option<H3Objects>>>;
 
+/// The material clock keeps running on other games' BSPs. Their objects
+/// must not inherit the exposure of the last Halo 3 world drawn.
+fn object_camera(level: Option<&Level>, current: Option<Camera>) -> Camera {
+    match level {
+        Some(l) => current.unwrap_or_else(|| Camera::of(l.bundle.as_deref())),
+        None => Camera { time: world::clock_seconds(), ..Camera::of(None) },
+    }
+}
+
 /// A view's Halo 3 object draws, after the objects' opaque pass or the
 /// first person's layer 3.
 pub struct ObjectStage {
@@ -989,7 +1025,7 @@ impl Stage for ObjectStage {
             return nothing();
         };
         let level = level();
-        let camera = world::current_camera().unwrap_or_else(|| Camera::of(level.as_ref().and_then(|l| l.bundle.as_deref())));
+        let camera = object_camera(level.as_deref(), world::current_camera());
         let view = self.draw_view(view, native_render::stage::drawing_projection_factor().unwrap_or(1.0));
         let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), &self.draws, false);
         StageWork::Encoded(ExternalEncoded {
@@ -1040,7 +1076,7 @@ impl Stage for SkyStage {
             return nothing();
         };
         let level = level();
-        let camera = world::current_camera().unwrap_or_else(|| Camera::of(level.as_ref().and_then(|l| l.bundle.as_deref())));
+        let camera = object_camera(level.as_deref(), world::current_camera());
         let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, true);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
@@ -1084,6 +1120,14 @@ pub fn alpha_cutout(shader: &h3_tags::shader::Halo3Shader, pack: &Pack) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn objects_without_a_level_ignore_the_previous_world_exposure() {
+        let camera = object_camera(None, Some(Camera { exposure: 64.0, alt_exposure: 12.0, time: -1.0 }));
+        let neutral = Camera::of(None);
+        assert_eq!((camera.exposure, camera.alt_exposure), (neutral.exposure, neutral.alt_exposure));
+        assert!(camera.time >= 0.0);
+    }
 
     #[test]
     fn first_person_parts_follow_the_displayed_aux_depth_and_leave_body_depth_alone() {
