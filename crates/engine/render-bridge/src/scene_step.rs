@@ -1071,7 +1071,6 @@ fn part_event(e: sim_effects::scene::PartEvent) -> frame_scene::effect::PartEven
             Kind::Decal => PartKind::Decal,
             Kind::Light => PartKind::Light,
             Kind::Flare => PartKind::Flare,
-            Kind::Screen => PartKind::Screen,
         },
         tag: e.part.tag,
         effect: e.part.definition,

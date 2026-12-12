@@ -1291,10 +1291,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
-            "sefc" => match self.screen_effect(datum) {
-                Ok(k) => effects::Part::Kept(FourCC(*b"sefc"), k),
-                Err(e) => effects::Part::Lost(format!("its screen effect did not convert: {e}")),
-            },
             "beam" => self.beam(datum, cx.lifetime),
             // The effect's looping sound (`effe` `looping_sound`) goes through the same sound store.
             "lsnd" => match self.sound(datum) {
@@ -1328,22 +1324,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         };
         self.effect_keys.insert(key, out.clone());
         Ok(out)
-    }
-
-    /// The area screen effect `id` as a native `sefc` ([`effects::screen_effect`]), written once.
-    fn screen_effect(&mut self, id: H3Id) -> Result<TagKey> {
-        let key = self.key(id)?;
-        if self.done.contains(&key) {
-            return Ok(key);
-        }
-        let tag = self.set.main.read_typed(id)?;
-        let m = &self.set.main;
-        let e = effects::screen_effect(&tag.root, &|sid| m.string_id(sid).unwrap_or("").to_owned())?;
-        for why in e.losses {
-            self.loss(&key, why);
-        }
-        self.push(Out { key: key.clone(), root: e.root, raw: Vec::new(), refs: Refs::new() });
-        Ok(key)
     }
 
     /// The light `id` as a Halo 2 `ligh` ([`effects::light`]), written once.
