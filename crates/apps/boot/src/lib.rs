@@ -1407,7 +1407,7 @@ fn run_configured(
             // The sound table's sounds play through this mixer
             // (game/src/sound_feed.rs, docs/engine/sim-sound/sound-instances.md,
             // "Mixer feed").
-            #[cfg(feature = "gpu")]
+            #[cfg(all(feature = "local-io", feature = "gpu"))]
             game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()), pad_feed);
         }
     }

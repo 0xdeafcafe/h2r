@@ -15,10 +15,14 @@ pub use vertex::build as vertex_shader;
 
 pub struct ForceField {
     pub bitmap: h1_map::TagId,
-    axes: [Axis; 8],
+    axes: FourUvs,
 }
 
-#[derive(Clone, Copy, Default)]
+/// Four independent UV transforms shared by generic transparent programs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FourUvs([Axis; 8]);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Axis {
     scale: f32,
     period: f32,
@@ -91,12 +95,29 @@ impl ForceField {
         }
         let maps = map.block(maps, SOTR_MAP.0)?;
         let image = TagRef::read(maps, SOTR_MAP.1).unwrap();
+        if maps.chunks_exact(SOTR_MAP.0).any(|m| TagRef::read(m, SOTR_MAP.1).unwrap().id != image.id) {
+            return Err(Error::Invalid("force field uses more than one image"));
+        }
+        Ok(Some(Self { bitmap: image.id, axes: FourUvs::read(map, maps)? }))
+    }
+
+    pub fn instance(&self, stem: TagId, image: Bound) -> Result<Block> {
+        let layout = Layout { root: Root::None, ..shad::ONE_ADD_ILLUM };
+        let record = self.axes.record(&layout, stem, &[Some(image)])?;
+        encode(shad::shad_def(), &record)
+    }
+}
+
+impl FourUvs {
+    pub(super) fn read(map: &H1Map, maps: &[u8]) -> Result<Self> {
+        if maps.len() != 4 * SOTR_MAP.0 {
+            return Err(Error::Invalid("expected four transparent texture stages"));
+        }
         let mut axes = [Axis::default(); 8];
         for (k, m) in maps.chunks_exact(SOTR_MAP.0).enumerate() {
             let r = TagRef::read(m, SOTR_MAP.1).unwrap();
             if r.group != Group::new(b"bitm")
                 || r.id.is_none()
-                || r.id != image.id
                 || shad::h1_texture_kind(map, r.id) != Some(h1_map::bitmap::ImageKind::D2)
                 || word(m, 0) != 0
                 || scalar(m, 0x14) != 0.0
@@ -104,7 +125,7 @@ impl ForceField {
                 || word(m, 0x4e) != 0
                 || scalar(m, 0x58).rem_euclid(360.0) != 0.0
             {
-                return Err(Error::Invalid("unsupported force field texture transform"));
+                return Err(Error::Invalid("unsupported generic texture transform"));
             }
             for axis in 0..2 {
                 let a = SOTR_ANIMATION + 16 * axis;
@@ -122,7 +143,7 @@ impl ForceField {
                         .all(|v| v.is_finite())
                     || period == 0.0
                 {
-                    return Err(Error::Invalid("unsupported force field scroll"));
+                    return Err(Error::Invalid("unsupported generic scroll"));
                 }
                 // 0x56ff0..0x5702c adds the phase in seconds before division.
                 // A constant-one term translates by a full texture repeat.
@@ -137,16 +158,15 @@ impl ForceField {
                 };
             }
         }
-        Ok(Some(Self {
-            bitmap: image.id,
-            axes,
-        }))
+        Ok(Self(axes))
     }
 
-    pub fn instance(&self, stem: TagId, image: Bound) -> Result<Block> {
+    pub(in crate::shad) fn record(
+        &self, layout: &Layout, stem: TagId, images: &[Option<Bound>],
+    ) -> Result<tags::defs::Record> {
         let mut vectors = Vec::new();
         let mut properties = Vec::new();
-        for (i, axis) in self.axes.iter().enumerate() {
+        for (i, axis) in self.0.iter().enumerate() {
             let mut row = [0.0; 4];
             row[i % 2] = axis.scale;
             row[3] = axis.offset;
@@ -163,13 +183,9 @@ impl ForceField {
             };
             properties.push(f);
         }
-        let layout = Layout {
-            root: Root::None,
-            ..shad::ONE_ADD_ILLUM
-        };
-        let mut record = shad::build_record(&layout, stem, &[Some(image)], &[], &vectors, None)?;
+        let mut record = shad::build_record(layout, stem, images, &[], &vectors, None)?;
         shad::animate_ranges(&mut record, &ANIMATION, &properties, 1)?;
-        encode(shad::shad_def(), &record)
+        Ok(record)
     }
 }
 
@@ -190,9 +206,13 @@ const ANIMATION: AnimTree = AnimTree {
 };
 
 pub fn stem(pass: TagId) -> Result<Block> {
+    four_uv_stem(pass, 1)
+}
+
+pub(super) fn four_uv_stem(pass: TagId, samplers: u8) -> Result<Block> {
     transparent_stem(
         pass,
-        1,
+        samplers,
         &[0x1b0, 0x1b1, 0x1b2, 0x1b3, 0x1b4, 0x1b5, 0x1b6, 0x1b7],
     )
 }

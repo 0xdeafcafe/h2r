@@ -107,8 +107,8 @@ with `unit_enter_vehicle`, then `tutorial_action` shows the help row
 `tutorial_action_1` with the action glyph (18), enables input, resets the
 action tests and polls `player_action_test_action` every tick with no timeout;
 one sampled press suffices. On success the script hides the help, fades and
-calls `unit_exit_vehicle` (slot 227 passes mode 1 to `0x11af90`, which checks
-parent and seat; Halo 1 `0xf37e0`). After a 170-tick animation wait it places
+calls `unit_exit_vehicle` (slot 227 passes mode 0 to `0x11af90` to request
+the seat's exit animation). After a 170-tick animation wait it places
 the player at the exit flag and sets `mark_tutorial_action`, which wakes
 `tutorial_moving_1`.
 

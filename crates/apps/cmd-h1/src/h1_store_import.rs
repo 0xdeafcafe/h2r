@@ -19,7 +19,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
-use std::io::{BufReader, Cursor};
+use std::io::BufReader;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,7 +60,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 28;
+pub const LEVEL_CONVERTER: u32 = 33;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -73,7 +73,7 @@ pub struct Request<'a> {
     pub ce: &'a [PathBuf],
     /// The data root; the store is `<data>/tags`.
     pub data: &'a Path,
-    /// The Halo 2 disc for campaign scripting and scene conversion.
+    /// The Halo 2 disc supplies the campaign script tables in its executable.
     pub h2_disc: &'a Path,
     /// Convert every source again.
     pub force: bool,
@@ -297,15 +297,6 @@ pub fn halo2_extracted(root: &Path) -> bool {
     root.join("extract.toml").is_file()
 }
 
-/// Bytes several readers share.
-struct Shared(Arc<Vec<u8>>);
-
-impl AsRef<[u8]> for Shared {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
 /// The loose tags for one gameplay mode, and what the object converter
 /// needs from them. The object memo uses the same index as level conversion.
 struct Templates {
@@ -317,8 +308,6 @@ struct Templates {
 struct Bases {
     root: PathBuf,
     modes: HashMap<LevelKind, Templates>,
-    disc: PathBuf,
-    files: HashMap<String, Arc<Vec<u8>>>,
 }
 
 impl Bases {
@@ -337,16 +326,6 @@ impl Bases {
                 e.insert(Templates { repo, base, fingerprint })
             }
         })
-    }
-
-    fn map(&mut self, name: &str) -> Result<map::Map<Cursor<Shared>>> {
-        if !self.files.contains_key(name) {
-            let bytes = h1_cmd::read_h2_map(&self.disc, name)
-                .with_context(|| format!("reading {name}.map"))?;
-            self.files.insert(name.to_owned(), Arc::new(bytes));
-        }
-        let bytes = self.files[name].clone();
-        map::Map::from_reader(Cursor::new(Shared(bytes))).with_context(|| format!("{name}.map"))
     }
 }
 
@@ -376,15 +355,28 @@ impl Opened {
     }
 }
 
-/// The disc, opened once.
+/// The importer's disc reader, also used for shared asset extraction.
 pub(crate) struct DiscSource {
     path: PathBuf,
     iso: Xiso<BufReader<File>>,
     disc: Disc,
 }
 
+/// Only the directory and palette are shared by source workers. A cloned
+/// file handle would share the importer's seek position.
+struct DiscIndex {
+    path: PathBuf,
+    disc: Disc,
+}
+
+impl From<&DiscSource> for DiscIndex {
+    fn from(d: &DiscSource) -> Self {
+        Self { path: d.path.clone(), disc: d.disc.clone() }
+    }
+}
+
 fn open_source(
-    disc: Option<&mut DiscSource>,
+    disc: Option<&DiscIndex>,
     s: &Source,
     ce_dirs: &[PathBuf],
     donors: &Arc<Vec<TextDonor>>,
@@ -395,9 +387,10 @@ fn open_source(
             let e = d
                 .disc
                 .map(&s.stem)
-                .with_context(|| format!("no map {} on the disc", s.stem))?
-                .clone();
-            let bytes = d.iso.read(&e)?;
+                .with_context(|| format!("no map {} on the disc", s.stem))?;
+            let file = File::open(&d.path).with_context(|| format!("opening {}", d.path.display()))?;
+            let mut iso = Xiso::open(file).with_context(|| d.path.display().to_string())?;
+            let bytes = iso.read(e)?;
             // P8 bump maps convert through the disc's own palette.
             let h1 = H1Map::from_bytes(&bytes)
                 .with_context(|| e.path.clone())?
@@ -412,7 +405,7 @@ fn open_source(
             let file = s.file.as_ref().context("a Custom Edition map has a file")?;
             let bytes = std::fs::read(file).with_context(|| file.display().to_string())?;
             let bump = match s.kind {
-                SourceKind::Pc => pc_bump_palette(disc.as_deref()),
+                SourceKind::Pc => pc_bump_palette(disc),
                 _ => Err(NO_BUMP_PALETTE_CE.into()),
             };
             let h1 = open_pc_file(file, &bytes, ce_dirs, donors, bump)?;
@@ -423,6 +416,23 @@ fn open_source(
             })
         }
     }
+}
+
+/// Keep the window small because each result owns an inflated map. Only
+/// the caller performs conversion and decides whether a source is current.
+fn prefetch<'a>(
+    sources: Vec<&'a Source>,
+    disc: Option<&DiscIndex>,
+    ce_dirs: &[PathBuf],
+    donors: &Arc<Vec<TextDonor>>,
+    emit: impl FnMut((&'a Source, Result<Opened>)) -> Result<()>,
+) -> Result<()> {
+    crate::import_workers::ordered(
+        sources,
+        2,
+        |s| (s, open_source(disc, s, ce_dirs, donors)),
+        emit,
+    )
 }
 
 /// A Halo PC or community map file (`bytes`, read from `file`) with its
@@ -469,7 +479,7 @@ pub const NO_BUMP_PALETTE_CE: &str = "a community map is given no bump palette: 
 /// against that table (docs/games/h1/assets/bitmaps.md, "P8 bump on Halo PC"). No
 /// disc, or a palette that did not read, is the reason the image fails
 /// with.
-pub(crate) fn pc_bump_palette(disc: Option<&DiscSource>) -> std::result::Result<h1_map::BumpPalette, String> {
+fn pc_bump_palette(disc: Option<&DiscIndex>) -> std::result::Result<h1_map::BumpPalette, String> {
     let d = disc.ok_or_else(|| {
         "Halo PC's P8 bump images index Halo 1's bump palette, which is read from the Halo 1 \
          Xbox disc's default.xbe: give the disc (halo1.iso)"
@@ -664,8 +674,6 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
         say(l.clone());
     }
     let mut bases = Bases {
-        disc: r.h2_disc.to_owned(),
-        files: HashMap::new(),
         root: root.clone(),
         modes: HashMap::new(),
     };
@@ -680,10 +688,11 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     } else {
         Arc::new(Vec::new())
     };
-    let mut shared_arms = None;
+    let mut shared_elite = None;
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
     let menu = menu_cards(disc.as_mut(), &stems, &mut say);
-    for s in wanted {
+    let index = disc.as_ref().map(DiscIndex::from);
+    prefetch(wanted, index.as_ref(), &ce_dirs, &donors, |(s, opened)| {
         log.borrow_mut().section(&s.stem);
         let stem = s.stem.clone();
         // What a map says while it converts: kept, and printed after the
@@ -692,7 +701,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             log.borrow_mut().push(l.clone());
             notes.add(&stem, &l);
         };
-        let opened = match open_source(disc.as_mut(), s, &ce_dirs, &donors) {
+        let opened = match opened {
             Ok(o) => o,
             Err(e) => {
                 let why = format!("{e:#}");
@@ -706,7 +715,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
                     result: LevelResult::Refused(vec![why]),
                     stages: Stages::default(),
                 });
-                continue;
+                return Ok(());
             }
         };
         // Where a PC-format map's resource references resolve, once, each
@@ -746,7 +755,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             };
             say(line.console_line());
             sum.sources.push(line);
-            continue;
+            return Ok(());
         }
         let h1_path = disc.as_ref().map(|d| d.path.clone());
         let mut cx = Cx {
@@ -756,7 +765,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             opened: &opened,
             h1_path: h1_path.as_deref(),
             disc: disc.as_mut(),
-            shared_arms: &mut shared_arms,
+            shared_elite: &mut shared_elite,
             menu: &menu,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
@@ -786,8 +795,8 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
         sum.sources.push(report);
         store
             .add_source(s, &opened.name, &opened.sha, std::slice::from_ref(&s.stem))
-            .map_err(|e| anyhow!("{e}"))?;
-    }
+            .map_err(|e| anyhow!("{e}"))
+    })?;
     glyphs.finish(&mut say)?;
     // The log is what the maps said; the notes and timings below are its summary.
     let full = log.take();
@@ -884,7 +893,7 @@ struct Cx<'a> {
     opened: &'a Opened,
     h1_path: Option<&'a Path>,
     disc: Option<&'a mut DiscSource>,
-    shared_arms: &'a mut Option<elite_hands::SharedArms>,
+    shared_elite: &'a mut Option<elite_hands::SharedElite>,
     /// Halo 1's menu names and descriptions by stem ([`menu_cards`]).
     menu: &'a BTreeMap<String, h1_convert::ui::Card>,
     h2_disc: &'a Path,
@@ -1214,9 +1223,9 @@ impl<'a> Cx<'a> {
             }
         }
         if self.source.level == LevelKind::Multiplayer
-            && let Err(e) = self.elite_hands(counts, variants)
+            && let Err(e) = self.elite_player(counts, variants)
         {
-            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
+            return self.refuse(&stem, Some(&scenario_key), format!("Elite player: {e:#}"));
         }
         let set = match catch_unwind(AssertUnwindSafe(|| self.level_set(&scenario))) {
             Ok(Ok(s)) => s,
@@ -1329,16 +1338,16 @@ impl<'a> Cx<'a> {
                     .h1_path
                     .context("a campaign level needs the Halo 1 disc (its scripts' tables)")?;
                 let h2 = self.h2_disc;
+                let templates = self.bases.mode(LevelKind::Campaign)?;
                 let scripting = self
                     .scripting
                     .get_or_insert_with(|| {
-                        h1_cmd::campaign_scripting(h1_path, h2).map_err(|e| format!("{e:#}"))
+                        h1_cmd::campaign_scripting(h1_path, h2, &templates.repo).map_err(|e| format!("{e:#}"))
                     })
                     .as_ref()
                     .map_err(|e| anyhow!("the scripts' tables: {e}"))?;
-                let mut base = self.bases.map(h1_campaign::base_for(&self.source.stem))?;
                 let opts = h1_cmd::campaign_options(scripting.as_ref());
-                Ok(h1_campaign::convert_set(h1, &mut base, &opts)?)
+                Ok(h1_campaign::convert_set(h1, &templates.base, &mut templates.repo, &opts)?)
             }
         }
     }
@@ -1377,6 +1386,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"shad"
                 | b"stem"
                 | b"spas"
+                | b"vrtx"
                 | b"hmt "
                 | b"itmc"
                 | b"vehc"

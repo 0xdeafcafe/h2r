@@ -1,0 +1,82 @@
+screen: skulls.start
+kind: list
+layout: level_select
+backing: shell
+states:
+  focus-0:
+    focus: 0
+widgets:
+  title:
+    component: title
+    text: "START MISSION"
+  description:
+    component: description
+    at: [-215, -66]
+    size: [475, 110]
+  legend:
+    component: legend
+    prompts: [[A, "START"], [B, "BACK"]]
+  art.0:
+    component: art
+    at: [-259, 177]
+    size: [128, 256]
+    art: { screen: 11, pane: 0, index: 1, image: 0 }
+  art.1:
+    component: art
+    at: [39, 177]
+    size: [220, 207]
+    art: { screen: 11, pane: 0, index: 0, image: 0 }
+  text.game:
+    component: text.label
+    text: "{game}"
+    at: [-215, 112]
+    size: [230, 20]
+  text.level:
+    component: text.emphasis
+    text: "{level}"
+    at: [-215, 90]
+    size: [230, 42]
+  text.difficulty:
+    component: text.label
+    text: "Difficulty"
+    at: [-215, 40]
+    size: [116, 20]
+  text.skill:
+    component: text.value
+    text: "{skill}"
+    at: [-93, 40]
+    size: [122, 20]
+  text.sandbox:
+    component: text.label
+    text: "Sandbox"
+    at: [-215, 16]
+    size: [116, 20]
+  text.preset:
+    component: text.value
+    text: "{preset}"
+    at: [-93, 16]
+    size: [122, 20]
+  text.gameplay:
+    component: text.label
+    text: "Gameplay"
+    at: [-215, -8]
+    size: [116, 20]
+  text.rules:
+    component: text.value
+    text: "{rules}"
+    at: [-93, -8]
+    size: [122, 20]
+  text.characters:
+    component: text.label
+    text: "AI Characters"
+    at: [-215, -32]
+    size: [116, 20]
+  text.ai:
+    component: text.value
+    text: "{ai}"
+    at: [-93, -32]
+    size: [122, 20]
+rows:
+  row.0:
+    kind: action
+    text: "Start Level"

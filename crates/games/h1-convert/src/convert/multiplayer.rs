@@ -3,7 +3,7 @@
 //! in generated shader and object trees. No cache is opened or built here.
 
 use h1_map::H1Map;
-use map::build::{Block, BspField, FixupKind, Slot, TagEntry, TagPayload, TagSet};
+use map::build::{Block, BspField, FixupKind, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
 use scenario_edit::{BlockKind, Scenario};
 use tags::schema::{Field, Schema};
@@ -13,29 +13,8 @@ use crate::ambience::{self, Installed, MAX_PALETTE};
 use crate::level::LevelSet;
 use crate::{Error, Result, placements, structure, textures};
 
-/// Reserve the exported keys in the same order as the object and shader
-/// converters, then allocate the level's own IDs. Only references to keys
-/// actually used in the level reach the store.
 fn new_set(name: &str, path: &str, tags: &[(TagId, FourCC, String, u32)]) -> Result<TagSet> {
-    let mut set = TagSet::new(CacheType::Multiplayer, &map_name(name), path);
-    set.salt_base = halo1::SALT_BASE;
-    for (id, group, name, _) in tags {
-        if id.index() != set.slots.len() || *id == TagId::NULL {
-            return Err(Error::Fresh(format!(
-                "invalid gameplay tag index for {group} {name}: {id}"
-            )));
-        }
-        set.slots.push(Slot {
-            name: Some(name.clone()),
-            tag: Some(TagEntry {
-                id: *id,
-                group: *group,
-                payload: TagPayload::Empty,
-            }),
-        });
-    }
-    set.scenario = set.add_tag(FourCC(*b"scnr"), path, TagPayload::Built(root()))?;
-    Ok(set)
+    crate::level::new_set(CacheType::Multiplayer, &map_name(name), path, tags, root())
 }
 
 fn root() -> Block {

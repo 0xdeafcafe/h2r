@@ -1,8 +1,5 @@
-# b30's menu picture camera (docs/games/h1/level-cards.md).
-# Made by `h2 h1 cards --init` from the level's player spawns and BSP
-# bounds; edit freely.
+# Frame the landing beach, bridge and moon in the campaign art pane.
 level: b30
-eye: [-66.71, 17.96, 1.94]
-yaw: -67.72
-pitch: -5
-fov: 60
+eye: [-84, 28, 11]
+look_at: [-72, -3, 11.3]
+fov: 53

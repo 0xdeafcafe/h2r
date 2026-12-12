@@ -236,8 +236,11 @@ fn check_rebuilt(
     // A rebuilt stem gets a new datum when installed. Give it a local
     // slot for the same instance checks we apply to the native stems.
     let authored;
-    let lib = if layout.stem == shad::program::glass::CLEAR.stem {
-        authored = shad::Library::new(&[(layout.stem, TagId(0xe000_0001))], &[]);
+    let lib = if layout.stem == shad::program::glass::CLEAR.stem
+        || layout.stem == shad::program::waves::WAVES.stem
+    {
+        let white = Bound { id: TagId(0xe000_0002), scale: [1.0; 2], lod_offset: 0.0 };
+        authored = shad::Library::new(&[(layout.stem, TagId(0xe000_0001))], &[(shad::Fixed::ColorWhite, white)]);
         &authored
     } else { lib };
     let tree = lib.build_with(layout, maps, extras).map_err(|e| e.to_string())?;
@@ -1275,7 +1278,7 @@ fn additive_chicago_chains_draw_two_maps_scrolling_and_faded() {
 /// Halo 1's plasma `sotr` (`shad::is_plasma`) over the whole disc: the
 /// shaders that match are exactly the twelve plasma programs (and b40's
 /// structure `b40_shaftenergy`), each on `plasma_alpha`; every other
-/// `sotr` keeps its single-map rebuild. Blood Gulch's teleporter shield in
+/// `sotr` uses a different program. Blood Gulch's teleporter shield in
 /// detail: `energy plasma` on bitmaps 0 and 1, the second scrolling as
 /// Halo 1's map 1 does (u 11 s, v 7 s backwards), the shield picture as
 /// the mask, faded when parallel. Every `sotr` is listed by what it
@@ -1740,4 +1743,79 @@ fn every_cloud_layer_draws_on_a_base_without_the_retail_stem() {
     }
     assert_eq!(maps, 23);
     assert!(count > 0, "the test disc has no cloud layers");
+}
+
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn b30_waves_install_four_uvs_and_a_transparent_pass() {
+    use h1_convert::structure::{PART_KIND, PART_KIND_TRANSPARENT, Templates};
+    use map::build::TagSet;
+    use tags_material::TextureSource;
+
+    let h1_iso = std::env::var("H1_ISO").expect("set H1_ISO");
+    let h2_disc = std::env::var("H2_DISC").expect("set H2_DISC");
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(h1_iso).unwrap())).unwrap();
+    let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+    let h1 = H1Map::from_bytes(&iso.read(disc.map("b30").unwrap()).unwrap()).unwrap();
+    let source = h1.find(h1_map::Group::new(b"sotr"), r"levels\b30\shaders\waves").unwrap();
+    let shader = shad::read_h1(&h1, source).unwrap();
+    assert_eq!(shader.layout, &shad::program::waves::WAVES);
+
+    // Neither a first import nor a memo hit may claim this shader for the
+    // asset step. The level installs its generated program with the BSP.
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = h1_store::Store::open(dir.path()).unwrap();
+    store.start_import("waves", true);
+    let src = h1_store::Source {
+        kind: h1_store::SourceKind::Disc,
+        stem: "b30".into(),
+        level: h1_store::LevelKind::Campaign,
+        file: None,
+    };
+    let mut ctx = h1_assets::store::Ctx { store: &mut store, source: &src, map: &h1 };
+    let env = h1_convert::store::Env::new(&ctx, shad::StoreTemplates::default()).unwrap();
+    ctx.store.trace_begin();
+    assert!(h1_convert::store::to_store(&mut ctx, source, &env).unwrap().is_empty());
+    let trace = ctx.store.trace_end();
+    let fp = h1_store::Fingerprint([0x30; 32]);
+    store.memo_put(fp, trace);
+    assert!(store.memo_apply(&fp, &src).unwrap().unwrap().is_empty());
+
+    let (_, offset, size) = h2_maps(&h2_disc).into_iter().find(|m| m.0 == "05a_deltaapproach").unwrap();
+    let mut base = open(&h2_disc, offset, size);
+    let source_materials = [(0, source.name.clone())];
+    let templates = Templates {
+        collision_materials: vec![],
+        material_heads: vec![[0; 16]],
+        part_kinds: vec![PART_KIND],
+    };
+    let plan = h1_convert::textures::plan(&h1, &mut base, &templates, &source_materials).unwrap();
+    let mut set = TagSet::from_map(&mut base).unwrap();
+    let (materials, indices) = plan.install(&mut set, &templates, &source_materials).unwrap();
+    assert_eq!(materials.part_kinds[indices[0]], PART_KIND_TRANSPARENT);
+    let id = materials.shader(indices[0]);
+    let (bytes, _) = set.build().unwrap();
+    let mut built = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let mut lib = ShaderLibrary::read(&mut built).unwrap();
+    let mat = lib.material(id, None).unwrap();
+    let layer = mat.layers.iter().find(|l| l.lod == 0 && l.layer == 15).unwrap();
+    let imp = &layer.passes[0].implementations[0];
+    for (stage, name) in ["waves mask", "waves", "waves", "waves water detail"].iter().enumerate() {
+        let want = set.converted(FourCC(*b"bitm"), &format!(r"levels\b30\bitmaps\{name}")).unwrap();
+        assert!(matches!(imp.textures[stage].unwrap().source,
+            TextureSource::Bitmap { bitmap, image: 0, .. } if bitmap == want));
+    }
+    for (state, value) in [(59, 1), (62, 0x302), (63, 0x303), (64, 0)] {
+        assert!(imp.render_states.iter().any(|r| r.state == state && r.value == value));
+    }
+    assert_eq!(imp.animated.len(), 8);
+    let sh = lib.shader(id).unwrap();
+    let pp = sh.compiled().unwrap();
+    assert_eq!(pp.vectors[5], [0.0, 1.0, 0.0, 0.5]);
+    assert_eq!(pp.vectors[6], [18.0, 0.0, 0.0, 0.0]);
+    assert_eq!(pp.vectors[7], [0.0, 18.0, 0.0, 0.0]);
+    let periods: Vec<_> = pp.properties.iter().map(|p| f32::from_bits(p.input_b)).collect();
+    assert_eq!(periods, [1.0, 1.0, 14.0, 200.0, 19.0, 200.0, 4.0, 1.0]);
+    let end = |i: usize| f32::from_le_bytes(pp.properties[i].function[8..12].try_into().unwrap());
+    assert_eq!([end(3), end(5)], [-1.0, 1.5]);
 }

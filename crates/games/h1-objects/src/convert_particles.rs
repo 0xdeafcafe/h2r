@@ -315,13 +315,13 @@ impl Converter<'_> {
     pub(super) fn effect_particle_systems(
         &mut self,
         tag: &Tag,
+        h1_effect: &crate::h1::Effect,
+        events: &[particles::ParticleEvent],
         root: map::build::Block,
         rep: &mut super::ObjectReport,
     ) -> Result<map::build::Block> {
-        let events = particles::effect_particles(self.h1, tag)?;
         // Halo 1 particle systems (`pctl` parts) per event: tag and location.
         let pctl = h1_map::Group::new(b"pctl");
-        let h1_effect = crate::h1::Effect::read(self.h1, tag)?;
         let on_markers = crate::rebuild::effect_place(&h1_effect.locations) == crate::rebuild::EffectPlace::Object;
         let systems_of: Vec<Vec<(h1_map::TagId, i16, u16)>> = h1_effect
             .events

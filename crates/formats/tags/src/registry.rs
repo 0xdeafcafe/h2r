@@ -673,7 +673,7 @@ fn merge(
             schema::Field::StringId => Kind::StringId,
             schema::Field::Raw => Kind::Raw,
             schema::Field::Bsp => Kind::Bsp,
-            schema::Field::Word => Kind::Word,
+            schema::Field::Word | schema::Field::NodeData => Kind::Word,
             schema::Field::RawSize(of) => Kind::RawSize { of: *of },
         };
         let at = fields.partition_point(|f| f.offset < *o);

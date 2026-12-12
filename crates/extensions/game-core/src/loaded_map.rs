@@ -15,24 +15,24 @@ use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 /// programs by map (docs/platform/gfx/graphics.md, "Pipeline compiles
 /// (`compile.rs`) and the pipeline cache").
 pub fn republish(m: &dyn GuestMemory) {
+    publish_file(m);
     if let Ok(name) = crate::health::loaded_map_name(m) {
-        install_formats(&name);
+        install_formats(&name, crate::coop_players::is_campaign(m));
         kernel::level::publish(&name);
         #[cfg(feature = "gpu")]
         gfx::pipeline_store::set_map(&name);
     }
-    publish_file(m);
 }
 
 /// Installs the loaded map's format table for the native simulation
 /// (`sim_tags::formats`): its image's, when it is served from a built image
 /// (`crate::sandbox::loaded`); else empty, every tag Halo 2's.
-fn install_formats(name: &str) {
+fn install_formats(name: &str, campaign: bool) {
     let built = crate::sandbox::loaded(name);
     // The match's movement model: its sandbox's (docs/games/h1/physics.md,
     // "Which objects"); Halo 2's for a disc map. Under the level's own
     // Gameplay each vehicle runs the game of its format.
-    let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get());
+    let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get(), campaign);
     sim_bridge::tag_store::start_movement(built.as_ref().map_or("", |b| b.movement.as_str()), own_game);
     let table = built.map(|b| b.formats).unwrap_or_default();
     if !table.is_empty() {
@@ -44,15 +44,12 @@ fn install_formats(name: &str) {
 /// Publishes the file the loaded map's slot was copied from: every native
 /// reader opens that file rather than a path guessed from the name.
 fn publish_file(m: &dyn GuestMemory) {
+    let file = crate::map_slots::active_file(&crate::layout_glue::ReadGm(m));
+    crate::sandbox::activate(file.as_deref());
     #[cfg(feature = "gpu")]
     if let Ok(name) = crate::health::loaded_map_name(m) {
-        crate::native_map::set_loaded_slot(
-            &name,
-            crate::map_slots::active_file(&crate::layout_glue::ReadGm(m)),
-        );
+        crate::native_map::set_loaded_slot(&name, file);
     }
-    #[cfg(not(feature = "gpu"))]
-    let _ = m;
 }
 
 type MapChange = Box<dyn Fn(Option<&vfs::HostFile>) + Send + Sync>;

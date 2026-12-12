@@ -10,7 +10,7 @@
 //! | Part | What it holds |
 //! |---|---|
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
-//! | `characters` | role name to a biped path and the matching `char` path, or `none` |
+//! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms (its HUD is the role ladder's, [`crate::facets`]), and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
@@ -128,6 +128,8 @@ struct Doc {
     #[serde(default)]
     characters: IndexMap<String, CharDoc>,
     #[serde(default)]
+    character_units: BTreeMap<String, String>,
+    #[serde(default)]
     aliases: BTreeMap<String, String>,
     #[serde(default)]
     starting: Vec<String>,
@@ -141,7 +143,11 @@ struct PlayerDoc {
     multiplayer: PickDoc,
     campaign: PickDoc,
     #[serde(default)]
+    campaign_seats: BTreeMap<String, String>,
+    #[serde(default)]
     arms: Option<PickDoc>,
+    #[serde(default)]
+    campaign_arms: Option<PickDoc>,
     #[serde(default)]
     elite: Option<EliteDoc>,
     #[serde(default)]
@@ -240,6 +246,8 @@ pub enum CharRow {
         /// The matching `char`, where the game has one.
         char: Option<TagKey>,
     },
+    /// Preserve the mission’s unit, rank variants and behaviour.
+    Keep,
     None,
 }
 
@@ -320,11 +328,16 @@ pub struct Sandbox {
     pub movement: Game,
     pub player_multiplayer: TagKey,
     pub player_campaign: TagKey,
+    /// Missing mission seat mode to an existing mode on this player's graph.
+    pub campaign_seats: BTreeMap<String, String>,
     /// The first-person arms (`mode`) the player units are drawn with: the
     /// globals' `first_person_hands` of the mode's player representations.
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
     /// Halo 2's first-person graphs bind by name).
     pub player_arms: Option<TagKey>,
+    /// When present, the campaign uses its own hands instead of the
+    /// shared first-person model.
+    pub player_campaign_arms: Option<TagKey>,
     /// The multiplayer player whose profile picks the Elite: the unit and
     /// first-person arms of representation element 3 (the profile's
     /// species byte 1). `None` gives element 3 the multiplayer unit and
@@ -365,6 +378,8 @@ pub struct Sandbox {
     pub player_globals: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
+    /// Additional unit keys used to recognise variants in the source game.
+    pub character_units: BTreeMap<TagKey, String>,
     pub aliases: BTreeMap<String, String>,
     pub starting: Vec<String>,
     pub keep: Vec<String>,
@@ -458,13 +473,18 @@ impl Sandbox {
         };
         let player_mp = plain("player.multiplayer", &doc.player.multiplayer)?;
         let player_camp = plain("player.campaign", &doc.player.campaign)?;
-        let player_arms = match &doc.player.arms {
-            Some(p) if p.group != "mode" => {
-                return Err(row_err("player.arms", format!("group {:?}: the arms are a render model, `mode`", p.group)));
+        for (seat, mode) in &doc.player.campaign_seats {
+            if seat.trim().is_empty() || mode.trim().is_empty() || seat == mode {
+                return Err(row_err("player.campaign_seats", format!("expected distinct seat and mode names, got {seat:?} and {mode:?}")));
             }
-            Some(p) => Some(plain("player.arms", p)?.key),
-            None => None,
+        }
+        let hands = |row: &str, pick: &Option<PickDoc>| match pick {
+            Some(p) if p.group != "mode" => Err(row_err(row, format!("group {:?}: the arms are a render model, `mode`", p.group))),
+            Some(p) => Ok(Some(plain(row, p)?.key)),
+            None => Ok(None),
         };
+        let player_arms = hands("player.arms", &doc.player.arms)?;
+        let player_campaign_arms = hands("player.campaign_arms", &doc.player.campaign_arms)?;
         let player_elite = match &doc.player.elite {
             Some(e) => {
                 if e.unit.group != "bipd" {
@@ -535,9 +555,10 @@ impl Sandbox {
         for (name, c) in &doc.characters {
             let row = format!("characters.{name}");
             let value = match c {
+                CharDoc::Word(w) if w == "keep" => CharRow::Keep,
                 CharDoc::Word(w) if w == "none" => CharRow::None,
                 CharDoc::Word(w) => {
-                    return Err(row_err(&row, format!("{w:?}: a row is a biped and char, or `none`")));
+                    return Err(row_err(&row, format!("{w:?}: expected a biped with optional char, `keep` or `none`")));
                 }
                 CharDoc::Pair(p) => {
                     let biped = key(file, &format!("{row}.biped"), "bipd", &p.biped)?;
@@ -554,6 +575,18 @@ impl Sandbox {
                 }
             };
             characters.insert(name.clone(), value);
+        }
+        let mut character_units = BTreeMap::new();
+        for (path, role) in &doc.character_units {
+            let row = format!("character_units.{path}");
+            let unit = key(file, &row, "bipd", path)?;
+            under(&row, &unit)?;
+            if !characters.contains_key(role) {
+                return Err(row_err(&row, format!("unknown character role {role:?}")));
+            }
+            if character_units.insert(unit, role.clone()).is_some() {
+                return Err(row_err(&row, "duplicate unit".into()));
+            }
         }
         for (from, to) in &doc.aliases {
             let row = format!("aliases.{from}");
@@ -603,7 +636,9 @@ impl Sandbox {
             movement: doc.movement.unwrap_or(Game::Halo2),
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
+            campaign_seats: doc.player.campaign_seats,
             player_arms,
+            player_campaign_arms,
             player_elite,
             player_alarms,
             globals,
@@ -613,6 +648,7 @@ impl Sandbox {
             player_globals,
             roles,
             characters,
+            character_units,
             aliases: doc.aliases,
             starting: doc.starting,
             keep: doc.keep,
@@ -630,6 +666,9 @@ impl Sandbox {
         ];
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
+        }
+        if let Some(k) = &self.player_campaign_arms {
+            out.push(("player.campaign_arms".into(), k.clone()));
         }
         if let Some(k) = &self.player_globals {
             out.push(("player_globals".into(), k.clone()));
@@ -758,6 +797,9 @@ pub struct RoleOf<'a> {
 /// The sandboxes of a set, each checked against the store.
 #[derive(Debug, Clone)]
 pub struct Resolved {
+    /// The campaign view resolves its own player dependencies against
+    /// the same inventory. Only the multiplayer view owns a second view.
+    campaign: Option<std::sync::Arc<Resolved>>,
     /// Offered sandboxes, in the set's order.
     pub sandboxes: Vec<Sandbox>,
     /// Mixed sandboxes added by [`Resolved::add_mix`]: found by
@@ -787,6 +829,13 @@ pub struct Resolved {
 /// each missing row listed: element 3 then takes the multiplayer unit and
 /// arms, and the sandbox is still offered.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
+    let campaign = resolve_mode(set.clone(), store, true)?;
+    let mut mp = resolve_mode(set, store, false)?;
+    mp.campaign = Some(std::sync::Arc::new(campaign));
+    Ok(mp)
+}
+
+fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
         if let Some(a) = seen.insert(s.id.clone(), s.file.clone()) {
@@ -798,6 +847,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
         }
     }
     let mut out = Resolved {
+        campaign: None,
         sandboxes: Vec::new(),
         mixed: Vec::new(),
         unoffered: Vec::new(),
@@ -811,9 +861,11 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             continue;
         }
         let players: Vec<(&str, TagKey)> = [
-            ("player.multiplayer", Some(&s.player_multiplayer)),
-            ("player.campaign", Some(&s.player_campaign)),
-            ("player.arms", s.player_arms.as_ref()),
+            if campaign { ("player.campaign", Some(&s.player_campaign)) } else { ("player.multiplayer", Some(&s.player_multiplayer)) },
+            match &s.player_campaign_arms {
+                Some(k) if campaign => ("player.campaign_arms", Some(k)),
+                _ => ("player.arms", s.player_arms.as_ref()),
+            },
             ("player_globals", s.player_globals.as_ref()),
         ]
         .into_iter()
@@ -911,6 +963,9 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
                 }
             }
         }
+        for (key, role) in &s.character_units {
+            out.chars.entry(key.clone()).or_insert((n, role.clone()));
+        }
         out.sandboxes.push(s);
     }
     Ok(out)
@@ -930,6 +985,24 @@ fn axis_of(name: &str) -> &'static str {
 }
 
 impl Resolved {
+    /// Choose player requirements before composing a mix or hashing its rows.
+    pub fn for_cache(&self, mode: map::CacheType) -> &Self {
+        if mode == map::CacheType::Campaign {
+            self.campaign.as_deref().unwrap_or(self)
+        } else {
+            self
+        }
+    }
+
+    pub(crate) fn uses_row(&self, sandbox: &Sandbox, row: &str) -> bool {
+        match row {
+            "player.campaign" | "player.campaign_arms" => self.campaign.is_none(),
+            "player.multiplayer" => self.campaign.is_some(),
+            "player.arms" if sandbox.player_campaign_arms.is_some() => self.campaign.is_some(),
+            _ => true,
+        }
+    }
+
     /// The sandbox `id` names: one of the set, or a mix added by
     /// [`Self::add_mix`].
     pub fn get(&self, id: &str) -> Option<&Sandbox> {
@@ -961,6 +1034,7 @@ impl Resolved {
         let bipeds = part("bipeds", &mix.bipeds)?;
         let gameplay = part("gameplay", &mix.gameplay)?;
         part("campaign", &mix.campaign)?;
+        let cast = part("characters", &mix.characters)?;
         if mix.single().is_some() {
             return Ok(hud.clone());
         }
@@ -977,11 +1051,12 @@ impl Resolved {
                 }
             }
         }
-        let characters = bipeds.characters.clone();
+        let characters = cast.characters.clone();
         let mut aliases = BTreeMap::new();
-        for s in [weapons, vehicles, bipeds] {
+        for s in [weapons, vehicles, bipeds, cast] {
             for (from, to) in &s.aliases {
-                if std::ptr::eq(by_axis(axis_of(from)), s) {
+                let source = if s.characters.contains_key(to) { cast } else { by_axis(axis_of(from)) };
+                if std::ptr::eq(source, s) {
                     aliases.insert(from.clone(), to.clone());
                 }
             }
@@ -1017,9 +1092,19 @@ impl Resolved {
             player_globals: gameplay.player_globals.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
+            campaign_seats: bipeds.campaign_seats.clone(),
             player_arms: weapons.player_arms.clone(),
-            // The Elite goes with its arms, which bind the weapons' graphs.
-            player_elite: weapons.player_elite.clone(),
+            player_campaign_arms: weapons.player_campaign_arms.clone(),
+            // Representation 3 obeys the same two axes as the Chief. Keep
+            // eye heights, collision and vitality with the third-person body.
+            player_elite: bipeds.player_elite.clone().map(|mut body| {
+                if let Some(hands) = &weapons.player_elite {
+                    body.arms = hands.arms.clone();
+                } else if let Some(hands) = &weapons.player_arms {
+                    body.arms = hands.clone();
+                }
+                body
+            }),
             player_alarms: hud.player_alarms.clone(),
             globals: GlobalSheets {
                 water: bipeds.globals.water.clone(),
@@ -1029,6 +1114,7 @@ impl Resolved {
             },
             roles,
             characters,
+            character_units: cast.character_units.clone(),
             aliases,
             starting,
             keep,
@@ -1169,7 +1255,9 @@ impl Resolved {
         let Some((n, role)) = self.chars.get(key) else {
             return Ok(CharSwap::Itself);
         };
-        if self.sandboxes[*n].id == target.id {
+        let source = &self.sandboxes[*n];
+        let cast = target.axes.as_ref().map_or(target.id.as_str(), |m| m.characters.as_str());
+        if source.id == cast {
             return Ok(CharSwap::Itself);
         }
         if target.char_row(role) == self.sandboxes[*n].characters.get(role) {
@@ -1180,6 +1268,7 @@ impl Resolved {
                 biped: biped.clone(),
                 char: char.clone(),
             }),
+            Some(CharRow::Keep) => Ok(CharSwap::Itself),
             Some(CharRow::None) => Ok(CharSwap::Drop),
             None => Err(Error::NoRow {
                 role: role.clone(),

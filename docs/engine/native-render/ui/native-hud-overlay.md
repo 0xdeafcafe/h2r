@@ -35,6 +35,11 @@ Another caller is the generic fan path (`Host::draw_quad`). The `hud_input` slot
 
 Each placement takes the UI fit the guest's draw carries at that point in the frame (`d3d::backend::UiFit`), set per HUD group by the anchor rule (`canvas_fit::anchor_fit`, [high-resolution.md](../post/high-resolution.md)); a pass placed from Rust takes the device's fit at its placement (`hud_overlay::place`). No item is placed on its own.
 
+Converted bitmap and text widgets can specify a group pivot in the high byte of the `nhdt` flags at `+0x1e` (`tags::hud_fit`). Values `0xa1` and `0xa2` on the top-left layout corner hold the top midpoint and view centre respectively. Value `0xa3` on the bottom-left corner holds the bottom midpoint.
+
+
+The walk leaves the low byte and the 4:3 offsets intact. Other combinations follow the native anchor, including the tracked reticle.
+
 A menu shader bitmap (type 9) is drawn the same way. Its draw `0x002b11c9` copies the widget's four shader inputs (`+0x74`) through `0x001392f8` to `+0x1c0` of the UI globals `[0x00510c4c]`, then calls `0x0022a664` at `0x002b12ae` with the definition's bitmap (`+0x10`), image (`+0x0a`) and shader (`+0x18`). At the shader quad, `native_hud::hud_overlay::menu_shader_quad` reads those arguments and the UI's inputs into the item's `hud_input` slot.
 
 The quad is drawn at `HUD_QUAD_SETUP` as a HUD widget's is, from its shader's Rust material (`native_hud::setup_quad`, `game::hud_native::draw` with `HudTagQuad::widget` false, placed by `hud_overlay::place_ui`), so the list's shader bitmap draws no guest setup (`0x0001bbf0`). The list's entry stays the game's draw (`ui_overlay::Item::Game`) only for this widget and for entries outside the sort window, which the game culls itself (`menu_shader_quads`).
@@ -430,7 +435,9 @@ A HUD item the overlay does not draw keeps its guest draw and is counted `scene_
 
 ## Glyphs
 
-The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`, one per engine font), which the host fills from the disc's fonts as the game serves them.
+The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`, one per engine font). The host fills them from the served fonts and the loaded map's inline pictures.
+
+HUD strings can contain a private character beyond the scanner's U+E4xx controls when the served font supplies its own glyph or the map supplies a sprite. `game_render::hud_overlay::map_glyphs::Source` reads the latter once per map load. Wrapped and unwrapped HUD lines use the same advance, signed offsets and size. `fill_with_map` takes the decoded ARGB4444 pixels from that snapshot for indices with bit 31 set and uses the ordinary font decoder for the rest. A map reload replaces the snapshot and glyph pages together. See [converted HUD messages](../../../games/h1/campaign/text.md#multiplayer-pickup-text).
 
 Menu text path: `render_bridge::native_hud::ui_overlay` reads the widget, `scene_extract::ui` shapes it (`UiText`, `game::hud_overlay::menu_text`) and pushes each glyph's shadow then its face as text runs (`OverlayMaterial::text`). The shadow is the face in black at the run's alpha, moved by the layout scale in canvas pixels (1 at scale 1, `scene_extract::ui::shadow_lift`), so it grows with the window like the face and is drawn once per glyph. The pages are rasterised at the whole scale above the window's (`hud_overlay::atlas_for`: 4x for a 3.5x window), so the text material samples them linearly (`Sampler { point: false }`); a plain glyph's page border is transparent white, so a filtered edge keeps the run colour.
 

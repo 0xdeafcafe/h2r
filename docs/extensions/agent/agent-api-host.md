@@ -553,26 +553,28 @@ or the game's UI state without UI watch. All are read-only except
   read of the campaign menu from the guest screen and focus, without UI
   watch (`crates/extensions/game-core/src/campaign_menu.rs`). With no installed Halo 1
   campaign it returns `{"installed":false}`. With one it reports `page`
-  (`picker`, `options`, `levels`, `difficulty`, `dialog` or `other`),
-  `game` (the selected campaign key on the three game-specific pages),
+  (`home`, `picker`, `options`, `levels`, `difficulty`, `setup`, `start`, `dialog` or `other`),
+  `game` (the selected campaign key on the game-specific pages),
   `rows`, `focused_row` (zero-based) and `focused`; unknown selection or
-  focus is null. On the picker the rows are installed campaign keys.
-  With a focused picker row, `card.description` is the UTF-8 text in
-  that row's guest string slot, or null before it is available.
-  `card.picture_datum` is the selected bitmap datum, or null when the
-  artwork area is empty. `card` is null on other pages or without a
-  focused row. On Campaign Options the action keys are `resume`, `new_game`,
-  `select_level` and `co_op`; other pages report an empty row list. For
-  example, a fresh profile on Halo 2 has `"page":"options"`, `"game":"halo2"`
-  and three rows. With a saved Halo 2 checkpoint, Resume is the first of
-  four rows.
-  On the picker and Campaign Options, `pick` identifies the most recent
+  focus is null. Home rows are `resume.<game>` for each available save,
+  `new_campaign` and `co_op`. A focused save reports `card.save` with
+  map, level, difficulty, checkpoint, skull keys and sandbox ID. Unknown
+  settings are null. `card.details` gives a readable summary.
+  The picker lists installed campaign keys. `card.stats` pairs each label
+  with its value in display order. On either list, `card.description`
+  reads the guest caption and `card.picture_datum` identifies the bitmap.
+  Missing artwork or an unpopulated caption returns null. Confirmation
+  usually has one row, `resume` or `co_op`. A missing save can also expose
+  `new_game` and `select_level`.
+  Setup and Start correspond to `skulls` and `skulls.start`. Use `ui.audit`
+  to read their current labels. Start has the action key `start_level`.
+  On home, picker, options and levels, `pick` identifies the most recent
   press during this visit. It is null before a game is picked. Its
   `campaign` is the picked numeric id, and `request` is null until retail
-  receives the options screen request. The request gives the player
+  receives the confirmation or level-select request. The request gives the player
   `mask`, `window`, `slot` and `loader` arguments. The active `page`
   shows whether the options screen opened.
-  On those two pages `list` reports guest addresses for the `screen`,
+  On home, picker and confirmation, `list` reports guest addresses for the `screen`,
   its list `handler`, the `row_array` and the linked `children` in order.
   `row_count` reads the number of active datums. On Halo 2 with a checkpoint
   the four actions scroll through three linked item widgets. The handler's

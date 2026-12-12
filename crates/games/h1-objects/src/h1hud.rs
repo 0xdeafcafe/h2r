@@ -958,9 +958,8 @@ pub mod weapon_word_c {
     pub const NOTHING_TO_FIRE: u16 = 0x80;
 }
 
-/// Halo 1 has one weapon panel. Use the retail primary panel's slot
-/// exclusion even when another show word matches (the gate ORs the show
-/// words, then applies every hide word).
+/// The source layout is the primary panel. The interface builder derives
+/// the off-hand layout separately, keeping the same source art and inputs.
 const fn primary_weapon_state(mut state: [u8; 20]) -> [u8; 20] {
     state[12] |= (weapon_word_c::OFF_HAND | weapon_word_c::BACKPACK) as u8;
     state
@@ -2454,7 +2453,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_primary_weapon_draws_a_halo1_weapon_hud() {
+    fn the_base_layout_excludes_the_other_hand_and_backpack() {
         use WeaponState::{LoadedAmmo, TotalAmmo};
         use crosshair_type::{AIM, NO_AMMO, RELOAD, ZOOM_LEVEL};
         use weapon_word_c::{BACKPACK, LOADED_BELOW, NOTHING_TO_FIRE, OFF_HAND, PRIMARY};
@@ -2503,6 +2502,100 @@ mod tests {
             assert!(!gate_words(&state, [a, 0, c | OFF_HAND, 0]));
             assert!(!gate_words(&state, [a, 0, c | BACKPACK, 0]));
         }
+    }
+
+    #[test]
+    fn dual_widgets_gate_each_hand_and_meet_at_the_same_aim_point() {
+        use h1_contract::hud::{RETICLE_LEFT, RETICLE_RIGHT};
+        use weapon_word_c::{BACKPACK, OFF_HAND, PRIMARY};
+        let mut hud = weapon::Interface::new();
+        let mut aim = entry(WeaponEntryKind::Crosshair(
+            crosshair_type::AIM,
+            OVERLAY_WHEN_UNZOOMED,
+        ));
+        aim.anchor = Anchor::Centre;
+        aim.offset = (0, 0);
+        let meter = entry(WeaponEntryKind::Meter(WeaponState::Heat, [0, 1, 0]));
+        let mut dormant = meter.clone();
+        dormant.hidden = true;
+        for e in [&meter, &aim, &dormant] {
+            let w = weapon_widget(e, Some(TagId(1)), TagId(2), TagId(3)).unwrap();
+            hud.bitmap(e, w).unwrap();
+        }
+        let mut seat = weapon_widget(&aim, Some(TagId(1)), TagId(2), TagId(3)).unwrap();
+        seat.state = seated_state(seat.state);
+        hud.bitmap(&aim, seat).unwrap();
+        let n = number_entry(WeaponState::TotalAmmo, false);
+        let text = weapon_number(&n, 9, 12, TagId(3)).unwrap();
+        let WeaponEntryKind::Number(_, number, _) = &n.kind else {
+            unreachable!()
+        };
+        let cells =
+            digit_widgets(number, 9, "n", text.inputs, text.state, TagId(1), TagId(3)).unwrap();
+        for cell in cells {
+            hud.bitmap(&n, cell).unwrap();
+        }
+        hud.text(&n, text).unwrap();
+        let root = hud.build().unwrap();
+        let block = |offset: usize| {
+            root.fixups
+                .iter()
+                .find_map(|f| match &f.kind {
+                    FixupKind::Block { child, .. } if f.offset == offset as u32 => {
+                        Some(&child.bytes)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let rows: Vec<_> = block(NHDT_BITMAP_WIDGETS)
+            .chunks_exact(BITMAP_WIDGET_SIZE)
+            .collect();
+        assert_eq!(
+            rows.len(),
+            13,
+            "two meters, three aim states, one dormant, one seat and six digits"
+        );
+        let shown = |row: &[u8], a, c| gate_words(row[8..0x1c].try_into().unwrap(), [a, 0, c, 0]);
+        let texts: Vec<_> = block(NHDT_TEXT_WIDGETS).chunks_exact(text::SIZE).collect();
+        assert_eq!(texts.len(), 2);
+        for (place, pair) in rows[7..].chunks_exact(2).enumerate() {
+            for row in pair {
+                assert_eq!(
+                    i16_at(row, 0x60) as u16,
+                    tags::hud_digit::special(place as u8, true)
+                );
+            }
+        }
+        for (pair, offset) in [(&rows[..2], 0x34), (&texts[..], 0x40), (&rows[7..9], 0x34)] {
+            assert_eq!(&pair[0][4..8], &pair[1][4..8]);
+            for mode in 0..3 {
+                let y = offset + mode * 4 + 2;
+                assert_eq!(i16_at(pair[1], y) - i16_at(pair[0], y), 48);
+            }
+            for (i, row) in pair.iter().enumerate() {
+                assert_eq!(shown(row, 0x50, PRIMARY), i == 0);
+                assert_eq!(shown(row, 0x60, PRIMARY), i == 0);
+                assert_eq!(shown(row, 0x60, OFF_HAND), i == 1);
+                assert!(!shown(row, 0x60, BACKPACK));
+            }
+        }
+        for (i, row) in rows[2..5].iter().enumerate() {
+            assert_eq!(shown(row, 0x50, PRIMARY), i == 0);
+            assert_eq!(shown(row, 0x60, PRIMARY), i == 1);
+            assert_eq!(shown(row, 0x60, OFF_HAND), i == 2);
+            assert!(!shown(row, 0x60, BACKPACK));
+            assert!(!shown(row, 0xa0, OFF_HAND), "unzoomed art hides on zoom");
+            assert_eq!(
+                i16_at(row, 0x60) as u16,
+                [0, RETICLE_RIGHT, RETICLE_LEFT][i]
+            );
+            for mode in 0..3 {
+                assert_eq!(f32_at(row, 0x40 + 8 * mode), [0.5, 0.0, 1.0][i]);
+            }
+        }
+        assert!(!shown(rows[5], 0x60, OFF_HAND));
+        assert!(shown(rows[6], 0x41, 0));
     }
 
     /// Halo 2's gate (E `0x0013ac87`) over a widget's 20 state bytes, for a
@@ -2566,8 +2659,14 @@ mod tests {
         let Some(Val::Block(rows)) = record.get("bitmap_widgets") else {
             panic!("bitmaps")
         };
-        assert_eq!(rows.len(), 17);
+        assert_eq!(rows.len(), 17 + 16, "the grenade warning belongs to the unit");
         for row in rows {
+            let left = row.get("hide_when_c") == Some(&Val::Int(5));
+            let y = if left { 54 } else { 30 };
+            assert_eq!(
+                row.get("offset_full"),
+                Some(&Val::List(vec![Val::Int(-30), Val::Int(y)]))
+            );
             assert_eq!(
                 row.get("h1_screen"),
                 Some(&Val::Int((inputs::SCREEN + 2).into()))

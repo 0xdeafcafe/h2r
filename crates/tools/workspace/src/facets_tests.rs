@@ -89,10 +89,12 @@ fn set() -> Resolved {
 
 fn mix(hud: &str, weapons: &str, bipeds: &str) -> Mix {
     Mix {
+        campaign_overrides: Default::default(),
         hud: hud.into(),
         weapons: weapons.into(),
         vehicles: bipeds.into(),
         bipeds: bipeds.into(),
+        characters: bipeds.into(),
         gameplay: bipeds.into(),
         campaign: hud.into(),
     }

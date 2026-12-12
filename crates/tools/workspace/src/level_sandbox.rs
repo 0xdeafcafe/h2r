@@ -4,13 +4,13 @@
 //! [`assemble_sandbox`] is [`crate::level::assemble`] for a (level, sandbox)
 //! pair. A level of the store is either a retail Halo 2 map (its manifest and
 //! exported tags) or a level entry under `<store>/<game>/levels/`.
-//! Every multiplayer image starts with a fresh tag set, including Halo 2
+//! Every campaign and multiplayer image starts with a fresh tag set, including Halo 2
 //! levels under their native sandbox.
 //!
 //! ```text
 //! scenario + globals + implicit resources -> SandboxSource -> tag closure
 //!   -> from_source -> sound gestalt, locale tables and sky scale
-//!   -> TagSet::build -> multiplayer package items
+//!   -> TagSet::build -> map package items
 //!   -> split -> <images>/<LevelId>.{img,extents,entry}
 //! ```
 //!
@@ -70,7 +70,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 14;
+pub const SANDBOX_BUILD_VERSION: u32 = 17;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -152,7 +152,6 @@ pub struct LevelRef {
     pub game: Option<level_store::key::Game>,
     /// Keys read from a variant file instead of the main one.
     pub variants: BTreeMap<TagKey, String>,
-    header: Option<Vec<u8>>,
     low_detail: Option<Vec<u8>>,
     index_word_14: u32,
 }
@@ -169,7 +168,6 @@ pub(crate) fn level_of_stem(stem: &str, cache_type: CacheType) -> LevelRef {
         halo1: None,
         game: None,
         variants: BTreeMap::new(),
-        header: None,
         low_detail: None,
         index_word_14: 0,
     }
@@ -210,7 +208,6 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             halo1: None,
             game: None,
             variants,
-            header: (m.cache_type() != CacheType::Multiplayer).then(|| repo.header(&stem).ok()).flatten(),
             low_detail,
             index_word_14: m.index_word_14,
             scenario,
@@ -244,7 +241,6 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
         halo1: Some(entry.sandbox.clone()),
         game: Some(game),
         variants,
-        header: None,
         low_detail: None,
         index_word_14: 0,
         stem,
@@ -314,6 +310,7 @@ fn halo2_id(set: &Resolved) -> Option<String> {
 /// resolved the same way; the id returned is the mix's, or the one sandbox
 /// every axis names. A campaign level takes [`Mix::for_campaign`].
 pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<String, String> {
+    let set = set.for_cache(level.cache_type);
     let native = || match &level.halo1 {
         Some(id) => Ok(id.clone()),
         None => halo2_id(set)
@@ -321,25 +318,16 @@ pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<
     };
     if Mix::is_mix(req_sandbox) {
         let mix = Mix::parse(req_sandbox).map_err(|e| format!("level {}: {e}", level.stem))?;
-        let part = |id: &str| if id == NATIVE { native() } else { Ok(id.to_owned()) };
-        let mix = Mix {
-            hud: part(&mix.hud)?,
-            weapons: part(&mix.weapons)?,
-            vehicles: part(&mix.vehicles)?,
-            bipeds: part(&mix.bipeds)?,
-            gameplay: part(&mix.gameplay)?,
-            campaign: part(&mix.campaign)?,
-        };
-        // A campaign level takes the campaign's sandbox on every axis but
-        // gameplay; a multiplayer level ignores `campaign` (its id carries
-        // the hud's, so the mixes that differ only there are one image).
+        // Discard the other mode's choices before resolving the image key.
         let mix = if level.cache_type == CacheType::Campaign {
             mix.for_campaign()
         } else {
-            Mix {
-                campaign: mix.hud.clone(),
-                ..mix
-            }
+            mix.for_multiplayer()
+        };
+        let mix = if mix.axes().iter().any(|(_, id)| *id == NATIVE) {
+            mix.resolve_native(&native()?)
+        } else {
+            mix
         };
         return set
             .compose(&mix)
@@ -386,6 +374,9 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
     for s in &set.sandboxes {
         h.update(format!("{s:?}").as_bytes());
         for (row, key) in s.named() {
+            if !set.uses_row(s, &row) {
+                continue;
+            }
             let tag = repo
                 .read(&key)
                 .map_err(|e| format!("{}: {row}: {key}: {e}", s.file))?
@@ -412,6 +403,7 @@ pub fn built_inputs(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltInputs, String> {
+    let set = set.for_cache(level.cache_type);
     let mut repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
     let mix = Mix::parse(target).map_err(|e| format!("level {}: {e}", level.stem))?;
     let revision = revision_of(store, level, &set.games_of(&mix));
@@ -568,6 +560,7 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
+    let set = set.for_cache(level.cache_type);
     let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
     let mut repo = if level.game.is_some() {
         TagRepo::open(store)
@@ -581,7 +574,7 @@ pub fn build_file(
         scenario: level.scenario.clone(),
         globals: level.globals.clone(),
         strings,
-        header_template: level.header.clone(),
+        header_template: None,
         low_detail: level.low_detail.clone(),
         index_word_14: level.index_word_14,
     };
@@ -623,6 +616,9 @@ pub fn build_file(
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
+    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+        src.campaign_seats().map_err(|e| fail(&e))?;
+    }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
     let tags_built = report.tags;
@@ -847,22 +843,19 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
         return Ok(false);
     }
     let repo = TagRepo::open(store).map_err(|e| err(&stem, e))?;
-    if repo.has_manifest(&stem) && repo.manifest(&stem).map_err(|e| err(&stem, e))?.cache_type() == CacheType::Multiplayer {
+    if repo.has_manifest(&stem)
+        && matches!(
+            repo.manifest(&stem).map_err(|e| err(&stem, e))?.cache_type(),
+            CacheType::Campaign | CacheType::Multiplayer
+        )
+    {
         return Ok(false);
     }
     // A mix is Halo 2's own only when every axis is.
     let id = if Mix::is_mix(sandbox) {
         let mix = Mix::parse(sandbox).map_err(|e| err(&stem, e))?;
         let native = halo2_id(set).unwrap_or_default();
-        let one = |id: &str| if id == NATIVE { native.clone() } else { id.to_owned() };
-        let mix = Mix {
-            hud: one(&mix.hud),
-            weapons: one(&mix.weapons),
-            vehicles: one(&mix.vehicles),
-            bipeds: one(&mix.bipeds),
-            gameplay: one(&mix.gameplay),
-            campaign: one(&mix.campaign),
-        };
+        let mix = mix.for_campaign().resolve_native(&native);
         match mix.single() {
             Some(id) => id.to_owned(),
             None => return Ok(false),
@@ -937,7 +930,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
 }
 
 fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assembled, String> {
-    // Resource caches and native campaign still use the file backend.
+    // Only resource caches and files without a level manifest use the file backend.
     if retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
         let l = crate::level::assemble(req.store, req.images, req.packages, req.level)?;
         let id = l.id;
@@ -961,7 +954,7 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
     }
     let level = level_ref(req.store, req.level)?;
     let target = target_of(req.sandbox, &level, req.sandboxes)?;
-    let sandboxes = with_target(req.sandboxes, &target)?;
+    let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
     let inputs = built_inputs(req.store, req.sandboxes, &level, &target)?;
     let revision = inputs.revision.clone();
     let id = built_id(&level, inputs, req.packages);
@@ -1016,7 +1009,7 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
     }
     let mut built = build_file(req.store, req.sandboxes, &level, &target)?;
     let mut entry = entry_of(sandbox)?;
-    if level.cache_type == CacheType::Multiplayer {
+    if matches!(level.cache_type, CacheType::Campaign | CacheType::Multiplayer) {
         let items = apply_map_items(&mut built, &level, req.packages, strict)
             .map_err(|e| err(&level.stem, e))?;
         entry.map_items = Some(items);
@@ -1106,7 +1099,7 @@ pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
 /// | The name | Served |
 /// |---|---|
 /// | no level of the store | the inner backend's file (`Ok(None)`) |
-/// | a native retail campaign, resource cache or legacy file without a manifest | the inner backend's file |
+/// | a resource cache or legacy file without a manifest | the inner backend's file |
 /// | any other pair | [`assemble_sandbox`]'s image |
 pub struct SandboxLevels {
     store: PathBuf,
@@ -1212,7 +1205,7 @@ impl SandboxLevels {
         {
             return Ok(Some(stem));
         }
-        // Multiplayer always takes the scenario build path.
+        // Campaign and multiplayer always take the scenario build path.
         if retail_native(&self.store, &self.sandboxes, &stem, sandbox)? {
             return Ok(None);
         }

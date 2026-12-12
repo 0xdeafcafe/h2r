@@ -123,7 +123,8 @@ Each level is its own tiled surface (`xenos.rs`).
 | Mip tail | where a side is 16 texels or fewer; first three levels share a tile (`16 >> i` along y for wide, x otherwise); `plan_levels` stops there, level four on is not read |
 | Mip count 0 | one plain surface |
 | Thin image with mips | base level is in the tail |
-| Tiled or plain | `more_flags` bit 3 (`xbox360_tiled_texture`, `Image::is_tiled`); plain is `ceil(w/block) * ceil(h/block) * bytes` rows (all 126 in Guardian are 2D, no mips); a flagged image is tiled at any size down to 16 x 8 blocks |
+| Tiled or linear | `more_flags` bit 3 (`xbox360_tiled_texture`, `Image::is_tiled`) selects tiled storage even at 16 x 8 blocks. Images without it have linear rows. |
+| Linear row pitch | With `more_flags` bit 1 (`xbox360_pitch_memory_spacing`), each row starts on a 32-block boundary. `Image::levels` copies only `ceil(width / block)` blocks per row. The last row needs no trailing padding. Without bit 1 the rows are tightly packed. |
 | Byte order | after untiling (`native_order`): DXT, BC4, BC5, CTX1 swap each 16-bit word; 2- and 4-byte texels reverse; half floats swap per component |
 
 ## Formats

@@ -40,13 +40,24 @@ impl TagSource for Mem {
 /// A player biped whose one HUD interface is `hud` and whose bounding
 /// radius is `marker`, to see that nothing else of it changes.
 fn biped(key: &TagKey, hud: &TagKey, marker: f32) -> LooseTag {
+    biped_with_huds(key, &[hud], marker)
+}
+
+fn biped_with_huds(key: &TagKey, huds: &[&TagKey], marker: f32) -> LooseTag {
     let def = def_of(FourCC(*b"bipd")).unwrap();
     let mut rec = default_record(def);
-    let mut element = default_record(def.child("unit.hud_interfaces").unwrap());
-    element
-        .set("hud_interface", Val::Ref { group: hud.group.as_u32(), target: Target::Key(hud.clone()) })
-        .unwrap();
-    rec.set("unit.hud_interfaces", Val::Block(vec![element])).unwrap();
+    let interface = def.child("unit.hud_interfaces").unwrap();
+    let rows = huds
+        .iter()
+        .map(|&hud| {
+            let mut element = default_record(interface);
+            element
+                .set("hud_interface", Val::Ref { group: hud.group.as_u32(), target: Target::Key(hud.clone()) })
+                .unwrap();
+            element
+        })
+        .collect();
+    rec.set("unit.hud_interfaces", Val::Block(rows)).unwrap();
     rec.set("unit.obje.bounding_radius", Val::Float(marker)).unwrap();
     encode(def, key.clone(), &rec, Region::Metadata).unwrap()
 }
@@ -85,10 +96,12 @@ fn sandbox_with(id: &str, prefix: &str, hud: &str, more: &str) -> Sandbox {
 
 fn mix(hud: &str, bipeds: &str) -> Mix {
     Mix {
+        campaign_overrides: Default::default(),
         hud: hud.into(),
         weapons: bipeds.into(),
         vehicles: bipeds.into(),
         bipeds: bipeds.into(),
+        characters: bipeds.into(),
         gameplay: bipeds.into(),
         campaign: bipeds.into(),
     }
@@ -144,10 +157,8 @@ fn a_mixed_player_unit_draws_the_hud_sandboxs_player_hud_when_one_is_halo_3() {
     assert!(src.steps().iter().all(|s| s.rung == Rung::Own), "{:?}", src.steps());
 }
 
-/// Halo 1's units carry Halo 1's and Halo 2's HUD (`homes: unit.hud:
-/// [halo1, halo2]`: the pair the package manifest swaps at game start), so
-/// under Halo 2's HUD they keep their own (rung 1). Halo 2's units carry
-/// Halo 2's only: under Halo 1's HUD they draw Halo 1's player HUD.
+/// A declared home for both HUD models lets a unit keep its own
+/// interfaces. A unit with only one home needs the other model's donor.
 #[test]
 fn a_unit_that_carries_the_hud_models_hud_keeps_its_own() {
     let (a_unit, a_hud) = (k(b"bipd", "unit"), k(b"nhdt", r"ui\hud\masterchief"));
@@ -174,6 +185,69 @@ fn a_unit_that_carries_the_hud_models_hud_keeps_its_own() {
     let mut src = build(&mix("bb", "aa"));
     assert_eq!(huds_of(&src.read(&a_unit).unwrap().unwrap()), vec![b_hud]);
     assert_eq!(filled(&src), 1);
+}
+
+#[test]
+fn multiplayer_species_draw_their_hud_axis_interfaces() {
+    let spartan = k(b"bipd", "unit");
+    let elite = k(b"bipd", "elite");
+    let cyborg = k(b"bipd", r"h1\unit");
+    let ai_elite = k(b"bipd", r"h1\elite");
+    let spartan_hud = [k(b"nhdt", "spartan_campaign"), k(b"nhdt", "spartan_multiplayer")];
+    let elite_hud = [k(b"nhdt", "elite_campaign"), k(b"nhdt", "elite_multiplayer")];
+    let cyborg_hud = k(b"nhdt", r"h1\cyborg_hud");
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let def = def_of(scnr.group).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(1)).unwrap();
+    let mut tags = vec![
+        biped_with_huds(&spartan, &[&spartan_hud[0], &spartan_hud[1]], 1.0),
+        biped_with_huds(&elite, &[&elite_hud[0], &elite_hud[1]], 2.0),
+        biped(&cyborg, &cyborg_hud, 3.0),
+        biped_with_huds(&ai_elite, &[], 4.0),
+        encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
+    ];
+    for arms in ["elite_arms", r"h1\elite_arms"] {
+        tags.push(LooseTag { key: k(b"mode", arms), body: Body::Tree(Default::default()) });
+    }
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let h2 = sandbox_with(
+        "aa",
+        "",
+        "halo2",
+        "  elite:\n    unit: { group: bipd, path: elite }\n    arms: { group: mode, path: elite_arms }\n",
+    );
+    let h1 = sandbox_with(
+        "bb",
+        r"h1\",
+        "halo1",
+        "  elite:\n    hud: donor\n    unit: { group: bipd, path: 'h1\\elite' }\n    arms: { group: mode, path: 'h1\\elite_arms' }\ndonors:\n  unit: player.multiplayer\n",
+    );
+    let build = |m: &Mix| {
+        let mut set = resolve(vec![h2.clone(), h1.clone()], &held).unwrap();
+        set.add_mix(m).unwrap();
+        SandboxSource::new(Mem(tags.clone()), set, &m.id(), scnr.clone(), matg.clone()).unwrap()
+    };
+
+    let mut h2_controls_hud = build(&mix("aa", "bb"));
+    for (unit, huds, marker) in [(&cyborg, &spartan_hud, 3.0), (&ai_elite, &elite_hud, 4.0)] {
+        let result = h2_controls_hud.read(unit).unwrap().unwrap();
+        assert_eq!(huds_of(&result).as_slice(), huds.as_slice());
+        assert_eq!(marker_of(&result), Some(Val::Float(marker)));
+    }
+    assert_eq!(filled(&h2_controls_hud), 2);
+
+    for (bipeds, units) in [("aa", [&spartan, &elite]), ("bb", [&cyborg, &ai_elite])] {
+        let mut h1_controls_hud = build(&mix("bb", bipeds));
+        for unit in units {
+            assert_eq!(
+                huds_of(&h1_controls_hud.read(unit).unwrap().unwrap()),
+                vec![cyborg_hud.clone()],
+                "{unit}",
+            );
+        }
+    }
 }
 
 /// The Elite is a subject of a multiplayer build only. A borrowed Elite

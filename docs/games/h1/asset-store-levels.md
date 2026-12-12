@@ -13,7 +13,13 @@ with an empty scenario. It assigns the Halo 1 scenario path to its `scnr`,
 `sbsp` and `ltmp` and uses exported gameplay tags for the object templates,
 shader programs and material indices. It writes the trees directly, without
 opening a Halo 2 multiplayer map or building an intermediate map.
-The campaign path calls `h1_campaign::convert_set`.
+
+Both paths use `h1_convert::level::new_set` to reserve the exported gameplay
+keys and allocate a fresh scenario. The campaign path
+(`h1_campaign::convert_set`) gives each source BSP its own `sbsp` and `ltmp`
+in source order. It reads materials, shader programs, AI templates and
+the English locale from the [campaign exports](campaign/campaign-levels.md#built-from-scratch).
+The disc executables and exported Halo 2 script tables supply the script catalogue.
 
 | In the conversion's set | In the store |
 |---|---|
@@ -25,15 +31,20 @@ The campaign path calls `h1_campaign::convert_set`.
 | a shared Halo 2 tag | its retail key: a reference to it is a Halo 2 template, listed in `LevelTags::templates` |
 | a datum word of the scenario's scripts | a `Ref`; the scenario's words are read untyped, as `h1_convert::scratch` reads them |
 
-The simulation table and the sound gestalt are not in the set: they are made
-at build ("Per asset, per level, per build"). A datum that is no tag of the
+The builder assembles the simulation table and sound gestalt from the selected
+tags ("Per asset, per level, per build"). A datum that is no tag of the
 set is an error naming the tag and the field.
 
 The import runs three steps per source (the table in
 [asset-store.md](asset-store.md), "Import CLI"). The level step runs only
 when no tag its Halo 1 scenario reaches errored.
 
-For a multiplayer level, the import builds the Elite first-person arms at
+For a multiplayer level, the importer walks the Elite biped's loose
+dependencies on the campaign disc, including its body, collision, movement,
+shield and animation graph. The source mission stays outside the level
+list. Shared assets keep the multiplayer map's own variants.
+
+The import builds the Elite first-person arms at
 `halo1\characters\elite\fp\fp.mode`. The shoulder-cut mesh and its shader
 come from the disc's first Elite biped by tag key. The importer exports
 its shader and bitmaps even for a multiplayer-only import, then releases
