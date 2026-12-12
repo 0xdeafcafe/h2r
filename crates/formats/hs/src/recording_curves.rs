@@ -22,7 +22,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::recording::{self, Game, Typed, Value};
+use crate::recording::{self, Field, Game, Typed, Value, initial_fields};
+use crate::recording_edit::{Ev, Stream};
 use crate::recording_capture::{self, ANGLE_UNIT, PITCH_MAX, Sample, YAW_MAX};
 
 /// Degrees in one accumulator unit.
@@ -100,6 +101,26 @@ pub fn channel_names() -> Vec<String> {
     v.push("weapon".into());
     v.push("second_weapon".into());
     v
+}
+
+/// What the unit control flags bit is known to be (the executable's
+/// readers: `unit_update::detach`, `biped::post`, `unit_update::light`);
+/// `None` where it is not read in this repository.
+pub fn flag_meaning(bit: u32) -> Option<&'static str> {
+    match bit {
+        1 => Some("jump"),
+        2 => Some("flashlight"),
+        21 => Some("action"),
+        _ => None,
+    }
+}
+
+/// A channel's name for display: a known flag bit says what it is.
+pub fn label(name: &str) -> String {
+    match name.strip_prefix("flag_").and_then(|b| b.parse::<u32>().ok()).and_then(flag_meaning) {
+        Some(m) => format!("{name} ({m})"),
+        None => name.to_owned(),
+    }
 }
 
 pub fn kind(name: &str) -> Option<Kind> {
@@ -448,6 +469,133 @@ impl Curves {
     pub fn encode(&self, control_version: u8) -> Result<(Vec<u8>, u32), String> {
         recording_capture::encode(&self.samples(), control_version)
     }
+}
+
+/// The event types the encoder writes from a [`Sample`]: control flags,
+/// weapon, throttle, the angle deltas and the second weapon.
+fn written(kind: u8) -> bool {
+    matches!(kind, 4..=23)
+}
+
+/// Put `new`'s value of `channel` into `s`, leaving the rest of `s`.
+fn take_channel(s: &mut Sample, new: &Sample, channel: &str) {
+    let angle = |from: [f32; 3], to: [f32; 3], yaw: bool| {
+        let (a, b) = (recording_capture::quantize(from), recording_capture::quantize(to));
+        recording_capture::direction(if yaw { [b[0], a[1]] } else { [a[0], b[1]] })
+    };
+    let (vec, yaw) = match channel.rsplit_once('_') {
+        Some((v, "yaw")) => (v, true),
+        Some((v, "pitch")) => (v, false),
+        _ => ("", false),
+    };
+    match (channel, vec) {
+        ("throttle_x", _) => s.throttle[0] = new.throttle[0],
+        ("throttle_y", _) => s.throttle[1] = new.throttle[1],
+        ("weapon", _) => s.weapon = new.weapon,
+        ("second_weapon", _) => s.second_weapon = new.second_weapon,
+        (c, _) if kind(c) == Some(Kind::Flag) => {
+            let bit = 1u32 << c[5..].parse::<u32>().unwrap_or(0);
+            s.flags = (s.flags & !bit) | (new.flags & bit);
+        }
+        (_, "facing") => s.facing = angle(s.facing, new.facing, yaw),
+        (_, "aiming") => s.aiming = angle(s.aiming, new.aiming, yaw),
+        (_, "looking") => s.looking = angle(s.looking, new.looking, yaw),
+        _ => {}
+    }
+}
+
+/// `original` with `channel`'s keys replaced, as a stream and its ticks.
+///
+/// Every other channel keeps the per-tick values the original holds (not
+/// its reduced keys), so an untouched channel writes the events it had; the
+/// events the encoder never writes (the animation state, aiming speed, any
+/// other type) stay at their absolute ticks, and so do the initial
+/// state's fields it does not set (animation state, weapon set, grenade,
+/// zoom, trigger).
+pub fn rewrite(
+    game: Game,
+    control_version: u8,
+    original: &[u8],
+    channel: &str,
+    keys: Vec<Key>,
+) -> Result<(Vec<u8>, u32), String> {
+    let old = decode_samples(game, control_version, original)?;
+    let mut curves = curves_of(&old);
+    curves.set_keys(channel, keys)?;
+    let edited = curves.samples();
+    let mut samples = old;
+    for (s, n) in samples.iter_mut().zip(&edited) {
+        take_channel(s, n, channel);
+    }
+    let (bytes, ticks) = recording_capture::encode(&samples, control_version)?;
+
+    let orig = Stream::parse(game, control_version, original).map_err(|e| e.to_string())?;
+    let mut new = Stream::parse(game, control_version, &bytes).map_err(|e| e.to_string())?;
+    // The initial state's fields the encoder leaves as zeros or defaults.
+    let mut at = 0;
+    for (field, len) in initial_fields(game, control_version) {
+        let set = matches!(
+            field,
+            Field::ControlFlags
+                | Field::WeaponIndex
+                | Field::SecondWeaponIndex
+                | Field::Throttle
+                | Field::Facing
+                | Field::Aiming
+                | Field::Looking
+        );
+        if !set {
+            new.prologue[at..at + len].copy_from_slice(&orig.prologue[at..at + len]);
+        }
+        at += len;
+    }
+    // Absolute ticks of the new events, and the original's foreign ones.
+    let abs = |s: &Stream| {
+        let mut t = 0u32;
+        s.events
+            .iter()
+            .map(|e| {
+                t += u32::from(e.delay);
+                t
+            })
+            .collect::<Vec<_>>()
+    };
+    let new_abs = abs(&new);
+    let orig_abs = abs(&orig);
+    let end = new.events.len() - 1;
+    let mut foreign = orig
+        .events
+        .iter()
+        .zip(&orig_abs)
+        .filter(|(e, _)| e.kind != recording::END && e.kind != recording::DELAY && !written(e.kind))
+        .map(|(e, t)| ((*t).min(ticks), e.clone()))
+        .peekable();
+    let mut merged: Vec<(u32, Ev)> = Vec::new();
+    for (i, e) in new.events.iter().enumerate() {
+        // Foreign events before this tick go first; the end comes after
+        // every one that is left.
+        while let Some(f) = foreign.next_if(|(t, _)| *t < new_abs[i] || (i == end && *t <= new_abs[i])) {
+            merged.push(f);
+        }
+        merged.push((new_abs[i], e.clone()));
+    }
+    // Rebuild delays; a gap past 65535 is delay-only events.
+    let mut events = Vec::with_capacity(merged.len());
+    let mut last = 0u32;
+    for (t, mut e) in merged {
+        let mut gap = t - last;
+        while gap > u32::from(u16::MAX) {
+            events.push(Ev { kind: recording::DELAY, delay: u16::MAX, head_len: 3, payload: Vec::new() });
+            gap -= u32::from(u16::MAX);
+        }
+        e.delay = gap as u16;
+        e.head_len = 1;
+        events.push(e);
+        last = t;
+    }
+    new.events = events;
+    new.trailing.clear();
+    Ok((new.encode(), ticks))
 }
 
 #[cfg(test)]
