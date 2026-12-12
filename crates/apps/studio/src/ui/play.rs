@@ -230,7 +230,7 @@ impl PlayUi {
             });
         }
         let first_others = rows.len();
-        if !held && view.paused && view.controls.step.is_none() {
+        if view.step.refusal().is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
             );

@@ -2,7 +2,8 @@
 //! rectangle on the ground, drag its height by the handle over its centre
 //! (Shift and the wheel raise and lower it too), drag a corner to resize it,
 //! drag its body to move it, Delete removes it, and the look dialog picks
-//! what it looks like. The state and the writes are `app::water`; the
+//! what it looks like. The panel also lists the level's own waters and
+//! styles the picked water, placed or built-in. The state and the writes are `app::water`; the
 //! water itself is the game's picture: a gesture lets go into a package
 //! write and a reload of the level's world, so this draws only the outline
 //! and the handles.
@@ -23,7 +24,7 @@ const GHOST: [f32; 4] = [0.45, 0.80, 1.0, 0.55];
 const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// The water panel's width, pixels.
-const PANEL_WIDTH: f32 = 236.0;
+const PANEL_WIDTH: f32 = 272.0;
 /// How far the water panel stays above the picture's foot (the day bar).
 const PANEL_FOOT: f32 = 56.0;
 /// How near a handle the pointer is to take it, pixels.
@@ -67,10 +68,13 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
         let next = follow(app, pointer, &drag);
         app.water.drag = Some(next.unwrap_or(drag));
         if press.released || !down {
-            if let Some(done) = app.water.drag.take()
-                && counts(app, &done)
-            {
-                app.water_finish(done);
+            if let Some(done) = app.water.drag.take() {
+                if counts(app, &done) {
+                    app.water_finish(done);
+                } else if matches!(done, Drag::Rect { .. }) {
+                    // A click that made no water may be on the level's own.
+                    app.water.pick_ray = Some(pointer.ray);
+                }
             }
         }
         crate::perf::keep_drawing("water gesture");
@@ -133,16 +137,18 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
     }
     if let Some(id) = app.water.pick(&pointer.ray) {
         let g = app.water.doc().get(&id).and_then(|s| ground_hit(&pointer.ray, s.height));
-        app.water.selected = Some(id.clone());
+        app.water_select_placed(Some(id.clone()));
         if let Some(g) = g {
             app.water.drag = Some(Drag::Move { id, grab: [g[0], g[1]], at: [g[0], g[1]] });
         }
         return true;
     }
-    app.water.selected = None;
+    app.water_deselect();
     if let Some(g) = app.session.surface_hit_visible(&pointer.ray, &app.layers) {
         let from = [snap(g[0]), snap(g[1]), snap(g[2])];
         app.water.drag = Some(Drag::Rect { from, to: from });
+    } else {
+        app.water.pick_ray = Some(pointer.ray);
     }
     true
 }
@@ -243,9 +249,16 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
             }
         }
     }
+    if let Some(b) = app.water.builtin_selected.as_deref().and_then(|id| app.water.built_in.iter().find(|b| b.id == id))
+        && let Some(p) = s.at(b.centre)
+    {
+        list.add_circle(p, 7.0, ACCENT).thickness(2.0).build();
+        controls::record_overlay_block("built-in water", [p[0] - 7.0, p[1] - 7.0], [14.0, 14.0]);
+    }
     let text = match (app.water.selected.as_deref().and_then(|id| app.water.doc().get(id)), &app.water.drag) {
         (_, Some(Drag::Height { height, .. })) => format!("Water height {height:.2} wu"),
         (Some(sel), _) => format!("{}: {} at height {:.2} wu. Drag the ring for height, Delete removes it", sel.id, sel.look, sel.height),
+        (None, _) if app.water.builtin_selected.is_some() => "Built-in water: pick its style in the Water panel".to_owned(),
         (None, _) => "Water: drag a rectangle on the ground (Esc puts the tool away)".to_owned(),
     };
     // Along the top between the tool strip (left) and the water panel
@@ -301,25 +314,65 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
 
 fn panel_body(ui: &Ui, app: &mut App) {
     theme::group_header(ui, "Water");
+    // The picked water first, so its style is in view however long the
+    // lists under it are.
+    picked_body(ui, app);
     let rows: Vec<(String, String, f32)> =
         app.water.doc().surfaces.iter().map(|s| (s.id.clone(), s.look.clone(), s.height)).collect();
     if rows.is_empty() {
-        controls::note(ui, "No water on this level yet: drag a rectangle on the ground", Some(theme::DIM));
-        return;
+        controls::note(ui, "No placed water yet: drag a rectangle on the ground", Some(theme::DIM));
+    } else {
+        theme::group_header(ui, "Placed");
     }
     for (id, look, height) in &rows {
         let on = app.water.selected.as_deref() == Some(id.as_str());
         let row = controls::fit_text(ui, &format!("{id}  {look}  {height:.2}"), (ui.content_region_avail()[0] - 8.0).max(40.0));
         if ui.selectable_config(format!("{row}###water-surface-{id}")).selected(on).build() {
-            app.water.selected = Some(id.clone());
+            app.water_select_placed(Some(id.clone()));
         }
         ui.set_item_tooltip(format!("{id}: {look} at height {height:.2} wu"));
     }
-    let Some((id, look, height)) = rows.into_iter().find(|(id, _, _)| app.water.selected.as_deref() == Some(id.as_str())) else {
-        controls::note(ui, "Pick a surface to change its look or height", Some(theme::DIM));
+    let built_in: Vec<(String, String)> = app.water.built_in.iter().map(|b| (b.id.clone(), b.look.clone())).collect();
+    if !built_in.is_empty() {
+        theme::group_header(ui, "Built into the level");
+    }
+    for (id, look) in &built_in {
+        let on = app.water.builtin_selected.as_deref() == Some(id.as_str());
+        let row = controls::fit_text(ui, &format!("{}  {look}", builtin_name(id)), (ui.content_region_avail()[0] - 8.0).max(40.0));
+        if ui.selectable_config(format!("{row}###water-builtin-{id}")).selected(on).build()
+            && let Err(e) = app.water_select_builtin(id)
+        {
+            app.error(e);
+        }
+        ui.set_item_tooltip(format!("{id}: {look}"));
+    }
+}
+
+/// A built-in water's short name from its id `bsp:<checksum>:<index>`.
+fn builtin_name(id: &str) -> String {
+    format!("level water {}", id.rsplit(':').next().unwrap_or(id))
+}
+
+/// The picked water: where it is from, its style, and for a placed surface
+/// its look, height and Remove.
+fn picked_body(ui: &Ui, app: &mut App) {
+    let placed = app.water.selected.as_deref().and_then(|id| app.water.doc().get(id)).cloned();
+    let built_in = app.water.builtin_selected.as_deref().and_then(|id| app.water.built_in.iter().find(|b| b.id == id)).cloned();
+    match (&placed, &built_in) {
+        (Some(s), _) => controls::note(ui, &format!("{}: placed water", s.id), None),
+        (None, Some(b)) => controls::note(ui, &format!("{}: built into the level", builtin_name(&b.id)), None),
+        (None, None) => {
+            controls::note(ui, "Pick a water to change its style", Some(theme::DIM));
+            return;
+        }
+    }
+    style_selector(ui, app);
+    if let Some(b) = built_in {
+        controls::note(ui, &format!("Look: {}. It cannot be moved or removed", b.look), Some(theme::DIM));
         return;
-    };
-    theme::group_header(ui, &id);
+    }
+    let Some(s) = placed else { return };
+    let (id, look, height) = (s.id, s.look, s.height);
     let fit = controls::fit_text(ui, &format!("Look: {look}"), (ui.content_region_avail()[0] - 30.0).max(40.0));
     if controls::picker(ui, &fit, "water-panel-look") {
         app.water.picker = true;
@@ -349,6 +402,19 @@ fn panel_body(ui: &Ui, app: &mut App) {
         app.water_remove_selected();
     }
     ui.set_item_tooltip("Delete this water surface");
+}
+
+/// Original and the three games side by side, one click each.
+fn style_selector(ui: &Ui, app: &mut App) {
+    let Some(key) = app.water_selected_key() else { return };
+    let current = w::STYLES.iter().position(|(s, _)| *s == app.water_style_of(&key)).unwrap_or(0);
+    let labels = w::STYLES.map(|(_, label)| label);
+    if let Some(i) = controls::segmented(ui, &labels, "water-style", current)
+        && i != current
+        && let Err(e) = app.water_set_style(w::STYLES[i].0)
+    {
+        app.error(e);
+    }
 }
 
 /// The look dialog: the looks the level offers, the picked one marked. It

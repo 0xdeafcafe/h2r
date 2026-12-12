@@ -867,7 +867,13 @@ loaded. The game's process bakes nothing.
 
 ## water: the packages' placed water
 
-`water.state` (read, no params) answers what the last BSP load did with the `water` items of the package stack: `loaded`, `map` (bare), `looks` (the water looks the level's own pack has, by name: what a placed surface may name beside `plain`), `plain`, `placed` (surfaces the packages gave), `added` (laid into the level's water), `skipped` (each with why: a look the level lacks), `from` (`<package>:<source>` of each item read) and `problems` (a package or item that did not read).
+`water.state` (read) answers what the last BSP load did with the `water` items of the package stack: `loaded`, `map` (bare), `looks` (the water looks the level's own pack has, by name: what a placed surface may name beside `plain`), `plain`, `placed` (surfaces the packages gave), `added` (laid into the level's water), `skipped` (each with why: a look the level lacks), `from` (`<package>:<source>` of each item read) and `problems` (a package or item that did not read).
+
+`built_in` lists the BSP's original surfaces. Each entry gives its `id`
+(`bsp:<eight hexadecimal checksum digits>:<index>`), source `look`, `centre`
+and applied `style`. Supply `{"ray":{"origin":[0,0,10],"dir":[0,0,-1]}}`
+for the nearest intersection with those triangles before wave displacement.
+`hit` is null on a miss or contains `id` and `distance` along the supplied ray.
 
 `water.reload` (act, no params) loads the active BSP's world again so the water the packages hold now is the level's, as `lighting.reload` does: the old world keeps drawing until the new one is ready (`native_map_work::reload_bsp_swap`). It answers `water.state` as it was when asked with `reloading: true`, and refuses (`UNAVAILABLE`) with no BSP loaded. Studio sends it after each edit of the Water tool ([water.md](../../apps/studio/water.md)). The load itself reads the files ([water.md](../../engine/native-render/water.md), "Placed water"); `game_render::native_water_authored` is the game's side.
 

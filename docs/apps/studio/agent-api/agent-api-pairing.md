@@ -116,8 +116,13 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `session.pause` and does not move the camera.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
   the game this editor launched. `game.control` accepts `pause`, `resume` or
-  `step` as `action`. Step requires a paused game and accepts `ticks`
-  from 1 to 600 (default 1). `game.edit {enabled}` grants or releases the solo edit
+  `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
+  It returns `via` as `cinematic.step` in Studio's held game or
+  `session.step` for a game paused through the session.
+- **Physics.** [Physics inspector](../physics-lab.md) describes `physics.inspect`.
+  Use `game.status.step` to follow a held step and read `physics.inspect`
+  again for the new tick, tracked body and contacts.
+- **Edit lease.** `game.edit {enabled}` grants or releases the solo edit
   lease on the session. A connected game opens read-only (View); Play
   starts its own game in Edit. The calls need the window
   or `--serve`, queue a request on the session and return `{"requested":true}`. Read
@@ -380,8 +385,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   resumes the paired game as `game.control` does (`op` is `pause`,
   `resume` or `step`; `ticks` 1 to 600) and returns
   `{requested, tick}`, `tick` being the store's latest game tick before
-  the request. Each step sends one frame per tick, so after a step of `n`
-  ticks `mirror.status.store.tick` is `tick + n`.
+  the request. A held step can span several ticks in one frame.
+  Read `game.status.step` for its progress.
 - **Viewport layers.** `view.layers {}` returns `{layers, solo, function, transparent_geometry, xray, all_labels, filter, diff}`. Each layer
   has a stable `name` for calls, a display `label`, a `group`, the visibility
   switch `on`, a `count` and its legend `color` (RGB, each channel 0 to 1).

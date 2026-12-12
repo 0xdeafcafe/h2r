@@ -263,6 +263,8 @@ fn measure_rows(m: &Measures, o: &mut Vec<Row>) {
 #[derive(Default)]
 pub(super) struct PlaytestUi {
     review_filter: review::Filter,
+    shapes: super::modeling::physics::Panel,
+    editing_shapes: bool,
 }
 
 /// What a click in the level check asks for, run once the body is drawn.
@@ -618,6 +620,26 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
     {
         let _scope = ui.push_id("playtest-setup");
         super::play_setup::button(ui, app);
+    }
+    use super::controls;
+    let lab = app.physics_lab.open;
+    let label = if lab { "Back to Playtest" } else { "Physics" };
+    controls::same_line_if_fits(ui, label);
+    if controls::action_off(ui, label, "physics-toggle", (!app.session.is_open()).then_some("Open a level first")) {
+        app.physics_lab.open = !lab;
+        app.map_review.open = false;
+    }
+    if app.physics_lab.open {
+        ui.separator();
+        if let Some(page) = controls::segmented(ui, &["Simulation", "Shapes"], "physics-page", usize::from(st.editing_shapes)) {
+            st.editing_shapes = page == 1;
+        }
+        if st.editing_shapes {
+            theme::panel_body(ui,"##physics-editor", || st.shapes.editor(ui, app, actions));
+        } else {
+            super::physics_lab::draw(ui, app, actions);
+        }
+        return;
     }
     if review::draw(ui, app, &mut st.review_filter) {
         return;

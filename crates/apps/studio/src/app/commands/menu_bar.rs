@@ -112,6 +112,8 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("engine-session", "Engine", i::RUN, "Session", "The running game: its link, state and timing"),
         bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
         bar("engine-objects", "Engine", i::BOX, "Objects", "The objects alive in the running game"),
+        bar("engine-physics", "Engine", i::BOX, "Physics", "Edit shapes, step game ticks and track bodies and contacts"),
+        bar("map-review", "Engine", i::ALERT, "Map Review", "Check starts, geometry, navigation and dark areas"),
         bar("engine-simulations", "Engine", i::RUN, "Playtests and Simulations", "Launch in a game type, simulate superbounce, check readiness"),
         bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
         bar("engine-patches", "Engine", i::ALERT, "Patches", "The edits the running engine has not taken yet"),
@@ -299,6 +301,8 @@ pub(crate) fn off_reason(app: &App, id: &str) -> Option<&'static str> {
     use crate::ui::content_rows::Row;
     let row = match id {
         "map-tags" => Row::MapTags,
+        "engine-physics" => Row::EnginePhysics,
+        "map-review" => Row::MapReview,
         "engine-simulations" => Row::EngineSimulations,
         "engine-patches" => Row::EnginePatches,
         _ => return None,
@@ -353,6 +357,8 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-session", Action::Row(Row::EngineSession)),
         ("engine-rendering", Action::Row(Row::EngineRendering)),
         ("engine-objects", Action::Row(Row::EngineObjects)),
+        ("engine-physics", Action::Row(Row::EnginePhysics)),
+        ("map-review", Action::Row(Row::MapReview)),
         ("engine-simulations", Action::Row(Row::EngineSimulations)),
         ("engine-patches", Action::Row(Row::EnginePatches)),
         ("engine-vr", Action::OpenEngineVr),
@@ -410,6 +416,10 @@ mod tests {
         }
         // The command bar lists them under the bar's titles.
         let rows = entries(&App::new());
+        for id in ["engine-physics", "map-review"] {
+            assert!(rows.iter().any(|row| row.id == format!("menu:{id}")));
+            assert!(off_reason(&App::new(), id).is_some());
+        }
         let vr = rows.iter().find(|row| row.id == "menu:engine-vr").unwrap();
         assert_eq!((vr.label.as_str(), vr.detail.as_str()), ("VR", "Engine"));
         // One Lightmaps row opens the window; no row bakes in one click.

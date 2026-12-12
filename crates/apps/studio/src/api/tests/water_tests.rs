@@ -170,3 +170,109 @@ fn content_water_brings_the_world_forward() {
     assert!(app.water.on);
     assert_eq!(app.command_panel.as_deref(), Some("viewport"));
 }
+
+/// A `water.state` answer for `map` listing one water of the level's own.
+fn game_state(map: &Value) -> Value {
+    json!({"loaded": true, "map": map, "looks": ["scenarios\\shaders\\lake"],
+        "built_in": [{"id": BUILTIN, "look": "scenarios\\shaders\\lake", "centre": [1.0, 2.0, 3.0], "style": "original"}]})
+}
+
+const BUILTIN: &str = "bsp:000000af:3";
+
+#[test]
+fn picking_water_of_a_map_with_none_placed_writes_nothing() {
+    let t = Temp::new("water-style-empty");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let on = call(&mut api, &mut app, m::WATER_TOOL, json!({"on": true}));
+    app.water_take_state(&game_state(&on["map"]));
+    app.water.reload_outbox = false;
+    let picked = call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN, "style": "original"}));
+    assert_eq!((picked["source"].clone(), picked["style"].clone()), (json!("built_in"), json!("original")));
+    assert_eq!(picked["built_in"][0]["centre"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(picked["selected"], Value::Null);
+    assert!(!app.water.reload_outbox && !app.water.can_undo());
+    assert!(!t.path("data/packages/scratch/package.toml").exists(), "nothing was written");
+}
+
+#[test]
+fn a_built_in_waters_style_is_saved_undone_and_read_back() {
+    let t = Temp::new("water-style-builtin");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let on = call(&mut api, &mut app, m::WATER_TOOL, json!({"on": true}));
+    app.water_take_state(&game_state(&on["map"]));
+    let styled = call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN, "style": "halo3"}));
+    assert_eq!(styled["style"], json!("halo3"));
+    assert_eq!(styled["built_in"][0]["look"], json!("scenarios\\shaders\\lake"), "the look stays");
+    assert!(app.water.reload_outbox);
+    let file = water_file(&t, &styled);
+    assert_eq!(on_disk(&file).styles.get(BUILTIN).map(String::as_str), Some("halo3"));
+
+    assert!(app.water_undo_redo(true));
+    assert!(on_disk(&file).styles.is_empty());
+    assert!(app.water_undo_redo(false));
+    assert_eq!(on_disk(&file).styles.len(), 1);
+
+    // Read again from the package.
+    app.water = Default::default();
+    let listed = call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    app.water_take_state(&game_state(&listed["map"]));
+    assert_eq!(call(&mut api, &mut app, m::WATER_LIST, json!({}))["built_in"][0]["style"], json!("halo3"));
+
+    // Original is no entry.
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN, "style": "original"}));
+    assert!(on_disk(&file).styles.is_empty());
+}
+
+#[test]
+fn a_placed_surfaces_style_leaves_its_look_and_goes_with_it() {
+    let t = Temp::new("water-style-placed");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::WATER_ADD, json!({"rect": [0, 0, 2, 2], "height": 0, "look": "plain"}));
+    let styled = call(&mut api, &mut app, m::WATER_TOOL, json!({"select": "water-1", "style": "halo1"}));
+    assert_eq!(styled["source"], json!("placed"));
+    assert_eq!((styled["surfaces"][0]["style"].clone(), styled["surfaces"][0]["look"].clone()), (json!("halo1"), json!("plain")));
+    let file = water_file(&t, &styled);
+    assert_eq!(on_disk(&file).styles.get("placed:water-1").map(String::as_str), Some("halo1"));
+    call(&mut api, &mut app, m::WATER_REMOVE, json!({"id": "water-1"}));
+    assert!(on_disk(&file).styles.is_empty(), "the next water-1 starts as Original");
+}
+
+#[test]
+fn one_water_is_picked_and_a_pending_ray_is_dropped_by_a_change() {
+    let t = Temp::new("water-style-pick");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let added = call(&mut api, &mut app, m::WATER_ADD, json!({"rect": [0, 0, 2, 2], "height": 0}));
+    let map = call(&mut api, &mut app, m::WATER_LIST, json!({}))["map"].clone();
+    app.water_take_state(&game_state(&map));
+    let ray = scenario_edit::geometry::Ray { origin: [0.0, 0.0, 1.0], dir: [0.0, 0.0, -1.0] };
+
+    app.water.pick_ray = Some(ray);
+    app.water_select_builtin(BUILTIN).unwrap();
+    assert!(app.water.pick_ray.is_none() && app.water.selected.is_none());
+    app.water.pick_ray = Some(ray);
+    app.water_select_placed(added["id"].as_str().map(str::to_owned));
+    assert!(app.water.pick_ray.is_none() && app.water.builtin_selected.is_none());
+    app.water.pick_ray = Some(ray);
+    app.water_set_tool(false).unwrap();
+    assert!(app.water.pick_ray.is_none());
+
+    assert!(app.water_select_builtin("bsp:00000000:0").is_err());
+    for params in [json!({"select": "bsp:00000000:0"}), json!({"style": "halo4"}), json!({"select": "", "style": "halo2"})] {
+        let e = api.call(&mut app, m::WATER_TOOL, params.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{params}: {}", e.message);
+    }
+}
+
+#[test]
+fn another_maps_water_state_is_dropped() {
+    let t = Temp::new("water-style-map");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"on": true}));
+    app.water_take_state(&game_state(&json!("some_other_map")));
+    assert!(app.water.built_in.is_empty() && app.water.game_looks.is_empty());
+}

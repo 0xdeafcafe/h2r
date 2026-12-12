@@ -359,9 +359,7 @@ impl Request {
             Self::Edit(_) if !link.state.can_edit() => Some("pair with a game first"),
             Self::Pause => link.controls.pause,
             Self::Resume => link.controls.resume,
-            Self::Step(_) => link.controls.step.or_else(|| {
-                (!link.paused).then_some("pause the game before stepping")
-            }),
+            Self::Step(_) => link.step.refusal(),
             _ => None,
         }
     }

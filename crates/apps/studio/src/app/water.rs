@@ -11,6 +11,11 @@
 //! (`water.reload`, `play::water`): the game's loader lays the surfaces
 //! into the level's own water (`game_render::water_authored`).
 //!
+//! Any water, placed or the level's own ([`BuiltIn`], as the game lists
+//! it in `water.state`), can take a Halo game's style. A style is an
+//! override in the document's `styles`; the water's look is never changed
+//! by it, so Original is the absence of an entry.
+//!
 //! The pointer is `viewport::water_tool`; `water.*` (`api::water`) calls the
 //! functions here.
 
@@ -34,6 +39,28 @@ pub enum Drag {
     /// The picked surface carried over its plane: grabbed at `grab`, now
     /// at `at`.
     Move { id: String, grab: [f32; 2], at: [f32; 2] },
+}
+
+/// A water of the level's own, as the game's `water.state` lists it
+/// (`built_in`). It can be picked and styled, never moved or removed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuiltIn {
+    /// `bsp:<checksum>:<index>`: the key of its style in the document.
+    pub id: String,
+    pub look: String,
+    pub centre: Vec3,
+}
+
+/// The style that leaves a water as it was made: no entry in the document.
+pub const ORIGINAL: &str = "original";
+
+/// Every style, as the document and the socket name it, with the selector's
+/// word for it.
+pub const STYLES: [(&str, &str); 4] = [(ORIGINAL, "Original"), ("halo1", "Halo 1"), ("halo2", "Halo 2"), ("halo3", "Halo 3")];
+
+/// The key of placed surface `id`'s style in the document.
+pub fn placed_key(id: &str) -> String {
+    format!("placed:{id}")
 }
 
 /// Where the game stands on the last `water.reload`.
@@ -61,8 +88,17 @@ pub struct Water {
     pub on: bool,
     /// The look dialog is open.
     pub picker: bool,
-    /// The picked surface's id.
+    /// The picked placed surface's id. At most one of this and
+    /// `builtin_selected` is set.
     pub selected: Option<String>,
+    /// The picked water of the level's own.
+    pub builtin_selected: Option<String>,
+    /// The level's own waters, as the game listed them.
+    pub built_in: Vec<BuiltIn>,
+    /// The pointer's ray of a click that hit no placed water, for
+    /// `play::water` to take and ask the game which built-in water it
+    /// meets. Another pick, the tool or another map drops it.
+    pub pick_ray: Option<Ray>,
     /// The look new water takes; none is the level's first look.
     pub look: Option<String>,
     pub drag: Option<Drag>,
@@ -78,6 +114,9 @@ pub struct Water {
     /// asked once per level, so new water takes the level's own look
     /// rather than the plain one.
     pub looks_asked: bool,
+    /// Reject an answer that crossed a map, tool, or selection change.
+    pub pick_serial: u64,
+    pub retry_state: Option<std::time::Instant>,
     pub reload: Reload,
     /// The water panel's corners on screen while it is drawn (the pointer
     /// over it starts no gesture).
@@ -223,6 +262,8 @@ impl App {
         if self.water.key.is_some() {
             self.water.looks_asked = false;
             self.water.game_looks.clear();
+            self.water.built_in.clear();
+            self.water.builtin_selected = None;
         }
         let file = wa::file_for(&key.1);
         let read = super::package_doc::item_file(&self.data_root(), &key.0, Kind::Water, &file);
@@ -239,6 +280,8 @@ impl App {
         self.water.redo.clear();
         self.water.selected = None;
         self.water.drag = None;
+        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
+        self.water.pick_ray = None;
         Ok(())
     }
 
@@ -253,6 +296,8 @@ impl App {
             self.water.picker = false;
         }
         self.water.on = on;
+        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
+        self.water.pick_ray = None;
         Ok(())
     }
 
@@ -289,10 +334,25 @@ impl App {
     }
 
     /// Takes the looks the game said the level's own water has
-    /// (`water.state`'s `looks`).
+    /// (`water.state`'s `looks`), and its own waters (`built_in`). An
+    /// answer without one of them leaves it as it was. An answer about
+    /// another map than the open one (`map`) is dropped whole.
     pub fn water_take_state(&mut self, state: &serde_json::Value) {
+        // Follow first, so a level change does not clear what this brings.
+        let followed = self.water_follow().is_ok();
+        if let Some(map) = state.get("map").and_then(|m| m.as_str())
+            && !(followed && self.water_target().is_ok_and(|(_, open)| open.eq_ignore_ascii_case(&bare(map))))
+        {
+            return;
+        }
         if let Some(looks) = state.get("looks").and_then(|l| l.as_array()) {
             self.water.game_looks = looks.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect();
+        }
+        if let Some(list) = state.get("built_in").and_then(|l| l.as_array()) {
+            self.water.built_in = list.iter().filter_map(built_in).collect();
+            if self.water.builtin_selected.as_ref().is_some_and(|id| !self.water.built_in.iter().any(|b| b.id == *id)) {
+                self.water.builtin_selected = None;
+            }
         }
     }
 
@@ -307,6 +367,73 @@ impl App {
             self.water_set(&id, None, None, Some(look))?;
         }
         Ok(())
+    }
+
+    /// Picks placed surface `id`, or nothing: the only pick.
+    pub fn water_select_placed(&mut self, id: Option<String>) {
+        self.water.selected = id;
+        self.water.builtin_selected = None;
+        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
+        self.water.pick_ray = None;
+    }
+
+    /// Picks the level's own water `id`: the only pick.
+    pub fn water_select_builtin(&mut self, id: &str) -> Result<(), String> {
+        self.water_follow()?;
+        if !self.water.built_in.iter().any(|b| b.id == id) {
+            return Err(format!("This level lists no built-in water {id:?}: the game has listed {}", self.water.built_in.len()));
+        }
+        self.water.selected = None;
+        self.water.builtin_selected = Some(id.to_owned());
+        self.water.drag = None;
+        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
+        self.water.pick_ray = None;
+        Ok(())
+    }
+
+    /// Picks nothing. Answers whether anything was picked.
+    pub fn water_deselect(&mut self) -> bool {
+        let placed = self.water.selected.take().is_some();
+        let built_in = self.water.builtin_selected.take().is_some();
+        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
+        self.water.pick_ray = None;
+        placed || built_in
+    }
+
+    /// The style under document key `key`: `original` with no entry.
+    pub fn water_style_of(&self, key: &str) -> &str {
+        self.water.doc.styles.get(key).map_or(ORIGINAL, String::as_str)
+    }
+
+    /// The document key of the picked water, placed or built-in.
+    pub fn water_selected_key(&self) -> Option<String> {
+        self.water.selected.as_deref().map(placed_key).or_else(|| self.water.builtin_selected.clone())
+    }
+
+    /// Styles the picked water (one undo step); `original` takes its entry
+    /// out. The style it already has changes and writes nothing.
+    pub fn water_set_style(&mut self, style: &str) -> Result<(), String> {
+        if !STYLES.iter().any(|(s, _)| *s == style) {
+            let names: Vec<&str> = STYLES.iter().map(|(s, _)| *s).collect();
+            return Err(format!("No water style {style:?}: pick one of {}", names.join(", ")));
+        }
+        self.water_follow()?;
+        let Some(key) = self.water_selected_key() else {
+            return Err("Pick a water first: a style is for one water".to_owned());
+        };
+        if self.water_style_of(&key) == style {
+            return Ok(());
+        }
+        let mut next = self.water.doc.clone();
+        if style == ORIGINAL {
+            next.styles.remove(&key);
+        } else {
+            next.styles.insert(key.clone(), style.to_owned());
+        }
+        next.check()?;
+        let name = key.strip_prefix("placed:").unwrap_or(&key);
+        let what = format!("style {name}");
+        self.water_commit(next, what)
     }
 
     /// The document is `next`: written to the package first, then one undo
@@ -336,7 +463,7 @@ impl App {
         }
         let (next, id) = self.water.doc.add(id, rect, height, &look)?;
         self.water_commit(next, format!("add {id}"))?;
-        self.water.selected = Some(id.clone());
+        self.water_select_placed(Some(id.clone()));
         Ok(id)
     }
 
@@ -431,6 +558,14 @@ impl App {
         self.info(format!("{} {} in the water", if undo { "undid" } else { "redid" }, step.what));
         true
     }
+}
+
+/// One `built_in` entry of `water.state`; `None` for one that lacks a field.
+fn built_in(v: &serde_json::Value) -> Option<BuiltIn> {
+    let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_owned);
+    let c = v.get("centre")?.as_array().filter(|a| a.len() == 3)?;
+    let axis = |i: usize| c[i].as_f64().map(|f| f as f32);
+    Some(BuiltIn { id: text("id")?, look: text("look")?, centre: [axis(0)?, axis(1)?, axis(2)?] })
 }
 
 /// The map's bare name.

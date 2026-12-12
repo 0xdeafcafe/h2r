@@ -70,8 +70,10 @@ pub mod stage;
 pub mod stage_act;
 mod subject;
 mod sim_pause;
+pub mod step;
 mod light_reload;
 mod water;
+mod physics_lab;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -272,6 +274,9 @@ pub struct LinkView {
     pub paired: bool,
     pub(crate) controls: capabilities::Controls,
     pub paused: bool,
+    /// Which way a step goes now, or why it cannot (`play::step`): the
+    /// own game at rest steps without `session.pause`.
+    pub step: step::Route,
 }
 
 pub(super) fn phase_label(phase: Phase, paused: bool) -> &'static str {
@@ -349,6 +354,8 @@ pub struct Play {
     /// The own game's simulation is paused in place (`play::sim_pause`):
     /// unmounted, the picture live, the editor camera free.
     sim_paused: bool,
+    /// A step of the own game at rest (`play::step`).
+    rest_step: step::RestStep,
     /// The Spartan is being read before an unmount (`play::figure`).
     figure_wait: Option<figure::Then>,
     /// The launched game, its log, and the spawn it waits for.
@@ -491,6 +498,7 @@ impl Play {
             controller: false,
             paused: false,
             sim_paused: false,
+            rest_step: step::RestStep::default(),
             figure_wait: None,
             child: None,
             child_endpoint: None,
@@ -740,6 +748,7 @@ impl Play {
             paired,
             controls: self.controls(),
             paused,
+            step: self.step_route(app, 1),
         };
         if let Some(summary) = view.issue_summary() {
             view.text.push_str(" · ");
@@ -1233,6 +1242,7 @@ impl Play {
     /// (`sim.mount`; docs/apps/studio/game-view.md, "The game at rest").
     fn mount(&mut self, app: &mut App, on: bool) {
         app.pairing.held = !on;
+        self.end_step(if on { "the game was played before the step ended" } else { "the game stopped before the step ended" }, on);
         if on {
             // Play replaces the Spartan left standing.
             app.pairing.figure = None;
@@ -1396,6 +1406,7 @@ impl Play {
             // The Spartan stays in the game's world in his pose: read now
             // (unless Pause already did), the unmount follows the answer.
             app.pairing.held = true;
+            self.end_step("the game stopped before the step ended", false);
             if std::mem::take(&mut self.sim_paused) {
                 self.call(SIM_MOUNT, json!({"mounted": false}), Purpose::Control("mount"));
                 self.apply_superbounce(false);
@@ -1542,6 +1553,7 @@ impl Play {
     fn child_gone(&mut self, app: &mut App) {
         self.sandbox_preview = false;
         self.sim_paused = false;
+        self.forget_step();
         self.figure_wait = None;
         app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Gone);
         self.warm_placed = false;
@@ -1590,6 +1602,7 @@ impl Play {
 
     fn update_at(&mut self, app: &mut App, now: Instant) {
         self.expire_reload(app, now);
+        self.pump_step(app, now);
         // The level loading bumps the world revision; that is not a reason to
         // drop the launch (its pending spawn) the game is still coming up for.
         if self.waiting != Waiting::Idle
@@ -1676,6 +1689,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.physics_lab_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
         self.editor_tick(app, now);
@@ -1828,7 +1842,7 @@ impl Play {
                 Request::VrEditor(op) => self.editor_request(app, op),
                 Request::Pause => self.pause_request(app),
                 Request::Resume => self.resume_request(app),
-                Request::Step(ticks) => self.step(ticks),
+                Request::Step(ticks) => self.step_request(app, ticks),
                 Request::MovePlayer(request) => {
                     if let Err(why) = self.send_player_move(app, request) {
                         self.game_refusal(app, why);
@@ -1965,6 +1979,7 @@ impl Play {
             "map": self.map(),
             "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
             "paused": at.map(|a| a.paused || self.sim_paused),
+            "step": self.rest_step.status(),
             "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
             "matches": match self.map_match(app) {
                 MapMatch::Same => "same",
@@ -2176,6 +2191,9 @@ impl Play {
                 }
             }
             (Purpose::Teleport(ticket), result) => self.move_answer(app, ticket, result),
+            (Purpose::Control(what @ (step::SENT | step::READ | step::DROP)), result) => {
+                self.step_answer(app, what, result);
+            }
             (Purpose::Control(what), Ok(_)) => {
                 match what {
                     "pause" => self.paused = true,
@@ -2197,6 +2215,7 @@ impl Play {
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
+            (Purpose::WaterPick(world, serial, limit), result) => self.water_pick_answer(app, world, serial, limit, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
                 let line = match &result {
@@ -2217,6 +2236,7 @@ impl Play {
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
+            (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),
@@ -2587,6 +2607,7 @@ impl Play {
     pub fn resume(&mut self) {
         // A game at rest runs once its simulation is mounted again.
         if self.has_method(SIM_MOUNT) && self.own_game() {
+            self.end_step("the game resumed before the step ended", true);
             self.call(SIM_MOUNT, json!({"mounted": true}), Purpose::Control("mount"));
         }
         if self.controls().resume.is_some() {

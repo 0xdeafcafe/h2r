@@ -1015,6 +1015,8 @@ pub mod method {
     pub const MODEL_READ: &str = "model.read";
     pub const MODEL_PHYSICS_SHAPES: &str = "model.physics.shapes";
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";
+    // The live physics inspector (api/physics_lab.rs; docs/apps/studio/physics-lab.md).
+    pub const PHYSICS_INSPECT: &str = "physics.inspect";
     pub const MODEL_COLLISION_FROM_RENDER: &str = "model.collision_from_render";
     pub const MODEL_RENDER: &str = "model.render";
     pub const MODEL_GRIP_DRAFT: &str = "model.grip_draft";

@@ -2000,14 +2000,16 @@ fn load_ready(
                 }
                 None => logging::info!(target: "native_world", "{} BSP {}: no texture pack, so the water gives the simulation no waves", key.map, key.index),
             }
-            crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look);
-            h3_render::water::install(&mut set, &device, &queue, &water, maps.as_deref(), h3_bundle.as_deref(), &water_atmosphere);
+            let (_, extra) = crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look);
+            let combined = crate::native_water_authored::water_maps(&water, maps.as_deref(), extra);
+            h3_render::water::install(&mut set, &device, &queue, &water, combined.as_ref().or(maps.as_deref()), h3_bundle.as_deref(), &water_atmosphere);
         } else {
             let mut built = h2_water;
             if built.dropped > 0 {
                 logging::info!(target: "native_world", "{} BSP {}: {} water triangles name vertices the world lacks and are left out", key.map, key.index, built.dropped);
             }
-            crate::native_water_authored::lay(&key.map, &mut built.pack, &crate::native_water_h2::plain_look);
+            let (_, extra) = crate::native_water_authored::lay(&key.map, &mut built.pack, &crate::native_water_h2::plain_look);
+            built.textures.textures.extend(extra);
             crate::native_water_h2::install(&mut set, &device, &queue, &built, &|k| lightmaps.get(&k).cloned());
         }
         if relight_requested {

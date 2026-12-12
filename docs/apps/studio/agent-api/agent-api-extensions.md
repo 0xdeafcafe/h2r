@@ -737,14 +737,14 @@ The World's Water tool on any open level ([water.md](../water.md)): the pointer 
 
 | Method | Does |
 |---|---|
-| `water.tool {on?, picker?, look?, select?}` | the tool in hand (`on`) or away, the look dialog open or closed (`picker`), the look new water takes (`look`, and the picked surface's), the picked surface (`select`, `""` for none); answers the state |
-| `water.list {}` | `surfaces` (`{id, rect [x0, y0, x1, y1], height, look}`, world units), `selected`, `looks`, `look`, `package`, `file`, `reload`, `off` (why water cannot be placed now), `can_undo`, `can_redo` |
+| `water.tool {on?, picker?, look?, select?, style?}` | the tool in hand (`on`) or away, the look dialog open or closed (`picker`), the look new water takes (`look`, and the picked surface's), the picked water (`select`: a surface or built-in id, `""` for none), its `style` (`original`, `halo1`, `halo2`, `halo3`; one undo step, the look unchanged); answers the state |
+| `water.list {}` | `surfaces` (`{id, rect [x0, y0, x1, y1], height, look, style}`, world units), `built_in` (`{id, look, centre, style}`, as the game listed them), `selected` (placed), `builtin_selected`, `source` (`placed`, `built_in` or null), `style` (the picked water's), `looks`, `look`, `package`, `file`, `reload`, `off` (why water cannot be placed now), `can_undo`, `can_redo` |
 | `water.add {rect, height, look?, id?}` | a surface, one undo step; the package's `water` item is written first and the game asked to load the level's world again |
 | `water.set {id, rect?, height?, look?}`, `water.remove {id}` | change or delete a surface, one undo step each |
 | `water.looks {}` | the level's own water looks, then `plain`; `current` is the look new water takes |
 | `water.apply {}` | asks the game to load the world again now |
 
-No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, or a look or surface the level lacks is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
+No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, a look, surface or built-in water the level lacks, or a style with nothing picked, is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
 
 ### Plan
 

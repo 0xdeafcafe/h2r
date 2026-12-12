@@ -485,8 +485,9 @@ fn review(app: &mut App, p: &P) -> Reply {
     }
     if let Some(show) = show {
         app.map_review.open = show;
+        if show { app.physics_lab.open = false; }
     }
-    Ok(app.review_json())
+    Ok(app.map_review_json())
 }
 
 fn run_static(app: &mut App, p: &P) -> Reply {

@@ -70,6 +70,7 @@ pub mod concepts;
 pub mod look;
 pub mod inspect;
 pub mod light_inspect;
+pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
 pub mod clouds_render;
@@ -971,6 +972,8 @@ pub struct App {
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
     pub pairing: crate::play::pair::Bridge,
+    /// The live physics inspector (docs/apps/studio/physics-lab.md).
+    pub physics_lab: physics_lab::PhysicsLab,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -1230,6 +1233,7 @@ impl App {
             // (`Engine::lighting` is `None` until one is chosen); an
             // Environment change that needs Dynamic (the live sun) chooses it.
             pairing: crate::play::pair::Bridge::default(),
+            physics_lab: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),

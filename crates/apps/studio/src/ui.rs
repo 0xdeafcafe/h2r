@@ -30,6 +30,7 @@ mod light_dialog;
 mod lightmaps_window;
 mod light_ab;
 mod light_inspect;
+mod physics_lab;
 mod light_env;
 mod light_sky;
 mod light_sky3d;

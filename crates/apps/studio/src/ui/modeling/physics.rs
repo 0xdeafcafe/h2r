@@ -10,7 +10,9 @@ use crate::ui::controls::{self, Mark, Thumb, ToolItem};
 type Revision = (u64, u64);
 
 #[derive(Default)]
-pub(super) struct Panel {
+pub(in crate::ui) struct Panel {
+    query: String,
+    world: Option<u64>,
     tag: Option<TagId>,
     shape: usize,
     field: usize,
@@ -23,7 +25,15 @@ impl Panel {
         if !theme::fold(ui, "Physics shapes", false) {
             return;
         }
+        self.editor(ui, app, actions);
+    }
+
+    pub(in crate::ui) fn editor(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         app.sync_tags();
+        let world = app.session.world_rev();
+        if self.world != Some(world) {
+            *self = Self { world: Some(world), ..Self::default() };
+        }
         if app.browsing().is_some() {
             crate::ui::states::empty(ui, "Open the map for editing to see its physics models");
             return;
@@ -42,16 +52,35 @@ impl Panel {
             return;
         };
         let mut picked = tag.id;
-        if let Some(_combo) = theme::combo(ui, "##phmo-model", &&tag.name, 200.0) {
-            for tag in tags {
-                if ui
-                    .selectable_config(format!("{}##phmo-{}", tag.name, tag.id.0))
-                    .selected(Some(tag.id) == self.tag)
-                    .build()
-                {
-                    picked = tag.id;
-                }
+        let width = ui.content_region_avail()[0].max(50.);
+        let label = controls::fit_text(ui,tag.name.rsplit('\\').next().unwrap_or(&tag.name), (width - 42.).max(35.));
+        if controls::picker(ui, &label, "phmo-model") {
+            self.query.clear();
+            ui.open_popup("physics-models");
+        }
+        ui.text_wrapped(format!("phmo:{}",tag.name));
+        if let Some(_popup) = ui.begin_popup("physics-models") {
+            let width = (ui.io().display_size()[0] * 0.6).clamp(180., 520.);
+            if ui.is_window_appearing() {
+                ui.set_keyboard_focus_here();
             }
+            theme::search(ui, "##phmo-query", "Find a physics model by path", &mut self.query, width);
+            let query = self.query.to_ascii_lowercase();
+            ui.child_window("physics-model-results").size([width, 224.]).build(ui, || {
+                let mut any = false;
+                for t in tags {
+                    let name = t.name.to_ascii_lowercase();
+                    if !query.split_whitespace().all(|q| name.contains(q)) { continue; }
+                    any = true;
+                    let text = controls::fit_text(ui, &t.name, width - 20.);
+                    if ui.selectable_config(format!("{text}###phmo-{}",t.id.0)).selected(t.id == picked).build() {
+                        picked = t.id;
+                        ui.close_current_popup();
+                    }
+                    ui.set_item_tooltip(format!("phmo:{}",t.name));
+                }
+                if !any { ui.text_disabled("No matching physics models"); }
+            });
         }
         if self.tag != Some(picked) {
             self.tag = Some(picked);

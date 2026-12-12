@@ -211,6 +211,17 @@ World in Play and the Game panel, fed by a shared-memory ring of
 the game's frames, one game session, launched in editor mode or
 connected, with the game always a separate process.
 
+## Step
+
+Open **Engine > Physics** for [Simulation and Shapes](physics-lab.md).
+In Simulation, pause Play and choose **Step 1 tick** to inspect a moving
+body or a contact. The Session menu also steps the number of ticks set
+in Inspect. The editor camera stays live when the simulation is held.
+
+Studio uses `cinematic.step` for its own held game and `session.step`
+for a session pause. A game without the held-step method must use a session
+pause. See `play/step.rs` and [Stepping a game at rest](../../extensions/agent/agent-api-session.md#stepping-a-game-at-rest).
+
 ## Sandbox
 
 **Setup** in World and Playtest selects the sandbox and, on multiplayer

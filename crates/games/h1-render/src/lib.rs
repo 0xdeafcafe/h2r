@@ -29,6 +29,31 @@ pub mod world;
 /// draws (docs/engine/native-render/water.md, "Halo 1").
 pub use h1_contract::shaders::water as water_ripples;
 
+/// The ripples of Studio's Halo 1 water preset
+/// (docs/engine/native-render/water.md, "Presets"): what a converted `swat`
+/// carries, chosen rather than read (**S**: in the range of the disc's
+/// lakes and streams, not one shader's values).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PresetRipples {
+    /// The root ripple: angle (radians), velocity (tiles a second), scale
+    /// (the ripple map's tile on both axes).
+    pub root: [f32; 3],
+    /// The ripples block, at most [`water_ripples::MAX_RIPPLES`]: each
+    /// scrolls the ripple map again at its own angle, speed and repeats.
+    pub ripples: Vec<water_ripples::Ripple>,
+}
+
+/// [`PresetRipples`]: a slow root drift and four ripples whose angles fan
+/// round the compass and whose repeats climb, so the layers cross and
+/// never scroll as one sheet, the look Halo 1's four-layer water has.
+pub fn preset_water_ripples() -> PresetRipples {
+    let ripple = |contribution, angle, velocity, repeats| water_ripples::Ripple { contribution, angle, velocity, repeats };
+    PresetRipples {
+        root: [0.35, 0.03, 2.0],
+        ripples: vec![ripple(0.6, 1.9, 0.035, 1), ripple(0.45, 3.6, 0.05, 2), ripple(0.3, 5.1, 0.07, 3), ripple(0.2, 0.8, 0.11, 5)],
+    }
+}
+
 /// WGSL shared by every Halo 1 family program.
 pub const COMMON: &str = include_str!("common.wgsl");
 /// The placeholder program every group draws with until its family is built.
@@ -131,6 +156,25 @@ mod tests {
         let inputs = ConvertedClusters.build(&facts);
         assert_eq!(inputs.day.hemisphere[1], [0.2, 0.25, 0.3], "half the sky: no ground colour");
         assert_eq!(inputs.clusters[0].lights.len(), 1, "every Halo 1 placement was baked");
+    }
+
+    /// Studio's Halo 1 water ripples fill the block, weigh in, scroll
+    /// apart and tile more as they go.
+    #[test]
+    fn the_preset_ripples_cross_and_climb() {
+        let p = preset_water_ripples();
+        assert_eq!(p, preset_water_ripples());
+        assert_eq!(p.ripples.len(), water_ripples::MAX_RIPPLES);
+        assert!(p.root.iter().all(|v| v.is_finite()) && p.root[2] > 0.0);
+        assert!(p.ripples.iter().all(|r| r.contribution > 0.0 && r.velocity > 0.0 && r.repeats >= 1));
+        assert!(p.ripples.windows(2).all(|w| w[1].repeats > w[0].repeats));
+        for (i, a) in p.ripples.iter().enumerate() {
+            for b in &p.ripples[i + 1..] {
+                assert!((a.angle - b.angle).abs() > 0.5, "ripples {} and {} scroll near alike", a.angle, b.angle);
+            }
+        }
+        // The converted shader's vectors carry them unchanged.
+        assert!(p.ripples.iter().all(|r| water_ripples::Ripple::from_vector(r.vector()) == *r));
     }
 
     #[test]

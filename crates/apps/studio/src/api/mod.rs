@@ -100,6 +100,7 @@ mod bench_compare;
 mod bench_draft;
 mod world;
 mod light_tools;
+mod physics_lab;
 mod environment;
 mod place;
 mod water;
@@ -1356,6 +1357,7 @@ impl Api {
             sweeps: Default::default(),
         };
         seams::register(&mut api);
+        api.register(Box::new(physics_lab::PhysicsLabApi));
         api
     }
 
