@@ -88,6 +88,8 @@ Test: `a_large_graph_is_split_into_resources_the_animation_cache_holds` (invente
 
 ### The Spartan
 
+Campaign reads `characters::CHIEF` from the mission's `objects\characters\masterchief` folder. The campaign biped uses the exported Halo 2 campaign player template and its own `fp\fp` and `fp_body\fp_body` models. The converter reads movement values from that biped and shares the animation graph directory and HUD path with multiplayer.
+
 `characters::convert_spartan` converts, under `halo3\`:
 
 | Halo 3 tag | Stored key |

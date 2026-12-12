@@ -307,6 +307,7 @@ fn halo2_id(set: &Resolved) -> Option<String> {
 /// resolved the same way; the id returned is the mix's, or the one sandbox
 /// every axis names. A campaign level takes [`Mix::for_campaign`].
 pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<String, String> {
+    let set = set.for_cache(level.cache_type);
     let native = || match &level.halo1 {
         Some(id) => Ok(id.clone()),
         None => halo2_id(set)
@@ -379,6 +380,9 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
     for s in &set.sandboxes {
         h.update(format!("{s:?}").as_bytes());
         for (row, key) in s.named() {
+            if !set.uses_row(s, &row) {
+                continue;
+            }
             let tag = repo
                 .read(&key)
                 .map_err(|e| format!("{}: {row}: {key}: {e}", s.file))?
@@ -405,6 +409,7 @@ pub fn built_inputs(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltInputs, String> {
+    let set = set.for_cache(level.cache_type);
     let mut repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
     let mix = Mix::parse(target).map_err(|e| format!("level {}: {e}", level.stem))?;
     let revision = revision_of(store, level, &set.games_of(&mix));
@@ -561,6 +566,7 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
+    let set = set.for_cache(level.cache_type);
     let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
     let mut repo = if level.game.is_some() {
         TagRepo::open(store)
@@ -959,7 +965,7 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
     }
     let level = level_ref(req.store, req.level)?;
     let target = target_of(req.sandbox, &level, req.sandboxes)?;
-    let sandboxes = with_target(req.sandboxes, &target)?;
+    let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
     let inputs = built_inputs(req.store, req.sandboxes, &level, &target)?;
     let revision = inputs.revision.clone();
     let id = built_id(&level, inputs, req.packages);
