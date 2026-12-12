@@ -232,7 +232,7 @@ signatures; that is not an independent decoration check. The ignored local-disc
 test reads `disc/default.xbe` directly without copying it:
 
 ```sh
-cargo test -p runtime --test loader -- --ignored
+cargo test -p runtime --test it loader:: -- --ignored
 ```
 
 ## Write watch

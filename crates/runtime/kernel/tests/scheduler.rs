@@ -1,7 +1,6 @@
 //! Scheduler fairness: NtYieldExecution (238), idle time advance, DPC
 //! delivery and KTHREAD priorities. Synthetic guest handlers only.
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::{Machine, RunOutcome, status, threads::DPC_THREAD_ID};
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi, kernel::function_token as token};
 

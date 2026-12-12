@@ -160,10 +160,11 @@ fn status_names_the_launched_game_and_the_session() {
     let t = Temp::new("game-own-status");
     let mut app = app(&t);
     let mut api = Api::new();
-    // The panel follows the one session: there is nothing to switch.
+    // The panel follows the one session: `game.mode` is the Edit/Play switch,
+    // and an old panel mode is refused as a bad parameter.
     assert_eq!(
         code_of(api.call(&mut app, "game.mode", json!({"mode": "own"}))),
-        code::METHOD_NOT_FOUND
+        code::INVALID_PARAMS
     );
     let view = {
         let mut v = crate::play::Play::new().link_view(&app);

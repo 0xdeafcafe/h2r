@@ -34,16 +34,35 @@ start (`Play::start_own`): the game runs with `--editor`, no window of its
 own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
 mode").
 
-**Pause** (the Play bar's Pause next to Stop, `P`; `game.pause`) freezes the
-playing game in place: the Spartan is read (`sim.objects`: transform, animation
-channels, held weapon), then `sim.mount {mounted: false}` stops the ticks while
-the game goes on drawing. The World's camera leaves his head for the free
-editor camera (`play::fly_out`) to fly round the frozen moment and edit it.
-**Resume** (the same button, `P`; `game.resume`) mounts the simulation again,
-from the same tick, with the player's view back. Code: `play/sim_pause.rs`.
-Without `sim.mount` the game's own `session.pause` is used and the camera stays.
+### Edit and Play
 
-**The Spartan stays.** Stop and Pause keep the Spartan you controlled as a
+One key and one button switch between **Edit** and **Play**
+(`play/mode_switch.rs`, over `play/sim_pause.rs`):
+
+| Mode | What it is |
+|---|---|
+| **Edit** | the free editor camera moves; the Spartan stays frozen where he stands, the simulation unmounted, the game still drawing |
+| **Play** | you are the Spartan; the simulation is mounted |
+
+| Ask | Does |
+|---|---|
+| Play, no Spartan yet | Walk here: the Spartan at the camera's ground point (below) |
+| Play, Spartan frozen | resume: same tick, same Spartan |
+| Edit, playing | pause in place: the Spartan is read (`sim.objects`: transform, animation channels, held weapon), then `sim.mount {mounted: false}` stops the ticks; the World's camera leaves his head for the free editor camera (`play::fly_out`) |
+| Shift on Play | **Spartan to camera**: Walk here again, replacing him |
+
+The Play bar shows **Edit** while he plays and **Play** while he is frozen;
+with no Spartan yet its **Walk here** button is the Play. **P** with no text
+field focused is the key (Shift+P is Spartan to camera; at rest it walks).
+Tab is not used: the model, mesh and block-out editors take it for their own
+Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
+stop the game, `game.stop` ends it. `game.mode` is the same switch for agents
+([agent-api-pairing.md](agent-api/agent-api-pairing.md)); `game.pause` and
+`game.resume` stay. The switch uses the pause and resume path, never a
+relaunch. Without `sim.mount` the game's own `session.pause` is used and the
+camera stays.
+
+**The Spartan stays.** Stop and Edit keep the Spartan you controlled as a
 `Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
 world at rest, where he stood, in the pose of the animation channels read, with
 his weapon, drawn by the game. The next Play (Walk here, Launch, F5) replaces him.
@@ -249,7 +268,8 @@ variant and the saved source stays unchanged.
 ## Walk here and Launch
 
 The World's bar has two actions on an open level (`ui/play.rs`,
-`level_game`). Stop replaces both while one runs.
+`level_game`). While the game runs the Edit/Play button
+([above](#edit-and-play)) replaces both.
 
 | Action | What it does | Code |
 |---|---|---|

@@ -5,9 +5,9 @@
 //! own XBE; prints markdown for the page and writes it under Cargo's test
 //! scratch directory.
 //!
-//! `H2_XBE=<path>/default.xbe cargo test -p emit --release --test render_readback_readers -- --ignored --nocapture`
+//! `H2_XBE=<path>/default.xbe cargo test -p emit --release --test it render_readback_readers:: -- --ignored --nocapture`
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::path::Path;

@@ -1,5 +1,5 @@
 //! The 3D sky's compose: the air over the bodies and the dome
-//! (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "4. The air").
+//! (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3e. The air").
 //!
 //! ```text
 //!  pixel = ( stars + body_in_space ) x T_view  +  inscatter(view, live sun)
@@ -16,7 +16,7 @@
 //!
 //! | Term | By day (`w` 1) | At night (`w` 0) |
 //! |---|---|---|
-//! | Dome | painted dome x tint ([`dome_k`]) | the dome's own texels x [`STAR_GAIN`] x `T_view` |
+//! | Dome | painted dome x tint ([`dome_k`]) | the dome's own texels less the star cut ([`star_cut`]) x [`STAR_GAIN`] / (1 - cut) x `T_view` |
 //! | Air added | none ([`air_add`]) | the LUT's in-scatter plus [`NIGHT_AIR`] of the night's floor |
 //! | A body | as lit ([`body_through`]) | x `T_view` (the ring's x `T_view` squared) |
 //! | The ring's foot | gone under [`FOOT_DEGREES`] at every hour ([`foot`]) | the same |
@@ -63,7 +63,12 @@ pub fn clock(tick: u32) -> f32 {
 /// A star's phase from its sky direction's cell (stable as the camera
 /// turns): `dir` quantised to 1/256, hashed. The shader's `star_phase`.
 pub fn star_phase(dir: [f32; 3]) -> f32 {
-    let c = dir.map(|v| (v * 256.0).floor() as i32 as u32);
+    cell_phase(dir.map(|v| (v * 256.0).floor() as i32))
+}
+
+/// The phase of lattice cell `c` (the cells [`star_phase`] quantises to).
+pub fn cell_phase(c: [i32; 3]) -> f32 {
+    let c = c.map(|v| v as u32);
     let mut h = c[0].wrapping_mul(73856093) ^ c[1].wrapping_mul(19349663) ^ c[2].wrapping_mul(83492791);
     h ^= h >> 13;
     h = h.wrapping_mul(0x5bd1_e995);
@@ -90,6 +95,72 @@ pub fn twinkle(phase: f32, seconds: f32, t_view: [f32; 3]) -> [f32; 3] {
         1.0 + s * 0.5 * ((tau * seconds / TWINKLE_PERIODS[0] + p).sin() + (tau * seconds / TWINKLE_PERIODS[1] + 1.7 * p).sin())
     })
 }
+
+/// [`twinkle`] at sky direction `dir`, smooth across the lattice: the eight
+/// surrounding cells' twinkles blended by the smoothstep of the position in
+/// the cell, so no cell edge is a step. One cell alone (the old per-cell
+/// hash) lit the sky in squares and triangles a few pixels across wherever a
+/// dome texel was not black. The shader's `star_twinkle`.
+pub fn twinkle_smooth(dir: [f32; 3], seconds: f32, t_view: [f32; 3]) -> [f32; 3] {
+    let p = dir.map(|v| v * 256.0);
+    let base = p.map(f32::floor);
+    let f = std::array::from_fn::<f32, 3, _>(|k| {
+        let t = p[k] - base[k];
+        t * t * (3.0 - 2.0 * t)
+    });
+    let at = |dx: i32, dy: i32, dz: i32| {
+        let c = [base[0] as i32 + dx, base[1] as i32 + dy, base[2] as i32 + dz];
+        twinkle(cell_phase(c), seconds, t_view)
+    };
+    let lerp = |a: [f32; 3], b: [f32; 3], t: f32| std::array::from_fn::<f32, 3, _>(|c| a[c] + (b[c] - a[c]) * t);
+    let x = |dy: i32, dz: i32| lerp(at(0, dy, dz), at(1, dy, dz), f[0]);
+    let y = |dz: i32| lerp(x(0, dz), x(1, dz), f[1]);
+    lerp(y(0), y(1), f[2])
+}
+
+/// A solid body's alpha at night: the day paint's see-through veil (a
+/// planet's atmosphere haze, a half-alpha interior) is the day's air painted
+/// into it; at night a sphere is a solid disc (opaque from [`SOLID_FULL`] of
+/// paint alpha), so no star behind it shows through. Whole by day (`w` 1).
+pub fn night_solid(alpha: f32, w: f32) -> f32 {
+    let solid = smooth(SOLID_LOW, SOLID_FULL, alpha);
+    alpha + (1.0 - w.clamp(0.0, 1.0)) * (solid - alpha)
+}
+
+/// The paint alpha under which a sphere's pixel is not part of its disc
+/// (the card's soft glow or edge), and over which it is solid at night.
+pub const SOLID_LOW: f32 = 0.02;
+pub const SOLID_FULL: f32 = 0.35;
+
+/// The aerial perspective's share on a sky pixel (`fs_apply`): the 3D sky's
+/// own air has already been laid over it (`fs_sky_air`, the night's share
+/// `1 - w`), so the grid's aerial slice (the furthest, over the sky) takes
+/// only the dome's share `w`; whole where the sky laid no air.
+pub fn sky_aerial_share(share: f32, w: f32, air_laid: bool) -> f32 {
+    if air_laid { share * w.clamp(0.0, 1.0) } else { share }
+}
+
+/// A shared triangle edge is blended once. Retail's triangles are accepted
+/// with a tolerance at their edges (so no crack opens), and a ray on the edge
+/// between two of a part's triangles lands in both: the second hit within
+/// [`EDGE_BAND`] (the least barycentric weight) after another such hit is
+/// the same edge again and is not blended. `hits` are each accepted
+/// triangle's `(u, v)` weights in order; the result says which are blended.
+/// The shader's `paint_art`.
+pub fn edge_blends(hits: &[(f32, f32)]) -> Vec<bool> {
+    let mut on_edge = false;
+    hits.iter()
+        .map(|&(u, v)| {
+            let edge = u.min(v).min(1.0 - u - v) < EDGE_BAND;
+            let blend = !(edge && on_edge);
+            on_edge |= edge;
+            blend
+        })
+        .collect()
+}
+
+/// How close to an edge (a barycentric weight) a hit is the edge's.
+pub const EDGE_BAND: f32 = 2e-3;
 
 /// The night's floor (a share of the authored sky, `day_cycle::Night`) as
 /// displayed air: the blue-black the in-scatter lacks once the sun is
@@ -139,16 +210,52 @@ pub fn dome_weight(day: f32) -> f32 {
 /// The night's share of the dome's own texels: [`STAR_GAIN`] when the sky
 /// has a stars part (all that is left of the dome at night), else
 /// [`DOME_GAIN`].
-pub fn night_gain(stars: bool) -> f32 {
-    if stars { STAR_GAIN } else { DOME_GAIN }
+///
+/// With a stars part the texels under the cut ([`star_cut`], `cut` the
+/// live [`star_cut_now`]) are gone, so the gain is raised by what the cut
+/// takes off a full star: a star of 1 keeps its [`STAR_GAIN`] of
+/// brightness.
+pub fn night_gain(stars: bool, cut: f32) -> f32 {
+    if stars { STAR_GAIN / (1.0 - cut.clamp(0.0, STAR_CUT_MAX)) } else { DOME_GAIN }
+}
+
+/// The night's cut of the stars part's texels: a dome texel under it is
+/// background (the stars bitmap's faint blotches), so a full star is the
+/// only bright point that stays. **Choice**; `sky.star_cut` sets it live.
+pub const STAR_CUT: f32 = 0.35;
+/// The most the cut may be (a gain of `STAR_GAIN / (1 - cut)` stays finite).
+pub const STAR_CUT_MAX: f32 = 0.9;
+
+static STAR_CUT_LIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(STAR_CUT.to_bits());
+
+/// `sky.star_cut`: the live cut, 0 (none) to [`STAR_CUT_MAX`]; a value that
+/// is not finite is left out.
+pub fn set_star_cut(v: f32) {
+    if v.is_finite() {
+        STAR_CUT_LIVE.store(v.clamp(0.0, STAR_CUT_MAX).to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The live cut (`sky.star_cut`).
+pub fn star_cut_now() -> f32 {
+    f32::from_bits(STAR_CUT_LIVE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// A dome texel after the star cut pass (`sky_draw.wgsl`'s `fs_sky_star_cut`,
+/// a reverse-subtract blend on the unorm target): `cut` taken off each
+/// channel by the dome's lost share `1 - w`, never under 0. Nothing by day
+/// (`w` 1).
+pub fn star_cut(texel: [f32; 3], w: f32, cut: f32) -> [f32; 3] {
+    let take = (1.0 - w.clamp(0.0, 1.0)) * cut;
+    texel.map(|t| (t - take).max(0.0))
 }
 
 /// The dome's multiplier at a direction: the painted dome's tint by day,
 /// its own texels at the night's gain ([`night_gain`]) through the air at
 /// night, never under [`K_MIN`]. Only a sky with a stars part twinkles
 /// (`sky_draw.wgsl`'s `sky_k`).
-pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool) -> [f32; 3] {
-    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * night_gain(stars) * t_view[c]).max(K_MIN))
+pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool, cut: f32) -> [f32; 3] {
+    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * night_gain(stars, cut) * t_view[c]).max(K_MIN))
 }
 
 /// The air laid over everything, bodies included: the in-scatter and the
@@ -260,12 +367,39 @@ pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites)
     Some(wgpu::BlendState { color: colour, alpha })
 }
 
+/// The darkest channel of the painted dome's multiplier anywhere in the sky
+/// (`SkyTint`'s zenith and both horizon rows): what the sky's tint can take
+/// off a body laid before it.
+pub fn tint_floor(t: &crate::atmosphere::SkyTint) -> f32 {
+    let rows = std::iter::once(t.zenith).chain(t.toward).chain(t.away);
+    rows.flatten().fold(f32::INFINITY, f32_min)
+}
+
+fn f32_min(a: f32, b: f32) -> f32 {
+    a.min(b)
+}
+
+/// The tint under which the sky is whole: its darkest channel at or over this
+/// (at the authored hour the tint is 1 everywhere, to a rounding).
+pub const TINT_WHOLE: f32 = 0.995;
+
+/// Whether the sky's bodies are composed after the sky's tint, through the
+/// coverage the holes leave ([`hole`], [`night_body`]), rather than divided by
+/// the tint and tinted back: whenever the tint takes anything off a body, so
+/// from the first minute of twilight and not only once the dome gives way. A
+/// body (0.9) under a tint of 0.08 stored divided by it clamps to 1 and comes
+/// back 0.08; laid after, it stands. Under a tint of [`TINT_WHOLE`] or more
+/// the divide is exact, and the sky is the retail sky's own order.
+pub fn bodies_after_tint(t: &crate::atmosphere::SkyTint) -> bool {
+    t.dome < 1.0 || tint_floor(t) < TINT_WHOLE
+}
+
 /// Whether the sky's parts draw under the night's alpha ([`survive_blend`]):
-/// the 3D sky with bodies and a dome given way (`SkyTint::dome` under 1), the
-/// condition `Volumes::encode_sky` takes for its dusk path (a cut sky, the
-/// last stage laying the bodies).
+/// the 3D sky with bodies and a tint that takes anything off them
+/// ([`bodies_after_tint`], the condition `Volumes::encode_sky` takes for its
+/// after-the-tint path: a cut sky, the last stage laying the bodies).
 pub fn night_sky_now() -> bool {
-    crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && crate::atmosphere::noted_tint().is_some_and(|t| t.dome < 1.0)
+    crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && crate::atmosphere::noted_tint().is_some_and(|t| bodies_after_tint(&t))
 }
 
 /// What the draw threads saw this frame (`render.environment`'s
@@ -369,7 +503,7 @@ pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
          const TWINKLE_AMP: f32 = {:?};\nconst TWINKLE_P0: f32 = {:?};\nconst TWINKLE_P1: f32 = {:?};\n\
-         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_FLOOR: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
+         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_FLOOR: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\nconst SOLID_LOW: f32 = {:?};\nconst SOLID_FULL: f32 = {:?};\nconst EDGE_BAND: f32 = {:?};\n",
         model::BOTTOM,
         model::TOP - model::BOTTOM,
         model::EYE_ALTITUDE,
@@ -382,6 +516,9 @@ pub fn wgsl() -> String {
         NIGHT_AIR,
         K_MIN,
         FOOT_DEGREES.to_radians().sin(),
+        SOLID_LOW,
+        SOLID_FULL,
+        EDGE_BAND,
     )
 }
 
@@ -407,11 +544,11 @@ mod tests {
         let w = dome_weight(1.0);
         assert_eq!(w, 1.0);
         let tint = [0.8, 0.9, 1.1];
-        assert_eq!(dome_k(tint, tv, w, true), tint);
+        assert_eq!(dome_k(tint, tv, w, true, 0.0), tint);
         assert_eq!(body_through(tv, 0.5, true, w), [1.0; 3]);
         assert_eq!(body_through(tv, 0.5, false, w), [1.0; 3]);
         assert_eq!(air_add([0.3; 3], [0.02; 3], w), [0.0; 3]);
-        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w, true), air_add([0.3; 3], [0.0; 3], w));
+        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w, true, 0.0), air_add([0.3; 3], [0.0; 3], w));
         assert_eq!(p, [0.4 * 0.8, 0.5 * 0.9, 0.6 * 1.1]);
     }
 
@@ -429,7 +566,7 @@ mod tests {
         let tv = t_view(&t, 0.8);
         let floor = [0.02, 0.025, 0.035];
         let air = air_add(night, floor, w);
-        let k = dome_k([1.0; 3], tv, w, true);
+        let k = dome_k([1.0; 3], tv, w, true, 0.0);
         let star = [1.0, 1.0, 1.0];
         let sky = pixel(star, ([0.0; 3], 0.0), k, air);
         let empty_sky = pixel([0.0; 3], ([0.0; 3], 0.0), k, air);
@@ -443,6 +580,150 @@ mod tests {
         assert_eq!(with_star, without, "a star behind a body does not show");
         let empty = pixel([0.0; 3], ([0.0; 3], 0.0), k, air);
         assert!(lum(with_star) / lum(empty) >= 20.0, "lit body to sky: {} over {}", lum(with_star), lum(empty));
+    }
+
+    /// The 20:1 of the plan is measured on the final image, the night's floor
+    /// included (`fs_sky_floor` lifts the empty sky to [`NIGHT_FLOOR`] after
+    /// the air, so the sky under a body is never the air's few thousandths):
+    /// a body at its noon colour through the air clears it, one at 0.6 does
+    /// not, and the floor is what sets the sky's side of the ratio.
+    #[test]
+    fn the_twenty_to_one_is_measured_on_the_final_image() {
+        let t = tables();
+        let z = 0.8;
+        let tv = t_view(&t, z);
+        let night = t.radiance([0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
+        let w = dome_weight(0.0);
+        let floor = crate::day_cycle::Night::default().floor_colour();
+        let k = dome_k([1.0; 3], tv, w, true, 0.0);
+        let air = air_add(night, floor, w);
+        let through = body_through(tv, z, false, w);
+        let final_of = |lit: f32| {
+            let body = [lit * through[0], lit * through[1], lit * through[2]];
+            let p = floored(pixel([0.0; 3], (body, 1.0), k, air), floor, w);
+            let sky = floored(pixel([0.0; 3], ([0.0; 3], 0.0), k, air), floor, w);
+            lum(p) / lum(sky)
+        };
+        let sky_lum = lum(floored(pixel([0.0; 3], ([0.0; 3], 0.0), k, air), floor, w));
+        assert!((sky_lum - NIGHT_FLOOR).abs() < 0.3 * NIGHT_FLOOR, "the empty sky is the floor: {sky_lum}");
+        assert!(final_of(0.6) < 20.0, "the floor is the limit for a dim body: {}", final_of(0.6));
+        // The lit luminance 20:1 needs: twenty floors less the air's own
+        // light, over the body's share through the air (about 0.94 over T).
+        let need = (20.0 * sky_lum - lum(air)) / lum(through);
+        assert!(need > 0.6, "a body at 0.6 cannot: {need}");
+        assert!(final_of(need * 1.01) >= 20.0 && final_of(need * 0.99) < 20.0, "need {need}");
+    }
+
+    /// Bodies are composed after the tint whenever it takes anything off
+    /// them, so a bright body is never clipped in twilight; under a whole
+    /// tint the divide is exact and the retail order stands.
+    #[test]
+    fn a_bright_body_is_composed_after_any_tint_that_would_clip_it() {
+        use crate::atmosphere::SkyTint;
+        assert!(!bodies_after_tint(&SkyTint::NONE), "the authored hour keeps the retail order");
+        assert!(!bodies_after_tint(&SkyTint { zenith: [0.9999; 3], ..SkyTint::NONE }));
+        assert!(bodies_after_tint(&SkyTint { dome: 0.5, ..SkyTint::NONE }), "the dome giving way");
+        // Sweep the darkest channel through the old 6% boundary region and up.
+        for k in [1.5f32, 1.0, 0.995, 0.99, 0.9, 0.5, 0.2, 0.08, 0.03, 0.0] {
+            let tint = SkyTint { toward: [[1.0; 3], [k, 1.0, 1.0], [1.0; 3]], ..SkyTint::NONE };
+            let after = bodies_after_tint(&tint);
+            assert_eq!(after, k < TINT_WHOLE, "k {k}");
+            let body = 0.9;
+            if after {
+                assert_eq!(body_on_target(body, 1.0, true), body, "laid after the tint it stands: k {k}");
+            } else {
+                assert!(body / k.max(K_MIN) <= 1.0, "no clip where the divide is kept: k {k}");
+                assert!((body_on_target(body, k, false) - body).abs() < 1e-3 || k > 1.0, "k {k}");
+            }
+        }
+        // The old path lost it: the divide at k 0.08 gave back 0.08.
+        assert!(body_on_target(0.9, 0.08, false) < 0.1);
+        // A tint of 0 in a channel is guarded by K_MIN on the divide.
+        assert_eq!(body_on_target(0.9, 0.0, false), K_MIN);
+    }
+
+    /// The scintillation has no cell edges: its value changes by a small step
+    /// across a lattice boundary, where the per-cell hash jumped by the whole
+    /// amplitude, and its mean is still the steady brightness.
+    #[test]
+    fn the_twinkle_is_smooth_across_cell_edges() {
+        let t = tables();
+        let tv = t_view(&t, 0.15);
+        let at = |x: f32| twinkle_smooth([x, 0.5, 0.8], 0.31, tv)[1];
+        let mut worst = 0.0f32;
+        let mut a = at(0.1);
+        for i in 1..=2000 {
+            let b = at(0.1 + i as f32 * 0.00005);
+            worst = worst.max((b - a).abs());
+            a = b;
+        }
+        // The old hash: neighbouring cells' values.
+        let cell = |x: i32| twinkle(cell_phase([x, 128, 205]), 0.31, tv)[1];
+        let jump = (20..120).map(|x| (cell(x) - cell(x + 1)).abs()).fold(0.0f32, f32::max);
+        assert!(jump > 0.1, "the cells differ ({jump}): the old step");
+        assert!(worst < 0.05, "no step across a lattice edge: {worst}");
+        assert_eq!(twinkle_smooth([0.3, 0.5, 0.8], 0.7, [1.0; 3]), [1.0; 3], "none in space");
+        let n = 1200;
+        let mean: f32 = (0..n).map(|i| twinkle_smooth([0.3, 0.5, 0.8], i as f32 * 0.001, tv)[1]).sum::<f32>() / n as f32;
+        assert!((mean - 1.0).abs() < 0.06, "{mean}");
+        // At a cell's corner it is that cell's own twinkle.
+        let corner = [64.0 / 256.0, 128.0 / 256.0, 200.0 / 256.0];
+        let want = twinkle(cell_phase([64, 128, 200]), 0.31, tv);
+        let got = twinkle_smooth(corner, 0.31, tv);
+        assert!((0..3).all(|c| (want[c] - got[c]).abs() < 0.02), "{want:?} {got:?}");
+    }
+
+    /// A solid body is opaque at night, translucent by day, and its soft rim
+    /// (alpha under the least) is not made a disc.
+    #[test]
+    fn a_sphere_is_solid_at_night_and_the_day_veil_stays_by_day() {
+        assert_eq!(night_solid(0.5, 1.0), 0.5, "by day as painted");
+        assert_eq!(night_solid(0.0, 0.0), 0.0);
+        assert!(night_solid(SOLID_LOW * 0.5, 0.0) < SOLID_LOW, "the glow at the rim stays out");
+        assert_eq!(night_solid(0.5, 0.0), 1.0, "a half-alpha interior is opaque: no star behind it");
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let a = night_solid(i as f32 / 100.0, 0.0);
+            assert!(a >= last - 1e-6 && (0.0..=1.0).contains(&a), "monotone");
+            last = a;
+        }
+        let half = night_solid(0.5, 0.5);
+        assert!(half > 0.5 && half < 1.0, "between: {half}");
+    }
+
+    /// Under Dynamic the sky's own air is laid once: the grid's aerial slice
+    /// takes only the dome's share on a sky pixel, so a body is not
+    /// attenuated by the air twice (T 0.6 would multiply it by 0.8 again at the
+    /// default share of 0.5).
+    #[test]
+    fn the_air_is_applied_once_to_the_sky_under_dynamic() {
+        let (share, t) = (0.5f32, 0.6f32);
+        let aerial = |w: f32, laid: bool| 1.0 + (t - 1.0) * sky_aerial_share(share, w, laid);
+        assert!((aerial(0.0, false) - 0.8).abs() < 1e-6, "the old path: 0.8 on top of the sky pass's T");
+        assert_eq!(aerial(0.0, true), 1.0, "at night the sky pass's air is the only air");
+        assert_eq!(aerial(1.0, true), aerial(1.0, false), "by day the grid's slice as before");
+        let mid = aerial(0.5, true);
+        assert!(mid > 0.8 && mid < 1.0, "{mid}");
+        assert_eq!(sky_aerial_share(share, 0.3, false), share, "no sky air laid: whole");
+    }
+
+    /// A shared triangle edge is blended once: a 50% texel on a quad's
+    /// diagonal stays 50%, not 75%, and a hit inside a triangle always blends.
+    #[test]
+    fn a_shared_edge_is_blended_once() {
+        let blend = |alpha: f32, hits: &[(f32, f32)]| edge_blends(hits).into_iter().fold(0.0, |a, b| if b { a + (1.0 - a) * alpha } else { a });
+        // The diagonal of a quad: both triangles accept it.
+        let diagonal = [(0.4, 0.6 - 1e-5), (0.6, 0.0)];
+        assert_eq!(edge_blends(&diagonal), [true, false]);
+        assert!((blend(0.5, &diagonal) - 0.5).abs() < 1e-6, "{}", blend(0.5, &diagonal));
+        // Two overlapping layers, each well inside: both blend.
+        let layers = [(0.3, 0.3), (0.2, 0.5)];
+        assert_eq!(edge_blends(&layers), [true, true]);
+        assert!((blend(0.5, &layers) - 0.75).abs() < 1e-6);
+        // A hit on an edge after an interior hit is a layer of its own.
+        assert_eq!(edge_blends(&[(0.3, 0.3), (0.5, 0.0)]), [true, true]);
+        // A vertex (two edges at once) is still the one edge.
+        assert_eq!(edge_blends(&[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]), [true, false, false]);
     }
 
     /// The day's share goes from whole to none as the zenith's brightness
@@ -506,7 +787,7 @@ mod tests {
         let t = tables();
         let tv = t_view(&t, 0.55);
         let w = dome_weight(0.0);
-        let k = dome_k([1.0; 3], tv, w, true);
+        let k = dome_k([1.0; 3], tv, w, true, 0.0);
         let noon_lit = 0.9;
         let night_lit = noon_lit * body_through(tv, 0.55, false, w)[1];
         let old = body_on_target(night_lit, k[1], false);
@@ -540,11 +821,37 @@ mod tests {
     #[test]
     fn a_starless_skys_dome_stays_faint_at_night() {
         let tv = t_view(&tables(), 0.5);
-        let starless = dome_k([1.0; 3], tv, 0.0, false);
-        let starred = dome_k([1.0; 3], tv, 0.0, true);
+        let starless = dome_k([1.0; 3], tv, 0.0, false, 0.0);
+        let starred = dome_k([1.0; 3], tv, 0.0, true, 0.0);
         assert!(starless[1] < 0.3 * starred[1], "{starless:?} against {starred:?}");
         assert!(starless.iter().all(|k| *k >= K_MIN));
-        assert_eq!(dome_k([0.7; 3], tv, 1.0, false), dome_k([0.7; 3], tv, 1.0, true), "by day the same");
+        assert_eq!(dome_k([0.7; 3], tv, 1.0, false, 0.0), dome_k([0.7; 3], tv, 1.0, true, 0.0), "by day the same");
+    }
+
+    /// At night the star cut takes the stars bitmap's faint background to 0,
+    /// a full star keeps its old night brightness through the raised gain,
+    /// and by day (the dome's share 1) nothing changes.
+    #[test]
+    fn the_star_cut_keeps_only_the_bright_points() {
+        let tv = t_view(&tables(), 0.8);
+        let cut = STAR_CUT;
+        let old = |texel: f32| texel * dome_k([1.0; 3], tv, 0.0, true, 0.0)[1];
+        let new = |texel: f32| star_cut([texel; 3], 0.0, cut)[1] * dome_k([1.0; 3], tv, 0.0, true, cut)[1];
+        assert_eq!(new(0.2), 0.0, "a faint background texel under the cut is gone");
+        assert_eq!(new(cut), 0.0);
+        assert!(old(0.2) > 0.0);
+        let (full, was) = (new(1.0), old(1.0));
+        assert!((full - was).abs() < 1e-6, "a full star keeps its brightness: {full} against {was}");
+        assert!(new(0.9) < old(0.9), "a dimmer star is dimmer than it was");
+        // By day the cut is nothing, and the dome's multiplier is the tint's.
+        for texel in [0.0, 0.2, 0.7, 1.0] {
+            assert_eq!(star_cut([texel; 3], 1.0, cut), [texel; 3]);
+        }
+        assert_eq!(dome_k([0.8; 3], tv, 1.0, true, cut), dome_k([0.8; 3], tv, 1.0, true, 0.0));
+        // A sky with no stars part has no gain raised.
+        assert_eq!(night_gain(false, cut), DOME_GAIN);
+        // Half the dome's share gone takes half the cut.
+        assert!((star_cut([1.0; 3], 0.5, cut)[0] - (1.0 - 0.5 * cut)).abs() < 1e-6);
     }
 
     /// No air, no twinkle; more at 20 degrees than overhead; the mean over a
@@ -576,7 +883,7 @@ mod tests {
     /// divided by.
     #[test]
     fn the_domes_multiplier_has_a_floor() {
-        let k = dome_k([0.0; 3], [0.0; 3], 0.0, true);
+        let k = dome_k([0.0; 3], [0.0; 3], 0.0, true, 0.0);
         assert_eq!(k, [K_MIN; 3]);
     }
 

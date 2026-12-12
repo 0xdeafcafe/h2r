@@ -138,13 +138,19 @@ impl PlayUi {
         if ui.io().want_text_input() {
             return;
         }
-        // P pauses the game being played, and resumes it paused
-        // (`play::sim_pause`), with no other key held.
+        // P switches Edit and Play (`play::mode_switch`); Shift+P is
+        // Spartan to camera. Tab is not used: the model, mesh and block-out
+        // editors take it for their own Edit mode.
         let io = ui.io();
-        if ui.is_key_pressed_with_repeat(Key::P, false) && !io.key_ctrl() && !io.key_shift() && !io.key_alt() && !io.key_super() {
+        if ui.is_key_pressed_with_repeat(Key::P, false) && !io.key_ctrl() && !io.key_alt() && !io.key_super() {
             let view = self.play.displayed_link(app);
-            if self.play.can_pause_sim(app) || self.play.sim_paused() {
-                self.play.request(if view.paused { Request::Resume } else { Request::Pause });
+            let at_rest = app.pairing.held
+                && view.paired
+                && view.own.is_some()
+                && matches!(app.game_at(), crate::app::world::GameAt::Here);
+            if self.play.can_pause_sim(app) || self.play.sim_paused() || at_rest {
+                let want_play = !self.play.is_playing(app);
+                self.play.request(Request::Mode { play: want_play, here: io.key_shift() && want_play });
             }
             return;
         }
@@ -338,6 +344,16 @@ impl PlayUi {
         self.play.request(Request::WalkHere(at));
     }
 
+    /// The Edit/Play switch from the bar: a walk (no Spartan yet, or Spartan
+    /// to camera) goes the Walk here way, the rest is `Request::Mode`.
+    pub(super) fn switch_mode(&mut self, app: &mut App, want_play: bool, here: bool) {
+        if self.play.mode_switch(app, want_play, here) == play::mode_switch::Switch::Walk {
+            self.walk_here(app, None);
+        } else {
+            self.play.request(Request::Mode { play: want_play, here });
+        }
+    }
+
     /// A pick of the Walk here split button's list: walk with or without
     /// Superbounce, which stays the choice for the next click and G.
     pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
@@ -445,18 +461,19 @@ impl PlayUi {
         let failure = app.pairing.start_failure.clone();
         let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
         if running {
-            if super::controls::ghost(ui, "Stop", "end-scenario-test") {
-                app.pairing.input.request_release();
-                self.play.request(Request::Stop);
-            }
-            ui.set_item_tooltip("End the game and go back to editing");
+            // One button: Edit while the Spartan plays, Play while he is
+            // frozen (Shift+click: Spartan to camera).
             if self.play.can_pause_sim(app) || self.play.sim_paused() {
-                ui.same_line();
-                let paused = self.play.sim_paused();
-                if super::controls::ghost(ui, if paused { "Resume" } else { "Pause" }, "pause-scenario-test") {
-                    self.play.request(if paused { Request::Resume } else { Request::Pause });
+                let playing = self.play.is_playing(app);
+                if super::controls::ghost(ui, if playing { "Edit" } else { "Play" }, "mode-scenario-test") {
+                    let here = ui.io().key_shift();
+                    self.switch_mode(app, !playing, here);
                 }
-                ui.set_item_tooltip(if paused { "Carry on from this tick (P)" } else { "Freeze the game and look around (P)" });
+                ui.set_item_tooltip(if playing {
+                    "Freeze the Spartan and fly the camera (P)"
+                } else {
+                    "Be the Spartan again from this tick (P); Shift brings him to the camera (Shift+P)"
+                });
             }
             if app.pairing.walkthrough {
                 ui.same_line();
@@ -1132,5 +1149,20 @@ mod walk_split_tests {
         ui.walk_pick(&mut app, WalkPick::Plain, None);
         assert!(!app.pairing.superbounce);
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
+    }
+
+    /// The bar's Edit/Play switch: with no Spartan yet (or Spartan to
+    /// camera) Play walks the Walk here way; Edit with nothing playing asks
+    /// the one `Mode` request.
+    #[test]
+    fn the_play_switch_walks_with_no_spartan_and_asks_mode_otherwise() {
+        let mut app = App::new();
+        let mut ui = PlayUi::default();
+        ui.switch_mode(&mut app, true, false);
+        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
+        ui.switch_mode(&mut app, true, true);
+        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
+        ui.switch_mode(&mut app, false, false);
+        assert!(matches!(ui.play.queued_last(), Some(Request::Mode { play: false, here: false })));
     }
 }

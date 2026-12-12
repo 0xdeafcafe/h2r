@@ -7,7 +7,7 @@
 //! two must agree on everything but the fixups taken.
 #![cfg(any(target_os = "macos", all(target_os = "linux", target_arch = "x86_64")))]
 
-mod common;
+use crate::common;
 
 use iced_x86::code_asm::*;
 use runtime::executor::SecondExecutor;

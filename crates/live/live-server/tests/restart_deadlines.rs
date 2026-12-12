@@ -2,10 +2,9 @@
 //! and game frames are not in the log, so presence, open sessions and live
 //! games get a fresh deadline when the log is replayed, not the one their
 //! last event left them.
-mod common;
+use crate::common::*;
 
 use axum::http::StatusCode;
-use common::*;
 use live_server::Policy;
 use live_server::store::MemoryStore;
 use serde_json::json;

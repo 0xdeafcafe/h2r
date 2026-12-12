@@ -129,6 +129,7 @@ the final result through that directory.
 
 | Switch | What |
 |---|---|
+| `cargo xtask prune --compact` | Opt in to trimming older library feature variants in one target. Preview with `--dry-run`. See [build output retention](../dev/build-speed.md#older-copies-of-workspace-units). |
 | `H2_REPO_ROOT` | The checkout whose `content/`, `disc/` and other repository files `h2`, `h2-editor` and the tools read (`cli_common::repo_root`). Unset: the checkout the binary was built from. Set it when a worktree's build carries another checkout's path from the shared compile cache. |
 | `H2_SKULL_YAW`, `H2_SKULL_PITCH`, `H2_SKULL_ROLL` | Degrees that override the skull model's fine-tune constants (`MODEL_YAW_DEGREES`, `MODEL_PITCH_DEGREES`, `MODEL_ROLL_DEGREES`) in the `skulls_model::gpu::preview` test only, so angles can be tried without a code change. The game reads only the constants. [The model picture](../extensions/game/skulls.md#the-model-picture) |
 | `H2_SKULL_CANDIDATES` | `yaw/pitch/roll` triples in degrees, comma separated, added to the candidate orientations the `skulls_model::gpu::preview` test draws side by side in `candidates.png`. One that is not upright and face-on by the preview's measure is left off. [The model picture](../extensions/game/skulls.md#the-model-picture) |
@@ -383,6 +384,7 @@ Read only by ignored tests, examples and benches. Most need the disc (`H2_DISC`)
 
 | Switch | What |
 |---|---|
+| `H2_UPDATE_SNAPSHOTS` | When set to any value, `cli_help::assert_snapshot` writes the actual help text to the checked-in snapshot. Leave unset for comparisons. |
 | `H2_DIFF_SEEDS` | comma-separated seeds; the layer test defaults to `1,7,99`, `differential` to its first default seed. Read by: `crates/engine/engine/tests/{differential,layer_differential}.rs` (`--features differential`, need `H2_XBE`). |
 | `H2_SIM_PARITY_DIR`, `H2_SIM_PARITY_TICKS`, `H2_SIM_PARITY_ONLY`, `H2_SIM_PARITY_STEPS`, `H2_SIM_PARITY_DUMP`, `H2_SIM_PARITY_WATCH` | The sim parity harness (`crates/engine/engine/tests/sim_parity.rs`, `--features differential`, needs `H2_XBE`; `scripts/sim-parity.sh` sets the directory): the directory of `.h2pt` traces (default the cache's `sim-parity`; no traces fails the test), the most ticks per trace, a name filter, the lifted steps one tick may take (default 400,000,000), and, set, every differing byte run printed with its owner and the lifted, Rust and entry bytes; `H2_SIM_PARITY_WATCH` is a hex guest address whose writers (step, registers, open calls) the lifted run prints. |
 | `H1_CE_DIR` | The directory of the owner's Halo Custom Edition maps (`bloodgulch.map`, `dangercanyon.map`, `bitmaps.map`, `sounds.map`, `loc.map`) for the ignored `ce_tests` in `crates/games/h1-map/src/ce_tests.rs` and the ignored `custom_edition_sounds_read_their_samples_from_sounds_map` in `h1-assets` ([Custom Edition](../games/h1/assets/map-format.md#custom-edition)). Never committed. |

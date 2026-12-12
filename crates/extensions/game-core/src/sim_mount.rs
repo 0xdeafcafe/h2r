@@ -24,7 +24,7 @@
 //! (`level_boot::set_holder`). The agent is told each change
 //! ([`agent::Agent::set_unmounted`]) so it reads the level between slices.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use agent_proto::{RpcError, code};
@@ -38,6 +38,18 @@ pub const ID: &str = "sim-mount";
 pub const METHOD: &str = "sim.mount";
 
 static MOUNTED: AtomicBool = AtomicBool::new(true);
+/// Ticks of a burst left (`cinematic.seek`, `cinematic.step`): an
+/// unmounted frame runs up to [`BURST_PER_FRAME`] of them, with the
+/// engine's own count ignored, until none are left.
+static BURST: AtomicU32 = AtomicU32::new(0);
+/// Ticks the gate has let run, in a burst or in real time.
+static RAN: AtomicU64 = AtomicU64::new(0);
+
+/// The most ticks a burst runs in one frame: the frame loop runs them
+/// back to back, as it catches up after a slow frame.
+pub const BURST_PER_FRAME: u32 = 60;
+/// Seconds of game time a tick is (30 a second).
+const TICK_SECONDS: f32 = 1.0 / 30.0;
 
 type Listener = Arc<dyn Fn(bool) + Send + Sync>;
 static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);
@@ -96,6 +108,48 @@ pub fn frame_ticks(asked: u32, mounted: bool, calls_wait: bool) -> u32 {
     }
 }
 
+/// What a frame runs of a burst: its ticks and the ticks left after them,
+/// `None` when none are left. `per_frame` is the frame's most.
+pub fn burst_take(left: u32, per_frame: u32) -> Option<(u32, u32)> {
+    let n = left.min(per_frame);
+    (n > 0).then_some((n, left - n))
+}
+
+/// Takes this frame's share of the burst.
+fn take_burst() -> Option<u32> {
+    let (n, rest) = burst_take(BURST.load(Ordering::Relaxed), BURST_PER_FRAME)?;
+    BURST.store(rest, Ordering::Relaxed);
+    Some(n)
+}
+
+/// The tick gate `cinematic.*` drives (`agent::cinematic::scrub::Gate`).
+struct Scrubber;
+
+impl agent::cinematic::scrub::Gate for Scrubber {
+    fn state(&self) -> agent::cinematic::scrub::GateState {
+        agent::cinematic::scrub::GateState {
+            held: !mounted(),
+            left: BURST.load(Ordering::Relaxed),
+            ran: RAN.load(Ordering::Relaxed),
+        }
+    }
+
+    fn hold(&self) {
+        BURST.store(0, Ordering::Relaxed);
+        set_mounted(false);
+    }
+
+    fn release(&self) {
+        BURST.store(0, Ordering::Relaxed);
+        set_mounted(true);
+    }
+
+    fn run(&self, ticks: u32) {
+        set_mounted(false);
+        BURST.store(ticks, Ordering::Relaxed);
+    }
+}
+
 /// Writes the unmounted answer: no ticks (`eax`) and no elapsed seconds
 /// (the float at `elapsed`). Nothing else is written.
 fn answer_none(m: &mut dyn GuestMemory, eax: &mut u32, elapsed: u32) -> Result<(), String> {
@@ -116,7 +170,27 @@ impl Feature for SimMount {
         // its own to save.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         b.raw().before(&guest_layout::points::GAME_UPDATE_TICKS, "sim mount", |c| {
-            if mounted() || c.cpu.eax == 0 {
+            if mounted() {
+                RAN.fetch_add(u64::from(c.cpu.eax), Ordering::Relaxed);
+                return Ok(hooks::Flow::Continue);
+            }
+            // A burst runs its ticks whatever the engine asked, with the
+            // time they take written as the frame's elapsed.
+            if let Some(n) = take_burst() {
+                c.cpu.eax = n;
+                RAN.fetch_add(u64::from(n), Ordering::Relaxed);
+                let seconds = n as f32 * TICK_SECONDS;
+                let wrote = {
+                    let mut memory = c.ctx.memory();
+                    let m: &mut dyn GuestMemory = &mut *memory;
+                    m.write(c.cpu.ebx, &seconds.to_le_bytes())
+                };
+                if wrote.is_err() {
+                    logging::warn!(target: "sim_mount", "cannot write the burst's elapsed time at {:#x}", c.cpu.ebx);
+                }
+                return Ok(hooks::Flow::Continue);
+            }
+            if c.cpu.eax == 0 {
                 return Ok(hooks::Flow::Continue);
             }
             let asked = c.cpu.eax;
@@ -146,6 +220,7 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<()> {
 /// `sim.mount {mounted?}`: with `mounted` sets it, and answers
 /// `{mounted}`. The agent hears each change.
 pub fn install_method(agent: &agent::Agent) {
+    agent::cinematic::scrub::set_gate(Arc::new(Scrubber));
     let told = agent.clone();
     *LISTENER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(move |unmounted| told.set_unmounted(unmounted)));
     agent.set_unmounted(!mounted());
@@ -183,6 +258,15 @@ mod tests {
         let mut b = [0u8; 4];
         mem.read(0x8010, &mut b).unwrap();
         assert_eq!(f32::from_le_bytes(b), 0.0);
+    }
+
+    /// A burst gives each frame its share until it is spent.
+    #[test]
+    fn a_burst_runs_sixty_ticks_a_frame_until_none_are_left() {
+        assert_eq!(burst_take(150, BURST_PER_FRAME), Some((60, 90)));
+        assert_eq!(burst_take(90, BURST_PER_FRAME), Some((60, 30)));
+        assert_eq!(burst_take(30, BURST_PER_FRAME), Some((30, 0)));
+        assert_eq!(burst_take(0, BURST_PER_FRAME), None);
     }
 
     /// Only a held editor game with no bots leaves the nav worker for Play.

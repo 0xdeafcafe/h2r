@@ -1,5 +1,5 @@
 // The clouds' paint cube's numbers (docs/engine/native-render/post/clouds.md,
-// "The painted shape"): one workgroup, each time a face of the cube is
+// "The painted mask"): one workgroup, each time a face of the cube is
 // drawn, reads PAINT_DIRS directions spread evenly over the sky above
 // PAINT_LOW of elevation sine of the cube (the sky's painted cloud layers
 // alone over black, premultiplied) and writes what the march reads

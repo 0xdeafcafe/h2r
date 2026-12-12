@@ -659,6 +659,52 @@ pub unsafe extern "C" fn h2abi_v1_fast_release(exec: *mut crate::ExecCtxOpaque) 
     sync_accesses(unsafe { &mut *exec.cast::<ExecCtx>() });
 }
 
+// Large calloc buffers on macOS can be recycled with all pages resident.
+// Use the same demand-zero anonymous mapping as guest RAM on that host.
+#[cfg(target_os = "macos")]
+pub(crate) struct FastPages(crate::cow::Ram);
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) type FastPages = Box<[crate::guest::FastPage]>;
+
+const FAST_PAGE_COUNT: usize = 1 << 20;
+
+impl crate::guest::FastPage {
+    pub(crate) fn zeroed_table() -> FastPages {
+        #[cfg(target_os = "macos")]
+        {
+            let bytes = crate::cow::Ram::zeroed_with(FAST_PAGE_COUNT * size_of::<Self>(), false, false);
+            assert!(bytes.as_ptr().cast::<Self>().is_aligned());
+            FastPages(bytes)
+        }
+        // SAFETY: FastPage is two u32 fields. All-zero is valid for both
+        // and is the unmapped entry (no permissions).
+        #[cfg(not(target_os = "macos"))]
+        unsafe {
+            Box::<[Self]>::new_zeroed_slice(FAST_PAGE_COUNT).assume_init()
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Deref for FastPages {
+    type Target = [crate::guest::FastPage];
+
+    fn deref(&self) -> &Self::Target {
+        // SAFETY: the mapping is aligned and sized for whole FastPages.
+        // The two u32 fields accept every bit pattern and have no padding.
+        unsafe { std::slice::from_raw_parts(self.0.as_ptr().cast(), FAST_PAGE_COUNT) }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl DerefMut for FastPages {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        // SAFETY: as above, with exclusive access to the owned mapping.
+        unsafe { std::slice::from_raw_parts_mut(self.0.as_mut_ptr().cast(), FAST_PAGE_COUNT) }
+    }
+}
+
 /// Where the inline path's fields lie on this target, from the structures
 /// themselves. Byte offsets: the first four from a [`FastAccess`], the
 /// next seven from a [`MemoryShared`], the last three in a `FastPage`.

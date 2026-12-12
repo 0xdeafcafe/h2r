@@ -2,13 +2,12 @@
 //! `GET /v1/admin/usage` and `/v1/admin/usage/accounts` are an admin's, and
 //! count what the log says and what the ingest socket metered.
 
-mod common;
+use crate::common::{self, Harness, start};
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::{Harness, start};
 use live_proto::{ClientMessage, Gamertag, lxm, streams, types};
 use live_server::Policy;
 use live_server::ingest::IngestSession;

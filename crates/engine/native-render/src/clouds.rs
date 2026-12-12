@@ -21,34 +21,37 @@
 //! it, then upsampled over the scene with the W-buffer's depth hiding what
 //! a surface stands in front of.
 //!
-//! The look is art-directed per map: the edge's soft shell (`softness`),
-//! a full column's opacity (`opacity`, [`light::density_of`]), a contrast
-//! squeeze and a grade to the painted layer's three tones (`paint`,
-//! [`light::ramp`]) make Halo 2's thin, soft, sky-tinted veils; the
-//! defaults are the crisp, physically lit bodies of Delta Halo. Over a sky
-//! with painted cloud layers the cover fades in over the item's blend band
-//! as the painted layer fades out (`sky_clouds::painted_share`).
+//! The shipped layers are each game's own painted clouds with depth
+//! (clouds.md, "The styles by game"): Halo 1's thin sheet of small puffs,
+//! Halo 2's thin, soft, see-through veil, Halo 3's heaped cumulus. A
+//! layer's opacity is set by its fullest column (`opacity`,
+//! [`light::density_of`]) and its colour is the sun's and the sky's light
+//! alone. An item can still squeeze the contrast and grade to three painted
+//! tones (`contrast`, `paint`, [`light::ramp`]); no shipped one does. Over
+//! a sky with painted cloud layers the cover fades in over the item's blend
+//! band as the painted layer fades out (`sky_clouds::painted_share`).
 //!
-//! With the item's `paint_shape` the shape is the painted layer's own:
+//! With the item's `paint_shape` the painted layer is the sheet's mask:
 //! the sky's painted cloud layers alone, drawn over black into a cube
 //! ([`PaintCube`], `Walk::paint_cube`, the sky stages replayed under
-//! [`paint_scope`]), are read along the direction from the map's origin
-//! at every sample of the slab, each texel's value (with its fine texture)
-//! ranked in the painting's own histogram and mapped to a column's opacity
-//! ([`light::paint_rank`], [`light::paint_opacity`]), its density scaled by
-//! the elevation's sine so the opacity holds at every angle
-//! ([`light::paint_slant`]), and stood up a soft-based, soft-topped
-//! profile whose base and top follow the blurred painting
-//! ([`light::paint_column`], [`light::paint_profile`]); marched in 16
-//! jittered steps with a depth-blended phase
-//! ([`light::painted_scatter`]).
+//! [`paint_scope`]), are read along the direction from the map's origin,
+//! each texel's value (with its fine texture) ranked in the painting's own
+//! histogram and mapped to a cover ([`light::paint_rank`],
+//! [`light::paint_opacity`]) that stands in for the weather's broad field
+//! ([`light::masked_weather`]): the painting places the cloud and the
+//! shape noise is its pattern, as a painted layer's mask and tile. The
+//! sheet is deepest where the painting is full ([`light::paint_top`]) and
+//! its density follows the elevation's sine by the item's slant
+//! ([`light::paint_slant`]).
 //!
 //! The clouds sit in the map's painted sky rather than replace it: the
 //! sky's model is drawn once per level into a small cube ([`SkyCube`],
 //! drawn by the frame graph's `Walk::sky_cube`), whose numbers
 //! (`clouds_sky.wgsl`, [`light::sky_stats`]) give the sky's light, the
 //! ground's bounce and the brightness cap's floor, and whose blurred
-//! texels give the haze's colour and the cap behind each cloud. The sun is
+//! texels give the haze's colour, the cap behind each cloud, and the sky's
+//! own light about each cloud from above and from the horizon under it
+//! ([`light::local_light`]). The sun is
 //! the Dynamic lighting's or the item's, never the cube's: the cube's
 //! brightest lobe is reported ([`sky_report`], `render.clouds`) to tune
 //! the item's sun by.
@@ -436,46 +439,39 @@ pub mod light {
     pub const AMBIENT_PROBE: f32 = 150.0;
     pub const AMBIENT_OCC: f32 = 0.8;
     pub const OWN_BASE: f32 = 0.6;
-    /// The painted shape (`clouds.wgsl`'s constants of the same names): a
+    /// The sky's own light about a cloud (`sky_light_at`, `ground_light_at`
+    /// in `clouds.wgsl`): `LOCAL_SKY` of the light from above is the sky
+    /// cube's at `LOCAL_LEVEL` (2 texels a face) along the ray lifted
+    /// `LOCAL_UP` towards the zenith, the rest the upper hemisphere's mean;
+    /// the light from below is the cube's at `GROUND_LEVEL` (4 texels a
+    /// face) `GROUND_UP` above the horizon at the ray's heading, by the same
+    /// share times how far the ray is from the zenith.
+    pub const LOCAL_LEVEL: f32 = 4.0;
+    pub const LOCAL_SKY: f32 = 0.5;
+    pub const LOCAL_UP: f32 = 0.5;
+    pub const GROUND_LEVEL: f32 = 3.0;
+    pub const GROUND_UP: f32 = 0.2;
+    /// The painted mask (`clouds.wgsl`'s constants of the same names): a
     /// painted value at or under `PAINT_CLEAR` of the typical cloud is
-    /// clear sky; a column's profile rises over its lower `PAINT_BASE` and
-    /// fades from `PAINT_CORE` to its top, its integral `PAINT_PROFILE`; a
-    /// thin column's top at `paint_height` 1 is `PAINT_LOW_TOP` of the slab
-    /// and its base `PAINT_LIFT` of it; the densest column's opacity is
-    /// `PAINT_MAX`; the painting's blurred twin is `PAINT_BLUR` levels down;
-    /// the opacity ramps over `PAINT_EDGE` of the painting's ranks at its
-    /// clear and opaque ends and its plateau runs `PAINT_PLATEAU_LOW` to
-    /// `PAINT_PLATEAU_HIGH` times the mean at `paint_spread` 1; the sun's
-    /// slant through a column is at most `PAINT_SLANT`; the histogram's
-    /// `PAINT_BINS` bins span 0 to `PAINT_BIN_TOP` times the typical cloud;
-    /// the elevation's sine the density follows is at least
-    /// `PAINT_MIN_SINE`.
+    /// clear sky; where the painting is thin the sheet's top at
+    /// `paint_height` 1 is `PAINT_LOW_TOP` of its own; the fullest painted
+    /// cover is `PAINT_MAX`; the painting's blurred twin is `PAINT_BLUR`
+    /// levels down; the cover ramps over `PAINT_EDGE` of the painting's
+    /// ranks at its clear and full ends and its plateau runs
+    /// `PAINT_PLATEAU_LOW` to `PAINT_PLATEAU_HIGH` times the mean at
+    /// `paint_spread` 1; the histogram's `PAINT_BINS` bins span 0 to
+    /// `PAINT_BIN_TOP` times the typical cloud; the elevation's sine the
+    /// density follows is at least `PAINT_MIN_SINE`.
     pub const PAINT_CLEAR: f32 = 0.01;
-    pub const PAINT_BASE: f32 = 0.2;
-    pub const PAINT_CORE: f32 = 0.45;
-    pub const PAINT_PROFILE: f32 = 0.625;
     pub const PAINT_LOW_TOP: f32 = 0.3;
-    pub const PAINT_LIFT: f32 = 0.15;
     pub const PAINT_MAX: f32 = 0.985;
     pub const PAINT_BLUR: f32 = 2.0;
     pub const PAINT_EDGE: f32 = 0.1;
     pub const PAINT_PLATEAU_LOW: f32 = 0.6;
     pub const PAINT_PLATEAU_HIGH: f32 = 1.5;
-    pub const PAINT_SLANT: f32 = 4.0;
     pub const PAINT_BINS: usize = 32;
     pub const PAINT_BIN_TOP: f32 = 3.0;
     pub const PAINT_MIN_SINE: f32 = 0.05;
-    /// The painted march (`march_painted`): `PAINT_STEPS` jittered steps
-    /// across the slab; `PAINT_LIGHT_STEPS` light samples out to
-    /// `PAINT_LIGHT_REACH` of the slab's thickness; `PAINT_OCTAVES`
-    /// octaves; the phase's eccentricity from `PAINT_G_DEEP` to
-    /// `PAINT_G_OPEN` (Patry).
-    pub const PAINT_STEPS: i32 = 16;
-    pub const PAINT_LIGHT_STEPS: i32 = 2;
-    pub const PAINT_LIGHT_REACH: f32 = 0.25;
-    pub const PAINT_OCTAVES: i32 = 2;
-    pub const PAINT_G_DEEP: f32 = -0.15;
-    pub const PAINT_G_OPEN: f32 = 0.85;
     /// The painting's grain at the composite (`grained`): the value over
     /// its blurred twin, each offset by `PAINT_GRAIN_FLOOR`, held within
     /// `1 / PAINT_GRAIN_SPAN` to `PAINT_GRAIN_SPAN`.
@@ -516,7 +512,7 @@ pub mod light {
         mix(below, cdf[b], (x - b as f32).clamp(0.0, 1.0))
     }
 
-    /// A painted column's opacity at rank `rank` in its painting
+    /// The painted cover at rank `rank` in its painting
     /// (`paint_opacity`): clear below the `clear` share (times `spread`),
     /// ramping over `PAINT_EDGE` of the ranks to the plateau, `mean` at the
     /// median, `PAINT_MAX` over the top `opaque` share (times `spread`). The
@@ -550,20 +546,13 @@ pub mod light {
         mix(hi, top, smoothstep(knee, 1.0 - o, f))
     }
 
-    /// A painted value's opacity in the painting `cdf` for the item's
-    /// dials (`paint_alpha`): none at or under `PAINT_CLEAR`.
+    /// A painted value's cover in the painting `cdf` for the item's dials
+    /// (`paint_alpha`): none at or under `PAINT_CLEAR`.
     pub fn paint_alpha(r: f32, cdf: &[f32; PAINT_BINS], look: &SkyClouds) -> f32 {
         if r <= PAINT_CLEAR {
             return 0.0;
         }
         paint_opacity(paint_rank(r, cdf), look.paint_mean, look.paint_spread, look.paint_clear_share, look.paint_opaque_share)
-    }
-
-    /// A painted column's base and top as shares of the slab by the
-    /// blurred painting's opacity `alpha` (`paint_column`).
-    pub fn paint_column(alpha: f32, height: f32) -> [f32; 2] {
-        let a = alpha.clamp(0.0, 1.0);
-        [PAINT_LIFT * (1.0 - a) * height, paint_top(a, height)]
     }
 
     /// The density's scale at elevation sine `up` from the map's origin
@@ -572,77 +561,23 @@ pub mod light {
         mix(1.0, up.max(PAINT_MIN_SINE), slant.clamp(0.0, 1.0))
     }
 
-    /// The sun's light a painted point scatters (`painted_scatter`): one
-    /// lobe from `PAINT_G_OPEN` (lit, seen through clear air) to
-    /// `PAINT_G_DEEP` by `beer(d) * seen`, `PAINT_OCTAVES` octaves.
-    pub fn painted_scatter(d: f32, cos_sun: f32, seen: f32, multi: f32) -> f32 {
-        let through = beer(d) * seen.clamp(0.0, 1.0);
-        let g = mix(PAINT_G_DEEP, PAINT_G_OPEN, through);
-        let (mut sum, mut a, mut b, mut k) = (0.0, 1.0, 1.0, 1.0);
-        for _ in 0..PAINT_OCTAVES {
-            sum += b * beer(a * d) * 4.0 * PI * henyey_greenstein(cos_sun, g * k);
-            a *= MS_ATTEN;
-            b *= multi;
-            k *= MS_ECC;
-        }
-        sum
-    }
-
-    /// A painted column's top as a share of the slab by its opacity
-    /// `alpha` (`paint_top`): at `height` 1 a thin one rises to
-    /// `PAINT_LOW_TOP`, a dense one (0.6 and over) the whole slab; at 0
-    /// every column fills it.
+    /// The share of its own top the sheet keeps under the painted mask, by
+    /// the blurred painting's cover `alpha` (`paint_top`): at `height` 1,
+    /// `PAINT_LOW_TOP` where the painting is thin and all of it where it is
+    /// full (0.6 and over); at 0 all of it everywhere.
     pub fn paint_top(alpha: f32, height: f32) -> f32 {
         mix(1.0, mix(PAINT_LOW_TOP, 1.0, smoothstep(0.0, 0.6, alpha)), height)
     }
 
-    /// The profile up a painted column at `hn`, 0 its base to 1 its top
-    /// (`paint_profile`): a soft base, a full core, a soft top.
-    pub fn paint_profile(hn: f32) -> f32 {
-        smoothstep(0.0, PAINT_BASE, hn) * (1.0 - smoothstep(PAINT_CORE, 1.0, hn))
-    }
-
-    /// The smoothstep's integral from 0 to `t` (`smooth_below`).
-    fn smooth_below(t: f32) -> f32 {
-        let x = t.clamp(0.0, 1.0);
-        x * x * x - 0.5 * x * x * x * x
-    }
-
-    /// The profile's integral from the base to `hn`
-    /// (`paint_profile_below`): `PAINT_PROFILE` at the top.
-    pub fn paint_profile_below(hn: f32) -> f32 {
-        let h = hn.clamp(0.0, 1.0);
-        if h < PAINT_BASE {
-            return PAINT_BASE * smooth_below(h / PAINT_BASE);
-        }
-        if h < PAINT_CORE {
-            return 0.5 * PAINT_BASE + h - PAINT_BASE;
-        }
-        let t = (h - PAINT_CORE) / (1.0 - PAINT_CORE);
-        0.5 * PAINT_BASE + PAINT_CORE - PAINT_BASE + (1.0 - PAINT_CORE) * (t - smooth_below(t))
-    }
-
-    /// A whole painted column's optical depth at opacity `alpha`
-    /// (`paint_tau`).
-    pub fn paint_tau(alpha: f32) -> f32 {
-        -(1.0 - alpha.clamp(0.0, PAINT_MAX)).ln()
-    }
-
-    /// The extinction per world unit at a painted column's fullest
-    /// (`paint_sigma`): the column of opacity `alpha`, `span` high (its
-    /// top less its base, a share of the slab) in a slab `thickness` deep
-    /// holds [`paint_tau`] of it.
-    pub fn paint_sigma(alpha: f32, span: f32, thickness: f32) -> f32 {
-        paint_tau(alpha) / (thickness * span * PAINT_PROFILE).max(1e-3)
-    }
-
-    /// The optical depth from `hn` up a painted column of opacity `alpha`
-    /// to its top, slanted towards a sun at `sun_z`, at most `PAINT_SLANT`
-    /// times (`paint_light_depth`): its own shadow, a lit top and a shaded
-    /// underside.
-    pub fn paint_light_depth(alpha: f32, hn: f32, sun_z: f32) -> f32 {
-        let left = (1.0 - paint_profile_below(hn) / PAINT_PROFILE).max(0.0);
-        paint_tau(alpha) * left / sun_z.max(1.0 / PAINT_SLANT)
+    /// A light that is `share` the sky cube's own about a cloud (`local`,
+    /// a display colour, squared to light) and the rest the cube's `mean`
+    /// light (`local_light`): the sky's light on a cloud from above
+    /// (`sky_light_at`: the upper hemisphere's mean and the cube about the
+    /// cloud, by `LOCAL_SKY`) and from below (`ground_light_at`: the
+    /// horizon ring's mean and the horizon under the cloud).
+    pub fn local_light(mean: [f32; 3], local: [f32; 3], share: f32) -> [f32; 3] {
+        let k = share.clamp(0.0, 1.0);
+        std::array::from_fn(|i| mix(mean[i], local[i] * local[i], k))
     }
 
     /// Direction `i` of `PAINT_DIRS` (`paint_dir`): even steps of z from 1
@@ -1100,14 +1035,27 @@ pub mod light {
     /// top and how much of a deck it is (`flat`). Towers come from the
     /// weather's cells (r), decks from its broad field (a), at full
     /// strength from `deck` 0.5; where a deck covers the point it is a
-    /// deck, and towers stand in its gaps.
-    pub fn weather_cloud(layer: f32, deck: f32, kind: f32, w: [f32; 4]) -> [f32; 3] {
-        let towers = coverage(layer * (1.0 - 0.5 * deck), w[0], 0.3);
-        let sheet = sheet_coverage(layer, w[3]);
-        let cover = towers.max(sheet * (2.0 * deck).min(1.0));
+    /// deck, and towers stand in its gaps. `mask` is the sky's painted
+    /// cloud layer there, its cover and its weight (`paint_shape` where the
+    /// paint cube holds a painting): by that weight the painted cover
+    /// stands in for the broad field and the towers go, so the painting
+    /// places the cloud and the shape noise is its pattern
+    /// (`masked_weather`).
+    pub fn masked_weather(layer: f32, deck: f32, kind: f32, w: [f32; 4], mask: [f32; 2]) -> [f32; 3] {
+        let k = mask[1].clamp(0.0, 1.0);
+        let towers = coverage(layer * (1.0 - 0.5 * deck), w[0], 0.3) * (1.0 - k);
+        let field = sheet_coverage(layer, w[3]);
+        let sheet = mix(field, mask[0], k);
+        let cover = towers.max(mix(field * (2.0 * deck).min(1.0), mask[0], k));
         let flat = deck * (1.0 - smoothstep(-0.2, 0.2, towers - sheet));
         let top = mix(cloud_top(cloud_kind(kind, w[1]), w[2]), deck_top(w[2]), flat);
         [cover, top, flat]
+    }
+
+    /// The procedural weather alone: [`masked_weather`] with no painted
+    /// mask.
+    pub fn weather_cloud(layer: f32, deck: f32, kind: f32, w: [f32; 4]) -> [f32; 3] {
+        masked_weather(layer, deck, kind, w, [0.0, 0.0])
     }
 
     /// The layer's numbers `cloud` reads: `coverage`, `cloud_type`,
@@ -2661,32 +2609,26 @@ mod tests {
             ("AMBIENT_PROBE", AMBIENT_PROBE),
             ("AMBIENT_OCC", AMBIENT_OCC),
             ("OWN_BASE", OWN_BASE),
+            ("LOCAL_LEVEL", LOCAL_LEVEL),
+            ("LOCAL_SKY", LOCAL_SKY),
+            ("LOCAL_UP", LOCAL_UP),
+            ("GROUND_LEVEL", GROUND_LEVEL),
+            ("GROUND_UP", GROUND_UP),
             ("PAINT_CLEAR", PAINT_CLEAR),
-            ("PAINT_BASE", PAINT_BASE),
-            ("PAINT_CORE", PAINT_CORE),
-            ("PAINT_PROFILE", PAINT_PROFILE),
             ("PAINT_LOW_TOP", PAINT_LOW_TOP),
             ("PAINT_MAX", PAINT_MAX),
             ("PAINT_BLUR", PAINT_BLUR),
             ("PAINT_EDGE", PAINT_EDGE),
-            ("PAINT_SLANT", PAINT_SLANT),
-            ("PAINT_LIFT", PAINT_LIFT),
             ("PAINT_PLATEAU_LOW", PAINT_PLATEAU_LOW),
             ("PAINT_PLATEAU_HIGH", PAINT_PLATEAU_HIGH),
             ("PAINT_BIN_TOP", PAINT_BIN_TOP),
             ("PAINT_MIN_SINE", PAINT_MIN_SINE),
-            ("PAINT_LIGHT_REACH", PAINT_LIGHT_REACH),
-            ("PAINT_G_DEEP", PAINT_G_DEEP),
-            ("PAINT_G_OPEN", PAINT_G_OPEN),
             ("PAINT_GRAIN_FLOOR", PAINT_GRAIN_FLOOR),
             ("PAINT_GRAIN_SPAN", PAINT_GRAIN_SPAN),
         ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
         has(format!("const FINE_LIGHT: i32 = {FINE_LIGHT};"));
-        for (name, v) in [("PAINT_STEPS", PAINT_STEPS), ("PAINT_LIGHT_STEPS", PAINT_LIGHT_STEPS), ("PAINT_OCTAVES", PAINT_OCTAVES)] {
-            has(format!("const {name}: i32 = {v};"));
-        }
         has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
         let [x, y, z] = LARGE_OFFSET;
         has(format!("const LARGE_OFFSET: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
@@ -2738,6 +2680,7 @@ mod tests {
             include_str!("../../../../content/sky/tags/headlong.clds.yaml"),
             include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml"),
             include_str!("../../../../content/sky/tags/containment.clds.yaml"),
+            include_str!("../../../../content/sky/tags/valhalla.clds.yaml"),
         ] {
             let look = sky_clouds::tag::read_source(text).unwrap().0;
             let dt = fine_step(&look);
@@ -3064,10 +3007,9 @@ mod tests {
         (clear as f32 / all, depth / all)
     }
 
-    /// The items over skies with painted cloud layers (Halo 2's veils):
-    /// Coagulation's, Zanzibar's, Headlong's, Burial Mounds' and
-    /// Containment's.
-    fn veils() -> [(&'static str, SkyClouds); 5] {
+    /// The items over skies with painted cloud layers: Coagulation's,
+    /// Zanzibar's, Headlong's, Burial Mounds' and Containment's.
+    fn masked() -> [(&'static str, SkyClouds); 5] {
         let parse = |text: &str| sky_clouds::tag::read_source(text).unwrap().0;
         [
             ("multiplayer", parse(include_str!("../../../../content/sky/tags/multiplayer.clds.yaml"))),
@@ -3078,29 +3020,60 @@ mod tests {
         ]
     }
 
-    /// Delta Halo's broken deck item and every veil item leave gaps: over
-    /// 30% of the columns have no cloud (the GPU test holds the same on the
-    /// GPU's textures). A veil is see-through: its mean optical depth over
-    /// its cloudy columns is under a full column's at its opacity and far
-    /// under Delta's bodies. A deck layer covers more of the sky and is
-    /// thicker than the same layer as towers.
+    /// Halo 3's item: Valhalla's.
+    fn valhalla() -> SkyClouds {
+        sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/valhalla.clds.yaml")).unwrap().0
+    }
+
+    /// Every Halo 2 veil item: the five over painted layers, Delta Halo's
+    /// and Outskirts'.
+    fn sheets() -> Vec<(&'static str, SkyClouds)> {
+        let parse = |text: &str| sky_clouds::tag::read_source(text).unwrap().0;
+        let mut all = masked().to_vec();
+        all.push(("delta", parse(include_str!("../../../../content/sky/tags/delta.clds.yaml"))));
+        all.push(("earth", parse(include_str!("../../../../content/sky/tags/earth.clds.yaml"))));
+        all
+    }
+
+    /// Every veil item's procedural weather, and Valhalla's cumulus, leave
+    /// gaps: over 30% of the columns have no cloud (the GPU test holds the
+    /// same on the GPU's textures), and a cloudy column is see-through, its
+    /// mean optical depth under the fullest column's. A deck layer covers
+    /// more of the sky and is thicker than the same layer as towers.
     #[test]
     fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
-        let decks = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/delta.clds.yaml")).unwrap().0;
-        let (delta_clear, delta_depth) = sky(&decks, 24);
-        assert!(delta_clear > 0.3 && delta_clear < 0.97, "Delta's clear share {delta_clear}");
-        assert!(delta_depth > 0.0);
-        for (name, look) in veils() {
-            assert!(look.deck > 0.0 && look.opacity > 0.0, "{name}");
+        let mut all = sheets();
+        all.push(("valhalla", valhalla()));
+        for (name, look) in all {
+            let look = SkyClouds { opacity: look.opacity.min(0.95), ..look };
+            assert!(look.opacity > 0.0, "{name}");
             let (clear, depth) = sky(&look, 24);
             assert!(clear > 0.3 && clear < 0.97, "{name}: clear share {clear}");
             assert!(depth > 0.0, "{name}");
             let cloudy = depth / (1.0 - clear);
             let full = -(1.0 - look.opacity).ln();
             assert!(cloudy < full, "{name}: a cloudy column's mean {cloudy} under the full column's {full}");
-            assert!(cloudy < 0.25 * delta_depth / (1.0 - delta_clear), "{name}: a veil, not a body ({cloudy})");
         }
-        let deck = SkyClouds { coverage: 0.65, deck: 0.5, ..decks };
+        // Heaped bodies in a deep slab, as decks and as towers.
+        let deck = SkyClouds {
+            coverage: 0.65,
+            deck: 0.5,
+            altitude: 700.0,
+            thickness: 1430.0,
+            density: 0.0392,
+            wind: [4.0, -2.4],
+            detail: 1.0,
+            cloud_type: 0.65,
+            style: 0.55,
+            stretch: 2.0,
+            curl: 1.0,
+            shape_size: 3000.0,
+            detail_size: 450.0,
+            weather_size: 32000.0,
+            streak: 4.2,
+            thin: 0.6,
+            ..Default::default()
+        };
         let (as_deck, as_towers) = (sky(&deck, 24), sky(&SkyClouds { deck: 0.0, ..deck }, 24));
         assert!(as_deck.0 + 0.04 < as_towers.0, "decks {as_deck:?} against towers {as_towers:?}");
         assert!(as_deck.1 > as_towers.1);
@@ -3157,39 +3130,131 @@ mod tests {
         }
     }
 
-    /// The veil items match the note's measured paintings: soft (softness
-    /// 0.8 and over), squeezed, painted, thin, flattened light (multi 0.9,
-    /// no powder, a weak sun and a strong sky, bellies near their tops),
-    /// half-size march; their tones are the measured thirds, darkest to
-    /// brightest; and they crossfade with the painted layer between 15 and
-    /// 30 degrees or about.
+    /// Halo 2's items are its painted layer with depth (clouds.md, "The
+    /// Halo 2 veil"): all deck; thin (a slab under a fifth of its base's
+    /// height) and high; mottled at Halo 2's tile (the shape's tile between
+    /// 0.3 and 0.75 of the base's height, the detail under a quarter of
+    /// it); soft and see-through (a fullest column 60 to 80% opaque, so a
+    /// typical one is about a quarter, the painted layers' mean alpha); lit
+    /// by the sun and the sky alone (no grade, no squeeze), gently shaded
+    /// (`multi` 0.5 to 0.8) and lit from below by the horizon; reaching
+    /// down to the haze (the coverage's end under 12 degrees of
+    /// elevation); with a second layer of cirrus above. The ones over
+    /// painted layers take them as their mask (a typical painted cloud
+    /// nearly full cover: a veil, not puffs), crossfade with them low in
+    /// the sky, and keep the measured tones, darkest to brightest.
     #[test]
-    fn the_veil_items_are_soft_thin_and_painted() {
-        for (name, look) in veils() {
-            assert!(look.softness >= 0.8, "{name}");
-            assert!(look.contrast <= 0.6 && look.paint >= 0.5, "{name}");
-            assert!((0.2..=0.8).contains(&look.opacity), "{name}: {}", look.opacity);
-            assert!(look.multi >= 0.85 && look.powder == 0.0, "{name}");
-            assert!(look.sun_strength <= 0.6 && look.sky_strength >= 3.5, "{name}");
-            // Tall banks: shaded undersides under lit tops.
-            assert!((0.5..=0.8).contains(&look.ambient_bottom), "{name}");
-            assert!(!look.full_res, "{name}: a soft veil marches at half size");
+    fn the_halo_2_items_are_thin_soft_veils_lit_by_the_sky() {
+        for (name, look) in sheets() {
+            assert_eq!(look.deck, 1.0, "{name}");
+            assert!(look.altitude >= 1000.0 && look.thickness <= 0.2 * look.altitude, "{name}: thin and high");
+            let tile = look.shape_size / look.altitude;
+            assert!((0.3..=0.75).contains(&tile), "{name}: the tile over the base's height, {tile}");
+            assert!(look.detail_size <= 0.25 * look.shape_size, "{name}");
+            assert!((0.6..=0.8).contains(&look.opacity), "{name}: {}", look.opacity);
+            assert!((0.7..=0.9).contains(&look.softness), "{name}");
+            assert_eq!((look.paint, look.contrast, look.side), (0.0, 1.0, 0.0), "{name}: the light's colour, no grade");
+            assert!((0.5..=0.8).contains(&look.multi) && look.silver >= 0.3 && look.powder == 0.0, "{name}");
+            assert!(look.bounce >= 0.6 && look.sky_strength <= 2.5 && look.sun_strength >= 0.25, "{name}");
+            assert!(!look.full_res, "{name}: a soft sheet marches at half size");
+            // The coverage ends `COVER_FADE_END` of the reach across the
+            // ground: its elevation from under the base.
+            let end = (look.altitude / (COVER_FADE_END * look.max_distance)).atan().to_degrees();
+            assert!(end < 12.0 && look.horizon_fade_deg <= 6.0, "{name}: down to the haze, {end}");
+            assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness, "{name}: a second layer");
+        }
+        for (name, look) in masked() {
+            assert_eq!(look.paint_shape, 1.0, "{name}: placed by the painted layer");
+            assert!((0.75..=0.95).contains(&look.paint_mean) && look.paint_spread >= 0.8, "{name}");
+            assert!(look.blend_low_deg < look.blend_high_deg && look.blend_high_deg <= 20.0, "{name}");
             assert!(luma3(look.shadow_tone) < luma3(look.mid_tone) && luma3(look.mid_tone) < luma3(look.lit_tone), "{name}");
-            assert!(look.blend_low_deg >= 10.0 && look.blend_high_deg <= 40.0, "{name}");
-            // The painted shape: the painting's own clouds, tall, mostly
-            // 70% see-through with opaque cores and clear edges.
-            assert_eq!(look.paint_shape, 1.0, "{name}: shaped by the painted layer");
-            assert!(look.thickness >= 1000.0, "{name}: tall banks, {}", look.thickness);
-            assert!((0.2..=0.4).contains(&look.paint_mean) && look.paint_spread >= 0.8, "{name}");
         }
     }
 
-    /// The painted shape's opacity by rank in its painting: the median is
-    /// the item's mean (70% see-through at 0.3); most of the ranks sit on
-    /// the plateau near it; the faintest clear share is clear and the
-    /// brightest opaque share opaque; it rises with the rank; with no
-    /// spread every cloud is the mean but its faint rim. The painting's
-    /// fine texture carves the value; a typical cloud's value is 1.
+    /// Halo 3's item is its sky's cumulus with depth (clouds.md, "The Halo
+    /// 3 cumulus"): mostly towers of heaped cloud types, not a deck; a slab
+    /// over half its base's height deep; bodies about the slab's depth
+    /// across; a core that is solid and rims firmer than a veil's; modelled
+    /// by the sun (a shaded core and crevices, a lit rim) with the sky's
+    /// light for the rest and no grade; a reach short enough for the haze
+    /// to take the far bodies; hazy wisps above; no painted mask.
+    #[test]
+    fn the_halo_3_item_is_heaped_cumulus_in_the_haze() {
+        let look = valhalla();
+        assert!(look.deck <= 0.3 && look.cloud_type >= 0.5 && look.style <= 0.3, "towers of billows");
+        assert!(look.thickness >= 0.5 * look.altitude && look.thickness <= 1.5 * look.altitude);
+        let body = look.shape_size / look.thickness;
+        assert!((1.0..=3.0).contains(&body), "{body}");
+        assert!(look.opacity >= 0.9 && (0.3..=0.6).contains(&look.softness));
+        assert!(look.multi <= 0.6 && look.powder > 0.0 && look.silver >= 0.4 && look.sun_strength >= 0.8);
+        assert_eq!((look.paint, look.contrast, look.paint_shape), (0.0, 1.0, 0.0));
+        assert!(look.max_distance <= 20.0 * look.altitude && look.horizon_fade_deg <= 6.0, "in the haze");
+        assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness);
+        assert!(!look.full_res);
+        // Against a veil: deeper, firmer, more opaque.
+        for (name, veil) in sheets() {
+            assert!(look.thickness > 1.5 * veil.thickness && look.opacity > veil.opacity && look.softness < veil.softness, "{name}");
+        }
+    }
+
+    /// The painted mask: with no weight the weather is the procedural
+    /// one's; at full weight the painted cover is the coverage whatever the
+    /// weather's fields, the towers are gone and the cloud is a deck by the
+    /// item's `deck`; where the painting has none there is no cloud; and
+    /// the sheet's cover follows the painting's between.
+    #[test]
+    fn the_painted_mask_places_the_sheet() {
+        let fields = [[0.9, 0.3, 0.6, 0.1], [0.1, 0.7, 0.2, 0.9], [0.5, 0.5, 0.5, 0.5], [1.0, 1.0, 1.0, 1.0], [0.0; 4]];
+        for w in fields {
+            for (layer, deck) in [(0.35, 1.0), (0.6, 0.3), (0.2, 0.0)] {
+                assert_eq!(masked_weather(layer, deck, 0.4, w, [0.7, 0.0]), weather_cloud(layer, deck, 0.4, w), "no weight");
+                let [cover, top, flat] = masked_weather(layer, deck, 0.4, w, [0.7, 1.0]);
+                assert!((cover - 0.7).abs() < 1e-6, "{w:?}: the painted cover, {cover}");
+                assert!(top > 0.0 && top <= 1.0);
+                // No towers: how much of a deck it is follows the cover alone.
+                assert!((flat - deck * (1.0 - smoothstep(-0.2, 0.2, -0.7))).abs() < 1e-6, "{flat}");
+                assert_eq!(masked_weather(layer, deck, 0.4, w, [0.0, 1.0])[0], 0.0, "{w:?}: no painting, no cloud");
+                let half = masked_weather(layer, deck, 0.4, w, [0.7, 0.5])[0];
+                let free = weather_cloud(layer, deck, 0.4, w)[0];
+                assert!(half >= 0.35 - 1e-6 && half <= free.max(0.7) + 1e-6, "{half} between");
+            }
+        }
+        // The sheet's top under the mask: all of its own where the
+        // painting is full, lower where it is thin, by the item's height.
+        assert!(paint_top(0.05, 1.0) < 0.5 && paint_top(0.8, 1.0) == 1.0);
+        assert_eq!(paint_top(0.05, 0.0), 1.0, "no follow");
+        assert!(paint_top(0.1, 0.6) < paint_top(0.3, 0.6));
+    }
+
+    /// The sky's own light about a cloud: no share is the mean, a full
+    /// share the cube's texel there as light (the display value squared),
+    /// half is half way; so a cloud by a warm glow takes warmer light than
+    /// the hemisphere's mean and one in the dark sky opposite cooler.
+    #[test]
+    fn a_cloud_takes_the_light_of_the_sky_about_it() {
+        let mean = [0.10, 0.12, 0.20];
+        let glow = [0.8, 0.6, 0.4];
+        assert_eq!(local_light(mean, glow, 0.0), mean);
+        let all = local_light(mean, glow, 1.0);
+        for k in 0..3 {
+            assert!((all[k] - glow[k] * glow[k]).abs() < 1e-6);
+        }
+        let half = local_light(mean, glow, LOCAL_SKY);
+        for k in 0..3 {
+            assert!((half[k] - 0.5 * (mean[k] + glow[k] * glow[k])).abs() < 1e-6);
+        }
+        assert!(half[0] / half[2] > mean[0] / mean[2], "warmer by the glow");
+        let dark = local_light(mean, [0.2, 0.22, 0.4], LOCAL_SKY);
+        assert!(dark[0] / dark[2] < half[0] / half[2], "cooler across the sky");
+        assert_eq!(local_light(mean, glow, 2.0), all, "the share is held to 1");
+    }
+
+    /// The painted cover by rank in its painting: the median is the item's
+    /// mean; most of the ranks sit on the plateau near it; the faintest
+    /// clear share is clear and the brightest share full; it rises with
+    /// the rank; with no spread every cloud is the mean but its faint rim.
+    /// The painting's fine texture carves the value; a typical cloud's
+    /// value is 1.
     #[test]
     fn the_painted_value_maps_to_mostly_translucent_patches() {
         let (mean, spread, clear, opaque) = (0.3, 1.0, 0.1, 0.05);
@@ -3230,74 +3295,17 @@ mod tests {
         assert!((paint_value(0.2, 0.2, 0.2, 2.0, 0.5) - 2.0).abs() < 1e-6, "the gain");
     }
 
-    /// The radial lookup's density scale: a ray from the map's origin at
-    /// elevation sine `up` crosses `1 / up` of the slab, so at slant 1 its
-    /// optical depth is the column's at every elevation; at slant 0 the
-    /// slab's own; floored near the horizon.
+    /// The mask's density scale: a ray from the map's origin at elevation
+    /// sine `up` crosses `1 / up` of the slab, so at slant 1 its optical
+    /// depth is the column's at every elevation; at slant 0 the slab's
+    /// own; floored near the horizon.
     #[test]
-    fn the_slant_holds_the_painted_opacity_at_every_elevation() {
+    fn the_slant_holds_the_sheets_opacity_at_every_elevation() {
         for up in [1.0f32, 0.7, 0.4, 0.2, 0.1] {
             assert!((paint_slant(up, 1.0) / up - 1.0).abs() < 1e-6, "{up}");
             assert_eq!(paint_slant(up, 0.0), 1.0);
         }
         assert_eq!(paint_slant(0.0, 1.0), PAINT_MIN_SINE);
-    }
-
-    /// The painted phase (Patry): lit and seen through clear air the lobe
-    /// is forward, so a veil towards the sun is far brighter than one away
-    /// from it (dark edges); deep in shadow it turns back; towards the sun
-    /// more depth is darker, and away from it too once deep.
-    #[test]
-    fn the_painted_phase_blends_from_forward_to_back_by_depth() {
-        assert!(painted_scatter(0.0, 0.9, 1.0, 0.9) > 5.0 * painted_scatter(0.0, -0.9, 1.0, 0.9));
-        assert!(painted_scatter(6.0, -0.9, 1.0, 0.9) > painted_scatter(6.0, 0.9, 1.0, 0.9), "deep: turned back");
-        assert!(painted_scatter(0.2, 0.8, 1.0, 0.9) > painted_scatter(2.0, 0.8, 1.0, 0.9));
-        assert!(painted_scatter(0.5, -0.8, 1.0, 0.9) > painted_scatter(4.0, -0.8, 1.0, 0.9));
-        assert!(painted_scatter(0.0, 0.9, 0.1, 0.9) < painted_scatter(0.0, 0.9, 1.0, 0.9), "seen through cloud: less forward");
-    }
-
-    /// A painted column: its profile integrates to `PAINT_PROFILE` (and
-    /// the running integral is the profile's), so a column's optical depth
-    /// is its opacity's whatever its top; a thin column is lower than a
-    /// dense one; its own shadow is the whole column at its base and none
-    /// at its top, longer for a low sun up to the slant's cap.
-    #[test]
-    fn a_painted_column_holds_its_opacity_and_shades_its_base() {
-        let n = 4000;
-        let mut run = 0.0;
-        for i in 0..n {
-            run += paint_profile((i as f32 + 0.5) / n as f32) / n as f32;
-            if i % 400 == 399 {
-                let at = (i + 1) as f32 / n as f32;
-                assert!((paint_profile_below(at) - run).abs() < 2e-3, "{at}: {} against {run}", paint_profile_below(at));
-            }
-        }
-        assert!((run - PAINT_PROFILE).abs() < 2e-3, "{run}");
-        assert!((paint_profile_below(1.0) - PAINT_PROFILE).abs() < 1e-6);
-        assert_eq!((paint_profile(0.0), paint_profile(0.3), paint_profile(1.0)), (0.0, 1.0, 0.0));
-        let thickness = 1600.0;
-        for alpha in [0.05, 0.3, 0.7, 0.95] {
-            let top = paint_top(alpha, 0.6);
-            let sigma = paint_sigma(alpha, top, thickness);
-            let tau: f32 = (0..n).map(|i| sigma * paint_profile((i as f32 + 0.5) / n as f32) * top * thickness / n as f32).sum();
-            assert!((1.0 - (-tau).exp() - alpha).abs() < 2e-3, "{alpha}: {tau}");
-            assert!((paint_light_depth(alpha, 0.0, 1.0) - paint_tau(alpha)).abs() < 1e-5);
-            assert!(paint_light_depth(alpha, 1.0, 1.0).abs() < 1e-5);
-            assert!(paint_light_depth(alpha, 0.3, 1.0) > paint_light_depth(alpha, 0.7, 1.0));
-            assert!(paint_light_depth(alpha, 0.3, 0.5) > paint_light_depth(alpha, 0.3, 1.0), "a low sun");
-            assert!((paint_light_depth(alpha, 0.0, 0.0) - PAINT_SLANT * paint_tau(alpha)).abs() < 1e-4, "the slant's cap");
-        }
-        assert!(paint_top(0.05, 1.0) < 0.5 && paint_top(0.8, 1.0) == 1.0);
-        assert_eq!(paint_top(0.05, 0.0), 1.0, "no follow: every column fills the slab");
-        assert!(paint_top(0.1, 0.6) < paint_top(0.3, 0.6));
-        assert!(paint_tau(1.0).is_finite(), "the densest column is capped");
-        // The column's base and top follow the blurred painting: a thin
-        // bank is lifted and low, a dense one fills the slab; at no follow
-        // every column fills it.
-        assert_eq!(paint_column(1.0, 1.0), [0.0, 1.0]);
-        let thin = paint_column(0.05, 1.0);
-        assert!(thin[0] > 0.1 && thin[1] < 0.5 && thin[1] - thin[0] > 0.1, "{thin:?}");
-        assert_eq!(paint_column(0.05, 0.0), [0.0, 1.0]);
     }
 
     /// The paint cube's numbers: a painting over half the sky at 0.2 and
@@ -3344,7 +3352,7 @@ mod tests {
 
     /// The paint scope nests and ends; a painted draw in the paint cube
     /// takes a band whose painted share is whole at every elevation; the
-    /// block carries the painted shape's dials and the cube's texel angle.
+    /// block carries the painted mask's dials and the cube's texel angle.
     #[test]
     fn the_paint_scope_draws_the_painted_layers_whole() {
         assert!(!painting());

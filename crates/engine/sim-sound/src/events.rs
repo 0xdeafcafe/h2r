@@ -12,6 +12,12 @@ pub enum TableEvent {
     Started {
         handle: sim_world::Handle,
         tag: crate::instances::TagIndex,
+        /// The request's object (record `+0x50`, flag bit 3), if any.
+        object: Option<u32>,
+        /// The tag's sound class (tag `+2`; [`crate::class`]).
+        class: u8,
+        /// The announcer owns it (the callback table says so).
+        announcer: bool,
         selection: crate::impulse::Selection,
         gain: f32,
         pitch: f32,

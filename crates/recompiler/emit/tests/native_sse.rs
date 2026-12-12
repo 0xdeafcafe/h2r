@@ -5,16 +5,12 @@ use simd_common::*;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn harness(native: bool) -> PathBuf {
-    harness_mode(native, 0)
-}
-
-fn harness_mode(native: bool, mode: u32) -> PathBuf {
+// nextest runs tests in separate processes where thread IDs can coincide.
+fn harness(case: &str, native: bool, mode: u32) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "native-sse-{native}-{mode}-{}-{:?}",
-        std::env::var("H2SSE_TEST_ARCH").unwrap_or_default(),
-        std::thread::current().id()
+        "native-sse-{case}-{native}-{mode}-{}",
+        std::env::var("H2SSE_TEST_ARCH").unwrap_or_default()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let mut source = std::fs::read_to_string(root.join("../simd/c/test/soft_harness.c")).unwrap();
@@ -112,7 +108,7 @@ fn check(exe: &std::path::Path, input: &[In]) {
 
 #[test]
 fn synthetic_modes_edges_and_random_states() {
-    let exe = harness(true);
+    let exe = harness("synthetic", true, 0);
     check(&exe, &edge_records(false));
     let mut rng = Rng(0x3193a9b17);
     for batch in 0..20 {
@@ -175,13 +171,13 @@ fn synthetic_modes_edges_and_random_states() {
         }
     }
     check(&exe, &sums);
-    let off = harness(false);
+    let off = harness("synthetic", false, 0);
     check(&off, &edge_records(false));
 }
 
 #[test]
 fn arithmetic_matches_committed_sse_oracle() {
-    let exe = harness(true);
+    let exe = harness("committed", true, 0);
     let mut input = Vec::new();
     let mut want = Vec::new();
     let mut checked = 0;
@@ -291,7 +287,7 @@ fn strict_fp_access_ends_with_the_header() {
 fn host_rounding_flush_and_trap_controls_are_preserved() {
     let input = edge_records(false);
     for mode in [1, 2, 3] {
-        check(&harness_mode(true, mode), &input);
+        check(&harness("controls", true, mode), &input);
     }
 }
 
@@ -381,7 +377,7 @@ fn live_synthetic_oracle_sweep() {
     }
     let rust: Vec<_> = input.iter().map(run_rust).collect();
     compare(&input, &want, &rust, "Rust vs live synthetic oracle").unwrap();
-    let got = run_harness(&mut Command::new(harness(true)), &input);
+    let got = run_harness(&mut Command::new(harness("live", true, 0)), &input);
     compare(&input, &want, &got, "native SSE vs live synthetic oracle").unwrap();
     eprintln!(
         "native SSE matches {} live synthetic oracle records",

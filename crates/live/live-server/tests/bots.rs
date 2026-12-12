@@ -3,13 +3,12 @@
 //! operator, and a game record's `bot: true` entries accepted only for the
 //! session's roster.
 
-mod common;
+use crate::common::*;
 
 use std::collections::BTreeMap;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_proto::bots::{self, Roster};
 use live_proto::session::{NewSession, Slots};
 use live_proto::{Author, Xuid, lxm};

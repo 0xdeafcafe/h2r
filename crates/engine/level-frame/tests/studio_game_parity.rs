@@ -353,46 +353,112 @@ fn studio_at(ctx: &GfxContext, renderer: &mut Renderer, game: &GameWorld, camera
     frame.capture(renderer, (640, 480), 2).rgba
 }
 
+/// A painted planet's part for the 3D sky: a card at `dir` holding a solid
+/// grey disc `degrees` in angular radius, offered under `shader` (the
+/// source a body names, `sky3d::Body::source`), as the sky's load offers a
+/// part read from the level's own sky.
+fn offer_painted_planet(shader: &str, dir: [f32; 3], degrees: f32) {
+    let [u, v] = native_render::sky_bodies::sphere_frame(dir);
+    // The disc fills 0.8 of the card's half-extent.
+    let half = degrees.to_radians().tan() / 0.8;
+    let at = |s: f32, t: f32| -> [f32; 3] { std::array::from_fn(|k| 5.0 * (dir[k] + u[k] * s * half + v[k] * t * half)) };
+    let quad = [(at(-1.0, -1.0), [0.0, 0.0]), (at(1.0, -1.0), [1.0, 0.0]), (at(1.0, 1.0), [1.0, 1.0]), (at(-1.0, 1.0), [0.0, 1.0])];
+    let corners = [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]];
+    let edge = 64u32;
+    let mut rgba = vec![0u8; (edge * edge * 4) as usize];
+    for y in 0..edge {
+        for x in 0..edge {
+            let (s, t) = ((x as f32 + 0.5) / edge as f32 - 0.5, (y as f32 + 0.5) / edge as f32 - 0.5);
+            if s * s + t * t <= 0.4 * 0.4 {
+                rgba[((y * edge + x) * 4) as usize..][..4].copy_from_slice(&[200, 200, 200, 255]);
+            }
+        }
+    }
+    let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &rgba, width: edge, height: edge };
+    let part = native_render::sky_paint::part(shader, &picture, native_render::sky_paint::Look::default()).expect("a planet's part");
+    native_render::sky_paint::offer(shader, part);
+}
+
 /// The 3D sky (`env.sky {choice: "3d"}`) in Studio's view is the game's,
 /// from the same process state (`day_cycle::set_sky_3d`,
 /// `sky_bodies::set_bodies`, which Studio's `app::sky3d::put` sets): the
-/// frame graph's volumes pass draws the ring where the sky was, and a sun
-/// behind the arch lights the level less (`sky_bodies::eclipse` in the
-/// live light's weight, which the world stage's sun block carries).
+/// frame graph's volumes pass draws a painted planet where the sky was, and
+/// a sun behind it lights the level less (`sky_bodies::eclipse` in the live
+/// light's weight, which the world stage's sun block carries). The bodies
+/// cut the sun only while a clock turns them, so the search and the render
+/// share the clock (`Sun::Hour`).
 #[test]
-fn the_3d_sky_draws_its_ring_and_the_arch_hides_the_sun() {
+fn the_3d_sky_draws_its_planet_and_the_planet_hides_the_sun() {
     use sky_light::sky3d::{Body, BodyKind};
+    const SOURCE: &str = r"skies\test\shaders\test_planet";
     let _one = one_look();
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let total = 640 * 480;
-    let sun = native_render::nobake::AuthoredSun::new([0.0, 0.0, 1.0], Some([1.0, 0.95, 0.8])).unwrap();
+    // A tag sun 40 degrees up toward +x: the roof's shadow (offset
+    // 4 / tan(pitch), past the roof's 2) misses the floor's centre.
+    let (c, s) = (40f32.to_radians().cos(), 40f32.to_radians().sin());
+    let sun = native_render::nobake::AuthoredSun::new([c, 0.0, s], Some([1.0, 0.95, 0.8])).unwrap();
     let game = roofed_world(sun);
-    native_render::sky_bodies::set_bodies(&[Body::of(BodyKind::Ring)]);
+    let world = native_render::day_cycle::world();
+    // The hour the world has its sun 20 to 50 degrees up, and where it stands.
+    let up = |h: f32| native_render::sky_bodies::sun_at(&world, sun.to_sun, h).0;
+    let found = (0..96).map(|i| i as f32 * 0.25).map(|h| (h, up(h))).find(|(_, d)| (0.34..0.77).contains(&d[2]));
+    let (hour, dir) = found.expect("the world has its sun 20 to 50 degrees up some hour");
+    let mut planet = Body::of(BodyKind::Planet);
+    planet.yaw = dir[1].atan2(dir[0]).to_degrees();
+    planet.pitch = dir[2].asin().to_degrees();
+    planet.size = 20.0;
+    planet.source = Some(SOURCE.to_owned());
+    // The painted part the planet wears, at the same place.
+    offer_painted_planet(SOURCE, dir, planet.size);
+    native_render::sky_bodies::set_bodies(&[planet]);
     native_render::day_cycle::set_sky_3d(true);
-    // A sun the arch covers, low enough that the roof's shadow misses the
-    // floor's centre (its offset 4 / tan(pitch) past the roof's 2).
-    let behind = (0..24)
-        .flat_map(|y| (20..=50).step_by(5).map(move |p| [y as f32 * 15.0, p as f32]))
-        .find(|&[y, p]| {
-            let d = native_render::sun_live::sun_direction(y.to_radians(), p.to_radians());
-            native_render::sky_bodies::eclipse(d, 1.0, None, 0.0) < 0.1
-        });
-    let Some(angles) = behind else {
+    let done = || {
         native_render::day_cycle::set_sky_3d(false);
         native_render::sky_bodies::set_bodies(&[]);
-        panic!("no sun between 20 and 50 degrees up is behind the arch");
     };
-    let look = Look { sun: Sun::Angles(angles), tag_sun: Some(sun.to_sun), ..look() };
+    // The same clock for the search and the frame: the sun at `hour` is
+    // behind the planet, and a clock six hours on has left it.
+    let behind = native_render::sky_bodies::eclipse(dir, 1.0, Some(hour), 0.0);
+    let clear_later = native_render::sky_bodies::eclipse(up(hour + 6.0), 1.0, Some(hour + 6.0), 0.0);
+    // (A world whose sun does not move has no later hour to leave it.)
+    let later = up(hour + 6.0);
+    let moves = (0..3).map(|k| later[k] * dir[k]).sum::<f32>() < 0.99;
+    if behind >= 0.1 || (moves && clear_later < 0.9) {
+        done();
+        panic!("at {hour} h the planet should hide the sun ({behind}) and six hours on not ({clear_later})");
+    }
+    let look = Look { sun: Sun::Hour(hour), tag_sun: Some(sun.to_sun), ..look() };
     let floor = camera();
-    let to_sun = native_render::sun_live::sun_direction(angles[0].to_radians(), angles[1].to_radians());
-    let at_sky = level_frame::camera([0.0, 0.0, 1.0], to_sun, [0.0, 0.0, 1.0], 1.0);
+    let at_sky = level_frame::camera([0.0, 0.0, 1.0], dir, [0.0, 0.0, 1.0], 1.0);
     let on = (studio_at(&ctx, &mut renderer, &game, floor, &look), studio_at(&ctx, &mut renderer, &game, at_sky, &look));
     native_render::day_cycle::set_sky_3d(false);
     let off = (studio_at(&ctx, &mut renderer, &game, floor, &look), studio_at(&ctx, &mut renderer, &game, at_sky, &look));
-    native_render::sky_bodies::set_bodies(&[]);
+    done();
     let drawn = differing(&on.1, &off.1);
-    assert!(drawn > total / 10, "the ring draws over the sky: {drawn} of {total} pixels change");
+    assert!(drawn > total / 20, "the planet draws over the sky: {drawn} of {total} pixels change");
     let (hidden, clear) = (centre_light(&on.0), centre_light(&off.0));
-    assert!(clear > hidden + 10, "the sun behind the arch at {angles:?} lights the floor less: {hidden} with the 3D sky, {clear} without");
+    assert!(clear > hidden + 10, "the sun behind the planet at {hour} h lights the floor less: {hidden} with the 3D sky, {clear} without");
+}
+
+/// A sun placed by hand has no clock: the bodies leave its light whole,
+/// whatever stands in front of it; under a clock the same sun is hidden.
+#[test]
+fn a_hand_placed_sun_is_not_eclipsed() {
+    use sky_light::sky3d::{Body, BodyKind};
+    let _one = one_look();
+    let mut planet = Body::of(BodyKind::Planet);
+    planet.yaw = 0.0;
+    planet.pitch = 30.0;
+    planet.size = 20.0;
+    native_render::sky_bodies::set_bodies(&[planet]);
+    native_render::day_cycle::set_sky_3d(true);
+    let d = native_render::sun_live::sun_direction(0.0, 30f32.to_radians());
+    let by_hand = native_render::sky_bodies::eclipse(d, 1.0, None, 0.0);
+    let by_clock = native_render::sky_bodies::eclipse(d, 1.0, Some(12.0), 0.0);
+    native_render::day_cycle::set_sky_3d(false);
+    native_render::sky_bodies::set_bodies(&[]);
+    assert_eq!(by_hand, 1.0, "no clock, no eclipse");
+    assert!(by_clock < 0.1, "the same sun under a clock is behind the planet: {by_clock}");
 }

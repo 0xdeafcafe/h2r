@@ -24,7 +24,10 @@
 //!    Feature-set and profile variants therefore never supersede each
 //!    other: the game's lib built for tests and for the bin are two groups,
 //!    and a `cargo check` unit (metadata only) is not a variant of a build.
-//! 2. Each group's newest unit (by `invoked.timestamp`) is current, as is
+//!    An explicit single-target compact pass combines library feature
+//!    sets, protecting every library built in the last two days.
+//! 2. A test fingerprint without an executable or check output no longer
+//!    roots a dependency tree. Each group's newest unit (by `invoked.timestamp`) is current, as is
 //!    every unit built in the last hour (a build running beside this one)
 //!    and every hash the caller names (the executables nextest listed, the
 //!    running xtask).
@@ -52,6 +55,12 @@ use crate::prune::stem_hash;
 /// A unit built within this time is never superseded.
 const MIN_AGE: Duration = Duration::from_secs(3600);
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum Retention {
+    Normal,
+    Compact,
+}
+
 /// One `.fingerprint/<package>-<hash>/` directory.
 #[derive(Debug, Clone)]
 pub struct Unit {
@@ -59,7 +68,8 @@ pub struct Unit {
     pub package: String,
     pub hash: String,
     /// What makes two units variants of one another.
-    pub group: String,
+    pub group: Option<String>,
+    min_age: Duration,
     /// The unit's own fingerprint, from its fingerprint file.
     pub fingerprint: Option<u64>,
     /// The fingerprints of the units it was built against.
@@ -101,9 +111,14 @@ fn build_dirs(v: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// Reads one unit from its fingerprint directory. `has_code` says whether
-/// `deps` holds more than metadata for a hash.
-pub fn read_unit(dir: &Path, packages: &BTreeSet<String>, has_code: impl Fn(&str) -> bool) -> Option<Unit> {
+/// Cargo leaves a fingerprint when nextest's executable is removed.
+/// A check-only test has a .rmeta, even if that file has zero length.
+fn read_unit(
+    dir: &Path,
+    packages: &BTreeSet<String>,
+    outputs: &BTreeMap<String, Vec<String>>,
+    retention: Retention,
+) -> Option<Unit> {
     let dir_name = dir.file_name()?.to_str()?.to_owned();
     let (package, hash) = stem_hash(&dir_name)?;
     if !packages.contains(package) {
@@ -123,19 +138,23 @@ pub fn read_unit(dir: &Path, packages: &BTreeSet<String>, has_code: impl Fn(&str
     let deps = json["deps"].as_array().into_iter().flatten().filter_map(|d| d.get(3)?.as_u64()).collect();
     let mut local = Vec::new();
     build_dirs(&json["local"], &mut local);
-    let group = format!(
-        "{package}|{kind}|{}|{}|{}|{}|{}",
-        json["features"],
-        json["profile"],
-        json["compile_kind"],
-        json["rustflags"],
-        has_code(&hash)
-    );
+    let files = outputs.get(&hash).map(Vec::as_slice).unwrap_or_default();
+    let missing_test = kind.starts_with("test-") && files.iter().all(|n| n.ends_with(".d"));
+    let has_code = files.iter().any(|n| !n.ends_with(".rmeta") && !n.ends_with(".d"));
+    let compact = retention == Retention::Compact && kind.starts_with("lib-");
+    let min_age = if compact { Duration::from_secs(48 * 3600) } else { MIN_AGE };
+    let group = (!missing_test).then(|| {
+        let features = if compact { &Value::Null } else { &json["features"] };
+        format!(
+            "{package}|{kind}|{features}|{}|{}|{}|{has_code}",
+            json["profile"], json["compile_kind"], json["rustflags"],
+        )
+    });
     let stamp = std::fs::metadata(dir.join("invoked.timestamp"))
         .or_else(|_| std::fs::metadata(dir))
         .and_then(|m| m.modified())
         .ok()?;
-    Some(Unit { dir_name, package, hash, group, fingerprint, deps, local, stamp })
+    Some(Unit { dir_name, package, hash, group, min_age, fingerprint, deps, local, stamp })
 }
 
 /// The indices of the superseded units (rule in the module comment).
@@ -143,7 +162,8 @@ pub fn read_unit(dir: &Path, packages: &BTreeSet<String>, has_code: impl Fn(&str
 pub fn superseded(units: &[Unit], keep: &BTreeSet<String>, now: SystemTime) -> Vec<usize> {
     let mut newest: BTreeMap<&str, usize> = BTreeMap::new();
     for (i, u) in units.iter().enumerate() {
-        let best = newest.entry(u.group.as_str()).or_insert(i);
+        let Some(group) = u.group.as_deref() else { continue };
+        let best = newest.entry(group).or_insert(i);
         let b = &units[*best];
         if (u.stamp, &u.hash) > (b.stamp, &b.hash) {
             *best = i;
@@ -155,7 +175,7 @@ pub fn superseded(units: &[Unit], keep: &BTreeSet<String>, now: SystemTime) -> V
     let mut current = vec![false; units.len()];
     let mut stack: Vec<usize> = newest.values().copied().collect();
     for (i, u) in units.iter().enumerate() {
-        let young = now.duration_since(u.stamp).map_or(true, |age| age < MIN_AGE);
+        let young = now.duration_since(u.stamp).map_or(true, |age| age < u.min_age);
         if young || keep.contains(&u.hash) {
             stack.push(i);
         }
@@ -224,20 +244,22 @@ fn links(_: &std::fs::Metadata) -> u64 {
 }
 
 /// The superseded units of one profile directory (`debug`), with their files.
-pub fn plan(profile: &Path, packages: &BTreeSet<String>, keep: &BTreeSet<String>, now: SystemTime) -> Vec<Doomed> {
+pub fn plan(profile: &Path, packages: &BTreeSet<String>, keep: &BTreeSet<String>, now: SystemTime, retention: Retention) -> Vec<Doomed> {
     let mut by_hash: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for e in std::fs::read_dir(profile.join("deps")).into_iter().flatten().flatten() {
+    // Never infer that a test is missing from an incomplete directory listing.
+    let Ok(entries) = std::fs::read_dir(profile.join("deps")) else { return Vec::new() };
+    for entry in entries {
+        let Ok(e) = entry else { return Vec::new() };
         if let Ok(n) = e.file_name().into_string()
             && let Some(h) = name_hash(&n)
         {
             by_hash.entry(h.to_owned()).or_default().push(n);
         }
     }
-    let has_code = |h: &str| by_hash.get(h).is_some_and(|v| v.iter().any(|n| !n.ends_with(".rmeta") && !n.ends_with(".d")));
     let fp = profile.join(".fingerprint");
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&fp).into_iter().flatten().flatten().map(|e| e.path()).collect();
     dirs.sort();
-    let units: Vec<Unit> = dirs.iter().filter_map(|d| read_unit(d, packages, has_code)).collect();
+    let units: Vec<Unit> = dirs.iter().filter_map(|d| read_unit(d, packages, &by_hash, retention)).collect();
     superseded(&units, keep, now)
         .into_iter()
         .map(|i| {
@@ -330,7 +352,13 @@ pub(crate) fn lock(profile: &Path) -> Option<Vec<File>> {
 /// Deletes (or, with `dry_run`, only counts) the superseded units of one
 /// profile directory, holding cargo's lock on it. A dry run takes no lock
 /// and writes nothing.
-pub fn prune_profile(profile: &Path, packages: &BTreeSet<String>, keep: &BTreeSet<String>, dry_run: bool) -> Outcome {
+pub fn prune_profile(
+    profile: &Path,
+    packages: &BTreeSet<String>,
+    keep: &BTreeSet<String>,
+    dry_run: bool,
+    retention: Retention,
+) -> Outcome {
     let mut out = Outcome::default();
     let _lock = if dry_run {
         None
@@ -343,7 +371,7 @@ pub fn prune_profile(profile: &Path, packages: &BTreeSet<String>, keep: &BTreeSe
             }
         }
     };
-    for d in plan(profile, packages, keep, SystemTime::now()) {
+    for d in plan(profile, packages, keep, SystemTime::now(), retention) {
         if !dry_run {
             // The fingerprint goes first: it is the first path.
             for p in &d.paths {
@@ -441,7 +469,7 @@ mod tests {
     }
 
     fn names(p: &Path, keep: &BTreeSet<String>) -> Vec<String> {
-        let mut v: Vec<String> = plan(p, &packages(), keep, SystemTime::now()).iter().map(|d| d.paths[0].file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let mut v: Vec<String> = plan(p, &packages(), keep, SystemTime::now(), Retention::Normal).iter().map(|d| d.paths[0].file_name().unwrap().to_string_lossy().into_owned()).collect();
         v.sort();
         v
     }
@@ -470,8 +498,40 @@ mod tests {
         // the engine test links it. The other feature set, the registry
         // crate and every newest unit stay.
         assert_eq!(names(&p, &BTreeSet::new()), vec![format!("engine-{H1}")]);
-        let d = &plan(&p, &packages(), &BTreeSet::new(), SystemTime::now())[0];
+        let d = &plan(&p, &packages(), &BTreeSet::new(), SystemTime::now(), Retention::Normal)[0];
         assert!(d.bytes >= 12 && d.freed == d.bytes, "{d:?}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn missing_test_releases_its_dependencies_but_check_outputs_and_pins_keep_them() {
+        let root = temp("missing");
+        let p = fixture(&root);
+        let exe = p.join(format!("deps/engine-{T6}"));
+        std::fs::remove_file(&exe).unwrap();
+        let stale = names(&p, &BTreeSet::new());
+        assert!(stale.contains(&format!("engine-{T6}")));
+        assert!(stale.contains(&format!("sim-core-{H5}")));
+        assert_eq!(names(&p, &BTreeSet::from([T6.to_string()])), vec![format!("engine-{H1}")]);
+        std::fs::write(p.join(format!("deps/libengine-{T6}.rmeta")), []).unwrap();
+        assert_eq!(names(&p, &BTreeSet::new()), vec![format!("engine-{H1}")]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn compact_keeps_recent_libraries_and_the_graph_of_live_tests() {
+        let root = temp("compact");
+        let p = fixture(&root);
+        unit(&p, "engine", "7777777777777777", "lib-engine", "c", 107, &[], DAY + 1, &["libengine-{h}.rlib"]);
+        let dry = prune_profile(&p, &packages(), &BTreeSet::new(), true, Retention::Compact);
+        assert_eq!(dry.units, 2);
+        assert!(p.join(format!("deps/libengine-{H3}.rlib")).exists());
+        let done = prune_profile(&p, &packages(), &BTreeSet::new(), false, Retention::Compact);
+        assert_eq!(done.bytes, dry.bytes);
+        assert!(!p.join(format!("deps/libengine-{H3}.rlib")).exists());
+        assert!(p.join(format!("deps/libsim_core-{H5}.rlib")).exists());
+        assert!(p.join("deps/libengine-7777777777777777.rlib").exists());
+        assert_eq!(prune_profile(&p, &packages(), &BTreeSet::new(), true, Retention::Compact).units, 0);
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -522,12 +582,12 @@ mod tests {
         std::fs::write(p.join(format!("deps/engine-{H1}.engine.abc-cgu.0.rcgu.o")), b"zz").unwrap();
         std::fs::create_dir_all(p.join(format!("deps/engine-{H1}.dSYM"))).unwrap();
 
-        let dry = prune_profile(&p, &packages(), &BTreeSet::new(), true);
+        let dry = prune_profile(&p, &packages(), &BTreeSet::new(), true, Retention::Normal);
         assert_eq!(dry.units, 1);
         assert!(p.join(format!("deps/libengine-{H1}.rlib")).exists());
         assert!(!p.join(".cargo-lock").exists(), "a dry run writes nothing");
 
-        let out = prune_profile(&p, &packages(), &BTreeSet::new(), false);
+        let out = prune_profile(&p, &packages(), &BTreeSet::new(), false, Retention::Normal);
         assert_eq!((out.units, out.bytes), (dry.units, dry.bytes));
         assert_eq!(out.by_package.get("engine").map(|v| v.0), Some(1));
         for gone in [
@@ -559,11 +619,11 @@ mod tests {
         let p = fixture(&root);
         let held = File::options().read(true).write(true).create(true).truncate(false).open(p.join(".cargo-lock")).unwrap();
         held.lock().unwrap();
-        let out = prune_profile(&p, &packages(), &BTreeSet::new(), false);
+        let out = prune_profile(&p, &packages(), &BTreeSet::new(), false, Retention::Normal);
         assert_eq!((out.units, out.busy.len()), (0, 1));
         assert!(p.join(format!("deps/libengine-{H1}.rlib")).exists());
         drop(held);
-        assert_eq!(prune_profile(&p, &packages(), &BTreeSet::new(), false).units, 1);
+        assert_eq!(prune_profile(&p, &packages(), &BTreeSet::new(), false, Retention::Normal).units, 1);
         let _ = std::fs::remove_dir_all(root);
     }
 

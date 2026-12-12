@@ -233,8 +233,8 @@ mod tests {
 
     fn map_sky(fallback_rgb: [f32; 3]) -> map::sky::Sky {
         map::sky::Sky {
-            model: Default::default(),
-            unused_ref: Default::default(),
+            model: map::sky::Ref { group: 0, id: map::TagId::NULL },
+            unused_ref: map::sky::Ref { group: 0, id: map::TagId::NULL },
             word_10: 0,
             model_scale: 1.0,
             camera_translation_scale: 1.0,

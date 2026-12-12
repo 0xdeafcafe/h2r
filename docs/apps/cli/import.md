@@ -1,7 +1,7 @@
 # h2 import
 
 Status: Built. One import per source, the picker, and the import `h2 play` does at start.
-Code: `crates/apps/cli/src/import_cmd.rs` (the parts, `run_stale`, `at_start`, the picker's `Installer`, "Finishing"); `crates/apps/cmd-import/src/lib.rs` (`scan`), `run.rs` (flags, `Installer`), `ui.rs` (the screen), `log.rs` (the log's rows and file), `ring.rs`; `crates/extensions/game-core/src/finish_stamp.rs` (the stamp). Tests: `import_cmd::tests`, `crates/apps/cmd-import/src/tests.rs`, `ui_tests.rs`, `workspace::convert_tests`.
+Code: `crates/apps/cli/src/import_cmd.rs` (`at_start`, the picker's `Installer`, "Finishing"); `crates/apps/cmd-import/src/lib.rs` (`scan`), `schedule.rs` (parts, `run_picks`, `run_stale`), `run.rs` (flags, `Installer`), `ui.rs` (the screen), `log.rs` (the log's rows and file), `ring.rs`; `crates/extensions/game-core/src/finish_stamp.rs` (the stamp). Tests: `import_cmd::tests`, `crates/apps/cmd-import/src/tests.rs`, `ui_tests.rs`, `workspace::convert_tests`.
 Switch: `H2_DISC` names the default folder; `--no-import`, `H2_IMPORT=0` skip the import at start ([switches](../../runtime/switches.md)).
 
 `h2 import` is the one way disc content gets into the data root. Every source

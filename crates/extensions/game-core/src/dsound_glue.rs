@@ -109,7 +109,7 @@ fn voice_levels(
         json!({
             "handle": f.handle, "tag": f.tag, "name": tag_name(f.tag), "range": f.range, "permutation": f.permutation,
             "loop": f.looping.map(|(l, _)| l), "track": f.looping.map(|(_, t)| t),
-            "silent": f.silent,
+            "silent": f.silent, "output": f.output,
             "plays": match f.kind {
                 sim_sound::feed::FeedKind::Buffer => "buffer",
                 sim_sound::feed::FeedKind::Stream => "stream",

@@ -1,13 +1,12 @@
 //! Session visibility (docs/live/live-custom-games.md): who finds a session in
 //! `GET /v1/sessions`, friends-only through the friends graph, and listed
 //! sessions held to the address the server saw the host connect from.
-mod common;
+use crate::common::*;
 use axum::{
     body::Body,
     extract::ConnectInfo,
     http::{Method, Request, StatusCode},
 };
-use common::*;
 use http_body_util::BodyExt;
 use live_proto::{
     lxm,

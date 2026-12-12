@@ -2,7 +2,7 @@
 //! from loopback and adds its headers, so this-machine-only routes must
 //! refuse what it delivers; the public URL shows in discovery.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 

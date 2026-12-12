@@ -129,6 +129,7 @@ mod tune;
 mod playlists;
 mod playtest;
 mod scenario;
+pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
 pub(crate) mod recordings;

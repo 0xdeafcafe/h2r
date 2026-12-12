@@ -1,0 +1,78 @@
+# Valhalla (`riverworld`, Halo 3; docs/engine/native-render/post/clouds.md,
+# "The Halo 3 cumulus"). Halo 3's sky is built of cloud meshes at several
+# depths, each lit by its vertex colours and fogged by the sky's own
+# scattering atmosphere (docs/games/h3/objects.md, "The sky's
+# atmosphere"): heaped cumulus (`clouds_cumulus`), a front-lit bank
+# (`clouds_fore_frontlit`), a patchy high layer (`clouds_patchy`), a
+# horizon bank (`clouds_horizon`) and additive hazy wisps
+# (`clouds_hazy_wisps`). This layer is that sky's cumulus with depth:
+# separate heaped bodies with flat bases over the valley, solid at the
+# core, modelled by the sun, taken by the haze with distance, under a sheet
+# of wisps. The sky's cloud meshes are not Halo 2's painted layers and are
+# not listed, so the procedural weather places the bodies and both draw.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default. The fields' notes are in `multiplayer.clds.yaml`.
+fields:
+  # The bodies: towers with a few broken decks, a base over the ridges, a
+  # slab three quarters of that deep, a core that is solid.
+  coverage: 0.45
+  deck: 0.25
+  altitude: 900.0
+  thickness: 650.0
+  opacity: 0.95
+
+  # The drift, the erosion, heaped cloud types, billows.
+  wind: [3.0, 1.2]
+  detail: 0.7
+  cloud_type: 0.6
+  style: 0.1
+  stretch: 1.3
+  curl: 0.6
+
+  # The pattern: a body about the slab's depth across, its billows a sixth.
+  shape_size: 1300.0
+  detail_size: 220.0
+  weather_size: 24000.0
+
+  # The light is the sun's and the sky's: a front-lit body with a shaded
+  # core and base (`multi`, `powder`), a lit rim against the sun
+  # (`silver`), the sky cube for the rest. The sun is the sky's last
+  # `sky_lights` element (heading 25, elevation 45) unless the world notes
+  # one. `ambient` holds where the cube is not drawn.
+  sun_tint: [1.0, 0.96, 0.9]
+  sun_strength: 1.0
+  ambient: [0.45, 0.52, 0.66]
+  ambient_bottom: 0.5
+  sun_azimuth_deg: 25.0
+  sun_elevation_deg: 45.0
+  powder: 0.3
+  multi: 0.5
+  bounce: 0.6
+  silver: 0.5
+  sky_strength: 2.0
+
+  # The reach: short, so the haze takes the far bodies as the sky's
+  # atmosphere takes its cloud meshes; the horizon fade; the shafts.
+  max_distance: 16000.0
+  horizon_fade_deg: 4.0
+  sky_depth: 0.999
+  shafts: 0.8
+
+  # The rims: firmer than a veil's.
+  softness: 0.45
+  edge: 0.4
+  edge_size: 0.35
+  streak: 1.3
+  thin: 0.4
+
+  # No grade: the colour is the light's.
+  contrast: 1.0
+  paint: 0.0
+  side: 0.0
+
+  # The second layer: the hazy wisps, high over the bodies.
+  cirrus: 0.35
+  cirrus_altitude: 3200.0
+  cirrus_size: 12000.0
+  cirrus_stretch: 6.0

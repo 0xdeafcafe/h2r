@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use runtime::{
     guest::{Access, FaultReason},
     kernel, load_xbe, loader,

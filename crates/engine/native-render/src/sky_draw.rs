@@ -115,7 +115,9 @@ pub fn sky_block(camera: &SkyCamera, rect: [f32; 4], tint: Option<&crate::atmosp
             // w: 1 when the sky has a stars part (`sky_bodies::stars`): only
             // then does the night's dome take the stars' gain and twinkle.
             rgb(t.toward[0], if crate::sky_bodies::stars() { 1.0 } else { 0.0 }),
-            rgb(t.toward[1], 0.0),
+            // w: the star cut (`sky_compose::star_cut_now`) with a stars part, else 0
+            // (`fs_sky_star_cut`, `sky_k`).
+            rgb(t.toward[1], if crate::sky_bodies::stars() { crate::sky_compose::star_cut_now() } else { 0.0 }),
             rgb(t.toward[2], 0.0),
             rgb(t.away[0], 0.0),
             rgb(t.away[1], 0.0),
@@ -287,6 +289,14 @@ impl Paint {
         if !triangles.is_empty() {
             fresh.triangles = paint_buffer(device, "sky triangles", bytemuck::cast_slice(&triangles));
         }
+        // The one width profile of the ring's band: the visible edges, its
+        // triangles, the disc's cover, the shadows and the eclipse all cut by it
+        // (`sky_bodies::set_ring_profile`).
+        let ring = worn.parts.iter().flatten().find(|p| p.frame.ring);
+        crate::sky_bodies::set_ring_profile(ring.map(|p| match &p.band {
+            Some(band) => band.table.iter().map(|t| t[0]).collect(),
+            None => vec![0.0; crate::sky_ring::BINS],
+        }));
         fresh.worn = worn.key;
         fresh.key = self.key + 1;
         *self = fresh;
@@ -531,7 +541,8 @@ impl Volumes {
     /// picture. With `live` (Lighting Dynamic) the tint and the sun are the
     /// frame's; without (any other Lighting) the sky tag's sun at the
     /// level's own time ([`crate::sky_bodies::noon_now`]), exactly as the
-    /// retail sky paints them. `mask` names the bodies it draws (bit `i` for
+    /// retail sky paints them. The 3D sky is always live
+    /// ([`sky_stage_live`]): under any Lighting its sun is the clock's. `mask` names the bodies it draws (bit `i` for
     /// body `i`: each body draws where its painted part was in the sky's
     /// order, `frame_graph::sky_stage::body_runs`), `tinting` where the sky's
     /// tint goes ([`SkyTinting`]) and `disc` the moving sun's disc
@@ -543,6 +554,7 @@ impl Volumes {
         &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool, mask: u32, tinting: SkyTinting,
         first_body: bool, disc: SkyDisc,
     ) -> Option<Commands> {
+        let live = sky_stage_live(live, crate::day_cycle::sky_3d());
         let depth_texture = w.depth.texture();
         if !depth_texture.format().has_depth_aspect() || w.size.0 == 0 || w.size.1 == 0 {
             return None;
@@ -583,7 +595,7 @@ impl Volumes {
         // 0.08 stores 1 and comes back 0.08): so a split sky's bodies are
         // not divided but laid once after the tint, by the last stage, over
         // everything (`sky_compose::body_on_target`).
-        let dusk = split && crate::day_cycle::sky_3d() && sky_tint.dome < 1.0;
+        let dusk = split && crate::day_cycle::sky_3d() && crate::sky_compose::bodies_after_tint(&sky_tint);
         // At dusk each body's stage cuts a hole where the body stands
         // (`hole`, the stage's own `mask`), and the last stage lays every
         // body through what the clouds after it left (`sky_compose::night_body`).
@@ -596,7 +608,9 @@ impl Volumes {
                 *w = None;
             }
         }
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::noon_residual(crate::sun_live::day_hours()), sky_tint.light, then, &wear, cut_sun, split && !dusk);
+        let residual = crate::sky_bodies::residual_of(crate::sun_live::day_hours(), sky_tint.to_sun, then);
+        block.bodies = crate::sky_bodies::rows(&bodies, residual, sky_tint.light, then, &wear, cut_sun, split && !dusk);
+        crate::sky_bodies::mark_profiles(&mut block.bodies, &bodies, &self.paint.wear);
         // Row 2's x: the bodies the hole pass draws (`fs_sky_hole`).
         for i in 0..sky_light::sky3d::MAX_BODIES {
             if hole >> i & 1 != 0 {
@@ -611,6 +625,10 @@ impl Volumes {
         let air_pipe = has_bodies.then(|| self.sky_air_pipeline(device, w.format));
         let disc_pipe = disc_drawn.then(|| self.sun_disc_pipeline(device, w.format));
         let hole_pipe = (hole != 0).then(|| self.sky_night_pipeline(device, w.format, if first_body { SkyPass::HoleFirst } else { SkyPass::HoleNext }));
+        // The night's star cut before the tint (`fs_sky_star_cut`): only with
+        // the 3D sky's dome giving way and a stars part (`star_cut_laid`).
+        let cut_pipe = (tinting != SkyTinting::Later && star_cut_laid(sky_tint.dome))
+            .then(|| self.sky_night_pipeline(device, w.format, SkyPass::StarCut));
         let night_pipe = (dusk && tinting == SkyTinting::After).then(|| self.sky_night_pipeline(device, w.format, SkyPass::BodiesNight));
         // The air's LUTs for the live sun at the painted sky's scale, drawn
         // once a frame with the first stage that needs them.
@@ -662,6 +680,10 @@ impl Volumes {
             pass.set_bind_group(0, &group, &[]);
             if !only_disc {
                 if tinting == SkyTinting::Before {
+                    if let Some(cut) = &cut_pipe {
+                        pass.set_pipeline(cut);
+                        pass.draw(0..3, 0..1);
+                    }
                     pass.set_pipeline(&tint_pipe);
                     pass.draw(0..3, 0..1);
                 }
@@ -674,6 +696,10 @@ impl Volumes {
                     pass.draw(0..3, 0..1);
                 }
                 if tinting == SkyTinting::After {
+                    if let Some(cut) = &cut_pipe {
+                        pass.set_pipeline(cut);
+                        pass.draw(0..3, 0..1);
+                    }
                     pass.set_pipeline(&tint_pipe);
                     pass.draw(0..3, 0..1);
                 }
@@ -713,6 +739,15 @@ fn bodies_tint(
     noted.or_else(|| to_sun.filter(|_| bodies).map(|s| crate::atmosphere::tint(s, authored.unwrap_or(s))))
 }
 
+/// Whether the sky-only stage lights with the live sun: the 3D sky always
+/// does, under any Lighting and with the grid off (`vol.on` 0 under Evolved
+/// or Dynamic): its sun is the clock's, so the dome, the bodies' light and the
+/// night are the hour's whatever the level's baked light. Without the 3D sky
+/// (a stage that draws no bodies) the sky tag's sun at the level's time.
+pub(crate) fn sky_stage_live(live: bool, sky_3d: bool) -> bool {
+    live || sky_3d
+}
+
 /// The sun the sky passes light with: the frame's noted light, else under
 /// the 3D sky the live light the clock gives for the tag's sun
 /// (`sun_live::light`, as `GpuWorld::sky_frame` notes it), never the tag's
@@ -732,6 +767,13 @@ fn live_sun(noted: Option<crate::day_cycle::Light>) -> Option<[f32; 3]> {
 
 fn live_sun_of(noted: Option<[f32; 3]>, sky_3d: bool, tag: Option<[f32; 3]>, live: impl Fn([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
     noted.or_else(|| if sky_3d { tag.map(live) } else { tag })
+}
+
+/// Whether the night's star cut is laid before the tint: the 3D sky's dome
+/// (share `dome`) is giving way, the sky has a stars part and the cut is on
+/// (`sky.star_cut`).
+fn star_cut_laid(dome: f32) -> bool {
+    crate::day_cycle::sky_3d() && dome < 1.0 && crate::sky_bodies::stars() && crate::sky_compose::star_cut_now() > 0.0
 }
 
 /// The two sky passes over the scene's sky pixels.
@@ -757,6 +799,10 @@ enum SkyPass {
     /// `fs_sky_bodies_night`: the bodies' colour added, weighted by the
     /// alpha the holes and the clouds after them left.
     BodiesNight,
+    /// `fs_sky_star_cut`: the source's colour taken off the scene's (a
+    /// reverse subtract, the unorm target stops at 0), alpha kept. Drawn
+    /// right before the tint at night.
+    StarCut,
 }
 
 /// The sky passes' layout: the block (11), the scene's depth (12) and
@@ -832,6 +878,7 @@ fn sky_pipeline(
         SkyPass::Floor => ("fs_sky_floor", F::One, F::One, "sky floor"),
         SkyPass::HoleFirst | SkyPass::HoleNext => ("fs_sky_hole", F::SrcAlpha, F::OneMinusSrcAlpha, "sky hole"),
         SkyPass::BodiesNight => ("fs_sky_bodies_night", F::DstAlpha, F::One, "sky bodies night"),
+        SkyPass::StarCut => ("fs_sky_star_cut", F::One, F::One, "sky star cut"),
     };
     // The alpha channel is the night's visibility of the bodies: every pass
     // keeps it but the holes (`sky_compose::hole`).
@@ -846,8 +893,9 @@ fn sky_pipeline(
         let max = wgpu::BlendComponent { src_factor: F::One, dst_factor: F::One, operation: wgpu::BlendOperation::Max };
         (max, max)
     } else {
+        let op = if matches!(pass, SkyPass::StarCut) { wgpu::BlendOperation::ReverseSubtract } else { wgpu::BlendOperation::Add };
         (
-            wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add },
+            wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: op },
             wgpu::BlendComponent { src_factor: alpha_src, dst_factor: alpha_dst, operation: wgpu::BlendOperation::Add },
         )
     };
@@ -906,7 +954,7 @@ mod tests {
     fn the_passes_are_in_the_module() {
         let (module, _) = shaders::validate(&source()).expect("sky draw WGSL");
         let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        for name in ["vs", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies", "fs_sky_air", "fs_sky_floor", "fs_sky_hole", "fs_sky_bodies_night"] {
+        for name in ["vs", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies", "fs_sky_air", "fs_sky_floor", "fs_sky_hole", "fs_sky_bodies_night", "fs_sky_star_cut"] {
             assert!(entries.contains(&name), "{name} in {entries:?}");
         }
         assert!(!entries.contains(&"cs_froxels") && !entries.contains(&"fs_apply"), "no froxel pass: {entries:?}");
@@ -1302,6 +1350,30 @@ mod tests {
         let tint = bodies_tint(None, true, live_sun_of(None, true, Some(noon), live), Some(noon)).unwrap();
         assert_eq!((tint.to_sun, tint.authored), (night, noon));
         assert_eq!(tint.dome, 0.0, "night: not the full day dome");
+    }
+
+    /// One live sun for the 3D sky, whatever the Lighting or `vol.on`: the
+    /// sky-only stage a grid-less plan makes (Retail, or Evolved and Dynamic
+    /// with the volumes off) is live under the 3D sky, so at 00:15 it has the
+    /// night's dome and the moving sun, not the tag's noon sun at its full
+    /// day dome; only a stage with no 3D sky keeps the level's own hour.
+    #[test]
+    fn the_3d_sky_is_live_under_every_lighting_and_with_the_volumes_off() {
+        for planned_live in [false, true] {
+            assert!(sky_stage_live(planned_live, true), "under the 3D sky: live ({planned_live})");
+        }
+        assert!(!sky_stage_live(false, false), "no 3D sky, no grid: the level's own hour");
+        assert!(sky_stage_live(true, false));
+        // The two suns: what the old grid-less stage lit with and what the
+        // 3D sky is lit with at night.
+        let noon = [0.0, 0.6f32.cos(), 0.6f32.sin()];
+        let night = [0.0, 0.124_034_73, -0.992_277_9];
+        let old = crate::atmosphere::tint(noon, noon);
+        let live = bodies_tint(None, true, live_sun_of(None, sky_stage_live(false, true), Some(noon), |_| night), Some(noon)).unwrap();
+        assert_eq!(old.dome, 1.0, "the old stage drew the full day dome at night");
+        assert_eq!(live.dome, 0.0);
+        assert_eq!(live.to_sun, night);
+        assert_eq!(live.authored, noon, "the tag stays the authored reference");
     }
 
     /// The 3D sky draws at the sun the map was lit for, where no tint is

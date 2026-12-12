@@ -521,8 +521,9 @@ first frame in Play matches.
 | The game cannot start | Studio's drawing stays; Play says the reason, with **Restart** (`Play::retry_rest`) |
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
-| **Pause** | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Resume** mounts it from the same tick ([editor-play.md](editor-play.md)) |
-| **Stop** | the Spartan is read the same way and stays in the game in his pose; `sim.mount {mounted: false}`, and the state is `warm` |
+| **Play** with no Spartan | the first row: Walk here at the camera's ground point |
+| **Edit** (P, the bar's Edit button, `game.mode {mode: "edit"}`) | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Play** (P again) mounts it from the same tick with the same Spartan; Shift+P or Shift+click is Spartan to camera, a Walk here that replaces him ([editor-play.md](editor-play.md), "Edit and Play") |
+| **Stop** (Shift+F5, the session menu's End) | the Spartan is read the same way and stays in the game in his pose; `sim.mount {mounted: false}`, and the state is `warm` |
 
 The start is short because the held game does only what a held game
 needs ([the boot timeline](notes/2026-12-07-game-boot-timeline.md)): it

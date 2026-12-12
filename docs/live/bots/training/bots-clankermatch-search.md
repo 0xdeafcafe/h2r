@@ -339,8 +339,8 @@ session read as 2 v 2 and its round registered for both consoles of a
 party),
 `-p live-proto bots hopper::clankers`, `-p live-telemetry
 games_say_their_kind a_bots_name_reads_without_its_mark`, `-p cli
-bots_drive coop_drive`, and the server's: `-p live-server --test
-clankermatch` (Team Skirmish from roster to ranked game for a party
+bots_drive coop_drive`, and `-p live-server --test it
+clankermatch::` (Team Skirmish from roster to ranked game for a party
 of one and of two), `-p live-worker a_clankermatch_game`.
 
 ### 8.5 Game run (checklist)
