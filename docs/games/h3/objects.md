@@ -8,6 +8,8 @@ The export visits all named scenery, machine, control, crate, creature, sound sc
 
 The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type, and the importer reports equipment with no known type. Each supported render method and decal system has a key without a lightmap chart (`@none`), even when no model names it.
 
+The loose library also includes standalone effects, material effects, projectiles, damage effects, lights, lens flares, particles, decals and contrails (`arsenal::effect_library`). A conversion reached from an object or material takes precedence. The scenario closure decides which exported tags enter the map.
+
 ```mermaid
 flowchart LR
   scnr[Halo 3 scnr: scenery, machines, controls, crates, skies] --> step[h3_store_level::object_step]

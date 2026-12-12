@@ -1491,3 +1491,28 @@ fn a_pickup_takes_halo_2_s_own_tags_where_halo_2_has_the_same_thing() {
     assert_eq!(powerup(1), Some((3, 45.0)));
     assert_eq!(powerup(2), None);
 }
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_exports_standalone_lights_and_lenses_without_scenario_roots() {
+    let mut set = guardian_set().expect("set H3_ISO");
+    let prefix = "halo3\\";
+    let mut expected = BTreeSet::new();
+    for group in ["lens", "ligh"] {
+        for id in set.main.tags_of_group(FourCc::new(group).unwrap()) {
+            expected.insert(h3_key(&set.main, id, prefix).unwrap());
+        }
+    }
+    assert!(expected.len() > 100);
+    let first = expected.iter().find(|key| key.group == FourCC(*b"ligh")).unwrap().clone();
+    expected.remove(&first);
+    let converted = effect_library(&mut set, prefix, &[], None, None, |k| !expected.contains(k));
+    assert!(converted.keys.is_empty());
+    let mut keys = BTreeSet::new();
+    for tag in converted.tags {
+        assert!(keys.insert(tag.key.clone()), "duplicate {}", tag.key);
+        tag.to_store().unwrap_or_else(|e| panic!("{}: {e}", tag.key));
+    }
+    assert!(!keys.contains(&first), "an already exported light was converted twice");
+    assert_eq!(keys, expected);
+}

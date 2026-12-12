@@ -2843,18 +2843,14 @@ pub struct Converted {
     pub losses: Vec<(TagKey, String)>,
 }
 
-/// Converts the effect or sound each of `refs` names ([`Converted`]):
-/// `owner` is the key a reference of another group is named under.
-pub fn convert_refs<R: Read + Seek>(
-    set: &mut MapSet<R>,
-    prefix: &str,
-    halo2: &[String],
-    sounds: Option<&mut Sounds<'_, R>>,
-    owner: &TagKey,
-    refs: &[(FourCc, H3Id)],
-    particles: Option<&[ParticleShader]>,
-) -> Converted {
-    let mut cx = Cx {
+fn reference_context<'a, 's, R: Read + Seek>(
+    set: &'a mut MapSet<R>,
+    prefix: &'a str,
+    halo2: &'a [String],
+    sounds: Option<&'a mut Sounds<'s, R>>,
+    particles: Option<&'a [ParticleShader]>,
+) -> Cx<'a, 's, R> {
+    Cx {
         set,
         prefix,
         halo2,
@@ -2868,7 +2864,69 @@ pub fn convert_refs<R: Read + Seek>(
         particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
-    };
+    }
+}
+
+/// Export the rest of the effect library after objects and material
+/// sweeteners. A standalone light or particle is a root for export even
+/// when no event names it. These are not additional scenario roots.
+pub fn effect_library<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    globals: &[String],
+    sounds: Option<&mut Sounds<'_, R>>,
+    particles: Option<&[ParticleShader]>,
+    written: impl Fn(&TagKey) -> bool,
+) -> Converted {
+    let mut cx = reference_context(set, prefix, globals, sounds, particles);
+    for group in ["foot", "effe", "proj", "jpt!", "ligh", "lens", "prt3", "decs", "cntl"] {
+        for id in cx.set.main.tags_of_group(FourCc::new(group).expect("effect group")) {
+            let Ok(key) = cx.key(id) else { continue };
+            let output = match group {
+                "decs" => TagKey::new(FourCC(*b"deca"), key.path.clone()),
+                "cntl" => TagKey::new(FourCC(*b"cont"), key.path.clone()),
+                _ => key.clone(),
+            };
+            if written(&output) || cx.done.contains(&output) {
+                continue;
+            }
+            let convert = || -> Result<()> {
+                match group {
+                    "foot" => { cx.foot(&key, id)?; }
+                    "effe" => { cx.effect(id)?; }
+                    "proj" => { cx.projectile(id)?; }
+                    "jpt!" => { cx.damage(id)?; }
+                    "ligh" => { cx.light(id)?; }
+                    "lens" => { cx.lens(id)?; }
+                    "prt3" => { cx.particle(id).map_err(invalid)?; }
+                    "decs" => { cx.decal(id).map_err(invalid)?; }
+                    "cntl" => { cx.contrail_system(id)?; }
+                    _ => unreachable!(),
+                }
+                Ok(())
+            };
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(convert)) {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => cx.loss(&key, format!("library export: {e}")),
+                Err(_) => cx.loss(&key, "library export: the conversion panicked"),
+            }
+        }
+    }
+    Converted { keys: Vec::new(), tags: cx.tags, materials: cx.materials, losses: cx.losses }
+}
+
+/// Converts the effect or sound each of `refs` names ([`Converted`]):
+/// `owner` is the key a reference of another group is named under.
+pub fn convert_refs<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    sounds: Option<&mut Sounds<'_, R>>,
+    owner: &TagKey,
+    refs: &[(FourCc, H3Id)],
+    particles: Option<&[ParticleShader]>,
+) -> Converted {
+    let mut cx = reference_context(set, prefix, halo2, sounds, particles);
     let mut keys = Vec::with_capacity(refs.len());
     for &(group, id) in refs {
         let named = cx.key(id).map_or_else(|_| format!("{group} {id:?}"), |k| k.to_string());
