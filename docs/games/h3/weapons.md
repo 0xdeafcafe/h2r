@@ -72,7 +72,8 @@ Every slot that names an effect or a sound takes Halo 3's own: an `effe` is conv
 | a part naming a `cntl` (a projectile's trail) | none in the effect: the projectile that attaches the effect carries the contrail ([Contrails](#contrails)) |
 | `looping_sound` (an `lsnd`) | the effect's `looping_sound`, converted through the same sound store as a material's loop (`effects::convert_in` offers the `lsnd` to the part closure, `Cx::sound`); one that does not store is named. An effect that is only a looping sound is written |
 | a part naming a `lens` | a part of type `lens` naming the converted lens flare ([Lens flares](#lens-flares)) |
-| parts of other kinds (light volumes, screen effects, shield impacts, ripples), accelerations, conical distribution | not written, named |
+| a part naming a `sefc` (area screen effect) | a part of type `sefc` naming the converted native `sefc` ([Area screen effects](#area-screen-effects)) |
+| parts of other kinds (light volumes, shield impacts, ripples), accelerations, conical distribution | not written, named |
 | `particle_systems` (one emitter each) | a Halo 2 particle system with one emitter, its `prt3` converted ([Particles](#particles)); one that does not convert is named |
 
 ### Lens flares
@@ -172,7 +173,15 @@ A `jpt!` names a damage response (`damage_response`, a `drdf` tag) of classes, e
 | camera impulse and shake of one class (all, then unshielded, then shielded) | the effect's `duration`, `rotation`, `pushback`, `jitter` and the shake fields, when the effect has no impulse or shake of its own; a second class's numbers and a response's when the effect has its own are named |
 | motion blur, directional flash, flag `ignore_on_no_damage` | none: named |
 
+A weapon's `firing_damage`, `misfire_damage` and `empty_damage` name a `drdf` directly (the shake, rumble and flash of the shot; Halo 3 has no damage there). `Cx::damage_slot` converts such a slot to a Halo 2 `jpt!` of the `drdf`'s path through `arsenal::damage_response_effect`: a damage effect of no damage (radius and bounds zero) whose `player_responses` and camera impulse and shake are the classes' (same table as above, the camera of the first class landing in the effect's own fields), referenced from the firing effect's slot. Test: `a_damage_response_is_a_damage_effect_of_no_damage` (`arsenal_tests.rs`).
+
 The layout is Assembly's retail Halo 3 plugin (`h3-map` `defs/drdf.txt`), not yet proven on a retail tag beyond the group round trip in `tag_tests`; the blend mode mapping is by the meaning of the modes, not read from a Halo 2 consumer. Tests: `a_damage_response_becomes_player_responses_and_the_effects_camera` and `a_flash_blend_maps_to_halo_2_s_nearest_type` (`arsenal_tests.rs`).
+
+### Area screen effects
+
+An effect part naming a `sefc` (area screen effect: Halo 3's distance-faded grade of the whole frame, as a grenade's flash or a plasma burst's tint) has no Halo 2 part type: Halo 2's part switch plays damage, object, sound, decal, light, lens flare and character parts, and its own screen effects (`egor`) are shader chains that scripts and the scenario start, not effect parts. So the converter writes a native `sefc` (`tag-defs-data` `defs/sefc.txt`, our own group, as `clds` and `wrld` are) with `effects::screen_effect`: per element the name, flags (`debug_disable`, `allow_effect_outside_radius`, `first_person_only`, `third_person_only`), `maximum_distance`, `lifetime`, the exposure boost, hue left and right, saturation, desaturation, contrast, gamma enhance and reduce, the colour filter and floor, and the distance, time and angle falloff functions as Halo 2 mapping function blobs (`vehicle_functions::blob`; a function that does not convert is left empty and named). The Halo 3 layout is Assembly's retail plugin (`h3-map` `defs/sefc.txt`, made by `scripts/h3-plugin-to-def.py`), not yet proven on a retail tag beyond the group round trip in `tag_tests`.
+
+Engine side: the effects part switch returns on a `sefc` part as it does on a lens flare (`sim_effects::PartClass::Nothing`, no warning) and queues a `scene::Kind::Screen` event, which reaches the frame as `frame_scene::effect::PartKind::Screen` and is counted as owned by the screen effect stage (`native_render::part_scene`). `native_render::screen_area` is the model the stage plays: the weight of an element (flags, reach, life, the three falloffs), the grade it scales (`Grade::apply`, the CPU reference the post pass's shader is checked against) and the live effects (`Live`). Not built: the stage that reads the tag, starts effects from the events and draws the grade in the post pass, and a loader for a `sefc` the guest's tag loader does not know the group of. Until they are, the converted part is carried and counted but draws nothing. Tests: `an_area_screen_effect_converts_each_element` (`arsenal_tests.rs`), `a_screen_effect_part_is_kept` (`effects_tests.rs`), the `screen_area` tests (`native-render`), `every_group_has_its_arm` and `only_visual_parts_queue_in_order` (`sim-effects`).
 
 ## Halo 3 fields
 

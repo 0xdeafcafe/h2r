@@ -1428,6 +1428,80 @@ fn a_damage_response_becomes_player_responses_and_the_effects_camera() {
     assert!(lost.iter().any(|l| l.contains("the damage effect's own are kept")), "{lost:?}");
 }
 
+/// A weapon's firing damage names a damage response: it becomes a Halo 2 damage effect of no
+/// damage that holds the shot's shake, rumble and flash.
+#[test]
+fn a_damage_response_is_a_damage_effect_of_no_damage() {
+    let all = drdf_class(|b| {
+        b.u32("type", 2)
+            .u32("screen_flash_type", 0)
+            .f32s("duration", &[0.5])
+            .f32s("maximum_intensity", &[0.8])
+            .f32s("low_frequency_vibration_duration", &[1.5])
+            .f32s("camera_impulse_duration", &[0.2])
+            .f32s("pushback", &[0.1]);
+    });
+    let (r, lost) = damage_response_effect(&drdf_classes(vec![all])).unwrap();
+    let Some(Val::Block(responses)) = r.at("player_responses") else { panic!("player responses") };
+    assert_eq!(responses.len(), 1);
+    assert_eq!(h2_float(&responses[0], "low_frequency_vibration_duration"), 1.5);
+    assert_eq!(h2_float(&responses[0], "maximum_intensity"), 0.8);
+    assert_eq!(h2_float(&r, "duration"), 0.2, "the camera impulse is the effect's");
+    assert_eq!(h2_float(&r, "pushback"), 0.1);
+    for zero in ["radius", "damage_lower_bound", "damage_upper_bound"] {
+        assert_eq!(h2_float(&r, zero), 0.0, "{zero}");
+    }
+    assert!(lost.is_empty(), "{lost:?}");
+}
+
+/// An area screen effect (`sefc`) is Halo 2's native `sefc`: each element's flags, reach, lifetime,
+/// grade numbers and colours, its name resolved.
+#[test]
+fn an_area_screen_effect_converts_each_element() {
+    let g = h3_group("sefc");
+    let mut mem = Mem::default();
+    let mut e = Bytes::new(h3_child(&g.root, "screen_effects"));
+    e.u32("name", 7)
+        .u32("flags", 0b101)
+        .f32s("maximum_distance", &[12.0])
+        .f32s("lifetime", &[3.0])
+        .f32s("exposure_boost", &[1.5])
+        .f32s("hue_left", &[0.25])
+        .f32s("saturation", &[0.5])
+        .f32s("desaturation", &[0.125])
+        .f32s("contrast_enhance", &[0.75])
+        .f32s("gamma_reduce", &[0.0625])
+        .f32s("color_filter", &[1.0, 0.5, 0.25])
+        .f32s("color_floor", &[0.0, 0.03125, 0.0]);
+    let mut root = Bytes::new(&g.root);
+    root.block("screen_effects", 1, 0x1000);
+    mem.0.insert(0x1000, e.b);
+    let s = read("sefc", &mut mem, root.b);
+    let out = effects::screen_effect(&s, &|sid| if sid == 7 { "flash".to_owned() } else { String::new() }).unwrap();
+    assert!(out.losses.is_empty(), "{:?}", out.losses);
+    let d = def(b"sefc");
+    let r = defs::from_built(d, &out.root).unwrap();
+    let Some(Val::Block(els)) = r.at("screen_effects") else { panic!("screen effects") };
+    assert_eq!(els.len(), 1);
+    let x = &els[0];
+    assert!(matches!(x.at("name"), Some(Val::String(tags::defs::Str::Text(n))) if n == "flash"));
+    assert_eq!(x.at("flags"), Some(&Val::Flags(0b101)));
+    for (name, want) in [
+        ("maximum_distance", 12.0),
+        ("lifetime", 3.0),
+        ("exposure_boost", 1.5),
+        ("hue_left", 0.25),
+        ("saturation", 0.5),
+        ("desaturation", 0.125),
+        ("contrast_enhance", 0.75),
+        ("gamma_reduce", 0.0625),
+    ] {
+        assert_eq!(h2_float(x, name), want, "{name}");
+    }
+    assert_eq!(h2_floats(x, "color_filter"), vec![1.0, 0.5, 0.25]);
+    assert_eq!(h2_floats(x, "color_floor"), vec![0.0, 0.03125, 0.0]);
+}
+
 #[test]
 fn a_flash_blend_maps_to_halo_2_s_nearest_type() {
     let exact: Vec<bool> = (0..7).map(|k| flash_type(k).1).collect();

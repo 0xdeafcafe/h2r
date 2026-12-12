@@ -11,6 +11,7 @@
 //! | decal, `guest_made` | decal stage, from the guest's decal datum (`DecalItem`) | no: the event has no geometry, so drawing it would draw the decal twice |
 //! | light, `guest_made` | light stages, from the guest's light datum | no, same |
 //! | flare, not `guest_made` | none | no: retail draws no flare for `lens` and `MGS2` parts, so there is no retail draw to match |
+//! | screen, not `guest_made` | the screen effect stage (`PartKind::Screen`: Halo 3's area screen effect, [`crate::screen_area`]) | by the stage, as a grade of the frame |
 //!
 //! Each event is counted by kind and owner (`scene_part_*`), so a run shows
 //! which parts the sim made. A decal or light event the guest did not make
@@ -29,6 +30,8 @@ pub enum Owner {
     GuestDatum,
     /// A lens flare: no retail draw.
     NoRetailDraw,
+    /// An area screen effect: the screen effect stage grades the frame.
+    ScreenEffect,
     /// Nothing builds a stage input from the event.
     Unowned,
 }
@@ -38,19 +41,21 @@ pub fn owner(event: &PartEvent) -> Owner {
     match (event.kind, event.guest_made) {
         (PartKind::Decal | PartKind::Light, true) => Owner::GuestDatum,
         (PartKind::Flare, false) => Owner::NoRetailDraw,
+        (PartKind::Screen, false) => Owner::ScreenEffect,
         _ => Owner::Unowned,
     }
 }
 
-const KINDS: [PartKind; 3] = [PartKind::Decal, PartKind::Light, PartKind::Flare];
-const OWNERS: [Owner; 3] = [Owner::GuestDatum, Owner::NoRetailDraw, Owner::Unowned];
-const NAMES: [[&str; 3]; 3] = [
-    ["scene_part_decal_guest_datum", "scene_part_decal_no_retail_draw", "scene_part_decal_unowned"],
-    ["scene_part_light_guest_datum", "scene_part_light_no_retail_draw", "scene_part_light_unowned"],
-    ["scene_part_flare_guest_datum", "scene_part_flare_no_retail_draw", "scene_part_flare_unowned"],
+const KINDS: [PartKind; 4] = [PartKind::Decal, PartKind::Light, PartKind::Flare, PartKind::Screen];
+const OWNERS: [Owner; 4] = [Owner::GuestDatum, Owner::NoRetailDraw, Owner::Unowned, Owner::ScreenEffect];
+const NAMES: [[&str; 4]; 4] = [
+    ["scene_part_decal_guest_datum", "scene_part_decal_no_retail_draw", "scene_part_decal_unowned", "scene_part_decal_screen_effect"],
+    ["scene_part_light_guest_datum", "scene_part_light_no_retail_draw", "scene_part_light_unowned", "scene_part_light_screen_effect"],
+    ["scene_part_flare_guest_datum", "scene_part_flare_no_retail_draw", "scene_part_flare_unowned", "scene_part_flare_screen_effect"],
+    ["scene_part_screen_guest_datum", "scene_part_screen_no_retail_draw", "scene_part_screen_unowned", "scene_part_screen_screen_effect"],
 ];
 
-static COUNTS: [[AtomicU64; 3]; 3] = [const { [const { AtomicU64::new(0) }; 3] }; 3];
+static COUNTS: [[AtomicU64; 4]; 4] = [const { [const { AtomicU64::new(0) }; 4] }; 4];
 
 fn kind_index(kind: PartKind) -> usize {
     KINDS.iter().position(|&k| k == kind).expect("a part kind")
@@ -61,9 +66,9 @@ fn owner_index(owner: Owner) -> usize {
 }
 
 /// Counts the scene's part events by kind and owner; returns this scene's
-/// totals as `[guest datum, no retail draw, unowned]`.
-pub fn account(scene: &FrameScene) -> [u64; 3] {
-    let mut totals = [0u64; 3];
+/// totals as `[guest datum, no retail draw, unowned, screen effect]`.
+pub fn account(scene: &FrameScene) -> [u64; 4] {
+    let mut totals = [0u64; 4];
     for event in &scene.part_events {
         // A decal or a light part is a place the engine made an effect at:
         // the water's ripples read it (`water::ripple::note_contact`).
@@ -79,7 +84,7 @@ pub fn account(scene: &FrameScene) -> [u64; 3] {
 
 /// The part event counts, by name, for `render.scene`.
 pub fn counters() -> impl Iterator<Item = (&'static str, u64)> {
-    (0..3).flat_map(|k| (0..3).map(move |o| (NAMES[k][o], COUNTS[k][o].load(Ordering::Relaxed))))
+    (0..4).flat_map(|k| (0..4).map(move |o| (NAMES[k][o], COUNTS[k][o].load(Ordering::Relaxed))))
 }
 
 #[cfg(test)]
@@ -108,11 +113,13 @@ mod tests {
         assert_eq!(owner(&event(PartKind::Decal, false)), Owner::Unowned);
         assert_eq!(owner(&event(PartKind::Light, false)), Owner::Unowned);
         assert_eq!(owner(&event(PartKind::Flare, true)), Owner::Unowned);
+        assert_eq!(owner(&event(PartKind::Screen, false)), Owner::ScreenEffect);
+        assert_eq!(owner(&event(PartKind::Screen, true)), Owner::Unowned);
     }
 
     #[test]
     fn names_follow_kind_and_owner() {
         assert_eq!(NAMES[kind_index(PartKind::Light)][owner_index(Owner::Unowned)], "scene_part_light_unowned");
-        assert_eq!(counters().count(), 9);
+        assert_eq!(counters().count(), 16);
     }
 }

@@ -286,8 +286,40 @@ impl Biped {
     }
 }
 
+/// One instant response of a damage section (`instant_responses`): what
+/// the section does when its damage crosses a threshold. String ids are
+/// not resolved (the map does that); the reference fields are named in
+/// [`InstantResponse::references`], not followed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct InstantResponse {
+    pub response_type: i64,
+    pub constraint_damage_type: i64,
+    pub constraint_group_name: u32,
+    pub flags: u32,
+    pub damage_threshold: f32,
+    pub region: u32,
+    pub new_state: i64,
+    pub secondary_region: u32,
+    pub secondary_new_state: i64,
+    pub destroy_instance_group_index: i64,
+    pub custom_response_behavior: i64,
+    pub custom_response_label: u32,
+    pub effect_marker_name: u32,
+    pub damage_effect_marker_name: u32,
+    pub response_delay: f32,
+    pub delay_effect_marker_name: u32,
+    pub ejecting_seat_label: u32,
+    pub skip_fraction: f32,
+    pub destroyed_child_object_marker_name: u32,
+    pub total_damage_threshold: f32,
+    /// The tag references the response names (`generic_transition_effect`,
+    /// `specific_transition_effect`, `transition_damage_effect`,
+    /// `delay_effect`).
+    pub references: Vec<&'static str>,
+}
+
 /// One damage section of a model's damage information.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DamageSection {
     /// `name`, a string id.
     pub name: u32,
@@ -301,16 +333,23 @@ pub struct DamageSection {
     pub recharge_time: f32,
     /// `runtime_recharge_velocity`.
     pub runtime_recharge_velocity: f32,
-    /// How many instant responses the section has.
-    pub instant_responses: usize,
+    /// The section's instant responses in order.
+    pub instant_responses: Vec<InstantResponse>,
 }
 
 /// A model's `new_damage_info` (`hlmt +0x88`, `0x100` bytes), the first
 /// element: body and shield vitality, stun and recharge.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DamageInformation {
     /// `flags`.
     pub flags: u32,
+    /// `collision_damage_reporting_type` (`+0x10`), Halo 3's enum value.
+    pub collision_reporting_type: u8,
+    /// `response_damage_reporting_type` (`+0x11`), Halo 3's enum value.
+    pub response_reporting_type: u8,
+    /// The shield effect references the model names (`shield_damaged_effect`,
+    /// `shield_depleted_effect`, `shield_recharging_effect`).
+    pub shield_effects: Vec<&'static str>,
     /// `indirect_global_material_name` (`+0x4`), a string id: the body's
     /// global material for a hit that names no collision material.
     pub indirect_material: u32,
@@ -363,11 +402,56 @@ impl DamageInformation {
                 stun_time: g.f32("stun_time")?,
                 recharge_time: g.f32("recharge_time")?,
                 runtime_recharge_velocity: g.f32("runtime_recharge_velocity")?,
-                instant_responses: g.block("instant_responses")?.len(),
+                instant_responses: g
+                    .block("instant_responses")?
+                    .iter()
+                    .map(|x| {
+                        let i = Fields { s: x, what: "hlmt instant_responses" };
+                        let references = [
+                            "generic_transition_effect",
+                            "specific_transition_effect",
+                            "transition_damage_effect",
+                            "delay_effect",
+                        ]
+                        .into_iter()
+                        .filter(|n| x.tag_ref(n).is_some_and(|r| !r.datum.is_none()))
+                        .collect();
+                        Ok(InstantResponse {
+                            response_type: i.int("response_type")?,
+                            constraint_damage_type: i.int("constraint_damage_type")?,
+                            constraint_group_name: i.u32("constraint_group_name")?,
+                            flags: i.u32("flags")?,
+                            damage_threshold: i.f32("damage_threshold")?,
+                            region: i.u32("region")?,
+                            new_state: i.int("new_state")?,
+                            secondary_region: i.u32("secondary_region")?,
+                            secondary_new_state: i.int("secondary_new_state")?,
+                            destroy_instance_group_index: i.int("destroy_instance_group_index")?,
+                            custom_response_behavior: i.int("custom_response_behavior")?,
+                            custom_response_label: i.u32("custom_response_label")?,
+                            effect_marker_name: i.u32("effect_marker_name")?,
+                            damage_effect_marker_name: i.u32("damage_effect_marker_name")?,
+                            response_delay: i.f32("response_delay")?,
+                            delay_effect_marker_name: i.u32("delay_effect_marker_name")?,
+                            ejecting_seat_label: i.u32("ejecting_seat_label")?,
+                            skip_fraction: i.f32("skip_fraction")?,
+                            destroyed_child_object_marker_name: i.u32("destroyed_child_object_marker_name")?,
+                            total_damage_threshold: i.f32("total_damage_threshold")?,
+                            references,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?,
             });
         }
+        let shield_effects = ["shield_damaged_effect", "shield_depleted_effect", "shield_recharging_effect"]
+            .into_iter()
+            .filter(|n| info.tag_ref(n).is_some_and(|r| !r.datum.is_none()))
+            .collect();
         Ok(Some(Self {
             flags: f.u32("flags")?,
+            collision_reporting_type: f.int("collision_damage_reporting_type")? as u8,
+            response_reporting_type: f.int("response_damage_reporting_type")? as u8,
+            shield_effects,
             indirect_material: f.u32("indirect_global_material_name")?,
             shield_material: f.u32("shield_global_material_name")?,
             maximum_vitality: f.f32("maximum_vitality")?,
