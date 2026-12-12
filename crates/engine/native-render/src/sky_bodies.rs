@@ -469,8 +469,15 @@ pub const GAIN_MAX: f32 = 1.0;
 /// holds over the albedo lit by the painter's sun: the shader's phased branch
 /// in `paint_layer`. At night (`w` 0) it is the albedo times the light.
 pub fn phased(albedo: [f32; 3], art: [f32; 3], now: [f32; 3], then: [f32; 3], w: f32) -> [f32; 3] {
-    [0, 1, 2].map(|k| albedo[k] * now[k] + w * (art[k] - albedo[k] * then[k]))
+    [0, 1, 2].map(|k| albedo[k] * now[k].max(EARTHSHINE) + w * (art[k] - albedo[k] * then[k].max(EARTHSHINE)))
 }
+
+/// The least light a phased body's albedo takes (the moon's dark side facing
+/// away from us): about 0.06 of the lit side, neutral. The disc always reads
+/// as a dim whole with the lit crescent brighter, instead of vanishing. A
+/// stand-in for the planet's earthshine, which is not tinted by its colour
+/// yet. The shader's `EARTHSHINE`.
+pub const EARTHSHINE: f32 = 0.06;
 
 /// The model against the paint: a painted body's colour is its art times
 /// this (`out = model(now) + w (paint - model(authored))`, the paint taken
@@ -1237,6 +1244,22 @@ mod tests {
         let noon = phased(albedo, art_dark, dark, dark, 1.0);
         for k in 0..3 {
             assert!((noon[k] - art_dark[k]).abs() < 1e-6);
+        }
+    }
+
+    /// A phased body's dark side keeps earthshine, 0.04 to 0.1 of the lit
+    /// value for the same mirrored texel; the lit side is unchanged.
+    #[test]
+    fn a_phased_bodys_dark_side_keeps_earthshine() {
+        let albedo = [0.9, 0.8, 0.6];
+        let lit = [1.0 + SHINE_FLOOR; 3];
+        let dark = [SHINE_FLOOR; 3];
+        let art = [0.0; 3];
+        let on = phased(albedo, art, lit, lit, 0.0);
+        let off = phased(albedo, art, dark, dark, 0.0);
+        for k in 0..3 {
+            assert!(off[k] >= 0.04 * on[k] && off[k] <= 0.1 * on[k], "{off:?} against {on:?}");
+            assert!((on[k] - albedo[k] * lit[k]).abs() < 1e-6, "the lit side is as before");
         }
     }
 
