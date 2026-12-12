@@ -60,6 +60,35 @@ definition flag `+0x38c` bit 2 or `in` flag bit 2 is set.
 `airborne_reaction_time_scale` (`bipd +0x404`) has one reader in the code
 this slice reached: `0x82385420`, below.
 
+### Default Slayer jump
+
+Read on 2026-12-12 at `8772ab8458` using the retail XEX and all 11
+multiplayer maps on `disc/halo3.iso`. To reproduce, disassemble the ranges
+below and follow the big-endian tag blocks in each map as in the
+[research note](2026-12-06-h3-bipeds-research.md).
+
+| Input | Retail reading |
+|---|---|
+| World gravity | `0x8222623c..0x82226274` loads `0x40857af5` from `0x82035894` (4.1712594 wu/s²) and stores it through the thread's `+0xe4` pointer. The movement build loads that float at `0x8236dfc8..0x8236dfe0` and multiplies by the scale at `0x8236e254`. |
+| Player gravity | In `wezr` (`multiplayer\game_engine_settings`), find `variant_name_slayer` in the `+0x10` block (stride `0x50`). The map override at `+0x2c` names the default traits at `+4`. Find that row in the `+4` traits block (stride `0x40`). Its movement bytes at `+0x1c` are `05 03 03 00`. Gravity byte 3 selects `1.0` from `0x820221fc` via `0x820f0748` and `0x820f07c0`. |
+| Launch speed | Both `mp_masterchief` and `mp_elite` have `bipd +0x318 = 3.08` wu/s. With no stun the multiplier at `0x82384f1c..0x82384f30` is 1. |
+| Mode change | `0x823855d4` calls the jump gate. A nonzero result branches at `0x823855e0` to `0x823855f8` (return 1), skipping the leave test at `0x823855e8`. The five-tick walk-off grace only applies when the jump did not launch. |
+
+In the port, `step_host::finish` moves the pill by the new velocity divided
+by 30. A standing jump on a static floor moves at launch speed on tick 1.
+From tick 2 each step subtracts `g / 30` from vertical velocity.
+
+The expected rise peaks at 1.188746 wu on tick 23 and the pill meets the floor
+on tick 46. The `h3-sim` test
+`a_slayer_jump_takes_the_full_arc_from_launch_to_floor_contact` checks
+the velocity, pill height and mode along that arc.
+
+For the game check, stand still on level ground on Guardian and send
+`{"player":0,"ticks":60,"steps":[{"buttons":["a"],"ticks":1}]}` to
+`probe.move`. Check `model = halo3` and start counting from the first
+`slide.velocity_in[2]` near 3.08. That row should show `store.h3.mode`
+`airborne`, with the next row's velocity near 2.941 wu/s.
+
 ## Jump (`0x82384e48`) and its gate (`0x82385110`)
 
 | Item | Reading |
@@ -87,7 +116,7 @@ As the research note's pseudocode, with these readings:
 | Not forced | `speed < soft` or `speed ≤ 0` (`0x8202251c`): none. `speed < hard`: soft, `x = speed − soft`, `range = hard − soft`. Else hard, **`x = speed`** (confirmed: `0x8238531c..0x82385328`), `range = top − hard` |
 | Damage response | `matg falling_damage +0x34` (soft) or `+0x44` (hard) through `0x8223e4b8`, before the range test, with the direction `−object[+0x1a8..]` |
 | Range above 0 | `f = x / range` held to 0..1 (NaN is 0); motor `+0x20` = class (0 soft, 1 hard), `+0x22 = 0`, `+0x23 = min(127, trunc(fmadds(30 × time, f, 0.5)))`, `+0x34 = dt × speed` |
-| Caller `0x82385508` | the ground mode's transition: `0x8210b210` reports a landing, the physics mode is 1 and its flags bit 1 is set: `0x82385230(object, object +0x538)`; then the jump gate `0x82385110`; then the leave test `0x82385420`; else no transition |
+| Caller `0x82385508` | the ground mode's transition: `0x8210b210` reports a landing, the physics mode is 1 and its flags bit 1 is set: `0x82385230(object, object +0x538)`; then the jump gate `0x82385110`. A successful launch or, failing that, a true leave test `0x82385420` enters airborne mode |
 
 ## Leaving the ground (`0x82385420`)
 

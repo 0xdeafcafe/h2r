@@ -1,0 +1,25 @@
+# Alpha Halo coastal clear (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Halo 1's clear afternoon over water with a fog band (The Silent
+# Cartographer, Danger Canyon, Death Island): the Alpha Halo ring, Threshold
+# and Basis of the multiplayer clear sky, with more air at the horizon.
+# Shader leaves as in `alpha_halo` (the Halo 1 maps cannot be read by `h2 tags`).
+format: 1
+family: halo1
+label: Alpha Halo coast
+about: The ring, Threshold and Basis in the clear afternoon over water and a fog band.
+seed: 'sky\clear afternoon\clear afternoon'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring clear afternoon'
+  - kind: planet
+    art:
+      shader: 'threshold clear afternoon'
+  - kind: moon
+    art:
+      shader: 'basis clear afternoon'
+    phase: painted
+atmosphere:
+  eye: ground
+  mie: 1.4
+world: alpha

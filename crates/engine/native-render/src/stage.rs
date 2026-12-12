@@ -431,6 +431,16 @@ pub trait Stage: Send {
         0
     }
 
+    /// Whether the stage draws the 3D sky's far models
+    /// (`crate::sky_far_layer`): the walk draws it on a colour and depth of
+    /// their own, cleared for the view, where the models hide only one
+    /// another; the sky stage then lays the colour over the pixels the
+    /// level's depth leaves to the sky. Nothing of the level's depth,
+    /// colour or light is touched.
+    fn far_layer(&self) -> bool {
+        false
+    }
+
     /// The stage's work for the mirror: [`Stage::record`] under the
     /// mirrored view `view`, whose winding is reversed (the camera's basis
     /// is mirrored), so a stage draws with its cull's winding turned.

@@ -71,7 +71,7 @@ static HELP_IMPORT: Help = Help {
     options: &[
         ("--ce <DIR>", "a folder of Custom Edition maps (version 609); repeatable"),
         ("--data <DIR>", "the data root, as for `h2 play`"),
-        ("--disc <ISO>", "the Halo 2 disc for campaign conversion and menu pictures (default: $H2_DISC, else beside the Halo 1 disc, else disc/halo2.iso)"),
+        ("--disc <ISO>", "the Halo 2 disc for the script catalogue and menu pictures (default: $H2_DISC, else beside the Halo 1 disc, else disc/halo2.iso)"),
         ("--only <LEVEL>", "import only this level, such as a30; repeatable"),
         ("--force", "convert every source again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
@@ -561,7 +561,7 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
     Ok(a)
 }
 
-/// The Halo 2 disc for campaigns and menu pictures, from `--disc`, else `$H2_DISC`, else
+/// The Halo 2 disc for the script catalogue and menu pictures, from `--disc`, else `$H2_DISC`, else
 /// `halo2.iso` beside the Halo 1 disc, else the repo's `disc/halo2.iso`.
 pub fn import_h2_disc(a: &ImportArgs, env: Option<PathBuf>, repo_disc: PathBuf) -> PathBuf {
     if let Some(d) = a.disc.clone().or(env) {
@@ -685,8 +685,12 @@ pub fn read_h2_map(disc: &Path, name: &str) -> Result<Vec<u8>> {
 }
 
 /// The scripts layer's tables: Halo 1's XBE (from the Halo 1 disc), Halo
-/// 2's, and every Halo 2 scenario. `None` when the source is a bare map.
-pub fn campaign_scripting(h1: &Path, h2: &Path) -> Result<Option<h1_campaign::Scripting>> {
+/// 2's, and the exported Halo 2 scenarios. `None` for a bare map.
+pub fn campaign_scripting(
+    h1: &Path,
+    h2: &Path,
+    repo: &tags::repo::TagRepo,
+) -> Result<Option<h1_campaign::Scripting>> {
     let f = File::open(h1)?;
     let Ok(mut iso) = Xiso::open(BufReader::new(f)) else {
         return Ok(None);
@@ -700,18 +704,7 @@ pub fn campaign_scripting(h1: &Path, h2: &Path) -> Result<Option<h1_campaign::Sc
         .find("default.xbe")
         .context("no default.xbe on the Halo 2 disc")?;
     let h2_xbe = iso.read(&e)?;
-    let mut scenarios = Vec::new();
-    for e in iso
-        .entries()?
-        .into_iter()
-        .filter(|e| !e.is_dir && e.path.ends_with(".map"))
-    {
-        let mut m = map::Map::from_reader(Cursor::new(iso.read(&e)?))?;
-        scenarios.push(hs::Scenario::read(&mut m)?);
-    }
-    Ok(Some(h1_campaign::Scripting::new(
-        &h1_xbe, &h2_xbe, &scenarios,
-    )?))
+    Ok(Some(h1_campaign::Scripting::from_repo(&h1_xbe, &h2_xbe, repo)?))
 }
 
 /// The campaign conversion's layers: everything, scripts when the Halo 1

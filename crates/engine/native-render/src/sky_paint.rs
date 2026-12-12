@@ -23,10 +23,16 @@
 //! the distance, the normal and the light, not the picture.
 //!
 //! Parts are offered by the sky's load (`game-render`
-//! `native_objects_glue/sky.rs`) by the part's shader name and found by a
-//! body's `source` ([`worn`]). A body whose part has none draws nothing.
+//! `native_objects_glue/sky.rs`) with their whole identity (the map load,
+//! the sky model, section and part, the shader's whole tag name;
+//! [`Origin`], [`normal`]) and found by a body's `source` among the camera's
+//! sky's parts only ([`select`]); a map's load clears the last map's
+//! ([`begin_map`]). A part is read at its offer ([`prepare`]: its survey,
+//! body and reach) and built (upscaled, mips, ring band, phase albedo) when
+//! a body wears it. A body is in force only while its part is offered
+//! (`sky_bodies::set_bodies`), so a body with none is not drawn and its
+//! original part is not hidden.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sky_light::preset::SkyPreset;
@@ -120,32 +126,113 @@ pub struct Part {
 /// naming why when its name reads as no body (`sky3d::part_kind`), its
 /// picture is empty or draws nothing, or no triangle lands on its body.
 pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, String> {
+    prepare(shader, picture, look).map(Prepared::build)
+}
+
+/// A part read from its picture and triangles but not yet built: what the
+/// survey and the replacement set need ([`Prepared::survey`], the body and
+/// its reach) without the upscaled picture, its mips, a ring's band or a
+/// phase's albedo ([`Prepared::build`]), which cost hundreds of megabytes of
+/// scratch at 2048 squared and are only wanted once a body wears the part
+/// under the 3D sky.
+#[derive(Clone, Debug)]
+pub struct Prepared {
+    shader: String,
+    kind: BodyKind,
+    /// The picture as the part draws it (as authored, or its light as its
+    /// alpha), RGBA8, `size`.
+    rgba: Vec<u8>,
+    size: (u32, u32),
+    look: Look,
+    frame: Placed,
+    triangles: Vec<([[f32; 3]; 3], [[f32; 2]; 3])>,
+    margin: f32,
+    survey: SurveyPart,
+}
+
+impl Prepared {
+    /// What the survey reads of the part.
+    pub fn survey(&self) -> &SurveyPart {
+        &self.survey
+    }
+
+    /// The part with the bitmap its picture is read from named (the tag
+    /// path, `SurveyPart::bitmap`): the identity a preset's `bitmap` is
+    /// checked against.
+    pub fn with_bitmap(mut self, bitmap: Option<String>) -> Self {
+        self.survey.bitmap = bitmap;
+        self
+    }
+
+    /// The part's own body.
+    pub fn frame(&self) -> &Placed {
+        &self.frame
+    }
+
+    /// The part built: upscaled, its levels, a ring's band, a moon's phase.
+    pub fn build(self) -> Part {
+        let Prepared { shader, kind, rgba, size: (w, h), look, frame: body, triangles, margin, survey } = self;
+        let (big, bw, bh) = upscale(&rgba, w, h);
+        let levels = chain(big, bw, bh);
+        let band = body.ring.then(|| sky_ring::build(&body, &triangles, &|st| bilinear(&levels[0], (bw, bh), look.tint, st))).flatten().map(Arc::new);
+        if body.ring && band.is_none() {
+            logging::warn!(target: "native_render", "3D sky: the ring part {shader} holds no solid run of art to carry round the arch; it draws its own triangles alone");
+        }
+        let phase = (kind != BodyKind::Ring).then(|| sky_phase::build(&body, &triangles, &levels[0], (bw, bh))).flatten().map(Arc::new);
+        if phase.is_some() {
+            logging::info!(target: "native_render", "3D sky: the {kind:?} {shader} is painted with a phase; its albedo is mirrored across the painted terminator and lit live");
+        }
+        Part { frame: body, triangles, levels, size: (bw, bh), look, margin, survey, band, phase }
+    }
+}
+
+/// What the survey and the replacement set read of the part whose shader is
+/// `shader` ([`part`] without the build): the same refusals.
+pub fn prepare(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Prepared, String> {
     let kind = sky3d::part_kind(shader).ok_or_else(|| format!("{shader}: not named for a ring, planet or moon"))?;
     let (w, h) = (picture.width, picture.height);
     if w == 0 || h == 0 || picture.rgba.len() < (w * h * 4) as usize || picture.corners.len() < 3 {
         return Err(format!("{shader}: no picture or no triangles"));
     }
     let directions: Vec<([f32; 3], [f32; 2])> = picture.corners.iter().map(|&(p, uv)| (unit(p), uv)).collect();
+    // The picture as it draws, and the picture the survey reads where it is
+    // drawn: the same unless the art is too faint for the survey's opacity
+    // threshold.
     let mut rgba: std::borrow::Cow<'_, [u8]> = std::borrow::Cow::Borrowed(&picture.rgba[..(w * h * 4) as usize]);
-    let mut drawn = sky3d::drawn_directions(&directions, &rgba, w, h);
+    let mut seen: std::borrow::Cow<'_, [u8]> = std::borrow::Cow::Borrowed(&picture.rgba[..(w * h * 4) as usize]);
+    let mut drawn = sky3d::drawn_directions(&directions, &seen, w, h);
+    if drawn.is_empty()
+        && let Some(relative) = sky3d::alpha_relative(&rgba)
+    {
+        // A translucent part (Sanctuary's `ring_afternoon` over
+        // `ring_cloudy`: no texel over alpha 126): the survey reads its
+        // arch at its own opacity; it displays at its authored alpha.
+        let from_opacity = sky3d::drawn_directions(&directions, &relative, w, h);
+        if !from_opacity.is_empty() {
+            logging::info!(target: "native_render", "3D sky: {shader}'s picture is translucent throughout; it is read at its own opacity and drawn at its authored alpha");
+            seen = std::borrow::Cow::Owned(relative);
+            drawn = from_opacity;
+        }
+    }
     if drawn.is_empty()
         && let Some(lit) = sky3d::alpha_from_light(&rgba)
     {
         // An additive part's bitmap holds its drawing in colour and leaves
-        // its alpha clear (Sanctuary's `ring_afternoon`): its light is its
-        // alpha, as the sky's combiner adds it.
+        // its alpha clear: its light is its alpha, as the sky's combiner
+        // adds it.
         let from_light = sky3d::drawn_directions(&directions, &lit, w, h);
         if !from_light.is_empty() {
             logging::info!(target: "native_render", "3D sky: {shader}'s picture holds its drawing in colour with no alpha; its brightness is its alpha");
-            rgba = std::borrow::Cow::Owned(lit);
+            rgba = std::borrow::Cow::Owned(lit.clone());
+            seen = std::borrow::Cow::Owned(lit);
             drawn = from_light;
         }
     }
     if drawn.is_empty() {
         return Err(format!("{shader}: its picture draws nothing"));
     }
-    let (colour, coverage) = sky3d::picture_stats(&rgba);
-    let survey = SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn };
+    let (colour, coverage) = sky3d::picture_stats(&seen);
+    let survey = SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn, bitmap: None };
     let body = Placed::of(&sky3d::part_body(&survey, kind));
     let triangles: Vec<([[f32; 3]; 3], [[f32; 2]; 3])> =
         picture.corners.chunks_exact(3).map(|t| ([t[0].0, t[1].0, t[2].0], [t[0].1, t[1].1, t[2].1])).collect();
@@ -154,17 +241,7 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
     } else {
         card_reach(&body, &directions)
     };
-    let (big, bw, bh) = upscale(&rgba, w, h);
-    let levels = chain(big, bw, bh);
-    let band = body.ring.then(|| sky_ring::build(&body, &triangles, &|st| bilinear(&levels[0], (bw, bh), look.tint, st))).flatten().map(Arc::new);
-    if body.ring && band.is_none() {
-        logging::warn!(target: "native_render", "3D sky: the ring part {shader} holds no solid run of art to carry round the arch; it draws its own triangles alone");
-    }
-    let phase = (kind != BodyKind::Ring).then(|| sky_phase::build(&body, &triangles, &levels[0], (bw, bh))).flatten().map(Arc::new);
-    if phase.is_some() {
-        logging::info!(target: "native_render", "3D sky: the {kind:?} {shader} is painted with a phase; its albedo is mirrored across the painted terminator and lit live");
-    }
-    Ok(Part { frame: body, triangles, levels, size: (bw, bh), look, margin, survey, band, phase })
+    Ok(Prepared { shader: shader.to_owned(), kind, rgba: rgba.into_owned(), size: (w, h), look, frame: body, triangles, margin, survey })
 }
 
 /// The picture's level 0 at base map coordinate `st`, bilinear with the
@@ -503,48 +580,502 @@ pub(crate) fn chain(level0: Vec<u8>, w: u32, h: u32) -> Vec<Vec<u8>> {
     levels
 }
 
-/// The parts offered, by their shader's name (last path segment, lower
-/// case), newest last; at most [`KEPT`].
-static PARTS: Mutex<Vec<(String, Arc<Part>)>> = Mutex::new(Vec::new());
-static GENERATION: AtomicU64 = AtomicU64::new(1);
-/// The parts kept: a few maps' bodies.
-const KEPT: usize = 9;
-
 fn leaf(shader: &str) -> String {
     shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase()
 }
 
-/// The survey of the sky loaded last, part by part ([`begin_survey`],
-/// [`offer`]).
-static SURVEYED: Mutex<Vec<SurveyPart>> = Mutex::new(Vec::new());
-
-/// Starts the survey of a sky being loaded: the parts it offers next are
-/// its survey ([`surveyed`]), the last sky's are dropped.
-pub fn begin_survey() {
-    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+/// A shader's tag name as the parts are keyed: lower case, backslashes.
+/// The whole path is the identity (`moon`, `earth_matte` and
+/// `ring_afternoon` are leaves of several skies' different art).
+pub fn normal(shader: &str) -> String {
+    shader.to_ascii_lowercase().replace('/', "\\")
 }
 
-/// What the survey reads of the sky loaded last: each part offered since
-/// [`begin_survey`], for `sky3d::bodies_from_survey` (the agent's
+/// Where a part was read from: the sky's render model, and the part's
+/// section and index in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    pub model: u32,
+    pub section: u16,
+    pub part: u8,
+}
+
+/// A part's state in the store: read (cheap), then built when a body wears
+/// it under the 3D sky.
+enum Built {
+    Raw(Box<Prepared>),
+    Done(Arc<Part>),
+}
+
+/// One part offered, by its full identity.
+struct Slot {
+    origin: Origin,
+    /// [`normal`] of the shader's tag name.
+    name: String,
+    ring: bool,
+    survey: SurveyPart,
+    state: Built,
+}
+
+/// The parts and surveys of the map loaded, by sky model. A new map clears
+/// it ([`begin_map`]); a sky model reloading clears its own part
+/// ([`begin_model`]). The camera's sky is [`Store::active`]: only its parts
+/// are surveyed, replaced and worn.
+struct Store {
+    /// The map load the slots belong to.
+    map: u64,
+    slots: Vec<Slot>,
+    /// The sky models loaded, in load order.
+    begun: Vec<u32>,
+    /// The sky model the camera draws ([`select`]).
+    selected: Option<u32>,
+    /// Changes whenever the slots or the selection do.
+    key: u64,
+    /// The painted parts far items replace (a carrier, a skyline), by the
+    /// sky model that drew them: survey only, no body wears them
+    /// ([`offer_far_survey`]).
+    far: Vec<(Origin, SurveyPart)>,
+    /// The sky models that are donors ([`mark_donor`]): a `sky ` tag Studio
+    /// copied into the map for the preset's art. The camera never draws
+    /// one; its parts are the survey's and the bodies' art after the
+    /// camera's own sky's.
+    donors: Vec<u32>,
+    /// The sky models whose load is in flight, each its own immutable result
+    /// until it is whole: the loader offers into its stage, and
+    /// [`commit_model_in`] puts the whole of it in force at once, or
+    /// [`abort_model_in`] drops it. Nothing here is surveyed or worn.
+    staging: Vec<Staged>,
+}
+
+/// One sky model's load, offered to and not yet in force.
+struct Staged {
+    /// The map load that began it ([`begin_model_in`]).
+    map: u64,
+    model: u32,
+    slots: Vec<Slot>,
+    far: Vec<(Origin, SurveyPart)>,
+}
+
+impl Store {
+    const fn new() -> Self {
+        Self { map: 0, slots: Vec::new(), begun: Vec::new(), selected: None, key: 1, far: Vec::new(), donors: Vec::new(), staging: Vec::new() }
+    }
+
+    /// The sky model whose parts count: the camera's, else the last loaded
+    /// that is not a donor (a map whose only sky is a donor uses it).
+    fn active(&self) -> Option<u32> {
+        self.selected.or_else(|| self.begun.iter().rev().copied().find(|m| !self.donors.contains(m))).or_else(|| self.begun.last().copied())
+    }
+
+    /// The slot of the donor skies' parts named exactly `want` (normalised),
+    /// of ring-ness `ring` when given: a body's art the camera's own sky
+    /// lacks. By the whole path only; the latest offered wins.
+    fn find_donor(&self, want: &str, ring: Option<bool>) -> Option<usize> {
+        let active = self.active();
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| Some(s.origin.model) != active && self.donors.contains(&s.origin.model) && s.name == want && ring.is_none_or(|r| s.ring == r))
+            .map(|(i, _)| i)
+            .last()
+    }
+
+    /// The slot `source` names among the active sky's parts, of ring-ness
+    /// `ring` when given: by the whole path, normalised; a source with no
+    /// path (a saved body from before sources were whole) by its leaf when
+    /// one part has it. The latest offered of equal names wins.
+    fn find(&self, source: &str, ring: Option<bool>) -> Option<usize> {
+        let model = self.active()?;
+        let want = normal(source);
+        let of_model = move || self.slots.iter().enumerate().filter(move |(_, s)| s.origin.model == model && ring.is_none_or(|r| s.ring == r));
+        if let Some((i, _)) = of_model().filter(|(_, s)| s.name == want).last() {
+            return Some(i);
+        }
+        if !want.contains('\\') {
+            let mut same = of_model().filter(|(_, s)| leaf(&s.name) == want);
+            if let (Some((i, _)), None) = (same.next(), same.next()) {
+                return Some(i);
+            }
+        }
+        // The art the camera's own sky lacks: a donor sky's part of that name.
+        if want.contains('\\') {
+            return self.find_donor(&want, ring);
+        }
+        None
+    }
+
+    /// The part in slot `i`, built if it was not.
+    fn built(&mut self, i: usize) -> Arc<Part> {
+        let slot = &mut self.slots[i];
+        if let Built::Done(part) = &slot.state {
+            return Arc::clone(part);
+        }
+        let Built::Raw(raw) = std::mem::replace(&mut slot.state, Built::Done(Arc::new(placeholder()))) else { unreachable!("not built means raw") };
+        let part = Arc::new((*raw).build());
+        slot.state = Built::Done(Arc::clone(&part));
+        part
+    }
+}
+
+/// The part a slot holds for the instant it is being built.
+fn placeholder() -> Part {
+    Part {
+        frame: Placed::of(&sky3d::Body::of(BodyKind::Planet)),
+        triangles: Vec::new(),
+        levels: Vec::new(),
+        size: (1, 1),
+        look: Look::default(),
+        margin: SPHERE_MARGIN,
+        survey: SurveyPart::default(),
+        band: None,
+        phase: None,
+    }
+}
+
+static STORE: Mutex<Store> = Mutex::new(Store::new());
+
+fn store() -> std::sync::MutexGuard<'static, Store> {
+    STORE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Held by whoever changes what is in force (a map begun, a sky model
+/// committed or selected, a preset set, an explicit body set): one
+/// publication at a time, each reading the store and the preset it resolves
+/// from under the lock, so a slow older resolution can never write over a
+/// newer one. Taken before the store, the preset and the bodies' own locks,
+/// never while holding one.
+static PUBLISH: Mutex<()> = Mutex::new(());
+
+fn publishing() -> std::sync::MutexGuard<'static, ()> {
+    PUBLISH.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An explicit set of bodies (Studio's edit, `render.environment`'s list,
+/// a map's saved bodies, [`sky_bodies::set_bodies`]) supersedes the preset
+/// still waiting for the sky's parts, and any resolution under way: runs
+/// `set` with the pending preset dropped, in one publication.
+pub(crate) fn override_with(set: impl FnOnce()) {
+    let _publish = publishing();
+    *PRESET.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    set();
+}
+
+/// Starts a map load's skies: the parts and surveys of the last map are
+/// dropped, with their pictures and mips, whatever the new map holds (a map
+/// with no sky model starts a survey too: it has none), and the bodies in
+/// force are read again against what is offered next.
+pub fn begin_map(map: u64) {
+    {
+        let _publish = publishing();
+        {
+            let mut s = store();
+            s.map = map;
+            s.slots.clear();
+            s.far.clear();
+            s.begun.clear();
+            s.donors.clear();
+            s.staging.clear();
+            s.selected = None;
+            s.key = s.key.wrapping_add(1);
+        }
+        refresh_locked();
+    }
+    // The last map's pictures, strips and albedos leave every device too,
+    // outside the publication: a frame holding its device's lock asks for it.
+    crate::sky_draw::release_paint_everywhere();
+}
+
+/// The map load whose skies are offered ([`begin_map`]'s), 0 before any.
+pub fn map_loaded() -> u64 {
+    store().map
+}
+
+/// Drops everything offered (the 3D sky's parts and surveys): what a map
+/// retiring or a device lost leaves nothing of.
+pub fn release() {
+    begin_map(0);
+}
+
+/// Starts the load of sky model `model`: the parts it offers next are its
+/// survey ([`surveyed`]), what an earlier load of it offered is dropped, and
+/// the other sky models' parts stay theirs.
+pub fn begin_model(model: u32) {
+    {
+        let mut s = store();
+        s.slots.retain(|slot| slot.origin.model != model);
+        s.far.retain(|(origin, _)| origin.model != model);
+        s.begun.retain(|m| *m != model);
+        s.donors.retain(|m| *m != model);
+        s.begun.push(model);
+        s.key = s.key.wrapping_add(1);
+    }
+    refresh();
+}
+
+/// Starts sky model `model`'s load for map load `map`, as a stage of its own
+/// ([`Staged`]): what the loader offers next ([`offer_prepared_in`],
+/// [`offer_far_survey_in`]) is invisible to the survey, the replacement set
+/// and the bodies until [`commit_model_in`] puts it all in force at once, so
+/// a half-read sky never publishes a partial body list. `false` when `map` is
+/// no longer the map load whose skies are offered ([`begin_map`]): the load
+/// is stale and must stop offering.
+pub fn begin_model_in(map: u64, model: u32) -> bool {
+    let mut s = store();
+    if s.map != map {
+        return false;
+    }
+    s.staging.retain(|g| g.model != model);
+    s.staging.push(Staged { map, model, slots: Vec::new(), far: Vec::new() });
+    true
+}
+
+/// [`offer_prepared`] into the stage [`begin_model_in`] made for
+/// `origin.model`. `false` when the map load is no longer `map` or no stage
+/// is open: the part is dropped.
+pub fn offer_prepared_in(map: u64, origin: Origin, shader: &str, part: Prepared) -> bool {
+    let slot = Slot { origin, name: normal(shader), ring: part.frame.ring, survey: part.survey.clone(), state: Built::Raw(Box::new(part)) };
+    let mut s = store();
+    if s.map != map {
+        return false;
+    }
+    let Some(stage) = s.staging.iter_mut().find(|g| g.map == map && g.model == origin.model) else { return false };
+    stage.slots.retain(|o| !(o.origin == slot.origin && o.name == slot.name));
+    stage.slots.push(slot);
+    true
+}
+
+/// [`offer_far_survey`] into the stage of `origin.model`, the part's picture
+/// named `bitmap`. `false` when the map load is no longer `map` or no stage
+/// is open. A picture that reads as nothing is said and is not a stale load.
+pub fn offer_far_survey_in(map: u64, origin: Origin, shader: &str, picture: &Picture<'_>, bitmap: Option<String>) -> bool {
+    let part = match far_survey(shader, picture) {
+        Ok(part) => SurveyPart { bitmap, ..part },
+        Err(why) => {
+            logging::warn!(target: "native_render", "3D sky: no survey for a far item's painted part: {why}");
+            return store().map == map;
+        }
+    };
+    let mut s = store();
+    if s.map != map {
+        return false;
+    }
+    let Some(stage) = s.staging.iter_mut().find(|g| g.map == map && g.model == origin.model) else { return false };
+    stage.far.retain(|(o, p)| !(*o == origin && p.shader == part.shader));
+    stage.far.push((origin, part));
+    true
+}
+
+/// Puts sky model `model`'s whole load in force: its parts and far parts
+/// replace the ones an earlier load of it offered, it is marked a donor when
+/// `donor`, and the bodies are read again once, against the whole of it (an
+/// empty sky publishes its emptiness, [`resolve_preset`]). `false`, and
+/// nothing in force, when `map` is no longer the map load or the stage is
+/// gone (a new map began meanwhile).
+pub fn commit_model_in(map: u64, model: u32, donor: bool) -> bool {
+    let _publish = publishing();
+    {
+        let mut s = store();
+        if s.map != map {
+            return false;
+        }
+        let Some(at) = s.staging.iter().position(|g| g.map == map && g.model == model) else { return false };
+        let stage = s.staging.remove(at);
+        s.slots.retain(|slot| slot.origin.model != model);
+        s.far.retain(|(origin, _)| origin.model != model);
+        s.begun.retain(|m| *m != model);
+        s.donors.retain(|m| *m != model);
+        s.begun.push(model);
+        if donor {
+            s.donors.push(model);
+        }
+        s.slots.extend(stage.slots);
+        s.far.extend(stage.far);
+        s.key = s.key.wrapping_add(1);
+    }
+    refresh_locked();
+    true
+}
+
+/// Drops sky model `model`'s open stage (its load failed, or the map load it
+/// belongs to is gone): what it offered never was.
+pub fn abort_model_in(map: u64, model: u32) {
+    let mut s = store();
+    s.staging.retain(|g| !(g.map == map && g.model == model));
+}
+
+/// [`begin_model`] for a caller that has one sky (the agent's survey, tests).
+pub fn begin_survey() {
+    begin_model(0);
+}
+
+/// Makes `model` the sky the camera draws: its parts are the survey, the
+/// replacement set and what the bodies wear, and the bodies in force are
+/// read again against them (a BSP or cinematic switch to another sky, or a
+/// sky with no parts). Whether it changed.
+pub fn select(model: u32) -> bool {
+    {
+        let mut s = store();
+        if s.selected == Some(model) {
+            return false;
+        }
+        s.selected = Some(model);
+        s.key = s.key.wrapping_add(1);
+    }
+    refresh();
+    true
+}
+
+/// What the survey reads of the camera's sky: each part offered for its
+/// model since its load began, for `sky3d::bodies_from_survey` (the agent's
 /// `render.environment {bodies: "survey"}`).
 pub fn surveyed() -> Vec<SurveyPart> {
-    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    let s = store();
+    let Some(model) = s.active() else { return Vec::new() };
+    let parts = s.slots.iter().filter(|slot| slot.origin.model == model).map(|slot| slot.survey.clone());
+    let far = s.far.iter().filter(|(origin, _)| origin.model == model).map(|(_, survey)| survey.clone());
+    // The donor skies' parts follow: a preset's body whose art only a donor
+    // holds is placed by where the donor paints it.
+    let donors = s.slots.iter().filter(|slot| slot.origin.model != model && s.donors.contains(&slot.origin.model)).map(|slot| slot.survey.clone());
+    parts.chain(far).chain(donors).collect()
 }
 
-/// Offers the part whose shader is `shader` (the sky's load reads it,
-/// [`part`]); a body whose `source` names it wears it.
-pub fn offer(shader: &str, part: Part) {
-    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).push(part.survey.clone());
-    let key = leaf(shader);
+/// Marks sky model `model` (loaded, its parts offered) a donor: a `sky `
+/// tag of the map that is there for a preset's art (Studio copied it from
+/// the user's installed maps, `patch_store::sky_acquire`), named by the
+/// preset's `seed` ([`donor_seed`]). The camera does not draw it; its parts
+/// are among the survey and the art a body wears when the camera's own sky
+/// holds none of that name.
+pub fn mark_donor(model: u32) {
     {
-        let mut all = PARTS.lock().unwrap_or_else(|e| e.into_inner());
-        all.retain(|(k, _)| *k != key);
-        all.push((key, Arc::new(part)));
-        let over = all.len().saturating_sub(KEPT);
-        all.drain(..over);
-        GENERATION.fetch_add(1, Ordering::AcqRel);
+        let mut s = store();
+        if !s.donors.contains(&model) {
+            s.donors.push(model);
+        }
+        s.key = s.key.wrapping_add(1);
     }
+    refresh();
+}
+
+/// The `sky ` tag path the preset in force reads its art from
+/// (`SkyPreset::seed`): the load marks the sky model of that tag a donor
+/// ([`mark_donor`]).
+pub fn donor_seed() -> Option<String> {
+    PRESET.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|p| p.preset.seed.clone())
+}
+
+/// Whether a donor sky holds the part `shader` (by its whole name): a
+/// body wearing it has no part in the camera's sky to hide, which is no gap.
+pub fn in_donor(shader: &str) -> bool {
+    let s = store();
+    let want = normal(shader);
+    s.slots.iter().any(|slot| s.donors.contains(&slot.origin.model) && slot.name == want)
+}
+
+/// The part of `source` (a body's source, a shader's tag name) among the
+/// camera's sky's, of `kind`, as its whole normalised name: what a body
+/// replaces and what the sky draw leaves out (`sky_bodies::set_bodies`).
+/// `None`: the sky holds no such part, so the body is not drawn and the
+/// original part is.
+pub fn replacement(source: &str, kind: BodyKind) -> Option<String> {
+    let s = store();
+    s.find(source, Some(kind == BodyKind::Ring)).map(|i| s.slots[i].name.clone())
+}
+
+/// Offers the read part whose shader is `shader` (the sky's load reads it,
+/// [`prepare`]) from `origin`; a body whose `source` names it wears it, built
+/// once it does.
+pub fn offer_prepared(origin: Origin, shader: &str, part: Prepared) {
+    push(Slot { origin, name: normal(shader), ring: part.frame.ring, survey: part.survey.clone(), state: Built::Raw(Box::new(part)) });
+}
+
+/// Offers the built part whose shader is `shader` (a caller that built it,
+/// [`part`]) as the active sky's: [`offer_prepared`] without the deferral.
+pub fn offer(shader: &str, part: Part) {
+    let model = {
+        let mut s = store();
+        let model = s.active().unwrap_or(0);
+        if !s.begun.contains(&model) {
+            s.begun.push(model);
+        }
+        model
+    };
+    let origin = Origin { model, section: 0, part: u8::MAX };
+    push(Slot { origin, name: normal(shader), ring: part.frame.ring, survey: part.survey.clone(), state: Built::Done(Arc::new(part)) });
+}
+
+fn push(slot: Slot) {
+    {
+        let mut s = store();
+        // The same part offered again (a reload) takes the place of its last.
+        s.slots.retain(|o| !(o.origin == slot.origin && o.name == slot.name));
+        s.slots.push(slot);
+        s.key = s.key.wrapping_add(1);
+    }
+    refresh();
+}
+
+/// Reads the bodies in force again against what is offered: a preset's from
+/// the survey, a saved set's by which of their parts the camera's sky holds.
+fn refresh() {
+    let _publish = publishing();
+    refresh_locked();
+}
+
+/// [`refresh`] by a caller that holds [`publishing`].
+fn refresh_locked() {
     resolve_preset();
+    sky_bodies::reapply();
+}
+
+/// Whether the preset in force has a far item that replaces the painted
+/// part whose shader is `shader` (`sky_light::far`): the sky's load then
+/// offers that part to the survey ([`offer_far_survey`]) so the item can
+/// stand where it was painted.
+pub fn names_far_part(shader: &str) -> bool {
+    PRESET
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|p| p.preset.far.iter().any(|f| f.replaces.iter().any(|r| sky_light::far::same_part(r, shader))))
+}
+
+/// The survey of a painted part that is no body (a carrier, a skyline): its
+/// triangles' directions, and where its picture draws.
+pub fn far_survey(shader: &str, picture: &Picture<'_>) -> Result<SurveyPart, String> {
+    let (w, h) = (picture.width, picture.height);
+    if w == 0 || h == 0 || picture.rgba.len() < (w * h * 4) as usize || picture.corners.len() < 3 {
+        return Err(format!("{shader}: no picture or no triangles"));
+    }
+    let rgba = &picture.rgba[..(w * h * 4) as usize];
+    let directions: Vec<([f32; 3], [f32; 2])> = picture.corners.iter().map(|&(p, uv)| (unit(p), uv)).collect();
+    let mut drawn = sky3d::drawn_directions(&directions, rgba, w, h);
+    if drawn.is_empty()
+        && let Some(lit) = sky3d::alpha_from_light(rgba)
+    {
+        drawn = sky3d::drawn_directions(&directions, &lit, w, h);
+    }
+    let (colour, coverage) = sky3d::picture_stats(rgba);
+    Ok(SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn, bitmap: None })
+}
+
+/// Offers the painted part `shader` to the survey for the far items that
+/// replace it ([`names_far_part`]); the preset's far list resolves again.
+/// It is no body: it joins the survey only (`sky3d::bodies_from_survey`
+/// reads the parts named for a ring, a planet or a moon).
+pub fn offer_far_survey(origin: Origin, shader: &str, picture: &Picture<'_>, bitmap: Option<String>) {
+    match far_survey(shader, picture) {
+        Ok(part) => {
+            let part = SurveyPart { bitmap, ..part };
+            {
+                let mut s = store();
+                s.far.retain(|(o, p)| !(*o == origin && p.shader == part.shader));
+                s.far.push((origin, part));
+                s.key = s.key.wrapping_add(1);
+            }
+            refresh();
+        }
+        Err(why) => logging::warn!(target: "native_render", "3D sky: no survey for a far item's painted part: {why}"),
+    }
 }
 
 /// The sky preset a map load drew its 3D sky from, still waiting for the
@@ -553,8 +1084,16 @@ pub fn offer(shader: &str, part: Part) {
 pub struct Pending {
     pub preset: SkyPreset,
     /// The map is one the preset names: its sky is the preset's own
-    /// (`SkyPreset::resolve`).
+    /// (`SkyPreset::resolve_all`).
     pub own: bool,
+    /// The owner's edits of single bodies, applied after the preset resolves
+    /// (`sky_light::selection::apply_edits`).
+    pub edits: Vec<sky_light::selection::BodyEdit>,
+    /// The map load the preset was made for (`native_map_work::generation`,
+    /// [`begin_map`]'s): it resolves only from that load's skies, so a map's
+    /// preset never reads the last map's survey while its own is still to
+    /// begin. `None`: whatever map is loaded (an agent's or Studio's set).
+    pub generation: Option<u64>,
 }
 
 static PRESET: Mutex<Option<Pending>> = Mutex::new(None);
@@ -566,26 +1105,65 @@ static PRESET: Mutex<Option<Pending>> = Mutex::new(None);
 /// preset of fixed bodies is put in force now. The saved bodies of a map
 /// are not a preset's: a load that has them sets none.
 pub fn set_preset(pending: Option<Pending>) {
+    let _publish = publishing();
+    // A map load's far items go with the map's: the new preset's are
+    // resolved below, and a load with none leaves none.
+    crate::sky_far::clear();
     *PRESET.lock().unwrap_or_else(|e| e.into_inner()) = pending;
     resolve_preset();
 }
 
-/// The bodies the preset in force gives for the parts offered so far.
+/// The bodies and far items the preset in force gives for the parts
+/// offered so far (`sky_far`: the far items the render glue loads).
+///
+/// Called under [`publishing`] only: the preset and the survey it resolves
+/// from are read inside the one publication, and a preset made for another
+/// map load than the one whose skies are offered ([`Pending::generation`])
+/// resolves nothing yet (the last map's survey is not its own). A sky that
+/// offers no part publishes its emptiness: the bodies the last sky read are
+/// not the new one's.
 fn resolve_preset() {
     let Some(p) = PRESET.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
-    let parts = surveyed();
-    if p.preset.needs_survey() && parts.is_empty() {
+    if p.generation.is_some_and(|g| g != store().map) {
         return;
     }
-    let (bodies, said) = p.preset.resolve(&parts, p.own);
-    logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
-    sky_bodies::set_bodies(&bodies);
+    let parts = surveyed();
+    // A far item placed by survey waits for the sky's parts; fixed ones
+    // need none.
+    let far_ready = if p.preset.far_needs_survey() { !parts.is_empty() } else { !p.preset.far.is_empty() };
+    if far_ready {
+        let (far, said) = p.preset.resolve_far(&parts);
+        if !said.is_empty() {
+            logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
+        }
+        // For the camera's sky model of this map load: another sky's items
+        // are its own, and a load's never stand in a later map's.
+        let (epoch, model) = {
+            let s = store();
+            (s.map, s.active().unwrap_or(0))
+        };
+        crate::sky_far::set_wanted(epoch, model, far);
+    }
+    if p.preset.needs_survey() && parts.is_empty() {
+        sky_bodies::set_bodies_resolved(&[]);
+        return;
+    }
+    let r = p.preset.resolve_with_edits(&parts, p.own, &p.edits);
+    // The parts the preset requires and the sky does not hold (yet: the sky's
+    // parts arrive one by one) are said apart from what was placed.
+    if !r.failures.is_empty() {
+        logging::info!(target: "native_render", "3D sky preset {:?}: not yet whole: {}", p.preset.label, r.failures.join("; "));
+    }
+    logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, r.notes.join(", "));
+    sky_bodies::set_bodies_resolved(&r.bodies);
 }
 
-/// The part offered for `shader`, by its last path segment.
+/// The part the camera's sky offered for `shader`, by its whole name (a
+/// name with no path by its leaf, when one part has it), built.
 pub fn part_of(shader: &str) -> Option<Arc<Part>> {
-    let key = leaf(shader);
-    PARTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, p)| Arc::clone(p))
+    let mut s = store();
+    let i = s.find(shader, None)?;
+    Some(s.built(i))
 }
 
 /// What one body's rows carry of its part (`sky_bodies::rows`): the part's
@@ -628,7 +1206,8 @@ pub fn worn() -> Worn {
 /// The parts bodies of `sources` (kind and source part, body order) wear:
 /// each its source's, of its own kind.
 pub fn worn_of(sources: &[(BodyKind, Option<String>)]) -> Worn {
-    let mut key = GENERATION.load(Ordering::Acquire);
+    let mut s = store();
+    let mut key = s.key;
     let mut out = Worn::default();
     for (i, (kind, source)) in sources.iter().enumerate().take(MAX_BODIES) {
         let Some(source) = source else { continue };
@@ -636,8 +1215,8 @@ pub fn worn_of(sources: &[(BodyKind, Option<String>)]) -> Worn {
             key = key.wrapping_mul(0x100_0000_01b3).wrapping_add(u64::from(b));
         }
         key = key.wrapping_mul(31).wrapping_add(i as u64);
-        match part_of(source).filter(|p| p.frame.ring == (*kind == BodyKind::Ring)) {
-            Some(p) => out.parts[i] = Some(p),
+        match s.find(source, Some(*kind == BodyKind::Ring)) {
+            Some(at) => out.parts[i] = Some(s.built(at)),
             None => out.missing.push(source.clone()),
         }
     }
@@ -978,12 +1557,301 @@ mod tests {
             band: None,
             phase: None,
         };
+        let _one = alone();
         begin_survey();
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());
         assert_eq!(surveyed(), [planet.survey.clone()], "the sky being loaded's survey holds each part offered");
-        assert_eq!(part_of("skies/other/wear_test_planet").as_deref(), Some(&planet), "by the name's last segment, case aside");
-        let worn = worn_of(&[(BodyKind::Planet, Some("wear_test_planet".into())), (BodyKind::Ring, Some("wear_test_planet".into()))]);
+        assert_eq!(part_of("SKIES/x/shaders/wear_test_planet").as_deref(), Some(&planet), "by the whole name, case and slash aside");
+        assert!(part_of("skies/other/wear_test_planet").is_none(), "another directory's part of the same leaf is another part");
+        assert_eq!(part_of("wear_test_planet").as_deref(), Some(&planet), "a name with no path, by its one part");
+        let worn = worn_of(&[(BodyKind::Planet, Some(r"skies\x\shaders\wear_test_planet".into())), (BodyKind::Ring, Some(r"skies\x\shaders\wear_test_planet".into()))]);
         assert!(worn.parts[0].is_some() && worn.parts[1].is_none(), "a planet's part is no ring's");
-        assert_eq!(worn.missing, ["wear_test_planet"]);
+        assert_eq!(worn.missing, [r"skies\x\shaders\wear_test_planet"]);
+    }
+
+    /// The tests share the process's one store.
+    static ONE: Mutex<()> = Mutex::new(());
+
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A planet's part, read, on a card ahead of `at`.
+    fn read(shader: &str, at: [f32; 3]) -> Prepared {
+        let corners = card(at, 10f32.to_radians().tan());
+        let rgba = disc(64, 64, 0.4);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        prepare(shader, &picture, Look::default()).expect("a part")
+    }
+
+    fn origin(model: u32, part: u8) -> Origin {
+        Origin { model, section: 0, part }
+    }
+
+    /// The survey and the replacement set are the camera's sky of this map:
+    /// two skies keep their own parts whatever the load order, a leaf shared
+    /// by two skies' art is not one part, a new map leaves nothing of the
+    /// last (a map with no sky included), and a sky with no parts has none.
+    #[test]
+    fn the_survey_is_the_cameras_sky_of_this_map() {
+        let _one = alone();
+        let (a, b) = (r"skies\a\shaders\moon", r"skies\b\shaders\moon");
+        begin_map(1);
+        begin_model(10);
+        offer_prepared(origin(10, 3), a, read(a, dir(100.0, 20.0)));
+        begin_model(20);
+        offer_prepared(origin(20, 3), b, read(b, dir(250.0, 40.0)));
+        // Until the camera says, the sky loaded last.
+        assert_eq!(surveyed().iter().map(|p| p.shader.as_str()).collect::<Vec<_>>(), [b]);
+        assert!(select(10) && !select(10), "a change is said once");
+        assert_eq!(surveyed().iter().map(|p| p.shader.as_str()).collect::<Vec<_>>(), [a], "load order decides nothing");
+        // Another sky's moon is not this sky's, whatever the leaf.
+        assert_eq!(replacement(r"SKIES/a/shaders/Moon", BodyKind::Moon).as_deref(), Some(a));
+        assert!(replacement(b, BodyKind::Moon).is_none());
+        assert_eq!(replacement("moon", BodyKind::Moon).as_deref(), Some(a), "a bare leaf by this sky's one part");
+        assert!(replacement(a, BodyKind::Ring).is_none(), "of its own kind");
+        select(20);
+        assert!(replacement(a, BodyKind::Moon).is_none());
+        assert_eq!(replacement(b, BodyKind::Moon).as_deref(), Some(b));
+        // Two parts of one sky with one leaf: the whole name tells them apart,
+        // and the bare leaf is no longer one part.
+        let c = r"skies\c\shaders\moon";
+        offer_prepared(origin(20, 4), c, read(c, dir(300.0, 10.0)));
+        assert_eq!(replacement(c, BodyKind::Moon).as_deref(), Some(c));
+        assert_eq!(replacement(b, BodyKind::Moon).as_deref(), Some(b));
+        assert!(replacement("moon", BodyKind::Moon).is_none(), "the leaf alone is ambiguous");
+        // A sky model that offered nothing is a sky with no part.
+        begin_model(30);
+        select(30);
+        assert!(surveyed().is_empty() && replacement(b, BodyKind::Moon).is_none());
+        // The next map leaves nothing of this one's.
+        begin_map(2);
+        assert!(surveyed().is_empty() && replacement(a, BodyKind::Moon).is_none() && replacement(b, BodyKind::Moon).is_none());
+        assert!(worn_of(&[(BodyKind::Moon, Some(a.into()))]).parts[0].is_none());
+    }
+
+    /// A preset of one moon wearing `shader`, placed from the survey.
+    fn moon_preset(shader: &str) -> Pending {
+        let yaml = format!("format: 1\nlabel: t\nbodies:\n  - kind: moon\n    art: {{shader: '{shader}'}}\n");
+        Pending { preset: SkyPreset::parse(&yaml).expect("a preset"), own: true, edits: Vec::new(), generation: Some(40) }
+    }
+
+    /// A sky model's load is one immutable result per map load and model:
+    /// nothing it offers is surveyed, worn or turned into bodies until the
+    /// whole of it commits, a sky that offers nothing publishes its
+    /// emptiness (the last sky's bodies do not stay), and the cached sky
+    /// that returns brings its bodies back.
+    #[test]
+    fn a_sky_model_commits_whole_and_an_empty_sky_clears_the_bodies() {
+        let _one = alone();
+        let a = r"skies\a\shaders\moon";
+        sky_bodies::set_bodies(&[]);
+        begin_map(40);
+        set_preset(Some(moon_preset(a)));
+        assert!(begin_model_in(40, 1));
+        assert!(offer_prepared_in(40, origin(1, 0), a, read(a, dir(100.0, 20.0))));
+        assert!(surveyed().is_empty() && sky_bodies::placed().is_empty(), "a half-read sky publishes nothing");
+        assert!(commit_model_in(40, 1, false));
+        assert_eq!(surveyed().len(), 1);
+        assert_eq!(sky_bodies::placed().len(), 1, "the whole sky's body is in force at once");
+        // The camera cuts to a sky that offered nothing: its emptiness is published.
+        assert!(begin_model_in(40, 2) && commit_model_in(40, 2, false));
+        assert!(select(2));
+        assert!(surveyed().is_empty());
+        assert!(sky_bodies::placed().is_empty(), "no body of the last sky stays over an empty one");
+        // The cached sky comes back with no fresh offer.
+        assert!(select(1));
+        assert_eq!(sky_bodies::placed().len(), 1);
+        sky_bodies::set_bodies(&[]);
+        begin_map(41);
+    }
+
+    /// A load that a newer map load replaced offers nothing, commits nothing
+    /// and leaves nothing in force; a preset made for one map load does not
+    /// resolve from another's survey.
+    #[test]
+    fn a_stale_job_publishes_nothing() {
+        let _one = alone();
+        let a = r"skies\a\shaders\moon";
+        sky_bodies::set_bodies(&[]);
+        begin_map(50);
+        assert!(begin_model_in(50, 1));
+        begin_map(51);
+        assert!(!offer_prepared_in(50, origin(1, 0), a, read(a, dir(100.0, 20.0))), "the old load's offer is refused");
+        assert!(!commit_model_in(50, 1, false), "and so is its commit");
+        assert!(!begin_model_in(50, 2));
+        assert!(surveyed().is_empty() && replacement(a, BodyKind::Moon).is_none());
+        // Map 52 holds a moon; a preset made for map 53 (still to begin) does not read it.
+        begin_map(52);
+        assert!(begin_model_in(52, 1) && offer_prepared_in(52, origin(1, 0), a, read(a, dir(100.0, 20.0))) && commit_model_in(52, 1, false));
+        set_preset(Some(Pending { generation: Some(53), ..moon_preset(a) }));
+        assert!(sky_bodies::placed().is_empty(), "the next map's preset does not read this map's survey");
+        begin_map(53);
+        assert!(sky_bodies::placed().is_empty(), "and its own sky is empty until it loads");
+        assert!(begin_model_in(53, 1) && offer_prepared_in(53, origin(1, 0), a, read(a, dir(100.0, 20.0))) && commit_model_in(53, 1, false));
+        assert_eq!(sky_bodies::placed().len(), 1);
+        sky_bodies::set_bodies(&[]);
+        begin_map(54);
+    }
+
+    /// An explicit set of bodies supersedes the preset still waiting for the
+    /// sky: a part that arrives later never writes over it.
+    #[test]
+    fn an_explicit_override_supersedes_the_pending_preset() {
+        let _one = alone();
+        let a = r"skies\a\shaders\moon";
+        sky_bodies::set_bodies(&[]);
+        begin_map(40);
+        set_preset(Some(moon_preset(a)));
+        let own = sky3d::Body::of(BodyKind::Planet);
+        sky_bodies::set_bodies(&[own.clone()]);
+        assert!(begin_model_in(40, 1) && offer_prepared_in(40, origin(1, 0), a, read(a, dir(100.0, 20.0))) && commit_model_in(40, 1, false));
+        assert_eq!(sky_bodies::wanted(), [own], "the late offer did not resolve the preset over the edit");
+        assert!(donor_seed().is_none(), "the preset is gone");
+        sky_bodies::set_bodies(&[]);
+        begin_map(41);
+    }
+
+    /// A donor sky (a `sky ` tag Studio copied into a custom map for a
+    /// preset's art) is never the camera's: its parts follow the camera's
+    /// own sky's in the survey and are the art a body wears by their whole
+    /// name when the camera's sky lacks it, and the camera's own part of a
+    /// name wins. A new map has none.
+    #[test]
+    fn a_donor_skys_parts_are_the_art_the_cameras_sky_lacks() {
+        let _one = alone();
+        let (own, art, shared) = (r"skies\own\shaders\moon", r"skies\halo\shaders\coag_moon2", r"skies\halo\shaders\moon");
+        begin_map(1);
+        begin_model(10);
+        offer_prepared(origin(10, 0), own, read(own, dir(100.0, 20.0)));
+        begin_model(20);
+        offer_prepared(origin(20, 0), art, read(art, dir(200.0, 30.0)));
+        offer_prepared(origin(20, 1), shared, read(shared, dir(300.0, 40.0)));
+        mark_donor(20);
+        // The donor is not the camera's sky, loaded last or not.
+        select(10);
+        let names = |v: Vec<SurveyPart>| v.into_iter().map(|p| p.shader).collect::<Vec<_>>();
+        assert_eq!(names(surveyed()), [own, art, shared], "the camera's sky first, then the donor's");
+        assert!(in_donor(art) && !in_donor(own));
+        // A body wears the donor's art by its whole name; the bare leaf and
+        // another sky's name it does not match.
+        assert_eq!(replacement(art, BodyKind::Moon).as_deref(), Some(art));
+        assert!(replacement("coag_moon2", BodyKind::Moon).is_none(), "a leaf alone does not reach a donor");
+        assert!(worn_of(&[(BodyKind::Moon, Some(art.into()))]).parts[0].is_some());
+        // Without a mark the sky loaded last is the camera's, and it is not a donor.
+        begin_map(2);
+        begin_model(10);
+        offer_prepared(origin(10, 0), own, read(own, dir(100.0, 20.0)));
+        begin_model(20);
+        offer_prepared(origin(20, 0), art, read(art, dir(200.0, 30.0)));
+        mark_donor(20);
+        assert_eq!(names(surveyed()).first().map(String::as_str), Some(own), "a donor loaded last is not the active sky");
+        begin_map(3);
+        assert!(surveyed().is_empty() && !in_donor(art));
+    }
+
+    /// The replacement set is resolved before anything is hidden: a body
+    /// whose source the camera's sky does not offer (it was never offered:
+    /// its picture did not read, or the sky is another) is not in force, so
+    /// it draws, shades and eclipses nothing and the original part stays; a
+    /// body whose part is offered is, with the part's whole name as its
+    /// source (which the sky draw leaves out); and a switch to another sky
+    /// and back takes it out and puts it back.
+    #[test]
+    fn a_body_is_in_force_only_with_a_part_that_read() {
+        let _one = alone();
+        let a = r"skies\a\shaders\moon";
+        begin_map(5);
+        begin_model(1);
+        let mut moon = sky3d::Body::of(BodyKind::Moon);
+        moon.source = Some(a.to_uppercase().replace('\\', "/"));
+        let bare = sky3d::Body::of(BodyKind::Planet);
+        // A part whose picture draws nothing is not offered.
+        let blank = vec![0u8; 64 * 64 * 4];
+        let corners = card(dir(100.0, 20.0), 10f32.to_radians().tan());
+        let picture = Picture { corners: &corners, rgba: &blank, width: 64, height: 64 };
+        assert!(prepare(a, &picture, Look::default()).is_err_and(|e| e.contains("draws nothing")));
+        let none = sky_bodies::resolved(&[moon.clone(), bare.clone()]);
+        assert_eq!(none.len(), 1, "only the body with no source is its own: {none:?}");
+        assert_eq!(none[0].kind, BodyKind::Planet);
+        // Offered: in force, its source the whole name.
+        offer_prepared(origin(1, 0), a, read(a, dir(100.0, 20.0)));
+        let got = sky_bodies::resolved(&[moon.clone()]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].source.as_deref(), Some(a));
+        assert!(sky_bodies::names_part(&[got[0].source.clone().unwrap()], r"Skies/a/Shaders/Moon"), "the sky draw leaves out that part");
+        assert!(!sky_bodies::names_part(&[got[0].source.clone().unwrap()], r"skies\b\shaders\moon"), "and no other directory's");
+        // The camera's sky changes to one without it, and back.
+        begin_model(2);
+        select(2);
+        assert!(sky_bodies::resolved(&[moon.clone()]).is_empty(), "a sky with no such part: no body, the original part stays");
+        select(1);
+        assert_eq!(sky_bodies::resolved(&[moon]).len(), 1);
+        begin_map(6);
+    }
+
+    /// A translucent part (no texel over alpha 126: Sanctuary's ring art)
+    /// is read at its own opacity and displays at its authored alpha.
+    #[test]
+    fn a_translucent_part_is_read_by_its_opacity_and_drawn_at_its_alpha() {
+        let c = dir(200.0, 15.0);
+        let corners = card(c, 10f32.to_radians().tan());
+        let mut rgba = disc(64, 64, 0.4);
+        for t in rgba.chunks_exact_mut(4) {
+            if t[3] == 255 {
+                t[3] = 100;
+            }
+        }
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        let read = prepare(r"skies\test\shaders\test_planet", &picture, Look::default()).expect("read at its own opacity");
+        assert!(read.survey().coverage > 0.3, "the survey sees the disc: {}", read.survey().coverage);
+        assert_eq!(read.rgba.chunks_exact(4).map(|t| t[3]).max(), Some(100), "it displays at the authored alpha");
+    }
+
+    /// A half-lit disc is placed where the disc is, not where its lit half
+    /// is: the survey-to-part path fits the limb, and a part's body does not
+    /// sit 0.42 radii off.
+    #[test]
+    fn a_half_lit_moon_is_placed_on_its_disc() {
+        let c = dir(200.0, 15.0);
+        let corners = card(c, 10f32.to_radians().tan());
+        let (w, h) = (64u32, 64u32);
+        let mut rgba = disc(w, h, 0.4);
+        for y in 0..h {
+            for x in 0..w {
+                // The picture's right half is dark and clear.
+                if x >= w / 2 {
+                    rgba[((y * w + x) * 4) as usize + 3] = 0;
+                }
+            }
+        }
+        let picture = Picture { corners: &corners, rgba: &rgba, width: w, height: h };
+        let read = prepare(r"skies\test\shaders\test_moon", &picture, Look::default()).expect("a half-lit moon");
+        let centre = unit(read.frame().centre);
+        let off = dot(centre, unit(c)).clamp(-1.0, 1.0).acos().to_degrees();
+        // The disc is 8 degrees in radius: its lit half's centroid is 3.4 off;
+        // the limb fit is within two of the survey's samples (about 0.8
+        // degrees apart here).
+        assert!(off < 1.5, "the body is {off} degrees off the disc's middle");
+    }
+
+    /// A painted part that is no body (a carrier card) is surveyed by its
+    /// own triangles and where its picture draws, so a far item can stand
+    /// where it was painted and as big (`sky_light::far::resolve`).
+    #[test]
+    fn a_painted_far_part_is_surveyed_by_where_it_draws() {
+        let c = dir(120.0, 25.0);
+        let corners = card(c, 8f32.to_radians().tan());
+        let rgba = disc(64, 64, 0.25);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        let s = far_survey(r"scenarios\skies\solo\deltatemple\shaders\capital_ship", &picture).expect("surveyed");
+        assert_eq!(s.directions.len(), corners.len());
+        assert!(!s.drawn.is_empty(), "the disc draws");
+        let sum = s.drawn.iter().fold([0.0f32; 3], |a, d| [a[0] + d[0], a[1] + d[1], a[2] + d[2]]);
+        let mean = unit(sum);
+        assert!(dot(mean, c) > 0.999, "the drawn directions centre on the card: {mean:?}");
+        let blank = [0u8; 16];
+        let none = Picture { corners: &corners, rgba: &blank, width: 0, height: 2 };
+        assert!(far_survey("x", &none).is_err());
     }
 }

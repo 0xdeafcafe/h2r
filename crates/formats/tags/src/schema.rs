@@ -12,7 +12,7 @@
 //! with a fixup for every pointer, so the builder can lay it out anywhere. It
 //! refuses (with a [`Refusal`]) unless the tree covers the tag's bytes exactly
 //! once and no uncovered word looks like an address in the tag or metadata.
-use crate::bytes::u32_at;
+use crate::bytes::{u16_at, u32_at};
 use map::build::{Block, FixupKind, RawRef};
 use map::{FourCC, Map, TagId};
 use std::collections::BTreeMap;
@@ -67,17 +67,44 @@ pub enum Field {
     /// (packed 16-bit indices with flag bits, say) but are not pointers:
     /// some instance holds an unaligned one. Kept as bytes.
     Word,
+    /// 4 bytes at +0x10 in a HaloScript syntax node. The node's flags and
+    /// literal type select the relocation for each element (see [Self::resolve]).
+    NodeData,
     /// 4 bytes: the byte length of the raw resource whose pointer is the
     /// [`Field::Raw`] at this offset of the same element.
     RawSize(u32),
 }
 
 impl Field {
+    /// Resolve a per-element relocation. The opcode gives a literal's source
+    /// type, even when the expression's result type is a cast. A function
+    /// name (type 2) is an atom too, but its opcode is a function index.
+    /// See docs/formats/hs/haloscript.md, "Syntax node wire record".
+    pub fn resolve(&self, elem: &[u8]) -> &Self {
+        if !matches!(self, Self::NodeData) {
+            return self;
+        }
+        if elem.len() != 0x14
+            || u16_at(elem, 0) == 0
+            || !matches!(u16_at(elem, 6), 1 | 9)
+            || u16_at(elem, 4) == 2
+            || u32_at(elem, 0x10) == u32::MAX
+        {
+            return &Self::Word;
+        }
+        match u16_at(elem, 2) {
+            11 => &Self::StringId,
+            32..=43 => &Self::TagId,
+            _ => &Self::Word,
+        }
+    }
+
     /// Bytes the field occupies.
     pub fn width(&self) -> u32 {
         match self {
             Field::Block(_) | Field::TagRef => 8,
-            Field::TagId | Field::StringId | Field::Raw | Field::Word | Field::RawSize(_) => 4,
+            Field::TagId | Field::StringId | Field::Raw | Field::Word | Field::NodeData
+            | Field::RawSize(_) => 4,
             Field::Bsp => 12,
         }
     }
@@ -164,6 +191,9 @@ impl Schema {
                     }
                     Field::Word => {
                         let _ = writeln!(out, "{pad}{offset:#x} word");
+                    }
+                    Field::NodeData => {
+                        let _ = writeln!(out, "{pad}{offset:#x} nodedata");
                     }
                     Field::RawSize(of) => {
                         let _ = writeln!(out, "{pad}{offset:#x} size {of:#x}");
@@ -256,6 +286,7 @@ impl Schema {
                 Some("raw") => Field::Raw,
                 Some("bsp") => Field::Bsp,
                 Some("word") => Field::Word,
+                Some("nodedata") if offset == 0x10 && parent.size == 0x14 => Field::NodeData,
                 Some("size") => Field::RawSize(num(words.get(2).copied().unwrap_or(""))?),
                 _ => return Err(err("bad field")),
             };
@@ -338,11 +369,16 @@ impl Memory {
                 );
                 if !spaces.contains(&r) {
                     spaces.push(r);
-                    bsps.push((
-                        u32::try_from(l.space.file_offset).unwrap_or(u32::MAX),
-                        l.space.size,
-                        l.space.virtual_base,
-                    ));
+                }
+                // Two BSPs can load over the same range (04a). The file
+                // offset still distinguishes their scenario descriptors.
+                let bsp = (
+                    u32::try_from(l.space.file_offset).unwrap_or(u32::MAX),
+                    l.space.size,
+                    l.space.virtual_base,
+                );
+                if !bsps.contains(&bsp) {
+                    bsps.push(bsp);
                 }
             }
         }
@@ -690,6 +726,7 @@ fn layout_hash(s: &Struct, h: &mut impl std::hash::Hasher) {
             Field::Raw => 4u8.hash(h),
             Field::Bsp => 5u8.hash(h),
             Field::Word => 6u8.hash(h),
+            Field::NodeData => 8u8.hash(h),
             Field::RawSize(of) => {
                 7u8.hash(h);
                 of.hash(h);
@@ -1278,8 +1315,9 @@ pub fn remap(s: &Struct, block: &mut Block, count: u32, r: &mut dyn Remapper) {
         |b: &mut Block, at: usize, v: u32| b.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
     for i in 0..count {
         for (&o, f) in &s.fields {
-            let at = (i * s.size + o) as usize;
-            match f {
+            let e = (i * s.size) as usize;
+            let at = e + o as usize;
+            match f.resolve(&block.bytes[e..e + s.size as usize]) {
                 Field::TagRef => {
                     let d = u32_at(&block.bytes, at + 4);
                     if d != u32::MAX {
@@ -1309,7 +1347,6 @@ pub fn remap(s: &Struct, block: &mut Block, count: u32, r: &mut dyn Remapper) {
                 Field::Raw => {
                     let v = u32_at(&block.bytes, at);
                     if v != 0 && v != u32::MAX {
-                        let e = (i * s.size) as usize;
                         let size = s.fields.iter().find_map(|(&k, f)| {
                             matches!(f, Field::RawSize(of) if *of == o)
                                 .then(|| u32_at(&block.bytes, e + k as usize))
@@ -1340,7 +1377,7 @@ pub fn remap(s: &Struct, block: &mut Block, count: u32, r: &mut dyn Remapper) {
                 }
                 // Another map's BSP regions mean nothing here; a transplant
                 // that brings a scenario rewrites them itself.
-                Field::Bsp | Field::Word | Field::RawSize(_) => {}
+                Field::Bsp | Field::Word | Field::NodeData | Field::RawSize(_) => {}
                 Field::Block(child) => {
                     let off = i * s.size + o;
                     let c = u32_at(&block.bytes, at);

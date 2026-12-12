@@ -1,0 +1,94 @@
+# Halo 3 retail character fields used for Sierra 117. Unnamed bytes remain raw.
+# Assembly's retail Halo 3 layout, exercised by disc_sierra_characters.
+group char 0x1d4 character
+  0x0 u32 flags
+  0x4 tagref parent
+  0x14 tagref unit
+  0x24 tagref creature
+  0x34 tagref style
+  0x44 tagref major
+  0x54 block variants 0x14
+    0x0 stringid name
+    0x4 i16 variant_index
+    0x8 block voices 0x18
+      0x0 tagref dialogue
+      0x10 stringid designator
+      0x14 f32 weight
+  0x6c block general 0x1c
+    0x0 u32 flags
+    0x4 u16 actor_type
+    0x6 i16 rank
+    0x8 i16 positioning
+    0xc f32 leader_distance
+    0x10 f32 maximum_leader_distance
+    0x14 f32 scariness
+    0x18 i16 grenade_type
+  0x78 block vitality 0x80
+    0x0 u32 flags
+    0x4 f32 body
+    0x8 f32 shield
+    0xc f32 legendary_body
+    0x10 f32 legendary_shield
+    0x14 f32 body_recharge_fraction
+    0x18 f32 soft_ping_threshold_with_shields
+    0x1c f32 soft_ping_threshold_no_shields
+    0x20 f32 soft_ping_min_interrupt_time
+    0x24 f32 hard_ping_threshold_with_shields
+    0x28 f32 hard_ping_threshold_no_shields
+    0x2c f32 hard_ping_min_interrupt_time
+    0x30 f32 current_damage_decay_delay
+    0x34 f32 current_damage_decay_time
+    0x38 f32 recent_damage_decay_delay
+    0x3c f32 recent_damage_decay_time
+    0x40 f32 body_recharge_delay_time
+    0x44 f32 body_recharge_time
+    0x48 f32 shield_recharge_delay_time
+    0x4c f32 shield_recharge_time
+    0x50 f32 stun_threshold
+    0x54 rangef stun_time_bounds
+    0x5c f32 extended_shield_damage_threshold
+    0x60 f32 extended_body_damage_threshold
+    0x64 f32 suicide_radius
+    0x68 f32 runtime_body_recharge_velocity
+    0x6c f32 runtime_shield_recharge_velocity
+    0x70 tagref resurrect_weapon
+  0x84 block placement 0x34
+    0x4 f32 few_upgrade_chance_easy
+    0x8 f32 few_upgrade_chance_normal
+    0xc f32 few_upgrade_chance_heroic
+    0x10 f32 few_upgrade_chance_legendary
+    0x14 f32 normal_upgrade_chance_easy
+    0x18 f32 normal_upgrade_chance_normal
+    0x1c f32 normal_upgrade_chance_heroic
+    0x20 f32 normal_upgrade_chance_legendary
+    0x24 f32 many_upgrade_chance_easy
+    0x28 f32 many_upgrade_chance_normal
+    0x2c f32 many_upgrade_chance_heroic
+    0x30 f32 many_upgrade_chance_legendary
+  0x90 block perception 0x2c
+    0x0 u32 flags
+    0x4 f32 sight
+    0x8 f32 central_angle
+    0xc f32 peripheral_angle
+    0x10 f32 peripheral_distance_angle
+    0x14 f32 peripheral_distance
+    0x18 f32 hearing
+    0x1c f32 notice_projectile
+    0x20 f32 notice_vehicle
+    0x24 f32 perception_time
+    0x28 f32 first_acknowledge_surprise_distance
+  0x9c block look 0x50
+    0x0 rangef maximum_aiming_deviation
+    0x8 rangef maximum_looking_deviation
+    0x10 rangef runtime_aiming_deviation_cosines
+    0x18 rangef runtime_looking_deviation_cosines
+    0x20 f32 noncombat_look_delta_l
+    0x24 f32 noncombat_look_delta_r
+    0x28 f32 combat_look_delta_l
+    0x2c f32 combat_look_delta_r
+    0x30 rangef noncombat_idle_looking
+    0x38 rangef noncombat_idle_aiming
+    0x40 rangef combat_idle_looking
+    0x48 rangef combat_idle_aiming
+  0xcc block ready 0x8
+    0x0 rangef ready_time_bounds

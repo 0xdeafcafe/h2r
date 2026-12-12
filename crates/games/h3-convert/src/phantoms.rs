@@ -8,7 +8,7 @@
 //! | Halo 3 | Halo 2 |
 //! |---|---|
 //! | `phantom_types`: flags, sizes, marker names, Hooke term, dead radius, centre, axis and direction acceleration and greatest velocity, alignment terms | the same terms at the same offsets |
-//! | a shape whose header (`+0x1e`) or material names a phantom type | a polyhedron whose header `+0x1e` and material (`phantom_type`) name it: the push volume |
+//! | a shape whose material names a phantom type | a polyhedron whose header `+0x1e` and material (`phantom_type`) name it: the push volume |
 //! | a rigid body of shape type 6 (`phantoms`, a child shape) | a rigid body of shape type 6 (`type6_shapes`, a child shape), fixed |
 //!
 //! The flag bits move where the two games list the same object kind at a
@@ -194,34 +194,40 @@ pub fn to_phantoms(sh: &Shapes, world: &dyn Fn(i16) -> Transform) -> (Option<Pha
     }
     let (mut untyped, mut open, mut missing, mut slabbed) = (0usize, 0usize, 0usize, 0usize);
     for v in &sh.phantoms {
-        // The shape's own phantom type, else its first piece's material's.
-        let by_material = v
-            .pieces
-            .iter()
-            .filter_map(|p| usize::try_from(p.material).ok())
-            .filter_map(|m| sh.material_phantoms.get(m).copied())
-            .find(|t| *t >= 0);
-        let ty = if v.type_index >= 0 { v.type_index } else { by_material.unwrap_or(-1) };
-        if ty < 0 {
-            untyped += 1;
-            continue;
-        }
-        let Some(ty) = usize::try_from(ty).ok().filter(|t| *t < out.types.len()) else {
-            missing += 1;
-            continue;
-        };
+        // Halo 3's shape +0x1e indexes phantoms, not phantom_types.
+        // Guardian's lift stores its exit first but its upward force first.
         let t = world(v.node);
-        let built: Vec<(Hull, bool)> = v.pieces.iter().filter_map(hull_or_slab).collect();
-        slabbed += built.iter().filter(|h| h.1).count();
-        let hulls: Vec<Hull> = built.into_iter().map(|h| h.0.transformed(&t)).collect();
-        open += v.pieces.len() - hulls.len();
-        if hulls.is_empty() {
-            continue;
+        let first = out.bodies.len();
+        for piece in &v.pieces {
+            let ty = usize::try_from(piece.material)
+                .ok()
+                .and_then(|m| sh.material_phantoms.get(m))
+                .and_then(|&index| usize::try_from(index).ok());
+            let Some(ty) = ty else {
+                untyped += 1;
+                continue;
+            };
+            if ty >= out.types.len() {
+                missing += 1;
+                continue;
+            }
+            let Some((hull, slab)) = hull_or_slab(piece) else {
+                open += 1;
+                continue;
+            };
+            slabbed += usize::from(slab);
+            let hull = hull.transformed(&t);
+            // A Halo 2 phantom body has one force. Split a compound shape
+            // only where its materials name different forces.
+            if let Some(body) = out.bodies[first..].iter_mut().find(|b| b.phantom_type == ty) {
+                body.pieces.push(hull);
+            } else {
+                out.bodies.push(PhantomBody { node: -1, pieces: vec![hull], phantom_type: ty });
+            }
         }
-        out.bodies.push(PhantomBody { node: -1, pieces: hulls, phantom_type: ty });
     }
     if untyped > 0 {
-        losses.push(format!("{untyped} phantom shapes name no phantom type (neither the shape nor its material), left out"));
+        losses.push(format!("{untyped} phantom shapes name no phantom type through their material, left out"));
     }
     if missing > 0 {
         losses.push(format!("{missing} phantom shapes name a phantom type the model lacks, left out"));

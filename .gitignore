@@ -12,6 +12,20 @@
 /out
 # Your own disc lives here; `h2` picks it up automatically.
 /disc
+# Local remnants of the platform and host trees that live under ship/.
+/deploy/host/stage/
+/platform/ios/build/
+/platform/ios/Local.xcconfig
+/platform/tvos/build/
+/platform/tvos/DerivedData/
+/platform/tvos/Local.xcconfig
+/platform/quest/.gradle/
+/platform/quest/app/.cxx/
+/platform/quest/app/build/
+/platform/quest/build/
+/platform/quest/gradle.properties
+/platform/quest/local.properties
+/platform/quest/third_party/openxr/
 /.tools/
 /.claude/worktrees/
 /web/node_modules

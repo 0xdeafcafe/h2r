@@ -86,23 +86,37 @@ fn owners<R: Read + Seek>(set: &MapSet<R>, group: &str, name: &str, prefix: &str
         .collect()
 }
 
-/// The shader a meter piece's ramp is for: Halo 2's legacy meter shader
-/// (alpha plus, filled, green) for a meter the plan fills from an input;
-/// the scoreboard's fed-as-retail meters take it too, shown only while
-/// filled (Halo 3 draws a score bar only with a score).
-fn ramp_shader(p: &hud::Piece) -> h3_assets::ramp::Shader {
-    match p.role {
-        hud::Role::Retail(_) => h3_assets::ramp::Shader::LegacyFilledOnly,
+/// The score text stays visible at zero. Keep its backing in the ramp's
+/// alpha channel, including when the meter has no filled texels.
+fn ramp_shader(role: hud::Role) -> h3_assets::ramp::Shader {
+    match role {
+        hud::Role::Retail(r) if *r == hud::retail::BOMB_DEFUSAL => h3_assets::ramp::Shader::LegacyFilledOnly,
         _ => h3_assets::ramp::Shader::Legacy,
     }
 }
 
 /// Puts the map's HUDs, as the import's step: failures are named errors of
 /// the report, never a stop.
-pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport, variants: &mut BTreeMap<TagKey, String>) {
+pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport, variants: &mut BTreeMap<TagKey, String>, digits: Result<&h3_assets::ramp::DigitSheet, &str>) {
     let prefix = Game::Halo3.prefix();
     let Some(code) = h3_map::FourCc::new("chdt") else { return };
     let mut step = HudStep::default();
+    let mut shaders = Shaders::default();
+    let atlas = (|| -> Result<hud::DigitAtlas, String> {
+        let sheet = digits?;
+        let key = h3_convert::structure::key(prefix, FourCC(*b"bitm"), r"ui\chud\conduit_18_digits");
+        let c = &sheet.bitmap;
+        let b = Built::new_in(Game::Halo3, key.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
+            .map_err(|e| e.to_string())?;
+        let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+        note_variant(variants, &b.tag.key, &o);
+        step.tints.add(&o);
+        Ok(hud::DigitAtlas { key, registration_y: (sheet.ink_top + sheet.ink_bottom) * 0.5 / sheet.height })
+    })();
+    match atlas {
+        Ok(atlas) => shaders.digits = Some(atlas),
+        Err(e) => step.untinted.push(format!("Conduit 18 digits: {e}")),
+    }
     let mut ramps: BTreeMap<(u32, u8, bool), TagKey> = BTreeMap::new();
     let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
@@ -135,7 +149,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             // One ramp a meter sprite, of its size and shape.
             for p in plan.pieces.iter().filter(|p| p.role.meter()) {
                 let Some(bitmap) = p.bitmap else { continue };
-                let shader = ramp_shader(p);
+                let shader = ramp_shader(p.role);
                 let legacy = shader == h3_assets::ramp::Shader::Legacy;
                 if ramps.contains_key(&(bitmap.0, p.sequence, legacy)) {
                     continue;
@@ -204,9 +218,9 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 tints.insert((bitmap.0, p.sequence, tname), tkey);
             }
             step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
-            let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &Shaders::default(), |p, _| {
+            let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &shaders, |p, _| {
                 if p.role.meter() {
-                    ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p) == h3_assets::ramp::Shader::Legacy)).cloned()
+                    ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p.role) == h3_assets::ramp::Shader::Legacy)).cloned()
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
                     tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()
@@ -248,4 +262,19 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
         }
     }
     report.hud = step;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use h3_assets::ramp::Shader;
+
+    #[test]
+    fn both_score_rows_keep_a_backing_at_zero_without_changing_the_arming_meter() {
+        for score in [&hud::retail::PLAYER_SCORE, &hud::retail::OTHER_PLAYER_SCORE] {
+            assert_eq!(ramp_shader(hud::Role::Retail(score)), Shader::Legacy);
+        }
+        assert_eq!(ramp_shader(hud::Role::Retail(&hud::retail::BOMB_DEFUSAL)), Shader::LegacyFilledOnly);
+        assert_eq!(ramp_shader(hud::Role::Meter(0)), Shader::Legacy);
+    }
 }

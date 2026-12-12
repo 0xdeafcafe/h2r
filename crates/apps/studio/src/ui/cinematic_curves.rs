@@ -15,6 +15,7 @@ use dear_imgui_rs::{DrawListMut, Key, MouseButton, MouseCursor, Ui};
 use hs::recording_curves::{Channel, Curves, Interp, Key as CKey, Kind, kind};
 
 use crate::app::cinematics::CinematicAction;
+use crate::app::cinematics::curves::CueRef;
 use crate::app::cinematics::curves_edit as edit;
 use crate::app::cinematics::timeline::{self, Kind as TrackKind, Track, View};
 use crate::app::{Action, App};
@@ -48,18 +49,85 @@ impl Geo<'_> {
     fn at(&self, tick: f32) -> f32 {
         self.x0 + self.view.x(tick)
     }
+
+    /// The same canvas in a clip's own ticks: a recording cued at scene
+    /// tick `start` has its tick 0 there. `marks` are the clip-local marks
+    /// ([`local_marks`]).
+    fn clip<'b>(&self, start: u32, marks: &'b [u32]) -> Geo<'b> {
+        Geo {
+            view: local_view(self.view, start),
+            origin_x: self.origin_x,
+            x0: self.x0,
+            width: self.width,
+            head: self.head,
+            marks,
+        }
+    }
 }
 
-/// An actor's recording: as the map has it, and as the drag shows it.
+/// `view` seen from a clip that starts at scene tick `start`: the clip's
+/// tick `t` is drawn where the scene's `start + t` is.
+pub fn local_view(view: View, start: u32) -> View {
+    View { pan: view.pan - start as f32, ..view }
+}
+
+/// The scene marks as a clip sees them: those from its start on, shifted
+/// so its own tick 0 is the start.
+pub fn local_marks(marks: &[u32], start: u32) -> Vec<u32> {
+    marks.iter().filter_map(|m| m.checked_sub(start)).collect()
+}
+
+/// An actor's recording cue: as the map has it, and as the drag shows it.
 pub struct Expanded {
+    /// The actor whose lanes these are.
+    pub actor: String,
     pub recording: String,
+    /// Which cue of the actor plays it, and the scene tick that cue starts
+    /// at (the clip's tick 0).
+    pub cue: usize,
+    pub start: u32,
+    /// How many cues of the cutscene play this same recording: an edit
+    /// writes the one stream they all play.
+    pub shared: usize,
     pub committed: Curves,
     pub shown: Curves,
 }
 
+impl Expanded {
+    /// The clip tick of scene tick `scene`, held inside the clip.
+    pub fn start_local(&self, scene: u32) -> u32 {
+        scene.saturating_sub(self.start).min(self.shown.ticks.saturating_sub(1))
+    }
+
+    /// What ids of this cue's items carry, so two cues of one recording
+    /// (or one actor's two) never share an item.
+    pub fn id(&self) -> String {
+        format!("{}/{}@{}", self.actor, self.recording, self.cue)
+    }
+}
+
 /// Recording `name` read, with the drag in progress applied to what is
-/// shown.
+/// shown. For where it plays, use [`load_cue`].
 pub fn load(app: &App, name: &str) -> Option<Expanded> {
+    build(app, "", name, 0, 0, 0)
+}
+
+/// The recording of `cue`, read, with its start and its shared uses.
+pub fn load_cue(app: &App, actor: &str, cue: &CueRef) -> Option<Expanded> {
+    let shared = app.cinematics.piece().map_or(0, |p| {
+        p.actors
+            .iter()
+            .flat_map(|a| a.cues.iter())
+            .filter(|c| {
+                c.call.starts_with("recording_play")
+                    && c.source.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&cue.recording))
+            })
+            .count()
+    });
+    build(app, actor, &cue.recording, cue.cue, cue.start, shared)
+}
+
+fn build(app: &App, actor: &str, name: &str, cue: usize, start: u32, shared: usize) -> Option<Expanded> {
     let (committed, _) = app.cinematic_curves(name).ok()?;
     let mut shown = committed.clone();
     if let Some(d) = &app.cinematics.curves.draft
@@ -67,15 +135,53 @@ pub fn load(app: &App, name: &str) -> Option<Expanded> {
     {
         shown.set_keys(&d.channel, d.keys.clone()).ok();
     }
-    Some(Expanded { recording: name.to_owned(), committed, shown })
+    Some(Expanded { actor: actor.to_owned(), recording: name.to_owned(), cue, start, shared, committed, shown })
 }
 
-fn recording_of(app: &App, t: &Track) -> Option<String> {
+/// The cue of actor track `t` whose recording its lanes show.
+fn cue_of(app: &App, t: &Track) -> Option<CueRef> {
     if t.kind != TrackKind::Actor {
         return None;
     }
     let actor = app.cinematics.piece()?.actors.iter().find(|a| a.name == t.name)?;
-    app.cinematic_actor_recording(actor)
+    app.cinematic_actor_cue(actor)
+}
+
+/// Whether actor track `t` plays a recording the map holds: its channels
+/// can be read as curves (the in-game seek is a separate question,
+/// `App::cinematic_seek_gate`).
+pub fn seekable(app: &App, t: &Track) -> bool {
+    cue_of(app, t).is_some()
+}
+
+/// Whether the recording cue `item` of an actor's track is one the map
+/// holds and whose stream reads: judged per cue, not per track.
+pub fn item_readable(app: &App, item: &crate::app::cinematics::timeline::Item) -> bool {
+    item.what == "recording" && app.cinematic_recording_readable(&item.label)
+}
+
+/// Whether the curve editor is drawn for the picked channel: the actor's
+/// lanes are open on that recording. Only a visible selection is acted on.
+pub fn selection_visible(app: &App, tracks: &[Track]) -> bool {
+    let state = &app.cinematics.curves;
+    let Some((recording, _)) = &state.channel else {
+        return false;
+    };
+    tracks.iter().any(|t| {
+        state.open.contains(&t.name.to_ascii_lowercase())
+            && cue_of(app, t).is_some_and(|c| c.recording.eq_ignore_ascii_case(recording))
+    })
+}
+
+/// The first picked key of the picked channel, as the drag shows it:
+/// recording, channel, and the key (for the key inspector).
+pub fn picked_key(app: &App) -> Option<(String, String, CKey, usize)> {
+    let state = &app.cinematics.curves;
+    let (recording, name) = state.channel.clone()?;
+    let tick = *state.selected.iter().next()?;
+    let e = load(app, &recording)?;
+    let key = *e.shown.channel(&name)?.keys.iter().find(|k| k.tick == tick)?;
+    Some((recording, name, key, state.selected.len()))
 }
 
 /// The expanded recording of each track (`None`: folded or none).
@@ -86,7 +192,7 @@ pub fn expanded(app: &App, tracks: &[Track]) -> Vec<Option<Expanded>> {
             if !app.cinematics.curves.open.contains(&t.name.to_ascii_lowercase()) {
                 return None;
             }
-            load(app, &recording_of(app, t)?)
+            load_cue(app, &t.name, &cue_of(app, t)?)
         })
         .collect()
 }
@@ -98,7 +204,7 @@ pub fn lanes_height(e: &Expanded) -> f32 {
 
 /// The fold-out arrow in an actor's header, when it plays a recording.
 pub fn toggle(ui: &Ui, dl: &DrawListMut<'_>, app: &App, t: &Track, at: [f32; 2], h: f32, head: f32, actions: &mut Vec<Action>) {
-    if recording_of(app, t).is_none() {
+    if cue_of(app, t).is_none() {
         return;
     }
     let open = app.cinematics.curves.open.contains(&t.name.to_ascii_lowercase());
@@ -131,6 +237,9 @@ fn channel_of(app: &App, recording: &str) -> Option<String> {
 
 /// The lanes of `e` from `y`; the height they took.
 pub fn lanes(ui: &Ui, dl: &DrawListMut<'_>, app: &App, e: &Expanded, g: &Geo<'_>, y: f32, actions: &mut Vec<Action>) -> f32 {
+    // The lanes draw the clip's own ticks, from where its cue starts.
+    let marks = local_marks(g.marks, e.start);
+    let g = &g.clip(e.start, &marks);
     let picked = channel_of(app, &e.recording);
     for (i, c) in e.shown.channels.iter().enumerate() {
         let ly = y + i as f32 * LANE;
@@ -138,25 +247,62 @@ pub fn lanes(ui: &Ui, dl: &DrawListMut<'_>, app: &App, e: &Expanded, g: &Geo<'_>
         let committed = e.committed.channel(&c.name);
         lane(ui, dl, g, e, c, committed, selected, ly, actions);
     }
-    add_flag(ui, e, g, y + e.shown.channels.len() as f32 * LANE, app.cinematics.playhead, actions);
+    add_flag(ui, app, e, g, y + e.shown.channels.len() as f32 * LANE, actions);
     lanes_height(e)
 }
 
-/// The row that adds a flag lane.
-fn add_flag(ui: &Ui, e: &Expanded, g: &Geo<'_>, y: f32, playhead: u32, actions: &mut Vec<Action>) {
+/// The row that adds a flag lane, and says which cue the lanes are for:
+/// with several cues of recordings, a picker; with a recording that more
+/// than one cue plays, that an edit changes them all.
+fn add_flag(ui: &Ui, app: &App, e: &Expanded, g: &Geo<'_>, y: f32, actions: &mut Vec<Action>) {
     ui.set_cursor_screen_pos([g.origin_x + 22.0, y]);
-    let Some(_menu) = controls::menu(ui, "+ Flag", &format!("cv-add-flag-{}", e.recording), "A control flag as blocks on the timeline") else {
+    let playhead = e.start_local(app.cinematics.playhead);
+    if let Some(_menu) = controls::menu(ui, "+ Flag", &format!("cv-add-flag-{}", e.id()), "A control flag as blocks on the timeline") {
+        for bit in (0..32).filter(|b| e.shown.channel(&hs::recording_curves::flag_name(*b)).is_none()) {
+            if ui.menu_item_enabled_selected_no_shortcut(format!("Flag {bit}##cv-flag-{bit}"), false, true) {
+                let at = playhead.min(e.shown.ticks.saturating_sub(1));
+                actions.push(Action::Cinematic(CinematicAction::CurveSet {
+                    recording: e.recording.clone(),
+                    channel: hs::recording_curves::flag_name(bit),
+                    keys: edit::from_spans(&[(at, at + BLOCK)], e.shown.ticks),
+                }));
+            }
+        }
+    }
+    cue_picker(ui, app, e, g, y, actions);
+}
+
+/// Which recording cue of the actor the lanes are: a menu of its cues
+/// (recording and start), and a note when the recording is shared.
+fn cue_picker(ui: &Ui, app: &App, e: &Expanded, g: &Geo<'_>, y: f32, actions: &mut Vec<Action>) {
+    let Some(actor) = app.cinematics.piece().and_then(|p| p.actors.iter().find(|a| a.name == e.actor)) else {
         return;
     };
-    for bit in (0..32).filter(|b| e.shown.channel(&hs::recording_curves::flag_name(*b)).is_none()) {
-        if ui.menu_item_enabled_selected_no_shortcut(format!("Flag {bit}##cv-flag-{bit}"), false, true) {
-            let at = playhead.min(e.shown.ticks.saturating_sub(1));
-            actions.push(Action::Cinematic(CinematicAction::CurveSet {
-                recording: e.recording.clone(),
-                channel: hs::recording_curves::flag_name(bit),
-                keys: edit::from_spans(&[(at, at + BLOCK)], e.shown.ticks),
-            }));
+    let cues = app.cinematic_actor_cues(actor);
+    ui.set_cursor_screen_pos([g.origin_x + 90.0, y]);
+    let mut shown = false;
+    if cues.len() > 1 {
+        let at = cues.iter().position(|c| c.cue == e.cue).map_or(1, |i| i + 1);
+        if let Some(_menu) = controls::menu(
+            ui,
+            &format!("Cue {at} of {}", cues.len()),
+            &format!("cv-cue-{}", actor.name),
+            "Which recording this actor plays the lanes are for",
+        ) {
+            for c in &cues {
+                let label = format!("{} at {}##cv-cue-{}-{}", c.recording, clock(c.start), actor.name, c.cue);
+                if ui.menu_item_enabled_selected_no_shortcut(label, c.cue == e.cue, true) {
+                    actions.push(Action::Cinematic(CinematicAction::CurveCue { actor: actor.name.clone(), cue: c.cue }));
+                }
+            }
         }
+        shown = true;
+    }
+    if e.shared > 1 {
+        if shown {
+            ui.same_line();
+        }
+        ui.text_colored(theme::WARN, format!("{} cues play {}: an edit changes them all", e.shared, e.recording));
     }
 }
 
@@ -200,7 +346,7 @@ fn lane(
     let label = controls::fit_text(ui, &hs::recording_curves::label(&c.name), g.head - 26.0);
     dl.add_text([g.origin_x + 20.0, ly + (LANE - ui.text_line_height()) * 0.5], theme::DIM, &label);
     ui.set_cursor_screen_pos([g.origin_x, ly]);
-    ui.invisible_button(format!("##cv-head-{}-{}", e.recording, c.name), [g.head, LANE]);
+    ui.invisible_button(format!("##cv-head-{}-{}", e.id(), c.name), [g.head, LANE]);
     if ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Left) {
         let to = (!selected && !is_flag).then(|| (e.recording.clone(), c.name.clone()));
         actions.push(Action::Cinematic(CinematicAction::CurveSelect(to)));
@@ -212,13 +358,16 @@ fn lane(
     if z > a {
         dl.add_rect([a, ly], [z, ly + LANE], theme::INPUT).filled(true).build();
     }
-    ui.set_cursor_screen_pos([g.x0, ly]);
-    ui.invisible_button(format!("##cv-lane-{}-{}", e.recording, c.name), [g.width, LANE]);
-    let over = ui.is_item_hovered();
     if is_flag {
-        flag_lane(ui, dl, g, e, c, committed, ly, over, actions);
+        // The blocks and their edges register first and the lane under
+        // them last: a press goes to the handle, then the body, then the
+        // empty lane.
+        flag_lane(ui, dl, g, e, c, committed, ly, actions);
         return;
     }
+    ui.set_cursor_screen_pos([g.x0, ly]);
+    ui.invisible_button(format!("##cv-lane-{}-{}", e.id(), c.name), [g.width, LANE]);
+    let over = ui.is_item_hovered();
     if over && ui.is_mouse_clicked(MouseButton::Left) && !selected {
         actions.push(Action::Cinematic(CinematicAction::CurveSelect(Some((e.recording.clone(), c.name.clone())))));
     }
@@ -233,8 +382,9 @@ fn lane(
     }
 }
 
-/// A block's pointer parts: its body and each edge.
-const PARTS: [i8; 3] = [0, -1, 1];
+/// A block's pointer parts, in the order they register (the first to claim
+/// a press keeps it): each edge, then the body.
+const PARTS: [i8; 3] = [-1, 1, 0];
 
 #[allow(clippy::too_many_arguments)]
 fn flag_lane(
@@ -245,7 +395,6 @@ fn flag_lane(
     c: &Channel,
     committed: Option<&Channel>,
     ly: f32,
-    over: bool,
     actions: &mut Vec<Action>,
 ) {
     let ticks = e.shown.ticks;
@@ -253,17 +402,6 @@ fn flag_lane(
     for (s, z) in edit::spans(&c.keys, ticks) {
         let (a, b) = (g.at(s as f32), g.at(z as f32));
         dl.add_rect([a, ly + 3.0], [b, ly + LANE - 3.0], theme::faded(theme::OK, 0.8)).rounding(3.0).filled(true).build();
-    }
-    if over && ui.is_mouse_double_clicked(MouseButton::Left) {
-        let t = g.view.tick(ui.io().mouse_pos()[0] - g.x0).round().clamp(0.0, ticks.saturating_sub(1) as f32) as u32;
-        let mut all = live.clone();
-        all.push((t, t + BLOCK));
-        actions.push(Action::Cinematic(CinematicAction::CurveSet {
-            recording: e.recording.clone(),
-            channel: c.name.clone(),
-            keys: edit::from_spans(&all, ticks),
-        }));
-        return;
     }
     for (si, &(s, z)) in live.iter().enumerate() {
         let (a, b) = (g.at(s as f32), g.at(z as f32));
@@ -274,7 +412,7 @@ fn flag_lane(
                 _ => (b - 4.0, b + 3.0),
             };
             ui.set_cursor_screen_pos([l, ly + 2.0]);
-            ui.invisible_button(format!("##cv-block-{}-{}-{si}-{part}", e.recording, c.name), [(r - l).max(2.0), LANE - 4.0]);
+            ui.invisible_button(format!("##cv-block-{}-{}-{si}-{part}", e.id(), c.name), [(r - l).max(2.0), LANE - 4.0]);
             if part != 0 && (ui.is_item_hovered() || ui.is_item_active()) {
                 ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
             }
@@ -293,6 +431,7 @@ fn flag_lane(
                         recording: e.recording.clone(),
                         channel: c.name.clone(),
                         keys,
+                        picked: None,
                     }));
                 }
                 ui.set_tooltip(format!("{} to {}", clock(all[si].0), clock(all[si].1)));
@@ -307,10 +446,27 @@ fn flag_lane(
                     }));
                 }
             }
-            if ui.is_item_deactivated() && moved(ui) {
-                actions.push(Action::Cinematic(CinematicAction::CurveCommit));
+            if ui.is_item_deactivated() {
+                // A release away from the press writes the drag; one back
+                // within a click of it drops the draft.
+                let end = if moved(ui) { CinematicAction::CurveCommit } else { CinematicAction::CurveCancel };
+                actions.push(Action::Cinematic(end));
             }
         }
+    }
+    // The lane itself, under the blocks: a double-click on empty lane adds
+    // a block there.
+    ui.set_cursor_screen_pos([g.x0, ly]);
+    ui.invisible_button(format!("##cv-lane-{}-{}", e.id(), c.name), [g.width, LANE]);
+    if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+        let t = g.view.tick(ui.io().mouse_pos()[0] - g.x0).round().clamp(0.0, ticks.saturating_sub(1) as f32) as u32;
+        let mut all = live.clone();
+        all.push((t, t + BLOCK));
+        actions.push(Action::Cinematic(CinematicAction::CurveSet {
+            recording: e.recording.clone(),
+            channel: c.name.clone(),
+            keys: edit::from_spans(&all, ticks),
+        }));
     }
 }
 
@@ -345,13 +501,21 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
     let Some((recording, name)) = state.channel.clone() else {
         return;
     };
-    // Only while the actor's lanes are open: the editor follows them.
-    let shown = tracks
-        .iter()
-        .any(|t| state.open.contains(&t.name.to_ascii_lowercase()) && recording_of(app, t).is_some_and(|r| r.eq_ignore_ascii_case(&recording)));
-    let Some(e) = load(app, &recording).filter(|_| shown) else {
+    // Only while the actor's lanes are open: the editor follows them, on
+    // the cue they show.
+    let Some((actor, cue)) = tracks.iter().find_map(|t| {
+        cue_of(app, t)
+            .filter(|c| state.open.contains(&t.name.to_ascii_lowercase()) && c.recording.eq_ignore_ascii_case(&recording))
+            .map(|c| (t.name.clone(), c))
+    }) else {
         return;
     };
+    let Some(e) = load_cue(app, &actor, &cue) else {
+        return;
+    };
+    // The editor draws the clip's own ticks, from where its cue starts.
+    let marks = local_marks(g.marks, e.start);
+    let g = &g.clip(e.start, &marks);
     let (Some(now), Some(was)) = (e.shown.channel(&name), e.committed.channel(&name)) else {
         return;
     };
@@ -456,7 +620,13 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
             let dv = if time_only { 0.0 } else { value_at(mouse[1]) - value_at(press[1]) };
             let keys = edit::move_keys(&name, &was.keys, &group, i64::from(to) - i64::from(k.tick), dv, ticks);
             if keys != now.keys {
-                actions.push(Action::Cinematic(CinematicAction::CurveDraft { recording: e.recording.clone(), channel: name.clone(), keys }));
+                let picked = edit::moved_ticks(&was.keys, &group, i64::from(to) - i64::from(k.tick), ticks);
+                actions.push(Action::Cinematic(CinematicAction::CurveDraft {
+                    recording: e.recording.clone(),
+                    channel: name.clone(),
+                    keys,
+                    picked: Some(picked),
+                }));
             }
             let moved_to = edit::clamp_value(&name, k.value + dv);
             ui.set_tooltip(format!("tick {to}  value {moved_to:.3}"));
@@ -471,6 +641,11 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
             ));
         }
     }
+    if ui.is_item_deactivated() && !moved(ui) && grabbed.is_some() {
+        // Dragged out and back to the press: no write, and nothing left to
+        // be committed by the next action.
+        actions.push(Action::Cinematic(CinematicAction::CurveCancel));
+    }
     if ui.is_item_deactivated() && moved(ui) {
         if grabbed.is_some() {
             actions.push(Action::Cinematic(CinematicAction::CurveCommit));
@@ -483,7 +658,10 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
             actions.push(Action::Cinematic(CinematicAction::CurveKeysPicked(next)));
         }
     }
-    if ui.is_item_hovered() && !ui.io().want_text_input() && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace)) && !none {
+    // Delete removes the picked keys, once: the editor is on screen with
+    // keys picked, the pointer is over this window, no text field, popup or
+    // drag has the keyboard and the key is a press, not a repeat.
+    if delete_pressed(ui, app) && !none {
         actions.push(set(&e, &name, edit::delete_keys(&was.keys, sel)));
     }
 
@@ -507,7 +685,7 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
                 dl.add_circle([x, y], 6.0, theme::faded(c, 0.5)).build();
             }
         }
-        let px = g.at(app.cinematics.playhead as f32);
+        let px = g.at(app.cinematics.playhead as f32 - e.start as f32);
         if px >= x0 && px <= x0 + w {
             dl.add_line([px, top], [px, top + EDITOR], theme::faded(theme::TEXT, 0.5)).build();
         }
@@ -517,7 +695,63 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
     ui.dummy([1.0, 1.0]);
 }
 
+/// Whether a Delete (or Backspace) press is this window's to act on.
+fn delete_pressed(ui: &Ui, app: &App) -> bool {
+    let io = ui.io();
+    let pressed = ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false);
+    pressed
+        && keyboard_is_ours(
+            io.want_text_input(),
+            ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS),
+            app.pairing.input.captured(),
+            ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
+            ui.is_any_item_active(),
+            io.key_ctrl() || io.key_alt() || io.key_super() || io.key_shift(),
+        )
+}
+
+/// Whether a keyboard shortcut of the timeline may act: the pointer is
+/// over it, and no text field, popup, game capture, drag in progress or
+/// modifier has the key.
+pub fn keyboard_is_ours(text: bool, hovered: bool, captured: bool, popup: bool, dragging: bool, modifier: bool) -> bool {
+    hovered && !text && !captured && !popup && !dragging && !modifier
+}
+
 /// A whole-channel replacement.
 fn set(e: &Expanded, channel: &str, keys: Vec<CKey>) -> Action {
     Action::Cinematic(CinematicAction::CurveSet { recording: e.recording.clone(), channel: channel.to_owned(), keys })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A clip cued at scene tick 300 draws its tick 10 where the scene's
+    /// 310 is, and its marks are the scene's from its start on.
+    #[test]
+    fn a_clip_draws_where_its_cue_starts() {
+        let view = View { zoom: 2.0, pan: 100.0, snap: true };
+        let clip = local_view(view, 300);
+        assert_eq!(clip.x(10.0), view.x(310.0));
+        assert_eq!(clip.tick(view.x(310.0)), 10.0);
+        assert_eq!(local_view(view, 0), view);
+        assert_eq!(local_marks(&[0, 150, 300, 360, 600], 300), [0, 60, 300]);
+    }
+
+    /// Delete and the other shortcuts act only when the pointer is over the
+    /// timeline and nothing else has the keyboard.
+    #[test]
+    fn the_keyboard_is_the_timelines_only_when_nothing_else_has_it() {
+        assert!(keyboard_is_ours(false, true, false, false, false, false));
+        for (text, hovered, captured, popup, dragging, modifier) in [
+            (true, true, false, false, false, false),
+            (false, false, false, false, false, false),
+            (false, true, true, false, false, false),
+            (false, true, false, true, false, false),
+            (false, true, false, false, true, false),
+            (false, true, false, false, false, true),
+        ] {
+            assert!(!keyboard_is_ours(text, hovered, captured, popup, dragging, modifier));
+        }
+    }
 }

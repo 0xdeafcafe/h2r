@@ -451,7 +451,7 @@ impl Glue {
                 // frame follows them (the assault rifle's counter).
                 let functions = if section.native.is_empty() { Default::default() } else { records.get(object.handle).map(|r| r.functions).unwrap_or_default() };
                 for part in &section.native {
-                    if !h3.add(h3_resident.as_ref(), model, object.sphere, (colours, functions), section, part, &mut made) {
+                    if !h3.add(h3_resident.as_ref(), model, object.sphere, object.lighting.as_ref(), (colours, functions), section, part, &mut made) {
                         h1.add(h1_resident.as_ref(), model, section, part, &mut made);
                     }
                 }
@@ -611,11 +611,9 @@ impl Glue {
         if !h3.opaque.is_empty() {
             h1_opaque.push(native_render::stage::FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
-                stage: Box::new(h3_render::objects::ObjectStage {
-                    objects: Arc::clone(&h3_parts),
-                    draws: std::mem::take(&mut h3.opaque),
-                    pass: native_render::passes::Pass::Objects,
-                }),
+                stage: Box::new(h3_render::objects::ObjectStage::new(
+                    Arc::clone(&h3_parts), std::mem::take(&mut h3.opaque), native_render::passes::Pass::Objects, None,
+                )),
             });
         }
         // Every layer is planned where the render thread takes the scene
@@ -658,6 +656,7 @@ impl H3Draws {
         resident: Option<&h3_render::objects::H3Objects>,
         model: u32,
         sphere: ([f32; 3], f32),
+        lighting: Option<&Lighting>,
         (colours, functions): (h3_render::reference::ChangeColours, frame_scene::FunctionValues),
         section: &render_bridge::native_scene_lists::DisplaySection,
         native: &engine::render::light_gather::first_person_items::Native,
@@ -680,7 +679,10 @@ impl H3Draws {
         let probe = match self.probe {
             Some((at, probe)) if at == sphere => probe,
             _ => {
-                let probe = h3_render::objects::probe_of(sphere.0, sphere.1);
+                let probe = h3_render::objects::level().map_or_else(
+                    || h3_render::object_light::record_probe(lighting),
+                    |level| level.probes().at_sphere(sphere.0, sphere.1),
+                );
                 self.probe = Some((sphere, probe));
                 probe
             }

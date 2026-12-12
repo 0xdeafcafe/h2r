@@ -297,13 +297,30 @@ pub(crate) fn game_call(app: &mut App, method: &str, params: Value) -> Reply {
     })
 }
 
-/// Play cutscene `name` (one of the open map's) in the paired game.
+/// Play cutscene `name` (one of the open map's) in the paired game. A
+/// game held at rest, or held by a scrub, would never advance the script:
+/// a scrub is put back first (Play restarts the scene from its top), and a
+/// held simulation runs for the cutscene until Stop holds it again.
 pub(crate) fn play_on(app: &mut App, name: &str) -> Reply {
     open(app)?;
     // The name must be one of this map's: the game reads its own scripts.
     let name = row(app, name)?.name;
+    // Seeks asked before this are stale; the one running ends.
+    app.cinematic_seek_invalidate();
+    if app.cinematics.scrubbing {
+        app.cinematic_seek_call(seek::Op::Restore)
+            .map_err(|why| err(code::REFUSED, format!("the game was not put back before playing (the start is kept, try again): {why}")))?;
+    }
+    let held = game_call(app, crate::play::SIM_MOUNT, json!({}))
+        .map(|v| v["mounted"] == json!(false))
+        .unwrap_or(false);
     let answer = game_call(app, agent_proto::cinematic::PLAY, json!({"name": name}))?;
     app.cinematics.playing = Some(name);
+    if held {
+        app.cinematic_seek_call(seek::Op::Pause(false))
+            .map_err(|why| err(code::REFUSED, format!("the cutscene was sent, but the held game cannot run for it: {why}")))?;
+        app.cinematics.play_released = true;
+    }
     Ok(answer)
 }
 
@@ -313,21 +330,28 @@ const RESTORED_NOTE: &str = "the game is back as it was before the first seek: c
 /// Stop `name`, or every played cutscene, in the paired game.
 pub(crate) fn stop_on(app: &mut App, name: Option<&str>) -> Reply {
     // A cutscene scrubbed in the game is put back from the snapshot taken
-    // before the first seek: its camera, letterbox and objects.
+    // before the first seek: its camera, letterbox and objects. A start
+    // that will not load is an error and is kept, so a second stop retries.
     if app.cinematics.scrubbing {
-        let restored = app.cinematic_seek_call(seek::Op::Restore);
-        app.cinematics.scrubbing = false;
-        app.cinematics.playing = None;
-        match restored {
-            Ok(report) => {
+        app.cinematic_seek_invalidate();
+        match app.cinematic_seek_call(seek::Op::Restore) {
+            Ok(report) if report.restored => {
+                app.cinematics.playing = None;
                 return Ok(json!({
                     "stopped": report.name.into_iter().collect::<Vec<_>>(),
                     "note": RESTORED_NOTE,
                     "restored": true,
                 }));
             }
+            // No start was taken, or the map changed under it: nothing to
+            // put back, the ordinary stop follows.
+            Ok(_) => {}
             Err(why) => {
                 app.cinematics.game = Some(Err(format!("the game was not put back: {why}")));
+                return Err(err(
+                    code::REFUSED,
+                    format!("the game was not put back; the start is kept, stop again to retry: {why}"),
+                ));
             }
         }
     }
@@ -335,7 +359,12 @@ pub(crate) fn stop_on(app: &mut App, name: Option<&str>) -> Reply {
         Some(name) => json!({"name": name}),
         None => json!({}),
     };
-    let answer = game_call(app, agent_proto::cinematic::STOP, params)?;
+    let answer = game_call(app, agent_proto::cinematic::STOP, params);
+    // A held game that ran for the cutscene is held again, stopped or not.
+    if app.cinematics.play_released && app.cinematic_seek_call(seek::Op::Pause(true)).is_ok() {
+        app.cinematics.play_released = false;
+    }
+    let answer = answer?;
     app.cinematics.playing = None;
     Ok(answer)
 }
@@ -354,7 +383,8 @@ fn stop(app: &mut App, p: &P) -> Reply {
 fn seek_json(r: &seek::Report) -> Value {
     json!({
         "name": r.name, "tick": r.tick, "held": r.held, "loaded": r.loaded,
-        "ran": r.ran, "saved": r.saved, "checkpoints": r.checkpoints, "restored": r.restored,
+        "ran": r.ran, "saved": r.saved, "skipped": r.skipped, "checkpoints": r.checkpoints,
+        "restored": r.restored, "ended": r.ended,
     })
 }
 
@@ -391,11 +421,19 @@ fn scrub_in_game(app: &mut App, p: &P) -> Reply {
         if app.cinematics.selected.as_deref() != Some(name.as_str()) {
             app.cinematic_select(&name).map_err(refusal)?;
         }
-        // The playhead and its camera go first, and are what the game lands on.
+        // The playhead and its camera go first, held to what is known of
+        // the length. The game is asked for the requested tick whatever the
+        // static estimate says: it is a lower bound when a wait could not
+        // be timed, and the game refuses a run past its own limit.
         app.cinematic_scrub(tick).map_err(refusal)?;
-        seek::Op::Seek { name, tick: app.cinematics.playhead }
+        seek::Op::Seek { name, tick }
     };
+    let asked = if let seek::Op::Seek { tick, .. } = &op { Some(*tick) } else { None };
     let report = app.cinematic_seek_call(op).map_err(|why| err(code::REFUSED, why))?;
+    if let Some(tick) = asked {
+        // What ran past the estimate is now known: the playhead goes there.
+        app.cinematic_scrub(tick).map_err(refusal)?;
+    }
     let tool = &app.cinematics;
     let mut out = json!({
         "name": tool.selected,

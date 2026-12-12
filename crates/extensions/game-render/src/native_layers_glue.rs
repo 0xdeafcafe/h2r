@@ -268,6 +268,7 @@ fn display_factor() -> f32 {
 }
 
 /// A run of the list's items the masks surrendered.
+#[derive(Clone)]
 enum LayerRun {
     /// Structure parts, drawn by the world's layer set.
     World(Vec<(Owner, u8)>),
@@ -523,6 +524,14 @@ impl Stage for LayerViewPass {
     /// run by run in the list's order; a layer that samples the view or
     /// culls on the GPU as commands ([`LayerViewPass::encoded`]).
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        // The switches below drop runs for this frame only: a stage kept and
+        // recorded again (a retained frame, a return to the lit view) draws
+        // the runs it was made with.
+        let filtering = !native_render::passes::drawn(self.objects_pass)
+            || native_render::structure_toggles::any_hidden()
+            || native_render::debug_mode::world_debug_view();
+        let held = filtering.then(|| (self.runs.clone(), self.copy_at));
+        let mut body = || -> StageWork {
         // A pass switched off live (`render.toggle pass.*`) drops the
         // object runs for this frame; the structure's still draw.
         if !native_render::passes::drawn(self.objects_pass) {
@@ -584,6 +593,13 @@ impl Stage for LayerViewPass {
             logging::error_once!(target: "native_layers", "layers: {why}; the layer draws nothing");
             nothing()
         })
+        };
+        let work = body();
+        if let Some((runs, copy_at)) = held {
+            self.runs = runs;
+            self.copy_at = copy_at;
+        }
+        work
     }
 }
 

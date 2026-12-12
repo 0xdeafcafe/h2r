@@ -52,6 +52,11 @@ pub fn info_of(chunk: &level_info::LevelInfo) -> LevelInfo {
     info
 }
 
+/// The campaign inventory already validated the manifest, map ID and picture.
+pub fn campaign(entry: h3_map::campaign::Entry) -> Menu {
+    Menu { info: info_of(&entry.info), preview: Some(entry.picture), notes: Vec::new() }
+}
+
 /// Level `stem`'s menu data from the disc. A file the disc lacks or that
 /// does not read is a note, not a refusal: the level is listed by its stem.
 pub fn read<R: Read + Seek>(open_image: impl Fn() -> std::io::Result<R>, stem: &str) -> Menu {

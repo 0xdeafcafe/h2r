@@ -666,3 +666,41 @@ fn a_sky_preset_item_reads_and_has_client_scope() {
     assert_eq!(m.items[0].kind, Kind::SkyPreset);
     assert_eq!(Kind::SkyPreset.scope(), ItemScope::Client);
 }
+
+/// A `sky-preset` may list no map (a pick that is the default of none); any
+/// other item that lists none is refused.
+#[test]
+fn only_a_sky_preset_may_name_no_map() {
+    let head = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n";
+    let preset = format!("{head}[[item]]\nkind = \"sky-preset\"\nsource = \"tags/deep_space.skyp.yaml\"\nmaps = []\n");
+    assert!(Manifest::from_toml(&preset).is_ok());
+    let water = format!("{head}[[item]]\nkind = \"water\"\nsource = \"water/a.water.yaml\"\nmaps = []\n");
+    assert!(Manifest::from_toml(&water).is_err());
+}
+
+/// A `sky-preset` entry names a map by game and sky slot; a bare name is
+/// every game and slot; any other item kind refuses the qualified forms.
+#[test]
+fn a_sky_preset_route_names_a_game_and_a_sky_slot() {
+    let r = SkyRoute::parse("h2:03b_newmombasa#4").unwrap();
+    assert_eq!((r.game.as_deref(), r.map.as_str(), r.slots.as_slice()), (Some("h2"), "03b_newmombasa", &[4][..]));
+    let r = SkyRoute::parse("07a_highcharity#10,15").unwrap();
+    assert_eq!((r.game, r.slots), (None, vec![10, 15]));
+    for bad in ["h9:coagulation", "coagulation#", "coagulation#x", ":coagulation", "h2:", "a b"] {
+        assert!(SkyRoute::parse(bad).is_none(), "{bad}");
+    }
+    // The route takes by game and slot; what is not known yet is not refused.
+    let ruins = SkyRoute::parse("h2:beavercreek").unwrap();
+    assert!(ruins.takes(Some("h2"), "BeaverCreek", None) && ruins.takes(None, "beavercreek", Some(3)));
+    assert!(!ruins.takes(Some("h1"), "beavercreek", None), "another game's level of the same name");
+    let slot = SkyRoute::parse("h2:04a_gasgiant#2").unwrap();
+    assert!(slot.takes(Some("h2"), "04a_gasgiant", Some(2)) && slot.takes(Some("h2"), "04a_gasgiant", None));
+    assert!(!slot.takes(Some("h2"), "04a_gasgiant", Some(3)));
+    let head = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n";
+    let preset = format!("{head}[[item]]\nkind = \"sky-preset\"\nsource = \"tags/a.skyp.yaml\"\nmaps = [\"h2:04a_gasgiant#2\"]\n");
+    assert!(Manifest::from_toml(&preset).is_ok());
+    let light = format!("{head}[[item]]\nkind = \"sky-light\"\nsource = \"a.light.yaml\"\nmaps = [\"h2:04a_gasgiant#2\"]\n");
+    assert!(Manifest::from_toml(&light).is_err());
+    let bad = format!("{head}[[item]]\nkind = \"sky-preset\"\nsource = \"tags/a.skyp.yaml\"\nmaps = [\"h9:x\"]\n");
+    assert!(Manifest::from_toml(&bad).is_err());
+}

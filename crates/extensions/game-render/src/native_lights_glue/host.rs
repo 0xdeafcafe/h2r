@@ -136,7 +136,7 @@ impl Glue {
         // A Halo 3 level's surfaces take the view's lights in their own
         // passes under every Lighting value (docs/games/h3/dynamic-lighting.md).
         let mut h3_handles = std::collections::HashSet::new();
-        if h3_render::objects::level().is_some() {
+        if let Some(level) = h3_render::objects::level() {
             let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0));
             let taken = lights.iter().chain(host_lights).filter_map(|l| match h3_render::lights::of_scene(l) {
                 Ok(light) => {
@@ -150,7 +150,7 @@ impl Glue {
                     None
                 }
             });
-            h3_render::lights::offer(view as u8, taken.collect());
+            h3_render::lights::offer(&level, view as u8, taken.collect());
         }
         // A light a Halo 3 surface took lights those surfaces in their own
         // pass; that it meets no Halo 2 lit part is not a gap.

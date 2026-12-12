@@ -1,8 +1,8 @@
 # Halo 1 campaign: the ten levels
 
-The ten levels on a pinned base, split from [campaign.md](campaign.md).
+Scenario export and map assembly for the ten [campaign](campaign.md) levels.
 
-## 9. The ten levels on a pinned base (**Built**, tests only)
+## 9. Campaign scenarios from exported tags
 
 `h2 import halo1` converts each level (`h1_campaign::convert_set`, then
 `h1_convert::level::to_loose`) into the tag store as loose tags plus a level
@@ -15,15 +15,37 @@ start record names it. The picker lists a level when the store has it
 
 ### Built from scratch
 
-Nothing of the base's scenario is copied, and the map is assembled from an empty set, not pruned from 05a: `scenario::fresh_root` starts from an empty `0x3e0` root, tags are laid out by path (`h1_campaign::scratch`), and a level that can't build fails with its reason (`Error::Scratch`, `Error::TagMemory`, `Error::FileSize`), never falls back. Field-by-field scenario table, locale extents, sizes, starting profiles, the keep list and the sound gestalt cut: [reference](notes/2026-12-05-campaign-levels-reference.md#built-from-scratch).
+Campaign and multiplayer use `h1_convert::level::new_set` to reserve the
+exported gameplay keys before allocating a new scenario. For campaign,
+`scenario::fresh_root` starts an empty `0x3e0` root. Each source BSP gets
+a new `sbsp` and `ltmp` in Halo 1 order so that BSP switches, AI zones
+and placements keep their indices.
 
-### Base: `05a_deltaapproach` for all ten (`h1_campaign::base_for`)
+### Campaign gameplay tags
 
-05a is the only campaign map with every vehicle template Halo 1 uses and has Halo 2's marine, elite, grunt, jackal, drone and Chief bipeds. Tag memory is bounded by `map::writer::max_metadata_size`; the base scenario is relocated emptied and built tags go largest first, so all ten levels fit (b40 exactly). Survey evidence and the memory argument: [reference](notes/2026-12-05-campaign-levels-reference.md#base-05a_deltaapproach-for-all-ten-h1_campaignbase_for).
+`TagRepo::gameplay` selects campaign variants from the exported
+`single_player_shared` resource index. `h1_objects::base::Base::from_repo`
+provides the object definitions, material names and shader library for
+the BSPs, sky and objects. The roster names the exported generic character
+and Sentinel style by key.
+
+`h1-campaign/src/store.rs` reads the English index and text from the
+campaign globals. The exporter stores each mission string list with its
+own rows. The builder places them after the chosen sandbox's existing
+rows and binds the player, hands and grenade types to the gameplay globals.
+
+### Script translation
+
+The importer reads the builtin tables from the two disc executables.
+`Scripting::from_repo` observes the script tables in every distinct
+exported Halo 2 `scnr` variant to recover missing builtin and external
+global names. The campaign scenario receives the translated Halo 1 scripts,
+placements, palettes and trigger volumes.
 
 ### What each layer writes
 
-Structure, sky, scenario, player, objects, trigger volumes, characters, AI, scripts, sounds and text are each written by a named crate path; the base's own placements and palettes are removed. Layer table and the empty-placement sentinels (-1 palette index or null datum, XBE `0x90320` to `0x90f11`): [reference](notes/2026-12-05-campaign-levels-reference.md#what-each-layer-writes).
+See the [layer table and placement sentinels](notes/2026-12-05-campaign-levels-reference.md#what-each-layer-writes)
+and the [scenario field survey](notes/2026-12-05-campaign-levels-reference.md#built-from-scratch).
 
 ### Cutscenes on all ten levels
 
@@ -40,8 +62,9 @@ The retail engine caps squads (335) and groups (100) and indexes flags, camera p
 ### Proof
 
 The ignored disc tests in `crates/games/h1-campaign/tests/` read both discs:
-set `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`, run them with
-`--ignored --nocapture` (`H1_LEVELS=a30,b40` narrows).
+set `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`. The `level_report`
+tests also read the extracted tag directory in `H2_TAGS`. Run them with
+`--ignored --nocapture` and use `H1_LEVELS=a30,b40` to limit the levels.
 
 | Test | Checks |
 |---|---|

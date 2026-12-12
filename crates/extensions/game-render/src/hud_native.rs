@@ -442,7 +442,7 @@ pub fn draw_text(
         refuse(&format!("text of shader {:#x} does not build", text.shader), &"overlay");
         return true;
     };
-    let group = crate::render_aspect::hud_group_fit(text.anchor, text.point);
+    let group = crate::render_aspect::hud_group_fit(text.anchor, text.point, text.fit);
     let enclosing = crate::hud_overlay::ui_fit();
     if let Some(fit) = group {
         crate::hud_overlay::set_ui_fit(fit);
@@ -547,7 +547,7 @@ pub fn draw_widget(
     }
     // The group's fit, as the guest's anchor call sets it for its quads
     // (`render_aspect`), and the enclosing one back after them.
-    let group = crate::render_aspect::hud_group_fit(widget.anchor, widget.point);
+    let group = crate::render_aspect::hud_group_fit(widget.anchor, widget.point, widget.fit);
     let enclosing = crate::hud_overlay::ui_fit();
     if let Some(fit) = group {
         crate::hud_overlay::set_ui_fit(fit);
@@ -616,6 +616,7 @@ mod text_tests {
     fn text() -> WalkText {
         let quad = |index: u32, x: f32, colour: u32| GlyphQuad { index, rect: [x, 20.0, x + 8.0, 30.0], colour };
         WalkText {
+            fit: None,
             anchor: 3,
             point: [592.0, 444.0],
             shader: 0xe200_0009,

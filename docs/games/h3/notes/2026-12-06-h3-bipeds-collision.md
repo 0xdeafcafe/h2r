@@ -46,7 +46,7 @@ question.
 | Item | Reading |
 |---|---|
 | No ground in the ground mode | the solve runs unchanged (its flag bit 0 is the mode's, not the contacts'): `0x820e7118` calls `0x820e7a38` whether or not a point was chosen; the port runs the solve on the kept normal, and answers `biped::NO_CONTACT` when none is kept |
-| Order | landing (`0x82385230`), jump gate (`0x82385110`) and launch (`0x82384e48`), leave test (`0x82385420`), as `0x82385508` calls them ([air note](2026-12-06-h3-bipeds-air-and-dead.md)) |
+| Order | After landing (`0x82385230`), the jump gate (`0x82385110`) calls the launch (`0x82384e48`). Success immediately enters air. Only a failed or absent jump reaches the leave test (`0x82385420`). Either transition clears the retained ground normal ([air note](2026-12-06-h3-bipeds-air-and-dead.md#gravity)). |
 | Ground-loss count | the motor byte `+0x1d`, which the leave test reads; the port counts one up to `0x7f` while no point is chosen and clears it when one is (**S**: the counting site, `+0x4c0` bit 1, was not traced; the clear on ground found is the natural reading) |
 | Jump timer | the motor byte `+0x1e`, which the gate counts; `enter_ground` sets it to 127 (the doc comment of slice 7), a launch to 0 |
 | Launch conditions | the gate, the motor's class not hard (`+0x20` is not 1), the physics mode 1; a player's cooldown byte is set to 9 on a launch |

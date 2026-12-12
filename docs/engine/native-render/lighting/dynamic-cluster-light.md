@@ -22,7 +22,12 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}` |
 
 A batch's cluster is its first cluster-owned draw's, else the outdoor
-record (`OUTDOOR`, 511). Material combiners, self-illum, environment maps
+record (`OUTDOOR`, 511). When lighting or texture filtering changes,
+`ProgramSet` reuses the cluster's draw block and keys each binding by
+material, page and cluster. Two clusters can share a page and still
+receive different light.
+
+Material combiners, self-illum, environment maps
 and Retail fog are the stage's neighbours and are unchanged. The sun's
 direction is the sun block's; the record holds its colour times power, so a
 day cycle changes the upload and nothing else (`ProgramSet::cluster_writes`

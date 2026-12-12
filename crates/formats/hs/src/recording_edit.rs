@@ -111,7 +111,7 @@ impl Stream {
 
     /// Ticks to the end event.
     pub fn ticks(&self) -> u32 {
-        self.events.iter().map(|e| u32::from(e.delay)).sum()
+        self.events.iter().fold(0u32, |t, e| t.saturating_add(u32::from(e.delay)))
     }
 
     fn event(&self, i: usize) -> Result<&Ev, String> {

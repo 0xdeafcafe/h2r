@@ -238,3 +238,385 @@ fn flag_bits_are_named_where_the_executable_reads_them() {
     assert_eq!(label("flag_0"), "flag_0");
     assert_eq!(label("weapon"), "weapon");
 }
+
+// Raw fixtures, laid out by hand from the stream's layout (`crate::recording`:
+// the initial state, twelve accumulator bytes, then events): nothing below
+// is built by the encoder under test.
+
+/// Bytes of the initial state and trailer for control version `v`.
+fn raw_len(v: u8) -> usize {
+    72 + if v >= 2 { 4 } else { 0 } + if v >= 3 { 2 } else { 0 } + if v >= 4 { 2 } else { 0 }
+}
+
+/// Where the throttle sits in the initial state.
+const THROTTLE_AT: usize = 16;
+
+struct Init {
+    flags: u32,
+    slots: [u8; 2],
+    throttle: [f32; 2],
+    vectors: [[f32; 3]; 3],
+    acc: [[i16; 2]; 3],
+}
+
+impl Default for Init {
+    fn default() -> Self {
+        Init {
+            flags: 0,
+            slots: [0xff, 0xff],
+            throttle: [0.0; 2],
+            vectors: [[1.0, 0.0, 0.0]; 3],
+            acc: [[0; 2]; 3],
+        }
+    }
+}
+
+/// The initial state and trailer: animation state, aiming speed, flags,
+/// weapon set, two slots, pad, throttle, three vectors, the version's extra
+/// fields, then the twelve accumulator bytes.
+fn raw_prologue(v: u8, i: &Init) -> Vec<u8> {
+    let mut p = vec![0x11, 0x22, 0x33, 0x44, 0x55, 0x66];
+    p.extend_from_slice(&i.flags.to_le_bytes());
+    p.extend_from_slice(&[0x77, 0x88, i.slots[0], i.slots[1], 0x99, 0xaa]);
+    for f in i.throttle {
+        p.extend_from_slice(&f.to_le_bytes());
+    }
+    for v3 in i.vectors {
+        for f in v3 {
+            p.extend_from_slice(&f.to_le_bytes());
+        }
+    }
+    if v >= 2 {
+        p.extend_from_slice(&[0xb1, 0xb2, 0xb3, 0xb4]);
+    }
+    if v >= 3 {
+        p.extend_from_slice(&[0xc1, 0xc2]);
+    }
+    if v >= 4 {
+        p.extend_from_slice(&[0xd1, 0xd2]);
+    }
+    for a in i.acc {
+        p.extend_from_slice(&a[0].to_le_bytes());
+        p.extend_from_slice(&a[1].to_le_bytes());
+    }
+    assert_eq!(p.len(), raw_len(v));
+    p
+}
+
+/// One event in the smallest delay form.
+fn ev(kind: u8, delay: u16, payload: &[u8]) -> Vec<u8> {
+    let mut out = match delay {
+        0 | 1 => vec![kind << 2 | delay as u8],
+        2..=255 => vec![kind << 2 | 2, delay as u8],
+        _ => vec![kind << 2 | 3, delay as u8, (delay >> 8) as u8],
+    };
+    out.extend_from_slice(payload);
+    out
+}
+
+/// One event in the three-byte delay form whatever the delay.
+fn ev_wide(kind: u8, delay: u16, payload: &[u8]) -> Vec<u8> {
+    let mut out = vec![kind << 2 | 3, delay as u8, (delay >> 8) as u8];
+    out.extend_from_slice(payload);
+    out
+}
+
+fn le(flags: u32) -> [u8; 4] {
+    flags.to_le_bytes()
+}
+
+fn pair(a: f32, b: f32) -> Vec<u8> {
+    let mut p = a.to_le_bytes().to_vec();
+    p.extend_from_slice(&b.to_le_bytes());
+    p
+}
+
+/// The events as `(absolute tick, type, payload)` and the bytes after the
+/// end, read with the layout's own sizes.
+fn read_events(bytes: &[u8], v: u8) -> (Vec<(u32, u8, Vec<u8>)>, Vec<u8>) {
+    let mut at = raw_len(v);
+    let mut tick = 0u32;
+    let mut out = Vec::new();
+    loop {
+        let h = bytes[at];
+        at += 1;
+        let delay = match h & 3 {
+            0 => 0,
+            1 => 1,
+            2 => {
+                at += 1;
+                u32::from(bytes[at - 1])
+            }
+            _ => {
+                at += 2;
+                u32::from(u16::from_le_bytes([bytes[at - 2], bytes[at - 1]]))
+            }
+        };
+        let kind = h >> 2;
+        let len = match kind {
+            0 | 1 => 0,
+            2 | 3 => 1,
+            4 => 4,
+            5 | 23 => 2,
+            6 => 8,
+            7..=14 => 2,
+            15..=22 => 4,
+            _ => panic!("type {kind}"),
+        };
+        tick += delay;
+        out.push((tick, kind, bytes[at..at + len].to_vec()));
+        at += len;
+        if kind == 1 {
+            return (out, bytes[at..].to_vec());
+        }
+    }
+}
+
+const TAIL: [u8; 3] = [0xde, 0xad, 0xbe];
+
+/// Ten ticks: animation state (2) and flags (4) tied at tick 5, flags off
+/// at 10 with the end, and bytes after the end. `swap` puts the flags
+/// first.
+fn tied(v: u8, swap: bool) -> Vec<u8> {
+    let mut s = raw_prologue(v, &Init::default());
+    if swap {
+        s.extend(ev(4, 5, &le(2)));
+        s.extend(ev(2, 0, &[7]));
+    } else {
+        s.extend(ev(2, 5, &[7]));
+        s.extend(ev(4, 0, &le(2)));
+    }
+    s.extend(ev(4, 5, &le(0)));
+    s.extend(ev(1, 0, &[]));
+    s.extend_from_slice(&TAIL);
+    s
+}
+
+/// Zero until the start, `value` from `tick`.
+fn step_to(tick: u32, value: f32) -> Vec<Key> {
+    vec![
+        Key { tick: 0, value: 0.0, interp: Interp::Step },
+        Key { tick, value, interp: Interp::Step },
+    ]
+}
+
+#[test]
+fn a_no_op_edit_gives_every_stream_back_byte_for_byte() {
+    for v in 0..=4u8 {
+        for swap in [false, true] {
+            let s = tied(v, swap);
+            let curves = Curves::decode(H2, v, &s).unwrap();
+            assert_eq!(curves.ticks, 10);
+            for c in &curves.channels {
+                let (out, ticks) = rewrite(H2, v, &s, &c.name, c.keys.clone()).unwrap();
+                assert_eq!((out, ticks), (s.clone(), 10), "v{v} {}", c.name);
+            }
+        }
+    }
+    // An encoder-made take, edited by none of its channels.
+    let (bytes, _) = encode(&take(), 4).unwrap();
+    for c in &Curves::decode(H2, 4, &bytes).unwrap().channels {
+        assert_eq!(rewrite(H2, 4, &bytes, &c.name, c.keys.clone()).unwrap().0, bytes, "{}", c.name);
+    }
+}
+
+#[test]
+fn an_edit_keeps_both_orders_of_events_tied_on_a_tick() {
+    for swap in [false, true] {
+        let s = tied(4, swap);
+        let (out, ticks) = rewrite(H2, 4, &s, "throttle_x", step_to(5, 0.5)).unwrap();
+        assert_eq!(ticks, 10);
+        let (events, tail) = read_events(&out, 4);
+        let tie = if swap {
+            [(5, 4, le(2).to_vec()), (5, 2, vec![7])]
+        } else {
+            [(5, 2, vec![7]), (5, 4, le(2).to_vec())]
+        };
+        // The tick's own events in their order, the new throttle after them.
+        assert_eq!(events[..2], tie);
+        assert_eq!(events[2], (5, 6, pair(0.5, 0.0)));
+        // The flags change at the end tick and the end stay, with the tail.
+        assert_eq!(events[3..], [(10, 4, le(0).to_vec()), (10, 1, vec![])]);
+        assert_eq!(tail, TAIL);
+        // The initial state is the original's.
+        assert_eq!(out[..raw_len(4)], s[..raw_len(4)]);
+        let back = decode_samples(H2, 4, &out).unwrap();
+        assert_eq!((back[4].throttle[0], back[5].throttle[0], back[9].throttle[0]), (0.0, 0.5, 0.5));
+    }
+}
+
+#[test]
+fn a_flag_edit_patches_the_event_that_set_it() {
+    for swap in [false, true] {
+        let s = tied(4, swap);
+        // The flag was on from tick 5; now it comes on at 7.
+        let (out, _) = rewrite(H2, 4, &s, "flag_1", step_to(7, 1.0)).unwrap();
+        let (events, tail) = read_events(&out, 4);
+        let first = if swap { (5, 4, le(0).to_vec()) } else { (5, 2, vec![7]) };
+        let second = if swap { (5, 2, vec![7]) } else { (5, 4, le(0).to_vec()) };
+        assert_eq!(events[..2], [first, second], "the tie keeps its order, the flags word patched");
+        assert_eq!(events[2], (7, 4, le(2).to_vec()));
+        assert_eq!(events[3..], [(10, 4, le(0).to_vec()), (10, 1, vec![])]);
+        assert_eq!(tail, TAIL);
+        let back = decode_samples(H2, 4, &out).unwrap();
+        assert_eq!(back.iter().map(|s| s.flags).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 0, 0, 2, 2, 2]);
+    }
+}
+
+#[test]
+fn repeated_and_tick_zero_events_are_patched_in_place() {
+    let mut s = raw_prologue(2, &Init::default());
+    s.extend(ev(4, 0, &le(1)));
+    s.extend(ev(4, 0, &le(4)));
+    s.extend(ev(4, 3, &le(5)));
+    s.extend(ev(4, 0, &le(4)));
+    s.extend(ev(1, 2, &[]));
+    assert_eq!(decode_samples(H2, 2, &s).unwrap().iter().map(|s| s.flags).collect::<Vec<_>>(), [4; 5]);
+    // Bit 0 on from tick 2.
+    let keys = vec![Key { tick: 2, value: 1.0, interp: Interp::Step }];
+    let (out, ticks) = rewrite(H2, 2, &s, "flag_0", keys).unwrap();
+    assert_eq!(ticks, 5);
+    let (events, tail) = read_events(&out, 2);
+    assert_eq!(
+        events,
+        [
+            (0, 4, le(1).to_vec()),
+            (0, 4, le(4).to_vec()),
+            (2, 4, le(5).to_vec()),
+            (3, 4, le(5).to_vec()),
+            (3, 4, le(5).to_vec()),
+            (5, 1, vec![]),
+        ]
+    );
+    assert!(tail.is_empty());
+    assert_eq!(out[..raw_len(2)], s[..raw_len(2)]);
+    assert_eq!(decode_samples(H2, 2, &out).unwrap().iter().map(|s| s.flags).collect::<Vec<_>>(), [4, 4, 5, 5, 5]);
+}
+
+#[test]
+fn a_take_of_no_ticks_stays_one() {
+    let mut s = raw_prologue(3, &Init::default());
+    s.extend(ev(1, 0, &[]));
+    s.push(9);
+    assert_eq!(decode_samples(H2, 3, &s).unwrap().len(), 1);
+    let same = Curves::decode(H2, 3, &s).unwrap().channel("throttle_x").unwrap().keys.clone();
+    assert_eq!(rewrite(H2, 3, &s, "throttle_x", same).unwrap(), (s.clone(), 0));
+    // The one sample is the initial state: its throttle is patched.
+    let keys = vec![Key { tick: 0, value: 0.5, interp: Interp::Linear }];
+    let (out, ticks) = rewrite(H2, 3, &s, "throttle_x", keys.clone()).unwrap();
+    assert_eq!(ticks, 0);
+    let mut want = s.clone();
+    want[THROTTLE_AT..THROTTLE_AT + 4].copy_from_slice(&0.5f32.to_le_bytes());
+    assert_eq!(out, want);
+    // An angle would need an event the take has no tick for: refused.
+    assert!(rewrite(H2, 3, &s, "facing_yaw", keys).is_err());
+}
+
+#[test]
+fn a_flag_edit_leaves_the_initial_vectors_and_slots_alone() {
+    for v in 0..=4u8 {
+        let init = Init {
+            flags: 0x8000_0001,
+            slots: [3, 0xfe],
+            throttle: [0.3, -0.7],
+            vectors: [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.6, 0.8, 0.0]],
+            acc: [[10, 5], [20, -5], [-30, 0]],
+        };
+        let mut s = raw_prologue(v, &init);
+        s.extend(ev(4, 4, &le(0x8000_0003)));
+        s.extend(ev(1, 4, &[]));
+        let (out, _) = rewrite(H2, v, &s, "flag_1", step_to(2, 1.0)).unwrap_or_else(|e| panic!("v{v}: {e}"));
+        assert_eq!(out[..raw_len(v)], s[..raw_len(v)], "v{v}: initial state and trailer are raw");
+        let (events, _) = read_events(&out, v);
+        assert_eq!(events[0], (2, 4, le(0x8000_0003).to_vec()), "v{v}: the other bits are the stream's");
+        assert_eq!(events[1..], [(4, 4, le(0x8000_0003).to_vec()), (8, 1, vec![])]);
+        // Dropping bit 31 patches the flags and nothing else.
+        let (out, _) = rewrite(H2, v, &s, "flag_31", vec![]).unwrap();
+        let (events, _) = read_events(&out, v);
+        assert_eq!(events[0], (4, 4, le(0x0000_0003).to_vec()), "v{v}");
+        assert_eq!(out[THROTTLE_AT..raw_len(v)], s[THROTTLE_AT..raw_len(v)], "v{v}: throttle, vectors, trailer");
+        assert_eq!(out[..6], s[..6], "v{v}: animation state and aiming speed");
+    }
+}
+
+#[test]
+fn a_throttle_edit_keeps_the_other_axis_raw() {
+    let mut s = raw_prologue(1, &Init::default());
+    s.extend(ev(6, 3, &pair(0.25, 2.5)));
+    s.extend(ev(1, 3, &[]));
+    let keys = vec![Key { tick: 0, value: 0.75, interp: Interp::Linear }];
+    let (out, _) = rewrite(H2, 1, &s, "throttle_x", keys).unwrap();
+    let (events, _) = read_events(&out, 1);
+    assert_eq!(events[0], (3, 6, pair(0.75, 2.5)), "y stays 2.5 though a sample reads 1");
+    let mut want = s[..raw_len(1)].to_vec();
+    want[THROTTLE_AT..THROTTLE_AT + 4].copy_from_slice(&0.75f32.to_le_bytes());
+    assert_eq!(out[..raw_len(1)], want[..]);
+}
+
+#[test]
+fn an_angle_edit_adds_deltas_and_keeps_the_events() {
+    let mut s = raw_prologue(4, &Init::default());
+    s.extend(ev(8, 2, &[10, 4])); // facing: +10 yaw, +4 pitch
+    s.extend(ev(13, 2, &[3, 0])); // aiming and looking: +3 yaw
+    s.extend(ev(1, 2, &[]));
+    let flat = vec![
+        Key { tick: 0, value: 0.0, interp: Interp::Linear },
+        Key { tick: 5, value: 0.0, interp: Interp::Linear },
+    ];
+    let (out, ticks) = rewrite(H2, 4, &s, "facing_yaw", flat).unwrap();
+    assert_eq!(ticks, 6);
+    let (events, _) = read_events(&out, 4);
+    assert_eq!(
+        events,
+        [(2, 8, vec![10, 4]), (2, 8, vec![0xf6, 0]), (4, 13, vec![3, 0]), (6, 1, vec![])],
+        "the stream's events stay; one delta puts the yaw back"
+    );
+    let back = decode_samples(H2, 4, &out).unwrap();
+    let q = |f: fn(&Sample) -> [f32; 3]| back.iter().map(|s| quantize(f(s))).collect::<Vec<_>>();
+    assert_eq!(q(|s| s.facing), [[0, 0], [0, 0], [0, 4], [0, 4], [0, 4], [0, 4]]);
+    assert_eq!(q(|s| s.aiming), [[0, 0], [0, 0], [0, 0], [0, 0], [3, 0], [3, 0]]);
+    assert_eq!(q(|s| s.looking), q(|s| s.aiming));
+}
+
+#[test]
+fn a_copied_vector_is_split_only_where_the_edit_needs() {
+    // One event moves facing and aiming together (the handler copies).
+    let mut s = raw_prologue(1, &Init::default());
+    s.extend(ev(10, 1, &[6, 0])); // masks 0b011
+    s.extend(ev(1, 3, &[]));
+    let keys = vec![
+        Key { tick: 0, value: 0.0, interp: Interp::Linear },
+        Key { tick: 3, value: 0.0, interp: Interp::Linear },
+    ];
+    let (out, _) = rewrite(H2, 1, &s, "aiming_yaw", keys).unwrap();
+    let back = decode_samples(H2, 1, &out).unwrap();
+    let yaw = |f: fn(&Sample) -> [f32; 3]| back.iter().map(|s| quantize(f(s))[0]).collect::<Vec<_>>();
+    assert_eq!(yaw(|s| s.facing), [0, 6, 6, 6], "the untouched vector keeps its turn");
+    assert_eq!(yaw(|s| s.aiming), [0; 4]);
+}
+
+#[test]
+fn a_compact_long_stream_is_refused_before_any_sample_is_made() {
+    let mut s = raw_prologue(1, &Init::default());
+    for _ in 0..4096 {
+        s.extend(ev_wide(0, 65535, &[]));
+    }
+    s.extend(ev(1, 0, &[]));
+    assert!(s.len() < 20_000);
+    let e = decode_samples(H2, 1, &s).unwrap_err();
+    assert!(e.contains("268431360"), "{e}");
+    assert!(Curves::decode(H2, 1, &s).is_err());
+    assert!(rewrite(H2, 1, &s, "throttle_x", step_to(0, 0.5)).is_err());
+}
+
+#[test]
+fn another_games_stream_is_refused_not_read_as_halo_2() {
+    // Halo 1's control flags are two bytes: a flags change before the end.
+    let mut s = vec![0u8; crate::recording::prologue_len(Game::Halo1, 1)];
+    s.extend(ev(4, 1, &[1, 0]));
+    s.extend(ev(1, 1, &[]));
+    assert!(decode_samples(Game::Halo1, 1, &s).is_err());
+    assert!(Curves::decode(Game::Halo1, 1, &s).is_err());
+    assert!(rewrite(Game::Halo1, 1, &s, "flag_0", step_to(1, 1.0)).is_err());
+    assert!(decode_samples(H2, 5, &s).is_err(), "no such control version");
+}

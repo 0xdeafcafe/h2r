@@ -10,7 +10,16 @@ pub fn ensure(mem: &dyn guest_layout::memory::GuestMemory, map: &str, generation
     let package = game_core::native_map::checkout_path(DIR);
     #[cfg(not(feature = "gpu"))]
     let package = std::path::PathBuf::from(DIR);
-    ensure_for_match(map, generation, package, || {
+    let level = Level { game: Some(game_of(map).to_owned()), bound: true };
+    ensure_for_level(map, generation, package, || {
         game_core::variant_ext::in_game(&game_core::layout_glue::ReadGm(mem)).day_night()
-    });
+    }, &level);
+}
+
+/// The game the loaded level `map` is of, as a sky preset routes it
+/// (`content::package::SKY_GAMES`): the movement and health model of the
+/// sandbox its image was built for (`game_core::sandbox::loaded`); a level
+/// served from its own file is Halo 2's.
+pub fn game_of(map: &str) -> &'static str {
+    game_core::sandbox::game_word(map)
 }
