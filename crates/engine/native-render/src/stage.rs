@@ -281,36 +281,9 @@ pub enum FrameOp {
     /// `c[0..12]` are `words`, clipped to the side of the water plane at
     /// `height` the world lies on. Retail draws nothing for it.
     Mirror { view: u8, words: Box<[u32; 48]>, height: f32 },
-    /// `op`, taken only when the renderer shadows the cones it chose: Vibey
-    /// lighting with Shadows Ultra ([`crate::options::RenderOptions::cones_shadowed`]).
-    /// A cone's shadow sequence binds and clears target 9 inside it, so
-    /// every other frame leaves those alone.
-    OnCones(Box<FrameOp>),
-    /// A chosen cone's outcome, counted in the report's Vibey section when the
-    /// renderer shadows cones (`cones_drawn`, `cones_kept`).
-    Cone(ConeMark),
     /// Ops the render thread plans from the sealed scene ([`Frame::plan`]):
     /// none is left when a walk starts.
     Plan(Box<dyn Plan>),
-}
-
-/// What became of a cone the renderer chose to shadow
-/// (docs/engine/native-render/lighting/vibey-lighting-cones.md, "Drawing").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConeMark {
-    /// Its shadow sequence was pushed.
-    Drawn,
-    /// It could not be drawn shadowed and draws as the unshadowed light.
-    Kept,
-}
-
-/// When a stage draws relative to the renderer's cone shadows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cones {
-    /// Only when the renderer shadows cones: the cone's shadowed passes.
-    Shadowed,
-    /// Only when it does not: the same light's unshadowed draw.
-    Unshadowed,
 }
 
 impl std::fmt::Debug for FrameOp {
@@ -326,8 +299,6 @@ impl std::fmt::Debug for FrameOp {
             Self::Copy { from, to } => f.debug_struct("Copy").field("from", from).field("to", to).finish(),
             Self::Stage { slot, stage } => f.debug_struct("Stage").field("slot", slot).field("stage", &stage.name()).finish(),
             Self::Mirror { view, height, .. } => f.debug_struct("Mirror").field("view", view).field("height", height).finish(),
-            Self::OnCones(op) => f.debug_tuple("OnCones").field(op).finish(),
-            Self::Cone(mark) => f.debug_tuple("Cone").field(mark).finish(),
             Self::Plan(plan) => f.debug_tuple("Plan").field(&plan.name()).finish(),
         }
     }
@@ -345,20 +316,14 @@ pub trait Stage: Send {
         None
     }
 
-    /// The one lighting mode whose frames draw this stage; `None` for
-    /// every mode (docs/engine/native-render/lighting/vibey-lighting.md).
-    fn lighting_only(&self) -> Option<Lighting> {
-        None
-    }
-
     /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md):
     /// drawn in frames whose Lighting emits glow alone
-    /// (`crate::glow_lights::emits`, Evolved and Dynamic).
+    /// (`crate::glow_lights::emits`, Dynamic).
     fn glow_light(&self) -> bool {
         false
     }
 
-    /// A light pass that Lighting Evolved and Dynamic draw another way
+    /// A light pass that Lighting Dynamic draw another way
     /// (docs/engine/native-render/lighting/flashlight-spot.md: the
     /// first-person flashlight's retail program, which those frames replace
     /// with its spot): drawn in frames that do not emit glow alone
@@ -375,12 +340,6 @@ pub trait Stage: Send {
         None
     }
 
-    /// Whether the stage belongs to a cone's shadowed passes or to its
-    /// unshadowed draw; `None` for a stage that is neither.
-    fn cones(&self) -> Option<Cones> {
-        None
-    }
-
     /// The pass the stage belongs to, which `render.toggle`'s `pass.*`
     /// switches skip live ([`crate::passes`]); `None` for a stage no
     /// switch covers.
@@ -389,11 +348,8 @@ pub trait Stage: Send {
     }
 
     /// The guest layer this stage draws, when it draws one: the frame
-    /// graph places Ambient Occlusion's stage after the last stage of
-    /// layers 3 to 5 and before the first of layer 7 or above
-    /// (docs/engine/native-render/post/graphics-options.md, "Ambient Occlusion"), and copies
-    /// the view's colour and depth before layer 8's first stage when
-    /// Reflections is Full ([`crate::frame_graph::reflections`]).
+    /// graph copies the view's colour and depth before layer 8's first
+    /// stage when Reflections is Full ([`crate::frame_graph::reflections`]).
     fn layer(&self) -> Option<u8> {
         None
     }
@@ -457,7 +413,7 @@ pub trait Stage: Send {
     }
 
     /// Whether the stage draws the view's own sky, which the 3D sky's
-    /// bodies follow (`crate::frame_graph::volumes::body_stages`) so the fog
+    /// bodies follow (`crate::frame_graph::sky_stage::body_stages`) so the fog
     /// the view lays after its sky lies over them as it lies over the
     /// painted sky. A sky-pass stage that mirrors is it (the sky model's
     /// draw, not the ocean's reflection of it); a game's sky stage that
@@ -469,7 +425,7 @@ pub trait Stage: Send {
     /// The 3D sky's bodies (bit `i` for body `i`) that draw right after
     /// this stage, because their painted parts came next in the sky's own
     /// order: a sky stage is a run of the sky's parts between two body
-    /// parts, and the bodies' own stage (`crate::frame_graph::volumes`)
+    /// parts, and the bodies' own stage (`crate::frame_graph::sky_stage`)
     /// follows it with the bodies of its mask alone. 0 for any other stage.
     fn bodies_after(&self) -> u32 {
         0

@@ -1407,10 +1407,7 @@ impl WorldPass {
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
     ) -> Option<native_render::gpu::SunFrame> {
         // The sun's direction is the world's under every value (the Sun Glare
-        // and the clouds read it); only Dynamic casts its shadows. Evolved
-        // still runs the live bounce, which moves its baked ambient's sun
-        // bounce with the live sun (live-bounce.md).
-        crate::dynamic_prep::frame(t.lighting == gfx::external::Lighting::Dynamic);
+        // and the clouds read it); only Dynamic casts its shadows.
         if t.lighting != gfx::external::Lighting::Dynamic {
             return native_render::level_world::sun_frame(gpu, (&t.device, &t.queue, t.lighting), view, &self.cull_camera, |_| Vec::new(), &[]);
         }
@@ -1767,11 +1764,11 @@ fn load_ready(
     // why are logged once and read by `lighting.state`, and a stale or
     // missing bundle is logged with the command that bakes it, which the game never runs (`lightmap_state`).
     let bundle = {
-        // The pick and the live bounce beside it are the shared load's
+        // The pick is the shared load's
         // (`level_light::relight::level_bake`), which Studio's World view
         // takes too (docs/engine/native-render/world/level-world.md, "Our bake").
         let name = map.header().name.clone();
-        let level_light::relight::LevelBake { expected, recipe, chosen, live, live_why } = crate::relight::level_bake(&mut map, key.index, checksum);
+        let level_light::relight::LevelBake { expected, recipe, chosen } = crate::relight::level_bake(&mut map, key.index, checksum);
         // A converted Halo 3 BSP records our bake of it (docs/games/h3/lighting.md,
         // "Our bake"): Halo 2's basis has no bundle there, and the level's
         // own is the import.
@@ -1780,18 +1777,10 @@ fn load_ready(
             Some(h) => crate::lightmap_state::loaded(&name, key.index, &h.ours, h.fitted.clone(), recipe),
             None => crate::lightmap_state::loaded(&name, key.index, &chosen, expected, recipe),
         }
-        // Dynamic bakes a BSP whose file the world will not take again
-        // rather than wait on it (`dynamic_prep`).
-        if key.current() {
-            crate::lightmap_state::live_refused(&name, key.index, live_why);
-        }
         let path = chosen.path.clone();
-        (chosen.bundle.map(Arc::new), live, h3, path)
+        (chosen.bundle.map(Arc::new), h3, path)
     };
-    let (bundle, live_bounce, h3_bundles, bundle_path) = bundle;
-    if key.current() {
-        native_render::live_bounce::retire();
-    }
+    let (bundle, h3_bundles, bundle_path) = bundle;
     // The objects' lighting samples the last BSP's bundle no more; this
     // BSP's is installed once it draws.
     if key.current() {
@@ -1816,7 +1805,7 @@ fn load_ready(
     // The alpha tests the sun's cascades draw the structure's parts with
     // (native-shadows.md, "Cutout casters"), read for a BSP with no bundle
     // of ours (a level whose family names its sun); a bundle's sun map
-    // (Evolved's bounce too) keeps the parts solid.
+    // keeps the parts solid.
     let sun_cutouts = if bundle.is_none() {
         native_render::cutouts::world_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
     } else {
@@ -1856,7 +1845,7 @@ fn load_ready(
     let h2_water_parts: HashSet<(Owner, u8)> = h2_water.parts.clone();
     let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
     // The level's own Halo 3 bundle and ours: Retail draws the own,
-    // Evolved and Dynamic ours when baked (h3_render::bundles).
+    // Dynamic ours when baked (h3_render::bundles).
     let (h3_bundle, h3_ours) = match h3_bundles {
         Some(h) if !h3_looks.is_empty() => (h.own.map(Arc::new), h.ours.bundle.map(Arc::new)),
         _ => (None, None),
@@ -1950,15 +1939,6 @@ fn load_ready(
         .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
         .map(|t| (t.owner, t.part))
         .collect();
-    // The static world from straight above, for Dynamic's sky term (the
-    // world's arm and the objects': native_render::sky_visibility).
-    let sky_field = native_render::sky_visibility::RoofField::of_world(&world).map(Arc::new);
-    if key.current() {
-        if sky_field.is_none() {
-            logging::warn!(target: "native_world", "{} BSP {}: the world has no extent for the sky's visibility; Dynamic's sky term is shut", key.map, key.index);
-        }
-        native_render::sky_visibility::registered(&device).publish(&queue, sky_field);
-    }
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2037,7 +2017,7 @@ fn load_ready(
         }
         // Our bundle, else the no-bake path's sky groups: the shared install
         // (`level_world::install_light`), which Studio's World view runs too.
-        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), live: live_bounce.clone(), path: bundle_path.clone() });
+        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), path: bundle_path.clone() });
         let light = native_render::level_world::install_light(&mut set, &device, &queue, &world, baked.as_ref(), unread_pages.as_deref(), || {
             native_render::level_world::sky_sun(&mut map, index)
         });
@@ -2058,10 +2038,8 @@ fn load_ready(
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why}); the Lightmaps row changes nothing here", key.map, key.index),
             }
         }
-        // No bundle of ours drawn: Lighting Dynamic draws the live sky
-        // term and no baked page (dynamic-live-gi.md, "Before the bounce
-        // exists"), the world's and the objects' alike, until the BSP's
-        // bake (`dynamic_prep`) installs one.
+        // No bundle of ours drawn: Lighting Dynamic draws the live sky term
+        // and no baked page in the world; the objects take retail's path.
         if let Some(sky) = &light.sky {
             // The no-bake path's sun: the one the level's sky names
             // (dynamic-live-gi.md, "No bake"); with none, the sky term alone.
@@ -2072,10 +2050,6 @@ fn load_ready(
                 Ok(missing) => {
                     if *missing > 0 {
                         logging::gap!((), "{} BSP {}: {missing} lightmap batches cannot draw the live sky term (no arm or animated frames); they draw retail's page under Dynamic", key.map, key.index);
-                    }
-                    if key.current() {
-                        let light = level_light::relight::SkyLight { sun: light.sky_sun.is_some() };
-                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::SkyLight(light))));
                     }
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),
@@ -2379,7 +2353,7 @@ pub(crate) struct Halo3Bundles {
     pub own: Option<level_packs::lightmap_bundle::Bundle>,
     /// Ours: the Halo 3 basis bundle whose state hash is
     /// `fitted_state(expected, own's)`, else the newest other one (stale),
-    /// else none (Evolved and Dynamic draw the level's own).
+    /// else none (Dynamic draw the level's own).
     pub ours: crate::relight::Chosen,
     /// The state hash ours should have.
     pub fitted: Result<content_hash::Sha256, String>,
@@ -2433,7 +2407,7 @@ fn halo3_bundles(key: &BspKey, checksum: u32, expected: &Result<content_hash::Sh
                 Err(e) => format!("its state could not be taken ({e})"),
             },
         ),
-        (None, None) => (Source::Retail, None, "no bake of ours; Evolved and Dynamic draw halo 3's bundle".to_owned()),
+        (None, None) => (Source::Retail, None, "no bake of ours; Dynamic draw halo 3's bundle".to_owned()),
     };
     let ours = match pick.and_then(|(path, _)| Some((path, read(path.as_path())?))) {
         Some((path, b)) => Chosen {
@@ -2446,7 +2420,7 @@ fn halo3_bundles(key: &BspKey, checksum: u32, expected: &Result<content_hash::Sh
         None => Chosen {
             bundle: None,
             source: Source::Retail,
-            why: if pick.is_some() { "our bake could not be read; Evolved and Dynamic draw halo 3's bundle".to_owned() } else { why },
+            why: if pick.is_some() { "our bake could not be read; Dynamic draw halo 3's bundle".to_owned() } else { why },
             path: None,
             bytes: 0,
         },

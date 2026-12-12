@@ -2,7 +2,7 @@
 
 Status: Built, untested on a GPU (the CPU parts have tests; the passes are checked on the next lab run).
 Code: `crates/apps/studio/src/app/clouds.rs` (`drawn`, `sync`, `remove`, `overrides`, `clear_overrides`), `crates/apps/studio/src/viewport/level.rs`, `crates/engine/level-frame/src/lib.rs` (`Look`), `crates/engine/native-render/src/cloud_shadow.rs` (`sun_share`, `note_layer`, `note_level`), `cloud_fog.rs`, `volumes.rs` (`runs`, `grid_block`), `frame_graph.rs`, `gpu.rs` (`sun_frame`), `crates/engine/level-light/src/sky_light_package.rs` (`drop_start_clouds`). Tests: `api::tests::env_tests` (`the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source`), `cloud_shadow::tests`, `cloud_fog::tests`, `volumes::tests`, `level_frame::tests`, `sky_light_package::tests`.
-Switch: none (`vol.on`, the Lighting row).
+Switch: none (the Lighting row).
 
 The clouds, the sun's light under them and the fog are one picture. This
 page says where each comes from, in Studio's viewport and in the game.
@@ -34,7 +34,6 @@ the global state's together (`clouds::overrides`).
 | Lighting | Sun's direct light | Cloud shadow |
 |---|---|---|
 | Retail | the game's, untouched | none |
-| Evolved | `strength * sun_share` | none: no map |
 | Dynamic | `strength * sun_share` | the map (`cloud_shadow`), by place, where the bundle or the host has noted the level's bounds |
 
 `cloud_shadow::sun_share_of(cover, optical, mapped)` is `1 - blocked * x^1.5`,
@@ -67,10 +66,9 @@ z.
 | Lighting | Fog | Source |
 |---|---|---|
 | Retail | the game's: per-shader fog and the planar fog | `ViewFog`, the sky tag |
-| Evolved | the game's, plus the grid: the haze, the planar fog in the air, shafts, low-cloud fog | `volumes::runs` (`Vibey`), `vol.*` |
 | Dynamic | the same grid, plus the atmosphere's aerial haze (`fog.aerial`) | `volumes::runs`, `atmosphere::offer_to_volumes` |
 
-Evolved and Dynamic share the grid and its inputs. The aerial haze needs
+Dynamic share the grid and its inputs. The aerial haze needs
 Dynamic's atmosphere model (`SunFrame` shape, only with the live bounce's
 exposure), so it is Dynamic's alone; with `fog.aerial` 0 the two draw the
 same air. Retail never builds the grid.

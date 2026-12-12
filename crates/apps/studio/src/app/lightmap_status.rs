@@ -1,6 +1,6 @@
 //! Lightmaps at a glance (docs/apps/studio/light-lens.md, "Lightmaps"): each
-//! BSP of the map's lightmap on disk (its bundle, size, when it was baked and
-//! whether a live bounce sits beside it), whether a bake runs, the last one's
+//! BSP of the map's lightmap on disk (its bundle, size, when it was baked),
+//! whether a bake runs, the last one's
 //! outcome, and the World's lighting views. The bundles are read from
 //! `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` as the bake writes them
 //! (`h2 lighting lightmaps`), so a bake the CLI ran or an earlier session ran
@@ -26,7 +26,6 @@ pub struct BspDisk {
     pub baked_ms: Option<u64>,
     /// Older bundles of other states in the folder.
     pub older: usize,
-    pub live_bounce: bool,
 }
 
 impl BspDisk {
@@ -39,7 +38,6 @@ impl BspDisk {
             "bytes": self.bytes,
             "baked_ms": self.baked_ms,
             "older_bundles": self.older,
-            "live_bounce": self.live_bounce,
         })
     }
 }
@@ -70,8 +68,7 @@ pub fn read_disk(data: &Path, map: &str) -> Vec<BspDisk> {
             bundles.sort();
             let (ms, bundle, bytes) = bundles.pop()?;
             let state = bundle.file_stem()?.to_string_lossy().into_owned();
-            let live_bounce = level_packs::live_bounce::LiveBounce::path_beside(&bundle).is_file();
-            Some(BspDisk { bsp, bundle, state, bytes, baked_ms: Some(ms), older: bundles.len(), live_bounce })
+            Some(BspDisk { bsp, bundle, state, bytes, baked_ms: Some(ms), older: bundles.len() })
         })
         .collect();
     out.sort_by_key(|b| b.bsp);

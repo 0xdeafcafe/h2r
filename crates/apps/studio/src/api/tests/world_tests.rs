@@ -180,9 +180,6 @@ fn the_light_lens_has_exactly_the_renderers_parameters_and_a_move_is_the_state()
     assert_eq!(listed, state, "{v}");
     let group = |id: &str| v["groups"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap()["params"].clone();
     assert_eq!(group("lightmaps")[0]["name"], "lightmap.scale");
-    let bounce = group("bounce");
-    let switch = bounce.as_array().unwrap().iter().find(|p| p["name"] == "gi.bounce").unwrap();
-    assert_eq!(switch["control"]["kind"], "switch");
 
     for x in [1.25, 1.5, 1.75] {
         call(&mut api, &mut app, m::LIGHT_SET, json!({"name": "lightmap.scale", "value": x}));
@@ -380,18 +377,20 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     assert_eq!(v["mode"], Value::Null, "no lighting is chosen yet: {v}");
     assert_eq!(v["default"], Lighting::game_default().name(), "{v}");
     let names: Vec<&str> = v["modes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["retail", "evolved", "dynamic"]);
+    assert_eq!(names, ["retail", "dynamic"]);
 
     // With no game the choice is kept for the next start; the pump sends
     // each choice to the game, in order.
-    let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "evolved"}));
-    assert_eq!((v["mode"].as_str(), v["paired"].as_bool()), (Some("evolved"), Some(false)));
+    let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "retail"}));
+    assert_eq!((v["mode"].as_str(), v["paired"].as_bool()), (Some("retail"), Some(false)));
     game_on(&mut app, "example");
     call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "Dynamic"}));
     assert_eq!(app.pairing.engine.lighting, Some(Lighting::Dynamic));
     assert_eq!(
         app.pairing.engine.asks,
-        [Ask::Lighting(Lighting::Evolved), Ask::Lighting(Lighting::Dynamic)]
+        [Ask::Lighting(Lighting::Retail), Ask::Lighting(Lighting::Dynamic)]
     );
     assert_eq!(code_of(api.call(&mut app, m::WORLD_LIGHTING, json!({"mode": "e3"}))), code::INVALID_PARAMS);
+    let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "evolved"}));
+    assert_eq!(v["mode"], "dynamic", "the removed Evolved name reads as Dynamic: {v}");
 }

@@ -17,7 +17,7 @@
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
 //! | Light in space: the soft terminator, the sun's exoatmospheric light, the planet's shine on the dark side, the model against the paint at the authored hour (the noon residual) | [`soft_lit`], [`sun_through`], [`light_at`], [`gain`], [`noon_residual`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
-//! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
+//! | The shader's rows (`sky_draw.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
 //!
 //! Drawn and counted only while the map's sky is the 3D sky
 //! ([`crate::day_cycle::sky_3d`]); the original sky is never touched.

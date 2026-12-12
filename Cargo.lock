@@ -4753,7 +4753,6 @@ dependencies = [
  "h3-tags",
  "level-light",
  "level-packs",
- "light-bake",
  "map",
  "mopp",
  "native-render",

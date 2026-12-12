@@ -289,26 +289,6 @@ fn lightmap_view_is_a_render_param_defaulting_to_zero() {
     assert_eq!(native_render::options::lightmap_view(), 0.0);
 }
 
-/// `gi.bounce` (on) and `gi.bounce.view` (drawn) are `render.param`s that
-/// pick what the live sun's bounce writes.
-#[cfg(feature = "gpu")]
-#[test]
-fn the_live_bounce_params_pick_its_mode() {
-    use level_packs::live_bounce::Mode;
-    use native_render::live_bounce::mode;
-    let hub = hot_render::Hub::new();
-    declare_lightmap_params(&hub);
-    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
-    assert_eq!((default("gi.bounce"), default("gi.bounce.view")), (1.0, 0.0));
-    hub.set_param("gi.bounce.view", Some(1.0)).unwrap();
-    assert_eq!(mode(), Mode::Alone);
-    hub.set_param("gi.bounce", Some(0.0)).unwrap();
-    assert_eq!(mode(), Mode::Off);
-    hub.set_param("gi.bounce", None).unwrap();
-    hub.set_param("gi.bounce.view", None).unwrap();
-    assert_eq!(mode(), Mode::Drawn);
-}
-
 /// `glow.lights` (on) and `glow.lights.scale` (1) are `render.param`s that
 /// switch and scale the glowing objects' lights
 /// (docs/engine/native-render/lighting/glow-lights.md).
@@ -345,64 +325,18 @@ fn the_emitted_light_and_spot_params_switch_them() {
     assert!(emitted_enabled() && spot_enabled());
 }
 
-/// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") are `render.param`s
-/// at the defaults the solve's `Knobs` start from, there is no `gi.live`
-/// (Dynamic draws no baked ambient whatever a param says), and a set dial
-/// reaches the solve.
+/// The no-bake path's dials (dynamic-live-gi.md, "No bake") are
+/// `render.param`s at the module's defaults.
 #[cfg(feature = "gpu")]
 #[test]
-fn the_bright_dynamic_dials_are_params_at_the_knobs_defaults() {
-    use level_packs::live_bounce::Knobs;
-    use native_render::live_bounce::knobs;
+fn the_nobake_dials_are_params_at_their_defaults() {
     let hub = hot_render::Hub::new();
     declare_lightmap_params(&hub);
     let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
-    let k = Knobs::default();
-    assert!(hub.params().iter().all(|p| p.name != "gi.live"), "no param puts a baked ambient under Dynamic");
-    assert_eq!([default("gi.sky"), default("gi.lamps"), default("gi.glow"), default("gi.fill")], [k.sky, k.lamps, k.glow, k.fill]);
-    assert_eq!([default("gi.floor"), default("gi.bounce.gain"), default("gi.bounces")], [k.floor, k.gain, k.bounces as f32]);
-    assert_eq!([default("gi.exposure"), default("gi.exposure.auto"), default("gi.shoulder"), default("gi.view")], [1.0, 1.0, 0.8, 0.0]);
-    assert_eq!(default("gi.water"), k.water);
-    // The mode under Dynamic is `native_render::live_bounce`'s
-    // own test: the Lighting value is a global the test above reads too.
-    hub.set_param("gi.sky", Some(2.5)).unwrap();
-    assert_eq!(knobs().sky, 2.5);
-    hub.set_param("gi.sky", None).unwrap();
-    assert_eq!(knobs(), k);
-}
-
-/// The volumetrics dials (dynamic-live-gi.md, "Dials") are `render.param`s
-/// at `volumes::Dials`'s defaults, and a set dial reaches the grid.
-#[cfg(feature = "gpu")]
-#[test]
-fn the_volume_dials_are_params_at_the_grid_defaults() {
-    use native_render::volumes::{Dials, dials};
-    let hub = hot_render::Hub::new();
-    declare_lightmap_params(&hub);
-    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
-    let d = Dials::default();
-    assert_eq!(default("vol.on"), if d.on { 1.0 } else { 0.0 });
-    assert_eq!(default("vol.vr"), if d.vr { 1.0 } else { 0.0 });
-    assert_eq!(
-        [
-            default("vol.density"),
-            default("vol.g"),
-            default("vol.sun"),
-            default("vol.lamps"),
-            default("vol.sky"),
-            default("vol.history"),
-            default("vol.height"),
-            default("vol.planar"),
-        ],
-        [d.density, d.g, d.sun, d.lamps, d.sky, d.history, d.height, d.planar]
-    );
-    assert_eq!(default("gi.attached"), 1.0);
-    // The no-bake path's dials (dynamic-live-gi.md, "No bake").
     assert_eq!([default("nobake.sun"), default("nobake.sky")], [native_render::nobake::SUN_STRENGTH, native_render::nobake::SKY_GAIN]);
-    hub.set_param("vol.g", Some(0.3)).unwrap();
-    assert_eq!(dials().g, 0.3);
-    hub.set_param("vol.g", None).unwrap();
-    assert_eq!(dials(), d);
+    for gone in ["gi.sky", "gi.bounce", "gi.view", "vol.on", "vol.g", "ao.source"] {
+        assert!(hub.params().iter().all(|p| p.name != gone), "{gone} is deleted");
+    }
 }
 
 /// The atmosphere's dials (dynamic-live-gi.md, "Dials") are `render.param`s
@@ -448,7 +382,7 @@ fn the_knob_source_params_force_over_the_lighting_row() {
     use native_render::options::{Lightmaps, RenderOptions};
     let hub = hot_render::Hub::new();
     declare_lightmap_params(&hub);
-    for name in ["lightmap.source", "shadows.source", "ao.source"] {
+    for name in ["lightmap.source", "shadows.source"] {
         let info = hub.params().into_iter().find(|p| p.name == name).expect("declared");
         assert_eq!(info.default, 0.0, "{name}");
     }

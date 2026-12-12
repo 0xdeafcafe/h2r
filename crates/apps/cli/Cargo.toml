@@ -34,10 +34,10 @@ h1-map = { path = "../../games/h1-map", optional = true }
 h1-convert = { path = "../../games/h1-convert", optional = true }
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
-# `h2 lighting bake` and `h2 lighting rays`: the light bake's core and GPU tracer.
+# `h2 lighting rays`: the light bake's GPU tracer.
 light-bake = { workspace = true, optional = true }
-# `h2 lighting lightmaps` on a converted Halo 3 level: Halo 3's side of the
-# bake's level seam, registered in lightmap_bake.rs.
+# The launch rebuild's import of a converted Halo 3 level: Halo 3's side of the
+# import seam, registered in play_cmd.rs.
 h3-convert = { path = "../../games/h3-convert", optional = true }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, optional = true }
 # `h2 vr --range`: the weapon range map, built headless from the template Studio's map.new takes.

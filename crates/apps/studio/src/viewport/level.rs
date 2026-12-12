@@ -77,7 +77,6 @@ impl Inputs {
         let clouds = sky_clouds::loaded();
         let lighting = match app.pairing.engine.lighting_shown() {
             crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
-            crate::play::engine::Lighting::Evolved => native_render::Lighting::Vibey,
             crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
         };
         // The Sun strip (`world.sun`) is the game's `render.sun` under
@@ -601,7 +600,6 @@ impl LevelView {
             clouds: inputs.clouds,
             sky: Viewport::background(),
             lighting: inputs.lighting,
-            bounds: vp.world_bounds(),
             debug: inputs.look.debug_mode(),
         };
         let mut view = scenario_edit::native_view::render_camera(camera, size);

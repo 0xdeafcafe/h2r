@@ -204,7 +204,7 @@ pub static DISPLAY_HELP: [(&str, &str); 7] = [
     ),
     (
         "lighting.background_rebuild",
-        "Bakes new lighting for maps that need it and the map you are on. Off (the default) bakes nothing.",
+        "Imports the lighting of converted levels that need it. Retail maps always show their own lightmaps. Off (the default) imports nothing.",
     ),
 ];
 
@@ -218,7 +218,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 11] = [
     ),
     (
         "graphics.lighting",
-        "Retail is the game's own. Evolved adds our bake and a live bounce. Dynamic lights it all live.",
+        "Retail is the game's own. Dynamic lights it all live.",
     ),
     (
         "graphics.reflections",

@@ -120,8 +120,6 @@ fn rows(ui: &Ui, app: &mut App, map: &str, pics: &mut MapListUi, gpu: &mut Gpu<'
             }
             if let Some(why) = stale {
                 controls::readout(ui, why, Some(theme::WARN));
-            } else if b.live_bounce {
-                controls::readout(ui, "Live bounce beside it", Some(theme::FAINT));
             }
         });
     }

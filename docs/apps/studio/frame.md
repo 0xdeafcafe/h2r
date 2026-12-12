@@ -893,7 +893,7 @@ move it: after Stop the World is where the camera was before Play.
 | Control | Its one home |
 |---|---|
 | Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
-| Bake, Lightmaps..., Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
+| Bake, Lightmaps..., Lighting (Retail, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
@@ -925,9 +925,9 @@ clouds reach it as `render.environment` (`play::env_sync`): the whole cloud
 layer, not only the moved fields, since a map with no `clds` tag has no layer
 for a `clouds.<field>` param. The 3D sky draws under every Lighting and
 choosing it leaves the Lighting as it is; only Dynamic relights the level from
-the live sun. Under Retail and Evolved the level keeps its baked light and the
+the live sun. Under Retail the level keeps its baked light and the
 bodies are lit by the sky tag's sun at the level's own time
-(`volumes_gpu::Volumes::encode_sky`). The Clouds row (`graphics.clouds`) is put
+(`sky_draw::Volumes::encode_sky`). The Clouds row (`graphics.clouds`) is put
 on with a layer in force (`env_sync::Sync::step_clouds_row`).
 
 Neither the Draft nor the game at rest runs the simulation: the level, its placements and objects

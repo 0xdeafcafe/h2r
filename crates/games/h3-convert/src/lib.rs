@@ -8,9 +8,6 @@
 //!   layout.
 //! - [`lighting`]: a BSP's static lighting as a Halo 3 lightmap bundle
 //!   (docs/games/h3/lighting.md).
-//! - [`bake`]: Halo 3's side of the light bake's level seam: our bake of a
-//!   converted level, fitted to its import (docs/games/h3/lighting.md, "Our
-//!   bake").
 //! - [`rebuild`]: Halo 3's side of the launch rebuild's import seam: which
 //!   converted levels' import bundles are current, and the command that
 //!   imports them again (docs/games/h3/lighting.md, "The bundle").
@@ -70,7 +67,6 @@ tag_defs_data::install_for_tests!();
 pub mod acoustics;
 pub mod ambient;
 pub mod animation;
-pub mod bake;
 pub mod characters;
 pub mod arsenal;
 pub mod atmosphere;

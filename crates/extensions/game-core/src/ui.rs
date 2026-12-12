@@ -944,24 +944,24 @@ mod tests {
     /// only, and from a value it does not offer goes to the first.
     #[test]
     fn a_row_steps_round_the_values_it_offers() {
-        use crate::graphics_options::LIGHTING;
+        use crate::graphics_options::REFLECTIONS;
         let store = Arc::new(Store::defaults(&crate::setting_defs::defs()));
         let page = Screen::new("page")
-            .row(Row::setting(LIGHTING.key))
-            .offer(LIGHTING.key, &[0, 1])
+            .row(Row::setting(REFLECTIONS.key))
+            .offer(REFLECTIONS.key, &[0, 1])
             .offer("no.such.key", &[7]);
         let m = Model::new(Arc::clone(&store), vec![page], vec![], 0x100..0x200).unwrap();
         let row = m.row(List::Screen("page"), 0).unwrap().clone();
-        let held = || store.get(LIGHTING.key).and_then(Value::as_int);
+        let held = || store.get(REFLECTIONS.key).and_then(Value::as_int);
         let shown = || text(&m, m.texts(&row)[1].1).to_owned();
         assert_eq!((held(), shown().as_str()), (Some(0), "Retail"));
         assert!(matches!(m.press(&row), Chosen::Stepped(_)));
-        assert_eq!((held(), shown().as_str()), (Some(1), "Evolved"));
+        assert_eq!((held(), shown().as_str()), (Some(1), "Planar"));
         m.press(&row);
-        assert_eq!(held(), Some(0), "never Dynamic, which the page does not offer");
-        // Dynamic from a file or `h2 settings set`: shown, and a press leaves it.
-        store.set(LIGHTING.key, Value::Int(2)).unwrap();
-        assert_eq!(shown(), "Dynamic");
+        assert_eq!(held(), Some(0), "never Full, which the page does not offer");
+        // Full from a file or `h2 settings set`: shown, and a press leaves it.
+        store.set(REFLECTIONS.key, Value::Int(2)).unwrap();
+        assert_eq!(shown(), "Full");
         m.press(&row);
         assert_eq!(held(), Some(0));
     }

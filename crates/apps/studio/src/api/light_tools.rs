@@ -16,15 +16,15 @@ use crate::play::engine::Lighting;
 const SETS: MethodDef = def(
     m::LIGHT_SETS,
     "The Environment tool's named dial sets and its A|B flip (docs/apps/studio/light-lens.md, \"A/B\"). Sets are kept per map (the paired game's, else the level Here) through one store (`place` says where). `action` is `list` (the default), `save {name}` (every dial set now, the lighting chosen and the Sun strip's pose, replacing a set of that name), `apply {name | lighting}` (a set's dials on the game, every other set dial back to its default, and its lighting and sun; or a lighting alone), `delete {name}`, `slot {slot, name | lighting}` (what A or B flips to) and `flip` (the other slot on, applied). Dials are matched by name: a dial of the set the game no longer lists is named in `applied.missing`. The sets go out as `render.param` at the next frame. REFUSED with no game paired for save, a set's apply and a flip onto a set; INVALID_PARAMS for an unknown set, action, slot or lighting",
-    r#"{"action?":"list|save|apply|delete|slot|flip","name?":"string","lighting?":"retail|evolved|dynamic","slot?":"a|b"}"#,
+    r#"{"action?":"list|save|apply|delete|slot|flip","name?":"string","lighting?":"retail|dynamic","slot?":"a|b"}"#,
     r#"{"map":"string|null","place":"string|null","sets":"[{name,lighting,values,sun}]","ab":"{a,b,on}","applied?":"{params:[{name,value}],missing,lighting,sun}","saved?":"{name,lighting,values,sun}"}"#,
     r#"{"action":"list"}"#,
 );
 
 const VIEW: MethodDef = def(
     m::LIGHT_VIEW,
-    "The Environment tool's term views (docs/apps/studio/light-lens.md, \"Term views\"): `dynamic` (every term: `lightmap.view` and `gi.view` back to the game's default), `ambient` (`lightmap.view` 5), `sky` (`gi.view` 1) or `bounce` (`gi.view` 2), each the other view dial back to its default and Lighting Dynamic chosen. With no `term` it reads the term the view dials show (null when they show another) and each term's `off` reason. REFUSED with no game paired or when the game lists no view dial for the term; INVALID_PARAMS for an unknown term",
-    r#"{"term?":"dynamic|ambient|sky|bounce"}"#,
+    "The Environment tool's term views (docs/apps/studio/light-lens.md, \"Term views\"): `dynamic` (every term: `lightmap.view` back to the game's default) or `ambient` (`lightmap.view` 5), each with Lighting Dynamic chosen. With no `term` it reads the term the view dials show (null when they show another) and each term's `off` reason. REFUSED with no game paired or when the game lists no view dial for the term; INVALID_PARAMS for an unknown term",
+    r#"{"term?":"dynamic|ambient"}"#,
     r#"{"paired":"boolean","term":"string|null","lighting":"string|null","sets?":"[{name,value}]","terms":"[{name,label,off}]"}"#,
     r#"{"term":"ambient"}"#,
 );
@@ -71,7 +71,7 @@ fn no_game() -> agent_proto::RpcError {
 fn snapshot(p: &P) -> Result<Option<Snapshot>, agent_proto::RpcError> {
     if let Some(text) = p.opt_str("lighting")? {
         let l = Lighting::parse(text)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("lighting is retail, evolved or dynamic, not {text:?}")))?;
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("lighting is retail or dynamic, not {text:?}")))?;
         return Ok(Some(Snapshot::Lighting(l)));
     }
     Ok(p.opt_str("name")?.map(|n| Snapshot::Set(n.to_owned())))
@@ -150,7 +150,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     let mut sets = None;
     if let Some(text) = p.opt_str("term")? {
         let term = Term::parse(text)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("term is dynamic, ambient, sky or bounce, not {text:?}")))?;
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("term is dynamic or ambient, not {text:?}")))?;
         let done = light_sets::view(app, term).map_err(refused)?;
         sets = Some(done.iter().map(|(n, v)| json!({"name": n, "value": v})).collect::<Vec<_>>());
     }

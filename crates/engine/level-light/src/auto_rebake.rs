@@ -27,9 +27,9 @@ use serde_json::{Value, json};
 pub const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
 
 /// The plain-language reason the main menu's card gives.
-pub const WHY: &str = "This version of the game bakes new lighting for every map. It runs while \
-                       you are in the menus and waits while you play; maps show their original \
-                       lighting until theirs is ready.";
+pub const WHY: &str = "This version of the game imports the lighting of converted levels. It runs \
+                       while you are in the menus and waits while you play; retail maps always \
+                       show the lightmaps they ship.";
 
 /// The card's title while the rebuild runs, and the notice when it ends.
 pub const TITLE: &str = "Updating lighting";
@@ -303,13 +303,12 @@ pub fn kept_tier(tier: Tier) -> Tier {
 }
 
 /// Whether a bundle of the BSP's state, of tier `held` (`None`: none, or
-/// it does not read), with a live bounce beside it that is its own or not
-/// (`live`), stands for a bake at the recipe's `tier`: as
+/// it does not read) stands for a bake at the recipe's `tier`: as
 /// `h2 lighting lightmaps --resume` keeps one. A bake stopped part way
 /// leaves no bundle (bundles are written beside and renamed) or a
 /// progressive one's Preview, so its BSP is baked again.
-pub fn keeps(held: Option<&str>, live: bool, tier: Tier) -> bool {
-    held.is_some_and(|h| Tier::rank(h) >= Tier::rank(kept_tier(tier).name())) && live
+pub fn keeps(held: Option<&str>, tier: Tier) -> bool {
+    held.is_some_and(|h| Tier::rank(h) >= Tier::rank(kept_tier(tier).name()))
 }
 
 /// What the game is doing, as the rebuild paces itself by it.

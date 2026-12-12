@@ -942,47 +942,10 @@ fn buildtime_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     finished_ok(&v)
 }
 
-/// `h2 lab bake`: lightmap bakes on the host into its own data root
-/// (`super::bake`). With `--wait`, fetches the run and prints its
-/// `bake.tsv`.
-fn bake_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
-    let mut src = Source::default();
-    let mut rest = Vec::new();
-    let mut it = args.into_iter();
-    while let Some(a) = it.next() {
-        if !src.take(&a, &mut it)? {
-            rest.push(a);
-        }
-    }
-    let super::bake::Parsed { mut req, wait, to } = super::bake::parse_args(rest)?;
-    // Refuse what the host would before syncing anything.
-    proto::validate_bake(&super::proto::BakeReq {
-        build: BuildSpec {
-            rev: Some("x".into()),
-            ..req.build.clone()
-        },
-        ..req.clone()
-    })?;
-    src.apply(r, &mut req.build)?;
-    proto::validate_bake(&req)?;
-    let mut c = r.connect()?;
-    let mut body = serde_json::to_value(&req)?;
-    body["cmd"] = "bake".into();
-    let v = c.call(body)?;
-    let id = v["id"].as_str().context("no id in the answer")?.to_string();
-    if !wait {
-        return print(&v);
-    }
-    eprintln!("lab: bake job {id} started");
-    let v = c.call(json!({"cmd": "wait", "id": id}))?;
-    let dest = fetch(r, &id, to)?;
-    print(&v)?;
-    match std::fs::read_to_string(dest.join(super::bake::TSV)) {
-        Ok(text) => print!("{text}"),
-        Err(e) => eprintln!("lab: no {} in {}: {e}", super::bake::TSV, dest.display()),
-    }
-    println!("{}", dest.display());
-    finished_ok(&v)
+/// `h2 lab bake` is refused: it ran `h2 lighting lightmaps`, which is gone.
+/// A retail map is never rebaked; the game draws the lightmaps it ships.
+fn bake_cmd(_r: &Remote, _args: Vec<String>) -> Result<()> {
+    anyhow::bail!("`h2 lab bake` is gone: retail maps are never rebaked, the game draws the lightmaps each map ships")
 }
 
 fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {

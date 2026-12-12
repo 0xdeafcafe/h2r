@@ -1,6 +1,8 @@
 # The lab: lightmap bakes
 
-Status: Built. No test runs a real bake through the lab (see [Not verified](#not-verified)).
+Status: Removed. `h2 lab bake` is refused: it ran `h2 lighting lightmaps`, which is gone because a retail map is never rebaked ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#retail-is-never-rebaked)); the host's job code is left until a custom-map bake needs it. Below is what it was.
+
+Status (was): Built. No test runs a real bake through the lab (see [Not verified](#not-verified)).
 Code: `crates/apps/h2-lab/src/bake.rs` (the client's flags, the verb's arguments, the summary), `run_bake` in `crates/apps/h2-lab/src/host.rs`, the request `proto::BakeReq`. Tests: `lab::bake::tests`, `lab::proto::tests` (`a_bake_request_*`), `lab::host::tests` (`a_bake_*`).
 Switch: none. Part of [The lab](lab.md).
 

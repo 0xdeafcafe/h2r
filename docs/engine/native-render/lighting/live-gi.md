@@ -1,6 +1,6 @@
 # Live GI: the bounce computed every frame
 
-Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, and its first disc run (03a BSP 0) explains 61.8% with a 41.9% median held-out error ([note](../notes/2026-12-05-gi-checkpoint-03a.md)); `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The live sun's bounce ([live-bounce.md](live-bounce.md)) is built, with tests written but not yet run nor measured. The checkpoint is met on explained share and not on error.
+Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, and its first disc run (03a BSP 0) explains 61.8% with a 41.9% median held-out error ([note](../notes/2026-12-05-gi-checkpoint-03a.md)); `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The live sun's bounce (live-bounce.md) is built, with tests written but not yet run nor measured. The checkpoint is met on explained share and not on error.
 Code: `crates/tools/light-bake/src/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file), `crates/apps/cmd-live/src/lighting/gi/` (`disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cmd-live/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cmd-live/src/lighting/census.rs`. Tests: `light-bake/src/tests.rs`, and the unit tests in `light-bake/src/bvh.rs`, `light-bake/src/transport.rs`, `gi/disc.rs` and `census.rs`.
 Switch: none. It is what the `dynamic` value of the Lighting row (`H2_LIGHTING`, listed in [switches.md](../../../runtime/switches.md)) computes for indirect light.
 
@@ -631,7 +631,7 @@ Risks, largest first:
 | Vibey lighting | a tuning of this engine; its own passes | a tuning, at G8 |
 | Indirect light between ticks | hold; blend two pages | hold |
 | What objects contribute | their lights only; a screen-space contact pass as well | their lights only |
-| A moving sun | not designed; designed | designed for the first sun's bounce ([live-bounce.md](live-bounce.md)), with its own sun map |
+| A moving sun | not designed; designed | designed for the first sun's bounce (live-bounce.md), with its own sun map |
 
 ## Not verified
 

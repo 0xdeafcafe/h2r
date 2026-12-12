@@ -25,7 +25,6 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
-        "//:content",
     ],
 )
 

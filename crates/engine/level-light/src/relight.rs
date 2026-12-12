@@ -34,10 +34,11 @@ pub enum Source {
     /// The bundle whose state hash is the BSP's.
     Bundle,
     /// A bundle of the same map and structure whose state hash is not the
-    /// BSP's (its lights or recipe changed since the bake, or the state
-    /// could not be read): drawn, and named stale.
+    /// BSP's (a custom map's lights or recipe changed since the bake, or
+    /// the state could not be read): drawn, and named stale.
     Stale,
-    /// No bundle: the retail lightmap.
+    /// No bundle: the lightmap the map ships. Every retail map draws it,
+    /// whatever bundle is on disk ([`for_shipping`]).
     Retail,
 }
 
@@ -62,17 +63,40 @@ pub struct Chosen {
     pub bytes: u64,
 }
 
-/// Our own lightmap bundle for `map`'s BSP `index`
+/// Whether BSP `index` of `level` is a custom map's: it ships no retail
+/// lightmap. A retail map (a BSP whose scenario names a lightmap, or a list
+/// that does not read) draws the lightmap it shipped with, as it is, and
+/// never loads a bundle of ours ([`for_shipping`]).
+pub fn is_custom_bsp<R: std::io::Read + std::io::Seek>(level: &mut map::Map<R>, index: u16) -> bool {
+    tags::lighting::bsp_lightmaps(level).is_ok_and(|shipped| ships_no_lightmap(&shipped, index))
+}
+
+/// [`is_custom_bsp`] over the scenario's BSP list: BSP `index` is in it and
+/// names no lightmap.
+pub fn ships_no_lightmap(shipped: &[(map::TagId, Option<map::TagId>)], index: u16) -> bool {
+    shipped.get(usize::from(index)).is_some_and(|(_, lightmap)| lightmap.is_none())
+}
+
+/// The bundle choice behind the gate: `load` runs only for a custom BSP;
+/// a retail one is `Source::Retail` and `load` is never called, so no
+/// bundle on disk is read, checked or drawn for it.
+pub fn for_shipping(custom: bool, load: impl FnOnce() -> Chosen) -> Chosen {
+    if custom {
+        load()
+    } else {
+        Chosen { bundle: None, source: Source::Retail, why: "the lightmaps the map ships".into(), path: None, bytes: 0 }
+    }
+}
+
+/// Our own lightmap bundle for a custom map's BSP `index`
 /// (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3
 /// draws"), from `<data>/lightmaps/<map>-bsp<N>/`, by the first that holds:
 /// the bundle whose state hash is `expected`, a bundle of the same
 /// structure marked stale, the retail lightmap. `expected` is the BSP's
 /// state hash, or why it could not be taken. A BSP with a bundle does not
-/// read a sun split. `root` is the runtime data directory (none: retail);
-/// `held` is whether the BSP's rebake runs beside the game.
+/// read a sun split. `root` is the runtime data directory (none: retail).
 pub fn load_bundle(
     root: Option<&Path>,
-    held: bool,
     map: &str,
     index: u16,
     checksum: u32,
@@ -80,12 +104,6 @@ pub fn load_bundle(
     expected: &Result<Sha256, String>,
 ) -> Chosen {
     let retail = |why: String| Chosen { bundle: None, source: Source::Retail, why, path: None, bytes: 0 };
-    // A BSP whose rebake runs beside the game draws retail until the bake
-    // ends, under every Lighting value (gpu-lightmaps.md, "Rebake from the
-    // game"): no bundle is installed, so Dynamic takes its no-bundle path.
-    if held {
-        return retail(crate::rebake_job::BAKING_WHY.into());
-    }
     let Some(root) = root else {
         return retail("no runtime data directory".into());
     };
@@ -115,84 +133,41 @@ pub fn load_bundle(
 
 /// One BSP's bake as a world load takes it, the game's and Studio's alike
 /// (docs/engine/native-render/world/level-world.md, "Our bake"): the BSP's
-/// state hash and recipe, the bundle [`load_bundle`] picks, the live bounce
-/// beside it ([`live_beside`]) and why that one is not taken.
+/// state hash and recipe and the bundle [`load_bundle`] picks.
 pub struct LevelBake {
     pub expected: Result<Sha256, String>,
     pub recipe: Option<level_packs::lightmap_recipe::Recipe>,
     pub chosen: Chosen,
-    pub live: Option<std::sync::Arc<level_packs::live_bounce::LiveBounce>>,
-    pub live_why: Option<String>,
 }
 
 impl LevelBake {
-    /// What the world's upload binds (`level_world::Baked`): the bundle
-    /// with the live bounce, or none (the no-bake path).
+    /// What the world's upload binds (`level_world::Baked`): the bundle,
+    /// or none (the no-bake path).
     pub fn into_baked(self) -> Option<native_render::level_world::Baked> {
-        let (live, path) = (self.live, self.chosen.path);
-        self.chosen.bundle.map(|b| native_render::level_world::Baked { bundle: std::sync::Arc::new(b), live, path })
+        let path = self.chosen.path;
+        self.chosen.bundle.map(|b| native_render::level_world::Baked { bundle: std::sync::Arc::new(b), path })
     }
 }
 
 /// BSP `index` of `level` (`name`, its structure `checksum`): its state
 /// hash under the recipe stack of `checkout` and `root`
 /// (`lightmap_state::expected_state`), the bundle [`load_bundle`] takes
-/// from `root` (`held`: its rebake runs beside the game, retail meanwhile)
-/// and the live bounce beside it.
+/// from `root` for a custom BSP and none for a retail one ([`for_shipping`]).
 pub fn level_bake<R: std::io::Read + std::io::Seek>(
     level: &mut map::Map<R>,
     index: u16,
     checksum: u32,
     checkout: &Path,
     root: Option<&Path>,
-    held: bool,
 ) -> LevelBake {
     let (name, map_checksum) = {
         let header = level.header();
         (header.name.clone(), header.checksum)
     };
     let (expected, recipe) = crate::lightmap_state::expected_state(level, &name, checksum, map_checksum, checkout, root);
-    let chosen = load_bundle(root, held, &name, index, checksum, map_checksum, &expected);
-    let (live, live_why) = live_beside(&chosen, &name, index);
-    LevelBake { expected, recipe, chosen, live, live_why }
-}
-
-/// The live sun's bounce beside `chosen`'s bundle
-/// (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-/// bounce"): Dynamic moves the sun's bounce with the live sun where it is
-/// there, and keeps it baked where it is not. With it, why the bundle will
-/// not take it (`ProgramSet::install_bundle`: another bundle's file, or a
-/// bundle with no sun to move), or why it did not read.
-pub fn live_beside(
-    chosen: &Chosen,
-    map: &str,
-    index: u16,
-) -> (Option<std::sync::Arc<level_packs::live_bounce::LiveBounce>>, Option<String>) {
-    use level_packs::live_bounce::LiveBounce;
-    let mut why = None;
-    let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
-        let at = LiveBounce::path_beside(path);
-        if !at.is_file() {
-            logging::info!(target: "native_world", "{map} BSP {index}: no live bounce beside the bundle; under Evolved and Dynamic the ambient stays baked (bake the BSP again for one)");
-            return None;
-        }
-        match LiveBounce::read(&at) {
-            Ok(lb) => Some(std::sync::Arc::new(lb)),
-            Err(e) => {
-                logging::warn!(target: "native_world", "{map} BSP {index}: the live bounce is refused ({e}); the sun's bounce stays baked");
-                why = Some(format!("the live bounce file does not read ({e})"));
-                None
-            }
-        }
-    });
-    if let (Some(lb), Some(b)) = (&live, &chosen.bundle) {
-        if lb.state_hash != b.manifest.state_hash {
-            why = Some(format!("the live bounce file is another bundle's ({})", lb.state_hash));
-        } else if b.manifest.suns.is_empty() {
-            why = Some("the bundle names no sun for the live bounce to move".to_owned());
-        }
-    }
-    (live, why)
+    let custom = is_custom_bsp(level, index);
+    let chosen = for_shipping(custom, || load_bundle(root, &name, index, checksum, map_checksum, &expected));
+    LevelBake { expected, recipe, chosen }
 }
 
 /// The bundle [`read_bundle`] took.
@@ -282,11 +257,10 @@ fn read_bundle(
 /// lighting"): where the frame's sample under an object reads a retail
 /// lightmap page, the bundle's texel at the same page and coordinates, on
 /// the flat normal: `ambient` plus the first sun's facing under its baked
-/// `V`, the inputs the layer-3 arm lights with ([`Self::at`]). Under
-/// Lighting Dynamic no baked texel is read ([`Self::at_dynamic`]). One
+/// `V`, the inputs the layer-3 arm lights with ([`Self::at`]). One
 /// sample under the object, as retail's; installed for the BSP while its
 /// bundle draws (`engine::sim_lightmap::bundle`, through `game-render`), read under the Lightmaps
-/// row's Rebaked and under Dynamic.
+/// row's Rebaked.
 pub struct ObjectLight {
     /// The bundle's manifest and page shapes with no texels: what
     /// `page_uv` and the transfer read.
@@ -304,8 +278,7 @@ pub struct ObjectLight {
 /// texel, not the 4 of the product), multiplied at the query, bit for bit
 /// as before. A bundle with no sun keeps none (share 0).
 /// [`lightmap_bundle::Sample::irradiance`] on the flat normal is
-/// `ambient + k share` (the vectors vanish at `n = z`), so the live
-/// ambient can stand in for the first.
+/// `ambient + k share` (the vectors vanish at `n = z`).
 struct PageTexels {
     ambient: Vec<u32>,
     share: Vec<u16>,
@@ -346,13 +319,7 @@ impl ObjectLight {
     /// The light at (`u`, `v`) of page `page`, point sampled at mip 0 with
     /// the coordinates wrapped; `None` for a page the bundle lacks.
     pub fn at(&self, page: i32, u: f32, v: f32) -> Option<[f32; 3]> {
-        self.at_live(page, u, v, native_render::live_bounce::live_ambient_at)
-    }
-
-    /// [`at`](Self::at) with the live ambient read through `live` (bundle
-    /// page, x, y at mip 0): where it answers, it stands in for the bundle
-    /// texel's `ambient`. The transfer encodes the sum, as for the bundle's.
-    fn at_live(&self, page: i32, u: f32, v: f32, live: impl Fn(u32, u32, u32) -> Option<[f32; 3]>) -> Option<[f32; 3]> {
+        // The transfer encodes the sum, as for the bundle's.
         use lightmap_bundle::{rgb9e5_unpack, snorm8_unpack};
         let page = u32::try_from(page).ok()?;
         let (x, y) = self.texel(page, u, v)?;
@@ -360,7 +327,7 @@ impl ObjectLight {
         let p = self.shape.pages.iter().find(|p| p.index == page)?;
         let i = y as usize * p.width as usize + x as usize;
         let baked = rgb9e5_unpack(*t.ambient.get(i)?);
-        let ambient = live(page, x, y).unwrap_or(baked);
+        let ambient = baked;
         let share = t.share.get(i).map_or(0.0, |&b| {
             let (z, v) = (snorm8_unpack(b as u8 as i8), snorm8_unpack((b >> 8) as u8 as i8));
             z.max(0.0) * v
@@ -383,39 +350,10 @@ impl ObjectLight {
     }
 }
 
-impl ObjectLight {
-    /// The light under Lighting Dynamic (dynamic-live-gi.md, "What Dynamic
-    /// draws"), from no baked texel: the ambient is the live ambient the
-    /// world draws at the page's texel (`live`: bundle page, x, y at mip
-    /// 0), else the live sky term at the object's centre `point` (`sky`,
-    /// `native_render::sky_visibility::ambient_at`), else none; the sun is
-    /// the bundle's first sun's colour on the flat normal towards the live
-    /// light `to_sun`, unshadowed, since the record's direct share takes
-    /// the cascades' shadow on the GPU (`sun_world::direct_share`). The
-    /// transfer encodes the sum, as for the bundle's.
-    fn at_dynamic(
-        &self, page: i32, u: f32, v: f32, point: Option<[f32; 3]>,
-        live: impl Fn(u32, u32, u32) -> Option<[f32; 3]>, sky: impl Fn([f32; 3]) -> Option<[f32; 3]>, to_sun: Option<[f32; 3]>,
-    ) -> [f32; 3] {
-        let at = u32::try_from(page).ok().and_then(|page| self.texel(page, u, v).map(|(x, y)| (page, x, y)));
-        let ambient = at.and_then(|(p, x, y)| live(p, x, y)).or_else(|| point.and_then(&sky)).unwrap_or([0.0; 3]);
-        let k = self.suns.first().copied().unwrap_or([0.0; 3]);
-        let facing = to_sun.map_or(0.0, |s| s[2].max(0.0));
-        let light: [f32; 3] = std::array::from_fn(|c| ambient[c] + k[c] * facing);
-        self.shape.manifest.transfer.map_or(light, |t| t.encode(light))
-    }
-}
-
 /// What `engine::sim_lightmap::bundle::PageLight` asks of it; the game
 /// (`game-render`) implements the trait over these three.
 impl ObjectLight {
     pub fn light(&self, page: i32, u: f32, v: f32, point: Option<[f32; 3]>) -> Option<[f32; 3]> {
-        if native_render::live_bounce::dynamic() {
-            return Some(self.at_dynamic(
-                page, u, v, point,
-                native_render::live_bounce::live_ambient_at, native_render::sky_visibility::ambient_at, native_render::glamour::sun(),
-            ));
-        }
         if !native_render::options::lightmaps_rebaked() {
             return None;
         }
@@ -423,47 +361,11 @@ impl ObjectLight {
     }
 
     pub fn answers(&self) -> bool {
-        native_render::options::lightmaps_rebaked() || native_render::live_bounce::dynamic()
+        native_render::options::lightmaps_rebaked()
     }
 
     pub fn variant(&self) -> u8 {
-        u8::from(native_render::live_bounce::dynamic())
-    }
-}
-
-/// The object lighting query's light on a BSP with no bundle of ours
-/// under Lighting Dynamic (dynamic-live-gi.md, "No bake"): the live sky
-/// term at the object's centre at the no-bake gain, as the world's arm
-/// draws it there (`ProgramSet::install_sky`), plus, where the level's sky
-/// names a sun (`sun`), that sun's `k` the world's arm drew the last frame
-/// with (`native_render::nobake::k_now`) on the flat normal towards the
-/// live light, unshadowed: the record's direct share takes the cascades'
-/// shadow on the GPU (`sun_world::direct_share`), as with a bundle.
-/// Silent under every other Lighting value, so Retail's and Evolved's
-/// samples read the page.
-pub struct SkyLight {
-    /// The level's sky names a sun the no-bake path lights with.
-    pub sun: bool,
-}
-
-impl SkyLight {
-    pub fn light(&self, _page: i32, _u: f32, _v: f32, point: Option<[f32; 3]>) -> Option<[f32; 3]> {
-        native_render::live_bounce::dynamic().then(|| {
-            let sky = point.and_then(native_render::sky_visibility::ambient_at).unwrap_or([0.0; 3]);
-            let k = if self.sun { native_render::nobake::k_now() } else { [0.0; 3] };
-            Self::at(sky, native_render::nobake::sky_gain(), k, native_render::glamour::sun())
-        })
-    }
-
-    /// The light from the sky term `sky` at `gain` and the sun's `k` on the
-    /// flat normal (straight up) towards `to_sun` (none: no sun).
-    fn at(sky: [f32; 3], gain: f32, k: [f32; 3], to_sun: Option<[f32; 3]>) -> [f32; 3] {
-        let facing = to_sun.map_or(0.0, |s| s[2].max(0.0));
-        std::array::from_fn(|c| sky[c] * gain + k[c] * facing)
-    }
-
-    pub fn answers(&self) -> bool {
-        native_render::live_bounce::dynamic()
+        0
     }
 }
 
@@ -680,25 +582,6 @@ mod tests {
     /// is the texel's ambient plus the first sun's facing under its `V`,
     /// on the flat normal; the coordinates wrap; a page the bundle lacks
     /// is retail's.
-    /// With no bundle the object's light is the sky term at the no-bake
-    /// gain and, where the sky names a sun, its `k` on the flat normal
-    /// towards the live light: none from below the horizon, none with no
-    /// sun (dynamic-live-gi.md, "No bake").
-    #[test]
-    fn the_object_query_with_no_bundle_takes_the_sky_term_and_the_live_sun() {
-        let sky = [0.2, 0.25, 0.3];
-        let k = [0.9, 0.8, 0.7];
-        let noon = SkyLight::at(sky, 1.5, k, Some([0.0, 0.0, 1.0]));
-        let low = SkyLight::at(sky, 1.5, k, Some([0.866_025_4, 0.0, 0.5]));
-        let night = SkyLight::at(sky, 1.5, k, Some([0.0, 0.6, -0.8]));
-        for c in 0..3 {
-            assert!((noon[c] - (1.5 * sky[c] + k[c])).abs() < 1e-6);
-            assert!((low[c] - (1.5 * sky[c] + 0.5 * k[c])).abs() < 1e-5, "the live sun's direction moves it");
-            assert!((night[c] - 1.5 * sky[c]).abs() < 1e-6);
-        }
-        assert_eq!(SkyLight::at(sky, 1.0, k, None), sky, "no light noted: the sky term alone");
-    }
-
     #[test]
     fn the_object_query_samples_the_bundles_ambient_and_sun() {
         use lightmap_bundle::{Level, Manifest, Page, Sun, rgb9e5_pack, rgb9e5_unpack, snorm8_unpack};
@@ -739,38 +622,11 @@ mod tests {
         assert!(close(light.at(4, 1.25, -0.5).unwrap(), want(0)), "the coordinates wrap");
         assert_eq!(light.at(3, 0.25, 0.5), None);
         assert_eq!(light.at(-1, 0.25, 0.5), None);
-        // The live ambient stands in for the texel's ambient, the sun term
-        // kept, the transfer after; where it is silent, the bundle's.
-        let live = |page: u32, x: u32, y: u32| (page == 4 && x == 0 && y == 0).then_some([0.5, 0.5, 0.5]);
-        let s = sun[0].map(snorm8_unpack);
-        let sun_term: [f32; 3] = std::array::from_fn(|c| k[c] * s[2].max(0.0) * s[3]);
-        let lit = light.at_live(4, 0.25, 0.5, live).unwrap();
-        assert!(close(lit, std::array::from_fn(|c| 0.5 + sun_term[c])), "{lit:?}");
-        let lit = gamma.at_live(4, 0.25, 0.5, live).unwrap();
-        assert!(close(lit, std::array::from_fn(|c| (0.5 + sun_term[c]).powf(1.0 / 2.2))), "{lit:?}");
-        assert!(close(light.at_live(4, 0.75, 0.5, live).unwrap(), want(1)), "texel 1: no live answer");
         assert_eq!(light.at(4, f32::NAN, 0.5), None);
-
-        // Under Dynamic no baked texel: the live ambient where the world
-        // draws one, else the live sky term at the object's centre, plus
-        // the first sun on the flat normal towards the live sun, unshadowed
-        // (the GPU shadows the record's direct share). Texel 1's baked
-        // ambient and occluded V are never read.
-        let sky = |p: [f32; 3]| (p[2] > 0.0).then_some([0.1, 0.2, 0.3]);
-        let up_sun = Some([0.0, 0.6, 0.8]);
-        let dynamic = light.at_dynamic(4, 0.25, 0.5, Some([0.0, 0.0, 1.0]), live, sky, up_sun);
-        assert!(close(dynamic, std::array::from_fn(|c| 0.5 + k[c] * 0.8)), "the live ambient: {dynamic:?}");
-        let dynamic = light.at_dynamic(4, 0.75, 0.5, Some([0.0, 0.0, 1.0]), live, sky, up_sun);
-        assert!(close(dynamic, std::array::from_fn(|c| [0.1, 0.2, 0.3][c] + k[c] * 0.8)), "the sky term: {dynamic:?}");
-        let dynamic = light.at_dynamic(4, 0.75, 0.5, Some([0.0, 0.0, -1.0]), live, sky, None);
-        assert_eq!(dynamic, [0.0; 3], "under a roof with no sun: dark, not the baked ambient");
-        let dynamic = light.at_dynamic(3, 0.25, 0.5, Some([0.0, 0.0, 1.0]), live, sky, None);
-        assert!(close(dynamic, [0.1, 0.2, 0.3]), "a page the bundle lacks: the sky term, not retail's page");
     }
 
     /// The slim query answers as the bundle's own samples do, for the
-    /// non-Dynamic sample (`Sample::irradiance` on the flat normal, the
-    /// live ambient in the ambient's place) and the Dynamic one, on a
+    /// sample (`Sample::irradiance` on the flat normal), on a
     /// bundle with two pages and mips; it keeps mip 0 only, 6 bytes a texel.
     #[test]
     fn the_slim_object_light_answers_as_the_bundle_does() {
@@ -792,32 +648,22 @@ mod tests {
         let slim = ObjectLight::new(&bundle);
         assert_eq!(slim.texel_bytes(), (4 + 2) * 12, "mip 0 only (12 texels over both pages), ambient (4) and share (2) a texel");
         let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
-        let live = |page: u32, x: u32, y: u32| (page == 2 && x == 1 && y == 1).then_some([0.7, 0.6, 0.5]);
-        let silent = |_: u32, _: u32, _: u32| None;
         for (page, w, h) in [(2, 4u32, 2u32), (7, 2, 2)] {
             for y in 0..h {
                 for x in 0..w {
                     let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
-                    for live in [&silent as &dyn Fn(u32, u32, u32) -> Option<[f32; 3]>, &live] {
-                        let mut s = bundle.sample(Texel { page, mip: 0, x, y }).unwrap();
-                        if let (lightmap_bundle::Sample::Halo2 { ambient, .. }, Some(l)) = (&mut s, live(page, x, y)) {
-                            *ambient = l;
-                        }
+                    {
+                        let s = bundle.sample(Texel { page, mip: 0, x, y }).unwrap();
                         let want = {
                             let light = s.irradiance([0.0, 0.0, 1.0], &[k]);
                             bundle.manifest.transfer.unwrap().encode(light)
                         };
-                        let got = slim.at_live(page as i32, u, v, live).unwrap();
+                        let got = slim.at(page as i32, u, v).unwrap();
                         assert!(close(got, want), "page {page} ({x},{y}): {got:?} vs {want:?}");
                     }
                 }
             }
         }
-        // Dynamic reads no baked texel: it answers the same from the slim copy.
-        let sky = |_: [f32; 3]| Some([0.1, 0.2, 0.3]);
-        let d = slim.at_dynamic(2, 0.375, 0.75, Some([0.0, 0.0, 1.0]), live, sky, Some([0.0, 0.0, 1.0]));
-        let want: [f32; 3] = std::array::from_fn(|c| [0.7, 0.6, 0.5][c] + k[c]);
-        assert!(close(d, want.map(|c| c.powf(1.0 / 2.2))), "{d:?}");
         assert_eq!(slim.at(9, 0.5, 0.5), None);
     }
 
@@ -908,6 +754,30 @@ mod tests {
         std::fs::write(dir.0.join("junk.h2lm"), b"not a bundle").unwrap();
         let why = format!("{:#}", read(&dir.0).err().expect("refused"));
         assert!(why.contains("junk.h2lm"), "{why}");
+    }
+
+    /// A BSP is custom only when the scenario's list names no lightmap for
+    /// it; a retail BSP (or one past the list) is never custom.
+    #[test]
+    fn a_bsp_is_custom_only_when_it_ships_no_lightmap() {
+        let list = [(map::TagId(1), Some(map::TagId(10))), (map::TagId(2), None)];
+        assert!(!ships_no_lightmap(&list, 0), "BSP 0 ships a lightmap");
+        assert!(ships_no_lightmap(&list, 1), "BSP 1 ships none");
+        assert!(!ships_no_lightmap(&list, 2), "no such BSP");
+        assert!(!ships_no_lightmap(&[], 0));
+    }
+
+    /// A retail map never loads a bundle: the loader is not called, so a
+    /// bundle on disk is not read, checked or drawn, current or stale.
+    #[test]
+    fn a_retail_map_never_loads_a_bundle() {
+        let retail = for_shipping(false, || panic!("a retail map's bundle directory was read"));
+        assert!(retail.bundle.is_none() && retail.path.is_none());
+        assert_eq!(retail.source, Source::Retail);
+        // A custom map takes the loader's choice.
+        let dir = Temp::new();
+        let none = for_shipping(true, || load_bundle(Some(&dir.0), "invented", 1, 89, 71, &Err("none".into())));
+        assert_eq!(none.source, Source::Retail, "no bundle yet: its lightmap, until it bakes");
     }
 
     struct Bake {

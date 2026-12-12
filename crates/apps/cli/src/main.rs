@@ -117,11 +117,9 @@ use cmd_dev::movies_cmd;
 #[cfg(feature = "desktop")]
 mod play_cloud;
 #[cfg(feature = "desktop")]
-mod lightmap_bake;
 #[cfg(feature = "desktop")]
 mod play_cmd;
 #[cfg(feature = "desktop")]
-mod play_rebake;
 #[cfg(feature = "desktop")]
 mod vr_cmd;
 #[cfg(feature = "desktop")]
@@ -241,11 +239,6 @@ fn main() -> Result<()> {
 fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Result<()> {
     if cmd == "lighting" {
         let args: Vec<String> = args.collect();
-        // A bake reads the maps as the game serves them: this binary boots
-        // the game to its files first (lightmap_bake.rs).
-        if args.first().is_some_and(|a| a == "lightmaps") {
-            return lightmap_bake::run(args[1..].to_vec());
-        }
         return lighting::run(args);
     }
     if cmd == "server-map" {

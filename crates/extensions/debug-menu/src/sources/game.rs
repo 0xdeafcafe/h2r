@@ -19,25 +19,13 @@
 //! cutscene as the player's A does (`cinematic.skip`).
 //!
 //! Lightmaps (`lighting.state`) says where each loaded BSP's lightmaps
-//! come from (the bundle of its state, a stale bundle, or retail), and
-//! Rebake bakes beside the running game (`lighting.rebake`): `h2 lighting
-//! lightmaps` runs as a background process, the BSPs it bakes draw retail
-//! lightmaps until it ends, the page shows its BSP, phase, percent and last
-//! output line, Cancel stops it (`lighting.rebake.cancel`), and the new
-//! lightmaps swap in without a map reload. A failed bake shows its error
-//! and the game keeps what it drew
-//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Rebake from the
-//! game").
-//!
-//! Game code (`game.code`) says which game code this start runs: clang's
-//! full-speed module, or the slower fast tier while clang builds the
-//! full-speed one in the background, how that build is going, and offers
-//! the restart into it once it is ready (`game.code.restart`).
+//! come from: the lightmaps the map ships, or for a custom map the bundle
+//! of its state or a stale one. A retail map is never rebaked.
 
 use serde_json::{Value, json};
 
 use super::method::{
-    CINEMATIC_SKIP, GAME_CODE, GAME_CODE_RESTART, GAME_LEVELS, GAME_LOAD, GAME_MENU, LIGHTING_REBAKE, LIGHTING_REBAKE_CANCEL,
+    CINEMATIC_SKIP, GAME_CODE, GAME_CODE_RESTART, GAME_LEVELS, GAME_LOAD, GAME_MENU,
     LIGHTING_STATE, MAP_RELOAD,
     MAPS_TEST_LIST, MAPS_TEST_LOAD, SIM_SESSION, STATE_LIST, STATE_LOAD, STATE_SAVE, STATUS,
 };
@@ -83,7 +71,7 @@ pub fn pages() -> Vec<Section> {
         Section {
             id: "game/lightmaps".into(),
             title: "Lightmaps".into(),
-            about: "each loaded BSP's lightmaps; rebake bakes beside the game and swaps them in".into(),
+            about: "where each BSP's lightmaps come from".into(),
             calls: vec![Call::bare(LIGHTING_STATE)],
             rows: lightmap_rows,
         },
@@ -176,7 +164,7 @@ fn game_rows(a: &[Answer]) -> Vec<Row> {
         grey(Row::open("Load level", "game/levels"), off.as_ref()),
         Row::open("Test maps", "game/test-maps"),
         grey(Row::open("Lightmaps", "game/lightmaps"), menu.as_ref())
-            .about("where each BSP's lightmaps come from; rebake closes the game and comes back"),
+            .about("where each BSP's lightmaps come from"),
         quit,
         Row::open("Game code", "game/code")
             .about("full speed or the slower start; restart into full speed when it's built"),
@@ -334,49 +322,12 @@ fn lightmap_source(source: &str) -> &'static str {
     match source {
         "bundle" => "current",
         "stale" => "stale",
-        "retail" => "retail (no bundle)",
+        "retail" => "retail",
         _ => "unknown",
     }
 }
 
-/// The rebake's rows: while it runs its BSP, phase, percent and last
-/// line with Cancel; after, how it ended.
-fn rebake_rows(r: &Value) -> Vec<Row> {
-    let state = r["state"].as_str().unwrap_or("idle");
-    let percent = r["percent"].as_u64().unwrap_or(0);
-    let phase = r["phase"].as_str().unwrap_or("");
-    let last = r["log_tail"].as_array().and_then(|t| t.last()).and_then(Value::as_str).unwrap_or("");
-    let mut out = Vec::new();
-    match state {
-        "running" => {
-            let bsp = r["bsp"].as_u64().map(|b| format!("BSP {b}, ")).unwrap_or_default();
-            out.push(Row::info("Baking", format!("{bsp}{percent}%")).about(format!(
-                "{phase}; {}",
-                r["note"].as_str().unwrap_or("retail lightmaps until done")
-            )));
-            if !last.is_empty() {
-                out.push(Row::info("Bake output", last.to_owned()).about("the bake's last line"));
-            }
-            out.push(
-                Row::action("Cancel bake", Call::bare(LIGHTING_REBAKE_CANCEL))
-                    .on_ok(|_| "cancelling; back to the lightmaps it had".into())
-                    .about("stops the bake; its BSPs go back to what they drew before"),
-            );
-        }
-        "reloading" => out.push(Row::info("Last bake", "swapping the new lightmaps in").about(phase.to_owned())),
-        "done" => out.push(Row::info("Last bake", "done").about(phase.to_owned())),
-        "cancelled" => out.push(Row::info("Last bake", "cancelled").about(phase.to_owned())),
-        "failed" => out.push(
-            Row::info("Last bake", format!("failed: {}", r["error"].as_str().unwrap_or("see the log")))
-                .about(if last.is_empty() { phase.to_owned() } else { format!("{phase}; last line: {last}") }),
-        ),
-        _ => {}
-    }
-    out
-}
-
-/// Each loaded BSP's lightmaps, the rebake under way or its outcome, then
-/// the rebakes and the command to run by hand.
+/// Each loaded BSP's lightmaps and where they come from.
 fn lightmap_rows(a: &[Answer]) -> Vec<Row> {
     let v = match get(a, 0) {
         Ok(v) => v,
@@ -388,50 +339,14 @@ fn lightmap_rows(a: &[Answer]) -> Vec<Row> {
     }
     let map = str_of(&bsps[0], "map");
     let mut out = vec![Row::heading(tag_label(&map))];
-    let mut stale = 0;
     for b in &bsps {
         let source = str_of(b, "source");
-        if source != "bundle" {
-            stale += 1;
-        }
         let tier = b["tier"].as_str().map(|t| format!(" ({t})")).unwrap_or_default();
         let why = str_of(b, "why");
-        let shown = if b["baking"].as_bool() == Some(true) {
-            "baking: retail lightmaps until done".to_owned()
-        } else {
-            format!("{}{tier}", lightmap_source(&source))
-        };
+        let shown = format!("{}{tier}", lightmap_source(&source));
         out.push(Row::info(format!("BSP {}", text(&b["bsp"])), shown).about(
             if why.is_empty() { "drawn from the bundle baked for its state".to_owned() } else { why },
         ));
-    }
-    let rebake = &v["rebake"];
-    out.extend(rebake_rows(rebake));
-    let refused = match (rebake["ok"].as_bool(), rebake["running"].as_bool()) {
-        (_, Some(true)) => Some("a bake is running: cancel it first".to_owned()),
-        (Some(true), _) => None,
-        _ => Some(rebake["why"].as_str().unwrap_or("this game can't bake beside itself").to_owned()),
-    };
-    let grey = |row: Row, why: Option<String>| match why {
-        Some(w) => row.disabled(w),
-        None => row,
-    };
-    out.push(grey(
-        Row::action("Rebake stale BSPs", Call::bare(LIGHTING_REBAKE))
-            .confirm()
-            .on_ok(|_| "baking; retail lightmaps until done".into())
-            .about("bakes the stale and retail BSPs beside the game, which keeps running; they draw retail lightmaps until the new ones swap in; press again to confirm"),
-        refused.clone().or_else(|| (stale == 0).then(|| "every loaded BSP is current".to_owned())),
-    ));
-    out.push(grey(
-        Row::action("Rebake every loaded BSP", Call::new(LIGHTING_REBAKE, json!({"all": true})))
-            .confirm()
-            .on_ok(|_| "baking; retail lightmaps until done".into())
-            .about("the same for every loaded BSP, current ones too; press again to confirm"),
-        refused,
-    ));
-    if let Some(cmd) = bsps.iter().find_map(|b| b["bake_command"].as_str()) {
-        out.push(Row::info("By hand", cmd.to_owned()).about("the command that bakes it from a terminal"));
     }
     out
 }
@@ -694,47 +609,13 @@ mod tests {
     }
 
     #[test]
-    fn lightmaps_say_each_bsps_source_and_rebake_beside_the_game() {
+    fn lightmaps_say_each_bsps_source_and_offer_no_rebake() {
         let mut g = Game::default();
         let rows = page(&mut g, "game/lightmaps");
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            ["Ascension", "BSP 0", "BSP 1", "Rebake stale BSPs", "Rebake every loaded BSP", "By hand"]
-        );
+        assert_eq!(labels, ["Ascension", "BSP 0", "BSP 1"]);
         assert_eq!(row(&rows, "BSP 0").shown(), "current (final)");
         assert_eq!(row(&rows, "BSP 1").shown(), "stale (standard)");
-        let r = row(&rows, "Rebake stale BSPs");
-        assert!(r.confirm && r.disabled.is_none());
-        assert_eq!(call_of(&r), Call::bare("lighting.rebake"));
-        assert_eq!(
-            call_of(&row(&rows, "Rebake every loaded BSP")),
-            Call::new("lighting.rebake", json!({"all": true}))
-        );
-        assert_eq!(row(&rows, "By hand").shown(), "h2 lighting lightmaps ascension --bsp 1");
-        // A game that can't bake beside itself: greyed with the method's reason.
-        g.rebake_offered = false;
-        let rows = page(&mut g, "game/lightmaps");
-        assert!(row(&rows, "Rebake stale BSPs").disabled.as_deref().unwrap().contains("h2 play"));
-    }
-
-    #[test]
-    fn a_running_rebake_shows_its_progress_and_cancels() {
-        let mut g = Game { rebake: Some("running"), ..Game::default() };
-        let rows = page(&mut g, "game/lightmaps");
-        assert_eq!(row(&rows, "BSP 1").shown(), "baking: retail lightmaps until done");
-        assert_eq!(row(&rows, "Baking").shown(), "BSP 1, 40%");
-        assert_eq!(row(&rows, "Bake output").shown(), "ascension BSP 1: transport 3.0 s, fit 1.0 s, cached in d");
-        let cancel = row(&rows, "Cancel bake");
-        assert_eq!(call_of(&cancel), Call::bare("lighting.rebake.cancel"));
-        assert!(row(&rows, "Rebake every loaded BSP").disabled.as_deref().unwrap().contains("running"));
-
-        let mut g = Game { rebake: Some("failed"), ..Game::default() };
-        let rows = page(&mut g, "game/lightmaps");
-        assert_eq!(row(&rows, "Last bake").shown(), "failed: BSP 1: out of GPU memory");
-        assert_eq!(row(&rows, "BSP 1").shown(), "stale (standard)", "back to what it drew");
-        assert!(row(&rows, "Rebake every loaded BSP").disabled.is_none());
-        assert!(rows.iter().all(|r| r.label != "Cancel bake"));
     }
 
     #[test]

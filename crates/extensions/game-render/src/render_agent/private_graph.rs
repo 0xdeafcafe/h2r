@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use timeline::host_clock::Instant;
 
-use agent_proto_render::frame_graph::{DisplayStats, FrameGraphStats, PassSlot, Source, VibeyReport};
+use agent_proto_render::frame_graph::{DisplayStats, FrameGraphStats, PassSlot, Source};
 use agent_proto_render::{FrameRecord, OpRecord, PassRecord, SnapRecord};
 
 use super::private_capture::Written;
@@ -281,9 +281,7 @@ impl GraphRecording {
         render_passes: u64,
         backend_draws: u64,
         submits: u64,
-        vibey: Option<VibeyReport>,
     ) {
-        self.stats.vibey = vibey;
         self.stats.scene_hash = format!("{scene_hash:016x}");
         self.stats.render_passes = render_passes;
         self.stats.backend_draws = backend_draws;
@@ -418,14 +416,13 @@ pub(super) fn test_walk(probe: &'static FrameProbe, present: u64, f: impl FnOnce
         render_passes: 0,
         backend_draws: 0,
         submits: 0,
-        vibey: None,
         gpu: None,
     };
     let Some(mut graph) = GraphRecording::begin_display_on(probe, DisplayEpoch::current(), stats) else {
         return false;
     };
     f(&mut graph);
-    graph.complete(1, 1, 1, 1, None);
+    graph.complete(1, 1, 1, 1);
     true
 }
 
@@ -441,7 +438,7 @@ mod tests {
             frame: 8,
             tick: 14,
             present: 9,
-            lighting: CaptureLighting::Vibey,
+            lighting: CaptureLighting::Dynamic,
             options: Default::default(),
             scene_hash: String::new(),
             passes: 0,
@@ -451,8 +448,7 @@ mod tests {
             render_passes: 0,
             backend_draws: 0,
             submits: 0,
-            vibey: None,
-            gpu: None,
+                gpu: None,
         }
     }
 
@@ -477,7 +473,7 @@ mod tests {
         let current = PROBE.arm(&p).unwrap().seq.unwrap();
         assert_ne!(old, current);
         interrupted.snapshot(1, || panic!("superseded graph read the GPU"));
-        interrupted.complete(10, 1, 0, 1, None);
+        interrupted.complete(10, 1, 0, 1);
         assert_eq!(PROBE.reply().seq, Some(current));
         assert!(PROBE.reply().frame.is_none());
 
@@ -507,7 +503,7 @@ mod tests {
         }
         graph.stage("fog");
         graph.snapshot(1, || Err("test readback failed".into()));
-        graph.complete(11, 3, 2, 1, None);
+        graph.complete(11, 3, 2, 1);
 
         let frame = PROBE.reply().frame.unwrap();
         assert_eq!(
@@ -550,7 +546,7 @@ mod tests {
 
         let before_reset = begin();
         reset();
-        before_reset.complete(12, 1, 1, 1, None);
+        before_reset.complete(12, 1, 1, 1);
         assert!(last_stats().is_none(), "a retired renderer cannot publish");
     }
 
@@ -580,7 +576,7 @@ mod tests {
             image()
         });
         assert!(interrupted.snaps.is_empty());
-        interrupted.complete(10, 1, 0, 1, None);
+        interrupted.complete(10, 1, 0, 1);
 
         for cancellation in ["replace", "reset", "publish"] {
             PROBE.arm(&arm).unwrap();
@@ -652,7 +648,7 @@ mod tests {
             ..Default::default()
         });
         graph.snapshot(0, || Err("no gpu in this test".into()));
-        graph.complete(77, 1, 1, 1, None);
+        graph.complete(77, 1, 1, 1);
         let frame = p.reply().frame.unwrap();
         assert_eq!((frame.from_present, frame.present), (8, 9));
         assert_eq!(frame.passes[0].entries["world"], 1);
@@ -669,7 +665,7 @@ mod tests {
         // A reset while a walk records abandons it; the arming waits.
         let retired = GraphRecording::begin_display(DisplayEpoch::current(), stats).unwrap();
         reset();
-        retired.complete(1, 1, 0, 1, None);
+        retired.complete(1, 1, 0, 1);
         assert!(p.reply().armed);
         assert!(p.reply().frame.is_none(), "a retired renderer cannot publish");
         let replacement = DisplayStats {
@@ -679,8 +675,7 @@ mod tests {
             present: 8,
             lighting: CaptureLighting::Retail,
             options: Default::default(),
-            vibey: None,
-            gpu: None,
+                gpu: None,
             render_passes: 0,
             backend_draws: 0,
             submits: 0,

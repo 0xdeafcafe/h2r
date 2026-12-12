@@ -111,7 +111,6 @@ static HELP: Help = Help {
                 ("--editor-size <WxH>", "the hidden window's size, so the tool reads that picture"),
                 ("--editor-hold", "pause as soon as the level is loaded, for the tool to resume"),
                 ("--editor-walkthrough", "keep mission scripts running, with no AI and no cutscenes"),
-                ("--editor-live-only", "hold Dynamic lighting on its live path; never bake"),
                 ("--bots <N>", "seat N Clankers (1 to 15) in an --editor multiplayer level"),
                 ("--bot-difficulty <easy|normal|heroic|legendary|mixed>", "the bots' difficulty (default: normal)"),
                 ("--forge", "boot an --editor multiplayer level as a Forge session"),
@@ -568,37 +567,6 @@ pub fn run(args: Vec<String>) -> Result<()> {
     run_with_theater(args, Some(theater::open_library))
 }
 
-/// The map `map` as the game's native loaders read it
-/// (`game::native_map::write_served`), written to
-/// `<root>/lightmaps/<map>.<pid>.level.map` and removed when the result
-/// drops: the process id keeps two bakes of the same map (the rebuild at
-/// launch runs two at once) off each other's file.
-/// `h2 lighting lightmaps` writes its maps through it too
-/// (`crate::lightmap_bake`).
-pub(crate) fn served_map_file(
-    map: &str,
-    root: &std::path::Path,
-) -> std::result::Result<cmd_live::lighting::ServedMap, String> {
-    use std::io::Write;
-    let dir = root.join(level_packs::lightmap_bundle::DIRECTORY);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let name: String = map
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
-        .collect();
-    let file = cmd_live::lighting::ServedMap::new(dir.join(format!("{name}.{}.level.map", std::process::id())));
-    let path = file.path();
-    let mut out = std::io::BufWriter::with_capacity(
-        1 << 20,
-        std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?,
-    );
-    game::native_map::write_served(map, &mut out)
-        .map_err(|e| format!("{map}: the map the game serves does not read: {e}"))?;
-    out.flush().map_err(|e| format!("{}: {e}", path.display()))?;
-    drop(out);
-    Ok(file)
-}
-
 pub(crate) fn run_with_theater(
     args: Vec<String>,
     open_library: Option<boot::theater_ui::adapter::OpenLibrary>,
@@ -652,7 +620,6 @@ pub(crate) fn run_with_theater(
     let mut editor_size: Option<(u32, u32)> = None;
     let mut editor_hold = false;
     let mut editor_walkthrough = false;
-    let mut editor_live_only = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
         // AudioOut would open it a second time (its discard renderer only
@@ -750,7 +717,6 @@ pub(crate) fn run_with_theater(
             "--window" => window_flag = true,
             "--editor-hold" => editor_hold = true,
             "--editor-walkthrough" => editor_walkthrough = true,
-            "--editor-live-only" => editor_live_only = true,
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
@@ -813,7 +779,6 @@ pub(crate) fn run_with_theater(
         map_variant: map_variant.is_some(),
         hold: editor_hold,
         walkthrough: editor_walkthrough,
-        live_only: editor_live_only,
     })?;
     let editor_bots = editor::bots(
         editor.is_some(),
@@ -835,9 +800,6 @@ pub(crate) fn run_with_theater(
         // The level boots straight in, with no loading screen; --editor-hold
         // pauses it once loaded (docs/apps/studio/game-view.md, "Own mode").
         boot::level_boot::set_editor(mode.hold);
-        // Lighting Dynamic stays on its live, no-bake path: the bounce bake
-        // is never started (`lighting.live_only` changes it while it runs).
-        game::dynamic_prep::set_live_only(mode.live_only);
         config.pause_on_focus_loss = false;
         if let Some(size) = editor_size {
             // The picture is the size of the tool's view, not the default window.
@@ -1075,11 +1037,8 @@ pub(crate) fn run_with_theater(
         );
         config.theater = Some(overlay);
     }
-    // `lighting.rebake` bakes beside the running game with this binary and
-    // this start's paths and tier (agent_proto::rebake::BakeEnv,
-    // game_render::rebake_job). With `restart: true` it hands its bake here
-    // instead: after the window closes, this process bakes with the game
-    // gone and starts again on the level (crate::play_rebake).
+    // The launch rebuild's import children run with this binary and this
+    // start's paths and tier (agent_proto::rebake::BakeEnv).
     let rebake_tier = match tier_plan.tier {
         boot::tier::Tier::Clang => Some("clang"),
         boot::tier::Tier::Fast => Some("fast"),
@@ -1088,15 +1047,12 @@ pub(crate) fn run_with_theater(
     if let Some(env) = agent_proto::rebake::BakeEnv::of_this_process(opts.disc.clone(), opts.data_root.clone(), out.clone(), rebake_tier) {
         agent_proto::rebake::set_env(env);
     }
-    // The player's launch bakes the maps with no lightmaps of their state in
-    // the background (game_render::auto_rebake); h2 serve and h2 run don't.
+    // The player's launch imports a converted level's own lightmaps in the
+    // background (game_render::auto_rebake); h2 serve and h2 run don't.
     agent_proto::rebake::offer_rebuild();
     // The converted levels whose own lightmaps the rebuild imports again
     // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
     h3_convert::rebuild::register();
-    let rebake_paths = (opts.disc.clone(), opts.data_root.clone(), out.clone());
-    #[cfg(unix)]
-    agent_proto::rebake::offer();
     let ran = app::run(config, move |host| {
         let mut host = hosted(
             host,
@@ -1178,22 +1134,6 @@ pub(crate) fn run_with_theater(
     // The last saves go up while an embedded server still runs.
     drop(cloud);
     drop(session);
-    if let Some(handoff) = agent_proto::rebake::take() {
-        let (disc, data, out) = &rebake_paths;
-        crate::play_rebake::bake(&handoff, disc, data, out);
-        #[cfg(unix)]
-        {
-            if followed {
-                println!("play: baked; restarting under h2 follow");
-                std::process::exit(crate::follow::RESTART_EXIT);
-            }
-            let args = crate::play_rebake::relaunch_args(std::env::args_os().skip(1).collect(), &handoff);
-            if let Some(restart) = restart_in_place_with(args) {
-                println!("play: starting {} again", handoff.map);
-                restart().map_err(anyhow::Error::msg)?;
-            }
-        }
-    }
     #[cfg(unix)]
     if report.restart_requested {
         if followed {

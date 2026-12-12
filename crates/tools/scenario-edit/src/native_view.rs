@@ -459,7 +459,7 @@ impl NativeLoad {
     /// load does (`level_light::relight::level_bake` over `checkout` and
     /// the data `root`; docs/engine/native-render/world/level-world.md,
     /// "Our bake"): the bundle of the BSP's state, else a stale one of its
-    /// structure, else none, with the live bounce beside it. Returns
+    /// structure, else none. Returns
     /// whether the bake the Game mode binds changed (a new upload is due).
     pub fn take_bake<R: Read + Seek>(
         &mut self,
@@ -469,10 +469,10 @@ impl NativeLoad {
         root: Option<&std::path::Path>,
     ) -> bool {
         let (true, Ok(index), Some(checksum)) = (self.game.is_some(), u16::try_from(index), self.checksum) else { return false };
-        let picked = level_light::relight::level_bake(level, index, checksum, checkout, root, false);
+        let picked = level_light::relight::level_bake(level, index, checksum, checkout, root);
         let note = (picked.chosen.source.name().to_owned(), picked.chosen.why.clone());
         let state = |b: &Option<native_render::level_world::Baked>| {
-            b.as_ref().map(|b| (b.bundle.manifest.state_hash, b.live.as_ref().map(|l| l.state_hash)))
+            b.as_ref().map(|b| b.bundle.manifest.state_hash)
         };
         let baked = picked.into_baked();
         let changed = state(&baked) != state(&self.bake);
