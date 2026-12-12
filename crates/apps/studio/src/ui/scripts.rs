@@ -176,7 +176,7 @@ pub fn list(
             l.executable
         ));
     }
-    external_row(ui, app, st, l, actions);
+    external_row(ui, app, l, actions);
     definitions(ui, app, st, l, actions);
     orphaned_drafts(ui, app, l);
     ui.spacing();
@@ -213,7 +213,7 @@ fn orphaned_drafts(ui: &Ui, app: &App, l: &Loaded) {
         if controls::ghost(ui, "Copy draft", &format!("script-orphan-copy-{id}"))
             && let Some(d) = drafts.get(&key)
         {
-            ui.set_clipboard_text(&d.text);
+            crate::ui::interact::set_system_text(ui, &d.text);
         }
         controls::same_line_if_fits(ui, "Discard draft");
         if controls::ghost(ui, "Discard draft", &format!("script-orphan-discard-{id}")) {
@@ -495,7 +495,7 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
 }
 
 /// "Open in" VS Code or Zed, and the working copy's state.
-fn external_row(ui: &Ui, app: &App, st: &ScriptsUi, l: &Loaded, actions: &mut Vec<Action>) {
+fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     if let Some(_list) = controls::menu(
         ui,
         "Open in",
@@ -541,8 +541,9 @@ fn external_row(ui: &Ui, app: &App, st: &ScriptsUi, l: &Loaded, actions: &mut Ve
     }
     // A compile no draft here asked for is the working copy's (or the
     // API's).
-    let drafted = st
+    let drafted = app.scripts
         .drafts
+        .borrow()
         .values()
         .any(|d| d.asked.is_some_and(|a| a.compile == app.scripts.compiles));
     if !drafted {

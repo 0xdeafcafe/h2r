@@ -8,7 +8,7 @@ use scenario_edit::BlockKind;
 use serde_json::{Value, json};
 use std::thread::JoinHandle;
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
     pub kind: &'static str,
     pub message: String,
@@ -219,7 +219,7 @@ impl App {
         Ok(())
     }
 
-    pub fn review_json(&self) -> Value {
+    pub fn map_review_json(&self) -> Value {
         let state = &self.map_review;
         let stale = self.review_stale();
         let mut result = json!({"map":self.session.map_name(),"busy":state.running(),"stale":stale,
@@ -230,7 +230,17 @@ impl App {
             let (errors, warnings) = report.counts();
             result["counts"] = json!({"errors":errors,"warnings":warnings,"starts":report.starts});
             result["skipped"] = json!(report.skipped);
-            result["findings"] = json!(report.findings);
+            result["findings"] = Value::Array(
+                report
+                    .findings
+                    .iter()
+                    .map(|f| {
+                        json!({
+                            "kind":f.kind, "message":f.message, "at":f.at, "severity":f.severity
+                        })
+                    })
+                    .collect(),
+            );
         }
         result
     }

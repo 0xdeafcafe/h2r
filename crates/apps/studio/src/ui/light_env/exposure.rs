@@ -18,7 +18,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let current = app.pairing.environment.draft.exposure;
     let mut next = current;
     let width = ui.content_region_avail()[0].clamp(100.0, 420.0);
-    let mut bar = |id: &str,
+    let bar = |id: &str,
                    label: &'static str,
                    v: &mut f32,
                    lo: f32,

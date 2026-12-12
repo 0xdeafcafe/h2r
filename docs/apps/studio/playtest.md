@@ -175,7 +175,7 @@ polygons, so a bin off the mesh still draws at its mean place.
 
 ### Map Review
 
-Open **Playtest → Map Review** before a long simulation. The review runs
+Open **Engine → Map Review** or **Playtest → Map Review** before a long simulation. The review runs
 without starting a game, writing a map or baking lightmaps. Choose **Go to**
 on a finding to frame it in World. When several checks have findings,
 filter by **Starts**, **BSP**, **Light** or **Nav**.

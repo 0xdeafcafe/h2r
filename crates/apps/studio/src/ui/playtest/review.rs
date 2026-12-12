@@ -147,7 +147,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, filter: &mut Filter) -> bool {
                     ui.text_colored(colour, title);
                     heading = true;
                 }
-                let _row = ui.push_id(index.to_string());
+                let _row = ui.push_id(index as i32);
                 if f.at.is_some() {
                     if controls::action(
                         ui,
