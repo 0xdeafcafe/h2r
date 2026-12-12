@@ -9,13 +9,10 @@ Forge is a lobby mode and Firefight is a game type of the party lobby
 screens and markers over the world. Theater is the one row added to the
 main menu.
 
-This page audits what
-draws each one, names the retail screen or HUD element each must copy, and
-orders the work. The one rule: **every pixel of Forge and Firefight UI
-comes out of a retail draw routine reading retail tags.** Menus are kit
-screens the game's own widgets draw ([ui-builder.md](../game/ui-builder.md)); HUD
-pieces are HUD kit elements the game's own HUD draws (the HUD kit, below).
-The compositor draws no Forge or Firefight UI.
+The UI kit owns menu content and navigation. The native renderer draws
+focused Forge lists, the crosshair and the tool strip over the game
+view with the game's fonts. The HUD kit supplies world markers and the
+Firefight HUD.
 
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md), plus
 **C**: the retail Halo 3, Reach and Infinite as publicly documented
@@ -51,7 +48,7 @@ Paths without a crate are under `crates/extensions/game/src/`.
 | Main menu row Theater | the retail main menu list, grown from 5 rows to 6 with one added item widget | `theater_ui.rs` (`menu::Rows::count`), `layout_glue.rs` |
 | Forge and Firefight lobbies | the retail pregame lobby and its Game Setup, in the mode the lobby is in | `lobby_mode.rs`, `lobby_start.rs` (`Mode`), [party-lobby.md](../game/party-lobby.md) |
 | Firefight Options | the shared settings dialog on Quick Options over Game Setup, drawn by the game | `firefight_options.rs`, `content/ui/screens/firefight.yaml` |
-| Forge HUD | the game's HUD: the HUD kit's `forge` HUD, fed from the session each tick ("The monitor HUD"); no reticle until `forge.reticle` is built | `hud_kit_core::views::forge`, `forge_hud.rs` |
+| Forge HUD | native crosshair and tool strip with HUD kit world markers | `hud_kit_core::views::forge`, `forge_hud.rs` |
 | Forge screens (object menu, Properties, Tools, Tool settings, Link, questions, the Forge menu, Controls) | the game's own widgets on retail tags ("The Forge screens") | `forge_screens.rs`, `forge_screens/` |
 | Gizmo | the HUD kit's `forge.gizmo` world marks | `forge_glue/gizmo.rs` |
 | Monitor marker | the HUD kit's navpoints | `forge_hud.rs` (`Points`) |
@@ -68,12 +65,10 @@ advertises D-pad left and right as "Change" (`settings::legend`, as every
 page with value rows does), and its opener is Game Setup
 (`opener: game-setup.firefight` in its doc).
 
-**The play window draws nothing of Forge.** It hands its keys and mouse
-to the session (`crates/apps/cli/src/play_cmd/forge.rs`,
-`app::forge_overlay`) and composites no page: the monitor's HUD, its
-navpoints and gizmo, and the Forge screens are the game's, so they keep
-the HUD's safe frame, hide with the HUD and appear in films and
-captures. The monitor has no reticle until `forge.reticle` is built.
+The play window sends keys and mouse input to the session. The
+[monitor HUD and Forge screens](forge-firefight-ui-session.md)
+draw in the game frame, including captures. The window has no separate
+Forge painter.
 
 ## Targets
 
@@ -96,16 +91,14 @@ Each piece copies one retail screen or HUD element, by tag.
 | Budget fill, Firefight's enemies left | the energy sword's battery strip | HUD kit `Meter` (`Art::StripMeter`) |
 | Firefight's score, lives and bonus clock | the HUD's own text lines, above the score plate | HUD kit `Text` (`Font::Hud`) |
 | Firefight's set, rounds, waves and skulls | Halo 3: ODST's Firefight HUD for what is shown (a numeral, a circle a round, a bar a wave, a picture a skull); the pictures are strokes of ours drawn as the HUD draws a letter | HUD kit `Text` and `Gauge` (`font::skulls`) |
-| Reticle | a retail weapon's reticle widget | HUD kit `Icon` (`Art::Widget`) |
+| Reticle | centre of the monitor's picking ray | `game-render/src/hud_overlay/forge.rs` |
 | Wave and round banner | the timed centred line of the message routine | a HUD kit channel, `Banner` (slice K2) |
 | Held object, other monitors, link ends | the game's navpoint: arrow, waypoint marker, number | HUD kit `Navpoint` |
 | Axis gizmo | none: the owner's exception (decision 2) | HUD kit world mark `Shape::Segment`, in an axis colour (slice K4) |
 
-Why these and not a styled overlay: the game's draw gives the fonts,
-shaders, colours, the HUD fit at wide aspects, split screen, hiding with
-the HUD, films and captures without our copying any of them (the HUD
-kit's page, "Where the kit draws"). An overlay has to reimplement each
-and still differs.
+The native panel uses the same focus, labels, row actions and picker
+state as the underlying screens. Its renderer and mouse hit test share
+the geometry in `game-core/src/forge_view.rs` (`Panel`).
 
 ## The main menu
 
@@ -374,9 +367,9 @@ U2, so that Forge and Firefight are never without a way in. The kit slices are a
 
 ## Rules and limits
 
-- No Forge or Firefight pixel is drawn by the compositor, and no colour,
-  rectangle or font in their UI is a constant of ours: each is a tag
-  field or a retail address read at run time.
+- Keep the compact panel and tool strip in the native game view.
+  Only replace a backing screen when the panel has its list and font.
+
 - A choice opens a picker and a number opens the keyboard. No row draws
   arrows or steps through values as its only way to change.
 - Copy: capitals in titles and HUD text widgets, sentence case in rows

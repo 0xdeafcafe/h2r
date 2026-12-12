@@ -8,12 +8,16 @@ The behaviour (what each button does, the tools, the settings, the
 properties by kind) is [forge-editing.md](forge-editing.md). This
 section is how each piece is drawn.
 
+The monitor uses a Halo 1-inspired translucent blue panel. A pale arrow
+and bright rules mark the current row. The panel leaves the centre of
+the view clear and the rest of the image at its normal brightness.
+
 ### The monitor HUD
 
 The native renderer draws a centre crosshair and a compact tool strip
 at the lower right (`game-render/src/hud_overlay/forge.rs`). It shows
-the target, usage, grid, angle, axes and the current actions. Gold on
-the left marks unsaved work. The strip hides when a screen takes input.
+the target, usage, grid, angle, axes and the current actions. A gold
+top edge marks unsaved work. The strip hides when a screen takes input.
 
 `forge_glue` also registers the HUD kit named `forge` and publishes
 its values when the tool's state changes. The tool strip covers actions,

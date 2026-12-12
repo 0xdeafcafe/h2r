@@ -1,15 +1,15 @@
 //! The Forge side panel and tool strip, drawn once over the final view.
 //! The game owns list focus. Leave the world and its markers unobscured.
 use super::{Arc, Fonts, Overlay, ViewSlot};
-use frame_scene::{ClipRect, OverlayBlend, OverlayGlyph, OverlayMaterial};
+use frame_scene::{ClipRect, OverlayBlend, OverlayGlyph, OverlayMaterial, OverlayVertex};
 use game_core::forge_view::{self, Monitor, Panel};
 
 type Colour = [f32; 4];
-const TEXT: Colour = [0.95, 0.98, 1., 1.];
-const CYAN: Colour = [0.36, 0.89, 1., 1.];
-const SOFT: Colour = [0.68, 0.81, 0.9, 1.];
-const INK: Colour = [0.025, 0.069, 0.112, 0.93];
-const EDGE: Colour = [0.31, 0.61, 0.75, 0.48];
+const TEXT: Colour = [0.96, 0.99, 1., 1.];
+const ICE: Colour = [0.68, 0.86, 1., 1.];
+const SOFT: Colour = [0.59, 0.73, 0.93, 1.];
+const EDGE: Colour = [0.45, 0.72, 1., 0.75];
+const DIM: Colour = [0.34, 0.49, 0.69, 1.];
 const GOLD: Colour = [1., 0.77, 0.34, 1.];
 const FONT: i16 = 1;
 const WIDTH: f32 = Panel::WIDTH;
@@ -36,6 +36,56 @@ impl Canvas<'_> {
                 OverlayBlend::ALPHA,
             );
         }
+    }
+
+    // Tinted glass and the diagonal cuts use the same untextured material
+    // as a fill. Interpolate across the quad instead of stacking strips.
+    fn band(&mut self, [x, y, w, h]: [f32; 4], cut: f32, left: Colour, right: Colour) {
+        let corner = |x, y, color| OverlayVertex {
+            position: [x, y],
+            uv: [0.; 2],
+            color,
+        };
+        let _ = self.overlay.push_quad(
+            OverlayMaterial::fill(OverlayBlend::ALPHA),
+            self.clip,
+            [
+                corner(x + cut.max(0.), y, left),
+                corner(x + w + cut.min(0.), y, right),
+                corner(x + w - cut.max(0.), y + h, right),
+                corner(x - cut.min(0.), y + h, left),
+            ],
+        );
+    }
+
+    fn glass(&mut self, x: f32, y: f32, h: f32, accent: Colour) {
+        let navy = [0.015, 0.052, 0.16, 0.94];
+        let blue = [0.035, 0.12, 0.28, 0.86];
+        let bevel = 9.;
+        self.band([x, y, WIDTH, bevel], bevel, navy, blue);
+        self.band([x, y + bevel, WIDTH - bevel, h - bevel], 0., navy, blue);
+        self.fill(x + bevel, y, WIDTH - bevel, 1., accent);
+        self.fill(x, y + h - 1., WIDTH - bevel, 1., EDGE);
+        self.fill(x, y + bevel, 1., h - bevel, EDGE);
+        self.fill(x + WIDTH - bevel, y + bevel, 1., h - bevel, EDGE);
+        self.band([x, y, bevel + 1., bevel], bevel, accent, EDGE);
+        self.band([x + WIDTH - bevel, y, bevel + 1., bevel], bevel, EDGE, EDGE);
+    }
+
+    fn highlight(&mut self, x: f32, y: f32, enabled: bool) {
+        let edge = if enabled { ICE } else { GOLD };
+        let w = WIDTH - 18.;
+        self.band(
+            [x + 4., y, w, ROW - 1.],
+            0.,
+            [0.16, 0.44, 0.8, 0.97],
+            [0.1, 0.26, 0.56, 0.64],
+        );
+        self.fill(x + 4., y, w, 1., edge);
+        self.fill(x + 4., y + ROW - 2., w, 1., EDGE);
+        // The arrow and both rules stay visible over a bright sky.
+        self.band([x + 9., y + 9., 10., 6.], -6., edge, edge);
+        self.band([x + 9., y + 15., 10., 6.], 6., edge, edge);
     }
 
     fn text(
@@ -92,7 +142,7 @@ impl Canvas<'_> {
                 && self
                     .fonts
                     .layout(FONT, &next)
-                    .is_some_and(|(l, h)| l.width as f32 * 17. > (WIDTH - 32.) * h as f32)
+                    .is_some_and(|(l, h)| l.width as f32 * 17. > (WIDTH - 39.) * h as f32)
             {
                 lines.push(line);
                 line = word.to_owned();
@@ -110,7 +160,7 @@ impl Canvas<'_> {
         let x = self.overlay.size[0] as f32 - MARGIN - WIDTH;
         let y = Panel::TOP;
         let left = x + 16.;
-        let right = x + WIDTH - 16.;
+        let right = x + WIDTH - 23.;
         let help = self.lines(&p.help);
         let base = y + Panel::HEADER;
         let end = base + ROW * p.rows.len() as f32;
@@ -120,25 +170,30 @@ impl Canvas<'_> {
             } else {
                 16. + 18. * help.len() as f32
             };
-        self.fill(x, y, WIDTH, footer + 34. - y, INK);
-        self.fill(x, y, WIDTH, 2., EDGE);
-        self.fill(x, y, 56., 3., CYAN);
-        let mut label = "FORGE".to_string();
+        self.glass(x, y, footer + 34. - y, ICE);
+        self.band(
+            [x + 2., y + 10., WIDTH - 13., Panel::HEADER - 16.],
+            0.,
+            [0.13, 0.32, 0.64, 0.55],
+            [0.07, 0.19, 0.46, 0.08],
+        );
+        self.fill(x + 2., base - 6., WIDTH - 13., 1., EDGE);
+        let mut label = "F O R G E";
         let mut title = p.title.as_str();
         if let Some((tab, current, count)) = p.tab {
             title = tab;
-            label = "FORGE   /   MENU".into();
+            label = "F O R G E   M E N U";
             for i in 0..count {
                 self.fill(
                     left + 124. + i as f32 * 12.,
                     y + 16.,
                     9.,
                     3.,
-                    if i == current { CYAN } else { EDGE },
+                    if i == current { ICE } else { EDGE },
                 );
             }
         }
-        self.text(&label, [left, y + 8.], 120., 15., CYAN, false);
+        self.text(label, [left, y + 8.], 120., 15., ICE, false);
         self.text(
             &format!("{:02}   /   {:02}", (p.focus + 1).min(p.total), p.total),
             [right, y + 8.],
@@ -150,7 +205,7 @@ impl Canvas<'_> {
         self.text(
             &title.to_uppercase(),
             [left, y + 24.],
-            WIDTH - 32.,
+            WIDTH - 39.,
             26.,
             TEXT,
             false,
@@ -161,38 +216,45 @@ impl Canvas<'_> {
             let selected = p.start + i == p.focus;
             let colour = if selected {
                 selectable = r.enabled;
-                self.fill(x, top, WIDTH - 5., ROW - 1., [0.10, 0.39, 0.56, 0.96]);
-                self.fill(x, top, 4., ROW - 1., if r.enabled { CYAN } else { GOLD });
-                TEXT
+                self.highlight(x, top, r.enabled);
+                if r.enabled { TEXT } else { GOLD }
             } else if r.enabled {
-                TEXT
+                ICE
             } else {
-                SOFT
+                DIM
             };
-            let room = WIDTH - 32.;
+            let row_left = left + 9.;
+            let room = right - row_left;
             let extra = r.value.as_deref().map_or(0., |value| {
-                self.text(value, [right, top + 5.], room * 0.47, 20., CYAN, true) + 12.
+                self.text(value, [right, top + 5.], room * 0.47, 20., colour, true) + 12.
             });
-            self.text(&r.label, [left, top + 5.], room - extra, 20., colour, false);
+            self.text(
+                &r.label,
+                [row_left, top + 5.],
+                room - extra,
+                20.,
+                colour,
+                false,
+            );
         }
         if p.total > p.rows.len() {
             let track = end - base;
             let thumb = (track * p.rows.len() as f32 / p.total as f32).max(10.);
             let offset = (track - thumb) * p.start as f32 / (p.total - p.rows.len()) as f32;
-            self.fill(x + WIDTH - 3., base, 2., track, EDGE);
-            self.fill(x + WIDTH - 3., base + offset, 2., thumb, CYAN);
+            self.fill(x + WIDTH - 13., base, 2., track, EDGE);
+            self.fill(x + WIDTH - 13., base + offset, 2., thumb, ICE);
         }
         for (i, line) in help.iter().enumerate() {
             self.text(
                 line,
                 [left, end + 8. + 18. * i as f32],
-                WIDTH - 32.,
+                WIDTH - 39.,
                 17.,
                 SOFT,
                 false,
             );
         }
-        self.fill(left, footer, WIDTH - 32., 1., EDGE);
+        self.fill(left, footer, WIDTH - 39., 1., EDGE);
         let legend = match (keyboard, selectable) {
             (true, true) => "Enter   Select       Esc   Back",
             (false, true) => "A   Select       B   Back",
@@ -206,7 +268,7 @@ impl Canvas<'_> {
                 [right, footer + 8.],
                 83.,
                 17.,
-                CYAN,
+                ICE,
                 true,
             );
         }
@@ -215,10 +277,9 @@ impl Canvas<'_> {
     fn monitor(&mut self, m: &Monitor) {
         let width = self.overlay.size[0] as f32;
         let x = width - WIDTH - MARGIN;
-        let right = width - MARGIN - 12.;
+        let right = width - MARGIN - 21.;
         let top = 606.;
-        self.fill(x, top, WIDTH, 80., INK);
-        self.fill(x, top, 3., 80., if m.dirty { GOLD } else { CYAN });
+        self.glass(x, top, 80., if m.dirty { GOLD } else { ICE });
         let title = if m.target.is_empty() {
             m.tool
         } else {
@@ -243,22 +304,22 @@ impl Canvas<'_> {
         self.text(
             &format!("{grid}     {} deg     {axes}{fine}", m.angle),
             [x + 14., top + 29.],
-            WIDTH - 28.,
+            WIDTH - 35.,
             17.,
-            CYAN,
+            ICE,
             false,
         );
-        self.fill(x + 14., top + 51., WIDTH - 28., 1., EDGE);
+        self.fill(x + 14., top + 51., WIDTH - 35., 1., EDGE);
         self.text(
             &m.action,
             [x + 14., top + 56.],
-            WIDTH - 28.,
+            WIDTH - 35.,
             17.,
             TEXT,
             false,
         );
         let cx = width * 0.5;
-        let c = if m.target.is_empty() { TEXT } else { CYAN };
+        let c = if m.target.is_empty() { TEXT } else { ICE };
         for offset in [-10., 5.] {
             self.fill(cx + offset, 359., 5., 2., c);
             self.fill(cx - 1., 360. + offset, 2., 5., c);
