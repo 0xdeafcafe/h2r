@@ -89,6 +89,13 @@ to decode their remaining fields semantically invents corrupt links/types.
 Observed live flag combinations are 8, 9, 10 and 13. Other supported combinations
 have the same lower bits without the retained bit; unknown combinations fail.
 
+For cache export and transplant, `tags::schema::Field::resolve` reads the
+source type at `+2` on live literal atoms (flags 1 or 9, result type other
+than 2). In the Xbox type table at `0x0046ff00`, type 11 is a string ID
+and types 32 through 43 name tags. Extraction stores their text or tag key
+so the builder can assign new indices and salts. Sibling and child links,
+function names, global indices, nulls and free slots retain their bits.
+
 A call node's child is a type-2 function-name atom; its sibling chain is the
 argument list. The call and its name atom both carry the opcode. For bit-1 calls
 that index selects the scenario script table, **not** the builtin table. Mapping

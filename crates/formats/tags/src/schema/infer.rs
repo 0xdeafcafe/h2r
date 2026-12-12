@@ -547,17 +547,14 @@ pub fn apply_engine_strides(schema: &mut Schema) {
         };
         if let Some(Field::Block(child)) = root.fields.get_mut(&offset) {
             child.size = size;
-            if group == FourCC(*b"scnr") && matches!(offset, 0x50 | 0x238) {
-                // These records contain inline placement data or script
-                // node data, with no relocations. The inferred short
-                // scenery records can pick up parts of positions as words.
-                child.fields.clear();
-            }
             for &r in refs {
                 child.fields.insert(r, Field::TagRef);
             }
         }
     }
+    // Preserve scenery's pathfinding array and variant, the stripped
+    // resource handles, typed script literals and inline level text.
+    apply_scenario_blocks(schema, &[0x50, 0x218, 0x238, 0x398]);
 }
 
 /// Scenario AI blocks whose nested element sizes inference gets wrong:
@@ -584,6 +581,10 @@ pub const ENGINE_AI_BLOCKS: &[u32] = &[0x160, 0x168];
 
 /// Applies [`ENGINE_AI_BLOCKS`] to a schema.
 pub(super) fn apply_engine_ai_blocks(schema: &mut Schema) {
+    apply_scenario_blocks(schema, ENGINE_AI_BLOCKS);
+}
+
+fn apply_scenario_blocks(schema: &mut Schema, offsets: &[u32]) {
     let scnr = crate::defs::Defs::builtin()
         .group(FourCC(*b"scnr"))
         .expect("scnr has a definition")
@@ -592,7 +593,7 @@ pub(super) fn apply_engine_ai_blocks(schema: &mut Schema) {
     let Some(root) = schema.groups.get_mut(&FourCC(*b"scnr")) else {
         return;
     };
-    for &offset in ENGINE_AI_BLOCKS {
+    for &offset in offsets {
         root.fields.insert(offset, scnr.fields[&offset].clone());
     }
 }
