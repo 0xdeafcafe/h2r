@@ -219,7 +219,15 @@ pub(crate) fn h3_biped() -> Biped {
     float(&mut b, 0x328, 3.8);
     float(&mut b, 0x32c, 10.0);
     float(&mut b, 0x334, 1.7);
+    float(&mut b, 0x338, 0.63);
+    float(&mut b, 0x33c, 0.41);
     float(&mut b, 0x340, 0.25);
+    float(&mut b, 0x344, 0.26);
+    float(&mut b, 0x348, 1.57);
+    float(&mut b, 0x34c, 0.75);
+    float(&mut b, 0x350, 0.53);
+    float(&mut b, 0x354, 0.5);
+    float(&mut b, 0x358, 0.13);
     float(&mut b, 0x36c, 0.875);
     float(&mut b, 0x370, 5.0);
     word(&mut b, 0x38c, 1 | 1 << 2 | 1 << 7); // biped_flags_2
@@ -318,6 +326,28 @@ fn a_biped_s_numbers_land_in_the_retail_fields_and_the_extension() {
     assert_eq!(r.at("h3_flags_2"), Some(&Val::Flags(1)), "bit 7 is the extension's bit 0");
     assert_eq!(r.at("flying_flags"), Some(&Val::Flags(1)));
     assert!(losses.iter().any(|l| l == "biped_flags with no Halo 2 bit: random_speed_increase"), "{losses:?}");
+}
+
+/// The retail Elite template's vertical scale is 0.75. The two games'
+/// multiplayer eye heights coincide, so use distinct heights as well.
+#[test]
+fn the_camera_comes_from_the_source_biped() {
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let template = template_tag();
+    let mut r = defs::decode(d, &template).unwrap();
+    r.set("standing_camera_height", Val::Float(0.62)).unwrap();
+    r.set("crouching_camera_height", Val::Float(0.45)).unwrap();
+    r.set("camera_vertical_movement_scale", Val::Float(0.75)).unwrap();
+    let template = defs::encode(d, template.key, &r, Region::Metadata).unwrap();
+    let mut src = source();
+    src.numbers = Some(h3_biped());
+    let (tag, _) = spartan_biped(&template, &src).unwrap();
+    let root = &tag.tree().unwrap().nodes[0].bytes;
+    let camera: [f32; 9] = std::array::from_fn(|i| {
+        let at = 0x218 + 4 * i;
+        f32::from_le_bytes(root[at..at + 4].try_into().unwrap())
+    });
+    assert_eq!(camera, [0.63, 0.41, 0.25, 0.26, 1.57, 0.75, 0.53, 0.5, 0.13]);
 }
 
 /// The written `bipd` is in Halo 3's format (the `bipd·h3` marker), reads
@@ -548,6 +578,9 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
             ("maximum_hard_landing_velocity", 10.0),
             ("death_hard_landing_velocity", 0.0),
             ("stun_duration", 1.7),
+            ("standing_camera_height", 0.62),
+            ("crouching_camera_height", 0.45),
+            ("camera_vertical_movement_scale", 0.5),
             ("crouch_transition_velocity", 5.0),
             ("height_standing", 0.725),
             ("height_crouching", 0.5),

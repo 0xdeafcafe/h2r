@@ -167,10 +167,25 @@ fn a_kudos_count_is_a_loss_and_a_grenade_count_reads_its_type() {
     assert_eq!(plan.pieces[2].state, h1hud::STATE);
     assert_eq!(plan.pieces[0].anchor, Anchor::TopLeft);
     // Each type at its own anchor, 53 virtual pixels apart.
-    assert_eq!(plan.pieces[2].offset, (6, 9), "(-12 + 22, -8 + 23) * 0.591");
-    assert_eq!(plan.pieces[3].offset, (37, 9), "(53 - 12 + 22, -8 + 23) * 0.591");
+    assert_eq!(plan.pieces[2].offset, (6, -2), "frag ink centred at (6, 9)");
+    assert_eq!(plan.pieces[3].offset, (37, -2), "plasma ink centred at (37, 9)");
     assert_eq!(plan.losses.len(), 2, "{:?}", plan.losses);
     assert!(plan.losses.iter().all(|l| l.contains("impulse_value")), "{:?}", plan.losses);
+}
+
+#[test]
+fn text_origin_registers_the_ink_and_leaves_the_sprite_in_place() {
+    let c = collection("ammo_area", "weapon_stats", Some(place("top_right", [0.0; 2], [12.0, -8.0], [1.0; 2])), vec![]);
+    for (origin, justify, ink) in [(-1.0, 0, 5), (0.0, 1, 11), (1.0, 2, 17)] {
+        let at = place("parent", [origin; 2], [-155.0, 19.0], [1.0; 2]);
+        let sprite = widget("icon", "simple", "zero", Some(at), &[]);
+        let icon = piece(&c, &sprite, Role::Static, h1hud::STATE).unwrap();
+        let text = Widget { text: true, bitmap: None, ..sprite };
+        let count = piece(&c, &text, Role::Count(input::RESERVE_COUNT), h1hud::STATE).unwrap();
+        assert_eq!(icon.offset, (-85, 7));
+        assert_eq!(count.justify, justify);
+        assert_eq!((count.offset.0, count.offset.1 + ink), icon.offset);
+    }
 }
 
 #[test]
@@ -541,6 +556,7 @@ fn disc_the_assault_rifles_hud_shows_its_stowed_icon_on_the_backpack_pass() {
     assert_eq!((cross.anchor, cross.offset), (Anchor::Centre, (0, 0)));
     let count = plan.pieces.iter().find(|p| p.name == "ammo_count").unwrap();
     assert_eq!((count.anchor, count.role), (Anchor::TopRight, Role::Count(input::RESERVE_COUNT)));
+    assert_eq!((count.offset, count.justify), ((-85, -4), 1), "reserve ink centred at (-85, 7)");
 }
 
 #[test]
@@ -567,6 +583,24 @@ fn disc_guardians_left_panel_shows_the_meter_without_its_flash_only_borders() {
     assert!(!plan.pieces.iter().any(|p| p.name == "meter_border_flash_left" || p.name == "meter_border_lowbatt_left"));
 }
 
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_a_meter_uses_the_single_sequence_of_its_derived_ramp() {
+    use h1_objects::health_hud::{NHDT_BITMAP_WIDGETS, widget};
+    let Some(mut m) = guardian() else { return };
+    let id = m.find_tag(r"ui\chud\assault_rifle", h3_map::FourCc::new("chdt").unwrap()).unwrap();
+    let mut plan = plan_weapon(&read(&mut m, id).unwrap());
+    plan.pieces.retain(|p| p.role.meter() && p.sequence == 11);
+    assert!(!plan.pieces.is_empty());
+    let (out, skipped) = nhdt(&m, &plan, r"ui\chud\assault_rifle", "halo3\\", &Shaders::default(), |_, k| Some(k.clone())).unwrap();
+    assert!(skipped.is_empty());
+    let bitmap = out.root.fixups.iter().find_map(|f| match &f.kind {
+        map::build::FixupKind::Block { child, .. } if f.offset as usize == NHDT_BITMAP_WIDGETS => Some(child),
+        _ => None,
+    }).unwrap();
+    assert_eq!(&bitmap.bytes[widget::SEQUENCES..widget::SEQUENCES + 3], &[0, 0, 0]);
+}
+
 /// The shield meter's art decodes, so its ramp takes the art's shape.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
@@ -579,7 +613,11 @@ fn disc_the_shield_meters_ramp_takes_the_arts_shape() {
     let (w, h, texels) = sprite_texels(&mut set, &mut pages, &bm, id, 0).unwrap();
     assert_eq!((w, h), (311, 28));
     assert_eq!(texels.len(), 311 * 28 * 4);
-    assert!(texels.chunks_exact(4).any(|p| p[3] > 0 || p[0] > 0), "the art shows somewhere");
+    // Every row in the middle of the shield is filled, including those
+    // that would fall in Xenos row padding if its DXT blocks were tight.
+    let alpha = |x: usize, y: usize| texels[(y * 311 + x) * 4 + 3];
+    assert!((4..24).all(|y| alpha(155, y) > 0));
+    assert_eq!((alpha(155, 0), alpha(155, 27)), (0, 0));
 }
 
 #[test]
@@ -599,8 +637,9 @@ fn the_scoreboards_rows_are_fed_as_halo_2s_and_stacked_at_the_bottom_right() {
     assert!(plan.losses.is_empty(), "{:?}", plan.losses);
     let got: Vec<_> = plan.pieces.iter().map(|p| (p.role, p.anchor, p.offset, p.state)).collect();
     let up = -(SCOREBOARD_SPACING * SCALE).round() as i16;
-    let text = ((-140.0 * SCALE).round() as i16, (4.0 * SCALE).round() as i16);
-    let above = ((-140.0 * SCALE).round() as i16, ((4.0 - SCOREBOARD_SPACING) * SCALE).round() as i16);
+    // The scores use bottom-right origins. Their ink ends at y = 2 and -13.
+    let text = (-83, -15);
+    let above = (-83, -30);
     assert_eq!(
         got,
         [
@@ -761,6 +800,13 @@ fn disc_guardians_palette_and_the_helmet_frames_tint() {
     assert_eq!(pal.0["highlight"], [0x5d, 0xa9, 0xff]);
     let id = m.find_tag("ui\\chud\\spartan", h3_map::FourCc::new("chdt").unwrap()).unwrap();
     let plan = plan_unit(&read(&mut m, id).unwrap());
+    // The sensor frame is one tinted sprite. Including the animated
+    // ping as another static layer washes out the background.
+    let frames: Vec<_> = plan.pieces.iter().filter(|p| p.name == "motion_tracker").collect();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].role, Role::Static);
+    assert!(tint(frames[0], &pal).is_ok());
+    assert!(!plan.pieces.iter().any(|p| p.name == "ping"));
     let mut baked = 0;
     for p in plan.pieces.iter().filter(|p| p.role == Role::Static) {
         match tint(p, &pal) {
