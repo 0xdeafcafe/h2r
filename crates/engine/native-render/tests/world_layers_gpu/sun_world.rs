@@ -585,9 +585,24 @@ fn record_frame(
     layers
 }
 
-/// Texels of `a` and `b` more than one depth ulp apart.
-fn differing(a: &[f32], b: &[f32]) -> usize {
-    a.iter().zip(b).filter(|(x, y)| (i64::from(x.to_bits()) - i64::from(y.to_bits())).abs() > 1).count()
+/// What separates two layers: the count of texels more than `ULPS` depth
+/// ulps apart, the largest gap and the texels' bounding box (x0, y0, x1, y1).
+/// The ground is constant along the layer's columns, so a row whose
+/// interpolated depth rounds a few ulps differently differs along its whole
+/// width; a misplaced overlap or strip is a thousand ulps or more.
+fn differing(a: &[f32], b: &[f32]) -> (usize, i64, [u32; 4]) {
+    const ULPS: i64 = 64;
+    let (mut count, mut worst, mut bbox) = (0, 0, [u32::MAX, u32::MAX, 0, 0]);
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        let gap = (i64::from(x.to_bits()) - i64::from(y.to_bits())).abs();
+        worst = worst.max(gap);
+        if gap > ULPS {
+            let (tx, ty) = (i as u32 % sun_world::EDGE, i as u32 / sun_world::EDGE);
+            count += 1;
+            bbox = [bbox[0].min(tx), bbox[1].min(ty), bbox[2].max(tx), bbox[3].max(ty)];
+        }
+    }
+    (count, worst, bbox)
 }
 
 /// The cascades' cached static depth: a first full draw, a camera shift of
@@ -629,9 +644,10 @@ fn a_scrolled_and_a_kept_cascade_hold_what_a_full_draw_holds() {
     // A fresh full draw at the shifted cascades is the reference.
     let reference_shared = SunShared::new(&ctx.device, &ctx.queue);
     let reference = record_frame(&ctx, &reference_shared, &SunDepth::new(&ctx.device), &after, &world, &casters, "a full draw");
-    for (k, layer) in reference.iter().enumerate() {
-        assert!(layer.iter().any(|&d| d < 0.999), "cascade {k} holds the ground");
-    }
+    // The camera stands 30 units up: the nearest cascade's sphere may miss
+    // the ground; the outer ones hold it.
+    let held = reference.iter().filter(|layer| layer.iter().any(|&d| d < 0.999)).count();
+    assert!(held >= 2, "{held} cascades hold the ground");
 
     let shared = SunShared::new(&ctx.device, &ctx.queue);
     let depth = SunDepth::new(&ctx.device);
@@ -641,7 +657,11 @@ fn a_scrolled_and_a_kept_cascade_hold_what_a_full_draw_holds() {
     let kept = record_frame(&ctx, &shared, &depth, &after, &world, &casters, "the still frame");
     for k in 0..sun_world::CASCADES {
         let (s, kp) = (differing(&scrolled[k], &reference[k]), differing(&kept[k], &reference[k]));
-        assert!(s <= 8, "cascade {k}: {s} texels of the scrolled layer differ from a full draw");
-        assert!(kp <= 8, "cascade {k}: {kp} texels of the kept layer differ from a full draw");
+        assert!(
+            s.0 <= 8,
+            "cascade {k}: {} texels of the scrolled layer differ from a full draw, by up to {} ulps, in x0 y0 x1 y1 {:?}; cells {:?} to {:?}",
+            s.0, s.1, s.2, before[k].cell, after[k].cell
+        );
+        assert!(kp.0 <= 8, "cascade {k}: {} texels of the kept layer differ from a full draw, by up to {} ulps, in {:?}", kp.0, kp.1, kp.2);
     }
 }

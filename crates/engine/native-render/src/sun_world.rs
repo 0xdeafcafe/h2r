@@ -1998,6 +1998,53 @@ mod tests {
         }
     }
 
+    /// Where a world point lands in a cascade's layer, in texels (x across,
+    /// y down the rows): the rows' clip x and y, then the layer's own
+    /// orientation (clip y up, rows down).
+    fn texel_of(c: &Cascade, p: [f32; 3]) -> [f32; 2] {
+        let at = |r: [f32; 4]| dot([r[0], r[1], r[2]], p) + r[3];
+        [(at(c.rows[0]) + 1.0) * 0.5 * EDGE as f32, (1.0 - at(c.rows[1])) * 0.5 * EDGE as f32]
+    }
+
+    /// The convention `scroll` and the blit rely on: when the cell moves by
+    /// `(dx, dy)`, a world point's texel moves by `(-dx, +dy)` (the layer's
+    /// x grows with `u`, its rows run against `v`), so the overlap's new
+    /// `(x, y)` was the old `(x + dx, y - dy)`, and a cell move of +1 in `u`
+    /// exposes the last column and of +1 in `v` the first row.
+    #[test]
+    fn a_cell_move_moves_texels_the_other_way() {
+        let cam = camera();
+        let p = [12.0, -5.0, 3.0];
+        for da in [[0.05f32, 0.03], [-0.07, 0.11], [0.0, 0.0]] {
+            let mut moved = cam;
+            moved.position = [cam.position[0] + da[0], cam.position[1] + da[1], cam.position[2]];
+            let (a, b) = (fit(&cam, SUN, 400.0), fit(&moved, SUN, 400.0));
+            for k in 0..CASCADES {
+                let d = [b[k].cell[0] - a[k].cell[0], b[k].cell[1] - a[k].cell[1]];
+                let (t0, t1) = (texel_of(&a[k], p), texel_of(&b[k], p));
+                assert!(
+                    (t1[0] - (t0[0] - d[0] as f32)).abs() < 0.05 && (t1[1] - (t0[1] + d[1] as f32)).abs() < 0.05,
+                    "cascade {k}: cells {d:?} moved the point from {t0:?} to {t1:?}"
+                );
+                if let Some(s) = scroll(d, EDGE) {
+                    // The overlap's texel (x, y) of the new layer is the old
+                    // layer's (x + dx, y - dy): the point's old texel is there.
+                    let [ox, oy, w, h] = s.overlap;
+                    let (x, y) = (t1[0].floor() as i64, t1[1].floor() as i64);
+                    let inside = x >= i64::from(ox) && x < i64::from(ox + w) && y >= i64::from(oy) && y < i64::from(oy + h);
+                    if inside {
+                        assert_eq!([x + d[0], y - d[1]], [t0[0].floor() as i64, t0[1].floor() as i64], "cascade {k}");
+                    }
+                }
+            }
+        }
+        // +1 along u exposes the last column; +1 along v the first row.
+        assert_eq!(scroll([1, 0], 8).unwrap().strips, vec![[7, 0, 1, 8]]);
+        assert_eq!(scroll([0, 1], 8).unwrap().strips, vec![[0, 0, 8, 1]]);
+        assert_eq!(scroll([-1, 0], 8).unwrap().strips, vec![[0, 0, 1, 8]]);
+        assert_eq!(scroll([0, -1], 8).unwrap().strips, vec![[0, 7, 8, 1]]);
+    }
+
     /// The scroll's draw carries its layer and shift in the instance.
     #[test]
     fn the_blit_instance_carries_the_layer_and_the_shift() {
