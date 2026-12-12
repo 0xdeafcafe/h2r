@@ -840,6 +840,21 @@ fn level_sandbox_character_palette_takes_the_targets_char() {
 }
 
 #[test]
+fn level_sandbox_multiplayer_with_no_squads_can_clear_an_unused_character() {
+    let fx = fixture("no-squads");
+    let bb = BB.replace(r"elite: { biped: 'b\elite' }", "elite: none");
+    assert_ne!(bb, BB);
+    let set = resolve(
+        vec![Sandbox::parse("aa.sandbox.yaml", AA).unwrap(), Sandbox::parse("bb.sandbox.yaml", &bb).unwrap()],
+        &keys(&fx.root),
+    ).unwrap();
+    let level = level_ref(&fx.root, "a10").unwrap();
+    let image = build_file(&fx.root, &set, &level, "bb").unwrap();
+    let map = Map::from_reader(Cursor::new(image.bytes)).unwrap();
+    assert!(!names(&map).contains(r"a\ai\elite"));
+}
+
+#[test]
 fn level_sandbox_a_role_with_no_row_names_role_and_file() {
     let fx = fixture("norow");
     let why = fx.assemble("mix", "bb").unwrap_err();

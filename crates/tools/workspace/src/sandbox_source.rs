@@ -734,12 +734,14 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// The characters squads draw from. A cast with a `char` here is that
     /// `char`; one with none keeps the level's own. A cast the target has
-    /// `none` for cannot be dropped from the palette without taking its
-    /// squads: that is an error.
+    /// `none` for cannot take a squad with it. Multiplayer levels such
+    /// as Turf can retain a palette without having any squads.
     fn swap_character_palette(&mut self, key: &TagKey, rec: &mut Record) -> Result<()> {
         let Some(Val::Block(mut palette)) = rec.get("character_palette").cloned() else {
             return Ok(());
         };
+        let unused = matches!(rec.get("scenario_type"), Some(Val::Int(1)))
+            && matches!(rec.get("squads"), Some(Val::Block(squads)) if squads.is_empty());
         for entry in &mut palette {
             let Some(Val::Ref { target: Target::Key(k), .. }) = entry.get("character").cloned()
             else {
@@ -751,6 +753,13 @@ impl<S: TagSource> SandboxSource<S> {
                 CharSwap::Replace { char: Some(c), .. } => {
                     set_ref(entry, "character", &c);
                     self.applied.characters += 1;
+                }
+                CharSwap::Drop if unused => {
+                    // Preserve palette numbering without pulling the AI's
+                    // entire dependency tree into a multiplayer map.
+                    if let Some(Val::Ref { target, .. }) = entry.get_mut("character") {
+                        *target = Target::Null;
+                    }
                 }
                 CharSwap::Drop => {
                     return Err(self.fail(

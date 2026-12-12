@@ -41,7 +41,7 @@ def check_walk(report, sandbox):
 
 def run(call, case):
     sandbox, level = case.split(":", 1)
-    if call("session.status")["at"]["phase"] != "menu":
+    if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
     call("session.wait", until={"phase": "menu"}, timeout_ms=80000)
     call("settings.set", key="game.sandbox", value=sandbox)
