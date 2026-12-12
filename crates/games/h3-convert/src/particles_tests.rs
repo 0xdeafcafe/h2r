@@ -210,7 +210,21 @@ fn only_a_readable_changing_curve_is_an_age_curve() {
     };
     assert_eq!(age_samples(&constant), None);
     assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])), None);
-    assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])), None);
+    assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(5, f32::MAX, &[0.0; 7])]])), None);
+}
+
+/// A spline 2 piece (type `0xa`: a cubic of the piece's own age, three more
+/// words) is carried: the second of two pieces runs 0 to 1 over its own span.
+#[test]
+fn a_spline_2_piece_is_a_cubic_of_its_own_age() {
+    // Piece 1 holds 0.5 up to age 0.5; piece 2 is `t` over ages 0.5..1.
+    let blob = curve([0.0, 1.0], 0x34, &[&[(4, 0.5, &[0.0, 0.5]), (0xa, f32::MAX, &[0.0, 0.0, 1.0, 0.0, 0.1, 0.2, 0.3])]]);
+    assert!(curve_readable(&blob) && has_spline2(&blob));
+    let s = age_samples(&blob).expect("a curve");
+    // Ages 0, 1/3 (piece 1), 2/3 (t = 1/3), 1 (t = 1).
+    assert!((s[0] - 0.5).abs() < 1e-5 && (s[1] - 0.5).abs() < 1e-5, "{s:?}");
+    assert!((s[2] - 1.0 / 3.0).abs() < 1e-4 && (s[3] - 1.0).abs() < 1e-5, "{s:?}");
+    assert!(!has_spline2(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])));
 }
 
 /// The curves land on the `prt3`'s size and alpha properties as a linear
@@ -262,7 +276,8 @@ fn one_key_is_one_content() {
 fn a_curve_is_readable_when_every_piece_is_a_line_or_a_cubic() {
     assert!(curve_readable(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])));
     assert!(curve_readable(&curve([0.0, 1.0], 0x35, &[&[(7, f32::MAX, &[0.0, 0.0, 0.8, 0.2])], &[(4, f32::MAX, &[-1.0, 1.0])]])));
-    assert!(!curve_readable(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])));
+    assert!(curve_readable(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])));
+    assert!(!curve_readable(&curve([0.0, 1.0], 0x34, &[&[(5, f32::MAX, &[0.0; 7])]])));
     assert!(!curve_readable(&[8]));
 }
 

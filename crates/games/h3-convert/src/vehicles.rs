@@ -1053,11 +1053,20 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         copy_pairs(&mut e, "", f, SEAT_FIELDS)?;
         let (flags2, lost) = seat_flags(flags as u32, int_of(f, "boarding_seat_index"));
         set(&mut e, "flags", Val::Flags(flags2))?;
+        // `prevents weapon stowing` is kept in full: a passenger seat gets
+        // Halo 2's `allows weapons`, and a driver's or gunner's weapon is the
+        // vehicle's own, which no seat stows.
+        let (stowing, lost): (Vec<&str>, Vec<&str>) = lost.into_iter().partition(|n| *n == "prevents weapon stowing");
         if !lost.is_empty() {
-            losses.push(format!("seat {i} ({label}): flags {} are carried in the seat's flags word; Halo 2 runs none of them", lost.join(", ")));
+            losses.push(format!("seat {i} ({label}): flags {} are carried in the seat's flags word; Halo 2's seat code runs none of them (no sim reads them yet)", lost.join(", ")));
         }
-        if flags as u32 & SEAT_ALLOWS_WEAPONS == 0 && flags2 & SEAT_ALLOWS_WEAPONS != 0 {
-            losses.push(format!("seat {i} ({label}): prevents weapon stowing, so Halo 2's allows weapons flag is set"));
+        if !stowing.is_empty() {
+            let how = if flags as u32 & (SEAT_DRIVER | SEAT_GUNNER) == 0 {
+                "a passenger seat gets Halo 2's allows weapons flag, which keeps the rider's weapon in hand"
+            } else {
+                "the weapon of a driver's or gunner's seat is the vehicle's own, which no seat stows"
+            };
+            losses.push(format!("seat {i} ({label}): prevents weapon stowing (by design: Halo 3's behaviour is kept in full: {how})"));
         }
         if flags as u32 & SEAT_BOARDING == 0 && flags2 & SEAT_BOARDING != 0 {
             losses.push(format!("seat {i} ({label}): names a boarding target, so the boarding flag is set"));
@@ -1272,7 +1281,7 @@ pub fn vehicle_physics(c: &Collision, h1: &h1m::Model, wheels: &BTreeSet<String>
     let how = format!(
         "built from the collision: one rigid body of {mass:.1}, {} convex pieces (one enclosing piece per collision node){}",
         pieces.len(),
-        if left_out > 0 { format!("; {left_out} wheel regions held by the friction points") } else { String::new() }
+        if left_out > 0 { format!("; {left_out} wheel regions held by the friction points (by design: Halo 2 holds a vehicle up on its friction points, so a wheel needs no body of its own)") } else { String::new() }
     );
     let body = h1_objects::rebuild::Body { node: -1, pieces, mass };
     let root = h1_objects::rebuild::physics_model(&[body], &[], h1_objects::rebuild::DEVICE_BODY, &[])
@@ -1429,7 +1438,9 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             return None;
         };
         let water = water_of(class, &body, &drag);
-        if water.is_none() {
+        if water.is_none() && class == crate::object_water::CLASS_NONE {
+            lose("water density class none: no lift (by design: Halo 3 gives a vehicle of class none no buoyancy either, so it takes none here)".into());
+        } else if water.is_none() {
             lose(format!("water density class {class} gives no floating density, or the water box has no height"));
         }
         water

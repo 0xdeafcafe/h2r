@@ -2078,7 +2078,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         for (i, e) in elements(s, "first_person")?.iter().enumerate() {
             out.push(None);
             let Some(graph) = reference(e, "first_person_animations", "jmad")? else {
-                self.loss(key, format!("first person {i}: no graph, left out"));
+                self.loss(key, format!("first person {i}: no graph, left out (by design: Halo 3's own element names no first-person animation graph either, so it has no first-person arms to carry)"));
                 continue;
             };
             let gkey = self.key(graph)?;

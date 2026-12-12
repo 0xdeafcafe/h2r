@@ -206,7 +206,8 @@ fn a_vehicle_takes_halo_3_seats_drive_and_points_over_the_template() {
     assert!(matches!(seats[1].get("unit_hud_interface"), Some(Val::Block(b)) if b.is_empty()));
     assert_eq!(seats[0].get("invisible_seat_region_index"), Some(&Val::Int(2)));
     assert_eq!(seats[1].get("invisible_seat_region_index"), Some(&Val::Int(-1)));
-    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("prevents weapon stowing") && l.contains("carried")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("prevents weapon stowing") && l.contains("(by design:") && l.contains("vehicle's own")), "{losses:?}");
+    assert!(!losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("carried in the seat")), "a kept flag is not a not-run flag: {losses:?}");
     assert!(losses.iter().any(|l| l.contains("seat 1 (mongoose_p)") && l.contains("closes early opens late")), "{losses:?}");
     // Friction point: material and region by name.
     assert_eq!(r.at("friction_points[0].collision_material_index"), Some(&Val::Int(1)));

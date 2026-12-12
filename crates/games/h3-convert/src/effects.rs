@@ -198,9 +198,16 @@ pub fn convert_in(
                 continue;
             }
             if is_beam && p.int("camera_mode") == Some(FIRST_PERSON_ONLY) {
-                losses.push(format!(
-                    "event {i}: part beam left out: first person only; its third-person twin draws the beam from the world marker"
-                ));
+                // The beam of a first-person-only part is the same beam its
+                // third-person twin draws; left out with no twin it is a loss.
+                let twin = e.block("parts").unwrap_or_default().iter().any(|q| {
+                    q.int("camera_mode") != Some(FIRST_PERSON_ONLY) && q.tag_ref("type").is_some_and(|t| !t.datum.is_none() && t.group.to_string() == "beam")
+                });
+                losses.push(if twin {
+                    format!("event {i}: part beam left out: first person only (by design: its third-person twin draws the same beam from the world marker, so Halo 2's first-person view shows it too)")
+                } else {
+                    format!("event {i}: part beam left out: first person only, and the event has no third-person beam to draw it")
+                });
                 continue;
             }
             let lifetime = middle(floats2(e, "duration_bounds")).max(h1_objects::particles::TICK);
