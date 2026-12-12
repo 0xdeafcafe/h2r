@@ -128,14 +128,22 @@ const OWNER: u32 = 0x2001;
 
 /// What the rigid body `entity` is.
 pub fn classify(j: &Journal, entity: u32) -> Result<Body, Fallback> {
-    let Some(handle) = callback::find_property(j, entity, OWNER)? else {
+    // The listener treats an explicit NONE as unowned too (callback::surface).
+    // A component with index zero is valid.
+    let Some(handle) = callback::find_property(j, entity, OWNER)?.filter(|&h| h != u32::MAX) else {
         return Ok(Body::Structure);
     };
     let component = datum(j, COMPONENTS, handle, 0xa0)?;
     let object_handle = word(j, component.wrapping_add(8))?;
+    if object_handle == u32::MAX {
+        return Err(Fallback::Memory);
+    }
     let header = datum(j, OBJECT_HEADERS, object_handle, 12)?;
     let kind = byte(j, header.wrapping_add(3))?;
     let object = word(j, header.wrapping_add(8))?;
+    if object == 0 {
+        return Err(Fallback::Memory);
+    }
     Ok(Body::Object { kind, definition: word(j, object)?, address: object })
 }
 

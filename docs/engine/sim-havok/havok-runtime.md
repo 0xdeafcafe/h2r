@@ -420,7 +420,10 @@ The listener returns and the commit removes the point before the solver
 sees it.
 
 The filter receives the two bodies and the current read-only
-journal. `Body::Structure` has no owner property (`0x2001`).
+journal. `Body::Structure` has no owner property (`0x2001`) or an
+explicit `NONE` owner. Component zero is a valid owner. A component
+whose object is missing leaves the pair to the normal listener.
+
 `Body::Object` carries the owner's address, type byte and full definition datum.
 
 `contact_filter::tag_data` checks the index bound, group and salted

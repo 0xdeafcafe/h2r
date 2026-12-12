@@ -122,6 +122,22 @@ fn a_body_with_no_owner_is_the_structure_and_an_owned_one_is_its_object() {
 }
 
 #[test]
+fn an_explicit_none_is_unowned_but_a_missing_object_is_unreadable() {
+    let mut m = world();
+    owned(&mut m, 0, VEHICLE, GAME_A, A);
+    m.0.insert(A + 0x204, u32::MAX);
+    assert_eq!(classify(&Journal::new(&m), A), Ok(Body::Structure));
+    owned(&mut m, 0, VEHICLE, GAME_A, A);
+    m.0.insert(OBJECT_DATA + 8, 0);
+    // The guest can answer a bad read with zero. Never ask for the
+    // definition at the null address even when that read would succeed.
+    m.0.insert(0, 0);
+    assert_eq!(classify(&Journal::new(&m), A), Err(Fallback::Memory));
+    m.0.insert(COMPONENT_DATA + 8, u32::MAX);
+    assert_eq!(classify(&Journal::new(&m), A), Err(Fallback::Memory));
+}
+
+#[test]
 fn an_owner_of_component_zero_is_not_the_structure() {
     let mut m = world();
     owned(&mut m, 0, BIPED, OTHER, A);
