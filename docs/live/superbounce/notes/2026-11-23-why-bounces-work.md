@@ -527,3 +527,21 @@ earned a double. Studio `game.control` paused and stepped that flight.
 Matching `game.snapshot` and `game.pogo` ticks show the spring at 433,
 No-Hander at 527, another spring at 629 and Can-Can at 711.
 Heel Clicker, 360 and Flair were separate `game.pogo` previews.
+
+### 2026-12-13 hosted return
+
+With the game at `b95d354192`, open the same kitted map. In Studio, run
+`playtest.simulation` with `{"action":"run","kind":"chains","scope":"all","seats":2,"speed":4,"page_size":2,"chain":4}`.
+Stop the sweep with `{"action":"stop"}` once both bots are in the game.
+
+On its agent socket repeat the single-point drop above with `"seats":1`
+and `"chain":4`. The verifier used one hosted bot. Return movement came
+from its stick. The debug run requested 4× pacing and kept 30 Hz physics.
+
+The bot completed the four launches at ticks 41, 237, 408 and 589.
+Vertical speeds were +13.595, +11.825, +12.519 and +12.197. None earned
+Monster.
+
+With `"seats":2` and a second point at `[-9.457,4,-3.2]` with
+the same drift, the first bot steered toward the other point and missed
+the return. A second available target changes the route.
