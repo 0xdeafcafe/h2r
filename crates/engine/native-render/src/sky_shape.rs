@@ -152,4 +152,3 @@ pub fn sky_scale(shape: Option<&SkyShape>, word: u32) -> [f32; 3] {
 pub fn open_sky(shape: Option<&SkyShape>) -> f32 {
     luminance(sky_scale(shape, sky_word([0.0, 0.0, 1.0], 1.0)))
 }
-

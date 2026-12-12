@@ -52,24 +52,24 @@ fn timeline(ui: &Ui, app: &mut App) {
     );
     let mut to = i32::try_from(at).unwrap_or(0);
     let last = i32::try_from(count - 1).unwrap_or(0);
-    if last > 0 && ui.slider("##physics-scrub", 0, last, &mut to) {
+    if last > 0 && ui.slider_i32("##physics-scrub", &mut to, 0, last) {
         app.physics_lab.pick(usize::try_from(to).unwrap_or(0));
     }
     let oldest = (at == 0).then_some("This is the oldest sample");
     if controls::action_off(ui, "Previous", "physics-previous", oldest) {
         app.physics_lab.pick_by(-1);
     }
-    ui.same_line();
+    controls::same_line_if_fits(ui, "Next");
     let newest = (at + 1 == count).then_some("This is the newest sample");
     if controls::action_off(ui, "Next", "physics-next", newest) {
         app.physics_lab.pick_by(1);
     }
-    ui.same_line();
+    controls::same_line_if_fits(ui, "Latest");
     let followed = following.then_some("Already following the latest");
     if controls::action_off(ui, "Latest", "physics-latest", followed) {
         app.physics_lab.latest();
     }
-    ui.same_line();
+    controls::same_line_if_fits(ui, "Focus");
     let elsewhere = (app.physics_lab.map() != app.session.map_name())
         .then_some("Open the game's level in Studio to frame a sample");
     if controls::action_off(ui, "Focus", "physics-focus", elsewhere)
@@ -87,15 +87,18 @@ fn clock(ui: &Ui, app: &mut App) {
             .map_or(Some("pair with a game first"), |l| r.refusal(l))
     };
     let paused = link.as_ref().is_some_and(|l| l.paused);
+    let at_rest = app.pairing.held && link.as_ref().is_some_and(|l| l.own.is_some());
     let (label, request) = if paused {
         ("Resume", Request::Resume)
+    } else if at_rest {
+        ("Play", Request::Mode { play: true, here: false })
     } else {
         ("Pause", Request::Pause)
     };
     if controls::action_off(ui, label, "physics-pause", off(&request)) {
         app.pairing.requests.push(request);
     }
-    ui.same_line();
+    controls::same_line_if_fits(ui, "Step 1 tick");
     let step_off = match link.as_ref().map(|l| &l.step) {
         None => Some("pair with a game first"),
         Some(Route::Refused(why)) => Some(*why),
@@ -105,8 +108,9 @@ fn clock(ui: &Ui, app: &mut App) {
         app.pairing.requests.push(Request::Step(1));
     }
     if let Some(s) = app.physics_lab.samples().back() {
-        ui.same_line();
-        controls::readout(ui, &format!("tick {}", s.tick), None);
+        let tick = format!("tick {}", s.tick);
+        controls::same_line_if_fits(ui, &tick);
+        controls::readout(ui, &tick, None);
     }
 }
 

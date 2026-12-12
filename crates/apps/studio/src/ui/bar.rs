@@ -1,6 +1,6 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding the global controls (search, Workspace, Content, Engine and
-//! Package), the chain breadcrumbs and the active game at the right edge.
+//! holding Workspace, Content, Engine, Account, Package, command search
+//! and the active game at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
@@ -35,6 +35,32 @@ pub(super) struct LevelMenu<'a, 'g> {
     pub picker: &'a mut super::chain_row::LevelPicker,
     pub pictures: &'a mut super::map_list::MapListUi,
     pub gpu: &'a mut crate::viewport::Gpu<'g>,
+}
+
+/// Keep a way into the game controls when a load message would push
+/// them out of the window. The launcher takes only the spare room.
+fn bar_widths(available: f32, search: f32, game: f32, compact_game: f32) -> (f32, f32) {
+    let limit = available - search;
+    let link = if game <= limit { game } else if compact_game <= limit { compact_game } else { 0.0 };
+    let room = available - link;
+    let launcher = if room >= search + 80.0 { (room * 0.80).clamp(search + 80.0, 340.0) } else { search };
+    (launcher, link)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::bar_widths;
+
+    #[test]
+    fn the_command_launcher_yields_to_the_game_menu() {
+        assert_eq!(bar_widths(940., 60., 250., 75.), (340., 250.));
+        assert_eq!(bar_widths(312., 60., 250., 75.), (60., 250.));
+        assert_eq!(bar_widths(142., 60., 250., 75.), (60., 75.));
+        for room in 60..1000 {
+            let (launcher, link) = bar_widths(room as f32, 60., 250., 75.);
+            assert!(launcher + link <= room as f32);
+        }
+    }
 }
 
 /// Draw the global bar and its breadcrumbs.
@@ -90,7 +116,7 @@ pub(super) fn draw(
                 controls::status_menu_width(ui, label)
             };
             let spacing = ui.clone_style().item_spacing()[0];
-            let nav_width = theme::search_button_width(ui) + spacing
+            let nav_width = spacing
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
                 + controls::menu_width(ui, "Engine")
@@ -103,11 +129,11 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| controls::button_width(ui, item.label))
                 .sum();
+            let (search_w, link_w) = bar_widths(
+                width - 2.0 * EDGE - nav_width - update_width - spacing,
+                theme::search_button_width(ui), session_width, controls::status_menu_width(ui, "Game"),
+            );
             ui.set_cursor_pos([EDGE, row]);
-            if controls::search(ui, "bar-studio", "Go to anything: levels, tags, commands (Cmd+K)") {
-                command = Some(Command::Find);
-            }
-            ui.same_line();
             workspace_menu(ui, app);
             ui.same_line();
             // The Maps row opens its picker under the Content button.
@@ -123,15 +149,18 @@ pub(super) fn draw(
             ui.same_line();
             live_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
-            // The chain's links are on the document row (`document_tabs`):
-            // the bar holds menus only.
-            let show_link = width - session_width - update_width - nav_width > 2.0 * EDGE;
-            let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
-            controls::bar_bottom_rule(ui);
-            if !show_link {
-                ui.set_item_tooltip(controls::tooltip(&view.text));
-                return;
+            let link_start = width - EDGE - link_w;
+            // The package picker can open a dialog. Its last item then
+            // belongs to a different window, so use the measured bar span.
+            let after_menus = EDGE + nav_width;
+            let max_x = link_start - update_width - spacing - search_w;
+            let x = ((width - search_w) * 0.5).min(max_x).max(after_menus);
+            ui.set_cursor_pos([x.round(), row]);
+            if controls::search(ui, "bar-studio", "Find a tag, map or command (Cmd+K)", search_w) {
+                command = Some(Command::Find);
             }
+            controls::bar_bottom_rule(ui);
+            if link_w == 0.0 { return; }
 
             let mut restart = None;
             let mut x = link_start - update_width;
@@ -153,8 +182,9 @@ pub(super) fn draw(
             }
 
             let clicked = {
-                let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
-                let label = issue_label.as_deref().unwrap_or(&view.text);
+                let compact = link_w < session_width;
+                let _font = issue_label.as_ref().filter(|_| !compact).map(|_| ui.push_font(fonts.caption));
+                let label = if compact { "Game" } else { issue_label.as_deref().unwrap_or(&view.text) };
                 let height = controls::status_menu_height(ui, label);
                 ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
                 controls::status_menu(ui, view.tone, label, "link-pill", LINK_POPUP)
@@ -162,6 +192,7 @@ pub(super) fn draw(
             // The session menu holds the engine controls; the bench and patches are in the Engine menu.
             match &view.why {
                 Some(why) => ui.set_item_tooltip(controls::tooltip(why)),
+                None if link_w < session_width => ui.set_item_tooltip(&view.text),
                 None => ui.set_item_tooltip("The engine link: controls, aim selection and sending edits"),
             }
             play.session_menu(ui, app, &view, clicked);

@@ -905,8 +905,8 @@ pub use picker as picker_text;
 
 /// The bar's search: the search glyph and its Cmd+K key cap. It opens the
 /// command bar; an icon, so it records as a tool.
-pub fn search(ui: &Ui, id: &str, tip: &str) -> bool {
-    let clicked = theme::search_button(ui, id, tip);
+pub fn search(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
+    let clicked = theme::search_button(ui, id, tip, width);
     record(Kind::Tool, &format!("{}##{id}", theme::icon::SEARCH));
     clicked
 }

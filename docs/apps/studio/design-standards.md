@@ -15,10 +15,10 @@
 |---|---|
 | Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
-| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#303030` while pressed. See [Control states](#control-states) |
+| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#283748`, then `#314153` on hover and `#23303F` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
 | Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This scenario**, **All scenarios**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep the **Documents** overflow at the end of the strip, using the same chevron as other menus; the level menu is on the bar |
-| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph 32 points square with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
+| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
 | Homes | The **Scenario** \| **Tags** switch leads the document strip, a divider after it. **Scenario** has the scenario glyph and shows while a scenario is open; **Tags** the library glyph. The home shown is raised with the 2 pt accent rule of a selected tab |
 | Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
 | Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
@@ -92,8 +92,8 @@ Every tool and editor page is built from the controls below
 dense rows of name and typed value with number boxes, as Guerilla and
 Bonobo lay tags out. Rule 1 covers every other page. Its rows are tight:
 a value's box is as wide as its type needs (a number 120 pt), the unit
-follows the box and the type is in the tooltip; two short rows share a
-line on a wide page; an empty list is one quiet line, and three or more
+follows the box and the type is in the tooltip; one label column and one value
+column align the fields even on a wide page; an empty list is one quiet line, and three or more
 fold behind **Show empty (n)**; an open list has a strip of element
 chips whose menu inserts, copies, pastes, moves and deletes
 ([editor-tags.md](editor-tags.md), "The form").
@@ -272,10 +272,10 @@ shows the hand.
 
 | Face | Rest | Hover | Held | Selected | Border |
 |---|---|---|---|---|---|
-| Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#373737`, hover `#414141`, held `#303030` | none |
+| Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#283748`, hover `#314153`, held `#23303F` | none |
 | Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
 | Primary (one per pane, Medium text) | `#424242` and the drop edge | `#4E4E4E` | `#363636` | as rest | `#585858`, `#696969` under the pointer |
-| Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#373737`, hover `#414141` | `#414141`, `#585858` under the pointer |
+| Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#283748`, hover `#314153` | `#414141`, `#585858` under the pointer |
 | Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
 
 Keyboard focus adds the 1 pt accent ring on any of them. Text inputs and

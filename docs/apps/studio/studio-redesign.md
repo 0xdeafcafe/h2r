@@ -88,8 +88,8 @@ footer drawer or a second library.
 ```text
  +----------------------------------------------------------------------------+
  | Go to…  Workspace ▾  Content ▾  Engine ▾  Package ▾              Game ▾   |
- | [▣ ascension  Scenario] [≡ Tags] | warthog  This scenario | grunt  All »   |
- |  ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾  the home shown carries its rule                        |
+ | (▣ World  ≡ Tags  ⌘ Scripts  ▶ Cinematics) ascension │ warthog │ grunt  »  |
+ |  ‾‾‾‾‾‾‾ the workspace well           map name   documents: the front one lit |
  +--------------------------------------+-------------------------------------+
  | SCENARIO HOME                        | Outliner  Scenario tags  Environ »  |
  |                                      | Geometry  Playtest  Scripts  Cine » |
@@ -124,19 +124,72 @@ its **Fields**, **Bytes**, **Live** and **Patches** lenses are the tag
 editor's, as for any tag, and going back to the Scenario tab leaves them.
 
 **Scope is shown on the tag.** The sheet's edit line reads **Editing
-inside <map>** or **Editing in n maps**; the scope chip after it and on
-the tag's tab reads **This scenario** for a tag opened from a scenario and **All
-maps** for one opened from Tags; a click switches it
+inside <map>** or **Editing in n maps**; the scope chip after it reads
+**This scenario** for a tag opened from a scenario and **All scenarios** for one
+opened from Tags; a click switches it
 ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag that one map
 alone holds says so beside the chip (**This scenario only**, or **Only in
 ascension** from Tags): an edit reaches that map alone whatever the
 scope.
 
-**The homes look different.** The strip's switch reads **Map** (the
-scenario's glyph, while a map is open) and **Tags** (the library glyph);
-the one shown is raised with an accent rule, and the bar's level menu
-names the map. The Scenario home is the viewport with the map's tools beside
-it; the Tags home is a tree with filters and previews and no viewport.
+**The homes look different.** The strip's switch reads **World** (the
+scenario's glyph, while a map is open) and **Tags** (the library glyph),
+with the map's name after it. The Scenario home is the viewport with the
+map's tools beside it; the Tags home is a tree with filters and previews
+and no viewport.
+
+### The document strip
+
+Code: `crates/apps/studio/src/ui/document_tabs.rs` (the strip),
+`ui/document_tabs/fit.rs` (what fits), `ui/document_tabs/words.rs` (marks
+and hover notes), `ui/document_tabs/paint.rs` (the well, rule and
+hairlines). Tests: `ui::document_tabs::fit::tests`,
+`ui::document_tabs::words::tests`, `ui::document_tabs::paint::tests`,
+`headless` (the header's one structure).
+
+One row, `theme::control_h` high, that never wraps. Two kinds of thing
+sit on it, and they look different:
+
+```text
+ ╭──────────────────────────────────────────╮
+ │ ▣ World  ≡ Tags  ⌘ Scripts  ▶ Cinematics │ 03a_oldmombasa  │  ◆ warthog │ ▲ hog_tire  [All scenarios] │ +3
+ ╰──────────────────────────────────────────╯                    ‾‾‾‾‾‾‾‾‾
+   workspace switch: a recessed well          map name   rule   documents, the front one raised with the accent rule
+```
+
+| Part | Looks | Does |
+|---|---|---|
+| **Workspace switch** | one recessed well (`theme::INPUT`, a `theme::RULE` edge); the workspace in front is raised | World (while a map is open), Tags, then the map's Scripts and Cinematics. Their ids stay `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` |
+| Map name | faint text after the well | names the open scenario; its tooltip says World shows it |
+| Rule | one `theme::RULE_STRONG` line | parts the workspaces from the documents |
+| **Documents** | flat tabs with hairlines between them; the front one raised, Medium, with the accent rule under it | a click focuses, a middle-click closes, a right-click lists **Keep open** (a preview), **Close document**, **Close other saved documents** |
+| `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
+
+**Scope marks.** A tag edited for this scenario carries no chip: the tag
+head under the strip already reads **Editable for <map> only**. A shared
+tag (opened from Tags) keeps an **All scenarios** chip in the warning
+colour, since an edit to it reaches every map that uses it.
+
+**Hover.** A tag's tab shows the tag card: leaf, type, the full path and
+where it is, then one line each for where edits land, unsaved edits, a
+preview and how to close. Any other document's tooltip names its full
+id.
+
+**Narrow windows.** The front document keeps its tab whole before
+anything else. As the strip narrows (`fit::plan`):
+
+| Step | Left out |
+|---|---|
+| 1 | the chain's links at the right end (under 640 points) |
+| 2 | the map's name, unless every tab fits beside it |
+| 3 | neighbouring documents, into `+n` |
+| 4 | the words of the switches not in front: they show their glyph, named by the tooltip |
+| 5 | the word of the switch in front |
+| 6 | the front tab's name is cut, down to 56 points |
+
+Every tab and switch is a focusable control: the arrow keys move between
+them, Enter or Space opens one, and the tooltip names a switch shown as
+a glyph.
 
 | From | To | How |
 |---|---|---|
@@ -150,7 +203,7 @@ it; the Tags home is a tree with filters and previews and no viewport.
 |---|---|---|
 | What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
-| Only this map holds it | Scenario tags: **This scenario only** on the row; the sheet's edit line beside the scope chip | `Index::reach` (`App::sharing_text`) |
+| Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the sheet's edit line beside the scope chip | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
 | Every user across maps | the tag's **Links**: Uses, Used by, Placements, Maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
 
@@ -243,7 +296,8 @@ have no right column and no Game):
   the **Workspace**, **Content**, **Engine** and **Package** menus, then the
   chain breadcrumbs. At the right end, the active game's menu holds End,
   Pause, Resume and Step. The document strip below the global bar leads with the
-  **Scenario** | **Tags** switch and switches among open documents.
+  workspace switch and switches among open documents
+  ([The document strip](#the-document-strip)).
   [Frame controls](frame.md#controls)
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
@@ -549,7 +603,7 @@ extensions ([rules-editors.md](../../formats/rules/rules-editors.md)); **Open in
 ### Navigation
 
 - Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens its destination search.
-  Cmd/Ctrl+Tab cycles documents.
+  The **+n** menu lists documents outside the visible strip.
   Alt+Left and Alt+Right step the navigation history across documents
   (`app/navigation.rs`).
 - A reference row's **Show this tag** opens or focuses the target's

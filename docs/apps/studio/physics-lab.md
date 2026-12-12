@@ -17,6 +17,7 @@ It is the Simulation tab of the Physics panel, beside Shapes, opened from
 ## Editing shapes
 
 In **Shapes**, search by physics model path and select a shape. Check the selected shape above the fields and use **Apply** or **Revert**.
+
 The full `phmo` name stays visible while you edit. The panel shares the
 shape controls and undo path with Modeling (`ui/modeling/physics.rs`).
 Simulation reads the running game, so a tag edit that needs a reload
@@ -83,8 +84,8 @@ the samples.
 
 ## Simulation tab
 
-Pause or Resume and **Step 1 tick** send the same requests as the Play controls
-(`Request::Pause`, `Resume`, `Step(1)`). A step goes the way `play::step`
+**Play** starts the held editor game. **Pause**, **Resume** and
+**Step 1 tick** use the Play controls’ requests. A step goes the way `play::step`
 routes it: the own game at rest (Edit) steps with `cinematic.step` and needs no
 pause, a game paused with `session.pause` steps with `session.step`. The list
 holds bodies and projectiles; a row follows it. Below are the followed body's
@@ -108,7 +109,9 @@ shown sample, its speed over the kept samples and the events, newest first.
 The result has `live`, `map`, `open`, `selected {object, entity, name, gone}`,
 `focus`, `radius`, `total_bodies`, `more`, `bodies`, `projectiles`, `samples`,
 `sample_count`, `cursor {index, following, sample}`, `events`, `pending`, `note` and `lease_s`. The calls go out at
-the next frame, so read again for their answers. A selection with no game in a
+the next frame, so read again for their answers.
+
+A selection with no game in a
 level is `REFUSED`, as are `sample`, `index` and `frame` with no sample, and
 `frame` with another level open. Those three do not go with a new selection,
 `deselect` or `clear`. Stepping is `game.control {action: "step", ticks: 1}`.

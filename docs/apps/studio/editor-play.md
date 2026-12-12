@@ -54,9 +54,12 @@ One key and one button switch between **Edit** and **Play**
 The Play bar shows **Edit** while he plays and **Play** while he is frozen;
 with no Spartan yet its **Walk here** button is the Play. **P** with no text
 field focused is the key (Shift+P is Spartan to camera; at rest it walks).
+
 Tab is not used: the model, mesh and block-out editors take it for their own
 Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
-stop the game, `game.stop` ends it. `game.mode` is the same switch for agents
+stop the game, `game.stop` ends it.
+
+`game.mode` is the same switch for agents
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)); `game.pause` and
 `game.resume` stay. The switch uses the pause and resume path, never a
 relaunch. Without `sim.mount` the game's own `session.pause` is used and the

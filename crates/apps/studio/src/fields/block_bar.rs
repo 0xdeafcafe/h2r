@@ -1,14 +1,15 @@
-//! A list on the form (docs/apps/studio/editor-tags.md, "The form"): one
-//! line that folds, `Parts  2 items  < 1 of 2 >`, where the button is the
-//! element drop-down (a popup of the list's element rows, with a filter
-//! past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
+//! A list on the form (docs/apps/studio/editor-tags.md, "The form"): a
+//! header line, banded, that folds, `Parts  2 items  < 1 of 2 >`, where
+//! the button is the element drop-down (a popup of the list's element rows,
+//! with a filter past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
 //! button while it is hovered (Add, Insert, Duplicate, Delete, Paste and
 //! the rest), and, open, the strip of its elements, on the line itself
 //! when they all fit, else under it: a chip each, which a click shows, a
 //! Shift- or Cmd-click picks into a chunk, a right-click opens the menu
 //! of (insert, copy, cut, paste before, after and over, move, delete) and
-//! a drag reorders. The element's fields follow inside a thin outline and
-//! share the page's scroll. Over them, a toolbar that needs no hover:
+//! a drag reorders. The element's fields follow, indented beside a rail, and
+//! share the page's scroll. Over them, a line naming the element they change
+//! and every element it is inside, then a toolbar that needs no hover:
 //! **Add**, **Insert**, **Duplicate** and **Move to** an index. An empty
 //! list is one quiet line with **Add** and **Paste**.
 //!
@@ -16,10 +17,10 @@
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken};
+use dear_imgui_rs::{ListClipper, TreeNodeToken};
 use tags::registry::Layout;
 
-use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
+use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
@@ -35,23 +36,17 @@ const CHIP_CHARS: usize = 22;
 const CHIP_GAP: f32 = 4.0;
 
 impl<'a> Cx<'a, '_> {
-    /// The bar's framed line: the list's name, folding on a click. Other
+    /// The bar's header line: the list's name, folding on a click. Other
     /// items may be drawn over it.
     fn bar_node(&mut self, r: &Row, open: bool, empty: bool) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
-        let _fill = ui.push_style_color(
-            StyleColor::Header,
-            if self.is_selected(r) {
-                theme::ACTIVE_CONTROL
-            } else {
-                theme::FLAT_BUTTON
-            },
-        );
         let mut flags = dear_imgui_rs::TreeNodeFlags::ALLOW_OVERLAP;
         if empty {
             flags |= dear_imgui_rs::TreeNodeFlags::LEAF;
         }
         ui.set_next_item_open(open);
+        // Brighter than the field labels around it.
+        let _ink = theme::tree_label_ink(if empty { theme::DIM } else { theme::TEXT });
         crate::theme::tree_node(ui, &format!("blk{:x}", r.address), &r.label, flags)
     }
 }
@@ -96,6 +91,7 @@ impl Cx<'_, '_> {
         let right = top[0] + ui.content_region_avail()[0];
         let group = ui.begin_group();
         let mut inline_strip = false;
+        hierarchy::header_band(ui, top, right, self.is_selected(r));
         self.dot(r);
         let count = if n == 0 { "empty".to_owned() } else if n == 1 { "1 item".into() } else { format!("{n} items") };
         let count_width = ui.calc_text_size(&count)[0];
@@ -224,16 +220,45 @@ impl Cx<'_, '_> {
             if self.form && n > 1 && !inline_strip {
                 self.element_strip(r, &list, child, shown, 0.0);
             }
+            let title = row::element_title(self.doc, tag, list.address + shown * child.size, child);
+            self.scope.push(hierarchy::step(&r.label, shown, title.as_deref()));
+            self.scope_line(r, shown, n);
             self.block_toolbar(r, &list, child, shown);
             self.open_element(r, &list, child, shown);
+            self.scope.pop();
         }
         drop(group);
-        // An open list's element sits in a thin outline; a folded or an
-        // empty one is its line alone.
+        // An open list's element is bracketed by a rail; a folded or an
+        // empty list is its line alone.
         if opened {
-            ui.get_window_draw_list()
-                .add_rect(top, [right, ui.item_rect_max()[1]], theme::RULE)
-                .build();
+            let selected = self.st.selected.as_ref().is_some_and(|s| {
+                s.tag == tag && hierarchy::holds_selection(&s.prefix, &self.prefix, &r.field.name, shown)
+            });
+            hierarchy::element_rail(ui, top, ui.item_rect_max()[1], selected);
+        }
+    }
+
+    /// The line over an open list's element: which element the fields under
+    /// it change, with every element it is inside.
+    fn scope_line(&mut self, r: &Row, shown: u32, n: u32) {
+        let ui = self.ui;
+        let picked = pick::picked_elements(self.tag, &r.path)
+            .into_iter()
+            .filter(|&k| k < n)
+            .count();
+        let words = hierarchy::scope_words(&self.scope, picked);
+        ui.text_disabled("Editing");
+        ui.same_line();
+        let room = ui.content_region_avail()[0];
+        ui.text(crate::ui::controls::fit_text(ui, &words, room));
+        if ui.is_item_hovered() {
+            let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
+            let chunk = if picked > 1 {
+                "\nCopy, Cut and Delete act on the picked elements."
+            } else {
+                ""
+            };
+            ui.set_item_tooltip(format!("{words}\n{path}\nThe fields below change this element only.{chunk}"));
         }
     }
 

@@ -93,30 +93,28 @@ the refusal's text):
 | `Remove(i)` | removes element `i`; later elements move down (the last slot keeps its bytes, dead until re-added) |
 | `Clear` | removes every element: the count goes to zero, the slots keep their bytes and the block keeps its room |
 
-Within the elements it
-had in the source (and while it still points where it did) a block
-changes in place. BSP blocks use their source capacity. Blocks in
-ordinary metadata grow past that capacity while **Edit > Allow growing
-full blocks** is on (the session's switch, shared with the
-Scenario tool; off by default because the engine's headroom for more tag
-memory is not established, [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6).
+Within the elements it had in the source (and while it still points where it
+did) a block changes in place. BSP blocks use their source capacity. Blocks in
+ordinary metadata grow past that capacity while **Edit > Allow growing full
+blocks** is on (the session's switch, shared with the Scenario tool; off by
+default because the engine's headroom for more tag memory is not established,
+[scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6).
 
-A grown block's elements are copied, with the new one, to room past the
-end of the metadata (provisional addresses only the document uses, with
-room for twice the elements so the next adds fit there) and its pair
-points there; undo points it back. On save each grown block is appended
-to the metadata through `MapEditor::append_metadata` and its `(count,
-address)` pair patched to the real address
-(`scenario_edit::TagGrown`, `Changes::tag_grown`); the old elements
-stay as dead bytes, and the elements' own child blocks keep pointing
+A grown block's elements are copied, with the new one, to room past the end of
+the metadata (provisional addresses only the document uses, with room for
+twice the elements so the next adds fit there) and its pair points there; undo
+points it back. On save each grown block is appended to the metadata through
+`MapEditor::append_metadata` and its `(count, address)` pair patched to the
+real address (`scenario_edit::TagGrown`, `Changes::tag_grown`); the old
+elements stay as dead bytes, and the elements' own child blocks keep pointing
 where they did.
 
-A block inside grown elements does not grow until the
-map is saved and reopened. Growth needs the metadata to end the file (as
-on retail maps) and the engine's size limits to hold; the save refuses
-otherwise. An element with nonempty child blocks or data is not
-duplicated: the copy would share them. Elsewhere in the map, indices into
-a block are not updated when its elements move.
+A block inside grown elements does not grow until the map is saved and
+reopened. Growth needs the metadata to end the file (as on retail maps) and
+the engine's size limits to hold; the save refuses otherwise. An element with
+nonempty child blocks or data is not duplicated: the copy would share them.
+Elsewhere in the map, indices into a block are not updated when its elements
+move.
 
 **String IDs** are picked from a searched list or added as new text on
 **Add as new string ID**, then saved into the map's string tables: see
@@ -436,25 +434,26 @@ lists.
 #### The form
 
 The Tags tool draws a tag as one page (`fields/form.rs`,
-`PanelRoot::Tags`): every list is a line on the page, so a tag reads top
-to bottom on one scroll.
+`PanelRoot::Tags`): every list is a header line on the page, so a tag reads
+top to bottom on one scroll.
 
 ```
  [In project]
  [Search fields]  [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
- Speed       [ 2.5000 ] wu/s           Spread      [ 0.2500 ] deg
- Mode        [ Auto            v]      Rounds      [ 108 ]
+ Speed       [ 2.5000 ] wu/s
+ Spread      [ 0.2500 ] deg
+ Mode        [ Auto            v]
  Position    [ 1.0 ][ 2.0 ][ 3.0 ]
  Item        [kit · Item collection                    ] [Open] [Clear] […]
- +- v Parts  2 items  [<] [1 of 2] [>]  Add  Insert  Duplicate  Delete  More -+
- |    [0  kit] [1]                                                           |
- |    Item   [kit · Item collection                ] [Open] [Clear] […]      |
- |    Value  [ 7 ]                                                           |
- +---------------------------------------------------------------------------+
+ v Parts     2 items  [<] [1 of 2] [>]  [0  kit] [1]                  [...]
+ |  Editing Parts 0  kit
+ |  [Add] [Insert] [Duplicate]  Move element 0 to index [ ] of 0-1 [Move]
+ |  Item     [kit · Item collection                ] [Open] [Clear] [...]
+ |  Value    [ 7 ]
  > Sounds    3 items
    Decals    empty   Add  Paste
  Show empty (14)
- --- Size class -------------------------------
+ Size class  ·  1 ----------------- [Copy section]
  | Tells the lightmapper the wanted size.     |
  Size class  [ 1024x1024 ]
 ```
@@ -462,8 +461,11 @@ to bottom on one scroll.
 | Piece | Behaviour | Code |
 |---|---|---|
 | Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The unit follows the box; the type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
-| Two columns | on a page 720 pt wide or more, two neighbouring rows of one section that each hold one number or a choice share a line, the second starting at the page's middle | `fields::short_width`, `Cx::pair_fits` |
-| List line | the name folds the list on a click; then its count and the element stepper; **More** (the ellipsis) while the line is hovered or the list is open. An open list's line, strip, toolbar and fields sit in a thin outline; a folded one is the line alone | `fields/block_bar.rs` |
+| One column | every row is one line: the label column is just over a third of the panel (96 to 220 pt) and every value starts at its right edge, in every element | `fields::label_col` |
+| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly | `fields/hierarchy.rs` |
+| Section header | the section's title, the number of its rows and **Copy section**; a rule marks where the element's own fields resume | `hierarchy::section_words` |
+| List line | a banded header: the name folds the list on a click; then its count and the element stepper; **More** (the ellipsis) while the line is hovered or the list is open. An open list's element is indented under it beside a rail; a folded one is the header alone | `fields/block_bar.rs` |
+| Scope line | over an open list's element: `Editing Parts 0  kit`, with each element it is inside (`Parts 1 › Bones 0`, indices as in `parts[1]`) and, with a chunk picked, how many. The tooltip gives the `tag.set` path | `Cx::scope_line`, `hierarchy::scope_words` |
 | Empty lists | an empty list is one line, `empty` with **Add** and **Paste**. An element with three or more folds them behind **Show empty (n)** (their names its tooltip), which **Hide empty (n)** puts back; a focused field among them shows them | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
 | Element strip | under an open list's line: a chip per element (`0  kit`), as many as fit about the one shown, with `…` and `+n` for the rest. A click shows the element. Shift-click picks the elements from the one shown, Cmd/Ctrl-click adds or drops one: the chunk that Copy, Cut and Delete act on (Cmd+C and Cmd+X too). A chip dragged onto another takes its place | `Cx::element_strip`, `ui::interact::pick_element` |
 | Toolbar | over an open list's element, always shown: **Add**, **Insert**, **Duplicate** and, with two or more elements, **Move element** *n* **to index** (Enter or **Move**). Indices count from 0, as the chips and `parts[0]` paths do, and the range that fits is beside the box. With a chunk picked, Move takes the whole chunk, in list order, so its first element lands at the index; Duplicate is off (copy and paste the chunk). Each is one undo step. Controls that do not fit wrap | `Cx::block_toolbar`, `form::move_index`, `form::moved_order`, `form::reorder` |
@@ -483,14 +485,13 @@ to bottom on one scroll.
 | Open-all and fold-all icon buttons | at the right end of the search row: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
 | **In project** chip | the tag differs from the disc's (below) | `form::project_chip` |
 
-An open list shows the fields of its element, lists and all, indented
-under it. A command that cannot
-run is off and says why on hover (`form::buttons` over
-`TagDoc::block_refusal`). Which bars are open and the element each shows
-is `form::Shown`, by tag and list path (`parts[0].bones`), kept in
-`App::tag_fields` for the session, so the window and `tag.form` drive
-the same state. A field named by the navigation opens the bars over it
-on its element.
+An open list shows the fields of its element, lists and all, indented under
+it. A command that cannot run is off and says why on hover (`form::buttons`
+over `TagDoc::block_refusal`). Which bars are open and the element each
+shows is `form::Shown`, by tag and list path (`parts[0].bones`), kept in
+`App::tag_fields` for the session, so the window and `tag.form` drive the
+same state. A field named by the navigation opens the bars over it on its
+element.
 
 **The first edit brings a disc tag into the project.** Nothing is asked
 per tag: the edit is an undo step and an edit line like any other
@@ -574,7 +575,8 @@ numbers, a 5,000-tag invented map listed with no cap),
 `app::tag_doc::form_tests` (Insert at an index, at the count and past
 it, in a grown block; Delete all keeping the block's room; the first
 edit bringing a tag into the project and an undo taking it out),
-`fields::form::tests` (folded on the first element at first, Collapse
+`fields::hierarchy::tests` (the scope line's words, which element's
+rail takes the accent), `fields::form::tests` (folded on the first element at first, Collapse
 all under one element, the element shown after each command, a bar's
 commands on a full and an empty list, a section's note),
 `fields::reference::tests` (the four buttons on a set, an empty and a

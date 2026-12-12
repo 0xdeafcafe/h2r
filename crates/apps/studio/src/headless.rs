@@ -2466,7 +2466,7 @@ mod tests {
         assert!(h.scene.find("win:viewport").is_ok());
     }
 
-    /// The global bar begins with the command picker. Opening a level adds
+    /// The global menus lead into the command picker. Opening a level adds
     /// its tab beside the level menu in the strip immediately below the bar.
     #[test]
     fn opening_a_level_adds_a_tab_to_the_document_strip() {
@@ -2478,8 +2478,10 @@ mod tests {
             let mut bar: Vec<_> =
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+            let search = bar.iter().find(|i| i.label.ends_with("##bar-studio")).expect("command picker");
+            let content = bar.iter().find(|i| i.label.ends_with("###bar-content")).expect("content menu");
             assert!(
-                bar.first().is_some_and(|i| i.label.ends_with("##bar-studio")),
+                search.rect[0] >= content.rect[2] && search.rect[2] > search.rect[0],
                 "{:?}",
                 bar.iter().map(|i| &i.label).collect::<Vec<_>>()
             );

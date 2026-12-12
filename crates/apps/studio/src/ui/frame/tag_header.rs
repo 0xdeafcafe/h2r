@@ -439,6 +439,7 @@ mod tests {
     #[test]
     fn a_long_path_wraps_at_its_separators_and_loses_nothing() {
         let path = r"objects\vehicles\warthog\bitmaps\tires_bump";
+        let chars = |s: &str| s.chars().count() as f32;
         let lines = wrap_path(path, 20.0, chars);
         assert_eq!(
             lines,
