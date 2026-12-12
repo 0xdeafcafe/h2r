@@ -282,7 +282,20 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   picture, and for a path inside a Git checkout. The picture is opened when
   the session learns the game offers `render.picture.open`, and again when
   the game closed it; it ends with the session.
-  `game.start` leaves a request for the window (or `h2-editor --serve`) to
+- **Pogo animation.** `game.pogo {}` reads the paired game's `pogo.state`
+  including the current tick, riders, supported tricks and chase camera.
+  In Studio's own Superbounce game, equip the stick. While it runs, send
+  `game.pogo {"trick":"flair"}` to preview the trick on the local rider.
+  The reply gives `player`, `trick` and `name`. Previewing awards no points.
+
+  Pause with `game.control` and step the game. A pause holds control,
+  so resume before requesting another trick. Compare the picture tick
+  with `game.pogo.at.tick` before treating the two as one sample.
+
+  The procedural pose and stick contacts
+  are in the game picture. [Pogo Stick](../../../live/superbounce/pogo-stick.md)
+  describes the rider and chase camera.
+- **Starting a game.** `game.start` leaves a request for the window (or `h2-editor --serve`) to
   start the editor's own game on the open document, as `h2 play --editor`,
   and answers `{requested: true}`; it replaces a game this editor started
   before and is `REFUSED` while Studio is connected to another one. It is `REFUSED` with
@@ -555,11 +568,24 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   with `--serve`. For example, use
   `{"action":"run","kind":"chains","scope":"all","seats":8,"chain":3,"speed":4}`.
   The default run tests drops on unproven spots at 1x with up to 15 seats.
-  Other kinds are `monster` and `crouch`. Scope `selected` tests the World
+  Other kinds are `chains`, `monster` and `crouch`. Scope `selected` tests the World
   selection. Speed is 1, 2 or 4, chain length 2–6 and page zero-based.
+  Set `page_size` to the number of spots to try per page. For example,
+  `{"action":"run","kind":"drops","seats":2,"page_size":2,"speed":4}`
+  tries 30 drops. The default and maximum depend on the trials per spot.
+
+  Run page 0 to start a fresh list of unproven spots. Later pages keep
+  the same order when earlier pages are saved. Out-of-range pages are
+  refused. Responses include the run's `page`, `page_size` and total `pages`.
+
   An empty request reads state, progress, results by spot and the recorded
   highlight. `action: stop` cancels. `action: save` requests a write when
   `can_save` is true. Read `saved` after `busy` clears for the file path.
+
+  A run stays bound to its `game.status` session instance and map.
+  During reconnect it stays busy for up to 30 seconds. A failed launch,
+  lost session or changed map ends pending work with `state: "failed"`
+  and a reason in `status`.
 - **Playtest's runs.** (`studio::app::playtest`;
   [playtest.md](../playtest.md#what-a-run-is).) `playtest.run` plays the
   open map through a sim runner: it checks the map as `playtest.static`
@@ -812,7 +838,9 @@ Pending edits reach the game first, through the pairing's own path. With
 edits waiting and the editor in View, the job queues `mirror.apply
 send`'s request. It is `sending` until the window has sent every waiting
 row (up to 15 s, else `failed`). A conflict, a refused write or an edit
-that needs a reload stays in Pending. The result lists those rows under
+that needs a reload stays in Pending.
+
+The result lists those rows under
 `edits.left`, with a warning. A preview of a paused game is `REFUSED`,
 except for `ui`.
 

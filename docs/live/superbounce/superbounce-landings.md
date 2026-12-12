@@ -560,8 +560,8 @@ take over the pad and teleport the player. The explicit point keeps the
 [seam](superbounce-spots.md#the-landing-point) fixed even if the scan
 changes. It needs no scan and writes no verdict.
 
-The [measured trace](notes/2026-11-23-why-bounces-work.md#2026-12-12-ascension-drop-controls)
-shows how to tell a first launch from a successful return.
+Compare [single-drop controls](notes/2026-11-23-why-bounces-work.md#2026-12-12-ascension-drop-controls)
+with the [four-launch route](notes/2026-11-23-why-bounces-work.md#2026-12-13-ascension-chain-and-rider).
 
 Check the dry run for one point and three heights. The middle trial
 (index 1) records the contact and the return.

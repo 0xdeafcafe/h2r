@@ -661,6 +661,7 @@ pub mod method {
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
+    pub const GAME_POGO: &str = "game.pogo";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";

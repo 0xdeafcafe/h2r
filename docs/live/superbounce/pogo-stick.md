@@ -1,8 +1,6 @@
 # Superbounce's Pogo Stick
 
-Status: Partly built. Everything below is written and tested on synthetic
-data; none of it has run in a game, and the Elite has no pose set of its
-own.
+Status: Partly built. The Elite has no pose set of its own.
 Code: `crates/tools/content-kit` (the kit and the map rewrite),
 `crates/extensions/game-core/src/pogo_loadout.rs` (the secondary weapon),
 `pogo.rs` (the rider), `pogo_ride.rs`, `pogo_camera.rs`, `pogo_pose.rs`,
@@ -83,7 +81,7 @@ refused by name, as one with no room is.
 
 ### The map rewrite
 
-The stick reaches a map through the one rewrite of the game's packages,
+For ordinary play the stick reaches a map through the game's package rewrite,
 `workspace::PackageRewrite` (`crates/apps/boot/src/packages.rs`, the last
 rewrite in boot's chain), applying the `pogo` package's items to each
 multiplayer map (`maps = "multiplayer"`, by the map's header) as
@@ -92,6 +90,16 @@ package give the same bytes on every machine, and the bytes equal
 `inject::add_pogo`'s less the version string (`pogo_tests.rs` in
 `crates/tools/workspace`).
 
+- **Studio.** For `game.start {"script":"superbounce"}` and a fresh
+  Superbounce playtest simulation, `write_launch_copy` in
+  `crates/apps/studio/src/play/launch.rs` checks whether the launch
+  script requires `hud.superbounce`. It applies only the baked
+  `workspace::pogo_kit::PogoKit` package to the edited copy, including
+  unsaved changes, and preserves the flag areas. A copy with all three
+  looks stays byte-identical. If the kit cannot be installed, Studio
+  reports the map and reason and stops the launch. The source stays
+  untouched. Studio marks the finished copy exact so the game observes
+  its tags without applying any more per-map packages.
 - **Cache.** `<data>/packages/cache/<map sha>-<key>.splice` with a `.json`
   receipt ([studio-redesign.md](../../apps/studio/studio-redesign.md), "How the
   game consumes packages"). The key covers the package's id, so a changed
@@ -102,8 +110,7 @@ package give the same bytes on every machine, and the bytes equal
   packages: <why>`). A map that already holds the stick's tags is left
   alone.
 - **Off.** The package's `features = ["pogo"]` follows the `pogo`
-  feature: with it off the package is not in the set and no map gains a
-  tag.
+  feature. With it off, the game's rewrite omits the package.
 - **Placed.** The `PackageRewrite` hands each map it is asked for, as the
   game is given it, to `content_kit::served::publish`, which reads the three
   `weap` datums from the map and records them in `content_kit::placed`,
@@ -215,8 +222,12 @@ The followed rider also frames and knocks the camera
 `Kick`). For a trick the boom grows by up to `PULL` (0.45) of itself: all
 of it for a flip, a spin or the Superman, `SMALL_PULL` of it for the rest.
 A landing knocks the camera down by up to `DIP` and it comes back at
-`DIP_RECOVER`; the knock only takes from the height over the eye. The aim
-and the lens are the player's throughout.
+`DIP_RECOVER`; the knock only takes from the height over the eye.
+
+The private view looks
+0.24 units below the eye for a level aim, tilting down by at most 15°
+when a wall shortens the boom. The tilt fades near vertical aim.
+The player's actual aim and lens stay unchanged.
 
 While the chase camera draws, the first-person arms and weapon are left
 out (a hook on `points::FIRST_PERSON_RENDER` returns as the Blind skull's

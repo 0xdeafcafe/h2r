@@ -10,7 +10,9 @@ Commit `94583b978`. Retail 1.0 `default.xbe` through `$H2_DISC`, read with
 `h2 disasm`. The game is the fast-tier image at
 `/Volumes/Builds/h2recomp/image` (`H2_OPT=2`, `H2_TIER=fast`), run headless
 with `h2 serve` on Ascension and stepped one tick at a time through the
-agent API. The trial data is the 60-site Ascension search
+agent API.
+
+The trial data is the 60-site Ascension search
 (`h2 sim bounces full.toml`, 130,388 trials). No build and no new
 instrumentation. Scripts, traces and disassembly are under
 `$RUSH_KEEP/sb-why/` (the coordinator's session keep), not in the
@@ -42,7 +44,9 @@ Then two contacts face each other across the edge: the polygon the axis
 goes through pushes the body out through its nearest edge, and the
 polygon on the other side of that edge pushes it back. They are 0.11 to
 0.27 deep and cannot both be satisfied. The solver answers with two equal
-impulses of 23,000 to 134,000. The contact that pushes the way the body
+impulses of 23,000 to 134,000.
+
+The contact that pushes the way the body
 drifts has its normal at right angles to the velocity, so it leans up by
 `drift speed / fall speed`; the other is level. The sideways parts
 cancel and the lean leaves 18.5 to 22 units/s upward.
@@ -314,7 +318,9 @@ landed within 0.0012 of the row asked for.
 their base to it (`s001` fall, `s006` hop, `s053` fall, `s049` fall) or
 to an early end (`s040` fall). A lost variant removes a third of a
 site's trials and no information, since the variants agree. The verdict
-is over points, not trials. The releases are 1, 2 and 3 ticks late,
+is over points, not trials.
+
+The releases are 1, 2 and 3 ticks late,
 which fits a seat that waits for up to three still rows before it arms.
 The stepped runs here do not use the hold and neither confirm nor refute
 that cause.
@@ -477,3 +483,47 @@ There were 18 on-target launches in 75 drops, with no Monster.
 Three further exits above 13 units/s fell outside the target strip
 (trials 30, 35 and 40, at Y 3.859). Counting upward speeds alone
 would have credited 21 launches to that strip.
+
+## 2026-12-13 Ascension chain and rider
+
+**Trace.** Studio `--serve`, Ascension, solo Superbounce, `player.0`,
+30 Hz, clang at `H2_OPT=2`. The debug binaries were built from
+`8db76448b0` with the return steering in `a62b616db2` and Studio's
+`game.pogo` method in the working tree. The run used
+`H2_GUEST_LIVE_IN=warn` after a debug entry check stopped the first boot.
+
+Open the Ascension copy built by `h2 pogo kit ascension --out FILE`
+in Studio. Start `game.start {"script":"superbounce"}`, switch to the
+stick and confirm the local rider in `game.pogo`. On that game's agent
+socket, run the drop below and read status until the job finishes.
+
+```sh
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,4,-3.2],"drift":[0,1]}],"heights":[3.45],"across":[-0.024],"chain":6,"carry":0.38,"prime":"set","trace":0,"save":false}'
+h2 agent superbounce.verify_status '{"wait_ticks":300}'
+h2 agent superbounce.state
+```
+
+The point is the Y 4.000 seam. The −0.024 offset keeps the initial drop
+at Y 3.976 before the carry correction.
+
+Only the initial approach has a
+forced word and carry. Returns use stick input. The word stayed −3 at
+every contact.
+
+| Trial tick | Pre-contact Y | Incoming Z speed | Exit Z speed | Award |
+| ---: | ---: | ---: | ---: | --- |
+| 41 | 3.93879 | −5.378 | +13.595 | Superbounce |
+| 237 | 3.96832 | −13.518 | +11.829 | Double Bounce |
+| 408 | 3.96817 | −11.809 | +12.496 | Triple Bounce |
+| 589 | 3.95946 | −12.531 | +12.357 | Quad Bounce |
+| 767 | 3.95851 | −12.254 | +0.140 | None |
+
+The six-launch goal ended with `no_bounce` after four awards.
+A separate three-launch goal completed at tick 408. Neither produced a
+Monster. Both runs use a local player with a test prime.
+
+With the original point at Y 3.976 and zero offset, the same steering
+earned a double. Studio `game.control` paused and stepped that flight.
+Matching `game.snapshot` and `game.pogo` ticks show the spring at 433,
+No-Hander at 527, another spring at 629 and Can-Can at 711.
+Heel Clicker, 360 and Flair were separate `game.pogo` previews.

@@ -219,6 +219,17 @@ pub fn back(eye: Pose, booms: f32, dip: f32) -> Pose {
     }
 }
 
+/// Look a little below the eye so the pegs stay in frame when a wall
+/// shortens the boom. Only the private view turns. Keep the tested camera
+/// position, ease the tilt in on mount and fade it out near vertical aim.
+fn frame_rider(mut view: Pose, booms: f32) -> Pose {
+    const BELOW: f32 = 0.24;
+    let tilt = BELOW.atan2(BOOM * booms).min(15.0_f32.to_radians());
+    view.pitch = (view.pitch - tilt * view.pitch.cos() * (booms * 2.0).clamp(0.0, 1.0))
+        .max(-crate::spectator_view::PITCH_LIMIT);
+    view
+}
+
 /// The boom's share, eased between frames: toward a wall at once, away
 /// from it at [`EASE_OUT`] a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -430,7 +441,8 @@ fn resolve(guest: &dyn GuestMemory, views: &[u32]) -> Option<Pose> {
         feel.1.step(goal, dt)
     };
     // The reach never carries the camera past the room.
-    Some(back(eye, (share * feel.reach).min(room), feel.dip))
+    let booms = (share * feel.reach).min(room);
+    Some(frame_rider(back(eye, booms, feel.dip), booms))
 }
 
 /// The hook that draws the world from the chase camera.
@@ -538,6 +550,22 @@ mod tests {
         let view = chase(eye, 1.0);
         let bottom = view.position[2] + view.position[0] * 25.0_f32.to_radians().tan();
         assert!(bottom < -0.05, "floor clipped at {bottom}");
+    }
+
+    #[test]
+    fn a_shortened_boom_frames_the_pegs_without_moving_through_the_wall() {
+        let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
+        assert_eq!(frame_rider(eye, 0.0), eye);
+        // The wall beside the Ascension return shortens the boom to 53%.
+        for booms in [0.53, 0.8, 1.0, MAX_REACH] {
+            let pose = back(eye, booms, 0.0);
+            let view = frame_rider(pose, booms);
+            assert_eq!(view.position, pose.position);
+            assert_eq!(view.yaw, eye.yaw);
+            let bottom = view.position[2]
+                - (-view.position[0]) * (25.0_f32.to_radians() - view.pitch).tan();
+            assert!(bottom < -0.05, "{booms} clipped the tip at {bottom}");
+        }
     }
 
     #[test]

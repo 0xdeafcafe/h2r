@@ -18,12 +18,18 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+use agent_proto::discover::MapMatch;
 use agent_proto::superbounce::{self as wire, VerifyReport};
 use agent_proto::{CallError, Client, Endpoint};
 use scenario_edit::nav_view::{BotNav, NavPick, SpotKind, SpotState};
 use serde_json::{Value, json};
 
 use super::App;
+use crate::play::{
+    pair,
+    session::{Origin, Stamp},
+    warm::PlayState,
+};
 
 /// The most Spartans a run seats: a game seats 15 bots (`bots.add`).
 pub const MAX_SEATS: u32 = 15;
@@ -41,10 +47,13 @@ const RETRY: Duration = Duration::from_secs(1);
 /// a game already running.
 const WAIT_LAUNCHED: Duration = Duration::from_secs(240);
 const WAIT_RUNNING: Duration = Duration::from_secs(15);
+/// A cold collision scan can outlast the remaining launch budget.
+const WAIT_SCAN: Duration = Duration::from_secs(120);
 /// How far the camera frames a spot.
 const FRAME_RADIUS: f32 = 3.0;
-/// Failed polls in a row that end a run.
+/// Failed reports from a connected game. Play owns the reconnect timeout.
 const LOST: u32 = 6;
+const CHANGED: &str = "The game or run changed. Results were left untouched.";
 
 /// Which spots a run tries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +116,8 @@ impl Kind {
 
     pub const fn per_spot(self) -> usize {
         match self {
-            Kind::Bounce | Kind::Chain => TRIALS_BOUNCE,
+            Kind::Bounce => TRIALS_BOUNCE,
+            Kind::Chain => 21,
             Kind::Monster => 75,
             Kind::Crouch => TRIALS_CROUCH,
         }
@@ -217,6 +227,12 @@ struct Inflight {
     rx: Receiver<Result<Value, String>>,
 }
 
+struct SimLink {
+    endpoint: Endpoint,
+    map: String,
+    paused: bool,
+}
+
 /// The panel's simulation: its choices and the run's state.
 pub struct Sim {
     pub kind: Kind,
@@ -225,12 +241,19 @@ pub struct Sim {
     pub speed: u8,
     pub chain: u32,
     pub page: usize,
+    pub run_page: usize,
+    pub page_size: Option<usize>,
+    pub run_capacity: usize,
+    sweep: Option<Sweep>,
     pub run_kind: Kind,
     pub goal: u32,
     pub highlight: Option<wire::VerifyFlight>,
     pub playing: bool,
     pub cursor: f32,
     pub replay_speed: u8,
+    /// Bound by Run for reuse, or by Play when this launch succeeds.
+    /// A job number alone is only unique inside one game process.
+    game: Option<Stamp>,
     job: Option<u32>,
     original: std::collections::BTreeMap<usize, SpotState>,
     map: String,
@@ -248,6 +271,7 @@ pub struct Sim {
     /// The mode was asked for this run (or the game started in it), so the
     /// scan is being waited for and not asked for again.
     mode_asked: bool,
+    scan_started: bool,
     inflight: Option<Inflight>,
     want: Option<What>,
     started: Option<Instant>,
@@ -265,12 +289,17 @@ impl Default for Sim {
             speed: 1,
             chain: 3,
             page: 0,
+            run_page: 0,
+            page_size: None,
+            run_capacity: Kind::Bounce.most(),
+            sweep: None,
             run_kind: Kind::Bounce,
             goal: 1,
             highlight: None,
             playing: false,
             cursor: 0.0,
             replay_speed: 1,
+            game: None,
             job: None,
             original: Default::default(),
             map: String::new(),
@@ -284,6 +313,7 @@ impl Default for Sim {
             total: 0,
             saved: None,
             mode_asked: false,
+            scan_started: false,
             inflight: None,
             want: None,
             started: None,
@@ -322,6 +352,14 @@ impl Sim {
     /// game said it and retried until the wait ends.
     fn start_refused(&mut self, said: String) {
         if is_no_scan(&said) {
+            // Give the first scan its own budget. Subsequent retries must
+            // never keep extending a stalled scan.
+            if !self.scan_started {
+                self.scan_started = true;
+                if let Some(start) = self.started {
+                    self.deadline = self.deadline.max(start.elapsed() + WAIT_SCAN);
+                }
+            }
             self.status = SCANNING.into();
             if !self.mode_asked {
                 self.mode_asked = true;
@@ -334,6 +372,7 @@ impl Sim {
 
     fn fail(&mut self, why: impl Into<String>) {
         self.want = None;
+        self.inflight = None;
         self.phase = Phase::Failed;
         self.status = why.into();
         self.spartans.clear();
@@ -377,33 +416,101 @@ fn tried(rows: &[Row]) -> usize {
         .count()
 }
 
-/// The spots of `nav` a run of `kind` over `scope` tries, best score
-/// first, as indices into `nav.spots`, and how many more the game's trial
-/// cap left out. `selected` is the spot picked in the World.
-pub fn choose(
-    nav: &BotNav,
+/// An unproven sweep keeps its order when earlier pages turn green.
+/// A new scan with different geometry invalidates the stored indices.
+struct Sweep {
+    map: String,
     kind: Kind,
-    scope: Scope,
-    selected: Option<usize>,
-) -> (Vec<usize>, usize) {
-    choose_page(nav, kind, scope, selected, 0)
+    geometry: Vec<(SpotKind, [f32; 3], [[f32; 3]; 2])>,
+    order: Vec<usize>,
 }
 
-pub fn choose_page(
+impl Sweep {
+    fn new(nav: &BotNav, kind: Kind, order: Vec<usize>) -> Self {
+        Self {
+            map: nav.map.clone(),
+            kind,
+            geometry: nav
+                .spots
+                .iter()
+                .map(|s| (s.kind(), s.stand, s.edge))
+                .collect(),
+            order,
+        }
+    }
+
+    fn matches(&self, nav: &BotNav, kind: Kind) -> bool {
+        self.map == nav.map
+            && self.kind == kind
+            && self
+                .geometry
+                .iter()
+                .copied()
+                .eq(nav.spots.iter().map(|s| (s.kind(), s.stand, s.edge)))
+    }
+}
+
+impl Sim {
+    /// The live overlay is a preview until Save. Replacing that preview
+    /// must not exclude a spot from the next discovery run.
+    fn restore(&self, nav: &BotNav) -> std::collections::BTreeMap<usize, SpotState> {
+        if self.saved.is_some() || self.map != nav.map {
+            return Default::default();
+        }
+        self.targets
+            .iter()
+            .filter_map(|t| {
+                let spot = nav.spots.get(t.spot)?;
+                let original = *self.original.get(&t.spot)?;
+                (spot.stand == t.stand && spot.state() != original).then_some((t.spot, original))
+            })
+            .collect()
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.page_size
+            .unwrap_or(self.kind.most())
+            .clamp(1, self.kind.most())
+    }
+
+    pub fn refresh_spots(&mut self) {
+        self.sweep = None;
+        self.page = 0;
+    }
+
+    pub fn candidates(&self, nav: &BotNav, selected: Option<usize>) -> Vec<usize> {
+        if self.scope == Scope::Unproven
+            && let Some(sweep) = &self.sweep
+            && sweep.matches(nav, self.kind)
+        {
+            return sweep.order.clone();
+        }
+        ordered(nav, self.kind, self.scope, selected, &self.restore(nav))
+    }
+}
+
+fn ordered(
     nav: &BotNav,
     kind: Kind,
     scope: Scope,
     selected: Option<usize>,
-    page: usize,
-) -> (Vec<usize>, usize) {
+    original: &std::collections::BTreeMap<usize, SpotState>,
+) -> Vec<usize> {
     let mut all: Vec<usize> = nav
         .spots
         .iter()
         .enumerate()
         .filter(|(i, s)| {
-            s.kind() == kind.spot_kind()
-                && match scope {
-                    Scope::Unproven => s.state() != SpotState::Proven,
+            // The game reports both single creases and joints as bounce
+            // candidates. Studio draws them using two different kinds.
+            let relevant = match s.kind() {
+                SpotKind::Strip | SpotKind::Bounce => kind != Kind::Crouch,
+                SpotKind::Crouch => kind == Kind::Crouch,
+            };
+            relevant && match scope {
+                    Scope::Unproven => {
+                        original.get(i).copied().unwrap_or_else(|| s.state()) != SpotState::Proven
+                    }
                     Scope::All => true,
                     Scope::Selected => selected == Some(*i),
                 }
@@ -419,12 +526,22 @@ pub fn choose_page(
         };
         rank.then_with(|| b.score.total_cmp(&a.score))
     });
-    let most = kind.most();
-    let left = all.len().saturating_sub(most);
-    let start = page.min(all.len().saturating_sub(1) / most) * most;
-    all.drain(..start);
-    all.truncate(most);
-    (all, left)
+    all
+}
+
+fn page_slice(order: &[usize], capacity: usize, page: usize) -> &[usize] {
+    let start = page.saturating_mul(capacity);
+    let rest = order.get(start..).unwrap_or_default();
+    &rest[..rest.len().min(capacity)]
+}
+
+#[cfg(test)]
+fn choose(nav: &BotNav, kind: Kind, scope: Scope, selected: Option<usize>) -> (Vec<usize>, usize) {
+    let order = ordered(nav, kind, scope, selected, &Default::default());
+    (
+        page_slice(&order, kind.most(), 0).to_vec(),
+        order.len().saturating_sub(kind.most()),
+    )
 }
 
 /// `superbounce.verify`'s params for a run: the spots by where they
@@ -445,6 +562,8 @@ pub fn verify_params(kind: Kind, seats: u32, goal: u32, stands: &[[f32; 3]]) -> 
             params["heights"] = json!([3.36, 3.40, 3.45, 3.50, 3.56]);
             params["along"] = json!([-0.1, 0.0, 0.1]);
         } else if kind == Kind::Chain {
+            // Keep the wider samples and try the narrow approach on either side.
+            params["across"] = json!([-0.024, 0.024, 0.0, -0.04, 0.04, -0.08, 0.08]);
             params["chain"] = json!(goal.clamp(2, wire::VERIFY_MAX_CHAIN));
         }
     }
@@ -453,7 +572,7 @@ pub fn verify_params(kind: Kind, seats: u32, goal: u32, stands: &[[f32; 3]]) -> 
 
 /// How far (world units) a reported spot's stand may be from a target's to
 /// be it: the game matches the same way (`plan::NEAR`).
-const MATCH: f32 = 0.2;
+const MATCH: f32 = 0.1;
 
 fn target_for<'a>(
     targets: &'a [Target],
@@ -538,6 +657,7 @@ pub fn colours(rows: &[Row]) -> Vec<(usize, SpotState)> {
 /// One call to the game on its own thread.
 fn spawn_call(
     endpoint: Endpoint,
+    map: String,
     method: &'static str,
     params: Value,
 ) -> Receiver<Result<Value, String>> {
@@ -549,6 +669,16 @@ fn spawn_call(
             client
                 .set_timeout(Some(Duration::from_secs(10)))
                 .map_err(|e| format!("{endpoint}: {e}"))?;
+            // Play's last published status can precede a map switch. Check
+            // again on the very connection that will carry the request.
+            let status = client
+                .call(agent_proto::method::STATUS, Value::Null)
+                .map_err(|e| format!("checking the game's map: {e}"))?;
+            if !status["load"].is_null()
+                || MapMatch::of(Some(&map), status["at"]["map"].as_str()) != MapMatch::Same
+            {
+                return Err("the game is no longer on the simulation map".into());
+            }
             client.call(method, params).map_err(|e| match e {
                 CallError::Rpc(e) => e.message,
                 e => format!("{method}: {e}"),
@@ -574,10 +704,8 @@ impl App {
             .map_err(|e| e.message)
     }
 
-    /// Start a run: the chosen spots tried by `seats` Spartans. Unless the
-    /// game Studio is paired with was already launched with bots seated, the
-    /// level is launched in Superbounce with them (replacing the game at
-    /// rest in the World), and the run starts when it is up.
+    /// Run the chosen spots with up to `seats` Spartans. Reuse a playing
+    /// host on this map at the requested speed, or launch Superbounce.
     pub fn sim_run(&mut self) -> Result<(), String> {
         if self.sim.busy() {
             return Err("a simulation is running".into());
@@ -593,7 +721,15 @@ impl App {
             _ => None,
         };
         let kind = self.sim.kind;
-        let (picked, left) = choose_page(nav, kind, self.sim.scope, selected, self.sim.page);
+        let order = self.sim.candidates(nav, selected);
+        let left = order.len().saturating_sub(self.sim.capacity());
+        let picked = page_slice(&order, self.sim.capacity(), self.sim.page);
+        if picked.is_empty() && self.sim.page > 0 {
+            return Err(format!(
+                "No page {} for this selection",
+                self.sim.page.saturating_add(1)
+            ));
+        }
         if picked.is_empty() {
             return Err(match self.sim.scope {
                 Scope::Selected => format!(
@@ -612,11 +748,26 @@ impl App {
             })
             .collect();
         let sim = &mut self.sim;
+        let restore = sim.restore(nav);
+        sim.run_page = sim.page;
+        sim.run_capacity = sim.capacity();
+        sim.sweep =
+            (sim.scope == Scope::Unproven && left > 0).then(|| Sweep::new(nav, kind, order));
         sim.original = targets
             .iter()
-            .map(|t| (t.spot, nav.spots[t.spot].state()))
+            .map(|t| {
+                (
+                    t.spot,
+                    restore
+                        .get(&t.spot)
+                        .copied()
+                        .unwrap_or_else(|| nav.spots[t.spot].state()),
+                )
+            })
             .collect();
         sim.map = self.session.map_name().unwrap_or_default().to_owned();
+        self.session
+            .set_spot_states(&restore.into_iter().collect::<Vec<_>>());
         sim.targets = targets;
         sim.run_kind = kind;
         sim.goal = if kind == Kind::Chain {
@@ -624,6 +775,7 @@ impl App {
         } else {
             1
         };
+        sim.game = None;
         sim.job = None;
         sim.highlight = None;
         sim.cursor = 0.0;
@@ -639,17 +791,23 @@ impl App {
         sim.inflight = None;
         sim.want = None;
         sim.mode_asked = false;
+        sim.scan_started = false;
         sim.started = Some(Instant::now());
         sim.phase = Phase::Waiting;
         let seats = sim.seats.min(sim.targets.len() as u32).clamp(1, MAX_SEATS);
         // The game at rest, or one launched with no bots, cannot seat
         // Spartans (`bots` need a hosted game): the run launches the
         // level in Superbounce with them seated, in the World's one view.
-        // Only a game that was launched with bots is asked at once.
-        if crate::api::preview::paired(self).is_ok()
+        // Keep Loaded retains the launch's bots flag even after Stop
+        // unmounts the simulation. Only a playing game can be reused.
+        if self.pairing.play_state == PlayState::Playing
+            && !self.pairing.held
             && self.pairing.bots_seated
             && self.pairing.sim_speed == self.sim.speed
+            && let Some(game) = self.pairing.resolver.stamp()
+            && matches!(self.sim_link(game), Ok(Some(_)))
         {
+            self.sim.game = Some(game);
             self.sim.deadline = WAIT_RUNNING;
             self.sim.status = "Asking the game...".into();
         } else {
@@ -669,6 +827,25 @@ impl App {
         Ok(())
     }
 
+    /// Called at the point Play consumes LaunchSimulation, before another
+    /// queued request can replace the game or overwrite its failure.
+    pub(crate) fn sim_launch_finished(&mut self) {
+        if self.sim.phase != Phase::Waiting || self.sim.game.is_some() {
+            return;
+        }
+        if let Some(why) = &self.pairing.start_failure {
+            self.sim.fail(plain_failure(why));
+        } else if self.pairing.bots_seated
+            && self.pairing.sim_speed == self.sim.speed
+            && let Some(game) = self.pairing.resolver.stamp()
+        {
+            self.sim.game = Some(game);
+        } else {
+            self.sim
+                .fail("The simulation game did not start. Press Run to try again.");
+        }
+    }
+
     /// Stop the run: the game lets go of every Spartan and writes nothing.
     pub fn sim_cancel(&mut self) {
         match self.sim.phase {
@@ -682,6 +859,12 @@ impl App {
                 self.sim.want = Some(What::Cancel);
             }
             Phase::Waiting => {
+                if self.sim.game.is_none() {
+                    self.pairing
+                        .requests
+                        .retain(|r| !matches!(r, pair::Request::LaunchSimulation { .. }));
+                }
+                self.sim.inflight = None;
                 self.sim.want = None;
                 self.sim.phase = Phase::Cancelled;
                 self.sim.status = "Cancelled before the game answered".into();
@@ -713,9 +896,98 @@ impl App {
         *self.session.camera_mut() = to;
     }
 
+    /// Check both the resolver and the snapshot Play published. A reconnect
+    /// keeps its stamp but clears the map until the first fresh status.
+    fn sim_link(&self, game: Stamp) -> Result<Option<SimLink>, &'static str> {
+        let Some(session) = self.pairing.resolver.current() else {
+            return Err("Studio lost the game. Press Run to try again.");
+        };
+        if session.origin != Origin::Launched
+            || !self.pairing.resolver.admits(game)
+            || self.session.map_name() != Some(self.sim.map.as_str())
+        {
+            return Err(CHANGED);
+        }
+        if self.sim.phase == Phase::Waiting
+            && (self.pairing.held || self.pairing.play_state == PlayState::Warm)
+        {
+            return Err("The game stopped before the run started. Press Run to try again.");
+        }
+        let status = self.pairing.published.as_ref().ok_or(CHANGED)?;
+        if status["session"]["instance"].as_u64() != Some(game.nonce) {
+            return Err(CHANGED);
+        }
+        match status["state"].as_str() {
+            Some("reconnecting" | "connecting") => return Ok(None),
+            Some("connected") => {}
+            _ => return Err("Studio lost the game. Press Run to try again."),
+        }
+        let (endpoint, paused) = crate::api::preview::paired(self).map_err(|_| CHANGED)?;
+        if endpoint != session.endpoint {
+            return Err(CHANGED);
+        }
+        if self.sim.phase == Phase::Waiting
+            && self.sim.inflight.is_none()
+            && status["phase"] == "loading"
+        {
+            return Ok(None);
+        }
+        let map = status["map"].as_str();
+        if pair::map_match(self, map) != MapMatch::Same {
+            // A hosted start can pass through the menu on its way to the
+            // level. A running job must never follow a change of map.
+            if (self.sim.phase == Phase::Waiting && self.sim.inflight.is_none())
+                || (map.is_none() && status["phase"].is_null())
+            {
+                return Ok(None);
+            }
+            return Err(CHANGED);
+        }
+        Ok(Some(SimLink {
+            endpoint,
+            map: map.ok_or(CHANGED)?.to_owned(),
+            paused,
+        }))
+    }
+
     /// Once a frame: take a finished call's answer, and make the next call
     /// the run is due.
     pub fn poll_simulation(&mut self) {
+        if !self.sim.busy() {
+            return;
+        }
+        if self.sim.phase == Phase::Waiting
+            && self.sim.inflight.is_none()
+            && self
+                .sim
+                .started
+                .is_some_and(|t| t.elapsed() > self.sim.deadline)
+        {
+            let why = if self.sim.status == SCANNING {
+                "The map's spots were not scanned in time. Press Run to try again.".to_owned()
+            } else {
+                plain_failure(&format!(
+                    "The game did not take the run ({})",
+                    self.sim.status
+                ))
+            };
+            return self.sim.fail(why);
+        }
+        // Until Play acknowledges this specific launch, the published
+        // socket may still be the previous, perfectly healthy game.
+        let Some(game) = self.sim.game else { return };
+        let link = match self.sim_link(game) {
+            Ok(Some(link)) => link,
+            // Play's backoff owns the full retry window. Keep any pending
+            // Stop or Save and revalidate even a completed reply on return.
+            Ok(None) => {
+                // A failed poll from before the drop can still be in the
+                // channel. Give the restored connection its own retries.
+                self.sim.misses = 0;
+                return;
+            }
+            Err(why) => return self.sim.fail(why),
+        };
         let answer = match &self.sim.inflight {
             None => None,
             Some(f) => match f.rx.try_recv() {
@@ -728,7 +1000,13 @@ impl App {
             self.sim.inflight = None;
             self.sim_answer(what, result);
         }
-        if self.sim.inflight.is_some() {
+        if matches!(self.sim.phase, Phase::Running | Phase::Done) && self.sim.job.is_none() {
+            return self.sim.fail(CHANGED);
+        }
+        if link.paused {
+            if self.sim.phase == Phase::Waiting {
+                self.sim.status = "The game is paused: resume it to start the run".into();
+            }
             return;
         }
         let due =
@@ -746,23 +1024,6 @@ impl App {
                 (What::Mode, crate::play::SUPERBOUNCE_SET, mode_params())
             }
             (_, Phase::Waiting) if due(self.sim.last, RETRY) => {
-                if self
-                    .sim
-                    .started
-                    .is_some_and(|t| t.elapsed() > self.sim.deadline)
-                {
-                    let why = if self.sim.status == SCANNING {
-                        "The map's spots were not scanned in time. Press Run to try again."
-                            .to_owned()
-                    } else {
-                        plain_failure(&format!(
-                            "The game did not take the run ({})",
-                            self.sim.status
-                        ))
-                    };
-                    self.sim.fail(why);
-                    return;
-                }
                 let stands: Vec<[f32; 3]> = self.sim.targets.iter().map(|t| t.stand).collect();
                 let params =
                     verify_params(self.sim.run_kind, self.sim.seats, self.sim.goal, &stands);
@@ -774,27 +1035,11 @@ impl App {
             _ => return,
         };
         self.sim.last = Some(Instant::now());
-        match crate::api::preview::paired(self) {
-            Ok((endpoint, false)) => {
-                self.sim.want = None;
-                self.sim.inflight = Some(Inflight {
-                    what,
-                    rx: spawn_call(endpoint, method, params),
-                });
-            }
-            Ok((_, true)) => {
-                if self.sim.phase == Phase::Waiting {
-                    self.sim.status = "The game is paused: resume it to start the run".into();
-                }
-            }
-            Err(_) if what == What::Save => {
-                self.sim.want = None;
-                self.sim.status = "Save needs the game that ran these trials".into();
-            }
-            Err(_) if self.sim.phase == Phase::Running => self.sim_lost("the game is not paired"),
-            // A game being launched is not paired yet.
-            Err(_) => {}
-        }
+        self.sim.want = None;
+        self.sim.inflight = Some(Inflight {
+            what,
+            rx: spawn_call(link.endpoint, link.map, method, params),
+        });
     }
 
     fn sim_lost(&mut self, why: &str) {
@@ -808,6 +1053,9 @@ impl App {
     fn sim_answer(&mut self, what: What, result: Result<Value, String>) {
         match (what, result) {
             (What::Start, Ok(v)) => {
+                if pair::map_match(self, v["map"].as_str()) != MapMatch::Same {
+                    return self.sim.fail(CHANGED);
+                }
                 let seats = v["seats"].as_array().map_or(0, Vec::len);
                 self.sim.phase = Phase::Running;
                 self.sim.job = v["job"].as_u64().and_then(|id| id.try_into().ok());
@@ -852,10 +1100,9 @@ impl App {
     }
 
     fn sim_report(&mut self, what: What, report: &VerifyReport) {
-        if self.sim.job != report.job || self.session.map_name() != Some(self.sim.map.as_str()) {
-            return self
-                .sim
-                .fail("The game or run changed. Results were left untouched.");
+        if self.sim.job != report.job || pair::map_match(self, Some(&report.map)) != MapMatch::Same
+        {
+            return self.sim.fail(CHANGED);
         }
         let mut rows = rows(self.sim.run_kind, report, &self.sim.targets);
         if report.state != "running" {
@@ -989,7 +1236,25 @@ mod tests {
         }
     }
 
-    /// The kind and the scope pick the spots, best score first.
+    #[test]
+    fn single_creases_are_candidates_in_every_drop_mode() {
+        let mut n = nav();
+        n.spots.push(spot(SpotKind::Strip, SpotState::Likely, 4.0, 2.0));
+        for kind in [Kind::Bounce, Kind::Chain, Kind::Monster] {
+            assert!(choose(&n, kind, Scope::Unproven, None).0.contains(&4));
+            assert_eq!(choose(&n, kind, Scope::Selected, Some(4)).0, [4]);
+        }
+        assert_eq!(choose(&n, Kind::Crouch, Scope::All, None).0, [2]);
+    }
+
+    #[test]
+    fn report_matching_stays_inside_the_verifiers_near_radius() {
+        let targets = [Target { spot: 0, stand: [0.0; 3] }];
+        let used = Default::default();
+        assert!(target_for(&targets, [0.1, 0.0, 0.0], &used).is_some());
+        assert!(target_for(&targets, [0.11, 0.0, 0.0], &used).is_none());
+    }
+
     #[test]
     fn a_run_picks_the_kind_and_scope_best_first() {
         let n = nav();
@@ -1032,10 +1297,73 @@ mod tests {
         assert_eq!(left, 4);
         assert_eq!(picked[0], Kind::Bounce.most() + 3, "the best first");
         assert_eq!(
-            choose_page(&many, Kind::Bounce, Scope::All, None, 1).0,
+            page_slice(
+                &ordered(&many, Kind::Bounce, Scope::All, None, &Default::default()),
+                Kind::Bounce.most(),
+                1
+            ),
             vec![3, 2, 1, 0]
         );
         assert_eq!(Kind::Crouch.most(), MAX_TRIALS / 6);
+    }
+
+    #[test]
+    fn a_saved_first_page_cannot_shift_the_rest_of_an_unproven_sweep() {
+        let kind = Kind::Monster;
+        let mut nav = BotNav {
+            spots: (0..kind.most() + 2)
+                .map(|i| spot(SpotKind::Bounce, SpotState::Likely, i as f32, 0.0))
+                .collect(),
+            ..Default::default()
+        };
+        let mut sim = Sim {
+            kind,
+            ..Default::default()
+        };
+        let order = sim.candidates(&nav, None);
+        sim.sweep = Some(Sweep::new(&nav, kind, order.clone()));
+        nav.spots[0].state = Some(SpotState::Proven);
+        sim.page = 1;
+        let next = sim.candidates(&nav, None);
+        assert_eq!(page_slice(&next, kind.most(), 1), &order[kind.most()..]);
+        assert!(page_slice(&next, kind.most(), usize::MAX).is_empty());
+        sim.page = 0;
+        assert_eq!(sim.candidates(&nav, None), order);
+        nav.spots[0].stand[1] += 2.0;
+        assert_eq!(sim.candidates(&nav, None).len(), order.len() - 1);
+        nav.spots[0].stand[1] -= 2.0;
+        sim.refresh_spots();
+        assert_eq!(sim.candidates(&nav, None).len(), order.len() - 1);
+    }
+
+    #[test]
+    fn smaller_pages_cover_every_spot_once() {
+        let sim = Sim {
+            page_size: Some(2),
+            ..Default::default()
+        };
+        let order = [4, 0, 1, 3, 2];
+        let pages = (0..3)
+            .map(|page| page_slice(&order, sim.capacity(), page))
+            .collect::<Vec<_>>();
+        assert_eq!(pages, vec![&order[..2], &order[2..4], &order[4..]]);
+        assert!(page_slice(&order, sim.capacity(), 3).is_empty());
+    }
+
+    #[test]
+    fn replacing_an_unsaved_preview_retries_its_spots() {
+        let mut nav = nav();
+        let mut sim = Sim::default();
+        sim.targets.push(Target {
+            spot: 0,
+            stand: nav.spots[0].stand,
+        });
+        sim.original.insert(0, SpotState::Likely);
+        nav.spots[0].state = Some(SpotState::Proven);
+        assert!(sim.candidates(&nav, None).contains(&0));
+        sim.saved = Some("verified".into());
+        assert!(!sim.candidates(&nav, None).contains(&0));
+        assert!(sim.restore(&nav).is_empty());
     }
 
     /// The game is told the spots by where they stand, the Spartans and
@@ -1118,12 +1446,16 @@ mod tests {
             phase: Phase::Waiting,
             ..Sim::default()
         };
+        s.started = Some(Instant::now() - (WAIT_LAUNCHED - Duration::from_secs(1)));
         s.start_refused(said.clone());
+        let deadline = s.deadline;
+        assert!(deadline >= WAIT_LAUNCHED + WAIT_SCAN - Duration::from_secs(1));
         assert_eq!(s.phase, Phase::Waiting, "not a failure");
         assert_eq!(s.want, Some(What::Mode));
         assert_eq!(s.status, SCANNING);
         s.want = None;
         s.start_refused(said);
+        assert_eq!(s.deadline, deadline);
         assert_eq!(s.want, None, "asked once");
         assert_eq!(mode_params(), json!({"on": true}));
         s.start_refused("no bots seated".into());
@@ -1247,10 +1579,249 @@ mod tests {
         assert!(colours(&sim.rows).is_empty());
     }
 
+    fn hosted(tag: &str) -> (crate::play::testing::Temp, App) {
+        let (temp, session) = crate::play::testing::session(tag);
+        let mut app = App::new();
+        app.session = session;
+        app.loaded = app.session.map_name().map(str::to_owned);
+        app.session.set_bot_nav(Some(nav().into()));
+        crate::play::Play::new().update(&mut app);
+        app.pairing.bots_seated = true;
+        app.pairing.play_state = PlayState::Playing;
+        let endpoint = Endpoint::Unix(temp.0.join("game.sock"));
+        let (game, _) = app
+            .pairing
+            .resolver
+            .begin(Origin::Launched, endpoint, Some(11))
+            .unwrap();
+        app.pairing.published = Some(json!({
+            "state": "connected", "session": {"instance": game.nonce},
+            "socket": game.endpoint.to_string(), "phase": "gameplay",
+            "map": "fixture", "paused": false
+        }));
+        (temp, app)
+    }
+
+    fn started(app: &mut App) {
+        app.sim_answer(
+            What::Start,
+            Ok(json!({"map": "fixture", "job": 7, "total": 15, "seats":["Red"]})),
+        );
+        assert_eq!(app.sim.phase, Phase::Running);
+        assert_eq!(app.sim.job, Some(7));
+    }
+
+    #[test]
+    fn keep_loaded_at_normal_speed_relaunches_even_with_bots() {
+        let (_temp, mut app) = hosted("sim-warm");
+        app.pairing.play_state = PlayState::Warm;
+        app.pairing.held = true;
+        app.sim_run().unwrap();
+        assert!(matches!(
+            app.pairing.requests.as_slice(),
+            [pair::Request::LaunchSimulation { speed: 1, .. }]
+        ));
+        app.poll_simulation();
+        assert!(app.sim.inflight.is_none() && app.sim.game.is_none());
+        app.sim_cancel();
+        assert!(app.pairing.requests.is_empty());
+    }
+
+    #[test]
+    fn refused_relaunch_never_uses_the_previous_game() {
+        let (_temp, mut app) = hosted("sim-refused");
+        for (bots, speed) in [(false, 1), (true, 4)] {
+            app.pairing.bots_seated = bots;
+            app.sim.speed = speed;
+            app.sim_run().unwrap();
+            app.poll_simulation();
+            assert!(app.sim.inflight.is_none() && app.sim.game.is_none());
+            assert!(matches!(
+                app.pairing.requests.pop(),
+                Some(pair::Request::LaunchSimulation { .. })
+            ));
+            app.pairing.start_failure = Some("launch copy failed".into());
+            app.sim_launch_finished();
+            app.poll_simulation();
+            assert_eq!(app.sim.phase, Phase::Failed);
+            assert!(app.sim.status.contains("launch copy failed"));
+            assert!(!app.sim.busy());
+        }
+    }
+
+    #[test]
+    fn play_reports_a_refusal_when_consuming_the_launch_queue() {
+        let (_temp, mut app) = hosted("sim-queue");
+        app.sim.speed = 2;
+        app.sim_run().unwrap();
+        // The document closed after enqueue. Play refuses before spawning.
+        app.loaded = None;
+        app.session.close();
+        crate::play::Play::new().update(&mut app);
+        let why = app.pairing.start_failure.as_deref().unwrap();
+        assert_eq!(app.sim.status, plain_failure(why));
+        assert_eq!(app.sim.phase, Phase::Failed);
+        assert!(!app.sim.busy());
+    }
+
+    #[test]
+    fn successful_relaunch_binds_to_the_new_instance_before_it_connects() {
+        let (_temp, mut app) = hosted("sim-launch");
+        app.sim.speed = 4;
+        app.sim_run().unwrap();
+        assert!(matches!(
+            app.pairing.requests.pop(),
+            Some(pair::Request::LaunchSimulation { speed: 4, .. })
+        ));
+        let old = app.pairing.resolver.current().unwrap().clone();
+        let (new, _) = app
+            .pairing
+            .resolver
+            .begin(old.origin, old.endpoint, Some(12))
+            .unwrap();
+        app.pairing.sim_speed = 4;
+        app.pairing.play_state = PlayState::Booting;
+        app.sim_launch_finished();
+        assert_eq!(app.sim.game, Some(Stamp { nonce: new.nonce }));
+        let status = app.pairing.published.as_mut().unwrap();
+        status["session"]["instance"] = json!(new.nonce);
+        status["state"] = json!("connecting");
+        app.poll_simulation();
+        assert_eq!(app.sim.phase, Phase::Waiting);
+        assert!(app.sim.inflight.is_none());
+    }
+
+    #[test]
+    fn reconnect_keeps_the_job_and_revalidates_the_pending_report() {
+        let (_temp, mut app) = hosted("sim-retry");
+        app.sim_run().unwrap();
+        assert!(app.pairing.requests.is_empty());
+        started(&mut app);
+        app.sim.misses = LOST - 1;
+        let (tx, rx) = mpsc::channel();
+        app.sim.inflight = Some(Inflight {
+            what: What::Status,
+            rx,
+        });
+        let mut done = report();
+        done.map = "fixture".into();
+        done.job = Some(7);
+        done.state = "done".into();
+        tx.send(Ok(serde_json::to_value(done).unwrap())).unwrap();
+        let connected = app.pairing.published.clone();
+        let status = app.pairing.published.as_mut().unwrap();
+        status["state"] = json!("reconnecting");
+        status["map"] = Value::Null;
+        status["phase"] = Value::Null;
+        for _ in 0..(Duration::from_secs(30).as_millis() / POLL.as_millis()) {
+            app.sim.last = None;
+            app.poll_simulation();
+            assert_eq!(app.sim.phase, Phase::Running);
+            assert_eq!(app.sim.job, Some(7));
+            assert_eq!(app.sim.misses, 0);
+        }
+        app.pairing.published.as_mut().unwrap()["state"] = json!("connected");
+        app.poll_simulation();
+        assert_eq!(app.sim.phase, Phase::Running, "waiting for the map");
+        app.pairing.published = connected;
+        app.poll_simulation();
+        assert_eq!(app.sim.phase, Phase::Done);
+        assert!(app.sim.can_save());
+    }
+
+    #[test]
+    fn disconnect_ends_retry_and_drops_a_queued_stop() {
+        let (_temp, mut app) = hosted("sim-disconnect");
+        app.sim_run().unwrap();
+        started(&mut app);
+        app.pairing.published.as_mut().unwrap()["state"] = json!("reconnecting");
+        app.sim_cancel();
+        for _ in 0..=LOST {
+            app.poll_simulation();
+            assert_eq!(app.sim.want, Some(What::Cancel));
+            assert!(app.sim.inflight.is_none());
+        }
+        app.pairing.resolver.end();
+        app.poll_simulation();
+        assert_eq!(app.sim.phase, Phase::Failed);
+        assert!(!app.sim.busy());
+    }
+
+    #[test]
+    fn poll_cancel_and_save_never_target_a_replacement_game_or_map() {
+        for what in [What::Status, What::Cancel, What::Save] {
+            for change in ["process", "game map", "document"] {
+                let (_temp, mut app) = hosted("sim-replaced");
+                app.sim_run().unwrap();
+                started(&mut app);
+                if what == What::Save {
+                    let mut done = report();
+                    done.map = "fixture".into();
+                    done.job = Some(7);
+                    done.state = "done".into();
+                    app.sim_report(What::Status, &done);
+                    app.sim_save();
+                    assert_eq!(app.sim.want, Some(What::Save));
+                } else if what == What::Cancel {
+                    app.sim_cancel();
+                }
+                let status = app.pairing.published.as_mut().unwrap();
+                match change {
+                    "process" => {
+                        let resolver = &mut app.pairing.resolver;
+                        let old = resolver.current().unwrap().clone();
+                        let (new, _) = resolver.begin(old.origin, old.endpoint, Some(12)).unwrap();
+                        status["session"]["instance"] = json!(new.nonce);
+                    }
+                    "game map" => status["map"] = json!("other"),
+                    _ => app.session.close(),
+                }
+                app.poll_simulation();
+                assert_eq!(app.sim.phase, Phase::Failed, "{what:?}, {change}");
+                assert!(!app.sim.busy());
+                assert!(app.sim.saved.is_none());
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_published_map_cannot_send_save_on_the_worker_socket() {
+        use crate::play::testing::fake::{Game, until};
+        let game = Game::start("sim-map", "current", agent_proto::sim::SessionKind::Local);
+        let (tx, rx) = mpsc::channel();
+        game.agent
+            .add_method(wire::VERIFY_SAVE, agent::Access::Act, move |params| {
+                tx.send(params).unwrap();
+                Ok(Value::Null)
+            });
+        let endpoint = Endpoint::Unix(game.path.clone());
+        let mut app = App::new();
+        let mut play = crate::play::Play::new();
+        play.pair(&mut app, endpoint.clone());
+        until(&mut play, &mut app, "map status", |p, _| {
+            p.map() == Some("current")
+        });
+        let save = |map: &str| {
+            spawn_call(
+                endpoint.clone(),
+                map.into(),
+                wire::VERIFY_SAVE,
+                json!({"job":7}),
+            )
+            .recv_timeout(Duration::from_secs(15))
+            .unwrap()
+        };
+        assert!(save("previous").unwrap_err().contains("simulation map"));
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+        save("current").unwrap();
+        assert_eq!(rx.try_recv().unwrap(), json!({"job":7}));
+    }
+
     #[test]
     fn a_stop_during_start_is_sent_to_the_acknowledged_job() {
-        let mut app = App::new();
-        app.sim.phase = Phase::Waiting;
+        let (_temp, mut app) = hosted("sim-stop-start");
+        app.sim_run().unwrap();
         app.sim.inflight = Some(Inflight {
             what: What::Start,
             rx: mpsc::channel().1,
@@ -1258,13 +1829,8 @@ mod tests {
         app.sim_cancel();
         assert_eq!(app.sim.want, Some(What::Cancel));
         app.sim.inflight = None;
-        app.sim_answer(
-            What::Start,
-            Ok(json!({"job": 7, "total": 15, "seats":["Red"]})),
-        );
-        assert_eq!(app.sim.job, Some(7));
+        started(&mut app);
         assert_eq!(app.sim.want, Some(What::Cancel));
-        assert_eq!(app.sim.phase, Phase::Running);
     }
 
     /// Save is offered once, after a finished run that proved or failed

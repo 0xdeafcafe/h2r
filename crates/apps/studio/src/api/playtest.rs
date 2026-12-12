@@ -87,8 +87,8 @@ impl Provider for Playtest {
             def(
                 m::PLAYTEST_SIMULATION,
                 "Watch the open level's live Superbounce trials. Run starts the same fixed-step game and batch as the panel. Stop cancels it. Save explicitly persists the finished verdicts. Status includes the measured flight and per-spot counts.",
-                r#"{"action?":"status|run|stop|save","kind?":"drops|chains|monster|crouch","scope?":"unproven|all|selected","seats?":"1..15","speed?":"1|2|4","chain?":"2..6 for chains","page?":"zero-based"}"#,
-                r#"{"state":"idle|waiting|running|done|cancelled|failed","status":"string","done":"number","total":"number","busy":"boolean","can_save":"boolean","saved":"string|null","rows":"[{spot,stand,result,stats}]","highlight":"{trial,spot,positions,launches,stop}|null"}"#,
+                r#"{"action?":"status|run|stop|save","kind?":"drops|chains|monster|crouch","scope?":"unproven|all|selected","seats?":"1..15","speed?":"1|2|4","chain?":"2..6 for chains","page?":"zero-based","page_size?":"spots per page, bounded by the trial limit"}"#,
+                r#"{"state":"idle|waiting|running|done|cancelled|failed","status":"string","done":"number","total":"number","busy":"boolean","can_save":"boolean","page":"number","pages":"number","page_size":"number","saved":"string|null","rows":"[{spot,stand,result,stats}]","highlight":"{trial,spot,positions,launches,stop}|null"}"#,
                 r#"{"action":"status"}"#,
             ),
             def(
@@ -156,7 +156,7 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
             }
             if !matches!(
                 key.as_str(),
-                "kind" | "scope" | "seats" | "speed" | "chain" | "page"
+                "kind" | "scope" | "seats" | "speed" | "chain" | "page" | "page_size"
             ) {
                 return Err(err(code::INVALID_PARAMS, format!("unknown setting {key}")));
             }
@@ -182,6 +182,10 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
             let speed = p.opt_u64("speed")?.unwrap_or(1);
             let chain = p.opt_u64("chain")?;
             let page = p.opt_usize("page")?.unwrap_or(0);
+            let page_size = p.opt_usize("page_size")?;
+            if page_size.is_some_and(|size| size == 0 || size > kind.most()) {
+                return Err(err(code::INVALID_PARAMS, format!("page_size must be 1 to {} for this test", kind.most())));
+            }
             if !(1..=u64::from(MAX_SEATS)).contains(&seats) || !matches!(speed, 1 | 2 | 4) {
                 return Err(invalid("seats must be 1 to 15 and speed must be 1, 2 or 4"));
             }
@@ -207,6 +211,10 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
             app.sim.speed = speed as u8;
             app.sim.seats = seats as u32;
             app.sim.chain = chain.unwrap_or(3) as u32;
+            if page == 0 || app.sim.page_size != page_size {
+                app.sim.refresh_spots();
+            }
+            app.sim.page_size = page_size;
             app.sim.page = page;
             app.sim_run().map_err(|e| err(code::REFUSED, e))?;
         }
@@ -222,6 +230,8 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
     Ok(json!({
         "state": format!("{:?}", s.phase).to_ascii_lowercase(), "status": s.status,
         "done": s.done, "total": s.total, "busy": s.busy(), "can_save": s.can_save(),
+        "page": s.run_page, "page_size": s.run_capacity,
+        "pages": if s.targets.is_empty() { 0 } else { 1 + s.left_out.div_ceil(s.run_capacity) },
         "saved": s.saved, "rows": rows, "highlight": s.highlight,
     }))
 }

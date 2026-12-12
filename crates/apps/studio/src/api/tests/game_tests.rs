@@ -384,3 +384,29 @@ fn placement_moves_the_picture_and_keeps_its_one_subscription() {
     assert_eq!(s["picture"]["stream"], stream);
     assert!(app.pairing.requests.is_empty());
 }
+
+#[test]
+fn pogo_preview_requires_the_game_that_studio_launched() {
+    use crate::play::session::Origin;
+    let t = Temp::new("game-pogo-preview");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(code_of(api.call(&mut app, m::GAME_POGO, json!({}))), code::REFUSED);
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_POGO, json!({"trick": 4}))),
+        code::INVALID_PARAMS
+    );
+    let other = agent_proto::Endpoint::Unix(t.path("remote.sock"));
+    app.pairing.resolver.begin(Origin::Connected, other.clone(), Some(7)).unwrap();
+    app.pairing.published = Some(json!({"state":"connected", "socket":other.to_string()}));
+    let e = api.call(&mut app, m::GAME_POGO, json!({"trick":"flair"})).unwrap_err();
+    assert!(e.message.contains("Studio started"), "{e:?}");
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(Origin::Launched, agent_proto::Endpoint::Unix(t.path("own.sock")), None).unwrap();
+    let e = api.call(&mut app, m::GAME_POGO, json!({"trick":"flair"})).unwrap_err();
+    assert!(e.message.contains("Studio started"), "{e:?}");
+    let own = app.pairing.resolver.current().unwrap().endpoint.to_string();
+    app.pairing.published = Some(json!({"state":"connected", "socket":own, "paused":true}));
+    let e = api.call(&mut app, m::GAME_POGO, json!({"trick":"flair"})).unwrap_err();
+    assert!(e.message.contains("resume"), "{e:?}");
+}

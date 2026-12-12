@@ -8,7 +8,7 @@ use agent_proto::superbounce::VERIFY_MAX_CHAIN;
 use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use scenario_edit::Session;
 
-use crate::app::simulation::{Kind, MAX_SEATS, Mark, Phase, Row, Scope, Sim, choose_page};
+use crate::app::simulation::{Kind, MAX_SEATS, Mark, Phase, Row, Scope, Sim};
 use crate::theme::{self, ButtonKind};
 
 /// What a click in the section asks for, run once the body is drawn.
@@ -83,13 +83,13 @@ fn settings(ui: &Ui, sim: &mut Sim) {
     let mut kind = Kind::ALL.iter().position(|k| *k == sim.kind).unwrap_or(0);
     if choice(ui, "sim-kind", &Kind::ALL.map(Kind::label), &mut kind) {
         sim.kind = Kind::ALL[kind];
-        sim.page = 0;
+        sim.refresh_spots();
     }
     field(ui, "Spots");
     let mut scope = Scope::ALL.iter().position(|s| *s == sim.scope).unwrap_or(0);
     if choice(ui, "sim-scope", &Scope::ALL.map(Scope::label), &mut scope) {
         sim.scope = Scope::ALL[scope];
-        sim.page = 0;
+        sim.refresh_spots();
     }
     let wide = ui.content_region_avail()[0] >= 340.0;
     field(ui, "Spartans");
@@ -132,6 +132,28 @@ fn page_count(extra: usize, capacity: usize) -> usize {
 }
 
 fn batch(ui: &Ui, sim: &mut Sim, session: &Session) -> usize {
+    if sim.scope != Scope::Selected {
+        field(ui, "Spots per page");
+        let mut size = sim.capacity() as i64;
+        if theme::number_i64(
+            ui,
+            "##sim-count",
+            &mut size,
+            66.0,
+            1.0,
+            1,
+            sim.kind.most() as i64,
+        ) {
+            sim.page_size = Some(size as usize);
+            sim.refresh_spots();
+        }
+        ui.same_line();
+        if theme::button(ui, "Max##sim-all", ButtonKind::Secondary) {
+            sim.page_size = None;
+            sim.refresh_spots();
+        }
+        ui.set_item_tooltip("Use the largest page that fits the 32,768 trial limit.");
+    }
     // Live verdicts change the unproven set. Keep the running page intact.
     let (mut n, extra) = if sim.phase.active() {
         (sim.targets.len(), sim.left_out)
@@ -140,8 +162,13 @@ fn batch(ui: &Ui, sim: &mut Sim, session: &Session) -> usize {
             Some(scenario_edit::nav_view::NavPick::Spot(i)) => Some(i),
             _ => None,
         };
-        let (picked, extra) = choose_page(nav, sim.kind, sim.scope, selected, sim.page);
-        (picked.len(), extra)
+        let total = sim.candidates(nav, selected).len();
+        let capacity = sim.capacity();
+        sim.page = sim.page.min(total.saturating_sub(1) / capacity);
+        (
+            (total - sim.page * capacity).min(capacity),
+            total.saturating_sub(capacity),
+        )
     } else {
         ui.text_disabled("Loading spots...");
         return 0;
@@ -155,7 +182,7 @@ fn batch(ui: &Ui, sim: &mut Sim, session: &Session) -> usize {
         });
         return 0;
     }
-    let capacity = sim.kind.most();
+    let capacity = sim.capacity();
     let pages = page_count(extra, capacity);
     sim.page = sim.page.min(pages - 1);
     if pages > 1 {
@@ -175,7 +202,18 @@ fn batch(ui: &Ui, sim: &mut Sim, session: &Session) -> usize {
                 }
             }
         }
-        if room >= 360.0 {
+        if sim.scope == Scope::Unproven {
+            if room >= 326.0 {
+                ui.same_line();
+            }
+            if theme::button(ui, "Refresh spots##sim-refresh", ButtonKind::Secondary) {
+                sim.refresh_spots();
+                n = session
+                    .bot_nav()
+                    .map_or(0, |nav| sim.candidates(nav, None).len().min(capacity));
+            }
+            ui.set_item_tooltip("Start a new sweep excluding spots already saved as proven.");
+        } else if room >= 360.0 {
             ui.same_line();
         }
     }

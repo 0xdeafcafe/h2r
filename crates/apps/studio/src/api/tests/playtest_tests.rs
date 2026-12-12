@@ -658,6 +658,8 @@ fn live_simulation_rejects_invalid_runs_before_launch() {
         json!({"action":"run","kind":"chains","chain":7}),
         json!({"action":"run","kind":"drops","chain":3}),
         json!({"action":"run","seats":0}),
+        json!({"action":"run","page_size":0}),
+        json!({"action":"run","kind":"monster","page_size":437}),
         json!({"speed":2}),
     ] {
         assert_eq!(code_of(api.call(&mut app, m, bad)), code::INVALID_PARAMS);

@@ -163,7 +163,9 @@ A polygon is the bots' mesh polygon of the trace's index, so those layers
 draw only once the mesh has loaded (showing a playtest layer loads it).
 A measure refused for too few events draws nothing and `view.layers`
 gives its text in `refused`. A result marked stale keeps its marks at
-40% strength. The **Playtests and Simulations** panel (a tab of the bottom dock) lists
+40% strength.
+
+The **Playtests and Simulations** panel (a tab of the bottom dock) lists
 the run, its flags, each refusal, the spawn rows, the distance histogram
 per weapon and a summary of flow, items and stuck, with a switch for each
 layer. A layer's marks are the bins of the measure, not the game's
@@ -274,12 +276,13 @@ The plain words live beside the agent API's: `Problem::plain`,
 In **Playtests and Simulations**, choose **Superbounce simulation** to
 watch the open level in the World. Pick **Selected spot** for one seam,
 **Unproven spots** for discovery or **All known spots** to retest.
+Drops, Chains and Monster cover both single creases and two-joint slots.
 `app::simulation` plans the run and `ui::simulation` draws it.
 
 | Kind | Trials per spot | What to look for |
 |---|---:|---|
 | Drops | 15 | Five offsets at heights 3.40, 3.45 and 3.50 |
-| Chains | 15 | The same start, then steer the same Spartan for 2–6 launches |
+| Chains | 21 | Seven offsets including ±0.024 at the three drop heights, then steer the same Spartan for 2–6 launches |
 | Monster | 75 | Highest predicted launch first, five heights and five offsets at three points along the edge |
 | Crouch | 6 | Three approach angles at two distances, testing the prime |
 
@@ -291,17 +294,28 @@ A Monster award requires an actual launch above
 16 units/s. The run counts starts, linked launches and Monster awards
 separately. A proven start can still miss the requested chain.
 
-**Run** launches Superbounce with up to 15 seated bots. A compatible
-game with bots at the selected speed can be reused. Each starting spot
-belongs to one seat.
+**Run** launches Superbounce with up to 15 seated bots. Each starting spot
+belongs to one seat. Studio reuses a playing game on this level with bots
+at the selected speed.
+
+After **Stop** with **Keep the game loaded**, Run launches a fresh game
+even at 1x because the warm game has stopped ticking.
+If the launch fails, Studio shows the reason and leaves the batch unstarted.
 
 Choose **1x**, **2x** or **4x** before Run. The
 game's `--speed` changes pacing and keeps 30 physics ticks per game
 second. Throughput depends on the machine. Stop the accelerated game
 to return to ordinary Play.
 
-A page holds up to 32,768 trials. Studio asks for one scan match per
-stand and shows unmatched spots. It polls `superbounce.verify_status`
+Set **Spots per page** to 2 for a 30-drop check on two strips, or
+choose **Max** for the largest batch that fits 32,768 trials.
+
+In a multi-page **Unproven spots**
+run the list stays fixed as results come in. **Refresh spots** starts
+at page one and removes saved successes. Replacing an unsaved run
+restores the previous map colours.
+
+Studio asks for one scan match per stand and shows unmatched spots. It polls `superbounce.verify_status`
 every 400 ms.
 
 The **Bot superbounce spots** layer marks training, proven
@@ -314,17 +328,29 @@ breaking ties by peak launch. The final ascent runs to the apex or 600 ticks.
 Scrub, pause or replay at 1x, 2x or 4x.
 Graph speed is independent of game speed.
 
-Stop cancels the trials.
+**Stop** in the simulation panel cancels the trials.
 Only **Save** writes a finished run's verdicts to the verified file.
 A failed retest leaves a proven spot intact.
+
+Studio waits for the map to finish loading before it requests trials.
+A missing spot scan gets at least two minutes from the first request.
+Retries keep the same deadline.
+
+If the link drops, Studio keeps the job and any pending Stop or Save
+through Play's 30-second reconnect window. Polling resumes when the
+same game reports the same map. A disconnect, timeout or replacement
+ends the pending work. Studio checks the game instance and map before
+sending a request or applying a reply because another game can reuse
+the same job number.
 
 ### How an edit gets in
 
 A sim match plays one build from its first tick, so an edit never goes
 into a running match. A save makes a new build key; the shown result is
 marked stale and keeps its layers, dimmed. With **Playtest on save** on,
-a `probe` starts after the save's build, and a newer save cancels it. A
-hot edit to the own game ([game-view.md](game-view.md)) changes no
+a `probe` starts after the save's build, and a newer save cancels it.
+
+A hot edit to Studio’s game ([game-view.md](game-view.md)) changes no
 result until it is saved. The static checks follow every edit, saved or
 not.
 
@@ -496,8 +522,9 @@ child's world stream as it takes a paired game's.
 | PT8 | Fresh maps: the readiness list, the mesh on a hand-made level, the stage as the test | `studio/src/app/playtest_static.rs`, the bots' mesh builder, `content-kit` (its `stage` module) (a playable bay) | the stage's ramps and ledges give the links the layout expects | a probe plays on the stage |
 
 PT1, PT2 and PT3 need nothing. PT4 needs PT2 and the workspace's W2.
-PT5 needs PT3. PT6 needs PT4 and PT5. PT7 needs PT4. PT8 needs PT1 and
-the stage's S2.
+PT5 needs PT3. PT6 needs PT4 and PT5.
+
+PT7 needs PT4. PT8 needs PT1 and the stage's S2.
 
 ## Related
 

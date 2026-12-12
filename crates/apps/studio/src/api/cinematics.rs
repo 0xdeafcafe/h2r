@@ -274,8 +274,14 @@ pub(crate) fn game_call(app: &mut App, method: &str, params: Value) -> Reply {
             "the game is paused: the call answers on its next tick (resume or step it)",
         ));
     }
+    call_at_boundary(&endpoint, method, params)
+}
+
+/// Game methods that can answer at a paused boundary also use this
+/// connection, without the cinematic playback gate.
+pub(super) fn call_at_boundary(endpoint: &agent_proto::Endpoint, method: &str, params: Value) -> Reply {
     let refused = |why: String| err(code::REFUSED, why);
-    let mut client = Client::connect_with_timeout(&endpoint, Some(Duration::from_secs(5)))
+    let mut client = Client::connect_with_timeout(endpoint, Some(Duration::from_secs(5)))
         .map_err(|e| refused(format!("connecting to the paired game at {endpoint}: {e}")))?;
     client
         .set_timeout(Some(Duration::from_secs(5)))

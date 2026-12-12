@@ -1850,6 +1850,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::BENCH_STAGE
                         // No game, so no picture to save.
                         | m::GAME_SNAPSHOT
+                        | m::GAME_POGO
                         | m::GAME_START
                         // The mission's level is open, and its start goes
                         // to a game (api/tests/game_setup_tests.rs).

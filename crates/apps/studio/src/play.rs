@@ -1732,6 +1732,9 @@ impl Play {
                 if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_) | Request::LaunchSimulation { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
+                if matches!(r, Request::LaunchSimulation { .. }) {
+                    app.sim_launch_finished();
+                }
                 app.error(why);
                 continue;
             }
@@ -1861,6 +1864,9 @@ impl Play {
                     if let Err(why) = started {
                         app.error(format!("Launch: {why}"));
                         app.pairing.start_failure = Some(why);
+                    }
+                    if matches!(r, Request::LaunchSimulation { .. }) {
+                        app.sim_launch_finished();
                     }
                 }
                 Request::Film(op) => self.film_request(app, op),
