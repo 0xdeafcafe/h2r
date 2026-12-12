@@ -43,8 +43,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -248,15 +247,39 @@ pub struct SoundStep {
     pub stored: BTreeSet<TagKey>,
 }
 
+/// Per-run receipts only, never PCM, compressed audio or a tag tree.
+struct SoundReceipt {
+    output: h1_store::InputsHash,
+    bytes: usize,
+    longest_ms: u64,
+    notes: Vec<String>,
+}
+
+type SoundMemo = BTreeMap<h1_store::InputsHash, SoundReceipt>;
+const MAX_SOUND_RECEIPTS: usize = 8192;
+
+impl SoundReceipt {
+    /// Same decision and variant bookkeeping as a normal StoreSink write.
+    fn reuse(&self, sink: &mut StoreSink<'_>, key: &TagKey) -> h3_assets::Result<Option<Outcome>> {
+        let outcome = match sink.store.decide(key, sink.source, self.output)? {
+            h1_store::Action::Reuse { variant } => Outcome::Reused { variant },
+            h1_store::Action::DiscWins => Outcome::DiscWins,
+            h1_store::Action::Convert => return Ok(None),
+        };
+        h3_store_level::note_variant(sink.variants, key, &outcome);
+        Ok(Some(outcome))
+    }
+}
+
 impl SoundStep {
-    fn record(&mut self, sound: h3_assets::sounds::StoredSound) {
-        self.sounds.add(&sound.outcome);
-        self.bytes += sound.report.bytes();
-        self.longest_ms = self.longest_ms.max(sound.report.longest_ms());
-        if !sound.report.notes.is_empty() {
-            self.notes.push(format!("{}: {}", sound.key, sound.report.notes.join("; ")));
+    fn record(&mut self, key: TagKey, outcome: &Outcome, receipt: &SoundReceipt) {
+        self.sounds.add(outcome);
+        self.bytes += receipt.bytes;
+        self.longest_ms = self.longest_ms.max(receipt.longest_ms);
+        if !receipt.notes.is_empty() {
+            self.notes.push(format!("{key}: {}", receipt.notes.join("; ")));
         }
-        self.stored.insert(sound.key);
+        self.stored.insert(key);
     }
 
     /// Its part of the import's line.
@@ -488,8 +511,6 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 /// The most threads that build lightmaps and texture packs at once: each
 /// holds a map set and a structure's worth of lighting in memory.
 const MAX_WORKERS: usize = 4;
-/// A worker's stack: the conversions recurse deeper than a default thread's.
-const WORKER_STACK: usize = 64 << 20;
 /// The shared default bitmaps' folder: the same tags in every map, read
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
@@ -526,6 +547,7 @@ struct Run {
     /// The default bitmaps already met: `None` stored, `Some(why)` left out
     /// with no pixels. A map meeting one again counts it and skips the decode.
     memo: BTreeMap<String, Option<String>>,
+    sound_memo: SoundMemo,
     /// Each map's lightmaps and texture packs, built after the tags.
     jobs: Vec<Job>,
 }
@@ -567,26 +589,18 @@ fn deferred(r: &Request, job: &Job) -> std::result::Result<JobDone, String> {
 /// Runs every job on up to [`MAX_WORKERS`] threads; one result per job, in
 /// order. A job that panics is its own error.
 fn run_jobs(r: &Request, jobs: &[Job]) -> Vec<std::result::Result<JobDone, String>> {
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_WORKERS).min(jobs.len()).max(1);
-    let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<std::result::Result<JobDone, String>>>> = Mutex::new((0..jobs.len()).map(|_| None).collect());
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            std::thread::Builder::new()
-                .stack_size(WORKER_STACK)
-                .spawn_scoped(s, || {
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(job) = jobs.get(i) else { break };
-                        let out = catch_unwind(AssertUnwindSafe(|| deferred(r, job)))
-                            .unwrap_or_else(|p| Err(format!("panicked: {}", package::panic_text(&p))));
-                        results.lock().expect("results")[i] = Some(out);
-                    }
-                })
-                .expect("spawning an import worker");
-        }
-    });
-    results.into_inner().expect("results").into_iter().map(|o| o.unwrap_or_else(|| Err("not run".into()))).collect()
+    let mut results = Vec::with_capacity(jobs.len());
+    crate::import_workers::ordered(
+        jobs,
+        MAX_WORKERS,
+        |job| catch_unwind(AssertUnwindSafe(|| deferred(r, job)))
+            .unwrap_or_else(|p| Err(format!("panicked: {}", package::panic_text(&p)))),
+        |result| {
+            results.push(result);
+            Ok::<_, std::convert::Infallible>(())
+        },
+    ).unwrap();
+    results
 }
 
 /// Builds the maps' deferred lightmaps and packs ([`run_jobs`]), puts their
@@ -738,7 +752,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut variants)?;
     run.timings.add("bitmaps", t.elapsed());
     let t = Instant::now();
-    sounds(store, &source, &mut set, &mut report, &mut variants);
+    sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
     run.timings.add("sounds", t.elapsed());
     let t = Instant::now();
     crate::h3_store_hud::hud(store, &source, &mut set, &mut report, &mut variants);
@@ -946,8 +960,31 @@ fn sounds<R: std::io::Read + std::io::Seek>(
     set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
     variants: &mut BTreeMap<TagKey, String>,
+    memo: &mut SoundMemo,
 ) {
-    use h3_assets::sounds::{environment_to_store, key_or_prefixed, looping_to_store};
+    use h3_assets::sounds::{LoopSource, SoundSource, environment_to_store, key_or_prefixed};
+    use std::collections::HashMap;
+
+    // A malformed tag must not take down a worker or stop the rest of the map.
+    fn attempt<T>(work: impl FnOnce() -> h3_assets::Result<T>) -> std::result::Result<T, String> {
+        catch_unwind(AssertUnwindSafe(work))
+            .map_err(|_| "the conversion panicked".to_owned())?
+            .map_err(|e| e.to_string())
+    }
+
+    enum Job<T> {
+        Sound(T),
+        Loop(std::result::Result<LoopSource, String>),
+    }
+    impl<T> Job<T> {
+        fn map<U>(self, f: impl FnOnce(T) -> U) -> Job<U> {
+            match self {
+                Self::Sound(s) => Job::Sound(f(s)),
+                Self::Loop(l) => Job::Loop(l),
+            }
+        }
+    }
+
     let lsnd = h3_map::FourCc::new("lsnd").expect("fourcc");
     let snde = h3_map::FourCc::new("snde").expect("fourcc");
     let snd = h3_map::FourCc::new("snd!").expect("fourcc");
@@ -979,39 +1016,121 @@ fn sounds<R: std::io::Read + std::io::Seek>(
             return;
         }
     };
-    let mut done = std::collections::HashMap::new();
-    for id in ctx.set.main.tags_of_group(lsnd) {
-        let key = key_or_prefixed(FourCC(*b"lsnd"), ctx.set.main.tag_name(id).unwrap_or("?"));
-        match catch_unwind(AssertUnwindSafe(|| looping_to_store(&mut ctx, &gestalt, id, &mut done))) {
-            Ok(Ok(out)) => {
-                for sound in out.sounds {
-                    step.record(sound);
-                }
-                report.errors.extend(out.failed);
-                for why in out.lost {
-                    step.notes.push(format!("{key}: {why}"));
-                }
-                if let (Some(k), Some(o)) = (out.key, out.outcome) {
-                    step.looping.add(&o);
-                    step.stored.insert(k);
+    // Plan only metadata. Every track or detail precedes its first loop,
+    // then the remaining sounds follow in tag order. A failed sound is
+    // scheduled just once, even if several loops share it.
+    let ids = set.main.tags_of_group(snd);
+    let mut by_name = HashMap::new();
+    for &id in &ids {
+        if let Some(name) = set.main.tag_name(id) {
+            by_name.entry(name.to_owned()).or_insert(id);
+        }
+    }
+    let mut plan = Vec::new();
+    let mut scheduled = BTreeSet::new();
+    let sound_key = |name: &str| key_or_prefixed(FourCC(*b"snd!"), name);
+    for id in set.main.tags_of_group(lsnd) {
+        let key = key_or_prefixed(FourCC(*b"lsnd"), set.main.tag_name(id).unwrap_or("?"));
+        let src = attempt(|| {
+            let src = LoopSource::read(&mut set.main, id)?;
+            for name in src.sound_names() {
+                let id = by_name.get(name).copied().ok_or(h3_map::Error::TagNotFound)?;
+                let key = sound_key(name);
+                if scheduled.insert(key.clone()) {
+                    plan.push((key, Job::Sound(id)));
                 }
             }
-            Ok(Err(e)) => report.errors.push((key, e.to_string())),
-            Err(_) => report.errors.push((key, "the conversion panicked".into())),
+            Ok(src)
+        });
+        plan.push((key, Job::Loop(src)));
+    }
+    for id in ids {
+        let key = sound_key(set.main.tag_name(id).unwrap_or("?"));
+        if scheduled.insert(key.clone()) {
+            plan.push((key, Job::Sound(id)));
         }
     }
-    for id in ctx.set.main.tags_of_group(snd) {
-        let name = ctx.set.main.tag_name(id).unwrap_or("?");
-        let key = key_or_prefixed(FourCC(*b"snd!"), name);
-        if step.stored.contains(&key) || done.get(name) == Some(&false) {
-            continue;
-        }
-        match catch_unwind(AssertUnwindSafe(|| h3_assets::sounds::sound_to_store(&mut ctx, &gestalt, id))) {
-            Ok(Ok(sound)) => step.record(sound),
-            Ok(Err(e)) => report.errors.push((key, e.to_string())),
-            Err(_) => report.errors.push((key, "the conversion panicked".into())),
-        }
+
+    // The iterator owns access to the map and its page cache. Only the
+    // four in-flight jobs carry samples. No worker ever writes the store.
+    let reads = plan.into_iter().map(|(key, job)| {
+        let read = job.map(|id| attempt(|| SoundSource::read(set, &zone, &play, &gestalt, id)));
+        (key, read)
+    });
+    enum Conversion {
+        Prepared(h3_assets::sounds::PreparedSound),
+        Cached(SoundSource),
     }
+    let mut additions = Vec::new();
+    crate::import_workers::ordered(
+        reads,
+        4,
+        |(key, job)| {
+            let converted = job.map(|read| read.and_then(|s| attempt(|| {
+                let hash = s.fingerprint(CONVERTER);
+                let result = if memo.contains_key(&hash) {
+                    Conversion::Cached(s)
+                } else {
+                    Conversion::Prepared(s.convert()?)
+                };
+                Ok((hash, result))
+            })));
+            (key, converted)
+        },
+        |(key, job)| {
+            match job {
+                Job::Sound(result) => {
+                    let written = result.and_then(|(hash, work)| attempt(|| {
+                        let prepared = match work {
+                            Conversion::Cached(s) => {
+                                let receipt = &memo[&hash];
+                                if let Some(outcome) = receipt.reuse(&mut sink, &key)? {
+                                    step.record(key.clone(), &outcome, receipt);
+                                    return Ok(());
+                                }
+                                // The store no longer holds this output.
+                                s.convert()?
+                            }
+                            Conversion::Prepared(p) => p,
+                        };
+                        let output = prepared.stored_inputs(CONVERTER);
+                        let sound = prepared.store(&mut sink)?;
+                        let receipt = SoundReceipt {
+                            output,
+                            bytes: sound.report.bytes(),
+                            longest_ms: sound.report.longest_ms(),
+                            notes: sound.report.notes,
+                        };
+                        step.record(sound.key, &sound.outcome, &receipt);
+                        if sound.outcome != Outcome::DiscWins && memo.len() + additions.len() < MAX_SOUND_RECEIPTS {
+                            additions.push((hash, receipt));
+                        }
+                        Ok(())
+                    }));
+                    if let Err(why) = written {
+                        report.errors.push((key, why));
+                    }
+                }
+                Job::Loop(src) => {
+                    let kept = |name: &str| step.stored.contains(&sound_key(name));
+                    match src.and_then(|l| attempt(|| l.store(&mut sink, &kept))) {
+                        Ok(out) => {
+                            for why in out.lost {
+                                step.notes.push(format!("{key}: {why}"));
+                            }
+                            if let (Some(k), Some(o)) = (out.key, out.outcome) {
+                                step.looping.add(&o);
+                                step.stored.insert(k);
+                            }
+                        }
+                        Err(why) => report.errors.push((key, why)),
+                    }
+                }
+            }
+            Ok::<_, std::convert::Infallible>(())
+        },
+    ).expect("the sound writer records individual errors");
+    memo.extend(additions);
 }
 
 fn bitmap_key(name: &str) -> TagKey {
