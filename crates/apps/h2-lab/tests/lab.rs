@@ -37,6 +37,11 @@ fn h2_beside_lab() -> PathBuf {
 /// stats report, and exits 143 on SIGTERM.
 const FAKE_H2: &str = r#"#!/bin/sh
 cmd=$1; shift
+# The job imports its store before play. Only play should run the frame loop.
+if [ "$cmd" = import ]; then
+  [ "$1" = --disc ] && [ -d "$2" ] && [ "$3" = --yes ] || exit 2
+  exit 0
+fi
 if [ "$cmd" = build ]; then
   out=; check=
   while [ $# -gt 0 ]; do
