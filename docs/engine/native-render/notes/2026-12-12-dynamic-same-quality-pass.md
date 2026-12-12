@@ -38,3 +38,7 @@ The same run on `59fe678459` (the cache, Contact AO's cut, the reverts), lab job
 | SMAA edges | 0.26 | 0.31 |
 
 Passes this branch does not touch (Glamour, SMAA, layers, objects) read 20 to 30% slower in this run than in the first, so the Mac ran slower here, and the frame's own saving is larger than the totals show. The world pass's rise (48%) is more than that and is not explained; a run of both commits back to back settles it. The camera stood still: a walking camera scrolls the cascades (strips drawn, the overlap blitted), which this run does not measure.
+
+## 2026-12-12: the march pipelined
+
+Lab job 0048 on `d0d188bcac`, the same steps. `reflection_march` (the layer-8 stage, its passes and the march together) read 1.86 ms against 1.58 on `59fe678459`, while Glamour, SMAA and objects read the same or lower: the pipelined loop is slower on the M3 Pro and is reverted. `sun cascade` read 0.92 against 0.35 in the same run, with the camera standing still; a run of both commits back to back is needed before reading that.
