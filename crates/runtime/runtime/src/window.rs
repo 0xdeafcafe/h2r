@@ -301,6 +301,22 @@ impl Window {
         // of: the Guest's RAM may have been replaced since.
         let guarded = self.guard(first * PAGE, (first + slots.len()) * PAGE);
         let mut aliased = can_alias && guarded;
+        // A sparse guest leaves most chunks empty. The guard above retires
+        // old aliases even on guest replacement. Clear whole bitmap words
+        // together, accounting for pages that used to be outside.
+        if first.is_multiple_of(64) && slots.len().is_multiple_of(64)
+            && slots.iter().all(|s| *s == Slot::Unmapped)
+        {
+            let words = first / 64..(first + slots.len()) / 64;
+            inner.inside[words.clone()].fill(0);
+            let outside = &mut inner.outside[words];
+            let removed: u64 = outside.iter().map(|word| u64::from(word.count_ones())).sum();
+            outside.fill(0);
+            inner.outside_count -= removed;
+            self.aliased.store(aliased, Relaxed);
+            self.outside.store(inner.outside_count, Relaxed);
+            return;
+        }
         // A run of host pages with consecutive backing and one protection.
         let mut run: Option<(usize, usize, usize, Prot)> = None;
         for (h, group) in slots.chunks(k).enumerate() {

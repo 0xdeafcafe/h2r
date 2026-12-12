@@ -66,6 +66,24 @@ fn window_survives_guest_replacement() {
     assert_eq!(rt.window_stats().pages_outside, 0);
 }
 
+#[test]
+fn empty_chunks_retire_both_held_and_outside_pages() {
+    let mut g = Guest::new_aliasable();
+    g.map(0x2001_0000, 0x4000, 0x8000, Permissions::RW).unwrap();
+    g.map(0x2002_0000, 1, 0xc000, Permissions::RW).unwrap();
+    let rt = Runtime::new(g, Dispatch::default());
+    let w = rt.memory().window().cloned().unwrap();
+    assert!(w.holds(0x2001_0000));
+    assert_eq!(w.stats().pages_outside, 1);
+    rt.memory().prepare_fast_pages();
+    assert!(w.holds(0x2001_0000));
+    assert_eq!(w.stats().pages_outside, 1);
+
+    *rt.memory() = Guest::new_aliasable();
+    assert!(!w.holds(0x2001_0000));
+    assert_eq!(w.stats().pages_outside, 0);
+}
+
 /// A page whose backing is not congruent with its address modulo the host
 /// page, or that the access trap has armed, is a guard; fresh allocations
 /// are congruent modulo 16 KiB on every host.

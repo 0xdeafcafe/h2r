@@ -1016,7 +1016,10 @@ impl Guest {
             return;
         }
         self.fast_pages = Some(vec![FastPage::default(); 1 << 20].into_boxed_slice());
-        self.refresh_fast_range(0, 1u64 << 32);
+        self.layout = fresh_layout();
+        // Attaching a window already populated it from the mappings. Making
+        // the optional table changes neither the mappings nor the window.
+        self.populate_fast_range(0, 1u64 << 32);
     }
     // Guest::map permits byte-granular mappings. Only a whole virtual page
     // backed by a whole aligned physical page can use the C copy/dirty-bit
@@ -1026,12 +1029,17 @@ impl Guest {
     fn refresh_fast_range(&mut self, start: u64, end: u64) {
         self.layout = fresh_layout();
         self.refresh_window(start, end);
-        let Some(pages) = &mut self.fast_pages else {
-            return;
-        };
+        if let Some(pages) = &mut self.fast_pages {
+            pages[(start >> 12) as usize..(page_end(end) >> 12) as usize].fill(FastPage::default());
+            self.populate_fast_range(start, end);
+        }
+    }
+
+    /// Populate a cleared range, including trap and journal permissions.
+    fn populate_fast_range(&mut self, start: u64, end: u64) {
+        let pages = self.fast_pages.as_mut().expect("fast page table allocated");
         let first = (start >> 12) as usize;
         let last = (page_end(end) >> 12) as usize;
-        pages[first..last].fill(FastPage::default());
         for m in &self.mappings {
             let lo = page_end(m.virtual_start as u64).max((first as u64) << 12);
             let hi = ((m.virtual_start as u64 + m.len as u64) & !(PAGE_SIZE as u64 - 1))
