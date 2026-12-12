@@ -837,11 +837,11 @@ fn convert_and_enter<R: Read + Seek>(
         merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
     }
     step.losses = lost;
-    for (k, whys) in merged {
-        let why = whys.join("; ");
-        store.record_error(&stem, &k, &why).map_err(|e| e.to_string())?;
-        step.unmapped.push((k, why));
-    }
+    step.unmapped.extend(merged.into_iter().map(|(k, whys)| (k, whys.join("; "))));
+    // Each commit persists the full tag index. Publish the diagnostics
+    // together, before add_level checks the scenario's closure.
+    store.record_errors(&stem, step.unmapped.iter().map(|(k, why)| (k, why.as_str())))
+        .map_err(|e| e.to_string())?;
     step.report = Some(c.report);
 
     let entry = LevelEntry {
@@ -879,12 +879,9 @@ fn convert_and_enter<R: Read + Seek>(
             Err(named.join("; "))
         }
         Err(StoreError::Missing { keys, .. }) => {
-            let mut named = Vec::new();
-            for (k, by) in keys {
-                let text = format!("the store has no {k} (named by {by})");
-                let _ = store.record_error(&stem, &k, &text);
-                named.push(text);
-            }
+            let named: Vec<_> = keys.iter().map(|(k, by)| format!("the store has no {k} (named by {by})")).collect();
+            store.record_errors(&stem, keys.iter().zip(&named).map(|((k, _), why)| (k, why.as_str())))
+                .map_err(|e| e.to_string())?;
             Err(named.join("; "))
         }
         Err(e) => Err(e.to_string()),
