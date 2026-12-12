@@ -361,17 +361,21 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
     let dir = scale(left, 1.0 / len);
     let reach = len + pill.radius;
     let from = if pill.bottom == pill.top { vec![pill.bottom] } else { vec![pill.bottom, pill.top] };
-    if host.step_sweeps() {
-        // Each sphere swept, not a ray from its centre.
-        for start in from {
-            let Some(hit) = sweep_sphere(host, start, left, pill.radius).await else { continue };
-            if best.is_none_or(|b| hit.fraction < b.fraction) {
-                best = Some(Hit { fraction: hit.fraction, normal: hit.normal });
+    let sweeps = host.step_sweeps();
+    for start in from {
+        if sweeps {
+            // Each sphere swept, not only a ray from its centre.
+            if let Some(hit) = sweep_sphere(host, start, left, pill.radius).await {
+                if best.is_none_or(|b| hit.fraction < b.fraction) {
+                    best = Some(Hit { fraction: hit.fraction, normal: hit.normal });
+                }
             }
         }
-        return best;
-    }
-    for start in from {
+        // The ray along the move: a sweep reads the sphere contact query
+        // `0x16a8e0`, which does not see the level's instanced geometry
+        // (the floors and walls of a converted Halo 3 map such as Guardian),
+        // and the ray query `0x1697c0` does. Without it the sweep let the
+        // pill through every instanced floor.
         let Some(hit) = host.step_ray(start, scale(dir, reach)).await else { continue };
         // A face the move runs into: the sphere's centre stops where its
         // surface touches the plane, `radius / cos` short of the ray's hit.
@@ -1576,6 +1580,23 @@ mod tests {
         let asked = f.sourced;
         walk(&mut f, o);
         assert_eq!(f.sourced, asked, "the capture is over: no more ray calls");
+    }
+
+    #[test]
+    fn a_pill_rests_on_a_floor_only_the_ray_query_sees() {
+        // Guardian's floors are instanced geometry: the sphere contact query
+        // (`boxes`, here empty) finds none, the ray query (`floor`) does.
+        // The press into the floor each tick must stop at it, not pass it.
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(Vec::new());
+        for tick in 0..60 {
+            let prepared = block_on(prepare(&mut f, o)).unwrap();
+            let before = motion(&f, o, &prepared);
+            let after = Motion { velocity: [0.0, 0.0, -0.24], ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+            block_on(finish(&mut f, o, &prepared, &before, &after));
+            let z = core(&f, o, ObjectCore::POSITION)[2];
+            assert!(z > -1e-3, "tick {tick}: the pill went through the floor to {z}");
+        }
     }
 
     #[test]
