@@ -1,14 +1,14 @@
-//! The visual transition for a direct start in the active crater zone.
-//! The full encounter owns this wake when mission scheduling is present.
+//! Build the direct-start script tables. Without linked allies the display
+//! transition runs alone. With allies the crater encounter wakes it.
 //! See docs/games/h3/scenario.md, "Sierra 117 campaign opening".
 
 use super::{Block, Result, invalid, name32};
-use crate::campaign_scripts::{Node, Op, lower};
+use crate::campaign_scripts::{Lowered, Node, Op, lower};
 use h3_map::campaign::scripts::OpeningScripts;
 
 #[cfg(test)]
 #[path = "campaign_fade_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 const FADE: &str = "md_cc_fade_in";
 const TITLE: &str = "cinematic_fade_to_title";
@@ -94,7 +94,12 @@ fn transition(wake: &Node<'_>, title: &Node<'_>, target: usize) -> Result<Transi
 }
 
 pub(super) fn write(root: &mut Block, pitch: i16, source: &OpeningScripts) -> Result<()> {
-    let lowered = lower(source, &[]);
+    let timing = timing(&lower(source, &[]))?;
+    emit(root, pitch, &timing)
+}
+
+fn timing(lowered: &Lowered<'_>) -> Result<Transition> {
+    let source = lowered.opening;
     let script = |name: &str| {
         source
             .program
@@ -106,8 +111,7 @@ pub(super) fn write(root: &mut Block, pitch: i16, source: &OpeningScripts) -> Re
     };
     let wake = script(FADE)?;
     let title = script(TITLE)?;
-    let timing = transition(&lowered.scripts[&wake], &lowered.scripts[&title], title)?;
-    emit(root, pitch, &timing)
+    transition(&lowered.scripts[&wake], &lowered.scripts[&title], title)
 }
 
 // The H2 Xbox executable's five descriptors, verified by the disc test.
@@ -121,16 +125,34 @@ const CAMERA: (u16, u32) = (449, 35);
 const NONE: u32 = u32::MAX;
 const STRIDE: usize = 20;
 
-fn datum(slot: usize) -> u32 {
+pub(super) fn datum(slot: usize) -> u32 {
     ((0x8000 | slot as u32) << 16) | slot as u32
 }
 
-// The bounded opening program contains a single global initializer and
-// a begin with eight calls. No H3 datum, string offset or opcode survives.
-struct Syntax(Block);
+// Fresh H2 nodes and their scenario-local token table. No H3 datum,
+// string offset or opcode survives the link.
+pub(super) struct Syntax(pub(super) Block, pub(super) Vec<u8>);
 
 impl Syntax {
-    fn push(&mut self, opcode: u16, ty: u16, flags: u16, token: u32, value: u32) -> usize {
+    pub(super) fn new() -> Self {
+        Self(Block::zeroed(0), NAMES.to_vec())
+    }
+
+    pub(super) fn token(&mut self, name: &str) -> u32 {
+        let offset = self.1.len() as u32;
+        self.1.extend_from_slice(name.as_bytes());
+        self.1.push(0);
+        offset
+    }
+
+    pub(super) fn push(
+        &mut self,
+        opcode: u16,
+        ty: u16,
+        flags: u16,
+        token: u32,
+        value: u32,
+    ) -> usize {
         let at = self.0.bytes.len();
         let slot = at / STRIDE;
         self.0.bytes.resize(at + STRIDE, 0);
@@ -145,21 +167,36 @@ impl Syntax {
         slot
     }
 
-    fn link(&mut self, slot: usize, next: usize) {
+    pub(super) fn link(&mut self, slot: usize, next: usize) {
         self.0.put_u32(slot * STRIDE + 8, datum(next));
     }
 
     // Return the call slot and the last child, initially its name atom.
-    fn call(&mut self, (opcode, token): (u16, u32)) -> (usize, usize) {
+    pub(super) fn call(&mut self, (opcode, token): (u16, u32)) -> (usize, usize) {
+        self.call_with_type(opcode, token, 4)
+    }
+
+    pub(super) fn typed_call(&mut self, opcode: u16, name: &str, ty: u16) -> (usize, usize) {
+        let token = self.token(name);
+        self.call_with_type(opcode, token, ty)
+    }
+
+    fn call_with_type(&mut self, opcode: u16, token: u32, ty: u16) -> (usize, usize) {
         let head = self.0.bytes.len() / STRIDE + 1;
-        let call = self.push(opcode, 4, 8, NONE, datum(head));
+        let call = self.push(opcode, ty, 8, NONE, datum(head));
         let name = self.push(opcode, 2, 9, token, 0);
         (call, name)
     }
 }
 
 fn emit(root: &mut Block, pitch: i16, fade: &Transition) -> Result<()> {
-    let mut nodes = Syntax(Block::zeroed(0));
+    let (nodes, script, global) = visual(pitch, fade)?;
+    install(root, nodes, script, global);
+    Ok(())
+}
+
+fn visual(pitch: i16, fade: &Transition) -> Result<(Syntax, Block, Block)> {
+    let mut nodes = Syntax::new();
     let init = nodes.push(7, 7, 9, NONE, pitch as u32);
     let mut global = Block::zeroed(0x28);
     name32(&mut global, 0, "g_player_start_pitch")?;
@@ -197,9 +234,123 @@ fn emit(root: &mut Block, pitch: i16, fade: &Transition) -> Result<()> {
         .put_u16(0x20, 0)
         .put_u16(0x22, 4)
         .put_u32(0x24, datum(begin));
-    root.data(0x1b0, Block::new(NAMES.to_vec()))
-        .block(0x1b8, 1, script)
-        .block(0x1c0, 1, global)
+    Ok((nodes, script, global))
+}
+
+pub(super) fn install(root: &mut Block, nodes: Syntax, scripts: Block, globals: Block) {
+    root.fixups
+        .retain(|f| !matches!(f.offset, 0x1b0 | 0x1b8 | 0x1c0 | 0x238));
+    root.data(0x1b0, Block::new(nodes.1))
+        .block(0x1b8, (scripts.bytes.len() / 0x28) as u32, scripts)
+        .block(0x1c0, (globals.bytes.len() / 0x28) as u32, globals)
         .block(0x238, (nodes.0.bytes.len() / STRIDE) as u32, nodes.0);
-    Ok(())
+}
+
+fn wake(nodes: &mut Syntax, previous: usize, name: &str, script: u32) -> usize {
+    let (call, head) = nodes.typed_call(22, "wake", 4);
+    let token = nodes.token(name);
+    let target = nodes.push(10, 10, 9, token, script);
+    nodes.link(previous, call);
+    nodes.link(head, target);
+    call
+}
+
+// The direct start selects insertion zero. The H2 startup thread may run
+// before its first player unit exists, so retry Sierra's positive count
+// test each tick before evaluating any of the cooperative branches.
+fn player_gate(nodes: &mut Syntax) -> (usize, usize) {
+    let (begin, first) = nodes.call(BEGIN);
+    let (wait, test) = nodes.typed_call(21, "sleep_until", 4);
+    let (positive, args) = nodes.typed_call(15, ">", 5);
+    let (count, list) = nodes.typed_call(38, "list_count", 7);
+    let (players, _) = nodes.typed_call(28, "players", 31);
+    let zero = nodes.push(7, 7, 9, NONE, 0);
+    let period = nodes.push(7, 7, 9, NONE, 1);
+    nodes.link(first, wait);
+    nodes.link(test, positive);
+    nodes.link(positive, period);
+    nodes.link(args, count);
+    nodes.link(list, players);
+    nodes.link(count, zero);
+    (begin, wake(nodes, wait, "enc_chief_crater", 1))
+}
+
+pub(super) fn schedule(
+    lowered: &Lowered<'_>,
+    bindings: &super::squads::Bindings<'_>,
+    route: &h3_map::campaign::scripts::JungleRoute,
+    names: &[&str],
+) -> Result<(Syntax, Block, Block)> {
+    let source = lowered.opening;
+    let (mut nodes, mut scripts, mut globals) =
+        visual(source.placement.script_pitch, &timing(lowered)?)?;
+    globals.bytes.resize(4 * 0x28, 0);
+    for (slot, name, ty) in [
+        (1, "debug", 5),
+        (2, "g_cc_obj_control", 7),
+        (3, "g_jw_obj_control", 7),
+    ] {
+        let at = slot * 0x28;
+        let init = nodes.push(ty, ty, 9, NONE, 0);
+        name32(&mut globals, at, name)?;
+        globals
+            .put_u16(at + 0x20, ty)
+            .put_u32(at + 0x24, datum(init));
+    }
+
+    // Keep the fade on its own thread while the encounter polls tv_cc_01.
+    let (encounter, head) = nodes.call(BEGIN);
+    let previous = super::squads::append_placements(&mut nodes, head, bindings)?;
+    let previous = wake(&mut nodes, previous, FADE, 0);
+    let resume = super::checkpoint::append(&mut nodes, previous, lowered)?;
+    super::checkpoint::objectives(
+        &mut nodes,
+        resume,
+        &route.crater,
+        "g_cc_obj_control",
+        2,
+        names,
+        Some(&source.resume),
+    )?;
+
+    // The verified direct insertion fixes g_insertion_index at one. The
+    // alternative insertion bypass (>= 2) is false and the wake (<= 2)
+    // is enabled. The mission does not wait for the crater thread to end.
+    let (startup, previous) = player_gate(&mut nodes);
+    let entrance = super::checkpoint::volume_wait(
+        &mut nodes,
+        previous,
+        names,
+        "tv_enc_jungle_walk",
+        &route.entrance,
+    )?;
+    wake(&mut nodes, entrance, "enc_jungle_walk", 3);
+    let (jungle, head) = nodes.call(BEGIN);
+    let (save, _) = nodes.typed_call(588, "game_save", 4);
+    nodes.link(head, save);
+    super::checkpoint::objectives(
+        &mut nodes,
+        save,
+        &route.jungle,
+        "g_jw_obj_control",
+        3,
+        names,
+        None,
+    )?;
+
+    scripts.bytes.resize(4 * 0x28, 0);
+    scripts.put_u16(0x20, 1);
+    for (slot, name, kind, entry) in [
+        (1, "enc_chief_crater", 1, encounter),
+        (2, "mission_jungle", 0, startup),
+        (3, "enc_jungle_walk", 1, jungle),
+    ] {
+        let at = slot * 0x28;
+        name32(&mut scripts, at, name)?;
+        scripts
+            .put_u16(at + 0x20, kind)
+            .put_u16(at + 0x22, 4)
+            .put_u32(at + 0x24, datum(entry));
+    }
+    Ok((nodes, scripts, globals))
 }

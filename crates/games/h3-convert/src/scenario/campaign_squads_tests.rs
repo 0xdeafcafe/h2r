@@ -168,3 +168,171 @@ fn no_unit_or_other_game_substitution_and_no_partial_writes() {
     a.squads[0].fireteams[1].loadout.character = Some(entry(8, "marine"));
     assert!(required(&a).is_err());
 }
+
+fn opening_squads() -> [Squad; 3] {
+    let (_, fixture) = fixture();
+    [
+        (1, "sq_johnson_marines", Condition::Always),
+        (0, "sq_arbiter", Condition::Solo),
+        (2, "sq_marines", Condition::AtMostPlayers(2)),
+    ]
+    .map(|(index, name, condition)| Squad {
+        index,
+        name: name.into(),
+        condition,
+        expression: TagId::new(index as u16, 2),
+        ..fixture.squads[0].clone()
+    })
+}
+
+fn placement_bindings(squads: &[Squad; 3]) -> Bindings<'_> {
+    // Deliberately use a third order, distinct from the source table and
+    // the order of calls. Only the destination indices belong in H2 atoms.
+    Bindings {
+        placements: vec![(2, &squads[0]), (0, &squads[1]), (1, &squads[2])],
+        squads: BTreeMap::from([(1, 2), (0, 0), (2, 1)]),
+        starts: BTreeMap::new(),
+        groups: BTreeMap::new(),
+    }
+}
+
+#[test]
+fn rejects_changed_conditions_and_unresolved_squads_before_linking() {
+    let mut nodes = super::super::fade::Syntax::new();
+    let (_, head) = nodes.typed_call(0, "begin", 4);
+    let original = (nodes.0.clone(), nodes.1.clone());
+    let mut source = opening_squads();
+    let mut bad = placement_bindings(&source);
+    bad.squads.remove(&0);
+    assert!(append_placements(&mut nodes, head, &bad).is_err());
+    let mut bad = placement_bindings(&source);
+    bad.placements.pop();
+    assert!(append_placements(&mut nodes, head, &bad).is_err());
+    source[2].condition = Condition::AtMostPlayers(3);
+    assert!(append_placements(&mut nodes, head, &placement_bindings(&source)).is_err());
+    assert_eq!((nodes.0, nodes.1), original);
+}
+
+// The fixture supplies a caller. Only the three sibling statements and
+// their operands come from append_placements.
+fn linked_branch() -> hs::Scenario {
+    let source = opening_squads();
+    let mut nodes = super::super::fade::Syntax::new();
+    let (root, head) = nodes.typed_call(0, "begin", 4);
+    let last = append_placements(&mut nodes, head, &placement_bindings(&source)).unwrap();
+    let mut bytes = Block::zeroed(ROOT + 0x28);
+    name32(&mut bytes, ROOT, "encounter").unwrap();
+    let root_id = ((half(&nodes.0, root * 20) as u16 as u32) << 16) | root as u32;
+    bytes.put_u16(ROOT + 0x22, 4).put_u32(ROOT + 0x24, root_id);
+    bytes.put_u32(0x1b8, 1).put_u32(0x1bc, ROOT as u32);
+    let address = bytes.bytes.len() as u32;
+    bytes
+        .put_u32(0x238, (nodes.0.bytes.len() / 20) as u32)
+        .put_u32(0x23c, address);
+    bytes.bytes.extend_from_slice(&nodes.0.bytes);
+    let address = bytes.bytes.len() as u32;
+    bytes.put_u32(0x1b0, nodes.1.len() as u32).put_u32(0x1b4, address);
+    bytes.bytes.extend_from_slice(&nodes.1);
+    let hs = hs::Scenario::decode(&bytes.bytes, 0).unwrap();
+    assert_eq!(hs.nodes()[last].opcode(), 2);
+    assert_eq!(hs.nodes()[last].next(), hs::Datum::NULL);
+    hs
+}
+
+#[test]
+fn typed_sierra_squad_atoms_use_h2_indices_and_names() {
+    let scenario = linked_branch();
+    let atoms: Vec<_> = scenario
+        .nodes()
+        .iter()
+        .filter(|n| n.atom() && n.value_type() == 19)
+        .map(|n| {
+            assert_eq!((n.opcode(), n.flags(), n.next()), (19, 9, hs::Datum::NULL));
+            (scenario.string(n.string_offset()).unwrap(), n.data())
+        })
+        .collect();
+    assert_eq!(
+        atoms,
+        [("sq_johnson_marines", 2), ("sq_arbiter", 0), ("sq_marines", 1)]
+    );
+    let names = scenario.builtin_names().unwrap();
+    for (opcode, name) in [
+        (2, "if"),
+        (18, "<="),
+        (25, "not"),
+        (28, "players"),
+        (38, "list_count"),
+        (290, "ai_place"),
+        (569, "game_is_cooperative"),
+    ] {
+        assert_eq!(names[&opcode], name);
+    }
+    let bound = scenario
+        .nodes()
+        .iter()
+        .find(|n| n.atom() && n.opcode() == 8)
+        .unwrap();
+    assert_eq!((bound.value_type(), bound.data()), (8, 2));
+    assert_eq!(
+        scenario.reachable(scenario.roots()).unwrap().len(),
+        scenario.nodes().len()
+    );
+}
+
+#[test]
+#[ignore = "verifies Sierra's branches on the owner's Xbox Halo 2 executable"]
+fn disc_sierra_ally_placements_follow_solo_and_coop_counts() {
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage};
+
+    let scenario = linked_branch();
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    for (op, evaluator) in [
+        (2, 0x207ef0),
+        (18, 0x208570),
+        (25, 0x2a0c40),
+        (28, 0x2a0d10),
+        (38, 0x2a1060),
+        (290, 0x2a4fd0),
+        (569, 0x2a9a30),
+    ] {
+        assert_eq!(catalog.function(op).unwrap().evaluate(), evaluator);
+    }
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    for (count, coop, expected) in [
+        (1, false, vec![2, 0, 1]),
+        (1, true, vec![2, 1]),
+        (2, true, vec![2, 1]),
+        (3, true, vec![2]),
+        (4, true, vec![2]),
+    ] {
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        vm.bindings
+            .bind(569, Box::new(move |_, _| Ok(Cell::from_bool(coop))));
+        vm.bindings.bind(28, Box::new(|_, _| Ok(Cell(42))));
+        vm.bindings.bind(
+            38,
+            Box::new(move |_, call| {
+                assert_eq!(call.arguments, &[Cell(42)]);
+                Ok(Cell::from_short(count))
+            }),
+        );
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 8;
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+        let placed: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| c.index == 290)
+            .map(|c| c.arguments[0])
+            .collect();
+        assert_eq!(placed, expected, "{count} players, cooperative={coop}");
+    }
+}

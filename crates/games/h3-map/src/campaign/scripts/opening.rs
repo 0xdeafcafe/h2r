@@ -5,6 +5,10 @@ use crate::H3Map;
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "route.rs"]
+mod route;
+pub use route::{JungleRoute, Objective};
+
 /// A sleep_until on a named player volume.
 #[derive(Debug)]
 pub struct Wait {
@@ -166,12 +170,22 @@ fn wait<R: Read + Seek>(
     expr: &Expr,
     name: &str,
 ) -> Result<Wait> {
+    player_wait(map, volumes, expr, expr.arg(0)?, name)
+}
+
+fn player_wait<R: Read + Seek>(
+    map: &H3Map<R>,
+    volumes: &[Struct],
+    expr: &Expr,
+    test: &Expr,
+    name: &str,
+) -> Result<Wait> {
     if expr.builtin("sleep_until")
         && expr.args.len() == 2
         && let Some(interval) = expr.arg(1)?.short()
         && interval > 0
-        && let [volume] = expr.arg(0)?.args.as_slice()
-        && expr.arg(0)?.builtin("volume_test_players")
+        && let [volume] = test.args.as_slice()
+        && test.builtin("volume_test_players")
         && volume.ty == "trigger_volume"
         && volume.named(name)
         && let Kind::Literal(raw) = volume.kind

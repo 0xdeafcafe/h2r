@@ -154,7 +154,7 @@ fn disc_sierra_117_composed_scenario() {
     disc_scenario(true);
 }
 
-fn disc_scenario(composed: bool) {
+fn disc_scenario(composed: bool) -> hs::Scenario {
     let path = crate::tests::iso_path().expect("set H3_ISO to the Halo 3 disc");
     let image = || std::fs::File::open(&path).map(std::io::BufReader::new);
     let entry = source::inventory(image().unwrap())
@@ -291,6 +291,13 @@ fn disc_scenario(composed: bool) {
         assert_eq!(half(rows, i * 0x74 + 0x2c), count as u16);
         assert_eq!(half(rows, i * 0x74 + 0x2e), count as u16);
     }
+    schedule_crater(&mut with_allies, &set.main, &mission, &bindings).unwrap();
+    let scheduled = fade::tests::decode(&with_allies.root);
+    assert_eq!(scheduled.scripts().len(), 4);
+    assert_eq!(scheduled.script("mission_jungle").unwrap().kind(), 0);
+    assert_eq!(scheduled.script("enc_chief_crater").unwrap().kind(), 1);
+    assert_eq!(scheduled.script("md_cc_fade_in").unwrap().kind(), 1);
+    assert_eq!(scheduled.script("enc_jungle_walk").unwrap().kind(), 1);
     let built = with_allies.to_store().unwrap();
     assert!(built.templates.is_empty());
     let Body::Tree(tree) = &built.tag.body else {
@@ -338,6 +345,93 @@ fn disc_scenario(composed: bool) {
     level.bsps = &bsps;
     level.items = &|_| Ok(TagKey::new(FourCC(*b"itmc"), "collection"));
     assert!(convert(&set.main, &mission, &opening, &level).is_err());
+    scheduled
+}
+
+#[test]
+#[ignore = "runs the converted crater script tables against the owner's Xbox executable"]
+fn disc_sierra_linked_encounter_starts_once_and_restores_past_the_save() {
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
+
+    let scenario = disc_scenario(false);
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    let mut vm = Vm::new(&scenario, &catalog, &image);
+    let mut host = RecordingEngine::new(Policy::Neutral);
+    host.keep = 500;
+    vm.bindings.bind(
+        38,
+        Box::new(|engine, _| Ok(Cell::from_short(i16::from(engine.game_time() >= 4)))),
+    );
+    vm.bindings.bind(
+        33,
+        Box::new(|engine, call| {
+            let index = call.arguments[0].short();
+            assert!(matches!(index, 24 | 25 | 35));
+            Ok(Cell::from_bool(index == 24 && engine.game_time() >= 60))
+        }),
+    );
+    assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+    for tick in 0..=60 {
+        host.time = tick;
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+        if tick < 4 {
+            assert!(!host.counts.contains_key(&290));
+        }
+        assert_eq!(vm.global(2).unwrap().short(), i16::from(tick == 60));
+    }
+    let squads: Vec<_> = host
+        .log
+        .iter()
+        .filter(|c| c.index == 290)
+        .map(|c| c.arguments[0])
+        .collect();
+    assert_eq!(squads, [0, 1, 2]);
+    let saved = vm.export_state().encode();
+    let mut restored = Vm::new(&scenario, &catalog, &image);
+    restored
+        .import_state(VmState::decode(&saved).unwrap())
+        .unwrap();
+    // Enter Jungle Walk before the last crater gates. The two threads
+    // advance independently. Neither may reset the other on restore.
+    restored.bindings.bind(
+        33,
+        Box::new(|engine, call| {
+            let open_at = match call.arguments[0].short() {
+                row @ 25..=34 => 64 + i32::from(row - 25),
+                35 => 67,
+                row @ 39..=41 => 69 + i32::from(row - 39),
+                other => panic!("unexpected trigger {other} after restore"),
+            };
+            Ok(Cell::from_bool(engine.game_time() >= open_at))
+        }),
+    );
+    for tick in 61..=80 {
+        host.time = tick;
+        assert_eq!(restored.update(&mut host), Pass::Done);
+        assert_eq!(
+            restored.global(2).unwrap().short(),
+            (tick - 62).clamp(1, 11) as i16
+        );
+        assert_eq!(
+            restored.global(3).unwrap().short(),
+            (tick - 68).clamp(0, 3) as i16
+        );
+        if tick == 70 {
+            assert_eq!(host.counts[&588], 2);
+        }
+    }
+    assert!(restored.faults().is_empty(), "{:?}", restored.faults());
+    for (index, count) in [(290, 3), (555, 1), (449, 1), (552, 1), (588, 3)] {
+        assert_eq!(host.counts.get(&index), Some(&count), "builtin {index}");
+    }
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Sierra's script-selected allies. This writes scenario data only. See
+//! Sierra's script-selected allies. Squad definitions and placement calls. See
 //! docs/games/h3/scenario.md for the remaining encounters and AI work.
 use super::*;
 use h3_map::campaign::squads::{Allies, Fireteam, Palette, Squad, Start};
@@ -23,6 +23,93 @@ pub struct Bindings<'a> {
     pub squads: BTreeMap<usize, i16>,
     /// Source (squad, fireteam, start) to location within its target squad.
     pub starts: BTreeMap<(usize, usize, usize), i16>,
+}
+
+/// Append the three consecutive statements from `enc_chief_crater` to
+/// its existing begin. Only the statement roots belong on the outer chain.
+pub(super) fn append_placements(
+    nodes: &mut super::fade::Syntax,
+    mut previous: usize,
+    bindings: &Bindings<'_>,
+) -> Result<usize> {
+    use h3_map::campaign::squads::Condition::{Always, AtMostPlayers, Solo};
+
+    // The reader verifies the source predicates. Check the correspondence
+    // again at link time, before modifying the caller's syntax or strings.
+    let expected = [
+        ("sq_johnson_marines", Always),
+        ("sq_arbiter", Solo),
+        ("sq_marines", AtMostPlayers(2)),
+    ];
+    let mut targets = BTreeSet::new();
+    let mut expressions = BTreeSet::new();
+    if bindings.placements.len() != expected.len() {
+        return Err(invalid("incomplete Sierra ally placement branch"));
+    }
+    for (&(target, squad), (name, condition)) in bindings.placements.iter().zip(expected) {
+        if squad.name != name
+            || squad.condition != condition
+            || squad.expression.is_none()
+            || !expressions.insert(squad.expression)
+            || bindings.squads.get(&squad.index) != Some(&target)
+            || target < 0
+            || target as usize >= bindings.squads.len()
+            || !targets.insert(target)
+        {
+            return Err(invalid(format!("invalid Sierra placement binding for {name}")));
+        }
+    }
+
+    const VOID: u16 = 4;
+    const BOOLEAN: u16 = 5;
+    const LONG: u16 = 8;
+    const AI: u16 = 19;
+    const OBJECT_LIST: u16 = 31;
+    for &(target, squad) in &bindings.placements {
+        let branch = match squad.condition {
+            Always => None,
+            Solo => {
+                let (statement, head) = nodes.typed_call(2, "if", VOID);
+                let (test, not) = nodes.typed_call(25, "not", BOOLEAN);
+                let (coop, _) = nodes.typed_call(569, "game_is_cooperative", BOOLEAN);
+                nodes.link(head, test);
+                nodes.link(not, coop);
+                Some((statement, test))
+            }
+            AtMostPlayers(limit) => {
+                let (statement, head) = nodes.typed_call(2, "if", VOID);
+                let (test, compare) = nodes.typed_call(18, "<=", BOOLEAN);
+                // H2 has no game_coop_player_count. Sierra's own player_count
+                // counts (players), so link this after the insertion has
+                // created the player units. Widen H2's short result to long
+                // to match both H3 comparison operands.
+                let (count, list) = nodes.typed_call(38, "list_count", LONG);
+                let (players, _) = nodes.typed_call(28, "players", OBJECT_LIST);
+                let bound = nodes.push(LONG, LONG, 9, u32::MAX, limit);
+                nodes.link(head, test);
+                nodes.link(compare, count);
+                nodes.link(list, players);
+                nodes.link(count, bound);
+                Some((statement, test))
+            }
+        };
+
+        // Xbox H2 ai_place(ai), descriptor 290. A squad atom contains
+        // the destination index, without H3's 0x20000000 operand prefix.
+        let (place, head) = nodes.typed_call(290, "ai_place", VOID);
+        let name = nodes.token(&squad.name);
+        let argument = nodes.push(AI, AI, 9, name, target as u32);
+        nodes.link(head, argument);
+        let statement = if let Some((statement, test)) = branch {
+            nodes.link(test, place);
+            statement
+        } else {
+            place
+        };
+        nodes.link(previous, statement);
+        previous = statement;
+    }
+    Ok(previous)
 }
 
 type SourceSlot = (FourCC, usize);

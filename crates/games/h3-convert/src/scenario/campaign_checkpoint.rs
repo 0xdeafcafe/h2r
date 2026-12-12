@@ -1,0 +1,215 @@
+//! Chief's Crater, from the first encounter wait through the wait after
+//! its regular save. These statements join the encounter's existing begin.
+//! No new thread or explicit revert belongs to this part of the script.
+
+use super::fade::Syntax;
+use crate::campaign_scripts::{Lowered, Node, Op};
+use crate::{Result, invalid};
+use h3_map::campaign::scripts::{Objective, Wait};
+
+#[cfg(test)]
+#[path = "campaign_checkpoint_tests.rs"]
+mod tests;
+
+// Destination globals, after g_player_start_pitch. The source bindings
+// are checked separately before writing any nodes.
+const DEBUG: u32 = 1;
+const CONTROL: u32 = 2;
+
+struct Gate<'a> {
+    name: &'a str,
+    volume: u16,
+    period: i16,
+}
+
+struct Checkpoint<'a> {
+    before: Gate<'a>,
+    message: &'a str,
+    control: i16,
+    resume: Gate<'a>,
+}
+
+fn gate<'a>(node: &Node<'a>, expected: &Wait) -> Result<Gate<'a>> {
+    let (Op::SleepUntil, [condition, period]) = (node.op, node.args.as_slice()) else {
+        return Err(invalid("expected a crater checkpoint wait"));
+    };
+    let (Op::VolumeTestObjects, [volume], Op::Short(period)) =
+        (condition.op, condition.args.as_slice(), period.op)
+    else {
+        return Err(invalid("invalid crater player test or polling period"));
+    };
+    let (Op::Volume(index), Some(name)) = (volume.op, volume.source.name.as_deref()) else {
+        return Err(invalid("unbound crater checkpoint volume"));
+    };
+    if node.source.id != expected.expression || period != expected.interval || period <= 0 {
+        return Err(invalid("crater checkpoint wait disagrees with the source"));
+    }
+    Ok(Gate {
+        name,
+        volume: index,
+        period,
+    })
+}
+
+fn read<'a>(lowered: &Lowered<'a>) -> Result<Checkpoint<'a>> {
+    let opening = lowered.opening;
+    let rows = &lowered
+        .scripts
+        .get(&opening.encounter)
+        .ok_or_else(|| invalid("missing crater encounter"))?
+        .args;
+    let start = rows
+        .iter()
+        .position(|n| n.source.id == opening.before.expression)
+        .ok_or_else(|| invalid("missing first crater checkpoint wait"))?;
+    let Some([before, debug, set, save, resume]) = rows.get(start..start + 5) else {
+        return Err(invalid("truncated crater checkpoint"));
+    };
+    if save.source.id != opening.save || save.op != Op::Save || !save.args.is_empty() {
+        return Err(invalid("expected the encounter's regular game_save"));
+    }
+    let (Op::If, [flag, print]) = (debug.op, debug.args.as_slice()) else {
+        return Err(invalid("missing crater debug branch"));
+    };
+    let (Op::Global(debug_index), Op::Print, [text]) = (flag.op, print.op, print.args.as_slice())
+    else {
+        return Err(invalid("invalid crater debug print"));
+    };
+    let Op::String(message) = text.op else {
+        return Err(invalid("nonliteral crater debug message"));
+    };
+    let (Op::Set, [target, value]) = (set.op, set.args.as_slice()) else {
+        return Err(invalid("missing crater objective assignment"));
+    };
+    let (Op::Global(control_index), Op::Short(control)) = (target.op, value.op) else {
+        return Err(invalid("invalid crater objective assignment"));
+    };
+    if flag.source.name.as_deref() != Some("debug")
+        || lowered.globals.get(&debug_index).map(|n| n.op) != Some(Op::Boolean(false))
+        || target.source.name.as_deref() != Some("g_cc_obj_control")
+        || control_index != opening.control_global
+        || lowered.globals.get(&control_index).map(|n| n.op) != Some(Op::Short(0))
+    {
+        return Err(invalid(
+            "crater checkpoint global binding or initializer mismatch",
+        ));
+    }
+    Ok(Checkpoint {
+        before: gate(before, &opening.before)?,
+        message,
+        control,
+        resume: gate(resume, &opening.resume)?,
+    })
+}
+
+// H2 Xbox descriptors. The wait reevaluates (players) on each poll.
+// Trigger indices come from the destination block's unique names.
+fn wait(nodes: &mut Syntax, gate: Gate<'_>) -> usize {
+    let (sleep, head) = nodes.typed_call(21, "sleep_until", 4);
+    let (test, args) = nodes.typed_call(33, "volume_test_objects", 5);
+    let name = nodes.token(gate.name);
+    let volume = nodes.push(13, 13, 9, name, u32::from(gate.volume));
+    let (players, _) = nodes.typed_call(28, "players", 31);
+    let period = nodes.push(7, 7, 9, u32::MAX, gate.period as u32);
+    nodes.link(head, test);
+    nodes.link(args, volume);
+    nodes.link(volume, players);
+    nodes.link(test, period);
+    sleep
+}
+
+fn emit(nodes: &mut Syntax, previous: usize, body: Checkpoint<'_>) -> usize {
+    let before = wait(nodes, body.before);
+    let (branch, condition) = nodes.typed_call(2, "if", 4);
+    let name = nodes.token("debug");
+    let debug = nodes.push(5, 5, 13, name, DEBUG);
+    let (print, args) = nodes.typed_call(27, "print", 4);
+    let token = nodes.token(body.message);
+    let message = nodes.push(9, 9, 9, token, token);
+    nodes.link(condition, debug);
+    nodes.link(debug, print);
+    nodes.link(args, message);
+
+    let set = assignment(nodes, "g_cc_obj_control", CONTROL, body.control);
+    let (save, _) = nodes.typed_call(588, "game_save", 4);
+    let resume = wait(nodes, body.resume);
+    nodes.link(previous, before);
+    nodes.link(before, branch);
+    nodes.link(branch, set);
+    nodes.link(set, save);
+    nodes.link(save, resume);
+    resume
+}
+
+/// Validate every operand before touching the encounter's sibling chain.
+/// Return the final wait so a later continuation can link to its next field.
+pub(super) fn append(nodes: &mut Syntax, previous: usize, lowered: &Lowered<'_>) -> Result<usize> {
+    let body = read(lowered)?;
+    Ok(emit(nodes, previous, body))
+}
+
+fn assignment(nodes: &mut Syntax, global: &str, slot: u32, control: i16) -> usize {
+    let (set, args) = nodes.typed_call(4, "set", 4);
+    let name = nodes.token(global);
+    // Xbox set uses the untyped opcode sentinel for its lvalue, unlike
+    // a global read. Type 7 and the low word still identify the short.
+    let target = nodes.push(u16::MAX, 7, 13, name, slot);
+    let value = nodes.push(7, 7, 9, u32::MAX, u32::from(control as u16));
+    nodes.link(args, target);
+    nodes.link(target, value);
+
+    set
+}
+
+// Resume the crater thread at its existing second wait. The Jungle Walk
+// thread has no prior volume wait and must start at its own first gate.
+pub(super) fn objectives(
+    nodes: &mut Syntax,
+    mut previous: usize,
+    steps: &[Objective],
+    global: &str,
+    slot: u32,
+    names: &[&str],
+    resumed: Option<&Wait>,
+) -> Result<()> {
+    for step in steps {
+        if resumed.is_none_or(|w| w.expression != step.gate.expression) {
+            previous = volume_wait(nodes, previous, names, &step.name, &step.gate)?;
+        }
+        let set = assignment(nodes, global, slot, step.value);
+        nodes.link(previous, set);
+        previous = set;
+        if step.save {
+            let (save, _) = nodes.typed_call(588, "game_save", 4);
+            nodes.link(previous, save);
+            previous = save;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn volume_wait(
+    nodes: &mut Syntax,
+    previous: usize,
+    names: &[&str],
+    name: &str,
+    source: &Wait,
+) -> Result<usize> {
+    let mut hits = names.iter().enumerate().filter(|(_, n)| **n == name);
+    let (Some((index, _)), None) = (hits.next(), hits.next()) else {
+        return Err(invalid(format!(
+            "missing or duplicate scenario volume {name}"
+        )));
+    };
+    let volume = i16::try_from(index).map_err(|_| invalid("trigger index overflow"))? as u16;
+    let sleep = wait(
+        nodes,
+        Gate {
+            name,
+            volume,
+            period: source.interval,
+        },
+    );
+    nodes.link(previous, sleep);
+    Ok(sleep)
+}

@@ -4,7 +4,7 @@ use super::{Error, Mission, Opening, Result, Struct, TagId, expression, fields, 
 use std::collections::{BTreeMap, HashSet};
 
 mod opening;
-pub use opening::{Dependencies, OpeningScripts, Wait, sierra_117_scripts};
+pub use opening::{Dependencies, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
 
 /// A resolved expression. Calls own their ordered arguments, so nested
 /// conditions and calls in different branches remain distinguishable.

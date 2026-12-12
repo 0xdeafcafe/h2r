@@ -778,8 +778,9 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     let scnr = &tree.nodes[0];
     let points = block(scnr, 0x1d8);
     assert_eq!((points.count, points.size), (1, 0x80));
-    assert_eq!(block(scnr, 0x1b8).count, 1);
-    assert_eq!(block(scnr, 0x238).count, 29);
+    assert_eq!(block(scnr, 0x1b8).count, 4);
+    assert_eq!(block(scnr, 0x1c0).count, 4);
+    assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
     assert_eq!((squads.count, squads.size), (3, 0x74));
     for (i, count) in [4, 1, 4].into_iter().enumerate() {

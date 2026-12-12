@@ -648,7 +648,7 @@ fn convert_and_enter<R: Read + Seek>(
     character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
     if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
-            "campaign AI orders, placement scripts and mission execution are not installed".into()));
+            "campaign AI orders, dialogue, navigation, music and Jungle Walk combat are not installed".into()));
     }
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     effect_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
@@ -847,12 +847,13 @@ fn convert_and_enter<R: Read + Seek>(
             let allies = h3_map::campaign::squads::read(&set.main, &campaign.mission).map_err(|e| e.to_string())?;
             crater_characters(store, source, set, &mut objects, variants, step)?;
             let written = objects.written.keys().cloned().collect();
-            scenario::campaign::squads::write(&mut c, &allies, &written).map_err(|e| e.to_string())?;
-            Ok(())
+            let bindings = scenario::campaign::squads::write(&mut c, &allies, &written).map_err(|e| e.to_string())?;
+            scenario::campaign::schedule_crater(&mut c, &set.main, &campaign.mission, &bindings)
+                .map_err(|e| e.to_string())
         })();
         if let Err(why) = install {
             step.objects_failed += 1;
-            objects.losses.push((losses_key(&path), format!("crater squad definitions not installed: {why}")));
+            objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
     let built = c.to_store().map_err(|e| e.to_string())?;

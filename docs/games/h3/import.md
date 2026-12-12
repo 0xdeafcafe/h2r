@@ -240,7 +240,7 @@ The reader checks all four starts against their teleport flags and the active BS
 
 All nine locations belong to BSP 0. The reader retains five ancestor groups and separates each fireteam’s defaults from its starts’ overrides. It resolves palette indices to source tag paths and salted datums, preserving the count and difficulty mask separately.
 
-The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. Scheduling the calls and spawning actors belong to the runtime.
+The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. The [scenario linker](scenario.md#opening-ally-squads) schedules the calls. The runtime places the actors.
 
 `h3_map::campaign::scripts::Program::read` walks script bodies and global initializers. It checks salted links, function heads, direct call arity, wake targets and variable bindings. It keeps call arguments nested under their parents and ignores unused expression slots.
 
@@ -264,9 +264,13 @@ H3 type 50 stores the enum in the high half of the word. The converter checks it
 
 `Lowered::checkpoint_body` selects the contiguous statements from the encounter's first wait through its next wait. Each `volume_test_players` lowers to `volume_test_objects` with a fresh `(players)` list. The destination trigger index comes from `Lowered::resolve`. The debug conditional, assignment, save request and both polling periods come from the source tree.
 
-The importer leaves the partial encounter body and the static definition unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
+The importer links this sequence into the direct-start encounter after the three ally placement statements and the fade wake. The static difficulty helper remains unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
 
-The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes. A live game check must verify the encounter and the checkpoint slots together.
+The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes.
+
+`OpeningScripts::jungle_route` follows the remaining crater gates and the parallel Jungle Walk entry through the third Jungle Walk objective. The reader checks the source volume names, insertion predicates, polling periods, assignment targets and save sites. The [scenario linker](scenario.md#opening-ally-squads) resolves each volume by name in the destination.
+
+The disc test `disc_sierra_linked_encounter_starts_once_and_restores_past_the_save` runs the converted scenario’s four threads together with delayed player availability and simulated trigger occupancy. It checks three distinct save requests, one set of placements and one camera release across VM restore. Live checkpoint acceptance and slot selection require a game check.
 
 ## Import CLI
 
