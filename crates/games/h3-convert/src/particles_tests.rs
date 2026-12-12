@@ -255,3 +255,25 @@ fn one_key_is_one_content() {
     assert!(k2.path.ends_with(&format!("_tx{:08x}", 1.5001f32.to_bits())), "{}", k2.path);
     assert_eq!(movement_tag("halo3\\", [1.0, 0.5, 1.5]).unwrap().1, t1);
 }
+
+/// A flat curve is readable (it carries as a constant); a piece of another
+/// type is not, and is the loss [`not_carried`] names.
+#[test]
+fn a_curve_is_readable_when_every_piece_is_a_line_or_a_cubic() {
+    assert!(curve_readable(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])));
+    assert!(curve_readable(&curve([0.0, 1.0], 0x35, &[&[(7, f32::MAX, &[0.0, 0.0, 0.8, 0.2])], &[(4, f32::MAX, &[-1.0, 1.0])]])));
+    assert!(!curve_readable(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])));
+    assert!(!curve_readable(&[8]));
+}
+
+/// The effect names what its systems did not carry once, in the order met,
+/// and nothing when every system carried all it had.
+#[test]
+fn the_effect_names_what_its_systems_lost_once() {
+    assert_eq!(losses_of(&[vec![], vec![]]), None);
+    let a = vec![PALETTE_LOSS.to_owned(), "the swarm movement".to_owned()];
+    let b = vec!["the swarm movement".to_owned(), "the wind movement".to_owned()];
+    let l = losses_of(&[a, b]).unwrap();
+    assert_eq!(l.matches("the swarm movement").count(), 1, "{l}");
+    assert_eq!(l, format!("particle systems: {PALETTE_LOSS}, the swarm movement, the wind movement not carried"));
+}

@@ -994,7 +994,7 @@ type InheritedState = std::sync::Mutex<Option<(bool, EntryStates, DrawState)>>;
 /// whether the draw tests the stipple, whether it draws both eyes in one
 /// multiview pass (`crate::program::multiview_scope`), and whether it fades
 /// by elevation (a sky's painted cloud layer, [`PlannedDraw::sky_fade`]).
-type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool, bool, bool);
+type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool, bool, bool, bool);
 
 struct LitProgram {
     /// A program that marks its reflections binds the march's group
@@ -1025,6 +1025,10 @@ struct LitProgram {
     /// compiled at a fading draw's first request; `Some(None)` when it
     /// failed (the draw is left out, a gap logged once).
     sky_fade: Option<Option<crate::pipelines::Pipelines>>,
+    /// The debug grey variant ([`crate::object_program::debug_grey_module`]),
+    /// compiled at a grey draw's first request; `Some(None)` when it failed
+    /// (the draw is refused).
+    debug_grey: Option<Option<crate::pipelines::Pipelines>>,
     layout_entries: Vec<wgpu::BindGroupLayoutEntry>,
     textures_layout: wgpu::BindGroupLayout,
     /// The stages' views the program owns, and every stage's sampler.
@@ -1214,6 +1218,9 @@ pub struct LitObjects {
     /// Whether the next draws take the live sun's shadow: the view's block
     /// holds this view's rows ([`LitObjects::set_sun_live`]).
     sun_live: bool,
+    /// Whether the next draws draw the world debug views' flat grey
+    /// ([`LitObjects::set_debug_grey`]).
+    debug_grey: bool,
 }
 
 /// The size of the scene copy: [`crate::snapshot_gpu::extent`].
@@ -1773,6 +1780,7 @@ impl LitObjects {
             view_copies: Default::default(),
             snapshots: Default::default(),
             sun_live: false,
+            debug_grey: false,
         }
     }
 
@@ -1796,7 +1804,22 @@ impl LitObjects {
             view_copies: Default::default(),
             snapshots: Default::default(),
             sun_live: false,
+            debug_grey: false,
         }
+    }
+
+    /// Whether the draws that follow draw the world debug views' flat grey
+    /// ([`crate::debug_mode::objects_grey`]) in place of their programs'
+    /// colour. The world's object passes set it before each run; it is
+    /// false for any other caller (the UI's models draw as they are). A
+    /// draw with auxiliary depth (the first person's) is left as it is
+    /// whatever this says.
+    pub fn set_debug_grey(&mut self, grey: bool) {
+        self.debug_grey = grey;
+    }
+
+    fn draws_grey(&self, draw: &PlannedDraw) -> bool {
+        self.debug_grey && draw.aux_depth.is_none()
     }
 
     /// Whether the draws that follow take the live sun's shadow
@@ -1996,7 +2019,7 @@ impl LitObjects {
         static PROGRAMS: mem_watch::Counter = mem_watch::Counter::new("native.object_programs");
         Some(LitProgram {
             _count: PROGRAMS.track(1),
-            march, sun, source_map, wgsl, pass, compiler, stereo, stipple: None, sky_fade: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, filtering, textures,
+            march, sun, source_map, wgsl, pass, compiler, stereo, stipple: None, sky_fade: None, debug_grey: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, filtering, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -2557,6 +2580,7 @@ impl LitObjects {
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         model: u32, draw: &PlannedDraw,
     ) -> Option<(&Arc<PendingPipeline>, bool)> {
+        let grey = self.draws_grey(draw);
         let model = self.models.get_mut(&model)?;
         let buffer = model.buffers.get(draw.buffer)?;
         let program = model.programs.get_mut(draw.program)?;
@@ -2567,8 +2591,16 @@ impl LitObjects {
         }
         let key = (
             color, depth, buffer.layout_id, draw.state.pipeline_state(), prt.as_ref().map(|(_, f)| f.clone()).unwrap_or_default(),
-            draw.stipple.is_some(), multiview, draw.sky_fade.is_some(),
+            draw.stipple.is_some(), multiview, draw.sky_fade.is_some(), grey,
         );
+        if grey && program.debug_grey.is_none() {
+            let compiled = crate::object_program::debug_grey_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
+                let stereo = program.pass.program.stereo_entry.as_deref();
+                let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo);
+                self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
+            });
+            program.debug_grey = Some(compiled);
+        }
         if draw.stipple.is_some() && program.stipple.is_none() {
             let compiled = crate::object_program::stipple_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
                 let stereo = program.pass.program.stereo_entry.as_deref();
@@ -2617,7 +2649,9 @@ impl LitObjects {
                     samples: 1,
                     multiview,
                 };
-                let compiler = if draw.sky_fade.is_some() {
+                let compiler = if grey {
+                    program.debug_grey.as_ref()?.as_ref()?
+                } else if draw.sky_fade.is_some() {
                     program.sky_fade.as_ref()?.as_ref()?
                 } else if draw.stipple.is_some() {
                     program.stipple.as_ref()?.as_ref()?
@@ -2753,9 +2787,12 @@ impl LitObjects {
         // Whether each draw found its pipeline and texture group resident.
         let mut resident = Vec::with_capacity(issued.len());
         for ((model, draw), _) in &issued {
+            let grey_draws = self.draws_grey(draw);
             let (pending, hit) = self.request_draw(device, color_format, depth_format, *model, draw)
                 .ok_or("object pipeline unavailable")?;
-            let pipeline = if require_pipeline {
+            // A debug view's grey variant is made the frame it is first
+            // asked for: the frame waits for it rather than refusing the run.
+            let pipeline = if require_pipeline || grey_draws {
                 pending.get().as_ref()
             } else {
                 pending.try_get().and_then(Option::as_ref)
@@ -2779,6 +2816,7 @@ impl LitObjects {
         let mut discards = false;
         for (i, (planned, _)) in issued.iter().enumerate() {
             let (model, d) = (planned.0, &planned.1);
+            let grey = self.draws_grey(d);
             let m = self.models.get_mut(&model).ok_or("object model unavailable")?;
             let b = &mut m.buffers[d.buffer];
             if d.ranges.iter().any(|r| r.is_empty() || u64::from(r.end) > b.indices.size() / 4) || b.vertices.size() == 0 {
@@ -2794,7 +2832,7 @@ impl LitObjects {
             }
             let prt_formats = d.prt.as_ref().and_then(|(_, v)| v.as_ref()).map(|v| v.formats.clone()).unwrap_or_default();
             let multiview = crate::program::drawing_multiview();
-            let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some(), multiview, d.sky_fade.is_some()))
+            let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some(), multiview, d.sky_fade.is_some(), grey))
                 .cloned().ok_or("object pipeline unavailable")?;
             let textures = match &p.textures {
                 // An animated frame's draw: the images its frames chose.

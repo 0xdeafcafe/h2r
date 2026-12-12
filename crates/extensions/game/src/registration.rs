@@ -426,6 +426,9 @@ pub fn register_core_film(
     features
         .add(&crate::h1_recordings::Playback)
         .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;
+    features
+        .add(&crate::h1_passengers::Passengers)
+        .map_err(|e| anyhow::anyhow!("h1 passengers: {e}"))?;
     layout_glue::install(rt, features, i.model, films_opener(i.theater.as_ref())).context("installing the button layouts")?;
     campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());

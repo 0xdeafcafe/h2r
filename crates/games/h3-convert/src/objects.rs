@@ -590,6 +590,34 @@ pub struct HlmtVariant {
     pub name: String,
     pub regions: Vec<(usize, Vec<(usize, f32)>)>,
     pub objects: Vec<(String, String, FourCC, TagId)>,
+    /// The permutation states (`variants.regions.permutations.block_c`,
+    /// the model's damage looks), each on one of `regions`' permutations.
+    pub states: Vec<HlmtState>,
+}
+
+/// A permutation state of a Halo 2 variant: the render permutation a
+/// damaged permutation draws, with the looping effect that plays at a
+/// marker while it does (`hlmt` variant permutation `+0xc`, `0x18` each:
+/// permutation name `+0`, render permutation index `+4`, property flags
+/// `+5`, state `+6`, effect `+8`, marker `+0x10`, initial probability
+/// `+0x14`; Halo 3's `states` block names the same fields,
+/// docs/games/h3/objects.md, "Damage states").
+#[derive(Debug, Clone, PartialEq)]
+pub struct HlmtState {
+    /// The model region index of the variant region it is on.
+    pub region: usize,
+    /// Its place in that variant region's permutations.
+    pub slot: usize,
+    /// The render permutation it draws (index in the model region).
+    pub permutation: usize,
+    /// `property_flags`: bit 0 blurred, bit 1 hella blurred.
+    pub flags: u8,
+    /// 0 default, 1 minor damage, 2 medium, 3 major, 4 destroyed.
+    pub state: u16,
+    /// The looping effect and the marker it plays at.
+    pub effect: Option<(FourCC, TagId)>,
+    pub marker: String,
+    pub probability: f32,
 }
 
 /// The most regions a variant's region map (`+4`, 16 signed bytes) sends.
@@ -611,6 +639,7 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
     let rd = d.child("variants.regions").expect("hlmt variant regions");
     let pd = d.child("variants.regions.permutations").expect("hlmt variant permutations");
     let od = d.child("variants.objects").expect("hlmt variant objects");
+    let sd = d.child("variants.regions.permutations.block_c").expect("hlmt permutation states");
     let mut out = Vec::new();
     for v in variants {
         let mut e = defs::default_record(vd);
@@ -634,7 +663,7 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
             set(&mut q, "model_region", Val::Int(*region as i64))?;
             set(&mut q, "@0x6", Val::Bytes(vec![0xff, 0xff]))?;
             let mut ps = Vec::new();
-            for (p, probability) in perms {
+            for (slot, (p, probability)) in perms.iter().enumerate() {
                 let name = &g
                     .permutations
                     .get(*p)
@@ -644,6 +673,23 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
                 set(&mut x, "permutation", Val::text(name))?;
                 set(&mut x, "@0x4", Val::Bytes(vec![*p as u8, 0, 0, 0]))?;
                 set(&mut x, "probability", Val::Float(*probability))?;
+                let mut states = Vec::new();
+                for st in v.states.iter().filter(|st| st.region == *region && st.slot == slot) {
+                    let drawn = g.permutations.get(st.permutation).ok_or_else(|| {
+                        invalid(format!("variant {}: region {} has no permutation {} for a state", v.name, g.name, st.permutation))
+                    })?;
+                    let mut t = defs::default_record(sd);
+                    set(&mut t, "string_0", Val::text(&drawn.name))?;
+                    let [lo, hi] = st.state.to_le_bytes();
+                    set(&mut t, "@0x4", Val::Bytes(vec![st.permutation as u8, st.flags, lo, hi]))?;
+                    if let Some((group, id)) = st.effect {
+                        set(&mut t, "tagref_8", Val::tag(group, id))?;
+                    }
+                    set(&mut t, "string_10", Val::text(&st.marker))?;
+                    set(&mut t, "@0x14", Val::Bytes(st.probability.to_le_bytes().to_vec()))?;
+                    states.push(t);
+                }
+                set(&mut x, "block_c", Val::Block(states))?;
                 ps.push(x);
             }
             set(&mut q, "permutations", Val::Block(ps))?;
@@ -850,6 +896,43 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
 /// Halo 3 physics model does not share: that one has the solid cells too.
 pub const PUSH_ONLY_SUFFIX: &str = "_push";
 
+/// The key of a crate's physics model: its collision's path, unless the
+/// Halo 3 physics model (`own`, given when it pushes or moves) is at another
+/// path. Two models that share a collision (a man cannon and its short
+/// variant) but push differently are two physics models, and one tag has one
+/// content.
+pub fn crate_phmo_key(coll: &TagKey, own: Option<&TagKey>) -> TagKey {
+    let path = own.map_or(&coll.path, |o| &o.path);
+    TagKey::new(FourCC(*b"phmo"), path.clone())
+}
+
+/// The most solid cells a static crate's physics model keeps whole, in
+/// bodies of [`h1_objects::physics::MAX_PIECES`] each; above it the cells
+/// are enclosed. The largest of Halo 3's multiplayer crates has 936.
+pub const STATIC_CELL_LIMIT: usize = 4096;
+
+/// `cells` as groups of at most `size`, each of cells near one another:
+/// the set is cut at the median of its cells' centres along the longest
+/// side of their box, again and again, until every group fits.
+pub fn split_cells(cells: Vec<h1_objects::physics::Hull>, size: usize) -> Vec<Vec<h1_objects::physics::Hull>> {
+    if cells.len() <= size.max(1) {
+        return vec![cells];
+    }
+    let centres: Vec<[f32; 3]> = cells.iter().map(|h| h.aabb().0).collect();
+    let (centre, half) = h1_objects::physics::aabb(&centres);
+    let _ = centre;
+    let axis = (0..3).max_by(|a, b| half[*a].total_cmp(&half[*b])).unwrap_or(0);
+    let mut order: Vec<usize> = (0..cells.len()).collect();
+    order.sort_by(|a, b| centres[*a][axis].total_cmp(&centres[*b][axis]));
+    let mid = order.len() / 2;
+    let mut slots: Vec<Option<h1_objects::physics::Hull>> = cells.into_iter().map(Some).collect();
+    let mut take = |ids: &[usize]| -> Vec<h1_objects::physics::Hull> { ids.iter().filter_map(|i| slots[*i].take()).collect() };
+    let (lo, hi) = (take(&order[..mid]), take(&order[mid..]));
+    let mut out = split_cells(lo, size);
+    out.extend(split_cells(hi, size));
+    out
+}
+
 /// A static crate's Halo 2 physics model from its converted collision `c`,
 /// the way the Halo 1 import builds a crate's: each region's first
 /// permutation's BSPs cut into solid convex cells
@@ -857,8 +940,11 @@ pub const PUSH_ONLY_SUFFIX: &str = "_push";
 /// the render model node of its collision node's name (`h1`), all in one
 /// fixed rigid body on the object (node -1, [`CRATE_MASS`],
 /// `h1_objects::rebuild::fixed_body`). Over `h1_objects::physics::MAX_PIECES`
-/// cells, each BSP keeps one enclosing piece (and then the body one), named
-/// in the second value. An error when no BSP has a solid cell.
+/// cells, a static crate keeps every cell in several fixed bodies of at most
+/// that many nearby cells ([`split_cells`]), up to [`STATIC_CELL_LIMIT`]; a
+/// moving crate (one rigid body) or a larger one keeps one enclosing piece
+/// a BSP (and then the body one), named in the second value. An error when
+/// no BSP has a solid cell.
 pub fn crate_physics(c: &Collision, h1: &h1_assets::models::h1::Model) -> Result<(Block, Option<String>)> {
     crate_physics_with(c, h1, &Phantoms::default())
 }
@@ -907,21 +993,31 @@ pub fn crate_physics_moving(
     let total: usize = parts.iter().map(|p| p.1.len()).sum();
     let mut note = None;
     let mut pieces = Vec::new();
+    // A static crate keeps every cell, however many: they are split into
+    // bodies of at most MAX_PIECES, each of nearby cells. A moving crate is
+    // one rigid body, which stays within MAX_PIECES or is enclosed.
+    let keep_all = moving.is_none() && total <= STATIC_CELL_LIMIT;
     for (node, found) in parts {
         let (r, t) = world.get(node).copied().unwrap_or((Transform::IDENTITY.r, Transform::IDENTITY.t));
-        let found = if total > MAX_PIECES { cells::enclosing(&found).map_or(found, |h| vec![h]) } else { found };
+        let found = if total > MAX_PIECES && !keep_all { cells::enclosing(&found).map_or(found, |h| vec![h]) } else { found };
         pieces.extend(found.iter().map(|h| h.transformed(&Transform { r, t })));
     }
-    if total > MAX_PIECES {
+    if total > MAX_PIECES && !keep_all {
         if pieces.len() > MAX_PIECES {
             pieces = cells::enclosing(&pieces).map_or(pieces, |h| vec![h]);
         }
+        let why = if moving.is_some() {
+            "a moving crate is one rigid body, and a body of many pieces passes the contact constraint's point limit (by design: Halo 2 solves one body's contacts together, see docs/games/h1/objects/rebuild.md)".to_owned()
+        } else {
+            format!("more than {STATIC_CELL_LIMIT} cells is more than a static model's bodies are built for (by design: the size of a physics model)")
+        };
         note = Some(format!(
-            "its collision's {total} solid cells are over the physics model's {MAX_PIECES}: {} enclosing pieces stand for them",
+            "its collision's {total} solid cells are over the physics model's {MAX_PIECES}: {} enclosing pieces stand for them: {why}",
             pieces.len()
         ));
     }
     let radius = cells::bounding_radius(&pieces);
+    let groups = if keep_all { split_cells(pieces, MAX_PIECES) } else { vec![pieces] };
     let (words, mass) = match moving {
         Some((motion, mass)) => (
             h1_objects::rebuild::BodyWords { flags: 0, motion, word_1e: h1_objects::rebuild::size_class(radius) },
@@ -929,8 +1025,8 @@ pub fn crate_physics_moving(
         ),
         None => (h1_objects::rebuild::fixed_body(radius), CRATE_MASS),
     };
-    let body = h1_objects::rebuild::Body { node: -1, pieces, mass };
-    let root = h1_objects::rebuild::physics_model_phantoms(&[body], &[], words, &[], None, phantoms)
+    let bodies: Vec<_> = groups.into_iter().map(|pieces| h1_objects::rebuild::Body { node: -1, pieces, mass }).collect();
+    let root = h1_objects::rebuild::physics_model_phantoms(&bodies, &[], words, &[], None, phantoms)
         .map_err(|e| invalid(format!("phmo: {e}")))?;
     Ok((root, note))
 }
@@ -1046,7 +1142,7 @@ pub fn convert_object_with<R: Read + Seek>(
     id: H3Id,
     prefix: &str,
     halo2: &[String],
-    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
@@ -1094,7 +1190,7 @@ pub fn convert_object_with<R: Read + Seek>(
         let refs: Vec<devices::Reference> = d.layer().references.iter().copied().filter(|r| r.convertible()).collect();
         if !refs.is_empty() {
             let wanted: Vec<_> = refs.iter().map(|r| (r.group, r.id)).collect();
-            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &source, &wanted, particles);
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds.as_mut().map(|s| &mut **s), &source, &wanted, particles);
             losses.extend(c.losses);
             device_tags = c.tags;
             device_materials = c.materials;
@@ -1167,7 +1263,7 @@ pub fn convert_object_with<R: Read + Seek>(
     // that does not convert leaves the object unanimated, named.
     let mut graph = None;
     let graph_id = match refs3.animation {
-        Some(a) => match crate::characters::graph_out(set, a, prefix) {
+        Some(a) => match crate::characters::graph_out(set, a, prefix, sounds.as_mut().map(|s| &mut **s)) {
             Ok((out, lost)) => {
                 let k = out.key.clone();
                 losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
@@ -1216,7 +1312,11 @@ pub fn convert_object_with<R: Read + Seek>(
                     if let Some(note) = note {
                         losses.push((coll_key.clone(), format!("{what}: {note}")));
                     }
-                    Some((TagKey::new(FourCC(*b"phmo"), coll_key.path.clone()), root))
+                    let own = match refs3.physics {
+                        Some(p) if phantoms.is_some() || moving.is_some() => Some(h3_key(&set.main, p, prefix)?),
+                        _ => None,
+                    };
+                    Some((crate_phmo_key(coll_key, own.as_ref()), root))
                 }
                 Err(e) if e.to_string().contains("no solid cell") => None,
                 Err(e) => return Err(invalid(format!("{what}: {e}"))),

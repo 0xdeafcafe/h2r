@@ -19,7 +19,8 @@
 //!
 //! Left out, each named: flag bits Halo 2 has no object kind or mode for,
 //! orbit terms, a volume that names no phantom type, one whose shape does
-//! not close, and a type index the model lacks.
+//! not close, and a type index the model lacks. A flat piece (a triangle, a
+//! polygon) becomes a thin slab ([`slab_points`]), so it still pushes.
 
 use std::io::{Read, Seek};
 
@@ -76,13 +77,66 @@ pub fn h2_flags(h3: u32) -> (u32, Vec<&'static str>) {
     (out, lost)
 }
 
-/// The convex hull of one solid piece, `None` for a flat piece or a shape
-/// that does not close or has no volume.
-pub fn hull_of(p: &Piece) -> Option<Hull> {
-    if p.flat {
+/// Half the thickness a flat phantom piece is given: a hundredth of its
+/// extent, at least [`SLAB_MIN_HALF`] world units.
+const SLAB_RATIO: f64 = 0.01;
+const SLAB_MIN_HALF: f64 = 0.05;
+
+/// A flat set of points (a triangle, a polygon, a polyhedron whose points
+/// share a plane) as the closed prism it pushes through: the points moved
+/// half a thickness out along the plane's normal each way. `None` for fewer
+/// than three points, points on a line, or points off any one plane.
+pub fn slab_points(points: &[[f32; 3]]) -> Option<Vec<[f32; 3]>> {
+    let p: Vec<[f64; 3]> = points.iter().map(|q| q.map(f64::from)).collect();
+    if p.len() < 3 || p.iter().any(|q| q.iter().any(|x| !x.is_finite())) {
         return None;
     }
-    let faces = convex_faces(&p.points).ok()?;
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // The farthest point from the first, then the one that spans the most
+    // area with that pair: a stable plane through the set.
+    let a = p[0];
+    let b = *p.iter().max_by(|x, y| dot(sub(**x, a), sub(**x, a)).total_cmp(&dot(sub(**y, a), sub(**y, a))))?;
+    let ab = sub(b, a);
+    let n = p.iter().map(|q| cross(ab, sub(*q, a))).max_by(|x, y| dot(*x, *x).total_cmp(&dot(*y, *y)))?;
+    let len = dot(n, n).sqrt();
+    let reach = dot(ab, ab).sqrt();
+    if reach <= 1e-6 || len <= 1e-6 * reach * reach {
+        return None;
+    }
+    let n = n.map(|x| x / len);
+    if p.iter().any(|q| dot(n, sub(*q, a)).abs() > 1e-3 * reach) {
+        return None;
+    }
+    let half = (SLAB_RATIO * reach).max(SLAB_MIN_HALF);
+    let mut out = Vec::with_capacity(p.len() * 2);
+    for sign in [-1.0, 1.0] {
+        out.extend(p.iter().map(|q| [0, 1, 2].map(|i| (q[i] + sign * half * n[i]) as f32)));
+    }
+    Some(out)
+}
+
+/// The convex hull of one piece, `None` for a shape that does not close or
+/// is a line or a point ([`hull_or_slab`]).
+pub fn hull_of(p: &Piece) -> Option<Hull> {
+    hull_or_slab(p).map(|h| h.0)
+}
+
+/// The convex hull of one piece and whether it was a flat piece given a
+/// thickness ([`slab_points`]); `None` for a shape that does not close, has
+/// no volume, or is a line or a point.
+pub fn hull_or_slab(p: &Piece) -> Option<(Hull, bool)> {
+    let (points, slab) = if p.flat {
+        (slab_points(&p.points)?, true)
+    } else {
+        match convex_faces(&p.points) {
+            Ok(_) => (p.points.clone(), false),
+            // Points that share a plane do not close; they are a slab.
+            Err(_) => (slab_points(&p.points)?, true),
+        }
+    };
+    let faces = convex_faces(&points).ok()?;
     let mut planes: Vec<([f64; 3], f64)> = Vec::new();
     for f in &faces {
         // Newell's normal of the ring, counter-clockwise from outside.
@@ -102,7 +156,7 @@ pub fn hull_of(p: &Piece) -> Option<Hull> {
         let p0 = f[0].map(f64::from);
         planes.push((n, -(n[0] * p0[0] + n[1] * p0[1] + n[2] * p0[2])));
     }
-    cells::hull(&planes)
+    cells::hull(&planes).map(|h| (h, slab))
 }
 
 /// The Halo 2 phantoms of `sh`: its types, and each volume's pieces moved
@@ -138,7 +192,7 @@ pub fn to_phantoms(sh: &Shapes, world: &dyn Fn(i16) -> Transform) -> (Option<Pha
             alignment: t.alignment,
         });
     }
-    let (mut untyped, mut open, mut missing) = (0usize, 0usize, 0usize);
+    let (mut untyped, mut open, mut missing, mut slabbed) = (0usize, 0usize, 0usize, 0usize);
     for v in &sh.phantoms {
         // The shape's own phantom type, else its first piece's material's.
         let by_material = v
@@ -157,12 +211,9 @@ pub fn to_phantoms(sh: &Shapes, world: &dyn Fn(i16) -> Transform) -> (Option<Pha
             continue;
         };
         let t = world(v.node);
-        let hulls: Vec<Hull> = v
-            .pieces
-            .iter()
-            .filter_map(hull_of)
-            .map(|h| h.transformed(&t))
-            .collect();
+        let built: Vec<(Hull, bool)> = v.pieces.iter().filter_map(hull_or_slab).collect();
+        slabbed += built.iter().filter(|h| h.1).count();
+        let hulls: Vec<Hull> = built.into_iter().map(|h| h.0.transformed(&t)).collect();
         open += v.pieces.len() - hulls.len();
         if hulls.is_empty() {
             continue;
@@ -175,8 +226,15 @@ pub fn to_phantoms(sh: &Shapes, world: &dyn Fn(i16) -> Transform) -> (Option<Pha
     if missing > 0 {
         losses.push(format!("{missing} phantom shapes name a phantom type the model lacks, left out"));
     }
+    if slabbed > 0 {
+        losses.push(format!(
+            "{slabbed} flat phantom pieces (triangles and polygons with no thickness) are given a thin closed solid, a hundredth of their extent thick, at least {SLAB_MIN_HALF} each way (by design: nothing is lost, Halo 2's push volume must be a solid, so the flat piece pushes through that thin slab)"
+        ));
+    }
     if open > 0 {
-        losses.push(format!("{open} phantom pieces are flat or do not close into a solid, left out"));
+        losses.push(format!(
+            "{open} phantom pieces are a line, a point or a shape that does not close into a solid, left out (by design: a line or a point has no plane to push across)"
+        ));
     }
     if out.bodies.is_empty() {
         losses.push("no phantom volume is left to push with".into());

@@ -1065,6 +1065,14 @@ pub fn sky_fade_module(module: &str, program: &MaterialProgram) -> Result<String
     variant_module(module, program, |o| shaders::psh::PixelOptions { sky_fade: true, ..o })
 }
 
+/// `module` (ending with `program`'s pixel shader) with its pixel shader
+/// translated again to draw the world debug views' flat grey
+/// (`PixelOptions::debug_grey`): what an object draws with under
+/// `lightmap`, `lightmap_density` and `flat` ([`crate::debug_mode::objects_grey`]).
+pub fn debug_grey_module(module: &str, program: &MaterialProgram) -> Result<String, String> {
+    variant_module(module, program, |o| shaders::psh::PixelOptions { debug_grey: true, ..o })
+}
+
 /// `module` with `program`'s pixel shader translated again under the
 /// options `with` makes of its own: the vertex half is the module's.
 fn variant_module(
@@ -2306,6 +2314,20 @@ pub(crate) mod tests {
         assert_eq!(faded[..vertex], p.wgsl[..vertex], "the vertex half is the module's own");
         let edited = MaterialProgram { wgsl: format!("{}// edited", p.wgsl), ..p };
         assert!(sky_fade_module(&edited.wgsl, &edited).is_err(), "a module not ending with its pixel shader is refused");
+    }
+
+    /// The debug view's variant is the same module but for its pixel
+    /// shader, which returns the flat grey with the program's own alpha; it
+    /// validates.
+    #[test]
+    fn the_debug_grey_variant_keeps_the_vertex_half_and_returns_grey() {
+        let p = frame_pass(3).program;
+        let grey = debug_grey_module(&p.wgsl, &p).unwrap();
+        shaders::validate(&grey).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(!p.wgsl.contains("let grey"), "the compiled module has no grey");
+        assert!(grey.contains("let grey = vec4f(vec3f(0.5), r.color.a);"), "the variant keeps the alpha, greys the colour");
+        let vertex = p.wgsl.find("fn xps_fragment").or_else(|| p.wgsl.find("fn fs_main")).unwrap();
+        assert_eq!(grey[..vertex], p.wgsl[..vertex], "the vertex half is the module's own");
     }
 
     /// A rigid program's module (another vertex half over the material's

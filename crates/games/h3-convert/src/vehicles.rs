@@ -42,7 +42,7 @@ use crate::arsenal::{self, ItemKind, Num};
 use crate::vehicle_functions::{self, FunctionSource};
 use crate::characters::{DamageMaterials, collision_globals, damage_information, graph_out_modes, hlmt_materials};
 use crate::objects::{
-    Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_edited, mode_out, read_collision,
+    Collision, Header, HlmtState, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_edited, mode_out, read_collision,
     render_model,
 };
 use crate::{Error, Result, invalid, model};
@@ -1441,7 +1441,35 @@ pub struct H3Variant {
     pub regions: Vec<(String, Vec<(String, f32)>)>,
     /// Parent marker, child marker, child variant, the object.
     pub objects: Vec<(String, String, String, Option<H3Id>)>,
+    /// The permutation states of every permutation.
+    pub states: Vec<H3State>,
 }
+
+/// A permutation state of a Halo 3 variant (`states`, `0x20` each at the
+/// permutation's `+0xc`): the permutation it is on, the permutation it
+/// draws (`name` `+0`), `property_flags` (`+5`: bit 0 blurred, 1 hella
+/// blurred, 2 unshielded, 3 battery depleted), `state` (`+6`), the looping
+/// effect (reference `+8`, datum `+0x14`), its marker (`+0x18`) and
+/// `initial_probability` (`+0x1c`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct H3State {
+    pub region: String,
+    /// The permutation of the region the state is on.
+    pub on: String,
+    /// That permutation's `copy_states_to_all_permutations` (`+5`, bit 0):
+    /// the state is on every permutation the variant region lists.
+    pub copy_to_all: bool,
+    pub name: String,
+    pub flags: u8,
+    pub state: u16,
+    pub effect: Option<H3Id>,
+    pub marker: String,
+    pub probability: f32,
+}
+
+/// The property flags Halo 2's permutation state has (`blurred`,
+/// `hella_blurred`); Halo 3's `unshielded` and `battery_depleted` have none.
+pub const STATE_FLAGS_KEPT: u8 = 0b11;
 
 pub(crate) fn be32(b: &[u8], o: usize) -> u32 {
     u32::from_be_bytes(b[o..o + 4].try_into().expect("4 bytes"))
@@ -1471,10 +1499,26 @@ pub fn read_variants<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<Vec<H
         let mut x = H3Variant { name: name(m, be32(&v, 0)), ..Default::default() };
         for g in block_bytes(m, &v, 0x14, 0x18)? {
             let mut perms = Vec::new();
+            let region = name(m, be32(&g, 0));
             for p in block_bytes(m, &g, 0x8, 0x24)? {
-                perms.push((name(m, be32(&p, 0)), f32::from_bits(be32(&p, 8))));
+                let on = name(m, be32(&p, 0));
+                perms.push((on.clone(), f32::from_bits(be32(&p, 8))));
+                for s in block_bytes(m, &p, 0xc, 0x20)? {
+                    let datum = H3Id(be32(&s, 0x14));
+                    x.states.push(H3State {
+                        region: region.clone(),
+                        on: on.clone(),
+                        copy_to_all: p[5] & 1 != 0,
+                        name: name(m, be32(&s, 0)),
+                        flags: s[5],
+                        state: u16::from_be_bytes([s[6], s[7]]),
+                        effect: (!datum.is_none()).then_some(datum),
+                        marker: name(m, be32(&s, 0x18)),
+                        probability: f32::from_bits(be32(&s, 0x1c)),
+                    });
+                }
             }
-            x.regions.push((name(m, be32(&g, 0)), perms));
+            x.regions.push((region, perms));
         }
         for o in block_bytes(m, &v, 0x20, 0x1c)? {
             let datum = H3Id(be32(&o, 0x18));
@@ -1521,6 +1565,65 @@ pub fn variant_regions(h1: &h1m::Model, v: &H3Variant) -> (Vec<(usize, Vec<(usiz
     (out, lost)
 }
 
+/// The permutation states of Halo 3's variant `v` as Halo 2's, on the
+/// permutations `regions` ([`variant_regions`]) lists for it, each with the
+/// Halo 3 effect it plays (converted by the caller). A state on a
+/// permutation with `copy_states_to_all_permutations` is on every
+/// permutation the variant lists for the region. A state on or drawing a
+/// permutation the model lacks, a region the model lacks, and the property
+/// flags Halo 2 has no bit for (`unshielded`, `battery_depleted`) are named
+/// in the second value.
+pub fn variant_states(
+    h1: &h1m::Model,
+    v: &H3Variant,
+    regions: &[(usize, Vec<(usize, f32)>)],
+) -> (Vec<(HlmtState, Option<H3Id>)>, Vec<String>) {
+    let mut out = Vec::new();
+    let mut lost = Vec::new();
+    let mut flags_lost = false;
+    for st in &v.states {
+        if st.name.is_empty() {
+            continue;
+        }
+        let Some(k) = h1.regions.iter().position(|g| g.name == st.region) else {
+            lost.push(format!("variant {}: a state on region {}, which the model lacks", v.name, st.region));
+            continue;
+        };
+        let g = &h1.regions[k];
+        let Some((_, perms)) = regions.iter().find(|(r, _)| *r == k) else { continue };
+        let Some(drawn) = g.permutations.iter().position(|q| q.name == st.name) else {
+            lost.push(format!("variant {}: region {} has no permutation {} for a state", v.name, g.name, st.name));
+            continue;
+        };
+        let on = g.permutations.iter().position(|q| q.name == st.on);
+        let slots: Vec<usize> = (0..perms.len()).filter(|&j| st.copy_to_all || Some(perms[j].0) == on).collect();
+        if slots.is_empty() {
+            lost.push(format!("variant {}: region {} has no permutation {} for a state to be on", v.name, g.name, st.on));
+            continue;
+        }
+        if st.flags & !STATE_FLAGS_KEPT != 0 && !flags_lost {
+            flags_lost = true;
+            lost.push(format!("variant {}: permutation state flags unshielded and battery_depleted: Halo 2's state has no such bit", v.name));
+        }
+        for slot in slots {
+            out.push((
+                HlmtState {
+                    region: k,
+                    slot,
+                    permutation: drawn,
+                    flags: st.flags & STATE_FLAGS_KEPT,
+                    state: st.state,
+                    effect: None,
+                    marker: st.marker.clone(),
+                    probability: st.probability,
+                },
+                st.effect,
+            ));
+        }
+    }
+    (out, lost)
+}
+
 // ---- converting -------------------------------------------------------------------
 
 /// A converted vehicle: its chain (the `hlmt`, `mode`, `coll`, `phmo`,
@@ -1547,6 +1650,8 @@ struct Cx<'a, 'b, 's, R> {
     materials: BTreeSet<TagKey>,
     losses: Vec<(TagKey, String)>,
     done: BTreeMap<u32, std::result::Result<TagKey, String>>,
+    /// The looping effects of permutation states, converted once each.
+    state_effects: BTreeMap<u32, Option<TagKey>>,
 }
 
 /// Converts the Halo 3 vehicle `id` of `set` and every vehicle its model
@@ -1589,6 +1694,7 @@ pub fn convert_vehicle_with<R: Read + Seek>(
         materials: BTreeSet::new(),
         losses: Vec::new(),
         done: BTreeMap::new(),
+        state_effects: BTreeMap::new(),
     };
     let key = cx.vehicle(id, 0)?;
     // The vehicle first.
@@ -1715,7 +1821,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let mut graph_modes = Vec::new();
         let mut overlay_functions = Vec::new();
         let graph = match refs3.animation {
-            Some(g) => match graph_out_modes(self.set, g, prefix) {
+            Some(g) => match graph_out_modes(self.set, g, prefix, self.sounds.as_mut().map(|s| &mut **s)) {
                 Ok((out, lost, modes, functions)) => {
                     graph_modes = modes;
                     overlay_functions = functions;
@@ -1762,13 +1868,36 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                     )),
                 }
             }
-            variants.push(HlmtVariant { name: v.name.clone(), regions, objects });
-        }
-        if !variants.is_empty() {
-            self.losses.push((
-                hlmt_key.clone(),
-                "variants carry regions, permutations and attached objects; damage states (permutation states and their looping effects) are left out".into(),
-            ));
+            // The permutation states (the damage looks) and the looping
+            // effects they play, each effect converted once.
+            let (pending, lost) = variant_states(&h1, &v, &regions);
+            self.losses.extend(lost.into_iter().map(|l| (hlmt_key.clone(), l)));
+            let mut states = Vec::new();
+            for (mut state, effect) in pending {
+                if let Some(effect) = effect {
+                    let converted = match self.state_effects.get(&effect.0) {
+                        Some(k) => k.clone(),
+                        None => {
+                            let sounds = self.sounds.as_mut().map(|s| &mut **s);
+                            let group = h3_map::FourCc::new("effe").expect("fourcc");
+                            let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &hlmt_key, &[(group, effect)], self.particles);
+                            for t in c.tags {
+                                if !self.tags.iter().any(|x| x.key == t.key) {
+                                    self.tags.push(t);
+                                }
+                            }
+                            self.losses.extend(c.losses);
+                            self.materials.extend(c.materials);
+                            let k = c.keys.into_iter().next().flatten();
+                            self.state_effects.insert(effect.0, k.clone());
+                            k
+                        }
+                    };
+                    state.effect = converted.map(|k| (k.group, hlmt_refs.id(&k)));
+                }
+                states.push(state);
+            }
+            variants.push(HlmtVariant { name: v.name.clone(), regions, objects, states });
         }
         let mode_id = hlmt_refs.id(&mode_key);
         let coll_id = hlmt_refs.id(&coll_key);

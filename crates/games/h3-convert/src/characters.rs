@@ -52,22 +52,78 @@ pub fn first_person_graph(prefix: &str, path: &str) -> TagKey {
     key(prefix, FourCC(*b"jmad"), path)
 }
 
-/// The graph `id` as a Halo 2 `jmad` under `prefix`, and what it loses.
-pub fn graph_out<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<(Out, Vec<String>)> {
-    let (out, lost, _, _) = graph_out_modes(set, id, prefix)?;
+/// The graph `id` as a Halo 2 `jmad` under `prefix`, and what it loses. Its
+/// sound references are stored through `sounds` ([`crate::arsenal::Sounds`]);
+/// with none, its sound events are a named loss.
+pub fn graph_out<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+) -> Result<(Out, Vec<String>)> {
+    let (out, lost, _, _) = graph_out_modes(set, id, prefix, sounds)?;
     Ok((out, lost))
 }
 
 /// [`graph_out`], the graph's mode labels (a vehicle's seats are checked
 /// against them) and the object functions its object overlays name (a
 /// vehicle carries them, `vehicle_functions`).
-pub fn graph_out_modes<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<(Out, Vec<String>, Vec<String>, Vec<String>)> {
+pub fn graph_out_modes<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+) -> Result<(Out, Vec<String>, Vec<String>, Vec<String>)> {
     let k = h3_key(&set.main, id, prefix)?;
     let g = animation::read(set, id)?;
-    let (root, raw) = animation::convert(&g)?;
+    let mut refs = Refs::new();
+    let mut ids = Vec::new();
+    let mut why: BTreeMap<String, usize> = BTreeMap::new();
+    for r in &g.sounds {
+        let Some(sound) = r.sound else {
+            ids.push(None);
+            continue;
+        };
+        let stored = match sounds.as_mut() {
+            Some(store) => store(set, sound),
+            None => Err("no sound store given: Halo 3 animation sounds convert in the import".to_owned()),
+        };
+        match stored {
+            Ok(key) => ids.push(Some(refs.id(&key))),
+            Err(w) => {
+                *why.entry(w).or_default() += 1;
+                ids.push(None);
+            }
+        }
+    }
+    let (root, raw) = animation::convert_with(&g, &ids)?;
+    let mut losses = g.losses.clone();
+    losses.extend(unheard_sounds(&g, &ids, &why));
     let modes = g.modes.iter().map(|m| m.label.clone()).collect();
     let overlay_functions = g.overlay_functions();
-    Ok((Out { key: k, root, raw, refs: Refs::new() }, g.losses, modes, overlay_functions))
+    Ok((Out { key: k, root, raw, refs }, losses, modes, overlay_functions))
+}
+
+/// The loss line for the sound events of `g` whose sound reference has no
+/// stored sound (`ids[i]` of `g.sounds[i]` is `None`), with each reason
+/// the sounds were not stored (`why`, a count each); none when every event
+/// plays.
+pub fn unheard_sounds(g: &animation::Graph, ids: &[Option<map::TagId>], why: &BTreeMap<String, usize>) -> Option<String> {
+    let dropped = g
+        .animations
+        .iter()
+        .flat_map(|a| &a.sound_events)
+        .filter(|e| ids.get(e.index as usize).copied().flatten().is_none())
+        .count();
+    if dropped == 0 {
+        return None;
+    }
+    let mut reasons: Vec<String> = why.iter().take(3).map(|(w, n)| format!("{n} x {w}")).collect();
+    if why.len() > 3 {
+        reasons.push(format!("and {} more reasons", why.len() - 3));
+    }
+    let reasons = if reasons.is_empty() { "the references name no sound".to_owned() } else { reasons.join("; ") };
+    Some(format!("{dropped} sound events left out: their sounds are not stored ({reasons})"))
 }
 
 /// The render model `id` as a Halo 2 `mode`, skinned vertices kept.
@@ -191,6 +247,91 @@ pub const ELITE: Player = Player {
     hud: "ui\\chud\\elite",
     halo2_template: "objects\\characters\\elite\\elite_mp",
 };
+
+/// What a unit shows while camouflaged, shot at through its shield,
+/// overshielded, or while its shield falls and recharges: Halo 2 draws all of
+/// it from the unit's `hlmt` (`shad_ref_94`, the camouflage shader, and the
+/// damage information's shield and overshield shaders and effects). Halo 3
+/// holds the same looks in shaders and effects of its own that do not convert
+/// to Halo 2's passes, so a converted player's `hlmt` names Halo 2's own for
+/// the same character (V: the retail `masterchief_mp` and `elite_mp` models
+/// name exactly these).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShieldLooks {
+    /// `hlmt +0x94`: the shader the unit is drawn with while camouflaged.
+    pub camo: &'static str,
+    /// The shield's hit shader in first person and in third.
+    pub hit_fp: &'static str,
+    pub hit: &'static str,
+    /// The overshield's shader in first person and in third.
+    pub over_fp: &'static str,
+    pub over: &'static str,
+    /// The effects for a damaged shield (the Spartan's has none), a
+    /// depleted one and a recharging one.
+    pub damaged_effect: Option<&'static str>,
+    pub depleted_effect: &'static str,
+    pub recharging_effect: &'static str,
+}
+
+/// The Spartan's looks: Halo 2's `masterchief_mp` ones (the retail shader
+/// names carry the typo `materchief`).
+pub const SPARTAN_LOOKS: ShieldLooks = ShieldLooks {
+    camo: "objects\\characters\\masterchief\\shaders\\active_camo",
+    hit_fp: "objects\\characters\\masterchief\\shaders\\materchief_plasma_shield_fp",
+    hit: "objects\\characters\\masterchief\\shaders\\materchief_plasma_shield",
+    over_fp: "objects\\characters\\masterchief\\shaders\\materchief_overshield_fp",
+    over: "objects\\characters\\masterchief\\shaders\\materchief_overshield",
+    damaged_effect: None,
+    depleted_effect: "effects\\objects\\characters\\masterchief\\masterchief_shield_depletion",
+    recharging_effect: "effects\\objects\\characters\\masterchief\\shield_recharge",
+};
+
+/// The Elite's looks: Halo 2's `elite_mp` ones.
+pub const ELITE_LOOKS: ShieldLooks = ShieldLooks {
+    camo: "objects\\characters\\elite\\shaders\\active_camo",
+    hit_fp: "objects\\characters\\elite\\shaders\\elite_plasma_shield_fp",
+    hit: "objects\\characters\\elite\\shaders\\elite_plasma_shield",
+    over_fp: "objects\\characters\\elite\\shaders\\elite_overshield_fp",
+    over: "objects\\characters\\elite\\shaders\\elite_overshield",
+    damaged_effect: Some("effects\\objects\\characters\\elite\\shield_damaged"),
+    depleted_effect: "effects\\objects\\characters\\elite\\elite_shield_depletion",
+    recharging_effect: "effects\\objects\\characters\\elite\\shield_recharge",
+};
+
+/// The looks of player `p`, by the Halo 2 biped it is written over.
+pub fn shield_looks(p: &Player) -> Option<&'static ShieldLooks> {
+    if p.halo2_template == SPARTAN.halo2_template {
+        Some(&SPARTAN_LOOKS)
+    } else if p.halo2_template == ELITE.halo2_template {
+        Some(&ELITE_LOOKS)
+    } else {
+        None
+    }
+}
+
+/// Writes `looks` into the `hlmt` record `r`: the camouflage shader and,
+/// when the damage information is written (`damage`), the shield and
+/// overshield shaders and the shield effects, all Halo 2's retail tags.
+pub fn apply_shield_looks(r: &mut Record, refs: &mut Refs, looks: &ShieldLooks, damage: bool) -> Result<()> {
+    let mut put = |r: &mut Record, path: &str, group: &[u8; 4], tag: &str| {
+        let id = refs.id(&TagKey::new(FourCC(*group), tag.to_owned()));
+        r.set(path, Val::tag(FourCC(*group), id)).map_err(|e| invalid(format!("hlmt {path}: {e}")))
+    };
+    put(r, "shad_ref_94", b"shad", looks.camo)?;
+    if damage {
+        let at = "new_damage_info[0]";
+        put(r, &format!("{at}.shield_damaged_first_person_shader"), b"shad", looks.hit_fp)?;
+        put(r, &format!("{at}.shield_damaged_shader"), b"shad", looks.hit)?;
+        put(r, &format!("{at}.overshield_first_person_shader"), b"shad", looks.over_fp)?;
+        put(r, &format!("{at}.overshield_shader"), b"shad", looks.over)?;
+        if let Some(e) = looks.damaged_effect {
+            put(r, &format!("{at}.shield_damaged_effect"), b"effe", e)?;
+        }
+        put(r, &format!("{at}.shield_depleted_effect"), b"effe", looks.depleted_effect)?;
+        put(r, &format!("{at}.shield_recharging_effect"), b"effe", looks.recharging_effect)?;
+    }
+    Ok(())
+}
 
 /// Where the Elite's first-person weapon graphs are.
 pub const ELITE_FIRST_PERSON_GRAPHS: &str = "objects\\characters\\dervish\\fp\\weapons\\";
@@ -330,7 +471,7 @@ pub fn convert_player_with<R: Read + Seek>(
     prefix: &str,
     halo2: &[String],
     p: &Player,
-    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Spartan> {
     let mut losses = Vec::new();
@@ -394,7 +535,7 @@ pub fn convert_player_with<R: Read + Seek>(
     let root = set.main.read_typed(bipd)?.root;
     match crate::arsenal::reference(&root, "material_effects", "foot") {
         Ok(Some(f)) => {
-            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)], particles);
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds.as_mut().map(|s| &mut **s), &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)], particles);
             losses.extend(c.losses);
             materials.extend(c.materials);
             tags.extend(c.tags);
@@ -464,7 +605,7 @@ pub fn convert_player_with<R: Read + Seek>(
     losses.push((coll_key.clone(), format!("{what}: physics model {how}")));
     let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
-    let (graph_tag, lost) = graph_out(set, graph, prefix)?;
+    let (graph_tag, lost) = graph_out(set, graph, prefix, sounds.as_mut().map(|s| &mut **s))?;
     let graph_key = graph_tag.key.clone();
     losses.extend(lost.into_iter().map(|l| (graph_key.clone(), l)));
 
@@ -496,6 +637,9 @@ pub fn convert_player_with<R: Read + Seek>(
             if let Some(i) = &info {
                 damage_losses = damage_information(r, i, &section_names, &damage_materials)?;
             }
+            if let Some(looks) = shield_looks(p) {
+                apply_shield_looks(r, &mut hlmt_refs, looks, info.is_some())?;
+            }
             Ok(())
         },
     )?;
@@ -521,7 +665,7 @@ pub fn convert_player_with<R: Read + Seek>(
         .collect();
     for id in first_person {
         let k = h3_key(&set.main, id, prefix)?;
-        match graph_out(set, id, prefix) {
+        match graph_out(set, id, prefix, sounds.as_mut().map(|s| &mut **s)) {
             Ok((out, lost)) => {
                 losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
                 tags.push(out);
@@ -843,7 +987,7 @@ pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[Str
         put(&mut e, index, Val::Int(material.as_ref().map_or(-1, |(_, i)| i64::from(*i))))?;
     }
     let mut losses = vec![
-        "damage information: the damage reporting types, the shield effects and each section's instant responses are not carried"
+        "damage information: the damage reporting types, Halo 3's shield effects (a player takes Halo 2's, [`apply_shield_looks`]) and each section's instant responses are not carried"
             .to_owned(),
     ];
     let mut sections = Vec::new();

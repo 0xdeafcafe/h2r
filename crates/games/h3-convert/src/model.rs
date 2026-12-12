@@ -213,7 +213,10 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
         let name = mat.key.path.strip_prefix(prefix).unwrap_or(&mat.key.path).to_owned();
         match crate::shader::family_of(&mut set.main, rm) {
             Ok(_) => mat.key = crate::shader::chart_key(prefix, &name, crate::shader::Chart::None),
-            Err(why) => out.losses.push(format!("material {name}: no native family ({why}): drawn as the placeholder")),
+            Err(why) => out.losses.push(format!(
+                "material {name}: no native family ({why}): drawn as the placeholder{}",
+                crate::shader::refusal_note(&why)
+            )),
         }
     }
     let instances = block(r, "instance_placements")?.len();

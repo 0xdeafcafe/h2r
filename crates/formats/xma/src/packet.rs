@@ -124,9 +124,11 @@ impl FrameSplitter {
             } else {
                 return Err(Error::PacketSync { expected: first, found: pos + need });
             }
-        } else if h.frame_count > 0 && first != 0 {
-            return Err(Error::PacketSync { expected: first, found: 0 });
         }
+        // With no frame carried over, bits before the first frame belong to a
+        // frame whose start is not in this buffer (a stream cut out of a longer
+        // one, as Halo 3 cuts a permutation's chunks): they are skipped, as
+        // the first frame offset says, rather than refused.
 
         pos = first;
         let mut r = BitReader::new(payload, PAYLOAD_BITS);
@@ -256,5 +258,21 @@ mod tests {
             s.push(&data[PACKET_BYTES..2 * PACKET_BYTES], &mut got),
             Err(Error::PacketSync { .. })
         ));
+    }
+
+    #[test]
+    fn skips_the_orphan_tail_of_a_stream_cut_mid_frame() {
+        // A stream whose first packet starts with the tail of a frame whose
+        // start is not in the buffer: the frames after it still come out.
+        // Frames of 1500 bits start at 0, 1500, ...; the 12th (index 11)
+        // is the first to start in packet 1.
+        let (data, want) = pack(&[1500; 12]);
+        let h = PacketHeader::parse(&data[PACKET_BYTES..]).unwrap();
+        assert!(h.first_frame_bit > 0);
+        let mut s = FrameSplitter::default();
+        let mut got = Vec::new();
+        s.push(&data[PACKET_BYTES..2 * PACKET_BYTES], &mut got).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].data, want[11]);
     }
 }

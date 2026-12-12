@@ -3390,6 +3390,7 @@ impl ObjectsPass {
         // passes take the cascades' shadow (docs/engine/native-render/lighting/dynamic-lighting.md,
         // slice 5). Anywhere else their share is zero: retail's colour.
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic);
+        lit.set_debug_grey(native_render::debug_mode::objects_grey());
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, false)?;
         Ok(draws)
@@ -3457,6 +3458,7 @@ impl ObjectsPass {
         // The sun's block holds the view's rows, not the mirror's: the
         // reflection keeps retail's colour, as the world's does.
         lit.set_sun_live(false);
+        lit.set_debug_grey(native_render::debug_mode::objects_grey());
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, true)

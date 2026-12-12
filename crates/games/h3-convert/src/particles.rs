@@ -31,11 +31,13 @@
 //! location's LOD, holds its range at `+0x10` and `+0x14`. A range is
 //! taken as its middle, the maximum for a scale or an alpha curve.
 //!
-//! Left out, named by [`LOSSES`]: the palette's colour over a particle's
-//! age (one colour for its life), the emission shape (every system is
-//! Halo 2's point emitter), the collider, wind and swarm movements, the
-//! rotation, curves of another input or with an output modifier, curve
-//! shapes of type `0xa`, and the `prt3` attachments.
+//! Left out, each named by [`not_carried`] and [`PALETTE_LOSS`] only for
+//! the emitters that have it ([`losses_of`]): the palette's colour over a
+//! particle's age (one colour for its life), the emission shape (every
+//! system is Halo 2's point emitter), the collider, wind and swarm
+//! movements, the rotation, curves of another input or with an output
+//! modifier, and curve shapes of type `0xa`; the `prt3` attachments are
+//! not read.
 
 use std::io::{Read, Seek};
 
@@ -51,8 +53,38 @@ use tags::repo::TagKey;
 
 use crate::shader;
 
-/// What a converted particle does not carry, for the effect's losses.
-pub const LOSSES: &str = "particle systems: the palette's colour over a particle's age (one colour for its life), the emission shape, the collider, wind and swarm movements, rotation, curves of another input or with an output modifier and curve shapes beyond four keys are not carried";
+/// The loss of a system whose `prt3` has a palette: the gradient's far half
+/// is the emitter tint ([`palette_tint`]), one colour for the particle's life.
+pub const PALETTE_LOSS: &str = "the palette's colour over a particle's age (one colour for its life)";
+
+/// Halo 3's emission shapes by `emission_shape`. Sprayer (a cone) and globe
+/// are the point emitter's cone ([`Emitter::cone`]); the others are left out.
+const SHAPES: [&str; 11] = [
+    "sprayer",
+    "disc",
+    "globe",
+    "implode",
+    "tube",
+    "halo",
+    "impact_contour",
+    "impact_area",
+    "debris",
+    "line",
+    "breakable_surface",
+];
+
+/// The effect's loss line for what the systems it wrote do not carry:
+/// `lost` is each system's [`not_carried`] (and [`PALETTE_LOSS`]), joined
+/// without repeats. `None` when every system carried all it has.
+pub fn losses_of(lost: &[Vec<String>]) -> Option<String> {
+    let mut all: Vec<&str> = Vec::new();
+    for l in lost.iter().flatten() {
+        if !all.contains(&l.as_str()) {
+            all.push(l);
+        }
+    }
+    (!all.is_empty()).then(|| format!("particle systems: {} not carried", all.join(", ")))
+}
 
 /// The Halo 1 blend function code of a Halo 3 `blend_mode` option: 3 is
 /// additive (Halo 2's `particle_additive`), 0 alpha blend. Every other
@@ -102,6 +134,9 @@ pub struct SystemSpec {
     pub size_curve: Option<[f32; CURVE_KEYS]>,
     /// The alpha over the particle's age ([`Emitter::alpha_curve`]).
     pub alpha_curve: Option<[f32; CURVE_KEYS]>,
+    /// What the Halo 3 emitter has that Halo 2's system does not carry
+    /// ([`not_carried`]); the caller adds [`PALETTE_LOSS`].
+    pub lost: Vec<String>,
 }
 
 impl SystemSpec {
@@ -318,6 +353,63 @@ pub fn read_emitter(e: &Struct) -> Emitter {
     }
 }
 
+/// Whether the curve a Halo 3 function holds is one [`age_samples`] reads
+/// (every piece a line or a cubic), flat or not.
+fn curve_readable(blob: &[u8]) -> bool {
+    let Some(sets) = blob.get(1).map(|f| 1 + usize::from(f & 1)) else { return false };
+    let mut at = 0x20;
+    for _ in 0..sets {
+        match curve_pieces(blob, at) {
+            Some((_, next)) => at = next,
+            None => return false,
+        }
+    }
+    true
+}
+
+/// What emitter `e` has that Halo 2's particle system does not carry, each
+/// named once: an emission shape other than the cone, a collider, swarm or
+/// wind movement, a rotation, and a size or alpha curve that is not a
+/// readable curve of the particle's age ([`read_emitter`] reads those).
+pub fn not_carried(e: &Struct) -> Vec<String> {
+    let mut out = Vec::new();
+    let shape = e.int("emission_shape").unwrap_or(0);
+    if shape != 0 && shape != 2 {
+        let name = usize::try_from(shape).ok().and_then(|i| SHAPES.get(i)).copied().unwrap_or("unknown");
+        out.push(format!("the {name} emission shape (Halo 2's point emitter with the cone stands)"));
+    }
+    let flags = e.int("particle_movement_flags").unwrap_or(0);
+    let stage = |kind: i64| e.block("movements").is_some_and(|b| b.iter().any(|m| m.int("type") == Some(kind)));
+    if flags & 0x3e != 0 || stage(1) {
+        out.push("the collider (particles pass through surfaces)".into());
+    }
+    if flags & 0x40 != 0 || stage(2) {
+        out.push("the swarm movement".into());
+    }
+    if flags & 0x80 != 0 || stage(3) {
+        out.push("the wind movement".into());
+    }
+    let moves = |name: &str| function(e, name).and_then(|b| range(&b)).is_some_and(|r| r != [0.0, 0.0]);
+    if moves("particle_rotation_25_90_5_180_1_360_adds_to_physics_function")
+        || moves("particle_initial_rotation_rate_360_degree_rotations_per_second_function")
+    {
+        out.push("the particle's rotation".into());
+    }
+    let curves = [
+        ("particle_scale_multiple_of_size_function", "particle_scale_multiple_of_size_input_variable", "particle_scale_multiple_of_size_output_modifier"),
+        ("particle_scale_multiple_of_size_function_2", "particle_scale_multiple_of_size_input_variable_2", "particle_scale_multiple_of_size_output_modifier_2"),
+        ("particle_alpha_function", "particle_alpha_input_variable", "particle_alpha_output_modifier"),
+    ];
+    let unread = curves.iter().any(|(name, input, modifier)| {
+        let Some(b) = function(e, name).filter(|b| b.first() == Some(&8)) else { return false };
+        e.int(input) != Some(0) || e.int(modifier).unwrap_or(0) != 0 || !curve_readable(&b)
+    });
+    if unread {
+        out.push("a size or alpha curve of another input, with an output modifier or of a shape beyond lines and cubics (its range's middle stands)".into());
+    }
+    out
+}
+
 /// The spec of the system whose first emitter is `emitter`, playing
 /// `prt3` (of `blend`), in an event of `duration` seconds at `location`.
 pub fn spec(emitter: &Emitter, prt3: &TagKey, blend: u16, duration: f32, location: i64) -> Result<SystemSpec, String> {
@@ -363,6 +455,7 @@ pub fn spec(emitter: &Emitter, prt3: &TagKey, blend: u16, duration: f32, locatio
         movement: None,
         size_curve: emitter.size_curve,
         alpha_curve: emitter.alpha_curve,
+        lost: Vec::new(),
     })
 }
 

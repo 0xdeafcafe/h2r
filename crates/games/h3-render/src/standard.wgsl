@@ -50,7 +50,9 @@ struct Batch {
     // default, 1 constant_color, 2 two_detail, 3 color_mask, 4
     // two_change_color, 5 detail_blend, 6 two_detail_overlay, 7
     // two_detail_black_point, 8 three_detail_blend, 9
-    // four_change_color), y 1 when alpha tested.
+    // four_change_color, 10 a decal's change_color, 11 a decal's
+    // tinting=fully_modulated with its intensity in mask_color2.x), y 1 when
+    // alpha tested.
     mask_color2: vec4<f32>,
     mask_color3: vec4<f32>,
     neutral_gray: vec4<f32>,
@@ -127,6 +129,12 @@ struct Batch {
     // drawn, y warp_amount_x, z warp_amount_y; the warp map is layer 3's
     // base map and `xforms_3[0]` its transform.
     warp: vec4<f32>,
+    // A waterfall's scrolling layers (`h3::world::SCROLL`, floats 260 to
+    // 283), each (from, to, period, 0): the translation x and y of
+    // `waterfall_layer0` (the detail map slot), `waterfall_layer1` (the
+    // second map) and `waterfall_layer2` (the third map). A period of 0 is
+    // still. The clock is `h3_camera.z`.
+    scroll: array<vec4<f32>, 6>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -306,6 +314,19 @@ fn h3_illum_xform(t: vec4<f32>, k: u32) -> vec4<f32> {
     }
     if (batch.anim[2u * k + 1u].z > 0.0) {
         o.w = o.w + h3_ramp(batch.anim[2u * k + 1u]);
+    }
+    return o;
+}
+
+// A waterfall layer `k`'s (0 to 2) transform with its animated
+// translations added to the offset.
+fn h3_scroll_xform(t: vec4<f32>, k: u32) -> vec4<f32> {
+    var o = t;
+    if (batch.scroll[2u * k].z > 0.0) {
+        o.z = o.z + h3_ramp(batch.scroll[2u * k]);
+    }
+    if (batch.scroll[2u * k + 1u].z > 0.0) {
+        o.w = o.w + h3_ramp(batch.scroll[2u * k + 1u]);
     }
     return o;
 }
@@ -594,17 +615,17 @@ fn fs_main(v: V) -> Out {
     // The albedo maps' coordinates: the surface's, or parallax's offset.
     let uv = h3_parallax_uv(v);
     let base0 = textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0]));
-    let detail0 = textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1]));
+    let detail0 = textureSample(detail_0, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[1], 0u)));
     let bump0 = textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2]));
     var l0 = h3_layer(uv, 0u, base0, detail0, bump0);
     if (batch.ext.x > 0.5 && batch.bump[0] > 0.5) {
         l0.normal = h3_detail_normal(bump0, textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_ext[0])));
     }
-    let third = textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5]));
+    let third = textureSample(bump_1, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[5], 2u)));
     let base1 = textureSample(base_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[3], 0u)));
     let detail1 = textureSample(detail_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[4], 1u)));
     let l1 = h3_layer(uv, 1u, base1, detail1, third);
-    let second = textureSample(base_2, wrap, h3_xform(uv, batch.xforms[6]));
+    let second = textureSample(base_2, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[6], 1u)));
     let alpha_test = textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7]));
     // alpha_test=multiply_map: the multiply map (layer 2's bump slot, white
     // where the material has none) times the alpha test map.
@@ -637,7 +658,11 @@ fn fs_main(v: V) -> Out {
     let cc = batch.change_colors;
     let primary = k.x * cc[0].rgb + vec3<f32>(1.0 - k.x);
     let secondary = k.y * cc[1].rgb + vec3<f32>(1.0 - k.y);
-    if (option > 8.5) {
+    if (option > 11.5) {
+        // albedo=waterfall: the mask, the three layers' product, no
+        // albedo_color or detail multiplier (`h3::reference::waterfall`).
+        albedo = base_lin.rgb * d1_lin.rgb * d2_lin.rgb * d3_lin.rgb;
+    } else if (option > 8.5) {
         let tertiary = k.z * cc[2].rgb + vec3<f32>(1.0 - k.z);
         let quaternary = second.a * cc[3].rgb + vec3<f32>(1.0 - second.a);
         albedo = l0.albedo * H3_DETAIL_MULTIPLIER * primary * secondary * tertiary * quaternary;
@@ -652,10 +677,21 @@ fn fs_main(v: V) -> Out {
     } else if (option > 0.5) {
         albedo = batch.albedo_color.rgb;
     }
-    // A decal's `diffuse_only` albedo: the base map, linear, times the
-    // tint; no detail map.
+    // A decal's albedo (`h3::reference::decal_albedo`): `diffuse_only`'s
+    // base map, linear, times the tint, no detail map; 10 change_color's
+    // three change colours mixed in by the change colour map (the second
+    // map); 11 tinting=fully_modulated's tint, lerped toward white by the
+    // base's length over sqrt 3, times the intensity (mask_color2.x).
     if (decal) {
-        albedo = base_lin.rgb * batch.albedo_color.rgb;
+        if (option > 10.5) {
+            let len = length(base_lin.rgb) * 0.57735026;
+            albedo = base_lin.rgb * mix(batch.albedo_color.rgb, vec3<f32>(1.0), len) * batch.mask_color2.x;
+        } else if (option > 9.5) {
+            let tertiary = k.z * cc[2].rgb + vec3<f32>(1.0 - k.z);
+            albedo = primary * secondary * tertiary;
+        } else {
+            albedo = base_lin.rgb * batch.albedo_color.rgb;
+        }
     }
     let coefficient = dot(w, batch.diffuse);
     let mixed = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z + l3.normal * w.w;
@@ -773,7 +809,13 @@ fn fs_main(v: V) -> Out {
     // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
     // and the halogram's edge fade.
     let mode = batch.albedo_option.z;
-    let albedo_alpha = select(base0.a * detail0.a * batch.albedo_color.a, detailed.a, option > 4.5 && option < 8.5);
+    // A decal's change_color takes the change colour map's alpha.
+    let own_alpha = select(base0.a * detail0.a * batch.albedo_color.a, second.a, decal && option > 9.5 && option < 10.5);
+    // albedo=waterfall's alpha: the layers' alphas times the frothy
+    // weight, the mask's alpha times the base weight, and the bias, in
+    // mask_color2.xyz.
+    let waterfall_alpha = clamp((d1_lin.a + d2_lin.a + d3_lin.a) * batch.mask_color2.x + base0.a * batch.mask_color2.y + batch.mask_color2.z, 0.0, 1.0);
+    let albedo_alpha = select(select(own_alpha, detailed.a, option > 4.5 && option < 8.5), waterfall_alpha, option > 11.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit + env_add;
     if (batch.illum.z > 6.5 && batch.illum.z < 7.5) {

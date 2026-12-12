@@ -285,8 +285,15 @@ fn planned_particle_systems_are_written_and_left_out_ones_named() {
     assert_eq!(events[0].at("duration_bounds"), Some(&Val::floats(&[h1_objects::particles::TICK; 2])));
     let named: Vec<&TagKey> = (0xfc00_0000u32..).map_while(|i| e.refs.key(map::TagId(i))).collect();
     assert!(named.contains(&&prt3), "{named:?}");
-    assert!(e.losses.iter().any(|l| l.contains("palette")), "{:?}", e.losses);
+    assert!(!e.losses.iter().any(|l| l.contains("not carried")), "a system with nothing lost names nothing: {:?}", e.losses);
     assert!(!e.losses.iter().any(|l| l.contains("1 particle systems left out")), "{:?}", e.losses);
+    let mut lossy = flash_spec(&prt3);
+    lossy.lost = vec![crate::particles::PALETTE_LOSS.into(), "the swarm movement".into()];
+    let plan = vec![vec![Ok(lossy.clone()), Ok(lossy)]];
+    let e = convert_with(&s, &[], &mut { sound.clone() }, Some(&plan)).unwrap();
+    let named: Vec<&String> = e.losses.iter().filter(|l| l.starts_with("particle systems:")).collect();
+    assert_eq!(named.len(), 1, "{:?}", e.losses);
+    assert!(named[0].contains("palette") && named[0].contains("swarm movement") && named[0].ends_with("not carried"), "{named:?}");
 
     let plan = vec![vec![Err("its size is 0".to_owned())]];
     let e = convert_with(&s, &[], &mut { sound }, Some(&plan)).unwrap();
@@ -500,4 +507,35 @@ fn a_contrail_systems_rate_is_the_contrails_point_rate() {
     let pic = ContrailPicture { bitmap: None, physics: &physics, colour: [1.0; 3], blend: 3, lifetime: 0.15, rate: 150.0 };
     let c = contrail(&beam(), &pic).unwrap();
     assert_eq!(f32_le(&c.root.bytes, 0x4), 150.0);
+}
+
+/// A water ripple part is Halo 2's retail ripple decal when the caller
+/// offers it (with the beams), named a by-design stand-in; not offered, it
+/// is left out as before.
+#[test]
+fn a_water_ripple_part_is_halo_2_s_ripple_decal() {
+    let s = invented(&[(b"rwrd", 5)]);
+    let e = convert(&s, &[String::new()], &mut |_, _| panic!("a ripple is not offered to the plain closure")).unwrap();
+    assert_eq!(e.parts, 0);
+    assert!(e.losses.iter().any(|l| l.contains("part rwrd left out: a render water ripple")), "{:?}", e.losses);
+
+    let decal = TagKey::new(FourCC(*b"deca"), RIPPLE_DECAL);
+    let e = convert_in(
+        &s,
+        &[String::new()],
+        &mut |g, d, _| {
+            assert_eq!((g.to_string().as_str(), d.index()), ("rwrd", 5));
+            Part::Kept(FourCC(*b"deca"), decal.clone())
+        },
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(e.parts, 1);
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"deca").into())));
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&decal));
+    assert!(e.losses.iter().any(|l| l.contains("part rwrd: ") && l.contains("(by design:")), "{:?}", e.losses);
 }

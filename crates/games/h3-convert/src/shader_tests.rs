@@ -823,3 +823,99 @@ fn a_standard_material_stores_its_detail_bump_parallax_and_animated_colours() {
     assert_eq!(value_approximations(&lost), vec![COLOUR_LOSS_INPUT, COLOUR_LOSS_KIND]);
     assert!(value_approximations(&Params::default()).is_empty());
 }
+
+/// A decal's change_color (`mp_personal_decals`, the Spartan's and the
+/// Elite's) and tinting=fully_modulated (`elite_inscriptions`, the
+/// Scorpion's `no_step`) each draw: their own albedo option, the maps and
+/// colours they read. Both together, and emblem_change_color, do not.
+#[test]
+fn a_decals_change_color_and_fully_modulated_tint_are_native() {
+    use h3_tags::shader::Albedo;
+    let params = Params {
+        floats: vec![
+            ("tint_color".into(), [0.85, 0.5, 0.25, 1.0]),
+            ("intensity".into(), [2.0, 2.0, 2.0, 2.0]),
+            ("change_color_map_xform".into(), [2.0, 2.0, 0.0, 0.0]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("change_color_map".into(), Some("a\\cc".into()), Some(2)),
+        ],
+        ..Default::default()
+    };
+    let decal = |albedo: &str, tinting: &str| -> Picks {
+        [("albedo", albedo), ("blend_mode", "alpha_blend"), ("bump_mapping", "leave"), ("tinting", tinting)]
+            .iter()
+            .map(|(c, o)| ((*c).to_owned(), (*o).to_owned()))
+            .collect()
+    };
+    let change = decal("change_color", "none");
+    assert_eq!(family_for(RMD, &change), Ok(Family::Decal));
+    let s = stored(Family::Decal, &change, &params, Chart::None);
+    assert_eq!((s.shader.albedo, s.shader.second), (Albedo::DecalChangeColor, Some(h3_tags::shader::map_key("a\\cc"))));
+    assert_eq!(s.shader.second_transform, [2.0, 2.0, 0.0, 0.0]);
+    let keys: Vec<u64> = s.shader.map_keys().collect();
+    assert_eq!(keys, s.bitmaps.iter().map(|p| h3_tags::shader::map_key(p)).collect::<Vec<_>>(), "bitmaps in map_keys order");
+
+    let tinted = decal("diffuse_only", "fully_modulated");
+    assert_eq!(family_for(RMD, &tinted), Ok(Family::Decal));
+    let s = stored(Family::Decal, &tinted, &params, Chart::None).shader;
+    assert_eq!(s.albedo, Albedo::DecalFullyModulated);
+    assert_eq!(s.albedo_color, [0.85, 0.5, 0.25, 1.0]);
+    assert_eq!(s.mask_colors[0], [2.0; 4], "the intensity");
+
+    let plain = stored(Family::Decal, &decal("diffuse_only", "none"), &params, Chart::None).shader;
+    assert_eq!(plain.albedo, Albedo::Default);
+
+    let both = decal("change_color", "fully_modulated");
+    assert!(family_for(RMD, &both).is_err());
+    assert_eq!(family_for(RMD, &decal("emblem_change_color", "none")), Err("albedo=emblem_change_color".into()));
+    assert!(refusal_note("albedo=emblem_change_color").contains("emblem"));
+    assert_eq!(refusal_note("albedo=palettized"), "");
+}
+
+/// A custom shader's albedo=waterfall: the mask, three layers, bump maps
+/// in the slots the maths reads, the transparency weights and the layers'
+/// scrolling ramps.
+#[test]
+fn a_waterfall_stores_its_layers_weights_and_scrolls() {
+    use h3_tags::shader::Albedo;
+    let params = Params {
+        floats: vec![
+            ("transparency_frothy_weight".into(), [0.8; 4]),
+            ("transparency_base_weight".into(), [3.0; 4]),
+            ("transparency_bias".into(), [-2.5; 4]),
+            ("waterfall_layer0_xform".into(), [8.0, 1.2, 0.0, 0.0]),
+        ],
+        textures: vec![
+            ("waterfall_base_mask".into(), Some("a\\mask".into()), None),
+            ("waterfall_layer0".into(), Some("a\\diff".into()), Some(3)),
+            ("waterfall_layer1".into(), Some("a\\diff".into()), None),
+            ("waterfall_layer2".into(), Some("a\\spray".into()), None),
+            ("bump_map".into(), Some("a\\bump".into()), None),
+        ],
+        animated: vec![
+            ("waterfall_layer0".into(), 6, [0.0, 1.0, 4.0]),
+            ("waterfall_layer2".into(), 5, [0.0, -1.0, 2.0]),
+            ("self_illum_map".into(), 6, [0.0, 1.0, 9.0]),
+        ],
+        ..Default::default()
+    };
+    let over = picks(&[("albedo", "waterfall"), ("bump_mapping", "detail"), ("blend_mode", "alpha_blend")]);
+    assert_eq!(family_for(RMCS, &over), Ok(Family::Standard));
+    let s = stored(Family::Standard, &over, &params, Chart::None).shader;
+    assert_eq!(s.albedo, Albedo::Waterfall);
+    let key = |p: &str| Some(h3_tags::shader::map_key(p));
+    assert_eq!((s.layers[0].maps[0], s.layers[0].maps[1], s.layers[0].maps[2]), (key("a\\mask"), key("a\\diff"), key("a\\bump")));
+    assert_eq!((s.second, s.third), (key("a\\diff"), key("a\\spray")));
+    assert_eq!(s.layers[0].transforms[1], [8.0, 1.2, 0.0, 0.0]);
+    assert_eq!(&s.mask_colors[0][..3], &[0.8, 3.0, -2.5]);
+    let scroll = s.scroll.expect("scrolls");
+    assert_eq!((scroll[1], scroll[4], scroll[0]), ([0.0, 1.0, 4.0], [0.0, -1.0, 2.0], [0.0; 3]));
+    // A waterfall that holds still stores no scroll.
+    let still = Params { animated: Vec::new(), ..params };
+    assert_eq!(stored(Family::Standard, &over, &still, Chart::None).shader.scroll, None);
+    // The plasma's alpha mask map takes the third slot a waterfall uses.
+    let clash = picks(&[("albedo", "waterfall"), ("self_illumination", "plasma")]);
+    assert!(family_for(RMCS, &clash).is_err());
+}

@@ -88,13 +88,30 @@ Halo 2 plays the active structure's palettes and cluster indices (E `0x0018d730`
 
 The engine plays the listener's cluster's background sound and environment (`h1_convert::structure::Sound`). A neighbouring cluster's background counts while the listener is within its cutoff of the portal, weighted `3t² − 2t³` (E `0x0018d730`). The inside cluster sound plays as a loop of its own, at 0 dB, while the listener stands in a cluster of the entry (E `0x0018ae80`); an entry with only an inside sound gets a background element with a null background, so it still plays. Guardian has two entries over 26 clusters (outdoor 11, inside 15); the entries, their loops and Guardian's sounds are in the evidence note.
 
+## Animation sounds
+
+A Halo 3 `jmad` lists `snd!` references (`sound_references`: sound, flags) and each animation names the ones it plays with a frame and an attachment marker (`sound_events`). `characters::graph_out_modes` stores each referenced sound through the import's sound store (`arsenal::Sounds`, the one items and effects use), and `animation::convert_with` writes Halo 2's `jmad +0x14` references (the sound, the same six flag bits at `+8`) and each animation's events at `+0x54` (reference index, frame, marker string ID). Every graph a weapon, vehicle, object, projectile or the player converts takes its sounds this way, so the first-person reloads, the world models' and the Spartan's sounds play when the animation reaches the frame.
+
+| Case | Result |
+|---|---|
+| a sound that stores | its reference and every event that plays it |
+| a sound that does not store | no reference; its events are left out, counted on the graph with the sounds' reasons (`unheard_sounds`: "N sound events left out: their sounds are not stored (...)") |
+| an event past the graph's references | left out, counted as "sound events naming no sound reference" |
+| an inherited animation (flattened from a parent graph) | its events keep their sounds: the parent's references join this graph's list once each |
+| no sound store given | every event is a named loss |
+
+No Halo 2 sound stands in for an animation's sound that does not store: Halo 3's names (`foley\...`) have no Halo 2 counterpart to pick by name, so the event is left out rather than guessed.
+
+Tests: `h3-convert/src/animation_tests.rs` (`sound_events_keep_the_stored_references_and_drop_the_rest`, `an_inherited_animation_brings_its_sounds_along`), `xma/src/packet.rs` (`skips_the_orphan_tail_of_a_stream_cut_mid_frame`).
+
 ## Rules and limits
 
 - More than 64 palette entries, a cluster naming a missing entry, a codec other than XMA2, a channel count other than 1, 2, 4 and 6 and a class past 53 are named errors.
 - A background sound or environment that does not store is left out and its clusters name none, so the level still enters (`Acoustics::keeping`).
 - What a sound loses (mix-down, resample, detail flag bit 4) is printed by the import, not recorded: an error would refuse the level. What a sound scenery or its placement loses is recorded under the scenario's `objects` key.
 - A sound scenery whose looping sound did not store is not converted, and its placements are named, not placed.
-- Only sounds the acoustics palettes and the sound scenery reach convert; the map's other 2,000-odd do not.
+- Only sounds the acoustics palettes, the sound scenery, the items and effects and the animation graphs reach convert; the map's other 2,000-odd do not.
+- A permutation whose first XMA2 packet carries a frame tail with no start in the buffer (the footsteps' `chest_step`, `shallow_jump`, `knee_land`, `knee_shuffle` and the vehicle crashes' `hum_crash_hard`, `cov_crash_large`) decodes from its first whole frame; the tail is skipped ([xma.md](../../formats/xma/xma.md), "Rules and limits").
 
 ## Evidence
 
