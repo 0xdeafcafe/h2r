@@ -714,7 +714,7 @@ impl Volumes {
         let sky_tint = if live {
             // As the apply pass takes them ([`Self::encode`]).
             let light = crate::sun_live::noted_light();
-            bodies_tint(crate::atmosphere::noted_tint(), true, light.map(|l| l.to_sun).or(noon))?
+            bodies_tint(crate::atmosphere::noted_tint(), true, live_sun(light), noon)?
         } else {
             let sun = noon?;
             crate::atmosphere::tint(sun, sun)
@@ -854,7 +854,7 @@ impl Volumes {
         let bodies = crate::sky_bodies::drawn();
         // With no live sun (Evolved), the sky tag's own sun at the level's
         // time: the bodies draw as the retail sky paints them.
-        let tint = bodies_tint(noted, !bodies.is_empty(), light.map(|l| l.to_sun).or_else(crate::sky_bodies::noon_now));
+        let tint = bodies_tint(noted, !bodies.is_empty(), live_sun(light), crate::sky_bodies::noon_now());
         // Drawn after the sky, before its fog, when the bodies were
         // (`ViewWork::early_sky`).
         let sky_tint = tint.filter(|_| !w.early_sky).map(|_| self.sky_tint_pipeline(device, w.format));
@@ -1142,8 +1142,31 @@ impl Volumes {
 /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md). `None` with
 /// neither, or with no live sun noted (a Lighting value that draws no live
 /// sky).
-fn bodies_tint(noted: Option<crate::atmosphere::SkyTint>, bodies: bool, to_sun: Option<[f32; 3]>) -> Option<crate::atmosphere::SkyTint> {
-    noted.or_else(|| to_sun.filter(|_| bodies).map(|s| crate::atmosphere::tint(s, s)))
+fn bodies_tint(
+    noted: Option<crate::atmosphere::SkyTint>, bodies: bool, to_sun: Option<[f32; 3]>, authored: Option<[f32; 3]>,
+) -> Option<crate::atmosphere::SkyTint> {
+    noted.or_else(|| to_sun.filter(|_| bodies).map(|s| crate::atmosphere::tint(s, authored.unwrap_or(s))))
+}
+
+/// The sun the sky passes light with: the frame's noted light, else under
+/// the 3D sky the live light the clock gives for the tag's sun
+/// (`sun_live::light`, as `GpuWorld::sky_frame` notes it), never the tag's
+/// own (the noon sun), so a frame that noted none (a walk after an original
+/// sky, whose end clears the note) still draws the hour; else the tag's.
+fn live_sun(noted: Option<crate::day_cycle::Light>) -> Option<[f32; 3]> {
+    // Noted again for what reads it after (the fog, the clouds, the next
+    // passes): the walk end cleared it and no sun frame made it this walk.
+    if noted.is_none()
+        && crate::day_cycle::sky_3d()
+        && let Some(tag) = crate::sun_live::noted_tag()
+    {
+        crate::sun_live::note_light(Some(crate::sun_live::light(tag)));
+    }
+    live_sun_of(noted.map(|l| l.to_sun), crate::day_cycle::sky_3d(), crate::sun_live::noted_tag(), |tag| crate::sun_live::light(tag).to_sun)
+}
+
+fn live_sun_of(noted: Option<[f32; 3]>, sky_3d: bool, tag: Option<[f32; 3]>, live: impl Fn([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
+    noted.or_else(|| if sky_3d { tag.map(live) } else { tag })
 }
 
 /// The two sky passes over the scene's sky pixels.
@@ -1631,6 +1654,22 @@ mod tests {
         assert_eq!(at_pixel(&f, EDGE / 2, row_of(30.0)), at_pixel(&plain, EDGE / 2, row_of(30.0)), "the sky off the planet");
     }
 
+    /// Under the 3D sky a frame with no noted light takes the live hour's
+    /// sun, never the tag's noon one; the original sky keeps the tag's.
+    #[test]
+    fn the_3d_sky_never_falls_back_to_noon() {
+        let noon = [0.0, 0.6f32.cos(), 0.6f32.sin()];
+        let night = [0.0, 0.124_034_73, -0.992_277_9];
+        let live = |_: [f32; 3]| night;
+        assert_eq!(live_sun_of(None, true, Some(noon), live), Some(night));
+        assert_eq!(live_sun_of(Some(noon), true, Some(noon), live), Some(noon), "a noted light stands");
+        assert_eq!(live_sun_of(None, false, Some(noon), live), Some(noon), "the original sky: the tag's");
+        assert_eq!(live_sun_of(None, true, None, live), None);
+        let tint = bodies_tint(None, true, live_sun_of(None, true, Some(noon), live), Some(noon)).unwrap();
+        assert_eq!((tint.to_sun, tint.authored), (night, noon));
+        assert_eq!(tint.dome, 0.0, "night: not the full day dome");
+    }
+
     /// The 3D sky draws at the sun the map was lit for, where no tint is
     /// noted (the live sun has not moved): its bodies take the tint at the
     /// live sun itself, the sun's full light and no change to the painted
@@ -1638,16 +1677,16 @@ mod tests {
     #[test]
     fn the_3d_sky_draws_at_the_authored_sun_too() {
         let up = [0.0, 0.6f32.cos(), 0.6f32.sin()];
-        let at_rest = bodies_tint(None, true, Some(up)).expect("bodies at the authored sun draw");
+        let at_rest = bodies_tint(None, true, Some(up), Some(up)).expect("bodies at the authored sun draw");
         assert_eq!((at_rest.to_sun, at_rest.authored), (up, up));
         for c in 0..3 {
             assert!((at_rest.light[c] - 1.0).abs() < 1e-4, "the sun's full light: {:?}", at_rest.light);
             assert!((at_rest.zenith[c] - 1.0).abs() < 1e-3, "the painted sky unchanged: {:?}", at_rest.zenith);
         }
-        assert!(bodies_tint(None, false, Some(up)).is_none(), "the original sky: no pass");
-        assert!(bodies_tint(None, true, None).is_none(), "no live sun: no pass");
+        assert!(bodies_tint(None, false, Some(up), Some(up)).is_none(), "the original sky: no pass");
+        assert!(bodies_tint(None, true, None, None).is_none(), "no live sun: no pass");
         let low = [0.0, 0.05f32.cos(), 0.05f32.sin()];
         let moved = crate::atmosphere::tint(low, up);
-        assert_eq!(bodies_tint(Some(moved), true, Some(low)).map(|t| t.to_sun), Some(low), "the noted tint wins");
+        assert_eq!(bodies_tint(Some(moved), true, Some(low), Some(up)).map(|t| t.to_sun), Some(low), "the noted tint wins");
     }
 }
