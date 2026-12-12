@@ -137,6 +137,13 @@ pub fn exported_copies(
         .collect())
 }
 
+/// A disc import can write only variants when the repository already has
+/// a main file and its index is rebuilt. Each disc line still counts.
+/// A level's own scenario, BSPs and lightmaps never transfer by key.
+pub fn disc_holds(key: &TagKey, entries: &[IndexEntry]) -> bool {
+    !level_own(key) && entries.iter().any(|e| e.source == SourceKind::Disc)
+}
+
 /// Select the variant preferred by disc levels of this kind.
 /// A missing variant selects the primary tag.
 pub fn disc_copy(
@@ -145,12 +152,7 @@ pub fn disc_copy(
     entries: &[IndexEntry],
     levels: &BTreeMap<String, LevelEntry>,
 ) -> Option<String> {
-    // A level's own scenario, BSPs and lightmaps are never the disc's.
-    if level_own(key)
-        || !entries
-            .iter()
-            .any(|e| e.source == SourceKind::Disc && e.variant.is_none())
-    {
+    if !disc_holds(key, entries) {
         return None;
     }
     if let Some(read) = disc_read(entries, levels, key, Some(kind))

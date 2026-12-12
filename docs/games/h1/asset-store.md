@@ -114,6 +114,13 @@ The dedup table, the store file layout and the error rules: [reference](notes/20
 
 ### What a Halo PC level reads
 
+A repository can keep its main tag files across a rebuild of the import
+index. A disc import can then record only variants for a key. Any disc
+line identifies a shared key for both Halo PC imports and mixed sandboxes
+(`level_store::index::disc_holds`). For example, a multiplayer map using
+Halo 1's HUD reads the multiplayer panel with both hands' widgets even
+when the main file contains only one hand.
+
 The main file of a key is the first disc map's copy under the first converter that put it (often a10's, a campaign level), and a later converter's copy is a variant beside it. A disc level with the same inputs as a copy already stored reuses it and puts no index line, so the index alone can name an old converter's line as a level's last. A Halo PC level therefore reads each key the disc holds as the disc's levels read it, from their entries (`Store::disc_copy`):
 
 | Order | The copy |
