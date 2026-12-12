@@ -12,7 +12,7 @@
 //! events the encoder never writes (the animation state) and the initial
 //! state's other fields stay as they were.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use hs::recording::Game;
 use hs::recording_curves::{self, Curves, Key};
@@ -30,11 +30,18 @@ pub struct Draft {
     pub keys: Vec<Key>,
 }
 
-/// The curve editor's state.
+/// The curve editor's state. It belongs to one map and one scene: a map
+/// or scene change drops it ([`crate::App::cinematic_curves_reset`]), and a
+/// cue change drops the channel and keys.
 #[derive(Default)]
 pub struct CurveState {
+    /// The map it was made on.
+    pub map: Option<String>,
     /// Actors (lower case) whose recording bar is expanded to lanes.
     pub open: BTreeSet<String>,
+    /// Which recording cue of an actor (lower case) the lanes show: its
+    /// index in the actor's cues. Without one, the last the map holds.
+    pub cue: BTreeMap<String, usize>,
     /// The channel the editor shows: its recording and its name.
     pub channel: Option<(String, String)>,
     /// The ticks of the selected keys of that channel.
@@ -50,15 +57,57 @@ fn from_recordings(r: recordings::Refusal) -> Refusal {
     }
 }
 
-/// The recording `actor` plays: the last `recording_play` cue whose
-/// recording `has` says the map holds.
-pub fn recording_of(actor: &Actor, has: &dyn Fn(&str) -> bool) -> Option<String> {
+/// One `recording_play` cue of an actor: which recording, which cue (its
+/// index in the actor's cues) and the scene tick it starts at. The
+/// recording's own ticks are the clip's: scene tick = `start` + clip tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CueRef {
+    pub recording: String,
+    pub cue: usize,
+    pub start: u32,
+}
+
+impl CueRef {
+    /// The scene tick of clip tick `local`.
+    pub fn scene(&self, local: u32) -> u32 {
+        self.start.saturating_add(local)
+    }
+
+    /// The clip tick of scene tick `scene`, held to `0..ticks` (a playhead
+    /// before the cue is at its first tick, after it at its last).
+    pub fn local(&self, scene: u32, ticks: u32) -> u32 {
+        scene.saturating_sub(self.start).min(ticks.saturating_sub(1))
+    }
+}
+
+/// Every `recording_play` cue of `actor` whose recording `has` says the
+/// map holds, in script order.
+pub fn recording_cues(actor: &Actor, has: &dyn Fn(&str) -> bool) -> Vec<CueRef> {
     actor
         .cues
         .iter()
-        .filter(|c| c.call.starts_with("recording_play"))
-        .filter_map(|c| c.source.clone())
-        .rfind(|s| has(s))
+        .enumerate()
+        .filter(|(_, c)| c.call.starts_with("recording_play"))
+        .filter_map(|(cue, c)| {
+            let recording = c.source.clone().filter(|s| has(s))?;
+            Some(CueRef { recording, cue, start: c.tick })
+        })
+        .collect()
+}
+
+/// The cue `actor`'s lanes show: cue `chosen` when it is one the map
+/// holds, else the last that is.
+pub fn recording_cue(actor: &Actor, chosen: Option<usize>, has: &dyn Fn(&str) -> bool) -> Option<CueRef> {
+    let all = recording_cues(actor, has);
+    chosen
+        .and_then(|c| all.iter().find(|r| r.cue == c).cloned())
+        .or_else(|| all.last().cloned())
+}
+
+/// The recording `actor` plays: the last `recording_play` cue whose
+/// recording `has` says the map holds.
+pub fn recording_of(actor: &Actor, has: &dyn Fn(&str) -> bool) -> Option<String> {
+    recording_cue(actor, None, has).map(|c| c.recording)
 }
 
 /// A channel as the API shows it.
@@ -101,10 +150,67 @@ impl crate::app::App {
         Ok((curves, version))
     }
 
+    /// The cue of `actor` of the shown cutscene whose recording the lanes
+    /// show: the one picked, else the last the map holds.
+    pub fn cinematic_actor_cue(&self, actor: &Actor) -> Option<CueRef> {
+        let rows = self.recordings_loaded().ok()?;
+        let chosen = self.cinematics.curves.cue.get(&actor.name.to_ascii_lowercase()).copied();
+        recording_cue(actor, chosen, &|n| rows.iter().any(|r| r.recorded.name.eq_ignore_ascii_case(n)))
+    }
+
+    /// Every recording cue of `actor` the map holds.
+    pub fn cinematic_actor_cues(&self, actor: &Actor) -> Vec<CueRef> {
+        let Ok(rows) = self.recordings_loaded() else { return Vec::new() };
+        recording_cues(actor, &|n| rows.iter().any(|r| r.recorded.name.eq_ignore_ascii_case(n)))
+    }
+
     /// The recording `actor` of the shown cutscene plays, if the map has it.
     pub fn cinematic_actor_recording(&self, actor: &Actor) -> Option<String> {
-        let rows = self.recordings_loaded().ok()?;
-        recording_of(actor, &|n| rows.iter().any(|r| r.recorded.name.eq_ignore_ascii_case(n)))
+        self.cinematic_actor_cue(actor).map(|c| c.recording)
+    }
+
+    /// Whether the map holds recording `name` and its stream reads.
+    pub fn cinematic_recording_readable(&self, name: &str) -> bool {
+        self.recordings_loaded()
+            .is_ok_and(|rows| rows.iter().any(|r| r.recorded.name.eq_ignore_ascii_case(name) && r.decoded.is_ok()))
+    }
+
+    /// Drop the curve editor's lanes, channel, keys, drag and cue picks:
+    /// a new map or scene is not what they were about.
+    pub fn cinematic_curves_reset(&mut self) {
+        self.cinematics.curves = CurveState { map: self.loaded_map().map(str::to_owned), ..CurveState::default() };
+    }
+
+    /// Show cue `cue` of `actor`'s recordings in its lanes. The channel and
+    /// its keys were for the other cue.
+    pub fn cinematic_curve_cue(&mut self, actor: &str, cue: usize) {
+        let key = actor.to_ascii_lowercase();
+        let c = &mut self.cinematics.curves;
+        if c.cue.insert(key, cue) != Some(cue) {
+            c.channel = None;
+            c.selected.clear();
+            c.draft = None;
+        }
+    }
+
+    /// Keep the picked keys only where the channel still has them: a
+    /// re-read after an edit, an undo or another writer may have moved
+    /// them, and a pick must name keys that exist.
+    pub fn cinematic_curves_prune(&mut self) {
+        let Some((recording, channel)) = self.cinematics.curves.channel.clone() else { return };
+        let ticks: Option<BTreeSet<u32>> = self
+            .cinematic_curves(&recording)
+            .ok()
+            .and_then(|(c, _)| c.channel(&channel).map(|c| c.keys.iter().map(|k| k.tick).collect()));
+        let state = &mut self.cinematics.curves;
+        match ticks {
+            Some(have) => state.selected.retain(|t| have.contains(t)),
+            None => {
+                state.channel = None;
+                state.selected.clear();
+                state.draft = None;
+            }
+        }
     }
 
     /// Replace `channel`'s keys in recording `name` and write the stream

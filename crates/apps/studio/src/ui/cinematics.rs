@@ -14,7 +14,7 @@
 //! "The document"): [`regions`] lays the outline, the game view, the
 //! inspector, the transport and a full-width timeline out of one
 //! rectangle, so tests read the layout without a window.
-use dear_imgui_rs::{ChildFlags, Condition, Key, MouseButton, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{ChildFlags, Condition, Key, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags};
 use hs::cinematic::{TICKS_PER_SECOND, Timeline, Track};
 use hs::recording_curves::{Interp, Key as CKey};
 
@@ -512,6 +512,28 @@ const BAR_H: f32 = 34.0;
 const LABEL_W: f32 = 96.0;
 /// The timeline canvas's track headers and its right margin.
 const CANVAS_MARGIN: f32 = 136.0;
+/// The document's widths under which the inspector, then the outline, are
+/// not drawn.
+const INSPECTOR_MIN_W: f32 = 760.0;
+const OUTLINE_MIN_W: f32 = 520.0;
+
+/// Whether a region has room to draw anything: a zero-size child would
+/// take the room that is left and cover the panes below it.
+pub fn has_room(region: [f32; 4]) -> bool {
+    region.iter().all(|v| v.is_finite()) && region[2] >= 1.0 && region[3] >= 1.0
+}
+
+/// How much of the transport strip fits at `width`: 0 everything, 1 the
+/// zoom and snap controls go to the View menu, 2 the game's verbs and the
+/// readout go too, 3 only Start and Play stay on the strip.
+pub fn transport_tier(width: f32) -> u8 {
+    match width {
+        w if w >= 900.0 => 0,
+        w if w >= 700.0 => 1,
+        w if w >= 520.0 => 2,
+        _ => 3,
+    }
+}
 
 /// Where each part of the document is, as `[x, y, w, h]` screen points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -544,8 +566,10 @@ pub fn fit_16_9([x, y, w, h]: [f32; 4]) -> [f32; 4] {
 pub fn regions(rect: [f32; 4]) -> Regions {
     let [x, y, w, h] = rect.map(|v| if v.is_finite() { v } else { 0.0 });
     let (w, h) = (w.max(0.0), h.max(0.0));
-    let outline_w = (w * 0.17).clamp(150.0, 240.0).min(w / 3.0);
-    let inspector_w = (w * 0.22).clamp(220.0, 320.0).min(w / 3.0);
+    // Below the breakpoints a side pane gives its room to the game view:
+    // the inspector first, then the outline.
+    let outline_w = if w < OUTLINE_MIN_W { 0.0 } else { (w * 0.17).clamp(150.0, 240.0).min(w / 3.0) };
+    let inspector_w = if w < INSPECTOR_MIN_W { 0.0 } else { (w * 0.22).clamp(220.0, 320.0).min(w / 3.0) };
     let timeline_h = (h * 0.44).clamp(200.0, 460.0).min(h * 0.6);
     let bar_h = BAR_H.min((h - timeline_h).max(0.0));
     let top_h = (h - timeline_h - bar_h).max(0.0);
@@ -573,10 +597,11 @@ pub fn is_helper(row: &Row) -> bool {
 /// Whether script call `call` changes the light: the sun, the cinematic
 /// lights, the lightmap, fog, sky, atmosphere or ambient.
 pub fn lighting_call(call: &str) -> bool {
-    let c = call.to_ascii_lowercase();
-    ["lighting", "lightmap", "light_", "_light", "sun", "fog", "atmosphere", "ambient", "sky_", "_sky"]
-        .iter()
-        .any(|k| c.contains(k))
+    // Whole words of the call's name: `sun_set_azimuth` is the sun's,
+    // `sunset_cleanup` is not.
+    call.to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| matches!(w, "lighting" | "lightmap" | "light" | "lights" | "sun" | "fog" | "atmosphere" | "ambient" | "sky"))
 }
 
 /// The set piece's tracks regrouped for the document: the lighting
@@ -592,10 +617,12 @@ pub fn document_tracks(tracks: Vec<Lane>) -> Vec<Lane> {
             if t.kind == LaneKind::Calls && t.name == "Calls" {
                 let mut rest = Vec::new();
                 for item in std::mem::take(&mut t.items) {
-                    if lighting_call(&item.label) {
-                        lighting.push(item);
-                    } else if item.what == "script" {
+                    // What the script says it is comes first: a helper named
+                    // `sunset_cleanup` is a helper, whatever its name holds.
+                    if item.what == "script" {
                         helpers.push(item);
+                    } else if lighting_call(&item.label) {
+                        lighting.push(item);
                     } else {
                         rest.push(item);
                     }
@@ -654,8 +681,8 @@ pub fn shot_facts(shot: &Shot) -> Facts {
     }
 }
 
-/// A timeline item's properties; `seekable` is whether its actor plays a
-/// recording the map holds.
+/// A timeline item's properties; `seekable` is whether this cue's recording
+/// is one the map holds and whose stream reads.
 pub fn item_facts(track: &Lane, item: &Item, seekable: bool) -> Facts {
     let mut rows = vec![
         ("Track", track.name.clone()),
@@ -668,9 +695,9 @@ pub fn item_facts(track: &Lane, item: &Item, seekable: bool) -> Facts {
     rows.push(("Timing", timing(item.open)));
     if item.what == "recording" {
         let text = if seekable {
-            "seekable: its channels read from the stream"
+            "readable: its channels edit as curves"
         } else {
-            "not read: the map does not hold it"
+            "not read: the map does not hold it, or its stream does not decode"
         };
         rows.push(("Recording", text.to_owned()));
     }
@@ -689,7 +716,7 @@ pub fn actor_facts(track: &Lane, seekable: bool) -> Facts {
             ("Kind", kind.to_owned()),
             ("Cues", track.items.len().to_string()),
             ("Possess", (if possessable { "yes" } else { "no" }).to_owned()),
-            ("Recording", (if seekable { "seekable" } else { "none read" }).to_owned()),
+            ("Recording", (if seekable { "readable" } else { "none read" }).to_owned()),
         ],
     }
 }
@@ -709,7 +736,7 @@ pub fn key_facts(recording: &str, channel: &str, key: &CKey, count: usize) -> Fa
     if count > 1 {
         rows.push(("Picked", format!("{count} keys")));
     }
-    rows.push(("Recording", format!("seekable: {recording}")));
+    rows.push(("Recording", format!("readable: {recording}")));
     Facts { title: format!("Key {channel}"), rows }
 }
 
@@ -720,12 +747,27 @@ pub fn selected(app: &App, tracks: &[Lane]) -> Option<Facts> {
         Target::Shot(i, _) => Some(shot_facts(app.cinematics.piece()?.shots.get(*i)?)),
         Target::Actor(name) => {
             let t = tracks.iter().find(|t| t.kind == LaneKind::Actor && t.name.eq_ignore_ascii_case(name))?;
-            Some(actor_facts(t, curves_ui::seekable(app, t)))
+            let mut f = actor_facts(t, curves_ui::seekable(app, t));
+            f.rows.push(seek_row(app));
+            Some(f)
         }
         _ => {
             let (t, item) = tracks.iter().find_map(|t| t.items.iter().find(|i| &i.target == target).map(|i| (t, i)))?;
-            Some(item_facts(t, item, curves_ui::seekable(app, t)))
+            let mut f = item_facts(t, item, curves_ui::item_readable(app, item));
+            if item.what == "recording" {
+                f.rows.push(seek_row(app));
+            }
+            Some(f)
         }
+    }
+}
+
+/// Whether the playhead can seek the game now, and if not why: a stream
+/// that reads is not a game that can follow.
+fn seek_row(app: &App) -> (&'static str, String) {
+    match app.cinematic_seek_gate() {
+        Ok(_) => ("In-game seek", "available".to_owned()),
+        Err(why) => ("In-game seek", format!("not now: {why}")),
     }
 }
 
@@ -758,11 +800,16 @@ pub fn document(
         .size([rect[2], rect[3]], Condition::Always)
         .build(|| {
             paint(ui, &r);
-            keys(ui, app, rect, actions);
-            stage(ui, app, r.stage);
+            keys(ui, app, actions);
+            if has_room(r.stage) {
+                stage(ui, app, r.stage);
+            }
             let lanes = app.cinematic_tracks().map(document_tracks);
             let app = &*app;
             let pane = |id: &str, at: [f32; 4], flags: WindowFlags, body: &mut dyn FnMut()| {
+                if !has_room(at) {
+                    return;
+                }
                 theme::placed_pane(ui, id, [at[0], at[1]], [at[2], at[3]], flags, ChildFlags::NONE, || body());
             };
             let plain = WindowFlags::empty();
@@ -796,13 +843,21 @@ fn paint(ui: &Ui, r: &Regions) {
 }
 
 /// Space plays and pauses, `,` and `.` step a tick, J K L shuttle (J
-/// back half a second, K pauses, L plays), Delete removes the picked
-/// channel keys. Only with the pointer over the document and no text
-/// field taking keys.
-fn keys(ui: &Ui, app: &App, rect: [f32; 4], actions: &mut Vec<Action>) {
-    if ui.io().want_text_input()
-        || !ui.is_mouse_hovering_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]])
-    {
+/// back half a second, K pauses, L plays). Only when the pointer is over
+/// the document and no text field, popup, game capture, drag or modifier
+/// has the keyboard ([`curves_ui::keyboard_is_ours`]); a toggle fires on a
+/// press, not a repeat. Delete is the curve editor's, which deletes once
+/// and only on a visible selection.
+fn keys(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let io = ui.io();
+    if !curves_ui::keyboard_is_ours(
+        io.want_text_input(),
+        ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS),
+        app.pairing.input.captured(),
+        ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
+        ui.is_any_item_active(),
+        io.key_ctrl() || io.key_alt() || io.key_super() || io.key_shift(),
+    ) {
         return;
     }
     let tool = &app.cinematics;
@@ -811,7 +866,8 @@ fn keys(ui: &Ui, app: &App, rect: [f32; 4], actions: &mut Vec<Action>) {
     };
     let (ticks, at, playing) = (row.timeline.ticks, tool.playhead, tool.preview.is_some());
     let half = TICKS_PER_SECOND / 2;
-    if ui.is_key_pressed(Key::Space) {
+    let once = |key| ui.is_key_pressed_with_repeat(key, false);
+    if once(Key::Space) {
         actions.push(Action::Cinematic(CinematicAction::Preview(!playing)));
     }
     if ui.is_key_pressed(Key::Comma) {
@@ -823,21 +879,11 @@ fn keys(ui: &Ui, app: &App, rect: [f32; 4], actions: &mut Vec<Action>) {
     if ui.is_key_pressed(Key::J) {
         step_to(actions, playing, at.saturating_sub(half), ticks);
     }
-    if ui.is_key_pressed(Key::K) && playing {
+    if once(Key::K) && playing {
         actions.push(Action::Cinematic(CinematicAction::Preview(false)));
     }
-    if ui.is_key_pressed(Key::L) && !playing {
+    if once(Key::L) && !playing {
         actions.push(Action::Cinematic(CinematicAction::Preview(true)));
-    }
-    // Over the curve editor its own handler deletes (it is an item).
-    if ui.is_key_pressed(Key::Delete)
-        && !ui.is_any_item_hovered()
-        && let Some((recording, channel, _, _)) = curves_ui::picked_key(app)
-        && let Some(e) = curves_ui::load(app, &recording)
-        && let Some(was) = e.committed.channel(&channel)
-    {
-        let left = edit::delete_keys(&was.keys, &tool.curves.selected);
-        actions.push(Action::Cinematic(CinematicAction::CurveSet { recording, channel, keys: left }));
     }
 }
 
@@ -940,75 +986,143 @@ fn outline(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 }
 
 /// Play, step, loop, snap, fit and zoom, the readout, and the game's
-/// verbs. `canvas` is the timeline's width, for the zoom.
+/// verbs. `canvas` is the timeline's width, for the zoom. What does not fit
+/// the strip ([`transport_tier`]) is in the View menu, with the camera
+/// point and shot edit undo.
 fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> Option<GameRequest> {
     ui.set_cursor_pos([6.0, (BAR_H - theme::CONTROL_H) * 0.5]);
     let tool = &app.cinematics;
+    let tier = transport_tier(ui.content_region_avail()[0]);
     let row = tool.row();
     let off = row.is_none().then_some("Pick a scene");
     let (ticks, at, playing) = (row.map_or(0, |r| r.timeline.ticks), tool.playhead, tool.preview.is_some());
+    let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
+    let mut request = None;
     if controls::action_off(ui, "Start", "doc-start", off) {
         step_to(actions, playing, 0, ticks);
     }
     ui.same_line();
-    if controls::action_off(ui, "Step -", "doc-back", off) {
-        step_to(actions, playing, at.saturating_sub(1), ticks);
+    if tier <= 2 {
+        if controls::action_off(ui, "Step -", "doc-back", off) {
+            step_to(actions, playing, at.saturating_sub(1), ticks);
+        }
+        ui.same_line();
     }
-    ui.same_line();
     if controls::action_off(ui, if playing { "Pause" } else { "Play" }, "doc-play", off) {
         actions.push(Action::Cinematic(CinematicAction::Preview(!playing)));
     }
-    ui.same_line();
-    if controls::action_off(ui, "Step +", "doc-fwd", off) {
-        step_to(actions, playing, at.saturating_add(1), ticks);
-    }
-    ui.same_line();
-    if controls::action_off(ui, "End", "doc-end", off) {
-        step_to(actions, playing, ticks, ticks);
-    }
-    ui.same_line();
-    let mut looped = tool.loop_play;
-    if theme::checkbox(ui, "Loop##doc-loop", &mut looped) {
-        actions.push(Action::Cinematic(CinematicAction::Loop(looped)));
-    }
-    ui.same_line();
-    let mut snap = tool.view.snap;
-    if theme::checkbox(ui, "Snap##doc-snap", &mut snap) {
-        actions.push(Action::Cinematic(CinematicAction::View(tl::View { snap, ..tool.view })));
-    }
-    ui.same_line();
-    if controls::ghost(ui, "Fit", "doc-fit") {
-        actions.push(Action::Cinematic(CinematicAction::View(tl::View { zoom: 0.0, pan: 0.0, ..tool.view })));
-    }
-    for (text, id, factor) in [("-", "doc-zoom-out", 0.8_f32), ("+", "doc-zoom-in", 1.25)] {
+    if tier <= 2 {
         ui.same_line();
-        if controls::ghost(ui, text, id) && tool.view.ready() {
-            let mut v = tool.view;
-            v.zoom_at(factor, canvas * 0.5, ticks, canvas);
-            actions.push(Action::Cinematic(CinematicAction::View(v)));
+        if controls::action_off(ui, "Step +", "doc-fwd", off) {
+            step_to(actions, playing, at.saturating_add(1), ticks);
+        }
+        ui.same_line();
+        if controls::action_off(ui, "End", "doc-end", off) {
+            step_to(actions, playing, ticks, ticks);
+        }
+        ui.same_line();
+        let mut looped = tool.loop_play;
+        if theme::checkbox(ui, "Loop##doc-loop", &mut looped) {
+            actions.push(Action::Cinematic(CinematicAction::Loop(looped)));
         }
     }
-    ui.same_line();
-    ui.text(format!("{} / {}", clock(at), clock(ticks)));
+    if tier == 0 {
+        ui.same_line();
+        let mut snap = tool.view.snap;
+        if theme::checkbox(ui, "Snap##doc-snap", &mut snap) {
+            actions.push(Action::Cinematic(CinematicAction::View(tl::View { snap, ..tool.view })));
+        }
+        ui.same_line();
+        if controls::ghost(ui, "Fit", "doc-fit") {
+            actions.push(Action::Cinematic(CinematicAction::View(tl::View { zoom: 0.0, pan: 0.0, ..tool.view })));
+        }
+        for (text, id, factor) in [("-", "doc-zoom-out", 0.8_f32), ("+", "doc-zoom-in", 1.25)] {
+            ui.same_line();
+            if controls::ghost(ui, text, id) && tool.view.ready() {
+                actions.push(Action::Cinematic(CinematicAction::View(zoomed(tool.view, factor, canvas, ticks))));
+            }
+        }
+    }
+    if tier <= 1 {
+        ui.same_line();
+        ui.text(format!("{} / {}", clock(at), clock(ticks)));
+    }
     // The game's verbs, and the view's.
-    let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
-    let mut request = None;
-    ui.same_line();
-    if !paired {
-        if controls::action(ui, "Start game", "doc-game-start") {
-            request = Some(GameRequest::Start);
+    if tier <= 1 {
+        ui.same_line();
+        if !paired {
+            if controls::action(ui, "Start game", "doc-game-start") {
+                request = Some(GameRequest::Start);
+            }
+        } else if let Some(r) = row
+            && controls::action(ui, "Play in game", "doc-game-play")
+        {
+            actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
         }
-    } else if let Some(r) = row
-        && controls::action(ui, "Play in game", "doc-game-play")
-    {
-        actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
+        ui.same_line();
+        if controls::action_off(ui, "Stop game", "doc-game-stop", (!paired).then_some("Connect a game to stop playback")) {
+            actions.push(Action::Cinematic(CinematicAction::Stop));
+        }
     }
     ui.same_line();
-    if controls::action_off(ui, "Stop game", "doc-game-stop", (!paired).then_some("Connect a game to stop playback")) {
-        actions.push(Action::Cinematic(CinematicAction::Stop));
-    }
-    ui.same_line();
-    if let Some(_menu) = controls::menu(ui, "View", "doc-view", "What the game view and the viewport look through") {
+    if let Some(_menu) = controls::menu(ui, "View", "doc-view", "What the game view and the viewport look through, and what the strip has no room for") {
+        // What the strip had no room for.
+        if tier >= 1 {
+            let mut snap = tool.view.snap;
+            if ui.menu_item_enabled_selected_no_shortcut("Snap##doc-snap-m", snap, true) {
+                snap = !snap;
+                actions.push(Action::Cinematic(CinematicAction::View(tl::View { snap, ..tool.view })));
+            }
+            if ui.menu_item_enabled_selected_no_shortcut("Fit##doc-fit-m", false, true) {
+                actions.push(Action::Cinematic(CinematicAction::View(tl::View { zoom: 0.0, pan: 0.0, ..tool.view })));
+            }
+            for (text, factor) in [("Zoom out##doc-zoom-out-m", 0.8_f32), ("Zoom in##doc-zoom-in-m", 1.25)] {
+                if ui.menu_item_enabled_selected_no_shortcut(text, false, tool.view.ready()) {
+                    actions.push(Action::Cinematic(CinematicAction::View(zoomed(tool.view, factor, canvas, ticks))));
+                }
+            }
+        }
+        if tier >= 2 {
+            ui.text_disabled(format!("{} / {}", clock(at), clock(ticks)));
+            if !paired {
+                if ui.menu_item_enabled_selected_no_shortcut("Start game##doc-game-start-m", false, true) {
+                    request = Some(GameRequest::Start);
+                }
+            } else if let Some(r) = row
+                && ui.menu_item_enabled_selected_no_shortcut("Play in game##doc-game-play-m", false, true)
+            {
+                actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
+            }
+            if ui.menu_item_enabled_selected_no_shortcut("Stop game##doc-game-stop-m", false, paired) {
+                actions.push(Action::Cinematic(CinematicAction::Stop));
+            }
+        }
+        if tier >= 3 {
+            for (text, to) in [
+                ("Step back##doc-back-m", at.saturating_sub(1)),
+                ("Step forward##doc-fwd-m", at.saturating_add(1)),
+                ("End##doc-end-m", ticks),
+            ] {
+                if ui.menu_item_enabled_selected_no_shortcut(text, false, row.is_some()) {
+                    step_to(actions, playing, to, ticks);
+                }
+            }
+            if ui.menu_item_enabled_selected_no_shortcut("Loop##doc-loop-m", tool.loop_play, true) {
+                actions.push(Action::Cinematic(CinematicAction::Loop(!tool.loop_play)));
+            }
+        }
+        // The camera point and shot edit undo of the compact panel.
+        let level = tool.level();
+        if ui.menu_item_enabled_selected_no_shortcut("Undo camera point edit##doc-point-undo", false, level.is_some_and(|l| l.can_undo())) {
+            actions.push(Action::Cinematic(CinematicAction::Step { redo: false }));
+        }
+        if ui.menu_item_enabled_selected_no_shortcut("Redo camera point edit##doc-point-redo", false, level.is_some_and(|l| l.can_redo())) {
+            actions.push(Action::Cinematic(CinematicAction::Step { redo: true }));
+        }
+        if ui.menu_item_enabled_selected_no_shortcut("Undo shot edit##doc-shot-undo", false, !tool.shot_undo.is_empty()) {
+            actions.push(Action::Cinematic(CinematicAction::ShotUndo));
+        }
+        ui.separator();
         let look = tool.look_through;
         if ui.menu_item_enabled_selected_no_shortcut("Look through##doc-look", look, app.cinematic_can_look() || look) {
             actions.push(Action::Cinematic(CinematicAction::LookThrough(!look)));
@@ -1021,6 +1135,13 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
         }
     }
     request
+}
+
+/// `view` zoomed by `factor` about the middle of a canvas `canvas` wide.
+fn zoomed(view: tl::View, factor: f32, canvas: f32, ticks: u32) -> tl::View {
+    let mut v = view;
+    v.zoom_at(factor, canvas * 0.5, ticks, canvas);
+    v
 }
 
 /// The legend, then the tracks (the document's regrouping of them), or
@@ -1044,7 +1165,7 @@ fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<A
         ui.text_disabled("Every tick is scripted.");
     }
     ui.same_line();
-    ui.text_disabled("Teal underline: a recording the map holds (seekable; its channels edit as curves).");
+    ui.text_disabled("Teal underline: a recording whose stream reads (its channels edit as curves; the inspector says whether the game can seek).");
     match lanes {
         Some(t) => super::cinematic_timeline::canvas(ui, app, t, actions),
         None => timeline(ui, tool, row, actions),
@@ -1078,7 +1199,7 @@ fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     ui.set_cursor_pos([0.0, 2.0]);
     let item = selected(app, lanes);
-    let key = curves_ui::picked_key(app);
+    let key = curves_ui::selection_visible(app, lanes).then(|| curves_ui::picked_key(app)).flatten();
     if item.is_none() && key.is_none() {
         theme::section(ui, "Selected");
         ui.text_disabled("  Pick a shot, a call or a key on the timeline.");
@@ -1100,7 +1221,9 @@ fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     }
 }
 
-/// Nudge, re-interpolate and delete the picked channel keys.
+/// Nudge, re-interpolate and delete the picked channel keys. A tick
+/// nudge is one action that writes the keys and then picks where they went
+/// (never before the write, never different keys than were moved).
 fn key_editor(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let Some((recording, channel, key, _)) = curves_ui::picked_key(app) else {
         return;
@@ -1119,36 +1242,43 @@ fn key_editor(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     ui.align_text_to_frame_padding();
     ui.text_disabled("  Tick");
     for (i, (text, dt)) in [("-15", -15_i64), ("-1", -1), ("+1", 1), ("+15", 15)].into_iter().enumerate() {
-        ui.same_line();
+        controls::same_line_with_room(ui, controls::button_width(ui, text));
         if controls::ghost(ui, text, &format!("doc-key-t{i}")) {
-            actions.push(set(edit::move_keys(&channel, &was.keys, sel, dt, 0.0, ticks)));
-            let last = i64::from(ticks.saturating_sub(1));
-            actions.push(Action::Cinematic(CinematicAction::CurveKeysPicked(
-                sel.iter().map(|t| (i64::from(*t) + dt).clamp(0, last) as u32).collect(),
-            )));
+            actions.push(Action::Cinematic(CinematicAction::CurveNudge {
+                recording: recording.clone(),
+                channel: channel.clone(),
+                keys: edit::move_keys(&channel, &was.keys, sel, dt, 0.0, ticks),
+                picked: edit::moved_ticks(&was.keys, sel, dt, ticks),
+            }));
         }
     }
+    let step = edit::value_step(&channel);
     ui.align_text_to_frame_padding();
     ui.text_disabled("  Value");
-    for (i, (text, dv)) in [("-0.1", -0.1_f32), ("+0.1", 0.1)].into_iter().enumerate() {
-        ui.same_line();
-        if controls::ghost(ui, text, &format!("doc-key-v{i}")) {
+    for (i, dv) in [-step, step].into_iter().enumerate() {
+        let text = format!("{dv:+}");
+        controls::same_line_with_room(ui, controls::button_width(ui, &text));
+        if controls::ghost(ui, &text, &format!("doc-key-v{i}")) {
             actions.push(set(edit::move_keys(&channel, &was.keys, sel, 0, dv, ticks)));
         }
     }
-    let options = ["Step", "Linear", "Smooth"];
-    let now = match key.interp {
-        Interp::Step => 0,
-        Interp::Linear => 1,
-        Interp::Smooth => 2,
-    };
-    ui.text_disabled("  Interpolation");
-    ui.same_line();
-    if let Some(i) = controls::segmented(ui, &options, "doc-key-interp", now)
-        && i != now
-    {
-        let interp = [Interp::Step, Interp::Linear, Interp::Smooth][i];
-        actions.push(set(edit::set_interp(&was.keys, sel, interp)));
+    if edit::interpolates(&channel) {
+        let options = ["Step", "Linear", "Smooth"];
+        let now = match key.interp {
+            Interp::Step => 0,
+            Interp::Linear => 1,
+            Interp::Smooth => 2,
+        };
+        ui.text_disabled("  Interpolation");
+        ui.same_line();
+        if let Some(i) = controls::segmented(ui, &options, "doc-key-interp", now)
+            && i != now
+        {
+            let interp = [Interp::Step, Interp::Linear, Interp::Smooth][i];
+            actions.push(set(edit::set_interp(&was.keys, sel, interp)));
+        }
+    } else {
+        ui.text_disabled("  Holds its value (step)");
     }
     if controls::ghost(ui, "Delete key", "doc-key-delete") {
         actions.push(set(edit::delete_keys(&was.keys, sel)));
@@ -1248,6 +1378,49 @@ mod tests {
         }
     }
 
+    /// At real window sizes every region stays inside the rect, none of the
+    /// transport, timeline, columns and stage overlap, and the side panes
+    /// give way (inspector first) instead of squeezing the game view.
+    #[test]
+    fn the_regions_fit_apart_at_several_window_sizes() {
+        let apart = |a: [f32; 4], b: [f32; 4]| {
+            a[0] + a[2] <= b[0] + 0.01 || b[0] + b[2] <= a[0] + 0.01 || a[1] + a[3] <= b[1] + 0.01 || b[1] + b[3] <= a[1] + 0.01
+        };
+        for (w, h) in [(1920.0, 1080.0), (1280.0, 720.0), (800.0, 500.0), (640.0, 400.0), (480.0, 300.0), (300.0, 200.0), (100.0, 50.0)] {
+            let rect = [5.0, 7.0, w, h];
+            let r = regions(rect);
+            let all = [r.outline, r.centre, r.inspector, r.transport, r.timeline];
+            for part in all.iter().chain(&[r.stage]) {
+                assert!(inside(*part, rect), "{w}x{h}: {part:?}");
+            }
+            for (i, a) in all.iter().enumerate() {
+                for b in &all[i + 1..] {
+                    // The centre is the room between the columns, not a pane.
+                    if *a != r.centre && *b != r.centre && has_room(*a) && has_room(*b) {
+                        assert!(apart(*a, *b), "{w}x{h}: {a:?} {b:?}");
+                    }
+                }
+            }
+            assert!(inside(r.stage, r.centre), "{w}x{h}");
+            if r.centre[3] >= 1.0 {
+                assert_eq!(has_room(r.inspector), w >= INSPECTOR_MIN_W, "{w}x{h}: {:?}", r.inspector);
+                assert_eq!(has_room(r.outline), w >= OUTLINE_MIN_W, "{w}x{h}: {:?}", r.outline);
+            }
+        }
+        // No pane without room is drawn: nothing to overlap the lower panes.
+        let tiny = regions([0.0, 0.0, 100.0, 50.0]);
+        assert!(!has_room(tiny.outline) && !has_room(tiny.inspector) && !has_room(tiny.stage));
+        assert!(!has_room([0.0, 0.0, 0.0, 30.0]) && !has_room([0.0, 0.0, f32::NAN, 30.0]));
+    }
+
+    #[test]
+    fn the_transport_gives_up_controls_to_its_menu_as_it_narrows() {
+        assert_eq!(
+            [1920.0, 900.0, 899.0, 700.0, 699.0, 520.0, 519.0, 100.0].map(transport_tier),
+            [0, 0, 1, 1, 2, 2, 3, 3]
+        );
+    }
+
     #[test]
     fn the_layout_survives_a_tiny_or_broken_rect() {
         for rect in [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 100.0, 50.0], [f32::NAN, 0.0, -5.0, f32::INFINITY]] {
@@ -1300,6 +1473,15 @@ mod tests {
         assert!(lighting_call("fog_set_density"));
         assert!(!lighting_call("camera_set"));
         assert!(!lighting_call("object_create"));
+        assert!(!lighting_call("sunset_cleanup"), "words, not substrings");
+        let mislabelled = document_tracks(vec![lane(
+            LaneKind::Calls,
+            "Calls",
+            vec![item("script", "sunset_cleanup", 10, 10, false), item("call", "sun_set_azimuth", 20, 20, false)],
+        )]);
+        let by = |n: &str| mislabelled.iter().find(|t| t.name == n).unwrap();
+        assert_eq!(by("Helpers").items[0].label, "sunset_cleanup");
+        assert_eq!(by("Lighting").items[0].label, "sun_set_azimuth");
         let tracks = vec![
             lane(LaneKind::Camera, "Camera", vec![]),
             lane(LaneKind::Sound, "Sound", vec![]),
@@ -1345,11 +1527,11 @@ mod tests {
         let t = lane(LaneKind::Actor, "grunt", vec![]);
         let rec = item("recording", "walk", 30, 90, false);
         let yes = item_facts(&t, &rec, true);
-        assert!(yes.get("Recording").is_some_and(|v| v.starts_with("seekable")));
+        assert!(yes.get("Recording").is_some_and(|v| v.starts_with("readable")));
         assert_eq!(yes.get("Length"), Some("2.00 s (60)"));
         let no = item_facts(&t, &rec, false);
         assert!(no.get("Recording").is_some_and(|v| v.starts_with("not read")));
-        assert_eq!(actor_facts(&t, true).get("Recording"), Some("seekable"));
+        assert_eq!(actor_facts(&t, true).get("Recording"), Some("readable"));
     }
 
     #[test]

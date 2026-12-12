@@ -57,19 +57,35 @@ const HATCH: f32 = 6.0;
 /// `bottom_right`: each leans up and right from the bottom edge and ends
 /// on the block's top or right edge, `step` points apart.
 pub fn hatch(top_left: [f32; 2], bottom_right: [f32; 2], step: f32) -> Vec<([f32; 2], [f32; 2])> {
+    hatch_within(top_left, bottom_right, step, [f32::NEG_INFINITY, f32::INFINITY])
+}
+
+/// [`hatch`], only the lines that touch the screen columns `[left, right]`:
+/// the phase is the block's own (a line is where the whole hatch would have
+/// it) and the count follows the visible width, not the block's.
+pub fn hatch_within(
+    top_left: [f32; 2],
+    bottom_right: [f32; 2],
+    step: f32,
+    [left, right]: [f32; 2],
+) -> Vec<([f32; 2], [f32; 2])> {
     let (h, w) = (bottom_right[1] - top_left[1], bottom_right[0] - top_left[0]);
-    if h <= 0.0 || w <= 0.0 || step < 1.0 || !h.is_finite() || !w.is_finite() {
+    if h <= 0.0 || w <= 0.0 || step < 1.0 || !h.is_finite() || !w.is_finite() || left.is_nan() || right.is_nan() {
         return Vec::new();
     }
+    // A line starts at `dx` and leans up to at most `h` further right.
+    let first = ((left - top_left[0] - h) / step).ceil().max(0.0);
+    let last = (right - top_left[0]).min(w);
     let mut out = Vec::new();
-    let mut dx = 0.0;
-    while dx < w {
+    let mut i = first;
+    while i * step < w && i * step <= last {
+        let dx = i * step;
         let run = h.min(w - dx);
         out.push((
             [top_left[0] + dx, bottom_right[1]],
             [top_left[0] + dx + run, bottom_right[1] - run],
         ));
-        dx += step;
+        i += 1.0;
     }
     out
 }
@@ -195,7 +211,7 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     let mut y = top;
     for (ti, t) in tracks.iter().enumerate() {
         let h = height(t);
-        header(ui, &dl, tool, t, [origin[0], y], h, actions);
+        header(ui, &dl, tool, t, [origin[0], y], h, curves_ui::seekable(app, t), actions);
         curves_ui::toggle(ui, &dl, app, t, [origin[0], y], h, HEAD, actions);
         dl.add_line([origin[0], y + h], [x0 + width, y + h], theme::RULE).build();
         let clip = dl.push_clip_rect([x0, y], [x0 + width, y + h], true);
@@ -205,9 +221,10 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
         for (ii, item) in t.items.iter().enumerate() {
             item_block(ui, &dl, tool, &view, x0, width, [y, h], item, (ti, ii), &marks, actions);
         }
-        if curves_ui::seekable(app, t) {
-            // A recording the map holds: its channels read and the game seeks it.
-            for item in t.items.iter().filter(|i| i.what == "recording" && i.end > i.start) {
+        if t.kind == Kind::Actor {
+            // Each cue judged alone: a recording the map holds and whose
+            // stream reads (its channels edit as curves).
+            for item in t.items.iter().filter(|i| i.end > i.start && curves_ui::item_readable(app, i)) {
                 let (a, z) = (x0 + view.x(item.start as f32), x0 + view.x(item.end as f32));
                 dl.add_line([a, y + h - 3.0], [z.max(a + 4.0), y + h - 3.0], LIVE).thickness(2.0).build();
             }
@@ -359,7 +376,17 @@ fn ruler(dl: &DrawListMut<'_>, view: &View, at: [f32; 2], width: f32, bottom: f3
     dl.add_line([at[0], at[1] + RULER], [at[0] + width, at[1] + RULER], theme::RULE_STRONG).build();
 }
 
+/// The horizontal runs, from a header's left edge, that pick the actor.
+/// An actor that plays a recording has the fold-out arrow at
+/// `HEAD - 34 .. HEAD - 20` (`cinematic_curves::toggle`), which no run
+/// covers: one press, one owner (handle, then arrow, then body).
+pub fn header_zones(arrow: bool) -> Vec<(f32, f32)> {
+    if arrow { vec![(0.0, HEAD - 36.0), (HEAD - 18.0, HEAD - 4.0)] } else { vec![(0.0, HEAD - 4.0)] }
+}
+
 /// A track's header: its name, and an actor's badge and possession.
+/// `arrow`: the fold-out arrow is on it.
+#[allow(clippy::too_many_arguments)]
 fn header(
     ui: &Ui,
     dl: &DrawListMut<'_>,
@@ -367,6 +394,7 @@ fn header(
     t: &Track,
     at: [f32; 2],
     h: f32,
+    arrow: bool,
     actions: &mut Vec<Action>,
 ) {
     let mut x = at[0] + 4.0;
@@ -392,19 +420,21 @@ fn header(
     let name = controls::fit_text(ui, &t.name, at[0] + HEAD - room - x);
     let c = if t.kind == Kind::Actor { theme::TEXT } else { theme::DIM };
     dl.add_text([x, at[1] + (h - ui.text_line_height()) * 0.5], c, &name);
-    ui.set_cursor_screen_pos(at);
-    ui.invisible_button(format!("##tl-head-{}-{}", t.kind.name(), t.name), [HEAD - 4.0, h]);
-    if t.kind == Kind::Actor {
-        if ui.is_item_clicked() {
-            actions.push(Action::Cinematic(CinematicAction::Pick(Some(Target::Actor(t.name.clone())))));
-        }
-        if ui.is_item_hovered() {
-            let (kind, possessable) = t.actor.unwrap_or(("object", false));
-            ui.set_item_tooltip(tip(&format!(
-                "{} ({kind}){}",
-                t.name,
-                if possessable { ": pick to possess and record" } else { "" }
-            )));
+    for (zi, (a, z)) in header_zones(arrow && t.kind == Kind::Actor).into_iter().enumerate() {
+        ui.set_cursor_screen_pos([at[0] + a, at[1]]);
+        ui.invisible_button(format!("##tl-head-{}-{}-{zi}", t.kind.name(), t.name), [z - a, h]);
+        if t.kind == Kind::Actor {
+            if ui.is_item_clicked() {
+                actions.push(Action::Cinematic(CinematicAction::Pick(Some(Target::Actor(t.name.clone())))));
+            }
+            if ui.is_item_hovered() {
+                let (kind, possessable) = t.actor.unwrap_or(("object", false));
+                ui.set_item_tooltip(tip(&format!(
+                    "{} ({kind}){}",
+                    t.name,
+                    if possessable { ": pick to possess and record" } else { "" }
+                )));
+            }
         }
     }
 }
@@ -495,7 +525,8 @@ fn item_block(
     if mark {
         let m = (a + z) * 0.5;
         let mid = (t + b) * 0.5;
-        dl.add_polyline(vec![[m, t], [z, mid], [m, b], [a, mid]], c).filled(true).build();
+        // An inferred (uncertain) point is hollow: it is not measured.
+        dl.add_polyline(vec![[m, t], [z, mid], [m, b], [a, mid]], c).filled(!item.open).build();
         if picked {
             dl.add_polyline(vec![[m, t - 1.0], [z + 1.0, mid], [m, b + 1.0], [a - 1.0, mid]], theme::TEXT)
                 .thickness(2.0)
@@ -513,7 +544,7 @@ fn item_block(
             .build();
         if item.open {
             // Inferred timing: hatched, not a measured length.
-            for (p, q) in hatch([a, t], [z, b], HATCH) {
+            for (p, q) in hatch_within([a, t], [z, b], HATCH, [x0 - h, x0 + width + h]) {
                 dl.add_line(p, q, theme::faded(INK, 0.55)).build();
             }
         }
@@ -699,14 +730,15 @@ fn shot_fields(ui: &Ui, tool: &CinematicsTool, index: usize, point: Option<&str>
     }
     ui.set_item_tooltip("Cut: no travel. Ease: arrives mid-shot. Travel: still moving at the next shot");
     ui.align_text_to_frame_padding();
-    ui.text_disabled(format!(
-        "Travel {} · shot {}",
-        shot.travel.map_or_else(|| "(not a number)".to_owned(), clock),
-        clock(shot.ticks)
-    ));
+    // Two short lines: the inspector may be 220 points wide.
+    ui.text_disabled(format!("Travel {}", shot.travel.map_or_else(|| "(not a number)".to_owned(), clock)));
+    ui.text_disabled(format!("Shot {}", clock(shot.ticks)));
     if let Some(travel) = shot.travel {
         for (i, (text, to)) in nudges(travel).into_iter().enumerate() {
-            ui.same_line();
+            // Each button joins the line when it fits, else starts the next.
+            if i > 0 {
+                controls::same_line_with_room(ui, controls::button_width(ui, text));
+            }
             if controls::ghost(ui, text, &format!("tl-shot-travel-{i}")) && to != travel {
                 actions.push(Action::Cinematic(CinematicAction::SetTravel { shot: index, travel: to }));
             }
@@ -743,12 +775,12 @@ fn call_fields(ui: &Ui, tool: &CinematicsTool, item: &Item, actions: &mut Vec<Ac
         return;
     };
     for (i, (text, to)) in nudges(item.start).into_iter().enumerate() {
-        ui.same_line();
+        controls::same_line_with_room(ui, controls::button_width(ui, text));
         if controls::ghost(ui, text, &format!("tl-call-nudge-{i}")) && to != item.start {
             actions.push(Action::Cinematic(CinematicAction::MoveCall { span, tick: to }));
         }
     }
-    ui.same_line();
+    controls::same_line_with_room(ui, controls::button_width(ui, "To playhead"));
     let here = tool.playhead;
     if controls::action_off(
         ui,
@@ -907,6 +939,39 @@ mod tests {
         assert!(hatch([0.0, 0.0], [0.0, 10.0], 6.0).is_empty());
         assert!(hatch([5.0, 5.0], [1.0, 1.0], 6.0).is_empty());
         assert!(hatch([0.0, 0.0], [10.0, 10.0], 0.0).is_empty());
+    }
+
+    /// The work follows the visible width, not the block's: a 10,000-tick
+    /// block at full zoom hatches a screenful, in the whole hatch's phase.
+    #[test]
+    fn hatching_work_scales_with_the_viewport_width() {
+        let (tl, br) = ([-200_000.0, 0.0], [400_000.0, 20.0]);
+        let narrow = hatch_within(tl, br, 6.0, [0.0, 400.0]);
+        let wide = hatch_within(tl, br, 6.0, [0.0, 1600.0]);
+        assert!(narrow.len() < 100, "{}", narrow.len());
+        assert!(wide.len() > narrow.len() * 3 && wide.len() < 400, "{}", wide.len());
+        // Every line touches the screen.
+        for (p, q) in &narrow {
+            assert!(q[0] >= -1e-3 && p[0] <= 400.0 + 1e-3, "{p:?} {q:?}");
+        }
+        // Where it overlaps, the visible hatch is the whole hatch.
+        let whole = hatch([0.0, 0.0], [300.0, 20.0], 6.0);
+        let seen = hatch_within([0.0, 0.0], [300.0, 20.0], 6.0, [100.0, 200.0]);
+        assert!(!seen.is_empty() && seen.len() < whole.len());
+        assert!(seen.iter().all(|l| whole.contains(l)));
+    }
+
+    /// The header's pick rectangles leave the fold-out arrow to the arrow.
+    #[test]
+    fn the_header_picks_around_the_fold_out_arrow() {
+        let arrow = (HEAD - 34.0, HEAD - 20.0);
+        let zones = header_zones(true);
+        assert_eq!(zones.len(), 2);
+        for (a, z) in &zones {
+            assert!(z > a && (*z <= arrow.0 || *a >= arrow.1), "{a}..{z} overlaps the arrow {arrow:?}");
+        }
+        assert!(zones[0].1 <= zones[1].0, "the runs do not overlap each other");
+        assert_eq!(header_zones(false), [(0.0, HEAD - 4.0)], "no arrow: the whole header picks");
     }
 
     #[test]

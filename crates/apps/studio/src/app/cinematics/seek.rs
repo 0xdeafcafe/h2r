@@ -28,6 +28,8 @@ use agent_proto::state::method as state;
 use agent_proto::{CallError, Client, Endpoint};
 use serde_json::{Value, json};
 
+use crate::play::mode_switch::Stance;
+
 /// Ticks between the checkpoints a forward run leaves (5 seconds).
 pub const INTERVAL: u32 = 150;
 /// Checkpoints kept besides the start: each is a whole machine snapshot.
@@ -115,16 +117,19 @@ pub fn evict(checkpoints: &mut Vec<Checkpoint>, max: usize) -> Vec<Checkpoint> {
     gone
 }
 
-/// Why the playhead cannot seek the game, from what Studio knows of it.
-pub fn gate(own: bool, playing: bool, paused: bool) -> Result<(), &'static str> {
-    if !own {
-        Err("seeking runs in Studio's own game: start it from the Game panel (a game you paired with is not held by Studio)")
-    } else if playing {
-        Err("the game is playing: Stop it, so the simulation is held, and seek then")
-    } else if paused {
-        Err("the game is paused: the call answers on its next tick (resume or step it)")
-    } else {
-        Ok(())
+/// Why the playhead cannot seek the game, from the one stance Studio
+/// publishes (`play::mode_switch::stance`): an owned, current, ready,
+/// writable game that is unmounted (Edit) and not session-paused.
+pub fn gate(stance: Stance) -> Result<(), String> {
+    match stance {
+        Stance::Edit => Ok(()),
+        Stance::Foreign(why) => Err(format!(
+            "seeking runs in Studio's own game: start it from the Game panel ({why})"
+        )),
+        Stance::Playing => Err("the game is playing: Stop it, so the simulation is held, and seek then".into()),
+        Stance::SessionPaused => {
+            Err("the game is paused: the call answers on its next tick (resume or step it)".into())
+        }
     }
 }
 
@@ -535,9 +540,23 @@ impl Driver {
 impl crate::app::App {
     /// The own game's socket when the playhead may seek it.
     pub fn cinematic_seek_gate(&self) -> Result<Endpoint, String> {
-        let (endpoint, paused) = crate::api::preview::paired(self).map_err(|e| e.message)?;
-        let playing = self.pairing.play_state == crate::play::warm::PlayState::Playing;
-        gate(self.cinematic_can_look(), playing, paused)?;
+        let (endpoint, _) = crate::api::preview::paired(self).map_err(|e| e.message)?;
+        let published = self.pairing.published.as_ref();
+        let stance = match published.and_then(|p| p["stance"].as_str()) {
+            Some("edit") => Stance::Edit,
+            Some("playing") => Stance::Playing,
+            Some("session_paused") => Stance::SessionPaused,
+            _ => Stance::Foreign(
+                published
+                    .and_then(|p| p["stance_why"].as_str())
+                    .unwrap_or("not the game Studio started"),
+            ),
+        };
+        // The scrub also needs the link to be on the game Studio started.
+        if !self.cinematic_can_look() {
+            return Err(gate(Stance::Foreign("not the game Studio started")).unwrap_err());
+        }
+        gate(stance)?;
         Ok(endpoint)
     }
 

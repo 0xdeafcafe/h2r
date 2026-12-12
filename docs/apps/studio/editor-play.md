@@ -59,7 +59,13 @@ Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
 stop the game, `game.stop` ends it. `game.mode` is the same switch for agents
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)); `game.pause` and
 `game.resume` stay. The switch uses the pause and resume path, never a
-relaunch. Without `sim.mount` the game's own `session.pause` is used and the
+relaunch.
+
+A game whose own session is paused (mounted, `session.pause`) is a
+third state: Play resumes it through the game's resume and moves no Spartan,
+and the cinematic seek refuses it (`play::mode_switch`, `Rest` and `Stance`).
+After Stop, Play (a Walk from the kept game) finishes in the same state as
+any start, so P pauses and resumes him again. Without `sim.mount` the game's own `session.pause` is used and the
 camera stays.
 
 **The Spartan stays.** Stop and Edit keep the Spartan you controlled as a

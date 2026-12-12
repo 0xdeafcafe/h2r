@@ -135,7 +135,10 @@ pub(crate) fn paired(app: &App) -> Result<(Endpoint, bool), RpcError> {
         .as_str()
         .ok_or_else(|| err(code::REFUSED, "the pairing has no socket"))?;
     let endpoint = Endpoint::parse(socket).map_err(|e| err(code::REFUSED, e))?;
-    Ok((endpoint, s["paused"] == true))
+    // The game's own session pause: an unmounted (Edit) game, or one paused
+    // in place, still services calls, so only this holds them back.
+    let paused = s["session_paused"].as_bool().unwrap_or(s["paused"] == true);
+    Ok((endpoint, paused))
 }
 
 /// Studio's own measure of the `snd!` tag a sound preview plays

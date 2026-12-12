@@ -80,6 +80,16 @@ ruler or the slider, or call `cinematic.scrub {in_game: true, tick}`. With
 **Look through** off the game's own cutscene camera and letterbox are what
 the Game panel shows.
 
+One predicate decides whether the game can follow
+(`play::mode_switch::stance`, published as `game.status`' `stance`). The game
+is Studio's own child on the paired socket, its methods and status are read,
+no load is under way, its map is not another than the open one and the
+session takes writes. It is unmounted (Edit: a held start, P from Play, or
+Stop) with no pause of the game's own session.
+
+Playing and a session pause refuse with their reason, as does anything that
+is not Studio's own.
+
 ```
  first seek   state.save start -> cinematic.seek {tick} -> poll -> land, held
  forward      cinematic.seek {tick, from: here}                (no load)
@@ -207,14 +217,27 @@ draws the game picture: `stage` is called once a frame with the picture's
 
 | Region | Size at `[x, y, w, h]` (`regions`) | Holds |
 |---|---|---|
-| Outline | 17% of `w`, 150 to 240 points | scenes (cutscene scripts) and, under the shown one, its shots; **Helpers** below |
+| Outline | 17% of `w`, 150 to 240 points; none under 520 | scenes (cutscene scripts) and, under the shown one, its shots; **Helpers** below |
 | Game view | the room between the columns, fitted 16:9 (`fit_16_9`) | the caller's picture |
-| Inspector | 22% of `w`, 220 to 320 points | properties of the picked thing, then its verbs |
-| Transport | full `w`, 34 points | step, play, loop, snap, fit, zoom, readout, the game's verbs, **View** menu |
+| Inspector | 22% of `w`, 220 to 320 points; none under 760 | properties of the picked thing, then its verbs |
+| Transport | full `w`, 34 points | step, play, loop, snap, fit, zoom, readout, the game's verbs, **View** menu (`transport_tier`) |
 | Timeline | full `w`, 44% of `h` (200 to 460) | the tracks and the curve editor ([The timeline panel](#the-timeline-panel)) |
 
 Rows are 22 points in the outline and the inspector (24 in the timeline), label
-left and value in an aligned column.
+left and value in an aligned column. A region with no room (`has_room`) is not
+drawn, so a zero-size child never covers the panes below it. The transport
+gives up controls to the **View** menu as it narrows:
+
+| Strip width | On the strip | In **View** |
+|---|---|---|
+| 900 or more | everything | the look, follow, points, and the camera point and shot edit undo |
+| 700 to 900 | all but snap, fit and zoom | those |
+| 520 to 700 | also not the readout and the game's verbs | those too |
+| under 520 | Start and Play | step, end, loop too |
+
+The camera point undo and redo and **Undo shot edit** of the compact panel are
+in **View**, so the document keeps those actions. `document` returns the
+game request (**Start game**) from the one transport pane a frame.
 
 | Outline group | A script is in it when |
 |---|---|
@@ -224,31 +247,47 @@ left and value in an aligned column.
 | Track | Calls (`document_tracks`) |
 |---|---|
 | Camera, actors, Dialogue, Sound, Points | as [The timeline panel](#the-timeline-panel) |
-| Lighting | any call named for lighting, lightmap, sun, fog, sky, atmosphere or ambient (`lighting_call`); `Lighting (none)` and empty when the script has none |
+| Lighting | any call with a whole word of its name for lighting, lightmap, light, sun, fog, sky, atmosphere or ambient (`lighting_call`: `sun_set_azimuth` is, `sunset_cleanup` is not); `Lighting (none)` and empty when the script has none |
 | Calls | every other call |
-| Helpers | calls to other scripts (`end_segment` and its kind) |
+| Helpers | calls to other scripts, classified before the name is read (`end_segment` and its kind) |
 
 | Timing | Drawn | Label |
 |---|---|---|
 | Scripted | solid block | `scripted` |
-| After an untimed wait or in a branch | hatched block, faded; `~` on the outline | `inferred`, a lower bound (`timing`) |
-| A recording the map holds | teal underline on the block, channel lanes under the actor | `seekable` (`cinematic_curves::seekable`) |
+| After an untimed wait, in a branch, or after a branch that holds a call or a sleep | hatched block (only the visible lines are drawn, `hatch_within`), faded; a hollow diamond for a point; `~` on the outline | `inferred`, a lower bound (`timing`) |
+| A recording cue whose stream reads | teal underline on that block alone (`cinematic_curves::item_readable`), channel lanes under the actor | `readable`; the inspector's **In-game seek** row says whether the game can follow now, and why not |
+
+A branch (`if`, `cond`, `begin_random`) makes what it holds and everything
+after it a lower bound when it holds a cutscene call or moves the clock (a
+sleep in an arm): the arm's time is not counted after the join. Both timeline
+readers (`hs::cinematic` and `set_piece`) do the same.
 
 The ruler drives the in-game seek ([Seek in the game](#seek-in-the-game)):
 drag it, or step with the keys.
 
 | Key (pointer over the document) | Does |
 |---|---|
-| Space | play or pause Studio's own play |
+| Space | play or pause Studio's own play (a press, not a repeat) |
 | `,` and `.` | step one tick back or on, pause, land the game |
 | J, K, L | J back half a second; K pause; L play |
-| Delete | removes the picked channel keys (over the curve editor, its own handler does) |
+| Delete, Backspace | removes the picked channel keys, once, when the curve editor is on screen with keys picked (`delete_pressed`) |
 | **Loop** | Studio's play restarts at the end (`CinematicAction::Loop`; a continuous script always loops) |
+
+The keys act only when the pointer is over the document window and no text
+field, popup, game capture, drag in progress or modifier has the keyboard
+(`cinematic_curves::keyboard_is_ours`).
 
 The inspector shows the picked thing as rows (`shot_facts`, `item_facts`,
 `actor_facts`, `key_facts`), then its verbs: a shot's cut style and travel
 nudges, a call's tick nudges, a channel key's tick (-15, -1, +1, +15), value
-(-0.1, +0.1), interpolation and delete (`CurveSet`, one undo step each).
+(a step for the channel: 0.1 for a throttle, 1 for an angle, a slot or a flag,
+`curves_edit::value_step`), interpolation (curves only; a slot or a flag holds
+its value) and delete (`CurveSet`, one undo step each). A tick nudge is one
+`CurveNudge`: it writes the keys and then picks the ticks the keys moved to
+(`curves_edit::moved_ticks`), the group cut together at the ends, so a refused
+write or a clamp never picks keys that did not move. The inspector shows a key
+only while its lanes are on screen. Nudge rows wrap to the next line when a
+button does not fit.
 
 | Not in the document | Why |
 |---|---|
@@ -367,15 +406,30 @@ flowchart LR
 
 | Gesture | Result |
 |---|---|
-| Arrow in an actor's header | folds the recording it plays out into a lane a channel |
+| Arrow in an actor's header | folds the recording it plays out into a lane a channel. The header's pick rectangles leave the arrow out (`header_zones`), so a press on it opens the lanes and picks nothing |
 | Click a lane's name or curve | opens the channel in the curve editor under the timeline |
 | Drag a key, or the picked keys | time and value, snapped to the ruler (Ctrl: time only; Alt: value only) |
 | Drag in empty space | box select (Shift adds) |
 | Double-click empty space | adds a key at the pointer |
 | Delete, or the Delete button | removes the picked keys (the first stays when all would go) |
 | Step, Linear, Smooth | the picked keys' interpolation |
-| Drag a flag block, or its edge | moves or resizes it; double-click an empty lane adds one; right-click deletes |
+| Drag a flag block, or its edge | moves or resizes it (an edge before the body, both before the empty lane); double-click an empty lane adds one; right-click deletes |
 | `+ Flag` | a lane for a flag the recording does not set |
+
+Each lane belongs to one cue of the actor: its recording and the scene tick the
+cue starts at (`curves::CueRef`). The lanes, the curve editor, the playhead and
+snapping run in the clip's own ticks (`cinematic_curves::local_view`,
+`local_marks`: clip tick 0 is the cue's start, so a flag added at scene tick
+310 of a take cued at 300 is at clip tick 10).
+
+With several cues of recordings the row under the lanes offers **Cue n of m**;
+a recording that more than one cue plays says so before an edit, which writes
+the one stream they all play. Item ids carry the actor, recording and cue.
+
+The lanes, the channel and the picked keys belong to one map and one scene (a scene or map
+change drops them: `cinematic_curves_reset`) and one cue (`CurveCue` drops the
+channel and keys), and a re-read keeps only the picked keys the channel still
+has (`cinematic_curves_prune`).
 
 A drag is `CurveDraft` frames that write nothing and one `CurveCommit`; every
 other edit is one `CurveSet`. Each write is one step of the Recordings tool's
