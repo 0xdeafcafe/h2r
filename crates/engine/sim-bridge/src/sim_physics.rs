@@ -463,10 +463,14 @@ mod tests {
         // not hooked.
         assert!(!plan.chains.contains_key(&points::HAVOK_CONTACT_WALK.base));
         assert!(!plan.chains.contains_key(&points::CACHE_TAGS_LOAD.base));
+        // The contact filters run before the guest contact listener.
+        let chain = &plan.chains[&points::HAVOK_CONTACT_LISTENER.base];
+        assert!(chain.implement.is_none() && chain.before.len() == 1);
         assert_eq!(
             plan.chains.len(),
-            // 14 physics arms and the four lifecycle drivers.
-            PHYSICS_PORTS.len() + 14 + 4,
+            // 14 physics arms, the contact listener and the four lifecycle
+            // drivers.
+            PHYSICS_PORTS.len() + 14 + 1 + 4,
             "unexpected extra chains"
         );
     }
