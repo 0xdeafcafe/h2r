@@ -101,13 +101,14 @@ fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
     std::array::from_fn(|k| f32::from(bytes[index * 4 + k]) / 255.0)
 }
 
-/// Both kinds of item on the noise the GPU makes: Delta Halo's broken deck
-/// of bodies and every veil over a sky with painted cloud layers
-/// (Coagulation's, Zanzibar's, Headlong's, Burial Mounds', Containment's).
-/// The coverage remap leaves clear sky between the clouds (well over 30% of
-/// the columns over a weather tile have no cloud) and some cloud; a veil's
-/// cloudy columns are see-through (their mean optical depth under its full
-/// column's, `opacity`); below the base and above the top there is none.
+/// Both kinds of item on the noise the GPU makes: Halo 2's veils (Delta
+/// Halo's and the ones over skies with painted cloud layers: Coagulation's,
+/// Zanzibar's, Headlong's, Burial Mounds', Containment's) and Halo 3's
+/// cumulus (Valhalla's). The coverage remap leaves clear sky between the
+/// clouds (well over 30% of the columns over a weather tile have no cloud)
+/// and some cloud; the cloudy columns are see-through (their mean optical
+/// depth under the full column's, `opacity`); below the base and above the
+/// top there is none.
 #[test]
 fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -130,6 +131,7 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
         ("headlong", include_str!("../../../../content/sky/tags/headlong.clds.yaml")),
         ("burial_mounds", include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml")),
         ("containment", include_str!("../../../../content/sky/tags/containment.clds.yaml")),
+        ("valhalla", include_str!("../../../../content/sky/tags/valhalla.clds.yaml")),
     ];
     for (name, text) in items {
         let look = sky_clouds::tag::read_source(text).unwrap().0;
@@ -152,7 +154,7 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
         assert!(cloud as f32 / all > 0.03, "{name}: cloud share {}", cloud as f32 / all);
         if look.opacity > 0.0 {
             let cloudy = depth / (all - clear as f32).max(1.0);
-            let full = -(1.0 - look.opacity).ln();
+            let full = -(1.0 - look.opacity.min(0.95)).ln();
             assert!(cloudy < full, "{name}: a cloudy column's mean depth {cloudy} under the full column's {full}");
         }
         // Below the base (and above the top) the densest weather, shape and
@@ -536,7 +538,7 @@ fn read_paint_block(ctx: &gfx::GfxContext, clouds: &mut Clouds) -> Vec<f32> {
     bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
 }
 
-/// The painting's histogram (clouds.md, "The painted shape"): the GPU's
+/// The painting's histogram (clouds.md, "The painted mask"): the GPU's
 /// cumulative shares are the CPU twin's (`light::paint_cdf`) for a painting
 /// of two values over two quarters of the sky (each in the middle of its
 /// bin, so the texels' 8-bit rounding keeps its bin), within the cube's
@@ -570,11 +572,12 @@ fn the_paint_cubes_histogram_is_the_twins() {
     assert_eq!(cube.due(false), &[0u8][..]);
 }
 
-/// The painted shape (clouds.md, "The painted shape"): a painting over the
+/// The painted mask (clouds.md, "The painted mask"): a painting over the
 /// +x half of the sky gives the GPU's numbers the CPU's twin's (a typical
 /// cloud at its value over half the sky); the clouds stand where the
-/// painting has its cloud (looking up along +x) and nowhere else (along
-/// -x), and a black paint cube leaves the procedural weather.
+/// painting has its cloud (looking up along +x, the mask's cover there
+/// nearly full) and nowhere else (along -x), and a black paint cube leaves
+/// the procedural weather.
 #[test]
 fn the_painted_shape_stands_where_the_painting_has_cloud() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -582,7 +585,7 @@ fn the_painted_shape_stands_where_the_painting_has_cloud() {
         return;
     };
     let painting = |d: [f32; 3]| if d[0] > 0.0 { [0.3; 3] } else { [0.0; 3] };
-    let painted = SkyClouds { paint_shape: 1.0, paint_mean: 0.5, ..look() };
+    let painted = SkyClouds { paint_shape: 1.0, paint_mean: 0.9, ..look() };
     let mut clouds = Clouds::new(&ctx.device);
     fill_paint_cube(&ctx, &mut clouds, painting);
     let gpu = read_paint_stats(&ctx, &mut clouds);

@@ -1,0 +1,185 @@
+//! An actor's recording edited as keyframed curves (docs/apps/studio/
+//! cinematics.md, "Recording curves").
+//!
+//! The stream stays the truth: [`App::cinematic_curves`] decodes it into
+//! channels of keys ([`hs::recording_curves`]), and an edit to one
+//! channel's keys is encoded back and written through the path a take
+//! uses ([`App::recording_take`]), so each edit is one step of the
+//! Recordings tool's undo. A drag is many [`App::cinematic_curve_draft`]
+//! calls and one [`App::cinematic_curve_commit`]. The write is the
+//! original stream with that channel's events replaced
+//! ([`recording_curves::rewrite`]): every other channel's events, the
+//! events the encoder never writes (the animation state) and the initial
+//! state's other fields stay as they were.
+
+use std::collections::BTreeSet;
+
+use hs::recording::Game;
+use hs::recording_curves::{self, Curves, Key};
+use serde_json::{Value, json};
+
+use super::Refusal;
+use super::set_piece::Actor;
+use crate::app::recordings::{self, TakeSlot};
+
+/// Keys being dragged, not yet written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    pub recording: String,
+    pub channel: String,
+    pub keys: Vec<Key>,
+}
+
+/// The curve editor's state.
+#[derive(Default)]
+pub struct CurveState {
+    /// Actors (lower case) whose recording bar is expanded to lanes.
+    pub open: BTreeSet<String>,
+    /// The channel the editor shows: its recording and its name.
+    pub channel: Option<(String, String)>,
+    /// The ticks of the selected keys of that channel.
+    pub selected: BTreeSet<u32>,
+    /// The keys of the channel as dragged so far.
+    pub draft: Option<Draft>,
+}
+
+fn from_recordings(r: recordings::Refusal) -> Refusal {
+    match r {
+        recordings::Refusal::Params(m) => Refusal::Params(m),
+        recordings::Refusal::Refused(m) => Refusal::Refused(m),
+    }
+}
+
+/// The recording `actor` plays: the last `recording_play` cue whose
+/// recording `has` says the map holds.
+pub fn recording_of(actor: &Actor, has: &dyn Fn(&str) -> bool) -> Option<String> {
+    actor
+        .cues
+        .iter()
+        .filter(|c| c.call.starts_with("recording_play"))
+        .filter_map(|c| c.source.clone())
+        .rfind(|s| has(s))
+}
+
+/// A channel as the API shows it.
+pub fn channel_json(c: &recording_curves::Channel) -> Value {
+    let kind = match recording_curves::kind(&c.name) {
+        Some(recording_curves::Kind::Flag) => "flag",
+        Some(recording_curves::Kind::Slot) => "slot",
+        _ => "curve",
+    };
+    json!({"name": c.name, "label": recording_curves::label(&c.name), "kind": kind, "keys": c.keys})
+}
+
+/// A recording's channels as the API shows them.
+pub fn curves_json(name: &str, c: &Curves) -> Value {
+    json!({
+        "name": name,
+        "ticks": c.ticks,
+        "channels": c.channels.iter().map(channel_json).collect::<Vec<_>>(),
+    })
+}
+
+impl crate::app::App {
+    /// Recording `name`'s channels, decoded from its stream as the map
+    /// has it, with its unit control version.
+    pub fn cinematic_curves(&self, name: &str) -> Result<(Curves, u8), Refusal> {
+        let rows = self.recordings_loaded().map_err(Refusal::Refused)?;
+        let row = rows
+            .iter()
+            .find(|r| r.recorded.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| Refusal::Params(format!("the map has no recording {name:?}")))?;
+        if let Err(why) = &row.decoded {
+            return Err(Refusal::Refused(format!("recording {name}: {why}")));
+        }
+        let version = match row.recorded.control_version {
+            v @ 1..=4 => v,
+            _ => 1,
+        };
+        let curves = Curves::decode(Game::Halo2, version, &row.recorded.stream)
+            .map_err(|why| Refusal::Refused(format!("recording {name}: {why}")))?;
+        Ok((curves, version))
+    }
+
+    /// The recording `actor` of the shown cutscene plays, if the map has it.
+    pub fn cinematic_actor_recording(&self, actor: &Actor) -> Option<String> {
+        let rows = self.recordings_loaded().ok()?;
+        recording_of(actor, &|n| rows.iter().any(|r| r.recorded.name.eq_ignore_ascii_case(n)))
+    }
+
+    /// Replace `channel`'s keys in recording `name` and write the stream
+    /// back, as one undo step of the Recordings tool.
+    pub fn cinematic_recording_set(
+        &mut self,
+        name: &str,
+        channel: &str,
+        keys: Vec<Key>,
+    ) -> Result<TakeSlot, Refusal> {
+        self.sync_scripts();
+        // Reads the stream first: a stream that does not read is refused.
+        self.cinematic_curves(name)?;
+        let (exact, original) = self
+            .recordings_loaded()
+            .ok()
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|r| r.recorded.name.eq_ignore_ascii_case(name))
+                    .map(|r| (r.recorded.name.clone(), r.recorded.stream.clone()))
+            })
+            .ok_or_else(|| Refusal::Params(format!("the map has no recording {name:?}")))?;
+        let slot = self
+            .recording_take(&exact, |version| {
+                recording_curves::rewrite(Game::Halo2, version, &original, channel, keys)
+            })
+            .map_err(from_recordings)?;
+        let c = &mut self.cinematics.curves;
+        if c.draft.as_ref().is_some_and(|d| d.recording.eq_ignore_ascii_case(name) && d.channel == channel) {
+            c.draft = None;
+        }
+        Ok(slot)
+    }
+
+    /// Show `channel` of `recording` in the editor (`None` closes it).
+    pub fn cinematic_curve_select(&mut self, channel: Option<(String, String)>) {
+        let c = &mut self.cinematics.curves;
+        if c.channel != channel {
+            c.selected.clear();
+            c.draft = None;
+        }
+        c.channel = channel;
+    }
+
+    /// One step of a drag: the channel's keys as they are now. Nothing is
+    /// written until [`Self::cinematic_curve_commit`].
+    pub fn cinematic_curve_draft(&mut self, recording: &str, channel: &str, keys: Vec<Key>) -> Result<(), Refusal> {
+        self.sync_scripts();
+        let (curves, _) = self.cinematic_curves(recording)?;
+        if recording_curves::kind(channel).is_none() {
+            return Err(Refusal::Params(format!("{channel:?} is not a recording channel")));
+        }
+        if let Some(k) = keys.iter().find(|k| k.tick >= curves.ticks.max(1)) {
+            return Err(Refusal::Params(format!("a key at tick {} is past the recording's {} ticks", k.tick, curves.ticks)));
+        }
+        self.cinematics.curves.draft = Some(Draft { recording: recording.to_owned(), channel: channel.to_owned(), keys });
+        Ok(())
+    }
+
+    /// Close a drag: write the draft as one undo step. No draft is no
+    /// change.
+    pub fn cinematic_curve_commit(&mut self) -> Result<(), Refusal> {
+        let Some(d) = self.cinematics.curves.draft.take() else {
+            return Ok(());
+        };
+        self.cinematic_recording_set(&d.recording, &d.channel, d.keys).map(|_| ())
+    }
+
+    /// Undo (or redo) the last recording edit.
+    pub fn cinematic_curve_step(&mut self, redo: bool) -> Result<(), Refusal> {
+        self.cinematics.curves.draft = None;
+        self.recording_step(redo).map(|_| ()).map_err(from_recordings)
+    }
+}
+
+#[cfg(test)]
+#[path = "curves_tests.rs"]
+mod tests;

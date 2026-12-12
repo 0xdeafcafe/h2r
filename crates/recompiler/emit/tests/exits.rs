@@ -8,12 +8,10 @@
 //! a view its direct caller lent it (`H2_DIRECT_VIEW`): it then settles
 //! only a count of its own, and acquires nothing on entry.
 
-mod common;
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::function;
+use crate::common::{self, function};
 use iced_x86::code_asm::*;
 
 const A: u32 = 0x0040_0000;

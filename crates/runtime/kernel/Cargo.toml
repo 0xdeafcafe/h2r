@@ -3,6 +3,8 @@ name = "kernel"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+# Shared integration tests live in tests/it.rs (docs/dev/build-speed.md).
+autotests = false
 
 [features]
 default = ["zstd"]
@@ -31,6 +33,39 @@ emit.workspace = true
 ir.workspace = true
 lift.workspace = true
 libloading = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# This disc-only test compiles a generated module and runs against a retail ISO.
+[[test]]
+name = "cache_slots"
+path = "tests/cache_slots.rs"
+
+# Only the file tests install an allocation tracker as the global allocator.
+[[test]]
+name = "files"
+path = "tests/files.rs"
+
+# The nextest timing group selects these binaries by name.
+[[test]]
+name = "pacing"
+path = "tests/pacing.rs"
+
+[[test]]
+name = "perf"
+path = "tests/perf.rs"
+
+# The nextest shared-fixture group serialises builds of the guest loop library.
+[[test]]
+name = "preempt"
+path = "tests/preempt.rs"
+
+# The scheduler trace records events from the whole process.
+[[test]]
+name = "timeline_hooks"
+path = "tests/timeline_hooks.rs"
 
 [lints]
 workspace = true

@@ -63,13 +63,20 @@ pub(super) fn sky_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
 /// Every body (`MAX_BODIES` bits).
 const ALL_BODIES: u32 = (1 << sky_light::sky3d::MAX_BODIES) - 1;
 
+/// The bodies the frame draws (`count` of them, the first bits): the mask
+/// the planner schedules, so a sky of one body plans no stage for the empty
+/// slots.
+fn present(count: usize) -> u32 {
+    ALL_BODIES & ((1u32 << count.min(sky_light::sky3d::MAX_BODIES)) - 1)
+}
+
 /// Where the 3D sky's bodies draw: for each game view, each op after which
 /// some bodies draw, with their mask, in op order. A sky run that names
 /// bodies ([`Stage::bodies_after`]) is followed by those bodies, each at the
 /// place of its own part in the sky's order. A body no run names (its part
 /// is not in the sky) draws with the rest where [`body_stages`] puts them,
 /// as does a view whose sky stages name none.
-pub(super) fn body_runs(ops: &[FrameOp]) -> Vec<(usize, u8, u32)> {
+pub(super) fn body_runs(ops: &[FrameOp], count: usize) -> Vec<(usize, u8, u32)> {
     let mut out: Vec<(usize, u8, u32)> = Vec::new();
     for (i, op) in ops.iter().enumerate() {
         let FrameOp::Stage { slot, stage } = op else { continue };
@@ -80,7 +87,7 @@ pub(super) fn body_runs(ops: &[FrameOp]) -> Vec<(usize, u8, u32)> {
     }
     for (at, view) in body_stages(ops) {
         let named = out.iter().filter(|(_, v, _)| *v == view).fold(0, |m, (_, _, b)| m | b);
-        let left = ALL_BODIES & !named;
+        let left = present(count) & !named;
         if left != 0 {
             out.push((at, view, left));
         }
@@ -223,7 +230,8 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, lighting: Lighting) -> Ve
         return Vec::new();
     }
     let skies = if bodies { body_stages(ops) } else { Vec::new() };
-    let runs = if bodies { body_runs(ops) } else { Vec::new() };
+    let count = crate::sky_bodies::drawn().len();
+    let runs = if bodies { body_runs(ops, count) } else { Vec::new() };
     let split = if bodies { split_views(ops) } else { Vec::new() };
     if bodies {
         note_order(ops, &skies, &anchors);
@@ -250,14 +258,14 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, lighting: Lighting) -> Ve
         // Neither a sky nor a fog stage puts the bodies with the anchor;
         // under a live Lighting the anchor also lays the sun's disc.
         if sky_at.is_none() && !live {
-            let late = SkyStage { camera, rect, live, mask: ALL_BODIES, tinting: SkyTinting::Before, first_body: false, disc: SkyDisc::Off, early_drew: None, early: false };
+            let late = SkyStage { camera, rect, live, mask: present(count), tinting: SkyTinting::Before, first_body: false, disc: SkyDisc::Off, early_drew: None, early: false };
             out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
         } else if live {
             let anchor = SkyStage {
                 camera,
                 rect,
                 live,
-                mask: ALL_BODIES,
+                mask: present(count),
                 tinting: SkyTinting::Before,
                 first_body: false,
                 disc: SkyDisc::With,
@@ -342,6 +350,8 @@ impl Stage for SkyStage {
 mod tests {
     use super::*;
 
+    const MAX: usize = sky_light::sky3d::MAX_BODIES;
+
     struct Plain;
     impl Stage for Plain {
         fn name(&self) -> &'static str {
@@ -405,15 +415,29 @@ mod tests {
             run(Slot::AfterLights, 0, moon2),
             fog(Slot::AfterLights, 0),
         ];
-        assert_eq!(body_runs(&ops), [(1, 0, ring), (2, 0, moon), (3, 0, moon2)]);
+        assert_eq!(body_runs(&ops, MAX), [(1, 0, ring), (2, 0, moon), (3, 0, moon2)]);
         // A body no run names draws with the rest, after the last sky stage.
         let ops = vec![stage(Slot::Opaque, 0), run(Slot::AfterLights, 0, ring), run(Slot::AfterLights, 0, 0), fog(Slot::AfterLights, 0)];
-        let runs = body_runs(&ops);
+        let runs = body_runs(&ops, MAX);
         assert_eq!(runs[0], (1, 0, ring));
         assert_eq!(runs[1], (2, 0, ALL_BODIES & !ring));
         // A sky that names none: all the bodies after its last stage.
         let ops = vec![stage(Slot::Opaque, 0), sky(Slot::AfterLights, 0, true), fog(Slot::AfterLights, 0)];
-        assert_eq!(body_runs(&ops), [(1, 0, ALL_BODIES)]);
+        assert_eq!(body_runs(&ops, MAX), [(1, 0, ALL_BODIES)]);
+    }
+
+    /// A sky of one body plans no stage for the empty slots: a run that
+    /// names the body leaves none after it, and a sky that names none gives
+    /// the one body only.
+    #[test]
+    fn a_one_body_sky_plans_no_stage_for_empty_slots() {
+        let ring = 1;
+        let ops = vec![stage(Slot::Opaque, 0), run(Slot::AfterLights, 0, ring), run(Slot::AfterLights, 0, 0), fog(Slot::AfterLights, 0)];
+        assert_eq!(body_runs(&ops, 1), [(1, 0, ring)]);
+        let ops = vec![stage(Slot::Opaque, 0), sky(Slot::AfterLights, 0, true), fog(Slot::AfterLights, 0)];
+        assert_eq!(body_runs(&ops, 1), [(1, 0, 1)]);
+        assert_eq!(present(2), 3);
+        assert_eq!(present(MAX + 1), ALL_BODIES);
     }
 
     /// The sky's tint is laid once, after the last run and the bodies, so

@@ -135,6 +135,14 @@ pub fn declare_lightmap_params(hub: &Hub) {
         "Dynamic with no bake: the sky term's gain before the bundle arrives",
         crate::nobake::set_sky,
     );
+    // The 3D sky's night stars: the cut under which the stars bitmap's
+    // texels go dark (lighting/day-night.md, "Stars").
+    hub.declare_param_with(
+        "sky.star_cut",
+        crate::sky_compose::STAR_CUT,
+        "3D sky at night: the stars bitmap's brightness under which a texel is cut to black (0 none, 0.9 most); a full star keeps its brightness",
+        crate::sky_compose::set_star_cut,
+    );
     // Isolating a lens flare's parts (`flare_debug`).
     hub.declare_param_with(
         "flare.skip",

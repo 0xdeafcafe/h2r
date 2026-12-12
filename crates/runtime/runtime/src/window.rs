@@ -287,20 +287,30 @@ impl Window {
         Ok(())
     }
 
-    /// Rebuild guest pages `[first, first + slots.len())` of the window
-    /// from `slots`, aliasing `ram` where the rule allows, `alias` asks for
-    /// it and the backing can be. `first` and the length are whole host
-    /// pages.
-    pub(crate) fn refresh(&self, ram: &Ram, alias: bool, first: usize, slots: &[Slot]) {
+    /// Rebuild whole host pages, aliasing RAM where allowed and requested.
+    /// The caller can omit a suffix of whole unmapped bitmap words from
+    /// `slots`. The guard and bookkeeping still cover the entire range.
+    pub(crate) fn refresh(&self, ram: &Ram, alias: bool, pages: std::ops::Range<usize>, slots: &[Slot]) {
+        let first = pages.start;
+        let stop = first + slots.len();
         let k = self.pages_per_host();
         debug_assert!(first.is_multiple_of(k) && slots.len().is_multiple_of(k));
-        debug_assert!(first + slots.len() <= VA_PAGES);
+        debug_assert!(stop <= pages.end && pages.end <= VA_PAGES);
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let can_alias = alias && os::can_alias(ram, self.host);
         // Retire every old alias in the range first, whatever RAM it was
         // of: the Guest's RAM may have been replaced since.
-        let guarded = self.guard(first * PAGE, (first + slots.len()) * PAGE);
+        let guarded = self.guard(first * PAGE, pages.end * PAGE);
         let mut aliased = can_alias && guarded;
+        if stop < pages.end {
+            debug_assert!(stop.is_multiple_of(64) && pages.end.is_multiple_of(64));
+            let words = stop / 64..pages.end / 64;
+            inner.inside[words.clone()].fill(0);
+            let outside = &mut inner.outside[words];
+            let removed: u64 = outside.iter().map(|word| u64::from(word.count_ones())).sum();
+            outside.fill(0);
+            inner.outside_count -= removed;
+        }
         // A run of host pages with consecutive backing and one protection.
         let mut run: Option<(usize, usize, usize, Prot)> = None;
         for (h, group) in slots.chunks(k).enumerate() {

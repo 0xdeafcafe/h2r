@@ -13,6 +13,8 @@
 tag_defs_data::install_for_tests!();
 
 pub use game::*;
+// Two independent launch steps at once (beside.rs).
+mod beside;
 mod controller_lights;
 mod idle_audio;
 // The game's content packages and `packages.list` (packages.rs).
@@ -744,16 +746,27 @@ fn run_configured(
     if sim_mode.is_some() {
         packages::staged_or_named(&staged)?;
     }
-    // Packages for maps the disc doesn't have become content packages
-    // under T:\$c, which the main menu reads for its map list
-    // (docs/formats/content/maps.md §4); before the VFS lists that folder.
-    let mods_not_shown = timeline::launch::timed("map list install", || new_maps::install_at_boot(&opts.data_root, &opts.disc));
-    // The map select by category (docs/extensions/game/map-select.md), from the list
-    // the main menu will build: the disc's maps and those packages.
-    // A host that only reads levels (`Host::levels_only`) has no menu to list them in.
-    if !host.levels_only {
-        let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
-    }
+    // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
+    // VFS mounts, which builds its levels from the store. It reads only
+    // `<data>/campaigns`, the tag store's levels and the disc, none of which
+    // the map list install, the map select or the sandbox below write or
+    // set, so it runs beside them (docs/runtime/boot.md, "Steps run at once").
+    let (data_root, disc): (&Path, &Path) = (&opts.data_root, &opts.disc);
+    let (campaigns, ()) = beside::beside(
+        || timeline::launch::timed("campaigns", || campaigns::boot_state(data_root, disc)),
+        || {
+            // Packages for maps the disc doesn't have become content packages
+            // under T:\$c, which the main menu reads for its map list
+            // (docs/formats/content/maps.md §4); before the VFS lists that folder.
+            let mods_not_shown = timeline::launch::timed("map list install", || new_maps::install_at_boot(data_root, disc));
+            // The map select by category (docs/extensions/game/map-select.md), from the list
+            // the main menu will build: the disc's maps and those packages.
+            // A host that only reads levels (`Host::levels_only`) has no menu to list them in.
+            if !host.levels_only {
+                let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(data_root, disc, mods_not_shown));
+            }
+        },
+    );
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
@@ -765,9 +778,6 @@ fn run_configured(
         Some(store) => sandbox::boot_id_of(store),
         None => sandbox::boot_id_of(&setting_defs::load(&opts.data_root, &[]).0),
     }));
-    // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
-    // VFS mounts, which builds its levels from the store.
-    let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));
     let store_campaign = campaigns
         .as_ref()
         .is_some_and(|s| s.built.iter().any(|b| b.key == campaigns::HALO1_KEY));
@@ -1308,6 +1318,8 @@ fn run_configured(
     }
     #[cfg(feature = "local-io")]
     let pad = host.pad_speaker.take();
+    #[cfg(all(feature = "local-io", feature = "gpu"))]
+    let pad_feed = pad.as_ref().map(|p| (p.config.clone(), Arc::clone(&p.setting)));
     // Use the same audio path in a deterministic sim A/B without the LAN
     // lobby, the map mount changes, or a rendered control.
     #[cfg(feature = "local-io")]
@@ -1392,7 +1404,7 @@ fn run_configured(
             // (game/src/sound_feed.rs, docs/engine/sim-sound/sound-instances.md,
             // "Mixer feed").
             #[cfg(feature = "gpu")]
-            game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()));
+            game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()), pad_feed);
         }
     }
     // A default recording and its replay both plan Forge (registration::local_forge).

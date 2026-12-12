@@ -87,7 +87,9 @@ impl Journal {
         for (page, entry) in fast.iter_mut().enumerate().take(last).skip(first) {
             let writable = entry.permissions & WRITE != 0;
             put(&mut self.armed, page, writable);
-            entry.permissions &= !WRITE;
+            if writable {
+                entry.permissions &= !WRITE;
+            }
         }
     }
 }

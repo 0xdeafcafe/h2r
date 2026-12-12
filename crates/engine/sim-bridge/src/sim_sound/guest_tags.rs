@@ -244,6 +244,7 @@ impl Snapshot {
         let sound = SoundTag {
             flags: m.u8(def)?,
             class_flags: class_flags(m, def)?,
+            class: m.u8(def.wrapping_add(2))?,
             playback: Playback {
                 gain: m.f32(p.wrapping_add(0x10))?,
                 gain_range: m.f32(p.wrapping_add(0x14))?,

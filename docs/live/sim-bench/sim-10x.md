@@ -144,7 +144,7 @@ discounted by risk.
 | 14 | Havok by hand at bar E ([sim-rewrite-havok.md](../../engine/sim-havok/sim-rewrite-havok.md)) | 0.55 | 0.91 | ten slices | very high | not for this goal; the tier gives its speed with no semantic risk |
 | 15 | More register-level object bodies | 0 ± 0.1 | 0.14 | weeks | low | stop; keep the bodies as oracles and as the event source |
 | 16 | Sound sim rewrite at bar E (phase 4) | 0.3–0.4 | 0.73 | weeks | medium | only if lever 6 is refused and the tier gate fails |
-| 17 | Rust jobs inside a tick | 0 | small | — | determinism | no ([2026-11-20-sim.md](../../reviews/2026-11-20-sim.md), 4.5) |
+| 17 | Rust jobs inside a tick | 0 | small | n/a | determinism | no ([2026-11-20-sim.md](../../reviews/2026-11-20-sim.md), 4.5) |
 
 Notes on rows the ask names:
 
@@ -239,10 +239,11 @@ C1 and B2 need a static-reading step, written into the lane. R1 needs K1.
 The other lanes can start from this table.
 
 **Order.** A0, A1, B1 and B2 at once (no shared files). The coordinator
-takes M0 to M4 and M6 to M7 while they run. K1 and T1 to T3 start as soon
-as M6 has a number at or above 2. C1 starts when its read is done. R1
-follows K1. E1 lands with the tier's first image build, so the image is rebuilt
-once.
+takes M0 to M4 and M6 to M7 while they run.
+
+K1 and T1 to T3 start as soon as M6 has a number at or above 2. C1 starts
+when its read is done. R1 follows K1. E1 lands with the tier's first image
+build, so the image is rebuilt once.
 
 ## Measurements
 
@@ -410,7 +411,7 @@ five roots; at 2 to 3 build stage 1 only and re-measure in a match; under
 **M7. The tier's coverage.**
 
 ```bash
-H2_XBE=/path/to/default.xbe cargo test -p emit --release --test sim_tier_writes -- --ignored --nocapture
+H2_XBE=/path/to/default.xbe cargo test -p emit --release --test it sim_tier_writes:: -- --ignored --nocapture
 ```
 
 Read from `target/tmp/sim-tier-writes.md`: the share of the tick closure

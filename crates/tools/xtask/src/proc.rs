@@ -78,18 +78,28 @@ pub fn run_merged(mut cmd: Command, echo: bool) -> Result<(bool, String)> {
     Ok((status.success(), text))
 }
 
+/// Reuse the command's buffer for valid UTF-8, including large JSON and Git listings.
+pub fn output_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
 /// Runs `cmd` for its stdout; stderr goes to the terminal.
 pub fn output(cmd: &mut Command) -> Result<(bool, String)> {
     let out = cmd
         .stderr(Stdio::inherit())
         .output()
         .with_context(|| format!("could not start {}", cmd.get_program().to_string_lossy()))?;
-    Ok((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned()))
+    Ok((out.status.success(), output_text(out.stdout)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_keeps_nuls_and_replaces_invalid_utf8() {
+        assert_eq!(output_text(b"a\0b\xff".to_vec()), "a\0b\u{fffd}");
+    }
 
     #[test]
     fn shows_a_command_as_typed() {

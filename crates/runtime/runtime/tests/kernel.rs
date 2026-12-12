@@ -1,5 +1,5 @@
 use runtime::{Event, Runner, abi, kernel, load_xbe};
-mod common;
+use crate::common;
 
 #[test]
 fn metadata_covers_the_documented_import_inventory() {

@@ -1,13 +1,12 @@
 //! The private training API and the same ingest and stream sessions used
 //! by axum on a machine and LiveHub on the Worker.
 
-mod common;
+use crate::common::{Harness, Resp, User, start, start_driven};
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::{Harness, Resp, User, start, start_driven};
 use live_proto::game::{self, Frame, FramePlayer};
 use live_proto::{ClientMessage, Gamertag, lxm, pack};
 use live_server::Policy;

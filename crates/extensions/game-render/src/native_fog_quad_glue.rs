@@ -76,13 +76,48 @@ fn live_ramp(ramp: &Arc<DecalBitmap>) -> Arc<DecalBitmap> {
     // The dome's share in 64ths, so a dusk's views are few.
     let step = (tint.dome.clamp(0.0, 1.0) * 64.0).round();
     let tint = native_render::atmosphere::SkyTint { dome: step / 64.0, ..tint };
-    let live = ramp.changed(step as u64, |texels| tint.screen_fog_texels(texels));
+    // The texels also take the model's low-sky hue and the haze (`screen_fog`),
+    // so the view made for them is keyed by those too, not the dome's step alone.
+    let live = ramp.changed(ramp_salt(&tint), |texels| tint.screen_fog_texels(texels));
     native_render::sky_compose::note(|s| (s.fog_other_in, s.fog_other_drawn) = (Some(seen), Some(live.strongest())));
     Arc::new(live)
 }
 
+/// What the fog ramp's transformed texels depend on, as the key of the GPU
+/// view made for them: the dome's share in 64ths and the hue and the haze to
+/// a 64th (`SkyTint::screen_fog_texels`), so a changed hour at the same dome
+/// step (dusk's orange against dawn's) is its own texture, and a slow drift
+/// makes few views.
+fn ramp_salt(tint: &native_render::atmosphere::SkyTint) -> u64 {
+    let q = |v: f32| (v.clamp(-4.0, 4.0) * 64.0).round() as i32 as u32 as u64;
+    let step = (tint.dome.clamp(0.0, 1.0) * 64.0).round() as u64;
+    tint.hue.iter().chain(&tint.haze).fold(step, |h, v| h.wrapping_mul(0x0000_0100_0000_01b3) ^ q(*v))
+}
+
 struct FogQuadPass {
     draw: Arc<FogQuadDraw>,
+}
+
+#[cfg(test)]
+mod ramp_tests {
+    use super::*;
+    use native_render::atmosphere::SkyTint;
+
+    /// The ramp's view follows the hour at one dome step: another hue (dusk
+    /// against dawn) or haze is another key; the same is the same.
+    #[test]
+    fn the_ramps_view_is_keyed_by_its_hue_and_haze_too() {
+        let dusk = SkyTint { dome: 0.5, hue: [1.4, 0.8, 0.5], haze: [0.9, 0.8, 0.7], ..SkyTint::NONE };
+        let dawn = SkyTint { hue: [0.6, 0.9, 1.4], ..dusk };
+        let hazier = SkyTint { haze: [0.5, 0.5, 0.5], ..dusk };
+        assert_eq!(ramp_salt(&dusk), ramp_salt(&dusk));
+        assert_ne!(ramp_salt(&dusk), ramp_salt(&dawn), "another hue at the same dome step");
+        assert_ne!(ramp_salt(&dusk), ramp_salt(&hazier), "another haze");
+        let drift = SkyTint { hue: [1.401, 0.8, 0.5], ..dusk };
+        assert_eq!(ramp_salt(&dusk), ramp_salt(&drift), "a drift under a 64th makes no new view");
+        let other_step = SkyTint { dome: 0.6, ..dusk };
+        assert_ne!(ramp_salt(&dusk), ramp_salt(&other_step));
+    }
 }
 
 impl Stage for FogQuadPass {

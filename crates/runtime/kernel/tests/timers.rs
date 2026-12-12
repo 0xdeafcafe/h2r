@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::{Machine, RunOutcome, threads::DPC_THREAD_ID};
 
 const TIMER: u32 = DATA + 0x100;

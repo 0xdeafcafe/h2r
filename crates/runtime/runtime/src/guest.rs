@@ -171,7 +171,7 @@ pub struct Guest {
     // Hints only: every hit rechecks the current mapping's virtual range.
     // Never cache permissions or RAM pointers. Atomics retain Guest: Sync.
     mapping_hints: [AtomicUsize; 8],
-    fast_pages: Option<Box<[FastPage]>>,
+    fast_pages: Option<crate::ffi::FastPages>,
     next_physical: u32,
     reservations: Vec<PhysicalReservation>,
     claims: Vec<VirtualClaim>,
@@ -1015,8 +1015,11 @@ impl Guest {
         if self.fast_pages.is_some() {
             return;
         }
-        self.fast_pages = Some(vec![FastPage::default(); 1 << 20].into_boxed_slice());
-        self.refresh_fast_range(0, 1u64 << 32);
+        self.fast_pages = Some(FastPage::zeroed_table());
+        self.layout = fresh_layout();
+        // Attaching a window already populated it from the mappings. Making
+        // the optional table changes neither the mappings nor the window.
+        self.populate_fast_range(0, 1u64 << 32);
     }
     // Guest::map permits byte-granular mappings. Only a whole virtual page
     // backed by a whole aligned physical page can use the C copy/dirty-bit
@@ -1026,12 +1029,17 @@ impl Guest {
     fn refresh_fast_range(&mut self, start: u64, end: u64) {
         self.layout = fresh_layout();
         self.refresh_window(start, end);
-        let Some(pages) = &mut self.fast_pages else {
-            return;
-        };
+        if let Some(pages) = &mut self.fast_pages {
+            pages[(start >> 12) as usize..(page_end(end) >> 12) as usize].fill(FastPage::default());
+            self.populate_fast_range(start, end);
+        }
+    }
+
+    /// Populate a cleared range, including trap and journal permissions.
+    fn populate_fast_range(&mut self, start: u64, end: u64) {
+        let pages = self.fast_pages.as_mut().expect("fast page table allocated");
         let first = (start >> 12) as usize;
         let last = (page_end(end) >> 12) as usize;
-        pages[first..last].fill(FastPage::default());
         for m in &self.mappings {
             let lo = page_end(m.virtual_start as u64).max((first as u64) << 12);
             let hi = ((m.virtual_start as u64 + m.len as u64) & !(PAGE_SIZE as u64 - 1))
@@ -1055,7 +1063,9 @@ impl Guest {
             for page in first..last {
                 let still =
                     (trap.armed(page, false) as u32) | ((trap.armed(page, true) as u32) << 1);
-                pages[page].permissions &= !still;
+                if still != 0 {
+                    pages[page].permissions &= !still;
+                }
             }
         }
         // So do a journal's (`guest/journal.rs`).
@@ -1357,8 +1367,19 @@ impl Guest {
         let mut at = first;
         while at < last {
             let to = (at + CHUNK).min(last);
-            let slots = self.window_slots(at, to, w.host_page() as u64);
-            w.refresh(&self.ram, self.aliases_ram(), at, &slots);
+            // Omit trailing whole bitmap words with no mappings. Ends
+            // increase with starts, even for a mapping spanning chunks.
+            let mut stop = to;
+            if at.is_multiple_of(64) && to.is_multiple_of(64) && 64usize.is_multiple_of(k) {
+                let hi = (to as u64) << 12;
+                let n = self.mappings.partition_point(|m| (m.virtual_start as u64) < hi);
+                let end = self.mappings[..n].last().map_or(0, |m| {
+                    m.virtual_start as u64 + m.len as u64
+                });
+                stop = ((page_end(end) >> 12) as usize).next_multiple_of(64).clamp(at, to);
+            }
+            let slots = self.window_slots(at, stop, w.host_page() as u64);
+            w.refresh(&self.ram, self.aliases_ram(), at..to, &slots);
             at = to;
         }
     }

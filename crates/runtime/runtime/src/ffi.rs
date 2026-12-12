@@ -9,6 +9,7 @@
 
 mod mem_block;
 mod memory;
+pub(crate) use memory::FastPages;
 pub(crate) mod unmapped;
 pub use mem_block::H2Mem;
 pub(crate) use mem_block::MemBlock;

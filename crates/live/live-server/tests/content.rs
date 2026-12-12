@@ -1,14 +1,13 @@
 //! The content store for custom maps (docs/formats/content/maps.md §5, docs/live/live-server/api/live-api.md
 //! "Custom maps", docs/live/live-server/admin/live-admin.md "Custom content"), through the router.
 //! Every byte here is invented: the "maps" are a `daeh` tag and filler.
-mod common;
+use crate::common::*;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::*;
 use content::manifest::{Layer, ResultInfo};
 use content::{Manifest, MapId};
 use content_hash::Sha256;

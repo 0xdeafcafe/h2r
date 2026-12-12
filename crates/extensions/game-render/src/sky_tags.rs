@@ -410,24 +410,30 @@ mod tests {
         }
     }
 
-    /// The open maps' layers are Halo 2's painted veils made volumetric
-    /// (docs/engine/native-render/notes/2026-12-07-halo-style-volumetric-clouds.md):
-    /// a base well above the play space, mostly deck, low cloud types,
-    /// soft-edged, see-through and graded to the painting, crossfading with
-    /// it; shaped by the painted layer itself, stood up as tall banks
-    /// (clouds.md, "The painted shape").
+    /// Halo 2's open maps' layers are its painted veils with depth
+    /// (clouds.md, "The Halo 2 veil"): a base well above the play space, a
+    /// thin slab, all deck, low cloud types, soft-edged and see-through,
+    /// coloured by the light alone, crossfading with the painted layer,
+    /// which places them (clouds.md, "The painted mask"). Halo 3's Valhalla
+    /// takes its own game's layer, heaped cumulus (clouds.md, "The Halo 3
+    /// cumulus"), not a Halo 2 veil.
     #[test]
-    fn the_open_maps_layers_are_soft_painted_veils() {
+    fn each_open_maps_layer_is_its_games() {
         let p = package();
         for map in ["coagulation", "beavercreek", "zanzibar", "dune", "headlong", "burial_mounds", "containment"] {
             let (c, _) = p.clouds_of(map).unwrap();
-            assert!(c.altitude >= 1500.0 && c.thickness >= 1000.0 && c.deck >= 0.6, "{map}: {c:?}");
-            assert!(c.paint_shape == 1.0 && (0.2..=0.4).contains(&c.paint_mean), "{map}: the painted shape, mostly 70% see-through");
+            assert!(c.altitude >= 1500.0 && c.thickness <= c.altitude / 4.0 && c.deck >= 0.6, "{map}: {c:?}");
+            assert!(c.paint_shape == 1.0 && c.paint_mean >= 0.75, "{map}: placed by the painted layer, a veil with few gaps");
             assert!(c.cloud_type <= 0.6, "{map}: stratus to low cumulus, not towers");
-            assert!(c.softness >= 0.8 && c.opacity > 0.0 && c.opacity <= 0.6, "{map}: a soft veil");
-            assert!(c.paint > 0.0 && !c.full_res, "{map}: graded, marched at half size");
+            assert!(c.softness >= 0.7 && c.opacity > 0.0 && c.opacity <= 0.8, "{map}: a soft veil");
+            assert!(c.paint == 0.0 && c.contrast == 1.0 && !c.full_res, "{map}: the light's colour, marched at half size");
             assert!(c.blend_low_deg < c.blend_high_deg, "{map}");
         }
+        let (veil, _) = p.clouds_of("terminal").unwrap();
+        let (h3, painted) = p.clouds_of("riverworld").unwrap();
+        assert!(painted.is_empty());
+        assert!(h3.deck <= 0.3 && h3.cloud_type >= 0.5 && h3.thickness > veil.thickness && h3.opacity > veil.opacity, "{h3:?}");
+        assert_eq!(h3.paint_shape, 0.0);
     }
 
     /// A level file stands in for a map with no `clds` tag: it reads, it

@@ -1010,7 +1010,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, sky: false });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, mirror_extra: Vec::new(), texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, sky: false });
         Ok(())
     }
 }
@@ -1806,7 +1806,8 @@ fn load_objects(
         .filter(|tag| tags::object::is_object_group(tag.group) && !prioritized.contains(&tag.id))
         .map(|tag| tag.id));
     let owns = |s: &MapState| s.owns(job, native_map_work::generation());
-    let sky_models = sky::model_ids(&opened);
+    // In one order for the reader and the loader ([`LoadAhead`]).
+    let sky_models: Vec<TagId> = sky::model_ids(&opened).into_iter().collect();
     let unfogged_skies = sky::unfogged_model_ids(&opened);
     if definitions.is_empty() && sky_models.is_empty() {
         let current = state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns);
@@ -1827,16 +1828,16 @@ fn load_objects(
     let mut loaded = Loaded::default();
     let mut refused = 0;
     let mut marker_variants = HashMap::new();
-    // The models of the next definitions are read ahead of their upload,
-    // and their program sources parsed on the prewarm's workers meanwhile
-    // (docs/engine/native-render/objects/native-objects.md, "Shared
-    // program resources"). Uploads keep the definitions' order.
-    let mut ahead = LoadAhead::new(&device);
+    // The models are read ahead on a reader thread while this one
+    // uploads, and their program sources parsed on the prewarm's workers
+    // meanwhile (docs/engine/native-render/objects/native-objects.md,
+    // "Shared program resources"). Uploads keep the definitions' order.
+    let mut ahead = LoadAhead::start(name, &opened, &definitions, &sky_models, generation, &device);
     for (n, &definition) in definitions.iter().enumerate() {
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
         }
-        ahead.read_to(&mut opened, &definitions, n + LOAD_AHEAD, &loaded.coverage);
+        ahead.wait_for(n);
         let result = load_definition(&mut opened, &mut loaded, (&device, &queue), definition, &mut |mode| ahead.take(mode))
             .and_then(|made| {
                 let Some((mode, regions)) = made else { return Ok(None) };
@@ -1876,13 +1877,20 @@ fn load_objects(
             }
         }
     }
-    // Every source read ahead has been asked for; what a refused model
-    // left queued is not needed.
-    drop(ahead);
     let Loaded { coverage, mut lit, h1, mut h3, casters } = loaded;
-    let skies = sky_models.into_iter().map(|mode| {
-        (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit, &mut h3))
+    // The sky models follow the definitions in the reader's order.
+    let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
+        ahead.wait_for(definitions.len() + n);
+        let read = ahead.take(mode);
+        (mode, sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3))
     }).collect();
+    // Every source read ahead has been asked for; what a refused model
+    // left queued is not needed. The reader's decodes add their palettes.
+    let mut palettes = opened.decoder.used().clone();
+    if let Some(used) = ahead.finish() {
+        merge_used_palettes(&mut palettes, used);
+    }
+    drop(ahead);
     // Every model's textures are uploaded: no decoded copy stays. Released
     // once here, not per definition, so a bitmap several models share is
     // decoded once.
@@ -1903,7 +1911,7 @@ fn load_objects(
         coverage: RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect()),
         index,
         dev_models,
-        palettes: opened.decoder.used().clone(),
+        palettes,
         sun_models: Some(Arc::new(casters.finish())),
         tinted: Mutex::default(),
         live_cubes: opened.live_cubes,
@@ -2234,8 +2242,17 @@ fn opened(
     mut map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool,
 ) -> Result<Opened, load::Error> {
     let ctx = tags::object::Context::read(&mut map)?;
+    Ok(opened_with(map, files, ctx, palettes, formats, live_cubes))
+}
+
+/// [`opened`] with the map's metadata already read (`ctx`, shared by
+/// `Arc` with the opener's): the read-ahead's own handle ([`LoadAhead`]).
+fn opened_with(
+    map: NativeMap, files: assets::ResourceFiles, ctx: tags::object::Context, palettes: StagePalettes,
+    formats: Option<StreamFormats>, live_cubes: bool,
+) -> Opened {
     let lib = tags_material::ShaderLibrary::with_metadata(&map, ctx.meta.shader_view());
-    Ok(Opened {
+    Opened {
         map,
         ctx,
         raw: Raw(files),
@@ -2249,7 +2266,7 @@ fn opened(
         hologram_material: None,
         formats,
         live_cubes,
-    })
+    }
 }
 
 const SHAD: map::FourCC = map::FourCC(*b"shad");
@@ -2385,77 +2402,222 @@ fn needs_object_program(part: &tags::geometry::Part) -> bool {
     part.is_drawn() && part.kind != load::PART_TRANSPARENT
 }
 
-/// How many definitions past the one uploading the object load reads its
-/// models ahead ([`LoadAhead`]): enough queued sources to keep the
-/// prewarm's workers busy while the upload waits on the oldest, few
-/// enough that the models held (geometry; the images are shared) stay
-/// small.
-const LOAD_AHEAD: usize = 32;
+/// How many definitions the object load's reader may run ahead of the
+/// upload ([`LoadAhead`]): enough queued sources to keep the prewarm's
+/// workers busy while the upload waits on the oldest, few enough that the
+/// models held (geometry; the images are shared) stay small.
+const LOAD_AHEAD: usize = 4;
 
 /// A model read by [`load_model`], or why not.
 type ReadModel = Result<(CpuModel, ModelCoverage, RenderModelGeometry), String>;
 
-/// The object load's read-ahead: the models of the next definitions, read
-/// in the definitions' order, whose program sources are queued on a
-/// shader prewarm (`native_render::shader_cache::Prewarm`) as each is
-/// read. The upload takes each model in order and finds its modules made
-/// or being made; it then makes the same uploads, in the same order, as
-/// reading each model at its upload would.
-struct LoadAhead {
-    device: wgpu::Device,
+/// One reader message per definition (then per sky model), in their
+/// order: the render model read for it when it was the first definition of
+/// that model, else `None`.
+type Ahead = Option<(TagId, ReadModel)>;
+
+/// What the reader hands back when it ends: the prewarm its sources were
+/// queued on, kept until the upload is done, and the stage palettes its
+/// decodes expanded through ([`merge_used_palettes`]).
+struct ReaderEnd {
     prewarm: native_render::shader_cache::Prewarm,
-    /// Definitions read so far, from the first.
-    next: usize,
+    used: StagePalettes,
+}
+
+/// The object load's read-ahead (docs/engine/native-render/objects/native-objects.md,
+/// "Shared program resources"). A reader thread opens the map again (the
+/// metadata is shared, `tags::object::Context` holds it by `Arc`) and
+/// reads each definition's render model in the definitions' order, then
+/// the sky models, queueing each model's program sources on a shader
+/// prewarm (`native_render::shader_cache::Prewarm`). The loader uploads
+/// meanwhile: reading model `n + 1` overlaps uploading model `n`, where
+/// one thread did both in turn. The reader sends one message per
+/// definition and the loader takes message `n` before it uploads
+/// definition `n` ([`Self::wait_for`]), so it never waits for a model the
+/// reader will not send. The uploads keep the definitions' order and make
+/// the same uploads as reading each model at its upload would. Without
+/// prewarm workers (`H2_SHADER_THREADS=0`, the browser) there is no
+/// reader: each model is read at its upload.
+struct LoadAhead {
+    /// The reader's messages; `None` without a reader or once it ended.
+    receive: Option<std::sync::mpsc::Receiver<Ahead>>,
+    reader: Option<background::Job<ReaderEnd>>,
+    /// Messages taken so far.
+    received: usize,
     models: HashMap<TagId, ReadModel>,
 }
 
 impl LoadAhead {
-    fn new(device: &wgpu::Device) -> Self {
+    /// Starts the reader over `definitions` and then `skies` of the map
+    /// `opened` is open on, under `name`, for map load `generation`.
+    fn start(
+        name: &str, opened: &Opened, definitions: &[TagId], skies: &[TagId], generation: u64, device: &wgpu::Device,
+    ) -> Self {
         let threads = native_render::shader_cache::threads();
-        Self {
+        if threads == 0 {
+            return Self::without_reader();
+        }
+        let (send, receive) = std::sync::mpsc::sync_channel(LOAD_AHEAD);
+        let reader = Reader {
+            name: name.to_owned(),
+            ctx: opened.ctx.clone(),
+            palettes: opened.decoder.palettes().clone(),
+            formats: opened.formats.clone(),
+            live_cubes: opened.live_cubes,
+            items: definitions.iter().map(|&id| ReadItem::Definition(id)).chain(skies.iter().map(|&id| ReadItem::Model(id))).collect(),
+            generation,
             device: device.clone(),
-            prewarm: native_render::shader_cache::Prewarm::start(device, "native object program", threads),
-            next: 0,
-            models: HashMap::new(),
+            threads,
+        };
+        match background::spawn("native-objects read", move || reader.run(send)) {
+            Ok(job) => Self { receive: Some(receive), reader: Some(job), received: 0, models: HashMap::new() },
+            Err(e) => {
+                logging::info!(target: "native_objects", "{name}: models are read at their upload (the reader did not start: {e})");
+                Self::without_reader()
+            }
         }
     }
 
-    /// Reads the models of `definitions` up to `end` (exclusive) not read
-    /// or uploaded yet. Without workers nothing is read ahead.
-    fn read_to(
-        &mut self, opened: &mut Opened, definitions: &[TagId], end: usize,
-        uploaded: &HashMap<TagId, Result<ModelCoverage, String>>,
-    ) {
-        if self.prewarm.workers() == 0 {
-            return;
-        }
-        let end = end.min(definitions.len());
-        while self.next < end {
-            let definition = definitions[self.next];
-            self.next += 1;
-            // As the upload resolves it; one it refuses or skips is not read.
-            let Ok(Some(model)) = opened.ctx.resolve_object(definition).map(|o| o.model) else { continue };
-            if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
-                .is_some_and(|reference| reference.id == TagId::NULL) {
-                continue;
-            }
-            let Some(mode) = model.render_model.as_ref().map(|r| r.id) else { continue };
-            if uploaded.contains_key(&mode) || self.models.contains_key(&mode) {
-                continue;
-            }
-            let read = load_model(opened, mode).map_err(|error| error.to_string());
-            if let Ok((cpu, _, _)) = &read {
-                for source in cpu.lit.program_sources(&self.device) {
-                    self.prewarm.submit(source);
+    /// No read-ahead: each model is read at its upload.
+    fn without_reader() -> Self {
+        Self { receive: None, reader: None, received: 0, models: HashMap::new() }
+    }
+
+    /// Takes the reader's messages up to item `n` (counting from 0): every
+    /// model read ahead for it or before it. Returns at once without a
+    /// reader, and once the reader has ended.
+    fn wait_for(&mut self, n: usize) {
+        while self.received <= n {
+            let Some(receive) = self.receive.as_ref() else { return };
+            match receive.recv() {
+                Ok(item) => {
+                    self.received += 1;
+                    if let Some((mode, read)) = item {
+                        self.models.insert(mode, read);
+                    }
                 }
+                // The reader ended early (the map moved on, or its open
+                // failed): what is left is read at its upload.
+                Err(_) => self.receive = None,
             }
-            self.models.insert(mode, read);
         }
     }
 
-    /// `mode`'s model when it was read ahead.
+    /// `mode`'s model when it was read ahead and not taken yet.
     fn take(&mut self, mode: TagId) -> Option<ReadModel> {
         self.models.remove(&mode)
+    }
+
+    /// Stops the reader and waits for it: the prewarm it started goes
+    /// then (`Prewarm`'s drop settles the modules), and the stage palettes
+    /// its decodes used are returned.
+    fn finish(&mut self) -> Option<StagePalettes> {
+        // A reader waiting to send sees the channel close and ends.
+        self.receive = None;
+        self.models.clear();
+        let end = self.reader.take()?.join();
+        match end {
+            Ok(ReaderEnd { prewarm, used }) => {
+                drop(prewarm);
+                Some(used)
+            }
+            Err(_) => {
+                logging::warn!(target: "native_objects", "the object model reader panicked; its models were read at their upload");
+                None
+            }
+        }
+    }
+}
+
+impl Drop for LoadAhead {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
+/// What the reader reads: a definition's render model (once per model, as
+/// the upload asks for it) or a model by tag (a sky, read each time).
+#[derive(Clone, Copy)]
+enum ReadItem {
+    Definition(TagId),
+    Model(TagId),
+}
+
+/// The read-ahead's thread ([`LoadAhead`]).
+struct Reader {
+    name: String,
+    ctx: tags::object::Context,
+    palettes: StagePalettes,
+    formats: Option<StreamFormats>,
+    live_cubes: bool,
+    items: Vec<ReadItem>,
+    generation: u64,
+    device: wgpu::Device,
+    threads: usize,
+}
+
+impl Reader {
+    fn run(self, send: std::sync::mpsc::SyncSender<Ahead>) -> ReaderEnd {
+        let _scope = mem_watch::scope("native.objects.load");
+        let mut prewarm = native_render::shader_cache::Prewarm::start(&self.device, "native object program", self.threads);
+        let opened = native_map::open(&self.name).map(|(map, files)| {
+            opened_with(map, files, self.ctx, self.palettes.clone(), self.formats, self.live_cubes)
+        });
+        let mut opened = match opened {
+            Ok(o) => o,
+            Err(e) => {
+                logging::info!(target: "native_objects", "{}: the model reader did not open the map ({e}); models are read at their upload", self.name);
+                return ReaderEnd { prewarm, used: StagePalettes::default() };
+            }
+        };
+        let mut seen = HashSet::new();
+        for item in self.items {
+            if native_map_work::generation() != self.generation {
+                break;
+            }
+            let mode = match item {
+                ReadItem::Definition(definition) => read_mode(&opened, definition).filter(|&mode| seen.insert(mode)),
+                ReadItem::Model(mode) => Some(mode),
+            };
+            let read = mode.map(|mode| {
+                let read = load_model(&mut opened, mode).map_err(|error| error.to_string());
+                if let Ok((cpu, _, _)) = &read {
+                    for source in cpu.lit.program_sources(&self.device) {
+                        prewarm.submit(source);
+                    }
+                }
+                (mode, read)
+            });
+            // The loader stopped (its load ended or the map moved on).
+            if send.send(read).is_err() {
+                break;
+            }
+        }
+        ReaderEnd { prewarm, used: opened.decoder.used().clone() }
+    }
+}
+
+/// The render model the upload reads for `definition`
+/// ([`load_definition`]): `None` for a definition it refuses or skips
+/// before reading.
+fn read_mode(opened: &Opened, definition: TagId) -> Option<TagId> {
+    let model = opened.ctx.resolve_object(definition).ok()?.model?;
+    if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
+        .is_some_and(|reference| reference.id == TagId::NULL) {
+        return None;
+    }
+    Some(model.render_model.as_ref()?.id)
+}
+
+/// Adds to `into` each stage palette `from` used that `into` did not: the
+/// loader's and the reader's decoders start from the same palettes, so the
+/// load's models hold while every palette either used still does
+/// ([`model_palettes_hold`]).
+fn merge_used_palettes(into: &mut StagePalettes, from: StagePalettes) {
+    for (mine, theirs) in into.iter_mut().zip(from) {
+        if mine.is_none() {
+            *mine = theirs;
+        }
     }
 }
 
@@ -3218,6 +3380,10 @@ struct ObjectsPass {
     models: Arc<Models>,
     /// The planned draws with their model index.
     draws: Vec<(u32, PlannedDraw)>,
+    /// The sky's parts the 3D sky's bodies replace, planned as they were
+    /// ([`sky::plan`]): drawn after `draws` in a mirror, which has no
+    /// bodies, never in the view. Empty for every other pass.
+    mirror_extra: Vec<(u32, PlannedDraw)>,
     /// Logical dimensions used by engine texture 3.
     texaccum: Option<(u32, u32)>,
     /// Each drawn object's bounding sphere in the scene as drawn
@@ -3236,20 +3402,20 @@ struct ObjectsPass {
 
 impl native_render::stage::Stage for ObjectsPass {
     fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
-        for (_, draw) in &mut self.draws {
+        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra) {
             draw.set_model_rows(rows);
         }
     }
 
     fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
-        for (_, draw) in &mut self.draws {
+        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra) {
             draw.set_aux_depth(swaps);
         }
     }
 
     /// The drawn objects' spheres, which a mirror's draw culls by.
     fn set_bounds(&mut self, scene: &frame_scene::FrameScene) {
-        let drawn: HashSet<frame_scene::InstanceKey> = self.draws.iter().map(|(_, d)| d.instance).collect();
+        let drawn: HashSet<frame_scene::InstanceKey> = self.draws.iter().chain(&self.mirror_extra).map(|(_, d)| d.instance).collect();
         self.spheres = scene.instances.iter().filter(|i| drawn.contains(&i.key)).map(|i| (i.key, i.sphere)).collect();
     }
 
@@ -3414,10 +3580,10 @@ impl ObjectsPass {
         let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
-        if self.draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+        if self.draws.iter().chain(&self.mirror_extra).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
             return Err("planned object geometry or material unavailable");
         }
-        if self.draws.iter().any(|(_, d)| d.indices.is_empty()) {
+        if self.draws.iter().chain(&self.mirror_extra).any(|(_, d)| d.indices.is_empty()) {
             return Err("planned object indices empty");
         }
         let volume = native_render::frame_graph::mirror::frustum_of(request);
@@ -3430,10 +3596,10 @@ impl ObjectsPass {
             })
         };
         // The clouds' paint cube (docs/engine/native-render/post/clouds.md,
-        // "The painted shape"): the sky's painted cloud layers alone (the
+        // "The painted mask"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(&self.mirror_extra).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
             if painting {
                 draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
@@ -3446,7 +3612,7 @@ impl ObjectsPass {
         // Every object outside the mirror's (or a probe face's) frustum: it
         // draws none, which is no error.
         if turned.is_empty() {
-            if mirror && !self.draws.is_empty() {
+            if mirror && !(self.draws.is_empty() && self.mirror_extra.is_empty()) {
                 logging::warn_once!(
                     target: "native_objects",
                     key: "mirror: none seen",
@@ -3535,6 +3701,79 @@ pub(crate) fn sampled_texaccum(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A read-ahead fed by hand: the reader's channel without its thread.
+    fn fed(capacity: usize) -> (LoadAhead, std::sync::mpsc::SyncSender<Ahead>) {
+        let (send, receive) = std::sync::mpsc::sync_channel(capacity);
+        (LoadAhead { receive: Some(receive), reader: None, received: 0, models: HashMap::new() }, send)
+    }
+
+    fn refused(why: &str) -> ReadModel {
+        Err(why.to_owned())
+    }
+
+    /// The loader takes the reader's messages up to the definition it
+    /// uploads and no further: a model read for a later definition is
+    /// not waited for, one read for an earlier one is kept until taken.
+    #[test]
+    fn the_loader_takes_messages_up_to_the_definition_it_uploads() {
+        let (mut ahead, send) = fed(4);
+        send.send(Some((TagId(0xa), refused("a")))).unwrap();
+        send.send(None).unwrap();
+        send.send(Some((TagId(0xb), refused("b")))).unwrap();
+        ahead.wait_for(1);
+        assert_eq!(ahead.received, 2);
+        assert!(ahead.take(TagId(0xb)).is_none(), "definition 2's model is not taken before definition 2");
+        assert_eq!(ahead.take(TagId(0xa)).map(|r| r.err()), Some(Some("a".to_owned())));
+        assert!(ahead.take(TagId(0xa)).is_none(), "a model is taken once");
+        // Already past: no wait, nothing taken.
+        ahead.wait_for(0);
+        assert_eq!(ahead.received, 2);
+        ahead.wait_for(2);
+        assert!(ahead.take(TagId(0xb)).is_some());
+    }
+
+    /// A reader that ends early (the map moved on, its open failed) ends
+    /// the wait: the loader reads what is left itself.
+    #[test]
+    fn a_reader_that_ends_early_ends_the_wait() {
+        let (mut ahead, send) = fed(4);
+        send.send(Some((TagId(0xa), refused("a")))).unwrap();
+        drop(send);
+        ahead.wait_for(10);
+        assert!(ahead.receive.is_none());
+        assert_eq!(ahead.received, 1);
+        assert!(ahead.take(TagId(0xa)).is_some());
+        assert!(ahead.take(TagId(0xc)).is_none());
+        assert!(ahead.finish().is_none(), "no reader thread to join");
+    }
+
+    /// Without a reader every model is read at its upload.
+    #[test]
+    fn without_a_reader_nothing_is_read_ahead() {
+        let mut ahead = LoadAhead::without_reader();
+        ahead.wait_for(5);
+        assert!(ahead.take(TagId(1)).is_none());
+    }
+
+    /// Finishing drops the channel, so a reader blocked on a full channel
+    /// sees it close and ends rather than holding the load.
+    #[test]
+    fn finishing_closes_the_channel_for_a_blocked_reader() {
+        let (mut ahead, send) = fed(1);
+        send.send(None).unwrap();
+        ahead.finish();
+        assert!(send.send(None).is_err());
+    }
+
+    /// The load's models hold while every stage palette either decoder
+    /// expanded through still does.
+    #[test]
+    fn the_readers_used_palettes_join_the_loaders() {
+        let mut mine: StagePalettes = [Some(vec![1]), None, None, Some(vec![4])];
+        merge_used_palettes(&mut mine, [Some(vec![9]), Some(vec![2]), None, None]);
+        assert_eq!(mine, [Some(vec![1]), Some(vec![2]), None, Some(vec![4])]);
+    }
 
     /// Delta Halo's debris models have parts 21 to 24 with layers 1 and 3: a
     /// part index the item key names is lit, not only the first 16.

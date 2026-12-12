@@ -18,6 +18,7 @@
 pub mod relight;
 pub mod lightmap_state;
 pub mod sky_light_package;
+pub mod sky_preset_package;
 pub mod material_look_package;
 pub mod rebake_job;
 pub mod auto_rebake;

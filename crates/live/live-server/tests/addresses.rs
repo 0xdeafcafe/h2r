@@ -2,12 +2,11 @@
 //! host's XNADDR) reach only the operator through the log, and only signed-in
 //! games through the session endpoints they join by. Everyone else reads a
 //! redacted view.
-mod common;
+use crate::common::*;
 use axum::{
     body::Body,
     http::{Method, StatusCode},
 };
-use common::*;
 use live_proto::{
     lxm,
     session::{self, NewSession, Slots},

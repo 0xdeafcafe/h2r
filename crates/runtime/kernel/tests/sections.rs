@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::status;
 use runtime::{CpuAbi, Dispatch, ExecCtx, Guest, LoadedImage, Runtime, guest::Permissions};
 

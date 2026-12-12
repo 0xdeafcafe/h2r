@@ -1,11 +1,10 @@
 //! Co-op sessions in lists, presence activity, and the finished co-op games
 //! derived from session events.
-mod common;
+use crate::common::*;
 use axum::{
     body::Body,
     http::{Method, StatusCode},
 };
-use common::*;
 use live_proto::{
     lxm,
     session::{self, Campaign, NewSession, Slots, Update},

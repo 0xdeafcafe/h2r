@@ -1,0 +1,17 @@
+# Alpha Halo, Installation 04 (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): the ring, Threshold (the planet) and Basis (its moon), as the
+# Halo 1 skies of Blood Gulch, a30 and b30 paint them. A `sky-preset` item:
+# the art is the retail sky's parts, found on the loaded sky by kind (their
+# shader names are the imported sky's, read at load), each placed where the
+# sky paints it (`place: survey`).
+format: 1
+label: Alpha Halo
+about: The ring, Threshold and Basis, as Halo 1's outdoor skies paint them.
+bodies:
+  - kind: ring
+  - kind: planet
+  - kind: moon
+    phase: painted
+atmosphere:
+  eye: ground
+world: alpha

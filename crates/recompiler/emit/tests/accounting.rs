@@ -12,11 +12,9 @@
 //!   own PC, at most one iteration after the budget ran out, and resumes
 //!   where it stopped.
 
-mod common;
-
 use std::sync::atomic::Ordering;
 
-use common::function;
+use crate::common::{self, function};
 use emit::host::{CpuAbi, Ctx, ENTRY, FAULT, HARNESS_EXIT, JUMP, RETURN, STOP, TransferAbi};
 use iced_x86::code_asm::*;
 use ir::IrFunction;

@@ -2,13 +2,12 @@
 //! router: the app's pages carry their own title, description and card in
 //! the HTML a crawler reads, from what an anonymous reader may see.
 
-mod common;
+use crate::common::*;
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::StatusCode;
-use common::*;
 use http_body_util::BodyExt;
 use live_server::store::MemoryStore;
 use serde_json::json;

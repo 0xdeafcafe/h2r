@@ -2,14 +2,13 @@
 //! get in, each one's binary messages reach the other, oversized and
 //! too-frequent messages close the socket, and two co-op peers whose direct
 //! path is dead play through it (docs/live/coop/live-coop.md, docs/live/live-server/api/live-api.md).
-mod common;
+use crate::common::*;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use common::*;
 use futures_util::{SinkExt, StreamExt};
 use live_proto::session::{NewSession, Slots};
 use live_proto::{lxm, mailbox};
