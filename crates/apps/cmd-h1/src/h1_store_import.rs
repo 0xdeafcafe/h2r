@@ -680,7 +680,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     } else {
         Arc::new(Vec::new())
     };
-    let mut elite_donor = None;
+    let mut shared_arms = None;
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
     let menu = menu_cards(disc.as_mut(), &stems, &mut say);
     for s in wanted {
@@ -756,7 +756,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             opened: &opened,
             h1_path: h1_path.as_deref(),
             disc: disc.as_mut(),
-            elite_donor: &mut elite_donor,
+            shared_arms: &mut shared_arms,
             menu: &menu,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
@@ -884,7 +884,7 @@ struct Cx<'a> {
     opened: &'a Opened,
     h1_path: Option<&'a Path>,
     disc: Option<&'a mut DiscSource>,
-    elite_donor: &'a mut Option<elite_hands::Donor>,
+    shared_arms: &'a mut Option<elite_hands::SharedArms>,
     /// Halo 1's menu names and descriptions by stem ([`menu_cards`]).
     menu: &'a BTreeMap<String, h1_convert::ui::Card>,
     h2_disc: &'a Path,
@@ -1206,6 +1206,18 @@ impl<'a> Cx<'a> {
             let _ = self.store.refuse_level(&stem, &keys);
             return LevelResult::Refused(named);
         }
+        // A Halo PC level reads the disc's copy of its own level kind of
+        // each key the disc holds (`Store::disc_copy`), not the main file.
+        if self.source.kind.is_pc_file() {
+            for (k, v) in self.store.disc_copies(self.source.level) {
+                variants.entry(k).or_insert(v);
+            }
+        }
+        if self.source.level == LevelKind::Multiplayer
+            && let Err(e) = self.elite_hands(counts, variants)
+        {
+            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
+        }
         let set = match catch_unwind(AssertUnwindSafe(|| self.level_set(&scenario))) {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => return self.refuse(&stem, Some(&scenario_key), format!("{e:#}")),
@@ -1248,18 +1260,6 @@ impl<'a> Cx<'a> {
                 let _ = self.store.record_error(&stem, k, why);
                 missing.push(format!("{stem}: {k}: {why}"));
             }
-        }
-        // A Halo PC level reads the disc's copy of its own level kind of
-        // each key the disc holds (`Store::disc_copy`), not the main file.
-        if self.source.kind.is_pc_file() {
-            for (k, v) in self.store.disc_copies(self.source.level) {
-                variants.entry(k).or_insert(v);
-            }
-        }
-        if self.source.level == LevelKind::Multiplayer
-            && let Err(e) = self.elite_hands(counts, variants)
-        {
-            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
         }
         let entry = LevelEntry {
             stem: stem.clone(),

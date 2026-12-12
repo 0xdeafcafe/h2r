@@ -226,7 +226,8 @@ fn all_first_person_graphs_bind_and_every_serialized_vertex_has_a_unit_weight_su
         &mut repo,
         &TagKey::new(FourCC(*b"mode"), r"halo1\characters\cyborg\fp\fp"),
     );
-    let built = super::build(&donor, &super::target::read(&cyborg).unwrap()).unwrap();
+    let asset = super::extract(&donor).unwrap();
+    let built = super::build(&asset, &super::target::read(&cyborg).unwrap()).unwrap();
     assert_eq!(built.tag.key.path, r"halo1\characters\elite\fp\fp");
     assert_eq!(
         super::target::read(&built.tag).unwrap(),
