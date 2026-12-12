@@ -104,7 +104,7 @@ sky(p)    OPEN_SKY * gi.sky / 1.5 * (0.5 + 0.5 n.z) * open(p)     a floor all of
 
 | Part | Built |
 |---|---|
-| Why a height field | it is the one sky visibility there is with no bake: the cascades see along the sun alone, Contact (`contact_ao`) only around objects, and the volumes' roof map is the live solve's. It answers the owner's rule: an interior under a roof takes no sky through its walls or roof |
+| Why a height field | it is the one sky visibility there is with no bake: the cascades see along the sun alone, Contact (`contact_ao`) only around objects, and the volumes' roof map is the live solve's. An interior or an overhang under a roof keeps `OCCLUDED_SKY` (a quarter) of the open sky, not black: a height field cannot tell a sealed room from a ledge, and Retail's overhang is lit rock |
 | Its limits | it sees only straight up: an overhang, a bridge or a canopy roofs the ground under it whole; a cave mouth or a window lets no sky in sideways; a wall's own cell is roofed, a dark band about a cell wide at its foot; a ceiling of sky-portal geometry would roof the whole level. No light bounces: an interior is the local lights and the sun through its openings until the bounce comes |
 | Memory | 4 MB on the GPU (`R32Uint`, one a device, rewritten for each BSP) and 4 MB on the CPU for the objects |
 | Cost | five `textureLoad`s a lit pixel on pages with no live ambient (**Estimate**, unmeasured); building the field is CPU work at the BSP's load |
@@ -321,6 +321,21 @@ Fine contact detail is not here: it is the bundle's `contact` channel
 **Clouds dim it.** The sky term is scaled by `1 - sky.cloud * cover`,
 `cover` the cloud shadow map's mean over the page's cluster (its 1/16 mip),
 and pulled towards grey by the same share. With Clouds Off the term is 1.
+
+**Occluded share.** A texel or surfel with sky visibility 0 takes
+`SKY_OCCLUDED` (0.25) of the open sky (`level_packs::live_bounce::sky_open`,
+twin `sky_open` in `live_bounce.wgsl`; a Guess), because the gathers lose
+the rock's bounce where a surfel's cell sits under the surface
+([note](../notes/2026-12-07-coagulation-bounce-alone.md)) and Retail's
+overhang is lit rock. A cluster with no sky (black `C`) stays dark. The
+no-bake path holds the same share (`sky_visibility::OCCLUDED_SKY`).
+
+**Hue.** The key is a luminance ratio, so it cannot carry a cluster's
+colour. The bake first runs `live_bounce::fit_hue`: it scales each
+cluster's flat sky `C` per channel, luminance-neutral, until the solved
+texels' hue at the authored sun follows the fit's (the retail page), then
+takes the key. Warm red rock stays warm instead of drawing the sky's
+grey-blue. The no-bake path has no page to read and keeps `OPEN_SKY`'s hue.
 
 **It bounces.** A surfel's direct light gains `D_sky = o * SH_L(b)`, so sky
 light reaches under overhangs by the links, tinted by what it hit.

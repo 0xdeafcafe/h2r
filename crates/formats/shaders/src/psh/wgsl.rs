@@ -498,7 +498,8 @@ pub const SKY_VISIBILITY_BINDINGS: [u32; 2] = [25, 26];
 /// static surface stands over it. Five taps (the point lifted off its
 /// surface by the bias, and four on a cross `info.z` units out) give a
 /// soft edge at an eave, a doorway or a wall's foot; under a roof every tap
-/// is shut, so an interior takes no sky light through its walls or roof.
+/// is shut and the point keeps a quarter of the open sky (an overhang's
+/// underside is lit rock in Retail, not black).
 /// With no field bound (`info.y` 0) the sky is shut. The CPU twin is
 /// `native_render::sky_visibility::RoofField::open`.
 pub const SKY_VISIBILITY_WGSL: &str = r#"
@@ -526,7 +527,8 @@ fn xps_sky_roof(p: vec3f) -> f32 {
     return select(0.0, 1.0, p.z >= top - xps_sky.info.w);
 }
 
-// The share of the sky p sees, on unit normal n.
+// The share of the sky p sees, on unit normal n, never under 0.25 once a
+// field is bound.
 fn xps_sky_open(p: vec3f, n: vec3f) -> f32 {
     if xps_sky.info.y < 0.5 {
         return 0.0;
@@ -535,7 +537,9 @@ fn xps_sky_open(p: vec3f, n: vec3f) -> f32 {
     let r = xps_sky.info.z;
     let x = vec3f(r, 0.0, 0.0);
     let y = vec3f(0.0, r, 0.0);
-    return 0.2 * (xps_sky_roof(q) + xps_sky_roof(q + x) + xps_sky_roof(q - x) + xps_sky_roof(q + y) + xps_sky_roof(q - y));
+    let seen = 0.2 * (xps_sky_roof(q) + xps_sky_roof(q + x) + xps_sky_roof(q - x) + xps_sky_roof(q + y) + xps_sky_roof(q - y));
+    // sky_visibility::OCCLUDED_SKY: shade is lit rock, not black.
+    return 0.25 + 0.75 * seen;
 }
 
 // The sky's light at p on the geometric normal `geo` (any length; zero

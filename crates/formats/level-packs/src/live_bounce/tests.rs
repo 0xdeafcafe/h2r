@@ -618,3 +618,80 @@ fn a_repacked_page_reads_each_texel_from_its_charts_retail_point() {
     assert_eq!(out.gather_at(0, 0), None);
     assert_eq!(page.repacked(&[], [8, 4], [16, 8]), page, "no charts: as it is");
 }
+
+/// [`pair`] with two texels that gather nothing (no surfel meets their rays,
+/// the dead surfels of a cell under the surface), no lamp, no fill and no
+/// sun: texel 0 open to the sky, texel 1 under an overhang with sky
+/// visibility 0. Only the sky term can light them.
+fn overhang() -> LiveBounce {
+    let mut lb = pair();
+    lb.gathers = vec![0, 0, 0];
+    lb.gather_words = Vec::new();
+    lb.texel_sky = vec![sky_word([0.0, 0.0, 1.0], 1.0), sky_word([0.0; 3], 0.0)];
+    lb
+}
+
+/// Under an overhang (sky visibility 0, no gather) a texel still takes the
+/// sky's occluded share and is not black, as Retail's lit rock there; a
+/// sealed cluster (black sky) stays dark.
+#[test]
+fn a_texel_under_an_overhang_with_no_sky_visibility_still_takes_light() {
+    let lb = overhang();
+    let k = Knobs::default();
+    let radiance = [[0.0; 3]; 3];
+    let open = live_texel(&lb, Some(0), &radiance, &k, 1.0);
+    let shut = live_texel(&lb, Some(1), &radiance, &k, 1.0);
+    for c in 0..3 {
+        let share = shut[c] / open[c];
+        assert!(shut[c] > 0.0 && (share - SKY_OCCLUDED).abs() < 0.02, "channel {c}: the overhang takes {share} of the open texel's light, not 0");
+    }
+    // Under a flat shape the same; the surfel side agrees.
+    let shaped = Knobs { shape: Some(SkyShape::flat()), ..k };
+    let s = live_texel(&lb, Some(1), &radiance, &shaped, 1.0);
+    for c in 0..3 {
+        assert!((s[c] - shut[c]).abs() < 5e-3 * shut[c]);
+    }
+    let l = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &k);
+    assert!(l.direct[0].iter().all(|&v| v > 0.0), "a surfel with sky 0 takes the occluded share: {:?}", l.direct[0]);
+    let mut sealed = lb;
+    sealed.clusters[0].sky = [0.0; 3];
+    let dark = live_texel(&sealed, Some(1), &radiance, &k, 1.0);
+    assert!(dark.iter().zip(sealed.tint).all(|(d, t)| (d - t * k.floor).abs() < 1e-6), "no sky, no light: the floor: {dark:?}");
+}
+
+/// The solved colour at the authored sun follows the retail page's hue: a
+/// cluster fitted with a blue sky over texels whose retail light is warm
+/// red-brown draws blue by the key alone, and warm after [`fit_hue`], at
+/// the luminance the key wants.
+#[test]
+fn the_solved_hue_follows_the_retail_page() {
+    let mut lb = overhang();
+    lb.clusters[0].sky = [0.2, 0.3, 0.5];
+    let k = Knobs { water: 0.0, ..Knobs::default() };
+    let visible = [1.0f32; 3];
+    // Retail's light there: red rock in shade, and under its overhang.
+    let targets = [Some([0.30, 0.16, 0.10]), Some([0.12, 0.065, 0.04])];
+    let chroma = |v: [f32; 3]| {
+        let s: f32 = v.iter().sum();
+        v.map(|x| x / s)
+    };
+    let draw = |lb: &LiveBounce| {
+        let (radiance, _) = converge(lb, lb.to_sun, &visible, &k, 8);
+        [0, 1].map(|g| live_texel(lb, Some(g), &radiance, &k, 1.0))
+    };
+    let before = draw(&lb);
+    let want = chroma(targets[0].unwrap());
+    let err = chroma(before[0]).iter().zip(want).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(err > 0.15, "the blue sky draws the wrong hue before the fit: {:?}", chroma(before[0]));
+    let to_sun = lb.to_sun;
+    fit_hue(&mut lb, to_sun, &visible, &k, &targets);
+    let after = draw(&lb);
+    for (g, t) in targets.iter().enumerate() {
+        let (c, w) = (chroma(after[g]), chroma(t.unwrap()));
+        for i in 0..3 {
+            assert!((c[i] - w[i]).abs() < 0.03, "texel {g} channel {i}: hue {c:?} against retail's {w:?}");
+        }
+    }
+    let (a, b) = (luminance(before[0]), luminance(after[0]));
+    assert!((b / a - 1.0).abs() < 0.1, "the fit moves the colour, not the brightness: {a} to {b}");
+}

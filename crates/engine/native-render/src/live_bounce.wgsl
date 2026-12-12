@@ -262,6 +262,13 @@ fn openness(word: u32) -> f32 {
     return f32(word >> 24u) / 255.0;
 }
 
+// level_packs::live_bounce::sky_open: the sky term's openness, held at
+// SKY_OCCLUDED (level_packs::live_bounce::SKY_OCCLUDED).
+const SKY_OCCLUDED: f32 = 0.25;
+fn sky_open(word: u32) -> f32 {
+    return max(openness(word), SKY_OCCLUDED);
+}
+
 // level_packs::lightmap_bundle::snorm8_unpack of a word's byte at `shift`.
 fn snorm8(word: u32, shift: u32) -> f32 {
     let b = bitcast<i32>(((word >> shift) & 0xffu) << 24u) >> 24u;
@@ -275,7 +282,7 @@ fn sky_scale(word: u32) -> vec3f {
     if params.sky_ref.w < 0.5 {
         return vec3f(1.0);
     }
-    let o = openness(word);
+    let o = sky_open(word);
     let b = vec3f(snorm8(word, 0u), snorm8(word, 8u), snorm8(word, 16u));
     let len = length(b);
     var d = vec3f(0.0, 0.0, 1.0);
@@ -395,7 +402,7 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
         moving = attached_light(s.position.xyz, s.normal.xyz);
         let sky = cluster_light(bitcast<u32>(s.rho.w)).rgb;
         let word = bitcast<u32>(s.normal.w);
-        d += params.live.x * openness(word) * sky * sky_scale(word);
+        d += params.live.x * sky_open(word) * sky * sky_scale(word);
         let a = extra[i];
         let b = extra[i + 1u];
         var lamps = vec3f(0.0);
@@ -570,7 +577,7 @@ fn live_texel(g: u32, bounce: vec3f, water: vec3f) -> vec3f {
     let info = params.extra_at.w + 3u * g;
     let o = openness(extra[info]);
     let cl = cluster_light(extra[info + 1u]);
-    let sky = params.live.x * o * cl.rgb * sky_scale(extra[info]);
+    let sky = params.live.x * sky_open(extra[info]) * cl.rgb * sky_scale(extra[info]);
     var lamps = vec3f(0.0);
     let a = extra[params.extra_at.y + g];
     let b = extra[params.extra_at.y + g + 1u];
