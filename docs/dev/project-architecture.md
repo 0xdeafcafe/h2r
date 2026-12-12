@@ -127,6 +127,10 @@ keeps executable plugins out of the package format.
 | Prove ownership | Capture native ticks with `sim.parity.capture` on the clang tier and replay against the lifted reference in [sim_parity.rs](../../crates/engine/engine/tests/sim_parity.rs). Check save/restore separately. Compare fixed camera frames and verify that draw frequency leaves tick state unchanged. Record uncovered paths as named gaps. |
 | Remove the body | Check the real boot and `registration::profiles` plans together. [Lift pruning](../recompiler/emit/lift-pruning.md) keeps any entry still needed by a playing, film or host profile and honours declared callouts. Delete a replacement's lifted body only after parity and that reachability check. |
 
+Start with the [candidate audit](../engine/sim-bridge/notes/2026-12-12-lift-removal.md).
+It identifies small groups with differential fixtures and records callers
+that still need the original code.
+
 The recompiler lifts the remaining executable code. `recomp` builds and
 loads the module. The runtime owns guest memory, scheduling and snapshots.
 
