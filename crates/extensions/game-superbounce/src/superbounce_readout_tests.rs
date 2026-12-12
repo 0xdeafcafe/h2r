@@ -802,7 +802,8 @@ fn the_targets_row_shows_the_kinds_in_effect_and_their_count() {
         values.get(rd::KINDS).unwrap().text,
         "Targets: Likely (4)  \u{e105}\u{e105}"
     );
-    assert_eq!(values.get(INFO).unwrap().text, "Not primed");
+    let guidance = "Not primed: crouch under a lip";
+    assert_eq!(values.get(INFO).unwrap().text, guidance);
     // A switch in the state does not take the miss line.
     let switched = State {
         switched: Some(TargetMode::Common),
@@ -810,7 +811,7 @@ fn the_targets_row_shows_the_kinds_in_effect_and_their_count() {
     };
     let v = view(&switched, Options::DEFAULT, Some(Miss::NotPrimed));
     assert_eq!(v.kinds, None);
-    assert_eq!(rd::values(&v).get(INFO).unwrap().text, "Not primed");
+    assert_eq!(rd::values(&v).get(INFO).unwrap().text, guidance);
     // Common on a map with none proven: the row says 0.
     let none = kinds_row(&s, TargetMode::Common, 0, rd::FLASHLIGHT, None).unwrap();
     assert_eq!(
