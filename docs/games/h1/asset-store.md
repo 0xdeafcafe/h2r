@@ -418,7 +418,13 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
 | exit | non-zero when any level is not listed |
 
-Per source the import runs three steps, each recording its named errors:
+`h1_store_import::prefetch` uses `import_workers::ordered` to read, hash
+and open up to two sources at a time while the caller converts a map.
+Each Xbox reader opens the image independently and inflates its own entry.
+The caller handles opening errors, checks the memo and writes the store in
+plan order so disc, Halo PC and community keys keep their precedence.
+
+The import runs three steps per source. Each records its own errors.
 
 | Step | Entry | Puts |
 |---|---|---|
