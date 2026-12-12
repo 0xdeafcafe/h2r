@@ -598,6 +598,42 @@ pub fn store_level_in(data: &Path, game: &str, stem: &str, kind: &str, source: &
 }
 
 #[test]
+fn installed_map_pack_offers_open_their_exported_scenarios() {
+    let t = Temp::new("pack-levels");
+    let data = &t.0;
+    let cfg = vfs::Config::new(data, HALO2_TITLE);
+    let manifests = content::store::tags_root(data).join("maps");
+    std::fs::create_dir_all(&manifests).unwrap();
+    let turf = 0x4d53_0064_0000_0102;
+    for (offer, file) in [
+        (turf, "Turf.map"),
+        (turf + 1, "warlock.map"),
+        (0x4d53_0064_000a_0001, "gemini.map"),
+    ] {
+        let dir = cfg.content_dir(offer);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(file), b"installed").unwrap();
+    }
+    for stem in ["turf", "gemini", "backwash"] {
+        std::fs::write(manifests.join(format!("{stem}.txt")), b"manifest").unwrap();
+    }
+    let r = install(
+        data,
+        &mut FakeDisc {
+            untouchable: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(r.levels, [(content_path(turf, "turf"), "turf".to_owned())]);
+    assert!(r.installed.is_empty() && r.mounts.is_empty());
+    assert_eq!(
+        std::fs::read(cfg.content_dir(turf).join("Turf.map")).unwrap(),
+        b"installed"
+    );
+}
+
+#[test]
 fn a_store_multiplayer_level_is_one_map_in_the_list() {
     let t = Temp::new("store-level");
     let data = &t.0;

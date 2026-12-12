@@ -40,9 +40,9 @@ pub struct Report {
     pub skipped: Vec<String>,
     pub notices: Vec<String>,
     /// The store's multiplayer levels in the list: the path 1.0 opens on
-    /// the data partition and the level's game and stem (`halo3/zanzibar`,
-    /// `crate::sandbox::StoreLevel::qualified`), built for the sandbox in
-    /// force when opened (`crate::sandbox::level_paths`).
+    /// the data partition and the level's stem (`turf` for an installed
+    /// Map Pack offer, `halo3/zanzibar` for an import). The level backend
+    /// builds each for the sandbox in force when opened.
     pub levels: Vec<(String, String)>,
     /// The length mainmenu's multiplayer list must grow to for the offers
     /// (`map_list::grown_len`), 0 when retail's 50 hold them.
@@ -260,6 +260,18 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
     let content_root = cfg.title_data_dir().join(vfs::CONTENT_DIR);
     let maps = crate::map_override::packages_dir(data_root);
     let mut report = Report::default();
+    // Map Pack offers already have list slots and files. Route their
+    // existing paths to the exported scenarios even on an install with
+    // no user packages or imported levels.
+    let manifests = content::store::tags_root(data_root).join("maps");
+    for (stem, _) in content::map_pack::MAPS {
+        if manifests.join(format!("{stem}.txt")).is_file()
+            && let Some((dir, _, _)) = crate::map_bases::map_pack_file(data_root, stem)
+            && let Some(offer) = parse_offer(&dir)
+        {
+            report.levels.push((content_path(offer, stem), stem.to_owned()));
+        }
+    }
     let mut keep = BTreeSet::new();
     {
         let mut library = Library::open(&maps);

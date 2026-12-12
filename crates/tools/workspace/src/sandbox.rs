@@ -1279,13 +1279,17 @@ pub fn read_dirs(dirs: &[std::path::PathBuf]) -> Result<Vec<Sandbox>, String> {
         .collect()
 }
 
-/// [`resolve`] against the tag store at `store`, its keys scanned.
+/// Resolve unindexed exports by checking only the keys named by sandbox
+/// rows. This path also serves a store before its first full index pass.
 pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved, String> {
-    let keys: BTreeSet<TagKey> = tags::repo::TagRepo::open(store)
-        .and_then(|r| r.scan())
-        .map_err(|e| format!("{}: {e}", store.display()))?
-        .into_iter()
-        .collect();
+    let repo = tags::repo::TagRepo::open(store).map_err(|e| format!("{}: {e}", store.display()))?;
+    let mut keys = BTreeSet::new();
+    for (_, key) in set.iter().flat_map(Sandbox::named) {
+        let path = repo.path_of(&key, None);
+        if path.try_exists().map_err(|e| format!("{}: {e}", path.display()))? {
+            keys.insert(key);
+        }
+    }
     resolve(set, &keys).map_err(|e| e.to_string())
 }
 
