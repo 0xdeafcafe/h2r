@@ -102,7 +102,9 @@ Test: `a_large_graph_is_split_into_resources_the_animation_cache_holds` (invente
 | `objects\characters\masterchief\masterchief.jmad` | `halo3\objects\characters\masterchief\masterchief.jmad` |
 | each `objects\characters\masterchief\fp\weapons\<kind>\fp_<weapon>\fp_<weapon>.jmad` | `characters::first_person_graph` |
 
-The `bipd` is Halo 2's player biped with the model swapped and Halo 3's numbers written over it (`characters::biped_numbers`, [h3-bipeds.md](bipeds.md), "Data read from Halo 3"): turning, jump, landing, crouch, character physics, slopes, velocities and the melee damage effects (converted `jpt!`) in Halo 2's retail fields, Halo 3's flag bits, the airborne and animation numbers in the `bipd·h3` extension, the body materials by the conversion's global material list; the tag is written in Halo 3's format. Character shapes, camera heights, HUD and starting weapons stay Halo 2's player's (a named loss). Its HUD interface is Halo 3's player HUD as converted (`BipedSource::hud`, [hud.md](hud.md), "Who names the HUDs"). Each unit marker the template names (`unit.camera_marker_name`, `right_hand_node`, `left_hand_node`) that the Spartan's model lacks is a named loss; the model has `head`, `right_hand` and `left_hand`.
+The converted `bipd` starts with Halo 2's player biped. [`characters::biped_numbers`](bipeds.md#data-read-from-halo-3) writes Halo 3's turning, jump, landing, crouch, first-person camera, character physics, slopes and velocities into the matching Halo 2 fields. The `bipd·h3` extension carries extra flag bits, airborne parameters and animation values. The converter binds the converted melee damage effects (`jpt!`) and body materials from the global material list.
+
+The player keeps the template's character shapes and starting weapons. Its HUD interface points at the converted Halo 3 player HUD (`BipedSource::hud`, [hud.md](hud.md), “Who names the HUDs”). The converter reports missing unit markers (`unit.camera_marker_name`, `right_hand_node`, `left_hand_node`). The Spartan model has `head`, `right_hand` and `left_hand`.
 
 The collision's materials (`head`, `body`) name no global material themselves: Halo 3's `hlmt` holds the pairs (`+0x7c`, `0x14` each: name at `+0`, global material at `+0xc`; V: both `hard_metal_thin_hum_masterchief`, a Halo 2 global material). `collision_globals` maps each through them.
 
@@ -151,7 +153,7 @@ Refused: a codec past 8, an animation whose blob is over 3 MiB (the smallest ani
 
 Uncompressed or pill data (the morph clips) is not refused: the graph reads on and that clip becomes `Clip::rest` (a codec 1 static stream of no channels, no movement, `frame_info` 0), a named loss. A stream whose channels name a node past the clip's nodes, or number over 255, is refused at `encode` (the header's counts are bytes and its flag arrays hold one bit a node). Tests: `a_clip_left_at_the_rest_pose_writes_a_valid_blob`, `an_inherited_graph_with_a_rest_clip_writes_whole_blobs`, `disc_graph_blobs_hold_their_headers`.
 
-Not carried: Halo 3's leap block, reanimation and death spawn, its pill and sphere shapes and camera heights (Halo 2's player's stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. A store without Halo 2's `elite_mp` puts none of the Elite's chain, named, and the `halo3` sandbox is not offered.
+Not carried: Halo 3's leap block, reanimation and death spawn, its pill and sphere shapes (the Halo 2 player's shapes stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. A store without Halo 2's `elite_mp` puts none of the Elite's chain, named, and the `halo3` sandbox is not offered.
 
 ## Evidence
 

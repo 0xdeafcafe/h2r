@@ -163,7 +163,7 @@ fn material_indices_and_particle_bindings_come_from_loose_tags() {
     }
 }
 
-/// Guardian's assets enter a fresh Halo 3 store beside the Halo 2 exports.
+/// Guardian's assets enter a store with an older Spartan HUD beside the Halo 2 exports.
 /// A second import skips the map, and a forced one reuses its assets.
 #[test]
 #[cfg(unix)]
@@ -184,6 +184,24 @@ fn disc_guardian_imports_into_a_temp_store() {
     }
     let root = content::store::tags_root(data.path());
     linked_store(&extracted, &root);
+    // A previous conversion can own the main file. The current HUD with
+    // just the 25 m label must then be selected through the level entry,
+    // even on a forced rerun that reuses the same variant.
+    let hud = TagKey::new(FourCC(*b"nhdt"), r"halo3\ui\chud\spartan_h3_hud");
+    {
+        let mut store = Store::open_game(Game::Halo3, &root).unwrap();
+        let old = Built::new_in(
+            Game::Halo3,
+            hud.clone(),
+            &h1_objects::h1hud::nhdt(&[], &[]),
+            &[],
+            None,
+            &Refs::new(),
+            None,
+        ).unwrap();
+        store.put_built(&source_of("guardian"), 1, &old).unwrap();
+        store.commit().unwrap();
+    }
     let content = crate::repo_root().join("content");
     let req = Request {
         iso: &iso,
@@ -238,6 +256,7 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(store.level_names().len(), 1);
     assert!(!store.refused_levels().contains_key("guardian"));
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
+    let variant = store.level("guardian").unwrap().variants[&hud].clone();
     drop(store);
 
     // Again: skipped as imported; forced, every key is reused and the errors are the same.
@@ -250,6 +269,8 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(f.errors.len(), m.errors.len());
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     assert_eq!(store.keys().count(), keys);
+    let level = workspace::level_sandbox::level_ref(&root, "guardian").unwrap();
+    assert_eq!(level.variants[&hud], variant);
 }
 
 /// A temporary store over an extracted one: its top files copied, every

@@ -824,7 +824,15 @@ pub fn biped_floats(b: &Biped) -> Vec<(&'static str, f32)> {
         ("maximum_hard_landing_velocity", b.maximum_hard_landing_velocity),
         ("death_hard_landing_velocity", b.death_hard_landing_velocity),
         ("stun_duration", b.stun_duration),
+        ("standing_camera_height", b.standing_camera_height),
+        ("crouching_camera_height", b.crouching_camera_height),
         ("crouch_transition_time", b.crouch_transition_time),
+        ("camera_interpolation_start", b.camera_interpolation_start),
+        ("camera_interpolation_end", b.camera_interpolation_end),
+        ("camera_forward_movement_scale", b.camera_forward_movement_scale),
+        ("camera_side_movement_scale", b.camera_side_movement_scale),
+        ("camera_vertical_movement_scale", b.camera_vertical_movement_scale),
+        ("camera_exclusion_distance", b.camera_exclusion_distance),
         ("crouch_transition_velocity", b.crouch_transition_velocity),
         ("unit.stunned_movement_threshold", b.stunned_movement_threshold),
         ("height_standing", b.height_standing),
@@ -901,7 +909,7 @@ pub fn biped_numbers(r: &mut Record, b: &Biped) -> Result<Vec<String>> {
     }
     put(r, "flying_flags", Val::Flags(b.flying_flags))?;
     losses.push(
-        "dead sphere, pill and sphere shapes, camera heights and autoaim: Halo 2's player's stay; Halo 3's pills are the collision step's"
+        "dead sphere, pill and sphere shapes and autoaim: Halo 2's player's stay; Halo 3's pills are the collision step's"
             .to_owned(),
     );
     Ok(losses)
