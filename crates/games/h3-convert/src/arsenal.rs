@@ -1353,11 +1353,23 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             return Ok(key);
         }
         let tag = self.set.main.read_typed(id)?;
-        let l = effects::light(&tag.root)?;
+        // The light's lens flare is the same converted `lens` a lens part
+        // names, written once.
+        let lens = match tag.root.tag_ref("lens_flare").filter(|t| !t.datum.is_none()) {
+            Some(t) => match self.lens(t.datum) {
+                Ok(k) => Some(k),
+                Err(e) => {
+                    self.loss(&key, format!("its lens flare did not convert: {e}"));
+                    None
+                }
+            },
+            None => None,
+        };
+        let l = effects::light(&tag.root, lens.as_ref())?;
         for why in l.losses {
             self.loss(&key, why);
         }
-        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: Refs::new() });
+        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: l.refs });
         Ok(key)
     }
 

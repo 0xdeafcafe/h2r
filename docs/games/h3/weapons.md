@@ -65,7 +65,7 @@ Every slot that names an effect or a sound takes Halo 3's own: an `effe` is conv
 |---|---|
 | loop start event, locations (marker names) | the same |
 | events: skip fraction, delay and duration bounds | the same |
-| a part naming a `ligh` | a part of type `ligh` naming the converted light (`effects::light`, `Cx::light`): `type` sphere or frustum (Halo 2's projected cone), `maximum_distance` as radius, specular radius and a frustum's cutoff, the colour function's first colour word as the diffuse and specular colours (a warm white when unreadable), `destroy_light_after` as the duration, brightness 1; the intensity function's values at its input 0 and 1 are the `ligh`'s `intensity_bounds` (upper, lower; Halo 2 blends them by the light's weight, which fades 1 to 0 over its duration, and the renderers scale the light's colours by the result), a constant one losing nothing and a curve naming its shape; a periodic, transition or linear one is a named loss; the gel and the lens flare are named losses |
+| a part naming a `ligh` | a part of type `ligh` naming the converted light (`effects::light`, `Cx::light`): `type` sphere or frustum (Halo 2's projected cone), `maximum_distance` as radius, specular radius and a frustum's cutoff, the colour function's first colour word as the diffuse and specular colours (a warm white when unreadable), `destroy_light_after` as the duration, brightness 1; the intensity function's values at its input 0 and 1 are the `ligh`'s `intensity_bounds` (upper, lower; Halo 2 blends them by the light's weight, which fades 1 to 0 over its duration, and the renderers scale the light's colours by the result), a constant one losing nothing and a curve naming its shape; a periodic, transition or linear one is a named loss; the lens flare is the converted Halo 2 `lens` in the `ligh`'s `lens_flare` ([Lens flares](#lens-flares); one that does not convert is a named loss); the gel is a named loss |
 | a part naming a `snd!` or `jpt!` | a part of that type naming the stored sound or converted damage effect, with its environment, location, velocity, cone, angular velocity, radius modifier and scale bits |
 | a part naming a `decs` | a part of type `deca` naming the converted decal chain (`effects::decal`, `Cx::decal`): one `deca` per `decal_system` element with a bitmap, chained by `next_decal`, with radius, lifespan, decay, overlap, the blend pick as `layer`, the tint as the colour bounds; what a `deca` has no field for is a named loss ([decals.md](decals.md), "Effect decals") |
 | a part naming a `beam` (the Spartan laser's tracer and beam, the sentinel beam) | a part of type `obje` naming a projectile that carries the beam's contrails ([Beams](#beams)); a beam for the first person alone is left out, its third-person twin drawing it |
@@ -78,7 +78,7 @@ Every slot that names an effect or a sound takes Halo 3's own: an `effe` is conv
 
 ### Lens flares
 
-A part naming a `lens` is a part of type `lens` naming the Halo 2 `lens` at the Halo 3 path (`effects::lens`, `Cx::lens`); the flare's `bitmap` is the stored `halo3\<path>.bitm`. The layout is `h3_map` `defs/lens.txt`, read from the 55 lens flares of Riverworld (root to `+0x4c`; the function blocks after it are not read):
+A part naming a `lens`, and a `ligh`'s `lens_flare`, name the Halo 2 `lens` at the Halo 3 path (`effects::lens`, `Cx::lens`, written once however many name it); a part is of type `lens`, a light carries it in its `lens_flare` (`effects::light`, `Cx::light`; one that does not convert is a named loss on the light). Halo 2 draws no flare for a `lens` effect part (`native_render::part_scene`), so the light's flare is the one that shows. The flare's `bitmap` is the stored `halo3\<path>.bitm`. The layout is `h3_map` `defs/lens.txt`, read from the 55 lens flares of Riverworld (root to `+0x4c`; the function blocks after it are not read):
 
 | Halo 3 `lens` | Halo 2 `lens` |
 |---|---|
@@ -89,9 +89,9 @@ A part naming a `lens` is a part of type `lens` naming the Halo 2 `lens` at the 
 | reflection `+0` flags, `+4` bitmap index, `+8` rotation offset (degrees), `+0xc` radius bounds, `+0x14` brightness bounds, `+0x20` tint | the same fields; flag bits 0 to 3 only; position 0 (at the light); scales 1 |
 | root flags `+0x30`, `+0x32`; reflection flag bits above 3, `+0x1c` (modulation, 0 to 1) and `+0x2c` (0 to 12) | not written, named |
 
-**Not verified:** the reflection's `+0x1c` and `+0x2c` and the root's `+0xe` and flags have no retail reader traced; the first two are left out rather than guessed as Halo 2's position. Halo 2's lens flags are zero because bits 2 and 3 drop the flare by the caller's kind ([effects.md](../../formats/tags/effects.md), "lens"). A `ligh`'s `lens_flare` is still left out ([weapons.md](weapons.md), "Effects and sounds").
+**Not verified:** the reflection's `+0x1c` and `+0x2c` and the root's `+0xe` and flags have no retail reader traced; the first two are left out rather than guessed as Halo 2's position. Halo 2's lens flags are zero because bits 2 and 3 drop the flare by the caller's kind ([effects.md](../../formats/tags/effects.md), "lens").
 
-Tests: `h3-convert/src/effects_tests.rs` (`a_lens_flare_becomes_a_halo_2_lens`, `a_lens_with_no_angles_is_omni_and_its_flags_are_named`, `a_lens_part_is_kept`).
+Tests: `h3-convert/src/effects_tests.rs` (`a_lens_flare_becomes_a_halo_2_lens`, `a_lens_with_no_angles_is_omni_and_its_flags_are_named`, `a_lens_part_is_kept`, `a_lights_lens_flare_becomes_the_halo_2_lens`).
 
 ### Beams
 
