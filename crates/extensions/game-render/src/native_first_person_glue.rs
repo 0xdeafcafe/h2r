@@ -1051,7 +1051,7 @@ fn h3_draws(
                 p
             }
         };
-        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions });
+        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
     }
     out
 }
