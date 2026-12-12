@@ -220,6 +220,9 @@ fn put_start(start: &Start) {
         use native_render::sun_live;
         native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
         native_render::sky_bodies::set_bodies(&start.bodies);
+        // The saved night's dials over the preset; every other dial is the
+        // preset's again, so a map's night never carries to the next.
+        native_render::day_cycle::set_night(|n| *n = native_render::day_cycle::Night::from_set(&start.night));
         if let Some([yaw, pitch]) = start.angles {
             sun_live::set(yaw.to_radians(), pitch.to_radians());
         }

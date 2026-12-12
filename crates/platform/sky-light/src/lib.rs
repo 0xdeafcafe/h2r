@@ -15,6 +15,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod environment;
+pub mod night;
 pub mod sky3d;
 pub mod sun;
 pub mod world;
