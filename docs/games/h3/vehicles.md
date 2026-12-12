@@ -144,12 +144,16 @@ words `boost_peak`, `boost_rise_power`, `boost_peak_duration`,
 body state). Every vehicle whose Halo 3 root has the numbers (`boost_peak_power`,
 `_rise_power`, `_peak_time`, `_fall_power`, `_dead_time`: Ghost, Banshee,
 Mongoose, Chopper, ...) writes them there (`BOOST_FIELDS`), so Halo 2's
-boost runs on Halo 3's speed and recharge. A type Halo 2 gives no boost
+boost runs on Halo 3's speed and recharge.
+
+A type Halo 2 gives no boost
 (the Mongoose's jeep type) runs it through the extension: a jeep-type vehicle
 whose root has a boost peak time above zero (the Warthog's is zero) carries
 bit 3 of `h3_behaviours` (`BEHAVIOUR_BOOST`), and `h3_sim::vehicle::jeep_boost`
 runs through the vehicle behaviour seam on the boost bit of the body state, the
-Ghost's input. It reads Halo 2's words (`boost_peak` `+0x1d0`,
+Ghost's input.
+
+It reads Halo 2's words (`boost_peak` `+0x1d0`,
 `maximum_forward_speed` `+0x1f4`): the speed limit is `maximum_forward_speed *
 (fraction * (boost_peak - 1) + 1)`, the scale `f2360` and `f3010` apply, and
 the forward speed is brought toward it along the heading, at `maximum_forward_speed *
@@ -220,7 +224,9 @@ The rule is `h3_sim::detach`, given to the engine through the `DetachRule` seam 
 
 A placed turret vehicle whose definition is under `halo3\` and in `detach::TURRETS` detaches: `UnitHost::detach_apply` (`sim_bridge::sim_units`) leaves the seat (`e3700`), deletes the turret (`object_delete`, `b8540`) and gives the player the `weap` of the same path (`placement_data_new`, `object_new`, `unit_add_weapon` in mode 2: the calls `sim.give` makes), then writes the turret's rounds (`Detach::ammo`) into the weapon's first magazine. A map with no `weap` of that path leaves the player in the turret, named as a gap. The detach adds no guest function to the lift: the calls are the ones the unit update and `sim.give` already declare. A Halo 2 or Halo 1 turret (what the other sandboxes alias the vehicle to) does not detach: Halo 2 has no detach, and their rows for the weapon are `none`.
 
-Halo 2 leaves a seat on the press: the entry's reply to the unit (`14f820`, called through `players_seam::seams::reply_c`) takes bits 1 and 2 of the entry's action byte (`+0x1c`) as the exit request (`e68c0`, action `0x1e`). On a seat a rule detaches (`unit_update::detach::suppress_exit`: a player's unit seated in a turret whose format a rule claims and whose path it names) the seam clears those bits and starts the held count at 1, so the press does not leave. The unit update's trigger then counts the held ticks; a release before `hold_ticks` is a tap and the host makes the exit the press would have (`UnitHost::exit_request`, the same `e68c0` call). A seat without Halo 3's `allows exit and detach` ([Rules and limits](#rules-and-limits)) does not detach: the held-back exit runs on the next tick as a tap. A count of 1 with no action seen on the next tick is also a tap, so a wrong action bit cannot trap a player in the turret. The held count includes the press tick, so the turret comes off at `hold_ticks - 1` ticks after the press.
+Halo 2 leaves a seat on the press: the entry's reply to the unit (`14f820`, called through `players_seam::seams::reply_c`) takes bits 1 and 2 of the entry's action byte (`+0x1c`) as the exit request (`e68c0`, action `0x1e`). On a seat a rule detaches (`unit_update::detach::suppress_exit`: a player's unit seated in a turret whose format a rule claims and whose path it names) the seam clears those bits and starts the held count at 1, so the press does not leave.
+
+The unit update's trigger then counts the held ticks; a release before `hold_ticks` is a tap and the host makes the exit the press would have (`UnitHost::exit_request`, the same `e68c0` call). A seat without Halo 3's `allows exit and detach` ([Rules and limits](#rules-and-limits)) does not detach: the held-back exit runs on the next tick as a tap. A count of 1 with no action seen on the next tick is also a tap, so a wrong action bit cannot trap a player in the turret. The held count includes the press tick, so the turret comes off at `hold_ticks - 1` ticks after the press.
 
 ## Interfaces
 
@@ -265,7 +271,9 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
   | closes early/late, opens early/late (25, 28, 29) | not run: Halo 2's seat has no door timing; the entry and exit animations decide it | none |
   | forward from attachment (26) | not run: Halo 2's seat aim is its own unit aim code with no seam to turn the seat's forward | none |
 
-  The one seat flag with a Halo 2 counterpart is `prevents weapon stowing` on a passenger seat. Retail's Mongoose and Ghost seats do not set `melee instant killable` (only the Elephant driver's does). A rider with no weapon blow melees through the unit's `melee_damage` (Halo 2's hit test `0xcf3d0`), which the Spartan biped leaves empty as Halo 3's is ([bipeds.md](bipeds.md)). Also dropped, named: a seat marker the model lacks and a label aliased to the template's. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
+  The one seat flag with a Halo 2 counterpart is `prevents weapon stowing` on a passenger seat. Retail's Mongoose and Ghost seats do not set `melee instant killable` (only the Elephant driver's does). A rider with no weapon blow melees through the unit's `melee_damage` (Halo 2's hit test `0xcf3d0`), which the Spartan biped leaves empty as Halo 3's is ([bipeds.md](bipeds.md)).
+
+  The importer reports a seat marker the model lacks and a label aliased to the template's. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
 - What stays Halo 2's, piece by piece (each is named in the vehicle's losses only when it applies):
   - **Camera tracks, HUDs**: Halo 3's when it names one that converts. A vehicle, or a seat, that names none (or none the HUD step draws) keeps the template's, because Halo 2's camera needs a track and a seat shows its HUD from the template's `nhdt`; that is a named loss per seat.
   - **Phantom**: Halo 3's box and first sphere set. Halo 2's other three sphere sets, header words and shape indices are the shape's own bookkeeping; the phantom is built from the box alone (`0x205510`, [rebuild-vehicles.md](../h1/objects/rebuild-vehicles.md)). A vehicle Halo 3 gives none keeps the template's box, named, since Halo 2's hover lift casts against it. Halo 3's `phmo` phantoms (push volumes) are the object path's, not a vehicle's (`phantoms::phantoms_from_physics`).

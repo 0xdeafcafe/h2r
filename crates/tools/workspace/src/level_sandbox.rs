@@ -544,7 +544,7 @@ pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
 
 /// Resolve shared tags independently, with the same per-mode selection
 /// as the importer. Scenario, BSP and lighting keys stay local to a level.
-fn foreign_variants(
+pub(super) fn foreign_variants(
     store: &Path,
     game: h1_store::key::Game,
     mode: CacheType,
