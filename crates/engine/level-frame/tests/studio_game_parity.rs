@@ -90,6 +90,7 @@ fn game_world(world: native_render::world::World, program: MaterialProgram, page
         refused: BTreeMap::new(),
         parts,
         cutouts: HashMap::new(),
+        layer3_cutouts: HashMap::new(),
     }
 }
 

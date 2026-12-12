@@ -214,6 +214,29 @@ pub fn alpha_source(
     }
 }
 
+/// Whether the pass passes with stage `stage` sampling alpha `a / 255`
+/// (white colour, every other stage opaque white), for each `a`: the test
+/// as the pass's combiners see the texel, which may not be its raw alpha
+/// (a combiner that inverts it, as Coagulation's cedar boughs' layer 3
+/// does under `ALPHAFUNC` Less 255).
+#[cfg(feature = "gpu")]
+pub fn alpha_passes(
+    def: &shaders::psh::PixelShaderDef,
+    options: &shaders::psh::PixelOptions,
+    uniforms: &shaders::psh::interp::Uniforms,
+    stage: usize,
+) -> [bool; 256] {
+    use shaders::psh::interp;
+    struct Probe(usize, f32);
+    impl interp::Sampler for Probe {
+        fn sample(&self, stage: usize, _: shaders::psh::TextureDim, _: [f32; 3]) -> interp::Vec4 {
+            [1.0, 1.0, 1.0, if stage == self.0 { self.1 } else { 1.0 }]
+        }
+    }
+    let inputs = interp::Inputs { d0: [1.0; 4], d1: [1.0; 4], front: true, ..Default::default() };
+    std::array::from_fn(|a| interp::run(def, options, &inputs, uniforms, &Probe(stage, a as f32 / 255.0)).is_some())
+}
+
 /// A run of a caster mesh's indices drawn under one cutout.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CutoutRange {

@@ -1822,6 +1822,14 @@ impl LitObjects {
         self.debug_grey && draw.aux_depth.is_none()
     }
 
+    /// Whether `draw` draws the grey variant: it is asked for
+    /// ([`Self::draws_grey`]) and its program's variant compiled; one that
+    /// did not keeps the program's own look.
+    fn grey_ready(&self, model: u32, draw: &PlannedDraw) -> bool {
+        self.draws_grey(draw)
+            && self.models.get(&model).and_then(|m| m.programs.get(draw.program)).is_some_and(|p| matches!(p.debug_grey, Some(Some(_))))
+    }
+
     /// Whether the draws that follow take the live sun's shadow
     /// (docs/engine/native-render/lighting/dynamic-lighting.md, slice 5): true in a game view
     /// whose world drew the sun's cascades and block
@@ -2580,7 +2588,7 @@ impl LitObjects {
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         model: u32, draw: &PlannedDraw,
     ) -> Option<(&Arc<PendingPipeline>, bool)> {
-        let grey = self.draws_grey(draw);
+        let wants_grey = self.draws_grey(draw);
         let model = self.models.get_mut(&model)?;
         let buffer = model.buffers.get(draw.buffer)?;
         let program = model.programs.get_mut(draw.program)?;
@@ -2589,18 +2597,31 @@ impl LitObjects {
         if multiview && !program.stereo {
             return None;
         }
+        if wants_grey && program.debug_grey.is_none() {
+            let compiled = match crate::object_program::debug_grey_module(&program.wgsl, &program.pass.program) {
+                Ok(wgsl) => {
+                    let stereo = program.pass.program.stereo_entry.as_deref();
+                    let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo);
+                    let shader = self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout));
+                    if shader.is_none() {
+                        logging::warn_once!(target: "native_objects", "an object program's debug grey variant does not compile; it keeps its own look in the debug views");
+                    }
+                    shader
+                }
+                Err(why) => {
+                    logging::warn_once!(target: "native_objects", "an object program has no debug grey variant ({why}); it keeps its own look in the debug views");
+                    None
+                }
+            };
+            program.debug_grey = Some(compiled);
+        }
+        // A program with no grey variant keeps its look rather than leave
+        // the run undrawn ([`Self::grey_ready`]).
+        let grey = wants_grey && matches!(program.debug_grey, Some(Some(_)));
         let key = (
             color, depth, buffer.layout_id, draw.state.pipeline_state(), prt.as_ref().map(|(_, f)| f.clone()).unwrap_or_default(),
             draw.stipple.is_some(), multiview, draw.sky_fade.is_some(), grey,
         );
-        if grey && program.debug_grey.is_none() {
-            let compiled = crate::object_program::debug_grey_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
-                let stereo = program.pass.program.stereo_entry.as_deref();
-                let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo);
-                self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
-            });
-            program.debug_grey = Some(compiled);
-        }
         if draw.stipple.is_some() && program.stipple.is_none() {
             let compiled = crate::object_program::stipple_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
                 let stereo = program.pass.program.stereo_entry.as_deref();
@@ -2816,7 +2837,7 @@ impl LitObjects {
         let mut discards = false;
         for (i, (planned, _)) in issued.iter().enumerate() {
             let (model, d) = (planned.0, &planned.1);
-            let grey = self.draws_grey(d);
+            let grey = self.grey_ready(model, d);
             let m = self.models.get_mut(&model).ok_or("object model unavailable")?;
             let b = &mut m.buffers[d.buffer];
             if d.ranges.iter().any(|r| r.is_empty() || u64::from(r.end) > b.indices.size() / 4) || b.vertices.size() == 0 {

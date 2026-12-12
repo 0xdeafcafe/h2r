@@ -385,6 +385,9 @@ pub struct GameWorld {
     /// no bake of ours binds (`crate::cutouts::world_cutouts`); a bundle's
     /// sun map keeps the parts solid, as in the game.
     pub cutouts: HashMap<u16, Arc<crate::sun_casters::Cutout>>,
+    /// The alpha tests the debug views' fixed pass keeps the holes of
+    /// (`crate::cutouts::world_layer3_cutouts`), as the game's view does.
+    pub layer3_cutouts: HashMap<u16, Arc<crate::sun_casters::Cutout>>,
 }
 
 impl std::fmt::Debug for GameWorld {
@@ -422,6 +425,7 @@ impl GameWorld {
         // the no-bake path (`crate::cutouts::world_cutouts`, the game's
         // load's), read over the grouped world as the game reads them.
         let cutouts = crate::cutouts::world_cutouts(map, files, decoder, &layer3.shaders, &world);
+        let layer3_cutouts = crate::cutouts::world_layer3_cutouts(map, files, decoder, &layer3.shaders, &world);
         let mut refused = BTreeMap::<String, usize>::new();
         let mut programs = HashMap::new();
         let mut images = StageImages::new();
@@ -497,7 +501,7 @@ impl GameWorld {
         let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
-        Self { world, programs, images, layered, pages, sky_sun, refused, parts, cutouts }
+        Self { world, programs, images, layered, pages, sky_sun, refused, parts, cutouts, layer3_cutouts }
     }
 
     /// Uploads the world as the game's load does: the programs as a
@@ -567,7 +571,7 @@ impl GameWorld {
         let mut gpu = match base_map {
             None => GpuWorld::with_programs(device, queue, self.world.clone(), set),
             Some(base_map) => GpuWorld::with_programs_and_debug_maps(
-                device, queue, self.world.clone(), set, base_map, &mut |k| self.pages.get(&k).cloned(), &self.cutouts,
+                device, queue, self.world.clone(), set, base_map, &mut |k| self.pages.get(&k).cloned(), &self.layer3_cutouts,
             ),
         };
         // The cascades' casters as the game's load gives them: the

@@ -544,7 +544,7 @@ pub(super) fn plan(
     }
     let runs = split_runs(&parts, draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect());
     Ok(Planned::Pass(SkyPasses(runs.into_iter().map(|(draws, bodies_after)| {
-        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default(), bodies_after }
+        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
     }).collect())))
 }
 

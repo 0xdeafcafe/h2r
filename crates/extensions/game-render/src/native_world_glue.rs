@@ -1798,15 +1798,21 @@ fn load_ready(
     // The alpha tests the sun's cascades draw the structure's parts with
     // (native-shadows.md, "Cutout casters"), read for a BSP with no bundle
     // of ours (a level whose family names its sun); a bundle's sun map
-    // (Evolved's bounce too) keeps the parts solid. The debug views' fixed
-    // pass tests them under any bake, so leaves keep their holes there.
-    let cutouts = if bundle.is_none() || native_render::debug_mode::maps_wanted() {
+    // (Evolved's bounce too) keeps the parts solid.
+    let sun_cutouts = if bundle.is_none() {
         native_render::cutouts::world_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
     } else {
         HashMap::new()
     };
-    let no_cutouts = HashMap::new();
-    let sun_cutouts = if bundle.is_none() { &cutouts } else { &no_cutouts };
+    // The debug views' fixed pass keeps each material's layer-3 holes
+    // (`cutouts::world_layer3_cutouts`), read only once one is asked.
+    let debug_cutouts = if native_render::debug_mode::maps_wanted() {
+        let cut = native_render::cutouts::world_layer3_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world);
+        logging::info!(target: "native_world", "debug views: {} of the structure's {} materials alpha-test", cut.len(), world.materials().len());
+        cut
+    } else {
+        HashMap::new()
+    };
     let native: HashSet<u16> = out.programs.keys().copied().collect();
     let absent_opaque = out.absent_opaque;
     // A material whose template has no layer-3 pass draws nothing there in
@@ -2081,14 +2087,14 @@ fn load_ready(
                 let bitmap = native_render::load::base_map(&mut map, shader)?;
                 stage_images.get(&(bitmap, 0)).cloned().or_else(|| native_render::load::decode_first(&mut map, &mut files, bitmap))
             };
-            GpuWorld::with_programs_and_debug_maps(&device, &queue, world, set, &mut base_map, &mut |k| lightmaps.get(&k).cloned(), &cutouts)
+            GpuWorld::with_programs_and_debug_maps(&device, &queue, world, set, &mut base_map, &mut |k| lightmaps.get(&k).cloned(), &debug_cutouts)
         } else {
             GpuWorld::with_programs(&device, &queue, world, set)
         };
         if key.current() {
             native_render::debug_mode::world_has_maps(gpu.has_debug_maps());
         }
-        gpu.attach_sun(&device, &queue, sun_cutouts);
+        gpu.attach_sun(&device, &queue, &sun_cutouts);
         gpu
     };
     let h3_water = gpu.level_water_planes();
