@@ -546,3 +546,102 @@ fn a_cutout_casters_hole_lets_the_light_through_in_the_cascades() {
     };
     check(&render_geometry(&ctx, &ground, &world, &[], true, None, 1.0), "the static world");
 }
+
+/// Each cascade layer's depth, read back.
+fn read_layers(ctx: &GfxContext, shared: &SunShared) -> Vec<Vec<f32>> {
+    (0..sun_world::CASCADES as u32)
+        .map(|k| {
+            let bytes = gfx::readback::try_read_texture_layer(
+                ctx,
+                shared.cascade_texture(),
+                wgpu::TextureAspect::DepthOnly,
+                4,
+                (sun_world::EDGE, sun_world::EDGE),
+                k,
+            )
+            .expect("cascade readback");
+            bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+        })
+        .collect()
+}
+
+/// One frame of `SunDepth::record` over `cascades`, under a validation
+/// error scope, and the layers it left. A validation error invalidates the
+/// frame's command buffer: the pass is never run.
+fn record_frame(
+    ctx: &GfxContext, shared: &SunShared, depth: &SunDepth, cascades: &[sun_world::Cascade; sun_world::CASCADES],
+    world: &SunGeometry, casters: &[SunMesh], what: &str,
+) -> Vec<Vec<f32>> {
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    for (buffer, offset, bytes) in depth.writes(cascades) {
+        ctx.queue.write_buffer(&buffer, offset, &bytes);
+    }
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    depth.record(&mut enc, shared, cascades, world, casters);
+    ctx.queue.submit([enc.finish()]);
+    let layers = read_layers(ctx, shared);
+    let error = pollster::block_on(scope.pop());
+    assert!(error.is_none(), "{what}: {error:?}");
+    layers
+}
+
+/// Texels of `a` and `b` more than one depth ulp apart.
+fn differing(a: &[f32], b: &[f32]) -> usize {
+    a.iter().zip(b).filter(|(x, y)| (i64::from(x.to_bits()) - i64::from(y.to_bits())).abs() > 1).count()
+}
+
+/// The cascades' cached static depth: a first full draw, a camera shift of
+/// a few texels (the layers scroll: the overlap blitted from the cache, the
+/// strips drawn from the world, the layer copied back), then a still frame
+/// (kept). Each frame raises no validation error, and the layers hold what
+/// a fresh full draw at the same cascades holds.
+#[test]
+fn a_scrolled_and_a_kept_cascade_hold_what_a_full_draw_holds() {
+    let Some(ctx) = test_gpu() else { return };
+    let mut world_geometry = Geometry::ground();
+    world_geometry.cuboid([-2.0, -2.0, 0.0], [2.0, 2.0, 3.0]);
+    let world = world_geometry.world(&ctx);
+    let mut caster = Geometry::default();
+    caster.cuboid([5.0, 0.0, 0.0], [6.0, 1.0, 2.0]);
+    let casters = [caster.mesh(&ctx)];
+
+    let cam = camera();
+    let mut moved = cam;
+    moved.position = [0.05, 0.03, 30.0];
+    let before = sun_world::fit(&cam, SUN, 100.0);
+    let after = sun_world::fit(&moved, SUN, 100.0);
+    for k in 0..sun_world::CASCADES {
+        assert_eq!(before[k].rows[2], after[k].rows[2], "cascade {k}: the depth row is the same, so the cache scrolls");
+        assert_eq!(before[k].rows[0][..3], after[k].rows[0][..3]);
+        assert_eq!(before[k].rows[1][..3], after[k].rows[1][..3]);
+    }
+    assert!(
+        (0..sun_world::CASCADES).any(|k| before[k].cell != after[k].cell),
+        "the shift moves a cascade's cell: {:?} {:?}",
+        before.map(|c| c.cell),
+        after.map(|c| c.cell)
+    );
+    for k in 0..sun_world::CASCADES {
+        let d = [after[k].cell[0] - before[k].cell[0], after[k].cell[1] - before[k].cell[1]];
+        assert!(d.iter().all(|n| n.unsigned_abs() < u64::from(sun_world::EDGE)), "cascade {k} shifts {d:?}");
+    }
+
+    // A fresh full draw at the shifted cascades is the reference.
+    let reference_shared = SunShared::new(&ctx.device, &ctx.queue);
+    let reference = record_frame(&ctx, &reference_shared, &SunDepth::new(&ctx.device), &after, &world, &casters, "a full draw");
+    for (k, layer) in reference.iter().enumerate() {
+        assert!(layer.iter().any(|&d| d < 0.999), "cascade {k} holds the ground");
+    }
+
+    let shared = SunShared::new(&ctx.device, &ctx.queue);
+    let depth = SunDepth::new(&ctx.device);
+    let first = record_frame(&ctx, &shared, &depth, &before, &world, &casters, "the first frame");
+    assert!(first != reference, "the shift changes some layer, so the scroll is tested");
+    let scrolled = record_frame(&ctx, &shared, &depth, &after, &world, &casters, "the scrolled frame");
+    let kept = record_frame(&ctx, &shared, &depth, &after, &world, &casters, "the still frame");
+    for k in 0..sun_world::CASCADES {
+        let (s, kp) = (differing(&scrolled[k], &reference[k]), differing(&kept[k], &reference[k]));
+        assert!(s <= 8, "cascade {k}: {s} texels of the scrolled layer differ from a full draw");
+        assert!(kp <= 8, "cascade {k}: {kp} texels of the kept layer differ from a full draw");
+    }
+}

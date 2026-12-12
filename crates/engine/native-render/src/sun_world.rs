@@ -406,7 +406,10 @@ impl SunShared {
         };
         let texture = make_array(
             "sun cascades",
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
         );
         let map = texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some("sun cascades"),
@@ -416,7 +419,10 @@ impl SunShared {
         let layers = layers_of(&texture);
         let cache = make_array(
             "sun cascades static",
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let cache_layers = layers_of(&cache);
         let cache_map = cache.create_view(&wgpu::TextureViewDescriptor {
@@ -450,6 +456,11 @@ impl SunShared {
             "sun black page",
         );
         Self { block, map, layers, texture, cache, cache_layers, cache_map, compare, black, generation, built }
+    }
+
+    /// The cascade array's texture (a test reads its layers back).
+    pub fn cascade_texture(&self) -> &wgpu::Texture {
+        &self.texture
     }
 
     /// The layout entries a program with a sun stage adds to its texture
