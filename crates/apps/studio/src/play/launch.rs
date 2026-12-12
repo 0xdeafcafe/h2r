@@ -404,7 +404,8 @@ fn find_launch_level(
 }
 
 /// Write a play copy from the document, including its unsaved edits. Both
-/// a launch override and a map.reload request use the same map writer.
+/// a launch override and a map.reload request use the same map writer. The
+/// copy is transient, so it is not synced to disk.
 pub(super) fn write_copy(
     session: &scenario_edit::Session,
     level: &str,
@@ -414,7 +415,7 @@ pub(super) fn write_copy(
     let name = name.to_str().ok_or("invalid map name")?.trim_end_matches(".map");
     let file = dir.join(format!("{name}.map"));
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    scenario_edit::save::save_as(
+    scenario_edit::save::save_preview(
         session.source().ok_or("no map source")?,
         session.scenario().ok_or("open a scenario first")?,
         &file,

@@ -362,6 +362,12 @@ the panel shows "Preparing the live view of <level>…" while the level loads, a
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
+**The play copy's write.** The override copy and `map.reload`'s copy go
+through `scenario_edit::save::save_preview` (`launch::write_copy`): the bytes
+of a saved map, written to a sibling `.partial` file and renamed into place,
+never over the source, and not synced to disk, as the document can write
+them again. Maps the user keeps are synced (`save::save_as`).
+
 **Cameras.** Outside Play (the simulation unmounted) there is one
 camera, the editor camera, flown over the picture with the editor's
 controls (right mouse and WASD, Alt + left orbit, middle pan, wheel), and
