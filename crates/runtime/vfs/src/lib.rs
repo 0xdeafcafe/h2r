@@ -912,7 +912,11 @@ impl Vfs {
         let (mount, path) = self.resolve(name).ok()?;
         self.mounts[mount].backend.map_id(&path)
     }
+
     /// A user map package or whole-file override at the actual load path.
+    /// Pass the resolved device or drive path, e.g. the path returned by
+    /// [`Self::content_map_path`]. A Studio map retains its package identity
+    /// even if its BSP includes a lightmap tag.
     /// Converted variants have a common list key derived from their game
     /// and source map, distinct from the selected file's MapId.
     pub fn is_custom_map(&mut self, name: &str) -> bool {
