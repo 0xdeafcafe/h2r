@@ -147,6 +147,36 @@ const TAGS: u32 = 0x004e_3b44;
 /// elements with the yaw at `+0xc` and the pitch at `+0x10`).
 const LIGHTS: u32 = 0x78;
 const LIGHT_SIZE: u32 = 0x34;
+/// A tag table entry's group (`+0`, the four letters big-endian): a sky's.
+const SKY_GROUP: u32 = u32::from_be_bytes(*b"sky ");
+/// Lights more than this in one sky read as a misread block.
+const MAX_LIGHTS: u32 = 16;
+
+/// The sky tag's data for skies block entry `datum`, or `None` when the tag
+/// table's entry is not that datum's sky: a misread entry must never be
+/// written through ([`move_sky_lights`] writes the lights' angles), so the
+/// entry's group and datum (`+0`, `+4`) are checked before its data (`+8`)
+/// is taken, and a lights block that is empty, longer than [`MAX_LIGHTS`]
+/// or at a null address reads as none.
+fn sky_of(m: &dyn GuestMemory, tags: u32, datum: u32) -> Result<Option<(u32, u32, u32)>, MemFault> {
+    if datum == u32::MAX {
+        return Ok(None);
+    }
+    let entry = tags.wrapping_add((datum & 0xffff) << 4);
+    if m.u32(entry)? != SKY_GROUP || m.u32(entry.wrapping_add(4))? != datum {
+        crate::gap::once(format_args!(
+            "sky lights: the scenario's sky entry {datum:#010x} is not a sky in the tag table; its lights are not read or moved"
+        ));
+        return Ok(None);
+    }
+    let sky = m.u32(entry.wrapping_add(8))?;
+    if sky == 0 {
+        return Ok(None);
+    }
+    let (n, lights) = (m.u32(sky.wrapping_add(LIGHTS))?, m.u32(sky.wrapping_add(LIGHTS + 4))?);
+    Ok((n > 0 && n <= MAX_LIGHTS && lights != 0).then_some((sky, n, lights)))
+}
+
 /// Two directions this close (a unit vector's components) are one sun.
 const SAME: f32 = 1e-3;
 
@@ -173,14 +203,9 @@ fn sky_tag_sun(m: &dyn GuestMemory) -> Result<Option<[f32; 3]>, MemFault> {
     let tags = m.u32(TAGS)?;
     for i in 0..count.min(64) {
         let datum = m.u32(skies.wrapping_add(i * 16 + 8))?;
-        if datum == u32::MAX {
+        let Some((_, _, light)) = sky_of(m, tags, datum)? else {
             continue;
-        }
-        let sky = m.u32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))?;
-        if sky == 0 || m.u32(sky.wrapping_add(LIGHTS))? == 0 {
-            continue;
-        }
-        let light = m.u32(sky.wrapping_add(LIGHTS + 4))?;
+        };
         let d = native_render::sun_live::sun_direction(m.f32(light + 0xc)?, m.f32(light + 0x10)?);
         return Ok(Some(if d[2] < 0.0 { d.map(|c| -c) } else { d }));
     }
@@ -238,23 +263,18 @@ fn move_sky_lights(m: &mut dyn GuestMemory, tag: Option<[f32; 3]>, live: [f32; 3
     let tags = m.u32(TAGS)?;
     for i in 0..count.min(64) {
         let datum = m.u32(skies.wrapping_add(i * 16 + 8))?;
-        if datum == u32::MAX {
+        let Some((_, n, lights)) = sky_of(m, tags, datum)? else {
             continue;
-        }
-        let sky = m.u32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))?;
-        if sky == 0 {
-            continue;
-        }
-        let (n, lights) = (m.u32(sky.wrapping_add(LIGHTS))?, m.u32(sky.wrapping_add(LIGHTS + 4))?);
+        };
         let mut picked = Vec::new();
-        for k in 0..n.min(16) {
+        for k in 0..n {
             let light = lights.wrapping_add(k * LIGHT_SIZE);
             let at = native_render::sun_live::sun_direction(m.f32(light + 0xc)?, m.f32(light + 0x10)?);
             if tag.is_some_and(|t| !differs(at, t)) {
                 picked.push(light);
             }
         }
-        if picked.is_empty() && n > 0 {
+        if picked.is_empty() {
             picked.push(lights);
         }
         for light in picked {
@@ -330,7 +350,7 @@ mod tests {
         g.put_u32(SCENARIO, scenario).put_u32(TAGS, tags);
         g.put_u32(scenario + 0x348, 1).put_u32(scenario + 0x34c, skies);
         g.put_u32(skies + 8, 0xe000_0003);
-        g.put_u32(tags + (3 << 4) + 8, sky);
+        g.put_u32(tags + (3 << 4), SKY_GROUP).put_u32(tags + (3 << 4) + 4, 0xe000_0003).put_u32(tags + (3 << 4) + 8, sky);
         g.put_u32(sky + LIGHTS, 2).put_u32(sky + LIGHTS + 4, lights);
         g.put_f32(lights + 0xc, -0.87).put_f32(lights + 0x10, 0.61);
         g.put_f32(lights + LIGHT_SIZE + 0xc, 2.0).put_f32(lights + LIGHT_SIZE + 0x10, 0.2);
@@ -351,6 +371,22 @@ mod tests {
         assert_eq!(g.f32(first + LIGHT_SIZE + 0xc).unwrap(), 2.0, "the other light stays");
         restore(&mut g, &moved).unwrap();
         assert_eq!((g.f32(first + 0xc).unwrap(), g.f32(first + 0x10).unwrap()), (-0.87, 0.61));
+    }
+
+    /// A skies entry whose tag table entry is another tag (or another
+    /// datum's) is not written through: nothing moves and nothing is read
+    /// as the tag's sun.
+    #[test]
+    fn a_sky_entry_that_is_not_a_sky_is_never_written() {
+        let (mut g, tag) = scene();
+        let live = native_render::sun_live::sun_direction(0.4, 0.05);
+        g.put_u32(0x0040_2000 + (3 << 4), u32::from_be_bytes(*b"bitm"));
+        assert!(move_sky_lights(&mut g, Some(tag), live).unwrap().is_empty());
+        assert_eq!(sky_tag_sun(&g).unwrap(), None);
+        assert_eq!(g.f32(0x0040_4000 + 0xc).unwrap(), -0.87, "the light is untouched");
+        let (mut g, _) = scene();
+        g.put_u32(0x0040_2000 + (3 << 4) + 4, 0xe001_0003);
+        assert!(move_sky_lights(&mut g, Some(tag), live).unwrap().is_empty(), "a stale datum is not this sky");
     }
 
     #[test]
