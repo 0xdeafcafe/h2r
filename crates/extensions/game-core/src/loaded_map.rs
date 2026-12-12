@@ -15,13 +15,13 @@ use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 /// programs by map (docs/platform/gfx/graphics.md, "Pipeline compiles
 /// (`compile.rs`) and the pipeline cache").
 pub fn republish(m: &dyn GuestMemory) {
+    publish_file(m);
     if let Ok(name) = crate::health::loaded_map_name(m) {
         install_formats(&name);
         kernel::level::publish(&name);
         #[cfg(feature = "gpu")]
         gfx::pipeline_store::set_map(&name);
     }
-    publish_file(m);
 }
 
 /// Installs the loaded map's format table for the native simulation
@@ -44,15 +44,12 @@ fn install_formats(name: &str) {
 /// Publishes the file the loaded map's slot was copied from: every native
 /// reader opens that file rather than a path guessed from the name.
 fn publish_file(m: &dyn GuestMemory) {
+    let file = crate::map_slots::active_file(&crate::layout_glue::ReadGm(m));
+    crate::sandbox::activate(file.as_deref());
     #[cfg(feature = "gpu")]
     if let Ok(name) = crate::health::loaded_map_name(m) {
-        crate::native_map::set_loaded_slot(
-            &name,
-            crate::map_slots::active_file(&crate::layout_glue::ReadGm(m)),
-        );
+        crate::native_map::set_loaded_slot(&name, file);
     }
-    #[cfg(not(feature = "gpu"))]
-    let _ = m;
 }
 
 type MapChange = Box<dyn Fn(Option<&vfs::HostFile>) + Send + Sync>;

@@ -22,7 +22,35 @@ use vfs::level_map::{ActiveSandbox, LevelPaths};
 
 static ACTIVE: LazyLock<ActiveSandbox> = LazyLock::new(ActiveSandbox::default);
 static PATHS: LazyLock<LevelPaths> = LazyLock::new(LevelPaths::default);
-static LOADED: LazyLock<Mutex<HashMap<String, Built>>> = LazyLock::new(Mutex::default);
+#[derive(Default)]
+struct Served {
+    images: HashMap<String, Built>,
+    // The cache header keeps the short name, even when the slot opened
+    // a qualified file. Select by the active slot, never the last VFS read.
+    active: Option<(String, String)>,
+}
+
+impl Served {
+    fn activate(&mut self, path: Option<&str>) {
+        self.active = path.and_then(|p| {
+            let file = p.rsplit('\\').next()?.to_ascii_lowercase();
+            let (game, bare) = h1_store::key::split_map_name(file.strip_suffix(".map")?)?;
+            Some((bare.to_owned(), format!("{}/{bare}", game.dir())))
+        });
+    }
+
+    fn find(&self, name: &str) -> Option<&Built> {
+        let key = self.active.as_ref().filter(|(bare, _)| bare == name)
+            .map_or(name, |(_, qualified)| qualified.as_str());
+        self.images.get(key)
+    }
+}
+
+static LOADED: LazyLock<Mutex<Served>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn activate(path: Option<&str>) {
+    LOADED.lock().unwrap_or_else(|e| e.into_inner()).activate(path);
+}
 
 /// Tests that move the sandbox in force hold this, so they don't race.
 #[cfg(test)]
@@ -270,10 +298,10 @@ pub fn record(name: &str, built: Option<Built>) {
     let key = name.trim().to_ascii_lowercase();
     match built {
         Some(b) => {
-            loaded.insert(key, b);
+            loaded.images.insert(key, b);
         }
         None => {
-            loaded.remove(&key);
+            loaded.images.remove(&key);
         }
     }
 }
@@ -284,7 +312,7 @@ pub fn loaded(name: &str) -> Option<Built> {
     LOADED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(&name.trim().to_ascii_lowercase())
+        .find(&name.trim().to_ascii_lowercase())
         .cloned()
 }
 
@@ -399,6 +427,30 @@ pub fn game_levels(data_root: &Path, game: level_store::key::Game) -> Vec<StoreL
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_active_slot_selects_the_sandbox_for_a_shared_header_name() {
+        let mut served = Served::default();
+        let built = |id: &str| Built {
+            sandbox: id.into(),
+            halo1_health: false,
+            halo1_hud: false,
+            halo3_hud: id == "halo3",
+            movement: id.into(),
+            formats: Default::default(),
+        };
+        served.images.insert("zanzibar".into(), built("halo2"));
+        served.activate(Some(r"\Device\CdRom0\maps\HALO3_ZANZIBAR.MAP"));
+        assert!(served.find("zanzibar").is_none());
+        served.images.insert("halo3/zanzibar".into(), built("halo3"));
+        assert_eq!(served.find("zanzibar"), Some(&built("halo3")));
+        served.activate(Some(r"\Device\CdRom0\maps\zanzibar.map"));
+        assert_eq!(served.find("zanzibar"), Some(&built("halo2")));
+        served.activate(Some(r"t:\$C\1234\halo3_zanzibar.map"));
+        assert_eq!(served.find("zanzibar"), Some(&built("halo3")));
+        served.activate(None);
+        assert_eq!(served.find("zanzibar"), Some(&built("halo2")));
+    }
 
     #[test]
     fn the_sandbox_and_the_loaded_levels_hold_what_was_set() {
