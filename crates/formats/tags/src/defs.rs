@@ -193,9 +193,8 @@ pub enum Kind {
     /// with flag bits).
     Word,
     /// 4 bytes: a script syntax node's data word. Plain bits (a call's
-    /// first child datum, an atom's value), or for an atom of a tag type
-    /// the salted datum of the tag it names (docs/formats/hs/haloscript.md,
-    /// "Syntax node wire record"): a builder relocates that one.
+    /// first child datum, an atom's value), a tag datum or a string ID
+    /// (docs/formats/hs/haloscript.md, "Syntax node wire record").
     NodeData,
     /// 12 bytes: a scenario BSP descriptor.
     Bsp,
@@ -1309,6 +1308,7 @@ impl StructDef {
                     Kind::Raw => Field::Raw,
                     Kind::RawSize { of } => Field::RawSize(*of),
                     Kind::Word => Field::Word,
+                    Kind::NodeData => Field::NodeData,
                     Kind::Bsp => Field::Bsp,
                     _ => continue,
                 };
@@ -1423,6 +1423,7 @@ fn agree_into(d: &crate::schema::Struct, s: &crate::schema::Struct, path: &str, 
                 Field::RawSize(_) => "rawsize",
                 Field::Bsp => "bsp",
                 Field::Word => "word",
+                Field::NodeData => "nodedata",
             };
             a.extra.push(format!("{path}+{o:#x} {kind}"));
         }

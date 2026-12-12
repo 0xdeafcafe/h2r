@@ -50,10 +50,16 @@ A field line is one of:
 | `<offset> size <raw offset>` | 4 | the byte length of the raw resource whose pointer is at `<raw offset>` in the same element |
 | `<offset> bsp` | 12 | a BSP region's file offset, size and load address (`scnr +0x210`) |
 | `<offset> word` | 4 | plain data whose values can fall in an address space but are not pointers (packed 16-bit indices with flag bits) |
- Groups whose name has a space
+| `0x10 nodedata` | 4 | a [HaloScript node](../hs/haloscript.md#syntax-node-wire-record) payload, resolved per element to a datum, string ID or inline word |
+
+Groups whose name has a space
 or an unprintable byte are written as 8 hex digits. Bytes with no field line
 are copied unchanged. `Schema::builtin()` parses the checked-in file;
 `Schema::parse` and `Schema::to_text` round-trip it.
+
+`Memory::of` records the complete BSP descriptor for each region. Two
+regions in 04a load at the same address and have the same size. Their
+file offsets distinguish them when the walker validates `scnr +0x210`.
 
 ## Inference (`tags::schema::infer`)
 
@@ -130,6 +136,12 @@ Then, on offsets still free:
    **V:** 27 maps, 854 scenery palette entries, 5,445 placements, every
    entry a tag reference at `+0` of a `0x28` element
    (`h1-convert/tests/h2_scenario.rs`).
+   `apply_engine_strides` takes four scenario blocks from the definition.
+   Scenery (`+0x50`) carries a variant string ID at `+0x34` and an array
+   of four-byte pathfinding references at `+0x50`. Syntax nodes (`+0x238`)
+   carry a sibling link and a typed payload. Stripped resource handles
+   under `+0x218` and UTF-16 text under `+0x398` stay inline even when
+   their bits fall in the metadata range.
 9. **Engine data** (`infer::ENGINE_DATA`): words the XBE reads as data
    that pass step 4 for raw pointers, left out (copied as bytes) with any
    size paired to them. The `nhdt` widgets' `+0x18` (bitmap and text):

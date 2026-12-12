@@ -261,6 +261,98 @@ impl Remapper for Shift {
 }
 
 #[test]
+fn scenario_keeps_two_bsps_sharing_a_virtual_range() {
+    use map::build::{BspField, FixupKind};
+
+    let mut set = TagSet::new(CacheType::Campaign, "shared", "levels\\shared");
+    for group in [b"matg", b"scnr", b"sbsp"] {
+        set.add_group(FourCC(*group), None, None);
+    }
+    set.globals = set
+        .add_tag(FourCC(*b"matg"), "globals", TagPayload::Built(Block::zeroed(0x284)))
+        .unwrap();
+    let mut descriptors = Block::zeroed(2 * 0x44);
+    for (at, name) in [(0, "a"), (0x44, "b")] {
+        let bsp = set
+            .add_tag(FourCC(*b"sbsp"), name, TagPayload::Built(Block::zeroed(0x23c)))
+            .unwrap();
+        let section = set.add_bsp(bsp, None);
+        for (offset, field) in [
+            (0, BspField::FileOffset),
+            (4, BspField::Size),
+            (8, BspField::Address),
+        ] {
+            descriptors.fixup(at + offset, FixupKind::Bsp { section, field });
+        }
+        descriptors
+            .tag_ref(at + 0x10, bsp)
+            .put_u32((at + 0x1c) as usize, u32::MAX);
+    }
+    let mut scenario = Block::zeroed(0x3e0);
+    scenario.block(0x210, 2, descriptors);
+    set.scenario = set
+        .add_tag(FourCC(*b"scnr"), "levels\\shared", TagPayload::Built(scenario))
+        .unwrap();
+    let (bytes, layout) = set.build().unwrap();
+    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let mut mem = Memory::of(&mut map).unwrap();
+    let root = &Schema::builtin().groups[&FourCC(*b"scnr")];
+    let address = map.tag(set.scenario).unwrap().location.unwrap().address;
+    for (file, size) in layout.bsps {
+        assert!(mem.bsps.contains(&(file, size, layout.bsp_base)));
+    }
+    walk(root, address, &mem).unwrap();
+    mem.bsps.pop();
+    assert!(walk(root, address, &mem).is_err());
+}
+
+#[test]
+fn scenario_syntax_relocates_live_literals_by_source_type() {
+    let schema = Schema::builtin();
+    let mut applied = schema.clone();
+    infer::apply_engine_strides(&mut applied);
+    assert_eq!(&applied, schema);
+    assert_eq!(Schema::parse(&schema.to_text()).unwrap(), *schema);
+    let scnr = &schema.groups[&FourCC(*b"scnr")];
+    let Field::Block(syntax) = &scnr.fields[&0x238] else {
+        panic!("missing syntax nodes");
+    };
+    let link = 0x800c_1c98;
+    let tag = 0xe176_0002;
+    let sid = 0x0400_0008;
+    // Identical bits may name a tag, a script node or a scalar. Include
+    // casts, a function atom, a global, a free slot and a retained literal.
+    let slots = [
+        (1, 32, 32, 1, tag, tag + 0x10),
+        (1, 43, 4, 9, tag, tag + 0x10),
+        (1, 11, 4, 9, sid, sid ^ 0x100),
+        (1, 33, 2, 9, tag, tag),
+        (1, 33, 33, 13, tag, tag),
+        (1, 33, 33, 8, link, link),
+        (1, 33, 33, 10, link, link),
+        (1, 8, 33, 9, tag, tag),
+        (0, 33, 33, 9, tag, tag),
+        (1, 11, 11, 9, u32::MAX, u32::MAX),
+    ];
+    let mut block = Block::zeroed(slots.len() * 0x14);
+    for (i, &(salt, op, ty, flags, data, _)) in slots.iter().enumerate() {
+        let at = i * 0x14;
+        block
+            .put_u16(at, salt)
+            .put_u16(at + 2, op)
+            .put_u16(at + 4, ty)
+            .put_u16(at + 6, flags)
+            .put_u32(at + 8, link)
+            .put_u32(at + 0x10, data);
+    }
+    remap(syntax, &mut block, slots.len() as u32, &mut Shift);
+    for (i, &(_, _, _, _, _, want)) in slots.iter().enumerate() {
+        assert_eq!(u32_at(&block.bytes, i * 0x14 + 8), link);
+        assert_eq!(u32_at(&block.bytes, i * 0x14 + 0x10), want, "slot {i}");
+    }
+}
+
+#[test]
 fn remap_rewrites_ids_strings_and_raw_pointers_at_every_depth() {
     let (mut map, ids) = invented(3, false);
     let schema = Schema {
