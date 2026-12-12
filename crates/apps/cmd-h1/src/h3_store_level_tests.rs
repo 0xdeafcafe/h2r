@@ -438,3 +438,26 @@ fn the_object_methods_are_the_rmsh_keys_render_method_paths_not_the_placeholders
     let methods = object_methods(&keys);
     assert_eq!(methods, [banner.to_owned(), rifle.to_owned()].into_iter().collect::<BTreeSet<_>>());
 }
+
+#[test]
+fn unlisted_items_export_once_without_adding_their_materials_to_the_level() {
+    let rows = Rows::read(&content()).unwrap();
+    let extra = weap(r"test\library_only");
+    let listed = rows.halo3.roles.values().find_map(|row| match row {
+        Row::Tag(p) if p.key.group == FourCC(*b"weap") => Some(&p.key),
+        _ => None,
+    }).unwrap();
+    let prefix = Game::Halo3.prefix();
+    let duplicate = weap(listed.path.strip_prefix(prefix).unwrap());
+    let items = item_exports(&rows, BTreeSet::from([duplicate, extra.clone()]));
+    assert_eq!(items.iter().filter(|(_, k, _)| k == listed).count(), 1);
+    assert!(items.iter().any(|(_, k, used)| k == listed && *used));
+    let (_, k, used) = items.last().unwrap();
+    assert_eq!(k, &extra.key(prefix));
+    assert!(!*used);
+    let mut objects = Objects::default();
+    let key = h3_convert::shader::chart_key(prefix, r"test\unused", h3_convert::shader::Chart::None);
+    objects.item_materials(*used).insert(key.clone());
+    assert!(objects.library_materials.contains(&key));
+    assert!(object_methods(&objects.materials).is_empty());
+}

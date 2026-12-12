@@ -641,6 +641,16 @@ fn convert_and_enter<R: Read + Seek>(
     // Export shaders of unplaced objects without packing them into this
     // level's texture bundle. Another scenario can reach them by key.
     material_keys.append(&mut objects.library_materials);
+    // A shader can exist without a model, or be used only with a BSP
+    // lightmap. Keep its unbound form alongside the chart-specific copies.
+    use h3_convert::shader::{Chart, GROUPS, chart_key};
+    for group in GROUPS.into_iter().chain([h3_convert::decals::GROUP]) {
+        for id in set.main.tags_of_group(h3_map::FourCc::new(group).expect("shader group")) {
+            if let Some(path) = set.main.tag_name(id) {
+                material_keys.insert(chart_key(prefix, path, Chart::None));
+            }
+        }
+    }
 
     // The placeholder shaders: the structure's and the objects' material
     // keys, each a copy of Halo 2's invalid shader.
@@ -898,12 +908,27 @@ pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
     }
 }
 
-/// Converts the weapon, equipment or vehicle ([`vehicle_item`]) of each row
-/// of the Halo 3 sandbox file the map holds ([`h3_convert::arsenal`]) and
-/// puts its tags: what a build
-/// for the `halo3` sandbox swaps in. A key the object step or an earlier
-/// item wrote is put once, as there. Returns the losses by Halo 3 key; an
-/// item that does not convert is one, under its row's key.
+/// Export sandbox rows first so a library-only conversion cannot change
+/// their shared dependencies. Aliases retain their row's equipment kind.
+/// An unclassified equipment tag has no safe default and is reported.
+fn item_exports<'a>(rows: &'a Rows, library: BTreeSet<Object>) -> Vec<(&'a str, TagKey, bool)> {
+    let mut queue = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (role, row) in &rows.halo3.roles {
+        if let Row::Tag(p) = row && seen.insert(p.key.clone()) {
+            queue.push((role.as_str(), p.key.clone(), true));
+        }
+    }
+    for o in library {
+        let key = o.key(Game::Halo3.prefix());
+        if seen.insert(key.clone()) {
+            queue.push((rows.role(&key).unwrap_or("unassigned"), key, false));
+        }
+    }
+    queue
+}
+
+/// Export named items independently of the set of sandbox roles.
 #[allow(clippy::too_many_arguments)]
 fn item_step<R: Read + Seek>(
     store: &mut Store,
@@ -917,9 +942,9 @@ fn item_step<R: Read + Seek>(
 ) -> Vec<(TagKey, String)> {
     let prefix = Game::Halo3.prefix();
     let mut losses = Vec::new();
-    for (role, row) in &rows.halo3.roles {
-        let Row::Tag(p) = row else { continue };
-        let key = &p.key;
+    let library = library_objects(set, &["weap", "eqip", "vehi"]);
+    for (role, key, in_sandbox) in item_exports(rows, library) {
+        let key = &key;
         if key.group == FourCC(*b"vehi") {
             let path = key.path.strip_prefix(prefix).unwrap_or(&key.path);
             let Some(id) = h3_map::FourCc::new("vehi").and_then(|g| set.main.find_tag(path, g)) else {
@@ -935,6 +960,7 @@ fn item_step<R: Read + Seek>(
                 key,
                 id,
                 inputs.sounds,
+                in_sandbox,
                 objects,
                 variants,
                 step,
@@ -984,7 +1010,7 @@ fn item_step<R: Read + Seek>(
                 note_variant(variants, &t.key, &put);
                 objects.written.insert(t.key.clone(), bytes);
             }
-            objects.materials.extend(c.materials.iter().cloned());
+            objects.item_materials(in_sandbox).extend(c.materials.iter().cloned());
             losses.extend(c.losses.iter().cloned());
             Ok(())
         });
@@ -1132,6 +1158,7 @@ fn vehicle_item<R: Read + Seek>(
     key: &TagKey,
     id: h3_map::TagId,
     sounds: &BTreeSet<TagKey>,
+    in_sandbox: bool,
     objects: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
@@ -1193,7 +1220,7 @@ fn vehicle_item<R: Read + Seek>(
         note_variant(variants, k, &put);
         objects.written.insert(k.clone(), bytes);
     }
-    objects.materials.extend(c.object.materials.iter().cloned());
+    objects.item_materials(in_sandbox).extend(c.object.materials.iter().cloned());
     losses.extend(c.object.losses.iter().cloned());
     Ok(())
 }
@@ -1217,6 +1244,12 @@ pub struct Objects {
     pub written: BTreeMap<TagKey, Vec<u8>>,
     /// What the converted chains leave out, by Halo 3 key.
     pub losses: Vec<(TagKey, String)>,
+}
+
+impl Objects {
+    fn item_materials(&mut self, in_sandbox: bool) -> &mut BTreeSet<TagKey> {
+        if in_sandbox { &mut self.materials } else { &mut self.library_materials }
+    }
 }
 
 /// Reads each structure BSP's `environment_objects`

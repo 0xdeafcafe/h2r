@@ -38,6 +38,8 @@ pub const RMCS: &str = "rmcs";
 /// The decal shader (`shaders\decal`): a scenario decal's, and an object
 /// model material's (docs/games/h3/materials.md, "The decal family").
 pub const RMD: &str = "rmd ";
+/// Source families in the same lookup order for export and level binding.
+pub const GROUPS: [&str; 6] = [RMSH, RMTR, RMHG, RMFL, RMCS, RMD];
 
 /// The picks of `shaders\foliage` that [`Family::Standard`] draws: every
 /// retail foliage material's (Valhalla's pines and trees). Its albedo
@@ -1120,7 +1122,7 @@ pub fn family_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// transparent pass ([`crate::structure::part_kind`]).
 pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<(Family, BlendMode), String> {
     let group = m.tag_group(id).map_err(|e| e.to_string())?;
-    let name = [RMSH, RMTR, RMHG, RMFL, RMCS, RMD].into_iter().find(|g| FourCc::new(g) == Some(group));
+    let name = GROUPS.into_iter().find(|g| FourCc::new(g) == Some(group));
     let Some(name) = name else {
         return Err(format!("{group:?}: no native family"));
     };
@@ -1144,7 +1146,7 @@ pub fn refusal_note(why: &str) -> &'static str {
 /// The tag of render method `path` in `m`: an `rmsh`, `rmtr`, `rmhg` or
 /// `rmfl` of that name, case folded.
 pub fn find<R: Read + Seek>(m: &H3Map<R>, path: &str) -> Option<TagId> {
-    [RMSH, RMTR, RMHG, RMFL, RMCS, RMD].into_iter().find_map(|g| {
+    GROUPS.into_iter().find_map(|g| {
         let g = FourCc::new(g)?;
         m.tags_of_group(g).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
     })
