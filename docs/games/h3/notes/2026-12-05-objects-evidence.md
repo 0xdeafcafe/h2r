@@ -16,6 +16,10 @@ To reproduce, read each `phmo` block at `+0x18c` in map order. For each phantom 
 
 Both man cannons have zero direction acceleration on `up`. The `out` acceleration and speed limit are both 11.2 for II and 9.3 for III. Construct's `rise_out` and `rise_up` also resolve to the matching markers through their materials. Halo 2 reads the same material field in `havok_agent::phantom_release` at `0x1d2154`. The Guardian bindings are covered by `disc_guardian_lift_and_cannons_bind_forces_to_their_materials` in `h3-convert`.
 
+A second check at `e63b955110` read the Halo 2 multiplayer store. To reproduce, follow the `phmo` tag rows in the `cache_type 1` map manifests, deduplicating by path and variant. Read each type 6 element (root `+0x108`, stride 0x20), follow its `+0xc` child and compare the wrapper's `+0x1c` to the child's material at `+4`.
+
+All 38 wrappers across 24 distinct model paths agreed with their child materials. All 38 children had the wrapper index at `+0x1e`, with 14 differing from the material's force index. Dune's watchtower base has wrapper indices 0 and 1, callback keys 1 and 2, and force indices 1 and 0. The [retail callback code](../../../formats/tags/collision.md#phantom-types) confirms the key lookup on entry, update and exit.
+
 ## 2026-12-05
 
 Method: reads of `guardian.map` on the owner's `halo3.iso`, by script and by the disc-tier tests. Reproduce: `cargo xtask test --disc -p h3-convert` (the rows that name a `disc_*` test), or the script named in the row.
