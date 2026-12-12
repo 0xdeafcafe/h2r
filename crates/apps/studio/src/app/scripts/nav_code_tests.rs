@@ -63,7 +63,7 @@ fn a_draft_resolves_the_maps_other_definitions_and_completes_them() {
     assert!(source.menu(draft.len(), Some(' '), Some(&menu)).is_none());
 
     // A problem of the draft is placed in the draft, not after the headers.
-    let wrong = "(script static void helper\n  (no_such_call))\n";
+    let wrong = "(script startup void main\n  (no_such_call))\n";
     let analysis = language.source(&ahead, wrong).analyse();
     let p = analysis.problems.first().expect("a problem");
     assert_eq!(p.line, 2);

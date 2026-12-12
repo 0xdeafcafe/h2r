@@ -243,7 +243,13 @@ mod tests {
         };
         let ok = content::Manifest::from_toml(&text("")).unwrap();
         assert_eq!(custom_manifest(&ok), Ok(()));
-        let moded = content::Manifest::from_toml(&text("mode = \"firefight\"")).unwrap();
+        // A mode package is a variant of a retail base map, so keep this
+        // fixture non-derived and give its base the required hash.
+        let moded_text = text("mode = \"firefight\"").replace(
+            "[base]\nmap = \"x\"\nderived = true",
+            &format!("[base]\nmap = \"x\"\nsha256 = \"{}\"", content_hash::Sha256::of(b"base")),
+        );
+        let moded = content::Manifest::from_toml(&moded_text).unwrap();
         assert_eq!(custom_manifest(&moded), Err("is a mode of another map"));
         let mut other = ok.clone();
         other.package.tool = Some("h1-convert".into());

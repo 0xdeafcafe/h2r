@@ -57,7 +57,8 @@ fn imports_list_states_each_map_and_its_gaps() {
     // One of the source's two maps is in the store: the source is partly converted,
     // whatever the installer's own dry run says.
     assert_eq!((g["sources"][0]["state"].clone(), g["sources"][0]["converted"].clone(), g["sources"][0]["maps"].clone()), (json!("partial"), json!(1), json!(2)));
-    assert_eq!(g["sources"][0]["install"], "new");
+    // The installer also requires a Halo 1 disc, absent from this fixture.
+    assert_eq!(g["sources"][0]["install"], "probe_failed");
     // Both games answer by default; Halo 3's store is empty.
     let both = call(&mut api, &mut app, m::IMPORTS_LIST, json!({}));
     assert_eq!(both["games"].as_array().unwrap().len(), 2);
