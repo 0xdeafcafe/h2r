@@ -47,8 +47,11 @@ with the selected parts and shader rows. `frame_draw` queues the mounted
 models in the existing first-person pass; a missing non-base shader pass
 panics with the shader and its layer mask.
 
-`frame_draw` runs when the gather's model count (`0x004c1bd4`) is
-non-zero and opens the view before it walks the models. It requests
+`frame_draw` checks the gather's model count (`0x004c1bd4`) and the
+host's `hidden_reason` for the local seat before opening a view. The
+Forge editing camera keeps the seat's HUD and omits the posed arms,
+weapon and look-down body. The gather still identifies the first-person
+owner for the world pass. A visible view requests
 missing models through `Host::want` and leaves the view empty that frame.
 
 The load compiles every drawn part of each section, a transparent one

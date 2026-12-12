@@ -170,7 +170,7 @@ pub struct SeenInstance {
 pub struct Last {
     pub frame: u64,
     /// `drawn`, a [`Skipped`] name, `no_host`, `no_pose`, `unresident`,
-    /// `sections` or `nothing_drawn`.
+    /// `sections`, `hidden` or `nothing_drawn`.
     pub outcome: String,
     pub detail: Option<String>,
     /// The model an `unresident` view waits on.
@@ -260,6 +260,12 @@ impl Outcome {
 /// What draws the first person: boot's glue over the GPU models.
 pub trait Host: Send + Sync {
     fn retire_map(&self) {}
+
+    /// A local camera may retain its player's HUD while hiding the
+    /// viewmodel. The pose still identifies the world object to exclude.
+    fn hidden_reason(&self, _player: u8) -> Option<&'static str> {
+        None
+    }
 
     /// The model set drawn natively now; starts the load on a first call.
     fn native(&self, mem: &mut dyn GuestMemory, prepare_draw: bool) -> Option<Arc<NativeSet>>;
@@ -682,6 +688,11 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         begin_last("no_host");
         return;
     };
+    if let Some(reason) = host.hidden_reason(key.player) {
+        begin_last("hidden");
+        record(|last| last.detail = Some(reason.to_owned()));
+        return;
+    }
     begin_last("posed");
     crate::scene_step::with_builder(|builder| {
         builder.open_view(frame_scene::ViewKey { kind: ViewKind::FirstPerson, ..key }, camera)

@@ -641,7 +641,12 @@ h2 agent render.parity '{"arm": true}'
   source is `crates/extensions/game-render/src/render_first_person.rs`
   (`game_render::render_agent::set_first_person_source`).
 
-  `outcome` is `drawn`, or why nothing did: `no_host`; `no_pose` (the pose
+  `outcome` is `drawn` when the frame submits parts. A camera that hides
+  a posed viewmodel reports `hidden` with its reason in `detail`
+  (`forge_monitor` for the Forge editing seat).
+
+  Other outcomes include
+  `no_host` and `no_pose` (the pose
   gather `0x0003d2c0` left no model, `detail` names the gate, the names of
   `first_person_gather_<why>` in `render.scene`); `unresident` (a model the
   view draws is not loaded; `missing` is that model with its `load`, and

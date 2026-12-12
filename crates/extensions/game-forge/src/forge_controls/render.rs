@@ -2,19 +2,20 @@
 //! body"). While the player flies a body, their own biped stays in the
 //! world: undamageable, and left out of the render list by the "not drawn"
 //! exit (skulls_custom's flags, docs/engine/engine/occlusion-culling.md, "Where
-//! to skip"). The body is undamageable too. The player's view is their
-//! own: the game draws it from their unit, the body, so this module only
-//! reads it back for the tool (`eye`).
+//! to skip"). The body is undamageable too. The player's camera starts
+//! at their drawn eye. During editing the tool drives the view directly,
+//! independent of the next tick's body move.
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use guest_layout::{GuestMemory, handle::DatumHandle, points, view::objects};
-use engine::render_loop::occlusion::guest as vis;
+use engine::render_loop::{occlusion::guest as vis, views::VIEW_STRIDE};
 use forge::camera::Camera;
 use hooks::{BuildError, Builder, Flow};
 
 use super::lock;
 use crate::skulls_custom::{BODY_DAMAGE_FLAGS, CANNOT_TAKE_DAMAGE};
+use crate::spectator_view::{Pose, put_pose};
 
 static HIDDEN: AtomicU32 = AtomicU32::new(u32::MAX);
 
@@ -123,7 +124,39 @@ fn hidden_flags(m: &dyn GuestMemory, index: u16, hidden: u32) -> Option<(u32, u3
     Some((flags, at, m.u8(at).ok()? | vis::FLAG_NOT_DRAWN))
 }
 
+/// Each frame rebuilds the view records from the director. Only adjust
+/// the editor's own game view. A private camera has no player and keeps
+/// its pose, as do cinematic views and the other split-screen seats.
+fn monitor_view(m: &mut dyn GuestMemory, at: u32, camera: Camera) -> Result<(), guest_layout::MemFault> {
+    if m.u32(at)? != 0 || m.u32(at + 8)? != crate::forge_view::USER {
+        return Ok(());
+    }
+    let mut record = [0; VIEW_STRIDE as usize];
+    m.read(at, &mut record)?;
+    let Camera { position, yaw, pitch } = camera;
+    put_pose(&mut record, Pose { position, yaw, pitch });
+    m.write(at, &record)
+}
+
 pub fn camera_hooks(b: &mut Builder) -> Result<(), BuildError> {
+    b.render_row(
+        hooks::render_rows::At::View,
+        hooks::Kind::Before,
+        "draw the monitor from the Forge picking ray",
+        |rt, view| {
+            let state = lock().state;
+            if state.active && state.monitor
+                && let Some(camera) = state.camera
+                && let Err(fault) = monitor_view(&mut *rt.memory(), view.base, camera)
+            {
+                logging::warn_once!(
+                    target: "forge", key: fault.addr,
+                    "Cannot position the Forge view at {:#x}", fault.addr
+                );
+            }
+        },
+    )
+    .context_only();
     b.tick()
         .before("park the Forge body's biped",
             |call| {
@@ -185,6 +218,37 @@ mod tests {
     use super::*;
     use guest_layout::{testing::FakeGuest, view::fake};
     use guest_layout::ObjectHeader;
+
+    #[test]
+    fn the_editor_aim_and_both_view_cameras_agree_without_replacing_the_seat() {
+        let mut m = FakeGuest::new();
+        let at = 0x7000;
+        let camera = Camera { position: [3., -2., 9.], yaw: 1.2, pitch: -0.8 };
+        let [forward, _, up] = camera.basis();
+        for (kind, player) in [(0, 0), (0, 1), (0, u32::MAX), (1, 0)] {
+            m.put(at, &crate::spectator_view::blank_view())
+                .put_u32(at, kind)
+                .put_u32(at + 8, player)
+                .put_f32(at + 0x0c + 0x40, 0.02)
+                .put_f32(at + 0x80 + 0x44, 230.);
+            let mut before = [0; VIEW_STRIDE as usize];
+            m.read(at, &mut before).unwrap();
+            monitor_view(&mut m, at, camera).unwrap();
+            let mut after = [0; VIEW_STRIDE as usize];
+            m.read(at, &mut after).unwrap();
+            if (kind, player) == (0, 0) {
+                for offset in [0x0c, 0x80] {
+                    let base = at + offset;
+                    assert_eq!(m.vec3(base).unwrap(), camera.position);
+                    assert_eq!(m.vec3(base + 12).unwrap(), forward);
+                    assert_eq!(m.vec3(base + 24).unwrap(), up);
+                    let span = offset as usize..offset as usize + 36;
+                    after[span.clone()].copy_from_slice(&before[span]);
+                }
+            }
+            assert_eq!(after, before);
+        }
+    }
 
     #[test]
     fn a_park_restores_only_the_bit_it_added_to_the_same_unit() {

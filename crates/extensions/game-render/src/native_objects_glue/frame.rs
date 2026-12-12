@@ -164,6 +164,15 @@ impl Glue {
         // lighting step (`native_scene_lists::publish_records`).
         let globals = &records.view;
         let owner = globals.first_person_owner;
+        // A kit body without an arms pose may have no first-person owner.
+        // Never draw the camera's own unit over the editing view.
+        let monitor = builder.view().and_then(|view| {
+            if !crate::forge_view::editing(view.key.player) {
+                return None;
+            }
+            sim_state::local_player(mem, crate::forge_view::USER).ok()??.unit(mem).ok()?.get()
+        });
+        let parked = crate::forge_view::parked();
         // `render.object`'s page of this view (`render_bridge::object_ledger`).
         let view = builder.view().map(|v| v.key.to_string()).unwrap_or_default();
         // Every object handed in leaves a note: `noted` tracks which have
@@ -187,8 +196,10 @@ impl Glue {
             .filter(|&handle| {
                 if handle == owner {
                     note(handle, DrawNote::Excluded("the first-person owner: its body draws as the first-person model"));
-                } else if crate::forge_view::parked() == Some(handle) {
+                } else if parked == Some(handle) {
                     note(handle, DrawNote::Excluded("parked by Forge's controls"));
+                } else if monitor == Some(handle) {
+                    note(handle, DrawNote::Excluded("the Forge camera's own unit"));
                 } else {
                     return true;
                 }

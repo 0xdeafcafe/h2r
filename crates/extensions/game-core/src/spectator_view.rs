@@ -1,4 +1,5 @@
-//! Drawing one private, playerless world view for Theater or an agent camera.
+//! Camera poses for a player's Forge view and the private, playerless
+//! world views used by Theater and agent cameras.
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use guest_layout::{GuestMemory, points};
@@ -145,7 +146,9 @@ pub fn stick_axis(v: f32) -> f32 {
     }
 }
 
-pub fn put_view(record: &mut [u8; VIEW_STRIDE as usize], pose: Pose, clip: [f32; 2]) {
+/// Move the gather and display cameras together, preserving each lens,
+/// viewport and clipping range and the local seat that owns the HUD.
+pub fn put_pose(record: &mut [u8; VIEW_STRIDE as usize], pose: Pose) {
     let (forward, up) = pose.axes();
     let put = |bytes: &mut [u8], at: usize, values: &[f32]| {
         for (slot, value) in bytes[at..].chunks_exact_mut(4).zip(values) {
@@ -157,7 +160,14 @@ pub fn put_view(record: &mut [u8; VIEW_STRIDE as usize], pose: Pose, clip: [f32;
         put(camera, 0, &pose.position);
         put(camera, 0x0c, &forward);
         put(camera, 0x18, &up);
-        put(camera, 0x40, &clip);
+    }
+}
+
+pub fn put_view(record: &mut [u8; VIEW_STRIDE as usize], pose: Pose, clip: [f32; 2]) {
+    put_pose(record, pose);
+    for at in [0x0c, 0x80] {
+        record[at + 0x40..at + 0x44].copy_from_slice(&clip[0].to_le_bytes());
+        record[at + 0x44..at + 0x48].copy_from_slice(&clip[1].to_le_bytes());
     }
 }
 

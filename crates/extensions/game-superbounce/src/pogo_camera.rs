@@ -3,7 +3,7 @@
 //! behind and above that player, along the player's aim, pulled in by
 //! walls.
 //!
-//! It is the host camera Forge and Theater use
+//! It is the host camera Theater uses
 //! ([`crate::spectator_view::draw_world_view`]): the world renderer is
 //! handed a private copy of the player's view with the camera moved. The
 //! game's director stays in first person, so the aim, the bots and the
@@ -21,9 +21,8 @@
 //!   boom ([`chase`]), the boom's length eased toward the tick's
 //!   ([`Boom`]): in at once, out slowly.
 //!
-//! The camera stands down for another host camera (Forge's monitor, a
-//! Theater camera, the agent's spawn view), which have made the view
-//! playerless before this hook runs, and for split screen.
+//! The camera stands down while Forge edits, under another host's
+//! playerless camera (Theater or the agent), and for split screen.
 //!
 //! - **The eye when the view is not a camera.** When the game's view does
 //!   not read as a camera ([`retail_view`]: no finite position and aim,
@@ -318,14 +317,14 @@ pub fn install_hooks(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         "pogo: the chase camera",
         move |rt, records| {
             let drawn = ON.load(Ordering::Relaxed)
+                && !crate::forge_view::monitor()
                 && draw_world_view(&mut *rt.memory(), records, scratch, |guest, views| {
                     resolve(guest, views).map(|pose| (pose, None))
                 });
             DRAWN.store(drawn, Ordering::Relaxed);
         },
     )
-    // After Forge's (first), Theater's and the agent spawn view's, which
-    // this one yields to.
+    // After Theater's and the agent spawn view's, which this one yields to.
     .after_feature("theater-camera")
     .after_feature("agent-frames")
     .context_only();

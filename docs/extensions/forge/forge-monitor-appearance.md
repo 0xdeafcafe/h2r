@@ -22,10 +22,11 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
 
 ### What is drawn today
 
-- Entering the monitor makes the player's chosen Forge body their unit
-  and parks their biped, undamageable and left out of the render list.
-  The view is the player's own, drawn from the body (**Code**,
-  `forge_glue/editing/body.rs`, `forge_controls/render.rs`: `park`;
+- Entering the monitor parks the player's biped, undamageable and left
+  out of the render list. On a kit map, the player's chosen Forge body
+  becomes their unit. A bare local map supports free flight without a
+  body. The player's view follows the tool camera in either case (**Code**,
+  `forge_glue/editing/body.rs`, `forge_controls/render.rs`,
   [forge-design-slices.md](../../game/forge-design-slices.md), "The monitor body").
 - The monitor is a `forge::camera::Camera`: a position, a yaw and a
   pitch. It is published to the input bridge and to `forge.status`

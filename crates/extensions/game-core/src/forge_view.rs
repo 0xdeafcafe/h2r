@@ -99,6 +99,13 @@ pub fn monitor() -> bool {
     MONITOR.get().is_some_and(|f| f())
 }
 
+/// The editing seat keeps its HUD, but views the world directly from
+/// the tool camera. Private cameras (no seat) and split-screen partners
+/// keep their own viewmodels.
+pub fn editing(player: u8) -> bool {
+    u32::from(player) == USER && monitor()
+}
+
 /// Whether any Block-out piece is drawn: false with no Forge.
 pub fn pieces_active() -> bool {
     #[cfg(any(test, feature = "testing"))]

@@ -114,6 +114,9 @@ pub struct Glue {
 }
 
 impl Host for Glue {
+    fn hidden_reason(&self, player: u8) -> Option<&'static str> {
+        crate::forge_view::editing(player).then_some("forge_monitor")
+    }
 
     fn retire_map(&self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());

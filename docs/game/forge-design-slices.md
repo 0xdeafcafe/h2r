@@ -125,11 +125,18 @@ heading and the rotation increment.
 
 ### The monitor body
 
-The monitor is a unit, as in Halo 3. D-pad Up or Tab swaps the local
-player's unit for their chosen Forge body, and back. The player keeps
-their seat, and the local view follows the controlled unit. The native
+On a kit map, D-pad Up or Tab swaps the local player's unit for their
+chosen Forge body and back. The player keeps their seat. The native
 HUD walks the biped's live HUD record in play and uses the parked
 biped's HUD definition for the monitor's tools.
+
+An offline map with no kit, body tags or kit refusals supports free
+flight. The player starts on foot, keeps their biped parked and flies
+the tool camera without spawning a unit. A notice identifies free
+flight.
+
+Switching back resumes play at the parked biped. A change of
+unit ends free flight. Kit-only operations still require a kit.
 
 | Body | Unit tag | Chair | Donor maps, in order |
 |---|---|---|---|
@@ -191,12 +198,22 @@ The biped is left out of the main view by the "not drawn" exit at
 `OBJECT_RENDER_SETUP` ([occlusion-culling.md](../engine/engine/occlusion-culling.md),
 "Where to skip"). The hook runs first, ahead of the native scene lists'
 setup, so the biped has no layer-3 items. It stays in the visibility
-list, so its shadow is still chosen as a caster. The tool's camera is the
-drawn view of seat 0 (`spectator_view::drawn_view`).
+list, so its shadow is still chosen as a caster.
 
-Start Game in a Forge lobby swaps into the body as soon as the player has
-a unit. A local level boot starts in the biped. `forge.status` gives
-`body`, `body_choice`, `bodies` and `parked`
+The camera starts at the drawn eye of seat 0
+(`spectator_view::drawn_view`). At each native frame's `At::View` hook,
+`forge_controls::render::monitor_view` puts the tool's picking pose in
+both the gather and display cameras of that seat. The lens, viewport,
+clipping range and HUD stay with the seat.
+
+The object pass omits the
+parked biped and the camera's own unit. The first-person pass hides
+the arms and weapon. Other seats and private cameras keep their views.
+
+Start Game in a Forge lobby and a level boot with `--forge` enter edit
+mode as soon as the player has a unit. A plain local level boot starts
+in the biped. `forge.status` gives
+`body`, `body_choice`, `bodies`, `free_camera` and `parked`
 ([agent-api.md](../extensions/agent/agent-api.md)).
 
 The `private-view-overlay` skip (`spectator_view::skips_black_overlay`)
