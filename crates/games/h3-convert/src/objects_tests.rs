@@ -643,8 +643,9 @@ fn disc_retail_crates_are_laid_out_as_the_conversion_writes_them() {
 fn disc_guardian_push_bodies_activate_the_crate_update() {
     let path = crate::tests::iso_path().expect("set H3_ISO");
     let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
-    let mut halo2: Vec<String> = h1_convert::materials::MATERIALS.iter().map(|(_, h2)| (*h2).to_owned()).collect();
-    halo2.push(crate::materials::DEFAULT.to_owned());
+    // Use the actual target material table. A partial set of Halo 1
+    // aliases cannot resolve all of the cannon's collision materials.
+    let halo2 = crate::tests::disc_halo2_globals();
     for (name, solid) in [
         ("man_cannon_guardian_ii", true),
         ("man_cannon_guardian_iii", true),
@@ -661,7 +662,7 @@ fn disc_guardian_push_bodies_activate_the_crate_update() {
         let (n, bodies) = child(&physics.root, 0x38).unwrap();
         let (wrappers, _) = child(&physics.root, 0x108).unwrap();
         assert!(wrappers > 0);
-        assert_eq!(n > wrappers, solid, "{name}");
+        assert_eq!(n > wrappers, solid, "{name}: {n} bodies, {wrappers} wrappers, {} {:?}", physics.key, o.losses);
         let mut enabled = 0;
         for row in bodies.bytes.chunks_exact(0x90) {
             let runtime = u16_at(row, 0x8e);
