@@ -26,6 +26,13 @@
 /// The most lights a cluster's record holds.
 pub const MAX_LIGHTS: usize = 4;
 
+/// The record index of geometry no cluster owns (a placement's instance):
+/// open sky, no lights, written after the clusters' ([`ClusterSet::outdoor`]).
+pub const OUTDOOR: u32 = 511;
+
+/// The most clusters a set holds (the indices under [`OUTDOOR`]).
+pub const MAX_CLUSTERS: usize = OUTDOOR as usize;
+
 /// The share of the open sky's ambient a shut cluster keeps before the
 /// floor: the fog tint's hue, so a room under a sky takes the sky's colour.
 const INDOOR_GAIN: f32 = 0.3;
@@ -103,6 +110,52 @@ pub struct SkyFollow {
     pub fog_tint: [f32; 3],
     /// A global scale on every sky term (1 is unchanged).
     pub exposure: f32,
+}
+
+/// The night's share of the look at one time of day, in the fields of
+/// `day_cycle::NightLight` (lane 4's `night_light(hour, world)`): feed it
+/// from there. Pure here; no night model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NightShare {
+    /// 0 by day to 1 at full night.
+    pub night: f32,
+    /// The moonlight's colour times strength, times `night`.
+    pub moon: [f32; 3],
+    /// The night's `[up, down]` hemisphere targets at full night.
+    pub sky_hemi: [[f32; 3]; 2],
+    /// The fog's tint at full night.
+    pub fog_tint: [f32; 3],
+}
+
+impl NightShare {
+    fn mix(&self, day: [f32; 3], night: [f32; 3]) -> [f32; 3] {
+        let t = finite(self.night, 0.0).clamp(0.0, 1.0);
+        std::array::from_fn(|k| day[k] + (night[k] - day[k]) * t)
+    }
+}
+
+/// The night's share now, for the frame's cluster constants. `None` until
+/// `day_cycle::night_light(hour, world)` (the Halo-based night values,
+/// tunable in Studio) is in this tree: the hemisphere then follows the live
+/// light's tint alone (`atmosphere::sky_mean_tint`, which dims to the night
+/// floor). When it lands this is
+/// `Some(NightShare { night: n.night, moon: n.moon, sky_hemi: n.sky_hemi, fog_tint: n.fog_tint })`
+/// of `night_light(sun_live's hour, world)`.
+pub fn night_now() -> Option<NightShare> {
+    None
+}
+
+impl SkyFollow {
+    /// The day's inputs mixed towards the night's: the hemisphere and fog by
+    /// the share of night. The moon is not added to `light`: the sun block
+    /// carries the casting light (its direction, and its colour and strength
+    /// through the stage's tint), so the record holds the authored sun and
+    /// the shader scales it by whichever is up.
+    pub fn with_night(mut self, n: &NightShare) -> Self {
+        self.hemisphere = [n.mix(self.hemisphere[0], n.sky_hemi[0]), n.mix(self.hemisphere[1], n.sky_hemi[1])];
+        self.fog_tint = n.mix(self.fog_tint, n.fog_tint);
+        self
+    }
 }
 
 impl Default for SkyFollow {
@@ -281,6 +334,8 @@ pub struct ClusterSet {
     records: Vec<GpuCluster>,
     last: Option<SkyFollow>,
     overrides: std::collections::BTreeMap<usize, ClusterOverride>,
+    outdoor: GpuCluster,
+    generation: u64,
 }
 
 impl ClusterSet {
@@ -302,7 +357,16 @@ impl ClusterSet {
                 }
             })
             .collect();
-        let mut set = Self { records: vec![GpuCluster::default(); fixed.len()], fixed, last: None, overrides: Default::default() };
+        let mut fixed = fixed;
+        fixed.truncate(MAX_CLUSTERS);
+        let mut set = Self {
+            records: vec![GpuCluster::default(); fixed.len()],
+            fixed,
+            last: None,
+            overrides: Default::default(),
+            outdoor: GpuCluster::default(),
+            generation: 0,
+        };
         set.fill(&SkyFollow::default());
         set.last = None;
         set
@@ -311,6 +375,16 @@ impl ClusterSet {
     fn fill(&mut self, sky: &SkyFollow) {
         let exposure = finite(sky.exposure, 1.0).max(0.0);
         let sun = clean(sky.light).map(|v| v * exposure);
+        {
+            let (up, down) = ambient(1.0, sky);
+            let b = bounce(1.0, sky);
+            let mut rows = [[0.0f32; 4]; 12];
+            rows[0] = [up[0], up[1], up[2], 0.0];
+            rows[1] = [down[0], down[1], down[2], 0.0];
+            rows[2] = [b[0], b[1], b[2], 0.0];
+            rows[3] = [sun[0], sun[1], sun[2], 0.0];
+            self.outdoor.rows = rows;
+        }
         for (i, (rec, f)) in self.records.iter_mut().zip(&self.fixed).enumerate() {
             let ov = self.overrides.get(&i);
             let (mut up, mut down) = ambient(f.openness, sky);
@@ -361,12 +435,14 @@ impl ClusterSet {
             self.overrides.insert(cluster, ov);
         }
         self.last = None;
+        self.generation += 1;
     }
 
     /// Clears cluster `cluster`'s override.
     pub fn clear_cluster_override(&mut self, cluster: usize) {
         if self.overrides.remove(&cluster).is_some() {
             self.last = None;
+            self.generation += 1;
         }
     }
 
@@ -375,6 +451,7 @@ impl ClusterSet {
         if !self.overrides.is_empty() {
             self.overrides.clear();
             self.last = None;
+            self.generation += 1;
         }
     }
 
@@ -391,6 +468,7 @@ impl ClusterSet {
         }
         self.overrides = file.clusters.iter().filter(|(i, _)| (*i as usize) < self.fixed.len()).map(|(i, o)| (*i as usize, o.clone())).collect();
         self.last = None;
+        self.generation += 1;
         true
     }
 
@@ -440,7 +518,20 @@ impl ClusterSet {
         }
         self.fill(sky);
         self.last = Some(*sky);
+        self.generation += 1;
         true
+    }
+
+    /// The revision: bumped by every [`Self::follow`] that changed a record
+    /// and every override set, cleared or applied, so a tool can tell its
+    /// view is stale.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The record of geometry no cluster owns ([`OUTDOOR`]).
+    pub fn outdoor(&self) -> &GpuCluster {
+        &self.outdoor
     }
 
     /// The records, indexed by cluster.
@@ -463,15 +554,23 @@ pub struct DrawBlock {
     pub cluster: u32,
     /// 1 where the page's units are gamma 2.2.
     pub gamma: bool,
+    /// Whether Dynamic's stage draws (`w`): off, a branch program draws
+    /// the bundle's arm.
+    pub on: bool,
 }
 
 impl DrawBlock {
     /// The block's size in bytes.
     pub const SIZE: usize = 16;
 
+    /// The block of a batch Dynamic's stage draws, in cluster `cluster`.
+    pub fn dynamic(cluster: u32, gamma: bool) -> Self {
+        Self { cluster, gamma, on: true }
+    }
+
     /// The uniform bytes in WGSL member order.
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
-        let v = [self.cluster as f32, if self.gamma { 1.0 } else { 0.0 }, 0.0, 0.0];
+        let v = [self.cluster as f32, if self.gamma { 1.0 } else { 0.0 }, 0.0, if self.on { 1.0 } else { 0.0 }];
         let mut out = [0u8; Self::SIZE];
         for (o, f) in out.chunks_exact_mut(4).zip(v) {
             o.copy_from_slice(&f.to_le_bytes());
@@ -480,13 +579,238 @@ impl DrawBlock {
     }
 }
 
+
+// ---------------------------------------------------------------------
+// The seam: a game says how its level becomes cluster inputs.
+// ---------------------------------------------------------------------
+
+/// One cluster's geometry as a level's loader knows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClusterGeom {
+    /// Axis bounds (min x, max x, min y, max y, min z, max z).
+    pub bounds: Option<[f32; 6]>,
+    /// Whether the cluster sees the sky (its sky selector names one).
+    pub sees_sky: bool,
+}
+
+/// A level's authored sky, in page units: what the day's hemisphere, fog
+/// and sun are before the time of day moves them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AuthoredSky {
+    /// `[upper, lower]` hemisphere colours.
+    pub hemisphere: [[f32; 3]; 2],
+    /// The fog's tint.
+    pub fog_tint: [f32; 3],
+    /// The sun's colour times power.
+    pub sun: [f32; 3],
+}
+
+/// What a game's source is given about a loaded level. Plain values: no tag
+/// struct, no game.
+#[derive(Clone, Debug, Default)]
+pub struct LevelFacts<'a> {
+    /// The map's name.
+    pub map: &'a str,
+    /// The word a level's converter wrote at its lightmap root's marker
+    /// slot, which a game's source claims its levels by; `None` for a
+    /// level that carries none.
+    pub marker: Option<u32>,
+    pub clusters: &'a [ClusterGeom],
+    /// Each portal's two cluster indices.
+    pub portals: &'a [[u16; 2]],
+    /// The placed lights the level's loader found (any kind; the source
+    /// keeps what it counts).
+    pub lights: &'a [PlacedLight],
+    pub sky: AuthoredSky,
+}
+
+/// What a source builds: the fixed inputs and the authored sky the day
+/// cycle follows from.
+#[derive(Clone, Debug)]
+pub struct ClusterInputs {
+    pub clusters: Vec<ClusterFixed>,
+    pub day: SkyFollow,
+}
+
+/// How far a portal carries the open sky's light: each portal between a
+/// cluster and the sky keeps this share.
+pub const PORTAL_CARRY: f32 = 0.5;
+
+/// Daylight in each cluster through the portals: a cluster that sees the sky
+/// is 1, and each portal away from one keeps [`PORTAL_CARRY`] of its
+/// neighbour's, so a doorway blends and a room behind two doors is dim. A
+/// cluster no portal reaches the sky from is 0. `clusters` is the count.
+pub fn portal_openness(clusters: usize, portals: &[[u16; 2]], sees_sky: &[bool]) -> Vec<f32> {
+    let mut open: Vec<f32> = (0..clusters).map(|i| if sees_sky.get(i).copied().unwrap_or(false) { 1.0 } else { 0.0 }).collect();
+    // Relax until nothing improves (shortest portal path wins); bounded by
+    // the cluster count.
+    for _ in 0..clusters.max(1) {
+        let mut changed = false;
+        for p in portals {
+            let (a, b) = (usize::from(p[0]), usize::from(p[1]));
+            if a >= clusters || b >= clusters {
+                continue;
+            }
+            let (oa, ob) = (open[a], open[b]);
+            if oa * PORTAL_CARRY > ob + 1e-6 {
+                open[b] = oa * PORTAL_CARRY;
+                changed = true;
+            }
+            if ob * PORTAL_CARRY > open[a] + 1e-6 {
+                open[a] = ob * PORTAL_CARRY;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    open
+}
+
+/// Portals taken from the clusters' bounds where a level's loader has none:
+/// two clusters whose boxes touch or overlap (within `gap` world units).
+pub fn portals_from_bounds(clusters: &[ClusterGeom], gap: f32) -> Vec<[u16; 2]> {
+    let mut out = Vec::new();
+    for i in 0..clusters.len() {
+        for j in (i + 1)..clusters.len() {
+            let (Some(a), Some(b)) = (clusters[i].bounds, clusters[j].bounds) else { continue };
+            if (0..3).all(|k| a[2 * k] <= b[2 * k + 1] + gap && b[2 * k] <= a[2 * k + 1] + gap)
+                && let (Ok(i), Ok(j)) = (u16::try_from(i), u16::try_from(j))
+            {
+                out.push([i, j]);
+            }
+        }
+    }
+    out
+}
+
+/// The distance from `p` to the box `b` (0 inside).
+fn box_distance(b: [f32; 6], p: [f32; 3]) -> f32 {
+    (0..3).map(|k| (b[2 * k] - p[k]).max(p[k] - b[2 * k + 1]).max(0.0).powi(2)).sum::<f32>().sqrt()
+}
+
+/// A game's way from a loaded level to cluster inputs
+/// (docs/dev/multi-game.md, "Seams"): the engine names no game. A source
+/// claims levels by what their converter wrote ([`LevelFacts::marker`]);
+/// the one that claims none is the fallback ([`register`]).
+pub trait ClusterSource: Send + Sync {
+    /// Who builds, for the log.
+    fn name(&self) -> &'static str;
+    /// Whether this source's game made the level.
+    fn claims(&self, facts: &LevelFacts<'_>) -> bool;
+    /// The lights this source counts, among the facts'. The default keeps
+    /// the baked ones, as the loader marked them.
+    fn lights(&self, facts: &LevelFacts<'_>) -> Vec<PlacedLight> {
+        facts.lights.iter().copied().filter(|l| l.bake_only).collect()
+    }
+    /// The day's inputs from the level's authored sky; the default takes
+    /// them as they are.
+    fn day(&self, facts: &LevelFacts<'_>) -> SkyFollow {
+        SkyFollow { light: facts.sky.sun, hemisphere: facts.sky.hemisphere, fog_tint: facts.sky.fog_tint, exposure: 1.0 }
+    }
+    /// Each cluster's fixed input: its openness through the portals, and
+    /// every light whose reach touches its bounds.
+    fn clusters(&self, facts: &LevelFacts<'_>) -> Vec<ClusterFixed> {
+        let n = facts.clusters.len();
+        let sky: Vec<bool> = facts.clusters.iter().map(|c| c.sees_sky).collect();
+        let derived;
+        let portals = if facts.portals.is_empty() {
+            derived = portals_from_bounds(facts.clusters, 1.0);
+            &derived[..]
+        } else {
+            facts.portals
+        };
+        let open = portal_openness(n, portals, &sky);
+        let lights = self.lights(facts);
+        facts
+            .clusters
+            .iter()
+            .zip(open)
+            .map(|(g, openness)| ClusterFixed {
+                openness,
+                bounds: g.bounds,
+                lights: g
+                    .bounds
+                    .map(|b| lights.iter().copied().filter(|l| box_distance(b, l.position) < l.range).collect())
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+    /// Both, as the glue installs them.
+    fn build(&self, facts: &LevelFacts<'_>) -> ClusterInputs {
+        ClusterInputs { clusters: self.clusters(facts), day: self.day(facts) }
+    }
+}
+
+/// The source that claims every level and changes nothing: what a level no
+/// game's source claims is built with.
+pub struct Neutral;
+
+impl ClusterSource for Neutral {
+    fn name(&self) -> &'static str {
+        "neutral"
+    }
+    fn claims(&self, _: &LevelFacts<'_>) -> bool {
+        true
+    }
+}
+
+static SOURCES: std::sync::RwLock<Vec<Box<dyn ClusterSource>>> = std::sync::RwLock::new(Vec::new());
+
+/// Adds a game's source to those [`inputs_for`] asks. Each game's
+/// `register()` calls this once at startup.
+pub fn register(source: Box<dyn ClusterSource>) {
+    SOURCES.write().unwrap_or_else(|e| e.into_inner()).push(source);
+}
+
+/// The inputs of the first registered source that claims the level (else
+/// [`Neutral`]), and its name.
+pub fn inputs_for(facts: &LevelFacts<'_>) -> (&'static str, ClusterInputs) {
+    let all = SOURCES.read().unwrap_or_else(|e| e.into_inner());
+    match all.iter().find(|s| s.claims(facts)) {
+        Some(s) => (s.name(), s.build(facts)),
+        None => (Neutral.name(), Neutral.build(facts)),
+    }
+}
+
+impl ClusterSet {
+    /// A set from `inputs`, followed to the day's sky at once.
+    pub fn from_inputs(inputs: &ClusterInputs) -> Self {
+        let mut set = Self::new(&inputs.clusters);
+        set.follow(&inputs.day);
+        set
+    }
+}
+
+/// The set the active world draws with, shared with tooling: owned by the
+/// world's load, read by Studio ([`ClusterSet::generation`] says if stale).
+pub type SharedClusters = std::sync::Arc<std::sync::Mutex<ClusterSet>>;
 #[cfg(feature = "gpu")]
-pub use gpu::{CAPACITY, ClusterBuffer, Shared, layout_entries, registered};
+pub use gpu::{CAPACITY, ClusterBuffer, Shared, branch_layout_entries, draw_buffer, layout_entries, registered};
 
 #[cfg(feature = "gpu")]
 mod gpu {
     use super::{ClusterSet, DrawBlock};
     use shaders::psh::DYNAMIC_LIGHT_BINDINGS;
+
+    /// The layout entries a branch program (`dynamic_branch`) adds: the draw
+    /// block (29) and the cluster constants (28).
+    pub fn branch_layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
+        let [draw, clusters] = shaders::psh::DYNAMIC_BRANCH_BINDINGS;
+        let [block, storage] = layout_entries();
+        [wgpu::BindGroupLayoutEntry { binding: draw, ..block }, wgpu::BindGroupLayoutEntry { binding: clusters, ..storage }]
+    }
+
+    /// A draw block's buffer.
+    pub fn draw_buffer(device: &wgpu::Device, block: DrawBlock) -> wgpu::Buffer {
+        use wgpu::util::DeviceExt;
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dynamic draw block"),
+            contents: &block.to_bytes(),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        })
+    }
 
     /// The layout entries a program with `dynamic_light` adds to its texture group.
     pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
@@ -517,7 +841,7 @@ mod gpu {
 
     /// The records the device's shared buffer holds at most (a BSP's
     /// cluster index is nine bits).
-    pub const CAPACITY: usize = 512;
+    pub const CAPACITY: usize = super::OUTDOOR as usize + 1;
 
     /// What every Dynamic program of a device binds: the cluster buffer
     /// and a draw block (cluster 0) for a batch that names no cluster of
@@ -582,6 +906,30 @@ mod gpu {
             let bytes = set.bytes();
             let n = bytes.len().min(self.buffer.size() as usize);
             queue.write_buffer(&self.buffer, 0, &bytes[..n]);
+            let at = (super::OUTDOOR as usize * shaders::psh::DYNAMIC_CLUSTER_STRIDE) as u64;
+            if at + shaders::psh::DYNAMIC_CLUSTER_STRIDE as u64 <= self.buffer.size() {
+                queue.write_buffer(&self.buffer, at, bytemuck::bytes_of(set.outdoor()));
+            }
+        }
+
+        /// A branch program's entries ([`shaders::psh::DYNAMIC_BRANCH_BINDINGS`]).
+        pub fn branch_entries<'a>(&'a self, block: &'a wgpu::Buffer) -> [wgpu::BindGroupEntry<'a>; 2] {
+            let [b, c] = shaders::psh::DYNAMIC_BRANCH_BINDINGS;
+            [
+                wgpu::BindGroupEntry { binding: b, resource: block.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: c, resource: self.buffer.as_entire_binding() },
+            ]
+        }
+
+        /// The buffer's writes for `set`: the records and the outdoor one.
+        pub fn writes(&self, set: &ClusterSet) -> Vec<(wgpu::Buffer, u64, Vec<u8>)> {
+            let bytes = set.bytes();
+            let n = bytes.len().min(self.buffer.size() as usize);
+            let at = (super::OUTDOOR as usize * shaders::psh::DYNAMIC_CLUSTER_STRIDE) as u64;
+            vec![
+                (self.buffer.clone(), 0, bytes[..n].to_vec()),
+                (self.buffer.clone(), at, bytemuck::bytes_of(set.outdoor()).to_vec()),
+            ]
         }
 
         /// The group entry at the cluster binding, and the draw block's
@@ -714,9 +1062,11 @@ mod tests {
 
     #[test]
     fn the_draw_block_holds_the_cluster() {
-        let b = DrawBlock { cluster: 7, gamma: true }.to_bytes();
+        let b = DrawBlock::dynamic(7, true).to_bytes();
         assert_eq!(f32::from_le_bytes(b[0..4].try_into().unwrap()), 7.0);
         assert_eq!(f32::from_le_bytes(b[4..8].try_into().unwrap()), 1.0);
+        assert_eq!(f32::from_le_bytes(b[12..16].try_into().unwrap()), 1.0, "on");
+        assert_eq!(DrawBlock::default().to_bytes()[12..16], 0.0f32.to_le_bytes(), "off by default");
     }
 
     #[test]
@@ -767,5 +1117,100 @@ mod tests {
         set.clear_cluster_override(0);
         assert!(set.follow(&day()));
         assert_eq!(set.records()[0], built);
+    }
+
+    #[test]
+    fn generation_counts_changes_for_tools() {
+        let mut set = ClusterSet::new(&[ClusterFixed { openness: 1.0, lights: vec![], bounds: None }]);
+        assert_eq!(set.generation(), 0);
+        assert!(set.follow(&day()));
+        assert_eq!(set.generation(), 1);
+        assert!(!set.follow(&day()));
+        assert_eq!(set.generation(), 1, "an unchanged sky is no revision");
+        set.set_cluster_override(0, ClusterOverride { bounce: Some(2.0), ..Default::default() });
+        assert_eq!(set.generation(), 2);
+        set.clear_cluster_override(0);
+        assert_eq!(set.generation(), 3);
+        set.clear_cluster_override(0);
+        assert_eq!(set.generation(), 3, "clearing nothing is no revision");
+    }
+
+    #[test]
+    fn night_mixes_the_hemisphere_and_adds_the_moon() {
+        let n = NightShare { night: 1.0, moon: [0.1, 0.12, 0.2], sky_hemi: night().hemisphere, fog_tint: night().fog_tint };
+        let full = SkyFollow { light: [0.0; 3], ..day() }.with_night(&n);
+        assert_eq!(full.hemisphere, night().hemisphere);
+        assert_eq!(full.light, [0.0; 3], "the sun block carries the moon");
+        let by_day = day().with_night(&NightShare { night: 0.0, moon: [0.0; 3], ..n });
+        assert_eq!(by_day, day());
+        let half = day().with_night(&NightShare { night: 0.5, ..n });
+        assert!(half.hemisphere[0][2] < day().hemisphere[0][2] && half.hemisphere[0][2] > night().hemisphere[0][2]);
+        let mut set = ClusterSet::new(&[ClusterFixed { openness: 1.0, lights: vec![], bounds: None }]);
+        set.follow(&day());
+        let noon = set.records()[0].upper();
+        set.follow(&full);
+        assert!(set.records()[0].upper()[2] < noon[2]);
+        assert!(set.outdoor().upper().iter().all(|c| *c > 0.0), "the outdoor record follows too");
+    }
+
+    fn geom(b: [f32; 6], sky: bool) -> ClusterGeom {
+        ClusterGeom { bounds: Some(b), sees_sky: sky }
+    }
+
+    #[test]
+    fn portal_openness_blends_from_the_sky_and_never_invents_light() {
+        // 0 outdoors - 1 doorway room - 2 inner room, 3 sealed.
+        let open = portal_openness(4, &[[0, 1], [1, 2]], &[true, false, false, false]);
+        assert_eq!(open, vec![1.0, PORTAL_CARRY, PORTAL_CARRY * PORTAL_CARRY, 0.0]);
+        // A closer route wins whichever way the portal is listed.
+        let open = portal_openness(3, &[[2, 1], [1, 0], [2, 0]], &[true, false, false]);
+        assert_eq!(open[2], PORTAL_CARRY);
+    }
+
+    #[test]
+    fn a_source_gives_each_cluster_its_lights_by_reach_and_follows_the_sky() {
+        let clusters = [
+            geom([0.0, 10.0, 0.0, 10.0, 0.0, 5.0], true),
+            geom([10.0, 20.0, 0.0, 10.0, 0.0, 5.0], false),
+            geom([100.0, 110.0, 0.0, 10.0, 0.0, 5.0], false),
+        ];
+        let lamp = PlacedLight { id: 7, position: [14.0, 5.0, 2.0], colour: [3.0, 2.0, 1.0], range: 8.0, bake_only: true };
+        let live = PlacedLight { id: 8, bake_only: false, ..lamp };
+        let facts = LevelFacts {
+            map: "t",
+            marker: None,
+            clusters: &clusters,
+            portals: &[],
+            lights: &[lamp, live],
+            sky: AuthoredSky { hemisphere: day().hemisphere, fog_tint: day().fog_tint, sun: day().light },
+        };
+        let inputs = Neutral.build(&facts);
+        assert_eq!(inputs.clusters[0].openness, 1.0);
+        assert_eq!(inputs.clusters[1].openness, PORTAL_CARRY, "bounds touch: a portal");
+        assert_eq!(inputs.clusters[2].openness, 0.0, "far away: shut");
+        assert_eq!(inputs.clusters[1].lights.len(), 1, "inside its reach, bake-only only");
+        assert_eq!(inputs.clusters[2].lights.len(), 0);
+        assert_eq!(inputs.clusters[0].lights.len(), 1, "a light reaches the next cluster over the boundary");
+        let set = ClusterSet::from_inputs(&inputs);
+        assert!(set.records()[0].upper()[2] > set.records()[1].upper()[2]);
+        assert!(set.records()[2].upper().iter().all(|c| *c > 0.0), "the sealed cluster is never black");
+        assert_eq!(set.generation(), 1);
+    }
+
+    #[test]
+    fn a_registered_source_claims_by_its_marker() {
+        struct Marked;
+        impl ClusterSource for Marked {
+            fn name(&self) -> &'static str {
+                "marked"
+            }
+            fn claims(&self, f: &LevelFacts<'_>) -> bool {
+                f.marker == Some(0x6d6c_3168)
+            }
+        }
+        register(Box::new(Marked));
+        let marked = LevelFacts { marker: Some(0x6d6c_3168), ..Default::default() };
+        assert_eq!(inputs_for(&marked).0, "marked");
+        assert_eq!(inputs_for(&LevelFacts::default()).0, "neutral");
     }
 }

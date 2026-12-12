@@ -165,6 +165,31 @@ impl Layer3Compiler {
     }
 }
 
+/// The sky tag a BSP is lit under: the BSP's own sky, else the scenario's
+/// first that reads (the order [`sky_sun`] takes). `None` where none reads.
+pub fn scenario_sky<R: std::io::Read + std::io::Seek>(level: &mut Map<R>, index: usize) -> Option<map::sky::Sky> {
+    let tag = level.scenario()?.clone();
+    let address = tag.location?.address;
+    let bytes = level.read_tag_bytes(tag.id).ok()?;
+    let view = tags::geometry::TagView::new(&bytes, address);
+    let root = view.at(0, 0x218).ok()?;
+    let skies: Vec<TagId> = view
+        .block(root, 0x8, 8)
+        .ok()?
+        .into_iter()
+        .map(|b| TagId(u32::from_le_bytes([b[4], b[5], b[6], b[7]])))
+        .collect();
+    let bsp_sky = view.block(root, 0x210, 0x44).ok().and_then(|refs| {
+        let e = refs.get(index)?;
+        (e[0x3c] & 1 != 0).then(|| usize::try_from(i16::from_le_bytes([e[0x40], e[0x41]])).ok()).flatten()
+    });
+    bsp_sky
+        .into_iter()
+        .chain(0..skies.len())
+        .filter_map(|i| skies.get(i).copied().filter(|id| *id != TagId::NULL))
+        .find_map(|id| map::sky::Sky::read_from_map(level, id).ok())
+}
+
 /// The sun BSP `index`'s sky names (dynamic-live-gi.md, "No bake"): the
 /// sky the scenario's structure entry picks (`+0x40` when `+0x3c` bit 0 is
 /// set, as the bake's `bsp_sky_lights` reads it), else the first of the
@@ -309,6 +334,8 @@ pub fn sun_frame(
     lights: &[crate::local_shadows::Candidate],
 ) -> Option<SunFrame> {
     if lighting != crate::lighting::Lighting::Dynamic {
+        // No sun shadow is drawn: its coverage is no one's.
+        crate::sun_world::clear_coverage();
         gpu.note_sun();
         return gpu.bounce_frame();
     }

@@ -567,6 +567,10 @@ static CASCADES_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// on a map retire.
 pub fn set_cascades_live(on: bool) {
     CASCADES_LIVE.store(on, std::sync::atomic::Ordering::Relaxed);
+    // A frame with no sun shadow leaves no coverage behind.
+    if !on {
+        clear_coverage();
+    }
 }
 
 /// Whether the cascades shadow the objects, as of the last world stage
@@ -1018,9 +1022,17 @@ impl Redraw {
 
 static COVERAGE: std::sync::Mutex<Option<SunCoverage>> = std::sync::Mutex::new(None);
 
+/// Forgets the coverage: a frame that draws no sun shadow (Retail or
+/// Evolved lighting, no world, a map unload) calls it, so tooling never
+/// reads the last Dynamic frame's.
+pub fn clear_coverage() {
+    *COVERAGE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// The sun shadow's coverage as of the last frame that planned one, `None`
-/// before the first, at night and under a lighting that draws no sun
-/// shadow. For tooling ([`SunCoverage`]); it reads nothing back from the GPU.
+/// before the first, at night, after a frame that drew no sun shadow
+/// ([`clear_coverage`]: Retail lighting, no world, unload) and under a
+/// lighting that draws no sun shadow. For tooling ([`SunCoverage`]); it reads nothing back from the GPU.
 pub fn coverage() -> Option<SunCoverage> {
     *COVERAGE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -1760,6 +1772,34 @@ pub fn coalesce(parts: impl IntoIterator<Item = (u32, u32)>) -> Vec<Range<u32>> 
 
 #[cfg(test)]
 mod tests {
+    /// The coverage is gone once a frame draws no sun shadow: a switch to
+    /// Retail (`set_cascades_live(false)`) or an explicit clear.
+    #[test]
+    fn coverage_is_forgotten_when_no_sun_shadow_is_drawn() {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let held = SunCoverage {
+            centre: [0.0; 3],
+            half: 10.0,
+            texel: 0.1,
+            to_light: [0.0, 0.0, 1.0],
+            redraw: None,
+            moving_centre: [0.0; 3],
+            moving_half: 5.0,
+            moving_texel: 0.05,
+            fade: [20.0, 30.0],
+        };
+        *COVERAGE.lock().unwrap() = Some(held);
+        assert_eq!(coverage(), Some(held));
+        set_cascades_live(true);
+        assert_eq!(coverage(), Some(held), "a live sun keeps it");
+        set_cascades_live(false);
+        assert_eq!(coverage(), None, "Retail or an unload clears it");
+        *COVERAGE.lock().unwrap() = Some(held);
+        clear_coverage();
+        assert_eq!(coverage(), None);
+    }
+
     /// Only Dynamic draws the cascades; a switch builds or frees them once.
     #[test]
     fn cascades_follow_the_mode() {

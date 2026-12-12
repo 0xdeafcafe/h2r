@@ -1034,6 +1034,12 @@ impl GpuWorld {
         queue.write_buffer(&buffer, offset, &bytes);
         let moved = (light.to_sun != tag).then(|| crate::atmosphere::tint(light.to_sun, tag));
         crate::atmosphere::note_tint(moved);
+        // Dynamic's cluster constants follow the same light.
+        if let Some(programs) = self.programs.as_ref() {
+            for (buffer, offset, bytes) in programs.cluster_writes(crate::sky_visibility::day_scale(), crate::cluster_light::night_now().as_ref()) {
+                queue.write_buffer(&buffer, offset, &bytes);
+            }
+        }
         light
     }
 
@@ -1189,6 +1195,12 @@ impl GpuWorld {
         // (crate::sky_visibility::day_of): at night the night's floor.
         crate::sky_visibility::note_day(authored.map_or([1.0; 3], |a| crate::sky_visibility::day_of(to_sun, a)));
         writes.push(crate::sky_visibility::registered(&sun.device).sky_write());
+        // Dynamic's cluster constants follow the live light: the authored
+        // sky under the atmosphere's tint and the night's share, rewritten
+        // when they changed (a day cycle is a small upload, no reload).
+        if let Some(programs) = self.programs.as_ref() {
+            writes.extend(programs.cluster_writes(crate::sky_visibility::day_scale(), crate::cluster_light::night_now().as_ref()));
+        }
         // The froxel grid reads the same map and the view's aerial volume
         // (volumes.rs's seams).
         crate::cloud_shadow::offer_to_volumes(&sun.device);
