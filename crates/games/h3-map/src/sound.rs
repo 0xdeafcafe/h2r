@@ -380,12 +380,14 @@ pub fn samples<R: Read + Seek>(
 ) -> Result<Vec<u8>> {
     let index = (sound.resource & 0xffff) as usize;
     if zone.resources.get(index).is_some_and(|e| e.is_empty()) {
-        if let Some(resources) = &set.resources
-            && let Some(bytes) = resources.sound(sound)?
-        {
-            return Ok(bytes);
-        }
-        return Err(Error::NoData(format!("{}: empty sound resource {index}, no matching samples", sound.name)));
+        let why = match &set.resources {
+            None => "no disc index",
+            Some(resources) => match resources.sound(sound)? {
+                Some(bytes) => return Ok(bytes),
+                None => "no populated entry in the disc index",
+            },
+        };
+        return Err(Error::NoSamples(format!("{}: empty resource {index}, {why}", sound.name)));
     }
     resource_bytes(set, zone, play, owner, sound.resource)
 }
@@ -413,6 +415,6 @@ pub fn resource_bytes<R: Read + Seek>(
         )));
     }
     let segment = usize::try_from(e.segment)
-        .map_err(|_| Error::NoData(format!("resource {index} has no segment")))?;
+        .map_err(|_| Error::NoSamples(format!("resource {index} has no segment")))?;
     set.segment_bytes(play, segment)
 }

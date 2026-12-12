@@ -60,6 +60,8 @@ A loop sound is whole permutations with no loop points; which follows which is t
 
 The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). An empty zone slot can use an indexed sound with the same path, codec, pitch ranges, permutations and chunk layout. A resource owned by another tag or a damaged local segment is an error.
 
+The error list distinguishes a missing sample resource from a populated resource with an incompatible codec or permutation layout. Neither supplies audio to a built map.
+
 ## Sound scenery
 
 A Halo 3 `ssce` (`0x108`: `scen`'s object header, then `distance_bounds` `+0xf8` and `cone_angle_bounds` `+0x100`) has no model and one attachment, the `lsnd` of its own path. It becomes a Halo 2 `ssce` that attaches the converted `lsnd`; each placement becomes a Halo 2 sound scenery placement (`scnr +0xd8`, `0x50`).

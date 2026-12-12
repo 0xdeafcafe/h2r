@@ -185,7 +185,9 @@ impl<R: Read + Seek> ResourceIndex<R> {
             .iter()
             .find(|r| r.codec == sound.codec && r.ranges == sound.ranges)
         else {
-            return Ok(None);
+            return Err(Error::NoSamples(format!(
+                "{}: populated resources have a different codec or permutation layout", sound.name
+            )));
         };
         let mut bytes = Vec::new();
         for (source, len) in &row.parts {
