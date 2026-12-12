@@ -194,6 +194,19 @@ pub fn world_debug_view() -> bool {
     current().replaces_programs() && WORLD_MAPS.load(Ordering::Relaxed)
 }
 
+/// Whether the objects draw a flat grey now: a world debug view
+/// ([`world_debug_view`]) in `lightmap`, `lightmap_seams`,
+/// `lightmap_density` or `flat`. Objects have no lightmap, and their base
+/// map is a program stage the fixed view cannot reach, so `flat` draws
+/// them grey too. The other modes leave them as they are.
+pub fn objects_grey() -> bool {
+    world_debug_view()
+        && matches!(
+            current(),
+            DebugMode::Lightmap | DebugMode::LightmapSeams | DebugMode::LightmapDensity | DebugMode::Flat
+        )
+}
+
 /// The world now drawn says whether it has the debug views' maps.
 pub fn world_has_maps(has: bool) {
     WORLD_MAPS.store(has, Ordering::Relaxed);

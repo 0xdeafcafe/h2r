@@ -269,6 +269,13 @@ pub struct PixelOptions {
     /// retail's program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub sky_fade: bool,
+    /// The pass draws a world debug view's flat grey
+    /// ([`DEBUG_GREY`], docs/apps/studio/inspect.md, "Views"): the output's
+    /// colour is the grey, its alpha the program's own, so blends and
+    /// alpha tests keep the draw's shape. `false` (the default) is
+    /// retail's program, byte for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub debug_grey: bool,
     /// A material look's gains (docs/engine/native-render/material-look.md):
     /// the final combiner's specular term and the cube reflection stages'
     /// colour are scaled by [`Shine`], weighed by `1 - xps.tex_scale[0].z`
@@ -305,6 +312,10 @@ impl Shine {
         format!("mix(1.0, {:.3}, {SHINE_WEIGHT})", f32::from(gain) / 1000.0)
     }
 }
+
+/// The grey of a [`PixelOptions::debug_grey`] draw: the level the fixed
+/// shaders draw an object's lightmap view with (`models.wgsl`).
+pub const DEBUG_GREY: &str = "0.5";
 
 /// The weight of a [`PixelOptions::shine`] draw, as WGSL: 0 at the
 /// uniform's default.
@@ -2782,12 +2793,16 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     if kills {
         s.push_str("    if (r.kill) { discard; }\n");
     }
-    let colour = if options.sky_fade {
+    let mut colour = if options.sky_fade {
         s.push_str("    let faded = vec4f(r.color.rgb, r.color.a * xps_sky_fade(v.position.xy));\n");
         "faded"
     } else {
         "r.color"
     };
+    if options.debug_grey {
+        let _ = writeln!(s, "    let grey = vec4f(vec3f({DEBUG_GREY}), {colour}.a);");
+        colour = "grey";
+    }
     if options.w_buffer {
         let _ = writeln!(s, "    return XpsOut({colour}, depth);\n}}");
     } else {

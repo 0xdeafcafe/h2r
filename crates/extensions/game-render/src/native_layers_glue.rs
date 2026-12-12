@@ -757,6 +757,7 @@ impl LayerViewPass {
         if draws.iter().any(|(model, d)| !lit.has_draw_assets(*model, d) || d.indices.is_empty()) {
             return Err("layer object geometry or material unavailable");
         }
+        lit.set_debug_grey(native_render::debug_mode::objects_grey());
         lit.draws_with_view(
             &t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, view,
             display_factor(), draws, texaccum, view_copy, scene_copy, None,

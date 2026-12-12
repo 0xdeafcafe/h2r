@@ -407,6 +407,11 @@ Every view but Lit draws the structure with the fixed pass from each batch's bas
 map and lightmap page, in the game's view too (`GpuWorld::write_debug_frame`): the
 first such `render.mode` reloads the world with them bound (`debug_mode::take_world_reload`),
 and the structure's passes in other layers stand aside (`debug_mode::world_debug_view`).
+The game's objects draw a flat grey in `lightmap`, `lightmap_seams`, `lightmap_density` and `flat`
+(`debug_mode::objects_grey`): each object program's pixel stage is translated again returning grey
+with its own alpha (`PixelOptions::debug_grey`, `object_program::debug_grey_module`, chosen in
+`LitObjects::request_draw`). `flat` draws them grey too, as a program's base map is a stage of its
+translated shader. The first person's draws and widgets' models keep their colour; the other modes leave objects as they are.
 
 | View group | Modes | API projection |
 |---|---|---|
@@ -425,7 +430,7 @@ and the structure's passes in other layers stand aside (`debug_mode::world_debug
 | `lit` | the game | built |
 | `wireframe` | every drawn triangle's edges over a dimmed frame, structure and objects in two colours | built: barycentric edges in the fragment shaders of `world.wgsl` and `models.wgsl`, the frame dimmed to a quarter; the corner is the vertex's index mod 3, exact only where triangles share no vertices |
 | `normals` | the shaded normal as a colour | built: a branch of both fragment shaders chosen by the frame uniform's `depth.w` (`debug_mode::DebugMode::code`) |
-| `lightmap` | the lightmap alone, no base map, no dynamic lights | built: the same branch; objects have no lightmap and draw grey |
+| `lightmap` | the lightmap alone, no base map, no dynamic lights | built: the same branch; objects have no lightmap and draw grey, in the game's object programs too |
 | `lightmap_density` | texels a world unit as a colour ramp, with the texel grid drawn near the camera | built: the branch, from the lightmap UV's and the world position's screen derivatives and the page's size (a log ramp, 1/4 to 16 texels a unit) |
 | `lightmap_seams` | the findings of [A face](#a-face) as lines, and the edges where neighbouring triangles sample lightmap texels further apart than a threshold | the game draws `lightmap`; the lines are world lines from Studio's findings, not drawn yet |
 | `overdraw` | how many times each pixel was written, as a ramp | built for the world's and the objects' fixed passes: an additive, depth-free pipeline of the same shaders counts into the colour, cleared before the world's first pass; red is the count times 16, not a ramp |
