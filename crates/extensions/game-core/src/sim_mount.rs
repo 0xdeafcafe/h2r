@@ -182,7 +182,8 @@ impl Feature for SimMount {
                 let seconds = n as f32 * TICK_SECONDS;
                 let wrote = {
                     let mut memory = c.ctx.memory();
-                    memory.write(c.cpu.ebx, &seconds.to_le_bytes())
+                    let m: &mut dyn GuestMemory = &mut *memory;
+                    m.write(c.cpu.ebx, &seconds.to_le_bytes())
                 };
                 if wrote.is_err() {
                     logging::warn!(target: "sim_mount", "cannot write the burst's elapsed time at {:#x}", c.cpu.ebx);
