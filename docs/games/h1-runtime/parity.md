@@ -110,6 +110,7 @@ is not `ok`.
 `CAMPAIGN_SET=halo1 scripts/campaign-sweep [out] [level ...]` plays each
 converted level (a10 .. d40, or the stems named) on the clang module.
 The sweep renders frames unpaced with audio off and god mode on.
+
 A Clanker brain in the player's seat walks the level's route. The sweep
 passes the trigger volumes from `campaign.route` to `player.bot {on, route}`
 in the order the converted scripts wait for them
