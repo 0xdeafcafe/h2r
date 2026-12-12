@@ -3,12 +3,11 @@
 //! content and player reports only to admins. The operator and admins see all of them;
 //! anonymous readers none, on `/v1/events`, the `/v1/snapshot` tail and
 //! `/v1/stream` alike.
-mod common;
+use crate::common::*;
 use axum::{
     body::Body,
     http::{Method, StatusCode},
 };
-use common::*;
 use live_proto::{
     lxm, mailbox,
     maps::CONTENT_REPORTED,

@@ -401,6 +401,7 @@ def root_exports():
             "content/sky/tags/fixed.wrld.yaml",
             "content/sky/tags/headlong.clds.yaml",
             "content/sky/tags/multiplayer.clds.yaml",
+            "content/sky/tags/valhalla.clds.yaml",
             "content/sky/tags/valhalla.wrld.yaml",
             "content/sky/tags/zanzibar.clds.yaml",
             "content/sky/tags/zanzibar.wrld.yaml",

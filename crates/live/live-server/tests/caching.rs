@@ -2,10 +2,9 @@
 //! assets for a year, the app's HTML revalidated, anonymous public reads a
 //! few seconds with an ETag, everything with a token never; and the
 //! page-load snapshot (`GET /v1/snapshot`).
-mod common;
+use crate::common::*;
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_server::caching::{IMMUTABLE, PRIVATE, PUBLIC, REVALIDATE};
 use serde_json::json;
 use tower::ServiceExt;

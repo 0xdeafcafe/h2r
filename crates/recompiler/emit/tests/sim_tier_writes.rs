@@ -4,9 +4,9 @@
 //! `docs/recompiler/emit/sim-tier-writes.md` and writes it under Cargo's test
 //! scratch directory.
 //!
-//! `H2_XBE=<path>/default.xbe cargo test -p emit --release --test sim_tier_writes -- --ignored --nocapture`
+//! `H2_XBE=<path>/default.xbe cargo test -p emit --release --test it sim_tier_writes:: -- --ignored --nocapture`
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;

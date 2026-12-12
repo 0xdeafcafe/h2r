@@ -3,6 +3,8 @@ name = "runtime"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+# Shared integration tests live in tests/it.rs (docs/dev/build-speed.md).
+autotests = false
 
 [features]
 guest-file-reads = ["dep:vfs"]
@@ -34,6 +36,39 @@ windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Me
 [dev-dependencies]
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder"] }
 runtime-test-probe = { path = "test-probe" }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Linux and Windows CI run the C ABI checks in isolation.
+[[test]]
+name = "layout"
+path = "tests/layout.rs"
+
+# The nextest timing group selects these binaries by name.
+[[test]]
+name = "lock_contention"
+path = "tests/lock_contention.rs"
+
+[[test]]
+name = "perf"
+path = "tests/perf.rs"
+
+# This test overrides the process-wide response to unmapped memory.
+[[test]]
+name = "unmapped_carry_on"
+path = "tests/unmapped_carry_on.rs"
+
+# The release benchmarks run in a dedicated process.
+[[test]]
+name = "write_watch"
+path = "tests/write_watch.rs"
+
+# Probe symbol resolution when only the runtime is linked.
+[[test]]
+name = "x87_link"
+path = "tests/x87_link.rs"
 
 [lints]
 workspace = true

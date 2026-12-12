@@ -3,9 +3,8 @@
 //! script that verifies, once per hash; anyone reads it back, its IR and
 //! an author's list; a second server on the log reads the same. Run with
 //! the server's own timers and with none (the Worker's Durable Object).
-mod common;
+use crate::common::*;
 use axum::{http::Method, http::StatusCode};
-use common::*;
 use live_proto::lxm;
 use live_server::app::Timers;
 use live_server::store::{MemoryStore, Store};

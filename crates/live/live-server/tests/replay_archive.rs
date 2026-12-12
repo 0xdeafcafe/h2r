@@ -1,11 +1,10 @@
 //! Inventory used by the finished-game archiver and its migration CLI.
-mod common;
+use crate::common::{self, start, two_player_game};
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::{start, two_player_game};
 use live_proto::Gamertag;
 use live_server::{Policy, store::MemoryStore};
 use serde_json::json;

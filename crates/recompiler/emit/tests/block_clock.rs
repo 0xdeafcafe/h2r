@@ -11,12 +11,10 @@
 //!   a lockstep session between backends needs.
 //! - The access-clock build of the same code still counts accesses.
 
-mod common;
-
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::Ordering;
 
-use common::function;
+use crate::common::{self, function};
 use emit::host::{CpuAbi, Ctx, ENTRY, FAULT, HARNESS_EXIT, JUMP, RESUME, RETURN, STOP, TransferAbi};
 use iced_x86::code_asm::*;
 use ir::IrFunction;

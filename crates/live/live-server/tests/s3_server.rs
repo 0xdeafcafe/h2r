@@ -8,7 +8,7 @@
 //! `H2_S3_TEST_ACCESS_KEY`, `H2_S3_TEST_SECRET_KEY` and `H2_S3_TEST_BUCKET`
 //! (an existing bucket) are set; each test keeps to its own random key
 //! prefix and removes what it wrote. `H2_S3_TEST_REGION` overrides `auto`.
-mod common;
+use crate::common::*;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,7 +16,6 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use bytes::Bytes;
-use common::*;
 use content_hash::Sha256;
 use futures_util::StreamExt;
 use live_proto::lxm;

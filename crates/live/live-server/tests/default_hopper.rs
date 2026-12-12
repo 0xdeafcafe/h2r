@@ -2,10 +2,9 @@
 //! (default_hopper.rs) through every path that reads the file, until one is
 //! published.
 
-mod common;
+use crate::common::*;
 
 use axum::http::{Method, StatusCode};
-use common::*;
 use live_proto::hopper::defaults::{playlists, retail_map_ids};
 use live_proto::hopper::{HopperFile, MAX_FILE};
 use live_proto::{Author, lxm};

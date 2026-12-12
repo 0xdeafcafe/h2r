@@ -4,13 +4,12 @@
 //! position and download count; and the download count itself, one per
 //! signed-in account that fetches a manifest, kept in the log. Every byte
 //! here is invented.
-mod common;
+use crate::common::*;
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
-use common::*;
 use content::manifest::Layer;
 use content::{Manifest, MapId};
 use content_hash::Sha256;

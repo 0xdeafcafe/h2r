@@ -4,8 +4,8 @@
 which packages a branch can have changed, tests all of them in one
 `cargo nextest run` so the tests of every crate share the cores, runs
 their doctests, and prints one line per package. The alias is in
-`.cargo/config.toml`; the crate depends on `anyhow` and `serde_json`
-only, so it builds in seconds.
+`.cargo/config.toml`. The runner reads only the fields it needs from
+Cargo metadata to map files to packages and follow workspace dependencies.
 
 ```sh
 cargo xtask test                    # check cli, then test the affected packages
@@ -15,7 +15,8 @@ cargo xtask test --all --web        # every package, and the web app
 cargo xtask test --disc             # and the disc tier
 cargo xtask check                   # cli checks, crate rules and table, changed docs
 cargo xtask affected --why          # the affected packages, one per line
-cargo xtask prune --dry-run [DIR]   # bytes the superseded workspace units of a target would free
+cargo xtask prune --dry-run [DIR]   # preview the automatic cleanup
+cargo xtask prune --compact --dry-run [DIR]  # include old library feature variants
 ```
 
 | Option | Meaning |
@@ -28,6 +29,7 @@ cargo xtask prune --dry-run [DIR]   # bytes the superseded workspace units of a 
 | `--no-ledger` | `test`: run every package, record no pass |
 | `--why` | `affected`: which file put each package in the set, on stderr |
 | `--dry-run` | print the plan, run nothing |
+| `--compact` | `prune` on one target only. Keep the newest library per profile, target, flags and output kind, libraries built in the last 48 hours and all retained dependencies. Returning to another feature set can require a rebuild. |
 
 The modules:
 

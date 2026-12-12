@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::{clock::Clock, handles::HandleTable, status};
 use runtime::Event;
 
