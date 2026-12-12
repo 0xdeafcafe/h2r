@@ -82,10 +82,12 @@ def run(call, case, captures=None):
     if captures:
         captures.mkdir(parents=True, exist_ok=True)
         name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
+        units = call("sim.objects", kinds=["bipd"])["objects"]
+        unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
         camera = call("render.view.current")
         frame = call("render.capture")
         shutil.copyfile(frame["path"], captures / f"{name}.png")
-        info = dict(case=case, scenario=path, camera=camera, player=player, frame=frame)
+        info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit, frame=frame)
         (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
