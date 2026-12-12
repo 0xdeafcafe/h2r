@@ -526,11 +526,13 @@ fn changing_setup_cancels_a_pending_spawn_only_on_that_document() {
 fn a_sandbox_playtest_cannot_resume_after_a_save() {
     let (t, _game, mut app, mut play) = playing("sandbox-saved-edits");
     play.sandbox_preview = true;
-    let step = |app: &App| play.offer(app, &play.link_view(app)).step;
-    assert_eq!(step(&app), playtest::Step::Resume);
+    let offer = play.offer(&app, &play.link_view(&app));
+    assert_eq!(offer.step, playtest::Step::Resume);
+    offer.check_setup(&app).unwrap();
     move_flag(&mut app, [5.0, 6.0, 7.0]);
-    assert!(matches!(step(&app), playtest::Step::Refused(why) if why.contains("unsaved")));
+    assert!(offer.check_setup(&app).unwrap_err().contains("unsaved"));
     app.session.save_as(t.0.join("saved.map")).unwrap();
     assert!(!app.session.is_dirty());
-    assert!(matches!(step(&app), playtest::Step::Refused(why) if why.contains("saved from this session")));
+    assert!(offer.check_setup(&app).unwrap_err().contains("saved from this session"));
+    assert!(play.play_store(&mut app).unwrap_err().contains("saved from this session"));
 }

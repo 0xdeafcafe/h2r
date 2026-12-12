@@ -240,6 +240,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if !offer.current_document(app) {
                 return Err(err(code::REFUSED, "the document changed; wait for the next editor frame"));
             }
+            offer.check_setup(app).map_err(|why| err(code::REFUSED, why))?;
             let mut report = offer.step.report(offer.place)
                 .map_err(|why| err(code::REFUSED, why))?;
             let prompt_id = p.opt_u64("prompt")?;

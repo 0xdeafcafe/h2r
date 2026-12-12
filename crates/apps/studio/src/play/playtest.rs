@@ -190,12 +190,22 @@ impl Document {
 #[derive(Clone, Debug)]
 pub struct Offer {
     document: Document,
+    store_resume: bool,
     pub step: Step,
     pub place: Option<Place>,
     pub prompt: Option<Prompt>,
 }
 
 impl Offer {
+    /// Published every frame, but diff the scenario only on an explicit
+    /// request. The launch path checks again before releasing the game.
+    pub(crate) fn check_setup(&self, app: &App) -> Result<(), String> {
+        if self.store_resume {
+            super::setup::check_store_edits(app)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn current_document(&self, app: &App) -> bool {
         self.document == Document::of(app)
     }
@@ -306,14 +316,9 @@ impl Play {
         };
         let found_after_loss = matches!(link.state, LinkState::Lost { .. })
             && !self.finder.running().is_empty();
-        let step = if self.own_game() && self.sandbox_preview && self.map_match(app) == MapMatch::Same {
-            // This image is playable, but sending the document's edits to
-            // its different tag index is unsafe.
-            if let Err(why) = super::setup::check_store_edits(app) {
-                Step::Refused(why)
-            } else {
-                Step::Resume
-            }
+        let store_resume = self.own_game() && self.sandbox_preview && self.map_match(app) == MapMatch::Same;
+        let step = if store_resume {
+            Step::Resume
         } else if super::setup::configured(app) && self.is_paired() && !self.own_game() {
             Step::Refused("Disconnect the attached game to start this map with Play setup".into())
         } else if super::setup::configured(app) && !self.is_paired() && self.child.is_none() {
@@ -349,6 +354,7 @@ impl Play {
         };
         Offer {
             document,
+            store_resume,
             step,
             place,
             prompt,
