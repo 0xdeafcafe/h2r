@@ -983,7 +983,7 @@ the stage draws.
 Under Lighting Dynamic, where the sun's cascades are drawn
 ([dynamic-lighting.md](../lighting/dynamic-lighting.md), "The frame"), the
 alpha-blended templates take the live sun with its shadow and cast a soft
-shadow of their own. Retail and Evolved draw the retail programs, and so
+shadow of their own. Retail draws the retail programs, and so
 does Dynamic with `particle.sun` 0: their pipelines are not the lit ones,
 so not a pixel changes (`particle_light::share_for`).
 

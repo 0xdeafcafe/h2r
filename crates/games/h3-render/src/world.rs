@@ -1497,7 +1497,7 @@ pub const NAME: &str = "halo 3";
 
 /// Binds the level's stored Halo 3 shaders (`looks`, by material) to
 /// `set`'s world batches, lit by the BSP's Halo 3 lightmap `bundle` or,
-/// under Evolved and Dynamic, by `ours` ([`crate::bundles::pick`],
+/// under Dynamic, by `ours` ([`crate::bundles::pick`],
 /// [`H3World`]), under the level's `fog`, and drives its camera block
 /// from the luminance feedback ([`H3World::drive`]). Without a batch of
 /// theirs it holds nothing.

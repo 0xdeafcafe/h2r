@@ -4,7 +4,7 @@ Status: Partly built. Objects' lit pass (layer 3) takes the gains; the world's p
 Code: `crates/platform/material-look/src/lib.rs` (`MaterialLooks`, `glob_matches`), `crates/engine/native-render/src/material_look.rs` (`add_look`, `shine_scope`, `weight_lane`), `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::shine`, `Shine`), `crates/engine/level-light/src/material_look_package.rs` (`ensure_in`, `register`, `glow_scale`), `crates/extensions/game-render/src/material_look_package.rs` (`ensure`, `glow_scale_of_datum`), `crates/tools/workspace/src/material_look.rs` (the builder). Tests: `material_look::tests`, `native_render::material_look::tests`, `shaders::psh::wgsl::tests::a_shine_scales_the_specular_term_by_the_frames_weight_and_none_is_retails_program`, `material_look_package::tests`.
 Switch: none. Lighting Retail ignores the item.
 
-A `material-look` content item names shader tags by path glob and gives dials: how much more specular, reflective or glowing they draw under Lighting Evolved and Dynamic. It is per-material data, not a code change: a new look is a YAML file and an item line.
+A `material-look` content item names shader tags by path glob and gives dials: how much more specular, reflective or glowing they draw under Lighting Dynamic. It is per-material data, not a code change: a new look is a YAML file and an item line.
 
 ```
 content/sky/package.toml  kind = "material-look"   maps = ["coagulation"]
@@ -45,7 +45,7 @@ The last look whose glob takes a shader's path gives its dials, whole: a later l
 1. `ensure` (from the same call as the clouds', `native_world_glue::load_bsp`) reads every item of `content/sky` whose `maps` take the map and clears the renderer's looks.
 2. The object loader meets each material of a model (`native_objects_glue::load_model_tinted`) and hands `register` its shader tag's path. A path a look takes gives the shader's tag its gains (`Shine`, thousandths) in the renderer.
 3. `lit_model` compiles each material's layer-3 passes under `shine_scope(shine_of(shader))`. The gains are in the compiled program (`PixelOptions::shine`), and in the pass memo's key, so the same pass of an unlooked shader keeps its own program.
-4. Each walk notes its Lighting (`frame_graph`, `material_look::note_lighting`). `frame_pixel` writes `1 - weight` into `tex_scale[0][2]` for every pass: the uniform's default 1 is weight 0, so a program draws as the shader authored unless the frame is Evolved or Dynamic. The WGSL reads `mix(1.0, gain, 1.0 - xps.tex_scale[0].z)`.
+4. Each walk notes its Lighting (`frame_graph`, `material_look::note_lighting`). `frame_pixel` writes `1 - weight` into `tex_scale[0][2]` for every pass: the uniform's default 1 is weight 0, so a program draws as the shader authored unless the frame is Dynamic. The WGSL reads `mix(1.0, gain, 1.0 - xps.tex_scale[0].z)`.
 
 A program with no look has `shine: None`: its module is retail's byte for byte and its key is unchanged.
 
@@ -62,7 +62,7 @@ A program with no look has `shine: None`: its module is retail's byte for byte a
 ## Not verified
 
 - The shader tag paths of Coagulation's teleporters: `content/sky/coagulation.looks.yaml` globs `*teleporter*` on the path. Confirm with `h2 tags coagulation` and narrow the glob if it takes more than the teleporters.
-- That the teleporter's ring and pad draw their highlight through the final combiner's `E * F` or a cube stage. A capture under Evolved against Retail (below) shows it; if the pair is identical, the shader's shine is elsewhere.
+- That the teleporter's ring and pad draw their highlight through the final combiner's `E * F` or a cube stage. A capture under Dynamic against Retail (below) shows it; if the pair is identical, the shader's shine is elsewhere.
 - The generated WGSL compiles and the weight lane reaches the object pass: the shader tests assert the text, no GPU test draws a looked material yet.
 
 ## Related

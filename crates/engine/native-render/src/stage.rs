@@ -281,36 +281,9 @@ pub enum FrameOp {
     /// `c[0..12]` are `words`, clipped to the side of the water plane at
     /// `height` the world lies on. Retail draws nothing for it.
     Mirror { view: u8, words: Box<[u32; 48]>, height: f32 },
-    /// `op`, taken only when the renderer shadows the cones it chose: Vibey
-    /// lighting with Shadows Ultra ([`crate::options::RenderOptions::cones_shadowed`]).
-    /// A cone's shadow sequence binds and clears target 9 inside it, so
-    /// every other frame leaves those alone.
-    OnCones(Box<FrameOp>),
-    /// A chosen cone's outcome, counted in the report's Vibey section when the
-    /// renderer shadows cones (`cones_drawn`, `cones_kept`).
-    Cone(ConeMark),
     /// Ops the render thread plans from the sealed scene ([`Frame::plan`]):
     /// none is left when a walk starts.
     Plan(Box<dyn Plan>),
-}
-
-/// What became of a cone the renderer chose to shadow
-/// (docs/engine/native-render/lighting/vibey-lighting-cones.md, "Drawing").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConeMark {
-    /// Its shadow sequence was pushed.
-    Drawn,
-    /// It could not be drawn shadowed and draws as the unshadowed light.
-    Kept,
-}
-
-/// When a stage draws relative to the renderer's cone shadows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cones {
-    /// Only when the renderer shadows cones: the cone's shadowed passes.
-    Shadowed,
-    /// Only when it does not: the same light's unshadowed draw.
-    Unshadowed,
 }
 
 impl std::fmt::Debug for FrameOp {
@@ -326,8 +299,6 @@ impl std::fmt::Debug for FrameOp {
             Self::Copy { from, to } => f.debug_struct("Copy").field("from", from).field("to", to).finish(),
             Self::Stage { slot, stage } => f.debug_struct("Stage").field("slot", slot).field("stage", &stage.name()).finish(),
             Self::Mirror { view, height, .. } => f.debug_struct("Mirror").field("view", view).field("height", height).finish(),
-            Self::OnCones(op) => f.debug_tuple("OnCones").field(op).finish(),
-            Self::Cone(mark) => f.debug_tuple("Cone").field(mark).finish(),
             Self::Plan(plan) => f.debug_tuple("Plan").field(&plan.name()).finish(),
         }
     }
@@ -345,20 +316,14 @@ pub trait Stage: Send {
         None
     }
 
-    /// The one lighting mode whose frames draw this stage; `None` for
-    /// every mode (docs/engine/native-render/lighting/vibey-lighting.md).
-    fn lighting_only(&self) -> Option<Lighting> {
-        None
-    }
-
     /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md):
     /// drawn in frames whose Lighting emits glow alone
-    /// (`crate::glow_lights::emits`, Evolved and Dynamic).
+    /// (`crate::glow_lights::emits`, Dynamic).
     fn glow_light(&self) -> bool {
         false
     }
 
-    /// A light pass that Lighting Evolved and Dynamic draw another way
+    /// A light pass that Lighting Dynamic draw another way
     /// (docs/engine/native-render/lighting/flashlight-spot.md: the
     /// first-person flashlight's retail program, which those frames replace
     /// with its spot): drawn in frames that do not emit glow alone
@@ -372,12 +337,6 @@ pub trait Stage: Send {
     /// the tile draws on the walk that drew them, this walk's receiver
     /// draws and offscreen casters. `None` for every other stage.
     fn sun_work(&self) -> Option<crate::sun_tiles::SunWork> {
-        None
-    }
-
-    /// Whether the stage belongs to a cone's shadowed passes or to its
-    /// unshadowed draw; `None` for a stage that is neither.
-    fn cones(&self) -> Option<Cones> {
         None
     }
 

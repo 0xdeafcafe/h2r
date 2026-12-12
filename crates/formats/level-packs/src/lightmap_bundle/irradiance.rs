@@ -113,7 +113,7 @@ impl Sample {
     }
 
     /// [`Sample::irradiance`], with Halo 2's vectors as Hazel's non-linear
-    /// L1 ([`halo2_soft`]) where `soft` (Evolved and Dynamic); Retail is
+    /// L1 ([`halo2_soft`]) where `soft` (Dynamic); Retail is
     /// linear. Not read for Halo 3.
     pub fn irradiance_look(&self, normal: [f32; 3], sun_colours: &[[f32; 3]], soft: bool) -> [f32; 3] {
         match self {
@@ -544,7 +544,7 @@ mod hazel_tests {
         }
     }
 
-    /// Retail's vectors stay linear; Evolved's and Dynamic's are Hazel's,
+    /// Retail's vectors stay linear; Dynamic's are Hazel's,
     /// and a vector the linear form takes negative is not.
     #[test]
     fn the_look_picks_the_evaluator() {

@@ -1,8 +1,5 @@
 //! FrameScene pass graph diagnostics shared by the renderer and agent clients.
 
-mod vibey;
-pub use vibey::{VibeyPass, VibeyPassName, VibeyReport};
-
 use serde::{Deserialize, Serialize};
 
 use crate::{CaptureLighting, CaptureOptions};
@@ -35,9 +32,6 @@ pub struct FrameGraphStats {
     /// The Graphics rows the frame was drawn with (docs/engine/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
-    /// Work submitted by the four Vibey lighting stages on this graph draw.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vibey: Option<VibeyReport>,
     pub passes: usize,
     pub draws: u64,
     pub clears: u64,
@@ -63,9 +57,6 @@ pub struct DisplayStats {
     /// The Graphics rows the frame was drawn with (docs/engine/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
-    /// Work submitted by the four Vibey lighting stages on this graph draw.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vibey: Option<VibeyReport>,
     pub render_passes: u64,
     pub backend_draws: u64,
     pub submits: u64,    /// The GPU time of each stage, from an earlier frame's timestamp queries.

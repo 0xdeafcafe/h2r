@@ -821,7 +821,7 @@ mod tests {
         );
 
         for on in [Shadows::Retail, Shadows::High, Shadows::Ultra] {
-            assert_eq!(plan(&ops, &cameras, &with, on, Lighting::Vibey, false, false).len(), 1, "{on:?} draws object shadows");
+            assert_eq!(plan(&ops, &cameras, &with, on, Lighting::Dynamic, false, false).len(), 1, "{on:?} draws object shadows");
         }
         assert!(plan(&ops, &cameras, &with, Shadows::Off, Lighting::Retail, false, false).is_empty(), "Shadows Off: no object shadows");
         assert!(
