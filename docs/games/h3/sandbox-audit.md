@@ -14,7 +14,9 @@ For a shared map name, qualify the source game separately from the sandbox. For 
 
 Each case verifies the loaded scenario tag against the requested game and map. It also checks the Slayer script, live player, starting weapon and movement model.
 
-Use `--captures DIR` to save a spawn frame, camera pose and player state per case before moving. The script checks the spawn height before measuring horizontal travel. This catches a player who can walk while falling through the floor.
+Use `--captures DIR` to capture the first-person load state, camera pose, player and frame before moving. If models or pipelines are still loading, the script takes a second reading after 180 ticks. It saves the frame and both readings only when the movement model, spawn stability and horizontal travel pass.
+
+For a visual regression, check `halo3:halo3/guardian` and `halo3:halo2/zanzibar` first. Inspect the shield, counts, motion tracker, first-person textures and level geometry before running the full set. A passing movement check says nothing about those pixels.
 
 ## Players
 

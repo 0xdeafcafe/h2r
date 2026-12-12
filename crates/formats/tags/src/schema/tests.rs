@@ -269,12 +269,20 @@ fn scenario_keeps_two_bsps_sharing_a_virtual_range() {
         set.add_group(FourCC(*group), None, None);
     }
     set.globals = set
-        .add_tag(FourCC(*b"matg"), "globals", TagPayload::Built(Block::zeroed(0x284)))
+        .add_tag(
+            FourCC(*b"matg"),
+            "globals",
+            TagPayload::Built(Block::zeroed(0x284)),
+        )
         .unwrap();
     let mut descriptors = Block::zeroed(2 * 0x44);
     for (at, name) in [(0, "a"), (0x44, "b")] {
         let bsp = set
-            .add_tag(FourCC(*b"sbsp"), name, TagPayload::Built(Block::zeroed(0x23c)))
+            .add_tag(
+                FourCC(*b"sbsp"),
+                name,
+                TagPayload::Built(Block::zeroed(0x23c)),
+            )
             .unwrap();
         let section = set.add_bsp(bsp, None);
         for (offset, field) in [
@@ -291,7 +299,11 @@ fn scenario_keeps_two_bsps_sharing_a_virtual_range() {
     let mut scenario = Block::zeroed(0x3e0);
     scenario.block(0x210, 2, descriptors);
     set.scenario = set
-        .add_tag(FourCC(*b"scnr"), "levels\\shared", TagPayload::Built(scenario))
+        .add_tag(
+            FourCC(*b"scnr"),
+            "levels\\shared",
+            TagPayload::Built(scenario),
+        )
         .unwrap();
     let (bytes, layout) = set.build().unwrap();
     let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
