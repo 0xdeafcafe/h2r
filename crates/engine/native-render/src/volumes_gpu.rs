@@ -164,7 +164,7 @@ struct Paint {
     table: wgpu::Buffer,
     /// The albedo of a moon painted with a phase ([`crate::sky_phase`],
     /// binding 28), the picture's size.
-    albedo: wgpu::TextureView,
+    albedos: [wgpu::TextureView; sky_light::sky3d::MAX_BODIES],
     /// The atmosphere's sky-view (binding 29) and transmittance (30) LUTs,
     /// the device's own ([`crate::atmosphere::registered`]).
     sky_view: wgpu::TextureView,
@@ -197,7 +197,7 @@ impl Paint {
             strip: blank(),
             tile: blank(),
             table: paint_buffer(device, "volumes no ring table", &[0u8; 16]),
-            albedo: blank(),
+            albedos: std::array::from_fn(|_| blank()),
             sky_view: atmosphere.sky_view().clone(),
             transmittance: atmosphere.transmittance_view().clone(),
             sampler,
@@ -224,7 +224,6 @@ impl Paint {
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, worn: &crate::sky_paint::Worn) {
         let mut triangles: Vec<[f32; 4]> = Vec::new();
         let mut fresh = Self { sampler: self.sampler.clone(), ..Self::new(device) };
-        let mut phased = false;
         for (i, part) in worn.parts.iter().enumerate() {
             let Some(part) = part else { continue };
             let base = (triangles.len() / 4) as u32;
@@ -268,10 +267,10 @@ impl Paint {
                 let table: Vec<[f32; 4]> = band.table.iter().map(|&[ratio, weight]| [ratio, weight, 0.0, 0.0]).collect();
                 fresh.table = paint_buffer(device, "volumes ring table", bytemuck::cast_slice(&table));
             }
-            // One painted-phase moon's albedo is bound (binding 28).
-            let phase = part.phase.as_ref().filter(|_| !phased);
+            // A painted-phase body's albedo (a planet's or a moon's), body
+            // `i`'s at binding 28, 31 or 32.
+            let phase = part.phase.as_ref();
             if let Some(phase) = phase {
-                phased = true;
                 let levels = crate::sky_paint::chain(phase.albedo.clone(), w, h);
                 let albedo = picture_texture(device, "volumes moon albedo", w, h, levels.len() as u32);
                 for (level, bytes) in levels.iter().enumerate() {
@@ -283,7 +282,7 @@ impl Paint {
                         wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
                     );
                 }
-                fresh.albedo = albedo.create_view(&Default::default());
+                fresh.albedos[i] = albedo.create_view(&Default::default());
             }
             fresh.wear[i] = Some(crate::sky_paint::Wear {
                 part: part.frame,
@@ -303,9 +302,10 @@ impl Paint {
         *self = fresh;
     }
 
-    /// The sky passes' paint entries (19, 20 and 22 to 30).
-    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 11] {
+    /// The sky passes' paint entries (19, 20, 22 to 30, 31 and 32).
+    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 13] {
         let [p0, p1, p2] = &self.pictures;
+        let [a0, a1, a2] = &self.albedos;
         [
             entry(19, self.triangles.as_entire_binding()),
             entry(20, wgpu::BindingResource::Sampler(&self.sampler)),
@@ -315,9 +315,11 @@ impl Paint {
             entry(25, wgpu::BindingResource::TextureView(&self.strip)),
             entry(26, wgpu::BindingResource::TextureView(&self.tile)),
             entry(27, self.table.as_entire_binding()),
-            entry(28, wgpu::BindingResource::TextureView(&self.albedo)),
+            entry(28, wgpu::BindingResource::TextureView(a0)),
             entry(29, wgpu::BindingResource::TextureView(&self.sky_view)),
             entry(30, wgpu::BindingResource::TextureView(&self.transmittance)),
+            entry(31, wgpu::BindingResource::TextureView(a1)),
+            entry(32, wgpu::BindingResource::TextureView(a2)),
         ]
     }
 }
@@ -759,11 +761,11 @@ impl Volumes {
         let paint = &self.paint;
         let (_, group) = kept(&mut self.sky_groups, (w.format, depth_texture.clone(), paint.key), || {
             let depth_only = depth_view(depth_texture);
-            let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30] = paint.entries();
+            let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32] = paint.entries();
             let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("volumes sky only"),
                 layout,
-                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30],
+                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32],
             });
             (depth_only, group)
         });
@@ -1065,11 +1067,11 @@ impl Volumes {
         let sky_group = tint.as_ref().map(|_| {
             kept(&mut grid.groups.sky, (w.format, depth_texture.clone(), paint.key), || {
                 let depth_only = depth_view(depth_texture);
-                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30] = paint.entries();
+                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32] = paint.entries();
                 let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                     label: Some("volumes sky tint"),
                     layout: sky_layout,
-                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30],
+                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32],
                 });
                 (depth_only, group)
             })
@@ -1249,6 +1251,8 @@ fn sky_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             picture(28),
             picture(29),
             picture(30),
+            picture(31),
+            picture(32),
         ],
     })
 }
@@ -1413,8 +1417,8 @@ mod tests {
             label: Some("volumes test"),
             layout: &layout,
             entries: &{
-                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30] = painted.entries();
-                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30]
+                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32] = painted.entries();
+                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32]
             },
         });
         let tint_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Tint);

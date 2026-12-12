@@ -464,6 +464,14 @@ pub fn light_at(bodies: &[Placed], d: [f32; 3], to_sun: [f32; 3]) -> Option<(usi
 /// side, so no channel passes the paint.
 pub const GAIN_MAX: f32 = 1.0;
 
+/// A painted-phase body's colour: its albedo (the lit side mirrored over the
+/// dark, [`crate::sky_phase`]) lit by the light now, and `w` of what the paint
+/// holds over the albedo lit by the painter's sun: the shader's phased branch
+/// in `paint_layer`. At night (`w` 0) it is the albedo times the light.
+pub fn phased(albedo: [f32; 3], art: [f32; 3], now: [f32; 3], then: [f32; 3], w: f32) -> [f32; 3] {
+    [0, 1, 2].map(|k| albedo[k] * now[k] + w * (art[k] - albedo[k] * then[k]))
+}
+
 /// The model against the paint: a painted body's colour is its art times
 /// this (`out = model(now) + w (paint - model(authored))`, the paint taken
 /// as the albedo lit by the sun it was painted under), with `now` the light
@@ -1203,6 +1211,32 @@ mod tests {
         assert!(was_dark <= 0.9 + 1e-6 && was_dark <= 1.05 * crescent, "no blow-up: {was_dark}");
         for c in [0.9f32, 1.0] {
             assert!(c * gain(lit_now, dark_then, 0.0).iter().cloned().fold(0.0, f32::max) <= 1.0 + 1e-6);
+        }
+    }
+
+    /// A texel the noon sun left dark and the night's or the evening's sun
+    /// lights comes out from the mirrored albedo at the noon crescent's value
+    /// for the matching mirrored texel, with no channel over 1: the planet's
+    /// lit side is not its painted dark side.
+    #[test]
+    fn a_texel_dark_at_noon_and_lit_now_takes_the_mirrored_albedo() {
+        let albedo = [0.9, 0.8, 0.6];
+        let art_dark = [0.05, 0.05, 0.06];
+        let lit = [1.0 + SHINE_FLOOR; 3];
+        let dark = [SHINE_FLOOR; 3];
+        // The matching texel on the lit side at noon, painted lit.
+        let crescent = phased(albedo, [albedo[0] * lit[0], albedo[1] * lit[1], albedo[2] * lit[2]], lit, lit, 1.0);
+        for (hour, now) in [("00:15", lit), ("18:45", lit)] {
+            let out = phased(albedo, art_dark, now, dark, 0.0);
+            for k in 0..3 {
+                assert!(out[k] >= 0.8 * crescent[k] && out[k] <= 1.05 * crescent[k], "{hour}: {out:?} against {crescent:?}");
+                assert!(out[k] <= 1.0, "{hour}: no channel over 1");
+            }
+        }
+        // At noon the paint stands.
+        let noon = phased(albedo, art_dark, dark, dark, 1.0);
+        for k in 0..3 {
+            assert!((noon[k] - art_dark[k]).abs() < 1e-6);
         }
     }
 

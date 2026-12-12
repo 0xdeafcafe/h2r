@@ -163,9 +163,12 @@ struct Apply {
 @group(0) @binding(25) var ring_strip: texture_2d<f32>;
 @group(0) @binding(26) var ring_tile: texture_2d<f32>;
 @group(0) @binding(27) var<storage, read> ring_table: array<vec4f>;
-// The albedo of a moon painted with a phase (sky_phase.rs), in the picture's
-// own coordinates.
+// The albedo of a body (a planet or a moon) painted with a phase
+// (sky_phase.rs), in the picture's own coordinates: body 0's at 28, 1's at 31,
+// 2's at 32.
 @group(0) @binding(28) var paint_alb: texture_2d<f32>;
+@group(0) @binding(31) var paint_alb1: texture_2d<f32>;
+@group(0) @binding(32) var paint_alb2: texture_2d<f32>;
 // The atmosphere's LUTs, the ones the lighting has (atmosphere.wgsl): the
 // sky-view's radiance by world direction (192 x 108, u azimuth over 2 pi, v
 // (1 - cos zenith) / 2) and the transmittance to the top of the air (256 x 64,
@@ -1052,6 +1055,20 @@ fn paint_st(k: u32, b: vec2f) -> vec2f {
 
 // Body i's part's picture at st, its footprint (dx, dy) as the
 // neighbouring pixels' rays give it.
+fn albedo_sample(i: u32, st: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+    switch i {
+        case 0u: {
+            return textureSampleGrad(paint_alb, paint_smp, st, dx, dy);
+        }
+        case 1u: {
+            return textureSampleGrad(paint_alb1, paint_smp, st, dx, dy);
+        }
+        default: {
+            return textureSampleGrad(paint_alb2, paint_smp, st, dx, dy);
+        }
+    }
+}
+
 fn paint_sample(i: u32, st: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
     switch i {
         case 0u: {
@@ -1108,7 +1125,7 @@ fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
         }
         var picture = vec4f(0.0);
         if albedo {
-            picture = textureSampleGrad(paint_alb, paint_smp, st, st_x - st, st_y - st);
+            picture = albedo_sample(i, st, st_x - st, st_y - st);
         } else {
             picture = paint_sample(i, st, st_x - st, st_y - st);
         }
