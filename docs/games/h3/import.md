@@ -97,7 +97,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Portal plane and back-cluster meaning; link-face culling by distance | 4 | [geometry.md](geometry.md) | S | Check on a running game |
 | Halo 3 `slip` and `plane negated` flags, material name table, part types and transparent sorting, lightmap coordinate format | 4, 5 | [geometry.md](geometry.md) | M | Retail reads |
 | Tag layout checks: zero-in-Guardian fields, two block pairs at different element sizes, gametype placements in `scnr` raw spans | 2 | [tags.md](tags.md) | S | Field-by-field proof |
-| Page flags, resource entry words, locale, zone sets, campaign levels | 1 | [map-format.md](map-format.md) | M | No campaign level opened |
+| Page flags, resource entry words, locale, campaign conversion and zone switching | 1 | [map-format.md](map-format.md) | M | The [campaign reader](#campaign-reader) inspects source maps. Installation and runtime switching remain open. |
 | Disc tier run as Rust tests (several pages ran it only as a script mirror) | 1 to 11 | each page | S | `cargo xtask test --disc` on the owner's disc |
 | Performance pass for Halo 3 polygon and object counts | 12 | this page | L | First drawable Guardian; measure on the laptop |
 | Halo 2 HDR frame with tone mapping, a debug-menu row | later | this page | M | Later; none named |
@@ -185,6 +185,28 @@ What is per map and where it comes from:
 A multiplayer map with no level content is refused at the level step, named (`... (the level's authored content)`); its tags still import.
 
 Each map imports on its own: a map that cannot start (the disc lacks it, it does not open, a step panics) is a report with `not imported: <why>`, recorded under `halo3\<stem>.scnr` in `<store>/halo3/errors.txt`, and the next map runs (`h3_store_import::each_map`). It is not stamped, so the next run tries it again.
+
+## Campaign reader
+
+`h3_map::campaign::inventory` reads the ordered source IDs in the `cmpn` chunk of `maps/info/halo3.campaign`.
+Each ID must match one type-0 map and its `.mapinfo`. The menu entry names the picture file.
+
+For example, Sierra 117 uses `c_010` and both Halo and Epilogue use `c_120`. The type-4 `campaign.map` supplies shared resources.
+The reader runs independently of multiplayer installation and leaves the tag store untouched.
+
+`read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
+It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.
+
+Each zone mask selects scenario BSP indices. Each BSP must have exactly one `sLdT.lightmap_bsp_s` row with its `bsp_reference_index`.
+Epilogue stores these references in order 1, 3, 0, 2. The reader records surplus rows separately on Floodgate, The Ark and Halo.
+
+Each tag group's count includes every occupied slot. The coverage flag reports whether a typed definition exists. Conversion needs its own checks.
+
+The opt-in `disc_campaign_inventory_and_sierra_117` test in `crates/games/h3-map/src/campaign_tests.rs` checks all eleven missions.
+On Sierra 117 it follows salted expression links from `mission_jungle` through the named insertion and encounter scripts.
+
+The insertion selects `set_chief_crater` (BSPs 0 and 1). The encounter references `tv_cc_01`, `g_cc_obj_control`, `game_save` and `tv_cc_02` in that order.
+This is a static check of script references. It does not run a mission or create a checkpoint.
 
 ## Import CLI
 
