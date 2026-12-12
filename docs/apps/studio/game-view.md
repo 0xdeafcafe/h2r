@@ -366,6 +366,7 @@ straight in (no main menu, attract or sign-in, above). The game's agent
 Studio captures the document's edits and area record in a
 `scenario_edit::save::PreviewSnapshot`. A worker opens the source map and
 writes the private copy while the editor stays usable (`play::warm_copy`).
+
 Studio checks the open document, source and edits again before publishing
 the result. A changed document gets a fresh copy. Switching maps, attaching
 a game or launching manually supersedes the pending start.

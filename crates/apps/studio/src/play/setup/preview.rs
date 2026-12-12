@@ -17,7 +17,13 @@
 //! | a map the store lacks, in another game's | | refused |
 //! | not a campaign or multiplayer level | | refused |
 //! | another game's sandbox | none | the game builds from its store, no override |
-//! | another game's sandbox | unsaved, saved, a package's, a new map's | refused, naming them |
+//! | another game's sandbox | unsaved, saved, a package's, a new map's, a file that is not the game's own | refused, naming them |
+//!
+//! The game's own file for a level ([`stock_source`]) is the disc's map of
+//! that name, from the image or an extracted folder, or the Map Pack's
+//! beside the disc, matched by header checksum; or a file of the store
+//! under the data root. A file saved from Studio, a mod or any other copy
+//! is not, whatever level its header names: the store holds none of it.
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -41,6 +47,8 @@ struct Unstored {
     saved: bool,
     package: Option<String>,
     derived: bool,
+    /// The open file is not the game's own for the level ([`stock_source`]).
+    foreign: bool,
 }
 
 impl Unstored {
@@ -54,6 +62,7 @@ impl Unstored {
             saved: changed && !unsaved,
             package: session.package_dir().map(str::to_owned),
             derived: session.is_derived(),
+            foreign: false,
         }
     }
 
@@ -71,6 +80,11 @@ impl Unstored {
         }
         if self.derived {
             parts.push("this new map's own tags".to_owned());
+        }
+        if self.foreign {
+            parts.push(
+                "this map file's own content (it is not the disc's copy of the level)".to_owned(),
+            );
         }
         (!parts.is_empty()).then(|| parts.join(", "))
     }
@@ -168,16 +182,77 @@ fn serves(data: &Path, level: &str, sandbox: &str) -> Result<Serves, String> {
     })
 }
 
+/// The header checksum of the map `stem` in the disc at `disc`: an XISO
+/// image, or an extracted disc's `maps` folder (names in any case).
+fn disc_checksum(disc: &Path, stem: &str) -> Option<u32> {
+    if !disc.is_dir() {
+        let image = editor_core::Disc::open(disc).ok()?;
+        return Some(image.open_map(stem).ok()?.header().checksum);
+    }
+    let maps = std::fs::read_dir(disc)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_dir() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("maps")))?;
+    let file = std::fs::read_dir(&maps).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.is_file()
+            && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map"))
+            && p.file_stem().is_some_and(|s| s.eq_ignore_ascii_case(stem))
+    })?;
+    Some(map::Map::open(&file).ok()?.header().checksum)
+}
+
+fn inside(path: &Path, root: &Path) -> bool {
+    match (path.canonicalize(), root.canonicalize()) {
+        (Ok(path), Ok(root)) => path.starts_with(root),
+        _ => false,
+    }
+}
+
+/// Whether the open map is the game's own file for `level`, so the store's
+/// build of the level holds what it holds. The disc's copy (or the Map
+/// Pack's beside it) is matched by header checksum, so the image and an
+/// extracted folder of one disc agree. A level of neither must be a file of
+/// the store under `data`.
+fn stock_source(session: &scenario_edit::Session, disc: &Path, data: &Path, level: &str) -> bool {
+    let Some(source) = session.source() else { return false };
+    let Some(checksum) = source.open().ok().map(|m| m.header().checksum) else {
+        return false;
+    };
+    let discs = std::iter::once(disc.to_owned()).chain(editor_core::mappack::beside(disc));
+    let mut listed = false;
+    for disc in discs {
+        if let Some(own) = disc_checksum(&disc, level) {
+            if own == checksum {
+                return true;
+            }
+            listed = true;
+        }
+    }
+    !listed && source.bytes.is_none() && inside(&source.path, data)
+}
+
 /// True means let the child open its sandboxed level through the store.
 /// Building happens in the game so the UI thread never assembles a level.
-pub fn from_store(session: &scenario_edit::Session, data: &Path, level: &str, sandbox: &str) -> Result<bool, String> {
+pub fn from_store(
+    session: &scenario_edit::Session,
+    disc: &Path,
+    data: &Path,
+    level: &str,
+    sandbox: &str,
+) -> Result<bool, String> {
     if sandbox == NATIVE {
         return Ok(false);
     }
     let name = label(sandbox);
     let serves = serves(data, level, sandbox)
         .map_err(|why| format!("{level} cannot play in the {name} sandbox: {why}"))?;
-    Ok(plan(level, sandbox, &serves, &Unstored::of(session))? == Plan::Built)
+    let mut unstored = Unstored::of(session);
+    // Only a store build drops the file; reading the disc is for it alone.
+    if matches!(serves, Serves::Built { native: false, .. }) {
+        unstored.foreign = !stock_source(session, disc, data, level);
+    }
+    Ok(plan(level, sandbox, &serves, &unstored)? == Plan::Built)
 }
 
 #[cfg(test)]
@@ -281,8 +356,66 @@ mod tests {
     #[test]
     fn native_needs_no_store_and_a_foreign_sandbox_does() {
         let (t, s) = session("preview-prepare");
-        assert!(!from_store(&s, &t.0, "example", "native").unwrap());
-        let why = from_store(&s, &t.0, "example", "halo1").unwrap_err();
+        assert!(!from_store(&s, &t.0, &t.0, "example", "native").unwrap());
+        let why = from_store(&s, &t.0, &t.0, "example", "halo1").unwrap_err();
         assert!(why.contains("tag store") && why.contains("Halo 1"), "{why}");
+    }
+
+    #[test]
+    fn another_games_sandbox_refuses_a_file_that_is_not_the_games_own() {
+        let foreign = Unstored {
+            foreign: true,
+            ..Default::default()
+        };
+        let why = plan("ascension", "halo1", &built(false), &foreign).unwrap_err();
+        assert!(
+            why.contains("not the disc's copy") && why.contains("Map native"),
+            "{why}"
+        );
+        // The copy plays where it is the sandbox, whatever the file is.
+        assert_eq!(plan("ascension", "halo2", &Serves::Own, &foreign), Ok(Plan::Copy));
+    }
+
+    #[test]
+    fn the_discs_own_map_is_stock_and_a_saved_copy_is_not() {
+        use crate::play::testing::Temp;
+        use scenario_edit::{BlockKind, Command, MapSource, Session, Value as FieldValue};
+        let t = Temp::new("preview-stock");
+        // An extracted disc, its folder named in another case.
+        let disc = t.0.join("disc");
+        let maps = disc.join("Maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        let on_disc = maps.join("example.map");
+        std::fs::copy(t.map("example"), &on_disc).unwrap();
+        let data = t.0.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let open = |path: &Path| {
+            let mut s = Session::new();
+            s.open(MapSource::file(path)).unwrap();
+            s
+        };
+        assert!(stock_source(&open(&on_disc), &disc, &data, "example"), "the disc's file");
+        assert!(
+            stock_source(&open(&t.map("loose")), &disc, &data, "example"),
+            "the same bytes opened from elsewhere"
+        );
+
+        // Saved with an edit, then opened again: no edit in the session,
+        // but not the disc's bytes.
+        let mut edited = open(&on_disc);
+        edited
+            .apply(Command::set(BlockKind::NetgameFlags, 0, "position", FieldValue::Vec3([4.0, 5.0, 6.0])))
+            .unwrap();
+        let saved = t.0.join("example_mine.map");
+        edited.save_as(&saved).unwrap();
+        let reopened = open(&saved);
+        assert_eq!(Unstored::of(&reopened), Unstored::default(), "the session alone looks clean");
+        assert!(!stock_source(&reopened, &disc, &data, "example"));
+
+        // A level the disc lacks is the game's own only as a store file.
+        assert!(!stock_source(&open(&on_disc), &disc, &data, "elsewhere"));
+        let stored = data.join("elsewhere.map");
+        std::fs::copy(&on_disc, &stored).unwrap();
+        assert!(stock_source(&open(&stored), &disc, &data, "elsewhere"));
     }
 }

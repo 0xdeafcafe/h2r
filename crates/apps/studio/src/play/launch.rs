@@ -279,7 +279,7 @@ pub(super) fn prepare_map(
             if let Some(text) = variant {
                 level.set_variant(text).map_err(|e| e.to_string())?;
             }
-            if super::setup::preview::from_store(session, data, &level.name, sandbox.id())? {
+            if super::setup::preview::from_store(session, disc, data, &level.name, sandbox.id())? {
                 return Ok((level.name, true));
             }
             let stem = served_stem(&level, disc);

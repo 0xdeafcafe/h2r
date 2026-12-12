@@ -564,6 +564,11 @@ impl Play {
     pub fn is_paired(&self) -> bool {
         self.conn == Conn::Connected
     }
+    /// A link open or being retried. A `Lost` link keeps its endpoint for
+    /// the status but holds no game.
+    fn link_open(&self) -> bool {
+        self.link.is_some() || matches!(self.conn, Conn::Reconnecting { .. })
+    }
     /// The game's map, from the last poll.
     pub fn map(&self) -> Option<&str> {
         self.status.as_ref()?.at.map.as_deref()
@@ -1281,7 +1286,7 @@ impl Play {
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
     fn drive_rest(&mut self, app: &mut App, now: Instant) {
-        if !app.pairing.live_world || self.child.is_some() || self.endpoint().is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
+        if !app.pairing.live_world || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };

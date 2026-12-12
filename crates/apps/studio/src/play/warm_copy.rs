@@ -101,7 +101,7 @@ impl Play {
         app.pairing.live_world
             && app.pairing.play_state == PlayState::Idle
             && self.child.is_none()
-            && self.endpoint().is_none()
+            && !self.link_open()
             && !self.is_paired()
             && self.rest_tried.is_some()
             && self.rest_tried.as_deref() == app.session.map_name()
@@ -126,6 +126,10 @@ impl Play {
     pub(super) fn poll_rest_copy(&mut self, app: &mut App) {
         let Some(copy) = self.rest_copy.take() else { return };
         if !self.needs_rest_copy(app) {
+            // The copy goes unused. drive_rest asks again once the World can
+            // rest: after an attach ends, live_world returns or a played game
+            // goes.
+            self.rest_tried = None;
             return;
         }
         let result = match copy.receiver.try_recv() {

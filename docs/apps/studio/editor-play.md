@@ -222,13 +222,17 @@ cannot take these choices.
 | Selection | Map and edits |
 |---|---|
 | Map native or the map’s own sandbox | Studio sends its play copy with document edits. |
-| Another game’s sandbox on a clean level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
+| Another game’s sandbox on a clean original level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
 | Another sandbox with changes the store cannot see | Studio explains which changes would be missing. Use Map native to keep editing. |
 | No matching store or level | Studio reports the missing import. Map native needs no sandbox conversion. |
 
 `play/setup/preview.rs` checks how the game will serve the map before
 `play/launch.rs` writes a copy. A store build starts without a map
-override. The [loadout](playtest.md#play-setup) applies to a scratch
+override.
+
+For a level on the disc or its Map Pack, Studio compares the
+open file’s header checksum with the original. A modified copy still
+needs Map native after saving and reopening it. The [loadout](playtest.md#play-setup) applies to a scratch
 variant and the saved source stays unchanged.
 
 ## Walk here and Launch
