@@ -31,6 +31,7 @@ pub mod object_menu;
 pub mod menu;
 pub mod pages;
 pub mod props;
+pub(crate) mod recent;
 pub mod screen;
 pub mod sheet;
 pub mod variants;

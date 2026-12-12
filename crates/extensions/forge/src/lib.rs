@@ -15,6 +15,7 @@ pub mod kit;
 mod links;
 pub mod look;
 pub mod net;
+pub mod palette;
 pub mod piece;
 pub mod props;
 mod scene;

@@ -123,6 +123,10 @@ pub struct Editor {
     /// The name of the map variant the session was last saved or loaded
     /// as; none for a session opened from Original.
     filename: Option<String>,
+    /// Rebuilds preserve the original palette indices. Qualify names only
+    /// once, instead of walking every path on every tick of the browser.
+    palette_labels: Vec<(Group, String)>,
+    recent: screens::recent::Recent,
     selected: usize,
     rotation_step: usize,
     movement_step: usize,
@@ -258,6 +262,8 @@ impl Editor {
         let enter_at_start = crate::lobby_start::mode() == crate::lobby_start::Mode::Forge;
         let piece_tags = Arc::new(piece_tags(&opened));
         Self {
+            palette_labels: groups(opened.session.palette()),
+            recent: screens::recent::Recent::default(),
             session: Arc::new(opened.session),
             piece_tags,
             tags: opened.tags.into(),
@@ -2069,7 +2075,7 @@ impl Editor {
     /// The added objects as the placed objects browser lists them.
     fn placed(&self) -> Vec<sheet::Placed> {
         let palette = self.session.palette();
-        let names = groups(palette);
+        let names = &self.palette_labels;
         let objects: Vec<_> = self
             .session
             .objects()
@@ -2249,6 +2255,7 @@ impl Editor {
                 menu = Some(screens::blockout::with_groups(menu));
                 let menu = sheet::with_prefabs(menu, &self.prefab_items());
                 let mut menu = menu.ok_or("This map has nothing to place.")?;
+                self.recent.add_to(&mut menu);
                 // The AI tool opens the menu on its group.
                 if self.tool.ai
                     && let Some(at) = menu.rows.iter().position(|r| r.label == sheet::AI_PAGE)
@@ -2499,28 +2506,30 @@ impl Editor {
     /// The palette as the object menu lists it: each object's group, name,
     /// how many are placed and how many more fit.
     fn items(&self) -> Vec<sheet::Item> {
-        let left = self
-            .session
-            .budget()
-            .saturating_sub(self.session.objects().len());
-        groups(self.session.palette())
-            .into_iter()
-            .enumerate()
-            .map(|(i, (group, name))| sheet::Item {
-                group,
-                name,
-                placed: self
-                    .session
-                    .objects()
-                    .iter()
-                    .filter(|o| self.session.palette().get(i) == Some(&o.item))
-                    .count(),
-                left,
-                hidden: self
-                    .session
-                    .palette()
-                    .get(i)
-                    .is_some_and(forge::piece::is_piece_item),
+        let mut room = BTreeMap::new();
+        let mut placed = BTreeMap::new();
+        for object in self.session.objects() {
+            let key = (object.item.block, &object.item.tag.group, &object.item.tag.path);
+            *placed.entry(key).or_insert(0usize) += 1;
+        }
+        self.session
+            .palette()
+            .iter()
+            .zip(&self.palette_labels)
+            .map(|(item, (group, name))| sheet::Item {
+                group: *group,
+                name: name.clone(),
+                placed: placed
+                    .get(&(item.block, &item.tag.group, &item.tag.path))
+                    .copied()
+                    .unwrap_or(0),
+                left: *room.entry(item.block).or_insert_with(|| {
+                    self.session.budget_for(item.block).map_or_else(
+                        || self.session.budget().saturating_sub(self.session.objects().len()),
+                        |budget| budget.left as usize,
+                    )
+                }),
+                hidden: forge::piece::is_piece_item(item),
             })
             .collect()
     }
@@ -2528,27 +2537,18 @@ impl Editor {
     /// What the kit adds to the object menu: the items its spawners can
     /// name, and the rows each block has left.
     fn kit_menu(&self) -> sheet::KitMenu {
-        let items = self
-            .session
-            .kit_items()
-            .into_iter()
-            .enumerate()
-            .map(|(index, tag)| sheet::KitItem {
-                index,
-                group: match forge::kit::item_group(&tag) {
-                    forge::kit::ItemGroup::Weapons => Group::Weapons,
-                    forge::kit::ItemGroup::Vehicles => Group::Vehicles,
-                    forge::kit::ItemGroup::Equipment => Group::Equipment,
-                },
-                name: tag
-                    .path
-                    .rsplit('\\')
-                    .next()
-                    .unwrap_or(&tag.path)
-                    .replace('_', " "),
-            })
-            .collect();
-        let left = |block| self.session.kit_left(block).unwrap_or(0);
+        let tags = self.session.kit_items();
+        let items = forge::palette::labels(tags.iter().map(|tag| {
+            (Group::collection(&tag.group, &tag.path), tag.path.as_str())
+        }))
+        .into_iter()
+        .enumerate()
+        .map(|(index, (group, name))| sheet::KitItem { index, group, name })
+        .collect();
+        let left = |block| {
+            let spare = self.session.kit_left(block).unwrap_or(0);
+            self.session.budget_for(block).map_or(spare, |b| spare.min(b.left))
+        };
         sheet::KitMenu {
             items,
             items_left: left(BlockKind::NetgameEquipment),
@@ -2568,6 +2568,7 @@ impl Editor {
 
     /// A screen's choice.
     fn choose(&mut self, tick: u32, choice: Choice) -> Result<(), String> {
+        self.recent.remember(&choice, &self.prefabs);
         match choice {
             Choice::Select(i) => {
                 self.selected = i;
@@ -3330,55 +3331,10 @@ fn resolve(
         .ok_or_else(|| format!("The map has no {} tag named {}.", tag.group, tag.path))
 }
 
-/// Each palette item's object-menu group and name. Items of one block
-/// that share a name are told apart by the nearest folder of their path
-/// that differs from the name, as `name (folder)`; the full path only when
-/// that too is shared.
 fn groups(items: &[PaletteItem]) -> Vec<(Group, String)> {
-    let mut counts = std::collections::BTreeMap::new();
-    for item in items {
-        *counts.entry((item.block, label(item))).or_insert(0usize) += 1;
-    }
-    let names: Vec<String> = items
-        .iter()
-        .map(|item| {
-            let name = label(item);
-            if counts[&(item.block, name.clone())] > 1 {
-                qualified(&item.tag.path)
-            } else {
-                name
-            }
-        })
-        .collect();
-    let mut qualified_counts = std::collections::BTreeMap::new();
-    for (item, name) in items.iter().zip(&names) {
-        *qualified_counts.entry((item.block, name)).or_insert(0usize) += 1;
-    }
-    items
-        .iter()
-        .zip(&names)
-        .map(|(item, name)| {
-            let group = Group::of_block(item.block);
-            let name = if qualified_counts[&(item.block, name)] > 1 {
-                item.tag.path.clone()
-            } else {
-                name.clone()
-            };
-            (group, name)
-        })
-        .collect()
-}
-
-/// `leaf (folder)`: the nearest folder of `path` that differs from its
-/// leaf, both as words.
-fn qualified(path: &str) -> String {
-    let mut parts = path.rsplit('\\');
-    let leaf = parts.next().unwrap_or(path);
-    let words = |s: &str| s.replace('_', " ");
-    match parts.find(|p| !p.is_empty() && *p != leaf) {
-        Some(folder) => format!("{} ({})", words(leaf), words(folder)),
-        None => words(leaf),
-    }
+    forge::palette::labels(items.iter().map(|item| {
+        (Group::of_block(item.block), item.tag.path.as_str())
+    }))
 }
 
 fn linkable_json(thing: Linkable) -> Value {
@@ -3390,12 +3346,7 @@ fn linkable_json(thing: Linkable) -> Value {
 }
 
 fn label(item: &PaletteItem) -> String {
-    item.tag
-        .path
-        .rsplit('\\')
-        .next()
-        .unwrap_or(&item.tag.path)
-        .replace('_', " ")
+    forge::palette::leaf(&item.tag.path)
 }
 
 #[cfg(test)]

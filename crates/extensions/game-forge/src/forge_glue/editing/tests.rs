@@ -770,11 +770,6 @@ fn shared_names_are_told_apart_by_their_folder_then_their_path() {
             (Group::Scenery, r"b\x\twin".into()),
         ]
     );
-    assert_eq!(qualified("solo"), "solo");
-    assert_eq!(
-        qualified(r"objects\light_post\light_post"),
-        "light post (objects)"
-    );
 }
 
 fn property_session() -> Session {

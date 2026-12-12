@@ -7,7 +7,7 @@
 //! ([`SETTINGS`]), the Forge menu's tabs ([`super::menu::Tab`]) and the
 //! controls (the bindings table). A change of design is a change of table.
 
-use forge::{BlockKind, Thing, Value};
+use forge::{Thing, Value};
 
 use crate::ui_kit::ids::{self, Family};
 
@@ -634,124 +634,7 @@ pub struct Sheet {
     pub focus: usize,
 }
 
-/// A group of the object menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Group {
-    Weapons,
-    Vehicles,
-    Equipment,
-    Scenery,
-    Crates,
-    Machines,
-    Teleporters,
-    Spawns,
-    Goals,
-    /// Block-out pieces: Block, Wall, Floor plate and the rest
-    /// (docs/extensions/forge/forge-blockout.md, "In the monitor").
-    Structure,
-    /// The five rocks, eight seeds each.
-    Natural,
-    Volumes,
-}
-
-/// A group's row: its name and what one of it is called in a line.
-pub struct GroupDef {
-    pub group: Group,
-    pub name: &'static str,
-    pub one: &'static str,
-}
-
-/// The object menu's groups, in order (docs/extensions/forge/forge-editing.md "The
-/// object menu"). A group with nothing on this map is absent. Structure,
-/// Lights, Prefabs and My imports join with the slices that make them.
-pub const GROUPS: &[GroupDef] = &[
-    GroupDef {
-        group: Group::Weapons,
-        name: "Weapons",
-        one: "Weapon",
-    },
-    GroupDef {
-        group: Group::Vehicles,
-        name: "Vehicles",
-        one: "Vehicle",
-    },
-    GroupDef {
-        group: Group::Equipment,
-        name: "Equipment",
-        one: "Equipment",
-    },
-    GroupDef {
-        group: Group::Scenery,
-        name: "Scenery",
-        one: "Scenery",
-    },
-    GroupDef {
-        group: Group::Crates,
-        name: "Crates",
-        one: "Crate",
-    },
-    GroupDef {
-        group: Group::Machines,
-        name: "Machines",
-        one: "Machine",
-    },
-    GroupDef {
-        group: Group::Teleporters,
-        name: "Teleporters",
-        one: "Teleporter",
-    },
-    GroupDef {
-        group: Group::Spawns,
-        name: "Spawns",
-        one: "Spawn",
-    },
-    GroupDef {
-        group: Group::Goals,
-        name: "Goals",
-        one: "Goal",
-    },
-    GroupDef {
-        group: Group::Structure,
-        name: "Structure",
-        one: "Structure",
-    },
-    GroupDef {
-        group: Group::Natural,
-        name: "Natural",
-        one: "Natural",
-    },
-    GroupDef {
-        group: Group::Volumes,
-        name: "Volumes",
-        one: "Barrier",
-    },
-];
-
-impl Group {
-    /// The group a palette block's objects are in: every block has one, so
-    /// nothing a map offers is left out.
-    pub const fn of_block(b: BlockKind) -> Group {
-        match b {
-            BlockKind::Weapons => Group::Weapons,
-            BlockKind::Vehicles => Group::Vehicles,
-            BlockKind::Equipment | BlockKind::NetgameEquipment | BlockKind::StartingEquipment => {
-                Group::Equipment
-            }
-            BlockKind::Scenery | BlockKind::SoundScenery => Group::Scenery,
-            BlockKind::Crates => Group::Crates,
-            BlockKind::Machines => Group::Machines,
-            BlockKind::StartingLocations => Group::Spawns,
-            BlockKind::NetgameFlags => Group::Goals,
-        }
-    }
-
-    pub fn def(self) -> &'static GroupDef {
-        GROUPS
-            .iter()
-            .find(|d| d.group == self)
-            .expect("every group is in GROUPS")
-    }
-}
+pub use forge::palette::{GROUPS, Group, GroupDef};
 
 /// One object of the map's palette: its group, its name, how many are
 /// placed and how many more fit.

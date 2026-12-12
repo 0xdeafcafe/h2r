@@ -21,22 +21,7 @@ pub struct PieceFacts {
     pub surfaces: Vec<String>,
 }
 
-/// A size as a line says it: "128 by 16 by 128 units".
-pub fn size_line(def: &PieceDef) -> String {
-    let [x, y, z] = def.size;
-    format!("{x} by {y} by {z} units")
-}
-
-/// A piece's name in the readout, Properties and the placed objects
-/// browser: "Block 64 by 64 by 64", "Boulder 3".
-pub fn name(def: &PieceDef) -> String {
-    let title = if def.is_barrier() { "Barrier" } else { piece::title(def.shape) };
-    if def.shape.is_natural() && !def.is_barrier() {
-        format!("{title} {}", u32::from(def.param) + 1)
-    } else {
-        format!("{title} {}", size_line(def).trim_end_matches(" units"))
-    }
-}
+pub use forge::palette::{piece_name as name, size_line};
 
 /// `sheet` (or an empty object menu) with the Structure and Natural groups.
 pub fn with_groups(sheet: Option<Sheet>) -> Sheet {
