@@ -587,6 +587,19 @@ pub(super) fn plan(
     }).collect())))
 }
 
+/// Whether `parts` differs from the layout the last call saw (the first
+/// call says yes), so the sky's part order is logged once per layout.
+fn layout_changed(parts: &[((u16, u8), u32)]) -> bool {
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<Vec<((u16, u8), u32)>>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_deref() == Some(parts) {
+        return false;
+    }
+    *last = Some(parts.to_vec());
+    true
+}
+
 /// The sky's parts in draw order (`parts`: each part's key and the bodies
 /// whose part it is, 0 for a part that draws) cut into runs at each body
 /// part, with `draws` (each with its part's key) put in the run of its
