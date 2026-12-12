@@ -48,6 +48,10 @@ pub trait Installer {
         picks: &[Kind],
         progress: &mut dyn FnMut(Event),
     ) -> Result<Vec<String>, String>;
+    /// A current store may still need an interrupted finishing step.
+    fn finish_pending(&self, _progress: &mut dyn FnMut(Event)) -> Vec<String> {
+        Vec::new()
+    }
     /// Where the full log of a run goes (`<data>/logs`); none: no file.
     fn log_dir(&self) -> Option<PathBuf> {
         None
@@ -154,12 +158,12 @@ pub fn list_lines(scan: &Scan, inst: &dyn Installer) -> Vec<String> {
     v
 }
 
-/// What `--yes` installs: every supported source not up to date.
+/// What `--yes` installs after a successful freshness check.
 pub fn yes_picks(scan: &Scan, inst: &dyn Installer) -> Vec<Kind> {
     let mut v: Vec<Kind> = Vec::new();
     for s in &scan.sources {
         if s.kind.status() == Status::Supported
-            && inst.state(s.kind) != Install::UpToDate
+            && matches!(inst.state(s.kind), Install::New | Install::Stale)
             && !v.contains(&s.kind)
         {
             v.push(s.kind);
@@ -176,8 +180,24 @@ pub fn run(a: Args, dir: &Path, found: Scan, inst: &mut dyn Installer) -> Result
     let tty = std::io::stdout().is_terminal();
     if a.yes {
         let picks = yes_picks(&found, inst);
+        let failures = found.sources.iter()
+            .filter(|s| s.kind.status() == Status::Supported && inst.state(s.kind) == Install::Failed)
+            .map(|s| format!("{}: probe failed", s.path.display()))
+            .collect::<Vec<_>>();
+        let result = || if failures.is_empty() { Ok(()) } else { Err(failures.join("; ")) };
         if picks.is_empty() {
-            println!("nothing to import in {}", dir.display());
+            result()?;
+            let lines = inst.finish_pending(&mut |event| {
+                if let Some(line) = event_line(&event) {
+                    println!("{line}");
+                }
+            });
+            if lines.is_empty() {
+                println!("nothing to import in {}", dir.display());
+            }
+            for line in lines {
+                println!("{line}");
+            }
             return Ok(());
         }
         // The same rows as the screen's log, wrapped to the terminal when
@@ -209,7 +229,11 @@ pub fn run(a: Args, dir: &Path, found: Scan, inst: &mut dyn Installer) -> Result
         if let Some((path, _)) = &full {
             println!("full log: {}", path.display());
         }
-        return r.map(|_| ());
+        return match (r, result()) {
+            (Err(import), Err(probe)) => Err(format!("{probe}; {import}")),
+            (Err(import), _) => Err(import),
+            (Ok(_), probes) => probes,
+        };
     }
     if a.list || !tty {
         println!("{}", dir.display());

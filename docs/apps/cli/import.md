@@ -60,8 +60,11 @@ write, including a renamed image in a subfolder. The other converters look
 beside the base disc. The installer rechecks inputs before writing from an
 open picker and asks for a refresh on a change.
 
-A failed probe appears as **probe failed**. Automatic launch reports the
-failure and continues to independent parts. Unit stamps keep unchanged
+A failed probe appears as **probe failed**. Automatic launch and `--yes` report the
+failure and continue to independent parts. If the base is current,
+`--yes` retries pending finishing steps without rerunning a converter.
+
+Unit stamps keep unchanged
 failed conversions out of the queue until forced. Explicit picks reach
 the converter even when the part looks current.
 

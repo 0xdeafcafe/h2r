@@ -244,6 +244,14 @@ impl Installer for Ark {
         report.result()
     }
 
+    fn finish_pending(&self, progress: &mut dyn FnMut(Event)) -> Vec<String> {
+        if self.work.disc.is_file() && self.state(Kind::Halo2Xbox) == Install::UpToDate {
+            self.work.finish(progress)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn log_dir(&self) -> Option<PathBuf> {
         Some(self.work.data.join("logs"))
     }
