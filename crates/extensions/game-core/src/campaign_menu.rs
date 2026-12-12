@@ -790,8 +790,15 @@ pub mod tests {
             picker,
         })
         .unwrap();
+        r.add(&crate::map_slots::MapSlots {
+            vfs: Arc::new(std::sync::Mutex::new(vfs::Vfs::new())),
+        })
+        .unwrap();
+        let settings = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
+        crate::skulls::install(&mut r, Some(settings)).unwrap();
         let text = r.build(&hooks::Base).unwrap().text();
         for line in [
+            "OPTIONS_QUEUE: before [campaigns:release a previous campaign mix, map-slots:retire changed maps' keys, skulls:apply the selection]",
             "0x0019c6d0 CAMPAIGN_LEVEL_LIST: before [campaigns:the shown campaign's list] -> original",
             "0x0019c270 CAMPAIGN_LEVEL_LOOKUP: before [campaigns:the lists, the map's campaign] -> original",
             "0x0019c440 NEXT_LEVEL: before [campaigns:the lists, the map's campaign] -> original",

@@ -567,7 +567,10 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
             }
             Ok(Flow::Continue)
         },
-    );
+    )
+    // Retire a stale Resume before map-slots compares the active mix.
+    // Skulls runs last and reads only a matching choice.
+    .first();
 
     // The retail reader/writer has finished constructing a 256-byte path.
     // The queue copies it into its job, before the UI can change games.

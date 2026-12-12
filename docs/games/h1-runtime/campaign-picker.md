@@ -10,6 +10,8 @@ Measurements: [notes/campaign-picker.md](notes/campaign-picker.md).
 With a Halo CE mission installed, Campaign lists the active profile's saved
 runs followed by New Campaign and Co-op. Each saved run names its game.
 The game list updates its picture, caption and statistics when focus moves.
+At `OPTIONS_QUEUE`, Campaign releases an unmatched Resume before the map
+cache checks the active sandbox. Skulls applies the selection last.
 
 Labels: **E** read from the retail XBE with `h2 disasm`, **V** measured on
 the owner's disc (the ignored tests below), **S** inference. Addresses are 1.0's.
