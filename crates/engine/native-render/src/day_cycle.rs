@@ -410,7 +410,7 @@ impl Night {
     /// to 2, twice as far from white.
     pub fn colour_of(coolness: f32) -> [f32; 3] {
         let k = coolness.clamp(0.0, 2.0);
-        MOON_COLOUR.map(|c| (1.0 + (c - 1.0) * k).max(0.0))
+        MOON_COLOUR.map(|c| ((1.0 - k) + c * k).max(0.0))
     }
 
     /// The floor's radiance colour: `floor` times the moon's colour over
@@ -494,7 +494,7 @@ pub struct NightLight {
 impl NightLight {
     /// `day` mixed towards `night_value` by the share of night.
     pub fn mix(&self, day: [f32; 3], night_value: [f32; 3]) -> [f32; 3] {
-        std::array::from_fn(|k| day[k] + (night_value[k] - day[k]) * self.night)
+        std::array::from_fn(|k| day[k] * (1.0 - self.night) + night_value[k] * self.night)
     }
 }
 
