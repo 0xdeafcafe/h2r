@@ -94,8 +94,7 @@ impl AuthoredSun {
 
 /// A no-bake texel's light (the CPU reference of the arm on the sky
 /// groups): the sky term `sky` plus `k` on unit `normal` towards the live
-/// sun `to_sun` under the shade `shade` (the cascades' lit fraction times
-/// the cloud shadow), `k max(0, n.l) shade`.
+/// sun `to_sun` under the shade `shade` (the sun maps' lit fraction), `k max(0, n.l) shade`.
 pub fn texel(sky: [f32; 3], k: [f32; 3], to_sun: [f32; 3], normal: [f32; 3], shade: f32) -> [f32; 3] {
     let nl = (to_sun[0] * normal[0] + to_sun[1] * normal[1] + to_sun[2] * normal[2]).max(0.0);
     std::array::from_fn(|c| sky[c] + k[c] * nl * shade.clamp(0.0, 1.0))
