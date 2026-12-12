@@ -533,7 +533,7 @@ impl H3Objects {
                 refused.push(format!("{}: index {bad} past its {} vertices", what(), p.vertices.len()));
                 continue;
             }
-            if !matches!(p.look.shader.family, Family::Standard | Family::Halogram) {
+            if !object_family(p.look.shader.family) {
                 refused.push(format!("{}: the {} family draws the structure only", what(), p.look.shader.family.name()));
                 continue;
             }
@@ -888,6 +888,12 @@ pub fn framed(shader: &h3_tags::shader::Halo3Shader, frame: Option<u32>, packed:
 /// The change colours' bits, a material group's key.
 fn colour_bits(colours: &ChangeColours) -> [u32; 12] {
     std::array::from_fn(|i| colours[i / 3][i % 3].to_bits())
+}
+
+/// Standalone decals already have model triangles. They use the shared
+/// fragment stage's decal pass, with no scenario projection or fade.
+fn object_family(family: Family) -> bool {
+    matches!(family, Family::Standard | Family::Halogram | Family::Decal)
 }
 
 /// The family's object WGSL: the world's ([`world::source`]) and the object
@@ -1361,6 +1367,21 @@ mod tests {
             assert!(dot(t, n).abs() < 1e-6 && dot(b, n).abs() < 1e-6 && dot(t, b).abs() < 1e-6);
             assert!((dot(t, t) - 1.0).abs() < 1e-5 && (dot(b, b) - 1.0).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn model_decals_use_the_shared_decal_pass_without_distance_fade() {
+        use h3_tags::shader::{Albedo, Halo3Shader, LAYERS};
+        let decal = Halo3Shader {
+            family: Family::Decal,
+            albedo: Albedo::DecalChangeColor,
+            ..Default::default()
+        };
+        assert!(object_family(decal.family));
+        assert!(!object_family(Family::Terrain));
+        let u = object_uniform(&decal, [[Curve::Gamma2; 2]; LAYERS], [false; LAYERS], &crate::reference::WHITE_CHANGE_COLOURS);
+        assert_eq!(&u[world::DECAL..world::DECAL + 3], &[1.0, f32::MAX, f32::MAX]);
+        assert!(world::reads_change_colours(&decal));
     }
 
     #[test]

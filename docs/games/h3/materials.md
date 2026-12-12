@@ -185,7 +185,9 @@ Which constants a draw takes is its material's (`0x82171968`, objects.md's table
 | no `[fog]` | no atmosphere block, clusters at `0xff` | their material's atmosphere, in the vertex stage (`h3_scatter`) |
 | no `[fog]`, the palettes name several settings | one marked element a camera slot, each cluster naming its slot at `+0x6f` | their material's atmosphere under the camera cluster's slot ("The sky's atmosphere" in objects.md) |
 
-The marked elements draw no Halo 2 fog (density 0) and carry a fade distance of -1 (`h3_tags::shader::CAMERA_ELEMENT_FADE`; Halo 2 reads 0 or less as its default), which is how the game tells them from authored fog; Halo 2's code indexes the block from `+0x6f` unchecked, which is why the slots are elements. The game reads the scenario's atmosphere block at load (`native_render::load::scenario_atmosphere_fades`, `LevelFog::of_scenario`) and hands the choice to the world pass (`H3World::new`: the batch block's `atmosphere`, `h3::world::surface_atmosphere`) and the object parts (`h3::objects::Level::fog`, `atmosphere_of`). A sky part draws under its material's atmosphere either way. Evidence: [notes/2026-12-06-world-atmosphere-evidence.md](notes/2026-12-06-world-atmosphere-evidence.md). CPU reference `h3::reference::atmosphere` and `fogged`; tests `valhalla_s_haze_level_fogs_a_level_path` (Valhalla's `haze_level` at hand-worked points) and `h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level`.
+The marked elements draw no Halo 2 fog (density 0) and carry a fade distance of -1 (`h3_tags::shader::CAMERA_ELEMENT_FADE`; Halo 2 reads 0 or less as its default), which is how the game tells them from authored fog; Halo 2's code indexes the block from `+0x6f` unchecked, which is why the slots are elements. The game reads the scenario's atmosphere block at load (`native_render::load::scenario_atmosphere_fades`, `LevelFog::of_scenario`) and hands the choice to the world pass (`H3World::new`: the batch block's `atmosphere`, `h3::world::surface_atmosphere`) and the object parts (`h3::objects::Level::fog`, `atmosphere_of`). A sky part draws under its material's atmosphere either way.
+
+See [notes/2026-12-06-world-atmosphere-evidence.md](notes/2026-12-06-world-atmosphere-evidence.md). CPU reference `h3::reference::atmosphere` and `fogged`; tests `valhalla_s_haze_level_fogs_a_level_path` (Valhalla's `haze_level` at hand-worked points) and `h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level`.
 
 ### Self-illumination
 
@@ -606,7 +608,7 @@ The converter stores the cube, the tint and each layer's three values (`h3_tags:
 
 ## The decal family
 
-A `decs` decal system holds an `rmd ` render method inline; its scenario decals are geometry projected onto the structure at conversion and drawn by the decal family (4) through the same WGSL ([decals.md](decals.md)). A standalone `rmd ` tag an object model's material names (a barrel's `military_decals`) takes the same family (`shader::family_for`, `shader::native_of`, `shader::find`), its geometry the model's own with no fade.
+A `decs` decal system holds an `rmd ` render method inline; its scenario decals are geometry projected onto the structure at conversion and drawn by the decal family (4) through the same WGSL ([decals.md](decals.md)). A standalone `rmd ` tag an object model's material names (a barrel's `military_decals`) takes the same family (`shader::family_for`, `shader::native_of`, `shader::find`), its geometry the model's own with no fade. The object loader (`h3_render::objects::H3Objects::add_model`) accepts these parts alongside standard and halogram parts. They use the object's palette and change colours in the shared fragment stage.
 
 | Category | Drawn |
 |---|---|
