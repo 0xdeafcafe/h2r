@@ -271,7 +271,9 @@ scenario and globals, implicit sound and picture keys
   -> apply_map_items settles multiplayer packages before the image is stored
 ```
 
-A level's own variants take priority. Imported scenarios use the exported `shared` or `single_player_shared` gameplay variants. For each other game the sandbox uses, `level_sandbox::foreign_variants` reads that game's tag index. `Store::disc_copy` chooses the most common disc copy per key for the mode. Scenarios, BSPs and lightmaps stay local to the level.
+A level's explicit variants take priority. Imported scenarios use the exported `shared` or `single_player_shared` gameplay variants. For each game the sandbox uses, `level_sandbox::sandbox_variants` resolves shared tags by key and mode, including items absent from a level of the same game. Scenarios, BSPs and lightmaps stay local.
+
+For each key, the builder first considers copies selected by disc levels of that mode. If no level in that mode uses the key, other disc levels can supply it. The newest converter represented among the eligible copies takes precedence. Within that version the most common copy wins, with ties resolved in favour of the primary file, then the lowest variant name. A level of the same game keeps a primary file that is at least as recent as the selected variant.
 
 A missing tag fails the build with its key and the key that references it. A lossy Halo 2 export in a retail rebuild fails with the affected tag names. Converted tags have their own conversion reports.
 

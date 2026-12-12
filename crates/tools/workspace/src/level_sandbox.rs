@@ -70,7 +70,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 16;
+pub const SANDBOX_BUILD_VERSION: u32 = 17;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -543,11 +543,12 @@ pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     }
 }
 
-/// Resolve shared tags independently, with the same per-mode selection
-/// as the importer. Scenario, BSP and lighting keys stay local to a level.
-pub(super) fn foreign_variants(
+/// Resolve shared tags per mode, including extra assets a sandbox brings
+/// into a level of its own game. Explicit level choices always win.
+pub(super) fn sandbox_variants(
     store: &Path,
     game: level_store::key::Game,
+    level_game: Option<level_store::key::Game>,
     mode: CacheType,
     own: &BTreeMap<TagKey, String>,
 ) -> Result<BTreeMap<TagKey, String>, String> {
@@ -555,7 +556,7 @@ pub(super) fn foreign_variants(
         CacheType::Campaign => level_store::LevelKind::Campaign,
         _ => level_store::LevelKind::Multiplayer,
     };
-    let mut copies = level_store::index::exported_copies(game, store, kind)
+    let mut copies = level_store::index::sandbox_copies(game, store, kind, level_game)
         .map_err(|e| format!("{} tag index: {e}", game.dir()))?;
     copies.retain(|k, _| game.owns(k) && !own.contains_key(k));
     Ok(copies)
@@ -602,16 +603,15 @@ pub fn build_file(
         }
     }
     let mut variants = level.variants.clone();
+    let base_count = variants.len();
     let games = set.games_of(&Mix::parse(target).map_err(|e| fail(&e))?);
-    let mut foreign = 0;
-    for game in games.into_iter().filter(|g| level.game != Some(*g)) {
-        for (k, v) in foreign_variants(store, game, level.cache_type, &variants).map_err(|e| fail(&e))? {
-            variants.insert(k, v);
-            foreign += 1;
-        }
+    for game in games {
+        let extra = sandbox_variants(store, game, level.game, level.cache_type, &variants)
+            .map_err(|e| fail(&e))?;
+        variants.extend(extra);
     }
     let mut view;
-    let inner: &mut dyn TagSource = if level.halo1.is_some() || foreign > 0 {
+    let inner: &mut dyn TagSource = if level.halo1.is_some() || variants.len() > base_count {
         view = level_store::View::new(&mut repo, &variants);
         &mut view
     } else {

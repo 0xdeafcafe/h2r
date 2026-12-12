@@ -1650,7 +1650,7 @@ fn foreign_copies_are_selected_by_tag_and_mode() {
         }
         std::fs::write(dir.join("levels").join(format!("{stem}.toml")), text).unwrap();
     }
-    let get = |mode, own: &BTreeMap<_, _>| foreign_variants(&root, Game::Halo3, mode, own).unwrap();
+    let get = |mode, own: &BTreeMap<_, _>| sandbox_variants(&root, Game::Halo3, None, mode, own).unwrap();
     let got = get(CacheType::Multiplayer, &Default::default());
     assert_eq!(got[&graph], "aaaaaaaaaaaa");
     assert_eq!(got[&shader], "cccccccccccc");
@@ -1659,6 +1659,58 @@ fn foreign_copies_are_selected_by_tag_and_mode() {
     let got = get(CacheType::Campaign, &own);
     assert_eq!(got[&graph], "dddddddddddd");
     assert!(!got.contains_key(&shader));
+}
+
+#[test]
+fn same_game_sandbox_reads_the_current_vehicle_shader_without_overriding_local_choices() {
+    use level_store::key::Game;
+    use tags::repo::{TagSource, store::Stored};
+    let root = temp("same-game-shaders");
+    let mut repo = TagRepo::create(&root).unwrap();
+    let dir = root.join("halo3");
+    std::fs::create_dir_all(dir.join("levels")).unwrap();
+    let shader = k("rmsh", r"halo3\objects\vehicles\test\wheel@none");
+    let make = |size: u32| {
+        let mut t = plain(&shader, &[]);
+        let Body::Tree(tree) = &mut t.body else { unreachable!() };
+        tree.nodes[0].size = size;
+        tree.nodes[0].bytes.resize(size as usize, 0);
+        t
+    };
+    repo.put(&make(512)).unwrap();
+    let Stored::Variant(new) = repo.put(&make(2144)).unwrap() else { panic!("expected a variant") };
+    let line = |v, hash: &str| format!("rmsh\t{}\t{}\tdisc\tdrive\t{v}\t{hash}\n", shader.path, "0".repeat(64));
+    let mut index = line(27, "-") + &line(146, &new);
+    std::fs::write(dir.join("index"), &index).unwrap();
+    let mut entry = level_store::LevelEntry {
+        stem: "drive".into(),
+        kind: level_store::LevelKind::Multiplayer,
+        source: level_store::SourceKind::Disc,
+        sandbox: "halo3".into(),
+        scenario: k("scnr", r"halo3\levels\drive"),
+        variants: BTreeMap::from([(shader.clone(), new.clone())]),
+        info: Default::default(),
+    };
+    std::fs::write(dir.join("levels/drive.toml"), entry.to_toml()).unwrap();
+    entry.stem = "walk".into();
+    entry.scenario = k("scnr", r"halo3\levels\walk");
+    entry.variants.clear();
+    std::fs::write(dir.join("levels/walk.toml"), entry.to_toml()).unwrap();
+    let extra = |game, local: &BTreeMap<_, _>| {
+        sandbox_variants(&root, Game::Halo3, game, CacheType::Multiplayer, local).unwrap()
+    };
+    let selected = extra(Some(Game::Halo3), &entry.variants);
+    let mut view = level_store::View::new(&mut repo, &selected);
+    let tag = view.read(&shader).unwrap().unwrap();
+    assert_eq!(tag.tree().unwrap().nodes[0].bytes.len(), 2144);
+    entry.variants.insert(shader.clone(), "local".into());
+    assert!(extra(Some(Game::Halo3), &entry.variants).is_empty());
+    // When the primary is also current, an implicit local choice is valid
+    // even if a different variant wins the vote on foreign levels.
+    index.push_str(&line(146, "-"));
+    std::fs::write(dir.join("index"), index).unwrap();
+    assert!(extra(Some(Game::Halo3), &BTreeMap::new()).is_empty());
+    assert_eq!(extra(None, &BTreeMap::new())[&shader], new);
 }
 
 #[test]
