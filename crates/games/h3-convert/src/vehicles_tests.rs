@@ -163,6 +163,7 @@ fn source() -> VehicleSource {
         functions: Vec::new(),
         overlay_functions: Vec::new(),
         water: None,
+        pieces: Pieces::default(),
     }
 }
 
@@ -741,6 +742,14 @@ fn disc_riverworld_vehicles_convert_over_their_halo_2_kinds() {
             eprintln!("  {k}: {l}");
         }
         if leaf.ends_with("warthog") {
+            // The driver's camera track is Halo 3's own `trak`, written as a Halo 2 `trak`
+            // (the layout the `h3-map` `trak` definition names, proven here on retail).
+            let Some(Val::Block(seats)) = r.at("seats") else { panic!("{leaf}: seats") };
+            let track = key_ref(&seats[0], "camera_tracks[0].track").unwrap_or_else(|| panic!("{leaf}: the driver has no camera track"));
+            assert!(track.path.starts_with("halo3\\"), "{track}");
+            let t = c.object.tags.iter().find(|t| t.key == track).unwrap_or_else(|| panic!("{track} is not written"));
+            let tr = defs::from_built(def(b"trak"), &t.root).unwrap();
+            assert!(matches!(tr.at("control_points"), Some(Val::Block(p)) if p.len() >= 2));
             let turrets: Vec<&str> = c.vehicles.iter().map(|t| t.key.path.as_str()).collect();
             for t in ["chaingun", "gauss", "troop"] {
                 assert!(turrets.iter().any(|p| p.ends_with(&format!("turrets\\{t}\\{t}"))), "{t}: {turrets:?}");
@@ -1470,4 +1479,130 @@ fn a_seat_flag_the_sim_runs_has_no_loss_and_one_it_does_not_names_its_reason() {
     for (_, name) in SEAT_FLAGS_CARRIED_NAMES {
         assert_ne!(seat_flag_unrun(name), Some("no sim code reads it"), "{name}");
     }
+}
+
+fn key_ref(r: &Record, path: &str) -> Option<TagKey> {
+    match r.at(path) {
+        Some(Val::Ref { target: Target::Key(k), .. }) => Some(k.clone()),
+        _ => None,
+    }
+}
+
+/// Halo 3's AI flag bits land on the Halo 2 bits the AI reads, every other
+/// bit of the template stays, and what has no Halo 2 bit is named.
+#[test]
+fn the_vehicle_flags_carry_the_ai_bits_and_keep_the_templates_others() {
+    // Halo 3: ai_weapon_cannot_rotate (3), ai_driver_enable (5), ai_driver_flying (6),
+    // ai_driver_can_sidestep (7), plus no_friction_with_driver (0) and hovering (8).
+    let h3 = 1 << 3 | 1 << 5 | 1 << 6 | 1 << 7 | 1 | 1 << 8;
+    let template = 0x0000_0d11 | 1 << 20; // bits 0, 4, 8, 10, 11 and 20
+    let (word, lost) = vehicle_flags(template, h3);
+    assert_eq!(word, (template & !(1 << 8 | 1 << 11 | 1 << 12 | 1 << 13)) | 1 << 8 | 1 << 11 | 1 << 12 | 1 << 13);
+    assert_eq!(word & (1 << 20 | 1 << 10 | 1 << 4 | 1), 1 << 20 | 1 << 10 | 1 << 4 | 1, "the template's other bits stay");
+    assert_eq!(lost, vec!["no_friction_with_driver", "ai_driver_hovering"]);
+    // A bit Halo 3 clears is cleared in Halo 2.
+    let (word, lost) = vehicle_flags(1 << 12, 0);
+    assert_eq!(word, 0);
+    assert!(lost.is_empty());
+}
+
+/// Halo 3's phantom box and first sphere set land on the template's
+/// element; its flags keep bits 0 and 1.
+#[test]
+fn a_phantom_carries_the_box_and_the_first_sphere_set() {
+    let d = vehi_def();
+    let ph: Fields = [
+        ("flags", int(0x3 | 1 << 5)),
+        ("x0", num(-1.0)),
+        ("x1", num(1.5)),
+        ("y0", num(-0.75)),
+        ("y1", num(0.75)),
+        ("z0", num(-0.25)),
+        ("z1", num(0.5)),
+        ("multisphere_count", int(1)),
+        ("number_of_spheres", int(2)),
+        ("sphere_0", H3Val::Num(Num::Floats(vec![0.1, 0.2, 0.3]))),
+        ("w_sphere_0", num(0.4)),
+        ("sphere_1", H3Val::Num(Num::Floats(vec![1.0, 2.0, 3.0]))),
+        ("w_sphere_1", num(0.5)),
+    ]
+    .into_iter()
+    .map(|(n, v)| (n.to_owned(), v))
+    .collect();
+    let mut r = defs::decode(d, &template()).unwrap();
+    assert!(matches!(r.at("phantom_shapes"), Some(Val::Block(b)) if b.is_empty()), "the invented template has none");
+    write_phantom(&mut r, d, &ph).unwrap();
+    assert_eq!(r.at("phantom_shapes[0].flags"), Some(&Val::Flags(3)));
+    assert_eq!(float(&r, "phantom_shapes[0].x1"), 1.5);
+    assert_eq!(float(&r, "phantom_shapes[0].z0"), -0.25);
+    assert_eq!(r.at("phantom_shapes[0].sphere_1"), Some(&Val::floats(&[1.0, 2.0, 3.0])));
+    assert_eq!(float(&r, "phantom_shapes[0].w_sphere_0"), 0.4);
+}
+
+/// A camera track is Halo 2's `trak` with the same points.
+#[test]
+fn a_camera_track_is_halo_2_s_with_its_points() {
+    let points = [([0.0, 0.0, 2.05], [0.0, 0.7, 0.0, 0.7]), ([-3.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
+    let root = track_root(0, &points).unwrap();
+    let d = def(b"trak");
+    let r = defs::from_built(d, &root).unwrap();
+    let Some(Val::Block(p)) = r.at("control_points") else { panic!("points") };
+    assert_eq!(p.len(), 2);
+    assert_eq!(p[0].get("position"), Some(&Val::floats(&points[0].0)));
+    assert_eq!(p[1].get("orientation"), Some(&Val::floats(&points[1].1)));
+}
+
+/// What Halo 3 names takes the place of the template's camera tracks, HUDs,
+/// melee damage, sounds, effect, phantom and flags; with none, the
+/// template's camera and seat HUD stay and say so.
+#[test]
+fn a_vehicle_takes_halo_3_s_pieces_over_the_template_s() {
+    let mut src = source();
+    src.pieces = Pieces {
+        camera_tracks: vec![k(b"trak", "halo3\\globals\\unit_track")],
+        seat_camera_tracks: vec![vec![k(b"trak", "halo3\\globals\\driver_track")], Vec::new()],
+        huds: vec![k(b"nhdt", "halo3\\ui\\chud\\mongoose_h3_hud")],
+        seat_huds: vec![vec![k(b"nhdt", "halo3\\ui\\chud\\mongoose_driver_h3_hud")], Vec::new()],
+        melee: vec![("unit.melee_damage", k(b"jpt!", "halo3\\globals\\damage\\vehicle_melee"))],
+        melee_empty: vec!["unit.landing_melee_damage"],
+        suspension_sound: Some(k(b"snd!", "halo3\\sound\\suspension")),
+        special_effect: None,
+        phantom: None,
+    };
+    src.root.insert("vehicle_flags".into(), int(1 << 5 | 1 << 10));
+    let (tag, losses) = vehicle_tag(&template(), &src, &names(&["default_material", "tough_inorganic_rubber_hum_tire"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(key_ref(&r, "unit.camera_tracks[0].track").unwrap().path, "halo3\\globals\\unit_track");
+    assert_eq!(key_ref(&r, "seats[0].camera_tracks[0].track").unwrap().path, "halo3\\globals\\driver_track");
+    assert_eq!(key_ref(&r, "unit.hud_interfaces[0].hud_interface").unwrap().path, "halo3\\ui\\chud\\mongoose_h3_hud");
+    assert_eq!(key_ref(&r, "seats[0].unit_hud_interface[0].hud_interface").unwrap().path, "halo3\\ui\\chud\\mongoose_driver_h3_hud");
+    assert_eq!(key_ref(&r, "unit.melee_damage").unwrap().path, "halo3\\globals\\damage\\vehicle_melee");
+    assert_eq!(key_ref(&r, "unit.landing_melee_damage"), None, "Halo 3's empty slot is empty, not the template's");
+    assert_eq!(key_ref(&r, "suspension_sound").unwrap().path, "halo3\\sound\\suspension");
+    assert_eq!(key_ref(&r, "special_effect"), None);
+    let flags = match r.at("vehicle_flags") {
+        Some(Val::Int(x)) => *x,
+        Some(Val::Word(x)) => i64::from(*x),
+        v => panic!("vehicle_flags {v:?}"),
+    };
+    assert_eq!(flags, 1 << 11, "ai_driver_enable; causes_collision_damage has no Halo 2 bit");
+    assert!(losses.iter().any(|l| l.contains("vehicle_flags") && l.contains("causes_collision_damage")), "{losses:?}");
+    // The template's seat 0 HUD was replaced, so nothing says it stays; seat 1 had none.
+    assert!(!losses.iter().any(|l| l.contains("seat 0") && l.contains("HUD")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.starts_with("crash_sound stays the template's")), "{losses:?}");
+    assert!(
+        losses
+            .iter()
+            .any(|l| l.starts_with("human_jeep_type has no number for Halo 2's speed words") && l.contains("maximum_forward_speed")),
+        "{losses:?}"
+    );
+    assert!(!losses.iter().any(|l| l.starts_with("written over the Halo 2 template")), "{losses:?}");
+}
+
+#[test]
+fn a_piece_halo_3_names_none_of_keeps_the_template_s_and_says_so() {
+    let (tag, losses) = vehicle_tag(&template(), &source(), &names(&["default_material", "tough_inorganic_rubber_hum_tire"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert!(key_ref(&r, "seats[0].unit_hud_interface[0].hud_interface").is_some());
+    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d) HUD") && l.contains("template's stay")), "{losses:?}");
 }

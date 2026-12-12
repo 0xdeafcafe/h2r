@@ -70,6 +70,7 @@ const FILES: &[(&str, &str)] = &[
     ("efsc", include_str!("defs/efsc.txt")),
     ("drdf", include_str!("defs/drdf.txt")),
     ("sefc", include_str!("defs/sefc.txt")),
+    ("trak", include_str!("defs/trak.txt")),
 ];
 
 /// Bytes of a block field in a struct: count, address, one more word.

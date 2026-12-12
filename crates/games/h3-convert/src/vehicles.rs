@@ -4,10 +4,12 @@
 //! A vehicle is written over the Halo 2 vehicle of its kind
 //! ([`VEHICLES`]), read from the store, the way the Spartan's biped is
 //! written over Halo 2's player ([`crate::characters::spartan_biped`]):
-//! the Halo 2 tag keeps what Halo 3's has no checked counterpart for (its
-//! HUD, camera tracks, phantom shapes, damage, sounds), and takes from
-//! the Halo 3 tag its model chain, seats, unit weapons, drive and ground
-//! laws, friction and hover points:
+//! the Halo 2 tag keeps what Halo 3's has no counterpart for (the crash
+//! sound, the speeds a jeep, tank or Chopper block lacks, the flag bits
+//! Halo 2's own code reads, the HUD, camera and phantom of a vehicle Halo
+//! 3 names none for: [`Pieces`]), and takes from the Halo 3 tag its model
+//! chain, seats, camera tracks, HUDs, melee damage, unit weapons, drive and
+//! ground laws, friction and hover points, phantom box and AI flags:
 //!
 //! | Halo 3 | Halo 2 | Written |
 //! |---|---|---|
@@ -879,6 +881,190 @@ pub fn template_seat<'a>(seats: &'a [Record], label: &str, flags: i64) -> Option
         .or_else(|| seats.first())
 }
 
+/// What a vehicle's `vehi` takes from Halo 3 beside its model chain,
+/// seats and drive: the tags it names (converted, so each is a key of a
+/// Halo 2 tag), and the one block Halo 3 holds that Halo 2's `vehi` has
+/// too (docs/games/h3/vehicles.md, "How it works"). A list empty
+/// here is a piece Halo 3 names none of or none converts; the template's
+/// stays, named.
+#[derive(Clone, Debug, Default)]
+pub struct Pieces {
+    /// The unit's camera tracks (`trak`), and each seat's by Halo 3's seat index.
+    pub camera_tracks: Vec<TagKey>,
+    pub seat_camera_tracks: Vec<Vec<TagKey>>,
+    /// The unit's HUDs (`nhdt` of the `chdt`), and each seat's.
+    pub huds: Vec<TagKey>,
+    pub seat_huds: Vec<Vec<TagKey>>,
+    /// The converted `jpt!` each melee slot names: (Halo 2 `unit` path, key).
+    pub melee: Vec<(&'static str, TagKey)>,
+    /// The melee slots Halo 3 leaves empty (Halo 2's template would
+    /// otherwise melee for its own damage).
+    pub melee_empty: Vec<&'static str>,
+    /// `suspension_sound` (a stored `snd!`) and `special_effect` (a
+    /// converted `effe`); `None` is a slot Halo 3 names none for.
+    pub suspension_sound: Option<TagKey>,
+    pub special_effect: Option<TagKey>,
+    /// The first element of Halo 3's `phantom_shapes` (the hover
+    /// vehicles' ray box and sphere sets), when it has one.
+    pub phantom: Option<Fields>,
+}
+
+/// Halo 3 `vehicle_flags` bits and the Halo 2 bit each is. Halo 2's low
+/// half is Halo 1's (the flags of five of eight retail pairs agree,
+/// docs/games/h1/objects/notes/2026-12-05-rebuild-vehicles-reference.md),
+/// and Halo 2's AI reads bit 8 (the rider aims from the vehicle), 11 (the
+/// rider drives it), 12 and 13 (how: flying, sidestepping)
+/// (`sim_ai::tags::AiTags::vehicle_definition`); those four are Halo 3's
+/// `ai_weapon_cannot_rotate`, `ai_driver_enable`, `ai_driver_flying` and
+/// `ai_driver_can_sidestep`. (Halo 3 bit, Halo 2 bit.)
+pub const FLAG_BITS: &[(u32, u32)] = &[(3, 8), (5, 11), (6, 12), (7, 13)];
+
+/// Halo 3's `vehicle_flags` bit names (`defs/vehi.txt`).
+const H3_FLAG_NAMES: &[&str] = &[
+    "no_friction_with_driver",
+    "can_trigger_automatic_opening_doors",
+    "autoaim_when_teamless",
+    "ai_weapon_cannot_rotate",
+    "ai_does_not_require_driver",
+    "ai_driver_enable",
+    "ai_driver_flying",
+    "ai_driver_can_sidestep",
+    "ai_driver_hovering",
+    "noncombat_vehicle",
+    "causes_collision_damage",
+    "huge_vehicle_physics_group",
+    "enable_wheelie_popping_hack",
+    "ai_auto_turret",
+];
+
+/// Halo 2's `vehicle_flags` for a template word and Halo 3's: the
+/// [`FLAG_BITS`] are Halo 3's, every other bit the template's; and the
+/// names of Halo 3's set bits with no Halo 2 bit to take them.
+pub fn vehicle_flags(template: u32, h3: u32) -> (u32, Vec<&'static str>) {
+    let mask = FLAG_BITS.iter().fold(0, |m, (_, to)| m | 1 << to);
+    let mut word = template & !mask;
+    for (from, to) in FLAG_BITS {
+        if h3 & 1 << from != 0 {
+            word |= 1 << to;
+        }
+    }
+    let carried = FLAG_BITS.iter().fold(0, |m, (from, _)| m | 1 << from);
+    let lost = (0..H3_FLAG_NAMES.len() as u32)
+        .filter(|b| h3 & !carried & 1 << b != 0)
+        .map(|b| H3_FLAG_NAMES[b as usize])
+        .collect();
+    (word, lost)
+}
+
+/// Halo 2's speed words of a vehicle type.
+const SPEED_WORDS: &[&str] = &[
+    "maximum_forward_speed",
+    "maximum_reverse_speed",
+    "speed_acceleration",
+    "speed_deceleration",
+    "maximum_left_slide",
+    "maximum_right_slide",
+    "slide_acceleration",
+    "slide_deceleration",
+];
+
+/// The phantom's box and sphere fields of Halo 2's `phantom_shapes`
+/// element and Halo 3's (same names): the box `0x205510` copies to build
+/// the phantom, and the multisphere's first set. Halo 2's other three
+/// sphere sets, its header words and its shape indices are the shape's own
+/// bookkeeping; nothing reads them to build the phantom.
+fn phantom_pairs() -> Vec<String> {
+    let mut v: Vec<String> = ["x0", "x1", "y0", "y1", "z0", "z1", "multisphere_count", "number_of_spheres"]
+        .iter()
+        .map(|n| (*n).to_owned())
+        .collect();
+    for k in 0..8 {
+        v.push(format!("sphere_{k}"));
+        v.push(format!("w_sphere_{k}"));
+    }
+    v
+}
+
+/// Writes Halo 3's phantom element `ph` over element 0 of the record's
+/// `phantom_shapes` (made when the template has none): flags bits 0 and 1
+/// (the box is valid; bit 1 forces the phantom, `0x1d5837`), the box and
+/// the first sphere set.
+pub fn write_phantom(r: &mut Record, d: &defs::StructDef, ph: &Fields) -> Result<()> {
+    let pd = d.child("phantom_shapes").expect("vehi phantom shapes");
+    let mut block = match r.at("phantom_shapes") {
+        Some(Val::Block(b)) => b.clone(),
+        _ => Vec::new(),
+    };
+    if block.is_empty() {
+        block.push(defs::default_record(pd));
+    }
+    let flags = int_of(ph, "flags") & 0x3;
+    arsenal::put(&mut block[0], "flags", Num::Int(flags)).map_err(|e| invalid(format!("vehi phantom_shapes: {e}")))?;
+    for name in phantom_pairs() {
+        if let Some(H3Val::Num(n)) = ph.get(&name) {
+            arsenal::put(&mut block[0], &name, n.clone())
+                .map_err(|e| invalid(format!("vehi phantom_shapes {name}: {e}")))?;
+        }
+    }
+    set(r, "phantom_shapes", Val::Block(block))
+}
+
+/// A block of one tag reference (`field`, of `group`) per key.
+fn ref_block(bd: &defs::StructDef, field: &str, group: &[u8; 4], keys: &[TagKey]) -> Result<Val> {
+    let mut out = Vec::with_capacity(keys.len());
+    for k in keys {
+        let mut e = defs::default_record(bd);
+        set(&mut e, field, Val::Ref { group: FourCC(*group).as_u32(), target: Target::Key(k.clone()) })?;
+        out.push(e);
+    }
+    Ok(Val::Block(out))
+}
+
+/// Replaces the block `path` of `r` with `keys` when Halo 3 has some; with
+/// none (Halo 3 names none, or none converts) the template's stays, named
+/// when it has any.
+#[allow(clippy::too_many_arguments)]
+fn carry_refs(
+    r: &mut Record,
+    path: &str,
+    bd: &defs::StructDef,
+    field: &str,
+    group: &[u8; 4],
+    keys: Option<&Vec<TagKey>>,
+    what: &str,
+    why: &str,
+    losses: &mut Vec<String>,
+) -> Result<()> {
+    match keys {
+        Some(k) if !k.is_empty() => set(r, path, ref_block(bd, field, group, k)?),
+        _ => {
+            if matches!(r.at(path), Some(Val::Block(b)) if !b.is_empty()) {
+                losses.push(format!("{what}: Halo 3 names none that converts, so the Halo 2 template's stay ({why})"));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// A Halo 2 `trak` from a Halo 3 camera track's `flags` and control
+/// points (position, orientation quaternion `i, j, k, w`): the layouts are
+/// the same.
+pub fn track_root(flags: i64, points: &[([f32; 3], [f32; 4])]) -> Result<Block> {
+    let d = def(b"trak");
+    let mut r = defs::default_record(d);
+    arsenal::put(&mut r, "flags", Num::Int(flags)).map_err(|e| invalid(format!("trak: {e}")))?;
+    let pd = d.child("control_points").expect("trak control points");
+    let mut out = Vec::with_capacity(points.len());
+    for (position, orientation) in points {
+        let mut p = defs::default_record(pd);
+        set(&mut p, "position", Val::floats(position))?;
+        set(&mut p, "orientation", Val::floats(orientation))?;
+        out.push(p);
+    }
+    set(&mut r, "control_points", Val::Block(out))?;
+    defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(format!("trak: {e}")))
+}
+
 /// What a vehicle's `vehi` takes from Halo 3: its chain's keys and the
 /// Halo 3 tag's values.
 #[derive(Clone, Debug)]
@@ -926,6 +1112,8 @@ pub struct VehicleSource {
     /// What the vehicle floats on, when Halo 3's tags give it
     /// ([`water_of`]); `None` writes no buoyancy.
     pub water: Option<Water>,
+    /// The tags it names beside the chain ([`Pieces`]).
+    pub pieces: Pieces,
 }
 
 /// Whether the attachment `a` is a looping sound.
@@ -1111,9 +1299,92 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         }
         set(&mut e, "built_in_gunner", Val::Ref { group: u32::MAX, target: Target::Null })?;
         set(&mut e, "invisible_seat_region_index", Val::Int(index_of(&src.regions, text(f, "invisible_seat_region"))))?;
+        carry_refs(
+            &mut e,
+            "camera_tracks",
+            sd.child("camera_tracks").expect("seat camera tracks"),
+            "track",
+            b"trak",
+            src.pieces.seat_camera_tracks.get(i),
+            &format!("seat {i} ({label}) camera tracks"),
+            "Halo 2's seat camera has no track of its own to fall back to",
+            &mut losses,
+        )?;
+        carry_refs(
+            &mut e,
+            "unit_hud_interface",
+            sd.child("unit_hud_interface").expect("seat HUD"),
+            "hud_interface",
+            b"nhdt",
+            src.pieces.seat_huds.get(i),
+            &format!("seat {i} ({label}) HUD"),
+            "Halo 3's HUD for the seat is not one the HUD step draws, or the seat names none",
+            &mut losses,
+        )?;
         seats.push(e);
     }
     set(&mut r, "seats", Val::Block(seats))?;
+
+    // The unit's camera tracks and HUDs, melee damage, sounds, phantom and flags.
+    carry_refs(
+        &mut r,
+        "unit.camera_tracks",
+        d.child("unit.camera_tracks").expect("unit camera tracks"),
+        "track",
+        b"trak",
+        Some(&src.pieces.camera_tracks),
+        "unit camera tracks",
+        "Halo 2's third-person camera reads a track",
+        &mut losses,
+    )?;
+    carry_refs(
+        &mut r,
+        "unit.hud_interfaces",
+        d.child("unit.hud_interfaces").expect("unit HUDs"),
+        "hud_interface",
+        b"nhdt",
+        Some(&src.pieces.huds),
+        "unit HUD",
+        "Halo 3's HUD for the unit is not one the HUD step draws, or the unit names none",
+        &mut losses,
+    )?;
+    for (path, key) in &src.pieces.melee {
+        set(&mut r, path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
+    }
+    for path in &src.pieces.melee_empty {
+        set(&mut r, path, Val::Ref { group: u32::MAX, target: Target::Null })?;
+    }
+    for (path, group, key) in [
+        ("suspension_sound", b"snd!", &src.pieces.suspension_sound),
+        ("special_effect", b"effe", &src.pieces.special_effect),
+    ] {
+        let v = match key {
+            Some(k) => Val::Ref { group: FourCC(*group).as_u32(), target: Target::Key(k.clone()) },
+            None => Val::Ref { group: u32::MAX, target: Target::Null },
+        };
+        set(&mut r, path, v)?;
+    }
+    match &src.pieces.phantom {
+        Some(ph) => write_phantom(&mut r, d, ph)?,
+        None => {
+            if matches!(r.at("phantom_shapes"), Some(Val::Block(b)) if b.first().is_some_and(|e| matches!(e.get("flags"), Some(Val::Flags(f)) if f & 1 != 0))) {
+                losses.push("phantom_shapes: Halo 3 names none, so the template's box stays (Halo 2's hover lift casts its ray against it)".into());
+            }
+        }
+    }
+    let template_flags = match r.at("vehicle_flags") {
+        Some(Val::Int(x)) => *x as u32,
+        Some(Val::Word(x) | Val::Flags(x)) => *x,
+        _ => 0,
+    };
+    let (flags, uncarried) = vehicle_flags(template_flags, int_of(&src.root, "vehicle_flags") as u32);
+    arsenal::put(&mut r, "vehicle_flags", Num::Int(i64::from(flags))).map_err(|e| invalid(format!("vehi vehicle_flags: {e}")))?;
+    if !uncarried.is_empty() {
+        losses.push(format!(
+            "vehicle_flags: {} have no Halo 2 bit proven to mean the same, so they are not carried; the template's other bits (the physics wakes and Halo 2's own) stay",
+            uncarried.join(", ")
+        ));
+    }
 
     // The drive.
     let pairs = DRIVE_FIELDS
@@ -1251,8 +1522,27 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
             losses.push(format!("{path}: the model has no marker {m}"));
         }
     }
+    // The speeds Halo 3's type block has no number for: the template's.
+    if src.type_block != "vtol_type" {
+        let kept: Vec<String> = SPEED_WORDS
+            .iter()
+            .filter(|w| !pairs.iter().any(|(h2, _, _)| h2 == *w))
+            .filter_map(|w| match r.at(w) {
+                Some(Val::Float(x)) => Some(format!("{w} {x}")),
+                _ => None,
+            })
+            .collect();
+        if !kept.is_empty() {
+            losses.push(format!(
+                "{} has no number for Halo 2's speed words (by design: the jeep, tank and Chopper drive on Halo 3's engine, gears and wheel, and Halo 2's type reads these as the template's cap and rates): {}",
+                src.type_block,
+                kept.join(", ")
+            ));
+        }
+    }
+    // What Halo 3's vehicle names that Halo 2's `vehi` has no slot for.
     losses.push(
-        "written over the Halo 2 template: its HUD, camera tracks, phantom shapes, vehicle flags, speeds Halo 3's type block lacks, damage and sounds are Halo 2's".into(),
+        "crash_sound stays the template's: Halo 3's vehicle has no such slot (its crashes are the material effects' impacts)".into(),
     );
     let region = match &template.body {
         tags::repo::Body::Tree(t) => t.region,
@@ -1762,6 +2052,180 @@ pub fn convert_vehicle_with<R: Read + Seek>(
 const MAX_DEPTH: usize = 3;
 
 impl<R: Read + Seek> Cx<'_, '_, '_, R> {
+    /// What the vehicle names beside its chain ([`Pieces`]): camera tracks,
+    /// HUDs, melee damage, the suspension sound, the special effect and
+    /// the phantom box, each converted once; what does not convert is
+    /// named and the template's stays.
+    fn pieces(&mut self, key: &TagKey, s: &Struct) -> Result<Pieces> {
+        let mut p = Pieces {
+            camera_tracks: self.tracks(key, s.block("camera_tracks").unwrap_or_default(), "track"),
+            huds: self.huds(key, s.block("hud_interfaces").unwrap_or_default(), "unit_hud_interface"),
+            ..Pieces::default()
+        };
+        for seat in s.block("seats").unwrap_or_default() {
+            let tracks = self.tracks(key, seat.block("camera_tracks").unwrap_or_default(), "track");
+            let huds = self.huds(key, seat.block("unit_hud_interface").unwrap_or_default(), "unit_hud_interface");
+            p.seat_camera_tracks.push(tracks);
+            p.seat_huds.push(huds);
+        }
+        // The melee damage effects, as the biped path converts them
+        // ([`crate::characters`]), and the obstacle smash.
+        let mut named = Vec::new();
+        for (h2, h3) in [
+            ("unit.melee_damage", "melee_damage"),
+            ("unit.boarding_melee_damage", "boarding_melee_damage"),
+            ("unit.landing_melee_damage", "landing_melee_damage"),
+            ("unit.flurry_melee_damage", "flurry_melee_damage"),
+            ("unit.obstacle_smash_damage", "obstacle_smash_damage"),
+        ] {
+            match arsenal::reference(s, h3, "jpt!") {
+                Ok(Some(id)) => named.push((h2, h3, id)),
+                Ok(None) => p.melee_empty.push(h2),
+                Err(e) => self.losses.push((key.clone(), format!("{h3}: not a damage effect, left empty: {e}"))),
+            }
+        }
+        let group = h3_map::FourCc::new("jpt!").expect("fourcc");
+        let refs: Vec<(FourCc, H3Id)> = named.iter().map(|(_, _, id)| (group, *id)).collect();
+        let converted = self.convert(key, &refs);
+        for ((h2, h3, _), k) in named.iter().zip(&converted) {
+            match k {
+                Some(k) => p.melee.push((*h2, k.clone())),
+                None => {
+                    self.losses.push((key.clone(), format!("{h3}: its damage effect did not convert, left empty")));
+                    p.melee_empty.push(*h2);
+                }
+            }
+        }
+        // The slots Halo 2's `vehi` has none for.
+        let unslotted: Vec<&str> = [
+            "collision_damage",
+            "boost_collision_damage",
+            "exit_and_detach_damage",
+            "driver_boost_damage_effect_or_response",
+            "rider_boost_damage_effect_or_response",
+            "eviction_melee_damage",
+            "eviction_melee_response",
+            "boarding_melee_response",
+            "melee_sound",
+        ]
+        .into_iter()
+        .filter(|n| arsenal::names_tag(s, n))
+        .collect();
+        if !unslotted.is_empty() {
+            self.losses.push((key.clone(), format!("Halo 2's vehicle has no slot for: {}", unslotted.join(", "))));
+        }
+        // The suspension sound and the special effect.
+        match arsenal::reference(s, "suspension_sound", "snd!") {
+            Ok(Some(id)) => match self.sounds.as_mut() {
+                Some(store) => match store(self.set, id) {
+                    Ok(k) => p.suspension_sound = Some(k),
+                    Err(e) => self.losses.push((key.clone(), format!("suspension_sound not converted: {e}"))),
+                },
+                None => self.losses.push((key.clone(), "suspension_sound not converted: no sound store given".into())),
+            },
+            Ok(None) => {}
+            Err(e) => {
+                self.losses.push((key.clone(), format!("suspension_sound: not a sound Halo 2's slot plays, left empty: {e}")));
+            }
+        }
+        match arsenal::reference(s, "special_effect", "effe") {
+            Ok(Some(id)) => {
+                let c = self.convert(key, &[(h3_map::FourCc::new("effe").expect("fourcc"), id)]);
+                p.special_effect = c.into_iter().next().flatten();
+            }
+            Ok(None) => {}
+            Err(e) => self.losses.push((key.clone(), format!("special_effect: not an effect, left empty: {e}"))),
+        }
+        let m3 = &self.set.main;
+        let strings = |id: u32| m3.string_id(id).map(str::to_owned);
+        p.phantom = s.block("phantom_shapes").and_then(<[Struct]>::first).map(|e| fields_of(e, &strings));
+        if s.block("phantom_shapes").is_some_and(|b| b.len() > 1) {
+            self.losses.push((key.clone(), "phantom_shapes: only the first element is carried (Halo 2's vehicles hold one)".into()));
+        }
+        Ok(p)
+    }
+
+    /// [`arsenal::convert_refs`] of `refs`, its tags and losses taken in.
+    fn convert(&mut self, owner: &TagKey, refs: &[(FourCc, H3Id)]) -> Vec<Option<TagKey>> {
+        let sounds = self.sounds.as_mut().map(|s| &mut **s);
+        let c = arsenal::convert_refs(self.set, self.prefix, self.halo2, sounds, owner, refs, self.particles);
+        for t in c.tags {
+            if !self.tags.iter().any(|x| x.key == t.key) {
+                self.tags.push(t);
+            }
+        }
+        self.losses.extend(c.losses);
+        self.materials.extend(c.materials);
+        c.keys
+    }
+
+    /// The Halo 2 `trak` of each camera track (`field` of each element of
+    /// `els`) that converts, once each.
+    fn tracks(&mut self, owner: &TagKey, els: &[Struct], field: &str) -> Vec<TagKey> {
+        let mut out = Vec::new();
+        for e in els {
+            match arsenal::reference(e, field, "trak") {
+                Ok(Some(id)) => match self.track(id) {
+                    Ok(k) => out.push(k),
+                    Err(e) => self.losses.push((owner.clone(), format!("camera track not converted: {e}"))),
+                },
+                Ok(None) => {}
+                Err(e) => self.losses.push((owner.clone(), format!("camera track: {e}"))),
+            }
+        }
+        out
+    }
+
+    fn track(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = h3_key(&self.set.main, id, self.prefix)?;
+        if self.tags.iter().any(|t| t.key == key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let points: Vec<([f32; 3], [f32; 4])> = tag
+            .root
+            .block("control_points")
+            .unwrap_or_default()
+            .iter()
+            .map(|p| {
+                let f = |name: &str, n: usize| -> Vec<f32> {
+                    let v = p.floats(name).unwrap_or(&[]);
+                    (0..n).map(|i| v.get(i).copied().unwrap_or(0.0)).collect()
+                };
+                let (a, b) = (f("position", 3), f("orientation", 4));
+                ([a[0], a[1], a[2]], [b[0], b[1], b[2], b[3]])
+            })
+            .collect();
+        let root = track_root(tag.root.int("flags").unwrap_or(0), &points)?;
+        self.tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
+    /// The Halo 2 HUD (`nhdt`) the HUD step writes for each `chdt` (`field`
+    /// of each element of `els`) of a shape it draws; one it does not
+    /// draw is named.
+    fn huds(&mut self, owner: &TagKey, els: &[Struct], field: &str) -> Vec<TagKey> {
+        let mut out = Vec::new();
+        for e in els {
+            match arsenal::reference(e, field, "chdt") {
+                Ok(Some(id)) => match crate::hud::read(&mut self.set.main, id) {
+                    Ok(c) if c.is_drawn() => match arsenal::hud_key(&self.set.main, id, self.prefix) {
+                        Ok(k) => out.push(k),
+                        Err(e) => self.losses.push((owner.clone(), format!("HUD: {e}"))),
+                    },
+                    Ok(_) => {
+                        let name = self.set.main.tag_name(id).unwrap_or("?").to_owned();
+                        self.losses.push((owner.clone(), format!("HUD {name}: no unit or weapon collection the HUD step draws")));
+                    }
+                    Err(e) => self.losses.push((owner.clone(), format!("HUD: did not read: {e}"))),
+                },
+                Ok(None) => {}
+                Err(e) => self.losses.push((owner.clone(), format!("HUD: {e}"))),
+            }
+        }
+        out
+    }
+
     fn vehicle(&mut self, id: H3Id, depth: usize) -> Result<TagKey> {
         if let Some(done) = self.done.get(&id.0) {
             return done.clone().map_err(invalid);
@@ -2041,6 +2505,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             Err(e) => self.losses.push((key.clone(), format!("material_effects: not a foot tag, the template's stand: {e}"))),
         }
 
+        let pieces = self.pieces(&key, s)?;
         let src = VehicleSource {
             key: key.clone(),
             hlmt: hlmt_key.clone(),
@@ -2066,6 +2531,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             functions,
             overlay_functions,
             water,
+            pieces,
         };
         let (tag, lost) = vehicle_tag(&template, &src, self.halo2)?;
         self.losses.extend(lost.into_iter().map(|l| (key.clone(), format!("{l} ({template_key})"))));

@@ -932,7 +932,7 @@ pub fn reference(s: &Struct, name: &str, group: &str) -> Result<Option<H3Id>> {
 }
 
 /// Whether reference field `name` names a tag (of any group).
-fn names_tag(s: &Struct, name: &str) -> bool {
+pub(crate) fn names_tag(s: &Struct, name: &str) -> bool {
     s.tag_ref(name).is_some_and(|r| !r.datum.is_none())
 }
 
