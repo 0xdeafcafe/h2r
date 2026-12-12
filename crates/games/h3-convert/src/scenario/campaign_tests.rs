@@ -56,7 +56,9 @@ fn starts_keep_pitch_and_remap_section_without_mp_fields() {
     write_starts(&mut root, &opening, sections).unwrap();
     let (n, starts) = child(&root, 0x100);
     assert_eq!(n, 4);
-    let points = child(child(child(&root, SCRIPTING_DATA).1, 0).1, 0x20).1;
+    let (count, scripting) = child(&root, SCRIPTING_DATA);
+    assert_eq!((count, scripting.bytes.len()), (1, 0x80));
+    let points = child(child(scripting, 0).1, 0x20).1;
     for (i, start) in opening.starts.iter().enumerate() {
         let at = i * 0x34;
         assert_eq!(word(starts, at), start.position[0].to_bits());

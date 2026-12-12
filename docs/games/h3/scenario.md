@@ -63,6 +63,7 @@ A `bipd` or another game's character with the same name cannot fill a missing `c
 | `+0x178` characters and `+0x98` weapons | Direct references under `halo3\`. Existing weapon placements keep their indices. |
 
 The returned bindings retain the source expressions, solo and player-count conditions, activities, roll and AI objective references alongside the remapped indices.
+
 The importer exports the actor bodies and character definitions before it installs these blocks. Any missing dependency leaves the opening without squads and records the reason. H2 zones and orders remain unset. Spawning still requires AI orders and encounter scripts.
 
 The two disc scenario tests check loose tag references with expected keys only. They never install tags or run a mission.
