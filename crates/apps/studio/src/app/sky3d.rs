@@ -83,7 +83,9 @@ pub fn put(doc: &env::EnvDoc) {
         native_render::day_cycle::set_sky_3d(on);
     }
     let placed: Vec<_> = doc.bodies.iter().map(native_render::sky_bodies::Placed::of).collect();
-    if native_render::sky_bodies::placed() != placed {
+    // Against the bodies asked for, not the ones in force: a body whose part
+    // the camera's sky does not hold is asked for and not in force.
+    if native_render::sky_bodies::wanted_placed() != placed {
         native_render::sky_bodies::set_bodies(&doc.bodies);
     }
 }

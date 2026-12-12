@@ -11,7 +11,7 @@
 //! | Solid run | The longest run of columns whose band is at least [`SOLID`] covered | [`solid_run`] |
 //! | Tile | The solid run cut to a period with a [`OVERLAP`] cross-faded overlap whose tail is luminance matched column by column to the head, and the step left at the wrap taken out by a gain along the tile, so it wraps with no seam | [`tile_of`] |
 //! | Two offsets | The shader lays the tile at two offsets and mixes them by a large slow mask, so its period does not read (`volumes.wgsl` `ring_art`) | [`slow_mask`] |
-//! | Join | Under the painted span the band is the strip itself, handed over to the tile across [`HANDOFF`] of the solid run's length at each end, so a fading painted end is over identical art and the luminance has no step | [`table_of`] |
+//! | Join | Under the whole painted span, the solid run and the translucent fades at its ends, the band is the strip itself, so the triangles lie over identical art and nothing doubles under a fade; the strip hands over to the tile across [`HANDOFF`] of the solid run's length beyond each end, where the triangles' alpha has gone, its columns past the art holding the end column's colour ([`fill_columns`]) so there is no luminance step | [`table_of`] |
 //! | Width | The band's half-width across is the law `atan(w / 4 sin e)` seen from the eye (a constant `w` over the radius) everywhere, blended over [`BLEND_ARC_DEGREES`] of arc into the width the art measures inside its solid run, held past it so no taper pinches it | [`ratio_at`], [`half_angle`] |
 //!
 //! The retail triangles still draw exactly over the band
@@ -34,8 +34,9 @@ pub const SOLID: f32 = 0.95;
 pub const OVERLAP: f32 = 0.25;
 /// The law blends into the measured width over this much arc, degrees.
 pub const BLEND_ARC_DEGREES: f32 = 10.0;
-/// The strip hands over to the tile across this share of the solid run at
-/// each end.
+/// The strip hands over to the tile across this share of the solid run,
+/// beyond each end of the painted span (never under the translucent fade
+/// where the triangles still lie over the band).
 pub const HANDOFF: f32 = 0.15;
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -341,23 +342,51 @@ pub fn tile_of(u: &Unrolled, run: (usize, usize)) -> Option<Vec<[f32; 3]>> {
     Some(out)
 }
 
+/// A column of the strip holds painted art at this much alpha at its most
+/// opaque row ([`fill_columns`]).
+pub const PAINTED_ALPHA: f32 = 0.02;
+
+/// Gives each column of `u` with no painted art (its alpha under
+/// [`PAINTED_ALPHA`] in every row, so no straight colour to read) the colour
+/// of the nearest column with some, row by row, so the band under the
+/// painted ends has colour all the way out. Returns the first and last
+/// painted columns; `None` when the strip holds no art at all.
+pub fn fill_columns(u: &mut Unrolled) -> Option<(usize, usize)> {
+    let valid: Vec<bool> = (0..u.columns).map(|c| (0..u.rows).any(|r| u.alpha[u.at(c, r)] >= PAINTED_ALPHA)).collect();
+    let first = valid.iter().position(|&v| v)?;
+    let last = valid.iter().rposition(|&v| v)?;
+    for c in 0..u.columns {
+        if valid[c] {
+            continue;
+        }
+        let src = (1..u.columns).find_map(|d| [c.checked_sub(d), Some(c + d)].into_iter().flatten().find(|&k| k < u.columns && valid[k])).unwrap_or(first);
+        for r in 0..u.rows {
+            let from = u.at(src, r);
+            let to = u.at(c, r);
+            u.colour[to] = u.colour[from];
+        }
+    }
+    Some((first, last))
+}
+
 /// The per-bin table the shader reads: for each of [`BINS`] bins of `phi`
 /// its band half-width ratio ([`ratio_at`]) and the strip's weight over the
-/// tile (1 inside the solid run's inner part, ramping to 0 across
-/// [`HANDOFF`] of the run at each end, 0 outside). `lo` and `hi` are the
-/// solid run's `phi`; `art` the width the art measures at a `phi`.
-pub fn table_of(lo: f32, hi: f32, art: &dyn Fn(f32) -> f32) -> Vec<[f32; 2]> {
-    let ramp = HANDOFF * (hi - lo);
+/// tile: 1 under the whole painted span `painted` (the solid run and the
+/// fades at its ends, where the retail triangles are translucent and lie over
+/// the band, so the band there is the very art they show and nothing doubles
+/// under them), ramping to 0 across [`HANDOFF`] of the run beyond either end
+/// of it, where the triangles' alpha has gone and the tile continues the
+/// band, 0 elsewhere. `lo` and `hi` are the solid run's `phi`; `art` the
+/// width the art measures at a `phi`.
+pub fn table_of(lo: f32, hi: f32, painted: (f32, f32), art: &dyn Fn(f32) -> f32) -> Vec<[f32; 2]> {
+    let ramp = (HANDOFF * (hi - lo)).max(1.0f32.to_radians());
+    let (from, to) = (painted.0.min(lo), painted.1.max(hi));
     (0..BINS)
         .map(|i| {
             let phi = (i as f32 + 0.5) / BINS as f32 * std::f32::consts::TAU;
-            let q = if phi <= lo || phi >= hi {
-                0.0
-            } else {
-                let t = ((phi - lo).min(hi - phi) / ramp.max(1e-6)).clamp(0.0, 1.0);
-                t * t * (3.0 - 2.0 * t)
-            };
-            [ratio_at(phi, lo, hi, art), q]
+            let off = if phi < from { from - phi } else if phi > to { phi - to } else { 0.0 };
+            let t = (1.0 - off / ramp).clamp(0.0, 1.0);
+            [ratio_at(phi, lo, hi, art), t * t * (3.0 - 2.0 * t)]
         })
         .collect()
 }
@@ -408,7 +437,9 @@ fn bytes(colour: &[[f32; 3]], alpha: Option<&[f32]>) -> Vec<u8> {
 /// when no triangle lands on the band or the art holds no solid run long
 /// enough to tile (the part then draws as its triangles alone).
 pub fn build(frame: &Placed, triangles: Triangles<'_>, sample: Sample<'_>) -> Option<RingBand> {
-    let u = unroll(frame, triangles, sample, ROWS)?;
+    let mut u = unroll(frame, triangles, sample, ROWS)?;
+    let (first, last) = fill_columns(&mut u)?;
+    let painted = (u.phi0 + first as f32 * u.dphi, u.phi0 + (last + 1) as f32 * u.dphi);
     let run = solid_run(&coverage(&u))?;
     let cells = tile_of(&u, run)?;
     let period = cells.len() / u.rows;
@@ -428,7 +459,7 @@ pub fn build(frame: &Placed, triangles: Triangles<'_>, sample: Sample<'_>) -> Op
         tile: Image { width: period as u32, height: u.rows as u32, rgba: bytes(&cells, None) },
         tile_arc: period as f32 * u.dphi,
         tile_phi0: lo,
-        table: table_of(lo, hi, &art),
+        table: table_of(lo, hi, painted, &art),
         solid: (lo, hi),
     })
 }
@@ -659,23 +690,58 @@ mod tests {
         assert!(worst < 0.02, "{worst}");
     }
 
-    /// The table: the width ratio per bin and the strip's weight, 1 inside
-    /// the solid run, 0 outside, continuous between.
+    /// The table: the width ratio per bin and the strip's weight, 1 under
+    /// the whole painted span (the solid run and the fades past it), 0
+    /// beyond the handoff outside it, continuous between.
     #[test]
-    fn the_join_hands_the_strip_over_to_the_tile_across_a_stretch_of_the_run() {
-        let table = table_of(2.0, 4.0, &|_| 1.0);
+    fn the_join_hands_the_strip_over_to_the_tile_beyond_the_painted_span() {
+        // The art is solid over 2..4 and fades out to 1.7 and 4.4.
+        let table = table_of(2.0, 4.0, (1.7, 4.4), &|_| 1.0);
         assert_eq!(table.len(), BINS);
         let at = |phi: f32| table[((phi / std::f32::consts::TAU * BINS as f32) as usize).min(BINS - 1)];
         assert_eq!(at(1.0)[1], 0.0);
-        assert_eq!(at(5.0)[1], 0.0);
+        assert_eq!(at(5.5)[1], 0.0);
         assert!(near(at(3.0)[1], 1.0, 1e-6));
-        // The handoff is 15% of 2 rad at each end: 0.3.
-        assert!(at(2.05)[1] > 0.0 && at(2.05)[1] < 1.0 && at(2.2)[1] > at(2.05)[1]);
+        // Through both fades the band is the strip: nothing of the tile is
+        // under a translucent end of the art, so the old and the continued
+        // detail never double there.
+        for phi in [1.75, 1.9, 2.05, 4.1, 4.3, 4.39] {
+            assert!(near(at(phi)[1], 1.0, 1e-6), "{phi}: {}", at(phi)[1]);
+        }
+        // The handoff is 15% of 2 rad beyond each end of the painted span: 0.3.
+        assert!(at(4.5)[1] > 0.0 && at(4.5)[1] < 1.0 && at(4.6)[1] < at(4.5)[1]);
+        assert!(at(1.6)[1] > 0.0 && at(1.6)[1] < 1.0 && at(1.5)[1] < at(1.6)[1]);
+        assert_eq!(at(4.8)[1], 0.0, "the tile alone past the handoff");
         let mut last = 0.0f32;
         for pair in table.windows(2) {
             last = last.max((pair[1][1] - pair[0][1]).abs());
         }
         assert!(last < 0.1, "no step in the weight: {last}");
+        // A painted span that is only the solid run hands over past it.
+        let run_only = table_of(2.0, 4.0, (2.0, 4.0), &|_| 1.0);
+        let at = |phi: f32| run_only[((phi / std::f32::consts::TAU * BINS as f32) as usize).min(BINS - 1)];
+        assert!(near(at(2.0)[1], 1.0, 1e-6) && near(at(4.0)[1], 1.0, 1e-6) && at(4.1)[1] > 0.0 && at(4.1)[1] < 1.0);
+    }
+
+    /// Columns with no art take the nearest painted column's colour, and the
+    /// strip reports where the art is.
+    #[test]
+    fn the_columns_past_the_art_hold_the_end_colour() {
+        let mut u = strip_of(|c, _| [c as f32 / 100.0, 0.5, 0.25], 100);
+        for c in (0..10).chain(90..100) {
+            for r in 0..u.rows {
+                let i = u.at(c, r);
+                u.alpha[i] = 0.0;
+                u.colour[i] = [0.0; 3];
+            }
+        }
+        let (first, last) = fill_columns(&mut u).expect("some art");
+        assert_eq!((first, last), (10, 89));
+        assert!(near(u.colour[u.at(0, 3)][0], 0.10, 1e-6) && near(u.colour[u.at(99, 3)][0], 0.89, 1e-6));
+        assert!(near(u.colour[u.at(50, 3)][0], 0.50, 1e-6), "painted columns are as they were");
+        let mut none = strip_of(|_, _| [0.5; 3], 20);
+        none.alpha.iter_mut().for_each(|a| *a = 0.0);
+        assert_eq!(fill_columns(&mut none), None);
     }
 
     /// The slow mask is 0..1, varies slowly (its fastest change over a tile
@@ -736,12 +802,18 @@ mod tests {
         assert_eq!(band.table.len(), BINS);
         assert_eq!(band.tile.rgba.len(), (band.tile.width * band.tile.height * 4) as usize);
         assert_eq!(band.strip.rgba.len(), (band.strip.width * band.strip.height * 4) as usize);
-        // Inside the solid run's middle the strip is the band under the art;
-        // outside it the tile.
+        // Inside the solid run's middle the strip is the band under the art,
+        // and under the fading end too (the triangles are translucent over
+        // it); well past the art's end the tile.
         let mid = (band.solid.0 + band.solid.1) / 2.0;
         let bin = |phi: f32| ((phi / std::f32::consts::TAU * BINS as f32) as usize).min(BINS - 1);
         assert_eq!(band.table[bin(mid)][1], 1.0);
-        assert_eq!(band.table[bin(band.solid.1 + 0.2)][1], 0.0);
+        assert_eq!(band.table[bin(band.solid.1 + 0.2)][1], 1.0, "under the fade");
+        assert_eq!(band.table[bin(p1 + 0.6)][1], 0.0, "past the art");
+        // The strip's columns past the art hold its end colour, not black.
+        let last = band.strip.width as usize - 1;
+        let end = &band.strip.rgba[(band.strip.height as usize / 2 * band.strip.width as usize + last) * 4..][..3];
+        assert!(end.iter().any(|&v| v > 40), "the strip's far edge is the art's end colour: {end:?}");
         assert!(band.tile_arc > 0.0 && band.tile_arc < band.solid.1 - band.solid.0);
     }
 }
