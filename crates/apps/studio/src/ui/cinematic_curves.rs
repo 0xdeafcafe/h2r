@@ -78,6 +78,23 @@ fn recording_of(app: &App, t: &Track) -> Option<String> {
     app.cinematic_actor_recording(actor)
 }
 
+/// Whether actor track `t` plays a recording the map holds: its channels
+/// can be read and the game seeks it (a recording, not an inferred cue).
+pub fn seekable(app: &App, t: &Track) -> bool {
+    recording_of(app, t).is_some()
+}
+
+/// The first picked key of the picked channel, as the drag shows it:
+/// recording, channel, and the key (for the key inspector).
+pub fn picked_key(app: &App) -> Option<(String, String, CKey, usize)> {
+    let state = &app.cinematics.curves;
+    let (recording, name) = state.channel.clone()?;
+    let tick = *state.selected.iter().next()?;
+    let e = load(app, &recording)?;
+    let key = *e.shown.channel(&name)?.keys.iter().find(|k| k.tick == tick)?;
+    Some((recording, name, key, state.selected.len()))
+}
+
 /// The expanded recording of each track (`None`: folded or none).
 pub fn expanded(app: &App, tracks: &[Track]) -> Vec<Option<Expanded>> {
     tracks
