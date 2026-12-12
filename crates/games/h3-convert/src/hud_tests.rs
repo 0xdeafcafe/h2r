@@ -819,3 +819,34 @@ fn disc_guardians_palette_and_the_helmet_frames_tint() {
     eprintln!("{baked} of the static pieces baked");
     assert!(baked > 0);
 }
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_conduit_reserve_uses_centred_sprites_at_the_authored_point() {
+    use h1_objects::health_hud::{BITMAP_WIDGET_SIZE, NHDT_BITMAP_WIDGETS, widget};
+    let Some(mut m) = guardian() else { return };
+    let path = r"ui\chud\assault_rifle";
+    let id = m.find_tag(path, h3_map::FourCc::new("chdt").unwrap()).unwrap();
+    let mut plan = plan_weapon(&read(&mut m, id).unwrap());
+    plan.pieces.retain(|p| p.name == "ammo_count");
+    assert_eq!(plan.pieces.len(), 1);
+    let shaders = Shaders {
+        digits: Some(DigitAtlas { key: TagKey::new(FourCC(*b"bitm"), "digits"), registration_y: 11.5 / 26.0 }),
+        ..Shaders::default()
+    };
+    let (out, skipped) = nhdt(&m, &plan, path, "halo3\\", &shaders, |_, _| None).unwrap();
+    assert!(skipped.is_empty());
+    let bitmap = out.root.fixups.iter().find_map(|f| match &f.kind {
+        map::build::FixupKind::Block { child, .. } if f.offset as usize == NHDT_BITMAP_WIDGETS => Some(child),
+        _ => None,
+    }).unwrap();
+    assert_eq!(bitmap.bytes.len(), 4 * BITMAP_WIDGET_SIZE);
+    for (place, w) in bitmap.bytes.chunks_exact(BITMAP_WIDGET_SIZE).enumerate() {
+        let word = |i: usize| u16::from_le_bytes([w[i], w[i + 1]]);
+        assert_eq!(word(widget::SPECIAL), tags::hud_digit::centred(place as u8, 4));
+        assert_eq!(w[widget::INPUTS], input::RESERVE_COUNT);
+        for at in widget::OFFSETS {
+            assert_eq!((word(at) as i16, word(at + 2) as i16), (-85, 7));
+        }
+    }
+}

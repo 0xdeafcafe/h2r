@@ -68,10 +68,6 @@ fn starts_keep_pitch_and_remap_section_without_mp_fields() {
         assert!(starts.bytes[at + 0x14..at + 0x24].iter().all(|&x| x == 0));
         assert_eq!(word(points, i * 0x3c + 0x38), start.facing[1].to_bits());
     }
-    let global = child(&root, 0x1c0).1;
-    let literal = child(&root, 0x238).1;
-    assert_eq!(word(global, 0x24) >> 16, half(literal, 0) as u32);
-    assert_eq!(word(literal, 0x10) as i16, -11);
     assert!(root.fixups.iter().all(|f| !matches!(f.offset, 0x118 | 0x120 | 0x128)));
     opening.starts[0].bsp_index = 0;
     assert!(write_starts(&mut fresh_root(), &opening, sections).is_err());
@@ -219,6 +215,9 @@ fn disc_scenario(composed: bool) {
         (SKIES, 1),
         (0x100, 4),
         (PROFILES, 13),
+        (0x1b8, 1),
+        (0x1c0, 1),
+        (0x238, 29),
         (FLAGS, 65),
         (0x108, 163),
         (KILL_TRIGGERS, 4),
@@ -274,6 +273,66 @@ fn disc_scenario(composed: bool) {
         keys.iter()
             .any(|k| &k.group.0 == b"weap" && k.path.ends_with("assault_rifle"))
     );
+    // Exercise structure and tag-reference serialization independently of
+    // asset availability. These are expected keys, not exports to the store.
+    let allies = source::squads::read(&set.main, &mission).unwrap();
+    let expected = squads::required(&allies).unwrap();
+    assert_eq!(expected.iter().filter(|k| k.group == FourCC(*b"char")).count(), 5);
+    assert_eq!(expected.iter().filter(|k| k.group == FourCC(*b"weap")).count(), 4);
+    let mut with_allies = c.clone();
+    let bindings = squads::write(&mut with_allies, &allies, &expected).unwrap();
+    assert_eq!(bindings.groups.len(), 5);
+    assert_eq!(bindings.squads, BTreeMap::from([(1, 0), (0, 1), (2, 2)]));
+    assert_eq!(bindings.starts.len(), 9);
+    let (n, rows) = child(&with_allies.root, 0x160);
+    assert_eq!(n, 3);
+    for (i, count) in [4, 1, 4].into_iter().enumerate() {
+        assert_eq!(child(rows, i as u32 * 0x74 + 0x48).0, count);
+        assert_eq!(half(rows, i * 0x74 + 0x2c), count as u16);
+        assert_eq!(half(rows, i * 0x74 + 0x2e), count as u16);
+    }
+    let built = with_allies.to_store().unwrap();
+    assert!(built.templates.is_empty());
+    let Body::Tree(tree) = &built.tag.body else {
+        panic!("expected a loose scenario")
+    };
+    let refs: BTreeSet<_> = tree
+        .nodes
+        .iter()
+        .flat_map(|n| &n.fields)
+        .filter_map(|(_, v)| match v {
+            Stored::Ref(key) => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(expected.is_subset(&refs));
+
+    // Link the checkpoint against what the H2 writer actually serialized.
+    // Use the name at the start of each row, never its optional node name.
+    let Some((_, Stored::Block(index))) = tree.nodes[0]
+        .fields
+        .iter()
+        .find(|(at, _)| *at == flocks::TRIGGER_VOLUMES)
+    else {
+        panic!("missing trigger volumes")
+    };
+    let volumes = &tree.nodes[*index as usize];
+    assert_eq!(volumes.size as usize, flocks::TRIGGER_VOLUME);
+    let mut names = vec![""; volumes.count as usize];
+    for (offset, field) in &volumes.fields {
+        if offset % volumes.size == 0 {
+            let Stored::String(name) = field else {
+                panic!("trigger name at {offset:#x}")
+            };
+            names[(offset / volumes.size) as usize] = name;
+        }
+    }
+    let scripts = source::scripts::sierra_117_scripts(&set.main, &mission).unwrap();
+    let linked = crate::campaign_scripts::lower(&scripts, &names);
+    assert_eq!(linked.resolve("trigger_volume", b"tv_cc_01"), Some(24));
+    assert_eq!(linked.resolve("trigger_volume", b"tv_cc_02"), Some(25));
+    linked.checkpoint_body().unwrap();
+
     level.bsps = &bsps[..1];
     assert!(convert(&set.main, &mission, &opening, &level).is_err());
     level.bsps = &bsps;

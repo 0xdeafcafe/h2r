@@ -220,7 +220,7 @@ h2 studio doc.save '{"doc":"bitmaps"}'
 | `asset.new.result {id?}` | State; once made `path` and `size`; a failure's `error`, `why` and `fix`; `kept`; `conflict` (why Keep would refuse it in its package) |
 | `asset.new.open {kind?, prompt?, name?, package?, scale?, brief?}` | Shows the New picture window with those fields set (`scale` small, normal or large: half, as is or double the kind's size; `brief` a `reference.brief` sha256 or null). Answers the fields |
 | `asset.new.close {}` | Closes the window; a picture being made goes on |
-| `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
+| `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the asset's own, else the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
 
 `ai.providers` always lists `codex` (kinds `image`, cloud) with a `state` row equal to `codex.status`; `ai.generate {provider:"codex"}` makes a picture through it, at no dollar cost.
 

@@ -337,7 +337,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         };
         rig(ui, app, gpu, st, id, &info, doc);
         let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
-        ui.child_window("##anim-track-dock").size([0.0, 0.0]).build(ui, || {
+        crate::theme::fixed_pane(ui, "##anim-track-dock", [0.0, 0.0], || {
             if let Ok(clip) = app.anim_doc_mut(doc) {
                 let reduction =
                     source.and_then(|animation| st.read.as_ref().filter(|r| r.0 == animation.index)?.1.as_ref().ok());
@@ -427,9 +427,7 @@ fn tree(ui: &Ui, app: &App, st: &mut AnimUi, doc: u64, height: f32) {
 
 fn compact_tools(ui: &Ui, app: &mut App, st: &mut AnimUi, info: &AnimInfo, doc: u64) {
     if let Some(_popup) = controls::menu(ui, "Skeleton", "anim-tree-pop", "Select a node") {
-        ui.child_window("##anim-small-tree")
-            .size([232., 290.])
-            .build(ui, || tree(ui, app, st, doc, 290.));
+        crate::theme::fixed_pane(ui, "##anim-small-tree", [232., 290.], || tree(ui, app, st, doc, 290.));
     }
     ui.same_line();
     if let Some(_popup) = controls::menu(ui, "Pose", "anim-pose-pop", "Edit the selected node") {
@@ -447,7 +445,7 @@ fn compact_tools(ui: &Ui, app: &mut App, st: &mut AnimUi, info: &AnimInfo, doc: 
                 overlay,
                 rest: rest.as_deref(),
             };
-            ui.child_window("##anim-small-pose").size([300., 320.]).build(ui, || {
+            crate::theme::fixed_pane(ui, "##anim-small-pose", [300., 320.], || {
                 if let Some(kind) = st.inspector.draw(ui, clip, st.edit.node, &cx) {
                     st.edit.select_track(st.edit.node, kind);
                 }
@@ -481,14 +479,10 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
     let before = st.edit.node;
     if layout.tree > 0.0 {
         let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
-        ui.child_window("##anim-rig-skeleton")
-            .size([layout.tree, layout.height])
-            .build(ui, || tree(ui, app, st, doc, layout.height));
+        crate::theme::fixed_pane(ui, "##anim-rig-skeleton", [layout.tree, layout.height], || tree(ui, app, st, doc, layout.height));
         ui.same_line();
     }
-    ui.child_window("##anim-rig-view")
-        .size([layout.canvas, layout.height])
-        .build(ui, || picture(ui, app, gpu, st, tag, info, Some(doc)));
+    crate::theme::fixed_pane(ui, "##anim-rig-view", [layout.canvas, layout.height], || picture(ui, app, gpu, st, tag, info, Some(doc)));
     if st.edit.node != before
         && let Ok(clip) = app.anim_doc(doc)
     {
@@ -507,13 +501,11 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
     if layout.pose > 0.0 {
         ui.same_line();
         let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
-        ui.child_window("##anim-rig-pose")
-            .size([layout.pose, layout.height])
-            .build(ui, || {
-                if let Some(kind) = st.inspector.draw(ui, clip, st.edit.node, &cx) {
-                    st.edit.select_track(st.edit.node, kind);
-                }
-            });
+        crate::theme::fixed_pane(ui, "##anim-rig-pose", [layout.pose, layout.height], || {
+            if let Some(kind) = st.inspector.draw(ui, clip, st.edit.node, &cx) {
+                st.edit.select_track(st.edit.node, kind);
+            }
+        });
     }
     shortcuts(ui, st, clip, &cx);
 }

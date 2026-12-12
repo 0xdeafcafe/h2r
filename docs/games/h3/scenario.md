@@ -32,7 +32,8 @@ The caller supplies the converted BSPs in zone order and resolves direct loose t
 | `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
 | `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
 | `+0x1d8` scripting data | The Xbox record occupies `0x80` bytes. Its point set retains pitch and yaw for all four poses. Player starts hold only yaw. |
-| `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer. The insertion script still needs to apply it after teleport. |
+| `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer at slot zero, followed by the opening transition. The insertion script still needs to apply pitch after teleport. |
+| `+0x1b0` string data and `+0x1b8` scripts | A single startup releases cinematic control and fades in the direct crater start. |
 | `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
 | `+0x48` object names and placement blocks | Names retain script indices. Selected placements link back to their names and use direct palettes. Unselected names have no placement. |
 | `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
@@ -45,9 +46,44 @@ The opening has no netgame flags, collections or synthesized respawn points.
 It checks the member identities, cluster and instance ranges, source centroids and output keys before writing a single descriptor for `zone_1`.
 Starts, scripting points and object origins from either member address section 0. Unbound object origins stay unbound.
 
+For each member, composition keeps the instance definitions still referenced after baking scaled collision shapes. It remaps each placement to its retained definition. Placement order stays fixed for lighting, navigation and cluster queries. The separate source BSP exports keep their original tables.
+
 The opt-in `disc_sierra_117_campaign_scenario` and `disc_sierra_117_composed_scenario` tests check the two representations and their loose tag references.
 The latter rejects swapped members and overlapping or incomplete cluster ranges.
 Runtime work remains for encounter execution, navigation and zone switching.
+
+### Opening display transition
+
+Halo 2 enters a campaign with a held fade. For a direct start in the crater, `scenario/campaign_fade.rs` schedules the visual portion of `md_cc_fade_in` once at startup. Sierra's full encounter wakes this dormant script from `enc_chief_crater`. The direct start uses its relative timing without scheduling the encounter.
+
+| Source | H2 Xbox operation and descriptor index |
+|---|---|
+| `md_cc_fade_in`, then `cinematic_fade_to_title` | `begin` (0), two `sleep` (19) calls of 15 ticks each |
+| `cinematic_fade_to_title` | `cinematic_stop` (555) clears the cinematic and letterbox flags. `camera_control false` (449) returns the camera to the player. |
+| Same script | Two one-tick waits, `fade_in` (552) from black over 15 ticks, then a 15-tick wait |
+
+The exporter checks the call chain and reads the durations and colour from the source. The title's temporary bars and the later release through `md_cc_johnson_move_out → chapter_walk → cinematic_title_to_gameplay` stay together outside this direct start. The transition does not advance objectives, trigger dialogue or request a save.
+
+The opt-in test `disc_sierra_camera_release_and_fade_run_once_on_the_h2_vm` checks the emitted tables against the Halo 2 disc's executable and records the calls from the H2 VM.
+
+### Opening ally squads
+
+`scenario::campaign::squads::required` lists the five direct `char` and four `weap` keys for the [campaign reader](import.md#campaign-reader)'s opening allies.
+`squads::write` takes the exact set of exported tags and extends the loose scenario only when every dependency is present.
+A `bipd` or another game's character with the same name cannot fill a missing `char`.
+
+| Halo 2 block | Source and remap |
+|---|---|
+| `+0x158` squad groups | Five groups with remapped parent indices. |
+| `+0x160` squads | One row per script operand in placement order. The Johnson group, Arbiter and Marine squad have four, one and four starts respectively. |
+| Squad `+0x48` starting locations | Each of the six fireteams places all its starts. Both difficulty counts use the sum. Each location carries its effective character and two weapon indices, name, variants, flags, position, yaw and pitch. |
+| `+0x178` characters and `+0x98` weapons | Direct references under `halo3\`. Existing weapon placements keep their indices. |
+
+The returned bindings retain the source expressions, solo and player-count conditions, activities, roll and AI objective references alongside the remapped indices.
+
+The importer exports the actor bodies and character definitions before it installs these blocks. Any missing dependency leaves the opening without squads and records the reason. H2 zones and orders remain unset. Spawning still requires AI orders and encounter scripts.
+
+The two disc scenario tests check loose tag references with expected keys only. They never install tags or run a mission.
 
 ## What a placement becomes
 
@@ -111,11 +147,11 @@ A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret
 
 ### Characters
 
-A `char` is an AI character: a unit with its perception, firing and `styl` behaviour styles. The scenario reaches one only through its `character_palette`, named by a fire team's `character_type_index` or one of that fire team's starting locations', inside a `squads` element that holds the AI's activity, patrol points and tasks (`scnr.txt`). No other block places a `char`: the AI-free creatures (sentinels, birds, fish) are `crea` tags in the scenario's creature blocks (`creatures_palette`, with the flocks that release them: "Creatures and flocks" below), and the units a player drives are `bipd`s.
+A `char` describes an AI unit and its behaviour. A squad references the character palette through fireteam defaults or individual starting locations. Sierra’s [opening squads](#opening-ally-squads) use the mission’s converted character definitions.
 
-The importer leaves Halo 3 squads and their `char` tags out. The `characters` rows of `halo3.sandbox.yaml` supply [converted bipeds](animation.md#campaign-units) to existing campaign squads that already have AI.
+The `characters` rows of `halo3.sandbox.yaml` supply [converted bipeds](animation.md#campaign-units) to other campaigns. Their existing squads keep their AI.
 
-`scenario::read` keeps each palette entry with the fire teams and starting locations naming it (`CharacterUse`) and the squad count; `convert` names each as not placed (`scenario::character_loss`) under its `char` key, so a level that has them (Isolation's two) says so in `h2 h1 store errors` instead of passing them in silence. They stay a loss until the AI is ported: [import.md](import.md), "What's left".
+Multiplayer keeps the palette references and squad counts in `CharacterUse`. The converter reports each unplaced character under its own key through `scenario::character_loss`. Creature flocks use a separate palette.
 
 ### Creatures and flocks
 

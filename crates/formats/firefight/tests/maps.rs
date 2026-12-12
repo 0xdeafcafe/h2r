@@ -22,8 +22,10 @@ fn each_map_set_validates_compiles_and_round_trips() {
         let json = def.canonical_json().unwrap();
         assert_eq!(Def::from_bytes(json.as_bytes(), &elite_kit()).unwrap(), def, "{file}");
         assert_eq!(builtin::map_sets(map), vec![def.clone()], "{map}");
-        assert_eq!(builtin::map_sets(map.to_uppercase().as_str()), Vec::<Def>::new(), "{map}");
+        assert_eq!(builtin::map_sets(&map.to_uppercase()), vec![def], "{map}");
     }
+    assert_eq!(builtin::map_sets("Beaver Creek"), builtin::map_sets("beavercreek"));
+    assert!(builtin::map_sets("Beaver Creek Annex").is_empty());
 }
 
 /// The lobby's Wave set row offers the map's own sets first, then the

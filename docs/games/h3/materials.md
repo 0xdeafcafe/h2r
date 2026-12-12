@@ -65,6 +65,14 @@ A key is FNV-1a 64 of the lower-cased bitmap path (`h3_tags::shader::map_key`), 
 
 ## Object materials
 
+On a level without a Halo 3 lightmap, world and first-person parts take
+the light of their own render record. `h3_render::object_light::record_probe`
+fits its ambient and two directional lights to the probe shader, reversing
+the fixed camera exposure and tone curve. This approximation shares a
+dominant direction for the second band. Missing or uninitialized records
+use white light. Halo 3 levels sample their own probes.
+
+
 An object model's material (`h3_convert::model::read`: placed scenery, weapons and their first-person models, the Spartan, the first-person hands and body) whose render method a native family covers (`h3_convert::shader::family_of`) is named by its `@none` key, `halo3\<rm path>@none.rmsh`; the rest keep a placeholder `shad`. The level step stores each as a world material (`halo3_shader`), and `h3_store_level::object_methods` lists their render-method paths for the texture packs: every BSP's pack holds the object materials' maps beside its own (`h3_convert::textures::pack`'s `objects`).
 
 | Piece | Rule |
@@ -90,7 +98,7 @@ Guardian's `scenario.probes` block is empty (its instances' policies: 426 per ve
 
 The probes are the bundle's the Lighting row picks, the level's own or ours (`objects::Level::probes`; [lighting.md](lighting.md), "Our bake"), so every object on the level, Halo 1, 2 or 3, is lit by the bundle the level shows.
 
-On a Halo 1 or Halo 2 level, Halo 3 objects use white probe light and the default camera exposure (`objects::object_camera`). The animation clock continues independently of the last Halo 3 world.
+On a Halo 1 or Halo 2 level, Halo 3 objects use the host record described under [Object materials](#object-materials) and the default camera exposure (`objects::object_camera`). The animation clock continues independently of the last Halo 3 world. The previous level’s [local lights](dynamic-lighting.md) stay with that level.
 
 The irradiance (`h3::reference::probe_irradiance`, `h3_probe_irradiance`):
 

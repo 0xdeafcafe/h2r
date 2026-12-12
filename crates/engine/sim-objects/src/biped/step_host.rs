@@ -112,6 +112,25 @@ const NO_ROOT_MOTION: f32 = 1e-6;
 /// reads it; [`Motion::unit_airborne`]).
 const UNIT_AIRBORNE: u8 = 1 << 2;
 
+/// The phantom loop marks the biped at 1d2765 (def30, body +348 bit 7)
+/// before applying its impulse to the rigid body at 1d30c0. Only an active
+/// component can pass that motion back through bc5e0 (body +c0 bit 6).
+pub(super) fn phantom_push(host: &impl BipedHost, object: u32) -> bool {
+    part(host, object, BipedPart::FLAGS) & 0x80 != 0
+        && core(host, object, ObjectCore::PHYSICS) != NONE
+        && core(host, object, ObjectCore::PHYSICS_FLAGS) & 0x40 != 0
+}
+
+/// Discard the step's floor and history before the next tick can mistake
+/// a purely vertical launch for depenetration (keep_velocity and undo_lift).
+pub(super) fn accept_phantom(host: &mut impl BipedHost, object: u32) {
+    note_velocity(object, None);
+    note_placed(object, None);
+    forget_slide(object);
+    set_part(host, object, BipedPart::CONTACT_NORMAL, [0; 3]);
+    set_core(host, object, tail::SPEED, 0.0);
+}
+
 /// The manager's `+0x80`: the blend weight of the secondary channel against
 /// the primary (0 the primary alone, 1 the secondary alone), the one the
 /// manager's blend flags read (`update_blend_flags`).
@@ -655,6 +674,12 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
     if bits(after.up) != bits(before.up) {
         set_core(host, object, ObjectCore::UP, after.up);
     }
+    // Preserve the impulse for the world step and let Havok move the
+    // component once. The registered step still owns facing, crouch,
+    // action timing and requests.
+    if phantom_push(host, object) {
+        return;
+    }
     set_part(host, object, BipedPart::CONTACT_NORMAL, after.ground_normal.unwrap_or([0.0; 3]).map(f32::to_bits));
     if before.landing_speed.is_some() {
         set_core(host, object, tail::SPEED, 0.0);
@@ -1059,8 +1084,10 @@ pub(crate) async fn run<H: BipedHost>(
     datum: u32,
     table: Option<crate::steps::MovementTable>,
 ) -> bool {
-    undo_lift(host, object).await;
-    keep_velocity(host, object);
+    if !phantom_push(host, object) {
+        undo_lift(host, object).await;
+        keep_velocity(host, object);
+    }
     let mut prepared = prepare(host, object).await;
     if let Some(p) = prepared.as_mut() {
         p.numbers = table.zip(p.bipd.as_deref()).map(|(t, b)| Arc::new(t.applied_to(b)));
@@ -1862,6 +1889,61 @@ mod tests {
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 1.0, 0.0]);
         assert_eq!(take_stepped(o), Some([0.0, 1.0, 0.0]), "the post update is told, with the step's velocity");
         assert_eq!(take_stepped(o), None, "and only once");
+    }
+
+    #[test]
+    fn a_phantom_before_or_after_a_registered_step_keeps_the_component_move() {
+        use guest_layout::{datum::layout::DATA, points};
+
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Walker));
+        for before in [true, false] {
+            let (mut f, o) = standing(5.0);
+            set_core(&mut f, o, ObjectCore::PHYSICS, 0xe300_0005);
+            set_core(&mut f, o, ObjectCore::PHYSICS_FLAGS, 0x40);
+            f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+            f.put(0x1800 + DATA, 0x2000);
+            note_placed(o, Some([0.0, 0.0, 4.99]));
+            note_velocity(o, Some([0.0; 3]));
+            if before {
+                set_part(&mut f, o, BipedPart::FLAGS, 0x80);
+            }
+            assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234, None)));
+            assert_eq!(f.log.iter().any(|s| s.starts_with("clamp_velocity")), !before);
+            if before {
+                assert!(f.placed.is_empty(), "no correction or slide over the component's push");
+            } else {
+                let flags = part(&f, o, BipedPart::FLAGS);
+                set_part(&mut f, o, BipedPart::FLAGS, flags | 0x80);
+            }
+            // bc5e0 copied a short vertical move. Both depenetration
+            // corrections would reject it without the phantom mark.
+            let mut position = core(&f, o, ObjectCore::POSITION);
+            position[2] += 0.03;
+            let velocity = [0.0, 0.0, 0.9];
+            set_core(&mut f, o, ObjectCore::POSITION, position);
+            set_core(&mut f, o, ObjectCore::VELOCITY, velocity);
+            set_part(&mut f, o, BipedPart::CONTACT_NORMAL, [0, 0, 1.0f32.to_bits()]);
+            set_core(&mut f, o, tail::SPEED, 2.0);
+            block_on(crate::biped::post::update::post_update(&mut f, o));
+            assert_eq!(part(&f, o, BipedPart::FLAGS) & 0x80, 0);
+            assert_eq!(part(&f, o, BipedPart::CONTACT_NORMAL), [0; 3]);
+            assert_eq!(core(&f, o, tail::SPEED), 0.0);
+            assert_eq!(take_stepped(o), None);
+            assert!(f.log.iter().all(|s| !s.starts_with("physics_step")));
+            block_on(undo_lift(&mut f, o));
+            keep_velocity(&mut f, o);
+            assert_eq!(core(&f, o, ObjectCore::POSITION), position);
+            assert_eq!(core(&f, o, ObjectCore::VELOCITY), velocity);
+            // A tick without a force uses the registered step again.
+            f.log.clear();
+            assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234, None)));
+            assert!(f.log.iter().any(|s| s.starts_with("clamp_velocity")));
+            assert_eq!(take_stepped(o), Some([0.0, 1.0, 0.0]));
+            note_placed(o, None);
+            note_velocity(o, None);
+            forget_slide(o);
+        }
     }
 
     /// A step that moves the biped through the structure itself: it places

@@ -103,6 +103,26 @@ fn a_rebased_face_preserves_its_plane_sign_ring_and_leaf_reference() {
 }
 
 #[test]
+fn discard_only_unused_definitions_and_keep_placement_indices() {
+    let mut c = floor();
+    let mut scaled = c.definitions[0].scaled(2.0);
+    scaled.checksum = 27;
+    c.definitions.push(scaled.clone());
+    c.scaled_definitions = 1;
+    c.placements[0].definition = 1;
+    c.placements.push(c.placements[0]);
+    let lists = c.cluster_placements.clone();
+    compact_definitions(&mut c).unwrap();
+    assert_eq!(c.definitions, [scaled]);
+    assert_eq!(c.scaled_definitions, 1);
+    assert_eq!(c.placements.len(), 2);
+    assert!(c.placements.iter().all(|p| p.definition == 0));
+    assert_eq!(c.cluster_placements, lists);
+    c.placements[0].definition = -1;
+    assert!(compact_definitions(&mut c).is_err());
+}
+
+#[test]
 fn bad_indices_and_oversize_pairs_are_refused() {
     let mut a = floor();
     let mut b = floor();
@@ -140,12 +160,30 @@ fn disc_sierra_chief_crater_joins_both_sides() {
     let [a, b] = &source;
     let before = [a.collision.clone(), b.collision.clone()];
     let expected = a.triangles() + b.triangles();
+    let placed: Vec<_> = source
+        .iter()
+        .flat_map(|c| {
+            c.placements.iter().map(|p| {
+                let d = &c.definitions[p.definition as usize];
+                (d.checksum, d.centre, d.radius, d.collision.vertices.clone())
+            })
+        })
+        .collect();
     let joined = compose(&mut set.main, &mission, opening.zone_index, prefix, source).unwrap();
     assert_eq!(joined.seam_faces, 28);
     assert_eq!(joined.members[0].clusters, 0..11);
     assert_eq!(joined.members[1].clusters, 11..28);
     assert_eq!(joined.members[1].placements, 829..1631);
     let c = &joined.structure;
+    assert_eq!(c.definitions.len(), 431);
+    assert_eq!(c.placements.len(), placed.len());
+    for (p, expected) in c.placements.iter().zip(&placed) {
+        let d = &c.definitions[p.definition as usize];
+        assert_eq!(
+            (d.checksum, d.centre, d.radius, &d.collision.vertices),
+            (expected.0, expected.1, expected.2, &expected.3)
+        );
+    }
     let pf = c.pathfinding.as_ref().unwrap();
     assert_eq!(pf.checksum, c.checksum);
     assert_eq!(pf.sectors.len(), 6749);

@@ -259,7 +259,12 @@ Names for 5 and 6 are positional only.
 A phantom type (`+0x28`, 0x68 bytes) is a push volume's force: a material's
 `phantom_type` (`+0x40` element `+8`, `i16`, -1 for none) indexes it, and a
 shape of that material pushes what enters it. Gravity lifts and launchers
-are scenery whose model's shapes are phantoms.
+can use fixed crate bodies made entirely of phantoms.
+
+The component builder tests bit 0 of rigid body `+0x8e` for both single
+and compound bodies (`0x001d5fa8`, `0x001d6364`). A body containing a
+type 6 wrapper sets this bit. The component then carries mask `0x4000`,
+which enables the object's phantom update (`0x001c36a8`, `0x001d24a0`).
 
 | Offset | Field | Evidence |
 |---|---|---|
@@ -277,6 +282,7 @@ and the wrapper index at `+0x1e` (V, [disc examples](../../games/h3/notes/2026-1
 |---|---|
 | Enter | `0x001eb229` reads callback `+8`. `0x001d1d78` selects `materials[key].phantom_type` to filter entrants. `0x001d2004` stores the key in the contact's first byte. |
 | Update | A crate calls `0x001d24a0` at `0x0011bd34`. The loop sign-extends the key at `0x001d259c`, then indexes `materials[key] +8` and multiplies that force index by 0x68 at `0x001d25ac..0x001d25b4`. |
+| Biped force | At `0x001d2765`, `0x000def30` sets bit 7 at body `+0x348`. The impulse at `0x001d30c0` goes to the rigid body through `0x001d1010`. The [movement host](../../games/h3/bipeds.md#the-engine-host) keeps the component's move for this tick. |
 | Leave | `0x001eb2a0` removes the contact through the same key (`havok_agent::phantom_release`). |
 
 Halo 3's [man cannons and lifts](../../games/h3/objects.md#man-cannons-and-lifts)

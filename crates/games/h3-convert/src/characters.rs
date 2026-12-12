@@ -5,6 +5,8 @@
 //! The first-person keys a weapon names are [`first_person_hands`],
 //! [`first_person_body`] and [`first_person_graph`].
 
+pub mod ai;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
@@ -24,6 +26,8 @@ use crate::objects::{
 };
 use crate::structure::key;
 use crate::{Result, animation, invalid, model};
+
+pub mod actor_variants;
 
 /// The Spartan's third-person render model.
 pub const SPARTAN_MODEL: &str = "objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief";
@@ -240,18 +244,63 @@ pub struct Player {
     pub biped: &'static str,
     pub fp_hands: &'static str,
     pub fp_body: &'static str,
-    /// The folder of its first-person weapon graphs.
-    pub fp_graphs: &'static str,
+    /// First-person animation folders exported by this player step.
+    pub fp_graphs: &'static [&'static str],
     pub hud: &'static str,
     pub halo2_template: &'static str,
 }
+
+/// A unit's model and its Halo 2 behaviour template. Only a player
+/// brings a HUD and first-person geometry into the conversion.
+#[derive(Clone, Copy, Debug)]
+pub enum Character<'a> {
+    Player(&'a Player),
+    Actor { biped: &'a str, halo2_template: &'a str },
+}
+
+impl<'a> Character<'a> {
+    pub fn biped(self) -> &'a str {
+        match self {
+            Self::Player(p) => p.biped,
+            Self::Actor { biped, .. } => biped,
+        }
+    }
+
+    pub fn halo2_template(self) -> &'a str {
+        match self {
+            Self::Player(p) => p.halo2_template,
+            Self::Actor { halo2_template, .. } => halo2_template,
+        }
+    }
+}
+
+/// The distinct units of the crater squads and their parent characters.
+/// The AI Arbiter has a separate model tag, even though it shares meshes.
+pub const CRATER_ACTORS: [Character<'static>; 4] = [
+    Character::Actor {
+        biped: r"objects\characters\marine\marine",
+        halo2_template: r"objects\characters\marine\marine",
+    },
+    Character::Actor {
+        biped: r"objects\characters\marine\marine_female\marine_female",
+        halo2_template: r"objects\characters\marine\marine_female\marine_female",
+    },
+    Character::Actor {
+        biped: r"objects\characters\dervish\dervish_ai",
+        halo2_template: r"objects\characters\dervish\dervish",
+    },
+    Character::Actor {
+        biped: r"objects\characters\elite\elite",
+        halo2_template: r"objects\characters\elite\elite",
+    },
+];
 
 /// The Spartan.
 pub const SPARTAN: Player = Player {
     biped: SPARTAN_BIPED,
     fp_hands: SPARTAN_FP_HANDS,
     fp_body: SPARTAN_FP_BODY,
-    fp_graphs: FIRST_PERSON_GRAPHS,
+    fp_graphs: &[FIRST_PERSON_GRAPHS],
     hud: SPARTAN_HUD,
     halo2_template: HALO2_PLAYER,
 };
@@ -261,6 +310,9 @@ pub const CHIEF: Player = Player {
     biped: r"objects\characters\masterchief\masterchief",
     fp_hands: r"objects\characters\masterchief\fp\fp",
     fp_body: r"objects\characters\masterchief\fp_body\fp_body",
+    // Campaign has one player export. Its first-person slots also name
+    // Arbiter graphs, independently of the AI Arbiter's third-person rig.
+    fp_graphs: &[FIRST_PERSON_GRAPHS, ELITE_FIRST_PERSON_GRAPHS],
     halo2_template: r"objects\characters\masterchief\masterchief",
     ..SPARTAN
 };
@@ -273,7 +325,7 @@ pub const ELITE: Player = Player {
     biped: "objects\\characters\\elite\\mp_elite\\mp_elite",
     fp_hands: "objects\\characters\\elite\\mp_elite\\fp\\fp",
     fp_body: "objects\\characters\\elite\\mp_elite\\fp_body\\fp_body",
-    fp_graphs: ELITE_FIRST_PERSON_GRAPHS,
+    fp_graphs: &[ELITE_FIRST_PERSON_GRAPHS],
     hud: "ui\\chud\\elite",
     halo2_template: "objects\\characters\\elite\\elite_mp",
 };
@@ -503,6 +555,10 @@ pub const AI_UNITS: &[AiUnit] = &[
 ];
 
 impl AiUnit {
+    pub fn actor(&self) -> Character<'static> {
+        Character::Actor { biped: self.biped, halo2_template: self.halo2_template }
+    }
+
     const fn shared(role: &'static str, path: &'static str) -> Self {
         Self { role, biped: path, halo2_template: path }
     }
@@ -547,7 +603,7 @@ pub fn convert_ai_with<R: Read + Seek>(
     sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Spartan> {
-    convert_character(set, prefix, halo2, unit.biped, None, sounds, particles)
+    convert_character(set, prefix, halo2, unit.actor(), sounds, particles)
 }
 
 /// The Spartan: its models (third person, first-person hands and body),
@@ -577,15 +633,16 @@ pub fn convert_player_with<R: Read + Seek>(
     sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Spartan> {
-    convert_character(set, prefix, halo2, p.biped, Some(p), sounds, particles)
+    convert_character(set, prefix, halo2, Character::Player(p), sounds, particles)
 }
 
-fn convert_character<R: Read + Seek>(
+/// The common world model, collision, graph, material and physics conversion
+/// for a player or a campaign actor.
+pub fn convert_character<R: Read + Seek>(
     set: &mut MapSet<R>,
     prefix: &str,
     halo2: &[String],
-    path: &str,
-    player: Option<&Player>,
+    character: Character<'_>,
     mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Spartan> {
@@ -593,13 +650,14 @@ fn convert_character<R: Read + Seek>(
     let mut materials = BTreeSet::new();
     let mut tags = Vec::new();
 
-    let bipd = find(set, "bipd", path)?;
+    let bipd = find(set, "bipd", character.biped())?;
     let bipd_key = h3_key(&set.main, bipd, prefix)?;
     let what = bipd_key.to_string();
     let h = Header::read(&set.main.read_tag(bipd)?, &what)?;
     let hlmt = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt, prefix)?;
-    let refs3 = ModelRefs::read(&set.main.read_tag(hlmt)?, &hlmt_key.to_string())?;
+    let source_hlmt = set.main.read_tag(hlmt)?;
+    let refs3 = ModelRefs::read(&source_hlmt, &hlmt_key.to_string())?;
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let coll = refs3.collision.ok_or_else(|| invalid(format!("{hlmt_key}: no collision model")))?;
     let graph = refs3.animation.ok_or_else(|| invalid(format!("{hlmt_key}: no animation graph")))?;
@@ -640,7 +698,7 @@ fn convert_character<R: Read + Seek>(
     for ((h2, h3, _), k) in named.iter().zip(&damage.keys) {
         match k {
             Some(k) => melee.push((*h2, k.clone())),
-            None => losses.push((bipd_key.clone(), format!("{h3}: its damage effect did not convert; the Halo 2 template's stays"))),
+            None => losses.push((bipd_key.clone(), format!("{h3}: its damage effect did not convert; the template's value stays"))),
         }
     }
     tags.extend(damage.tags);
@@ -657,14 +715,14 @@ fn convert_character<R: Read + Seek>(
             foot = c.keys.into_iter().next().flatten();
         }
         Ok(None) => {}
-        Err(e) => losses.push((bipd_key.clone(), format!("material_effects: not a foot tag, the Halo 2 template's stand: {e}"))),
+        Err(e) => losses.push((bipd_key.clone(), format!("material_effects: not a foot tag, the template's effects stand: {e}"))),
     }
     let mut body_material = |id: u32, what: &str| -> Option<String> {
         let name = set.main.string_id(id).unwrap_or("").to_owned();
         match crate::materials::index(&name, halo2) {
             Some(i) => Some(halo2[i as usize].clone()),
             None => {
-                losses.push((bipd_key.clone(), format!("{what}: global material {name:?} is in no list; the Halo 2 template's stays")));
+                losses.push((bipd_key.clone(), format!("{what}: global material {name:?} is in no list; the template's value stays")));
                 None
             }
         }
@@ -695,20 +753,22 @@ fn convert_character<R: Read + Seek>(
         // A Halo 2 Brute can name right_hand_brute. Its Halo 3 rig
         // names right_hand. The Drone intentionally reverses the hands.
         hand_markers: ["right_hand_node", "left_hand_node"].map(|field| {
-            if player.is_some() {
+            if matches!(character, Character::Player(_)) {
                 return None;
             }
             let id = root.int(field)? as u32;
             let name = set.main.string_id(id)?;
             m.markers.iter().any(|g| g.name == name && !g.markers.is_empty()).then(|| name.to_owned())
         }),
-        hud: match player.map(|p| find(set, "chdt", p.hud)) {
-            Some(Ok(id)) => Some(crate::arsenal::hud_key(&set.main, id, prefix)?),
-            Some(Err(e)) => {
-                losses.push((bipd_key.clone(), format!("HUD: Halo 2's player's kept: {e}")));
-                None
-            }
-            None => None,
+        hud: match character {
+            Character::Actor { .. } => None,
+            Character::Player(p) => match find(set, "chdt", p.hud) {
+                Ok(id) => Some(crate::arsenal::hud_key(&set.main, id, prefix)?),
+                Err(e) => {
+                    losses.push((bipd_key.clone(), format!("HUD: Halo 2's player's kept: {e}")));
+                    None
+                }
+            },
         },
         numbers: Some(numbers),
         materials: materials_of,
@@ -737,7 +797,11 @@ fn convert_character<R: Read + Seek>(
     let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
     let (graph_tag, lost, _, _) = graph_for_model(
-        set, graph, prefix, sounds.as_deref_mut(), (player.is_none() || player == Some(&ELITE)).then_some(&m),
+        set, graph, prefix, sounds.as_deref_mut(), match character {
+            Character::Player(p) if p == &ELITE => Some(&m),
+            Character::Actor { biped, .. } if AI_UNITS.iter().any(|u| u.biped == biped) => Some(&m),
+            _ => None,
+        },
     )?;
     let graph_key = graph_tag.key.clone();
     losses.extend(lost.into_iter().map(|l| (graph_key.clone(), l)));
@@ -759,6 +823,13 @@ fn convert_character<R: Read + Seek>(
         None => DamageMaterials::default(),
     };
     let mut damage_losses = Vec::new();
+    let variants = if matches!(character, Character::Actor { .. }) {
+        let (variants, issues) = actor_variants::convert(&mut set.main, hlmt, &h1)?;
+        losses.extend(issues.into_iter().map(|why| (hlmt_key.clone(), why)));
+        variants
+    } else {
+        Vec::new()
+    };
     let hlmt_root = hlmt_root_edited(
         &h1,
         mode_id,
@@ -767,10 +838,19 @@ fn convert_character<R: Read + Seek>(
         Some(graph_id),
         &[],
         &mut |r| {
+            if !variants.is_empty() {
+                r.set("variants", Val::Block(variants.clone())).map_err(|e| invalid(format!("{hlmt_key} variants: {e}")))?;
+            }
+            crate::objects::unit_shadow_lod(r, &source_hlmt, &hlmt_key)?;
             if let Some(i) = &info {
                 damage_losses = damage_information(r, i, &section_names, &damage_materials, &|sid| set.main.string_id(sid).unwrap_or("").to_owned())?;
             }
-            if let Some(looks) = player.and_then(shield_looks) {
+            let looks = match character {
+                Character::Player(p) => shield_looks(p),
+                Character::Actor { halo2_template: r"objects\characters\dervish\dervish" | r"objects\characters\elite\elite", .. } => Some(&ELITE_LOOKS),
+                Character::Actor { .. } => None,
+            };
+            if let Some(looks) = looks {
                 apply_shield_looks(r, &mut hlmt_refs, looks, info.is_some())?;
             }
             Ok(())
@@ -785,29 +865,27 @@ fn convert_character<R: Read + Seek>(
     tags.push(Out { key: phmo_key, root: phmo_root, raw: Vec::new(), refs: Refs::new() });
     tags.push(graph_tag);
 
-    let Some(p) = player else {
-        let object = Object { key: source.key.clone(), tags, materials, losses };
-        return Ok(Spartan { object, biped: source });
-    };
-    for path in [p.fp_hands, p.fp_body] {
-        let id = find(set, "mode", path)?;
-        tags.push(model_tag(set, id, prefix, &mut losses, &mut materials)?);
-    }
-    let jmad = FourCc::new("jmad").expect("fourcc");
-    let first_person: Vec<H3Id> = set
-        .main
-        .tags_of_group(jmad)
-        .into_iter()
-        .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with(p.fp_graphs)))
-        .collect();
-    for id in first_person {
-        let k = h3_key(&set.main, id, prefix)?;
-        match graph_out(set, id, prefix, sounds.as_mut().map(|s| &mut **s)) {
-            Ok((out, lost)) => {
-                losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
-                tags.push(out);
+    if let Character::Player(p) = character {
+        for path in [p.fp_hands, p.fp_body] {
+            let id = find(set, "mode", path)?;
+            tags.push(model_tag(set, id, prefix, &mut losses, &mut materials)?);
+        }
+        let jmad = FourCc::new("jmad").expect("fourcc");
+        let first_person: Vec<H3Id> = set
+            .main
+            .tags_of_group(jmad)
+            .into_iter()
+            .filter(|&id| set.main.tag_name(id).is_some_and(|n| p.fp_graphs.iter().any(|&folder| n.starts_with(folder))))
+            .collect();
+        for id in first_person {
+            let k = h3_key(&set.main, id, prefix)?;
+            match graph_out(set, id, prefix, sounds.as_mut().map(|s| &mut **s)) {
+                Ok((out, lost)) => {
+                    losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
+                    tags.push(out);
+                }
+                Err(e) => losses.push((k, format!("not converted: {e}"))),
             }
-            Err(e) => losses.push((k, format!("not converted: {e}"))),
         }
     }
     let object = Object { key: source.key.clone(), tags, materials, losses };

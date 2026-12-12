@@ -44,6 +44,8 @@ Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once
 
 ### Render models
 
+Vehicle and biped models carry Halo 3's `reduce_to_l1` detail distance (`hlmt +0x4c`) into the last Halo 2 detail slot (`objects::unit_shadow_lod`). The converted model has one mesh detail level, so `4 - lod_count` selects `lod_distances[4]`. Halo 2's `nearby_casters::detail_byte` starts the shadow fade at that distance. A source value of zero keeps the immediate fade.
+
 `model::read` decodes nodes, regions, markers, materials and meshes (from the model's own `render_geometry` resource through `crate::geometry`); `model::to_halo1` lays them out as the Halo 1 model `h1_assets::models::mode::convert_model` writes.
 
 | Rule | Where |
@@ -62,9 +64,17 @@ Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Sk
 
 `objects::HlmtState` identifies the region, the permutation slot in that region and the render permutation for the damaged state. The converted `hlmt` stores each state in the variant permutation's block at `+0xc`. Its effect and marker identify the looping effect to play while that state is active.
 
+### Campaign actor variants
+
+`characters::actor_variants::convert` writes each actor’s `hlmt.variants` in source order. The `char` records use these indices to select appearances. On Sierra 117 the Marine model has `johnson_combat` at 4, `ma2` at 10, `sg1` at 11 and `ma1` at 14.
+
+The converter checks both directions of the region map against the render model. It keeps zero probabilities, empty choices and damage states whose permutation index is −1. The opt-in `disc_sierra_actor_variant_indices` test checks the four actor models through the Halo 2 tag writer.
+
+The Marine pilot’s two child objects are omitted and reported. The AI Arbiter’s two unused variants retain their unresolved permutation names and source index −1. The importer reports those references separately from the opening’s `default_arb` appearance.
+
 ### Crates
 
-A crate is placed solid. A Halo 3 `scen` whose physics model has a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) moves in Halo 3 and a Halo 2 scenery does not, so it is converted as a crate when it has a collision model or solid physics shapes (`objects::convert_object_with`: group `bloc`, the placement in the crates block); one with only fixed or keyframed bodies, or with phantoms (a lift, a man cannon: `physics_shapes::BodyMotion::phantoms`), stays scenery. Its physics model is built from the converted `coll` (its own, or the one built from its `phmo`'s shapes) as the Halo 1 import builds a crate's (`h1_objects::convert`, `built_physics`).
+A Halo 3 `scen` with a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) becomes a Halo 2 crate when it has solid cells. The importer builds its physics model from the converted `coll` using the Halo 1 crate writer. Static scenery with push volumes also becomes a crate so the engine updates those volumes. Other static scenery keeps its group.
 
 It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type` is sphere, stabilized sphere, box or stabilized box (0 to 3, the order of Halo 2's body motion at `+0x1a`) gives the one body that motion and the dynamic bodies' summed mass (`objects::crate_physics_moving`, `physics_shapes::bodies_of`); one with only keyframed or fixed bodies, or none, gives the fixed body of mass 1000, and loses nothing. Its phantoms are carried ([Man cannons and lifts](#man-cannons-and-lifts)).
 
@@ -78,7 +88,9 @@ It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type`
 
 A crate whose `hlmt` names no collision model has its shape only in its physics model; its `coll` is built from that ([Collision from the physics model](#collision-from-the-physics-model)) and it is a crate on it. Guardian's man cannons, lift, holy light and holograms are these. A crate whose `hlmt` names neither is a `scen` (seen, not touched; `objects::halo2_group`, `objects::CRATE_NO_COLLISION`).
 
-A crate whose collision model did not convert is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose physics model holds only phantoms (a man cannon, a lift, a jump pad, a hologram's volume) has no solid shape and no collision to convert: it is scenery with the phantoms' physics model and no loss. A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces; an energy field's surface) is placed as scenery that keeps its collision, touched but with no physics model, and loses nothing: it is static, and Halo 2 scenery collides as a crate does (`disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
+A crate without a usable solid body or push volume becomes scenery. It keeps any collision surfaces, including open pine trunks and energy fields (`disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Failed collision conversions report `objects::CRATE_COLLISION_LEFT_OUT`.
+
+Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
 
 ### Buoyancy
 
@@ -259,7 +271,9 @@ Halo 3's child shape names a material at `+4`. Its `materials` row at `+8` choos
 | A rigid body of shape type 6, its `phantoms` element's child shape; the child's material names the type | a fixed rigid body (mass 0) of shape type 6, its `type6_shapes` element's child (a polyhedron, or a list of them), whose header `+0x1e` names the wrapper. Wrapper `+0x1c` and each child’s `+4` name the same material | `h1_objects::rebuild::physics_model_phantoms` |
 | The child's shapes | their convex hulls, in the object's space (`physics_shapes::convex_faces`, `h1_objects::physics::hull`); a flat piece (a triangle, a polygon, points on one plane: the isolation launch tubes' and the salvation jump pad's triggers) is a thin closed prism, its points moved a hundredth of its extent (at least 0.05) out along its normal each way, so it still pushes; named by design as nothing lost | `phantoms::hull_or_slab`, `phantoms::slab_points` |
 
-A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or no solid shape, gets a physics model of the phantoms alone, at its `phmo`'s path with `_push` appended (`objects::PUSH_ONLY_SUFFIX`: a crate on the same Halo 3 model has the solid cells too, and one tag has one content), named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
+A crate with solid cells writes the solid body first, then each phantom in the same permutation (`objects::crate_physics_with`). A push-only crate or machine uses a fixed physics model at the source `phmo` path with `_push` appended. This keeps it distinct from a solid crate sharing that model. The solid material has phantom type `-1`.
+
+The importer selects the final placement group after building physics. Both scenery and crates with push volumes use `bloc`, including lifts with no solid cells. The crate update dispatches phantom work when the physics component sets object flag 12 at `+0xc0`. Machines retain their device update.
 
 The loader initializes the type 6 wrapper's `+0x10..+0x1b` at runtime. The writer supplies the callback material key at `+0x1c`. Material zero belongs to the solid body, so each push volume uses a positive key that fits the signed contact byte.
 

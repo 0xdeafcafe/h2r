@@ -1,0 +1,211 @@
+use super::*;
+
+fn expr(name: &str, ty: &'static str, kind: Kind, args: Vec<Expr>) -> Expr {
+    Expr {
+        id: TagId(0),
+        line: 0,
+        opcode: 0,
+        ty,
+        name: Some(name.into()),
+        kind,
+        args,
+    }
+}
+
+fn body() -> Vec<Expr> {
+    let place = |name: &str, index: u32| {
+        let arg = expr(name, "ai", Kind::Literal(0x2000_0000 | index), vec![]);
+        expr("ai_place", "void", Kind::Builtin, vec![arg])
+    };
+    let coop = expr("game_is_cooperative", "boolean", Kind::Builtin, vec![]);
+    let solo = expr("not", "boolean", Kind::Builtin, vec![coop]);
+    let players = expr("game_coop_player_count", "long", Kind::Builtin, vec![]);
+    let two = expr("", "long", Kind::Literal(2), vec![]);
+    let small = expr("<=", "boolean", Kind::Builtin, vec![players, two]);
+    vec![
+        place("sq_johnson_marines", 1),
+        expr(
+            "if",
+            "void",
+            Kind::Builtin,
+            vec![solo, place("sq_arbiter", 0)],
+        ),
+        expr(
+            "if",
+            "void",
+            Kind::Builtin,
+            vec![small, place("sq_marines", 2)],
+        ),
+    ]
+}
+
+#[test]
+fn placement_conditions_belong_to_their_calls() {
+    assert_eq!(
+        placements(&body()).unwrap(),
+        [
+            (1, Condition::Always, TagId(0)),
+            (0, Condition::Solo, TagId(0)),
+            (2, Condition::AtMostPlayers(2), TagId(0)),
+        ]
+    );
+    let mut changed = body();
+    changed[2].args[0].args[1].kind = Kind::Literal(3);
+    assert!(placements(&changed).is_err());
+    let mut changed = body();
+    changed[1].args[0].args[0].kind = Kind::Call(1);
+    assert!(placements(&changed).is_err());
+    let mut changed = body();
+    changed[1].args.push(body().remove(0));
+    assert!(placements(&changed).is_err());
+    let mut changed = body();
+    changed[0].args[0].kind = Kind::Literal(0x4000_0001);
+    assert!(placements(&changed).is_err());
+    let mut changed = body();
+    changed.swap(1, 2);
+    assert!(placements(&changed).is_err());
+    assert!(placements(&body()[..2]).is_err());
+}
+
+#[test]
+fn sparse_parents_are_deduplicated_and_bounded() {
+    let mut groups: Vec<_> = [-1, 0, -1, 1, 1]
+        .into_iter()
+        .enumerate()
+        .map(|(index, parent)| Group {
+            index,
+            name: format!("gr_{index}"),
+            parent,
+            objective: -1,
+        })
+        .collect();
+    let selected = ancestors(&groups, [4, 3, -1, 3]).unwrap();
+    assert_eq!(
+        selected.iter().map(|g| g.index).collect::<Vec<_>>(),
+        [0, 1, 3, 4]
+    );
+    assert!(ancestors(&groups, [5]).is_err());
+    groups[1].parent = 4;
+    assert!(ancestors(&groups, [3]).is_err());
+    assert_eq!(checked(-1, 0, "palette").unwrap(), None);
+    assert_eq!(checked(0, 1, "palette").unwrap(), Some(0));
+    assert!(checked(-2, 1, "palette").is_err());
+    assert!(checked(1, 1, "palette").is_err());
+}
+
+#[test]
+#[ignore = "reads Sierra 117 on the Halo 3 disc ($H3_ISO)"]
+fn disc_sierra_opening_allies() {
+    let image = || crate::tests::image().expect("set H3_ISO to the Halo 3 Xbox 360 disc");
+    let entry = crate::campaign::inventory(image())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3010)
+        .unwrap();
+    let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+    let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let allies = read(&set.main, &mission).unwrap();
+    assert_eq!(
+        allies
+            .groups
+            .iter()
+            .map(|g| (g.index, g.parent))
+            .collect::<Vec<_>>(),
+        [(0, -1), (1, 0), (3, 1), (4, 1), (5, 1)]
+    );
+    assert_eq!(
+        allies
+            .squads
+            .iter()
+            .map(|s| (s.index, s.expression.index(), s.condition, s.parent))
+            .collect::<Vec<_>>(),
+        [
+            (1, 17232, Condition::Always, 4),
+            (0, 17241, Condition::Solo, 3),
+            (2, 17251, Condition::AtMostPlayers(2), 5)
+        ]
+    );
+    assert!(allies.squads.iter().all(|s| (
+        s.team,
+        s.flags,
+        s.zone,
+        s.trigger,
+        s.objective,
+        s.task
+    ) == (0, 0, 0, 0, 0, -1)));
+    let teams: Vec<_> = allies.squads.iter().flat_map(|s| &s.fireteams).collect();
+    assert_eq!(
+        teams
+            .iter()
+            .map(|f| (
+                f.count,
+                f.loadout.character.as_ref().unwrap().index,
+                f.loadout.primary.as_ref().unwrap().index,
+                f.loadout.secondary.as_ref().map(|p| p.index)
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (1, 8, 10, None),
+            (3, 0, 10, None),
+            (1, 13, 6, Some(11)),
+            (1, 7, 3, None),
+            (1, 1, 10, None),
+            (2, 0, 10, None)
+        ]
+    );
+    assert!(teams.iter().all(|f| f.count as usize == f.starts.len()
+        && f.place_on == 0
+        && f.script == -1
+        && f.loadout.vehicle.is_none()
+        && f.loadout.equipment.is_none()));
+    let johnson = teams[0].loadout.character.as_ref().unwrap();
+    assert_eq!(johnson.id, TagId(0x8c4b_2ab9));
+    assert_eq!(johnson.path, r"objects\characters\marine\ai\marine_johnson");
+    let starts: Vec<_> = teams.iter().flat_map(|f| &f.starts).collect();
+    assert_eq!(
+        starts
+            .iter()
+            .map(|s| (s.name.as_str(), s.flags))
+            .collect::<Vec<_>>(),
+        [
+            ("johnson", 4),
+            ("mar_01", 0),
+            ("mar_02", 0),
+            ("mar_03", 0),
+            ("arbiter", 0),
+            ("sarge", 4),
+            ("mar_fem", 4),
+            ("mar_01", 0),
+            ("mar_02", 4)
+        ]
+    );
+    assert!(starts.iter().all(|s| s.bsp == 0
+        && s.reference_frame == -1
+        && s.place_on == 0
+        && s.script == -1
+        && s.loadout.character.is_none()
+        && s.loadout.primary.is_none()));
+    assert_eq!(starts[0].position, [-9.75375, 175.37779, 4.7586226]);
+    assert_eq!(starts[0].facing, [0.73539746, -0.050917346]);
+    assert_eq!(starts[0].roll, 0.073633745);
+    assert_eq!(starts[4].loadout.vehicle_variant, "default");
+    assert_eq!(starts[5].actor_variant, "sg1");
+
+    let opening = crate::campaign::sierra_117_opening(&set.main, &mission).unwrap();
+    let reader = Reader {
+        map: &set.main,
+        scenario: &mission.scenario.root,
+        opening: &opening,
+    };
+    let mut row = reader.scenario.block("squads").unwrap()[1]
+        .block("fire_teams")
+        .unwrap()[0]
+        .clone();
+    let character = row.def.index("character_type_index").unwrap();
+    row.values[character] = crate::tag::Value::Int(17);
+    assert!(reader.fireteam(0, &row).is_err());
+    let mut start = row.block("starting_locations").unwrap()[0].clone();
+    let bsp = start.def.index("bsp_index").unwrap();
+    start.values[bsp] = crate::tag::Value::Int(2);
+    assert!(reader.start(0, &start).is_err());
+}

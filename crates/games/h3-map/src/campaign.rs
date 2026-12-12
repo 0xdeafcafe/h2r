@@ -9,6 +9,7 @@ use crate::tag::Struct;
 use crate::{Error, FourCc, H3Map, MapType, Result, Tag, TagId, def, disc};
 
 pub mod scripts;
+pub mod squads;
 
 /// A mission in the order given by the disc's campaign manifest.
 #[derive(Debug)]

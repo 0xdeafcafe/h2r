@@ -10,6 +10,8 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` with disposable settings. It loads all 11 Halo 3 multiplayer scenarios plus Blood Gulch and Lockout in all three sandboxes.
 
+Use `python3 -I scripts/h3-mp-check.py --launchers SOCKET` to load only Guardian in each sandbox. After walking, the probe places the player in each man cannon and the main lift for 90 ticks with no input. It checks upward travel and the direction of each cannon, saving the traces with `--captures DIR`.
+
 For a shared map name, qualify the source game separately from the sandbox. For example, `halo3:halo2/zanzibar` checks Halo 2’s Zanzibar with Halo 3 gameplay.
 
 Each case verifies the loaded scenario tag against the requested game and map. It also checks the Slayer script, live player, starting weapon and movement model.

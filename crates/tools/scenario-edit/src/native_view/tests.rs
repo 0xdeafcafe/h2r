@@ -745,7 +745,9 @@ fn frame(
 
 /// The layered floor's layer-5 pass draws in the Game look on the GPU:
 /// every pixel of the floor the flat view covers is the pass's colour,
-/// and off the floor nothing draws. The floor is seen at a slant, so its
+/// and off the floor nothing draws but the pass's own colour along the
+/// floor's right and bottom edges, where the Game look's half pixel moves
+/// them (`program::viewport_constants`). The floor is seen at a slant, so its
 /// depth varies across the view. Skipped without a wgpu adapter.
 #[test]
 fn the_layered_floor_draws_its_pass_in_the_game_look() {
@@ -785,7 +787,23 @@ fn the_layered_floor_draws_its_pass_in_the_game_look() {
         floor.len(),
         lost.first().map(|&i| game[i]),
     );
+    // The Game look places the floor through retail's window mapping:
+    // guest pixels with the view setup's half pixel (`c[11]`,
+    // `program::PIXEL_CENTRE`), then the guest's 1/16 grid. On this 64 px
+    // target that is the floor moved 0.05 px right and 0.067 px down of
+    // Flat's, so it may cover a pixel just past Flat's right or bottom
+    // edge, one whose left, upper or upper-left neighbour is floor. Every
+    // other pixel off the floor stays black.
+    let width = 64;
+    let past_edge = |i: usize| {
+        let (x, y) = (i % width, i / width);
+        let on = |x: usize, y: usize| floor.contains(&(y * width + x));
+        (x > 0 && on(x - 1, y)) || (y > 0 && on(x, y - 1)) || (x > 0 && y > 0 && on(x - 1, y - 1))
+    };
     for i in (0..flat.len()).filter(|i| !floor.contains(i)) {
+        if past_edge(i) && green(game[i]) {
+            continue;
+        }
         assert_eq!(game[i][..3], [0, 0, 0], "off the floor, pixel {i}");
     }
 }

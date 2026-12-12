@@ -230,9 +230,11 @@ The active lightmap, texture and water packs use `010_jungle-bsp0`. The source p
 
 The campaign entry keeps `halo3\levels\solo\010_jungle\010_jungle.scnr`, the `halo3` sandbox and no multiplayer team counts. The Chief and his globals must convert. Profiles and placements resolve directly to the mission's exported items.
 
+The campaign player export reads both the Chief’s and the Arbiter’s first-person animation graphs from the mission. Items reference both slots even in solo play. The AI Arbiter’s third-person model is a separate export.
+
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
-This is an experimental level export. Mission scripting, AI encounters, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
+The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). Encounter scripting, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
 
 `read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
 It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.
@@ -250,6 +252,18 @@ For any selected zone, `Mission::zone_members` returns each source BSP index, it
 
 The reader checks all four starts against their teleport flags and the active BSP mask. It retains the authored yaw and pitch in radians and the separate short value of `g_player_start_pitch` used after teleport.
 
+`h3_map::campaign::squads::read` follows the three `ai_place` calls before the first crater gate. It checks the enclosing conditions and returns the source rows in script order.
+
+| Squad | Placement condition | Fireteams | Starting locations |
+|---|---|---:|---:|
+| `sq_johnson_marines` | Always | 2 | 4 |
+| `sq_arbiter` | Solo | 1 | 1 |
+| `sq_marines` | `game_coop_player_count <= 2` | 3 | 4 |
+
+All nine locations belong to BSP 0. The reader retains five ancestor groups and separates each fireteam’s defaults from its starts’ overrides. It resolves palette indices to source tag paths and salted datums, preserving the count and difficulty mask separately.
+
+The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. Scheduling the calls and spawning actors belong to the runtime.
+
 `h3_map::campaign::scripts::Program::read` walks script bodies and global initializers. It checks salted links, function heads, direct call arity, wake targets and variable bindings. It keeps call arguments nested under their parents and ignores unused expression slots.
 
 `sierra_117_scripts` follows the two startups through insertion point zero. It stops the mission thread at the Jungle Walk gate and the crater encounter at its first wait after `game_save`. It includes both sides of conditions inside the selected branch and tracks continuous threads separately.
@@ -260,13 +274,21 @@ The reader checks all four starts against their teleport flags and the active BS
 | `enc_chief_crater` | Conditional squad placements, dialogue and navigation wakes, `tv_cc_01`, the assignment to `g_cc_obj_control`, the save request and the next wait on `tv_cc_02` |
 | Concurrent scripts | Source calls and predicates, including saves in `cinematic_title_to_gameplay` and `md_cc_johnson_move_out` |
 
-`print_difficulty` also calls `game_save_immediate` before insertion. The only explicit `game_revert` belongs to `cinematic_skip_stop`, outside the opening dependencies. The opt-in `disc_sierra_opening_dependencies_and_checkpoint_continuation` test distinguishes these sites. Runtime save timing and restoration require the script VM and checkpoint system.
+`mission_jungle` calls the static `print_difficulty` before the fade and insertion. Its first statement requests `game_save_immediate`. The only explicit `game_revert` belongs to `cinematic_skip_stop`, outside the opening dependencies. The opt-in `disc_sierra_opening_dependencies_and_checkpoint_continuation` test distinguishes these sites.
+
+In `sim-script/src/natives/game.rs`, the immediate request has level 3 and the crater encounter's regular `game_save` has level 1. A weaker request leaves a stronger pending request in place. A request alone does not establish a committed checkpoint or the restored script position. The runtime couples extension state to the guest's alternating checkpoint slots in `sim-bridge/src/sim_ext.rs`.
 
 `crates/games/h3-convert/src/campaign_scripts.rs` lowers the selected startup trees to typed H2 expressions. Direct calls, wakes and globals keep their source indices until linking by name. The independent continuous threads remain separate. A missing operation, a cut branch or a trigger name without exactly one destination row prevents emission of the enclosing expression.
 
+`Lowered::static_definition` emits a complete parameterless static definition with its source name and return type. For `print_difficulty` it keeps the immediate request and the four branches on `game_difficulty_get_real`. The insertion's `game_difficulty_get` stays distinct because it treats Easy as Normal.
+
+H3 type 50 stores the enum in the high half of the word. The converter checks its token against the index and resolves an H2 type 44 literal with the index in the low half.
+
 `Lowered::checkpoint_body` selects the contiguous statements from the encounter's first wait through its next wait. Each `volume_test_players` lowers to `volume_test_objects` with a fresh `(players)` list. The destination trigger index comes from `Lowered::resolve`. The debug conditional, assignment, save request and both polling periods come from the source tree.
 
-The importer leaves this partial body unscheduled. The compiler test supplies invented H2 descriptors and script tables. It verifies reordered trigger indices and distinct polling intervals.
+The importer leaves the partial encounter body and the static definition unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
+
+The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes. A live game check must verify the encounter and the checkpoint slots together.
 
 ## Import CLI
 
@@ -303,7 +325,8 @@ The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 
 
 | Step | How |
 |---|---|
-| tags (bitmaps, sounds, HUD, structures, level) | one thread, map after map: they all write one tag store |
+| tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
+| consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
 | lightmap bundles and texture packs | after the tags, one job per map on up to 4 threads (`h3_store_import::finish_deferred`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
 

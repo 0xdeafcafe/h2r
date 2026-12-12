@@ -60,6 +60,22 @@ Elite (`mp_elite`); the converter sets the marker (another lane). Under
 `movement: halo2` they run Halo 2's update on their retail fields, the
 Halo 2 feel; under `halo3`, Halo 3's step.
 
+## Campaign characters
+
+`h3_convert::characters::ai::sierra` converts the opening allies from `010_jungle` into `char` tags. It reads an exported Halo 2 character at each exact unprefixed key and writes the corresponding `halo3\` key. It requires the converted bipeds and returns all characters together.
+
+| Characters | Source biped under `objects\characters\` | Parent |
+|---|---|---|
+| `marine`, `marine_sgt`, `marine_johnson` | `marine\marine` | `ai\generic` for Marine, `marine` for the others |
+| `marine_female` | `marine\marine_female\marine_female` | `marine` |
+| `dervish` | `dervish\dervish_ai` | `elite` |
+| `elite`, `elite_major` | `elite\elite` | `ai\generic` for Elite, `elite` for Major |
+| `ai\generic` | none | none |
+
+The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
+
+Halo 2 supplies styles and the other behaviour tables, including combat. The conversion reports losses for unmapped settings, including hero and revival behaviour, multiple voice choices and activity objects. The character tags alone do not activate squads.
+
 ## Data read from Halo 3
 
 The converter reads Halo 3's tags through `h3-map`'s definitions and
@@ -375,7 +391,7 @@ Code: `crates/engine/sim-objects/src/biped/step_host.rs` (game-neutral), `crates
 dd360 (Halo 2 update)
   facing: Halo 2's unless the step owns it (MovementStep::owns_facing)
   look, animation: Halo 2's, always
-  registered step under halo3?
+  registered step under halo3, outside a phantom force?
     prepare: bipd, pill, ground contacts (hulls + rays)
     motion:  body fields -> Motion
     step:    MovementStep::step(kind, object, StepHost)
@@ -394,6 +410,7 @@ dd360 (Halo 2 update)
 | the crouch | the step moves the crouch fraction itself and `finish` writes it; `dd990` adds Halo 2's crouch step (`dd7d0`) only for a biped no step moved this tick (`take_stepped`) |
 | the melee | Halo 2's melee action strikes (`cf3d0` from `ea090`); a step that times the melee itself writes back the action's strike tick and length (`Motion::melee` out, `finish`), so the action's one strike lands on the step's tick. The Halo 1 step does ([h1 physics](../h1/physics.md), "Biped step") |
 | the physics component | `step_host::finish` moves Halo 2's component to the body's new position by `object_set_position` (`b75a0`, `BipedHost::step_place`, a guest callout) after the pill's move, and hands it a zero velocity through the component sync (`1c4b00`, `BipedHost::clamp_velocity`, as the jump `e4770` hands it a launch). Havok's world step runs between the biped update and the post update, and the component transform `bc5e0` copies the component's move and velocity over the object's (`b7430`, `b7740`): a component left with the last velocity Halo 2's character physics gave it carries the biped on by it every tick (nothing pulls it down while that physics does not run), and the step reads that velocity back instead of its own |
+| [Phantom forces](../../formats/tags/collision.md#phantom-types) | The force loop marks a biped at body `+0x348` bit 7. With an active component (`+0xc0` bit 6), `step_host::finish` keeps the step's facing, crouch and actions and leaves translation to Havok. The post update checks the mark again in case the force ran after the biped. It keeps the position and velocity copied by `bc5e0` and discards the prior step's floor, landing speed and motion history. The usual `dd990` exit clears the mark. The next unmarked tick resumes the registered move with the launch velocity. |
 | map load and reload | `steps::reset_stores` calls `step_host::clear_history` before the first movement tick. A reused object handle starts without the last map’s velocity, position, pending post-update motion or slide record. |
 | the step's velocity across the tick | `step_host::run` marks the object with the velocity `finish` left (`take_stepped` answers it once); the post update (`dd990`, `biped::post::update`) writes it back to the object core's `+88` first, puts the object and the component back at the position the step placed (`step_host::take_stepped_at`, `put_back`, within 0.25: Havok depenetrates the component, a shape of its own that can rest in the floor, as a velocity along the ground normal and `bc5e0` copies that move over the object, a hop of centimetres every other tick; whatever the frame's order, the next tick's step also takes a biped lifted up to 0.05 since its last step back to where it left it, `undo_lift`), and skips the crouch height's velocity change (`dd8e0`, `b7740`, `1c4b00`), the jump update (`e4680`: the step jumps the biped itself, and Halo 2's launch would hand the component a velocity) and the physics input and step |
 | what a step asks of the host's systems | `StepHost::request` with a `steps::Request`: the biped host carries each out once, in the order asked, after `finish` has placed the move, through `BipedHost::step_request` (awaited; a step that answers unported has none carried out). The default names the request's kind once. The live host (`sim_bridge::sim_biped::BipedCalls`) runs Halo 2's own routine for each, in [the table below](#what-the-live-host-does-for-a-request) |

@@ -68,7 +68,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 156;
+pub const CONVERTER: u32 = 161;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -644,6 +644,7 @@ fn shared_cast(
 /// What one import carries from map to map.
 #[derive(Default)]
 struct Run {
+    digits: Option<std::result::Result<h3_assets::ramp::DigitSheet, String>>,
     bitmaps: Option<SourceResources>,
     /// The console's memory of what it said ([`Console`]).
     console: Console,
@@ -1000,7 +1001,11 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
     run.timings.add("sounds", t.elapsed());
     let t = Instant::now();
-    crate::h3_store_hud::hud(store, &source, &mut set, &mut report, &mut variants);
+    let digits = run.digits.get_or_insert_with(|| {
+        let package = h3_map::font::Package::read(open_image().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        h3_assets::ramp::digits(&package).map_err(|e| e.to_string())
+    });
+    crate::h3_store_hud::hud(store, &source, &mut set, &mut report, &mut variants, digits.as_ref().map_err(String::as_str));
     run.timings.add("hud", t.elapsed());
     // A level whose content authors no [fog] takes Halo 3's own
     // atmosphere: its clusters name no Halo 2 fog. Content that does not
@@ -1679,27 +1684,28 @@ fn texture_packs<R: std::io::Read + std::io::Seek>(
     let mut packed_checksums = BTreeMap::new();
     let prefix = Game::Halo3.prefix();
     let names = structure::bsp_names(set).unwrap_or_default();
+    let mut packs = h3_convert::textures::BspPacks::new(set);
     for (n, checksum) in checksums.iter().enumerate() {
         let Some(checksum) = *checksum else { continue };
         let name = names.get(n).cloned().unwrap_or_else(|| format!("bsp{n}"));
         let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
         let packed = catch_unwind(AssertUnwindSafe(|| {
-            let p = h3_convert::textures::pack(set, n, checksum, objects).map_err(|e| e.to_string())?;
+            let p = packs.build(n, checksum, objects).map_err(|e| e.to_string())?;
             let path = level_packs::texture_pack::path_for(data, stem, n as u16);
             p.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            Ok::<_, String>((path, p))
+            Ok::<_, String>((path, p.maps.len(), p.pack.bytes(), p.losses.clone()))
         }))
         .unwrap_or_else(|_| Err("the texture pack panicked".into()));
         match packed {
-            Ok((path, p)) => {
+            Ok((path, maps, bytes, losses)) => {
                 packed_checksums.insert(n, checksum);
                 report.lightmaps.push(format!(
                     "{key}: texture pack {} ({} maps, {:.1} MiB)",
                     path.display(),
-                    p.maps.len(),
-                    p.pack.bytes() as f64 / f64::from(1 << 20)
+                    maps,
+                    bytes as f64 / f64::from(1 << 20)
                 ));
-                for why in p.losses {
+                for why in losses {
                     // A by-design difference (an image no map of the disc
                     // holds pixels for) is a loss in `losses.txt`, not an
                     // error.

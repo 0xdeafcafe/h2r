@@ -5,8 +5,12 @@ use crate::acoustics::Element;
 use crate::structure::zone::Geometry;
 use h3_map::campaign::{Mission, Opening, ZoneMember};
 
+#[path = "campaign_fade.rs"]
+mod fade;
 #[path = "campaign_objects.rs"]
 mod objects;
+#[path = "campaign_squads.rs"]
+pub mod squads;
 
 const PROFILES: u32 = 0xf8;
 const PROFILE: usize = 0x44;
@@ -148,21 +152,6 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
     data.block(0, 1, set);
     root.block(SCRIPTING_DATA, 1, data);
 
-    // The script applies a separate short after teleport. Its initializer
-    // is an H2 numeric literal (hs/src/{wire,fixture}.rs), no string token.
-    let mut global = Block::zeroed(0x28);
-    name32(&mut global, 0, "g_player_start_pitch")?;
-    global.put_u16(0x20, 7).put_u32(0x24, 0x8000_0000);
-    let mut literal = Block::zeroed(0x14);
-    literal
-        .put_u16(0, 0x8000)
-        .put_u16(2, 7)
-        .put_u16(4, 7)
-        .put_u16(6, 9)
-        .put_u32(8, u32::MAX)
-        .put_u32(0xc, u32::MAX)
-        .put_u32(0x10, opening.script_pitch as u32);
-    root.block(0x1c0, 1, global).block(0x238, 1, literal);
     Ok(())
 }
 
@@ -385,6 +374,8 @@ fn build<R: Read + Seek>(
     );
     write_world(&mut root, &mut refs, &src.path, &bsps, level.fog.as_ref())?;
     write_starts(&mut root, opening, sections)?;
+    let scripts = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
+    fade::write(&mut root, opening.script_pitch, &scripts)?;
     let source_profiles = rows(s, "player_starting_profile")?;
     if src.profiles.len() != source_profiles.len()
         || opening.solo_profile >= source_profiles.len()

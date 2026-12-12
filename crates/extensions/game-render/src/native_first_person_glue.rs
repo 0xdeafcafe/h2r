@@ -488,7 +488,7 @@ impl Host for Glue {
         // passes test (the arms, part of the weapon) and the accumulation
         // target layer 3 samples; the rest after. All in the view's
         // transparents slot, where the first person draws over the world.
-        let submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
+        let mut submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
         let slot = frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view };
         let h3 = h3_draws(self, &models, &set, natives, view);
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
@@ -512,6 +512,9 @@ impl Host for Glue {
             if draws.is_empty() {
                 continue;
             }
+            // These resident parts bypass the translated layer lists. Count
+            // both depth groups so a native-only view reports a submission.
+            submitted += draws.len();
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
                 stage: Box::new(h3_render::objects::ObjectStage::new(
@@ -1037,6 +1040,7 @@ fn h3_draws(
         return out;
     }
     let resident = models.h3.lock().unwrap_or_else(|e| e.into_inner());
+    let level = h3_render::objects::level();
     let mut probe: Option<([f32; 3], h3_render::probe::Probe)> = None;
     for native in natives {
         if !set.definitions.contains_key(&(native.model as u16)) {
@@ -1047,10 +1051,11 @@ fn h3_draws(
         if resident.as_ref().and_then(|r| r.look(key)).is_none() {
             continue;
         }
-        let lit = match probe {
-            Some((at, p)) if at == native.centre => p,
-            _ => {
-                let p = h3_render::objects::probe_at(native.centre);
+        let lit = match (level.as_ref(), probe) {
+            (None, _) => h3_render::object_light::record_probe(native.lighting.as_ref()),
+            (_, Some((at, p))) if at == native.centre => p,
+            (Some(level), _) => {
+                let p = level.probes().at(native.centre);
                 probe = Some((native.centre, p));
                 p
             }

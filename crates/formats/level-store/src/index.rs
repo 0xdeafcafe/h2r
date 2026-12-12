@@ -127,11 +127,28 @@ pub fn exported_copies(
     root: &Path,
     kind: LevelKind,
 ) -> Result<BTreeMap<TagKey, String>, Error> {
+    sandbox_copies(game, root, kind, None)
+}
+
+/// Resolve tags a sandbox can add, including objects absent from a level
+/// of its own game. An implicit primary file is authoritative locally if
+/// it is still current. The caller keeps explicit level choices first.
+pub fn sandbox_copies(
+    game: Game,
+    root: &Path,
+    kind: LevelKind,
+    level_game: Option<Game>,
+) -> Result<BTreeMap<TagKey, String>, Error> {
     let (index, levels) = read(game, root)?;
     Ok(index
         .into_iter()
         .filter_map(|(k, entries)| {
-            let copy = disc_copy(&k, kind, &entries, &levels)?;
+            let copy = select_copy(&k, kind, &entries, &levels, true)?;
+            if level_game == Some(game)
+                && generation(&entries, None) >= generation(&entries, Some(&copy))
+            {
+                return None;
+            }
             Some((k, copy))
         })
         .collect())
@@ -144,6 +161,16 @@ pub fn disc_holds(key: &TagKey, entries: &[IndexEntry]) -> bool {
     !level_own(key) && entries.iter().any(|e| e.source == SourceKind::Disc)
 }
 
+/// The same content may have been exported again by a newer converter.
+/// Reuse creates no per-level index line, so match the copy, not the stem.
+fn generation(entries: &[IndexEntry], copy: Option<&str>) -> Option<u32> {
+    entries
+        .iter()
+        .filter(|e| e.source == SourceKind::Disc && e.variant.as_deref() == copy)
+        .map(|e| e.converter)
+        .max()
+}
+
 /// Select the variant preferred by disc levels of this kind.
 /// A missing variant selects the primary tag.
 pub fn disc_copy(
@@ -152,11 +179,21 @@ pub fn disc_copy(
     entries: &[IndexEntry],
     levels: &BTreeMap<String, LevelEntry>,
 ) -> Option<String> {
+    select_copy(key, kind, entries, levels, false)
+}
+
+fn select_copy(
+    key: &TagKey,
+    kind: LevelKind,
+    entries: &[IndexEntry],
+    levels: &BTreeMap<String, LevelEntry>,
+    prefer_current: bool,
+) -> Option<String> {
     if !disc_holds(key, entries) {
         return None;
     }
-    if let Some(read) = disc_read(entries, levels, key, Some(kind))
-        .or_else(|| disc_read(entries, levels, key, None))
+    if let Some(read) = disc_read(entries, levels, key, Some(kind), prefer_current)
+        .or_else(|| disc_read(entries, levels, key, None, prefer_current))
     {
         return read;
     }
@@ -181,6 +218,7 @@ fn disc_read(
     levels: &BTreeMap<String, LevelEntry>,
     key: &TagKey,
     kind: Option<LevelKind>,
+    prefer_current: bool,
 ) -> Option<Option<String>> {
     let mut read: BTreeMap<Option<&str>, usize> = BTreeMap::new();
     for level in levels
@@ -197,19 +235,70 @@ fn disc_read(
         };
         *read.entry(copy).or_default() += 1;
     }
-    let mut best: Option<(Option<&str>, usize)> = None;
+    // A partial re-export leaves old level entries in place. Only copies
+    // actually selected in this mode compete. Among those, the sandbox
+    // uses the newest converter for this key, then the original vote order.
+    // Halo PC import keeps its disc source precedence unchanged.
+    let mut best = None;
+    let mut rank = None;
     for (copy, n) in read {
-        if best.is_none_or(|(_, most)| n > most) {
-            best = Some((copy, n));
+        let version = if prefer_current { generation(entries, copy) } else { None };
+        let candidate = (version, n);
+        if rank.is_none_or(|current| candidate > current) {
+            best = Some(copy);
+            rank = Some(candidate);
         }
     }
-    best.map(|(copy, _)| copy.map(str::to_owned))
+    best.map(|copy| copy.map(str::to_owned))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::fs;
+    use super::*;
+
+    #[test]
+    fn sandbox_ranks_current_copies_within_each_mode_before_counting_votes() {
+        use LevelKind::{Campaign, Multiplayer};
+        let key = TagKey::new(FourCC(*b"nhdt"), r"halo3\ui\hud");
+        let entry = |map: &str, converter, copy: Option<&str>| IndexEntry {
+            inputs: InputsHash([0; 32]),
+            source: SourceKind::Disc,
+            map: map.into(),
+            converter,
+            variant: copy.map(str::to_owned),
+        };
+        let mut entries = vec![
+            entry("base", 9, None),
+            entry("old", 146, Some("old-hud")),
+            entry("arena", 150, Some("new-hud")),
+            entry("mission", 151, Some("solo")),
+            entry("unused", 152, Some("unused")),
+        ];
+        let mut levels = BTreeMap::new();
+        for (stem, kind, copy) in [
+            ("old", Multiplayer, "old-hud"),
+            ("reused", Multiplayer, "old-hud"),
+            ("arena", Multiplayer, "new-hud"),
+            ("mission", Campaign, "solo"),
+        ] {
+            levels.insert(stem.to_owned(), LevelEntry {
+                stem: stem.into(),
+                kind,
+                source: SourceKind::Disc,
+                sandbox: "halo3".into(),
+                scenario: TagKey::new(FourCC(*b"scnr"), format!("halo3\\levels\\{stem}")),
+                variants: BTreeMap::from([(key.clone(), copy.into())]),
+                info: Default::default(),
+            });
+        }
+        assert_eq!(select_copy(&key, Multiplayer, &entries, &levels, true).as_deref(), Some("new-hud"));
+        assert_eq!(select_copy(&key, Campaign, &entries, &levels, true).as_deref(), Some("solo"));
+        assert_eq!(disc_copy(&key, Multiplayer, &entries, &levels).as_deref(), Some("old-hud"));
+        // Identical content under a current converter participates normally.
+        entries.push(entry("old", 150, Some("old-hud")));
+        assert_eq!(select_copy(&key, Multiplayer, &entries, &levels, true).as_deref(), Some("old-hud"));
+    }
 
     #[test]
     fn exported_copies_follow_mode_and_keep_scenarios_local() {

@@ -195,8 +195,22 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Cinematics => "cinematics",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
-        let viewport = rect(&h, "viewport").expect("the level stays visible while switching jobs");
-        assert!(viewport[2] <= pane[0] && pane[2] > pane[0], "{name} sits beside the map");
+        assert!(pane[2] > pane[0], "{name} has room to draw");
+        match job {
+            LevelTab::Scripts => {
+                let source = rect(&h, "bench-script").expect("the source beside the definitions");
+                assert!(rect(&h, "viewport").is_none(), "Scripts takes the whole workspace");
+                assert!(pane[2] <= source[0] && source[2] - source[0] >= 520.0, "{pane:?} {source:?}");
+            }
+            LevelTab::Cinematics => {
+                let stage = rect(&h, "viewport").expect("the game stage above the tracks");
+                assert!(stage[3] <= pane[1] && (stage[2] - pane[2]).abs() < 2.0, "{stage:?} {pane:?}");
+            }
+            _ => {
+                let viewport = rect(&h, "viewport").unwrap_or_else(|| panic!("{name}: missing World"));
+                assert!(viewport[2] <= pane[0], "{name} sits beside the map");
+            }
+        }
     }
 
     crate::app::bench_share::set_user(&mut app, Split::Half);
@@ -392,10 +406,14 @@ fn the_frame_screens_render_with_one_shape() {
     let share = here_share(&h, "viewport", "dock-strip-01");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // Tag data is a Form: Here and the Bench share the window 50 / 50.
+    // A tag parks the World by default. Asking for it beside the form
+    // brings it back at the form's 50 / 50 share.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
+    assert!(rect(&h, "viewport").is_none(), "the tag parks the World");
+    app.frame.world_beside = Some(true);
+    h.frames(&mut app, 3).unwrap();
     // The Bench holds the Map tags column and the tag's sheet.
     let column = rect(&h, "bench-map-tags").expect("the Scenario tags column beside the tag");
     let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());

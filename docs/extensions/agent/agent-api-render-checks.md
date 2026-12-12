@@ -655,7 +655,9 @@ h2 agent render.parity '{"arm": true}'
   `loaded`, `pending`, `failed`, `worker`, `phase`, `tag`), `nodes` and
   `sections`. Each of its `parts` (layer 3) says whether the host kept it
   (`drawn`) and, when not, `why`. `layers` counts the items of the view's
-  other layers; `submitted` the draws pushed.
+  other layers. `submitted` counts all draws pushed, including resident
+  parts submitted by a native material family outside the layer lists.
+  Such parts count towards `drawn` even when the layer 3 list is empty.
 
   Arms that do not show: an instance whose `model_path` is the arms you
   expect (the Elite's `halo1\characters\elite\fp\fp`) with `load.failed`

@@ -217,6 +217,41 @@ fn rebase(i: u16, count: usize, base: usize, what: &str) -> Result<u16> {
     )))
 }
 
+/// A scaled placement uses a baked copy. If every placement was scaled,
+/// its original definition (including collision and MOPP) has no reader.
+/// Keep the order of both live definitions and placements. Lighting,
+/// cluster lists and navigation all address the latter by index.
+fn compact_definitions(c: &mut Converted) -> Result<()> {
+    let mut remap = vec![None; c.definitions.len()];
+    for p in &c.placements {
+        let slot = remap.get_mut(p.definition as usize).ok_or_else(|| {
+            invalid(format!(
+                "zone instance definition {} of {}",
+                p.definition,
+                c.definitions.len()
+            ))
+        })?;
+        *slot = Some(0i16);
+    }
+    let mut next = 0usize;
+    for slot in remap.iter_mut().flatten() {
+        *slot = i16::try_from(next).map_err(|_| invalid("too many zone instance definitions"))?;
+        next += 1;
+    }
+    let originals = c
+        .definitions
+        .len()
+        .checked_sub(c.scaled_definitions)
+        .ok_or_else(|| invalid("invalid scaled definition count"))?;
+    c.scaled_definitions = remap[originals..].iter().flatten().count();
+    let mut slots = remap.iter();
+    c.definitions.retain(|_| slots.next().unwrap().is_some());
+    for p in &mut c.placements {
+        p.definition = remap[p.definition as usize].unwrap();
+    }
+    Ok(())
+}
+
 fn combine(
     [mut a, mut b]: [Converted; 2],
     [left, right]: [ZoneMember; 2],
@@ -224,6 +259,8 @@ fn combine(
 ) -> Result<Geometry> {
     check(&a)?;
     check(&b)?;
+    compact_definitions(&mut a)?;
+    compact_definitions(&mut b)?;
     if a.fogged != b.fogged
         || a.camera_slots != b.camera_slots
         || a.cluster_slots.is_empty() != b.cluster_slots.is_empty()
@@ -444,7 +481,7 @@ fn combine(
         .try_into()
         .map_err(|_| invalid("zone lost a member"))?;
     let mut hash = content_hash::Hasher::default();
-    hash.update(b"h3-convert/zone/1");
+    hash.update(b"h3-convert/zone/2");
     for m in &members {
         hash.update(&(m.source.bsp_index as u32).to_le_bytes());
         hash.update(&m.source.bsp.0.to_le_bytes());

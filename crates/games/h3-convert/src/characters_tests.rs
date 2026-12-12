@@ -216,6 +216,18 @@ fn disc_sierra_player_uses_the_campaign_body_and_hands() {
         assert!(s.object.tags.iter().any(|t| t.key == model), "{model}");
     }
     assert!(s.object.tags.iter().all(|t| !t.key.path.contains("mp_masterchief")));
+    // A fresh campaign store has no multiplayer player export to supply
+    // the second slot. Require every graph from both source folders.
+    for folder in [FIRST_PERSON_GRAPHS, ELITE_FIRST_PERSON_GRAPHS] {
+        let mut count = 0;
+        for id in set.main.tags_of_group(h3_map::FourCc::new("jmad").unwrap()) {
+            let Some(path) = set.main.tag_name(id).filter(|n| n.starts_with(folder)) else { continue };
+            let key = first_person_graph("halo3\\", path);
+            assert!(s.object.tags.iter().any(|t| t.key == key), "missing {key}");
+            count += 1;
+        }
+        assert!(count > 0, "missing source graphs in {folder}");
+    }
     assert!(s.biped.hud.is_some());
 }
 
@@ -683,6 +695,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
         let hlmt = c.object.tags.iter().find(|t| &t.key.group.0 == b"hlmt").unwrap().to_store().unwrap();
         assert_eq!(hlmt.tag.tree().unwrap().format, TagFormat::Halo3, "{who}: hlmt·h3");
         let h = defs::decode(hd, &hlmt.tag).unwrap();
+        assert_eq!(h.at("lod_distances"), Some(&Val::floats(&[0.0, 0.0, 0.0, 0.0, 10.0])));
         let Some(Val::Block(b)) = h.at("new_damage_info") else { panic!("{who}: no damage information") };
         assert_eq!(b.len(), 1, "{who}");
         for (path, want) in [
@@ -861,4 +874,27 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
     apply_shield_looks(&mut bare, &mut refs, &ELITE_LOOKS, false).unwrap();
     let want = tag(&mut refs, b"shad", "objects\\characters\\elite\\shaders\\active_camo");
     assert_eq!(bare.at("shad_ref_94"), Some(&want));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
+    ).unwrap();
+    let globals = disc_halo2_globals();
+    for unit in CRATER_ACTORS {
+        let name = unit.biped();
+        let s = convert_character(&mut set, "halo3\\", &globals, unit, None, None)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(s.biped.key.path, format!("halo3\\{name}"));
+        assert!(s.biped.hud.is_none());
+        assert!(s.object.tags.iter().any(|t| t.key == s.biped.hlmt));
+        assert!(s.object.tags.iter().any(|t| t.key == s.biped.mode));
+        for g in [b"jmad", b"coll", b"phmo"] {
+            assert!(s.object.tags.iter().any(|t| &t.key.group.0 == g), "{name}: {}", FourCC(*g));
+        }
+        assert!(s.object.tags.iter().all(|t| !t.key.path.contains("\\fp\\") && !t.key.path.contains("\\fp_body\\")));
+    }
 }

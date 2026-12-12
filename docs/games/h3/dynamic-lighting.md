@@ -23,11 +23,15 @@ flowchart LR
 | Retail, Vibey, relight | the view's lights, `h3_dynamic_lights`, no shadows |
 | Dynamic | the same lights shaded by their local shadow maps, and the sun's share of each texel's dominant light shaded by the cascades (`h3_sun_live`) |
 
-1. `frame_light_items` offers the view's lights when a Halo 3 level is loaded: `of_scene` maps each `frame_scene::Light` to an `h3::lights::Light`. A dark light is skipped; one with no constants or an unknown shape is logged once.
+1. `frame_light_items` holds the installed `objects::Level` while `of_scene` maps each `frame_scene::Light` to an `h3::lights::Light`. It skips dark lights and logs missing constants or unknown shapes once.
 2. `WorldPass::record` sets the view (`h3::lights::set_view`), and the world's `frame_write` writes the list with `live` 0.
 3. `GpuWorld::sun_frame`, when the cascades run, appends a second write of the list with `live` 1 and each light's local shadow slot.
 4. The object pass (`H3Objects::encode`) writes its own list per record, `live` when `sun_world::cascades_live()` and the part is not the sky.
 5. The fragment adds `albedo * diffuse_coefficient * Σ lights` after the fog, divided by the view's exposure (see "Units"). Vertex-colour and halogram parts take no lights; glass's are scaled by its alpha.
+
+Each BSP installation starts with empty light lists. A view’s world and object passes share its list until another offer replaces it. Finishing a gather for an old BSP cannot overwrite the next BSP’s lights.
+
+Imported objects on a level without a Halo 3 BSP read the host’s [object lighting](materials.md#object-lighting) and receive no local light list from a previous level.
 
 ### The response (`dynamic_light`)
 

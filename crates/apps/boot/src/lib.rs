@@ -780,14 +780,14 @@ fn run_configured(
         Some(store) => sandbox::boot_id_of(store),
         None => sandbox::boot_id_of(&setting_defs::load(&opts.data_root, &[]).0),
     }));
-    let store_campaign = campaigns
-        .as_ref()
-        .is_some_and(|s| s.built.iter().any(|b| b.key == campaigns::HALO1_KEY));
-    // A store multiplayer level is built on open, over the 200 MiB slot 3
-    // has otherwise (`campaign_cache::multiplayer_slot`).
-    let store_multiplayer = game::sandbox::store_levels(&opts.data_root)
-        .iter()
-        .any(|l| l.kind == game::level_boot::Kind::Multiplayer);
+    // A directly opened store campaign need not have a menu manifest.
+    // Both the map writer and the header validator use the level's stem.
+    let stored = game::sandbox::store_levels(&opts.data_root);
+    let store_campaign: std::sync::Arc<[String]> = stored.iter()
+        .filter(|l| l.kind == game::level_boot::Kind::Campaign)
+        .map(|l| l.stem.clone()).collect();
+    let store_multiplayer = stored.iter().any(|l| l.kind == game::level_boot::Kind::Multiplayer);
+    drop(stored);
     // The discoverable socket can adopt this boot's DVD on a file reload.
     let agent_socket = agent_glue::socket_from_env().or_else(|| {
         host.discoverable_agent.then(agent_glue::discoverable_socket).flatten()
@@ -816,7 +816,7 @@ fn run_configured(
     };
     let maps = map_override::dir();
     campaign_cache::configure(
-        &mut features, &loaded.runtime, &mut cfg, store_campaign, store_multiplayer, maps.as_deref(),
+        &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(),
     )?;
     // The packages folder the precision and HUD swaps read their manifests from.
     let packages = map_override::packages_dir(&opts.data_root);
@@ -2091,7 +2091,7 @@ fn run_configured(
                     .ok_or("the current cache slot has no known map source")?;
                 let slot = map_override::reload_slot(&source, scenario)?;
                 map_slots::can_reload(&*mem, &source)?;
-                (slot, index, source, campaign_cache::reload_limits(&mem, map, extended_campaign)?)
+                (slot, index, source, campaign_cache::reload_limits(&mem, map, extended_campaign.then_some(&store_campaign))?)
             };
             let attached = handle.attach(&mut vfs.lock().unwrap_or_else(|e| e.into_inner()))?;
             if attached && let Some(hle) = &external_live {
@@ -2108,6 +2108,7 @@ fn run_configured(
             }
             let rt = Arc::clone(&rt);
             let external_live = external_live.clone();
+            let store_campaign = Arc::clone(&store_campaign);
             let (map, file) = (map.to_owned(), file.to_owned());
             map_override::prepare_on_worker(move || {
                 handle.prepare_cancellable(&slot, &map, &file, limits.0, limits.1, cancelled).map(|prepared| {
@@ -2123,7 +2124,7 @@ fn run_configured(
                         let (mut keys, retired) = {
                             let mut mem = rt.memory();
                             if mem.u32(map_slots::CURRENT).ok() != Some(index)
-                                || campaign_cache::reload_limits(&mem, &map, extended_campaign)? != limits
+                                || campaign_cache::reload_limits(&mem, &map, extended_campaign.then_some(&store_campaign))? != limits
                             {
                                 return Err("the active map cache slot or its capacity changed".into());
                             }

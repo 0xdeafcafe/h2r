@@ -656,10 +656,10 @@ fn in_use(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     }
     controls::readout(ui, &role.describe(), None);
     if ui.is_item_hovered() {
-        ui.tooltip_text(format!(
-            "{}\n\nThe slot is read from the bitmap's usage, else its name:\na cache map keeps no parameter names.",
-            mode_tip(app.bitmap_preview.mode)
-        ));
+        ui.tooltip(|| {
+            ui.text(mode_tip(app.bitmap_preview.mode));
+            ui.text_colored(theme::DIM, "Slot inferred from bitmap usage or name");
+        });
     }
     let name = subject_name(&subject, list);
     if controls::action(ui, &format!("{name}\u{2026}"), "px-use-pick") {

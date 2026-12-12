@@ -324,14 +324,17 @@ pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>,
     out
 }
 
-/// Each game view's lights ([`offer`]), and the view being drawn.
-static OFFERS: Mutex<Vec<(u8, Arc<Vec<Light>>)>> = Mutex::new(Vec::new());
+/// Keep each view's offers with the BSP that gathered them. A retiring
+/// gather may finish after the next level installs its own lights.
+#[derive(Default)]
+pub(crate) struct Offers(Mutex<Vec<(u8, Arc<Vec<Light>>)>>);
+
+/// The game view being drawn.
 static VIEW: AtomicU8 = AtomicU8::new(0);
 
-/// Offers `lights`, the lights game view `view` draws this tick; each offer
-/// replaces the view's last, and holds until the next tick's.
-pub fn offer(view: u8, lights: Vec<Light>) {
-    let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
+/// Replace this view's lights on the level held when the gather began.
+pub fn offer(level: &crate::objects::Level, view: u8, lights: Vec<Light>) {
+    let mut all = level.lights.0.lock().unwrap_or_else(|e| e.into_inner());
     let lights = Arc::new(lights);
     match all.iter_mut().find(|(v, _)| *v == view) {
         Some((_, l)) => *l = lights,
@@ -345,10 +348,19 @@ pub fn set_view(view: u8) {
     VIEW.store(view, Ordering::Relaxed);
 }
 
-/// The lights of the view being drawn ([`set_view`]); none before an offer.
+/// The current level's lights for the view being drawn ([`set_view`]).
 pub fn current() -> Arc<Vec<Light>> {
-    let view = VIEW.load(Ordering::Relaxed);
-    let all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
+    for_level(crate::objects::level().as_deref())
+}
+
+/// Object draws take their lights from the same level as their materials.
+pub(crate) fn for_level(level: Option<&crate::objects::Level>) -> Arc<Vec<Light>> {
+    for_view(level, VIEW.load(Ordering::Relaxed))
+}
+
+pub(crate) fn for_view(level: Option<&crate::objects::Level>, view: u8) -> Arc<Vec<Light>> {
+    let Some(level) = level else { return Arc::default() };
+    let all = level.lights.0.lock().unwrap_or_else(|e| e.into_inner());
     all.iter().find(|(v, _)| *v == view).map(|(_, l)| Arc::clone(l)).unwrap_or_default()
 }
 

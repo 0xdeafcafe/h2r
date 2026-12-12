@@ -2046,3 +2046,32 @@ fn disc_the_self_illumination_families_and_the_custom_shaders_draw_natively() {
         assert_eq!(found, expected, "{stem}");
     }
 }
+
+/// Xbox builtin descriptors for the campaign script tests.
+pub(crate) fn disc_halo2_executable() -> Vec<u8> {
+    use std::io::BufReader;
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let disc = std::env::var_os("H2_DISC")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            [
+                here.join("../../../disc/halo2.iso"),
+                here.join("../../../../../../disc/halo2.iso"),
+            ]
+            .into_iter()
+            .find(|p| p.exists())
+            .expect("set H2_DISC")
+        });
+    let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(disc).unwrap())).unwrap();
+    let entry = iso
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| {
+            e.path
+                .trim_start_matches(['/', '\\'])
+                .eq_ignore_ascii_case("default.xbe")
+        })
+        .unwrap();
+    iso.read(&entry).unwrap()
+}

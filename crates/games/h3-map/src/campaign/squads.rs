@@ -1,0 +1,573 @@
+//! Source squads placed by Sierra 117's opening encounter. This module
+//! checks the actual call predicates, then follows the selected source
+//! blocks and their tag references. It does not schedule or spawn AI.
+
+use super::scripts::{Expr, Kind, sierra_117_scripts};
+use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, reference};
+use std::collections::BTreeSet;
+use std::io::{Read, Seek};
+
+/// The source condition enclosing one ai_place call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Condition {
+    /// An unconditional call in the encounter body.
+    Always,
+    /// The negation of game_is_cooperative.
+    Solo,
+    /// An inclusive upper bound on game_coop_player_count.
+    AtMostPlayers(u32),
+}
+
+/// Chief’s Crater allies, retaining source indices even when the arrays are sparse.
+#[derive(Debug, Clone)]
+pub struct Allies {
+    /// Only referenced groups and their ancestors, in source order.
+    pub groups: Vec<Group>,
+    /// In encounter placement order, before the first checkpoint gate.
+    pub squads: Vec<Squad>,
+}
+
+/// A referenced squad group, including its parent link.
+#[derive(Debug, Clone)]
+pub struct Group {
+    /// Original row number within the containing source block.
+    pub index: usize,
+    /// Source name.
+    pub name: String,
+    /// Source squad group index, or -1 for a root.
+    pub parent: i16,
+    /// Initial AI objective index, or -1.
+    pub objective: i16,
+}
+
+/// One script-selected squad in the source scenario.
+#[derive(Debug, Clone)]
+pub struct Squad {
+    /// Original row number within the containing source block.
+    pub index: usize,
+    /// Source name.
+    pub name: String,
+    /// Validated script predicate.
+    pub condition: Condition,
+    /// Salted datum of the ai_place call.
+    pub expression: TagId,
+    /// Raw source flags.
+    pub flags: u32,
+    /// Team enum, retaining the default team value.
+    pub team: i16,
+    /// Source squad group index, or -1 for a root.
+    pub parent: i16,
+    /// Initial AI zone index, independent of the active structure zone set.
+    pub zone: i16,
+    /// Source trigger index, or -1.
+    pub trigger: i16,
+    /// Initial AI objective index, or -1.
+    pub objective: i16,
+    /// Task index within the objective, or -1.
+    pub task: i16,
+    /// All source fireteams in order.
+    pub fireteams: Vec<Fireteam>,
+}
+
+/// A checked scenario palette reference and the tag it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Palette {
+    /// Original row number within the containing source block.
+    pub index: usize,
+    /// Salted datum in the mission map.
+    pub id: TagId,
+    /// Unprefixed path from the source tag table.
+    pub path: String,
+}
+
+/// Fireteam defaults or a start’s overrides. An absent palette index is None.
+#[derive(Debug, Clone)]
+pub struct Loadout {
+    /// Character palette selection.
+    pub character: Option<Palette>,
+    /// Primary weapon palette selection.
+    pub primary: Option<Palette>,
+    /// Secondary weapon palette selection.
+    pub secondary: Option<Palette>,
+    /// Equipment palette selection.
+    pub equipment: Option<Palette>,
+    /// Vehicle palette selection.
+    pub vehicle: Option<Palette>,
+    /// Source grenade type.
+    pub grenades: i16,
+    /// Vehicle variant name, empty if unset.
+    pub vehicle_variant: String,
+}
+
+/// One fireteam. The source has a single authored count and a separate difficulty mask.
+#[derive(Debug, Clone)]
+pub struct Fireteam {
+    /// Original row number within the containing source block.
+    pub index: usize,
+    /// Difficulty bits in source order. Zero is preserved.
+    pub place_on: u16,
+    /// Authored normal_difficulty_count.
+    pub count: i16,
+    /// Source major upgrade policy.
+    pub major_upgrade: i16,
+    /// Palette selections on this row only, before inheritance.
+    pub loadout: Loadout,
+    /// Placement script index, or -1.
+    pub script: i16,
+    /// Authored activity name, empty if unset.
+    pub activity_name: String,
+    /// Source activity enum.
+    pub activity: i16,
+    /// All source starts, before any count or difficulty selection.
+    pub starts: Vec<Start>,
+}
+
+/// One starting location in the coordinate frame and BSP named by the source.
+#[derive(Debug, Clone)]
+pub struct Start {
+    /// Original row number within the containing source block.
+    pub index: usize,
+    /// Source name.
+    pub name: String,
+    /// Original name string ID.
+    pub name_sid: u32,
+    /// Difficulty bits in source order. Zero is preserved.
+    pub place_on: u16,
+    /// Raw source flags.
+    pub flags: u32,
+    /// Authored position in world units.
+    pub position: [f32; 3],
+    /// Authored yaw and pitch in radians.
+    pub facing: [f32; 2],
+    /// Authored roll in radians.
+    pub roll: f32,
+    /// Source structure index.
+    pub bsp: i16,
+    /// Reference frame index, -1 for world space.
+    pub reference_frame: i16,
+    /// Source seat type.
+    pub seat: i16,
+    /// Palette selections on this row only, before inheritance.
+    pub loadout: Loadout,
+    /// Actor variant name, empty if unset.
+    pub actor_variant: String,
+    /// Placement script index, or -1.
+    pub script: i16,
+    /// Authored activity name, empty if unset.
+    pub activity_name: String,
+    /// Source activity enum.
+    pub activity: i16,
+    /// Source activity variant index.
+    pub activity_variant: i16,
+}
+
+fn invalid(reason: impl std::fmt::Display) -> Error {
+    Error::Invalid(format!("Sierra 117 allies: {reason}"))
+}
+
+fn builtin(e: &Expr, name: &str, ty: &str, arity: usize) -> bool {
+    e.kind == Kind::Builtin
+        && e.name.as_deref() == Some(name)
+        && e.ty == ty
+        && e.args.len() == arity
+}
+
+fn placement(statement: &Expr) -> Result<(Condition, &Expr)> {
+    let (condition, call) = if builtin(statement, "if", "void", 2) {
+        let test = &statement.args[0];
+        let condition = if builtin(test, "not", "boolean", 1)
+            && builtin(&test.args[0], "game_is_cooperative", "boolean", 0)
+        {
+            Condition::Solo
+        } else if builtin(test, "<=", "boolean", 2)
+            && builtin(&test.args[0], "game_coop_player_count", "long", 0)
+            && test.args[1].ty == "long"
+            && let Kind::Literal(max) = test.args[1].kind
+        {
+            Condition::AtMostPlayers(max)
+        } else {
+            return Err(invalid(format!(
+                "unexpected placement predicate at {:?}",
+                test.id
+            )));
+        };
+        (condition, &statement.args[1])
+    } else {
+        (Condition::Always, statement)
+    };
+    if !builtin(call, "ai_place", "void", 1) {
+        return Err(invalid(format!(
+            "expected a direct ai_place at {:?}",
+            call.id
+        )));
+    }
+    Ok((condition, call))
+}
+
+fn placements(body: &[Expr]) -> Result<Vec<(usize, Condition, TagId)>> {
+    let expected = [
+        ("sq_johnson_marines", Condition::Always),
+        ("sq_arbiter", Condition::Solo),
+        ("sq_marines", Condition::AtMostPlayers(2)),
+    ];
+    let calls: Vec<_> = body
+        .iter()
+        .filter(|row| {
+            row.walk()
+                .any(|e| e.kind == Kind::Builtin && e.name.as_deref() == Some("ai_place"))
+        })
+        .collect();
+    if calls.len() != expected.len() {
+        return Err(invalid(format!(
+            "{} opening placement statements",
+            calls.len()
+        )));
+    }
+    calls
+        .into_iter()
+        .zip(expected)
+        .map(|(stmt, (name, predicate))| {
+            let (condition, call) = placement(stmt)?;
+            let arg = &call.args[0];
+            if condition != predicate
+                || arg.ty != "ai"
+                || arg.name.as_deref() != Some(name)
+                || !arg.args.is_empty()
+            {
+                return Err(invalid(format!(
+                    "expected {name} under {predicate:?} at {:?}",
+                    call.id
+                )));
+            }
+            match arg.kind {
+                Kind::Literal(word) if word >> 16 == 0x2000 => {
+                    Ok(((word & 0xffff) as usize, condition, call.id))
+                }
+                _ => Err(invalid(format!("invalid squad operand for {name}"))),
+            }
+        })
+        .collect()
+}
+
+fn number(row: &Struct, field: &str) -> Result<i16> {
+    i16::try_from(fields(row).int(field)?).map_err(|_| invalid(format!("invalid {field}")))
+}
+
+fn name(row: &Struct, field: &str) -> Result<String> {
+    row.text(field).ok_or_else(|| fields(row).missing(field))
+}
+
+fn checked(index: i16, count: usize, field: &str) -> Result<Option<usize>> {
+    match index {
+        -1 => Ok(None),
+        i if i >= 0 && (i as usize) < count => Ok(Some(i as usize)),
+        _ => Err(invalid(format!(
+            "{field} index {index} outside {count} rows"
+        ))),
+    }
+}
+
+fn finite<const N: usize>(row: &Struct, field: &str) -> Result<[f32; N]> {
+    row.floats(field)
+        .and_then(|v| v.try_into().ok())
+        .filter(|v: &[f32; N]| v.iter().all(|x| x.is_finite()))
+        .ok_or_else(|| invalid(format!("invalid {field}")))
+}
+
+struct Reader<'a, R> {
+    map: &'a H3Map<R>,
+    scenario: &'a Struct,
+    opening: &'a Opening,
+}
+
+impl<R: Read + Seek> Reader<'_, R> {
+    fn string(&self, row: &Struct, field: &str) -> Result<String> {
+        let id = fields(row).u32(field)?;
+        if id == 0 {
+            return Ok(String::new());
+        }
+        self.map
+            .string_id(id)
+            .map(str::to_owned)
+            .ok_or_else(|| invalid(format!("unknown {field} string ID {id:#x}")))
+    }
+
+    fn palette(
+        &self,
+        row: &Struct,
+        field: &str,
+        table: &str,
+        tag: &str,
+        group: &str,
+    ) -> Result<Option<Palette>> {
+        let palette = fields(self.scenario).block(table)?;
+        let Some(index) = checked(number(row, field)?, palette.len(), field)? else {
+            return Ok(None);
+        };
+        let id = reference(self.map, &palette[index], tag, group)?;
+        let path = self
+            .map
+            .tag_name(id)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| invalid(format!("unnamed {group} at {table}[{index}]")))?;
+        Ok(Some(Palette {
+            index,
+            id,
+            path: path.into(),
+        }))
+    }
+
+    fn loadout(&self, row: &Struct) -> Result<Loadout> {
+        let weapon = |field| self.palette(row, field, "weapon_palette", "weapon", "weap");
+        Ok(Loadout {
+            character: self.palette(
+                row,
+                "character_type_index",
+                "character_palette",
+                "character",
+                "char",
+            )?,
+            primary: weapon("initial_weapon_index")?,
+            secondary: weapon("initial_secondary_weapon_index")?,
+            equipment: self.palette(
+                row,
+                "initial_equipment_index",
+                "equipment_palette",
+                "equipment",
+                "eqip",
+            )?,
+            vehicle: self.palette(
+                row,
+                "vehicle_type_index",
+                "vehicle_palette",
+                "vehicle",
+                "vehi",
+            )?,
+            grenades: number(row, "grenade_type")?,
+            vehicle_variant: self.string(row, "vehicle_variant_name")?,
+        })
+    }
+
+    fn script(&self, row: &Struct) -> Result<i16> {
+        let index = number(row, "placement_script_index")?;
+        let scripts = fields(self.scenario).block("scripts")?;
+        let expected = match checked(index, scripts.len(), "placement script")? {
+            Some(i) => name(&scripts[i], "script_name")?,
+            None => String::new(),
+        };
+        if name(row, "placement_script_name")? != expected {
+            return Err(invalid(format!("placement script {index} name mismatch")));
+        }
+        if !fields(row).block("points")?.is_empty() || number(row, "point_set_index")? != -1 {
+            return Err(invalid(
+                "unexpected patrol route in opening fireteam or start",
+            ));
+        }
+        Ok(index)
+    }
+
+    fn start(&self, index: usize, row: &Struct) -> Result<Start> {
+        let f = fields(row);
+        let bsp = number(row, "bsp_index")?;
+        if !self
+            .opening
+            .members
+            .iter()
+            .any(|m| m.bsp_index == bsp as usize)
+        {
+            return Err(invalid(format!(
+                "start {index} lies outside the opening in BSP {bsp}"
+            )));
+        }
+        let roll = f.f32("roll")?;
+        if !roll.is_finite()
+            || number(row, "reference_frame_index")? != -1
+            || f.f32("initial_movement_distance")? != 0.0
+            || number(row, "initial_movement_mode")? != 0
+            || number(row, "swarm_count")? != 0
+            || number(row, "emitter_vehicle_index")? != -1
+            || number(row, "giant_body_index")? != -1
+            || number(row, "biped_body_index")? != -1
+        {
+            return Err(invalid(format!(
+                "unexpected pose, movement or attachment at start {index}"
+            )));
+        }
+        Ok(Start {
+            index,
+            bsp,
+            roll,
+            name: self.string(row, "name")?,
+            name_sid: f.u32("name")?,
+            place_on: f.u32("place_on")? as u16,
+            flags: f.u32("flags")?,
+            position: finite(row, "position")?,
+            facing: finite(row, "facing")?,
+            reference_frame: number(row, "reference_frame_index")?,
+            seat: number(row, "seat_type")?,
+            loadout: self.loadout(row)?,
+            actor_variant: self.string(row, "actor_variant_name")?,
+            script: self.script(row)?,
+            activity_name: self.string(row, "activity_name")?,
+            activity: number(row, "activity")?,
+            activity_variant: number(row, "activity_variant")?,
+        })
+    }
+
+    fn fireteam(&self, index: usize, row: &Struct) -> Result<Fireteam> {
+        let f = fields(row);
+        let count = number(row, "normal_difficulty_count")?;
+        let starts = f
+            .block("starting_locations")?
+            .iter()
+            .enumerate()
+            .map(|(i, start)| self.start(i, start))
+            .collect::<Result<Vec<_>>>()?;
+        let loadout = self.loadout(row)?;
+        if count <= 0
+            || count as usize > starts.len()
+            || starts
+                .iter()
+                .any(|s| s.loadout.character.is_none() && loadout.character.is_none())
+        {
+            return Err(invalid(format!(
+                "fireteam {index}: invalid count or missing character"
+            )));
+        }
+        Ok(Fireteam {
+            index,
+            count,
+            starts,
+            loadout,
+            place_on: f.u32("place_on")? as u16,
+            major_upgrade: number(row, "major_upgrade")?,
+            script: self.script(row)?,
+            activity_name: self.string(row, "activity_name")?,
+            activity: number(row, "activity")?,
+        })
+    }
+
+    fn squad(&self, index: usize, condition: Condition, expression: TagId) -> Result<Squad> {
+        let scenario = fields(self.scenario);
+        let row = scenario
+            .block("squads")?
+            .get(index)
+            .ok_or_else(|| invalid(format!("missing squad {index}")))?;
+        let f = fields(row);
+        let flags = f.u32("flags")?;
+        // Pre-placed actors would bypass the script conditions checked above.
+        if flags & (1 << 4) != 0 {
+            return Err(invalid(format!(
+                "scripted squad {index} is initially placed"
+            )));
+        }
+        let zone = number(row, "initial_zone_index")?;
+        checked(zone, scenario.block("zones")?.len(), "zone")?;
+        let trigger = number(row, "trigger_index")?;
+        checked(trigger, scenario.block("triggers")?.len(), "trigger")?;
+        let objective = number(row, "initial_objective_index")?;
+        let task = number(row, "initial_task_index")?;
+        let objectives = scenario.block("ai_objectives")?;
+        let tasks = match checked(objective, objectives.len(), "objective")? {
+            Some(i) => fields(&objectives[i]).block("tasks")?.len(),
+            None => 0,
+        };
+        checked(task, tasks, "task")?;
+        let fireteams = f
+            .block("fire_teams")?
+            .iter()
+            .enumerate()
+            .map(|(i, team)| self.fireteam(i, team))
+            .collect::<Result<Vec<_>>>()?;
+        if fireteams.is_empty() {
+            return Err(invalid(format!("squad {index} has no fireteams")));
+        }
+        Ok(Squad {
+            index,
+            condition,
+            expression,
+            zone,
+            trigger,
+            objective,
+            task,
+            fireteams,
+            name: name(row, "name")?,
+            flags,
+            team: number(row, "team")?,
+            parent: number(row, "parent_squad_group_index")?,
+        })
+    }
+}
+
+fn ancestors(groups: &[Group], parents: impl IntoIterator<Item = i16>) -> Result<Vec<Group>> {
+    let mut selected = BTreeSet::new();
+    for mut parent in parents {
+        let mut chain = BTreeSet::new();
+        while let Some(i) = checked(parent, groups.len(), "squad group")? {
+            if !chain.insert(i) {
+                return Err(invalid(format!("cycle at squad group {i}")));
+            }
+            selected.insert(i);
+            parent = groups[i].parent;
+        }
+    }
+    Ok(selected.into_iter().map(|i| groups[i].clone()).collect())
+}
+
+/// Read the original placement calls in enc_chief_crater and the squads
+/// they select. This validates conditions without choosing a player count.
+/// Every start retains its own palette overrides, including unset indices.
+pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission) -> Result<Allies> {
+    let scripts = sierra_117_scripts(map, mission)?;
+    let body = &scripts.program.scripts[scripts.encounter].root.args;
+    let end = body
+        .iter()
+        .position(|e| e.id == scripts.before.expression)
+        .ok_or_else(|| invalid("missing first crater gate"))?;
+    let calls = placements(&body[..end])?;
+    // The script reader checks each AI literal against the named scenario
+    // row. Cross-check our direct calls against its complete nested walk.
+    if !calls
+        .iter()
+        .map(|(i, _, _)| *i)
+        .eq(scripts.squads.iter().copied())
+    {
+        return Err(invalid("unexpected nested placement in opening"));
+    }
+    let reader = Reader {
+        map,
+        scenario: &mission.scenario.root,
+        opening: &scripts.placement,
+    };
+    let squads = calls
+        .into_iter()
+        .map(|(i, cond, id)| reader.squad(i, cond, id))
+        .collect::<Result<Vec<_>>>()?;
+    let source = fields(reader.scenario);
+    let all = source
+        .block("squad_groups")?
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            Ok(Group {
+                index,
+                name: name(row, "name")?,
+                parent: number(row, "parent_index")?,
+                objective: number(row, "initial_objective_index")?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let groups = ancestors(&all, squads.iter().map(|s| s.parent))?;
+    for g in &groups {
+        checked(
+            g.objective,
+            source.block("ai_objectives")?.len(),
+            "group objective",
+        )?;
+    }
+    Ok(Allies { groups, squads })
+}
+
+#[cfg(test)]
+#[path = "squads_tests.rs"]
+mod tests;

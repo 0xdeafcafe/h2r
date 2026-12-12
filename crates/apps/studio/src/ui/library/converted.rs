@@ -90,7 +90,7 @@ impl Results {
                 theme::ERROR,
                 format!("{} catalog issues", result.problems.len()),
             );
-            ui.set_item_tooltip(result.problems.join("\n"));
+            ui.set_item_tooltip(result.problems.join(" · "));
         }
         if result.hits.is_empty() {
             ui.text_wrapped("No converted tags match. Check the conversion or try a shorter name.");
@@ -108,51 +108,49 @@ impl Results {
         let keyboard = next != self.selected;
         let pitch = ui.text_line_height_with_spacing();
         let height = (ui.content_region_avail()[1] * 0.55).max(pitch * 2.0);
-        ui.child_window("##matches")
-            .size([0., height])
-            .build(ui, || {
-                if keyboard {
-                    ui.set_scroll_y((next as f32 * pitch - height * 0.45).max(0.0));
-                }
-                for i in ListClipper::new(result.hits.len())
-                    .items_height(pitch)
-                    .begin(ui)
-                    .iter()
+        crate::theme::fixed_pane(ui, "##matches", [0., height], || {
+            if keyboard {
+                ui.set_scroll_y((next as f32 * pitch - height * 0.45).max(0.0));
+            }
+            for i in ListClipper::new(result.hits.len())
+                .items_height(pitch)
+                .begin(ui)
+                .iter()
+            {
+                let hit = &result.hits[i];
+                let name = crate::app::tag_tree::leaf(&hit.key.path);
+                let state = match hit.availability {
+                    Availability::InScenario => "Here",
+                    Availability::Available => "Add",
+                    Availability::CheckRequired => "Check",
+                    Availability::Blocked => "Blocked",
+                };
+                let label = format!("{}  {name}", tags::defs::fourcc_text(hit.key.group));
+                let end = ui.cursor_pos()[0] + ui.content_region_avail()[0]
+                    - ui.calc_text_size(state)[0];
+                let cut =
+                    controls::fit_text(ui, &label, (end - ui.cursor_pos()[0] - 8.).max(1.));
+                if ui
+                    .selectable_config(format!("{cut}##hit{i}"))
+                    .selected(i == next)
+                    .build()
                 {
-                    let hit = &result.hits[i];
-                    let name = crate::app::tag_tree::leaf(&hit.key.path);
-                    let state = match hit.availability {
-                        Availability::InScenario => "Here",
-                        Availability::Available => "Add",
-                        Availability::CheckRequired => "Check",
-                        Availability::Blocked => "Blocked",
-                    };
-                    let label = format!("{}  {name}", tags::defs::fourcc_text(hit.key.group));
-                    let end = ui.cursor_pos()[0] + ui.content_region_avail()[0]
-                        - ui.calc_text_size(state)[0];
-                    let cut =
-                        controls::fit_text(ui, &label, (end - ui.cursor_pos()[0] - 8.).max(1.));
-                    if ui
-                        .selectable_config(format!("{cut}##hit{i}"))
-                        .selected(i == next)
-                        .build()
-                    {
-                        next = i;
-                    }
-                    if hit.here {
-                        crate::ui::tags::preview::offer(ui, &hit.key, &hit.reason);
-                    } else {
-                        ui.set_item_tooltip(format!("{}\n{}", hit.key.path, hit.reason));
-                    }
-                    ui.same_line_with_pos(end);
-                    ui.text_disabled(state);
+                    next = i;
                 }
-            });
+                if hit.here {
+                    crate::ui::tags::preview::offer(ui, &hit.key, &hit.reason);
+                } else {
+                    ui.set_item_tooltip(format!("{} · {}", hit.key.path, hit.reason));
+                }
+                ui.same_line_with_pos(end);
+                ui.text_disabled(state);
+            }
+        });
         self.select(next);
         let Some(Ok(found)) = &self.found else { return };
         let hit = &found.hits[next];
         let tag = ::workspace::edits::key_text(&hit.key);
-        ui.child_window("##detail").size([0., 0.]).build(ui, || {
+        crate::theme::fixed_pane(ui, "##detail", [0., 0.], || {
             if controls::ghost(ui, "Copy", "path") {
                 crate::ui::console::copy_text(ui, &tag);
             }

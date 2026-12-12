@@ -309,12 +309,15 @@ A bitmap widget can draw one decimal digit of its first input as a sprite of its
 | `0x0100` | a digit widget |
 | `0x00ff` | its place: 0 the ones, up to 9 |
 | `0x0200` | pad: drawn as 0 when the value has nothing at this place or above |
+| `0xf000` | number of digit cells (1–10) for a centred run, or zero for independent offsets |
 
 `walk::bitmap_widget` takes the digit's sprite in place of the sequence's first: the value is `hud_input1` truncated towards zero, without its sign, and digit `d` at the place is sprite `d`. A place the value does not reach draws nothing unless the pad bit is set, so 0 draws nothing unpadded. A seam's sprite still comes first.
 
-A sequence with no sprite for the digit is the refusal `digit`, a gap logged once. Everything else is any widget's: gate, inputs, anchor, offset, registration, shader. A number is one widget per place, each at its own offset. Halo 2's own special types are below 8, so none is read as a digit.
+A sequence with no sprite for the digit is the refusal `digit`, a gap logged once. Everything else is any widget's: gate, inputs, anchor, offset, registration, shader.
 
-Users: converted Halo 1 numbers, drawn in Halo 1's slanted digits ([hud.md](../../../games/h1-runtime/hud.md), "The count"). Tests: `a_digit_widget_draws_its_places_digit_as_that_sprite` (`walk_tests.rs`) and the `tags::hud_digit` tests.
+A number uses one widget per place. Independent places have their own offsets. Centred places share an offset and move by half the highest visible place minus their own place, in sprite widths along the transformed x axis. Halo 2's own special types are below 8, so none is read as a digit.
+
+Converted Halo 3 ammo and grenade counts use centred places. Converted Halo 1 numbers use independent offsets, drawn in Halo 1's slanted digits ([hud.md](../../../games/h1-runtime/hud.md), "The count"). Tests: `a_digit_widget_draws_its_places_digit_as_that_sprite` (`walk_tests.rs`) and the `tags::hud_digit` tests.
 
 ### The definitions in Rust
 

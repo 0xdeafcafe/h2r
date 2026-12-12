@@ -403,9 +403,13 @@ argument evaluation (flags bit 1) has no parameter list. Its arguments
 take the type this map's own calls of it give that position (first,
 middle, last, or only): the call's own type where every call seen agrees
 with it, else one type where every call seen has it, else the argument's
-own type. This is learned from the map, not recovered from the engine's
-compiler (**S**); the disc run below measures it. A value of another type
-than its node's is accepted only where `castable` has the cast.
+own type. The disc run below measures this inference (**S**).
+
+For a comparison without a learned right operand type, an enum on the left
+supplies that type to the resolver. The VM reads both operands as the
+left type (`0x002084c0`, `0x00208570`), so a new scenario can bind an
+enum name without any earlier use in its tables. A value of another
+type than its node's is accepted only where `castable` has the cast.
 
 **Literals.** `true`, `false`, `none`, integers (short where it fits,
 long otherwise, or the type the parent wants), reals and `#real-bits:`

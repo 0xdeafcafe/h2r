@@ -780,7 +780,18 @@ impl<'a> Cx<'a> {
         } else {
             let parent = ty.unwrap_or(returns);
             for (k, a) in args.iter().enumerate() {
-                let expected = self.rule(index, k, args.len(), parent);
+                let mut expected = self.rule(index, k, args.len(), parent);
+                // Equal and Compare (2084c0, 208570) read both operands
+                // using the first one's type. A fresh scenario has no
+                // examples to type a symbolic enum on the right, so give
+                // the resolver that context before parsing the token.
+                if k == 1 && args.len() == 2 && expected.is_none()
+                    && matches!(label.as_str(), "=" | "!=" | ">" | "<" | ">=" | "<=")
+                    && let [left] = children.as_slice()
+                    && crate::vm::HsType(self.arena[*left].ty).is_enum()
+                {
+                    expected = Some(self.arena[*left].ty);
+                }
                 match self.expr(a, expected, depth + 1) {
                     Some(c) => children.push(c),
                     None => ok = false,

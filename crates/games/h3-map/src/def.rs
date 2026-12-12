@@ -60,6 +60,7 @@ const FILES: &[(&str, &str)] = &[
     ("prt3", include_str!("defs/prt3.txt")),
     ("matg", include_str!("defs/matg.txt")),
     ("bipd", include_str!("defs/bipd.txt")),
+    ("char", include_str!("defs/char.txt")),
     ("hlmt", include_str!("defs/hlmt.txt")),
     ("lswd", include_str!("defs/lswd.txt")),
     ("mffn", include_str!("defs/mffn.txt")),

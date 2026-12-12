@@ -50,7 +50,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         TARGET_MIN,
         TARGET_MAX,
         2,
-        " log₂",
+        " log2",
     );
     bar(
         "exp-night-lo",

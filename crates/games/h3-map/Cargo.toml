@@ -8,6 +8,7 @@ license.workspace = true
 thiserror.workspace = true
 # Resource pages are raw Deflate (wbits -15).
 flate2 = "1"
+font = { path = "../../formats/font" }
 xiso.workspace = true
 xenos-ucode.workspace = true
 # The finder's registry (`finder`).

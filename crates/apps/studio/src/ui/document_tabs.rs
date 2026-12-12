@@ -236,9 +236,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             ui.set_item_tooltip("The open scenario: World shows it");
             rule_x = ui.item_rect_max()[0];
         }
-        paint::rule(rule_x + HOME_RULE * 0.5, start[1], height);
-        ui.same_line_with_spacing(0.0, HOME_RULE);
-        ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], start[1]]);
+        // Only position the next item if a document or its overflow menu follows.
+        if others > 0 {
+            paint::rule(rule_x + HOME_RULE * 0.5, start[1], height);
+            ui.same_line_with_spacing(0.0, HOME_RULE);
+            ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], start[1]]);
+        }
 
         // The documents.
         let overflow = others > 0 && widths.iter().sum::<f32>() > room;
@@ -279,7 +282,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                     let key = tags::repo::TagKey::new(tag.group, &tag.name);
                     super::tags::preview::offer(ui, &key, &note);
                 } else {
-                    ui.set_item_tooltip(format!("{}\n{note}", doc_label(doc)));
+                    ui.set_item_tooltip(format!("{} · {}", doc_label(doc), note.lines().collect::<Vec<_>>().join(" · ")));
                 }
                 if preview && ui.is_mouse_double_clicked(MouseButton::Left) {
                     pin = Some(doc);

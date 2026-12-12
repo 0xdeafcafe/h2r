@@ -47,12 +47,14 @@
 // labels the same things) plays ordered phases: its `siege_site` flags are
 // numbered by phase, only a site numbered for the phase counts (a later
 // phase's site held early does nothing) and either site of a phase
-// advances it. Its starting locations are labelled `siege_attack` and
-// `siege_defend`, numbered by phase, and each phase's spawns are the
-// starts of its number (`spawn_areas`), the final assault's being the last
-// number. Each phase from the second opens a heavier loadout tier to
-// both sides to pick from. A map with no numbered site plays as the lines
-// above say: any sites in any order, spawns near them, the first tier.
+// advances it. Its `siege_goal` is numbered with the count of site phases,
+// so a layout of one phase, its sites all numbered 0, is one too. Its
+// starting locations are labelled `siege_attack` and `siege_defend`,
+// numbered by phase, and each phase's spawns are the starts of its number
+// (`spawn_areas`), the final assault's being the last number. Each phase
+// from the second opens a heavier loadout tier to both sides to pick from.
+// A map with no numbered site or goal plays as the lines above say: any
+// sites in any order, spawns near them, the first tier.
 // docs/formats/rules/rules-engine.md, "Phases: attack and defend" (the Siege
 // section) and "Payoff".
 //
@@ -514,10 +516,15 @@ on round_start {
             show_area(s, defenders)
         }
     }
+    last_stand = base[defenders]
+    if let g = goal {
+        last_stand = g
+        // A layout's goal is numbered with its count of phases: with one
+        // phase its sites are all numbered 0, and the goal marks it.
+        if g.number > 0 { ordered = true }
+    }
     needed = min(sites, count(site))
     if ordered { needed = min(sites, top) }
-    last_stand = base[defenders]
-    if let g = goal { last_stand = g }
     assault = last_stand != none
     if let g = last_stand { show_area(g, defenders) }
     if needed > 0 or assault {

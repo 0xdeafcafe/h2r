@@ -1936,6 +1936,10 @@ pub fn physics_model_phantoms(
         set(&mut rb, "unknown_28", f(0.05))?;
         set(&mut rb, "shape_type", Val::Int(6))?;
         set(&mut rb, "shape_index", Val::Int(type6.len() as i64 - 1))?;
+        // The Xbox component builder tests rigid_body +0x8e bit 0 for
+        // phantom work (0x1d5fa8, 0x1d6364). The wrapper alone only
+        // registers contacts. The solid bodies above keep this bit clear.
+        set(&mut rb, "unknown_8c", u16_hi(1))?;
         set(&mut rb, "center_of_mass", Val::floats(&centre))?;
         rbs.push(rb);
     }
