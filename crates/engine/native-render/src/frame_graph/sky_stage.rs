@@ -527,7 +527,10 @@ fn replay_work(t: &ExternalAttachments, rows: [[f32; 4]; 3], viewport: Option<((
     let volumes = crate::sky_draw::shared_for(&t.device);
     let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
     volumes.sync_paint(&t.device, &t.queue);
-    let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect, lens };
+    // A replayed (mirrored) view walks no far stages: its sky shows no far
+    // models (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "The
+    // far layer and the fit").
+    let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect, lens, far: None };
     let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
     match volumes.encode_sky(&t.device, &work, &stage, true, place.mask, place.tinting, place.first_body, place.disc) {
         Some(commands) => StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands }),

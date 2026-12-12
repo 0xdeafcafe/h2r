@@ -111,6 +111,24 @@ pub fn clear() {
     with(Registry::clear);
 }
 
+/// The sky's sun as a far model is lit by it: the way to the live sun, its
+/// light at the eye through the air (`SkyTint::light`) and the sky's zenith
+/// colour, the dome a far model's ambient comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkySun {
+    pub to_sun: [f32; 3],
+    pub light: [f32; 3],
+    pub dome: [f32; 3],
+}
+
+/// The sun the sky's tint resolves with now (`sky_draw::live_tint`): the
+/// one the dome, the bodies and the air are lit by. `None` when the sky
+/// notes no sun (no live sky this frame).
+pub fn sky_sun() -> Option<SkySun> {
+    let tint = crate::sky_draw::live_tint()?;
+    Some(SkySun { to_sun: tint.to_sun, light: tint.light, dome: tint.zenith })
+}
+
 /// The far items of the map load in force, each with the sky model it was
 /// resolved for, whether the 3D sky is on or not: what the map's objects
 /// load reads, so a far model is part of the level and is there whenever
@@ -256,6 +274,9 @@ pub struct FarPose {
     pub position: [f32; 3],
     /// How far its centre is drawn from the eye.
     pub distance: f32,
+    /// How far it truly stands: the authored distance, before the draw is
+    /// brought inside the layer's depth range.
+    pub optical: f32,
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {

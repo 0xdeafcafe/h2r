@@ -868,6 +868,13 @@ fn live_sun(noted: Option<crate::day_cycle::Light>) -> Option<[f32; 3]> {
     live_sun_of(noted.map(|l| l.to_sun), crate::day_cycle::sky_3d(), crate::sun_live::noted_tag(), |tag| crate::sun_live::light(tag).to_sun)
 }
 
+/// The tint the 3D sky's stage resolves now under the live sun (the
+/// frame's noted tint, else the live sun's), for what the sky lights
+/// outside its own stage: the far models (`sky_far::sky_sun`).
+pub(crate) fn live_tint() -> Option<crate::atmosphere::SkyTint> {
+    bodies_tint(crate::atmosphere::noted_tint(), true, live_sun(crate::sun_live::noted_light()), crate::sky_bodies::noon_now())
+}
+
 fn live_sun_of(noted: Option<[f32; 3]>, sky_3d: bool, tag: Option<[f32; 3]>, live: impl Fn([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
     noted.or_else(|| if sky_3d { tag.map(live) } else { tag })
 }
