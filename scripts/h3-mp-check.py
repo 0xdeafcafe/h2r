@@ -3,7 +3,7 @@
 
 python3 -I scripts/h3-mp-check.py SOCKET [halo3:halo3_guardian ...]
 
-Each case loads a fresh Slayer game. Use a disposable settings directory.
+Use --campaign with explicit cases for a campaign spawn. Otherwise each case loads Slayer. Use a disposable settings directory.
 The default covers all three sandboxes on 11 Halo 3 and two older maps.
 """
 import argparse
@@ -79,21 +79,25 @@ def capture(call, case, path):
     return info
 
 
-def run(call, case, captures=None):
+def run(call, case, captures=None, campaign=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
     call("session.wait", until={"phase": "menu"}, timeout_ms=220000)
     call("settings.set", key="game.sandbox", value=sandbox)
     load = call("game.load", scenario=level)
-    if not load["queued"] or load["kind"] != "multiplayer":
+    kind = "campaign" if campaign else "multiplayer"
+    if not load["queued"] or load["kind"] != kind:
         raise ValueError(f"load refused: {load}")
     state = call("session.wait", until={"phase": "gameplay", "map_ticks": 150},
                  timeout_ms=220000)
     path = check_scenario(call, level, state["at"]["map"])
-    rules = call("rules.state")
-    if not rules["running"] or rules.get("script", "").lower() != "slayer":
-        raise ValueError(f"expected Slayer, got {rules.get('refused') or rules.get('script')}")
+    if state["at"]["mode"] != kind:
+        raise ValueError(f"expected {kind}, got {state['at']['mode']}")
+    if not campaign:
+        rules = call("rules.state")
+        if not rules["running"] or rules.get("script", "").lower() != "slayer":
+            raise ValueError(f"expected Slayer, got {rules.get('refused') or rules.get('script')}")
     view = call("sim.view", roots=["player"])
     player = view["player"].get("0") or {}
     if player.get("health", 0) <= 0:
@@ -101,6 +105,19 @@ def run(call, case, captures=None):
     if not player.get("ammo"):
         raise ValueError("no starting weapon at spawn")
     info = capture(call, case, path) if captures else None
+    if campaign:
+        units = call("sim.objects", kinds=["bipd"])["objects"]
+        unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
+        if not unit:
+            raise ValueError("no campaign player biped")
+        bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
+        biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
+        source = (biped or "").lower().partition("\\")[0]
+        actual = source if source in ("halo1", "halo3") else "halo2"
+        if not biped or actual != sandbox:
+            raise ValueError(f"expected {sandbox} player, got {biped!r}")
+        if info:
+            info["player_biped"] = biped
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
     result = check_walk(report, sandbox)
@@ -118,9 +135,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
+    parser.add_argument("--campaign", action="store_true", help="check campaign mode and player biped instead of Slayer")
     parser.add_argument("socket")
-    parser.add_argument("cases", nargs="*", default=CASES)
+    parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
+    if args.campaign and not args.cases:
+        parser.error("--campaign requires an explicit sandbox:level")
 
     def call(method, **params):
         cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", "230",
@@ -132,9 +152,9 @@ def main():
 
     call("session.methods")
     failed = 0
-    for case in args.cases:
+    for case in args.cases or CASES:
         try:
-            z, distance = run(call, case, args.captures)
+            z, distance = run(call, case, args.captures, args.campaign)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)
         except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
             failed += 1
