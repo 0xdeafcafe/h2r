@@ -80,7 +80,7 @@ reader.
 | [h1-physics.md](physics.md) | Halo 1 vehicle and biped physics as a native step (`h1-sim`) |
 | [h1-shaders.md](../../engine/native-render/h1-shaders.md) | Halo 1's nine shader families drawn natively |
 
-Dated evidence is in [notes/](../../tools/h1/notes/). The Halo 2 formats these convert into
+Dated evidence is in [notes/](notes/). The Halo 2 formats these convert into
 are in [../../formats/](../../formats/), starting with
 [map-format.md](../../formats/map/map-format.md). The editor opens and
 converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide.md)).
@@ -107,7 +107,7 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Objects | rebuilt tags built and read back, not run in the game | needs a game run | [rebuild.md](objects/rebuild.md) |
 | AI | firing position flag bits, extra area-mask clusters, six unused group masks; vehicle actor variants become plain characters | meanings unknown / not converted | [ai.md](ai/ai.md) |
 | Campaign | no level verified by play; a30 ran headless with no input; b40 fits tag memory exactly | unproven | [campaign.md](campaign/campaign.md) |
-| Scripts | string literal fix-up, salts, `unit_exit_vehicle` default untested in the engine; 521 unnamed Halo 2 builtins unaligned | unverified | [scripts.md](campaign/scripts.md) |
+| Scripts | string literal fix-up and salts untested in the engine, 521 unnamed Halo 2 builtins unaligned | unverified | [scripts.md](campaign/scripts.md) |
 | Multiplayer | root blocks the engine read does not settle; precision variants; a grown shared map and a Halo 1 view of a retail Halo 2 map in play | unverified | [multiplayer.md](multiplayer/multiplayer.md) |
 | Physics | the step is not built past the oracle rig (slice 1 of 19); the game-thread tick, per-vehicle `phys` path and ramming damage unverified | design | [h1-physics.md](physics.md) |
 | Physics | island solve "LIFO block does not fit" | open, in sim-havok | [h1-physics.md](physics.md) |
