@@ -117,7 +117,7 @@ port that owns the behaviour, not a kept body to hang the hook on:
 | `ANNOUNCER_QUEUE_UPDATE` | `game_shared::timers::announcer` | `timers::hold_announcer` |
 | `SCREEN_CONVOLUTION_BLUR`'s scope arm | `native_post_glue::plan_effect` | `scope_zoom_hud::zoom_blur`, in the plan |
 | `UNIT_DIALOGUE_UPDATE`, `UNIT_LIGHT_UPDATE` | the typed unit update (`sim_units`) | `sim_units::keep_guest_body`: a feature that hooks one keeps its guest body, and the update runs it through the chain |
-| `HUD_GLYPH_PIXELS` | `game_render::hud_overlay::fill_glyphs` | none yet: the hook is `optional`, so the rest of `h1-hud-text` installs |
+| `HUD_GLYPH_PIXELS` | `game_render::hud_overlay::fill_with_map` | `hud_overlay::map_glyphs::Source` supplies inline HUD pictures to the native layout and atlas. The guest upload hook is optional |
 
 A hook that is not essential to its feature is marked
 `HookRef::optional()`: install drops it with a note and the feature stays on.
@@ -128,7 +128,9 @@ Rust body hands a driver to make later (a HaloScript builtin's `SoundCall`,
 and a code address it stores in guest memory for the guest to call (the
 decal pool's callbacks, `render_bridge::front_end::GUEST_CALLS`). When the
 replaced entry was their only holder, an undeclared one is dropped and the
-call lands in pruned code (`pruned code hit ... interpreting the original`). The installing feature declares the list
+call lands in pruned code (`pruned code hit ... interpreting the original`).
+
+The installing feature declares the list
 with `Builder::calls_guest_slice`. For the Rust tick phases, the tick
 driver declares the lists in `declare_guest`. The registration test
 `every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories

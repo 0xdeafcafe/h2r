@@ -1,13 +1,36 @@
 //! Shapes menu labels from the same font records their overlay pages contain.
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use font::Font;
 use frame_scene::OverlayGlyph;
 use render_bridge::native_hud::ui_overlay::{BUTTON_GLYPHS, ICON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
 
+use super::map_glyphs::{self, Glyphs};
 use crate::ui_kit::preview::text_layout;
 
-pub(crate) struct MenuText(pub(crate) std::sync::Arc<hud_edit::render::Fonts>);
+pub(crate) struct MenuText {
+    pub(crate) fonts: Arc<hud_edit::render::Fonts>,
+    pub(crate) sprites: Option<Arc<Glyphs>>,
+}
+
+impl MenuText {
+    fn shape_hud(
+        &self,
+        font: u16,
+        units: &[u16],
+        rect: [f32; 4],
+        alignment: Justify,
+        wrap: bool,
+    ) -> Option<Vec<OverlayGlyph>> {
+        let face = self.fonts.font(i16::try_from(font).ok()?)?;
+        let laid = shape_label_wrap(
+            &face, units, rect, alignment, true, &TextLayout::default(),
+            &crate::icons::shown_unit_now, wrap, self.sprites.as_deref(),
+        )?;
+        Some(laid.into_iter().map(|g| g.glyph).collect())
+    }
+}
 
 impl UiText for MenuText {
     fn shape(
@@ -17,7 +40,7 @@ impl UiText for MenuText {
         rect: [f32; 4],
         alignment: Justify,
     ) -> Option<Vec<OverlayGlyph>> {
-        let face = self.0.font(i16::try_from(font).ok()?)?;
+        let face = self.fonts.font(i16::try_from(font).ok()?)?;
         shape(&face, units, rect, alignment, false, &TextLayout::default(), &crate::icons::shown_unit_now)
     }
 
@@ -28,8 +51,7 @@ impl UiText for MenuText {
         rect: [f32; 4],
         alignment: Justify,
     ) -> Option<Vec<OverlayGlyph>> {
-        let face = self.0.font(i16::try_from(font).ok()?)?;
-        shape(&face, units, rect, alignment, true, &TextLayout::default(), &crate::icons::shown_unit_now)
+        self.shape_hud(font, units, rect, alignment, true)
     }
 
     fn shape_layout(
@@ -40,7 +62,7 @@ impl UiText for MenuText {
         alignment: Justify,
         layout: &TextLayout,
     ) -> Option<Vec<UiGlyph>> {
-        let face = self.0.font(i16::try_from(font).ok()?)?;
+        let face = self.fonts.font(i16::try_from(font).ok()?)?;
         shape_label(&face, units, rect, alignment, true, layout, &crate::icons::shown_unit_now)
     }
 
@@ -51,24 +73,22 @@ impl UiText for MenuText {
         rect: [f32; 4],
         alignment: Justify,
     ) -> Option<Vec<OverlayGlyph>> {
-        let face = self.0.font(i16::try_from(font).ok()?)?;
-        Some(
-            shape_label_wrap(&face, units, rect, alignment, true, &TextLayout::default(), &crate::icons::shown_unit_now, false)?
-                .into_iter()
-                .map(|g| g.glyph)
-                .collect(),
-        )
+        self.shape_hud(font, units, rect, alignment, false)
     }
 
     fn unlaid(&self, font: u16, units: &[u16], rect: [f32; 4], layout: &TextLayout) -> &'static str {
-        let Some(face) = i16::try_from(font).ok().and_then(|f| self.0.font(f)) else {
+        let Some(face) = i16::try_from(font).ok().and_then(|f| self.fonts.font(f)) else {
             return "no_font";
         };
         unlaid(&face, units, rect, true, layout)
     }
 
     fn glyph(&self, font: u16, unit: u16) -> Option<u32> {
-        Some(self.0.font(i16::try_from(font).ok()?)?.glyph_index(crate::icons::shown_unit_now(unit)))
+        let face = self.fonts.font(i16::try_from(font).ok()?)?;
+        if self.sprites.as_ref().is_some_and(|m| m.contains_key(&unit)) {
+            return Some(map_glyphs::index(unit));
+        }
+        Some(face.glyph_index(crate::icons::shown_unit_now(unit)))
     }
 }
 
@@ -110,21 +130,34 @@ fn shape_label(
     layout: &TextLayout,
     shown: &dyn Fn(u16) -> u16,
 ) -> Option<Vec<UiGlyph>> {
-    shape_label_wrap(font, units, rect, alignment, buttons, layout, shown, true)
+    shape_label_wrap(font, units, rect, alignment, buttons, layout, shown, true, None)
 }
 
 /// What stops a label before its glyph metrics are read. The font's
 /// pictures (swatches, medals) are characters too, drawn as they are: no
 /// active-device replacement.
-fn unlaid_before_metrics(font: &Font<'_>, units: &[u16], rect: [f32; 4], buttons: bool, layout: &TextLayout) -> Option<&'static str> {
+fn unlaid_before_metrics(
+    font: &Font<'_>,
+    units: &[u16],
+    rect: [f32; 4],
+    buttons: bool,
+    layout: &TextLayout,
+    sprites: Option<&Glyphs>,
+) -> Option<&'static str> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
     let icon = |u: &u16| buttons && ICON_GLYPHS.contains(u);
+    // Beyond the scanner's E4xx controls, private pictures can come
+    // from a map or from a kit that patched the served font itself.
+    let picture = |u: &u16| {
+        sprites.is_some_and(|m| m.contains_key(u))
+            || (buttons && (0xe500..=0xf8ff).contains(u) && font.has_glyph(*u))
+    };
     let laid = |u: &u16| {
         matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407 | font::gear::GEAR)
     };
     if font.header.unknown[0] != 0 {
         Some("font_header")
-    } else if !units.iter().all(|u| laid(u) || button(u) || icon(u)) {
+    } else if !units.iter().all(|u| laid(u) || button(u) || icon(u) || picture(u)) {
         Some("text_unit")
     } else if !rect.iter().all(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < 65536.0) || !layout.scale.is_finite() {
         Some("rect")
@@ -135,7 +168,7 @@ fn unlaid_before_metrics(font: &Font<'_>, units: &[u16], rect: [f32; 4], buttons
 
 /// Why [`shape_label`] gave `None`, as a `scene_extract::ui::UNLAID` name.
 fn unlaid(font: &Font<'_>, units: &[u16], rect: [f32; 4], buttons: bool, layout: &TextLayout) -> &'static str {
-    unlaid_before_metrics(font, units, rect, buttons, layout).unwrap_or("metrics")
+    unlaid_before_metrics(font, units, rect, buttons, layout, None).unwrap_or("metrics")
 }
 
 /// [`shape_label`] with the font state's wrap bit: clear, a line never
@@ -150,9 +183,10 @@ fn shape_label_wrap(
     layout: &TextLayout,
     shown: &dyn Fn(u16) -> u16,
     wrap: bool,
+    sprites: Option<&Glyphs>,
 ) -> Option<Vec<UiGlyph>> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
-    if unlaid_before_metrics(font, units, rect, buttons, layout).is_some() {
+    if unlaid_before_metrics(font, units, rect, buttons, layout, sprites).is_some() {
         return None;
     }
     let [left, top, right, bottom] = rect;
@@ -165,7 +199,14 @@ fn shape_label_wrap(
     }
     let shown = |c: char| replacement.get(&(c as u16)).copied().unwrap_or(c as u16);
     let drawn = |c: char| !matches!(c, '\r' | '\n' | '\t' | '\u{e405}'..='\u{e407}');
-    let record = |c: char| font.record(font.glyph_index(shown(c))).ok();
+    let record = |c: char| {
+        let unit = shown(c);
+        if let Some(sprite) = sprites.and_then(|m| m.get(&unit)) {
+            return Some((map_glyphs::index(unit), sprite.record));
+        }
+        let index = font.glyph_index(unit);
+        Some((index, font.record(index).ok()?))
+    };
     // Prove the metrics before entering the scanner's infallible callback.
     for c in string.chars().filter(|&c| drawn(c)) {
         record(c)?;
@@ -173,7 +214,7 @@ fn shape_label_wrap(
     let s = layout.scale;
     let kern = |prev: Option<char>, c: char| prev.map_or(0, |p| font.kerning(shown(p), shown(c)));
     let parts = |prev: Option<char>, c: char| {
-        let r = record(c).expect("validated label record");
+        let (_, r) = record(c).expect("validated label record");
         [f32::from(r.advance) * s, f32::from(r.x_offset) * s, f32::from(kern(prev, c)) * s]
     };
     let frame = text_layout::Frame {
@@ -201,14 +242,14 @@ fn shape_label_wrap(
         let mut x = segment.x;
         let mut prev = None;
         for c in segment.text.chars().filter(|&c| drawn(c)) {
-            let r = record(c)?;
+            let (index, r) = record(c)?;
             let [advance, offset, kerning] = parts(prev, c);
             let gx = x + offset + kerning;
             let y = baseline - f32::from(r.y_offset) * s;
             if r.width != 0 && r.height != 0 {
                 glyphs.push(UiGlyph {
                     glyph: OverlayGlyph {
-                        index: font.glyph_index(shown(c)),
+                        index,
                         rect: [gx, y, gx + f32::from(r.width) * s, y + f32::from(r.height) * s],
                     },
                     untinted: hud_kit_core::walk::untinted(c as u16),

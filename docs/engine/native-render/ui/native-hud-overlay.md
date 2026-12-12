@@ -430,7 +430,9 @@ A HUD item the overlay does not draw keeps its guest draw and is counted `scene_
 
 ## Glyphs
 
-The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`, one per engine font), which the host fills from the disc's fonts as the game serves them.
+The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`, one per engine font). The host fills them from the served fonts and the loaded map's inline pictures.
+
+HUD strings can contain a private character beyond the scanner's U+E4xx controls when the served font supplies its own glyph or the map supplies a sprite. `game_render::hud_overlay::map_glyphs::Source` reads the latter once per map load. Wrapped and unwrapped HUD lines use the same advance, signed offsets and size. `fill_with_map` takes the decoded ARGB4444 pixels from that snapshot for indices with bit 31 set and uses the ordinary font decoder for the rest. A map reload replaces the snapshot and glyph pages together. See [converted HUD messages](../../../games/h1/campaign/text.md#multiplayer-pickup-text).
 
 Menu text path: `render_bridge::native_hud::ui_overlay` reads the widget, `scene_extract::ui` shapes it (`UiText`, `game::hud_overlay::menu_text`) and pushes each glyph's shadow then its face as text runs (`OverlayMaterial::text`). The shadow is the face in black at the run's alpha, moved by the layout scale in canvas pixels (1 at scale 1, `scene_extract::ui::shadow_lift`), so it grows with the window like the face and is drawn once per glyph. The pages are rasterised at the whole scale above the window's (`hud_overlay::atlas_for`: 4x for a 3.5x window), so the text material samples them linearly (`Sampler { point: false }`); a plain glyph's page border is transparent white, so a filtered edge keeps the run colour.
 
