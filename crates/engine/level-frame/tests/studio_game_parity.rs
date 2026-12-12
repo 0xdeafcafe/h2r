@@ -141,7 +141,7 @@ fn lit_world() -> GameWorld {
 }
 
 /// An invented bake of the lit floor: one page, one texel of ambient
-/// light (`ambient`, linear page units), no sun, no live bounce.
+/// light (`ambient`, linear page units), no sun.
 fn invented_bake(ambient: [f32; 3]) -> Baked {
     use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer, rgb9e5_pack};
     let level = Level { ambient: vec![rgb9e5_pack(ambient)], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };

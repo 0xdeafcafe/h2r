@@ -8,8 +8,8 @@ Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
 
 ## Which maps bake
 
-Studio bakes custom maps only: a map made with File > New map, which ships
-no lightmap of its own. Halo 1, 2 and 3 maps, and every map built from one
+Studio bakes maps made with File > New map. A custom map can carry a
+lightmap tag for its chart layout. Halo 1, 2 and 3 maps, and every map built from one
 (a patch, a conversion, a download, a mode of a map), keep the lighting they
 shipped with and are never baked by Studio.
 

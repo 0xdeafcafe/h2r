@@ -1,8 +1,7 @@
 //! The light bake's core (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! live-gi.md): the closest-hit BVH and its flattened form for the GPU, the
-//! compute tracer with alpha tests, live GI's transport cache of one BSP
-//! traced on the CPU, the converged solve per source group, the fit of the
-//! groups' strengths to the retail lightmap and the fill.
+//! compute tracer with alpha tests, one BSP's transport cache and the
+//! converged solve per source group for Studio's offline lightmaps.
 //!
 //! Nothing here knows the disc: it takes triangles, materials, coverage
 //! masks and receivers, so its tests build invented rooms (`rooms`). The
@@ -107,7 +106,7 @@ pub fn luminance(c: V3) -> f32 {
 
 /// A static surface's look in the transport: its bounce colour, what it
 /// emits at unit strength, and the emission group (one per glowing
-/// material) that the fit scales.
+/// material) the solve evaluates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Material {
     pub albedo: V3,
@@ -192,9 +191,8 @@ pub struct PointLight {
 /// (`engine::render::light_gather::volume`, `0x000c1a80`): from the light's
 /// position along `axis`, out to `cutoff` depth, with a half extent at depth
 /// `z` of `slopes * z + near_extent` along `right` and `up`. Inside it the
-/// light is full to `falloff` and fades linearly to zero at `cutoff`; that
-/// fade is the hypothesis (retail draws it from an attenuation volume),
-/// the fit tests it.
+/// light is full to `falloff` and fades linearly to zero at `cutoff` as an
+/// approximation of the attenuation volume.
 #[derive(Clone, Debug)]
 pub struct Cone {
     /// Unit vectors: where the light faces, and across it.
@@ -294,7 +292,7 @@ impl Cone {
     }
 }
 
-/// What the level is lit by, before the fit gives each group a strength.
+/// The level's authored light sources.
 #[derive(Clone, Debug, Default)]
 pub struct Sources {
     pub suns: Vec<SunLight>,
@@ -308,18 +306,13 @@ pub struct Sources {
     pub definitions: u32,
     /// Each light definition's colour: its `ligh` tag's diffuse colour at
     /// the upper intensity bound (`ligh +0x64`), what retail colours a
-    /// placement of it with. The fit scales a definition by one strength
-    /// over this hue ([`Sources::tint`]); a definition past the end, or
-    /// with a black colour, is white.
+    /// placement of it with.
     pub light_colours: Vec<V3>,
 }
 
 impl Sources {
-    /// The hue group `g`'s fitted strength is held to
-    /// (docs/engine/native-render/lighting/fit-tints.md): a placed light
-    /// definition's colour, its brightest channel 1; white for a glow,
-    /// whose emission carries its material's colour already; `None` for a
-    /// sun or a sky, fitted per channel.
+    /// Unit hue of a lamp or glow. Sun and sky have independent channels.
+    /// The offline bake uses the full authored colour (fit-tints.md).
     pub fn tint(&self, g: Group) -> Option<V3> {
         match g {
             Group::Sun(_) | Group::Sky(_) => None,
@@ -346,9 +339,7 @@ pub struct World<'a> {
     pub cutout: &'a dyn Cutout,
     pub bvh: bvh::Bvh,
     /// The level's water surfaces: not in `tris`, so no ray meets them (the
-    /// bed under water is lit and seen through it); the live light's
-    /// water senders ([`live`], docs/engine/native-render/lighting/live-bounce.md,
-    /// "Water"). Empty unless the loader fills it.
+    /// bed under water is lit and seen through it). Empty unless the loader fills it.
     pub water: Vec<Tri>,
 }
 
@@ -384,7 +375,7 @@ impl<'a> World<'a> {
     }
 }
 
-/// One source group the fit scales: the solve is linear in each.
+/// One source group. The solve is linear in each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum Group {
     Sun(u32),

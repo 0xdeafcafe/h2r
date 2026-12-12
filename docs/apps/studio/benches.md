@@ -562,7 +562,7 @@ is a job; its result is a Review item with captures from the level's saved camer
 Accept writes the recipe. Here's views are the game's own (`render.toggle` `light.*`,
 `render.lights.mask`), and the cost row is `render.stats` and `profile.gpu`.
 
-Built: the level's **Environment** tool, the game's sun, lightmap, live bounce and
+Built: the level's **Environment** tool, the game's sun, lightmap and
 cloud values as live dials with **Save to scenario…** for the clouds
 ([light-lens.md](light-lens.md)).
 

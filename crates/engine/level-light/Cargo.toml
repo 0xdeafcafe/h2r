@@ -1,6 +1,6 @@
 [package]
 name = "level-light"
-description = "Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, the rebake job's state machine, Dynamic's own-bake decision and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it"
+description = "Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, Studio's bake progress and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -18,7 +18,7 @@ png.workspace = true
 sky-clouds = { path = "../../platform/sky-clouds" }
 sky-light = { path = "../../platform/sky-light" }
 material-look = { path = "../../platform/material-look" }
-# The renderer's atmosphere, day cycle, sun and live-bounce state the modules put in force (the `gpu` feature).
+# The renderer's atmosphere, day cycle and sun state the modules put in force (the `gpu` feature).
 native-render = { path = "../native-render", optional = true }
 # The renderer's per-material gains (material_look_package::shine_of).
 shaders = { path = "../../formats/shaders", optional = true }

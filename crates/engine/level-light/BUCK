@@ -34,7 +34,7 @@ workspace_library(
     name = "level-light",
     crate = "level_light",
     crate_root = "crates/engine/level-light/src/lib.rs",
-    description = "Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, the rebake job's state machine, Dynamic's own-bake decision and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it",
+    description = "Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, Studio's bake progress and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it",
     features = [
         "default",
         "gpu",
@@ -65,7 +65,7 @@ workspace_test(
     name = "unit-tests",
     crate = "level_light",
     crate_root = "crates/engine/level-light/src/lib.rs",
-    description = "Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, the rebake job's state machine, Dynamic's own-bake decision and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it",
+    description = "Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, Studio's bake progress and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it",
     features = [
         "default",
         "gpu",

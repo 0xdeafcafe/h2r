@@ -1,69 +1,16 @@
-# Lighting tiers: what Retail, Vibey and Dynamic draw next (Vibey is a design tier with no Lighting value)
+# Lighting tiers and custom lightmaps
 
-Status: Design. Slice 1, leak-free receivers, is built and has tests written but not yet run, nor a lab bake: the rows of "No leaks, no seams" but the hard rays' (slice 2), and the receivers' smooth normals ("Smooth normals"), in `receivers.rs`, `sun.rs`, `paths.rs`, `gpu_paths.rs` and `finish.rs`. Slice 2, the shade layer baked, is built with its tests written but not yet run, nor a lab bake: "The bake's steps", "Density per page" and the shade layer's crop in `shade.rs` and `bsp.rs`, bundle version 3 in `lightmap_bundle.rs`. Row 10's first piece, the live sun's bounce (live-bounce.md), is built with tests written but not yet run. `BAKE_VERSION` is 19 (7: a texel's sky looked up off its surface; 8: a texel above the play space takes the main sky, [gpu-paths.md](gpu-paths.md); 9: the live bounce file beside each bundle; 10: the bake draws the fit's fill, [gpu-lightmaps.md](gpu-lightmaps.md), "Units"; 11: the live bounce's taps cross facing cells; 12: the placed lights bake at their fitted strengths, at the paths' hits and directly at each texel, [gpu-lightmaps.md](gpu-lightmaps.md), "The bake", step 5b; 13: each texel gathers over its own receiver's links, live-bounce.md, "Gathers"; 14: texel validity, pushed centres, the scale-relative bias, smooth-surface ray origins and the seam stitch, "No leaks, no seams" and "Smooth normals"; 15: the live file carries each texel's and surfel's sky visibility, the lamps and the cluster keys for Bright Dynamic, [dynamic-live-gi.md](dynamic-live-gi.md); 16: a surfel takes the smoothed shading normal of the facets under it, so a faceted cliff bounces as one smooth surface, live-bounce.md, "Gathers"; and palettised cutouts read through the scene palette, masks sampled at their image's texels, and a card's back face lit rather than a leak, [bake-cutouts.md](bake-cutouts.md); and water is no surface a ray meets and the live file carries its patches and taps, live-bounce.md, "Water"; 17: a placed light definition fits one strength in its `ligh` tag's colour and a glow one strength on its emission, [fit-tints.md](fit-tints.md); 18: a hard ray that faces the sun by the smooth normal but not the facet leaves the smooth surface, and the transport's rays leave it too, a below-facet direction dropped, not mirrored, and the surfels keyed and placed on it, "Smooth normals"; 19: Standard's 64 samples are filtered by the chart-aware à-trous denoiser, [gpu-lightmaps.md](gpu-lightmaps.md)). The other slices are not built.
-Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `shade.rs`, `finish.rs`, `bsp.rs`), `crates/formats/level-packs/src/lightmap_bundle.rs` (and `lightmap_bundle/irradiance.rs`, the arm's shade on the CPU), `crates/formats/level-packs/src/lightmap_recipe.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/engine/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs` and `crates/engine/level-light/src/lightmap_state.rs` (`expected_state`).
+Status: The renderer supports Retail and Dynamic. Studio can bake lightmaps offline for custom levels.
+Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `shade.rs`, `finish.rs`, `bsp.rs`), `crates/formats/level-packs/src/lightmap_bundle.rs` (and `lightmap_bundle/irradiance.rs`, the arm's shade on the CPU), `crates/formats/level-packs/src/lightmap_recipe.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/engine/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `cluster_light.rs`), `crates/extensions/game-render/src/lightmap_state.rs` and `crates/engine/level-light/src/lightmap_state.rs` (`expected_state`).
 Switch: none of its own. The Lighting row ([graphics-options.md](../post/graphics-options.md), "Lighting"), listed in [switches.md](../../../runtime/switches.md), and the `lightmap.source` render param ("Internal knobs").
 
-| Tier | Rows | Must read as | Gets its difference from |
-|---|---|---|---|
-| Retail | Lighting Retail with `lightmap.source` 2 (the row's Retail draws retail's lightmaps until ours match them up close) | Halo 2 as shipped, at a higher resolution | a `shade` layer: the sun's edge sharp at contact and soft with distance, no leaks, no seams |
-| Vibey | none: the Lighting row has no such value (Retail, Dynamic) | the E3 2003 demo: hard, saturated, high contrast | look terms in the arm over the same bundle: a hard edge, deeper shade, coloured bounce, contact shade |
-| Dynamic | Lighting Dynamic (our lightmaps) | Halo 2's art under a live sun | objects in the sun's shadow with a real penumbra, cloud shadows, probes on objects, bounce from live lights |
+| Setting | Level lighting |
+|---|---|
+| Retail | Shipped pages, or a custom map's baked pages when selected |
+| Dynamic | [Cluster lighting](dynamic-cluster-light.md), sun shadows, the sky and [adaptive exposure](adaptive-exposure.md) |
 
-The three tiers draw one bundle a BSP. The bake grows one layer and three
-channels, the arm grows a block of look terms, and Dynamic adds stages
-around the sun. The rule that must hold: at the Retail tier each cluster's
-mean luminance stays within 10% of the retail page
-([gpu-lightmaps.md](gpu-lightmaps.md), "Quality targets"), and every tier
-is render-only.
-
-Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
-("Evidence labels").
-
-## Why the tiers look alike
-
-The lab's comparison sheets of 05a and 08a show four near-equal frames.
-Each cause below is read from the code or the bake logs.
-
-| Cause | Evidence | Answered by |
-|---|---|---|
-| The world refused the bundle for parts that draw nothing, so every row drew the retail page while `lighting.state` said `bundle` | **Run**: lab job 0067, 05a BSP 0, `the bundle is refused (0 unread sections, 11 unowned page-lit parts, 0 unread pages)`; the world's pixels the same under Retail, Rebaked and Dynamic | the install refuses only an undecoded page ([gpu-lightmaps.md](gpu-lightmaps.md), "What layer 3 draws"); `lighting.state` gives `installed` and `drawn` |
-| Parts at shader level 1 or 2 draw without the lighting arms | the layer-3 lane in flight | that lane |
-| The lab's bundles are Standard: 1x density, fitted to retail | **Run**: lab job 0049, `tier standard` ([note](../notes/2026-12-06-bundle-sizes.md)); `Tier::density` gives Draft and Standard 1x | "The shade layer" |
-| The sun's baked visibility is one filtered value a texel | **Code**: `accumulate::sun_layer` writes `V` in `sun.w`; the arm reads it with the page's sampler | "The shade layer" |
-| Dynamic throws the baked visibility away | **Code**: `shade = select(lm_s.w, lit, xps_lm.p.y > 0.5)` in `psh/wgsl.rs`; by the owner's rule Dynamic reads no baked layer | "Dynamic": the cascades' soft lookup and casters in their own map |
-| The sun lookup is the lesser of two 2 by 2 comparison sets, lit past the fade's end | **Code**: `xps_sun_lit` returns 1 when `w >= split.y` or the coordinates leave a map | slices 6 and 7 |
-| Vibey changes object shadows and lights, nothing in layer 3 | **Code**: the arm's block has no look term (`LightmapArmBlock`: `k`, `p`) | "Vibey" |
-| 05a is overcast, so the sun's `k` is small beside `ambient` | **S**: compare the manifest's `colour` with the pages' mean `ambient` (`lighting.state` gives the path) | slice 0 |
-
-## Budget
-
-Scaling whole pages does not fit. The bundles the lab baked hold 111 to 313
-bytes a covered texel at 1x, since 76% to 91% of a BSP's texels are
-under no triangle (**Run**: the census of 05a and 08a, [note](../notes/2026-12-06-lightmap-coverage.md);
-bytes: [note](../notes/2026-12-06-bundle-sizes.md)). No page of the four
-BSPs is over 51% covered.
-
-| 05a BSP 0 (149 pages, 1.06 M covered texels) | Bytes on disc and on the GPU |
-|---|---:|
-| Standard, 1x (**Run**) | 118 MB |
-| Every layer at 2x, the recipe's default for Final (**Estimate**: 4 times the page texels, [note](../notes/2026-12-06-lightmap-coverage.md)) | 470 MB |
-| Every layer at 4x (**Estimate**: 16 times) | 1.9 GB |
-| Base layers at 1x, `shade` at 4x on every page, no crop (**Estimate**) | 305 MB |
-| Base cropped to twice the covered texels, `shade` at 4x on half the pages, cropped the same (**Estimate**, from the census's covered texels; the covered rectangles replace the 2x) | about 100 MB |
-
-| Limit | Value | Where it binds |
-|---|---|---|
-| Bundle bytes a BSP, Mac | 192 MB (**Design**) | the density picker ("Density per page") |
-| Bundle bytes a BSP, Quest | 48 MB (**Design**) | the same picker, with `shade` capped at 2x |
-| A layer's edge | 4096 texels | the picker clamps a page's density to it |
-| Bake footprint | 12 GiB, not raised ([lab-bakes.md](../../../apps/cli/lab-bakes.md)) | the transport sets the peak, 6.8 GB on 05a; this design adds under 200 MB |
-| Working memory a page group | the memory profile's (`memory::Memory::group_bytes`): 384 MiB under `low` (`bsp::GROUP_BYTES`), 768 MiB under `balanced`, 2 GiB under `high`, two groups at once above `low` ([gpu-paths.md](gpu-paths.md#memory-profiles)) | the shade step runs a page at a time after its group's paths, a strip of rows at a time, in `bsp::group_bytes` as `shade::WORK_BYTES` (112 MiB) whatever the page's size; its layers, 2 bytes a shade texel a sun, are the bundle's |
-| Bake time a BSP | the transport's, about 110 s on 05a BSP 0 | the new steps add under 5 s (**Estimate**, "The shade layer") |
-
-In VR the Retail and Vibey tiers add one texture fetch a lit pixel and no
-pass. Their cost there is memory, which the headset stream's Mac holds
-under the Mac's limit.
+The shade layer below belongs to custom bundles. Shipped maps keep their
+original lighting data under either setting.
 
 ## Retail: the shade layer
 
@@ -255,7 +202,7 @@ A vertex normal, or an interpolated one, that leans more than
 `receivers::SMOOTH_FLOOR` (cosine 0.1) off the triangle's side takes the
 flat normal; one that leans more than 60 degrees (`receivers::SMOOTH_LEAN`,
 cosine 0.5) is turned towards it until it leans 60 (`receivers::settle_normal`,
-used by the bake and by the live bounce's disc). The GPU raster
+used by the bake). The GPU raster
 interpolates the vertex normals across the triangle (`receivers.wgsl`);
 drawn flat, every texel took the provoking vertex's normal and a cliff's
 triangles shaded as a unit, while the CPU's edge receivers between them
@@ -283,152 +230,26 @@ stays lit. The picker's tests are `each_page_takes_the_least_density_under_the_t
 and `the_picker_holds_a_byte_limit`; version 2's refusal is
 `lightmap_bundle::tests::a_version_2_bundle_is_refused_by_name`.
 
-## Vibey: the look terms
-
-Vibey is the Retail bundle drawn through look terms in the arm's block,
-which grows from 32 to 64 bytes. Retail's values are the identity, so one
-program serves both tiers.
-
-```text
-c       = pow(contact, contact_exp)
-lum     = luma(ambient)
-amb     = (lum + (ambient - lum) * (1 + bounce_sat * bounce)) * (1 + bounce_gain * bounce)
-amb     = amb * c * mix(shade_depth, 1, shade)
-E       = amb * (1 + s * dot(vec, n - z)) + k * sun_punch * max(0, dot(sun.xyz, n)) * shade
-E       = E * pow(max(luma(E), 1e-4) / pivot, contrast - 1)
-```
-
-| Term | Does | Retail | Vibey |
-|---|---|---:|---:|
-| `edge` | scales the penumbra, so the level's shadows are as hard as the objects' sun tiles | 1 | 0.25 |
-| `sun_punch` | the sun's strength | 1 | 1.25 |
-| `shade_depth` | `ambient` inside the sun's shadow | 1 | 0.8 |
-| `bounce_gain` | lifts light that came off a sunlit surface | 0 | 0.35 |
-| `bounce_sat` | saturates that light's colour | 0 | 0.6 |
-| `contact_exp` | darkens creases and wall feet by the baked `contact` | 0 | 1.5 |
-| `contrast`, `pivot` | a power curve on the lightmap term about `pivot`, in page units; base maps are not touched | 1, 0.5 | 1.2, 0.5 |
-
-The defaults are a starting point for the owner's eye (**Design**). They
-live in the recipe's `look` block (`level_packs::lightmap_recipe`), outside the
-state hash, so tuning one stales no bake and a map's item can carry its
-own. `lighting.look {tier?, term, value}` (new, act) sets a term on the
-running game and `lighting.look` with no params reads them, so a look is
-tuned on one running frame and then written to the recipe.
-
-Vibey keeps its own lights and object shadows
-([vibey-lighting.md](vibey-lighting.md)). The hard `edge` closes that
-page's "The lightmap problem": the building's shadow and the object's
-beside it have the same edge. A BSP with no bundle draws Vibey as it does
-today.
-
 ## Dynamic
 
-```text
-world     shade = min(S_world, S_casters) * cloud
-objects   shade = min(S_world, S_casters) * cloud
-```
-
-Dynamic reads nothing of a baked page: not the `shade` layer, not the sun
-layer, not the vectors, not the `ambient` (the owner's rule: bounce,
-atmosphere and ambient only, [dynamic-live-gi.md](dynamic-live-gi.md),
-"What Dynamic draws"). Every shadow is the cascades', at any sun; the
-ambient is the live bounce, or before its file exists the live sky term.
-
-Candidates, ranked by look for cost. Costs are **Estimate** bands at 4K on
-the M1 Max, set against the stage times measured on an M3 Pro
-([2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md):
-Contact 2.5 ms, Edge 1.0 ms): low is under 0.3 ms, mid 0.3 to 1 ms, high 1
-to 3 ms. Slice 0 measures them.
-
-| # | Candidate | What it draws | Flat | VR | Risk |
-|---:|---|---|---|---|---|
-| 1 | Casters in their own map | `SunDepth` gains a caster-only array beside the world's, so a still world's cascades are drawn once; the world's shade stays the cascades' (no baked `shade` under Dynamic) | low: one more depth array | shared by both eyes (`immersive::cover`) | low |
-| 2 | Soft cascades with a penumbra | 4 blocker taps, then 9 comparison taps over a radius from the blocker's distance and the recipe's disc, on a fixed pattern (no noise: there is no temporal pass) | mid | twice: per lit pixel | low |
-| 3 | Cloud shadows | the Clouds row's weather map read at the fragment's point carried along the sun to the deck ([clouds.md](../post/clouds.md)): one fetch in `xps_sun_lit` | low | low | low; needs a map with a clouds item |
-| 4 | Probes for objects | the bake writes linear SH at the transport's probes (`transport::MAX_PROBES`, 8,000 a BSP, 1 unit apart); the object query blends the 8 around an object into retail's ambient and two stand-in lights, in the render's refresh | CPU only | none | mid: how the record's inputs map is read from the lit vertex programs (dynamic-lighting.md, slice 5) |
-| 5 | Contact shadows | four more taps towards the sun in Contact's half-resolution pass (`contact_ao.wgsl`, `fs_occlusion`), in its object mask | low over Contact; Contact itself is high | twice | low; multiplies colour, so strength stays under 0.6 |
-| 6 | Bounce lamps | the flashlight and the two brightest chosen lights each place one unshadowed sphere light where their axis meets the level, coloured by the surfel's albedo there, through the lights beyond the guest's (`native_lights/chosen.rs`) | low | low | mid: a read-only ray into the collision BSP from the render's refresh (**S**) |
-| 7 | Sun shafts | a quarter-resolution march of 16 steps through both cascade arrays, weighted by the level's fog, upsampled by depth; the clouds' `fs_shafts` stays for the sky | mid | twice; off in VR until measured | mid: banding with no temporal pass |
-| 8 | Bounce follows the sun's strength | `ambient * (1 - bounce + bounce * r)`, `r` the live sun's scale times the cloud term's mean | none | none | low; right for strength, wrong for a turned sun |
-| 9 | Specular occlusion | layer 8's cube fetch scaled by `max(sky, shade)` | low | low | high: layer 8's passes carry no lightmap coordinates on every family |
-| 10 | Relit transport ([live-gi.md](live-gi.md), G2 to G5) | the bounce solved each tick from the live sun and lights; built for the first sun's bounce alone (live-bounce.md: `ambient` plus the change of the live bounce, settled when the sun stops) | low for the sun's bounce (**Estimate** 0.1 to 0.3 ms while the sun moves, none when still); high for the rest | shared | high for the rest: behind live-gi.md's checkpoint, which the fit has not met |
-
-Sky-light occlusion is the `sky` channel. On a static level it is already
-inside `ambient`, so alone it draws nothing new; rows 4, 8 and 9 read it.
-Object-to-world bounce beyond row 6 is not planned: a vehicle's tint on the
-ground is small beside its cost.
-
-Rows 1 to 6 are the tier. Row 7 is the showpiece on 05a's forest and is
-built after the VR numbers are in. Row 10 is what a sun that turns through
-a day needs: its first piece moves the first sun's bounce with the live
-sun (Studio's drag, scripts, `render.sun`), and the rest stays parked
-until the owner asks for it.
-
-| Rule | Why |
-|---|---|
-| The world's shade is `min(S_world, S_casters)` at every sun | Dynamic reads no baked layer |
-| Past the last cascade the world is lit | `xps_sun_lit` returns lit there; the live bounce's whole-level sun map shadows the bounce, not the pixel |
-| No noise, no history | films and captures are single frames; the Edge pass is the only anti-aliasing |
-| Each row is a term with its own off value in the block | `render.capture {options}` isolates one for a sheet |
-
-## Slices
-
-One lane each, in order. Slices 1 to 5 change the bake or the arm; 6 on
-are Dynamic. Every bake slice ends with `h2 lab bake` of 05a and 08a at
-Standard (time and bytes from `bake.tsv`, the peak from the job's
-`peak_footprint_bytes`, under 12 GiB), and every draw slice with a short
-`h2 lab run` at the sheets' pinned cameras, read through the agent API and
-stopped at once.
-
-| | Slice | Lane | Changes | Test | Lab measure |
-|---:|---|---|---|---|---|
-| 0 | Measure | Sonnet | the census prints each page's covered rectangle, coverage and texel size in world units, and `h2 lighting measure` the baked bundles' populated texels, rectangles and sun share; a note with the tiers' costs ([note](../notes/2026-12-06-lightmap-coverage.md) holds what has run) | `receivers_mesh` census tests on invented pages | `profile.gpu` over Retail, Vibey and Dynamic, flat at 4K and in a two-eye draw; `host.memory`; the manifest's `k` against mean `ambient` on 05a |
-| 1 | Leak-free receivers (built) | Opus | "No leaks, no seams" but the hard rays' row; "Smooth normals" | the no-leak room; an edge texel is sampled, not filled; a ray that starts inside a solid is void; a texel normal is smooth across a facet edge; the "Proofs" rows Seams, Validity, Slivers and Creases | bake; `render.compare` against the old bundle at wall feet |
-| 2 | The shade layer, baked (built) | Opus | hard rays, bisect, distance, penumbra, the picker, the crop, bundle version 3 | "Proofs" on the baked layers through `lightmap_bundle::irradiance`; the picker holds a byte limit | bake: seconds and bytes a BSP against the note |
-| 3 | The arm draws it (built) | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |
-| 4 | Channels | Sonnet | `sky`, `contact`, `bounce` (the seam stitch is built, "No leaks, no seams") | a sealed room's `sky` is 0, an open floor's 1; a red wall's floor has `bounce` above 0 | bake; each channel's mean a BSP in the bake's line of `run.log` |
-| 5 | Vibey's look | Sonnet | the block's terms, the recipe's `look`, `lighting.look` | identity terms draw Retail's pixels; each term against its formula on the CPU | a sheet a term on 05a and 03a for the owner; `profile.gpu` |
-| 6 | Caster map | Opus | row 1 of "Dynamic" | invented wall, floor and box: the cascades draw the wall's edge and the box's shadow over it at any sun | `profile.gpu` flat and two-eye against slice 0; `render.sun` sweep captures |
-| 7 | Soft cascades, cloud shadows | Sonnet | rows 2 and 3 | a box's shadow widens with its height by the disc's angle within 25%; a cloud map of 0.5 halves the sun term | `profile.gpu`; captures at 05a's landing zone |
-| 8 | Probes for objects | Opus | row 4: the bundle's `probes`, the query | an object between a red and a white wall takes the red side's tint; `sim.hashes` equal across the row | render-thread time from `render.frame`; a capture of a character crossing a doorway |
-| 9 | Contact shadows | Sonnet | row 5 | `contact_ao::tests`: a box on a sunlit plane darkens sunward of its foot only | `profile.gpu` of `contact occlusion` |
-| 10 | Bounce lamps | Sonnet | row 6 | a lamp facing a red wall lights a white floor red; off, nothing | a capture in a dark interior with the flashlight |
-| 11 | Sun shafts | Opus | row 7, flat only | an invented slot in a roof: light in the fog below it and none beside | `profile.gpu`; offered in VR only if slice 0's frame holds |
-
-The API grows by `lighting.look` alone (slice 5). Every other check uses
-methods that exist: `profile.gpu`, `render.capture`, `render.compare`,
-`render.frame`, `render.sun`, `lighting.state`, `host.memory`,
-`sim.hashes` ([agent-api.md](../../../extensions/agent/agent-api.md)).
+The world shader reads the cluster's hemisphere, ground reflection and
+local lights. A cached 1024 × 1024 sun map and a moving-caster map
+supply the shadow term. [Day and night](day-night.md) describes the clock,
+moon and sky tint.
 
 ## The bake runs outside the game's process
 
-A running game's process never bakes, whatever the tier or the Lightmaps
-row: a first Standard bake traces the transport, which is minutes of the
-whole GPU and 6.8 GB on 05a, and that took a game down. A retail map is never baked: it draws the lightmaps it ships
-([gpu-lightmaps.md](gpu-lightmaps.md#retail-is-never-rebaked)).
+Studio runs `h2 lighting lightmaps` for a custom map. It can ask the
+game to reload the finished bundle through `lighting.reload`. The
+[loader](gpu-lightmaps.md#install) uses the source that supplied the map.
+A lightmap tag can describe the charts of a Studio map.
 
-| A BSP that loads | The game draws | The game logs, once |
-|---|---|---|
-| with a bundle of its state | the bundle | the tier |
-| with a stale bundle | the stale bundle, named stale | the map, the BSP and the bake command |
-| with no bundle | Retail's lightmaps | the map, the BSP and the bake command |
+| Source | What loads |
+|---|---|
+| Shipped map or imported level | Original pages or converted lighting |
+| Custom map | Matching bundle, then a stale bundle of the same structure, then the map's own pages |
 
-`lighting.state` carries the same command as `bake_command`
-(`game::lightmap_state`); the game has no bake queue and no `lighting.bake`
-of its own.
-A bake that is cheap enough for a level (one that skips the transport and
-keeps Retail's page as the indirect light) is not built.
-
-## Decisions
-
-| Decision for the owner | Options | Lean |
-|---|---|---|
-| Where resolution goes | every layer at 2x (472 MB on 05a BSP 0); `shade` alone at up to 4x under a byte limit | `shade` alone; the recipe's `density` default drops from 2 to 1 |
-| The Mac's byte limit a BSP | 128, 192, 256 MB | 192 |
-| Vibey's data | look terms over Retail's bundle; a recipe and bake of its own | look terms: one bake a BSP |
-| Vibey's defaults | the table in "Vibey" | tuned by the owner on sheets in slice 5 |
-| A sun that turns through a day | parked with live-gi.md's G2 to G5; scheduled | parked |
-| Sun shafts in VR | off until measured; on | off until measured |
+`lighting.state` reports the choice and its reason for each loaded BSP.
 
 ## Rules and limits
 
@@ -441,19 +262,6 @@ keeps Retail's page as the indirect light) is not built.
 - Per-vertex geometry has no `shade` layer; it keeps `V` a vertex.
 - A caster thinner than a shade texel is soft at any density.
 - Moving geometry is outside the bake, as in gpu-lightmaps.md.
-
-## Not verified
-
-- Every cost and size marked **Estimate** or **S**. Slice 0 measures them.
-- Page coverage: inferred from file sizes, not counted a page.
-- That a crop to the covered rectangle saves much: it depends on where
-  retail's charts sit in their pages.
-- That an edge rebuilt from a distance at 4x reads as sharp on the disc's
-  texel sizes, which the census has not printed.
-- That 05a's sun is weak beside its ambient light.
-- Dynamic's frame cost in a two-eye draw.
-- That the render's refresh can cast a read-only ray into the collision
-  BSP (row 6).
 
 ## Related
 

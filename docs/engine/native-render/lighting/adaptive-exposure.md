@@ -35,7 +35,7 @@ By day the stops stay within `day_min..day_max` (half a stop either way). The ba
 | `night` 0..1 | `day_cycle::night_light(hour, world).night` at the clock hour (0 with no clock set), the night look's own factor | both ends lerp day to night |
 | deep interior | the stops the frame wants past `day_max` (`previous + target - measure`) | the top lerps to `night_max` as the want runs from `INTERIOR_ONSET` (1) to 3 stops past |
 
-0 stops is the retail-matched Dynamic light; the gain multiplies `live_bounce::exposure()`'s exposure, so the dials (`gi.exposure`) still set the centre.
+0 stops is the retail-matched Dynamic light; the gain alone is the live light's exposure (`gpu.rs` `sun_frame`), so the map's band sets how far it moves.
 
 ## Settings
 

@@ -581,7 +581,7 @@ pub(in crate::lighting) struct GiTri {
 pub(in crate::lighting) struct GiGeometry {
     pub tris: Vec<GiTri>,
     /// The triangles of the world's water materials, which take no part in
-    /// `tris`' trace: the bake's water senders (live-bounce.md, "Water").
+    /// `tris`' trace: the bake's water senders.
     pub water: Vec<GiTri>,
     /// The shader of each material index.
     pub shaders: Vec<TagId>,

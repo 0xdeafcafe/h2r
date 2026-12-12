@@ -963,7 +963,7 @@ move it: after Stop the World is where the camera was before Play.
 | Control | Its one home |
 |---|---|
 | Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
-| Bake, Lightmaps..., Lighting (Retail, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
+| Bake, Lightmaps..., Lighting (Retail, Dynamic) and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
@@ -989,16 +989,15 @@ Collision there is `lit` with every structure layer hidden
 (`debug.view`), the BSP's edges as world lines; leaving it shows the layers and
 turns off an overlay Collision turned on.
 
-Shading is the only source of the
-game's `render.mode`. The Light/Sky panel's 3D sky (with its bodies) and edited
-clouds reach it as `render.environment` (`play::env_sync`): the whole cloud
-layer, not only the moved fields, since a map with no `clds` tag has no layer
-for a `clouds.<field>` param. The 3D sky draws under every Lighting and
-choosing it leaves the Lighting as it is; only Dynamic relights the level from
-the live sun. Under Retail the level keeps its baked light and the
-bodies are lit by the sky tag's sun at the level's own time
-(`sky_draw::Volumes::encode_sky`). The Clouds row (`graphics.clouds`) is put
-on with a layer in force (`env_sync::Sync::step_clouds_row`).
+Shading sets the game's `render.mode`. The Light/Sky panel sends the 3D sky
+and the whole cloud layer through `render.environment` (`play::env_sync`).
+A map without a `clds` tag needs the whole layer before it can accept a
+`clouds.<field>` edit. Studio enables `graphics.clouds` for that layer
+(`env_sync::Sync::step_clouds_row`).
+
+The 3D sky follows the clock under either Lighting setting
+(`sky_draw::SkyDraw::encode_sky`). Retail keeps the level's baked lighting.
+Dynamic lights the level from the moving sun and its cluster lights.
 
 Neither the Draft nor the game at rest runs the simulation: the level, its placements and objects
 stand at rest, with no AI, physics or scripts, until Play
@@ -1010,7 +1009,7 @@ the collision, the placed objects and the sky model are stages of a
 own `wgpu` device (`viewport/level.rs`, `LevelView::applies`): layer 1 and
 the world (or the collision) in the Opaque slot, the objects after them,
 the later layers (5, 8, 20, 7, 15) in AfterLights, then the sky model, and
-the graph's sun, clouds, volumes, sky bodies, shadows and post around them.
+the graph's sun, clouds, sky bodies, shadows and post around them.
 
 The sky model is the game's sky stage with no game
 (game-render `native_objects_glue::host::HostSky`, a
@@ -1025,7 +1024,7 @@ until they are in, as it does while their pipelines compile.
 
 In the Game
 look the world is the game's own layer 3: its material programs compiled
-as the game compiles them, our lightmap bundle and its live bounce when
+as the game compiles them, our lightmap bundle when
 the BSP has one (else the sky groups with the sun the level's sky names),
 the cascades with the structure's cutout casters
 ([level-world.md](../../engine/native-render/world/level-world.md)). One
@@ -1035,7 +1034,7 @@ The bake is the game's choice for the BSP (`level_light::relight::level_bake`
 from the store's checkout and the data root); a finished background bake
 re-reads it (`Session::retake_bakes`; nothing is held to re-read until the
 native art is read, which takes the bake as it stands) and the world uploads
-again, with the game's no-bake fade. `view.stats` gives each BSP's `bake`
+again. `view.stats` gives each BSP's `bake`
 once the native art is read (`native.loaded`); before that it says
 `loaded: false` and reads nothing. A BSP with no
 bake of ours draws the no-bake path (the sky's own sun, live) at once, with

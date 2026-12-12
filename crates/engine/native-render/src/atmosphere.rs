@@ -40,7 +40,7 @@ pub struct Look {
     /// `sky.cloud`: how much the clouds' cover dims the sky light, 0 to 1.
     pub cloud: f32,
     /// `sky.repaint`: how far the painted dome follows the model, 0 to 1
-    /// (read by the froxels' apply pass).
+    /// (read by the sky tint pass).
     pub repaint: f32,
     /// `atmo.rayleigh`, `atmo.mie`: the model's two scattering scales.
     pub rayleigh: f32,
@@ -586,7 +586,7 @@ pub const GLOW_OFFSET_DEGREES: f32 = 3.0;
 /// sunset"): the model's radiance at the live sun over that at the
 /// authored one a channel, at the zenith, along each side's horizon at
 /// [`TINT_ELEVATIONS`] and round the sun, never under the night's floor.
-/// The volumes' sky pass multiplies sky pixels by [`Self::at`]
+/// The sky tint pass multiplies sky pixels by [`Self::at`]
 /// (`fs_sky_tint`); the fog takes [`Self::haze`], the clouds
 /// [`Self::mean`] and [`cloud_sun`]. At the authored sun every term is 1,
 /// so the sky is the map's own.
