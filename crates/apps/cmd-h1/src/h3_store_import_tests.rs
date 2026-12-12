@@ -65,6 +65,56 @@ fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
 }
 
 #[test]
+fn reused_sounds_select_the_right_variant_for_each_source() {
+    use h1_assets::sounds::convert::{ConvertedSound, snd};
+    use h3_assets::sounds::SoundOut;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\example");
+    let prepare = |marker: u8| {
+        let mut sound = ConvertedSound {
+            header: [0; snd::LEN],
+            playback: [0; 0x38],
+            scale: [0; 0x14],
+            ranges: Vec::new(),
+            promotion: None,
+        };
+        // Same header and path, different payload.
+        sound.playback[0] = marker;
+        let prepared = SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap();
+        let receipt = SoundReceipt {
+            output: prepared.stored_inputs(CONVERTER),
+            bytes: 0,
+            longest_ms: 0,
+            notes: Vec::new(),
+        };
+        (prepared, receipt)
+    };
+    let (first, main) = prepare(1);
+    let (second, alternate) = prepare(2);
+    let (_, absent) = prepare(3);
+    let mut variants = BTreeMap::new();
+    let guardian = source_of("guardian");
+    let mut sink = StoreSink { store: &mut store, source: &guardian, variants: &mut variants };
+    assert_eq!(first.store(&mut sink).unwrap().outcome, Outcome::New);
+    let construct = source_of("construct");
+    let mut sink = StoreSink { store: &mut store, source: &construct, variants: &mut variants };
+    let Outcome::Variant(hash) = second.store(&mut sink).unwrap().outcome else {
+        panic!("different sample payload should produce a variant")
+    };
+
+    variants.clear();
+    let riverworld = source_of("riverworld");
+    let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
+    assert_eq!(absent.reuse(&mut sink, &key).unwrap(), None);
+    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: None }));
+    assert!(sink.variants.is_empty());
+    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: Some(hash.clone()) }));
+    assert_eq!(sink.variants[&key], hash);
+}
+
+#[test]
 fn a_halo1_store_is_unchanged_and_refuses_halo3_keys() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
