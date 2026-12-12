@@ -764,9 +764,9 @@ fn play_over_a_session_pause_resumes_it_and_moves_nothing() {
     assert_eq!(play.mode_switch(&app, true, false), super::mode_switch::Switch::ResumeSession);
     assert!(matches!(play.stance(&app), super::mode_switch::Stance::SessionPaused));
     play.request(Request::Mode { play: true, here: false });
-    until(&mut play, &mut app, "resumed", |p, _| !p.paused);
+    // The game's own resume, answered (the mount may run it first).
+    until(&mut play, &mut app, "resumed", |p, _| !p.paused && !game.calls(method::RESUME).is_empty());
     assert!(game.calls("sim.state.set").is_empty(), "he was not moved");
-    assert!(!game.calls(method::RESUME).is_empty());
 }
 
 /// The one predicate: owned, current, ready and writable come first, then

@@ -492,12 +492,12 @@ mod tests {
         assert!(needs_survey(&[ship()]) && !needs_survey(&[city()]));
     }
 
-    /// The far entries the `content/sky` package ships read: Delta Halo's
-    /// carrier is the real capital ship where the sky paints it and nowhere
-    /// else; Earth city's skyline is a structure.
+    /// The far entries the `content/sky` package ships read: the temple
+    /// storm's carrier (05a, 05b) is the real capital ship where the sky
+    /// paints it and nowhere else; Earth city's skyline is a structure.
     #[test]
     fn the_shipped_far_entries_read() {
-        let delta = SkyPreset::parse(include_str!("../../../../content/sky/tags/delta_halo.skyp.yaml")).unwrap();
+        let delta = SkyPreset::parse(include_str!("../../../../content/sky/tags/temple_storm.skyp.yaml")).unwrap();
         assert_eq!(delta.far.len(), 1);
         let FarKind::Model { path, map } = delta.far[0].kind().unwrap() else { panic!("a model") };
         assert_eq!((path.as_str(), map.as_str()), (SHIP, "05a_deltaapproach"));

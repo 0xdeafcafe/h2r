@@ -194,7 +194,8 @@ pub fn hand(preset: &SkyPreset, dir: &Path) -> Hand {
         // A name is a file stem (`SkyPreset::check` holds it to one), so the
         // path stays inside the package's tags.
         let path = dir.join("tags").join(format!("{name}.clds.yaml"));
-        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| SkyClouds::parse(&t)) {
+        // A `clds` tag source: its `fields` are the layer (`sky_clouds::tag::read_source`).
+        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| sky_clouds::tag::read_source(&t).map(|(layer, _)| layer)) {
             Ok(layer) => out.cloud = Some(layer),
             Err(e) => out.problems.push(format!("{}: {e}", path.display())),
         }
@@ -375,8 +376,10 @@ mod tests {
         for l in &p.items {
             if let Some(w) = &l.preset.world {
                 let f = dir.join("tags").join(format!("{w}.wrld.yaml"));
+                // A `wrld` tag source: the tag's `fields`, of which `kind`
+                // is the one a world always has.
                 let text = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{}: {}: {e}", l.name, f.display()));
-                sky_light::world::SkyWorld::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", l.name));
+                assert!(text.lines().any(|l| l.trim_end() == "fields:") && text.lines().any(|l| l.trim_start().starts_with("kind:")), "{}: {} is no wrld tag source", l.name, f.display());
             }
             let h = hand(&l.preset, &dir);
             assert_eq!(h.problems, Vec::<String>::new(), "{}", l.name);

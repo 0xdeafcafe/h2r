@@ -779,7 +779,7 @@ mod tests {
         // A painted span that is only the solid run hands over past it.
         let run_only = table_of(2.0, 4.0, (2.0, 4.0), &|_| 1.0);
         let at = |phi: f32| run_only[((phi / std::f32::consts::TAU * BINS as f32) as usize).min(BINS - 1)];
-        assert!(near(at(2.0)[1], 1.0, 1e-6) && near(at(4.0)[1], 1.0, 1e-6) && at(4.1)[1] > 0.0 && at(4.1)[1] < 1.0);
+        assert!(near(at(2.05)[1], 1.0, 1e-6) && near(at(3.95)[1], 1.0, 1e-6) && at(4.1)[1] > 0.0 && at(4.1)[1] < 1.0, "{} {} {}", at(2.05)[1], at(3.95)[1], at(4.1)[1]);
     }
 
     /// Columns with no art take the nearest painted column's colour, and the

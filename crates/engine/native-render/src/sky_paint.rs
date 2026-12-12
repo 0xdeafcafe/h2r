@@ -1335,7 +1335,7 @@ mod tests {
     fn the_shader_reads_the_rows_as_laid_out_and_holds_no_fill() {
         let wgsl = include_str!("sky_draw.wgsl");
         for line in [
-            format!("return apply.bodies[{}u + {}u * i + k];", sky_bodies::HEADER_ROWS, sky_bodies::BODY_ROWS),
+            format!("return block.bodies[{}u + {}u * i + k];", sky_bodies::HEADER_ROWS, sky_bodies::BODY_ROWS),
             format!("bodies: array<vec4f, {}>,", sky_bodies::ROWS),
         ] {
             assert!(wgsl.contains(&line), "sky_draw.wgsl lacks {line}");
@@ -1473,7 +1473,7 @@ mod tests {
     #[test]
     fn a_donor_skys_parts_are_the_art_the_cameras_sky_lacks() {
         let _one = alone();
-        let (own, art, shared) = (r"skies\own\shaders\moon", r"skies\halo\shaders\coag_ring", r"skies\halo\shaders\moon");
+        let (own, art, shared) = (r"skies\own\shaders\moon", r"skies\halo\shaders\coag_moon2", r"skies\halo\shaders\moon");
         begin_map(1);
         begin_model(10);
         offer_prepared(origin(10, 0), own, read(own, dir(100.0, 20.0)));
@@ -1489,7 +1489,7 @@ mod tests {
         // A body wears the donor's art by its whole name; the bare leaf and
         // another sky's name it does not match.
         assert_eq!(replacement(art, BodyKind::Moon).as_deref(), Some(art));
-        assert!(replacement("coag_ring", BodyKind::Moon).is_none(), "a leaf alone does not reach a donor");
+        assert!(replacement("coag_moon2", BodyKind::Moon).is_none(), "a leaf alone does not reach a donor");
         assert!(worn_of(&[(BodyKind::Moon, Some(art.into()))]).parts[0].is_some());
         // Without a mark the sky loaded last is the camera's, and it is not a donor.
         begin_map(2);
@@ -1582,8 +1582,10 @@ mod tests {
         let read = prepare(r"skies\test\shaders\test_moon", &picture, Look::default()).expect("a half-lit moon");
         let centre = unit(read.frame().centre);
         let off = dot(centre, unit(c)).clamp(-1.0, 1.0).acos().to_degrees();
-        // The disc is 8 degrees in radius: its lit half's centroid is 3.4 off.
-        assert!(off < 1.2, "the body is {off} degrees off the disc's middle");
+        // The disc is 8 degrees in radius: its lit half's centroid is 3.4 off;
+        // the limb fit is within two of the survey's samples (about 0.8
+        // degrees apart here).
+        assert!(off < 1.5, "the body is {off} degrees off the disc's middle");
     }
 
     /// A painted part that is no body (a carrier card) is surveyed by its

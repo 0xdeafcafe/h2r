@@ -242,6 +242,10 @@ pub struct Session {
     here: Option<u32>,
     /// The game and content the checkpoints belong to.
     binding: Option<Binding>,
+    /// Counts the starts: each start's snapshots are named afresh, so a
+    /// snapshot of an earlier start (an older revision) is never written
+    /// over or taken for one of this start's.
+    start: u32,
     /// Set from outside to end the job running between its segments.
     cancel: Arc<AtomicBool>,
     poll: Duration,
@@ -262,6 +266,7 @@ impl Session {
             checkpoints: Vec::new(),
             here: None,
             binding: None,
+            start: 0,
             cancel: Arc::new(AtomicBool::new(false)),
             poll: Duration::from_millis(20),
             timeout: JOB_TIMEOUT,
@@ -292,7 +297,7 @@ impl Session {
     }
 
     fn state_name(&self, tick: u32) -> String {
-        format!("studio-cine-{}-{}-{tick}", std::process::id(), self.id)
+        format!("studio-cine-{}-{}-{}-{tick}", std::process::id(), self.id, self.start)
     }
 
     fn ticks(&self) -> Vec<u32> {
@@ -504,6 +509,7 @@ impl Session {
         for cp in self.checkpoints.drain(..) {
             let _ = g.call(state::DROP, json!({"name": cp.state}));
         }
+        self.start = self.start.wrapping_add(1);
         self.here = None;
     }
 

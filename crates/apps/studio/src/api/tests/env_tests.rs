@@ -552,7 +552,9 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     assert_eq!(kinds, ["ring", "planet", "moon"], "{v}");
     assert_eq!(v["sky"]["bodies"][1]["source"], r"skies\coag\shaders\coag_moon", "the larger sphere is the planet");
     assert!(v["said"].as_str().unwrap().contains("coag_moon3"), "the extra sphere is left: {}", v["said"]);
-    assert!(day_cycle::sky_3d() && sky_bodies::placed().len() == 3, "in Studio's renderer at once");
+    // In Studio's renderer at once; the test's scene offers the renderer no
+    // painted part, so the bodies are asked for and none is in force.
+    assert!(day_cycle::sky_3d() && sky_bodies::wanted_placed().len() == 3, "in Studio's renderer at once");
     assert_eq!(app.pairing.engine.lighting, None, "the 3D sky draws under every Lighting: choosing it leaves the Lighting alone");
     let planet_yaw = v["sky"]["bodies"][1]["yaw"].as_f64().unwrap();
     assert!((planet_yaw.rem_euclid(360.0) - 180.0).abs() < 1.0, "where its part is painted: {planet_yaw}");
@@ -743,7 +745,9 @@ fn tuned_bodies_keep_their_widths_and_roles_and_an_empty_sky_does_not_save() {
     let moon = &v["sky"]["bodies"][2];
     let (lo, hi) = (moon["ranges"]["distance_km"][0].as_f64().unwrap(), moon["ranges"]["distance_km"][1].as_f64().unwrap());
     let s = moon["size"].as_f64().unwrap().to_radians().sin();
-    assert!((lo * s - 1.0).abs() < 1e-2 && (hi * s - 1_000_000.0).abs() < 1.0, "the bar runs over the radius limits at this size: {lo} {hi}");
+    // The bar is the slider's: inside the radius limits at this size, and
+    // kept off the planet's distance (a moon stays nearer than its planet).
+    assert!(lo < hi && lo * s >= 1.0 - 1e-2 && hi * s <= 1_000_000.0 + 1.0, "the bar runs inside the radius limits at this size: {lo} {hi}");
     let planet_before = v["sky"]["bodies"][1].clone();
     assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, json!({"body": {"index": 2, "distance_km": 2_000_000.0}}))), code::INVALID_PARAMS);
     let v = call(&mut api, &mut app, m::ENV_SKY, json!({}));

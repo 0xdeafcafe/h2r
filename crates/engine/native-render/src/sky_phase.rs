@@ -187,10 +187,12 @@ pub fn fit_sun(samples: &[([f32; 3], f32)]) -> Option<[f32; 3]> {
 /// never one read off the unseen side. `None` when no lit texel lies that
 /// way, the texel keeping its own albedo.
 fn lit_source(card: &Card<'_>, own: &[[f32; 4]], (w, h): (usize, usize), n: [f32; 3], sun: [f32; 3]) -> Option<[f32; 4]> {
+    // A source is a texel the picture draws: one the art leaves clear (the
+    // limb's faded rim) is no lit side to copy.
     let texel_at = |rho: [f32; 2]| -> Option<[f32; 4]> {
         let st = card.to_st(rho)?;
         let (sx, sy) = (((st[0] * w as f32) as usize).min(w - 1), ((st[1] * h as f32) as usize).min(h - 1));
-        Some(own[sy * w + sx])
+        Some(own[sy * w + sx]).filter(|t| t[3] >= 0.5)
     };
     let c = dot(n, sun);
     let mirrored = [0, 1, 2].map(|k| n[k] - 2.0 * c * sun[k]);
@@ -217,8 +219,10 @@ fn lit_source(card: &Card<'_>, own: &[[f32; 4]], (w, h): (usize, usize), n: [f32
         if r2 > 0.98 * 0.98 {
             return None;
         }
-        if dot(normal_at(rho), sun) >= 0.3 {
-            return texel_at(rho);
+        if dot(normal_at(rho), sun) >= 0.3
+            && let Some(t) = texel_at(rho)
+        {
+            return Some(t);
         }
     }
     None
