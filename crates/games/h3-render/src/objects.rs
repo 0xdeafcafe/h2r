@@ -363,6 +363,8 @@ pub struct Level {
     /// object parts' material groups: a map is uploaded once, and the cache
     /// goes with the level.
     pub(crate) maps: Mutex<MapCache>,
+    /// Local lights for each view of this BSP, shared by world and object draws.
+    pub(crate) lights: super::lights::Offers,
 }
 
 impl Level {
@@ -390,7 +392,7 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// ours when baked, and its fog).
 pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default() }));
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default(), lights: Default::default() }));
 }
 
 /// Removes the installed level.
@@ -746,7 +748,7 @@ impl H3Objects {
         // the day under Dynamic (`crate::day`).
         let published = native_render::local_shadows::published(&self.device);
         let live = !sky && native_render::sun_world::cascades_live();
-        let listed = if sky { std::sync::Arc::default() } else { super::lights::current() };
+        let listed = if sky { std::sync::Arc::default() } else { super::lights::for_level(level) };
         let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live, crate::day::Day::now(sky));
         lights.resize(super::lights::H3_LIGHTS as usize, 0);
         let lights_buffer = buffer(&self.device, "h3 object lights", wgpu::BufferUsages::STORAGE, &lights);
@@ -1128,6 +1130,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn view_lights_stay_with_the_level_that_gathered_them() {
+        use crate::lights::{Falloff, Light, for_view, offer};
+
+        // No process-wide level or view mutations. Keep the old gather alive
+        // across an unlit host map and a second install of the same BSP.
+        let installed = |generation| Level {
+            generation,
+            pack: None,
+            bundle: None,
+            own_probes: crate::probe::lit_floor(1.0),
+            ours: None,
+            fog: world::LevelFog::Halo2,
+            maps: Mutex::default(),
+            lights: Default::default(),
+        };
+        let light = |handle| Light {
+            handle,
+            position: [0.0; 3],
+            forward: [0.0, 0.0, 1.0],
+            colour: [1.0; 3],
+            falloff: Falloff::sphere(1.0),
+        };
+        let old = installed(1);
+        offer(&old, 0, vec![light(1)]);
+        let retained = for_view(Some(&old), 0);
+        assert!(for_view(None, 0).is_empty());
+
+        let next = installed(2);
+        assert!(for_view(Some(&next), 0).is_empty());
+        offer(&next, 0, vec![light(2)]);
+        offer(&next, 1, vec![light(3)]);
+        offer(&old, 0, vec![light(4)]);
+        assert_eq!(retained.as_slice(), &[light(1)]);
+        assert_eq!(for_view(Some(&next), 0).as_slice(), &[light(2)]);
+        assert_eq!(for_view(Some(&next), 1).as_slice(), &[light(3)]);
+        offer(&next, 1, Vec::new());
+        assert!(for_view(Some(&next), 1).is_empty());
+        assert_eq!(for_view(Some(&next), 0).as_slice(), &[light(2)]);
+    }
+
+    #[test]
     fn objects_without_a_level_ignore_the_previous_world_exposure() {
         let camera = object_camera(None, Some(Camera { exposure: 64.0, alt_exposure: 12.0, time: -1.0 }));
         let neutral = Camera::of(None);
@@ -1263,6 +1306,7 @@ mod tests {
             }),
             fog: world::LevelFog::Halo2,
             maps: Mutex::default(),
+            lights: Default::default(),
         };
         let at = [0.2, 0.3, 1.0];
         let both = level(Some(crate::probe::lit_floor(3.0)));

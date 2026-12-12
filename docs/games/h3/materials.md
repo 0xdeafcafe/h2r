@@ -98,7 +98,7 @@ Guardian's `scenario.probes` block is empty (its instances' policies: 426 per ve
 
 The probes are the bundle's the Lighting row picks, the level's own or ours (`objects::Level::probes`; [lighting.md](lighting.md), "Our bake"), so every object on the level, Halo 1, 2 or 3, is lit by the bundle the level shows.
 
-On a Halo 1 or Halo 2 level, Halo 3 objects use white probe light and the default camera exposure (`objects::object_camera`). The animation clock continues independently of the last Halo 3 world.
+On a Halo 1 or Halo 2 level, Halo 3 objects use the host record described under [Object materials](#object-materials) and the default camera exposure (`objects::object_camera`). The animation clock continues independently of the last Halo 3 world. The previous level’s [local lights](dynamic-lighting.md) stay with that level.
 
 The irradiance (`h3::reference::probe_irradiance`, `h3_probe_irradiance`):
 
