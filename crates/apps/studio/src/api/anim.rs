@@ -23,6 +23,8 @@ mod save;
 mod transfer;
 #[path = "anim/player.rs"]
 mod player;
+#[path = "anim/rig.rs"]
+mod rig;
 
 const LIST: MethodDef = def(
     m::ANIM_LIST,
@@ -43,7 +45,7 @@ const READ: MethodDef = def(
     m::ANIM_READ,
     "Read a jmad clip's keys and reduction measurements or inspect an open document's current keys. For a jmad clip, doc identifies the editable copy with the default tolerance when available. Aim grids have no document. For an open document, keys include interpolation and tangent data",
     r#"{"tag?":"string (with animation)","animation?":"string|integer (its name or index)","doc?":"integer (instead of tag and animation)","tolerance?":{"rotation_degrees?":"number (default 0.1)","translation?":"number (default 0.001)","scale?":"number (default 0.001)"},"keys?":"boolean (default true; false lists key counts only)"}"#,
-    r#"{"doc":"integer|null","tag?":"string (jmad clip)","animation?":"{index,name,type,frames,codecs,aim_grid,error} (jmad clip)","name?":"string (document)","revision?":"integer (document)","frame_rate":"number (30)","frames":"integer","duration":"number (seconds)","tolerance?":"{rotation_degrees,translation,scale} (jmad clip)","nodes":"[{index,name,parent,channels:[{kind,moves,key_count,keys?:[{frame,value:[number],interp?,tangent?}]}]}]","reduction?":"{channels,dense_values,keys,max_error:{rotation_degrees,translation,scale}} (jmad clip)","events?":"{frame,sound,effect,decoded} (jmad clip)","notes?":"[string] (jmad clip)"}"#,
+    r#"{"doc":"integer|null","tag?":"string (jmad clip)","animation?":"{index,name,type,frames,codecs,aim_grid,error} (jmad clip)","name?":"string (document)","status?":"{state:source|edited|new|saved|edited_since_save,source_clip,edited,in_package,saved:{package,source,revision}|null} (document)","revision?":"integer (document)","frame_rate":"number (30)","frames":"integer","duration":"number (seconds)","tolerance?":"{rotation_degrees,translation,scale} (jmad clip)","nodes":"[{index,name,parent,channels:[{kind,moves,key_count,keys?:[{frame,value:[number],interp?,tangent?}]}]}]","reduction?":"{channels,dense_values,keys,max_error:{rotation_degrees,translation,scale}} (jmad clip)","events?":"{frame,sound,effect,decoded} (jmad clip)","notes?":"[string] (jmad clip)"}"#,
     r#"{"tag":"jmad:invented\\stickman","animation":"combat:idle"}"#,
 );
 const FACE: MethodDef = def(
@@ -332,6 +334,9 @@ impl Provider for Anim {
             edit::DUPLICATE,
             edit::KEY,
             edit::CHECK,
+            rig::NODES,
+            rig::KEY_POSE,
+            rig::KEYS,
             save::SAVE,
             transfer::RETARGET,
             transfer::IMPORT,
@@ -354,6 +359,9 @@ impl Provider for Anim {
             m::ANIM_DUPLICATE => edit::duplicate(app, &p),
             m::ANIM_KEY => edit::key(app, &p),
             m::ANIM_CHECK => edit::check(app, &p),
+            m::ANIM_NODES => rig::nodes(app, &p),
+            m::ANIM_KEY_POSE => rig::key_pose(app, &p),
+            m::ANIM_KEYS => rig::keys(app, &p),
             m::ANIM_SAVE => save::save(app, &p),
             m::ANIM_RETARGET => transfer::retarget(app, &p),
             m::ANIM_IMPORT => transfer::import(app, &p),

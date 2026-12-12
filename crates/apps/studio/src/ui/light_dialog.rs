@@ -14,7 +14,7 @@ use crate::theme;
 pub(super) const POPUP: &str = "Generate lightmaps###light-dialog";
 /// The dialog's inner width, points.
 const WIDTH: f32 = 540.0;
-const SCOPE_LABELS: [&str; 3] = ["Current map", "Maps...", "All maps"];
+const SCOPE_LABELS: [&str; 3] = ["Current map", "Maps...", "All custom maps"];
 const BSP_LABELS: [&str; 2] = ["All BSPs", "One BSP"];
 const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
 const MEMORY_LABELS: [&str; 3] = ["Low", "Balanced", "High"];
@@ -66,7 +66,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
         Scope::All => {
             controls::readout(
                 ui,
-                &format!("Every map the disc folder holds that has a scenario ({} maps), not shared or single_player_shared", all.len()),
+                &format!("Every custom map made with File > New map ({} maps); Halo 1, 2 and 3 maps keep their shipped lighting", all.len()),
                 None,
             );
         }

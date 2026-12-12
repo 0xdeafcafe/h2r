@@ -1,32 +1,51 @@
 # Game setup in Studio: skulls, campaigns, game variants, Firefight and Siege
 
 Status: Partly built. Studio edits and saves all four; the game does not yet read a skull set, honour a campaign's per-mission settings or list a campaign saved in a package.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page), `ui/game_setup.rs` (pages and panels), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup/*.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page; `MapMode` and the modes' availability), `ui/game_setup.rs` (pages, the Game types & modes window and the map editors), `ui/bar.rs` and `app/commands/menu_bar.rs` (the Content menu), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
-Game setup is five editors. Three are pages of the Game setup document
-(`Doc::GameSetup`), which draws over the Engine bench as the game type
-script does: **Skulls** (skull sets), **Campaigns** (ordered missions
-of any game) and **Game variants** (a game type's settings as a form).
-Content > Skulls, Content > Campaigns and Content > Game variants open it
-on that page. Two are tools of the Map home, next to Encounters:
-**Firefight** and **Siege**. Each one saves to the edit target as content.
-A skull set and a campaign are `data` items. A Firefight or Siege setup is
-a map variant of the open map. Every control sends one
-`Action::GameSetup(SetupAction)`, and the agent API's methods make the
-same edits through the same functions.
+Game setup is five editors and one way in. **Content > Game types &
+modes...** opens a window that lists every one: the modes made on a map
+(Firefight and Siege, then Forge), the shared rules (the game type
+scripts) and the variants and lists (game variants, playlists, skulls,
+campaigns). Content > Firefight and Content > Siege are always listed.
+
+Three editors are pages of the Game setup document (`Doc::GameSetup`),
+which draws over the Engine bench as the game type script does:
+**Skulls** (skull sets), **Campaigns** (ordered missions of any game) and
+**Game variants** (a game type's settings as a form). Content > Skulls,
+Content > Campaigns and Content > Game variants open it on that page.
+Two are editors of the Map home, next to Encounters: **Firefight** and
+**Siege**. Each one saves to the edit target as content. A skull set and
+a campaign are `data` items. A Firefight or Siege setup is a map variant
+of the open map. Every control sends one `Action::GameSetup(SetupAction)`,
+and the agent API's methods make the same edits through the same
+functions.
 
 ```
-Game setup document                                 Map home tool rail
-+-----------+---------------------+-------------+   +---+----------------+
-|Skulls|Camp|  Skull cards        |  Inspector  |   |   | Firefight      |
-|           |  [skull][skull]...  |  switch     |   | O | Save  Overlay  |
-| Campaigns |  Ours               |  effect     |   | S | Places         |
-|           |  [skull][skull]...  |  dials      |   | E | Crates         |
-| set name  |                     |             |   | F | Team and lives |
-| New Save  |                     |             |   | S | Waves (table)  |
-| saved sets|                     |             |   | P |                |
-+-----------+---------------------+-------------+   +---+----------------+
+Content menu                       Game types & modes window
++------------------------------+   +----------------------------------+
+| Game types & modes           |   | Modes made on a map              |
+|   Game types & modes...      |   |  Firefight  [Ready on this map]  |
+|   Firefight                  |   |   Open editor   Playtest         |
+|   Siege                      |   |  Siege [Needs a multiplayer map] |
+|   Forge                      |   |   why + Open a map...            |
+| Rules & variants             |   |  Forge                           |
+|   Game type scripts          |   | Shared rules: any map            |
+|   Game variants  Playlists   |   |  Game type scripts               |
+|   Skulls  Campaigns          |   | Variants and lists: any map      |
++------------------------------+   +----------------------------------+
+
+Firefight editor (Map home)          Siege editor (Map home)
++--------------------------------+   +--------------------------------+
+| Save  Playtest  Overlay        |   | Save  Playtest  Overlay        |
+| saved path / Unsaved changes   |   | Plan from map                  |
+| readiness list, problems       |   | readiness list                 |
+| [Map | Waves | Rules]          |   | [P1][P2][Final][+ Phase] strip |
+|  marks table, crates           |   |  sites, attack, defend, gates: |
+|  round, gaps, squad rows       |   |  select / phase / take out     |
+|  team, lives, sets, Holdout    |   |                                |
++--------------------------------+   +--------------------------------+
 ```
 
 ## How it works
@@ -114,42 +133,114 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 | `start` | a starting location index |
 | `end` | a trigger volume name, up to 31 bytes |
 
+### Game types & modes
+
+`app::game_setup::MapMode` names the two modes made on a map. Each needs
+a Halo 2 multiplayer map: `App::open_level` reads the open map's header
+once (a map Studio made, with no file yet, counts as multiplayer), and
+`game_setup::mode_blocker` says why another level cannot take one and
+where to open one that can (Content > Scenarios). With such a level, or
+none, Content > Firefight and Content > Siege still run: they open the
+Game types & modes window pointing at the mode, with that reason and
+**Open a map...**. On a multiplayer map they open the editor.
+
+Each editor's head has **Save**, its test (**Test my waves** or **Walk
+phases**) and **Overlay**, then where the variant is saved or "Unsaved
+changes". The test runs the editor's setup as it is now, unsaved edits
+included, and is refused for the reason Save is
+(`SetupAction::Playtest`, `App::playtest_map_mode`):
+
+| Test | What runs | What it does not do |
+|---|---|---|
+| Firefight: **Test my waves** (`App::firefight_playtest`) | The map variant Save would write (marks, crates, `ai_ground` recipe, wave set) becomes Forge's open variant, and the map boots as a Forge session with it (`Request::StartOwnForge`, `--map-variant`), as Forge's own Play does. In the game, Forge's **Test waves** (`forge.waves.test`) builds the AI ground when stale and runs this set ([forge-firefight.md](../../extensions/forge/forge-firefight.md#test-waves)) | Studio does not press Test waves: the player starts it in Forge's Waves screen. A test runs at Normal with no skulls, spends no lives and records no score. Refused while Forge is on or while Forge's open variant has unsaved edits, which the boot would replace |
+| Siege: **Walk phases** (`siege::walk`) | The `siege` script on the fake game (`rules::scenario`) over this layout (`forge_doc::siege_layout::scenario`), one round: one attacker stands on each phase's first site in turn, then on the goal. The editor shows whether the attackers won, a row a phase (the flag, each side's spawns the script opened against the starts the layout gives it, gates opened) and the script's lines; an edit marks it out of date | No game launches. It checks the script's reading of the labels, not the map's geometry, reach or balance |
+
+Neither test plays a built-in wave set or layout in place of the author's.
+
+Under the head, a readiness list (`app::game_setup::Check`) marks each
+part done, missing (Save waits on it) or worth a look.
+
 ### Firefight
 
-The tool works on the open map:
+| Check | Save waits on it |
+|---|---|
+| A wave drop | yes |
+| A defend point for the home team | no |
+| Crates | no, optional |
+| The waves' problems against the map | no |
+| Saved and up to date | no |
 
-- **Places** puts a wave drop (`ff_drop`), a defend point (`ff_base`, for
+Each problem below the list is a row: a click shows its round on the
+Waves page. The editor has three pages:
+
+- **Map** puts a wave drop (`ff_drop`), a defend point (`ff_base`, for
   the team that has fewer) or cover (`ff_cover`) at the camera's focus. It
   uses `Action::PlaceLabelAt`, as the AI ground's place tools do, so a
   mark is a labelled netgame flag that the gizmo moves and undo takes
-  back. Drops are numbered in zone order (`forge_doc::waves::zone_order`).
-- **Crates** adds a weapon or ammo crate. A crate is a spawner of one of
+  back. The marks table lists drops in zone order
+  (`forge_doc::waves::zone_order`) with the arrivals their squads ask
+  for, defend points with their team, and cover; a row selects the flag.
+  **Crates** adds a weapon or ammo crate. A crate is a spawner of one of
   the map's item collections, labelled `ff_weapon` or `ff_ammo`.
-- **Team and lives** sets the home team and the lives pool.
-- **Waves** is the wave table. Pick a round to see its skulls, the set's
-  skulls, and each wave's squads in rows: class, arrival (auto, foot,
-  ship or pod), drop, the count per player, the most, and the weapon
-  tier. `forge_doc::waves::check` checks every edit. A refused edit
-  changes nothing.
+- **Waves** is the wave table: the round, its skulls, then its five
+  waves, each with the gap before it in seconds and its squads. A squad
+  is two rows: class, arrival and drop, then the count per player, the
+  most and the weapon tier. A squad with a problem has its number in
+  amber. A round has five waves, the fifth the boss (the format's rule),
+  so waves are not added or removed. `forge_doc::waves::check` checks
+  every edit. A refused edit changes nothing.
+- **Rules** sets the home team, the lives, endless play, how much each
+  set grows (endless only), the skulls that arrive in sets 2 to 4, and
+  **Back to Holdout**. Turning endless off drops the growth and the set's
+  skulls, which need it.
+
+A squad's arrival is one of:
+
+| Arrival | Word | How it comes |
+|---|---|---|
+| Auto (by faction) | `auto` | Covenant by ship, Flood or human by pod |
+| On foot | `foot` | placed standing at the drop |
+| Faction's ship | `ship` | the ship its faction rides |
+| Drop pod | `pod` | a pod |
+| Phantom | `phantom` | a Phantom, whatever the faction |
+| Pelican | `pelican` | a Pelican, whatever the faction |
+
+A round's allied squads always arrive on foot; the editor counts them and
+`firefight.waves` edits them. Which drops a ship or pod can reach is the
+kit's to find when it builds; Studio does not preview it.
 
 **Save** writes `map-variants/<map>/firefight.h2mapvariant`. It contains
 the marks, the crates, the `ai_ground` recipe (`home`, the classes) and
 the wave set. Its base hash is the hash of the map file on disk, so the
-lobby lists it for that map. The tool reads the variant back when the map
-opens.
+lobby lists it for that map. The editor reads the variant back when the
+map opens.
 
 ### Siege
 
-**Plan from map** runs the layout recipe of `siege.layout` over the open
-map. The phase strip then shows one column per phase, with the final
-assault last. Each column counts its sites, attack and defend spawns and
-gates.
+| Check | Save waits on it |
+|---|---|
+| A site in every phase before the final stand | yes |
+| The final stand's goal flag | yes |
+| Attack spawns in every phase | no |
+| Defend spawns in every phase | no |
+| Gates | no, optional |
+| Saved and up to date | no |
 
-Picking a phase lists the map's flags as site chips, or in the
-final assault the goal picker. It also lists the starting locations as
-attack and defend chips, and the gates that open in that phase.
+**Plan from map** replaces the layout with what the layout recipe of
+`siege.layout` lays out over the open map. The phase strip shows a column
+per phase, the final stand last, each with its sites (or goal), attack and
+defend spawns and gates, a missing part in amber. A click on a column
+edits that phase. A last **+ Phase** column, while there are fewer than
+`siege::MAX_PHASES`, starts a phase: take a flag as its site and the final
+stand moves after it.
 
-**Selection as a gate** adds the selected crate, machine, scenery or vehicle.
+A phase lists its sites, attack spawns, defend spawns and gates, a row
+each. A row selects the entry in the World, moves it to another phase or
+takes it out. Free flags are chips that make a site; **Add a start...**
+gives a side another starting location. The final stand picks the goal.
+**Selection as a gate** adds the selected crate, machine, scenery or
+vehicle, from phase 2 on.
+
 **Save** writes `map-variants/<map>/siege.h2mapvariant`. It holds labels
 on the map's own entries (`siege_site`, `siege_goal`, `siege_attack`,
 `siege_defend`, `siege_barrier`, each numbered by phase), as the built-in
@@ -186,6 +277,9 @@ the ground build read a Studio variant the same way as one made in Forge.
 - A campaign has 1 to 20 missions, and a level appears in it once.
 - A Firefight variant needs a wave drop. A Siege layout needs a site in
   every phase before the last, and a goal. A gate must be solid.
+- A Firefight round has five waves, the fifth its boss; a gap is at most
+  9,000 ticks; growth and set skulls need an endless set of one team and
+  three rounds.
 - The Siege tool's edits name the map's own entries. An index the map
   lacks is refused.
 
@@ -200,8 +294,14 @@ the ground build read a Studio variant the same way as one made in Forge.
   none of the mission's difficulty, skulls or seats to the game.
 - Crates are placed at the camera's focus. The viewport has no
   click-to-place for them, and no gizmo for them.
-- A Firefight variant made here has not yet been played through the
-  lobby.
+- A Firefight or Siege variant made here has not yet been played through
+  the lobby.
+- **Test my waves** has not been run against a live game from this
+  editor: the boot is Forge's Play path with this document, and the tests
+  stop at the queued request.
+- No route launches a Siege game with a Studio layout: a launch takes a
+  game variant or, in Forge, a map variant, not both
+  (`play::launch::Launch`). **Walk phases** is the check until one does.
 
 ## Related
 

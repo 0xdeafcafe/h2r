@@ -147,7 +147,8 @@ full resolution so their text reads. Section 13 says how they are made.
    **Game type script** panel, choose **New…**, then **Blank script** or a starter. To work from an
    existing packaged script, open its item from **Game types** in the
    Browser. [Code](../../../../crates/apps/studio/src/ui/game_script.rs)
-2. Edit the script and use **Check** and **Problems** to find errors.
+2. Edit the script and use **Check** and **Issues** to find errors;
+   **Symbols** goes to a name it declares.
    Click the script header's **Save** to add or update the `rules` item
    in the edit target.
    [Code](../../../../crates/apps/studio/src/app/doc_save.rs)

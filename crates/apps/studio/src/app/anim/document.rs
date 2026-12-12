@@ -9,6 +9,8 @@ use tags::anim_sample::{NodeTransform, Pose};
 pub(super) mod save;
 #[path = "transfer.rs"]
 pub(super) mod transfer;
+#[path = "rig.rs"]
+pub(super) mod rig;
 
 use super::{
     Anim, AnimError, AnimRead, AnimSummary, App, GraphKey, Loaded, PoseAnswer, Raw, model_defaults,

@@ -571,6 +571,7 @@ impl Play {
             variant_file: None,
             bots: None,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: None,
             hold: false,

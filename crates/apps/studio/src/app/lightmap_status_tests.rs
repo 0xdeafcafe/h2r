@@ -32,11 +32,29 @@ fn a_bsps_newest_bundle_is_its_lightmap() {
 
 #[test]
 fn a_recipe_save_marks_the_bakes_out_of_date() {
+    let t = Temp::new("lightmap-stale");
+    crate::app::light_bake::gate::studio_map(&t.0, "courtyard");
     let mut app = App::new();
+    app.set_data_root(t.0.clone());
+    app.loaded = Some("courtyard".into());
     assert_eq!(app.lightmaps_stale(), None);
     app.light_bake.rebake_needed = true;
     assert_eq!(app.lightmaps_stale(), Some("Out of date: the recipe changed since"));
-    assert_eq!(app.lightmaps_json(None)["stale"], "Out of date: the recipe changed since");
+    let v = app.lightmaps_json(None);
+    assert_eq!((v["custom"].clone(), v["stale"].clone()), (json!(true), json!("Out of date: the recipe changed since")));
+}
+
+#[test]
+fn a_map_that_is_not_custom_shows_no_bakes_but_keeps_the_shadings() {
+    let t = Temp::new("lightmap-retail");
+    // Bundles an earlier Studio left for a disc map are not shown.
+    bundle(&t.0, "ascension-bsp0", "aaa.h2lm", 10);
+    let mut app = App::new();
+    app.set_data_root(t.0.clone());
+    let v = app.lightmaps_json(Some("ascension"));
+    assert_eq!((v["custom"].clone(), v["bsps"].clone(), v["baked"].clone(), v["bake"].clone()), (json!(false), json!([]), json!(0), Value::Null));
+    assert!(v["refused"].as_str().unwrap().contains("ascension is not a custom map"), "{v}");
+    assert_eq!(v["view"]["shadings"].as_array().unwrap().len(), shadings().len());
 }
 
 #[test]

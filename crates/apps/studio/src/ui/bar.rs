@@ -113,6 +113,7 @@ pub(super) fn draw(
             // The Maps row opens its picker under the Content button.
             let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
             content_menu(ui, app, actions);
+            super::game_setup::modes_hub(ui, app, actions);
             if app.dialogs.take_want_if("scenarios", true) {
                 ui.open_popup(super::chain_row::MAPS_POPUP);
             }
@@ -177,12 +178,26 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
 
 /// What the Content menu holds, in the groups of
 /// `menu_bar::CONTENT_GROUPS`: the scenario and what belongs to it, the
-/// game setup (the game types, which work on any map so their editors open
-/// on their own), the library of strings, fonts, films and tags, and the
-/// imports. Each row runs the command `shell.menu` runs for its id.
+/// game types and modes (the Game types & modes window, then Firefight and
+/// Siege, listed whatever is open, and Forge: the modes made on a map),
+/// the rules and variants that work on any map, the library of strings,
+/// fonts, films and tags, and the imports. Each row runs the command
+/// `shell.menu` runs for its id.
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
+    use crate::app::game_setup::{MapMode, SetupAction};
+    use crate::app::level_tab::LevelTab;
     use crate::ui::content_rows::Row;
+    let mode_off = app.map_mode_blocker();
+    let front_tool = (!app.frame.home && !app.frame.repository).then(|| app.level_tab()).flatten();
+    let mode_row = |mode: MapMode, tab: LevelTab| {
+        let row = bar_row(mode.word()).current(front_tool == Some(tab));
+        match mode_off {
+            // Still on: it opens the window that says how to get a map.
+            Some(_) => MenuItem { explain: "Needs a multiplayer map: shows how to open one".into(), ..row }.row(),
+            None => row.row(),
+        }
+    };
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game setup, the library and imports: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
         let no_sky = (!app.session.is_open()).then_some("Open a level first: its sky belongs to it");
@@ -199,10 +214,14 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("sky").off(no_sky).row(),
             bar_row("water").off(no_water.as_deref()).row(),
             bar_row("lightmaps").off(no_lightmaps).row(),
-            MenuRow::group("Game setup"),
+            MenuRow::group("Game types & modes"),
+            bar_row("game-modes").current(app.game_setup.hub).row(),
+            mode_row(MapMode::Firefight, LevelTab::Firefight),
+            mode_row(MapMode::Siege, LevelTab::Siege),
+            bar_row("forge").off(no_forge).row(),
+            MenuRow::group("Rules & variants"),
             bar_row("rules-script").row(),
             bar_row("game-variants").row(),
-            bar_row("forge").off(no_forge).row(),
             bar_row("playlists").current(shown(Surface::Playlists)).row(),
             bar_row("skulls").row(),
             bar_row("campaigns").row(),
@@ -235,6 +254,9 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
         Some("forge") => actions.push(Action::OpenForge),
+        Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
+        Some("firefight") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Firefight))),
+        Some("siege") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Siege))),
         Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
             crate::app::game_setup::SetupPage::Variants,
         ))),

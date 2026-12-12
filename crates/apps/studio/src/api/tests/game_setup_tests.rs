@@ -131,6 +131,18 @@ fn firefight_places_marks_edits_waves_and_saves_a_variant() {
     let r = call(&mut api, &mut app, m::FIREFIGHT_ROUND, json!({"add": true}));
     let rounds = r["rounds"].as_u64().unwrap();
     call(&mut api, &mut app, m::FIREFIGHT_ROUND, json!({"round": rounds - 1, "remove": true}));
+    // A wave's gap and the set's rules; a round's five waves stay five.
+    call(&mut api, &mut app, m::FIREFIGHT_ROUND, json!({"round": 0, "wave": 1, "gap_ticks": 900}));
+    assert_eq!(code_of(api.call(&mut app, m::FIREFIGHT_ROUND, json!({"round": 0, "wave": 9, "gap_ticks": 30}))), code::REFUSED);
+    let set = call(&mut api, &mut app, m::FIREFIGHT_SET, json!({"endless": true, "scale": 200}));
+    assert_eq!((set["endless"].as_bool(), set["scale"].as_u64()), (Some(true), Some(200)), "{set}");
+    assert_eq!(code_of(api.call(&mut app, m::FIREFIGHT_SET, json!({"scale": 900}))), code::REFUSED);
+    let s = call(&mut api, &mut app, m::FIREFIGHT_STATUS, json!({}));
+    assert_eq!(s["waves"]["rounds"][0]["waves"][1]["gap_ticks"], 900, "{s}");
+    let checks = s["checklist"].as_array().unwrap();
+    assert_eq!(checks[0]["label"], "Wave drop");
+    assert_eq!(checks[0]["done"], true, "{s}");
+    assert_eq!(checks[1]["done"], true, "a red defend point for the red home");
     call(&mut api, &mut app, m::FIREFIGHT_SUPPLY, json!({"kind": "ammo", "item": "multiplayer\\powerups\\ammo", "position": [0, 0, 1]}));
     call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "f", "name": "f"}));
     let saved = call(&mut api, &mut app, m::FIREFIGHT_SAVE, json!({"package": "f"}));
@@ -142,6 +154,16 @@ fn firefight_places_marks_edits_waves_and_saves_a_variant() {
     assert_eq!(doc.waves.unwrap().rounds[0].waves[0].squads[0].arrival, firefight::Arrival::Pod);
     let s = call(&mut api, &mut app, m::FIREFIGHT_STATUS, json!({}));
     assert_eq!(s["dirty"], false, "{s}");
+    // Test my waves boots the editor's own set: an unsaved edit goes too.
+    call(&mut api, &mut app, m::FIREFIGHT_ROUND, json!({"round": 0, "wave": 2, "gap_ticks": 450}));
+    let r = call(&mut api, &mut app, m::FIREFIGHT_SET, json!({"playtest": true}));
+    let said = r["playtest"].as_str().unwrap();
+    assert!(said.contains("unsaved edits") && said.contains("Test waves"), "{said}");
+    let open = app.forge_variants.open.as_ref().expect("the waves are Forge's open variant");
+    let booted = open.doc.waves.as_ref().expect("the document carries the set");
+    assert_eq!(booted.rounds[0].waves[2].gap_ticks, 450, "the draft, not the saved set");
+    assert_eq!(booted.rounds[0].waves[0].squads[0].arrival, firefight::Arrival::Pod);
+    assert!(app.pairing.requests.iter().any(|r| matches!(r, crate::play::pair::Request::StartOwnForge)));
 }
 
 #[test]
@@ -161,6 +183,17 @@ fn siege_plans_edits_the_timeline_and_saves_a_variant() {
     let saved = call(&mut api, &mut app, m::SIEGE_SAVE, json!({"package": "s"}));
     let path = saved["path"].as_str().unwrap();
     assert!(path.ends_with("/siege.h2mapvariant"), "{path}");
+    // Walk phases runs the siege script over this layout, not a built-in one.
+    let s = call(&mut api, &mut app, m::SIEGE_STATUS, json!({"walk": true}));
+    let walk = &s["walk"];
+    assert_eq!(walk["won"], true, "{walk}");
+    assert_eq!(walk["stale"], false);
+    assert_eq!(walk["phases"].as_array().unwrap().len() as i64, s["phases"].as_i64().unwrap() + 1, "{walk}");
+    let s = call(&mut api, &mut app, m::SIEGE_STATUS, json!({}));
+    let checks = s["checklist"].as_array().unwrap();
+    assert_eq!(checks[0]["label"], "Sites");
+    assert!(checks.iter().filter(|c| c["blocks"] == true).all(|c| c["done"] == true), "a saved layout waits on nothing: {s}");
+    assert_eq!(checks.last().unwrap()["note"], "Up to date");
     let bytes = std::fs::read(t.path("data/packages/s").join(path)).unwrap();
     let doc = ::workspace::read_map_variant(&bytes).unwrap();
     assert!(!doc.ops.is_empty());

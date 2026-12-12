@@ -82,7 +82,7 @@ value has a number box, and what is not in use is not drawn. Code:
 | Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
 | Collision view (three icons) | `BspAction::CollisionView` | `area.mode {collision_view}` |
 | Collision box | `ModelAction::AddCollisionBox` | `geometry.collision.add_box` |
-| Bake in Environment | opens the Environment tool | `lighting.bake` |
+| Bake in Environment | opens the Environment tool; a custom map's only ([light-bake-background.md](light-bake-background.md#which-maps-bake)) | `lighting.bake` |
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
@@ -205,6 +205,11 @@ is on for a cluster, else `render`, and null with no area open.
 view; without it the call reads it.
 
 ## The whole BSP
+
+**Edit geometry** in the BSP summary requires a unique match for the
+full BSP path in the open scenario (`ui/bsp_summary.rs`). The button
+explains a missing or ambiguous match. **Frame scenario** frames the
+whole level.
 
 **Edit whole BSP** (beside **Edit geometry** on a picked area) opens every
 cluster of the structure together as one editable mesh

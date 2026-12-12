@@ -86,7 +86,10 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
         bar("maps", "Content", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one"),
-        bar("rules-script", "Content", i::TERMINAL, "Game types", "Write a .rules game type script and check it"),
+        bar("game-modes", "Content", i::SWORDS, "Game types & modes...", "Every mode, its rules, variants and map editors"),
+        bar("firefight", "Content", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map"),
+        bar("siege", "Content", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map"),
+        bar("rules-script", "Content", i::TERMINAL, "Game type scripts", "Write a .rules game type script and check it"),
         bar("game-variants", "Content", i::SLIDERS, "Game variants", "Make a game variant: pick a type, set its rules, save it"),
         bar("forge", "Content", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant: place, move, save"),
         bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
@@ -120,7 +123,8 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
 /// them with a heading each and `shell.menus` lists each row's `group`.
 pub(crate) const CONTENT_GROUPS: &[(&str, &[&str])] = &[
     ("Scenario", &["maps", "new-map", "map-tags", "sky", "water", "lightmaps"]),
-    ("Game setup", &["rules-script", "game-variants", "forge", "playlists", "skulls", "campaigns"]),
+    ("Game types & modes", &["game-modes", "firefight", "siege", "forge"]),
+    ("Rules & variants", &["rules-script", "game-variants", "playlists", "skulls", "campaigns"]),
     ("Library", &["tags", "all", "text", "fonts", "films", "games"]),
     ("Imports", &["imports"]),
 ];
@@ -354,6 +358,9 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-vr", Action::OpenEngineVr),
         ("game-variants", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants))),
         ("forge", Action::OpenForge),
+        ("game-modes", Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true))),
+        ("firefight", Action::GameSetup(crate::app::game_setup::SetupAction::OpenMode(crate::app::game_setup::MapMode::Firefight))),
+        ("siege", Action::GameSetup(crate::app::game_setup::SetupAction::OpenMode(crate::app::game_setup::MapMode::Siege))),
         ("skulls", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls))),
         ("campaigns", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns))),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
@@ -432,7 +439,7 @@ mod tests {
             assert!(listed.contains(*id) && account_method(id) == Some(*method), "{id}");
         }
         let heads: Vec<&str> = CONTENT_GROUPS.iter().map(|g| g.0).collect();
-        assert_eq!(heads, ["Scenario", "Game setup", "Library", "Imports"]);
+        assert_eq!(heads, ["Scenario", "Game types & modes", "Rules & variants", "Library", "Imports"]);
     }
 
     /// The rows of the open scenario are off with none open, and say why in
@@ -447,6 +454,25 @@ mod tests {
         let games = rows.iter().find(|r| r.id == "menu:games").unwrap();
         assert!(matches!(games.target, BarTarget::Action(_)));
         assert_eq!(off_reason(&app, "games"), None);
+    }
+
+    /// Firefight and Siege are always listed and on: with no multiplayer
+    /// map open they open the Game types & modes window on the mode, which
+    /// says how to get one.
+    #[test]
+    fn firefight_and_siege_are_listed_and_on_without_a_map() {
+        let mut app = App::new();
+        let rows = listing(&app);
+        for id in ["game-modes", "firefight", "siege"] {
+            let row = rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id}"));
+            assert_eq!(row["enabled"], true, "{id}");
+            assert_eq!(row["group"], "Game types & modes", "{id}");
+        }
+        assert_eq!(bar_item("rules-script").title, "Game type scripts");
+        let Some(BarTarget::Action(action)) = bar_target(&app, "siege") else { panic!("siege runs an action") };
+        app.dispatch(action);
+        assert!(app.game_setup.hub);
+        assert_eq!(app.game_setup.hub_focus, Some(crate::app::game_setup::MapMode::Siege));
     }
 
     /// `shell.menus` lists the menus in the bar's order.

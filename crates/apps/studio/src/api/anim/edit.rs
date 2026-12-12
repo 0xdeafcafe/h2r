@@ -107,9 +107,11 @@ pub(super) fn read(app: &App, id: u64, with_keys: bool) -> Reply {
             json!({"index": index, "name": node.name, "parent": node.parent, "channels": channels})
         })
         .collect();
+    let status = app.anim_doc_status(id).map_err(failed)?;
     Ok(json!({
         "doc": id,
         "name": doc.name(),
+        "status": super::rig::status_json(&status),
         "frame_rate": HZ,
         "frames": doc.frames(),
         "duration": doc.frames() as f32 / HZ,
@@ -127,7 +129,7 @@ fn key_json(kind: Kind, key: &Key) -> Value {
     })
 }
 
-fn node_index(doc: &AnimDoc, want: &Value) -> Result<usize, agent_proto::RpcError> {
+pub(super) fn node_index(doc: &AnimDoc, want: &Value) -> Result<usize, agent_proto::RpcError> {
     if let Some(name) = want.as_str() {
         let mut matches = doc
             .nodes()

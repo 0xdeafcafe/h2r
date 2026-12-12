@@ -1614,11 +1614,10 @@ impl ApplicationHandler for Runner {
         {
             let _ = w.device.poll(wgpu::PollType::Poll);
         }
-        if let Some(picture) = self.app.pairing.picture.as_mut()
-            && picture.pump(now)
-        {
-            self.redraw.wake(now, "picture");
-        }
+        // A frame is one redraw, not an input burst. Extending the input
+        // linger on each arrival would redraw the same texture at full rate
+        // between frames, even on a quiet or low-rate connection.
+        let picture_ready = self.app.pairing.picture.as_mut().is_some_and(|p| p.pump(now));
         // Pop out, snap back or raise the Game window, as asked.
         if let Some(w) = self.win.as_mut()
             && w.place_game(event_loop, &mut self.app)
@@ -1645,6 +1644,7 @@ impl ApplicationHandler for Runner {
         let held = (!self.keys.is_empty() || !self.buttons.is_empty()).then_some("held");
         let busy = held
             .or(w.studio.busy())
+            .or(picture_ready.then_some("picture"))
             .or(self.app.loads.busy().then_some("loading"))
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {

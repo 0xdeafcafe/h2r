@@ -12,7 +12,7 @@ use dear_imgui_rs::{MouseButton, Ui};
 use map::TagId;
 use tags::anim_keys::Kind;
 
-use crate::app::anim::{AnimRead, Transport};
+use crate::app::anim::{AnimRead, SkeletonRow, Transport};
 use crate::app::{Action, Doc};
 use crate::fields::curve::Plot;
 use crate::theme;
@@ -139,6 +139,39 @@ impl State {
         self.problem = result.err();
     }
 
+    /// Delete the selected keys of the selected track (the Delete button
+    /// and key); whether there were any.
+    pub fn delete_selection(&mut self, doc: &mut AnimDoc) -> bool {
+        let Some(span) = self.selection.map(|s| s.range()) else {
+            return false;
+        };
+        let (node, kind) = (self.node, self.channel);
+        let all = doc.keys(node, kind);
+        if !all.iter().any(|k| span.contains(&k.frame)) {
+            return false;
+        }
+        let keys = all.iter().filter(|k| !span.contains(&k.frame)).copied().collect();
+        self.record_result(doc.replace_keys(node, kind, keys, None));
+        self.selection = None;
+        true
+    }
+
+    /// Move the head to the selected track's previous (`-1`) or next key
+    /// and select it (`[` and `]`).
+    pub fn step_key(&mut self, doc: &AnimDoc, transport: &mut Transport, dir: i32) {
+        let at = transport.frame.round() as usize;
+        let keys = doc.keys(self.node, self.channel);
+        let next = if dir < 0 {
+            keys.iter().rev().find(|k| k.frame < at)
+        } else {
+            keys.iter().find(|k| k.frame > at)
+        };
+        if let Some(key) = next {
+            transport.scrub(key.frame as f32, doc.frames());
+            self.selection = Some(Span::single(key.frame));
+        }
+    }
+
     /// Undo and Redo, and the gizmo's channel. The graph's tab is the
     /// document: Undo takes the newest of its steps, this document's key or
     /// the tag's own write, as Cmd+Z does (docs/apps/studio/studio-flow.md,
@@ -181,6 +214,7 @@ impl State {
         doc: &mut AnimDoc,
         transport: &mut Transport,
         reduction: Option<&AnimRead>,
+        rows: &[SkeletonRow],
     ) {
         ui.separator();
         if self.curves {
@@ -214,8 +248,10 @@ impl State {
         }
         if self.curves {
             self.curves(ui, doc, transport);
+        } else if rows.is_empty() {
+            crate::ui::states::empty(ui, "No node matches the skeleton's search");
         } else {
-            self.timeline(ui, doc, transport, reduction);
+            self.timeline(ui, doc, transport, reduction, rows);
             self.timeline_tools(ui, doc, transport);
         }
         self.interpolation(ui, doc, transport);
@@ -241,6 +277,7 @@ impl State {
         doc: &mut AnimDoc,
         transport: &mut Transport,
         reduction: Option<&AnimRead>,
+        rows: &[SkeletonRow],
     ) {
         let width = ui.content_region_avail()[0].max(LABEL + 80.0);
         let frames = doc.frames();
@@ -249,13 +286,13 @@ impl State {
         let track = width - LABEL - 8.0;
         let x = |f: f32| origin[0] + LABEL + f / last * track;
         let to_frame = |x: f32| (x - origin[0] - LABEL) / track * last;
-        let height = ROW * (doc.nodes().len() + 2) as f32;
+        let height = ROW * (rows.len() + 2) as f32;
         ui.invisible_button("##anim-timeline", [width, height]);
         let mouse = ui.io().mouse_pos();
         if ui.is_item_clicked() {
             let row = ((mouse[1] - origin[1]) / ROW) as usize;
             let at = to_frame(mouse[0]).round().clamp(0.0, (frames - 1) as f32) as usize;
-            if let Some(node) = row.checked_sub(1).filter(|&n| n < doc.nodes().len()) {
+            if let Some(node) = row.checked_sub(1).and_then(|r| rows.get(r)).map(|r| r.node) {
                 let band = (((mouse[1] - origin[1]) / ROW).fract() * 3.0) as usize;
                 let kind = Kind::ALL[band.min(2)];
                 let hit = doc
@@ -344,27 +381,24 @@ impl State {
             .build();
             dl.add_text([fx + 2.0, origin[1] + 2.0], theme::DIM, frame.to_string());
         }
-        for (node, n) in doc.nodes().iter().enumerate() {
-            let top = origin[1] + ROW * (node + 1) as f32;
-            let name = n.name.clone().unwrap_or_else(|| format!("Node {node}"));
-            let mut label = 6.0;
-            let mut parent = n.parent;
-            while label < 24.0 {
-                let Some(p) = usize::try_from(parent)
-                    .ok()
-                    .and_then(|i| doc.nodes().get(i))
-                else {
-                    break;
-                };
-                label += 3.0;
-                parent = p.parent;
+        for (index, row) in rows.iter().enumerate() {
+            let node = row.node;
+            let top = origin[1] + ROW * (index + 1) as f32;
+            if self.node == node {
+                dl.add_rect([origin[0], top], [origin[0] + width, top + ROW], theme::SELECT)
+                    .filled(true)
+                    .build();
             }
+            // The skeleton's depth, as an indent up to six levels.
+            let label = 6.0 + row.depth.min(6) as f32 * 6.0;
             let colour = if self.node == node {
                 theme::WIDGET_FOCUS
-            } else {
+            } else if row.matched {
                 theme::TEXT
+            } else {
+                theme::DIM
             };
-            dl.add_text([origin[0] + label, top + 2.0], colour, &name);
+            dl.add_text([origin[0] + label, top + 2.0], colour, &row.label);
             for (i, kind) in Kind::ALL.into_iter().enumerate() {
                 let active = (self.node, self.channel) == (node, kind);
                 let y = top + ROW * (i as f32 + 0.5) / 3.0;
@@ -397,7 +431,7 @@ impl State {
             }
         }
         if let Some(read) = reduction {
-            let at = origin[1] + ROW * (doc.nodes().len() + 1) as f32;
+            let at = origin[1] + ROW * (rows.len() + 1) as f32;
             dl.add_text(
                 [origin[0] + 6.0, at + 2.0],
                 theme::DIM,
@@ -479,17 +513,8 @@ impl State {
 
         ui.same_line();
         let disabled = ui.begin_disabled_with_cond(!has_selected);
-        if ui.button("Delete##anim-keys")
-            && let Some(span) = &selected
-        {
-            let keys = doc
-                .keys(node, kind)
-                .iter()
-                .filter(|k| !span.contains(&k.frame))
-                .copied()
-                .collect();
-            self.record_result(doc.replace_keys(node, kind, keys, None));
-            self.selection = None;
+        if ui.button("Delete##anim-keys") {
+            self.delete_selection(doc);
         }
         ui.set_next_item_width(90.0);
         ui.slider_f32("##anim-time-factor", &mut self.time_scale, 0.1, 4.0);

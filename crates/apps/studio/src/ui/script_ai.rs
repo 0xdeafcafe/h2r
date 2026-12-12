@@ -9,10 +9,9 @@ use dear_imgui_rs::Ui;
 use crate::App;
 use crate::app::chat_session::script_edit_message;
 use crate::app::scripts::Entry;
+use crate::app::scripts::nav::Draft;
 use crate::app::{Action, ScriptAction};
 use crate::theme;
-
-use super::Edit;
 
 const MAX_SOURCE_BYTES: usize = 128 * 1024;
 const MAX_INSTRUCTION_BYTES: usize = 4096;
@@ -29,7 +28,7 @@ impl DraftAi {
         *self = Self::default();
     }
 
-    pub(super) fn draw(&mut self, ui: &Ui, app: &App, entry: &Entry, edit: &Edit, actions: &mut Vec<Action>) {
+    pub(super) fn draw(&mut self, ui: &Ui, app: &App, entry: &Entry, edit: &Draft, actions: &mut Vec<Action>) {
         if ui.button("Ask AI…##script-ai") {
             ui.open_popup(ASK);
         }
@@ -38,7 +37,7 @@ impl DraftAi {
         }
         if let Some(_popup) = ui.begin_popup(ASK) {
             ui.text("Sent to the Chat, on your Rush account");
-            ui.set_next_item_width(390.0);
+            ui.set_next_item_width(390.0f32.min(ui.main_viewport().work_size()[0] * 0.8));
             ui.input_text("##script-ai-change", &mut self.request)
                 .hint("Describe the change to this definition")
                 .build();
@@ -67,7 +66,7 @@ impl DraftAi {
 }
 
 /// The message Ask AI sends: the editor's text for `entry`, the request.
-fn message(app: &App, entry: &Entry, edit: &Edit, request: &str) -> Result<String, String> {
+fn message(app: &App, entry: &Entry, edit: &Draft, request: &str) -> Result<String, String> {
     let request = request.trim();
     if request.len() > MAX_INSTRUCTION_BYTES || edit.text.len() > MAX_SOURCE_BYTES {
         return Err("The request or definition is too long to send".into());

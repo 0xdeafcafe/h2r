@@ -9,7 +9,9 @@
 //! otherwise **Tick** scrubs it. A drag on the face orbits it, the wheel
 //! zooms, a double click goes back to the front. Pictures are
 //! `App::lipsync_face`'s, drawn at twice the panel's pixels and filtered
-//! down, one per aperture byte, kept for the bytes seen last.
+//! down, one per aperture byte, kept for the bytes seen last. A take with
+//! no mouth track, or an actor nothing can move, is said over the picture
+//! ([`unavailable`]): a still head never reads as checked lip-sync.
 use std::sync::Arc;
 
 use dear_imgui_rs::{MouseButton, Ui};
@@ -48,6 +50,8 @@ struct Shot {
     line: String,
     notes: Vec<String>,
     schematic: bool,
+    /// What moves the mouth (`Drive::kind`).
+    drive: &'static str,
 }
 
 struct Upload {
@@ -97,6 +101,21 @@ impl FaceUi {
             self.implied = Some((key, app.lipsync_implied_actor(sound)));
         }
         self.implied.as_ref().and_then(|i| i.1)
+    }
+}
+
+/// Why the face does not show this take's lip-sync, `drive` being what
+/// moves the actor's mouth (`Drive::kind`).
+pub fn unavailable(curve: &[u8], drive: &str) -> Option<&'static str> {
+    let still = drive == "none";
+    match (curve.is_empty(), still) {
+        (true, true) => Some("No mouth track \u{b7} Actor cannot animate"),
+        (true, false) => Some("No mouth track on this take: the mouth stays shut"),
+        (false, true) => Some("Actor cannot animate: no talk overlay or jaw"),
+        (false, false) if curve.iter().all(|&b| b == 0) => {
+            Some("The mouth track is flat: the mouth stays shut")
+        }
+        (false, false) => None,
     }
 }
 
@@ -220,6 +239,7 @@ pub fn face(
                             if s.gpu { "" } else { "  (CPU)" }
                         ),
                         schematic: drive.schematic(),
+                        drive: drive.kind(),
                         notes: s.notes.clone(),
                         width: s.width,
                         height: s.height,
@@ -245,6 +265,10 @@ pub fn face(
         ui.text_disabled("The face did not upload.");
         return;
     };
+    if let Some(why) = unavailable(curve, shot.drive) {
+        ui.text_colored(theme::WARN, format!("{} {why}", icon::ALERT));
+        ui.text_disabled("Pick another take or actor to check lip-sync.");
+    }
     // The picture, with orbit and zoom on it.
     let origin = ui.cursor_screen_pos();
     ui.invisible_button("##lipsync-face", [width, width]);
@@ -353,4 +377,22 @@ fn upload(gpu: &mut Gpu<'_>, st: &mut FaceUi, shot: &Arc<Shot>) -> Option<dear_i
     );
     u.from = Some(Arc::clone(shot));
     Some(u.id.texture_id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_take_or_actor_that_cannot_show_lipsync_is_said() {
+        assert_eq!(
+            unavailable(&[], "none"),
+            Some("No mouth track \u{b7} Actor cannot animate")
+        );
+        assert!(unavailable(&[], "talk").is_some_and(|w| w.starts_with("No mouth track")));
+        assert!(unavailable(&[9, 20], "none").is_some_and(|w| w.starts_with("Actor cannot")));
+        assert!(unavailable(&[0, 0], "talk").is_some_and(|w| w.contains("flat")));
+        assert_eq!(unavailable(&[0, 200], "talk"), None);
+        assert_eq!(unavailable(&[0, 200], "jaw"), None);
+    }
 }

@@ -394,17 +394,15 @@ pub fn fields(
         if sound {
             st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
         }
-        links(ui, app, st, &address, t.id, LINK_ROWS.1, actions);
-        theme::section_gap(ui);
         tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
-        ui.spacing();
+        theme::section_gap(ui);
+        links(ui, app, st, &address, t.id, LINK_ROWS.1, actions);
         more(ui, app, st, &t, actions);
     }
 }
 
-/// The sheet's first row: the path cut in the middle (the whole path its
-/// tooltip) with Copy, then the size, the unsaved count and the BSP; at
-/// the right the group's own editor and **Tag**.
+/// The sheet's first row: the size, the unsaved count and the BSP; at the
+/// right the group's own editor and **Tag**. The Bench head has the path.
 #[allow(clippy::too_many_arguments)]
 fn path_row(
     ui: &Ui,
@@ -416,26 +414,10 @@ fn path_row(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    let path = heading.path.unwrap_or(&t.name).to_owned();
     let mut facts = vec![crate::app::map_tags::size_text(t.size)];
     facts.extend(heading.unsaved.iter().chain(&heading.bsp).cloned());
-    let facts = facts.join(" \u{b7} ");
-    let spacing = ui.clone_style().item_spacing()[0];
-    let reserve = actions_width(ui, app, t);
-    let copy_w = theme::control_h();
-    let facts_w = ui.calc_text_size(&facts)[0];
-    let room = (ui.content_region_avail()[0] - reserve - copy_w - facts_w - 3.0 * spacing).max(60.0);
     ui.align_text_to_frame_padding();
-    let shown = theme::fit_middle(ui, &path, room);
-    super::controls::readout(ui, &shown, Some(theme::DIM));
-    ui.set_item_tooltip(&path);
-    ui.same_line();
-    if theme::icon_button(ui, icon::COPY, "tag-path-copy", "Copy the path", false) {
-        super::interact::set_system_text(ui, &path);
-    }
-    ui.same_line();
-    ui.align_text_to_frame_padding();
-    ui.text_disabled(&facts);
+    ui.text_disabled(facts.join(" \u{b7} "));
     // The developer facts: the datum, the address and the layout's coverage.
     let mut dev = format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size);
     if let Some(line) = coverage(app.shown_tags(), t.id) {
@@ -839,7 +821,9 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
             if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle) {
                 open = Some((i, g.id, true, false));
             }
-            if g.id == "maps" {
+            if let LinkTarget::Node(Address::Tag { key, .. }) = &row.target {
+                preview::offer(ui, key, &row.tip);
+            } else if g.id == "maps" {
                 ui.set_item_tooltip(format!("{} · Click opens this scenario with the tag selected", row.tip));
             } else {
                 ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd or middle-click opens a tab", row.tip));
@@ -897,7 +881,7 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
             field: field.clone(),
         })),
         LinkTarget::Node(Address::Map(map)) => actions.push(Action::SelectMap(map.clone())),
-        LinkTarget::Node(target @ Address::Tag { .. }) => super::frame::hop_lens(app, target.clone(), "fields"),
+        LinkTarget::Node(target @ Address::Tag { .. }) => super::frame::hop_lens(app, target.clone(), super::library::editor_lens(target)),
         LinkTarget::Node(target) => super::frame::hop(app, target.clone()),
     }
 }

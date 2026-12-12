@@ -669,6 +669,8 @@ Reading and converting Halo 1 data:
 - [loading.md](apps/studio/loading.md): the editor for developers, loading levels on a worker thread: progress, supersede and cancel, agent calls held until the level lands, the deferred start
 - [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, start mode and playlists
 - [editor-tags.md](apps/studio/editor-tags.md): the editor for developers, the Tags tool: field registry, document, bundles, windows and panel
+- [string-ids.md](apps/studio/string-ids.md): the field panel's string ID box: search, near misses, adding a new string, `tag.choices`
+- [animation-editor.md](apps/studio/animation-editor.md): the Animation window: searchable skeleton, pose inspector, key pose and range edits, checks, and whether a clip is a preview or saved; `anim.nodes`, `anim.key_pose`, `anim.keys`
 - [model-tab.md](apps/studio/model-tab.md): the Tags tool's Model tab: a model's variants and region picks, its animations (inherited too) played on it, and clips ported from another graph
 - [project-history.md](apps/studio/project-history.md): a project's history in Git: the authoring root, ignore and LFS rules, status, diff, stage, commit, restore, per-asset log
 - [encounters.md](tools/scenario-edit/encounters.md): a campaign level's encounter blocks read, edited as one undo step and written in place or grown
@@ -726,6 +728,7 @@ Reading and converting Halo 1 data:
 - [bytes-lens.md](apps/studio/bytes-lens.md): a tag's Bytes lens, a hex editor that knows the fields: tints per field, a field tree synced with Fields, typed readings and edits with undo, find, go to, bookmarks, changes from the file, and `tag.bytes`
 - [clouds-editor.md](apps/studio/clouds-editor.md): the `clds` tag's own editor: the map's cloud layer drawn in 3D by the game's cloud march, style tiles, handles for its place, depth, size, stretch and wind, and bars and swatches for the rest
 - [light-lens.md](apps/studio/light-lens.md): the level's Environment tool: the sun, lightmap, live bounce, atmosphere and cloud values as live dials in Studio's own state, and Save to scenario, which writes the tuned sky light into the map's `content/sky` item
+- [cluster-light.md](apps/studio/cluster-light.md): the Environment tool's Cluster light: one cluster's Dynamic record (ambient, bounce, up to four lights) read from the paired game, hand-edited, saved a map and reapplied at load
 - [environment-state.md](apps/studio/environment-state.md): where the Environment tool's values live (the renderer's process-global parameters, no game) and how Cmd+Z takes back its edits
 - [light-bake-background.md](apps/studio/light-bake-background.md): the level's lighting bake kept current in the background: what an edit invalidates, the scheduler, what the baker can bake per area, the foot line and `lighting.bake.status`
 - [bsp-editing.md](apps/studio/bsp-editing.md): the Geometry tool's edit mode on the level's own geometry: pick, select coplanar, move, extrude, delete, merge with the level collision kept in step, the rebake note, and Save as a `map-patch` item; the whole BSP as one mesh (Blender-style tools, proportional drags, retexture, paint); `bsp.mesh.*`, `bsp.whole.*`

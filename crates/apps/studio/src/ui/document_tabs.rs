@@ -17,6 +17,8 @@ pub(super) const WINDOW: &str = "##document-tabs";
 /// The switch's two words: the Map home and the Tags home.
 const MAP_HOME: &str = "World";
 const TAGS_HOME: &str = "Tags";
+const SCRIPTS: &str = "Scripts";
+const CINEMATICS: &str = "Cinematics";
 /// The strip's width under which the chain's links are left out.
 const CHAIN_NEEDS: f32 = 640.0;
 /// The gap after the switch, with the divider in its middle.
@@ -40,6 +42,11 @@ fn visible(widths: &[f32], front: usize, room: f32) -> Range<usize> {
         }
     }
     start..end
+}
+
+/// The map stays visible as World, including when the range starts after it.
+fn hidden_tabs(count: usize, map_at: Option<usize>, shown: &Range<usize>) -> usize {
+    count - shown.len() - usize::from(map_at.is_some_and(|i| !shown.contains(&i)))
 }
 
 /// Draw the home switch and the tabs. An empty Home has no strip.
@@ -70,7 +77,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         // enough for both; the tabs overflow into the +n menu before they
         // take the links' room or leave the window.
         let crumbs = if app.frame.home { Vec::new() } else { super::chain_row::links(app) };
-        let chain_w = if crumbs.is_empty() || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
+        let chain_w = if crumbs.len() < 2 || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
         room -= chain_w;
         let docs = app.tabs();
         // The switch leads the strip: Map (while a map is open), then Tags.
@@ -118,19 +125,33 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 && (!app.frame.repository || app.frame.chain.current().is_some())
         });
         let tags_glyph = theme::type_glyph::tags_home();
-        let homes_w = map_at.map_or(0.0, |i| theme::document_tab_marked_width(ui, MAP_HOME, marks[i].0, None) + theme::SEGMENT_GAP)
+        let level_tools = map_at.is_some() && app.session.is_open() && app.loaded_halo1().is_none();
+        let cine_glyph = Some(theme::type_glyph::level_tab(LevelTab::Cinematics));
+        let script_glyph = Some(theme::type_glyph::level_tab(LevelTab::Scripts));
+        let tools_width = if level_tools {
+            2.0 * theme::SEGMENT_GAP
+                + theme::document_tab_marked_width(ui, CINEMATICS, cine_glyph, None)
+                + theme::document_tab_marked_width(ui, SCRIPTS, script_glyph, None)
+        } else {
+            0.0
+        };
+        let homes_w = tools_width + map_at.map_or(0.0, |i| theme::document_tab_marked_width(ui, MAP_HOME, marks[i].0, None) + theme::SEGMENT_GAP)
             + theme::document_tab_marked_width(ui, TAGS_HOME, Some(tags_glyph), None)
             + HOME_RULE;
         room -= homes_w;
+        let mut go_cine = false;
+        let in_cine = level_tools && frame::cinematics_in_front(app);
+        let mut go_scripts = false;
+        let in_scripts = level_tools && frame::scripts_in_front(app);
         let in_tags = app.frame.repository && !app.frame.home;
-        let in_map = !app.frame.repository && !app.frame.home && map_at.is_some() && app.browsing().is_none();
+        let in_map = !in_cine && !in_scripts && front == Some(Doc::Map) && !in_tags;
         let mut go_map = false;
         let mut go_tags = false;
         if let Some(i) = map_at {
             let id = format!("document-{:?}", Doc::Map);
             let (glyph, _) = marks[i];
             if controls::document_tab_marked(ui, MAP_HOME, &id, in_map, glyph, None, false) {
-                actions.push(Action::FocusDoc(Doc::Map));
+                go_map = true;
             }
             // A tag dragged from Tags onto the map's tab opens the map, to drop it there.
             if in_tags && interact::dragging_over(ui, |p| matches!(p, Payload::Tag(_))) {
@@ -152,10 +173,22 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             // The map is the switch's: the rest of the strip leaves it out.
             widths[i] = 0.0;
         }
-        if controls::document_tab_marked(ui, TAGS_HOME, "home-tags", in_tags, Some(tags_glyph), None, false) {
+        if controls::document_tab_marked(ui, TAGS_HOME, "home-tags", in_tags && app.frame.chain.current().is_none(), Some(tags_glyph), None, false) {
             go_tags = true;
         }
         ui.set_item_tooltip("Tags: every tag across the maps and packages, with filters and previews (Content > Tags)");
+        if level_tools {
+            ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+            go_scripts = controls::document_tab_marked(
+                ui, SCRIPTS, "document-scripts", in_scripts, script_glyph, None, false,
+            );
+            ui.set_item_tooltip("HaloScript for this scenario · Content → Game types for .rules");
+            ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+            go_cine = controls::document_tab_marked(
+                ui, CINEMATICS, "document-cinematics", in_cine, cine_glyph, None, false,
+            );
+            ui.set_item_tooltip("Open this scenario’s shots, camera and timeline");
+        }
         // The divider between the switch and the documents.
         {
             let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
@@ -165,7 +198,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 .build();
         }
         ui.same_line_with_spacing(0.0, HOME_RULE);
-        let overflow = !docs.is_empty() && widths.iter().sum::<f32>() > room;
+        let overflow = docs.len() > usize::from(map_at.is_some()) && widths.iter().sum::<f32>() > room;
         let shown = if overflow {
             let active = docs
                 .iter()
@@ -207,10 +240,17 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             } else {
                 ""
             };
-            ui.set_item_tooltip(format!(
-                "{}{scope_tip}{preview_tip} · Right-click for Close document or middle-click to close",
-                doc_label(doc)
-            ));
+            if ui.is_item_hovered() {
+                let help = format!("{scope_tip}{preview_tip} · Right-click for options or middle-click to close");
+                if let Doc::Tag(id) = doc
+                    && let Some(tag) = app.tags.tag(id)
+                {
+                    let key = tags::repo::TagKey::new(tag.group, &tag.name);
+                    super::tags::preview::offer(ui, &key, help.trim_start_matches(" · "));
+                } else {
+                    ui.set_item_tooltip(format!("{}{help}", doc_label(doc)));
+                }
+            }
             if preview && ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
                 pin = Some(doc);
             }
@@ -230,7 +270,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             if !first {
                 ui.same_line();
             }
-            let hidden = docs.len() - shown.len();
+            let hidden = hidden_tabs(docs.len(), map_at, &shown);
             let picked = controls::rich_menu(ui, &format!("+{hidden}"), "document-overflow", "All open documents", || {
                 docs.iter()
                     .zip(&marks)
@@ -263,7 +303,17 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             app.pin_doc(doc);
         }
         if go_map {
-            frame::show_map(app);
+            if matches!(app.level_tab(), Some(LevelTab::Cinematics | LevelTab::Scripts)) {
+                app.choose_level_tab(LevelTab::Outliner);
+            } else {
+                frame::show_map(app);
+            }
+        }
+        if go_scripts {
+            app.choose_level_tab(LevelTab::Scripts);
+        }
+        if go_cine {
+            app.choose_level_tab(LevelTab::Cinematics);
         }
         if go_tags {
             frame::show_repository(app);
@@ -275,6 +325,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_world_switch_does_not_count_as_a_hidden_document() {
+        assert_eq!(hidden_tabs(5, Some(0), &(3..5)), 2);
+        assert_eq!(hidden_tabs(5, Some(0), &(0..3)), 2);
+        assert_eq!(hidden_tabs(5, None, &(3..5)), 3);
+    }
 
     #[test]
     fn overflow_keeps_the_front_tab_and_neighbours_in_order() {

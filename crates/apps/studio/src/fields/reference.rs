@@ -12,12 +12,13 @@
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
 use tags::registry::Kind;
+use tags::repo::TagKey;
 
 use super::{Cx, Row, command, picker, reference_action, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
-
+use crate::ui::tags::preview;
 
 /// Why Open, Import and Clear are off on a reference to no tag.
 pub const NO_TAG: &str = "The reference names no tag.";
@@ -55,6 +56,12 @@ pub fn buttons(doc: &TagDoc, read_only: Option<&'static str>, id: u32) -> Button
         },
         clear: read_only.or((id == u32::MAX).then_some(NO_TAG)),
     }
+}
+
+/// The lines a reference row adds under the hover card's identity: the kinds
+/// the field takes, and why it cannot be changed.
+fn card_note(takes: Option<&str>, refused: Option<&str>) -> String {
+    takes.into_iter().chain(refused).collect::<Vec<_>>().join("\n")
 }
 
 /// The datum a reference field's bytes name: a tag reference's second
@@ -147,7 +154,7 @@ fn import_file(dialogs: bool) -> Option<std::path::PathBuf> {
 }
 
 impl Cx<'_, '_> {
-    /// The tag's name and kind (full path on hover), with direct actions
+    /// The tag's full name and kind, with direct actions
     /// for opening the target and choosing a reference.
     pub(super) fn reference(&mut self, r: &Row, groups: &[FourCC], id: u32) {
         let ui = self.ui;
@@ -178,23 +185,33 @@ impl Cx<'_, '_> {
         let inline = room >= actions_width + 80.0;
         let field_w = if inline { room - actions_width } else { room };
         let value_x = ui.cursor_pos()[0];
+        let full = target.map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
+        let fits = full.as_ref().is_some_and(|s| ui.calc_text_size(s)[0] + 42.0 <= field_w);
+        let shown = if fits { full.as_deref().unwrap_or(&name) } else { &name };
         {
             let _off = ui.begin_disabled_with_cond(b.pick.is_some());
             let clicked = if empty {
                 theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
             } else {
                 let glyph = target.map_or((theme::icon::FILE, theme::FAINT), |t| theme::type_glyph::tag(t.group));
-                theme::field_button_glyph(ui, "ref-pick", glyph, &name, kind.as_deref().unwrap_or(""), field_w, 0.0)
+                theme::field_button_glyph(ui, "ref-pick", glyph, shown, kind.as_deref().unwrap_or(""), field_w, 0.0)
             };
             if clicked {
                 self.open_picker(r, picker::What::Reference);
             }
         }
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        let takes = (!groups.is_empty()).then(|| {
+            let kinds: Vec<String> = groups.iter().map(|g| row::kind_name(doc, *g)).collect();
+            format!("Field takes {}", kinds.join(", "))
+        });
+        if let Some(t) = target {
+            // The shared card says which tag this is and shows it.
+            let note = card_note(takes.as_deref(), b.pick);
+            preview::offer(ui, &TagKey::new(t.group, &t.name), &note);
+        } else if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
             let mut tip = doc.tag_label(id);
-            if !groups.is_empty() {
-                let kinds: Vec<String> = groups.iter().map(|g| row::kind_name(doc, *g)).collect();
-                tip.push_str(&format!(" · takes {}", kinds.join(", ")));
+            if let Some(takes) = &takes {
+                tip.push_str(&format!(" · {takes}"));
             }
             ui.set_item_tooltip(b.pick.map_or(tip, |why| why.to_owned()));
         }
@@ -248,12 +265,23 @@ impl Cx<'_, '_> {
             })));
             self.actions.push(Action::Tag(TagAction::Seal));
         }
+        if has_more {
+            ui.same_line_with_spacing(0.0, gap);
+            if theme::inset_dots(ui, "ref-more", "Import over the target", theme::control_h()) {
+                ui.open_popup("ref-more-list");
+            }
+        }
+        if !fits && let Some(full) = full {
+            ui.set_cursor_pos_x(value_x);
+            let _wrap = ui.push_text_wrap_pos(value_x + room);
+            ui.text_disabled(&full);
+            if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+                crate::ui::interact::set_system_text(ui, &full);
+            }
+            ui.set_item_tooltip("Right-click to copy the full tag name");
+        }
         if !has_more {
             return;
-        }
-        ui.same_line_with_spacing(0.0, gap);
-        if theme::inset_dots(ui, "ref-more", "Import over the target", theme::control_h()) {
-            ui.open_popup("ref-more-list");
         }
         let Some(_menu) = ui.begin_popup("ref-more-list") else {
             return;
@@ -294,6 +322,12 @@ fn menu_row(ui: &dear_imgui_rs::Ui, label: &str, why: Option<&'static str>, tip:
 mod tests {
     use super::*;
     use crate::app::tag_tests;
+
+    #[test]
+    fn the_card_note_says_the_kinds_and_the_refusal() {
+        assert_eq!(card_note(Some("Field takes bitmap"), Some("Shown only.")), "Field takes bitmap\nShown only.");
+        assert_eq!(card_note(None, None), "");
+    }
 
     /// The invented weapon's first part names the kit and its second no
     /// tag: the buttons of each, a clear as one undo step, and nothing to

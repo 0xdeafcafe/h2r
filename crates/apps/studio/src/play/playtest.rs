@@ -306,7 +306,19 @@ impl Play {
         };
         let found_after_loss = matches!(link.state, LinkState::Lost { .. })
             && !self.finder.running().is_empty();
-        let step = if found_after_loss || self.awaiting_identity() {
+        let step = if self.own_game() && self.sandbox_preview && self.map_match(app) == MapMatch::Same {
+            // This image is playable, but sending the document's edits to
+            // its different tag index is unsafe.
+            if let Err(why) = super::setup::check_store_edits(app) {
+                Step::Refused(why)
+            } else {
+                Step::Resume
+            }
+        } else if super::setup::configured(app) && self.is_paired() && !self.own_game() {
+            Step::Refused("Disconnect the attached game to start this map with Play setup".into())
+        } else if super::setup::configured(app) && !self.is_paired() && self.child.is_none() {
+            Step::Launch
+        } else if found_after_loss || self.awaiting_identity() {
             Step::Pair
         } else {
             decision(authorized)
@@ -398,7 +410,9 @@ impl Play {
                 }
             }
             Step::Resume => {
-                if self.edits.sent.is_some() {
+                if self.own_game() && self.sandbox_preview {
+                    self.play_store(app)?;
+                } else if self.edits.sent.is_some() {
                     self.waiting = Waiting::Batch;
                 } else if app.pairing.pending.playtest_changes() != Changes::None {
                     if let Some(why) = self.edit_refusal(app) {
@@ -439,6 +453,7 @@ impl Play {
         // A warm game's player goes to the editor camera first, while it is
         // still paused; the answer to that move finishes the playtest again.
         if app.pairing.play_state == PlayState::Warm
+            && !self.sandbox_preview
             && !std::mem::replace(&mut self.warm_placed, true)
             && let Some(destination) = self.play_destination(app)
         {

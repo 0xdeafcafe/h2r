@@ -503,3 +503,34 @@ fn stop_after_pause_keeps_the_paused_figure() {
     assert!(app.pairing.figure.is_some());
     assert_eq!(app.pairing.play_state, PlayState::Warm);
 }
+
+#[test]
+fn changing_setup_cancels_a_pending_spawn_only_on_that_document() {
+    let (_t, _game, mut app, mut play) = playing("setup-pending");
+    play.own_document = Some("example".into());
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
+    play.spawn_deadline = Some(Instant::now());
+    play.warm_placed = true;
+    play.setup_changed(&mut app, "elsewhere");
+    assert!(play.pending_spawn.is_some());
+    play.setup_changed(&mut app, "example");
+    assert_eq!(play.waiting, Waiting::Idle);
+    assert!(play.pending_spawn.is_none());
+    assert!(play.spawn_deadline.is_none());
+    assert!(!play.warm_placed);
+    assert_eq!(app.pairing.play_state, PlayState::Idle);
+}
+
+#[test]
+fn a_sandbox_playtest_cannot_resume_after_a_save() {
+    let (t, _game, mut app, mut play) = playing("sandbox-saved-edits");
+    play.sandbox_preview = true;
+    let step = |app: &App| play.offer(app, &play.link_view(app)).step;
+    assert_eq!(step(&app), playtest::Step::Resume);
+    move_flag(&mut app, [5.0, 6.0, 7.0]);
+    assert!(matches!(step(&app), playtest::Step::Refused(why) if why.contains("unsaved")));
+    app.session.save_as(t.0.join("saved.map")).unwrap();
+    assert!(!app.session.is_dirty());
+    assert!(matches!(step(&app), playtest::Step::Refused(why) if why.contains("saved from this session")));
+}

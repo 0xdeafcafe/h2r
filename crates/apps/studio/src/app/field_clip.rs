@@ -54,16 +54,32 @@ pub fn join(element: &str, name: &str) -> String {
     }
 }
 
+// Keep the source alongside the layout in memory so older construction sites
+// remain valid. The clipboard JSON exposes these as separate readable fields.
+const SOURCE_SEPARATOR: char = '\u{1f}';
+
 impl FieldsClip {
+    fn parts(&self) -> (&str, Option<&str>) {
+        match self.layout.split_once(SOURCE_SEPARATOR) {
+            Some((layout, source)) => (layout, Some(source)),
+            None => (&self.layout, None),
+        }
+    }
+
+    pub fn source(&self) -> Option<&str> {
+        self.parts().1
+    }
+
     pub fn summary(&self) -> String {
         let n = self.fields.len();
-        format!("{n} field{} of {}", if n == 1 { "" } else { "s" }, self.layout)
+        format!("{n} field{} of {}", if n == 1 { "" } else { "s" }, self.parts().0)
     }
 
     pub fn to_json(&self) -> Value {
         json!({
             "group": self.group,
-            "layout": self.layout,
+            "layout": self.parts().0,
+            "source": self.source(),
             "fields": self.fields.iter().map(|f| json!({
                 "path": f.path, "label": f.label, "kind": f.kind, "value": f.value,
             })).collect::<Vec<_>>(),
@@ -80,7 +96,10 @@ impl FieldsClip {
         let list = v["fields"].as_array().ok_or("fields: a list wanted")?;
         Ok(FieldsClip {
             group: text(v, "group")?,
-            layout: text(v, "layout")?,
+            layout: match v["source"].as_str() {
+                Some(source) => format!("{}{SOURCE_SEPARATOR}{source}", text(v, "layout")?),
+                None => text(v, "layout")?,
+            },
             fields: list
                 .iter()
                 .map(|f| {
@@ -126,12 +145,26 @@ pub fn copy(doc: &TagDoc, tag: TagId, element: &str, names: &[String]) -> Result
     if fields.is_empty() {
         return Err("select fields to copy".into());
     }
-    Ok(FieldsClip { group, layout: layout.name.clone(), fields })
+    let source = tag_path(doc, tag, element);
+    Ok(FieldsClip { group, layout: format!("{}{SOURCE_SEPARATOR}{source}", layout.name), fields })
+}
+
+/// Full tag identity and element path for the review and clipboard.
+pub fn tag_path(doc: &TagDoc, tag: TagId, element: &str) -> String {
+    let root = doc.tag(tag).map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name))
+        .unwrap_or_else(|| format!("tag {tag:?}"));
+    if element.is_empty() { root } else { format!("{root} / {element}") }
+}
+
+/// A field path within a displayed tag identity.
+pub fn display_field(root: &str, path: &str) -> String {
+    format!("{root} / {path}")
 }
 
 /// A field the paste changes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
+    pub from: String,
     /// The `tag.set` path it is written at.
     pub to: String,
     pub label: String,
@@ -144,6 +177,7 @@ pub struct Change {
 /// A copied field the paste leaves alone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skip {
+    pub from: String,
     pub label: String,
     pub why: String,
 }
@@ -161,10 +195,10 @@ impl Plan {
     pub fn to_json(&self) -> Value {
         json!({
             "changes": self.changes.iter().map(|c| json!({
-                "path": c.to, "label": c.label, "old": c.old, "new": c.new, "by": c.by,
+                "path": c.to, "source_path": c.from, "label": c.label, "old": c.old, "new": c.new, "by": c.by,
             })).collect::<Vec<_>>(),
             "unchanged": self.unchanged,
-            "skipped": self.skipped.iter().map(|s| json!({"label": s.label, "why": s.why})).collect::<Vec<_>>(),
+            "skipped": self.skipped.iter().map(|s| json!({"source_path": s.from, "label": s.label, "why": s.why})).collect::<Vec<_>>(),
         })
     }
 
@@ -203,7 +237,7 @@ pub fn plan(doc: &TagDoc, tag: TagId, element: &str, clip: &FieldsClip) -> Resul
                     .find(|f| row::label(f) == c.label && kind_key(f) == c.kind)
                     .map(|f| (f, "label"))
             });
-        let skip = |why: String| Skip { label: c.label.clone(), why };
+        let skip = |why: String| Skip { from: c.path.clone(), label: c.label.clone(), why };
         let Some((f, by)) = hit else {
             out.skipped.push(skip(match by_path {
                 Some(f) if kind_key(f) != c.kind => {
@@ -230,7 +264,46 @@ pub fn plan(doc: &TagDoc, tag: TagId, element: &str, clip: &FieldsClip) -> Resul
             continue;
         }
         taken.insert(f.offset);
-        out.changes.push(Change { to, label: row::label(f), old, new: c.value.clone(), by });
+        out.changes.push(Change { from: c.path.clone(), to, label: row::label(f), old, new: c.value.clone(), by });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_preserves_full_source_and_legacy_clips() {
+        let clip = FieldsClip { group: "weap".into(), layout: format!("weapon{SOURCE_SEPARATOR}weap:objects\\rifle / triggers[2]"), fields: vec![FieldClip { path: "rate".into(), label: "Rate".into(), kind: "real/4".into(), value: json!(2) }] };
+        let json = clip.to_json();
+        assert_eq!(json["layout"], "weapon");
+        assert_eq!(json["source"], "weap:objects\\rifle / triggers[2]");
+        assert_eq!(FieldsClip::from_json(&json).unwrap(), clip);
+        let mut legacy = json;
+        legacy.as_object_mut().unwrap().remove("source");
+        let legacy = FieldsClip::from_json(&legacy).unwrap();
+        assert_eq!(legacy.source(), None);
+        assert_eq!(legacy.summary(), "1 field of weapon");
+    }
+
+    #[test]
+    fn review_retains_source_for_changes_and_skips() {
+        let plan = Plan {
+            changes: vec![Change { from: "old_name".into(), to: "parts[1].new_name".into(), label: "Rate".into(), old: json!(1), new: json!(2), by: "label" }],
+            unchanged: 1,
+            skipped: vec![Skip { from: "locked".into(), label: "Locked".into(), why: "read-only".into() }],
+        };
+        let review = plan.to_json();
+        assert_eq!(review["changes"][0]["source_path"], "old_name");
+        assert_eq!(review["changes"][0]["path"], "parts[1].new_name");
+        assert_eq!(review["skipped"][0]["source_path"], "locked");
+        assert_eq!(review["skipped"][0]["why"], "read-only");
+        assert_eq!(review["unchanged"], 1);
+    }
+
+    #[test]
+    fn field_paths_include_the_tag_and_element() {
+        assert_eq!(display_field("weap:objects\\rifle / triggers[2]", "rate"), "weap:objects\\rifle / triggers[2] / rate");
+    }
 }

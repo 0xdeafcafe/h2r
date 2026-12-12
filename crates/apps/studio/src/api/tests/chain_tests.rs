@@ -304,6 +304,22 @@ fn the_layout_shows_the_maps_tags_and_filters_them() {
     assert_eq!((v["tags"]["shown"].clone(), v["tags"]["total"].clone()), (json!(4), json!(4)));
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Tags));
 
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"view": "related", "anchor": "scnr"}}));
+    assert_eq!(v["tags"]["view"], "related");
+    assert!(v["tags"]["anchor"].as_str().unwrap().starts_with("scnr:"));
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"view": "similar"}}));
+    let anchor = v["tags"]["anchor"].clone();
+    assert!(anchor.is_string());
+    for bad in [json!({"view": "bad"}), json!({"view": "path", "anchor": "missing-tag"})] {
+        assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"tags": bad}))), code::INVALID_PARAMS);
+        let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({}));
+        assert_eq!(v["tags"]["view"], "similar");
+        assert_eq!(v["tags"]["anchor"], anchor);
+    }
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"view": "path", "anchor": null}}));
+    assert_eq!(v["tags"]["view"], "path");
+    assert!(v["tags"]["anchor"].is_null());
+
     // A type chip, then the path words.
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"types": ["Weapon"]}}));
     assert_eq!(v["tags"]["types"], json!(["weapon"]));

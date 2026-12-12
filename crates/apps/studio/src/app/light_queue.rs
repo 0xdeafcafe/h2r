@@ -5,6 +5,10 @@
 //! the rest; a failed map does not stop the queue. The background bake
 //! (`light_bake_auto`) waits while the queue has work.
 //!
+//! The queue takes custom maps only (`light_bake::gate`): the dialog lists
+//! them alone, `All custom maps` is every custom map under the data root, and a
+//! queue naming any other map is refused whole before anything starts.
+//!
 //! ```text
 //! Dialog / lighting.bake {maps} ──> Plan ──> Queue [map, map, ...]
 //! frame / lighting.bake.queue ──> App::light_queue_tick
@@ -13,7 +17,6 @@
 //! ```
 use std::collections::{BTreeMap, BTreeSet};
 
-use level_sources::Mode;
 use serde_json::{Value, json};
 
 use super::App;
@@ -24,9 +27,6 @@ use super::light_bake::{BakeAsk, BakeStatus, Bsps, DEFAULT_TIER, TIERS};
 pub const MEMORIES: [&str; 3] = ["low", "balanced", "high"];
 /// The profile the dialog starts on.
 pub const DEFAULT_MEMORY: &str = "balanced";
-/// The maps `--all` leaves out: they hold shared resources, no scenario
-/// (`cmd-live`'s `SHARED_MAPS`).
-pub const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
 /// What the summary line takes a BSP to cost at standard, seconds.
 pub const SECONDS_PER_BSP: f64 = 6.0;
 /// The BSPs a map is taken to have until its count is known (only the
@@ -146,24 +146,6 @@ pub fn summary(maps: usize, bsps: usize, seconds: f64) -> String {
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let time = if seconds < 90.0 { format!("{:.0} s", seconds.max(1.0)) } else { format!("{:.0} min", (seconds / 60.0).ceil()) };
     format!("{}, {}, about {time}", plural(maps, "map", "maps"), plural(bsps, "BSP", "BSPs"))
-}
-
-/// The maps `lighting.bake {maps: "all"}` takes, as `h2 lighting
-/// lightmaps --all` picks them: every map that holds a scenario, so not
-/// `shared` or `single_player_shared`, nor a map of the Shared group. Each
-/// once, by file stem, sorted.
-pub fn pickable_all(entries: impl IntoIterator<Item = (String, Mode)>) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for (stem, mode) in entries {
-        let low = stem.to_ascii_lowercase();
-        if stem.is_empty() || mode == Mode::Shared || SHARED_MAPS.contains(&low.as_str()) || !seen.insert(low) {
-            continue;
-        }
-        out.push(stem);
-    }
-    out.sort_by_key(|s| s.to_ascii_lowercase());
-    out
 }
 
 /// The maps of a bake, one by one.
@@ -430,7 +412,7 @@ impl Default for Dialog {
 
 impl Dialog {
     /// What the dialog asks for: `current` is the open map, `all` the maps
-    /// `All maps` takes.
+    /// `All custom maps` takes.
     pub fn plan(&self, current: Option<&str>, all: &[String]) -> Result<Plan, String> {
         let (maps, bsps) = match self.scope {
             Scope::Current => {
@@ -444,7 +426,7 @@ impl Dialog {
         if maps.is_empty() {
             return Err(match self.scope {
                 Scope::Maps => "tick at least one map".into(),
-                _ => "no maps found: put a disc in the disc folder".into(),
+                _ => "no custom maps: make one with File > New map".into(),
             });
         }
         Ok(Plan {
@@ -471,25 +453,17 @@ impl Dialog {
 }
 
 impl App {
-    /// The maps `All maps` and `maps: "all"` take: the host game's levels
-    /// that hold a scenario ([`pickable_all`]).
+    /// The maps `All custom maps` and `maps: "all"` take: every custom map under
+    /// the data root (`light_bake::gate`).
     pub fn light_queue_all_maps(&self) -> Vec<String> {
-        let catalog = self.level_catalog("");
-        let entries = catalog
-            .tabs
-            .iter()
-            .filter(|t| t.key == level_sources::host::GAME)
-            .flat_map(|t| &t.groups)
-            .flat_map(|g| &g.entries)
-            .filter(|e| matches!(e.what, What::Open(_)))
-            .map(|e| (e.stem.clone(), e.mode))
-            .collect::<Vec<_>>();
-        pickable_all(entries)
+        self.light_bake_custom_maps()
     }
 
-    /// The dialog's map list: each game's groups of maps that open, the
-    /// way the level picker sections them, `query` (lower case) narrowing.
+    /// The dialog's map list: the custom maps among each game's groups of
+    /// maps that open, the way the level picker sections them, `query`
+    /// (lower case) narrowing.
     pub fn light_queue_sections(&self, query: &str) -> Vec<Section> {
+        let custom: BTreeSet<String> = self.light_bake_custom_maps().iter().map(|m| m.to_ascii_lowercase()).collect();
         let catalog = self.level_catalog(query);
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
@@ -499,6 +473,7 @@ impl App {
                     .entries
                     .iter()
                     .filter(|e| matches!(e.what, What::Open(_)) && !e.stem.is_empty())
+                    .filter(|e| custom.contains(&level_packs::lightmap_recipe::bare_map(&e.stem).to_ascii_lowercase()))
                     .filter(|e| seen.insert((tab.key.clone(), e.stem.to_ascii_lowercase())))
                     .map(|e| (e.stem.clone(), e.title.clone()))
                     .collect();
@@ -524,7 +499,7 @@ impl App {
     }
 
     /// Starts the queue for `plan`; the number of maps. REFUSED while a
-    /// queue or a bake runs.
+    /// queue or a bake runs, and when any map is not a custom one.
     pub fn light_queue_start(&mut self, mut plan: Plan) -> Result<usize, String> {
         if !TIERS.contains(&plan.tier.as_str()) {
             return Err(format!("tier is draft, standard or final, not {:?}", plan.tier));
@@ -541,6 +516,10 @@ impl App {
             .collect();
         if plan.maps.is_empty() {
             return Err("no maps to bake".into());
+        }
+        let kept: Vec<String> = plan.maps.iter().filter_map(|m| self.light_bake_verdict(m).err()).collect();
+        if let Some(first) = kept.first() {
+            return Err(if kept.len() == 1 { first.clone() } else { format!("{} maps are not custom maps: {first}", kept.len()) });
         }
         self.poll_jobs();
         if self.light_bake.queue.active() {

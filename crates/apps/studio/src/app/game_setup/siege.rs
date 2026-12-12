@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use super::super::App;
 use super::super::package_doc::Refusal;
+use super::Check;
 use super::variant_doc::{self, BaseLabel, Parts};
 
 pub const SITE: &str = "siege_site";
@@ -146,6 +147,221 @@ impl Layout {
     }
 }
 
+/// A phase's name as the editor shows it: Phase 1 onward, the final
+/// assault last.
+pub fn phase_name(phase: i32, last: i32) -> String {
+    if phase == last { "Final".to_owned() } else { format!("Phase {}", phase + 1) }
+}
+
+impl Layout {
+    /// The readiness list: sites in every phase and the goal (Save waits on
+    /// both), attack and defend spawns in every phase, the gates, and
+    /// whether it is saved.
+    pub fn checks(&self, saved: bool, dirty: bool) -> Vec<Check> {
+        let last = self.phases();
+        let missing = |list: &[(u32, i32)]| -> Vec<String> {
+            (0..=last).filter(|p| !list.iter().any(|s| s.1 == *p)).map(|p| phase_name(p, last)).collect()
+        };
+        let spawns = |label, list: &[(u32, i32)]| {
+            let gaps = missing(list);
+            Check {
+                label,
+                done: gaps.is_empty(),
+                note: if gaps.is_empty() { "Every phase has one".into() } else { format!("None in {}", gaps.join(", ")) },
+                blocks: false,
+            }
+        };
+        let site_gaps: Vec<String> = missing(&self.sites).into_iter().filter(|n| n != "Final").collect();
+        vec![
+            Check {
+                label: "Sites",
+                done: !self.sites.is_empty() && site_gaps.is_empty(),
+                note: if self.sites.is_empty() {
+                    "Take a flag as phase 1's site, or Plan from map".into()
+                } else if site_gaps.is_empty() {
+                    format!("{} across {last} phases", self.sites.len())
+                } else {
+                    format!("No site in {}", site_gaps.join(", "))
+                },
+                blocks: true,
+            },
+            Check {
+                label: "Final stand",
+                done: self.goal.is_some(),
+                note: self.goal.map_or_else(|| "Pick the goal flag in Final".into(), |g| format!("flag {g}")),
+                blocks: true,
+            },
+            spawns("Attack spawns", &self.attack),
+            spawns("Defend spawns", &self.defend),
+            Check {
+                label: "Gates",
+                done: !self.barriers.is_empty(),
+                note: match self.barriers.len() {
+                    0 => "Optional: objects that open as a phase starts".into(),
+                    n => format!("{n} set"),
+                },
+                blocks: false,
+            },
+            Check {
+                label: "Saved",
+                done: saved && !dirty,
+                note: match (saved, dirty) {
+                    (_, true) => "Unsaved changes".into(),
+                    (false, false) => "Not in the edit target yet".into(),
+                    (true, false) => "Up to date".into(),
+                },
+                blocks: false,
+            },
+        ]
+    }
+}
+
+/// One phase of a [`Walk`]: the flag the walker stood on, whether the
+/// script opened each side's spawns for it, the starts the layout gives
+/// each side there, and the gates the script opened during it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WalkPhase {
+    pub phase: i32,
+    pub flag: u32,
+    pub attack_opened: bool,
+    pub defend_opened: bool,
+    pub attack_starts: usize,
+    pub defend_starts: usize,
+    pub gates_opened: usize,
+    /// The script sent the attackers' bots at this phase's flag.
+    pub bots_sent: bool,
+}
+
+/// What **Walk phases** found: the `siege` script run on the fake game
+/// (`rules::scenario`) over the layout as it was (`forge_doc::siege_layout::scenario`),
+/// one attacker standing on the first site of each phase in turn, then on
+/// the goal. It checks the script's reading of the labels; it does not
+/// check the map's geometry, reachability or balance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Walk {
+    /// The layout walked: a later edit makes the walk out of date.
+    pub layout: Layout,
+    /// The attackers took the goal and the round ended, with no script error.
+    pub won: bool,
+    /// How the run ended, in a sentence (`RunResult::outcome`).
+    pub outcome: String,
+    pub phases: Vec<WalkPhase>,
+    /// What the script showed the players, in order.
+    pub lines: Vec<String>,
+}
+
+impl Walk {
+    pub fn json(&self, current: &Layout) -> Value {
+        json!({
+            "won": self.won,
+            "outcome": self.outcome,
+            "stale": self.layout != *current,
+            "phases": self.phases.iter().map(|p| json!({
+                "phase": p.phase, "flag": p.flag,
+                "attack_opened": p.attack_opened, "defend_opened": p.defend_opened,
+                "attack_starts": p.attack_starts, "defend_starts": p.defend_starts,
+                "gates_opened": p.gates_opened, "bots_sent": p.bots_sent,
+            })).collect::<Vec<_>>(),
+            "lines": self.lines,
+        })
+    }
+}
+
+/// The built-in `siege` script, compiled once.
+fn siege_source() -> Result<&'static str, String> {
+    static REGISTRY: std::sync::OnceLock<rules::builtin::Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(rules::builtin::Registry::baked);
+    registry.script("siege").map(|s| s.source.as_str()).ok_or_else(|| "the built-in set has no siege script".to_owned())
+}
+
+/// Walk `layout`'s phases with the `siege` script on the fake game, as one
+/// round (`rules/tests/modes.rs` walks the built-in layouts the same way).
+/// Refused while Save would refuse the layout.
+pub fn walk(layout: &Layout) -> Result<Walk, String> {
+    use forge_doc::siege_layout::{self as sl, Plan};
+    use rules::ir::OptionValue;
+    use rules::vm::Arg;
+    if let Some(why) = layout.refusal() {
+        return Err(why);
+    }
+    let goal = layout.goal.ok_or("set the goal first")?;
+    let plan = Plan {
+        sites: layout.sites.clone(),
+        goal,
+        attack: layout.attack.clone(),
+        defend: layout.defend.clone(),
+        barriers: layout.barriers.clone(),
+        phases: layout.phases(),
+    };
+    let mut scenario: rules::scenario::Scenario =
+        serde_json::from_value(sl::scenario(&plan)).map_err(|e| format!("the walk: {e}"))?;
+    let (ir, _) = rules::build(siege_source()?).map_err(|e| format!("the siege script does not build: {e}"))?;
+    // One round: a second would swap the sides.
+    let bits = scenario.options.unwrap_or_else(|| ir.default_options());
+    let given: Vec<(String, OptionValue)> = (0..ir.options.len())
+        .map(|i| {
+            let name = ir.option_name(i).to_owned();
+            let v = if name == "round_count" { 1 } else { ir.option_value(bits, &name).unwrap_or_default() };
+            (name, OptionValue::Int(i64::from(v)))
+        })
+        .collect();
+    scenario.options = Some(ir.pack_options(&given).map_err(|e| format!("the siege options: {e:?}"))?);
+    let r = rules::scenario::run(ir, &scenario).map_err(|e| format!("the walk did not run: {e}"))?;
+    let calls = |entry: &str| -> Vec<(u32, Vec<Arg>)> {
+        r.ticks
+            .iter()
+            .flat_map(|t| t.calls.iter().filter(move |c| c.entry == entry).map(move |c| (t.tick, c.args.clone())))
+            .collect()
+    };
+    let opened: Vec<(String, i32)> = calls("spawn_areas")
+        .into_iter()
+        .filter_map(|(_, a)| match a.as_slice() {
+            [_, Arg::Label(l), Arg::Int(n)] => Some((l.clone(), *n)),
+            _ => None,
+        })
+        .collect();
+    let sent: Vec<u32> = calls("bot_goal_attack")
+        .into_iter()
+        .filter_map(|(_, a)| match a.as_slice() {
+            [_, Arg::Object(Some(z))] => Some(*z),
+            _ => None,
+        })
+        .collect();
+    let gate_ticks: Vec<u32> = calls("set_open")
+        .into_iter()
+        .filter_map(|(t, a)| match a.as_slice() {
+            [Arg::Object(Some(o)), Arg::Bool(true)] if *o >= sl::SCENARIO_OBJECT => Some(t),
+            _ => None,
+        })
+        .collect();
+    let last = plan.phases;
+    let tick_phase = |t: u32| (t as usize / sl::SCENARIO_PHASE_TICKS) as i32;
+    let phases = (0..=last)
+        .map(|p| {
+            let flag = if p == last { goal } else { plan.sites.iter().find(|s| s.1 == p).map_or(goal, |s| s.0) };
+            let of = |list: &[(u32, i32)]| list.iter().filter(|s| s.1 == p).count();
+            WalkPhase {
+                phase: p,
+                flag,
+                attack_opened: opened.iter().any(|(l, n)| l == ATTACK && *n == p),
+                defend_opened: opened.iter().any(|(l, n)| l == DEFEND && *n == p),
+                attack_starts: of(&plan.attack),
+                defend_starts: of(&plan.defend),
+                gates_opened: gate_ticks.iter().filter(|t| tick_phase(**t) == p).count(),
+                bots_sent: sent.contains(&(sl::SCENARIO_FLAG + flag)),
+            }
+        })
+        .collect();
+    let won = r.script_error.is_none() && r.ended_at.is_some() && r.game.players.get(&0).is_some_and(|p| p.score > 0);
+    Ok(Walk {
+        layout: layout.clone(),
+        won,
+        outcome: r.outcome(),
+        phases,
+        lines: r.game.messages.iter().map(|m| m.line.clone()).collect(),
+    })
+}
+
 /// The tool's state for the open map.
 #[derive(Clone, Debug)]
 pub struct SiegeTool {
@@ -156,11 +372,13 @@ pub struct SiegeTool {
     /// The timeline's phase: what the place rows label next.
     pub phase: i32,
     pub overlay: bool,
+    /// The last **Walk phases**, or why it could not run.
+    pub walk: Option<Result<Walk, String>>,
 }
 
 impl Default for SiegeTool {
     fn default() -> Self {
-        Self { map: None, layout: Layout::default(), saved: None, source: None, phase: 0, overlay: true }
+        Self { map: None, layout: Layout::default(), saved: None, source: None, phase: 0, overlay: true, walk: None }
     }
 }
 
@@ -309,6 +527,15 @@ impl App {
         self.siege_tool().apply(SiegeEdit::Layout(Box::new(Layout::of_plan(&plan))))
     }
 
+    /// **Walk phases**: [`walk`] over the layout as it is now, kept for the
+    /// editor and `siege.status`.
+    pub fn siege_walk(&mut self) -> Result<bool, String> {
+        let result = walk(&self.siege_tool().layout);
+        let won = result.as_ref().map(|w| w.won).map_err(Clone::clone);
+        self.game_setup.siege.walk = Some(result);
+        won
+    }
+
     /// Where an entry the layout names stands, for the overlay.
     pub fn siege_position(&self, block: BlockKind, index: u32) -> Option<[f32; 3]> {
         let s = self.session.scenario()?;
@@ -342,6 +569,7 @@ impl App {
 
     /// What `siege.status` answers.
     pub fn siege_json(&mut self) -> Value {
+        let blocked = self.map_mode_blocker();
         let t = self.siege_tool().clone();
         let at = |block, index| self.siege_position(block, index);
         let l = &t.layout;
@@ -361,6 +589,13 @@ impl App {
             "timeline": t.timeline(),
             "refusal": l.refusal(),
             "overlay": t.overlay,
+            "checklist": l.checks(t.source.is_some(), t.dirty()).iter().map(Check::json).collect::<Vec<_>>(),
+            "walk": match &t.walk {
+                None => Value::Null,
+                Some(Ok(w)) => w.json(l),
+                Some(Err(why)) => json!({"refused": why}),
+            },
+            "blocked": blocked,
         })
     }
 }
@@ -392,6 +627,53 @@ mod tests {
         // A site taken out leaves a gap the save refuses.
         t.apply(SiegeEdit::Site { flag: 2, phase: None }).unwrap();
         assert!(t.layout.refusal().unwrap().contains("phase 0"));
+    }
+
+    #[test]
+    fn the_checks_name_the_phases_that_lack_a_site_or_a_spawn() {
+        let empty = Layout::default().checks(false, false);
+        assert_eq!(empty.iter().filter(|c| c.blocks && !c.done).count(), 2, "sites and the goal");
+        assert!(empty[0].note.contains("Plan from map"));
+        let mut t = SiegeTool::default();
+        t.apply(SiegeEdit::Site { flag: 2, phase: Some(0) }).unwrap();
+        t.apply(SiegeEdit::Site { flag: 3, phase: Some(2) }).unwrap();
+        t.apply(SiegeEdit::Goal(Some(1))).unwrap();
+        t.apply(SiegeEdit::Start { start: 0, side: Side::Attack, phase: Some(0) }).unwrap();
+        let c = t.layout.checks(true, false);
+        assert_eq!(c[0].note, "No site in Phase 2");
+        assert_eq!(c[1].note, "flag 1");
+        assert_eq!(c[2].note, "None in Phase 2, Phase 3, Final");
+        assert_eq!(c[3].note, "None in Phase 1, Phase 2, Phase 3, Final");
+        assert!(c[5].done);
+        assert_eq!(phase_name(3, 3), "Final");
+    }
+
+    /// A two-phase layout on invented indices: the walk takes each site,
+    /// opens each phase's spawns and the gate in its phase, and wins at
+    /// the goal.
+    #[test]
+    fn a_complete_layout_walks_to_the_goal_and_a_refused_one_does_not_run() {
+        let mut t = SiegeTool::default();
+        for (flag, phase) in [(2, 0), (3, 1)] {
+            t.apply(SiegeEdit::Site { flag, phase: Some(phase) }).unwrap();
+        }
+        t.apply(SiegeEdit::Goal(Some(1))).unwrap();
+        for p in 0..=2 {
+            t.apply(SiegeEdit::Start { start: 10 + p as u32, side: Side::Attack, phase: Some(p) }).unwrap();
+            t.apply(SiegeEdit::Start { start: 20 + p as u32, side: Side::Defend, phase: Some(p) }).unwrap();
+        }
+        t.apply(SiegeEdit::Barrier { block: BlockKind::Crates, index: 5, phase: Some(2) }).unwrap();
+        let w = walk(&t.layout).unwrap();
+        assert!(w.won, "{}: {:?}", w.outcome, w.lines);
+        assert_eq!(w.phases.len(), 3);
+        assert_eq!(w.phases.iter().map(|p| p.flag).collect::<Vec<_>>(), [2, 3, 1]);
+        assert!(w.phases.iter().all(|p| p.attack_opened), "each phase opens the attackers' spawns: {:?}", w.phases);
+        assert!(w.phases.iter().map(|p| p.gates_opened).sum::<usize>() > 0, "the gate opens: {:?}", w.phases);
+        assert_eq!(w.phases[0].attack_starts, 1);
+        assert_eq!(w.json(&t.layout)["stale"], false);
+        t.apply(SiegeEdit::Goal(None)).unwrap();
+        assert_eq!(w.json(&t.layout)["stale"], true, "an edit makes the walk out of date");
+        assert!(walk(&t.layout).unwrap_err().contains("goal"));
     }
 
     #[test]

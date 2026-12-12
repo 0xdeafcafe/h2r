@@ -3,9 +3,12 @@
 //! preview the viewport redraws.
 
 use super::App;
-use geometry_edit::mesh_edit::{Brush, Falloff, MeshOp, Stroke};
-use geometry_edit::{GeometrySession, Preview, Target, TargetInfo};
+use std::sync::Arc;
+
+use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
+use geometry_edit::{GeometrySession, Preview, Target, TargetInfo, TargetKind};
 use scenario_edit::geometry::RawFiles;
+use scenario_edit::native_view::preview::SectionEdit;
 use scenario_edit::{BspPatch, GeometryChanges, GeometryGrown, RawPatch};
 use tags::collision::shape_edit::{self, ShapeEdit};
 use tags::collision::{PHMO, PhysicsModel, ShapeType};
@@ -14,6 +17,28 @@ use tags::collision::{PHMO, PhysicsModel, ShapeType};
 /// off.
 pub const UNVERIFIED_REFUSAL: &str =
     "geometry writes are unverified: turn on Edit > Allow unverified geometry writes to save them";
+
+/// What the Model tab draws of section `section`'s open `mesh`: `None`
+/// when it is still what was imported.
+pub(crate) fn section_edit(section: usize, mesh: &Mesh) -> Option<SectionEdit> {
+    let e = mesh.export();
+    let unedited = mesh.source().is_some_and(|s| {
+        e.positions.len() == s.positions.len()
+            && e.triangles == s.triangles
+            && e.materials == s.materials
+            && e.corners.iter().all(|c| c.dirty == 0)
+    });
+    (!unedited).then(|| SectionEdit {
+        section,
+        uvs: e.corners.iter().map(|c| c.uv).collect(),
+        normals: e.corners.iter().map(|c| c.normal).collect(),
+        skins: e.skins.iter().map(|s| s.map(|s| (s.nodes, s.weights))).collect(),
+        positions: e.positions,
+        triangles: e.triangles,
+        groups: e.groups,
+        materials: e.materials,
+    })
+}
 
 /// The Modeling tool's state.
 #[derive(Default)]
@@ -541,6 +566,22 @@ impl App {
         c
     }
 
+    /// The meshes of render model `mode`'s open sections, of its `sections`:
+    /// none while the session is over a map no longer shown. An edit, undo
+    /// or redo gives a section another [`Arc`], so comparing them says
+    /// whether the Model tab's picture is stale.
+    pub(crate) fn model_section_meshes(&self, mode: map::TagId, sections: usize) -> Vec<(usize, Arc<Mesh>)> {
+        if self.browsing().is_some() || self.modeling.for_rev != Some(self.session.world_rev()) {
+            return Vec::new();
+        }
+        (0..sections)
+            .filter_map(|i| {
+                let t = Target::new(TargetKind::ModeSection, mode, u32::try_from(i).ok()?);
+                Some((i, self.modeling.session.mesh(t)?.clone()))
+            })
+            .collect()
+    }
+
     /// A revision that changes with every geometry edit, undo or redo
     /// (the viewport redraws [`Self::modeling_previews`] when it does).
     pub fn modeling_rev(&self) -> u64 {
@@ -554,5 +595,32 @@ impl App {
             return Vec::new();
         }
         self.modeling.session.previews()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use geometry_edit::mesh_edit::{Corner, Source};
+
+    use super::*;
+
+    #[test]
+    fn only_an_edited_section_is_laid_over_the_saved_one() {
+        let source = Source {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            corners: vec![Corner::default(); 3],
+            triangles: vec![[0, 1, 2]],
+            groups: vec![0],
+            materials: vec![4],
+            ..Source::default()
+        };
+        let (mut mesh, _) = Mesh::from_triangles(source).expect("a triangle");
+        assert_eq!(section_edit(2, &mesh), None);
+        mesh.apply(&MeshOp::SelectAll).expect("select");
+        assert_eq!(section_edit(2, &mesh), None, "a selection is not an edit");
+        mesh.apply(&MeshOp::Flip).expect("flip");
+        let edit = section_edit(2, &mesh).expect("edited");
+        assert_eq!((edit.section, edit.materials.as_slice()), (2, &[4u16][..]));
+        assert_ne!(edit.triangles, [[0, 1, 2]]);
     }
 }

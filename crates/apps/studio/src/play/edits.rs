@@ -366,6 +366,9 @@ impl Play {
         if !self.is_paired() {
             return Some("not paired".into());
         }
+        if self.own_game() && self.sandbox_preview {
+            return Some("The sandbox build uses a different tag index. Choose Map native in Setup to send live edits.".into());
+        }
         if self.own_game() && self.package_preview.is_some() {
             return Some("previewing the built package. Start the open scenario to send live edits.".into());
         }
@@ -1106,6 +1109,9 @@ impl Play {
         app: &mut App,
         route: playtest::Reload,
     ) -> Result<(), String> {
+        if self.own_game() && self.sandbox_preview {
+            return Err("Choose Map native in Setup to reload with edits".into());
+        }
         if route == playtest::Reload::Manual {
             return Err(playtest::MANUAL_RELOAD.into());
         }

@@ -799,6 +799,10 @@ pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
         "fps": s.fps,
         "game_fps": s.game_fps,
         "read_fps": s.fps,
+        "frame_camera": picture.frame().and_then(|f| f.camera.map(|c| json!({
+            "frame": f.number, "eye": c.position, "forward": c.forward, "up": c.up,
+            "vertical_fov_rad": c.fov, "near": c.near, "far": c.far,
+        }))),
         "frames": s.frames,
         "dropped": s.dropped,
         "dropped_per_s": s.dropped_per_s,

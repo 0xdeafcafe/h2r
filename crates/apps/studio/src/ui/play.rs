@@ -422,6 +422,11 @@ impl PlayUi {
             return;
         }
         lighting_chip(ui, app);
+        {
+            let _scope = ui.push_id("world-play");
+            super::play_setup::button(ui, app);
+        }
+        super::controls::same_line_if_fits(ui, "Play");
         let revision = app.session.world_rev();
         if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
             let kind = app.session.source().and_then(|source| source.open().ok())

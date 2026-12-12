@@ -15,6 +15,23 @@ the match file and the seeds it came from, and the same three give the
 same result, so a difference between two results is the edit's and not
 the dice's.
 
+## Play setup
+
+The **Setup** button in World and in **Playtests and Simulations** edits
+one choice per open map for the session. Pick [Map native](editor-play.md#sandbox)
+or a Halo 1, 2 or 3 sandbox. On multiplayer maps,
+choose a primary, secondary and starting grenades or leave each to the
+game mode. A script can replace these choices on spawn.
+
+**Apply** ends Studio's game for that map. With live World on, Studio
+prepares the new setup at rest. **Defaults** stages a reset and **Cancel**
+leaves the current setup alone. The source variant and player settings
+stay unchanged.
+
+These choices apply to interactive Play and Playtest launches. Recorded
+matches and the simulation panel keep their own match inputs.
+See [the agent interface](agent-api/agent-api-pairing.md) for `game.settings`.
+
 ## How it works
 
 ### What a run is
@@ -213,7 +230,7 @@ are constants of `app::playtest_static`; none is measured yet.
 result on show, the **Playtests and Simulations** tab is the level check, in plain words:
 
 ```
- Walk here or press F5 to play; pick a game type below to launch it
+ F5 to play. Setup applies to every Play button below.
  ⚠ Ready for 6 of 9 game types · 4 things to look at     Checked 2 s ago ⟳
  Game types
  ┌──────────────────────────────┐ ┌──────────────────────────────┐

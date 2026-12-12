@@ -63,6 +63,8 @@ fn app_with(dir: &Path, body: &str) -> App {
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
     app.jobs.set_program(fake_h2(dir, body));
+    // The test map is a custom one, as File > New map writes it (`gate`).
+    gate::studio_map(&dir.join("data"), "ascension");
     app
 }
 
@@ -165,6 +167,28 @@ fn a_bake_refuses_an_unknown_tier_or_no_map() {
     assert!(app.light_bake_start(a).unwrap_err().contains("no map"));
 }
 
+#[test]
+fn a_map_that_is_not_custom_never_bakes_and_keeps_its_recipe() {
+    let t = tempfile::tempdir().unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.path().join("data"));
+    let why = app.light_bake_start(ask(Bsps::All)).unwrap_err();
+    assert!(why.contains("ascension is not a custom map") && why.contains(gate::KEPT_WORDS), "{why}");
+    assert!(app.light_bake.last().is_none(), "no run is kept");
+    // A package that patches the disc's map is the disc's lighting too.
+    let sha = content_hash::Sha256::of(b"disc");
+    gate::write_package(&t.path().join("data"), "ascension-edit", "ascension", "tool = \"studio\"\n", &format!("sha256 = \"{sha}\"\n"));
+    app.package_sets.changed();
+    let why = app.light_bake_start(ask(Bsps::All)).unwrap_err();
+    assert!(why.contains("patches a disc map"), "{why}");
+    // Its recipe is not written either: it would feed no bake.
+    app.light_bake.store = Box::new(PackageStore { checkout: Some(checkout(t.path(), false)) });
+    let mut edit = app.light_recipe_read("ascension").unwrap();
+    edit.values.fill = 0.25;
+    assert!(app.light_recipe_write(&edit).is_err());
+    assert!(!app.light_bake.rebake_needed);
+}
+
 const DEFAULT_RECIPE: &str = "\
 # The default recipe.
 format: 1
@@ -197,6 +221,7 @@ fn checkout(dir: &Path, own: bool) -> PathBuf {
 fn recipe_app(dir: &Path, own: bool) -> App {
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
+    gate::studio_map(&dir.join("data"), "ascension");
     app.light_bake.store = Box::new(PackageStore { checkout: Some(checkout(dir, own)) });
     app
 }

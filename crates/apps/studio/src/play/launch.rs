@@ -19,6 +19,16 @@
 /// How often the editor game presents (`graphics.fps`): a 120 Hz display's
 /// rate, so the World's picture keeps up with Studio's window.
 pub const EDITOR_FPS: u32 = 120;
+
+/// Match the frame-rate choices the game supports. A 60 Hz panel
+/// cannot show the extra 60 renders a second. Keep the full rate for
+/// high-refresh and unknown displays, including headless launches.
+fn editor_fps(display_hz: Option<u32>) -> u32 {
+    match display_hz {
+        Some(1..=60) => 60,
+        _ => EDITOR_FPS,
+    }
+}
 use std::path::{Path, PathBuf};
 
 use agent_proto::discover::is_socket;
@@ -238,15 +248,53 @@ pub(super) fn write_launch_copy(
     dir: &Path,
     variant: Option<&str>,
 ) -> Result<String, String> {
+    prepare_map(session, disc, data, dir, variant, super::setup::Sandbox::Native).map(|(name, _)| name)
+}
+
+/// Apply and launch must agree on the installed level, including aliases.
+pub(super) fn document_level(
+    session: &scenario_edit::Session,
+    disc: &Path,
+    data: &Path,
+) -> Result<Result<boot::level_boot::Request, String>, String> {
     let document = session.map_name().ok_or("open a scenario first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
-    let (mut level, stem) = match find_launch_level(disc, data, document, cache, scenario)? {
-        Ok(level) => {
+    find_launch_level(disc, data, document, cache, scenario)
+}
+
+/// Resolve the level before copying it. A store build must reach the game's
+/// own level backend, so it never creates or inherits a map override.
+pub(super) fn prepare_map(
+    session: &scenario_edit::Session,
+    disc: &Path,
+    data: &Path,
+    dir: &Path,
+    variant: Option<&str>,
+    sandbox: super::setup::Sandbox,
+) -> Result<(String, bool), String> {
+    let document = session.map_name().ok_or("open a scenario first")?;
+    let (level, stem) = match document_level(session, disc, data)? {
+        Ok(mut level) => {
+            if let Some(text) = variant {
+                level.set_variant(text).map_err(|e| e.to_string())?;
+            }
+            if super::setup::preview::from_store(session, data, &level.name, sandbox.id())? {
+                return Ok((level.name, true));
+            }
             let stem = served_stem(&level, disc);
             write_copy(session, &stem, dir)?;
             (level, stem)
         }
-        Err(why) => (tags_launch(session, data, dir, document).ok_or(why)?, document.to_owned()),
+        Err(why) => {
+            if sandbox != super::setup::Sandbox::Native {
+                return Err(format!("{document} needs Map native. {why}"));
+            }
+            let mut level = tags_launch(session, data, dir, document).ok_or(why)?;
+            if let Some(text) = variant {
+                level.set_variant(text).map_err(|e| e.to_string())?;
+            }
+            (level, document.to_owned())
+        }
     };
     // The game plays this file as written: the package set's rewrite, which
     // runs over every map the game serves (the override included), leaves it
@@ -254,10 +302,7 @@ pub(super) fn write_launch_copy(
     // the edits Studio sends are for the image that runs.
     workspace::serve::mark_preview_map(dir, &stem)
         .map_err(|e| format!("marking the play copy {stem}: {e}"))?;
-    if let Some(text) = variant {
-        level.set_variant(text).map_err(|e| e.to_string())?;
-    }
-    Ok(level.name)
+    Ok((level.name, false))
 }
 
 /// A level that is not the disc's or an installed campaign's (a map made
@@ -394,6 +439,7 @@ pub struct Launch {
     /// (docs/apps/studio/game-view.md, "Own mode").
     pub editor: bool,
     pub variant_file: Option<PathBuf>,
+    pub sandbox: Option<super::setup::Sandbox>,
     /// `--bots N --bot-difficulty X`: Clankers in the editor-mode game,
     /// each a phantom peer of the loopback System Link lobby it then hosts
     /// (docs/apps/studio/game-view.md, "Bots"). Only with `editor`.
@@ -418,10 +464,10 @@ pub struct Launch {
     /// The game holds Lighting Dynamic on its live, no-bake path
     /// (`--editor-live-only`; the Environment tool's "Live light only (no
     /// bake)", `Pairing::live_only`): the game never starts the bounce bake.
-    /// The game bakes on its own only with `lighting.background_rebuild` on,
-    /// and that setting is off by default, so the toggle also says which
-    /// this run has (`--set`, saved nowhere): off with the toggle on, on
-    /// with it off, so Dynamic bakes its bounce light.
+    /// Whatever the toggle, the editor's game never rebuilds lighting by
+    /// itself: `lighting.background_rebuild` is pinned off for the run, as
+    /// Studio's offline baker is the one baker and it takes custom maps only
+    /// (docs/apps/studio/light-bake-background.md, "Which maps bake").
     pub live_only: bool,
     /// A film to replay in place of the level: `h2 theater play <film>
     /// --editor`, the film's game on its own map
@@ -446,16 +492,21 @@ impl Launch {
             format!("Halo 2 - {} (h2-editor)", self.level),
         ];
         if self.editor {
-            // The game bakes on its own only with `lighting.background_rebuild`
-            // on, and that setting is off by default. The toggle says which
-            // this run has, for this run only: nothing is saved.
-            let rebuild = if self.live_only { "off" } else { "on" };
-            args.extend(["--set".to_owned(), format!("lighting.background_rebuild={rebuild}")]);
+            // The editor's game never rebuilds lighting by itself, whatever
+            // the map: Halo 1, 2 and 3 maps keep their shipped lighting, and
+            // a custom map is baked by Studio's offline baker
+            // (`app::light_bake::gate`). Pinned for this run only: nothing is
+            // saved.
+            args.extend(["--set".to_owned(), "lighting.background_rebuild=off".to_owned()]);
             // The World is the game's picture: the game presents at the
             // window's rate, not the player's Frame Rate setting (30 by
             // default, the game's own), so a camera move in the World is as
             // smooth as Studio's own drawing. For this run only.
-            args.extend(["--set".to_owned(), format!("graphics.fps={EDITOR_FPS}")]);
+            if let Some(sandbox) = self.sandbox {
+                args.extend(["--set".to_owned(), format!("game.sandbox={}", sandbox.id())]);
+            }
+            let fps = editor_fps(super::picture::display_hz());
+            args.extend(["--set".to_owned(), format!("graphics.fps={fps}")]);
             args.push("--editor".to_owned());
             // The light engine (docs/apps/studio/game-view.md, "The one
             // session"): the tool reads the picture and the meters, so no
@@ -561,6 +612,9 @@ impl Launch {
         let err = out.try_clone()?;
         std::process::Command::new(prog)
             .args(args)
+            // A store-built sandbox must reach the level backend even when
+            // the parent inherited an override. Explicit copies follow.
+            .env_remove("H2_MAP_DIR")
             .envs(env)
             .stdin(std::process::Stdio::null())
             .stdout(out)
@@ -902,6 +956,7 @@ mod tests {
             variant_file: None,
             bots: None,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: None,
             hold: false,
@@ -951,6 +1006,7 @@ mod tests {
             variant_file: None,
             bots: None,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: None,
             hold: false,
@@ -975,9 +1031,9 @@ mod tests {
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
         // "Live light only" (Studio's default, `Pairing::live_only`) holds
-        // Dynamic on its no-bake path; off, the flag is left out. The game
-        // bakes on its own only with its setting on (off by default), so
-        // the toggle also says which the run has.
+        // Dynamic on its no-bake path; off, the flag is left out. Either
+        // way the game never rebuilds lighting by itself: no retail map
+        // rebakes, and a custom map is Studio's offline baker's.
         let default = crate::play::pair::Bridge::default().live_only;
         assert!(default, "Studio's games start live light only");
         let pinned = |l: &Launch| l.command().1.iter().find(|a| a.starts_with("lighting.background_rebuild=")).cloned();
@@ -985,9 +1041,13 @@ mod tests {
         assert!(live.command().1.contains(&"--editor-live-only".to_owned()));
         assert_eq!(pinned(&live).as_deref(), Some("lighting.background_rebuild=off"), "the toggle on pins it off");
         assert!(!l.command().1.contains(&"--editor-live-only".to_owned()));
-        assert_eq!(pinned(&l).as_deref(), Some("lighting.background_rebuild=on"), "the toggle off pins it on, so Dynamic bakes");
+        assert_eq!(pinned(&l).as_deref(), Some("lighting.background_rebuild=off"), "the toggle off pins it off too");
         let fps = l.command().1.iter().find(|a| a.starts_with("graphics.fps=")).cloned();
-        assert_eq!(fps.as_deref(), Some("graphics.fps=120"), "the editor game presents at the window's rate");
+        assert_eq!(editor_fps(Some(60)), 60);
+        assert_eq!(editor_fps(Some(120)), 120);
+        assert_eq!(editor_fps(None), 120);
+        let expected = editor_fps(crate::play::picture::display_hz());
+        assert_eq!(fps, Some(format!("graphics.fps={expected}")));
         // The "Game audio" setting leaves `--no-audio` off.
         let loud = Launch { audio: true, ..l.clone() };
         assert!(!loud.command().1.contains(&"--no-audio".to_owned()));
@@ -1025,6 +1085,7 @@ mod tests {
             variant_file: None,
             bots: None,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
@@ -1053,6 +1114,7 @@ mod tests {
             variant_file: None,
             bots: None,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
@@ -1090,6 +1152,7 @@ mod tests {
             variant_file: None,
             bots: Some(Request { count: 5, difficulty: Difficulty::Heroic }),
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: None,
             hold: false,
@@ -1128,6 +1191,7 @@ mod tests {
             variant_file: None,
             bots: None,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: true,
@@ -1158,6 +1222,7 @@ mod tests {
             variant_file: None,
             bots: None,
             forge: true,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: None,
             hold: false,
@@ -1226,6 +1291,7 @@ mod tests {
             variant_file: None,
             bots: None,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,

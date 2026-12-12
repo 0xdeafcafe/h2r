@@ -16,6 +16,9 @@
 //! `sun_cycle::pose`); a cycle as `sun.time` and `sun.time.speed`, which
 //! the game advances on its own ticks; a dragged sun as the Sun strip's
 //! yaw and pitch; a scripted map leaves the sun to its script.
+pub mod clusters;
+pub mod shadows;
+
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -175,6 +178,9 @@ pub fn store(app: &App) -> Box<dyn EnvironmentStore> {
 /// What the section holds between frames (on `Bridge::environment`).
 #[derive(Debug, Default)]
 pub struct EnvState {
+    pub shadows: shadows::Shadows,
+    /// Cluster light on the paired game (docs/apps/studio/cluster-light.md).
+    pub clusters: clusters::Clusters,
     /// The map the draft is of.
     pub map: Option<String>,
     /// The map's saved environment, as last read or written.
@@ -979,6 +985,13 @@ pub fn revert(app: &mut App) {
     env.take(doc);
 }
 
+/// Change only the renderer selection. Reapplying the draft would restart
+/// a running day cycle, and would force a different lighting selection.
+pub fn compare(app: &mut App, retail: bool) {
+    let mode = if retail { Lighting::Retail } else { Lighting::Dynamic };
+    app.pairing.engine.choose_lighting(mode);
+}
+
 /// `env.get`'s answer.
 pub fn json(app: &mut App, now: Instant) -> Value {
     let map = ensure(app).ok();
@@ -1005,6 +1018,8 @@ pub fn json(app: &mut App, now: Instant) -> Value {
     let tag = tag_sun(app).map(|(d, _)| d);
     let shown = preview_now(app, now);
     let sky = crate::app::sky3d::json(app);
+    let shadows = app.pairing.environment.shadows.observe(now);
+    let clusters = app.pairing.environment.clusters.observe();
     let env = &app.pairing.environment;
     let hour = env.hour_now(now);
     let pose = sun_cycle::pose(hour);
@@ -1025,6 +1040,9 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         "map": map,
         "place": place,
         "lighting": app.pairing.engine.lighting.map(Lighting::name),
+        "shadows": shadows,
+        "clusters": clusters,
+        "selected_lighting": app.pairing.engine.lighting_shown().name(),
         "saved": env.saved.as_ref().map(EnvDoc::json),
         "draft": env.draft.json(),
         "dirty": env.dirty(),

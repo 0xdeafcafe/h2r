@@ -52,9 +52,12 @@ fn area_of(r: Rect) -> Area {
 /// Whether the panel has something to draw now. A panel that has not keeps
 /// its place in the dock and takes no room.
 pub(super) fn available(app: &App, panel: Panel) -> bool {
+    // A floating home was put beside the work on purpose.
+    let parked = || home_parked(app) && !app.frame.docks[panel_index(app)].is_floating(panel);
     match panel {
-        Panel::World => map_is_visible(app) || app.loaded_halo1().is_some(),
-        Panel::Library | Panel::Console | Panel::Problems | Panel::Jobs | Panel::Imports => true,
+        Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !parked(),
+        Panel::Library => !parked(),
+        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Imports => true,
         Panel::Bench => !level_panel::tools_front(app),
         _ => !repository(app) && app.level_tab().is_some(),
     }
@@ -200,6 +203,10 @@ impl Studio {
     pub(super) fn dock_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, area: Rect, actions: &mut Vec<Action>) {
         let idx = panel_index(app);
         self.dock_sync(app, idx);
+        // A parked World takes no input.
+        if app.pairing.input.captured() && !app.game_window.popped() && home_parked(app) {
+            app.pairing.input.request_release();
+        }
         let avail: BTreeSet<Panel> = Panel::ALL.into_iter().filter(|p| available(app, *p)).collect();
         let placed = {
             let vis = |p: Panel| avail.contains(&p);

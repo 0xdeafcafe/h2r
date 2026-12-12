@@ -71,9 +71,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it), and whether the game holds Lighting Dynamic on its live, no-bake path (live_only, default true: the game never starts the bounce bake; sent to a running game as lighting.live_only; off, a game starts with lighting.background_rebuild on for its run, so Dynamic bakes: a game at rest starts again, a playing one bakes from its next start)",
-        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean","live_only?":"boolean"}"#,
-        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean","live_only":"boolean"}"#,
+        "Read or set sandbox (native or a game) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it), and whether the game holds Lighting Dynamic on its live, no-bake path (live_only, default true: the game never starts the bounce bake; sent to a running game as lighting.live_only; the editor game always leaves automatic baking off)",
+        r#"{"sandbox?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean","live_only?":"boolean"}"#,
+        r#"{"sandbox":"string","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean","live_only":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
@@ -281,6 +281,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(reply)
         }
         m::GAME_SETTINGS => {
+            use crate::play::setup;
+            let selected = setup::current(app).patch(p.0).map_err(|why| err(code::INVALID_PARAMS, why))?;
             let spawn = match p.opt_str("spawn")? {
                 None => app.pairing.spawn,
                 Some("auto") => None,
@@ -290,6 +292,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Some("selection") => Some(Spawn::Selection),
                 Some(_) => return Err(err(code::INVALID_PARAMS, "unknown spawn choice")),
             };
+            for field in ["pause_while_editing","keep_game_loaded","live_world","game_audio","live_only"] {
+                if p.get(field).is_some() { p.bool(field)?; }
+            }
+            if p.get("sandbox").is_some() || p.get("loadout").is_some() {
+                if app.pairing.play_state == crate::play::warm::PlayState::Playing
+                    && !app.pairing.held
+                    && selected != setup::current(app)
+                {
+                    return Err(err(code::REFUSED, "Stop playing before changing Play setup"));
+                }
+                setup::set(app, selected.clone()).map_err(|why| err(code::REFUSED, why))?;
+            }
             if p.get("pause_while_editing").is_some() {
                 app.pairing.pause_while_editing = p.bool("pause_while_editing")?;
             }
@@ -318,6 +332,13 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             };
             Ok(json!({
                 "spawn": name,
+                "sandbox": selected.sandbox.id(),
+                "loadout": selected.json(),
+                "loadout_choices": {
+                    "primary":setup::loadout::choices("primary"),
+                    "secondary":setup::loadout::choices("secondary"),
+                    "grenades":setup::loadout::choices("grenades"),
+                },
                 "pause_while_editing": app.pairing.pause_while_editing,
                 "keep_game_loaded": app.pairing.keep_game_loaded,
                 "live_world": app.pairing.live_world,

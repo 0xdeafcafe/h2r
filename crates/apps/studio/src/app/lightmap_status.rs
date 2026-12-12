@@ -5,6 +5,10 @@
 //! `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` as the bake writes them
 //! (`h2 lighting lightmaps`), so a bake the CLI ran or an earlier session ran
 //! shows too. The bake itself is `app::light_bake`'s; this only reads.
+//!
+//! Only a custom map has Studio's bakes to show (`light_bake::gate`): any
+//! other map answers `custom` false with the reason, no BSPs and no bake,
+//! and keeps only the World's shading views.
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -99,11 +103,34 @@ impl App {
         }
     }
 
+    /// The World's shading views, as `lighting.lightmaps` answers them.
+    fn lightmaps_view_json(&self) -> Value {
+        json!({
+            "shading": self.lighting.id(),
+            "shadings": shadings(),
+            "lighting": self.pairing.engine.lighting.map(|l| l.name()),
+            "game_mode": self.pairing.engine.mode.as_deref().unwrap_or("lit"),
+        })
+    }
+
     /// The `lighting.lightmaps` answer for `map`: its BSPs' lightmaps on
-    /// disk, the bake and the views.
+    /// disk, the bake and the views. A map that is not custom answers its
+    /// refusal and the views alone.
     pub fn lightmaps_json(&mut self, map: Option<&str>) -> Value {
         let map = self.light_bake_map(map);
         let data = self.data_root();
+        let verdict = match &map {
+            Some(m) => self.light_bake_verdict(m).map(|_| ()),
+            None => Err("no map: open a level or name one".to_owned()),
+        };
+        if let Err(why) = verdict {
+            return json!({
+                "map": map, "custom": false, "refused": why, "folder": data.join("lightmaps"),
+                "bsps": [], "baked": 0, "last_baked_ms": null, "rebake_needed": false, "stale": null,
+                "confirm": null, "auto": null, "bake": null, "queue_running": self.light_bake.queue.active(),
+                "view": self.lightmaps_view_json(),
+            });
+        }
         let disk = map.as_deref().map(|m| read_disk(&data, m)).unwrap_or_default();
         // The BSPs the last bake of this map met but left without a bundle
         // (`none`: the BSP has no lightmap, `failed`).
@@ -133,6 +160,8 @@ impl App {
         let newest = disk.iter().filter_map(|b| b.baked_ms).max();
         json!({
             "map": map,
+            "custom": true,
+            "refused": null,
             "folder": data.join("lightmaps"),
             "bsps": bsps,
             "baked": disk.len(),
@@ -143,12 +172,7 @@ impl App {
             "auto": {"enabled": auto["enabled"], "phase": auto["phase"], "words": auto["words"]},
             "bake": bake,
             "queue_running": queue,
-            "view": {
-                "shading": self.lighting.id(),
-                "shadings": shadings(),
-                "lighting": self.pairing.engine.lighting.map(|l| l.name()),
-                "game_mode": self.pairing.engine.mode.as_deref().unwrap_or("lit"),
-            },
+            "view": self.lightmaps_view_json(),
         })
     }
 }

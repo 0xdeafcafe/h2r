@@ -273,7 +273,7 @@ enum Click {
 }
 
 /// The line at the top of the panel: how to play the level.
-pub const HOW_TO_PLAY: &str = "Walk here or press F5 to play; pick a game type below to launch it";
+pub const HOW_TO_PLAY: &str = "F5 to play. Setup applies to every Play button below.";
 
 /// A card's least width, and the room inside its edge, in points.
 const CARD_MIN: f32 = 230.0;
@@ -337,6 +337,7 @@ fn static_checks(ui: &Ui, app: &mut App) {
     }
     app.poll_readiness();
     let mut clicks = Vec::new();
+    super::controls::same_line_if_fits(ui, HOW_TO_PLAY);
     ui.text_disabled(HOW_TO_PLAY);
     summary_line(ui, app, &mut clicks);
     ui.separator();
@@ -536,7 +537,7 @@ fn card(ui: &Ui, ready: &Ready, note: Option<&str>, width: f32, clicks: &mut Vec
 
 /// What a Play button does, for its tooltip: one line, no full stop.
 pub fn play_tip(game_type: &str) -> String {
-    format!("Launch the level in {game_type}")
+    format!("Play {game_type} with this map’s sandbox and loadout")
 }
 
 /// What a fix button does, for its tooltip.
@@ -611,6 +612,10 @@ fn findings(
 
 /// Draw the panel.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Vec<Action>) {
+    {
+        let _scope = ui.push_id("playtest-setup");
+        super::play_setup::button(ui, app);
+    }
     if !app.playtest.is_shown() {
         let _ = st;
         static_checks(ui, app);
@@ -804,7 +809,7 @@ mod tests {
         assert!(crate::play::mode::Mode::for_game_type("Superbounce").is_some());
         assert_eq!(
             HOW_TO_PLAY,
-            "Walk here or press F5 to play; pick a game type below to launch it"
+            "F5 to play. Setup applies to every Play button below."
         );
         let tip = play_tip("Capture the Flag");
         assert!(tip.len() <= 90 && !tip.ends_with('.'), "{tip}");

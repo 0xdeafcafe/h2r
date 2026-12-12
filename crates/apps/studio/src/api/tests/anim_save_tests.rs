@@ -27,6 +27,10 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
         json!({"tag": TAG, "name": "wave", "frames": 6}),
     );
     let doc = made["doc"].as_u64().unwrap();
+    let status = |api: &mut Api, app: &mut App| {
+        call(api, app, m::ANIM_READ, json!({"doc": doc, "keys": false}))["status"].clone()
+    };
+    assert_eq!(status(&mut api, &mut app)["state"], "new");
     let params = json!({"doc": doc, "action": "wave"});
     assert_eq!(
         code_of(api.call(&mut app, m::ANIM_SAVE, params.clone())),
@@ -50,6 +54,11 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
     assert_eq!(saved["tag"], format!("tag:{TAG}"));
     assert_eq!(saved["item"], 0);
     assert!(path.ends_with(".anim.yaml"));
+    // Saved while the keys are the saved ones; an edit after says so.
+    let after_save = status(&mut api, &mut app);
+    assert_eq!(after_save["state"], "saved");
+    assert_eq!(after_save["in_package"], true);
+    assert_eq!(after_save["saved"]["source"], saved["source"]);
     call(
         &mut api,
         &mut app,
@@ -59,7 +68,9 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
             "value": [0.25, 0.0, 1.5], "interp": "smooth"
         }),
     );
+    assert_eq!(status(&mut api, &mut app)["state"], "edited_since_save");
     assert_eq!(call(&mut api, &mut app, m::ANIM_SAVE, params), saved);
+    assert_eq!(status(&mut api, &mut app)["state"], "saved");
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     assert_eq!(loaded.package.manifest.items.len(), 1);
     assert_eq!(loaded.package.manifest.items[0].kind, ItemKind::Animation);
@@ -95,6 +106,10 @@ fn anim_save_replaces_a_source_clip_and_refusals_leave_the_package_alone() {
         json!({"tag": TAG, "animation": "combat:idle"}),
     );
     let doc = read["doc"].as_u64().unwrap();
+    let state = |api: &mut Api, app: &mut App| {
+        call(api, app, m::ANIM_READ, json!({"doc": doc, "keys": false}))["status"]["state"].clone()
+    };
+    assert_eq!(state(&mut api, &mut app), "source");
     let params = json!({"doc": doc, "package": "mine"});
     let saved = call(&mut api, &mut app, m::ANIM_SAVE, params.clone());
     let dir = t.path("data/packages/mine");

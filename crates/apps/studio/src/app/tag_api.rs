@@ -577,6 +577,49 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
     }))
 }
 
+/// Strings [`string_choices`] lists when no limit is asked.
+pub const STRINGS: usize = 50;
+
+/// What a string ID field can take, for `tag.choices`: the map's strings
+/// (and those added) matching `query`, best first ([`TagDoc::string_matches`]),
+/// and what setting the text exactly as typed would do:
+/// `{strings: [{text, value, added, close}], total, truncated, exact, new}`.
+/// `exact` is the value of the text as typed, or null; `new` is null when
+/// the text is a string the map has (or is empty), else `{text, value}`
+/// when `tag.set` would add it or `{text, refused}` with why it cannot.
+/// `close` marks a near miss of the text (another case or separator, or
+/// one letter off), listed first: likely what was meant.
+pub fn string_choices(doc: &TagDoc, query: &str, limit: Option<usize>) -> Value {
+    let found = doc.string_matches(query, limit.unwrap_or(STRINGS));
+    let listed: Vec<Value> = found
+        .matches
+        .iter()
+        .map(|m| {
+            json!({
+                "text": m.text,
+                "value": format!("{:#010x}", m.value),
+                "added": m.added,
+                "close": m.close,
+            })
+        })
+        .collect();
+    let new = if found.exact.is_some() || query.is_empty() {
+        Value::Null
+    } else {
+        match doc.check_new_string(query) {
+            Ok(v) => json!({ "text": query, "value": format!("{v:#010x}") }),
+            Err(why) => json!({ "text": query, "refused": why }),
+        }
+    };
+    json!({
+        "strings": listed,
+        "total": found.total,
+        "truncated": found.matches.len() < found.total,
+        "exact": found.exact.map(|v| format!("{v:#010x}")),
+        "new": new,
+    })
+}
+
 /// The command that changes the block at `path` (a block field).
 pub fn block(doc: &TagDoc, tag: TagId, path: &str, op: BlockOp) -> Result<TagAction, String> {
     let (at, _, f) = resolve(doc, tag, path)?;

@@ -5,6 +5,13 @@ Switch: `H2_STUDIO` (the socket path).
 
 The tag workspace, projects, the Browser, Forge variants, packages, problems and the package-building methods. The index is [agent-api.md](agent-api.md).
 
+## Project history
+
+[Project history](../project-history.md#agent-api) covers branches, switching,
+recent commits, stage, unstage, diffs and restore. Read `history.status`
+before editing and pass its state as `expect`. Save drafts before switching
+to a different project revision.
+
 ## The tag workspace
 
 The tags tree (docs/tools/workspace/tag-workspace.md): every tag of the disc as
@@ -16,14 +23,18 @@ an extraction in progress and what the last one did, the sizes of
 everything the workspace holds (the tree, each layer under
 `<data>/workspace/`, each project's build cache, each package under
 `<data>/maps/`), and `start_page`, whether the first start's window is
-showing. `workspace.extract {disc}` runs the plan: `disc` is an image, a
+showing.
+
+`workspace.extract {disc}` runs the plan: `disc` is an image, a
 `.map` file or a folder of maps (the recorded disc, `H2_DISC` or
 `disc/halo2.iso` when not given), `maps` limits it to those, `verify`
 reads every stored file back, and `root` sets the tree's root - refused
 inside a Git checkout, for the tree is game data and never sits in a
 repository. It answers at once with the maps it will read; the progress
 is in `workspace.status` and the window's status line, and work
-continues while the tree fills. The Multiplayer Map Pack's maps are
+continues while the tree fills.
+
+The Multiplayer Map Pack's maps are
 extracted with the disc's when a pack is open, recorded, beside the disc or
 installed (`tag-workspace.md`, "The Map Pack"): `workspace.status` gives its
 `mappack` path, `tree.mappack_maps` and each planned map's `set`, and
@@ -31,7 +42,9 @@ installed (`tag-workspace.md`, "The Map Pack"): `workspace.status` gives its
 beside the disc is extracted too (`tag-workspace.md`, "The h2x maps"):
 `tree.h2x_maps` counts its maps. An unchanged disc is a no-op, and a
 later start of the editor runs the plan against the recorded disc in the
-background. `workspace.prune {dry_run}` removes raw resources no tag
+background.
+
+`workspace.prune {dry_run}` removes raw resources no tag
 file or manifest names, generated layers no project asks for and build
 caches unused for a week - with `dry_run`, what would go; the outputs of
 deleted projects are the projects' and are not pruned. The tree itself
@@ -66,7 +79,7 @@ there is a tree and none yet; a finished extraction starts it again.
 ## The disc folder
 
 What Home's Maps page shows ([home.md](../home.md)): the disc folder's
-sources as `h2 ark` finds them, by contents ([ark.md](../../cli/ark.md)).
+sources as `h2 ark` finds them, by contents.
 The code is `api/content.rs` over `app/content_sources.rs`; the tests are
 `api/tests/content_tests.rs`.
 
@@ -118,7 +131,9 @@ which tag files the map reads, and each distinct tag file is read once for
 the tags it references and the raw resources it holds. It is kept as
 `<data>/workspace/index/index.txt`, stamped with the hash of the manifests
 and `extract.toml`, and read again only when the tree changed; otherwise a
-thread builds it (`workspace.status` `index`, per map). In memory each
+thread builds it (`workspace.status` `index`, per map).
+
+In memory each
 distinct tag key, variant name, map name and raw hash is held once in a
 sorted table and everything else points at it by `u32` id
 (`graph.rs` `Names`, `Builder`); the text file keeps names. While it is not
@@ -204,7 +219,9 @@ applied whether or not the list is shown:
 | Field | Meaning |
 |---|---|
 | `types` | The type chips on, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
-| `text` | Words that must all be in the tag's path |
+| `text` | Path words or type names. `h1` or `h3` opens converted results in the panel. Use `tag.search` for those results |
+| `view` | `type`, `path`, `related` or `similar`. The last two share a focus tag |
+| `anchor` | Tag ID or name in the open map. `null` lets the panel follow the next active tag. An unknown tag or view leaves the filters unchanged |
 | `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
 The same `tags` object sets the Tags home's Map filter and View by
@@ -219,10 +236,13 @@ The same `tags` object sets the Tags home's Map filter and View by
 A bad `mode` or `group_by`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
 
-The answer's `tags` is `{types, text, uses, groups, shown, total, maps, mode, group_by}`
+The answer's `tags` is `{types, text, uses, view, anchor, groups, shown, total, maps, mode, group_by}`
 (`maps`, `mode` and `group_by` always present). With a
 level open, `groups` lists `{group, label, count, first}` in the list's
 order, `shown` counts the listed tags and `total` the map's.
+`view` is the arrangement shown (`type`, `path`, `related` or `similar`) and
+`anchor` the `group:path` Related and Similar are about; the call reads both and
+sets neither. `groups` is the type grouping in every view.
 
 ```sh
 h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
@@ -317,22 +337,25 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `sky_light.save {write?}` | **Save to scenario** for the sky light: the atmosphere dials set this session (`sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale`, `fog.aerial`), at their values in force (`render.clouds`' `sky_light`), into the map's `sky-light` item of `content/sky`, by the rules of `clouds.save`; a new file is `<map>.light.yaml`. Without `write` it answers the plan; `write: true` writes it, refused when a file changed since. REFUSED with no game, before the game's item has every set in it, with no dial set or with no package ([light-lens.md](../light-lens.md)) |
 | `light.params {}` | the Environment tool's dials: every parameter the paired game's `render.param` lists and no others, in `groups` (`sun`, drawn as the Sun strip; `lightmaps`, `bounce`, `clouds`, `other`), each `{name, label, value, set, about, control}` with `control` `{kind: slider, min, max}`, `switch` or `choice` (`choices`). Also `sun` (as `world.sun`), `lighting`, and `clouds` `{map, source, path, save}` (`save` why Save to scenario cannot run, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false) |
 | `light.set {name, value}` | any parameter the paired game lists (`lightmap.scale`, `gi.bounce`, `clouds.coverage`), as a dial sets it: `render.param` at the next frame, `value` a number or null (its default; a cloud field's is the map's item's). A second set before the frame replaces the first. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list |
-| `lighting.bake {map?, maps?, bsp?, all?, tier?, quality?, memory?, skip_up_to_date?, ask?, confirm?}` | the Environment tool's **Bake**: `h2 lighting lightmaps <map> [--bsp N \| --all] --tier T --data <data root>` as the console job `bake-lightmaps`, answered at once with its `id`. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` `draft`, `standard` (default) or `final`. When it succeeds Studio sends `lighting.reload` to the paired game, if one is paired (`lighting.bake.result`'s `applied`). REFUSED while another bake or a queue runs ([light-lens.md](../light-lens.md#bake)). With `maps` (a list of names, or `"all"`: every map `h2 lighting lightmaps --all` picks, so not `shared` or `single_player_shared`, nor a Shared group's map) it starts the [Generate lightmaps](../light-lens.md#generate-lightmaps) queue instead, one job per map in order: `maps` and `map` together are INVALID_PARAMS, `bsp` takes a one-map list, `all` (default with `maps`) is every BSP, `memory` is `low`, `balanced` (default) or `high`, `skip_up_to_date` (default true) maps to `--resume`; it answers `{queued, maps, bsp, all, tier, queue}` with the queue as `lighting.bake.queue` reads it, REFUSED with no maps found on the disc folder (`quality` is `tier` by another name: `draft`, `standard` or `final`.) The window's **Bake lightmaps** (View menu, Content menu, command bar) is the same bake of every BSP of the open level, at the quality it picks. A bake that fails opens the console on its log. The tool's **Bake <map>** button asks first (a dialog: what bakes, **Bake**, **Not now**): `ask: true` is that click (the same params, nothing starts; answers `{asked, question, map, all, tier}`), then `confirm: true` starts the waiting bake (answers as a started bake does) and `confirm: false` drops it (`{dropped}`); `confirm` with none waiting is REFUSED. A call with neither bakes at once |
+| `lighting.bake {map?, maps?, bsp?, all?, tier?, quality?, memory?, skip_up_to_date?, ask?, confirm?}` | the Environment tool's **Bake**, of a custom map only ([light-bake-background.md](../light-bake-background.md#which-maps-bake)): `h2 lighting lightmaps <map> [--bsp N \| --all] --tier T --data <data root>` as the console job `bake-lightmaps`, answered at once with its `id`. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` `draft`, `standard` (default) or `final`. When it succeeds Studio sends `lighting.reload` to the paired game, if one is paired (`lighting.bake.result`'s `applied`). REFUSED while another bake or a queue runs ([light-lens.md](../light-lens.md#bake)), and for a map that is not custom (Halo 1, 2 and 3 maps and maps built from them keep their shipped lighting), `ask` included. With `maps` (a list of names, or `"all"`: every custom map under the data root) it starts the [Generate lightmaps](../light-lens.md#generate-lightmaps) queue instead, one job per map in order: `maps` and `map` together are INVALID_PARAMS, `bsp` takes a one-map list, `all` (default with `maps`) is every BSP, `memory` is `low`, `balanced` (default) or `high`, `skip_up_to_date` (default true) maps to `--resume`; it answers `{queued, maps, bsp, all, tier, queue}` with the queue as `lighting.bake.queue` reads it, REFUSED whole when any map is not custom, and with no custom map for `"all"` (`quality` is `tier` by another name: `draft`, `standard` or `final`.) The window's **Bake lightmaps** (View menu, Content menu, command bar) is the same bake of every BSP of the open level, at the quality it picks. A bake that fails opens the console on its log. The tool's **Bake <map>** button asks first (a dialog: what bakes, **Bake**, **Not now**): `ask: true` is that click (the same params, nothing starts; answers `{asked, question, map, all, tier}`), then `confirm: true` starts the waiting bake (answers as a started bake does) and `confirm: false` drops it (`{dropped}`); `confirm` with none waiting is REFUSED. A call with neither bakes at once |
 | `lighting.bake.queue {wait_ms?}` | the queue's state: `state` (`idle`, `running`, `done`, `cancelled`), `active`, `tier`, `memory`, `skip_up_to_date`, `percent` (all maps, weighted by BSPs), `counts` (`queued`, `running`, `done`, `kept`, `failed`, `cancelled`), `estimate_seconds` (6 s a BSP left), `summary`, and `items`: each `{map, bsp, all, state, percent, job, bsps_done, bsps_kept, bsps_expected, seconds, error}`. A failed map does not stop the rest. `wait_ms` (at most 60000) holds the call until the queue ends, and the window does not draw meanwhile |
 | `lighting.bake.result {id?, wait_ms?}` | a bake read from its log: `state` (`running`, `success`, `failed`, `stopped`), `done`, `failed`, `error`, `seconds`, `outputs` (the `.h2lm` written) and `bsps`, each `{bsp, state, tier, seconds, bytes, memory, phases: [{name, seconds}], phases_line, transport_phases, bundle, live_bounce, error}` from its "baking at", "phases, memory" and "baked in" lines; `applied` is true once the paired game took the bundle (its swap answered), with `applied_at_ms` (unix ms; null before, and with no game paired the next game start reads it); `reload` is the paired game's (`idle`, `sending`, `done` with each BSP's `hash` and `bundle_hash`, `refused` with `why`). `id` defaults to the last bake; `wait_ms` (at most 60000) holds the call until it ends, and the window does not draw meanwhile |
 | `lighting.status {id?, wait_ms?}` | where the last (or `id`'s) bake stands: `progress` (the line the window shows), `percent`, `done`, `failed`, `error`, then the same result as `lighting.bake.result` (`bsps`, `outputs`, `reload`, `applied`, `applied_at_ms`). When a bake succeeds the World and a paired game take its lightmaps at once |
 | `lighting.bake.cancel {id?}` | stops the bake's process (`job.stop`); it reads `stopped`, and a BSP already written stays written. With no `id` while a queue runs it stops the queue instead: the running map's job, and the maps waiting are dropped (`{queue: "cancelled", dropped, state}`). Any cancel holds the background bake and, of a queue's bake, cancels the whole queue: nothing starts again until `lighting.bake` or `lighting.bake.auto {enabled: true}` |
 | `lighting.bake.reload {}` | `lighting.reload` on the paired game at the next frame (the active BSP's world reloads, the map stays); the answer is the reload's state. REFUSED with no game paired |
-| `lighting.view {open?, confirm?, shading?}` | the Lightmaps window ([light-lens.md](../light-lens.md#lightmaps)): `open` shows or closes it, `confirm` asks or drops its Bake confirm (REFUSED while closed; the bake is `lighting.bake`), `shading` sets the World's look. Answers `{open, confirm, shading, shadings, game:{told, mode}}`: what the paired game was sent (`render.mode`), null with no game. Opening brings the World forward |
-| `lighting.lightmaps {map?}` | lightmaps at a glance ([light-lens.md](../light-lens.md#lightmaps)): `bsps` (each baked with its newest bundle `bundle`, `state` (the hash), `bytes`, `baked_ms`, `older_bundles` and `live_bounce`, or `baked: false` with the last bake's `state` and `error`), `baked`, `last_baked_ms`, `rebake_needed`, `stale` (why the bakes are out of date: the recipe, or edits to the level's geometry or lights not baked yet; null when current), `confirm` (the Bake confirm's question while one waits), `auto` (`enabled`, `phase`, `words`), `bake` (the running or last job: `state`, `running`, `percent`, `progress`, `seconds`, `error`, `applied`) or null, `queue_running`, and `view` (`shading`, every `shadings` `{id, label, debug}`, the game's `lighting` and `game_mode`). Reads only |
-| `lighting.bake.status {rescan?}` | the level's lighting bake kept current in the background ([light-bake-background.md](../light-bake-background.md)): `phase` (`up_to_date`, `settling`, `waiting_for_save`, `baking`, `failed`, `no_level`), `words` (the foot line), `mode` (`background` or `on_save`), `areas_left`, `dirty` (`bsps`, `areas`, `causes`), the `queue` of pieces (`bsp`, or `pages` with their areas and pages), the piece `running` with its percent, `estimate_seconds`, `page_seam` (false while no area to page table is read, so a local edit bakes its BSP), `scan_error`. `rescan` reads the open map's bake inputs now |
+| `lighting.view {open?, confirm?, shading?}` | the Lightmaps window ([light-lens.md](../light-lens.md#lightmaps)): `open` shows or closes it, `confirm` asks or drops its Bake confirm (REFUSED while closed or for a map that is not custom; the bake is `lighting.bake`), `shading` sets the World's look. Answers `{open, confirm, shading, shadings, game:{told, mode}}`: what the paired game was sent (`render.mode`), null with no game. Opening brings the World forward |
+| `lighting.lightmaps {map?}` | lightmaps at a glance ([light-lens.md](../light-lens.md#lightmaps)): `custom` (Studio bakes the map) and `refused` (why not, else null); a map that is not custom answers no `bsps`, no `bake`, `auto` null and the `view` alone. Then `bsps` (each baked with its newest bundle `bundle`, `state` (the hash), `bytes`, `baked_ms`, `older_bundles` and `live_bounce`, or `baked: false` with the last bake's `state` and `error`), `baked`, `last_baked_ms`, `rebake_needed`, `stale` (why the bakes are out of date: the recipe, or edits to the level's geometry or lights not baked yet; null when current), `confirm` (the Bake confirm's question while one waits), `auto` (`enabled`, `phase`, `words`), `bake` (the running or last job: `state`, `running`, `percent`, `progress`, `seconds`, `error`, `applied`) or null, `queue_running`, and `view` (`shading`, every `shadings` `{id, label, debug}`, the game's `lighting` and `game_mode`). Reads only |
+| `lighting.bake.status {rescan?}` | the level's lighting bake kept current in the background ([light-bake-background.md](../light-bake-background.md)): `phase` (`up_to_date`, `settling`, `waiting_for_save`, `baking`, `failed`, `no_level`, `not_custom`: the open map is not baked, with `refused` saying why), `words` (the foot line), `mode` (`background` or `on_save`), `areas_left`, `dirty` (`bsps`, `areas`, `causes`), the `queue` of pieces (`bsp`, or `pages` with their areas and pages), the piece `running` with its percent, `estimate_seconds`, `page_seam` (false while no area to page table is read, so a local edit bakes its BSP), `scan_error`. `rescan` reads the open map's bake inputs now |
 | `lighting.bake.auto {enabled?, mode?, save?, ask?}` | steers it: `enabled` (default false: baking by itself is an opt-in; off, dirty work raises the World's "Lighting out of date" chip and nothing starts until `ask: "bake"`; `ask: "dismiss"` closes the chip), `mode` (`background`, `on_save`, `auto`: by the level's size), `save` (a level that bakes on save was saved). Answers `lighting.bake.status` |
 | `lighting.recipe {map?}` | the map's lightmap recipe as the bake resolves it: `values` (`sun_radius_deg`, `shade_density`, `sky_gain`, `fill`), every field in `recipe`, the `file` a save writes and its `package` (the last `lightmap` item that takes the map; `shared` when that item takes other maps too), `from`, and `rebake_needed` |
-| `lighting.recipe.set {map?, values}` | writes the named fields into that file: only their lines change, comments stay, a field the file lacks is added; checked as the bake checks them. Answers as `lighting.recipe` with `written`, and `rebake_needed` until a bake started after it succeeds. INVALID_PARAMS for an unknown field, REFUSED for a value out of range or a file changed since it was read |
+| `lighting.recipe.set {map?, values}` | writes the named fields into that file: only their lines change, comments stay, a field the file lacks is added; checked as the bake checks them. Answers as `lighting.recipe` with `written`, and `rebake_needed` until a bake started after it succeeds. INVALID_PARAMS for an unknown field, REFUSED for a value out of range, a file changed since it was read, or a map that is not custom |
 | `light.sets {action?, name?, lighting?, slot?}` | the Environment tool's named dial sets and A\|B ([light-lens.md](../light-lens.md), "A/B"), kept per map (the paired game's, else the level Here) through one store (`place`). `action`: `list` (default), `save {name}` (every dial set now, the lighting and the Sun strip's pose), `apply {name \| lighting}` (the set's dials, every other set dial back to its default, its lighting and sun), `delete {name}`, `slot {slot: a\|b, name \| lighting}`, `flip` (the other slot on, applied). Answers `map`, `place`, `sets`, `ab {a, b, on}`, and `applied {params, missing, lighting, sun}` or `saved`. Dials match by name; `missing` names the set's dials the game no longer lists. REFUSED with no game for save, a set's apply and a flip onto a set |
 | `light.view {term?}` | a term view ([light-lens.md](../light-lens.md), "Term views"): `dynamic`, `ambient` (`lightmap.view` 5), `sky` (`gi.view` 1) or `bounce` (`gi.view` 2), the other view dial back to its default and Lighting Dynamic chosen. None reads the `term` the dials show (null for another) and each term's `off`. REFUSED with no game or when the game lists no view dial for the term |
 | `light.inspect {pick?, index?, frame?}` | the per-light inspector ([light-lens.md](../light-lens.md), "Per-light inspector"): `lights` (`sim.lights`' lights then its glow lights: `index`, `handle`, `source`, `definition`, `position`, `radius`, `intensity`, `colour`, `colour_b`, `forward`, `cone`, `drawn`) and the `light` shown. `pick [x, y]` (fractions) asks `render.pick {lights: true}` and shows the strongest light, matched to the list by position; `index` shows a row; `frame` brings the World's camera round to it. Calls go out at the next frame (`pending`). REFUSED with no game for a pick or an index |
 | `env.get` | the map's time of day ([light-lens.md](../light-lens.md), "Time of day"), the viewport's time bar and the Environment tool's Time and weather rows: `draft` (`cycle` static, cycle or scripted; `hour`, null for the sky's own sun; `sun`, a dragged sun's `{yaw, pitch}`; `period_minutes`; `start_hour`; `strength`; `clouds`, the cloud fields changed over the `clds` source), `saved`, `dirty` (the time of day only), `place`, the `hour` now with its `clock` and the Sun strip's `sun` pose (`yaw`, `pitch`, `light`), the map's `world` and `day_sun` (`yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun`, `playing`, `cloud_cover` (the `clds` tag's cover now; null with no cloud layer), `clouds` and `world_tag` (each tag's `map`, `tag` in the open map, `source`, `shared_with`, its `layer` or `world` now, the fields `changed` since the source, `problem`, `can_add`), `presets`, `speeds` (Real time the world's day), `cycle_declared`, each sub-panel's dials (`panels`) and the live `lights` count |
+| `env.get` lighting | `shadows` reports the last coverage, age and pending request. `clusters` reports the camera or indexed cluster, its light choices, saved overrides and pending edits. Reads refresh on demand. |
+| `env.set {clusters}` | Send alone. Select with `at`, edit with `set` or `clear`, and use `save`, `load` or `reapply` for the [map file](../cluster-light.md). Read back until `pending` is empty. |
+| `env.set {compare}` | `retail` or `dynamic` alone. Switches the lighting comparison, preserving the draft and clock. `env.get` reports `selected_lighting`. |
 | `env.set {time?, cycle?, period_minutes?, start_hour?, strength?, cloud_cover?, world?, world_tag?, own_sun?, revert?, save?}` | changes the time of day; Studio's viewport previews it at once and a paired game gets it at the next frame (`sent`: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun`, Lighting Dynamic when chosen; null with no game); `time` is a static sun's hour or a cycle's start, in hours, a clock (`18:30`, `6pm`) or a word (`env::TIME_WORDS`: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0), and drops a custom sun; `cloud_cover` 0 clear to 1 overcast, written into the map's `clds` tag with the light its weather moves (`sun_strength`, `sun_tint`, `ambient`; [light-lens.md](../light-lens.md), "The cover's weather"; null: the source's back); `world` `{kind?, latitude?, tilt?, day?, day_length_hours?, axis?, ring_width?, ring_shadow?}` written into its `wrld` tag, a value null clearing its `own_` bit; `world_tag` `add` gives the map its own `wrld` tag (the source a remove left taken back as it is) and `remove` takes it away (the item names the map no more: a planet whose noon sun is the sky's from its next build), not with `world` in the same call, `world_tag_said` saying what was written; `tags` says where each went (`tag`, live on a paired game at its next frame, or `draft`, kept over the source while the open map holds no such tag); `own_sun` the sky's own sun; `save` keeps the time of day through the store (`saved_to`), which the game loads the map at, and writes the tags' changes into their `content/sky` sources (`tags_saved`). REFUSED with no map, for `time` on a scripted map, for a cycle on a game with no `sun.time.speed`, and for `cloud_cover` or `world` on a map with no such tag; INVALID_PARAMS out of range |
 | `env.sun {yaw, pitch}` | the viewport's sun drag: on the map's day path (within 3 degrees) the bar takes the hour there (`path_hour`); off it the sun stands as a custom sun, the cycle paused. Answers as `env.get` with `path_hour` and `sent` (`sun.time`, or the Sun strip's yaw and pitch). REFUSED with no map and on a scripted map; INVALID_PARAMS without both angles or a pitch outside -90 to 90 |
 | `env.tab {tab?}` | the Environment tool's section: `tab` shows `sun`, `sky`, `clouds`, `world`, `fog`, `bounce`, `bake` or `more` (Content > Sky is `tab: sky`); without it reads. Answers `{tab, tabs}` |
@@ -349,7 +372,7 @@ The Pixels bench's document and its 3D preview ([pixels.md](../pixels.md)). Code
 | `pixels.stroke {op, ...}` | one edit, one undo step: `brush`, `erase`, `fill`, `pick`, `undo`, `redo`, `layer.add`, `layer.remove`, `layer.show`, `layer.hide`. `read` answers texels of the composite |
 | `pixels.mips {size?, format?, level?}` | the composite's mip chain; `size` and `format` resize or reformat first (the patch reloads the map) |
 | `pixels.save {package?, maps?}` | the flattened PNG, the layers and one `raw` patch into a local package |
-| `bitmap.preview {tag?, subject?, yaw?, pitch?, zoom?, size?, out?}` | the bench's **On an object** picture: the document, edits included, wrapped on an object of the shown map that draws the bitmap, or on a shape. `subject`: a user's tag (`group:path`), `sphere`, `cube`, `plane`, or `first` (the first user, else the sphere; the default). The pick is the bench's too. `yaw` and `pitch` in radians, `zoom` times the framing distance, `size` `[w, h]` from 16 to 2048 (default `[480, 360]`), `out` a PNG path, refused inside a Git checkout. Answers `subject`, `users` (`{tag, group, name, materials, shaders}`, at most 64), `shapes`, `width`, `height`, `triangles`, `painted` (triangles showing the bitmap), `covered` (pixels the subject covers), `notes` and `sha` (FNV-1a of the pixels). Drawn on the CPU: no GPU needed. NO_DOCUMENT with no document; INVALID_PARAMS for a subject that is not a user or a shape, or a size out of range |
+| `bitmap.preview {tag?, subject?, mode?, from?, yaw?, pitch?, zoom?, size?, out?}` | the bench's **In use** picture: the document, edits included, on an object of the shown map that draws the bitmap, or on a shape. `subject`: a user's tag (`group:path`), `sphere`, `cube`, `plane`, `first` (the first user, else the sphere) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first). `from` (a tag or a list, `group:path`, nearest first) stands in for the frame chain: an object, its render model or one of its shaders picks that user. `mode`: `mapping` (the default: the draft's colour, lit from the eye) or `shaded` (the draft in its slot, lit by a key light). The pick and the mode are the bench's. `yaw` and `pitch` in radians, `zoom` times the framing distance, `size` `[w, h]` from 16 to 2048 (default `[480, 360]`), `out` a PNG path, refused inside a Git checkout. Answers `subject`, `why` (how an unpicked subject was chosen), `from`, `mode`, `renderer` (`cpu-mapping`, `cpu-shaded`), `slot` (`{role: base\|detail\|bump\|other, usage, applied, how}`), `rendered` (`{available: false, why}`), `limits`, `users` (`{tag, group, name, model, materials, shaders}`, at most 64), `shapes`, `width`, `height`, `triangles`, `painted` (triangles of the materials that name the bitmap), `covered` (pixels the subject covers), `notes` and `sha` (FNV-1a of the pixels). Drawn on the CPU: no GPU needed. NO_DOCUMENT with no document; INVALID_PARAMS for a subject that is not a user or a shape, a mode other than the two, a `from` that is not tags, or a size out of range |
 
 ## Forge variants and items
 
@@ -371,3 +394,98 @@ Code: `api/forge_variants.rs`.
 | `forge.prefab.place {name, at}`, `forge.prefab.save {name}` | act | a saved group of items |
 
 `session.methods` gives each method's params and result.
+
+## Projects and edit files
+
+A project is a package's map item, resolved from the tag tree, its layers,
+edit files and kits. [Projects](../../../tools/workspace/tag-workspace.md#projects)
+and [edits](../../../tools/workspace/tag-workspace.md#edits-are-data) describe
+the data; `api/projects.rs` implements the calls.
+
+| Method | Does |
+|---|---|
+| `project.list`, `project.read {project, closure?}` | list projects and resolve one without building |
+| `project.build {project}` | build the map package and receipt |
+| `project.play {project}` | build and load the result in the paired game; refuses without a game |
+| `edits.list`, `edits.check {project}` | list edit files or check a project's edits over its layers |
+| `edits.set {file, tag, path, value, project?}` | write a field edit; a project records the tag hash |
+
+## The content stage
+
+`stage.status` reports the stage package, game and loaded state. `stage.open`
+builds and loads the stage on Studio's own game, and `stage.shoot` captures
+its cameras. `stage.listen`, `stage.run`, `stage.golden`, `stage.act` and
+`stage.camera` provide audio, checks, references and object controls.
+See [the agent flow](../content-stage.md#the-agent-flow) for parameters,
+refusals and checks, including those that cannot run yet. Code: `api/stage.rs`.
+
+## The browser
+
+`asset.list` lists tags, packages and their items, with filters and variants;
+`asset.thumb` renders supported thumbnails. Assets use ids such as
+`tag:<group>:<path>`, `package:<id>` and `item:<package>:<n>`.
+`asset.drop` imports supported files into a package; `asset.copy`,
+`asset.links`, `asset.where_used`, `asset.edits`, `asset.fork` and
+`asset.revert` operate on browser assets. Code: `api/assets.rs` and
+`app/assets/`; `session.methods` gives the current parameters.
+
+## Packages
+
+`package.list` and `package.read` inspect the package set and manifests;
+`package.new`, `package.set` and `package.item.*` edit local packages.
+`package.target` selects the edit target, and `package.enable`,
+`package.order` and `package.stack` manage and inspect the loaded set.
+`package.check`, `package.diff`, `package.build`, `package.play` and
+`package.export` check, build and deliver content. Built-in packages are
+read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
+
+## Problems
+
+`problems.list {source?, asset?}` reads the Problems panel's findings and
+counts, with the checks run and skipped. Rows identify their source,
+severity and target, and may identify an asset, field or tool to open.
+Code: `api/problems.rs`, `app/problems.rs`.
+
+## Sounds into a package
+
+`import.sound {file, package?, tag, class?}` adds a WAV as a sound item to
+a local package. Without `package` it uses the edit target; with no target
+it returns `NO_TARGET`. The reply describes the resulting sound and source
+document. Code: `api/import.rs`, `app/sound_import.rs`.
+
+## Models into a package
+
+`import.model {file, package?, tag}` checks and imports a primitive model
+YAML and its atlas into a local package. Without `package` it uses the edit
+target. The reply identifies the model asset and source document.
+Code: `api/import.rs`.
+
+## Art into a material slot
+
+`slot.preview {file, tag, slot, on_screen?, mip?, out?}` shows the existing
+image and the fitted PNG without writing a package. `import.slot {file, tag,
+slot, package?, id?}` adds the image and a scoped shader edit to a local
+package. Unsupported slots are refused with a reason. See
+[Art into a material slot](../../../tools/workspace/tag-workspace.md#art-into-a-material-slot).
+
+## Sound edits
+
+`sound.edit` changes a package sound's edit list without changing its source
+WAV; `sound.render` renders and measures the result, optionally to a file.
+`sound.permutation` manages its other permutations. The build writes the
+source's own permutation; encoding the listed files into the sound tag is
+not built. Code: `api/sound_edit.rs`.
+
+## Pictures into a package
+
+`import.bitmap {file, package, tag}` adds a PNG as a bitmap item in a local
+package. The new tag
+reaches the game through a build and load. Code: `api/import.rs`,
+`app/bitmap_import.rs`.
+
+## Errors
+
+JSON-RPC reports parse, invalid request, unknown method and invalid parameter
+errors. Studio also reports `NO_DOCUMENT` (10), `REFUSED` (11), `UNSAVED`
+(12), `NOT_YET` (13), `FAILED` (14), `NO_GPU` (15) and `NO_TARGET` (16).
+The error message gives the reason; the definitions are in `studio-proto`.

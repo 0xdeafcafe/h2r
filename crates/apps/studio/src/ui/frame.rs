@@ -43,6 +43,7 @@ pub(crate) mod docking;
 mod level_panel;
 pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
+mod tag_header;
 
 /// The gap between two parts: the hairline the frame's rule fill shows
 /// between panes (docs/apps/studio/frame.md).
@@ -299,6 +300,24 @@ fn tag_head(link: &frame::Link) -> bool {
         Address::Tag { key, .. } => key.group.0 != *b"scnr" || frame::TAG_LENSES.contains(&link.lens.as_str()),
         _ => false,
     }
+}
+
+/// A level's tag in front parks the World and the tag tree, so the editor
+/// has the width; the game and the camera are untouched. `beside` is the
+/// head's **World beside** switch; unset, a share the user set for this
+/// kind of bench (`sized`) keeps the World there.
+fn parks_home(editing: bool, beside: Option<bool>, sized: bool) -> bool {
+    editing && !beside.unwrap_or(sized)
+}
+
+fn home_parked(app: &App) -> bool {
+    use crate::app::bench_share;
+    !repository(app)
+        && parks_home(
+            app.frame.chain.current().is_some_and(tag_head),
+            app.frame.world_beside,
+            app.bench_share.get(bench_share::class(app)).is_some(),
+        )
 }
 
 /// The level: its scenario's link outside the tag lenses.
@@ -578,6 +597,16 @@ impl Studio {
                 }
                 None => {}
             }
+        } else if scripts_in_front(app) {
+            self.sidebar_tags.release(app);
+            if app.pairing.input.captured() && !app.game_window.popped() {
+                app.pairing.input.request_release();
+            }
+            let _dense = theme::density(ui, theme::Density::Compact);
+            self.scripts_bench(ui, app, r.main, actions);
+        } else if cinematics_in_front(app) {
+            self.sidebar_tags.release(app);
+            self.cinematics_document(ui, app, gpu, r.main, actions);
         } else if full_width_editor(app) {
             self.bench(ui, app, gpu, r.main, actions);
         } else {
@@ -736,8 +765,8 @@ impl Studio {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
-            Bench::Link(l) if tag_head(l) => 2.0,
-            Bench::Link(l) if scenario_head(l) => 1.0,
+            // A tag's head measures itself (`tag_header::height`).
+            Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
             _ if r.size[0] > 640.0 => 2.0,
             _ => 3.0,
@@ -753,7 +782,10 @@ impl Studio {
             Bench::Level => true,
             _ => false,
         };
-        let head_h = head_lines * line + if tight { 0.0 } else { 8.0 };
+        let head_h = match &bench {
+            Bench::Link(l) if tag_head(l) => tag_header::height(ui, l, r.size[0]),
+            _ => head_lines * line + if tight { 0.0 } else { 8.0 },
+        };
         let (head, body) = r.cut_top(head_h);
         // The rows are laid out from the window's top edge: a top and
         // bottom padding would push the lens tabs down into the clip, and
@@ -762,7 +794,7 @@ impl Studio {
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
             let _popups = theme::popup_padding(ui);
-            self.bench_head(ui, app, &bench);
+            self.bench_head(ui, app, &bench, actions);
             // The head ends in a hairline at its bottom edge.
             let (x, y) = (head.pos[0], head.pos[1] + head.size[1] - 1.0);
             ui.get_window_draw_list()
@@ -772,7 +804,7 @@ impl Studio {
         self.bench_body(ui, app, gpu, &bench, body, actions);
     }
 
-    fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench) {
+    fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench, actions: &mut Vec<Action>) {
         match bench {
             Bench::Empty => {}
             Bench::Level => {}
@@ -788,7 +820,7 @@ impl Studio {
                     return;
                 }
                 if tag_head(l) {
-                    self.tag_head_rows(ui, app, l);
+                    self.tag_head_rows(ui, app, l, actions);
                     return;
                 }
                 if scenario_head(l) {
@@ -948,124 +980,6 @@ impl Studio {
         inspector_views(ui, labels, id, on)
     }
 
-    /// The tag head, the same in every lens. Row A: Back and Forward, the
-    /// link the Back button returns to, the name (16 pt semibold) with its
-    /// type chip and, at the right, the way back to the map, New from this
-    /// and Bring into. Row B is the lens tabs. Where edits go is the body's
-    /// first row (`tags::edit_line`).
-    fn tag_head_rows(&mut self, ui: &Ui, app: &mut App, l: &frame::Link) {
-        let Address::Tag { key, .. } = &l.address else { return };
-        let here = app.loaded_map().map(str::to_owned);
-        let name = frame::display_name(&l.address, here.as_deref());
-        let tag = ::workspace::edits::key_text(key);
-        let asks = bring_width(ui);
-        let width = ui.content_region_avail()[0];
-        let pad = 8.0;
-        // Row A.
-        let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
-        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
-        let text_y = y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round();
-        // Back and Forward through the tags visited.
-        let square = ((HEAD_ROW - theme::control_h()) * 0.5).round();
-        ui.set_cursor_pos([x0, y0 + square]);
-        for (id, tip, forward, dir) in [
-            ("bench-back", "Back to the tag before (Cmd+[, mouse button 4)", false, theme::Chevron::Left),
-            ("bench-forward", "Forward (Cmd+], mouse button 5)", true, theme::Chevron::Right),
-        ] {
-            let off = ui.begin_disabled_with_cond(!can_step(app, forward));
-            if theme::chevron_button(ui, id, tip, dir) {
-                step(app, forward);
-            }
-            off.end();
-            ui.same_line_with_spacing(0.0, 2.0);
-        }
-        let mut x = ui.cursor_pos()[0] + 4.0;
-        // The way back to the map, left of the two asks.
-        let back = match (app.browsing().map(str::to_owned), &here) {
-            (Some(map), _) => Some((format!("Open {map}"), format!("Open {map} in the World, to see and edit it"), Some(map))),
-            (None, Some(map)) if app.session.is_open() => {
-                Some((format!("Back to {map}"), format!("Back to {map}'s World and its tools"), None))
-            }
-            _ => None,
-        };
-        let back_w = back.as_ref().map_or(0.0, |(label, ..)| controls::button_width(ui, label) + pad);
-        let right = asks + back_w;
-        // The link behind this one names where Back goes.
-        let behind = app.frame.chain.cursor.filter(|c| *c > 0).and_then(|c| app.frame.chain.links.get(c - 1)).cloned();
-        if let Some(link) = &behind {
-            let full = crate::app::crumbs::own_name(link, here.as_deref())
-                .map_or_else(|| frame::display_name(&link.address, here.as_deref()), str::to_owned);
-            let room = ((width - right - (x - x0)) * 0.3).max(0.0);
-            let shown = controls::fit_text(ui, &full, room);
-            if room > 40.0 {
-                ui.set_cursor_pos([x, y0 + centred]);
-                if controls::breadcrumb(ui, &shown, "bench-crumb-behind", false) {
-                    step(app, false);
-                }
-                ui.set_item_tooltip(format!("Back to {full}"));
-                controls::crumb_separator(ui);
-                ui.same_line_with_spacing(0.0, 4.0);
-                x = ui.cursor_pos()[0];
-            }
-        }
-        let glyph = theme::type_glyph::tag(key.group);
-        let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
-        let group = tags::defs::fourcc_text(key.group);
-        let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group).to_owned();
-        let type_w = theme::caption_width(ui, &kind) + 2.0 * theme::BADGE_PAD;
-        // The name gives way to the type chip, down to 120 points.
-        let lead = x - x0;
-        let name_room = (width - lead - glyph_w - right - 2.0 * pad - type_w)
-            .max(120.0)
-            .min((width - lead - glyph_w - right - pad).max(0.0));
-        ui.set_cursor_pos([x, text_y]);
-        theme::type_glyph::lead(ui, glyph);
-        {
-            let _title = ui.push_font(self.fonts.title);
-            ui.set_cursor_pos([x + glyph_w, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
-            let shown = controls::fit_text(ui, &name, name_room);
-            ui.text_colored(theme::TEXT, &shown);
-        }
-        // The whole path is the name's tooltip; the sheet's path row has it
-        // with a copy button.
-        ui.set_item_tooltip(format!("{name} · {}", key.path));
-        // Then the type chip, while it fits.
-        let used = lead + glyph_w + ui.item_rect_size()[0];
-        if width - used - right - 2.0 * pad > type_w {
-            ui.same_line_with_spacing(0.0, pad);
-            ui.set_cursor_pos([ui.cursor_pos()[0], y0 + ((HEAD_ROW - 18.0) * 0.5).round()]);
-            theme::badge(ui, theme::DIM, &kind);
-            ui.set_item_tooltip(format!("{kind} ({group})"));
-        }
-        if let Some((label, tip, open)) = back {
-            ui.set_cursor_pos([x0 + width - right, y0 + centred]);
-            if controls::action(ui, &label, "bench-back-to-map") {
-                match open {
-                    Some(map) => app.dispatch(Action::SelectMap(map)),
-                    None => show_map(app),
-                }
-            }
-            ui.set_item_tooltip(tip);
-        }
-        // The two asks open popovers: the head keeps its two rows.
-        ui.set_cursor_pos([x0 + width - asks, y0 + centred]);
-        super::bring::strip(ui, app, &tag);
-        // Row B.
-        let lenses = lenses(&l.address);
-        let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
-        let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-        // The tabs are CONTROL_H tall, centred in row B: the text clears the
-        // clip and the rule under the row.
-        let tab_top = ((HEAD_ROW - theme::control_h()) * 0.5).round();
-        ui.set_cursor_pos([x0, y0 + HEAD_ROW + tab_top]);
-        if let Some(i) = inspector_views(ui, &labels, "lens", on)
-            && let Some(c) = app.frame.chain.cursor
-            && let Some(link) = app.frame.chain.links.get_mut(c)
-        {
-            link.lens = lenses[i].0.to_owned();
-        }
-    }
-
     /// The bench's body for its link, in the window(s) of today's editor.
     fn bench_body(
         &mut self,
@@ -1176,10 +1090,6 @@ impl Studio {
                 let window = pinned(ui.window("Structure###bench-bsp"), r, WindowFlags::empty());
                 window.build(|| {
                     super::bsp_summary::draw(ui, app, key, actions);
-                    if controls::action(ui, "Edit geometry", "bsp-open-geometry") {
-                        app.choose_level_tab(crate::app::level_tab::LevelTab::Geometry);
-                    }
-                    ui.set_item_tooltip("The Scenario home's Geometry tool: pick an area in the viewport and edit its mesh");
                 });
             }
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
@@ -1378,9 +1288,9 @@ impl Studio {
         });
     }
 
-    /// The level's scripts: the list over the source.
+    /// The level’s script document. Keep the outline beside the code when it fits.
     fn scripts_bench(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
-        let (list, source) = r.split_y(r.size[1] * 0.4);
+        let (list, source) = script_panes(r);
         let dialogs = self.dialogs;
         let window = pinned(ui.window(&self.keys.scripts), list, WindowFlags::empty());
         window.build(|| {
@@ -1620,7 +1530,34 @@ fn bring_width(ui: &Ui) -> f32 {
     buttons.iter().sum::<f32>() + style.item_spacing()[0] * (buttons.len() as f32 - 1.0)
 }
 
+fn script_panes(r: Rect) -> (Rect, Rect) {
+    if r.size[0] >= 780.0 {
+        r.split_x((r.size[0] * 0.26).round().clamp(252.0, 396.0))
+    } else {
+        r.split_y((r.size[1] * 0.32).round().min(238.0))
+    }
+}
+
+pub(super) fn scripts_in_front(app: &App) -> bool {
+    level_document(app, crate::app::level_tab::LevelTab::Scripts)
+}
+
+pub(super) fn cinematics_in_front(app: &App) -> bool {
+    level_document(app, crate::app::level_tab::LevelTab::Cinematics)
+}
+
+fn level_document(app: &App, tab: crate::app::level_tab::LevelTab) -> bool {
+    !app.frame.home
+        && app.session.is_open()
+        && app.loaded_halo1().is_none()
+        && app.level_tab() == Some(tab)
+        && level_panel::tools_front(app)
+}
+
 pub(super) fn full_width_editor(app: &App) -> bool {
+    if cinematics_in_front(app) || scripts_in_front(app) {
+        return true;
+    }
     match bench_of(app) {
         Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Playlists | Surface::Textures),
         Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr" || crate::app::films::is_kind(&kind)),
@@ -1630,7 +1567,29 @@ pub(super) fn full_width_editor(app: &App) -> bool {
 
 #[cfg(test)]
 mod place_tests {
-    use super::place_facts;
+    use super::{parks_home, place_facts};
+
+    #[test]
+    fn scripts_keep_a_readable_source_area() {
+        for w in [780., 1024., 1440., 2560.] {
+            let (outline, code) = super::script_panes(super::Rect::new(10., 20., w, 640.));
+            assert_eq!(outline.size[1], 640.);
+            assert!(outline.size[0] >= 252. && code.size[0] >= 520.);
+            assert_eq!(code.pos[0] + code.size[0], w + 10.);
+        }
+        let (outline, code) = super::script_panes(super::Rect::new(10., 20., 640., 580.));
+        assert_eq!(outline.size[0], 640.);
+        assert!(code.size[1] > 380. && code.pos[1] >= outline.pos[1] + outline.size[1]);
+    }
+
+    #[test]
+    fn a_tag_in_front_has_the_width_until_the_world_is_asked_beside_it() {
+        assert!(parks_home(true, None, false));
+        assert!(!parks_home(true, Some(true), false));
+        assert!(!parks_home(true, None, true));
+        assert!(parks_home(true, Some(false), true));
+        assert!(!parks_home(false, Some(false), false));
+    }
 
     #[test]
     fn a_level_local_node_says_its_level_once() {

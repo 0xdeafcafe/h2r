@@ -15,6 +15,10 @@
 //! What the bake sees is the map as the bake process loads it: the saved
 //! packages over the disc. The scan reads the open map's source, so a
 //! scenario edit counts once it is saved ([`App::light_bake_saved`]).
+//!
+//! Only a custom map is kept (`light_bake::gate`): with any other map open
+//! nothing is scanned, nothing is dirty, the chip never asks and nothing
+//! starts; the status reads `not_custom` with the reason.
 use std::collections::BTreeMap;
 
 use level_light::bake_dirty::{self, Areas, Cause, Edit, Inputs, NoAreas, Piece, Reach};
@@ -83,6 +87,9 @@ pub struct Auto {
     dismissed: bool,
     /// When the last edit was taken in (the chip waits for it to settle).
     last_edit_ms: u64,
+    /// Why the open map is not kept: it is not a custom map
+    /// (`light_bake::gate`). Nothing is scanned or baked while set.
+    pub refused: Option<String>,
 }
 
 impl Default for Auto {
@@ -101,6 +108,7 @@ impl Default for Auto {
             asked: false,
             dismissed: false,
             last_edit_ms: 0,
+            refused: None,
         }
     }
 }
@@ -296,6 +304,23 @@ impl App {
             return;
         }
         let Some(map) = self.light_bake_map(None) else { return };
+        if let Err(why) = self.light_bake_verdict(&map) {
+            // Not a custom map: its shipped lighting is kept, so there is
+            // nothing to scan, ask or bake. A scheduler of an earlier map
+            // is dropped with what it held.
+            let auto = &mut self.light_bake.auto;
+            if auto.refused.as_deref() != Some(why.as_str()) {
+                auto.sched = None;
+                auto.map = None;
+                auto.last = None;
+                auto.seen = (u64::MAX, u64::MAX, u64::MAX);
+                auto.asked = false;
+                auto.gate = false;
+                auto.refused = Some(why);
+            }
+            return;
+        }
+        self.light_bake.auto.refused = None;
         let mut auto = std::mem::take(&mut self.light_bake.auto);
         let seen = (self.session.world_rev(), self.package_sets.rev(), self.light_bake.recipe_saves());
         if (auto.map.as_deref() != Some(map.as_str()) || auto.seen != seen) && now_ms >= auto.next_scan_ms {
@@ -364,6 +389,13 @@ impl App {
         }
         self.light_bake_auto_tick(now_ms);
         let auto = &self.light_bake.auto;
+        if let Some(why) = &auto.refused {
+            return json!({
+                "phase": "not_custom", "words": null, "refused": why, "playing": auto.playing, "ask": false,
+                "enabled": auto.enabled, "map": self.light_bake_map(None), "scan_error": null, "page_seam": false,
+                "debounce_ms": auto.config.debounce_ms, "large_seconds": auto.config.large_seconds,
+            });
+        }
         let mut v = match auto.scheduler() {
             Some(s) => s.status(now_ms, &NoAreas, None).json(),
             None => json!({"phase": "no_level", "words": null}),
@@ -387,6 +419,7 @@ impl App {
         v["enabled"] = json!(auto.enabled);
         v["map"] = json!(auto.map);
         v["scan_error"] = json!(auto.scan_error);
+        v["refused"] = Value::Null;
         v["page_seam"] = json!(false);
         v["debounce_ms"] = json!(auto.config.debounce_ms);
         v["large_seconds"] = json!(auto.config.large_seconds);
@@ -396,6 +429,9 @@ impl App {
     /// The foot line of the Environment tool: the bake's state in words.
     pub fn light_bake_words(&self, now_ms: u64) -> Option<String> {
         let auto = &self.light_bake.auto;
+        if auto.refused.is_some() {
+            return None;
+        }
         if auto.gate && auto.dirty() {
             return Some(if auto.playing { WAITING_WORDS } else { ASK_WORDS }.to_owned());
         }

@@ -48,6 +48,26 @@ maps) and its markers. A changed pick builds a new piece from the same
 read: a region shown hidden has its permutations' sections blanked for
 the build and put back after.
 
+### Unsaved geometry
+
+A section open in edit mode ([model-editor.md](model-editor.md)) is drawn
+from its mesh, so an edit, undo or redo shows before any save, topology
+changes included. `App::model_section_meshes` lists the model's open
+meshes, `app::modeling::section_edit` turns each edited one into a
+`preview::SectionEdit`, and `Pickable::set_edits` lays them over the
+map's sections for the next build.
+
+| | |
+|---|---|
+| Rebuilt when | the picks change, or a section of this model changes geometry (selecting and level geometry edits don't count) |
+| Kept | the decoded base maps, and the camera's framing while only geometry changes |
+| Told | "Showing unsaved geometry edits" on the picture and in `anim.sample`'s notes |
+| Cannot draw | a section over 65,536 vertices or 65,535 triangle indices keeps the saved geometry, with the reason as a note |
+| Not laid over | a map browsed in the Tags tool that is not the open one |
+
+The picture draws the model's detail level as picked, so an edit to a
+lower level of detail's section does not show in it.
+
 ### Picks
 
 A region draws, in order:
@@ -106,7 +126,7 @@ The transport is `app::anim::Transport` at 30 Hz: play, pause, stop
 | Bones, Markers | each node to its parent, the markers as dots: draw-list lines in the window, drawn into the PNG by `anim.sample` |
 
 The camera frames the rest bounds (`preview::framing_fill`, fill 0.8), so
-a playing clip does not move it. Presets: three-quarter, front (+x),
+neither a playing clip nor a geometry edit moves it. Presets: three-quarter, front (+x),
 back, left (+y), right, top.
 
 ### Porting

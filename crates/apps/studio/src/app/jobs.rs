@@ -215,6 +215,12 @@ impl App {
             .find(|spec| spec.key == key)
             .ok_or_else(|| format!("unknown job {key}"))?;
         spec.validate(params)?;
+        if key == BAKE_LIGHTMAPS {
+            // Only a custom map bakes, whoever starts the job
+            // (docs/apps/studio/light-bake-background.md, "Which maps bake").
+            let map = params["map"].as_str().ok_or("a lightmap bake names its map")?;
+            self.light_bake_verdict(map)?;
+        }
         let victim = if self.jobs.entries.len() == MAX_JOBS {
             Some(
                 self.jobs
@@ -373,8 +379,9 @@ mod tests {
         app.set_data_root(root.path().into());
         app.jobs.set_program(old.clone());
         app.jobs.verify_help();
+        crate::app::light_bake::gate::studio_map(root.path(), "courtyard");
         let id = app
-            .start_job(BAKE_LIGHTMAPS, &json!({"map": "ascension", "all": "true"}))
+            .start_job(BAKE_LIGHTMAPS, &json!({"map": "courtyard", "all": "true"}))
             .unwrap();
         assert_eq!(app.jobs.list()[0]["state"], "failed");
         let lines = app.jobs.log(id, 0).unwrap()["lines"].to_string();
@@ -382,6 +389,19 @@ mod tests {
         assert!(lines.contains("is older than this Studio: it has no `h2 lighting lightmaps`"), "{lines}");
         assert!(!ran.exists());
         assert!(app.jobs.log_path(id).is_some_and(Path::is_file));
+    }
+
+    #[test]
+    fn a_bake_job_of_a_map_that_is_not_custom_never_starts() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(root.path().into());
+        app.jobs.set_program(root.path().join("absent-h2"));
+        let why = app
+            .start_job(BAKE_LIGHTMAPS, &json!({"map": "ascension", "all": "true"}))
+            .unwrap_err();
+        assert!(why.contains("ascension is not a custom map"), "{why}");
+        assert_eq!(app.jobs.list(), json!([]), "no job, no log");
     }
 
     #[test]

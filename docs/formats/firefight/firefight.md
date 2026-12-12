@@ -1001,7 +1001,9 @@ calls, not host log entries, so a film does not replay them.
 `Arrival::number` in the director's tables, 0 to 5) picks how it reaches its
 zone. `auto` is a pod for a class that is not Covenant (`Kit::pod_classes`)
 and the ship otherwise; `ship` is the faction's ship; `phantom` and `pelican`
-name the ship whatever the faction ("The drop ship", below). The script
+name the ship whatever the faction ("The drop ship", below).
+
+The script
 (`pod_class`, `zone_fall`, `pods_free`) sends a pod squad with
 `ff_drop_squad(..., 3)` (`Command::DropSquad { arrival: Pod }`) when the zone
 has a fall and a squad pod is free, and places it on foot otherwise, so a wave

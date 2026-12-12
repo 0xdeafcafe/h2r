@@ -139,11 +139,13 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
+pub mod agent_edit;
 pub mod chat_session;
 pub mod rush_bin;
 pub mod jobs;
 pub mod imports;
 pub mod imports_titles;
+pub mod cross_game;
 pub mod light_bake;
 pub mod lightmap_status;
 pub mod light_bake_auto;
@@ -839,6 +841,8 @@ pub struct App {
     chat_session: Option<String>,
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
     chat_outbox: Vec<String>,
+    /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
+    pub(crate) agent_edits: agent_edit::Requests,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1158,6 +1162,7 @@ impl App {
             chat_socket: None,
             chat_session: None,
             chat_outbox: Vec::new(),
+            agent_edits: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             pending: None,

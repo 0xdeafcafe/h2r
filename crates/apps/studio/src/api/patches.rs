@@ -272,7 +272,9 @@ fn receipt(app: &mut App, p: &P) -> Reply {
 /// taken from one map into maps that lack it, each a patch in the write
 /// target. With `preflight` the closure of every map is counted and nothing
 /// is written; without it the patch is written only when every closure can
-/// be (a blocker is REFUSED, named).
+/// be (a blocker is REFUSED, named). A take's `from` may be a converted
+/// level (`halo3_guardian`, or its stem for a `halo1\` or `halo3\` tag):
+/// the same preview, with its `donor` (`app/patch_store/bring.rs`).
 pub fn bring(app: &mut App, method: &str, p: &P) -> Reply {
     let pkg = package(app, p)?;
     let tag = tag_param(p)?;
@@ -293,7 +295,11 @@ pub fn bring(app: &mut App, method: &str, p: &P) -> Reply {
         app.bring_preview_copy(&pkg, &key, &to, maps)
     }
     .map_err(refused)?;
-    preview.patch.label = p.opt_str("label")?.map(str::to_owned);
+    // A converted donor's preview labels the patch with where it comes
+    // from; a label given wins.
+    if let Some(label) = p.opt_str("label")? {
+        preview.patch.label = Some(label.to_owned());
+    }
     let mut v = preview.json();
     if p.get("preflight").and_then(Value::as_bool).unwrap_or(false) {
         v["wrote"] = json!(false);

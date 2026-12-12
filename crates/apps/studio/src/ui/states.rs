@@ -21,7 +21,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{StyleColor, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::theme::ButtonKind;
 

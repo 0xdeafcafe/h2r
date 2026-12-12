@@ -3,6 +3,7 @@ use crate::theme;
 use dear_imgui_rs::{Key, Ui, WindowFlags};
 
 use crate::app::assets::{CreateAsset, NewTagDraft, NewTagScope, new_tag_path};
+use crate::app::new_asset::keep_words;
 use crate::app::{Action, App, kinds};
 
 use super::controls;
@@ -21,14 +22,24 @@ pub(super) fn open(app: &mut App, scope: NewTagScope) {
         group: map::FourCC(*group),
         path: prefix.to_owned(),
         query: String::new(),
+        checked: None,
     });
 }
 
 pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    if app.edits.new_tag.is_none() {
+    let Some(draft) = app.edits.new_tag.as_ref() else {
         return;
-    }
+    };
+    let (group, typed) = (draft.group, draft.path.clone());
     let destination = app.edit_target();
+    // Checked again only when the question changes: it reads the disk.
+    let asked = format!("{destination:?} {group} {typed}");
+    if draft.checked.as_ref().is_none_or(|(last, _)| *last != asked) {
+        let why = app.new_tag_check(destination.as_deref(), group, &typed).err().map(|e| keep_words(&e));
+        if let Some(draft) = app.edits.new_tag.as_mut() {
+            draft.checked = Some((asked, why));
+        }
+    }
     let draft = app.edits.new_tag.as_mut().expect("the new tag dialog is open");
     let opening = !ui.is_popup_open(POPUP);
     if opening {
@@ -46,11 +57,6 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         NewTagScope::Screens => "Main menu",
     };
     ui.text_disabled(format!("Applies to {scope}"));
-    if let Some(package) = destination {
-        ui.text_disabled(format!("Package {package}"));
-    } else {
-        ui.text_disabled("Choose a package after Create");
-    }
     let width = (ui.main_viewport().work_size()[0] * 0.8).min(360.0);
     // The tag types are many: a button that opens a searchable list.
     if controls::picker(ui, &group_label(draft.group), "create-tag-group") {
@@ -93,14 +99,28 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         .enter_returns_true(true)
         .build();
     let path = new_tag_path(&draft.path);
+    match &destination {
+        Some(package) => controls::readout(ui, &format!("Goes to package {package}"), None),
+        None => controls::readout(ui, "No package yet: you pick one after Create", None),
+    }
+    // The answer is for the path as last checked; a fresh key stroke shows
+    // next frame, and Create checks again.
+    let why = draft.checked.as_ref().and_then(|(_, why)| why.clone());
+    match &why {
+        Some(why) if !draft.path.trim().is_empty() && !draft.path.ends_with('\\') => {
+            crate::ui::states::failed(ui, "It cannot be created", why);
+        }
+        _ => controls::readout(ui, "Starts with every field at its default, then opens in the editor", Some(theme::FAINT)),
+    }
     // Cancel on the left, the primary on the right.
     let cancel = controls::action(ui, "Cancel", "create-tag-cancel") || ui.is_key_pressed(Key::Escape);
     ui.same_line();
-    let create = controls::primary_action_off(ui, "Create", "create-tag-submit", path.as_ref().err().map(String::as_str));
+    let off = why.as_deref().or(path.as_ref().err().map(String::as_str));
+    let create = controls::primary_action_off(ui, "Create", "create-tag-submit", off);
     if cancel {
         ui.close_current_popup();
         app.edits.new_tag = None;
-    } else if (create || enter) && let Ok(path) = path {
+    } else if (create || (enter && why.is_none())) && let Ok(path) = path {
         actions.push(Action::CreateAsset(CreateAsset::Tag { group: draft.group, path, maps: draft.scope.maps() }));
         ui.close_current_popup();
         app.edits.new_tag = None;

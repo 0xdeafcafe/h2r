@@ -67,7 +67,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
-| `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
+| `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}`, `read`, `new`, `duplicate`, `key`, `nodes {doc, query?, filter?}`, `key_pose {doc, frame, nodes?, channels?, model?}`, `keys {doc, op, from, to?, by?, at?}`, `check`, `save`, `retarget`, `import` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
 | `custom` (planned) | `list`, `set` |
 
 `view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
@@ -295,7 +295,10 @@ Notes on some:
   (`quad`) or an object tag's model, unlit, to a PNG outside Git; it
   answers `passes_drawn`, each left-out layer in `refusals` with its pass
   count and reason, `base` when layer 3 draws nothing, and
-  `covered`. `time` (0 to 86400 seconds, default 0) is the preview
+  `covered`. For an object, `coverage` lists matching material indices
+  and the painted and total triangle counts. `test_shape` means the
+  object has no matching material. Other shapes return null.
+  `time` (0 to 86400 seconds, default 0) is the preview
   clock: the answer repeats it and lists each animated property's value
   there in `animation`. The drawn layer passes use the pixel constants,
   vertex constants and vertex defaults sampled at that time. A bitmap
@@ -346,6 +349,32 @@ Notes on some:
   same reload; a program with no override pushed from here is `REFUSED`.
   An override changes the game's renderer only; nothing is written into a
   map.
+- **Effects.** `fx.read {tag}` reads an effects-family tag as its tab
+  shows it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
+  `api/fx.rs`). `fx.render {tag, map?, effect?, time?, size?, yaw?, pitch?, distance?, background?, out?}`
+  draws an `effe` or a `prt3` as the tab's **Rendered** stage draws it, to
+  a PNG outside Git (default `fx/<name>_<time>.png` in the output folder;
+  `app/fx/render_picture.rs`):
+
+  | Param | Meaning |
+  |---|---|
+  | `map` | none or the shown map: that map with the document's edits, `tag` as `fx.read` takes it; another map of the open source: as on disk, `tag` as `group:path` or `path.group` |
+  | `time` | the effect's clock in seconds; default its first burst |
+  | `effect` | for a `prt3`: an `effe` to play it in; without it the particle is drawn alone, eight births across one life, side on |
+  | `yaw`, `pitch`, `distance` | the orbit in degrees and world units; default the tab's angles, the distance fitted to the particles |
+  | `size`, `background` | `[w, h]` 16 to 2048 (default 480 by 320); `dark` (default) or `light` |
+
+  The answer gives `png`, `width`, `height`, `sha256`, `covered` (pixels
+  off the background), `tag`, `map`, `edited`, `kind`, `effect`, `time`,
+  `length`, `first_burst`, `framing` (`orbit` or `alone`), `camera`
+  (`yaw`, `pitch`, `distance`, `fitted`, `eye`, `fov`), `particles`,
+  `systems` (each drawn `prt3`: `births`, `template`, `blend`, `bitmap`,
+  `sprites`), `refused` (each the game's particle path would not draw,
+  `why` in words with the game's name), `warnings` (no particles at that
+  time, parts that are not particles, a capped count, a picture of the
+  background alone) and `approximations`. Without a GPU `png` is null,
+  the systems are still built and a warning says why. A group other than
+  `effe` and `prt3` is `REFUSED`.
 - **Curves.** `function.read {tag, path}` reads the function blob a
   `view=function` data field points at
   ([rich-editors.md](../rich-editors.md), "Curves"; `api/curves.rs`):
@@ -525,8 +554,14 @@ Notes on some:
   Kind row does; `limit` cuts them and sets `truncated`. An unnamed value
   gives `{views: [{id, name}], shown}`, the **Show as** choices and the
   one in use. `query` narrows values and tags as the dialog's search box
-  does: every word in the name, or in `group:name` for a tag. Any other
-  field is refused with `INVALID_PARAMS`.
+  does: every word in the name, or in `group:name` for a tag. A string ID
+  gives `{strings: [{text, value, added, close}], total, truncated,
+  exact, new}`: the strings matching `query` as the field's box lists
+  them (near misses first, `close`), at most `limit` (default 50);
+  `exact` the value of `query` as typed or null; `new` null, or
+  `{text, value}` when `tag.set` would add it, or `{text, refused}` with
+  why it cannot (docs/apps/studio/string-ids.md). Any
+  other field is refused with `INVALID_PARAMS`.
 - **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, fields?,
   at?, big?, find?, find_as?}` returns the bytes of an element (the root
   by default, or a block element such as `parts[1]`), of one field, or of
@@ -710,7 +745,13 @@ Notes on some:
   once; a refusal is `REFUSED`, no device or an unreadable resource
   `FAILED`. With `loop` (true, or `[start_ms, end_ms]`) it repeats the
   permutation or that part until stopped; with `replacement` it plays the
-  last `sound.replace` of the permutation. `sound.stop` stops it.
+  last `sound.replace` of the permutation. With `package` and `source`
+  instead of `tag`, it renders and plays the package WAV's current edit
+  list; `permutation` selects an additional permutation and `loop: true`
+  repeats it. A `sound.edit` or `sound.permutation` change refreshes an
+  active draft loop from the beginning; a one-shot stops. Playback starts
+  only on an explicit play call. `sound.stop` stops it. Audio already
+  queued at the device can remain audible for under 60 ms.
   `sound.replace` puts a WAV or FLAC `file` (from `start_ms` to `end_ms`)
   in a permutation's place as a package patch (`package`, else the write
   target, else `scratch`): each permutation's WAV, a sidecar with
@@ -826,8 +867,10 @@ to place something.
 `tag.search {query, game?, type?, placeable?, limit?}`
 (`api/tag_search.rs`) finds tags by plain words across every game
 Studio holds: the open level's tags, every mounted map's (the Disc
-index) and the tags tree, whose imported Halo 1 and Halo 3 tags sit
-under `halo1\` and `halo3\`.
+index), the tags tree and the converted Halo 1 and Halo 3 levels, whose
+tags sit under `halo1\` and `halo3\` (`app/cross_game.rs`, `Converted`,
+read from each game's `index`, `levels/` and `errors.txt` in the tags
+tree, [asset-store.md](../../../games/h1/asset-store.md)).
 
 | Word | Read as |
 |---|---|
@@ -839,11 +882,61 @@ under `halo1\` and `halo3\`.
 Hits rank by their terms, then objects (bipeds, weapons, vehicles,
 scenery, equipment, machines) above models, bitmaps and sounds, then a
 tag the open level places now, then the shorter path. Each hit is
-`{tag, group, path, name, game, maps, map_count, here, palette, score}`:
+`{tag, group, path, name, game, maps, map_count, here, palette,
+availability, reason, provenance, score}`:
 `tag` is `tag:<group>:<path>`, what `place.scatter`'s `item.tag`,
 `drop.apply` and `doc.open` take; `here` says the open level holds it;
 `palette` is `{block, index}`, the palette entry that places it
 (`App::palette_slot`), or null when this level cannot place it yet.
 `placeable` keeps only hits with a palette. `limit` defaults to 10, at
 most 50. A source that cannot be read (no tags tree) is a line in
-`problems`, not a refusal. Tests: `api::tag_search::tests`.
+`problems`, not a refusal. A query naming Halo 1 or Halo 3 reads only
+the open level's tags and the converted stores, not the Halo 2 manifests
+or mounted maps, so their problems are not listed.
+
+A converted level is in `maps` as the game and stem (`halo3_guardian`),
+and `provenance` lists the converted levels holding the tag as `{game,
+map, source, variant, converter}`. `availability` and its `reason` say
+whether the tag can be used:
+
+| `availability` | Means |
+|---|---|
+| `in_scenario` | The open level holds it |
+| `available` | An extracted Halo 2 map holds it as main content; `tag.take`'s preflight counts what it brings |
+| `check_required` | A converted level holds it cleanly; `tag.take`'s preflight checks it against the map, and its write takes it ([Taking from a converted map](#taking-from-a-converted-map)) |
+| `blocked` | The reason: the converter's named error or refusal for that level, a level with no entry, only variants in the extracted maps, or not in the extracted tree |
+
+The window's pickers read the same list (`App::cross_search`). Tests:
+`api::tag_search::tests`, `app::cross_game::tests`.
+
+## Taking from a converted map
+
+`tag.take {tag, from?, maps?, preflight?, label?}` takes a `halo1\` or
+`halo3\` tag from the converted level that holds it as it takes any tag:
+the same preview, the same write, one patch
+([tag-workspace.md](../../../tools/workspace/tag-workspace.md#taking-from-a-converted-level)).
+`from` is the level's map name (`halo3_guardian`) or its stem
+(`guardian`); with none, a Halo 2 map that holds the tag as main content,
+else the converted level that holds it cleanly. The patch's `from` is the
+map name. The reply is the take's preview with `donor`: `{game, map,
+map_name, source, variant, converter, copy, sandbox, revision, label}`,
+where `copy` is the variant the level reads (null for the main file) and
+`label` is the patch's label unless `label` is given.
+
+The closure is the level's own copies over the tags each destination
+holds. Each of these blocks the write, named: a conversion error or
+refusal of the tag, or of a tag the closure adds (the store's
+`errors.txt`), a converted key the destination holds at another copy, and
+a variant file that is not there. A Halo 2 tag the destination keeps where
+the level reads its own variant, and a level converted for another
+sandbox, are `notes` of the closure.
+
+A converted level is never a destination: `maps` naming one lacks the
+tag. A write after the converted store's revision moved is refused (count
+again). `ok` says the take can be written, not that the tag behaves or
+looks as in its game: check it on a game.
+
+Code: `app/patch_store/bring.rs`, `app/cross_game.rs`
+(`Converted::donors`, `clean_donor`, `closure_problems`, `Donation`),
+`workspace::donor`. Tests: `api::tests::bring_tests`. The edit strip's
+**Bring into** takes the same path.

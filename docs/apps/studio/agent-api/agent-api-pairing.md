@@ -86,7 +86,14 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   After connecting, poll `game.status.ask` and `game.status.prompt`
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
-  `game.settings` reads or sets `pause_while_editing` (default false),
+- **Play setup.** `game.settings` accepts `sandbox` (`native`, `halo1`,
+  `halo2` or `halo3`) and a multiplayer `loadout` with optional `primary`,
+  `secondary` and `grenades`. Read the allowed id and label pairs from
+  `loadout_choices`. A null slot restores the mode default and a null
+  loadout resets all three. Stop playing before changing setup through the API.
+  Applying a change ends the open map's held game
+  so [Play and Playtest](../playtest.md#play-setup) use the new choices.
+- **Session settings.** `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
   paused, for the next Play), `live_world` (default true: opening a map
   boots its game at rest so Play drops in at once, [game-view.md](../game-view.md#the-game-at-rest)),
@@ -94,10 +101,11 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   at rest starts again with the change), `live_only` (default true: the own
   game holds Lighting Dynamic on its live, no-bake path and never bakes
   bounce light; a running game is told `lighting.live_only {on}` at once, a
-  new one starts with `--editor-live-only`; off, a game starts with
-  `lighting.background_rebuild` on for its run, so Dynamic bakes its bounce
-  light: a game at rest starts again with the change, a playing one bakes
-  from its next start; `play.state` reports it) and `spawn` (`auto`, `level`, `resume`, `camera` or
+  new one starts with `--editor-live-only`; off, the flag is left out: a
+  game at rest starts again with the change; `play.state` reports it). Either
+  way the own game starts with `lighting.background_rebuild` off for its run:
+  it never rebuilds lighting by itself, and only Studio's offline baker bakes,
+  custom maps only ([light-bake-background.md](../light-bake-background.md#which-maps-bake)) and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.
@@ -686,6 +694,10 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   second), `frames`, `dropped`, `size` and `fell_back` (why the surfaces
   are not used: the game's refusal or the surface Studio could not open;
   null on the surfaces) ([game-view.md](../game-view.md#frames)).
+  `frame_camera` identifies the frame and gives its eye, forward, up,
+  vertical field of view in radians, near and far planes. It is null for
+  older feeds and split views. For single-view editing Studio draws
+  overlays and picks from this camera, including the centre crop on resize.
   Reading it takes the newest frame, as `game.status` does. `world` is
   the World's `source` (`draft` outside Play and when the game asked
   for in Play failed or exited; `game` in Play), `why` no

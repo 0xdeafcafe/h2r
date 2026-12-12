@@ -73,6 +73,7 @@ mod patches;
 mod perf_overlay;
 mod pixels;
 mod play;
+mod play_setup;
 #[cfg(test)]
 pub(crate) use play::vr_shots;
 mod playlists;
@@ -488,7 +489,12 @@ impl Studio {
             // game frame (`Picture::pump` wakes the loop) and the window idles
             // only while none comes in. Until its first frame, full rate.
             let now = std::time::Instant::now();
-            if !app.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some() && p.is_shown(now)) {
+            // Background tools still service the link on ordinary idle
+            // turns. Hiding World must not request continuous redraws.
+            if app.pairing.picture.as_ref().is_some_and(|p| {
+                p.is_shown(now) && p.frame().is_none()
+                    && matches!(p.state(now), crate::play::picture::State::Connecting | crate::play::picture::State::Open)
+            }) {
                 return Some("game");
             }
         }
@@ -563,6 +569,7 @@ impl Studio {
         // game link sends the reload they queue.
         game_script::poll(app);
         self.play.update(app);
+        self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
         // What the agent API opened or closed since the last frame. The

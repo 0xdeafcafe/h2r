@@ -173,6 +173,13 @@ waiting for a match, Studio shows the game picture and the reason.
 
 ### Frames
 
+The World, game window and film stage mark their feed visible while drawing.
+A new frame wakes one draw. User input keeps its own full-rate interval.
+
+A hidden pane stops requesting redraws after the visibility grace period.
+On disconnect or a transport change, `GameViewUi::retain_feed` releases
+obsolete texture registrations.
+
 The game publishes its presented frame through a new host method group,
 `render.picture`, fed from the frame source the window shell and
 `host.screenshot` already read (`crates/apps/app/src/frame.rs`,
@@ -286,7 +293,7 @@ sealed scene at a tick, not whatever was last presented.
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads the one quiet line `Preparing the live view of <level>…`, with no stage or percentage ([design-standards.md](design-standards.md#editor-words)). Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
-| Frame rate | `--set graphics.fps=120` for that run (`launch::EDITOR_FPS`): the World is the game's picture, so the game draws at 120 frames a second in Studio whatever the player's own frame-rate setting is; the saved setting is not changed |
+| Frame rate | For this launch, `launch::editor_fps` selects 60 on displays up to 60 Hz and 120 for faster displays or an unknown rate. The player's saved setting stays intact. |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio. One press passes: a request for the pause menu (`editor.pause_menu`, Studio's **Pause menu** button, the Quest app's Game menu row as `POST /app {op: menu}`) holds Start down on the first pad for a few polls (`agent_proto::editor::pause_menu`) |
 | Code | the fast tier ([cranelift-tier.md](../../recompiler/clif/cranelift-tier.md)), or clang's module when it is current. It never builds one |
@@ -717,7 +724,7 @@ tool of the World runs there.
 
 | Part | How |
 |---|---|
-| Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
+| Camera | `ui::game_view::picture_camera` uses the frame’s own pose, lens and crop to place the gizmo and unproject clicks. On older feeds it reconstructs the camera from the last pose sent. |
 | Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
@@ -790,7 +797,7 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 | Mark | Drawn | Depth |
 |---|---|---|
 | Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the game, as an `editor.marks` entry ([The placements' markers are the game's](#the-placements-markers-are-the-games)). Only where the game does not (no paired game, an older game, a host without a window) the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | the game's: depth-tested against the scene, wires faded behind it. The fallback: a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
-| Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | hidden where the level stands in front of the placement (`picture_depth::Depth`) |
+| Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | in the fallback, the level hides captions behind it (`picture_depth::Depth`). When the game draws markers, captions stay on top. |
 | The layer overlays' marks that stand at a place: the Live layer's crosses (sound scenery and other objects with no model), links, view frustums and recording path; the cinematic cameras, path and actors; decals; readiness findings; Bot spots; encounters; Firefight and Siege; the place tools' area, points and arc | the game, in the placements' entry ([The overlays' marks are the game's](#the-overlays-marks-are-the-games)). Only where the game does not, each overlay's own draw-list code with the picture's camera (`ViewportView::draw`) | the game's: depth-tested against the scene. The fallback: none, over the picture |
 | The overlays' captions, handles and screen-space shapes: names, chips, bars over a player, the players' aim lines, the plan sketch's picture, the face handles, the landing marker and apex handle, the box a pointer drags | each overlay (`ViewportView::draw`), with the picture's camera | none: over the picture |
 | Block-out's grid, the built structure's edges, gauges, cuts, brushes and plan lines | the game, in the placements' entry; `blockout::overlay` draws them only as the fallback | the game's |
@@ -878,7 +885,7 @@ and a camera move sends nothing.
 
 While the game draws them (`Published::drawn_by_game`, true on a reply that
 is drawn or waits for its frame, as the gizmo's) the viewport stops making
-screen shapes and stops rasterising the level's depth on each camera move
+screen shapes, skips packing draw batches and stops rasterising the level's depth on each camera move
 (`PictureMarks::set_game_draws`). It keeps `Projected` (clusters, dots and the
 glyphs' hit shapes: hover and pick), and the captions, with the selection's
 own caption. With no depth made, the captions are not hidden behind the level.
@@ -1023,28 +1030,14 @@ line from `lighting.state`'s `dynamic.path` (`Engine::dynamic_line`):
 "Bounce light baking · 40%" while a bake runs, nothing when none does or
 when the bounce is blending in or ready, and "Bounce light bake failed:
 <reason>" with **Retry** (`lighting.rebake`) and **Log** (the bake's last
-output lines, `rebake.log_tail`) when it failed. The game starts the bake
-itself, unless **Live light only (no bake)** is on.
+output lines, `rebake.log_tail`) when it failed. Editor launches disable
+automatic rebuilds. Only custom maps can use the offline bake queue.
 
-**Live light only (no bake)** is a toggle in the Environment tool's Lighting
-section, on by default and saved with the layout (`Pairing::live_only`,
-`game.settings {live_only}`). On, Studio starts each game with
-`--editor-live-only` and the game's `lighting.background_rebuild` off for
-that run, and sends a running one `lighting.live_only {on: true}`:
-Dynamic keeps the live sun, the sky term and any live bounce file already
-there, the game never starts the bounce bake
-(`game_render::dynamic_prep::frame`), `lighting.state`'s `dynamic.state` is
-`live_only` and Studio shows no "Bounce light baking" line. Off, each game
-starts with that setting on for its run: it is off by default in a player's
-game and holds the bounce bake too ("Before the bounce exists" in
-[dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md#before-the-bounce-exists)),
-so Dynamic bakes as above.
-
-Turned off while a game rests, that game starts again; while one plays, the
-bake waits for its next start. Nothing is saved to the settings file.
-Studio's own background bake of the level
-([light-bake-background.md](light-bake-background.md)) is unaffected; a
-finished bake still swaps in.
+**Live light only (no bake)** in Environment selects the live path for
+Dynamic lighting. Studio keeps this choice in its layout and sends it
+through `game.settings {live_only}`. The game always starts with
+`lighting.background_rebuild` off for that run. Studio's [offline baker](light-bake-background.md#which-maps-bake)
+handles custom maps separately.
 
 The sun is the **Environment** tool's ([light-lens.md](light-lens.md), `ui::light_env`); the viewport's menus hold none of it.
 The controls drive the game's live sun through

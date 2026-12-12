@@ -109,21 +109,6 @@ fn the_percents_the_summary_and_the_estimate() {
 }
 
 #[test]
-fn all_maps_leave_out_the_shared_ones() {
-    let entries = vec![
-        ("05a_deltaapproach".to_owned(), Mode::Campaign),
-        ("ascension".to_owned(), Mode::Multiplayer),
-        ("shared".to_owned(), Mode::Multiplayer),
-        ("Single_Player_Shared".to_owned(), Mode::Campaign),
-        ("mainmenu".to_owned(), Mode::Shared),
-        ("ascension".to_owned(), Mode::Multiplayer),
-        (String::new(), Mode::Campaign),
-        ("Zanzibar".to_owned(), Mode::Multiplayer),
-    ];
-    assert_eq!(pickable_all(entries), ["05a_deltaapproach", "ascension", "Zanzibar"]);
-}
-
-#[test]
 fn the_dialog_plans_its_scope() {
     let mut d = Dialog::default();
     let all = vec!["a".to_owned(), "b".to_owned()];
@@ -180,6 +165,10 @@ fn app_with(dir: &Path, body: &str) -> App {
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
     app.jobs.set_program(fake_h2(dir, body));
+    // Every map these tests queue is a custom one (`light_bake::gate`).
+    for map in ["a", "b", "c", "x", "alpha", "bad", "same", "gamma", "busy", "ascension", "zanzibar"] {
+        crate::app::light_bake::gate::studio_map(&dir.join("data"), map);
+    }
     app
 }
 
@@ -328,9 +317,29 @@ fn the_queue_waits_for_a_bake_that_is_running_and_the_background_bake_waits_for_
 }
 
 #[test]
+fn a_queue_naming_a_map_that_is_not_custom_is_refused_whole() {
+    let t = tempfile::tempdir().unwrap();
+    let data = t.path().join("data");
+    crate::app::light_bake::gate::studio_map(&data, "courtyard");
+    let mut app = App::new();
+    app.set_data_root(data);
+    app.jobs.set_program(t.path().join("absent-h2"));
+    let why = app.light_queue_start(plan(&["courtyard", "ascension"])).unwrap_err();
+    assert!(why.contains("ascension is not a custom map"), "{why}");
+    assert!(!app.light_bake.queue.active() && app.light_bake.queue.items.is_empty(), "nothing queued");
+    let why = app.light_queue_start(plan(&["lockout", "zanzibar"])).unwrap_err();
+    assert!(why.starts_with("2 maps are not custom maps"), "{why}");
+    // All maps: the custom ones alone.
+    assert_eq!(app.light_queue_all_maps(), ["courtyard"]);
+    assert!(app.light_queue_sections("").iter().all(|s| s.maps.iter().all(|(stem, _)| stem == "courtyard")));
+}
+
+#[test]
 fn the_api_lists_the_queue_and_takes_maps() {
     use studio_proto::{code, method as m};
+    let t = tempfile::tempdir().unwrap();
     let mut app = App::new();
+    app.set_data_root(t.path().join("data"));
     let mut api = crate::api::Api::new();
     let names: Vec<&str> = api.methods().iter().map(|d| d.name).collect();
     assert!(names.contains(&m::LIGHTING_BAKE_QUEUE));
@@ -355,7 +364,7 @@ fn the_api_lists_the_queue_and_takes_maps() {
     assert_eq!(e.code, code::INVALID_PARAMS);
     let e = api.call(&mut app, m::LIGHTING_BAKE, json!({"maps": ["a"], "tier": "ultra"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
-    // No disc folder here: `all` finds no maps.
+    // No custom map here: `all` finds none.
     let e = api.call(&mut app, m::LIGHTING_BAKE, json!({"maps": "all"})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     // Cancel with no queue and no bake is refused as before.

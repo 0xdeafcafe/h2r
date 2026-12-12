@@ -66,12 +66,13 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     else {
         return;
     };
-    let onto = if review.element.is_empty() {
-        "the tag".to_owned()
-    } else {
-        review.element.clone()
-    };
-    ui.text_disabled(format!("{} onto {onto}", review.clip.summary()));
+    // Recompute while open so the review reflects edits made since it opened.
+    review.plan = field_clip::plan(doc, review.tag, &review.element, &review.clip);
+    let source = review.clip.source().unwrap_or("Source unavailable (older clipboard)");
+    let destination = field_clip::tag_path(doc, review.tag, "");
+    ui.text_disabled(format!("From: {source}"));
+    ui.text_disabled(format!("To: {}", field_clip::tag_path(doc, review.tag, &review.element)));
+    ui.text_disabled(review.clip.summary());
     let mut apply = false;
     match &review.plan {
         Err(why) => {
@@ -82,7 +83,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                 for c in &plan.changes {
                     ui.table_next_row();
                     ui.table_next_column();
-                    ui.text(&c.label);
+                    ui.text(format!("{} → {}", field_clip::display_field(source, &c.from),
+                        field_clip::display_field(&destination, &c.to)));
                     ui.table_next_column();
                     ui.text_disabled(show(&c.old));
                     ui.table_next_column();
@@ -99,7 +101,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                 ui.separator();
                 ui.text_disabled("Skipped");
                 for s in &plan.skipped {
-                    ui.bullet_text(format!("{}: {}", s.label, s.why));
+                    ui.bullet_text(format!("{}: {}", field_clip::display_field(source, &s.from), s.why));
                 }
             }
             ui.separator();

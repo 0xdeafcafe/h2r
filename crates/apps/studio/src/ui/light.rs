@@ -87,6 +87,12 @@ impl Tab {
         }
     }
 
+    /// The sections the strip shows: Bake only when the open map is a
+    /// custom one (`custom`).
+    pub fn shown(custom: bool) -> Vec<Tab> {
+        Tab::ALL.into_iter().filter(|t| custom || *t != Tab::Bake).collect()
+    }
+
     /// What the section holds, as its title line says it.
     pub const fn about(self) -> &'static str {
         match self {
@@ -129,6 +135,7 @@ impl Tab {
 /// What the tool keeps between frames.
 #[derive(Default)]
 pub struct LightUi {
+    clock: super::light_env::Clock,
     /// The section shown.
     tab: Tab,
     /// The save shown for review: which, and its plan or why there is none.
@@ -163,17 +170,23 @@ pub fn draw(
     head(ui, app);
 
     // The subject: the day's sky, and the times of day as tiles.
-    super::light_env::day(ui, app);
+    super::light_env::day(ui, app, &mut st.clock);
 
+    // Bake is there only for a custom map: Halo 1, 2 and 3 maps keep the
+    // lighting they shipped with (`app::light_bake::gate`).
+    let tabs = Tab::shown(app.light_bake_custom_map().is_some());
     if let Some(want) = app.env_tab.want.take()
-        && let Some(tab) = Tab::ALL.iter().find(|t| t.id() == want)
+        && let Some(tab) = tabs.iter().find(|t| t.id() == want)
     {
         st.tab = *tab;
     }
-    let marks: Vec<(Mark, &str)> = Tab::ALL.iter().map(|t| (t.mark(), t.label())).collect();
-    let at = Tab::ALL.iter().position(|t| *t == st.tab).unwrap_or(0);
+    if !tabs.contains(&st.tab) {
+        st.tab = Tab::default();
+    }
+    let marks: Vec<(Mark, &str)> = tabs.iter().map(|t| (t.mark(), t.label())).collect();
+    let at = tabs.iter().position(|t| *t == st.tab).unwrap_or(0);
     if let Some(i) = controls::icon_tabs(ui, "light-tab", &marks, at) {
-        st.tab = Tab::ALL[i];
+        st.tab = tabs[i];
     }
     app.env_tab.now = st.tab.id();
     // The section's title: the strip is icons, so its name and what it holds
@@ -183,7 +196,10 @@ pub fn draw(
 
     let dynamic = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     match st.tab {
-        Tab::Sun => super::light_env::sun(ui, app),
+        Tab::Sun => {
+            super::light_env::sun(ui, app);
+            super::light_env::shadows(ui, app);
+        }
         Tab::Clouds => {
             // Where the tag lives (Add, Remove), the covers, then the
             // Clouds editor itself: the layer in 3D, its styles, handles,
@@ -292,7 +308,7 @@ fn live_only_toggle(ui: &Ui, app: &mut App) {
         app.pairing.live_only = on;
         app.pairing.requests.push(crate::play::pair::Request::LiveOnly(on));
     }
-    ui.set_item_tooltip("Live sun and sky light only, never baked bounce light; off lets Dynamic bake it");
+    ui.set_item_tooltip("Use live sun and sky lighting. Studio bakes custom maps separately.");
 }
 
 /// Dynamic's bounce-light line: quiet while a bake runs, a warning with
@@ -652,6 +668,16 @@ mod tests {
             let n = Tab::ALL.iter().filter(|t| t.groups().contains(&group)).count();
             assert_eq!(n, 1, "{group:?}");
         }
+    }
+
+    /// Bake is shown for a custom map only; the rest keep their order.
+    #[test]
+    fn bake_is_a_section_of_custom_maps_only() {
+        assert_eq!(Tab::shown(true), Tab::ALL.to_vec());
+        let kept = Tab::shown(false);
+        assert!(!kept.contains(&Tab::Bake));
+        assert_eq!(kept.len(), Tab::ALL.len() - 1);
+        assert!(kept.contains(&Tab::default()), "the tool falls back to a section it shows");
     }
 
     /// The ids `env.tab` takes are the strip's, in its order, and each

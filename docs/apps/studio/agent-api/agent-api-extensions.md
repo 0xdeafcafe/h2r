@@ -635,15 +635,15 @@ refused edit changes nothing, even when the call made several.
 | `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
 | `campaign.save` | `package?` | writes it; `REFUSED` with no mission or a bad manifest |
 | `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game (`started` true); `settings_sent` is false |
-| `firefight.status` | | `places`, `supplies`, `home`, `waves`, `round`, `problems`, `dirty` |
+| `firefight.status` | | `places`, `supplies`, `home`, `waves`, `round`, `problems`, `dirty`, `checklist` (label, done, note, blocks), `blocked` (why the open level cannot take Firefight, else null) |
 | `firefight.place` | `label` (`ff_drop`, `ff_base`, `ff_cover`), `position?`, `facing?`, `team?` | adds a labelled flag and answers `{flag}` |
-| `firefight.set` | `home?`, `pool_start?`, `per_round_bonus?`, `set_skulls?`, `round?`, `overlay?` | sets the team, lives, set skulls (an endless set's only), table round and overlay |
+| `firefight.set` | `home?`, `pool_start?`, `per_round_bonus?`, `endless?`, `scale?`, `set_skulls?`, `round?`, `overlay?`, `playtest?` | sets the team, lives, endless play (off drops the scale and set skulls), the growth a set (0 to 500 thousandths, endless only), set skulls (an endless set's only), table round and overlay; `playtest` then boots the map as a Forge session holding the setup as it is now (Test my waves), answered as the sentence `playtest`; the game's `forge.waves.test` runs the set |
 | `firefight.waves` | `def?` or `reset?` | replaces the wave set or goes back to Holdout |
-| `firefight.round` | `round?`, `add?`, `remove?`, `skulls?` | adds, removes or sets a round's skulls |
+| `firefight.round` | `round?`, `add?`, `remove?`, `skulls?`, `wave?` with `gap_ticks` | adds, removes or sets a round's skulls, or sets the gap before a wave (30 ticks a second, at most 9,000); a round keeps its five waves, the fifth the boss |
 | `firefight.squad` | `round`, `wave`, `squad?`, `set?`, `remove?` | merges a squad's fields, adds one, or removes one |
 | `firefight.supply` | `index?`, `kind?`, `item?`, `position?`, `facing?`, `remove?` | places, moves or removes a crate |
 | `firefight.save` | `package?` | writes `map-variants/<map>/firefight.h2mapvariant`; `REFUSED` with no drop |
-| `siege.status` | | sites, goal, spawns and gates with their positions, the `timeline`, `refusal`, `dirty` |
+| `siege.status` | `walk?` | sites, goal, spawns and gates with their positions, the `timeline`, `refusal`, `dirty`, `checklist` (label, done, note, blocks), `blocked`, and the last Walk phases as `walk` (`won`, `outcome`, `stale`, a row a phase, the script's `lines`; `{refused}` when the layout cannot be walked); `walk` runs it first, on the fake game, with no game launched |
 | `siege.plan` | `attack?`, `per_side?`, `barriers?` | Plan from map, with `siege.layout`'s recipe |
 | `siege.set` | `phase?`, `site?` `{flag, phase}`, `goal?`, `start?` `{start, side, phase}`, `gate?` `{block, index, phase}`, `overlay?` | edits the layout; a `null` phase takes the entry out |
 | `siege.save` | `package?` | writes `map-variants/<map>/siege.h2mapvariant` |

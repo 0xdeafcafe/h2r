@@ -1109,7 +1109,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     let (w, hh) = (1280u32, 720u32);
     let writer = Ring::create(&ring_path, (w, hh)).unwrap();
     writer.publish(
-        SlotMeta { frame: 1, tick: Some(900), present: 1, time_us: 0, width: w, height: hh },
+        SlotMeta { camera: None, frame: 1, tick: Some(900), present: 1, time_us: 0, width: w, height: hh },
         &scene_rgba(w, hh, 0.6),
     );
     let opened = Opened {
@@ -1443,6 +1443,7 @@ fn the_vr_workspace_shots() {
     let wide = vr_render(w, hgt, [0.0, 1.62, 0.0], 0.08, -0.03, 78.0, |_, _, _, c| c);
     let still = |rgba: &[u8]| {
         crate::play::picture::Picture::still(crate::play::picture::Frame {
+            camera: None,
             width: w,
             height: hgt,
             rgba: rgba.to_vec(),

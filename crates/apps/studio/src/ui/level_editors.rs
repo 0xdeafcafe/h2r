@@ -1,7 +1,10 @@
 //! The Map home's Cinematics tool, and the read-only rows a raw Halo 1
 //! map shows in place of a tool.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Ui, WindowFlags};
+
+use super::frame::{Rect, pinned};
+use crate::viewport::Gpu;
 
 use super::{Studio, cinematic_drafts, cinematics, controls};
 use crate::app::{Action, App};
@@ -38,6 +41,29 @@ impl Studio {
             return;
         }
         super::encounters::draw(ui, app, actions);
+    }
+
+    /// Cinematics owns the space above the drawer. The upper pane is the
+    /// same running game as World, never a second scene or camera.
+    pub(super) fn cinematics_document(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        rect: Rect,
+        actions: &mut Vec<Action>,
+    ) {
+        let _dense = theme::density(ui, theme::Density::Compact);
+        let [x, y] = rect.pos;
+        let [w, h] = rect.size;
+        let stage_h = (h * 0.42).round();
+        let stage = Rect { pos: [x, y], size: [w, stage_h.max(1.0)] };
+        let tracks = Rect { pos: [x, y + stage_h + 1.0], size: [w, (h - stage_h - 1.0).max(1.0)] };
+        self.viewport_window(ui, app, gpu, stage, actions);
+        let key = self.keys.cinematics.clone();
+        pinned(ui.window(&key), tracks, WindowFlags::empty()).build(|| {
+            self.level_cinematics(ui, app, actions);
+        });
     }
 
     pub(super) fn level_cinematics(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {

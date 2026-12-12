@@ -12,6 +12,8 @@
 //! Code" and "Open in Zed" write the scripts as a working copy
 //! (`app::external`).
 
+pub mod nav;
+
 use std::path::{Path, PathBuf};
 
 use hs::{Catalog, Expression, GlobalIndex, Item, ItemSource, Literal, Naming, ScriptDoc};
@@ -166,6 +168,9 @@ pub enum ScriptAction {
     /// Open the Chat and send its session `message` (the script editor's
     /// Ask AI).
     AskChat { message: String },
+    /// An Agent request's button: Send, Roll back, One undo step, End
+    /// (`app::agent_edit`).
+    Agent(super::agent_edit::AgentAction),
     /// Evaluate an expression in the paired game (`hs.eval`); `ty` names
     /// the result's type where the expression's own is not fixed.
     Eval { expression: String, ty: Option<String> },
@@ -500,8 +505,20 @@ impl super::App {
             return;
         }
         self.scripts.for_rev = Some(rev);
-        self.scripts.selected = None;
+        // The definition shown stays the one shown when the same map is
+        // read again.
+        let shown = self.scripts.selected.take().and_then(|i| match &self.scripts.state {
+            Some(Ok(l)) => l.entry(i).map(|e| nav::Key::of(&l.map, e)),
+            _ => None,
+        });
         self.scripts.state = rev.map(|_| self.read_scripts());
+        if let (Some(k), Some(Ok(l))) = (shown, &self.scripts.state) {
+            self.scripts.selected = l
+                .entries
+                .iter()
+                .find(|e| nav::Key::of(&l.map, e) == k)
+                .map(|e| e.source.item);
+        }
         self.scripts.compile = None;
         self.scripts.edit = match &self.scripts.state {
             Some(Ok(l)) => self.read_script_header().ok().map(|(base, header)| {
@@ -588,6 +605,7 @@ impl super::App {
                 }
             }
             ScriptAction::AskChat { message } => self.ask_chat(message),
+            ScriptAction::Agent(action) => self.agent_action(action),
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
             ScriptAction::ApplyToTest { source } => {
                 if let Err(why) = self.can_apply_script_to_test() {

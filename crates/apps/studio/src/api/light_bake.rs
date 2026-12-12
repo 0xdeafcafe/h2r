@@ -5,6 +5,9 @@
 //! paired game's `lighting.reload`, and the map's lightmap recipe. The
 //! window's Bake row and recipe editor run the same `App` functions
 //! (`app::light_bake`, `app::light_recipe`).
+//!
+//! Every bake, queue and recipe write is of a custom map only
+//! (`app::light_bake::gate`): any other map is REFUSED with the reason.
 
 use std::time::{Duration, Instant};
 
@@ -25,26 +28,26 @@ const QUEUE_SHAPE: &str = r#"{"state":"idle|running|done|cancelled","active":"bo
 
 const RECIPE_SHAPE: &str = r#"{"map":"string","file":"string","package":"string","shared":"boolean","from":"[string]","values":"{sun_radius_deg,shade_density,sky_gain,fill}","recipe":"object (every field resolved)","rebake_needed":"boolean","written?":"boolean"}"#;
 
-const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|baking|failed|waiting_for_stop|asking|held|no_level","playing":"boolean (Studio's game is booting or playing)","ask":"boolean (the World's Lighting out of date chip is up)","words":"string|null (the Environment foot line)","mode":"background|on_save","enabled":"boolean","map":"string|null","areas_left":"integer","dirty":"{bsps:[integer], areas:[{bsp,areas:[integer]}], causes:[string]}","queue":"[{kind:bsp|pages, bsp, areas?, pages?}]","running":"{piece, percent, ms}|null","estimate_seconds":"number","baked_pieces":"integer","error":"string|null","scan_error":"string|null","page_seam":"boolean","debounce_ms":"integer","large_seconds":"number"}"#;
+const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|baking|failed|waiting_for_stop|asking|held|no_level|not_custom","refused":"string|null (why the open map is not baked: not a custom map)","playing":"boolean (Studio's game is booting or playing)","ask":"boolean (the World's Lighting out of date chip is up)","words":"string|null (the Environment foot line)","mode":"background|on_save","enabled":"boolean","map":"string|null","areas_left":"integer","dirty":"{bsps:[integer], areas:[{bsp,areas:[integer]}], causes:[string]}","queue":"[{kind:bsp|pages, bsp, areas?, pages?}]","running":"{piece, percent, ms}|null","estimate_seconds":"number","baked_pieces":"integer","error":"string|null","scan_error":"string|null","page_seam":"boolean","debounce_ms":"integer","large_seconds":"number"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::LIGHTING_LIGHTMAPS,
-        "Lightmaps at a glance (docs/apps/studio/light-lens.md, \"Lightmaps\"): the map's `bsps`, each baked (its newest bundle `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` with `bytes`, `baked_ms` (when it was written, so a bake of an earlier session or of the CLI shows), `older_bundles` of other states and whether a `live_bounce` sits beside it) or not (`baked` false, with the last bake's `state` `none`, `failed` or `running` for it); `baked` BSPs, `last_baked_ms`, `rebake_needed` (a recipe save since the last bake), `stale` (the window's out-of-date line: the recipe, or edits to the level's geometry or lights not baked yet; null when current), the background bake's `auto` phase (`up_to_date`, `settling`, `baking`, `failed`, `asking`, ...), the `bake` job (running with `percent` and `progress`, or the last one's outcome) and `queue_running`; and the World's `view`: the `shading` now and every `shadings` it offers (`game`, `flat`, `lightmap`, `lightmap_density` (texel density), `collision`; set one with view.lighting), the game's lighting and its view mode (inspect.mode). `map` defaults as lighting.bake's. Reads only: bake with lighting.bake",
+        "Lightmaps at a glance (docs/apps/studio/light-lens.md, \"Lightmaps\"): only a custom map (made with File > New map) has bakes; any other map answers `custom` false, `refused` (why), no `bsps` and no `bake`, and the `view` alone. For a custom map: the map's `bsps`, each baked (its newest bundle `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` with `bytes`, `baked_ms` (when it was written, so a bake of an earlier session or of the CLI shows), `older_bundles` of other states and whether a `live_bounce` sits beside it) or not (`baked` false, with the last bake's `state` `none`, `failed` or `running` for it); `baked` BSPs, `last_baked_ms`, `rebake_needed` (a recipe save since the last bake), `stale` (the window's out-of-date line: the recipe, or edits to the level's geometry or lights not baked yet; null when current), the background bake's `auto` phase (`up_to_date`, `settling`, `baking`, `failed`, `asking`, ...), the `bake` job (running with `percent` and `progress`, or the last one's outcome) and `queue_running`; and the World's `view`: the `shading` now and every `shadings` it offers (`game`, `flat`, `lightmap`, `lightmap_density` (texel density), `collision`; set one with view.lighting), the game's lighting and its view mode (inspect.mode). `map` defaults as lighting.bake's. Reads only: bake with lighting.bake",
         r#"{"map?":"string"}"#,
-        r#"{"map":"string|null","folder":"string","bsps":"[{bsp,baked,bundle?,state,bytes?,baked_ms?,older_bundles?,live_bounce?,error?}]","baked":"integer","last_baked_ms":"integer|null","rebake_needed":"boolean","confirm":"string|null (the Bake confirm waiting, as it asks)","stale":"string|null (why the bakes are out of date: the recipe, or the level's geometry or lights)","auto":"{enabled,phase,words}","bake":"{job,map,tier,state,running,percent,progress,seconds,error,applied}|null","queue_running":"boolean","view":"{shading,shadings:[{id,label,debug}],lighting,game_mode}"}"#,
+        r#"{"map":"string|null","custom":"boolean (Studio bakes this map)","refused":"string|null (why not)","folder":"string","bsps":"[{bsp,baked,bundle?,state,bytes?,baked_ms?,older_bundles?,live_bounce?,error?}]","baked":"integer","last_baked_ms":"integer|null","rebake_needed":"boolean","confirm":"string|null (the Bake confirm waiting, as it asks)","stale":"string|null (why the bakes are out of date: the recipe, or the level's geometry or lights)","auto":"{enabled,phase,words}|null","bake":"{job,map,tier,state,running,percent,progress,seconds,error,applied}|null","queue_running":"boolean","view":"{shading,shadings:[{id,label,debug}],lighting,game_mode}"}"#,
         "{}",
     ),
     def(
         m::LIGHTING_VIEW,
-        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one. Closing is `open: false`",
+        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake; REFUSED for a map that is not custom), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one. Closing is `open: false`",
         r#"{"open?":"boolean","confirm?":"boolean","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"open":"boolean","confirm":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
         r#"{"open":true,"shading":"lightmap"}"#,
     ),
     def(
         m::LIGHTING_BAKE_STATUS,
-        "The level's lighting bake kept current in the background (docs/apps/studio/light-bake-background.md): what edits left dirty (whole BSPs, areas, why), the queue of pieces to bake, the piece running with its percent, the mode (`background`: bakes as edits settle, niced, a low share of the GPU; `on_save`: a level whose whole bake is over `large_seconds` waits for a save) and `words`, the foot line. `rescan` reads the open map's bake inputs now instead of when the session, the packages or the recipe change. `page_seam` is whether the area to lightmap page table is read: while false a local edit bakes its BSP. Never starts a bake by itself unless the level has edits to bake",
+        "The level's lighting bake kept current in the background (docs/apps/studio/light-bake-background.md): what edits left dirty (whole BSPs, areas, why), the queue of pieces to bake, the piece running with its percent, the mode (`background`: bakes as edits settle, niced, a low share of the GPU; `on_save`: a level whose whole bake is over `large_seconds` waits for a save) and `words`, the foot line. `rescan` reads the open map's bake inputs now instead of when the session, the packages or the recipe change. `page_seam` is whether the area to lightmap page table is read: while false a local edit bakes its BSP. Never starts a bake by itself unless the level has edits to bake. A map that is not custom (not made with File > New map) is never scanned or baked: `phase` `not_custom` with `refused`",
         r#"{"rescan?":"boolean"}"#,
         STATUS_SHAPE,
         r#"{"rescan":true}"#,
@@ -58,14 +61,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE,
-        "Bake the map's lightmaps beside Studio: `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, or when the h2 executable is not found. The Environment tool's Bake button asks first: `ask: true` does what the click does (the same map, bsp and tier params, nothing starts: `asked` true with the `question` the dialog shows), then `confirm: true` starts that bake (answering as above) and `confirm: false` drops it; REFUSED when none waits. Without `ask` or `confirm` a call bakes at once",
+        "Bake a custom map's lightmaps beside Studio (a map made with File > New map; Halo 1, 2 and 3 maps, and maps built from them, keep the lighting they shipped with and are REFUSED): `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, for a map that is not custom, or when the h2 executable is not found. `maps` (a list, or `all`: every custom map under the data root) queues them (lighting.bake.queue); REFUSED whole when any is not custom. The Environment tool's Bake button asks first: `ask: true` does what the click does (the same map, bsp and tier params, nothing starts: `asked` true with the `question` the dialog shows), then `confirm: true` starts that bake (answering as above) and `confirm: false` drops it; REFUSED when none waits. Without `ask` or `confirm` a call bakes at once",
         r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","quality?":"draft|standard|final (tier, by its other name)","memory?":"low|balanced|high","skip_up_to_date?":"boolean","ask?":"boolean (arm the Bake confirm, start nothing)","confirm?":"boolean (settle the waiting confirm: true starts it, false drops it)"}"#,
         r#"{"asked?":"boolean (with ask)","question?":"string (with ask)","dropped?":"boolean (confirm false)","id?":"integer (one map)","map?":"string (one map)","queued?":"integer (with maps)","maps?":"[string] (with maps)","queue?":"lighting.bake.queue (with maps)","bsp":"integer|null","all":"boolean","tier":"string"}"#,
         r#"{"bsp":0,"tier":"standard"}"#,
     ),
     def(
         m::LIGHTING_BAKE_QUEUE,
-        "The \"Generate lightmaps\" queue (docs/apps/studio/light-lens.md, \"Generate lightmaps\"): the maps `lighting.bake {maps}` queued, each `queued`, `running` with its percent, `done`, `kept` (every BSP already up to date), `failed` with `error` or `cancelled`, the queue's overall `percent` and `estimate_seconds` (about 6 s a BSP). A failed map does not stop the rest. `wait_ms` (at most 60000) holds the call until the queue ends; the window does not draw meanwhile. Reads an empty `idle` queue before any was started",
+        "The \"Generate lightmaps\" queue (docs/apps/studio/light-lens.md, \"Generate lightmaps\"): the custom maps `lighting.bake {maps}` queued, each `queued`, `running` with its percent, `done`, `kept` (every BSP already up to date), `failed` with `error` or `cancelled`, the queue's overall `percent` and `estimate_seconds` (about 6 s a BSP). A failed map does not stop the rest. `wait_ms` (at most 60000) holds the call until the queue ends; the window does not draw meanwhile. Reads an empty `idle` queue before any was started",
         r#"{"wait_ms?":"integer"}"#,
         QUEUE_SHAPE,
         "{}",
@@ -107,7 +110,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_RECIPE_SET,
-        "Write recipe fields into the file lighting.recipe names: only the changed fields' lines change, comments stay, a field the file lacks is added. The values are checked as the bake checks them (shade_density 1, 2, 4 or 8; sun_radius_deg above 0 and at most 10; sky_gain and fill not below 0). A write marks the map's bundles stale: `rebake_needed` until a bake started after it succeeds. INVALID_PARAMS for an unknown field; REFUSED for a value out of range",
+        "Write recipe fields into the file lighting.recipe names: only the changed fields' lines change, comments stay, a field the file lacks is added. The values are checked as the bake checks them (shade_density 1, 2, 4 or 8; sun_radius_deg above 0 and at most 10; sky_gain and fill not below 0). A write marks the map's bundles stale: `rebake_needed` until a bake started after it succeeds. REFUSED for a map that is not custom (its recipe feeds no bake). INVALID_PARAMS for an unknown field; REFUSED for a value out of range",
         r#"{"map?":"string","values":"{sun_radius_deg?, shade_density?, sky_gain?, fill?}"}"#,
         RECIPE_SHAPE,
         r#"{"map":"ascension","values":{"sky_gain":1.2,"fill":0.9}}"#,
@@ -155,6 +158,10 @@ fn view(app: &mut App, p: &P) -> Reply {
         let ask = p.bool("confirm")?;
         if ask && !app.lightmaps_view.open {
             return Err(err(code::REFUSED, "open the Lightmaps window first (open: true)"));
+        }
+        if ask {
+            let map = app.light_bake_map(None).ok_or_else(|| refused("no map: open a level first"))?;
+            app.light_bake_verdict(&map).map_err(refused)?;
         }
         app.lightmaps_view.confirm = ask;
     }
@@ -258,6 +265,8 @@ fn bake(app: &mut App, p: &P) -> Reply {
     }
     let tier = p.opt_str("quality")?.or(p.opt_str("tier")?).unwrap_or(DEFAULT_TIER).to_owned();
     let ask = BakeAsk { map: map.clone(), bsps, tier: tier.clone(), pages: Vec::new(), background: false, memory: None, resume: false };
+    // Not even the confirm is armed for a map that is not custom.
+    app.light_bake_verdict(&map).map_err(refused)?;
     if p.bool("ask")? {
         let question = ask.question();
         app.light_bake.confirm = Some(ask);
@@ -299,7 +308,7 @@ fn bake_maps(app: &mut App, p: &P, maps: &Value) -> Reply {
     };
     if maps.is_empty() {
         return Err(if all_maps {
-            refused("no maps found: put a disc in the disc folder")
+            refused("no custom maps: make one with File > New map")
         } else {
             bad("maps lists no map")
         });

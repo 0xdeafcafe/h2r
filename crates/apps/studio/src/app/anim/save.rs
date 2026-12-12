@@ -61,6 +61,7 @@ impl App {
             .map(|tag| tag.name.as_str())
             .ok_or_else(|| Refused(format!("{tag_id} is not a jmad in {map}")))?;
         let entry = self.anim_document(doc).map_err(animation_error)?;
+        let revision = entry.clip.revision();
         let replaced = entry.retail_index.map(|_| entry.summary.name.as_str());
         let operation = if let Some(name) = replaced {
             if placement.mode.is_some()
@@ -99,13 +100,24 @@ impl App {
         let source = source_path(map, graph, replaced.unwrap_or(clip), replaced.is_some());
         let authored = Source::from_doc(graph.to_owned(), operation, &entry.clip);
         let item = persist(&dir, package, map, &source, &authored)?;
-        Ok(SavedAnimation {
+        let saved = SavedAnimation {
             package: package.to_owned(),
             tag: format!("tag:jmad:{graph}"),
             map: map.to_owned(),
             source,
             item,
-        })
+        };
+        // The window's status line and `anim.read {doc}` say saved only
+        // while the keys are these.
+        self.anim.saved.insert(
+            doc,
+            super::rig::SavedMark {
+                package: saved.package.clone(),
+                source: saved.source.clone(),
+                revision,
+            },
+        );
+        Ok(saved)
     }
 }
 

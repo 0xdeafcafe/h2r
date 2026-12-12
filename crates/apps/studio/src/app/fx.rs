@@ -24,6 +24,7 @@ use tags::effects::function::Function;
 use super::TagDoc;
 
 pub mod preview;
+pub mod render;
 
 pub const EFFE: FourCC = FourCC(*b"effe");
 pub const PRT3: FourCC = FourCC(*b"prt3");

@@ -1,14 +1,18 @@
 //! The Animation window shares the app's documents and pose pipeline with
 //! `anim.*`. The timeline, Curves tab, and viewport key the same channels.
+//! Layout (docs/apps/studio/animation-editor.md): the clip picker and the
+//! document's saved state; the transport; the skeleton (searchable,
+//! foldable) beside the posed model; the pose inspector; the timeline,
+//! whose rows are the skeleton's; the checks.
 
 use anim_edit::{AnimDoc, Gesture};
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::{FocusedFlags, Key, MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use map::TagId;
 use scenario_edit::geometry::{self, Camera, Mat4};
 use tags::anim_keys::{Kind, Tolerance};
-use tags::anim_sample::hamilton;
+use tags::anim_sample::{NodeDefault, hamilton};
 
 use crate::app::anim::{
     AnimError, AnimInfo, AnimRead, DraftPlacement, GraphKey, HZ, PoseAnswer, PoseModel, PoseNode,
@@ -19,7 +23,10 @@ use super::controls;
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 
+mod checks;
 mod edit;
+mod pose;
+mod skeleton;
 
 pub(crate) const PICTURE: [u32; 2] = [480, 360];
 
@@ -87,7 +94,14 @@ pub struct AnimUi {
     name: String,
     new_frames: i32,
     problem: Option<String>,
+    skeleton: skeleton::Skeleton,
+    inspector: pose::Inspector,
+    checks: checks::Checks,
+    /// The selected model's rest pose for this graph, by graph and model.
+    rest: Option<(GraphKey, usize, RestPose)>,
 }
+
+type RestPose = Result<Option<(String, Vec<NodeDefault>)>, AnimError>;
 
 impl Default for AnimUi {
     fn default() -> Self {
@@ -107,6 +121,10 @@ impl Default for AnimUi {
             name: String::new(),
             new_frames: 30,
             problem: None,
+            skeleton: Default::default(),
+            inspector: Default::default(),
+            checks: Default::default(),
+            rest: None,
         }
     }
 }
@@ -231,6 +249,19 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         if animation.kind == "overlay" {
             overlay_picker(ui, st, &info);
         }
+        if let Some(doc) = doc
+            && let Ok(status) = app.anim_doc_status(doc)
+        {
+            // Never let a preview pass for a save: say where the keys live.
+            let colour = if status.in_package() {
+                theme::OK
+            } else if status.edited {
+                theme::WARN
+            } else {
+                theme::DIM
+            };
+            ui.text_colored(colour, status.text());
+        }
         transport(ui, st, animation.frames, animation.aim_grid);
         if let Some(doc) = doc {
             // The graph's tab is the document (docs/apps/studio/studio-flow.md,
@@ -260,10 +291,13 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
             };
             app.anim.save_selection = Some((id, doc, placement));
         }
-        picture(ui, app, gpu, st, id, &info, doc);
-        if let Some(doc) = doc
-            && let Ok(clip) = app.anim_doc_mut(doc)
-        {
+        let Some(doc) = doc else {
+            // An aim grid has no document: its picture alone.
+            picture(ui, app, gpu, st, id, &info, None);
+            return;
+        };
+        rig(ui, app, gpu, st, id, &info, doc);
+        if let Ok(clip) = app.anim_doc_mut(doc) {
             let reduction = source.and_then(|animation| {
                 st.read
                     .as_ref()
@@ -272,8 +306,137 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
                     .as_ref()
                     .ok()
             });
-            st.edit.draw(ui, clip, &mut st.transport, reduction);
+            let rows = st.skeleton.rows(clip);
+            st.edit.draw(ui, clip, &mut st.transport, reduction, &rows);
         }
+        st.checks.keep_for(doc);
+        let (revision, nodes) = match app.anim_doc(doc) {
+            Ok(clip) => (clip.revision(), clip.nodes().to_vec()),
+            Err(_) => return,
+        };
+        let (run, jump) = st.checks.draw(ui, &nodes, revision, st.transport.looping);
+        if run {
+            let model = info.users.get(st.model).map(|m| m.name.as_str());
+            st.checks.set(doc, revision, app.anim_check(doc, model));
+        }
+        if let Some(jump) = jump {
+            st.edit.select_track(jump.node, st.edit.channel);
+            if let Ok(clip) = app.anim_doc(doc) {
+                st.skeleton.reveal(clip, jump.node);
+                if let Some(frame) = jump.frame {
+                    st.transport.scrub(frame as f32, clip.frames());
+                }
+            }
+        }
+    }
+}
+
+/// The model's rest pose for the selected model, read once per graph and
+/// model ([`App::anim_rest`]).
+fn rest_pose<'a>(app: &mut App, st: &'a mut AnimUi, info: &AnimInfo, doc: u64) -> &'a RestPose {
+    let key = app.anim_graph_key(app.anim_doc_tag(doc).unwrap_or(TagId(0)));
+    if st.rest.as_ref().map(|r| (&r.0, r.1)) != Some((&key, st.model)) {
+        let model = info.users.get(st.model).map(|m| m.name.as_str());
+        st.rest = Some((key, st.model, app.anim_rest(doc, model)));
+    }
+    &st.rest.as_ref().expect("set above").2
+}
+
+/// The rig: the skeleton beside the posed model, the pose inspector under
+/// them, and the window's shortcuts.
+fn rig(
+    ui: &Ui,
+    app: &mut App,
+    gpu: &mut Gpu<'_>,
+    st: &mut AnimUi,
+    tag: TagId,
+    info: &AnimInfo,
+    doc: u64,
+) {
+    let Ok(clip) = app.anim_doc(doc) else {
+        return;
+    };
+    let nodes = clip.nodes().len();
+    if nodes == 0 {
+        return;
+    }
+    if st.edit.node >= nodes {
+        st.edit.select_track(0, st.edit.channel);
+    }
+    let overlay = app.anim_doc_overlay(doc).unwrap_or(false);
+    let rest = match rest_pose(app, st, info, doc) {
+        Ok(rest) => rest.as_ref().map(|(_, r)| r.clone()),
+        Err(e) => {
+            ui.text_colored(theme::WARN, format!("The model's rest pose: {e}"));
+            None
+        }
+    };
+
+    let avail = ui.content_region_avail();
+    let height = (avail[1] * 0.5).clamp(260.0, 560.0);
+    let side = (avail[0] * 0.28).clamp(180.0, 300.0);
+    let before = st.edit.node;
+    ui.child_window("##anim-rig-skeleton")
+        .size([side, height])
+        .build(ui, || {
+            let Ok(clip) = app.anim_doc(doc) else {
+                return;
+            };
+            let rows = st.skeleton.rows(clip);
+            if let Some(node) = st.skeleton.panel(ui, clip, &rows, st.edit.node, height) {
+                st.edit.select_track(node, st.edit.channel);
+            }
+        });
+    ui.same_line();
+    ui.child_window("##anim-rig-view")
+        .size([0.0, height])
+        .build(ui, || {
+            picture(ui, app, gpu, st, tag, info, Some(doc));
+        });
+    if st.edit.node != before
+        && let Ok(clip) = app.anim_doc(doc)
+    {
+        st.skeleton.reveal(clip, st.edit.node);
+    }
+
+    let Ok(clip) = app.anim_doc_mut(doc) else {
+        return;
+    };
+    let cx = pose::Context {
+        frame: (st.transport.frame.round() as usize).min(clip.frames().saturating_sub(1)),
+        overlay,
+        rest: rest.as_deref(),
+    };
+    if let Some(kind) = st.inspector.draw(ui, clip, st.edit.node, &cx) {
+        st.edit.select_track(st.edit.node, kind);
+    }
+    shortcuts(ui, st, clip, &cx);
+}
+
+/// K keys the selected channel at the head and Shift+K the node; [ and ]
+/// step to the track's previous and next key; Delete removes the selected
+/// keys. Only while the window (or one of its panes) has focus and no
+/// text field is being typed in.
+fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context) {
+    if !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) || ui.io().want_text_input() {
+        return;
+    }
+    let node = st.edit.node;
+    if ui.is_key_pressed(Key::K) {
+        if ui.io().key_shift() {
+            st.inspector.key_scope(clip, node, pose::Scope::Node, cx);
+        } else {
+            st.inspector.key_channel(clip, node, st.edit.channel, cx);
+        }
+    }
+    if ui.is_key_pressed(Key::LeftBracket) {
+        st.edit.step_key(clip, &mut st.transport, -1);
+    }
+    if ui.is_key_pressed(Key::RightBracket) {
+        st.edit.step_key(clip, &mut st.transport, 1);
+    }
+    if ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace) {
+        st.edit.delete_selection(clip);
     }
 }
 

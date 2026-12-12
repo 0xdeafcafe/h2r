@@ -25,6 +25,7 @@ pub mod issues;
 pub mod launch;
 pub mod link;
 pub mod mode;
+pub mod setup;
 pub mod pair;
 pub mod objects;
 pub mod overlays;
@@ -392,6 +393,8 @@ pub struct Play {
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
+    /// The game has the store's sandbox image and a different tag index.
+    sandbox_preview: bool,
     pub log_path: Option<PathBuf>,
     pending_spawn: Option<Destination>,
     places: HashMap<String, (u32, playtest::Place)>,
@@ -501,6 +504,7 @@ impl Play {
             package_preview: None,
             script_preview: None,
             launched_copy: None,
+            sandbox_preview: false,
             log_path: None,
             pending_spawn: None,
             places: HashMap::new(),
@@ -843,7 +847,7 @@ impl Play {
             return;
         }
         self.start(app, endpoint, Options::default());
-        self.edits.own_start = own && self.package_preview.is_none();
+        self.edits.own_start = own && self.package_preview.is_none() && !self.sandbox_preview;
         self.baseline = None;
         app.info(format!(
             "pairing with the game at {}",
@@ -988,16 +992,25 @@ impl Play {
             .and_then(launch::source_disc)
             .or_else(|| editor_core::default_disc(None))
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
-        let (data, map_dir, level) = if let Some(package) = package {
+        let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
+        if setup.loadout != Default::default() && !setup::multiplayer(app) {
+            return Err("The level no longer supports multiplayer loadouts. Reset Play setup.".into());
+        }
+        let prepared = setup::loadout::apply(&setup.loadout, variant)?;
+        let variant = prepared.as_deref();
+        let (data, map_dir, level, store_preview) = if let Some(package) = package {
             let data = app.data_root();
             let level = package.launch_level(&disc, &data)?;
-            (data, package.dir().to_owned(), level)
+            (data, package.dir().to_owned(), level, false)
         } else {
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = launch::scratch().join("maps");
-            let level = launch::write_launch_copy(session, &disc, &data, &map_dir, variant)?;
-            (data, map_dir, level)
+            let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox)?;
+            if from_store {
+                setup::check_store_edits(app)?;
+            }
+            (data, map_dir, level, from_store)
         };
         // A Map Pack map plays from the editor's bytes (the map override) on
         // the Halo 2 disc. `h2 play` installs the map pack itself from beside
@@ -1030,9 +1043,10 @@ impl Play {
             data,
             level,
             socket,
-            map_dir: Some(map_dir),
+            map_dir: (!store_preview).then_some(map_dir),
             editor: true,
             variant_file,
+            sandbox: package.is_none().then_some(setup.sandbox),
             bots: app
                 .pairing
                 .bots_next
@@ -1066,7 +1080,7 @@ impl Play {
         // A game booted at rest (held) has no player to place: its launch
         // is done when the level is up, not when a Spartan reaches a spawn
         // (which a held or H3 level may never give). Play places him.
-        let spawn = if document && !l.hold { self.play_destination(app) } else { None };
+        let spawn = if document && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
         if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
@@ -1087,6 +1101,10 @@ impl Play {
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
+                self.sandbox_preview = document && l.map_dir.is_none();
+                if self.sandbox_preview {
+                    app.info("Playing a sandbox build. Choose Map native in Setup to send live map edits.");
+                }
                 self.own_document = if document { app.session.map_name().map(str::to_owned) } else { None };
                 self.own_reached = false;
                 self.own_lobby = l.bots.is_some();
@@ -1113,9 +1131,10 @@ impl Play {
                     },
                 );
                 app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Launched);
-                self.edits.own_start = document;
-                self.live_edits = document;
-                self.launch_baseline = if document {
+                let editable = document && !self.sandbox_preview;
+                self.edits.own_start = editable;
+                self.live_edits = editable;
+                self.launch_baseline = if editable {
                     let raw = raw_sync::RawBaseline::of_copy(app);
                     app.session.scenario().map(|s| (Baseline::of(s), tag_sync::TagBaseline::of(&app.tags), raw))
                 } else {
@@ -1244,30 +1263,12 @@ impl Play {
         }
     }
 
-    /// The Environment tool's "Live light only (no bake)" (`game.settings
-    /// {live_only}`): kept for the session and each game Studio starts, and
-    /// sent to the running game as `lighting.live_only`, live. The game
-    /// bakes its bounce light only with `lighting.background_rebuild` on,
-    /// which a launch gives it (`Launch::command`) and a running game
-    /// cannot be given without saving it: turned off while a game rests,
-    /// that game starts again with it on; turned off while one plays, the
-    /// bake waits for the game's next start.
+    /// Forward the live-light preference. A Studio launch always disables
+    /// background rebuilds. Custom maps use the separate offline bake queue.
     pub fn set_live_only(&mut self, app: &mut App, on: bool) {
-        let was = app.pairing.live_only;
         app.pairing.live_only = on;
         if self.child.is_some() && self.is_paired() && self.has_method(agent_proto::rebake::LIVE_ONLY) {
             self.call(agent_proto::rebake::LIVE_ONLY, json!({"on": on}), Purpose::Engine);
-        }
-        if on || !was || self.child.is_none() {
-            return;
-        }
-        let resting = matches!(app.pairing.play_state, PlayState::Idle | PlayState::Warm);
-        if resting {
-            app.info("Bounce light baking: the live view starts again");
-            self.release_game(app, WarmEvent::Release);
-            self.rest_tried = None;
-        } else {
-            app.info("Bounce light baking: from the next start of the game");
         }
     }
 
@@ -1534,6 +1535,7 @@ impl Play {
     }
 
     fn child_gone(&mut self, app: &mut App) {
+        self.sandbox_preview = false;
         self.sim_paused = false;
         self.figure_wait = None;
         app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Gone);
@@ -1713,6 +1715,11 @@ impl Play {
     fn take_requests(&mut self, app: &mut App, now: Instant) {
         let mut reqs = std::mem::take(&mut self.queue);
         reqs.append(&mut app.pairing.requests);
+        // A setup edit and Play can arrive in one frame. Retire the old
+        // game before a Play, Walk or Launch request can resume it.
+        if reqs.iter().any(|r| matches!(r, Request::SetupChanged(_))) {
+            reqs.sort_by_key(|r| !matches!(r, Request::SetupChanged(_)));
+        }
         for r in reqs {
             if let Some(why) = r.refusal(&self.link_view(app)) {
                 // Stop gives the World back to the map even with no game of
@@ -1773,6 +1780,7 @@ impl Play {
                     }
                 }
                 Request::GameAudio(on) => self.set_game_audio(app, on),
+                Request::SetupChanged(document) => self.setup_changed(app, &document),
                 Request::LiveOnly(on) => self.set_live_only(app, on),
                 Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
@@ -2550,6 +2558,12 @@ impl Play {
     /// unmounts it and the editor camera flies out of his head where he
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
+        if self.own_game() && self.sandbox_preview {
+            if let Err(why) = self.play_store(app) {
+                app.error(why);
+            }
+            return;
+        }
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
         if std::mem::take(&mut app.pairing.held) {
             app.pairing.figure = None;

@@ -260,6 +260,8 @@ pub enum Request {
     StartWalkthrough,
     /// `game.settings {game_audio}`: the own game opens its audio device or not.
     GameAudio(bool),
+    /// Rebuild a held editor game only when its own document changed setup.
+    SetupChanged(String),
     /// `game.settings {live_only}`, the Environment tool's "Live light only
     /// (no bake)": the own game holds Dynamic on its live path or not.
     LiveOnly(bool),

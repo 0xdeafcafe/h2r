@@ -604,7 +604,7 @@ mod tests {
             fps: 60,
         };
         writer.publish(
-            SlotMeta { frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
+            SlotMeta { camera: None, frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
             &[120; 32],
         );
         let reader = || Ring::open(&path).unwrap();
@@ -673,7 +673,7 @@ mod tests {
             let mut pixels = vec![value; 8 * 8 * 4];
             pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
             writer.publish(
-                SlotMeta { frame: 1, tick: Some(1), present: 1, time_us: 0, width: 8, height: 8 },
+                SlotMeta { camera: None, frame: 1, tick: Some(1), present: 1, time_us: 0, width: 8, height: 8 },
                 &pixels,
             );
             app.pairing.picture =
@@ -735,7 +735,7 @@ mod tests {
             fps: 60,
         };
         writer.publish(
-            SlotMeta { frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
+            SlotMeta { camera: None, frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
             &[120; 32],
         );
         app.pairing.picture =
@@ -2229,7 +2229,7 @@ mod tests {
         let opened = Opened { id: 1, transport: Transport::Ring, path: Some(path.clone()), size: [64, 64], format: "rgba8".into(), fps: 60 };
         let mut pixels = vec![90u8; 64 * 64 * 4];
         pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
-        writer.publish(SlotMeta { frame: 1, tick: Some(1), present: 1, time_us: 0, width: 64, height: 64 }, &pixels);
+        writer.publish(SlotMeta { camera: None, frame: 1, tick: Some(1), present: 1, time_us: 0, width: 64, height: 64 }, &pixels);
         app.pairing.picture = Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, std::time::Instant::now()));
         app.preview.focus_game = true;
         h.frames(app, 3).unwrap();

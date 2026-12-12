@@ -211,6 +211,26 @@ World in Play and the Game panel, fed by a shared-memory ring of
 the game's frames, one game session, launched in editor mode or
 connected, with the game always a separate process.
 
+## Sandbox
+
+**Setup** in World and Playtest selects the sandbox and, on multiplayer
+maps, the starting loadout for this level. **Map native** is the default.
+Applying changes ends this level's editor game. Live World prepares the
+new game in the background. Another person's game stays connected and
+cannot take these choices.
+
+| Selection | Map and edits |
+|---|---|
+| Map native or the map’s own sandbox | Studio sends its play copy with document edits. |
+| Another game’s sandbox on a clean level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
+| Another sandbox with changes the store cannot see | Studio explains which changes would be missing. Use Map native to keep editing. |
+| No matching store or level | Studio reports the missing import. Map native needs no sandbox conversion. |
+
+`play/setup/preview.rs` checks how the game will serve the map before
+`play/launch.rs` writes a copy. A store build starts without a map
+override. The [loadout](playtest.md#play-setup) applies to a scratch
+variant and the saved source stays unchanged.
+
 ## Walk here and Launch
 
 The World's bar has two actions on an open level (`ui/play.rs`,

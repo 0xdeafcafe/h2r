@@ -14,7 +14,8 @@
 //! switches show how many are on and open to checkboxes, the unnamed bits
 //! folded; a colour shows its swatch and numbers and opens the picker
 //! ([`colour`]); angles show degrees; bounds drag as a pair;
-//! string IDs edit as text (any string the map has); a tag reference
+//! a string ID's box suggests the map's strings as it is typed in and adds
+//! new text only on **Add as new string ID** ([`string_id`]); a tag reference
 //! shows its kind chip and name on one line, with **>** (open) and **...**
 //! (Pick, the dialog on every tag of the allowed kinds; **Import...**;
 //! **Clear**) ([`reference`]);
@@ -46,6 +47,7 @@ pub mod reference;
 pub mod rich;
 pub mod row;
 pub mod shader;
+mod string_id;
 pub mod view_as;
 mod view_as_ui;
 
@@ -277,6 +279,9 @@ pub struct PanelState {
     auto_opened: HashSet<(TagId, u32)>,
     /// Text being typed into string ID and data fields, by address.
     text: HashMap<(TagId, u32), String>,
+    /// The suggestion list under the string ID box being edited
+    /// ([`string_id`]).
+    strings: Option<string_id::Open>,
     /// A long list's filter, by the address of its `(count, address)`.
     filters: HashMap<(TagId, u32), String>,
     /// The elements whose empty lists are shown (**Show empty (n)**), by
@@ -614,7 +619,12 @@ fn panel_inner(
     if form {
         cx.form_head(&layout);
     }
-    cx.element(at, &layout);
+    {
+        // Keep the existing input targets. Trim only space between rows.
+        let [x, y] = crate::theme::space().item_spacing;
+        let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([x, (y - 1.0).max(1.0)]));
+        cx.element(at, &layout);
+    }
     picker::draw(ui, doc, st, actions);
     curve::draw(ui, doc, st, actions);
     colour::draw(ui, doc, st, actions);
@@ -848,7 +858,26 @@ impl Cx<'_, '_> {
                     // From the labels' x, past the edited dot's column.
                     ui.indent_by(DOT);
                     let label = row::section_label(self.doc, layout, &section);
-                    crate::theme::group_header(ui, &label);
+                    crate::theme::group_header_reserving(ui, &label, 105.0);
+                    let names: Vec<String> = named.iter()
+                        .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_)))
+                        .map(|row| row.field.name.clone())
+                        .collect();
+                    let _id = ui.push_id(r.field.offset as usize);
+                    ui.same_line();
+                    let _off = ui.begin_disabled_with_cond(names.is_empty());
+                    if ui.small_button("Copy section") {
+                        self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
+                            crate::app::interact::Source::Fields {
+                                tag: self.tag,
+                                element: self.prefix.trim_end_matches('.').to_owned(),
+                                names,
+                            },
+                        )));
+                    }
+                    ui.set_item_tooltip("Copy this section's fields for review and paste");
+                    drop(_off);
+                    drop(_id);
                     ui.unindent_by(DOT);
                     if let Some(text) = form::note(layout, &section) {
                         form::note_box(ui, text);
@@ -1532,44 +1561,6 @@ impl Cx<'_, '_> {
             ui.set_item_tooltip(
                 "How to show this value: kept for this field of every tag of the kind",
             );
-        }
-    }
-
-    fn string_id(&mut self, a: u32, f: &Field, b: &[u8]) {
-        let ui = self.ui;
-        let v = le(b, 0, 4) as u32;
-        let current = match self.doc.string(v) {
-            Some(s) => s.to_owned(),
-            None if v == u32::MAX => String::new(),
-            None => format!("#{v:#010x}"),
-        };
-        let text = self
-            .st
-            .text
-            .entry((self.tag, a))
-            .or_insert_with(|| current.clone());
-        let entered = ui.input_text("##v", text).enter_returns_true(true).build();
-        let active = ui.is_item_active();
-        let typed = text.clone();
-        if entered || ui.is_item_deactivated_after_edit() {
-            if typed == current {
-            } else if typed.is_empty() {
-                self.write(a, u32::MAX.to_le_bytes().to_vec(), &f.name);
-            } else if let Some(id) = self.doc.string_id(&typed) {
-                self.write(a, id.to_le_bytes().to_vec(), &f.name);
-            } else {
-                // A string the map lacks: added to the map with the write.
-                self.actions.push(Action::Tag(TagAction::SetString {
-                    tag: self.tag,
-                    address: a,
-                    text: typed,
-                    label: f.name.clone(),
-                }));
-            }
-            self.st.text.remove(&(self.tag, a));
-        } else if !active {
-            // Follow the field (undo, another element) while not typing.
-            self.st.text.insert((self.tag, a), current);
         }
     }
 

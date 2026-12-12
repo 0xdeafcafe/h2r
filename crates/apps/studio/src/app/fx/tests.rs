@@ -157,9 +157,72 @@ fn the_preview_births_two_a_tick_on_the_globe_moving_out() {
         // Shape 2: the radius 0.5 out, moving out at speed 1 for at most 0.3 s.
         assert!((0.49..=0.81).contains(&r), "{r}");
         assert!(d.age < 0.05);
+        // Its life and seconds lived (the age their ratio), its velocity
+        // out along the globe at speed 1, and the event's age at 0.5 s.
+        assert_eq!(d.life, 10.0);
+        assert!((d.age - d.lived / d.life).abs() < 1e-6);
+        assert!((0.0..=0.31).contains(&d.lived), "{}", d.lived);
+        let speed = d.velocity.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((speed - 1.0).abs() < 1e-4, "{speed}");
+        assert!((d.system_age - 0.3).abs() < 1e-5);
     }
     // The same time draws the same particles.
     assert_eq!(dots, preview::effect(&e, 0.5));
+}
+
+#[test]
+fn the_rendered_preview_births_each_particle_for_its_systems_prt3() {
+    let m = effe();
+    let e = effect(&m, ROOT);
+    let dots = preview::effect(&e, 0.5);
+    let by = render::births_by_particle(&e, &dots, 0.5);
+    assert_eq!(by.len(), 1);
+    assert_eq!(by[0].0, TagId(PRT3_ID));
+    assert_eq!(by[0].1.len(), dots.len());
+    for (s, d) in by[0].1.iter().zip(&dots) {
+        assert_eq!((s.position, s.age, s.lifetime), (d.position, d.lived, d.life));
+    }
+}
+
+#[test]
+fn fx_render_plays_an_effect_at_its_first_burst_and_says_what_it_leaves_out() {
+    use render::picture::{self as pic, Framing, Orbit, Subject};
+    let e = effect(&effe(), ROOT);
+    // The event starts at 0.2 s: the first tick with a particle.
+    let first = pic::first_burst(&e).unwrap();
+    assert!((0.19..=0.24).contains(&first), "{first}");
+    let plan = pic::plan(&Subject::Effect(e.clone()), None, Orbit::default(), [480, 320]);
+    assert_eq!(plan.time, first);
+    assert_eq!(plan.first_burst, Some(first));
+    assert!((plan.length - 1.2).abs() < 1e-6);
+    assert_eq!(plan.draws.len(), 1);
+    assert_eq!(plan.draws[0].0, TagId(PRT3_ID));
+    assert!(plan.particles() > 0);
+    assert_eq!(plan.parts, 1, "the sound part");
+    assert!(plan.warnings.iter().any(|w| w.contains("1 part ")), "{:?}", plan.warnings);
+    let Framing::Orbit { distance, fitted, .. } = plan.framing else { panic!("an effect orbits") };
+    assert!(fitted && distance > 0.0);
+
+    // Before the delay: nothing yet, and where the first burst is.
+    let early = pic::plan(&Subject::Effect(e.clone()), Some(0.1), Orbit::default(), [480, 320]);
+    assert_eq!(early.particles(), 0);
+    assert!(early.warnings.iter().any(|w| w.contains("first burst")), "{:?}", early.warnings);
+    // Past the end, and a distance asked for is kept.
+    let orbit = Orbit { distance: Some(9.0), ..Orbit::default() };
+    let late = pic::plan(&Subject::Effect(e.clone()), Some(5.0), orbit, [480, 320]);
+    assert!(late.warnings.iter().any(|w| w.contains("past the effect")), "{:?}", late.warnings);
+    assert!(matches!(late.framing, Framing::Orbit { distance: 9.0, fitted: false, .. }));
+
+    // A prt3 played in an effect that emits it draws that effect's births;
+    // in one that does not, it says so.
+    let read = particle(&Mem::new(), ROOT);
+    let within = Subject::Particle { particle: TagId(PRT3_ID), read: read.clone(), within: Some((TagId(1), e.clone())) };
+    let p = pic::plan(&within, None, Orbit::default(), [480, 320]);
+    assert_eq!(p.particles(), plan.particles());
+    assert!(!p.warnings.iter().any(|w| w.contains("does not emit")), "{:?}", p.warnings);
+    let other = Subject::Particle { particle: TagId(0xe200_0099), read, within: Some((TagId(1), e)) };
+    let p = pic::plan(&other, None, Orbit::default(), [480, 320]);
+    assert!(p.warnings.iter().any(|w| w.contains("does not emit")), "{:?}", p.warnings);
 }
 
 #[test]
@@ -198,9 +261,7 @@ fn a_particle_reads_its_curves_and_parameters() {
         position: [0.0; 3],
         age: 0.5,
         random: [0.0; 4],
-        event: 0,
-        system: 0,
-        emitter: 0,
+        ..Default::default()
     };
     let (colour, size) = preview::look(Some(&p), &dot);
     assert_eq!(size, 0.25);

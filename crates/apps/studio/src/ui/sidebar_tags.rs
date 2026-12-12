@@ -1,7 +1,8 @@
 //! The Map home's **Map tags** tool (docs/apps/studio/frame.md, "Map
-//! tags"): the tags the open map holds, its scenario among them, by type,
-//! each group a dense table like the Outliner's (name, type, size, and a
-//! mark: Edited, a package's, or **This map only**). Type chips and the
+//! tags"): the tags the open map holds, its scenario among them, by type
+//! (each group a dense table like the Outliner's: name, type, size, and a
+//! mark: Edited, a package's, or **This map only**), or as the path,
+//! related and similar lists ([`views`]). Type chips and the
 //! path filter narrow it, Find uses keeps the tags that reach one, and the
 //! tags of the placements selected in the view are marked. The tag under
 //! the pointer (else the one on the Bench) shows its relations: the rows
@@ -15,14 +16,18 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, ListClipper, MouseButton, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
+use dear_imgui_rs::{Condition, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
 use map::TagId;
 
 use super::controls;
 use crate::app::graph::Address;
-use crate::app::map_tags::{self, CLASSES, Group, MapTags};
+use crate::app::map_tags::{self, Arrange, CLASSES, Group, MapTags};
 use crate::app::{App, Doc};
 use crate::theme;
+
+mod views;
+
+use views::{Out, RowContext};
 
 /// What the list last grouped, and for what: the document's revision and
 /// tag count, the filters, and the Find uses set.
@@ -30,6 +35,7 @@ type Listed = ((u64, usize, MapTags), Vec<Group>);
 
 #[derive(Default)]
 pub struct SidebarTagsUi {
+    converted: super::library::converted::Results,
     listed: Option<Listed>,
     /// The tags that reach the Find uses tag, by document revision.
     uses: Option<((u64, TagId), HashSet<TagId>)>,
@@ -44,6 +50,7 @@ pub struct SidebarTagsUi {
     related: Option<((u64, TagId), Related)>,
     /// The tag whose placements the viewport outlines for the list.
     outlined: Option<TagId>,
+    views: views::State,
 }
 
 /// What a tag is linked to in the open map.
@@ -77,7 +84,11 @@ enum Pick {
     /// Cmd/Ctrl-click: a kept tab beside the front one.
     Beside(TagId),
     Reveal(String),
+    /// Alt-click or the row menu: the raw fields, not the tag's editor.
+    Fields(String),
     Uses(TagId),
+    /// List the neighbors of a tag: **Centre on**, or a row's menu.
+    Show(Arrange, tags::repo::TagKey),
 }
 
 impl super::Studio {
@@ -126,7 +137,16 @@ impl super::Studio {
 
         let width = ui.content_region_avail()[0];
         let filter = if fill { "##map-tags-column-filter" } else { "##sidebar-tags-filter" };
-        theme::search(ui, filter, "Filter tags by path", &mut app.frame.map_tags.text, width);
+        theme::search(ui, filter, "Path, type · h1 / h3", &mut app.frame.map_tags.text, width);
+        if let Some(game) = super::library::converted::game(&app.frame.map_tags.text) {
+            st.release(app);
+            let query = app.frame.map_tags.text.clone();
+            st.converted.draw(ui, app, &query, game);
+            return;
+        }
+        st.converted = Default::default();
+        let arrange_id = if fill { "map-tags-column-view" } else { "sidebar-tags-view" };
+        views::switch(ui, &mut app.frame.map_tags, arrange_id);
         chips(ui, app, if fill { "map-tags-column" } else { "sidebar-tags" });
         if let Some(id) = app.frame.map_tags.uses_of {
             let name = app.tags.tag(id).map_or("?", |t| crate::app::tag_tree::leaf(&t.name)).to_owned();
@@ -208,132 +228,101 @@ impl super::Studio {
             (Some(((_, of), related)), Some(id)) if *of == id => Some((id, related)),
             _ => None,
         };
-        let index = app.index_now();
-        let here = crate::app::places::here_map(app);
-
-        let Some((_, groups)) = &st.listed else { return };
-        let marks = st.package_marks.as_ref().map(|(_, m)| m);
-        let filtered = !app.frame.map_tags.text.trim().is_empty();
-        let mut pick = None;
-        let mut hovered = None;
-        let mut hovered_id = None;
-        let prefix = if fill { "map-tags-column" } else { "sidebar-tags" };
-        let row_prefix = if fill { "map-tags-column-tag" } else { "sidebar-tag" };
-        let doc = &app.tags;
-        let body = || {
-            if groups.is_empty() {
-                ui.text_disabled(if doc.tags().is_empty() { "No tags" } else { "No tags match" });
-                return;
+        // The tag the path tree reveals and an anchor starts from: the one in
+        // front, else the one on the chain, else the one last clicked here.
+        let active = match app.front_doc() {
+            Some(Doc::Tag(id)) => Some(id),
+            _ => None,
+        }
+        .or_else(|| match &app.frame.chain.current()?.address {
+            Address::Tag { key, .. } if key.group.0 != *b"scnr" => {
+                app.tags.tags().iter().find(|t| t.group == key.group && t.name == key.path).map(|t| t.id)
             }
-            let first = groups.first().map(|g| g.group);
-            for g in groups {
-                let tags = doc.tags();
-                let kind = crate::app::kinds::plural_word(&crate::fields::row::kind_name(doc, g.group));
-                let header = format!("{kind}  ({})", g.tags.len());
-                let holds_placed = g.tags.iter().any(|&i| placed.contains(&tags[i].id));
-                if filtered || (reveal && holds_placed) {
-                    ui.set_next_item_open(true);
-                } else if Some(g.group) == first {
-                    ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
-                }
-                let id = format!("{prefix}-{}", crate::app::kinds::group_id(g.group));
-                let glyph = theme::type_glyph::tag(g.group);
-                let Some(_node) = theme::tree_node_with_glyph(ui, &id, &header, TreeNodeFlags::empty(), Some(glyph)) else {
-                    continue;
-                };
-                let Some(_table) = table(ui, g.tags.len()) else { continue };
-                for row in ListClipper::new(g.tags.len()).begin(ui).iter() {
-                    let t = &tags[g.tags[row]];
-                    let address = format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name);
-                    // One map holds it: an edit of it stays in this map.
-                    let maps = index.as_ref().and_then(|ix| {
-                        ix.reach(&Address::tag(&tags::repo::TagKey::new(t.group, &t.name)))
-                    });
-                    let local = match (&maps, &here) {
-                        (Some(maps), Some(here)) => maps.len() == 1 && maps[0] == *here,
-                        _ => false,
-                    };
-                    let relation = related.and_then(|(of, r)| {
-                        if of == t.id {
-                            None
-                        } else if r.users.contains(&t.id) {
-                            Some("uses it")
-                        } else if r.used.contains(&t.id) {
-                            Some("used by it")
-                        } else {
-                            None
-                        }
-                    });
-                    let mark = if relation.is_some() {
-                        relation
-                    } else if doc.is_changed(t.id) {
-                        Some("Edited")
-                    } else if let Some(mark) = marks.and_then(|m| m.get(&address).copied()) {
-                        Some(mark)
-                    } else if local {
-                        Some("This scenario only")
-                    } else {
-                        None
-                    };
-                    let writable = t.access == crate::app::tag_doc::Access::Edit;
-                    let leaf = crate::app::tag_tree::leaf(&t.name);
-                    let size = map_tags::size_text(t.size);
-                    ui.table_next_row();
-                    ui.table_next_column();
-                    let clicked = super::outliner::instance_row(
-                        ui,
-                        &format!("{row_prefix}-{:08x}", t.id.0),
-                        leaf,
-                        mark,
-                        !writable && mark.is_none(),
-                        placed.contains(&t.id) || front == Some(t.id) || relation.is_some(),
-                    );
-                    super::interact::drag_source(ui, leaf, || crate::app::interact::Payload::Tag(address.clone()));
-                    if ui.is_item_hovered() {
-                        hovered = Address::parse(&address).ok();
-                        hovered_id = Some(t.id);
-                        let shared = match &maps {
-                            Some(_) if local => " · This scenario only: an edit stays in this scenario".to_owned(),
-                            Some(maps) => format!(" · shared by {} maps: an edit is This scenario's until the scope chip says All scenarios", maps.len()),
-                            None => String::new(),
-                        };
-                        ui.set_item_tooltip(format!(
-                            "{} · {} · {size}{shared} · click previews, double-click keeps, drag to place",
-                            t.name,
-                            t.group_label()
-                        ));
-                    }
-                    if clicked {
-                        let io = ui.io();
-                        pick = Some(if io.key_ctrl() || io.key_super() {
-                            Pick::Beside(t.id)
-                        } else {
-                            Pick::Open {
-                                address: address.clone(),
-                                id: t.id,
-                                keep: ui.is_mouse_double_clicked(MouseButton::Left),
-                            }
-                        });
-                    }
-                    if let Some(_menu) = ui.begin_popup_context_item() {
-                        if ui.menu_item("Copy path") {
-                            super::interact::set_system_text(ui, &t.name);
-                        }
-                        if ui.menu_item("Open in Tags") {
-                            pick = Some(Pick::Reveal(address.clone()));
-                        }
-                        if ui.menu_item("Find uses") {
-                            pick = Some(Pick::Uses(t.id));
-                        }
-                    }
-                    ui.table_next_column();
-                    ui.text_disabled(t.group_label());
-                    ui.table_next_column();
-                    theme::cell_right_coloured(ui, &size, theme::DIM);
-                }
-            }
+            _ => None,
+        })
+        .or(front)
+        .or_else(|| st.views.last.filter(|id| app.tags.tag(*id).is_some()));
+        let anchor = if app.frame.map_tags.arrange.anchored() {
+            views::settle(&mut app.frame.map_tags, app.tags.tags(), active)
+        } else {
+            None
         };
-        theme::panel_body(ui, if fill { "##map-tags-column" } else { "##map-tags-tool" }, body);
+        let cx = RowContext {
+            index: app.index_now(),
+            here: crate::app::places::here_map(app),
+            marks: st.package_marks.as_ref().map(|(_, m)| m),
+            related,
+            placed: &placed,
+            front,
+        };
+        let mut out = Out::default();
+        let prefix = if fill { "map-tags-column" } else { "sidebar-tags" };
+
+        match app.frame.map_tags.arrange {
+            Arrange::Path => st.views.path(ui, app, only.as_ref(), &cx, active, prefix, &mut out),
+            Arrange::Related | Arrange::Similar => {
+                st.views.neighbors(ui, app, only.as_ref(), &cx, anchor, active, prefix, &mut out);
+            }
+            Arrange::Type => {
+                let Some((_, groups)) = &st.listed else { return };
+                if app.frame.map_tags.narrowed() {
+                    let shown = groups.iter().map(|g| g.tags.len()).sum();
+                    ui.text_disabled(map_tags::count_text(shown, app.tags.tags().len()));
+                }
+                let filtered = !app.frame.map_tags.text.trim().is_empty();
+                let row_prefix = if fill { "map-tags-column-tag" } else { "sidebar-tag" };
+                let doc = &app.tags;
+                let body = || {
+                    if groups.is_empty() {
+                        ui.text_disabled(if doc.tags().is_empty() { "No tags" } else { "No tags match" });
+                        return;
+                    }
+                    let first = groups.first().map(|g| g.group);
+                    for g in groups {
+                        let tags = doc.tags();
+                        let kind = crate::app::kinds::plural_word(&crate::fields::row::kind_name(doc, g.group));
+                        let header = format!("{kind}  ({})", g.tags.len());
+                        let holds_placed = g.tags.iter().any(|&i| placed.contains(&tags[i].id));
+                        if filtered || (reveal && holds_placed) {
+                            ui.set_next_item_open(true);
+                        } else if Some(g.group) == first {
+                            ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
+                        }
+                        let id = format!("{prefix}-{}", crate::app::kinds::group_id(g.group));
+                        let glyph = theme::type_glyph::tag(g.group);
+                        let Some(_node) =
+                            theme::tree_node_with_glyph(ui, &id, &header, TreeNodeFlags::empty(), Some(glyph))
+                        else {
+                            continue;
+                        };
+                        let Some(_table) = table(ui, g.tags.len()) else { continue };
+                        for row in ListClipper::new(g.tags.len()).begin(ui).iter() {
+                            let t = &tags[g.tags[row]];
+                            let (mark, selected) = cx.mark(doc, t);
+                            let writable = t.access == crate::app::tag_doc::Access::Edit;
+                            let leaf = crate::app::tag_tree::leaf(&t.name);
+                            ui.table_next_row();
+                            ui.table_next_column();
+                            let clicked = super::outliner::instance_row(
+                                ui,
+                                &format!("{row_prefix}-{:08x}", t.id.0),
+                                leaf,
+                                mark,
+                                !writable && mark.is_none(),
+                                selected,
+                            );
+                            cx.gestures(ui, t, "", clicked, &mut out);
+                            ui.table_next_column();
+                            ui.text_disabled(t.group_label());
+                            ui.table_next_column();
+                            theme::cell_right_coloured(ui, &map_tags::size_text(t.size), theme::DIM);
+                        }
+                    }
+                };
+                theme::panel_body(ui, if fill { "##map-tags-column" } else { "##map-tags-tool" }, body);
+            }
+        }
+        let Out { pick, hovered, hovered_id } = out;
         st.hover = hovered_id;
         if hovered.is_some() {
             app.frame.hovered = hovered;
@@ -341,6 +330,7 @@ impl super::Studio {
 
         match pick {
             Some(Pick::Open { address, id, keep }) => {
+                st.views.last = Some(id);
                 // A single click previews; a double-click keeps the tab the
                 // first click opened, or opens it kept.
                 if keep {
@@ -349,6 +339,10 @@ impl super::Studio {
                 } else {
                     app.frame.tab_open = crate::app::frame::TabOpen::Preview;
                 }
+                let map = crate::app::places::here_map(app);
+                super::library::open_editor(app, &address, map.as_deref());
+            }
+            Some(Pick::Fields(address)) => {
                 let map = crate::app::places::here_map(app);
                 super::library::open_fields(app, &address, map.as_deref());
             }
@@ -369,6 +363,10 @@ impl super::Studio {
                     .collect();
                 app.frame.map_tags.uses_of = Some(id);
                 app.set_highlighted_uses(placements);
+            }
+            Some(Pick::Show(arrange, key)) => {
+                views::choose(&mut app.frame.map_tags, arrange);
+                app.frame.map_tags.anchor = Some(key);
             }
             None => {}
         }

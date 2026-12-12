@@ -202,6 +202,20 @@ tool's own last edit ([Undo](environment-state.md#undo)).
 
 ## Time of day
 
+The Sun panel requests shadow coverage from the paired game. The static
+and moving maps each show their centre, width and world units per texel.
+The panel also shows the light direction at capture, the fade interval
+and redraw progress in bands.
+
+`env.get` returns the last observation under
+`shadows`, with its age and request state. The first call schedules a read.
+A null coverage has a reason when there is no usable shadow map.
+
+The Environment clock accepts an exact time and steps in 15-minute
+intervals across midnight. Compare **Retail** with **Dynamic** at the same
+camera without resetting the draft or the cycle. The agent equivalent is
+`env.set {compare: "retail"}` or `env.set {compare: "dynamic"}` alone.
+
 ### Studio's preview
 
 Under the game's Lighting with a native world the viewport draws the time of
@@ -431,7 +445,10 @@ definitions (`tag-defs-data/defs/clds.txt`, `wrld.txt`), so `edit.set` on
 
 ## Bake
 
-The Bake group shows with a level open (or a game paired), game or no game.
+The Bake tab and the automatic bake queue are available only for
+[custom maps](light-bake-background.md#which-maps-bake) created with **New map**.
+Retail maps use the shipped lightmaps for their game. `env.tab` omits
+`bake` on these levels and refuses requests to show it.
 
 | Control | Does |
 |---|---|
@@ -472,7 +489,7 @@ Bake section's **Generate lightmaps...** and the Lightmaps window's
 
 | Control | Does |
 |---|---|
-| Current map, Maps..., All maps | which maps. Current map: **All BSPs** or **One BSP** (a BSP index). Maps...: a searchable multi-select grouped as the level picker groups its levels (Halo 2 campaign and multiplayer, Halo 1, Shared, per source), each group with **Select all** (**Clear** when all of it is ticked); search narrows what Select all takes. All maps: every map of the host game that holds a scenario, as `h2 lighting lightmaps --all` picks them (not `shared` or `single_player_shared`, nor a Shared group's map) |
+| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all acts on. |
 | Draft, Standard, Final | the tier, as for **Bake** |
 | Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
 | Low, Balanced, High | the memory profile (`--memory`) |
@@ -502,6 +519,9 @@ background piece that is running.
 
 ## Lightmaps
 
+The window shows shading views on every map. The BSP list and bake
+actions below appear on custom maps only.
+
 **Content > Lightmaps** (also the Bake section's **Lightmaps...**, and
 `lighting.view {open: true}`) opens the window where the level's lightmaps
 are read at a glance (`ui/lightmaps_window.rs`, `app/lightmaps_view.rs`,
@@ -509,7 +529,7 @@ are read at a glance (`ui/lightmaps_window.rs`, `app/lightmaps_view.rs`,
 behind a confirm in this window.
 
 ```text
-+-- Lightmaps of ascension --------------------------------+
++-- Lightmaps of courtyard --------------------------------+
 | Shading  [Game|Flat|Lightmap only|Texel density|Collision]|
 | Texel density: a colour ramp from 1/4 to 16 lightmap ...  |
 | BSPs                                                      |

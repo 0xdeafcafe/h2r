@@ -595,7 +595,8 @@ fn env_tab_picks_the_section() {
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({}));
     assert_eq!(v["tab"], "sun");
-    assert_eq!(v["tabs"].as_array().unwrap().len(), 8);
+    assert_eq!(v["tabs"].as_array().unwrap().len(), 7);
+    assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab":"bake"}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "Sky"}));
     assert_eq!(v["tab"], "sky");
     assert_eq!(app.env_tab.want, Some("sky"));
@@ -603,4 +604,22 @@ fn env_tab_picks_the_section() {
     app.env_tab.now = "fog";
     app.dispatch(crate::app::Action::OpenSky);
     assert_eq!(app.env_tab.want, Some("sky"), "Content > Sky lands on the Sky section");
+}
+
+#[test]
+fn comparing_retail_keeps_the_draft_and_running_clock() {
+    let t = Temp::new("env-compare");
+    let (mut app, mut api) = ready(&t);
+    let draft = call(&mut api, &mut app, m::ENV_SET, json!({"cycle":"cycle","time":"18:30"}));
+    let at = app.pairing.environment.cycle_from;
+    assert!(at.is_some());
+    for mode in ["retail","dynamic"] {
+        let v = call(&mut api, &mut app, m::ENV_SET, json!({"compare":mode}));
+        assert_eq!(v["selected_lighting"], mode);
+        assert_eq!(v["draft"], draft["draft"]);
+        assert_eq!(app.pairing.environment.cycle_from, at);
+    }
+    let bad = json!({"compare":"retail","save":true});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, bad)), code::INVALID_PARAMS);
+    assert_eq!(app.pairing.engine.lighting_shown(), Lighting::Dynamic);
 }

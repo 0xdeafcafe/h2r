@@ -1282,6 +1282,8 @@ command line, for the coordinator and CI.
 
 Opening a `jmad` gives the animation editor. It poses the graph's model,
 edits clips on a timeline and saves authored keys to a local package.
+The window as built (skeleton, pose inspector, checks, saved state) is
+[animation-editor.md](animation-editor.md).
 
 ```
 +----------------+---------------------------------------------------+-----------------+
@@ -1560,6 +1562,15 @@ engine's own sound start ([agent-api.md](../../extensions/agent/agent-api-input.
 | `sound.edit {package, source, op, ...}`, `sound.render {package, source, out?}` | the edit list (built) and its result as numbers and a WAV (built) |
 | `sound.permutation {package, source, op: add \| remove \| set \| move \| list}` | the permutation list (built) |
 | `import.sound {file, package, tag, class?}` | a new `sound` item (built) |
+
+An opened package sound shows its source waveform and offers **Play draft**
+and **Loop draft**. Both render the current package edit list when pressed;
+an active loop restarts with the rendered result after `sound.edit` or
+`sound.permutation`, including undo. A one-shot stops on an edit. The
+waveform remains the source waveform.
+
+Changes made outside these Studio
+methods are heard on the next explicit play.
 
 ## Other editors
 

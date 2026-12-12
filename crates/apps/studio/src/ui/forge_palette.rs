@@ -88,7 +88,7 @@ pub(crate) fn place_at_hit(app: &mut App, hit: Option<[f32; 3]>) {
 }
 
 /// The palette's categories as the chips name them, after `All`.
-const CHIP_LABELS: [&str; 6] = ["All", "Weapons", "Vehicles", "Scenery", "Blockout pieces", "Prefabs"];
+const CHIP_LABELS: [&str; 8] = ["All", "Weapons", "Vehicles", "Scenery", "Blockout", "Prefabs", "Spawns", "Goals"];
 
 impl Palette {
     /// The palette inline in the variant's column: a search, the categories
@@ -119,6 +119,9 @@ impl Palette {
             if ui.is_key_pressed(Key::Escape) {
                 app.forge_variants.armed = None
             }
+        }
+        if app.loaded_map() != Some(open.map.as_str()) {
+            ui.text_wrapped(format!("Load {} to place items on its surfaces.", open.map));
         }
         if theme::search(ui, "forge-palette-search", "Search the palette", &mut self.query, width) {
             self.library = None;
@@ -161,6 +164,7 @@ impl Palette {
             .and_then(|result| result["rows"].as_array())
             .cloned()
             .unwrap_or_default();
+        ui.text_disabled(format!("{} items", rows.len()));
         if rows.is_empty() {
             crate::ui::states::empty(ui, "Nothing in the palette matches");
         }
@@ -226,5 +230,19 @@ impl Palette {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_palette_category_has_a_visible_chip() {
+        assert_eq!(CHIP_LABELS.len(), CATEGORIES.len() + 1);
+        let labels: Vec<_> = std::iter::once("").chain(CATEGORIES).zip(CHIP_LABELS).collect();
+        assert_eq!(labels[5], ("prefabs", "Prefabs"));
+        assert_eq!(labels[6], ("spawns", "Spawns"));
+        assert_eq!(labels[7], ("goals", "Goals"));
     }
 }

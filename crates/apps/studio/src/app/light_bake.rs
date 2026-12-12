@@ -17,6 +17,10 @@
 //! asks for it. With no game paired nothing is sent: the next game start
 //! reads the bundle. `lighting.reload` also takes `pages` for a swap of
 //! some lightmap pages at a time (docs/extensions/agent/agent-api.md).
+//!
+//! Only a custom map bakes ([`gate`]): Halo 1, 2 and 3 maps keep the
+//! lighting they shipped with, and [`App::light_bake_start`] and
+//! [`App::light_recipe_write`] refuse them, whoever asks.
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -24,6 +28,8 @@ use serde_json::{Value, json};
 use super::App;
 use super::jobs::BAKE_LIGHTMAPS;
 use super::light_recipe::{self, RecipeEdit};
+
+pub mod gate;
 
 /// The tiers `h2 lighting lightmaps --tier` takes
 /// (`level_packs::lightmap_recipe::Tier`).
@@ -167,6 +173,8 @@ pub struct LightBake {
     /// The "Generate lightmaps" queue and its dialog (`light_queue`).
     pub queue: super::light_queue::Queue,
     pub dialog: super::light_queue::Dialog,
+    /// Which maps bake, read from their packages ([`gate`]).
+    pub gate: gate::Gate,
 }
 
 impl Default for LightBake {
@@ -190,6 +198,7 @@ impl Default for LightBake {
             auto: Default::default(),
             queue: Default::default(),
             dialog: Default::default(),
+            gate: Default::default(),
         }
     }
 }
@@ -469,7 +478,8 @@ impl App {
     }
 
     /// Starts `ask` as the console job [`BAKE_LIGHTMAPS`]; its id. Refused
-    /// while another bake runs: one GPU bake at a time.
+    /// while another bake runs (one GPU bake at a time), and for a map that
+    /// is not a custom one ([`gate`]).
     pub fn light_bake_start(&mut self, ask: BakeAsk) -> Result<u64, String> {
         if !TIERS.contains(&ask.tier.as_str()) {
             return Err(format!("tier is draft, standard or final, not {:?}", ask.tier));
@@ -477,6 +487,7 @@ impl App {
         if ask.map.trim().is_empty() {
             return Err("no map to bake: open a level or name one".into());
         }
+        self.light_bake_verdict(&ask.map)?;
         self.poll_jobs();
         if let Some(run) = self.light_bake.runs.iter().rev().find(|r| self.light_bake_status(r.job).is_ok_and(|s| !s.done)) {
             return Err(format!("bake {} of {} is running: cancel it or wait for it", run.job, run.ask.map));
@@ -681,7 +692,10 @@ impl App {
 
     /// Writes `edit`'s changed fields through the store and reads the
     /// recipe back; marks a rebake needed when anything was written.
+    /// Refused for a map that does not bake ([`gate`]): its recipe would
+    /// feed no bake.
     pub fn light_recipe_write(&mut self, edit: &RecipeEdit) -> Result<RecipeEdit, String> {
+        self.light_bake_verdict(&edit.file.map)?;
         let data = self.data_root();
         let wrote = self.light_bake.store.write(&edit.file, &edit.values)?;
         if wrote {

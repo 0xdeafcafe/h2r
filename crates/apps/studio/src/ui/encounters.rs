@@ -11,6 +11,8 @@ use scenario_edit::encounters::{self as enc, AreaSet, EncounterState, Field, Ind
 use super::controls;
 use super::props::{self, Axis, Choice, Label, Mark};
 use crate::app::encounters::{EncounterAction as Ea, EncountersTool, FillSource, Placing};
+use crate::app::agent_edit::{RequestView, Subject};
+use crate::ui::console::{AskSubject, ask_about_squad};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::ui::states;
@@ -87,6 +89,8 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let live = app.encounters.live.is_shown().then(|| app.encounters.live.snapshot());
     let paired = crate::app::encounters_live::paired_endpoint(app.pairing.published.as_ref()).is_ok();
     let app_live_on = app.encounters.live.is_on();
+    let squad_ask = squad_subject(app);
+    let squad_view = squad_ask.as_ref().and_then(|s| app.agent_view(&s.subject));
     if app.encounters.live.is_on() {
         crate::perf::keep_drawing("live AI");
     }
@@ -113,7 +117,7 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     theme::search(ui, "enc-search", "Search squads, characters, weapons, areas", &mut tool.search, width);
     let height = (ui.content_region_avail()[1] * 0.5).max(160.0);
     theme::fixed_pane(ui, "##enc-outliner", [width, height], || {
-        check_list(ui, &findings, selected, actions);
+        problems(ui, &findings, selected, actions);
         if let Some(snap) = &live {
             live_list(ui, snap, state, actions);
         }
@@ -122,11 +126,25 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     ui.separator();
     theme::panel_body(ui, "##enc-inspector", || {
         if let Some(t) = selected {
-            inspector(ui, tool, state, &names, t, actions);
+            inspector(ui, tool, state, &names, t, &findings, (squad_ask, squad_view), actions);
         } else {
             ui.text_colored(theme::DIM, "Select a squad, spawn, area or firing position.");
         }
     });
+}
+
+/// What "Ask Agent" in the inspector is about: the selected squad, or the
+/// squad of the selected spawn.
+fn squad_subject(app: &mut App) -> Option<AskSubject> {
+    let index = squad_of(app.encounter_selected())?;
+    let context = app.edit_context(None)?;
+    let tag = app.session.scenario()?.tag;
+    if app.tags.tag(tag).is_none() {
+        app.sync_tags();
+    }
+    let scenario = format!("scnr:{}", app.tags.tag(tag)?.name);
+    let name = app.session.encounters()?.now.squads.get(index)?.name();
+    Some(AskSubject { subject: Subject::Squad { scenario, index, name }, context })
 }
 
 fn toolbar(ui: &Ui, tool: &EncountersTool, state: &EncounterState, selected: Option<Target>, actions: &mut Vec<Action>) {
@@ -201,43 +219,87 @@ fn severity_glyph(s: enc::Severity) -> (&'static str, [f32; 4]) {
     }
 }
 
+/// `2 errors, 1 warning`: the findings in a line.
+fn summary(findings: &[enc::Finding]) -> String {
+    let parts: Vec<String> = [
+        (enc::Severity::Error, "error"),
+        (enc::Severity::Warning, "warning"),
+        (enc::Severity::Info, "note"),
+    ]
+    .into_iter()
+    .filter_map(|(severity, word)| {
+        let n = findings.iter().filter(|f| f.severity == severity).count();
+        (n > 0).then(|| format!("{n} {word}{}", if n == 1 { "" } else { "s" }))
+    })
+    .collect();
+    if parts.is_empty() { "none".to_owned() } else { parts.join(", ") }
+}
+
+/// Whether a finding about `about` belongs to the selection: the element
+/// itself, a squad's spawns, a zone's areas and positions.
+fn concerns(selected: Target, about: Target) -> bool {
+    about == selected
+        || match (selected, about) {
+            (Target::Squad(s), Target::Start(x, _)) => x == s,
+            (Target::Zone(z), Target::Area(x, _) | Target::Position(x, _)) => x == z,
+            _ => false,
+        }
+}
+
+/// A list's rows in a scroll of its own, at most this many tall, so it
+/// never pushes the squads out of the outliner.
+const LIST_ROWS: usize = 6;
+
+fn short_list(ui: &Ui, id: &str, rows: usize, body: impl FnOnce()) {
+    let width = ui.content_region_avail()[0];
+    let row = theme::row_h() + ui.clone_style().item_spacing()[1];
+    theme::bounded_list(ui, id, width, row, rows, LIST_ROWS, body);
+}
+
 /// The checks' findings ([`scenario_edit::encounters::audit`]), errors
-/// first: a click selects and frames what one is about.
-fn check_list(ui: &Ui, findings: &[enc::Finding], selected: Option<Target>, actions: &mut Vec<Action>) {
-    let errors = findings.iter().filter(|f| f.severity == enc::Severity::Error).count();
-    if !theme::fold_count(ui, "Check##enc-check", findings.len(), errors > 0) {
+/// first: one closed row with their counts until asked. A click on a
+/// finding selects and frames what it is about.
+fn problems(ui: &Ui, findings: &[enc::Finding], selected: Option<Target>, actions: &mut Vec<Action>) {
+    let counts = summary(findings);
+    let open = theme::fold_count(ui, "Problems##enc-check", findings.len(), false);
+    ui.set_item_tooltip(format!("Encounter checks: {counts}"));
+    if !open {
         return;
     }
     if findings.is_empty() {
         ui.text_colored(theme::DIM, "Nothing to fix: every squad can spawn, and every firing position is on the pathfinding.");
         return;
     }
+    ui.text_colored(theme::DIM, &counts);
     if findings.iter().any(|f| f.bindable) {
         if controls::action(ui, &format!("{} Bind all to pathfinding", icon::CROSSHAIR), "enc-bind-all") {
             actions.push(Action::Encounter(Ea::Bind { zone: None }));
         }
         ui.set_item_tooltip("Give every firing position the pathfinding sector it stands on, as one undo step");
     }
-    for (i, f) in findings.iter().enumerate().take(300) {
-        let clicked = theme::tree_row(
-            ui,
-            &format!("enc-check-{i}"),
-            theme::TreeRow {
-                depth: 0,
-                open: None,
-                selected: f.target.is_some() && f.target == selected,
-                icon: Some(severity_glyph(f.severity)),
-                label: &f.message,
-                note: None,
-                trailing: None,
-            },
-        );
-        ui.set_item_tooltip(format!("{} ({}): {}", f.code, f.severity.name(), f.message));
-        if clicked && let Some(t) = f.target {
-            actions.push(Action::Encounter(Ea::Select(Some(t))));
-            actions.push(Action::Encounter(Ea::Frame(t)));
+    let shown = findings.len().min(300);
+    short_list(ui, "##enc-check-list", shown, || {
+        for (i, f) in findings.iter().enumerate().take(shown) {
+            let clicked = theme::tree_row(
+                ui,
+                &format!("enc-check-{i}"),
+                theme::TreeRow {
+                    depth: 0,
+                    open: None,
+                    selected: f.target.is_some() && f.target == selected,
+                    icon: Some(severity_glyph(f.severity)),
+                    label: &f.message,
+                    note: None,
+                    trailing: None,
+                },
+            );
+            ui.set_item_tooltip(format!("{} ({}): {}", f.code, f.severity.name(), f.message));
+            if clicked && let Some(t) = f.target {
+                actions.push(Action::Encounter(Ea::Select(Some(t))));
+                actions.push(Action::Encounter(Ea::Frame(t)));
+            }
         }
-    }
+    });
 }
 
 /// The paired game's actors by squad: behaviour and combat status; a
@@ -255,34 +317,40 @@ fn live_list(ui: &Ui, snap: &crate::app::encounters_live::Snapshot, state: &Enco
     if snap.when.is_none() && snap.error.is_none() {
         ui.text_colored(theme::DIM, "Reading the game…");
     }
-    for (i, a) in snap.actors.iter().enumerate().take(256) {
-        let squad = a.squad.and_then(|s| state.now.squads.get(s)).map_or_else(|| "no squad".to_owned(), |q| q.name());
-        let label = format!("{squad}  {}", a.behavior.as_deref().unwrap_or("idle"));
-        let trailing = a.combat_status.map(|c| format!("combat {c}"));
-        let clicked = theme::tree_row(
-            ui,
-            &format!("enc-live-{i}"),
-            theme::TreeRow {
-                depth: 0,
-                open: None,
-                selected: false,
-                icon: Some((icon::USERS, spawn_colour())),
-                label: &label,
-                note: None,
-                trailing: trailing.as_deref(),
-            },
-        );
-        ui.set_item_tooltip(format!(
-            "actor {}  unit {}  sector {}  looking at {}",
-            a.datum,
-            a.unit.as_deref().unwrap_or("none"),
-            a.sector.map_or("none".to_owned(), |s| s.to_string()),
-            a.focus.as_deref().unwrap_or("nothing"),
-        ));
-        if clicked && let Some(s) = a.squad.filter(|&s| s < state.now.squads.len()) {
-            actions.push(Action::Encounter(Ea::Select(Some(Target::Squad(s)))));
-        }
+    let shown = snap.actors.len().min(256);
+    if shown == 0 {
+        return;
     }
+    short_list(ui, "##enc-live-rows", shown, || {
+        for (i, a) in snap.actors.iter().enumerate().take(shown) {
+            let squad = a.squad.and_then(|s| state.now.squads.get(s)).map_or_else(|| "no squad".to_owned(), |q| q.name());
+            let label = format!("{squad}  {}", a.behavior.as_deref().unwrap_or("idle"));
+            let trailing = a.combat_status.map(|c| format!("combat {c}"));
+            let clicked = theme::tree_row(
+                ui,
+                &format!("enc-live-{i}"),
+                theme::TreeRow {
+                    depth: 0,
+                    open: None,
+                    selected: false,
+                    icon: Some((icon::USERS, spawn_colour())),
+                    label: &label,
+                    note: None,
+                    trailing: trailing.as_deref(),
+                },
+            );
+            ui.set_item_tooltip(format!(
+                "actor {}  unit {}  sector {}  looking at {}",
+                a.datum,
+                a.unit.as_deref().unwrap_or("none"),
+                a.sector.map_or("none".to_owned(), |s| s.to_string()),
+                a.focus.as_deref().unwrap_or("nothing"),
+            ));
+            if clicked && let Some(s) = a.squad.filter(|&s| s < state.now.squads.len()) {
+                actions.push(Action::Encounter(Ea::Select(Some(Target::Squad(s)))));
+            }
+        }
+    });
 }
 
 /// One outliner row; a click selects (a folder also opens or closes),
@@ -370,7 +438,8 @@ fn outliner(
                         ui, tool, Some(format!("group:{g}")), Target::Group(g), selected, d, group_glyph,
                         &names.groups[g], Some(&count), actions,
                     );
-                    (d + 1, open || searching)
+                    let holds = squad_of(selected).is_some_and(|s| members.contains(&s));
+                    (d + 1, open || searching || holds)
                 }
                 None if members.is_empty() => continue,
                 None => {
@@ -414,7 +483,8 @@ fn outliner(
                 ui, tool, Some(format!("zone:{z}")), Target::Zone(z), selected, 0, (icon::MAP, theme::DIM),
                 &zone.name(), Some(&count), actions,
             );
-            if !open && !searching {
+            let inside = matches!(selected, Some(Target::Area(x, _) | Target::Position(x, _)) if x == z);
+            if !open && !searching && !inside {
                 continue;
             }
             for a in 0..zone.areas.len() {
@@ -552,12 +622,15 @@ fn text_of(field: &Field, v: &Val) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn inspector(
     ui: &Ui,
     tool: &mut EncountersTool,
     state: &EncounterState,
     names: &Names,
     target: Target,
+    findings: &[enc::Finding],
+    squad_ask: (Option<AskSubject>, Option<RequestView>),
     actions: &mut Vec<Action>,
 ) {
     let Some(raw) = state.now.raw(target) else { return };
@@ -567,6 +640,21 @@ fn inspector(
     ui.same_line();
     ui.text(&head);
     theme::caption_label(ui, &caption);
+    if squad_of(Some(target)).is_some() {
+        let (subject, view) = squad_ask;
+        ask_about_squad(ui, subject, view, actions);
+    }
+    let mine: Vec<&enc::Finding> =
+        findings.iter().filter(|f| f.target.is_some_and(|t| concerns(target, t))).collect();
+    for f in mine.iter().take(3) {
+        let (shape, colour) = severity_glyph(f.severity);
+        ui.text_colored(colour, shape);
+        ui.same_line();
+        ui.text_wrapped(&f.message);
+    }
+    if mine.len() > 3 {
+        ui.text_colored(theme::DIM, format!("{} more in Problems", mine.len() - 3));
+    }
     ui.spacing();
     let all = fields(target);
     for f in all.iter().filter(|f| !f.folded) {
@@ -828,6 +916,37 @@ fn commands(ui: &Ui, tool: &mut EncountersTool, state: &EncounterState, target: 
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn finding(severity: enc::Severity) -> enc::Finding {
+        enc::Finding {
+            code: "squad_no_order",
+            severity,
+            target: None,
+            message: String::new(),
+            at: None,
+            bindable: false,
+        }
+    }
+
+    #[test]
+    fn findings_are_counted_in_one_line() {
+        use enc::Severity::{Error, Info, Warning};
+        assert_eq!(summary(&[]), "none");
+        let findings = [finding(Error), finding(Warning), finding(Warning), finding(Info)];
+        assert_eq!(summary(&findings), "1 error, 2 warnings, 1 note");
+    }
+
+    #[test]
+    fn a_selection_takes_the_findings_inside_it() {
+        assert!(concerns(Target::Squad(1), Target::Squad(1)));
+        assert!(concerns(Target::Squad(1), Target::Start(1, 0)));
+        assert!(!concerns(Target::Squad(1), Target::Start(2, 0)));
+        assert!(!concerns(Target::Start(1, 0), Target::Squad(1)));
+        assert!(concerns(Target::Zone(0), Target::Position(0, 4)));
+        assert!(!concerns(Target::Zone(0), Target::Position(1, 4)));
+    }
+
     #[test]
     fn a_tag_path_shows_its_last_part() {
         assert_eq!(super::leaf("objects\\characters\\grunt\\grunt_major"), "grunt_major");

@@ -11,12 +11,12 @@ use studio_proto::code;
 use super::codex::new_error;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::new_asset::{KINDS, NOT_MADE, NewRequest, SCALES};
+use crate::app::new_asset::{KINDS, Made, NOT_MADE, NewRequest, SCALES, check_target};
 
 /// The `asset.new*` provider.
 pub struct NewAssetApi;
 
-const ASSET_SHAPE: &str = r#"{"id":"integer (the picture's job)","state":"running|done|failed","kind":"string","name":"string","tag":"string (the bitm path it takes)","package":"string|null","prompt":"string","cite":"string|null","source":"string","kept":"{package,tag}|null","path?":"string (the picture, a PNG at the kind's size)","size?":"[w,h]","generator?":"string","error?":"missing|unauthenticated|quota|no_image|failed","why?":"string","fix?":"string|null"}"#;
+const ASSET_SHAPE: &str = r#"{"id":"integer (the picture's job)","state":"running|done|failed","kind":"string","name":"string","tag":"string (the bitm path it takes)","package":"string|null","prompt":"string","cite":"string|null","source":"string","kept":"{package,tag}|null","path?":"string (the picture, a PNG at the kind's size)","size?":"[w,h]","generator?":"string","error?":"missing|unauthenticated|quota|no_image|failed","why?":"string","fix?":"string|null","conflict?":"string|null (asset.new.result: why Keep would refuse it in its package)"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -153,13 +153,22 @@ fn new(app: &mut App, p: &P) -> Reply {
 
 fn result(app: &mut App, p: &P) -> Reply {
     let id = p.opt_u64("id")?;
-    app.new_asset_report(id).map_err(|e| {
+    let mut v = app.new_asset_report(id).map_err(|e| {
         if e.starts_with("no asset") {
             err(code::INVALID_PARAMS, e)
         } else {
             err(code::REFUSED, e)
         }
-    })
+    })?;
+    // Why Keep would refuse it where it was asked to go, before the owner tries.
+    let conflict = match (v["package"].as_str(), v["tag"].as_str()) {
+        (Some(package), Some(tag)) if v["kept"].is_null() => {
+            check_target(&app.data_root(), package, Made::Bitmap, tag).err()
+        }
+        _ => None,
+    };
+    v["conflict"] = json!(conflict);
+    Ok(v)
 }
 
 /// The window's fields as the methods answer them.
