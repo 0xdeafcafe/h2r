@@ -29,6 +29,20 @@ out of Git.
 
 ### README media
 
+On macOS, use Python 3, `jq` and `sips` to reproduce the README stills.
+Set `IMAGE_DIR` to the directory containing your game build.
+The game shots use a Clang image built at `H2_OPT=2` and the game API's
+`render.view` and `render.capture`. The Studio shot uses `h2 tags extract`
+(from `h2-tools`) to index Outskirts, then opens the Warthog animation
+through `shell.open`, `chain.open` and `shell.capture`. Both use
+temporary data directories. Pass `--disc` if your ISO is outside `disc/`
+and `--dest` to preview the results outside the checkout.
+
+```sh
+scripts/readme-screenshots.sh --out-image "$IMAGE_DIR" --only coagulation,zanzibar,midship --settle 1
+scripts/readme-screenshots.sh --only studio --editor target/release/h2-editor
+```
+
 `scripts/readme-video.sh` captures a six-second clip per level from an
 existing game image. Pass the image with `--out-image`, match its build's
 `H2_OPT` (default 2), and pass your ISO with `--disc` if needed. The
