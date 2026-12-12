@@ -143,6 +143,8 @@ struct PlayerDoc {
     #[serde(default)]
     arms: Option<PickDoc>,
     #[serde(default)]
+    campaign_arms: Option<PickDoc>,
+    #[serde(default)]
     elite: Option<EliteDoc>,
     #[serde(default)]
     alarms: Option<AlarmsDoc>,
@@ -325,6 +327,9 @@ pub struct Sandbox {
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
     /// Halo 2's first-person graphs bind by name).
     pub player_arms: Option<TagKey>,
+    /// When present, the campaign uses its own hands instead of the
+    /// shared first-person model.
+    pub player_campaign_arms: Option<TagKey>,
     /// The multiplayer player whose profile picks the Elite: the unit and
     /// first-person arms of representation element 3 (the profile's
     /// species byte 1). `None` gives element 3 the multiplayer unit and
@@ -458,13 +463,13 @@ impl Sandbox {
         };
         let player_mp = plain("player.multiplayer", &doc.player.multiplayer)?;
         let player_camp = plain("player.campaign", &doc.player.campaign)?;
-        let player_arms = match &doc.player.arms {
-            Some(p) if p.group != "mode" => {
-                return Err(row_err("player.arms", format!("group {:?}: the arms are a render model, `mode`", p.group)));
-            }
-            Some(p) => Some(plain("player.arms", p)?.key),
-            None => None,
+        let hands = |row: &str, pick: &Option<PickDoc>| match pick {
+            Some(p) if p.group != "mode" => Err(row_err(row, format!("group {:?}: the arms are a render model, `mode`", p.group))),
+            Some(p) => Ok(Some(plain(row, p)?.key)),
+            None => Ok(None),
         };
+        let player_arms = hands("player.arms", &doc.player.arms)?;
+        let player_campaign_arms = hands("player.campaign_arms", &doc.player.campaign_arms)?;
         let player_elite = match &doc.player.elite {
             Some(e) => {
                 if e.unit.group != "bipd" {
@@ -604,6 +609,7 @@ impl Sandbox {
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             player_arms,
+            player_campaign_arms,
             player_elite,
             player_alarms,
             globals,
@@ -630,6 +636,9 @@ impl Sandbox {
         ];
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
+        }
+        if let Some(k) = &self.player_campaign_arms {
+            out.push(("player.campaign_arms".into(), k.clone()));
         }
         if let Some(k) = &self.player_globals {
             out.push(("player_globals".into(), k.clone()));
@@ -758,6 +767,9 @@ pub struct RoleOf<'a> {
 /// The sandboxes of a set, each checked against the store.
 #[derive(Debug, Clone)]
 pub struct Resolved {
+    /// The campaign view resolves its own player dependencies against
+    /// the same inventory. Only the multiplayer view owns a second view.
+    campaign: Option<std::sync::Arc<Resolved>>,
     /// Offered sandboxes, in the set's order.
     pub sandboxes: Vec<Sandbox>,
     /// Mixed sandboxes added by [`Resolved::add_mix`]: found by
@@ -787,6 +799,13 @@ pub struct Resolved {
 /// each missing row listed: element 3 then takes the multiplayer unit and
 /// arms, and the sandbox is still offered.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
+    let campaign = resolve_mode(set.clone(), store, true)?;
+    let mut mp = resolve_mode(set, store, false)?;
+    mp.campaign = Some(std::sync::Arc::new(campaign));
+    Ok(mp)
+}
+
+fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
         if let Some(a) = seen.insert(s.id.clone(), s.file.clone()) {
@@ -798,6 +817,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
         }
     }
     let mut out = Resolved {
+        campaign: None,
         sandboxes: Vec::new(),
         mixed: Vec::new(),
         unoffered: Vec::new(),
@@ -811,9 +831,11 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             continue;
         }
         let players: Vec<(&str, TagKey)> = [
-            ("player.multiplayer", Some(&s.player_multiplayer)),
-            ("player.campaign", Some(&s.player_campaign)),
-            ("player.arms", s.player_arms.as_ref()),
+            if campaign { ("player.campaign", Some(&s.player_campaign)) } else { ("player.multiplayer", Some(&s.player_multiplayer)) },
+            match &s.player_campaign_arms {
+                Some(k) if campaign => ("player.campaign_arms", Some(k)),
+                _ => ("player.arms", s.player_arms.as_ref()),
+            },
             ("player_globals", s.player_globals.as_ref()),
         ]
         .into_iter()
@@ -930,6 +952,24 @@ fn axis_of(name: &str) -> &'static str {
 }
 
 impl Resolved {
+    /// Choose player requirements before composing a mix or hashing its rows.
+    pub fn for_cache(&self, mode: map::CacheType) -> &Self {
+        if mode == map::CacheType::Campaign {
+            self.campaign.as_deref().unwrap_or(self)
+        } else {
+            self
+        }
+    }
+
+    pub(crate) fn uses_row(&self, sandbox: &Sandbox, row: &str) -> bool {
+        match row {
+            "player.campaign" | "player.campaign_arms" => self.campaign.is_none(),
+            "player.multiplayer" => self.campaign.is_some(),
+            "player.arms" if sandbox.player_campaign_arms.is_some() => self.campaign.is_some(),
+            _ => true,
+        }
+    }
+
     /// The sandbox `id` names: one of the set, or a mix added by
     /// [`Self::add_mix`].
     pub fn get(&self, id: &str) -> Option<&Sandbox> {
@@ -1018,6 +1058,7 @@ impl Resolved {
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             player_arms: weapons.player_arms.clone(),
+            player_campaign_arms: weapons.player_campaign_arms.clone(),
             // The Elite goes with its arms, which bind the weapons' graphs.
             player_elite: weapons.player_elite.clone(),
             player_alarms: hud.player_alarms.clone(),

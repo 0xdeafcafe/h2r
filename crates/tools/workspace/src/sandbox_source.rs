@@ -791,7 +791,10 @@ impl<S: TagSource> SandboxSource<S> {
         // the element itself). In multiplayer the profile's species byte
         // picks 2 (0, the Chief) or 3 (1, the Elite)
         // (`h1_convert::globals::PLAYER_REPRESENTATION`).
-        let arms = target.player_arms.clone();
+        let arms = match mode {
+            Some(0) => target.player_campaign_arms.clone().or_else(|| target.player_arms.clone()),
+            _ => target.player_arms.clone(),
+        };
         let picks: [(usize, TagKey, Option<TagKey>, bool); 2] = match mode {
             Some(0) => [
                 (0, target.player_campaign.clone(), arms.clone(), false),

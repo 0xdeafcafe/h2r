@@ -134,6 +134,24 @@ fn disc_spartan_converts_with_its_collision_and_physics() {
     eprintln!("{:#?}", s.object.losses);
 }
 
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_sierra_player_uses_the_campaign_body_and_hands() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
+    ).unwrap();
+    let numbers = spartan_numbers(&mut set).unwrap();
+    let s = convert_player(&mut set, "halo3\\", &disc_halo2_globals(), &CHIEF).unwrap();
+    assert_eq!(s.biped.numbers.as_ref().unwrap().standing_camera_height, numbers.standing_camera_height);
+    for path in [CHIEF.biped, CHIEF.fp_hands, CHIEF.fp_body] {
+        let model = TagKey::new(FourCC(*b"mode"), format!("halo3\\{path}"));
+        assert!(s.object.tags.iter().any(|t| t.key == model), "{model}");
+    }
+    assert!(s.object.tags.iter().all(|t| !t.key.path.contains("mp_masterchief")));
+    assert!(s.biped.hud.is_some());
+}
+
 /// The multiplayer Elite converts on Guardian by the same chain as the
 /// Spartan, from its own tags: its biped, hands and body models, collision,
 /// physics and graphs; its weapons' first-person graphs are the Arbiter's
