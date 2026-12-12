@@ -36,6 +36,7 @@ use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, pa
 use native_render::stage_images::{LayeredImages, MapStageSource};
 
 mod display;
+mod far;
 pub mod host;
 mod hologram;
 mod hologram_material;
@@ -207,6 +208,9 @@ struct Models {
     /// The render models of the Halo 1 skies, drawn after the
     /// atmosphere's fog ([`sky::unfogged_model_ids`]).
     unfogged_skies: HashSet<TagId>,
+    /// The far models the 3D sky preset stands in the sky's painted
+    /// parts' place (`far.rs`), freed with the map.
+    far: Vec<far::FarModel>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
     lit: Mutex<Option<LitObjects>>,
@@ -1889,6 +1893,9 @@ fn load_objects(
     let skies = sky_models.into_iter().map(|mode| {
         (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit, &mut h3))
     }).collect();
+    // The far models the 3D sky preset names, read from their own maps now
+    // the sky's parts have been offered (`sky_far::items`).
+    let far = far::load_wanted(name, opened.decoder.used(), &opened.formats, &device, &queue);
     // Every model's textures are uploaded: no decoded copy stays. Released
     // once here, not per definition, so a bitmap several models share is
     // decoded once.
@@ -1902,6 +1909,7 @@ fn load_objects(
         marker_variants,
         skies,
         unfogged_skies,
+        far,
         retire: Some(retire),
         lit: Mutex::new(lit),
         h1: Arc::new(Mutex::new(h1)),

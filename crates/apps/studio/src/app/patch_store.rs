@@ -539,6 +539,7 @@ impl App {
 }
 
 pub mod bring;
+pub mod sky_far;
 
 #[cfg(test)]
 pub(crate) mod tests;

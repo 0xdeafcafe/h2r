@@ -253,6 +253,7 @@ pub mod showcase_gpu;
 pub mod stage_images;
 pub mod sun_casters;
 pub mod sky_bodies;
+pub mod sky_far;
 pub mod sky_paint;
 pub mod sky_compose;
 pub mod sky_phase;
