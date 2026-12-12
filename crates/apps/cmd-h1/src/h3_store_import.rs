@@ -68,7 +68,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 152;
+pub const CONVERTER: u32 = 153;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -562,6 +562,7 @@ fn indexed_set(
 /// What one import carries from map to map.
 #[derive(Default)]
 struct Run {
+    digits: Option<std::result::Result<h3_assets::ramp::DigitSheet, String>>,
     bitmaps: Option<SourceResources>,
     /// The console's memory of what it said ([`Console`]).
     console: Console,
@@ -918,7 +919,11 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
     run.timings.add("sounds", t.elapsed());
     let t = Instant::now();
-    crate::h3_store_hud::hud(store, &source, &mut set, &mut report, &mut variants);
+    let digits = run.digits.get_or_insert_with(|| {
+        let package = h3_map::font::Package::read(open_image().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        h3_assets::ramp::digits(&package).map_err(|e| e.to_string())
+    });
+    crate::h3_store_hud::hud(store, &source, &mut set, &mut report, &mut variants, digits.as_ref().map_err(String::as_str));
     run.timings.add("hud", t.elapsed());
     // A level whose content authors no [fog] takes Halo 3's own
     // atmosphere: its clusters name no Halo 2 fog. Content that does not

@@ -163,6 +163,12 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 | Header | type 2 for a cube, else 0; sequences and sprites copied; `usage`, `encoding` 0 | `convert_with` |
 | Refused by name | arrays (`Error::Array`, left out by the import), volumes, formats `target` lacks | `convert_image` |
 
+## HUD digits
+
+`h3_assets::ramp::digits` reads the ten Conduit-18 glyphs from `maps/fonts/font_package.bin` through `h3_map::font::Package`. The [HUD](hud.md) draws them as sprites 0 through 9 in sequence 0 of a single `bitm`. Each cell keeps the glyph's left bearing and full line height. Its bounds exclude the transparent gutter.
+
+`DigitSheet` reports the pen advance and cell dimensions in source pixels. The ink range spans all ten digits from the first covered row to the edge below the last. The A8R8G8B8 texels use the default `chgd` highlight (`#5da9ff`) and the glyph's four-bit coverage expanded to eight-bit alpha.
+
 ## Store
 
 `h3_assets::store::to_store` converts one `bitm` of a `MapSet` and puts it as `halo3\<path>.bitm` (lower case) through a `Sink` (`MemorySink` in tests). `put_converted` builds with `Built::new_in(Game::Halo3, ..)`, so `Built::templates` is empty. The real sink is `h3_store_import::StoreSink` (`Store::put_built` on `Store::open_game(Game::Halo3, ..)`; [import.md](import.md), "Import CLI"); the `Source` is `SourceKind::Disc`, the map's stem, `LevelKind::Multiplayer`.

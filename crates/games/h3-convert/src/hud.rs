@@ -1288,6 +1288,15 @@ fn retail_shader(r: &Retail) -> TagKey {
     TagKey::new(FourCC(*b"shad"), r.shader.to_owned())
 }
 
+/// A sequence of ten fixed-advance sprites, registered to the centre of the ink.
+#[derive(Clone, Debug)]
+pub struct DigitAtlas {
+    /// The imported digit sheet.
+    pub key: TagKey,
+    /// Vertical registration in fractions of a cell.
+    pub registration_y: f32,
+}
+
 /// Halo 2's shaders a converted HUD draws through.
 #[derive(Clone, Debug)]
 pub struct Shaders {
@@ -1300,6 +1309,8 @@ pub struct Shaders {
     /// The shader of a sprite baked in its Halo 3 colours ([`tinted`]):
     /// [`TINTED_SHADER`].
     pub tinted: TagKey,
+    /// Native count sprites when the disc font is available.
+    pub digits: Option<DigitAtlas>,
 }
 
 impl Default for Shaders {
@@ -1310,6 +1321,7 @@ impl Default for Shaders {
             plain: shad(h1hud::STATIC_SHADER),
             text: shad(h1hud::TEXT_SHADER),
             tinted: shad(TINTED_SHADER),
+            digits: None,
         }
     }
 }
@@ -1340,6 +1352,34 @@ pub fn nhdt<R: Read + Seek>(
     let mut texts = Vec::new();
     let mut skipped = Vec::new();
     for p in &plan.pieces {
+        if let (Role::Count(i), Some(atlas)) = (p.role, &shaders.digits)
+            && p.registration == [0.5; 2]
+        {
+            let cells = match i {
+                input::RESERVE_COUNT | input::LOADED_COUNT | input::BATTERY_COUNT => 4,
+                _ => 2,
+            };
+            // Undo the text rectangle adjustment. Sprites have their own ink registration.
+            let (top, bottom) = h1hud::TEXT_DIGIT_INK;
+            let offset = (p.offset.0, p.offset.1.saturating_add((top + bottom) / 2));
+            for place in 0..cells {
+                widgets.push(h1hud::Widget {
+                    name: p.name.clone(),
+                    inputs: [i, 0, 0, 0],
+                    state: p.state,
+                    anchor: p.anchor,
+                    flags: p.fit,
+                    bitmap: refs.id(&atlas.key),
+                    shader: tinted_shader,
+                    sequence: 0,
+                    offset,
+                    registration: [0.5, atlas.registration_y],
+                    special: tags::hud_digit::centred(place, cells),
+                    scale: p.scale,
+                });
+            }
+            continue;
+        }
         let text = match p.role {
             Role::Count(i) => Some(([i, 0, 0, 0], h1hud::TEXT_NUMBER, text_shader, h1hud::TEXT_INPUT1)),
             Role::Retail(r) => match r.kind {

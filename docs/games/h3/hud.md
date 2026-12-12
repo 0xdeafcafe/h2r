@@ -48,7 +48,7 @@ Halo 3 lays its HUD out per view in a virtual frame (`curvature_infos`). Halo 2'
 | View | widgets with no window state, or `f_480i_fullscreen` (the collection's and the widget's) | drawn; other views' widgets are skipped, not losses |
 | Offset | collection offset plus widget offset, x right, y down | (offset + anchor shift) x `SCALE` |
 | Origin | the placement point in the sprite, -1 to 1 across, y down; beyond 1 outside it | registration `(origin + 1) / 2` |
-| Text origin | counts are centred, scoreboard rows end at the bottom right | Horizontal justification follows the x origin. Halo 2 draws from the rectangle top, so `hud::piece` subtracts the registered row of the font's ink (`h1hud::TEXT_DIGIT_INK`, rows 5 to 16). Centred text moves up 11 HUD pixels and bottom-aligned text moves up 17 |
+| Text origin | counts are centred, scoreboard rows end at the bottom right | Centred counts use the disc’s Conduit 18 digit sprites at the source scale, registered to the ink centre. For text rectangles, horizontal justification follows the x origin. Halo 2 draws from the rectangle top, so `hud::piece` subtracts the registered row of the font's ink (`h1hud::TEXT_DIGIT_INK`, rows 5 to 16). Centred text moves up 11 HUD pixels and bottom-aligned text moves up 17 |
 | Scale | collection scale times widget scale | times `SCALE`, an `nhdt` scale effect ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement") |
 | Negative scale | | widget flag bit 0 (across) or 1 (up and down), the size kept (E Halo 2 `0x22b29c`); zero is a loss |
 | Mirror flags | a second copy flipped across the placement point, per flag (**S**, from the data: notes, "The widgets") | a copy with the registration mirrored and flag bit 0 or 1 toggled (`hud::mirrored`); both flags make four |
@@ -216,5 +216,5 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 - That Halo 3's 480i virtual frame meets Halo 2's frame at its corners (both safe areas): the tracker sits 8 virtual pixels outside it, as in Halo 3.
 - Halo 2's rounds input for the loaded-ammo meter, and the ramps' fill direction.
 - That `widget_meter_custom` adds green to alpha as `ammo_meter` does.
-- The text widgets' placement: Halo 2's offset is the text's top, Halo 3's origin (0, 0) centres it; Halo 2's number font, not Halo 3's.
+- Centred ammo and grenade counts use the Conduit 18 sheet from the disc font package. The importer stores one sequence of ten sprites with 12-pixel advances. The digit widgets share a centre and keep the source scale. If the sheet cannot be built, the report names the failure and counts use the Halo 2 text path. Scoreboard text also uses that path.
 - That Halo 2's `nhdt` draw takes Halo 3 bitmaps' sprite sequences as authored (it takes the converted sequence's first sprite).

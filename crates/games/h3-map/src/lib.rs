@@ -34,6 +34,7 @@ pub mod campaign;
 pub mod def;
 pub mod disc;
 pub mod finder;
+pub mod font;
 mod header;
 pub mod level_info;
 mod map;

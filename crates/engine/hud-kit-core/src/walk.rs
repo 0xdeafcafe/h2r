@@ -614,6 +614,10 @@ pub fn bitmap_widget(
     let mut basis = Basis { origin, x: [1.0, 0.0], y: [0.0, 1.0] };
     effects((u32_at(w, 0x58), u32_at(w, 0x5c)), inputs, &mut basis)?;
     let (height, width) = (sprite.height as f32, sprite.width as f32);
+    // Apply the advance in local space so widget scale and rotation also fit the spacing.
+    let shift = tags::hud_digit::centre_shift(u16_at(w, 0x60), inputs[0]) * (right - left) * width;
+    basis.origin[0] += basis.x[0] * shift;
+    basis.origin[1] += basis.x[1] * shift;
     let mut corners = [[0.0f32; 2]; 4];
     for (i, corner) in corners.iter_mut().enumerate() {
         let dy = if i > 1 { ceil((bottom - reg_y) * height) } else { -floor((reg_y - top) * height) };

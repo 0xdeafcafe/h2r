@@ -23,6 +23,9 @@ use h3_map::bitmap::{Bitmap, Format, Image, Kind, Level, Sequence};
 use crate::bitmaps::convert_with;
 use crate::{Error, Result};
 
+mod conduit;
+pub use conduit::{DigitSheet, digits};
+
 /// The Halo 2 shader a ramp is for, which decides how it carries the
 /// meter's shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

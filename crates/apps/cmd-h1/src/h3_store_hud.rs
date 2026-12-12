@@ -99,10 +99,26 @@ fn ramp_shader(p: &hud::Piece) -> h3_assets::ramp::Shader {
 
 /// Puts the map's HUDs, as the import's step: failures are named errors of
 /// the report, never a stop.
-pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport, variants: &mut BTreeMap<TagKey, String>) {
+pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport, variants: &mut BTreeMap<TagKey, String>, digits: Result<&h3_assets::ramp::DigitSheet, &str>) {
     let prefix = Game::Halo3.prefix();
     let Some(code) = h3_map::FourCc::new("chdt") else { return };
     let mut step = HudStep::default();
+    let mut shaders = Shaders::default();
+    let atlas = (|| -> Result<hud::DigitAtlas, String> {
+        let sheet = digits?;
+        let key = h3_convert::structure::key(prefix, FourCC(*b"bitm"), r"ui\chud\conduit_18_digits");
+        let c = &sheet.bitmap;
+        let b = Built::new_in(Game::Halo3, key.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
+            .map_err(|e| e.to_string())?;
+        let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+        note_variant(variants, &b.tag.key, &o);
+        step.tints.add(&o);
+        Ok(hud::DigitAtlas { key, registration_y: (sheet.ink_top + sheet.ink_bottom) * 0.5 / sheet.height })
+    })();
+    match atlas {
+        Ok(atlas) => shaders.digits = Some(atlas),
+        Err(e) => step.untinted.push(format!("Conduit 18 digits: {e}")),
+    }
     let mut ramps: BTreeMap<(u32, u8, bool), TagKey> = BTreeMap::new();
     let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
@@ -204,7 +220,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 tints.insert((bitmap.0, p.sequence, tname), tkey);
             }
             step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
-            let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &Shaders::default(), |p, _| {
+            let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &shaders, |p, _| {
                 if p.role.meter() {
                     ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p) == h3_assets::ramp::Shader::Legacy)).cloned()
                 } else {
