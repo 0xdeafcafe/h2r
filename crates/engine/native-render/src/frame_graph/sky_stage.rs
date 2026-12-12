@@ -221,7 +221,9 @@ fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     // The frame's own tint and sun, not the level's own hour.
     let live = matches!(lighting, Lighting::Dynamic);
-    let bodies = !crate::sky_bodies::drawn().is_empty();
+    // A far model's layer is laid by the sky stage, with bodies or none.
+    let far = has_far_layer(ops);
+    let bodies = !crate::sky_bodies::drawn().is_empty() || far;
     if !bodies && !live {
         return Vec::new();
     }
@@ -278,6 +280,33 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, lighting: Lighting) -> Ve
     out
 }
 
+impl super::Walk<'_, '_> {
+    /// Draws a far-model stage ([`Stage::far_layer`]) on the walk's far
+    /// layer, not the scene's: a colour and depth of the scene's size,
+    /// cleared at the view's first far stage and published for the sky stage
+    /// ([`crate::sky_far_layer`]). The level's colour and depth are not
+    /// bound, so the models neither hide nor are hidden by the level.
+    pub(super) fn far_stage(
+        &mut self, slot: SlotAt, stage: &mut dyn Stage, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+    ) {
+        let (colour, depth) = self.targets.far_layer(self.gpu.device);
+        if self.far_view != Some(slot.view) {
+            self.clear_lake(&colour, &depth, [0.0; 4]);
+            self.far_view = Some(slot.view);
+        }
+        let outer = self.into_target.replace((colour.clone(), depth.clone()));
+        self.stage(slot, stage, view);
+        self.into_target = outer;
+        crate::sky_far_layer::publish(self.gpu.device, &colour, &depth);
+    }
+}
+
+/// Whether the frame's ops hold a far-model stage ([`Stage::far_layer`]):
+/// the sky stage then composites it whatever its bodies.
+pub(super) fn has_far_layer(ops: &[FrameOp]) -> bool {
+    ops.iter().any(|op| matches!(op, FrameOp::Stage { stage, .. } if stage.far_layer()))
+}
+
 /// One view's sky draw at one place.
 struct SkyStage {
     /// The view's camera as this walk draws it (a VR eye's own).
@@ -325,7 +354,8 @@ impl Stage for SkyStage {
         let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
         // The 3D sky's bodies wear their painted parts' pictures.
         volumes.sync_paint(&t.device, &t.queue);
-        let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect: texel_viewport(self.rect, t.size), lens };
+        let far = crate::sky_far_layer::take(&t.device);
+        let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect: texel_viewport(self.rect, t.size), lens, far };
         // The block is staged in the submission's upload ring and copied in
         // by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);

@@ -340,6 +340,9 @@ struct Walk<'a, 'g> {
     /// While a lake's mirror is drawn ([`Walk::lake_mirror`]): its colour
     /// and depth, in place of the bound targets.
     into_target: Option<(Target, Target)>,
+    /// The game view whose far layer ([`Walk::far_stage`]) this walk last
+    /// cleared: a view's far models draw on a layer cleared at its first.
+    far_view: Option<u8>,
     /// The frame draws lake mirrors ([`lake`]): the scene's stages get the
     /// march's group (the view uniform and the mirrors) at any row.
     lakes: bool,
@@ -382,6 +385,8 @@ impl<'a, 'g> Walk<'a, 'g> {
         source: gfx::timing::Source,
     ) -> Self {
         let recording = observer.as_ref().is_some_and(|o| o.recording());
+        // What the last walk's far stages drew is not this walk's.
+        crate::sky_far_layer::clear();
         Self {
             gpu,
             targets,
@@ -396,6 +401,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             source,
             stereo: None,
             into_target: None,
+            far_view: None,
             lakes: false,
             probes: false,
             early_frame: false,
@@ -504,6 +510,9 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Bind { colour, depth } => self.bound = (*colour, *depth),
             FrameOp::Clear { colour, depth, clear } => self.clear(*colour, *depth, *clear),
             FrameOp::Copy { from, to } => self.copy(*from, *to),
+            // The 3D sky's far models draw on their own layer (a stereo run,
+            // whose layered targets hold none, draws them as any stage).
+            FrameOp::Stage { slot, stage } if stage.far_layer() && self.stereo.is_none() => self.far_stage(*slot, &mut **stage, view),
             FrameOp::Stage { slot, stage } => self.stage(*slot, &mut **stage, view),
             // Drawn by the walk, which holds the ops before it.
             FrameOp::Mirror { .. } => {}

@@ -1037,6 +1037,11 @@ impl Play {
             let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox, ready)?;
             if from_store {
                 setup::check_store_edits(app)?;
+                if let Some(document) = app.session.map_name().map(look::bare) {
+                    // The store's build has no play copy: the sky takes
+                    // reach it only as the write target package's items.
+                    app.sky_takes_for_store(&document)?;
+                }
             } else if let Some(document) = app.session.map_name().map(look::bare)
                 && let Some(said) = app.sky_takes_into(&launch::launch_copy(&map_dir, &level), &document)?
             {

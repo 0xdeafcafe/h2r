@@ -3464,6 +3464,11 @@ impl native_render::stage::Stage for ObjectsPass {
 
     fn bodies_after(&self) -> u32 { self.bodies_after }
 
+    /// A far model of the 3D sky draws on the walk's far layer
+    /// (`native_render::sky_far_layer`): its own depth, so the level's
+    /// neither hides nor shadows it.
+    fn far_layer(&self) -> bool { self.far() }
+
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
@@ -3546,6 +3551,12 @@ impl native_render::stage::Stage for ObjectsPass {
 }
 
 impl ObjectsPass {
+    /// The run is a far model of the 3D sky (`far.rs`): a `sky` stage in the
+    /// opaque base.
+    fn far(&self) -> bool {
+        self.sky && self.slot == ViewSlot::OpaqueBase
+    }
+
     /// The label `render.object`'s `gpu` stage names this encode by
     /// ([`native_render::object_tap`]).
     fn tap_label(&self, mirror: bool) -> String {
@@ -3589,7 +3600,9 @@ impl ObjectsPass {
         // wrote the sun's block ahead of its draws, so the objects' lit
         // passes take the cascades' shadow (docs/engine/native-render/lighting/dynamic-lighting.md,
         // slice 5). Anywhere else their share is zero: retail's colour.
-        lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic);
+        // A far model takes the sky's sun in its own lighting, never the
+        // level's cascades.
+        lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic && !self.far());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, false)?;

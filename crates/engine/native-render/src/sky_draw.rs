@@ -408,6 +408,8 @@ pub struct Volumes {
     /// The sky draw's block and its groups ([`Volumes::encode_sky`]).
     sky_block: wgpu::Buffer,
     sky_groups: Vec<(SkyKey, (wgpu::TextureView, wgpu::BindGroup))>,
+    /// The far models' layer over the sky's pixels ([`crate::sky_far_layer`]).
+    far_composite: crate::sky_far_layer::Composite,
 }
 
 /// Each device's [`Volumes`], made at first use.
@@ -500,6 +502,9 @@ pub struct ViewWork<'a> {
     pub rect: [f32; 4],
     /// The view's own lens.
     pub lens: SkyCamera,
+    /// The far models' layer the walk drew for this view, laid over the
+    /// sky's pixels before the air ([`crate::sky_far_layer`]).
+    pub far: Option<crate::sky_far_layer::Layer>,
 }
 
 impl Volumes {
@@ -524,6 +529,7 @@ impl Volumes {
                 mapped_at_creation: false,
             }),
             sky_groups: Vec::new(),
+            far_composite: crate::sky_far_layer::Composite::new(device),
         }
     }
 
@@ -659,7 +665,7 @@ impl Volumes {
         let noon = crate::sky_bodies::noon_now();
         let sky_tint = if live {
             let light = crate::sun_live::noted_light();
-            bodies_tint(noted, has_bodies, live_sun(light), noon)?
+            bodies_tint(noted, has_bodies || w.far.is_some(), live_sun(light), noon)?
         } else {
             let sun = noon?;
             crate::atmosphere::tint(sun, sun)
@@ -706,6 +712,13 @@ impl Volumes {
         let tint_pipe = self.sky_tint_pipeline(device, w.format);
         let body_pipe = self.sky_bodies_pipeline(device, w.format);
         let air_pipe = has_bodies.then(|| self.sky_air_pipeline(device, w.format));
+        // The far models over the sky's pixels, once (the stage that lays
+        // the air), under the sky's own tint and before its air.
+        let far_draw = if tinting != SkyTinting::Later && !only_disc {
+            w.far.as_ref().and_then(|layer| self.far_composite.prepare(device, w.format, layer, depth_texture))
+        } else {
+            None
+        };
         let disc_pipe = disc_drawn.then(|| self.sun_disc_pipeline(device, w.format));
         let hole_pipe = (hole != 0).then(|| self.sky_night_pipeline(device, w.format, if first_body { SkyPass::HoleFirst } else { SkyPass::HoleNext }));
         // The night's star cut before the tint (`fs_sky_star_cut`): only with
@@ -789,6 +802,13 @@ impl Volumes {
                 if let Some(night_pipe) = &night_pipe {
                     pass.set_pipeline(night_pipe);
                     pass.draw(0..3, 0..1);
+                }
+                // The far models, where the level's depth leaves the sky.
+                if let Some((pipe, far_group)) = &far_draw {
+                    pass.set_pipeline(pipe);
+                    pass.set_bind_group(0, far_group, &[]);
+                    pass.draw(0..3, 0..1);
+                    pass.set_bind_group(0, &group, &[]);
                 }
                 // The air over the sky and its bodies, once (the stage that lays
                 // the tint).

@@ -164,6 +164,9 @@ pub(super) struct RestModel {
     /// The model's bounding sphere in model space: its box's centre and
     /// half diagonal (none drawn: the origin, 0).
     sphere: ([f32; 3], f32),
+    /// Half the model's bounding box along its x, y and z axes (none
+    /// drawn: 0), what a far model's silhouette is fitted by.
+    half: [f32; 3],
 }
 
 impl RestModel {
@@ -189,7 +192,8 @@ impl RestModel {
             let radius = (0..3).map(|k| (b.max[k] - b.min[k]).powi(2)).sum::<f32>().sqrt() * 0.5;
             (centre, radius)
         });
-        Self { sections, pose, sphere }
+        let half = built.model.bounds.map_or([0.0; 3], |b| std::array::from_fn(|k| (b.max[k] - b.min[k]) * 0.5));
+        Self { sections, pose, sphere, half }
     }
 
     /// The world node matrices of the model at rest under `placement`:
@@ -619,6 +623,12 @@ impl HostObjects {
         self.rest.get(&definition.0).map(|(_, rest)| rest.sphere)
     }
 
+    /// Half the bounding box along the model's x, y and z axes of the rest
+    /// model of `definition`; `None` when it did not load.
+    pub fn half_extent_of(&self, definition: TagId) -> Option<[f32; 3]> {
+        self.rest.get(&definition.0).map(|(_, rest)| rest.half)
+    }
+
     /// What of the objects does not draw here, each named.
     pub fn gaps(&self) -> &[String] {
         &self.gaps
@@ -689,6 +699,7 @@ mod tests {
                 blends: Some(vec![([0, 1, 0xff, 0xff], [0.5, 0.5, 0.0])]),
             },
             sphere: ([0.0, 0.0, 0.5], 1.0),
+            half: [0.5, 0.5, 0.5],
         }
     }
 

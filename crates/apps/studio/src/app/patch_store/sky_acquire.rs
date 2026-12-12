@@ -183,6 +183,9 @@ impl App {
     /// picker is reachable before a local survey.
     pub fn acquire_refusal(&self, preset: &SkyPreset, own: bool, have: Option<&[SurveyPart]>) -> Option<String> {
         let art = art_of(preset, have, own);
+        if let Some(why) = have.and_then(|parts| sky_light::far::check_anchors(&preset.far, parts).err()) {
+            return Some(why);
+        }
         let world = self.patch_state.world.as_ref().map(|(_, _, _, w)| std::sync::Arc::clone(w));
         match &world {
             Some(w) => sources(preset, &art, &mut |p| find_sky_in(w, p), &mut |m, p| find_in(w, m, p)).err(),
@@ -200,6 +203,12 @@ impl App {
         let art = art_of(preset, have, own);
         if matches!(art, Art::Held) && preset.far.is_empty() {
             return Ok(Vec::new());
+        }
+        // The painted silhouette each far model is fitted to must be one that
+        // fits: an unstable one is the refusal here, not a model the game
+        // draws turned by guesswork.
+        if let Some(parts) = have {
+            sky_light::far::check_anchors(&preset.far, parts)?;
         }
         let world = self
             .tree_world()
@@ -286,6 +295,31 @@ impl App {
         std::fs::write(file, &built.bytes).map_err(|e| format!("{}: {e}", file.display()))?;
         Ok(Some(format!("3D sky: {} tags added to the play copy", built.report.added.len())))
     }
+
+    /// The store launch's side of [`Self::sky_takes_into`]: a level the
+    /// game builds from the shared level store has no play copy, so the
+    /// donor sky and far tags of a 3D sky pick reach it only as the items of
+    /// the write target package, which the game's boot set applies to the
+    /// store's build (`workspace::level_sandbox`, `boot::store_status`).
+    /// `Ok(())` when the target holds no sky takes for `map`, or its package
+    /// is on in the set the game reads; otherwise the refusal names the
+    /// package, so the map that runs never lacks what its sky draws.
+    pub fn sky_takes_for_store(&self, map: &str) -> Result<(), String> {
+        let pkg = self.patch_package(None);
+        let takes = sky_patches(&self.patches_read(&pkg).unwrap_or_default()).into_iter().filter(|p| p.reaches(map, None)).count();
+        if takes == 0 || self.package_set().on.iter().any(|e| e.loaded.package.name() == pkg) {
+            return Ok(());
+        }
+        Err(store_sky_refusal(takes, &pkg, map))
+    }
+}
+
+/// The refusal of a store launch whose sky takes sit in a package the game
+/// does not apply.
+fn store_sky_refusal(takes: usize, pkg: &str, map: &str) -> String {
+    format!(
+        "The 3D sky's {takes} take(s) for {map} are in the package {pkg}, which is not on in the game's package set, so the level the game builds from the store would lack the sky art and far models the pick drew. Turn {pkg} on or play in Map native."
+    )
 }
 
 fn noun(what: What) -> &'static str {
@@ -322,6 +356,25 @@ mod tests {
 
     fn part(shader: &str) -> SurveyPart {
         SurveyPart { shader: shader.into(), directions: Vec::new(), colour: [0.5; 3], coverage: 1.0, drawn: Vec::new(), bitmap: None }
+    }
+
+    #[test]
+    fn a_far_model_whose_painted_silhouette_cannot_be_fitted_is_refused_at_pick() {
+        // A painted carrier drawn as a line of texels has no stable angle.
+        let mut p = part(r"a");
+        p.shader = r"scenarios\skies\solo\deltatemple\shaders\capital_ship".into();
+        p.drawn = (0..40).map(|i| [1.0, i as f32 * 0.002, 0.0]).collect();
+        let mut preset = ship();
+        preset.far[0].replaces = vec![p.shader.clone()];
+        preset.far[0].place = sky_light::far::FarPlace::default();
+        let why = sky_light::far::check_anchors(&preset.far, std::slice::from_ref(&p)).unwrap_err();
+        assert!(why.contains("far[0]") && why.contains("line"), "{why}");
+    }
+
+    #[test]
+    fn a_store_launch_whose_sky_takes_are_not_applied_names_the_package() {
+        let why = store_sky_refusal(2, "scratch", "05a_deltaapproach");
+        assert!(why.contains("scratch") && why.contains("05a_deltaapproach") && why.contains("2 take"));
     }
 
     fn never_sky(_: &str) -> Result<(String, String), String> {
