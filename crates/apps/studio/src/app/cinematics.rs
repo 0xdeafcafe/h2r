@@ -29,6 +29,8 @@
 //! ([`CinematicsTool::pending`]), shown on its timeline and named by
 //! `cine.read`, until the compile goes through.
 
+pub mod curves;
+pub mod curves_edit;
 pub mod set_piece;
 pub mod take;
 pub mod timeline;
@@ -248,6 +250,29 @@ pub enum CinematicAction {
         index: usize,
         on: bool,
     },
+    /// Expand an actor's recording bar into its channel lanes, or fold it.
+    CurveToggle(String),
+    /// Show a channel of a recording in the curve editor (`None` closes).
+    CurveSelect(Option<(String, String)>),
+    /// The ticks of the selected keys.
+    CurveKeysPicked(std::collections::BTreeSet<u32>),
+    /// One step of a drag: a channel's keys as they are now, not written.
+    CurveDraft {
+        recording: String,
+        channel: String,
+        keys: Vec<hs::recording_curves::Key>,
+    },
+    /// Close the drag: write the keys as one undo step.
+    CurveCommit,
+    /// Replace a channel's keys at once (an added or deleted key, a new
+    /// interpolation): one undo step.
+    CurveSet {
+        recording: String,
+        channel: String,
+        keys: Vec<hs::recording_curves::Key>,
+    },
+    /// Undo (or redo) the last recording edit.
+    CurveStep { redo: bool },
 }
 
 /// A source edit that did not compile into the map: what the cutscene's
@@ -332,6 +357,8 @@ pub struct CinematicsTool {
     pub props: Vec<(scenario_edit::BlockKind, usize)>,
     /// The cutscene to show once the map being opened reads.
     pub want: Option<String>,
+    /// An actor's recording shown as curves.
+    pub curves: curves::CurveState,
 }
 
 impl CinematicsTool {
@@ -628,16 +655,22 @@ impl super::App {
             )
         });
         // The game's state and the open request outlive any map.
-        let (possessed, take, follow, want) = {
+        let (possessed, take, follow, want, mut curves) = {
             let t = &mut self.cinematics;
-            (t.possessed.take(), t.take.take(), t.follow, t.want.take())
+            (t.possessed.take(), t.take.take(), t.follow, t.want.take(), std::mem::take(&mut t.curves))
         };
+        // The lanes, the channel and its picked keys outlive a re-read (a
+        // recording write is one); a half-made drag does not.
+        if !same {
+            curves.draft = None;
+        }
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
             read_rev: rev,
             possessed,
             take,
             follow,
+            curves,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -1056,6 +1089,31 @@ impl super::App {
             }
             CinematicAction::OpenMenu => self.cinematic_open_menu(),
             CinematicAction::Prop { block, index, on } => self.cinematic_prop(block, index, on),
+            CinematicAction::CurveToggle(actor) => {
+                let key = actor.to_ascii_lowercase();
+                let open = &mut self.cinematics.curves.open;
+                if !open.remove(&key) {
+                    open.insert(key);
+                }
+                Ok(())
+            }
+            CinematicAction::CurveSelect(channel) => {
+                self.cinematic_curve_select(channel);
+                Ok(())
+            }
+            CinematicAction::CurveKeysPicked(keys) => {
+                self.cinematics.curves.selected = keys;
+                Ok(())
+            }
+            CinematicAction::CurveDraft { recording, channel, keys } => {
+                self.cinematic_curve_draft(&recording, &channel, keys)
+            }
+            CinematicAction::CurveCommit => self.cinematic_curve_commit(),
+            CinematicAction::CurveSet { recording, channel, keys } => {
+                self.cinematic_curve_commit().ok();
+                self.cinematic_recording_set(&recording, &channel, keys).map(|_| ())
+            }
+            CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo),
             CinematicAction::Stop => {
                 let said = crate::api::cinematics::stop_on(self, None);
                 self.cinematics.game = Some(match said {
