@@ -106,12 +106,16 @@ impl Host for Glue {
         crate::skulls_model::gpu::custom_widget(mem, widget)
     }
 
+    fn replaces_menu(&self) -> bool {
+        crate::hud_overlay::forge::covers_menu()
+    }
+
     fn ui_pass(&self, mem: &mut dyn GuestMemory, part: &Arc<frame_scene::Overlay>) -> bool {
-        crate::hud_overlay::forge::covers_menu() || crate::hud_overlay::place_menu(mem, part)
+        crate::hud_overlay::place_menu(mem, part)
     }
 
     fn modal_blur(&self, mem: &mut dyn GuestMemory, call: &render_bridge::native_hud::modal_blur::ModalBlur) -> bool {
-        crate::hud_overlay::forge::covers_menu() || crate::modal_blur_glue::arm(mem, call)
+        crate::modal_blur_glue::arm(mem, call)
     }
 
     fn finish_modal_blur(&self, mem: &mut dyn GuestMemory, esp: u32) -> bool {

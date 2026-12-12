@@ -26,7 +26,7 @@ use frame_scene::OverlayBlur;
 use hooks::Builder;
 use timeline::native::Ui;
 
-use super::host;
+use super::menu_host;
 
 /// `0x00235756`'s call of `0x000211a0` returns here.
 pub const BLUR_RETURN: u32 = 0x0023_5794;
@@ -273,10 +273,12 @@ fn replace(
     let esp = cpu.esp;
     let ret = mem.u32(esp)?;
     let fraction = f32::from_le_bytes([cpu.xmm[0][0], cpu.xmm[0][1], cpu.xmm[0][2], cpu.xmm[0][3]]);
-    let planned = wrapper(&*mem, fraction, esp, cpu.mxcsr, cpu.x87.control)
-        .unwrap_or_else(|why| unimplemented!("dialog blur: {why:?}"));
-    if let Some(call) = planned {
-        let host = host().unwrap_or_else(|| unimplemented!("dialog blur: no host"));
+    // A headless session and a host-drawn panel both have no underlying
+    // dialog to blur. Keep the wrapper's return in either case.
+    if let Some(host) = menu_host()
+        && let Some(call) = wrapper(&*mem, fraction, esp, cpu.mxcsr, cpu.x87.control)
+            .unwrap_or_else(|why| unimplemented!("dialog blur: {why:?}"))
+    {
         if !host.modal_blur(&mut *mem, &call) || !host.finish_modal_blur(&mut *mem, esp) {
             unimplemented!("dialog blur: the device did not take the pass");
         }

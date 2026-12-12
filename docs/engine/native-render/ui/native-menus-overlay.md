@@ -386,6 +386,10 @@ Tests: `native_render::model_view::tests::a_widgets_camera_is_the_record_the_gue
 
 ## The blur under a dialog
 
+The menu and its backdrop share `native_hud::menu_host`. A headless
+session or a compact Forge panel leaves both out. The list still
+handles input, and the blur wrapper returns without scheduling a pass.
+
 Under a dialog the window stack's render fills the screen with the backdrop colour and calls `0x00235756` (`points::UI_MODAL_BLUR`, from `0x00235128`) with the screen's transition fraction in XMM0 (Code, `h2 disasm`). It multiplies the fraction by `[0x0045de14]` and calls the Kawase blur `0x000211a0` with EAX 0 and the words: those steps, scale 1.0, growth 1.0, dest 1, other -1, last 0, combine 1, 0, the strength `[0x0045dc20]` and `y` 0.0. That call returns to `0x00235794`, and the wrapper then returns with a bare RET.
 
 ```mermaid
