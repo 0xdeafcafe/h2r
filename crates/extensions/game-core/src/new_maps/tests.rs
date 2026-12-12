@@ -727,17 +727,25 @@ fn a_store_levels_map_picture_is_its_list_picture_over_preview_files() {
     let t = Temp::new("map-picture");
     let data = &t.0;
     let root = content::store::tags_root(data);
-    let rgba: Vec<u8> = [10u8, 20, 30, 255].repeat(h1_store::picture::WIDTH * h1_store::picture::HEIGHT);
     {
-        let mut s = h1_store::Store::open_game(h1_store::key::Game::Halo3, &root).unwrap();
-        let built = h1_store::picture::built(h1_store::key::Game::Halo3, "zanzibar", &rgba).unwrap();
-        let source = h1_store::Source {
-            kind: h1_store::SourceKind::Disc,
-            stem: "zanzibar".into(),
-            level: h1_store::LevelKind::Multiplayer,
-            file: None,
+        use level_store::{key::Game, picture};
+        use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagRepo, Tree};
+
+        // The picture is the bitmap's first raw resource, in BGRA order.
+        let pixels = [30u8, 20, 10, 255].repeat(picture::TEXTURE * picture::TEXTURE);
+        let mut repo = TagRepo::create(&root).unwrap();
+        repo.put_raw(&pixels).unwrap();
+        let tree = Tree {
+            format: Game::Halo3.format(),
+            nodes: vec![Node { bytes: vec![0; 4], count: 1, size: 4, align: 4, fields: vec![] }],
+            raws: vec![RawRes {
+                origin: Origin::Local,
+                len: pixels.len() as u32,
+                hash: tags::repo::sha256(&pixels),
+            }],
+            ..Tree::default()
         };
-        s.put_built(&source, 1, &built).unwrap();
+        repo.put(&LooseTag { key: picture::key(Game::Halo3, "zanzibar"), body: Body::Tree(tree) }).unwrap();
     }
     store_level_in(data, "halo3", "zanzibar", "multiplayer", "disc", r"levels\multi\zanzibar\zanzibar");
     let level_dir = root.join("halo3").join("levels").join("zanzibar");

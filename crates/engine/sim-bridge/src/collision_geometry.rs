@@ -8,8 +8,8 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::clusters::abi::{cone_flood, model_hit, plane};
-use sim_collision::queries::abi::{ray_triangle, sphere_root};
+use sim_collision_bridge::clusters::{cone_flood, model_hit, plane};
+use sim_collision_bridge::queries::{ray_triangle, sphere_root};
 
 macro_rules! port {
     ($name:ident, $label:literal, $($module:ident)::+) => {

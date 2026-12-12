@@ -20,13 +20,12 @@ use std::path::{Path, PathBuf};
 
 use map::FourCC;
 use sha2::{Digest, Sha256};
-use tags::repo::format::decode;
 use tags::repo::store::Stored;
-use tags::repo::{Body, LooseTag, RawRes, TagFormat, TagKey, TagRepo, TagSource, closure};
+use tags::repo::{Body, LooseTag, TagFormat, TagKey, TagRepo, closure};
 
 use crate::inputs::InputsHash;
 use crate::key::Game;
-use crate::level::{LevelEntry, group_text, parse_group};
+use level_store::{LevelEntry, View, group_text, parse_group};
 use crate::sources::{LevelKind, Source, SourceKind};
 use crate::{Error, Result};
 
@@ -321,15 +320,7 @@ impl Store {
     }
 
     fn compute_revision(&self) -> String {
-        let mut h = Sha256::new();
-        h.update(b"h1_store revision\0");
-        h.update(self.index_text());
-        for (stem, e) in &self.levels {
-            h.update(stem.as_bytes());
-            h.update(b"\0");
-            h.update(e.to_toml());
-        }
-        tags::repo::hex(&h.finalize())
+        level_store::revision(&self.index_text(), &self.levels)
     }
 
     /// Writes the index, errors, sources and revision, and appends the
@@ -462,10 +453,7 @@ impl Store {
 
     /// [`Store::read_revision`] of `game`'s files.
     pub fn read_revision_of(game: Game, root: &Path) -> Option<String> {
-        std::fs::read_to_string(root.join(game.dir()).join("revision"))
-            .ok()
-            .map(|t| t.trim().to_owned())
-            .filter(|t| !t.is_empty())
+        level_store::read_revision(game, root)
     }
 
     /// The index lines of a key, main file first.
@@ -998,10 +986,7 @@ impl Store {
     fn reaches(&mut self, stem: &str) -> Result<&BTreeSet<TagKey>> {
         if !self.reached.contains_key(stem) {
             let entry = &self.levels[stem];
-            let mut view = View {
-                repo: &mut self.repo,
-                variants: &entry.variants,
-            };
+            let mut view = View::new(&mut self.repo, &entry.variants);
             let c = closure(&mut view, std::slice::from_ref(&entry.scenario))
                 .map_err(Error::from)?;
             let keys = c.tags.into_iter().map(|t| t.key).collect();
@@ -1052,10 +1037,7 @@ impl Store {
                 key: entry.scenario,
             });
         }
-        let mut view = View {
-            repo: &mut self.repo,
-            variants: &entry.variants,
-        };
+        let mut view = View::new(&mut self.repo, &entry.variants);
         let c = closure(&mut view, std::slice::from_ref(&entry.scenario))
             .map_err(Error::from)?;
         let errored: BTreeSet<&TagKey> = c
@@ -1112,10 +1094,10 @@ impl Store {
     }
 
     /// Writes the picture the game's own data has for level `stem`: `jpeg`
-    /// as the level's `preview.jpg` ([`crate::level::PREVIEW_FILES`]), and
+    /// as the level's `preview.jpg` ([`level_store::PREVIEW_FILES`]), and
     /// no other picture of it is left to hide it.
     pub fn put_level_preview(&self, stem: &str, jpeg: &[u8]) -> Result<()> {
-        let dir = crate::level::level_dir(&self.dir(), stem);
+        let dir = level_store::level_dir(&self.dir(), stem);
         write_atomic(&dir.join("preview.jpg"), jpeg)?;
         match std::fs::remove_file(dir.join("preview.png")) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -1124,10 +1106,10 @@ impl Store {
     }
 
     /// Writes the cloud layer the import converted from level `stem`'s sky
-    /// ([`crate::level::CLOUDS_FILE`] in the level's folder), or removes a
+    /// ([`level_store::CLOUDS_FILE`] in the level's folder), or removes a
     /// stale one when `yaml` is `None` (the sky has no cloud layer).
     pub fn put_level_clouds(&self, stem: &str, yaml: Option<&str>) -> Result<()> {
-        let path = crate::level::level_dir(&self.dir(), stem).join(crate::level::CLOUDS_FILE);
+        let path = level_store::level_dir(&self.dir(), stem).join(level_store::CLOUDS_FILE);
         match yaml {
             Some(text) => write_atomic(&path, text.as_bytes()),
             None => match std::fs::remove_file(&path) {
@@ -1136,63 +1118,10 @@ impl Store {
             },
         }
     }
-}
 
-/// A level's view of the repository: its variants read in place of the main
-/// files ([`Store::view`]). The build on load reads a Halo 1 level through it.
-pub struct View<'a> {
-    repo: &'a mut TagRepo,
-    variants: &'a BTreeMap<TagKey, String>,
-}
-
-impl<'a> View<'a> {
-    /// `repo` with `variants` read in place of the main files.
-    pub fn new(repo: &'a mut TagRepo, variants: &'a BTreeMap<TagKey, String>) -> Self {
-        View { repo, variants }
-    }
-}
-
-impl Store {
     /// The tags `entry`'s level reads: its variants in place of the main
     /// files.
     pub fn view<'a>(&'a mut self, entry: &'a LevelEntry) -> View<'a> {
-        View {
-            repo: &mut self.repo,
-            variants: &entry.variants,
-        }
-    }
-}
-
-impl TagSource for View<'_> {
-    fn keys(&self) -> Vec<TagKey> {
-        self.repo.keys()
-    }
-
-    fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
-        let Some(v) = self.variants.get(key) else {
-            return self.repo.read(key);
-        };
-        match std::fs::read(self.repo.path_of(key, Some(v))) {
-            Ok(b) => Ok(Some(decode(&b)?)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
-        }
-    }
-
-    fn raw(&mut self, raw: &RawRes) -> tags::repo::Result<Vec<u8>> {
-        self.repo.raw(raw)
-    }
-
-    fn groups(&self) -> Vec<map::TagGroup> {
-        self.repo.groups()
-    }
-
-    /// The region of the map that lists the copy this view serves.
-    fn low_detail_region(
-        &mut self,
-        key: &TagKey,
-    ) -> tags::repo::Result<Option<tags::repo::LowDetail>> {
-        let variant = self.variants.get(key).map(String::as_str);
-        self.repo.low_detail_of(key, variant)
+        View::new(&mut self.repo, &entry.variants)
     }
 }

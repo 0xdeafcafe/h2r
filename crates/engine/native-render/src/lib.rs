@@ -1,11 +1,9 @@
 //! Native GPU renderer (docs/engine/native-render/native-renderer.md).
 //!
 //! It draws from [`frame_scene::FrameScene`] (docs/engine/frame-scene/frame-scene.md).
-//! The guest offsets the world and object stages read moved to
-//! `scene_extract::layout` in slice 1; they are re-exported below at
-//! their old paths for the hooks in `feature` and `boot`, and for the
-//! stages here that still read guest memory at their hooks (slices 3 to
-//! 6 move them).
+//! The render bridge uses `scene_extract` for the simulation's frame
+//! step. The renderer uses only the record readers that its remaining
+//! guest hooks need.
 //!
 //! Stage 1, the static world: the structure BSP's opaque geometry is read
 //! from the map's tags once ([`load`], [`world`]), uploaded once
@@ -303,13 +301,10 @@ pub mod subpart_map;
 pub mod weather_scene;
 pub mod world;
 
-pub use scene_extract::layout::{
-    aux_depth, layer_inputs, light_passes, object_lighting, object_nodes, object_walk, objects, post, skip, sky_rows,
-    structure_lit, structure_parameters, world_layers, world_ranges,
-};
+pub use scene_extract::layout::{object_lighting, object_nodes, objects, skip, world_layers};
 /// The sorted list's order, which the one frame's layer 15 draws
 /// structure and object parts in (docs/engine/native-render/objects/native-objects.md).
-pub use scene_extract::layer_sort;
+pub use frame_scene::layer_sort;
 
 #[cfg(feature = "gpu")]
 pub use lighting::Lighting;

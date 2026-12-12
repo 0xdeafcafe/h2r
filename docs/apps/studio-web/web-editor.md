@@ -142,7 +142,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 
 | Part | Why not in the browser | Instead |
 |---|---|---|
-| Scenario viewport | native-render and gfx need a device made synchronously, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../../runtime/web-runtime/wasm32-port.md)) | the Viewport panel says so |
+| Scenario viewport | native-render and gfx need a device made synchronously, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../web-runtime/wasm32-port.md)) | the Viewport panel says so |
 | HUD editor | `hud-edit` draws its preview through wgpu and native-render | the HUD's tags in the fields |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their documents sit on `editor-core`, `scenario-edit`, `workspace` (table above) | their tags in the fields |
 | Packages and projects | built by `workspace`, which does not build for wasm32 yet (`zstd`, `live-proto`) | the disc's maps |
@@ -191,7 +191,7 @@ The Live deploy (`.github/workflows/live-deploy.yml`) runs the script the same w
 | 3b | the loose tag repository in the browser ("The tag repository in the browser"), and Studio reading tags from it | slice 2 |
 | 4 | list add, remove, duplicate and growth; new strings | slice 2 |
 | 5 | `editor-core` on wasm32, and the tools on it | `gfx` without defaults in `h1-assets`, an in-memory map source |
-| 6 | the scenario viewport | native-render on WebGPU ([wasm32-port.md](../../runtime/web-runtime/wasm32-port.md)) |
+| 6 | the scenario viewport | native-render on WebGPU ([wasm32-port.md](../web-runtime/wasm32-port.md)) |
 
 ## The tag repository in the browser
 

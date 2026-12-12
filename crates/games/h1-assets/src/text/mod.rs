@@ -47,6 +47,18 @@ pub enum Error {
     WrongGroup(String, &'static str),
 }
 
+impl From<tag_writers::locales::Error> for Error {
+    fn from(error: tag_writers::locales::Error) -> Self {
+        use tag_writers::locales::Error as Writer;
+        match error {
+            Writer::Build(e) => Self::Build(e),
+            Writer::Definition(e) => Self::Definition(e),
+            Writer::Invalid(e) => Self::Invalid(e),
+            Writer::Unsupported(e) => Self::Unsupported(e),
+        }
+    }
+}
+
 /// Result alias for this crate.
 pub type Result<T> = std::result::Result<T, Error>;
 

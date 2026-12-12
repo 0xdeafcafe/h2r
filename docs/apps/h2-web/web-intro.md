@@ -80,7 +80,7 @@ after a key or the mouse, "Press start" and "Press start to skip" after a
 pad, "Tap to start" and "Tap to skip" after a touch. Before any input a
 device whose every pointer is coarse is touch (`firstDevice`). Inside the
 game the runtime picks its button prompts by the same rule
-([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "Input").
+([web-runtime.md](../web-runtime/web-runtime.md), "Input").
 
 ## Not verified
 

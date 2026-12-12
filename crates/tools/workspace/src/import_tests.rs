@@ -2,7 +2,7 @@
 //! to a `snd!` and rows of the map's gestalt. The clips are invented
 //! sines made here; no disc bytes.
 use audio::adpcm;
-use h1_assets::sounds::gestalt::{Chunk, ChunkPointer, SoundGestalt, UGH, blocks};
+use tag_writers::sounds::gestalt::{Chunk, ChunkPointer, SoundGestalt, UGH, blocks};
 use map::FourCC;
 use map::build::{TagPayload, TagSet};
 use tags::repo::TagKey;
@@ -121,7 +121,7 @@ fn an_invented_wav_builds_to_a_snd_that_decodes_to_the_same_samples() {
         report.added,
         vec![
             TagKey::new(SND, "invented\\snd\\a"),
-            TagKey::new(UGH, h1_assets::sounds::gestalt::DEFAULT_NAME),
+            TagKey::new(UGH, tag_writers::sounds::gestalt::DEFAULT_NAME),
         ]
     );
     assert!(report.changed.is_empty());
@@ -219,7 +219,7 @@ fn a_long_sound_is_cut_into_chunks_that_add_up() {
     .unwrap();
     let g = SoundGestalt::from_set(&set).unwrap();
     assert_eq!(g.chunks.len(), 3);
-    assert!(g.chunks.iter().all(|c| c.size as usize <= h1_assets::sounds::convert::CHUNK_LEN));
+    assert!(g.chunks.iter().all(|c| c.size as usize <= tag_writers::sounds::convert::CHUNK_LEN));
     assert_eq!(g.chunks.iter().map(|c| c.size as usize).sum::<usize>(), 2067 * 36);
     // A chunk is whole blocks, so a stream can be cut anywhere between them.
     assert!(g.chunks.iter().all(|c| c.size % 36 == 0));

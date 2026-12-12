@@ -16,74 +16,10 @@ use h1_map::Tag;
 use h1_store::Refs;
 
 use crate::store::{Ctx, Result, Stored};
-use crate::text::convert::unic_range;
+use tag_writers::locales::unic_range;
 use crate::text::h1::{Hmt, Ustr};
 
-/// The rows of a string list as the payload of its stored `unic`: `H1TX`,
-/// a version `u32`, the row count `u32`, then per row its name and text,
-/// each a `u32` length and UTF-8 bytes. Little-endian.
-pub fn rows_payload(rows: &[(String, String)]) -> Vec<u8> {
-    let mut out = b"H1TX".to_vec();
-    out.extend_from_slice(&1u32.to_le_bytes());
-    out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
-    for (name, text) in rows {
-        for s in [name, text] {
-            out.extend_from_slice(&(s.len() as u32).to_le_bytes());
-            out.extend_from_slice(s.as_bytes());
-        }
-    }
-    out
-}
-
-/// The rows of a [`rows_payload`], `None` if it is not one.
-pub fn rows_of(payload: &[u8]) -> Option<Vec<(String, String)>> {
-    let word = |at: usize| -> Option<usize> {
-        Some(u32::from_le_bytes(payload.get(at..at + 4)?.try_into().ok()?) as usize)
-    };
-    if payload.get(..4)? != b"H1TX" || word(4)? != 1 {
-        return None;
-    }
-    let mut at = 12;
-    let mut rows = Vec::new();
-    for _ in 0..word(8)? {
-        let mut pair = [String::new(), String::new()];
-        for s in &mut pair {
-            let n = word(at)?;
-            *s = String::from_utf8(payload.get(at + 4..at + 4 + n)?.to_vec()).ok()?;
-            at += 4 + n;
-        }
-        let [name, text] = pair;
-        rows.push((name, text));
-    }
-    (at == payload.len()).then_some(rows)
-}
-
-/// Places a stored string list in a map being built: each row of `rows`
-/// ([`rows_of`] of the stored tag's payload) is minted into `locales`
-/// (its name interned into `set` as a string ID, its text appended), and the
-/// English range of `unic`, the built `unic` block of the stored tag, moves to
-/// the rows' place in the table. This is the per-build half of
-/// [`ustr_to_store`] and [`hmt_to_store`].
-pub fn place(
-    rows: &[(String, String)],
-    locales: &mut crate::text::convert::Locales,
-    set: &mut map::build::TagSet,
-    unic: &mut map::build::Block,
-) -> crate::text::Result<()> {
-    let start = locales.len();
-    for (name, text) in rows {
-        locales.add(set, name, text)?;
-    }
-    let c = unic_range(start, rows.len())?;
-    let n = crate::text::convert::UNIC_SIZE;
-    if unic.bytes.len() < n || c.root.bytes.len() < n {
-        return Err(crate::text::Error::Invalid(
-            "a stored unic is shorter than its tag".into(),
-        ));
-    }
-    unic.bytes[..n].copy_from_slice(&c.root.bytes[..n]);
-    Ok(())
-}
+pub use tag_writers::locales::{place, rows_of, rows_payload};
 
 fn put_rows(ctx: &mut Ctx<'_>, tag: &Tag, rows: Vec<(String, String)>) -> Result<Stored> {
     let key = ctx.key(tag, b"unic")?;

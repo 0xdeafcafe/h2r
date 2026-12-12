@@ -2,7 +2,7 @@
 use super::*;
 use engine::render::light_gather::first_person_items as items;
 use frame_scene::{InstanceInput, InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, PartFlags, SceneBuilder};
-use native_render::{object_nodes, objects, object_walk, skip};
+use scene_extract::layout::{object_nodes, objects, object_walk, skip};
 use scene_extract::GuestRead;
 use native_render::hand_pose::{self, Kind};
 use crate::native_objects::NativeSet;

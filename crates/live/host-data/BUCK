@@ -33,10 +33,7 @@ workspace_library(
     crate = "host_data",
     crate_root = "crates/live/host-data/src/lib.rs",
     description = "The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/live-server/dedicated-host/dedicated-host.md, Game data bundle)",
-    features = [
-        "default",
-        "firefight",
-    ],
+    features = [],
     manifest = "crates/live/host-data",
     package = "host-data",
     tree = ":lib-tree",
@@ -54,7 +51,6 @@ workspace_library(
         "//crates/formats/xiso:xiso",
         "//crates/live/bots:bots",
         "//crates/runtime/vfs:vfs",
-        "//crates/tools/firefight-kit:firefight-kit",
     ],
 )
 
@@ -63,10 +59,7 @@ workspace_test(
     crate = "host_data",
     crate_root = "crates/live/host-data/src/lib.rs",
     description = "The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/live-server/dedicated-host/dedicated-host.md, Game data bundle)",
-    features = [
-        "default",
-        "firefight",
-    ],
+    features = [],
     manifest = "crates/live/host-data",
     package = "host-data",
     tree = ":test-tree",
@@ -81,11 +74,8 @@ workspace_test(
         "//build/third-party/rust:zstd",
         "//crates/formats/content:content",
         "//crates/formats/map:map",
-        "//crates/formats/tag-defs-data:tag-defs-data",
-        "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/live/bots:bots",
         "//crates/runtime/vfs:vfs",
-        "//crates/tools/firefight-kit:firefight-kit",
     ],
 )

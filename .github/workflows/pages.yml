@@ -44,9 +44,9 @@ on:
       - crates/apps/studio/**
       - crates/apps/studio-web/**
       - scripts/studio-web.sh
-      # The lifted game (docs/runtime/web-runtime/web-runtime.md): the runtime, the
+      # The lifted game (docs/apps/web-runtime/web-runtime.md): the runtime, the
       # backend and its contract, and the lifter.
-      - crates/runtime/web-runtime/**
+      - crates/apps/web-runtime/**
       - crates/recompiler/wasmgen/**
       - crates/recompiler/wasmgen-abi/**
       - crates/apps/lift-web/**
@@ -113,7 +113,7 @@ jobs:
       - name: Build the Rust module
         working-directory: web
         run: bun run wasm
-      # The lifted game (docs/runtime/web-runtime/web-runtime.md, "Building it"): the
+      # The lifted game (docs/apps/web-runtime/web-runtime.md, "Building it"): the
       # web runtime (feature `draw`) with its wasm-bindgen glue and the
       # lifter into web/public/halo2/game/, which the game worker loads at
       # Play. Not yet seen passing, so continue-on-error; when it fails, the

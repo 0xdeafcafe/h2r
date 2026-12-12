@@ -26,7 +26,7 @@ use native_render::object_program_gpu::{
 use h1_render::objects::H1Objects;
 use native_render::object_state::EntryStates;
 use native_render::object_streams::{self, StreamData, StreamFormats};
-use native_render::object_walk::{Entry, Part as WalkPart};
+use scene_extract::layout::object_walk::{Entry, Part as WalkPart};
 use tags::model::RenderModelGeometry;
 use timeline::native::{ObjectWalk, ReservationCause, Stage as NativeStage};
 use native_render::program::ViewInputs;
@@ -1234,7 +1234,7 @@ fn plan_walk(
             .u32(native_render::skip::RENDER_RECORDS + native_render::skip::RENDER_RECORD_SIZE * u32::from(part.key.record) + native_render::object_nodes::RECORD_KEY)
             .map_err(|_| ObjectWalk::Inputs)?;
         let placement = (key_word >> 18 & 0x7ff) as u16;
-        let structure_lit = native_render::structure_lit::adds_streams(part.key.implementation, placement);
+        let structure_lit = scene_extract::layout::structure_lit::adds_streams(part.key.implementation, placement);
         let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure, structure_lit, row20).map_err(|why| {
             count_refusal(&why);
             ObjectWalk::Inputs
@@ -1287,15 +1287,15 @@ fn plan_walk(
 
 /// Gathers the streams a draw of a record lit by its lightmap placement
 /// `placement` adds for section `section`
-/// (`native_render::structure_lit::streams`) into `draw`
+/// (`scene_extract::layout::structure_lit::streams`) into `draw`
 /// (`LitObjects::fill_structure_lit`), the stream format table read once
 /// into `formats`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn structure_lit_streams(
-    lit: &LitObjects, model: u32, draw: &mut PlannedDraw, read: &dyn native_render::camera::GuestRead,
+    lit: &LitObjects, model: u32, draw: &mut PlannedDraw, read: &dyn scene_extract::GuestRead,
     formats: &mut Option<Option<StreamFormats>>, bytes: &dyn Fn(u32, usize) -> Option<Vec<u8>>, placement: u16, section: u16,
 ) -> Result<(), String> {
-    let streams = native_render::structure_lit::streams(read, placement, section)?;
+    let streams = scene_extract::layout::structure_lit::streams(read, placement, section)?;
     let formats = formats.get_or_insert_with(|| StreamFormats::read(read)).as_ref().ok_or("the stream format table does not read")?;
     lit.fill_structure_lit(model, draw, streams, formats, bytes)
 }
@@ -1309,7 +1309,7 @@ pub(crate) fn structure_lit_streams(
 /// reads: no device draws after the toggle, so they hold nothing a skip
 /// could leave otherwise.
 pub(crate) fn aux_depth_at_rest(mem: &dyn GuestMemory) -> bool {
-    mem.u8(native_render::aux_depth::CACHED) == Ok(0)
+    mem.u8(scene_extract::layout::aux_depth::CACHED) == Ok(0)
 }
 
 /// The stipple switch, `D3DRS_STIPPLEENABLE` (a deferred state, which D3D
@@ -1472,7 +1472,7 @@ fn model_palettes_hold(mem: &dyn GuestMemory, models: &Models) -> bool {
 /// Guest memory, read only.
 struct Ro<'a>(&'a dyn GuestMemory);
 
-impl native_render::camera::GuestRead for Ro<'_> {
+impl scene_extract::GuestRead for Ro<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
@@ -3759,7 +3759,7 @@ mod tests {
     /// is the pass's own.
     #[test]
     fn the_aux_toggle_is_at_rest_with_the_cached_byte_off() {
-        const CACHED: u32 = native_render::aux_depth::CACHED;
+        const CACHED: u32 = scene_extract::layout::aux_depth::CACHED;
         let mut g = draw_state();
         g.map(CACHED, 1);
         assert!(aux_depth_at_rest(&g));

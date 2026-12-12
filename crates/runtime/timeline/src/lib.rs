@@ -364,7 +364,7 @@ mod clock {
 
 /// The browser (wasm32-unknown-unknown) has no `Instant`: it panics there.
 /// The web runtime pushes the page's monotonic clock in before each step
-/// ([`set_now_ns`], docs/runtime/web-runtime/web-runtime.md).
+/// ([`set_now_ns`], docs/apps/web-runtime/web-runtime.md).
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod clock {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

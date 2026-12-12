@@ -59,11 +59,11 @@ fn halo2_finds_xbox_dlc_and_pc_by_content() {
 #[test]
 fn halo2_discs_by_layout_and_a_cache_type_decides_the_mode() {
     let maps = vec![
-        MapFile { stem: "01a_tutorial".into(), head: h2_head(map::build::BUILD_STRING, 0) },
-        MapFile { stem: "lockout".into(), head: h2_head(map::build::BUILD_STRING, 1) },
-        MapFile { stem: "mainmenu".into(), head: h2_head(map::build::BUILD_STRING, 1) },
+        MapFile { stem: "01a_tutorial".into(), head: h2_head(map::build::BUILD_STRING, 0), ..MapFile::default() },
+        MapFile { stem: "lockout".into(), head: h2_head(map::build::BUILD_STRING, 1), ..MapFile::default() },
+        MapFile { stem: "mainmenu".into(), head: h2_head(map::build::BUILD_STRING, 1), ..MapFile::default() },
     ];
-    let disc = |layout, name: &str| Disc { path: PathBuf::from(name), bytes: 1, mtime: 1, layout, maps: maps.clone() };
+    let disc = |layout, name: &str| Disc { path: PathBuf::from(name), bytes: 1, mtime: std::time::Duration::from_secs(1), layout, maps: maps.clone() };
     let facts = Facts {
         folder: PathBuf::from("."),
         discs: vec![
@@ -87,9 +87,11 @@ fn games_sort_by_their_order_and_dedupe() {
         fn game(&self) -> GameInfo {
             GameInfo { key: self.0, label: self.0, order: self.1 }
         }
-        fn find(&self, _: &Facts) -> Vec<Found> {
-            vec![Found { game: self.0, slug: "x", edition: "E", path: PathBuf::from(self.0), levels: Vec::new() }]
+        fn disc(&self, d: &Disc) -> Claim {
+            if d.path == Path::new(self.0) { Claim::Source("x", "E") } else { Claim::Unclaimed }
         }
+        fn map(&self, _: &MapFile) -> Claim { Claim::Unclaimed }
+        fn mode(&self, _: &MapFile) -> Mode { Mode::Shared }
     }
     let mut r = Registry::new();
     r.register(Box::new(Fake("c", 3)));
@@ -97,8 +99,14 @@ fn games_sort_by_their_order_and_dedupe() {
     r.register(Box::new(Fake("b", 2)));
     r.register(Box::new(Fake("a", 1)));
     assert_eq!(r.games().iter().map(|g| g.key).collect::<Vec<_>>(), ["a", "b", "c"]);
-    let found = r.find(&Facts::default());
-    assert_eq!(found.iter().map(|f| f.game).collect::<Vec<_>>(), ["a", "a", "b", "c"]);
+    let facts = Facts {
+        discs: ["b", "c", "a"].map(|path| Disc {
+            path: path.into(), bytes: 1, mtime: std::time::Duration::ZERO, layout: Layout::MapPack, maps: Vec::new(),
+        }).to_vec(),
+        ..Facts::default()
+    };
+    let found = r.find(&facts);
+    assert_eq!(found.iter().map(|f| f.game).collect::<Vec<_>>(), ["a", "b", "c"]);
 }
 
 #[test]
@@ -108,9 +116,9 @@ fn a_picture_comes_from_the_finder_of_the_sources_game_only() {
         fn game(&self) -> GameInfo {
             GameInfo { key: self.0, label: self.0, order: 0 }
         }
-        fn find(&self, _: &Facts) -> Vec<Found> {
-            Vec::new()
-        }
+        fn disc(&self, _: &Disc) -> Claim { Claim::Unclaimed }
+        fn map(&self, _: &MapFile) -> Claim { Claim::Unclaimed }
+        fn mode(&self, _: &MapFile) -> Mode { Mode::Shared }
         fn picture(&self, _: &Found, stem: &str, _: &Path) -> Option<Vec<u8>> {
             (stem == "yes").then(|| self.1.to_vec())
         }

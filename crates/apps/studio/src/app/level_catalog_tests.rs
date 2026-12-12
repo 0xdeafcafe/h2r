@@ -185,15 +185,13 @@ fn the_json_lists_game_source_edition_and_state() {
     assert_eq!((level["game"].as_str(), level["edition"].as_str(), level["mode"].as_str()), (Some("halo1"), Some("PC"), Some("multiplayer")));
 }
 
-/// The finders and the installer's scan name the same sources: the same
-/// kinds, folders and maps. The registry replaces the scan's detection in
-/// time; until then this keeps the two from drifting.
+/// The picker and the installer agree on every supported and unsupported row.
 #[test]
 fn the_finders_agree_with_the_installers_scan() {
     let t = Temp::new("catalog-agree");
     let dir = t.0.join("disc");
     disc_folder(&dir);
-    let scan = cmd_import::scan(&dir);
+    let scan = ark_install::discovery::Snapshot::gather(&dir, None).scan;
     let mut from_scan: Vec<_> = scan.sources.iter().map(|s| (s.kind.slug().to_owned(), s.path.clone(), s.maps.clone())).collect();
     let found = super::level_catalog::registry().find(&level_sources::Facts::gather(&dir));
     let mut from_finders: Vec<_> = found.iter().map(|f| (f.slug.to_owned(), f.path.clone(), f.levels.iter().map(|l| l.stem.clone()).collect::<Vec<_>>())).collect();

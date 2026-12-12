@@ -148,7 +148,7 @@ const PART_FIRST_SUBPART: u32 = 0xa;
 const PART_SUBPART_COUNT: u32 = 0xc;
 const PART_INDEX_COUNT: u32 = 8;
 /// Record `+0` bits the geometry draw reads in layer 3 (the module notes).
-pub const RECORD_SUBPARTS: u32 = 1 << 6;
+pub use super::objects::RECORD_SUBPARTS;
 pub const RECORD_STRIP: u32 = 1 << 9;
 pub const RECORD_AUX_STATE: u32 = 1 << 11;
 pub const RECORD_STENCIL_MARK: u32 = 1 << 14;
@@ -275,23 +275,7 @@ pub fn mounted_emissions(subparts: &Subparts, table: &[(u16, u16)], strip: bool)
     Ok(spans)
 }
 
-/// The `vrtx` classification `0x0001cb20` picks for a section of geometry
-/// classification `geometry` (the section's u16 at `+0x18`) and node
-/// influences `influences` (its byte `+0x14`), of a tag with `count`
-/// classifications: 0 and 1 and 2 as they are, 3 (weighted nodes) the
-/// influences plus 2 when that is below `count`, else 0; `None` past 3
-/// (the jump table has four entries). The layer-3 draw reads `+0x14`; the
-/// draw modes 4 and 5 read `+0x15` instead (`0x0001cabd`), not taken here.
-pub fn classification(geometry: u16, influences: u8, count: u32) -> Option<u32> {
-    Some(match geometry {
-        0..=2 => u32::from(geometry),
-        3 => {
-            let c = u32::from(influences) + 2;
-            if c < count { c } else { 0 }
-        }
-        _ => return None,
-    })
-}
+pub use frame_scene::object::classification;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {

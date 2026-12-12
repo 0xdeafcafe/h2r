@@ -38,10 +38,11 @@ vfs.workspace = true
 # Map packages under <data>/maps (docs/formats/content/maps.md).
 content-hash.workspace = true
 content.workspace = true
+campaign-cards.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
-# The tag store's Halo 1 level entries (docs/games/h1/asset-store.md).
-h1-store = { path = "../../games/h1-store" }
+# The tag store's imported level entries (docs/games/h1/asset-store.md).
+level-store.workspace = true
 hs.workspace = true
 # The Grunt carry's machine (grunt_carry_glue.rs, sim_objects::biped::carry).
 sim-objects.workspace = true

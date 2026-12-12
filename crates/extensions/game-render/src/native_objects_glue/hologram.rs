@@ -333,7 +333,7 @@ pub(super) fn prepare(
         texaccum: false,
         items: 0..0,
         remainder: 0,
-        inputs: native_render::layer_inputs::read(&Ro(mem)),
+        inputs: scene_extract::layout::layer_inputs::read(&Ro(mem)),
     };
     let entry = ObjectLayerEntry {
         states: opaque_states(),

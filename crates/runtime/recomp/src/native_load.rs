@@ -3,7 +3,7 @@
 //! its boot bridge installed and its rows registered with the runtime's
 //! dispatch. Not on wasm32, where the module is the lifted wasm module the
 //! page instantiates and `web-runtime` registers (`web_load.rs`,
-//! docs/runtime/web-runtime/wasm32-port.md, "Host services").
+//! docs/apps/web-runtime/wasm32-port.md, "Host services").
 
 use std::path::Path;
 

@@ -233,7 +233,7 @@ without failing the whole mount. Structural XISO corruption still fails.
 
 `DiscBackend::shared(reader)` reads an image with no host path through an
 `Arc<dyn vfs::ReadAt>` (`crates/runtime/vfs/src/stream.rs`): the browser's
-disc, which the page holds ([web-runtime.md](../web-runtime/web-runtime.md), "Host services
+disc, which the page holds ([web-runtime.md](../../apps/web-runtime/web-runtime.md), "Host services
 for the game crates").
 
 Readers outside the VFS (the native map loaders, telemetry, the rules'

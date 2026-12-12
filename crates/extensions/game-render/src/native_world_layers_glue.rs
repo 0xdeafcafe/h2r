@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use render_bridge::native_world_layers::{Layer, current};
-use native_render::camera::GuestRead;
+use scene_extract::GuestRead;
 use native_render::world_layers::{DRAW_INDEXED_VERTICES, Geometry, Owner, SKY_INDEXED_RETURN, Site};
 
 struct Memory<'a>(&'a runtime::Guest);
@@ -154,7 +154,7 @@ pub fn install(rt: &runtime::Runtime) {
 /// native index spans. On a render-thread continuation the current layer
 /// TLS may belong to another view, so use the layer retained by prepare.
 pub fn enter_opaque_range(
-    part: &native_render::world_ranges::SortedPart, layer: Layer, frame: u64, count: u32,
+    part: &scene_extract::layout::world_ranges::SortedPart, layer: Layer, frame: u64, count: u32,
 ) -> impl Drop {
     let geometry = Geometry {
         shader: part.shader, variant: part.variant, implementation: part.implementation,

@@ -107,6 +107,7 @@ mod maps;
 mod firefight_kits;
 #[cfg(feature = "desktop")]
 mod import_cmd;
+#[cfg(feature = "desktop")]
 mod package_prepare;
 #[cfg(feature = "desktop")]
 use cmd_dev::store_prepare;

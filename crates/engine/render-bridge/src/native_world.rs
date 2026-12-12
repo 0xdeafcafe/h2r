@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
 use frame_scene::View;
-use native_render::camera::{GuestRead, GuestWrite};
+use scene_extract::{GuestRead, GuestWrite};
 use native_render::world::Owner;
 
 use crate::native_map_work::{self, BSP_LOAD_PENDING};

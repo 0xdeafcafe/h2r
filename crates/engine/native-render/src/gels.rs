@@ -2,7 +2,7 @@
 //! current light's layers sample engine texture 10. No light-pass policy
 //! lives here. Addresses are research points, not copied image data.
 
-use crate::camera::GuestRead;
+use scene_extract::GuestRead;
 
 pub const TARGET: u32 = 13;
 pub const LAYER: u32 = 1;

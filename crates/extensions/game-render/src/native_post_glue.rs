@@ -26,7 +26,7 @@ use engine::screen_grid::{self, Grid};
 use frame_scene::TargetRole;
 use frame_types::Slot;
 use map::TagId;
-use native_render::camera::GuestRead;
+use scene_extract::GuestRead;
 use native_render::glow::{self, Blend, Draw, GlowTarget, GpuGlow, Plan, Surface};
 use native_render::screen_gpu::{
     self, ConvolutionDraw, ConvolutionGrid, Dest, QuadFrame, ScreenConvolution, ScreenDraw,
@@ -520,7 +520,7 @@ pub fn missing(
 }
 
 /// The most corners a call's plan reads.
-pub use native_render::post::MAX_CORNERS;
+pub use scene_extract::layout::post::MAX_CORNERS;
 
 /// The plan of the call `c` and its values: its values and corners read,
 /// then `engine::screen_effect::plan_with`, a converted Halo 1 scope's
@@ -531,7 +531,7 @@ pub fn plan_effect(
     c: ScreenEffect,
     fp: Fp,
 ) -> Result<Option<(Effect, [u32; 4])>, String> {
-    let (values, corners) = native_render::post::screen_inputs(
+    let (values, corners) = scene_extract::layout::post::screen_inputs(
         &Ro(mem), c.values, c.corners, c.columns, c.rows,
     )?;
     let effect = screen_effect::plan_with(

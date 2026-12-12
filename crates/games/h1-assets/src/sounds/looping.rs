@@ -346,7 +346,9 @@ pub fn install_level_loops(h1: &H1Map, set: &mut TagSet) -> Result<Vec<TagId>> {
     let sounds = crate::sounds::convert::install_source_sounds(h1, set, names)?;
     loops
         .iter()
-        .map(|l| crate::sounds::convert::install_named(l.to_h2(&sounds), set, &l.name))
+        .map(|l| {
+            crate::sounds::convert::install_named(l.to_h2(&sounds), set, &l.name).map_err(Error::from)
+        })
         .collect()
 }
 
@@ -426,7 +428,7 @@ pub fn environment(h1: &[u8]) -> Converted {
 pub fn install_environment(set: &mut TagSet, name: &str, c: &Converted) -> Result<TagId> {
     match set.converted(FourCC(*b"snde"), name) {
         Some(id) => Ok(id),
-        None => crate::sounds::convert::install_named(c.clone(), set, name),
+        None => crate::sounds::convert::install_named(c.clone(), set, name).map_err(Error::from),
     }
 }
 

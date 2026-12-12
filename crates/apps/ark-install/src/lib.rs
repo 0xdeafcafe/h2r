@@ -1,42 +1,19 @@
-//! The installs behind `h2 ark` and Studio's content home
-//! (docs/apps/cli/ark.md, "Installs"): [`Ark`] is the [`cmd_import::Installer`]
-//! both run, over the converters in [`prepare`]. It lives apart from the `h2`
-//! crate so Studio can link it: one install, two front ends.
-//!
-//! An install runs the Halo 2 store extract for the disc and its DLC, the
-//! converters for the rest, then the finishing steps ([`finish`]).
+//! Install the discovered sources for the CLI and Studio (docs/apps/cli/import.md).
+//! The scheduler owns ordering. Converter stamps own unit-level freshness.
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use boot::finish_stamp::{self, Inputs, Step};
+use cmd_import::schedule::{Part, Work, run_picks};
 use cmd_import::{Event, Install, Installer, Kind};
-
-pub mod prepare;
-
+use discovery::Snapshot;
 use prepare::Opts;
 
-/// Which converters a pick runs. One place to extend when a source gets one.
-pub fn opts_for(picks: &[Kind], force: bool) -> Opts {
-    let any = |ks: &[Kind]| picks.iter().any(|k| ks.contains(k));
-    Opts {
-        force,
-        halo1: any(&[Kind::Halo1Xbox, Kind::Halo1Pc, Kind::Halo1Ce]),
-        map_pack: any(&[Kind::MapPack]),
-        halo3: any(&[Kind::Halo3Xbox]),
-    }
-}
-
-/// Kinds with a converter in `prepare`: what a run does for them.
-pub fn converts(kind: Kind) -> bool {
-    let o = opts_for(&[kind], false);
-    o.halo1 || o.map_pack || o.halo3
-}
-
-/// Kinds the Halo 2 store extract installs: the disc, and the Xbox Live
-/// maps (`h2x/`) the tag tree extracts beside it.
-pub fn extracts(kind: Kind) -> bool {
-    matches!(kind, Kind::Halo2Xbox | Kind::Halo2XboxDlc)
-}
+pub mod discovery;
+pub mod prepare;
 
 /// The disc folder: the one `H2_DISC` names (or holds), else `fallback`
 /// (the checkout's `disc/`, which each front end finds its own way).
@@ -48,86 +25,208 @@ pub fn default_folder(fallback: impl FnOnce() -> PathBuf) -> PathBuf {
     }
 }
 
-/// The installs over one disc folder and data root.
-pub struct Ark {
-    /// The Halo 2 disc image (or where it would be).
-    disc: PathBuf,
+/// Shared work for launch, source-specific commands and the picker.
+pub struct Import {
+    pub disc: PathBuf,
     data: PathBuf,
-    /// The Halo 2 store extract's (the disc and its DLC).
-    halo2: Install,
-    halo1: Install,
-    map_pack: Install,
-    halo3: Install,
-    /// Convert every unit again, though up to date (the Imports view's
-    /// Convert again). The Halo 2 extract stays as it is.
+    halo3_iso: Option<PathBuf>,
+    force: bool,
+    pub notes: Vec<String>,
+}
+
+impl Import {
+    pub fn new(disc: PathBuf, data: PathBuf, halo3_iso: Option<PathBuf>) -> Self {
+        Self {
+            disc,
+            data,
+            halo3_iso,
+            force: false,
+            notes: Vec::new(),
+        }
+    }
+
+    pub fn from_snapshot(snapshot: &Snapshot, data: PathBuf) -> Self {
+        Self::new(
+            snapshot.halo2_disc.clone(),
+            data,
+            snapshot.halo3_disc.clone(),
+        )
+    }
+
+    fn opts(&self, part: Part) -> Opts {
+        Opts {
+            force: self.force,
+            halo1: part == Part::Halo1,
+            halo3: part == Part::Halo3,
+            map_pack: part == Part::MapPack,
+            halo3_iso: self.halo3_iso.clone(),
+        }
+    }
+
+    fn probe(&self, part: Part) -> Result<(Install, Option<String>), String> {
+        catch_unwind(AssertUnwindSafe(|| {
+            if part == Part::Halo2 {
+                let installed = cmd_dev::store_prepare::store_root(&self.data)
+                    .join("extract.toml")
+                    .is_file();
+                if !installed {
+                    return Ok((Install::New, None));
+                }
+                let plan = cmd_dev::store_prepare::plan_only(&self.disc, &self.data)
+                    .map_err(|e| format!("store probe: {e:#}"))?;
+                return Ok((
+                    if plan.is_some() {
+                        Install::Stale
+                    } else {
+                        Install::UpToDate
+                    },
+                    None,
+                ));
+            }
+            let out = prepare::look(&self.disc, &self.data, &self.opts(part), &mut |_| {});
+            classify(&out)
+        }))
+        .unwrap_or_else(|_| Err("install probe stopped".into()))
+    }
+
+    pub fn finish(&self, progress: &mut dyn FnMut(Event)) -> Vec<String> {
+        finish(
+            &self.data,
+            &mut |step, log| run_step(step, &self.disc, &self.data, log),
+            progress,
+        )
+    }
+}
+
+fn classify(out: &workspace::Converted) -> Result<(Install, Option<String>), String> {
+    if !out.failed.is_empty() {
+        return Err(prepare::summary(out, true).join("; "));
+    }
+    if !out.off.is_empty() && out.held == 0 && out.to_convert == 0 && out.not_retried == 0 {
+        return Err(prepare::summary(out, true).join("; "));
+    }
+    let note = (out.not_retried > 0).then(|| {
+        format!(
+            "{} maps failed before and are not tried again (`h2 package prepare --force` tries)",
+            out.not_retried
+        )
+    });
+    let state = if out.to_convert > 0 {
+        if out.held > 0 {
+            Install::Stale
+        } else {
+            Install::New
+        }
+    } else {
+        Install::UpToDate
+    };
+    Ok((state, note))
+}
+
+impl Work for Import {
+    fn state(&mut self, part: Part) -> Result<Install, String> {
+        let (state, note) = self.probe(part)?;
+        if let Some(note) = note {
+            self.notes.push(format!("{}: {note}", part.name()));
+        }
+        Ok(state)
+    }
+
+    fn import(&mut self, part: Part, say: &mut dyn FnMut(String)) -> Result<Vec<String>, String> {
+        if part == Part::Halo2 {
+            return cmd_dev::store_prepare::prepare(&self.disc, &self.data, false, &mut |s| {
+                say(s.to_owned())
+            })
+            .map(|_| Vec::new())
+            .map_err(|e| format!("store: {e:#}"));
+        }
+        let out = prepare::prepare(&self.disc, &self.data, &self.opts(part), say);
+        let lines = prepare::summary(&out, true);
+        if out.failed.is_empty() {
+            Ok(lines)
+        } else {
+            Err(format!(
+                "{} conversions failed: {}",
+                out.failed.len(),
+                lines.join("; ")
+            ))
+        }
+    }
+}
+
+/// Probe only kinds present in the snapshot, once per part.
+pub struct Ark {
+    snapshot: Arc<Snapshot>,
+    work: Import,
+    states: BTreeMap<Part, OnceCell<Install>>,
     pub force: bool,
 }
 
-/// Where `prepare` stands for one converter, by a dry run.
-fn look(disc: &Path, data: &Path, o: Opts) -> Install {
-    let r = catch_unwind(AssertUnwindSafe(|| prepare::look(disc, data, o, &mut |_| {})));
-    match r {
-        Ok(c) if c.to_convert > 0 && c.held > 0 => Install::Stale,
-        Ok(c) if c.to_convert == 0 && c.held > 0 => Install::UpToDate,
-        _ => Install::New,
-    }
-}
-
-/// Where the Halo 2 store stands for the disc, by its plan: nothing to
-/// extract is up to date, a plan over an extracted store is stale,
-/// otherwise new.
-fn store_state(disc: &Path, data: &Path) -> Install {
-    if !disc.is_file() {
-        return Install::New;
-    }
-    let extracted = finish_stamp::store_revision(data) != "none";
-    match catch_unwind(AssertUnwindSafe(|| cmd_dev::store_prepare::plan_only(disc, data))) {
-        Ok(Ok(None)) if extracted => Install::UpToDate,
-        Ok(Ok(Some(_))) if extracted => Install::Stale,
-        _ => Install::New,
-    }
-}
-
 impl Ark {
-    /// Over the default data root.
-    pub fn new(folder: &Path) -> Ark {
-        Ark::at(folder, content::store::default_data_root())
+    pub fn new(folder: &Path) -> Self {
+        Self::at(folder, content::store::default_data_root())
     }
 
-    /// Over `folder`'s sources into `data`. Reads each converter's state by
-    /// a dry run: seconds on a full disc folder, so a window calls it off
-    /// its UI thread.
-    pub fn at(folder: &Path, data: PathBuf) -> Ark {
-        let disc = cmd_import::scan(folder)
+    pub fn at(folder: &Path, data: PathBuf) -> Self {
+        Self::from_snapshot(Arc::new(Snapshot::gather(folder, None)), data)
+    }
+
+    /// Studio passes the exact row the user selected. Refuse a changed or missing source.
+    pub fn for_source(
+        snapshot: Arc<Snapshot>,
+        data: PathBuf,
+        picked: &cmd_import::Source,
+    ) -> Result<Self, String> {
+        if !snapshot.scan.sources.contains(picked) {
+            return Err(format!(
+                "{} changed, refresh the source list",
+                picked.path.display()
+            ));
+        }
+        let mut ark = Self::from_snapshot(snapshot, data);
+        match picked.kind {
+            Kind::Halo2Xbox => ark.work.disc = picked.path.clone(),
+            Kind::Halo3Xbox => ark.work.halo3_iso = Some(picked.path.clone()),
+            _ => {}
+        }
+        Ok(ark)
+    }
+
+    pub fn from_snapshot(snapshot: Arc<Snapshot>, data: PathBuf) -> Self {
+        let work = Import::from_snapshot(&snapshot, data);
+        let states = snapshot
+            .scan
             .sources
-            .into_iter()
-            .find(|s| s.kind == Kind::Halo2Xbox)
-            .map_or_else(|| folder.join("halo2.iso"), |s| s.path);
-        let halo2 = store_state(&disc, &data);
-        let halo1 = look(&disc, &data, opts_for(&[Kind::Halo1Xbox], false));
-        let map_pack = look(&disc, &data, opts_for(&[Kind::MapPack], false));
-        let halo3 = look(&disc, &data, opts_for(&[Kind::Halo3Xbox], false));
-        Ark {
-            disc,
-            data,
-            halo2,
-            halo1,
-            map_pack,
-            halo3,
+            .iter()
+            .filter_map(|s| Part::of(s.kind))
+            .map(|part| (part, OnceCell::new()))
+            .collect();
+        Self {
+            snapshot,
+            work,
+            states,
             force: false,
         }
+    }
+
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
     }
 }
 
 impl Installer for Ark {
     fn state(&self, kind: Kind) -> Install {
-        match kind {
-            Kind::Halo2Xbox | Kind::Halo2XboxDlc => self.halo2,
-            Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => self.halo1,
-            Kind::MapPack => self.map_pack,
-            Kind::Halo3Xbox => self.halo3,
-            _ => Install::New,
-        }
+        let Some(part) = Part::of(kind) else {
+            return Install::New;
+        };
+        let Some(state) = self.states.get(&part) else {
+            return Install::New;
+        };
+        *state.get_or_init(|| {
+            self.work
+                .probe(part)
+                .map_or(Install::Failed, |(state, _)| state)
+        })
     }
 
     fn install(
@@ -135,71 +234,61 @@ impl Installer for Ark {
         picks: &[Kind],
         progress: &mut dyn FnMut(Event),
     ) -> Result<Vec<String>, String> {
-        for &k in picks {
-            progress(Event::Start(k));
+        self.snapshot.recheck(picks)?;
+        self.work.force = self.force;
+        let mut report = run_picks(picks, &mut self.work, progress);
+        report.lines.extend(self.work.finish(progress));
+        for state in self.states.values_mut() {
+            state.take();
         }
-        if picks.iter().any(|k| extracts(*k)) {
-            let r = cmd_dev::store_prepare::prepare(&self.disc, &self.data, false, &mut |s| {
-                progress(Event::Log(s.to_owned()))
-            });
-            if let Err(e) = r {
-                return Err(format!("store: {e:#}"));
-            }
-            for k in picks.iter().filter(|k| extracts(**k)) {
-                progress(Event::Done(*k));
-            }
-        }
-        let o = opts_for(picks, self.force);
-        let mut lines = Vec::new();
-        if o.halo1 || o.map_pack || o.halo3 {
-            let out = prepare::prepare(&self.disc, &self.data, o, &mut |s| progress(Event::Log(s)));
-            lines = prepare::summary(&out, true);
-            if !out.failed.is_empty() {
-                return Err(format!(
-                    "{} conversions failed: {}",
-                    out.failed.len(),
-                    lines.join("; ")
-                ));
-            }
-        }
-        for &k in picks {
-            if converts(k) {
-                progress(Event::Done(k));
-            } else if !extracts(k) {
-                lines.push(format!("{}: no install yet; left as it is", k.label()));
-                progress(Event::Done(k));
-            }
-        }
-        let (disc, data) = (self.disc.clone(), self.data.clone());
-        lines.extend(finish(&data, &mut |step, log| run_step(step, &disc, &data, log), progress));
-        Ok(lines)
+        report.result()
+    }
+
+    fn log_dir(&self) -> Option<PathBuf> {
+        Some(self.work.data.join("logs"))
     }
 }
 
 /// One finishing step's work, over the data root: the line it reports, or
 /// why it stopped.
-fn run_step(step: Step, disc: &Path, data: &Path, log: &mut dyn FnMut(String)) -> Result<String, String> {
+fn run_step(
+    step: Step,
+    disc: &Path,
+    data: &Path,
+    log: &mut dyn FnMut(String),
+) -> Result<String, String> {
     match step {
-        Step::Levels => {
-            boot::store_status::build_levels_index(data).map(|n| format!("store levels: {n} tags indexed"))
-        }
+        Step::Levels => boot::store_status::build_levels_index(data)
+            .map(|n| format!("store levels: {n} tags indexed")),
         Step::Nav => {
-            let sum = cmd_drive::bots_nav::build_all(disc, data, |_| {}).map_err(|e| format!("{e:#}"))?;
+            let sum =
+                cmd_drive::bots_nav::build_all(disc, data, |_| {}).map_err(|e| format!("{e:#}"))?;
             if sum.failed.is_empty() {
-                Ok(format!("bot nav meshes: {} built, {} up to date", sum.built.len(), sum.fresh))
+                Ok(format!(
+                    "bot nav meshes: {} built, {} up to date",
+                    sum.built.len(),
+                    sum.fresh
+                ))
             } else {
-                Err(format!("{} nav meshes failed ({})", sum.failed.len(), sum.failed.join(", ")))
+                Err(format!(
+                    "{} nav meshes failed ({})",
+                    sum.failed.len(),
+                    sum.failed.join(", ")
+                ))
             }
         }
         Step::Variants => {
             let r = boot::game_variants::port::port_for_import(data);
             log(r.line());
-            Ok(format!("variant port: {} ported, {} already ported", r.ported, r.skipped))
+            Ok(format!(
+                "variant port: {} ported, {} already ported",
+                r.ported, r.skipped
+            ))
         }
     }
 }
 
-/// The "Finishing" step (docs/apps/cli/ark.md, "Finishing"): each step
+/// The "Finishing" step (docs/apps/cli/import.md, "Finishing"): each step
 /// whose stamped inputs differ from the current ones runs, and its inputs
 /// are stamped when it succeeds. A step that stops is a line and stays
 /// pending; it never fails the install.
@@ -211,9 +300,15 @@ fn finish(
     let now = Inputs::current(data);
     let mut stamp = finish_stamp::read(data);
     let mut lines = Vec::new();
-    for step in finish_stamp::pending_steps(&stamp, &now) {
+    let pending = finish_stamp::pending_steps(&stamp, &now);
+    if pending.is_empty() {
+        return lines;
+    }
+    for step in pending {
         progress(Event::Log(format!("Finishing: {}", step.label())));
-        let r = catch_unwind(AssertUnwindSafe(|| run(step, &mut |l| progress(Event::Log(l)))));
+        let r = catch_unwind(AssertUnwindSafe(|| {
+            run(step, &mut |l| progress(Event::Log(l)))
+        }));
         match r {
             Ok(Ok(line)) => {
                 stamp.set(step, now.get(step).to_owned());
@@ -234,40 +329,118 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picks_map_to_converters() {
-        let o = opts_for(&[Kind::Halo1Ce, Kind::Halo3Xbox], false);
-        assert!(o.halo1 && !o.map_pack);
-        let o = opts_for(&[Kind::MapPack], true);
-        assert!(!o.halo1 && o.map_pack && o.force);
-        let o = opts_for(&[Kind::Halo3Xbox, Kind::Halo2Xbox], false);
-        assert!(!o.halo1 && !o.map_pack && o.halo3);
-        assert!(converts(Kind::Halo1Pc) && converts(Kind::Halo3Xbox));
-        assert!(extracts(Kind::Halo2XboxDlc) && !converts(Kind::Halo2XboxDlc));
+    fn probes_separate_failures_held_units_and_pending_work() {
+        let mut c = workspace::Converted::default();
+        assert_eq!(classify(&c).unwrap(), (Install::UpToDate, None));
+        c.off.push(workspace::InputOff {
+            package: "test".into(),
+            item: 0,
+            why: "missing input".into(),
+        });
+        assert!(classify(&c).unwrap_err().contains("missing input"));
+        c.off.clear();
+        c.to_convert = 2;
+        assert_eq!(classify(&c).unwrap().0, Install::New);
+        c.held = 3;
+        assert_eq!(classify(&c).unwrap().0, Install::Stale);
+        c.to_convert = 0;
+        assert_eq!(classify(&c).unwrap(), (Install::UpToDate, None));
+        c.not_retried = 1;
+        assert!(classify(&c).unwrap().1.unwrap().contains("--force"));
+        c.failed.push(workspace::ConvertFailed {
+            package: "test".into(),
+            item: 0,
+            unit: None,
+            why: "failed probe".into(),
+        });
+        assert!(classify(&c).unwrap_err().contains("failed probe"));
+    }
+
+    #[test]
+    fn the_converter_gets_the_selected_disc_and_force_only_when_requested() {
+        let mut run = Import::new(
+            "renamed.iso".into(),
+            "data".into(),
+            Some("nested/three.iso".into()),
+        );
+        let o = run.opts(Part::Halo3);
+        assert_eq!(o.halo3_iso, Some(PathBuf::from("nested/three.iso")));
+        assert!(o.halo3 && !o.halo1 && !o.map_pack && !o.force);
+        run.force = true;
+        let o = run.opts(Part::MapPack);
+        assert!(!o.halo3 && !o.halo1 && o.map_pack && o.force);
+    }
+
+    #[test]
+    fn studio_selection_and_cli_share_the_probe_and_refuse_changed_inputs_before_finishing() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("input");
+        let data = temp.path().join("output");
+        std::fs::create_dir(&folder).unwrap();
+        let map = folder.join("test.map");
+        let mut bytes = vec![0; 2048];
+        bytes[..4].copy_from_slice(b"daeh");
+        bytes[4..8].copy_from_slice(&7u32.to_le_bytes());
+        std::fs::write(&map, &bytes).unwrap();
+        let snapshot = Arc::new(Snapshot::gather(&folder, None));
+        let picked = snapshot.scan.sources.first().unwrap();
+        let mut cli = Ark::from_snapshot(snapshot.clone(), data.clone());
+        let mut studio = Ark::for_source(snapshot.clone(), data.clone(), picked).unwrap();
+        assert_eq!(cli.work.opts(Part::Halo1), studio.work.opts(Part::Halo1));
+        std::fs::write(&map, b"changed").unwrap();
+        for installer in [&mut cli, &mut studio] {
+            let err = installer
+                .install(&[picked.kind], &mut |_| panic!("unexpected write"))
+                .unwrap_err();
+            assert!(err.contains("refresh"), "{err}");
+            assert!(!data.exists());
+        }
     }
 
     #[test]
     fn finishing_runs_each_step_once_and_stamps_it() {
-        let d = std::env::temp_dir().join(format!("ark-finish-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().to_owned();
         let mut ran = Vec::new();
         let first = finish(
             &d,
             &mut |s, _| {
                 ran.push(s);
-                if s == Step::Nav { Err("no disc".into()) } else { Ok(s.label().into()) }
+                if s == Step::Nav {
+                    Err("no disc".into())
+                } else {
+                    Ok(s.label().into())
+                }
             },
             &mut |_| {},
         );
         assert_eq!(ran, Step::ALL.to_vec());
-        assert!(first.iter().any(|l| l.contains("bot nav meshes: no disc; left pending")));
+        assert!(
+            first
+                .iter()
+                .any(|l| l.contains("bot nav meshes: no disc; left pending"))
+        );
         // Again: only the step that stopped is still pending.
         let mut ran = Vec::new();
-        finish(&d, &mut |s, _| { ran.push(s); Ok(String::new()) }, &mut |_| {});
+        finish(
+            &d,
+            &mut |s, _| {
+                ran.push(s);
+                Ok(String::new())
+            },
+            &mut |_| {},
+        );
         assert_eq!(ran, vec![Step::Nav]);
         // Now everything is current: nothing runs.
         let mut ran = Vec::new();
-        finish(&d, &mut |s, _| { ran.push(s); Ok(String::new()) }, &mut |_| {});
+        finish(
+            &d,
+            &mut |s, _| {
+                ran.push(s);
+                Ok(String::new())
+            },
+            &mut |_| {},
+        );
         assert!(ran.is_empty());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 }

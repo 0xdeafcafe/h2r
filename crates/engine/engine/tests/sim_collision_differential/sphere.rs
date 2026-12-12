@@ -1,13 +1,13 @@
-//! The sphere pretest (`sim_collision::queries::abi::object_sphere_pretest`)
+//! The sphere pretest (`sim_collision_bridge::queries::object_sphere_pretest`)
 //! against the scalar port (`engine::sim_native::geometry_test`): transfer,
 //! CPU and memory, and declined calls leaving both intact.
 use engine::sim_native::geometry_test;
 use runtime::{CpuAbi, Guest, guest::Permissions};
-use sim_collision::queries::abi::object_sphere_pretest;
+use sim_collision_bridge::queries::object_sphere_pretest;
 use sim_collision::{Bail, CollisionWorld, Entry};
 use sim_core::Epoch;
 
-/// The adapter's spill frame (`sim_collision::queries::abi::sphere`).
+/// The adapter's spill frame (`sim_collision_bridge::queries::sphere`).
 const FRAME_BYTES: u32 = 12;
 
 const BASE: u32 = 0x10_000;

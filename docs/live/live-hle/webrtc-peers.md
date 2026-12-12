@@ -140,7 +140,7 @@ sequenceDiagram
 
 - That the wasm32 build compiles: `rtc/page.rs`, `rtc::tick`, the
   browser's notice socket (`notices::open`) and `net_rtc_open` in
-  `crates/runtime/web-runtime` have not been built for wasm32.
+  `crates/apps/web-runtime` have not been built for wasm32.
 - The notice socket through the deployed Worker (`LiveHub`'s
   `sockets::pump`): built and unit-tested natively, not run against a
   deploy.
@@ -154,6 +154,6 @@ sequenceDiagram
 ## Related
 
 - [game-traffic.md](game-traffic.md): every path the game's traffic takes, and what each needs.
-- [web-network.md](../../runtime/web-runtime/web-network.md): the browser's transport the link rides on.
+- [web-network.md](../../apps/web-runtime/web-network.md): the browser's transport the link rides on.
 - [live-client-hle.md](live-client-hle.md): sockets and XNet.
 - [live-api-social.md](../live-server/api/live-api-social.md#webrtc-signalling): the signalling routes.

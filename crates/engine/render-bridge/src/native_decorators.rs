@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use native_render::camera::{GuestRead, GuestWrite};
+use scene_extract::{GuestRead, GuestWrite};
 use native_render::decorators::{Material, Plan, plan};
 use scene_extract::layout::decorators::MountedRecords;
 

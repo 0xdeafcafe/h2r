@@ -34,14 +34,19 @@ bundled map's header and refuses a map without a current mesh and grid.
 `--no-bots` leaves the bot data out.
 [Bundle nav data](../../../../crates/live/host-data/src/bundle/nav.rs) · [Bot data files](../../bots/bots.md)
 
-The command builds every multiplayer map's Firefight kit from the disc
-with the builder `h2 firefight kit` uses, so the host's package ID is the
-one each player gets from their own disc
-([The kit](../../../formats/firefight/firefight.md#the-kit)). A map the kit refuses, for
-lack of headroom or drops, is named and left without one. A kit's patch
+Desktop `cmd-host` builds each multiplayer map's Firefight kit from the
+disc with the builder `h2 firefight kit` uses. It supplies the staged package
+and its ID to `host-data`, which writes the files and index into the
+bundle. The ID matches the package each player builds from their own disc
+([The kit](../../../formats/firefight/firefight.md#the-kit)).
+
+The command names maps that lack headroom or drops and leaves them
+without a kit. A kit's patch
 is bound to the disc map's hash, so a map with a kit comes from the disc
-even when `--stripped-maps` has a copy of it. `--tags <dir>` (default `<data>/tags`) is the tag tree the kits' Elite is read from; `--no-firefight` leaves the
-kits out; the headless host's own build has no kit builder.
+even when `--stripped-maps` has a copy of it.
+
+`--tags <dir>` selects the tag tree for the Elite (default `<data>/tags`).
+`--no-firefight` leaves all kits out. The headless host has no kit builder.
 
 When a lease
 names a Firefight match, the host places its map's package in the match's
@@ -49,7 +54,7 @@ data root (`<data>/maps/firefight-<map>`) before the game starts. It
 refuses the lease when the bundle has no kit for the map, its kits are
 another version than the match's, or the lease's `map_id` names another
 package.
-[Bundle kits](../../../../crates/live/host-data/src/bundle/kits.rs) · [Placing a kit](../../../../crates/live/host-data/src/lib.rs)
+[Build kits](../../../../crates/apps/cmd-host/src/host_cmd/kits.rs) · [Bundle kits](../../../../crates/live/host-data/src/bundle/kits.rs) · [Placing a kit](../../../../crates/live/host-data/src/lib.rs)
 
 `--image DIR` adds `libh2game.so` and `libh2game.so.stamp` from `DIR`
 (`ship/deploy/host/build.sh --module` stages them in `ship/deploy/host/stage/image`).
@@ -261,7 +266,7 @@ A native client upgrades with a `sessions.relay` bearer. A browser's
 WebSocket cannot send `Authorization`, so it buys a ticket with that
 bearer and upgrades with `?ticket=<ticket>`
 (`crates/live/live-server/src/hosts/tunnel_ticket.rs`; the browser's side
-is [web-network.md](../../../runtime/web-runtime/web-network.md#game-traffic)).
+is [web-network.md](../../../apps/web-runtime/web-network.md#game-traffic)).
 
 | Piece | Rule |
 |---|---|

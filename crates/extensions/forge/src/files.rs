@@ -258,10 +258,16 @@ pub mod variants {
 
     static PACKAGED: std::sync::RwLock<Vec<Packaged>> = std::sync::RwLock::new(Vec::new());
 
-    /// Give the store the set's `map-variant` items, replacing the ones
-    /// it had. The boot calls it once the set is read
-    /// (`boot::packages::at_boot`).
-    pub fn install_packaged(packaged: Vec<Packaged>) {
+    /// Read the selected packages in order. A malformed document is left
+    /// out of the store and diagnosed by `h2 package check`.
+    pub fn read_packaged(items: &[forge_doc::MapVariant]) -> Vec<Packaged> {
+        items.iter().filter_map(|v| Packaged::read(&v.package, &v.stem, &v.bytes)).collect()
+    }
+
+    /// Replace the installed variants before the lobby first reads them.
+    /// Parse outside the lock so the store changes in one step.
+    pub fn install_packaged(items: &[forge_doc::MapVariant]) {
+        let packaged = read_packaged(items);
         *PACKAGED.write().unwrap_or_else(|e| e.into_inner()) = packaged;
     }
 

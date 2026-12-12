@@ -29,9 +29,8 @@ pub use pose::{compose, pose_matrix, rotation_codec};
 
 pub type Result = std::result::Result<TransferAbi, GuestFault>;
 
-// The memory trait, the fast-path environment test and the EFLAGS helpers
-// moved to `sim_collision::glue` with the collision ABI bodies.
-pub use sim_collision::glue::{Memory, add_flags, logic_flags, sub_flags, supported};
+// Use the same memory trait, environment test and flags as the collision adapters.
+pub use sim_collision_bridge::glue::{Memory, add_flags, logic_flags, sub_flags, supported};
 
 type Vec4 = [u32; 4];
 

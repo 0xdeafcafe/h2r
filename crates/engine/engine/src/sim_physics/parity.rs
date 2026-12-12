@@ -31,7 +31,7 @@
 //! applied motion could not be shown to leave the guest's registers.
 
 use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, island_integrate, motion, structure_polygon};
-use sim_collision::mopp::abi::boxq as mopp_box;
+use sim_collision_bridge::mopp::boxq as mopp_box;
 use runtime::{CpuAbi, Guest};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -425,7 +425,7 @@ pub fn motion_forces_end(thread: u32, cpu: &CpuAbi, guest: &Guest) {
 
 /// The integer MOPP box query's arm (phase 2's entry `0x300150`): while the
 /// physics switch owns the world step, the query's guest execution is
-/// compared with `sim_collision::mopp_box`'s prediction.
+/// compared with `sim_collision_bridge::mopp::boxq`'s prediction.
 pub fn mopp_box_begin(thread: u32, cpu: &CpuAbi, guest: &mut Guest) {
     MOPP_OPEN.with_borrow_mut(|calls| {
         calls.remove(&thread);

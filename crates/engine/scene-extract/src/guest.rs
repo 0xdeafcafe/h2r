@@ -88,6 +88,7 @@ pub fn with_object<R>(
 }
 
 /// [`with_objects`] for the players.
+#[cfg(feature = "frame-step")]
 pub fn with_players<R>(mem: &dyn GuestRead, f: impl FnOnce(&dyn guest_layout::Mem) -> R) -> R {
     let (mut f, mut out) = (Some(f), None);
     if !mem.with_sim_players(&mut |players| out = f.take().map(|f| f(players))) {

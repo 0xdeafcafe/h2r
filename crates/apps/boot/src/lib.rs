@@ -34,6 +34,8 @@ pub mod plan_inputs;
 /// (`src/registration/`).
 pub mod registration {
     pub use game::registration::*;
+    // A profile used to prune the lift must register the same games as boot.
+    pub(super) const GAMES: &[&dyn game::GameFeatures] = &[&h1_runtime::Halo1];
     // What the checks below call as `super::compiled_render_hooks`.
     #[allow(unused_imports)]
     use crate::run_plan::compiled_render_hooks;
@@ -825,7 +827,7 @@ fn run_configured(
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
         timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, &h1_contract::campaign::CAMPAIGN_ORDER));
-        workspace::kits::Cards::new(cards, s.cards.clone())
+        workspace::kits::Cards::new(cards, s.cards.clone(), campaign_cards::register_large)
     });
     // The game's content packages: their per-map items and kits through the
     // one rewrite, cached under <data>/packages/cache
@@ -1084,6 +1086,7 @@ fn run_configured(
     let core = registration::register_core_film(
         &mut features,
         registration::CoreInputs {
+            games: registration::GAMES,
             rt: &loaded.runtime,
             telemetry: telemetry_config,
             vfs: k.vfs(),
@@ -1561,6 +1564,7 @@ fn run_configured(
     let late = registration::register_late_for_profile(
         &mut features,
         registration::LateInputs {
+            games: registration::GAMES,
             #[cfg(feature = "gpu")]
             output: output_size.clone(),
             #[cfg(feature = "gpu")]

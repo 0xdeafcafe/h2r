@@ -681,18 +681,7 @@ mod tests {
     /// A built, verified bundle (the host-data crate's own builder and
     /// provisioner), optionally carrying a module whose stamp is `stamp`.
     fn provisioned(root: &Path, stamp: Option<&[u8]>) -> (PathBuf, String) {
-        let disc = root.join("disc");
-        std::fs::create_dir_all(disc.join("maps")).unwrap();
-        std::fs::write(disc.join("default.xbe"), b"XBEH synthetic").unwrap();
-        for (map, kind) in [("mainmenu", 2u32), ("shared", 3), ("single_player_shared", 4)] {
-            let mut bytes = vec![0u8; 0x800];
-            bytes[..4].copy_from_slice(b"daeh");
-            bytes[4..8].copy_from_slice(&8u32.to_le_bytes());
-            bytes[0x140..0x144].copy_from_slice(&kind.to_le_bytes());
-            bytes[0x198..0x198 + map.len()].copy_from_slice(map.as_bytes());
-            bytes[0x7fc..0x800].copy_from_slice(b"toof");
-            std::fs::write(disc.join(format!("maps/{map}.map")), bytes).unwrap();
-        }
+        let disc = super::super::tests::write_disc(root, &[]);
         let image = stamp.map(|stamp| {
             let dir = root.join("image-out");
             std::fs::create_dir_all(&dir).unwrap();

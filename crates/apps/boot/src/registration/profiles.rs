@@ -718,6 +718,7 @@ fn registry_over(
     let core = register_core_film(
         &mut features,
         CoreInputs {
+            games: super::GAMES,
             theater: theater.clone(),
             rt: &rt,
             telemetry,
@@ -784,6 +785,7 @@ fn registry_over(
     let mut late = register_late_for_profile(
         &mut features,
         LateInputs {
+            games: super::GAMES,
             #[cfg(feature = "gpu")]
             output: windowed.then(|| std::sync::Arc::new(|| crate::setting_defs::GUEST_FRAME) as crate::run_opts::NativeSize),
             #[cfg(feature = "gpu")]

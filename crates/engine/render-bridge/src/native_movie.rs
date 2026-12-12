@@ -15,7 +15,7 @@ use frame_scene::{
     ClipRect, Combiner, Overlay, OverlayBlend, OverlayMaterial, OverlayMovie, OverlayTexture, OverlayVertex, Program,
     Sampler,
 };
-use native_render::camera::GuestRead;
+use scene_extract::GuestRead;
 use native_render::hud::{Batch, Bitmap, Blend, Record, ScreenTransform, Vertex, text_quad};
 
 /// Why a movie's draw is not on the overlay; the glue panics with it

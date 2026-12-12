@@ -1,16 +1,21 @@
 [package]
 name = "scene-extract"
-description = "Guest memory to FrameScene: the only render code with guest offsets (docs/engine/frame-scene/frame-scene.md)"
+description = "Guest record readers and simulation frame extraction for FrameScene (docs/engine/frame-scene/frame-scene.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+
+[features]
+# The game builds complete views. Offline renderer builds only need record readers.
+default = ["frame-step"]
+frame-step = ["dep:engine", "dep:hud-kit-core", "dep:logging", "dep:xbe"]
 
 [dependencies]
 frame-scene = { path = "../frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 bytemuck = { version = "1", features = ["derive"] }
-engine = { path = "../engine" }
-logging.workspace = true
+engine = { path = "../engine", optional = true }
+logging = { workspace = true, optional = true }
 guest-layout = { path = "../../hooking/guest-layout" }
 sim-state = { path = "../sim-state" }
 # The typed tag records the casters' shadow policy and level-of-detail reads
@@ -19,9 +24,9 @@ sim-core.workspace = true
 sim-objects.workspace = true
 sim-tags.workspace = true
 # The HUD walk the guest readers in `hud` feed.
-hud-kit-core = { path = "../hud-kit-core" }
+hud-kit-core = { path = "../hud-kit-core", optional = true }
 # The retail image's constants the screen fog pass reads (fog_screen.rs).
-xbe.workspace = true
+xbe = { workspace = true, optional = true }
 
 [dev-dependencies]
 sim-objects = { workspace = true, features = ["synth"] }
@@ -34,6 +39,10 @@ lift.workspace = true
 lifted = { path = "../../runtime/lifted" }
 map.workspace = true
 xiso.workspace = true
+
+[[test]]
+name = "visibility_differential"
+required-features = ["frame-step"]
 
 [lints]
 workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "level-store"
+description = "Shared level entries, tag variants, pictures and revisions for imported levels"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["games/h1/asset-store.md"]
+
+[dependencies]
+map.workspace = true
+tags.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

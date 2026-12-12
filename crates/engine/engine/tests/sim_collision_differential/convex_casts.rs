@@ -1,5 +1,5 @@
 //! The convex primitives' ray casts in Rust
-//! (`sim_collision::mopp::abi::ray::callbacks`) against the lifted guest on
+//! (`sim_collision_bridge::mopp::ray::callbacks`) against the lifted guest on
 //! the IR interpreter: the sphere `0x002deda0`, the box `0x002fe550` and
 //! the triangle `0x002fcc80` (each through Havok's or Halo's `phmo`
 //! vtable), and `hkConvexSweepShape`'s `0x002dbe90` over any of them
@@ -9,7 +9,7 @@
 //! operand. Each case compares the out byte, the hit record (normal, key,
 //! fraction; untouched on a miss), the MXCSR and the x87 exception flags.
 use super::*;
-use sim_collision::mopp::abi::ray::callbacks::{Hit, box_cast, convex_cast, sphere_cast, triangle_cast};
+use sim_collision_bridge::mopp::ray::callbacks::{Hit, box_cast, convex_cast, sphere_cast, triangle_cast};
 use sim_collision::mopp::ray::Precision;
 use sim_core::det::{Fp, X87};
 

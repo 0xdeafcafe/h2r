@@ -1,0 +1,126 @@
+[package]
+name = "web-runtime"
+description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/apps/web-runtime/web-runtime.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["apps/web-runtime/web-runtime.md"]
+
+[lib]
+# cdylib: the wasm32-unknown-unknown module the page's game worker loads.
+# rlib: the host tests.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["machine"]
+# The machine: runtime, kernel and VFS under the page's step loop
+# (src/machine.rs, src/storage.rs) and, on wasm32, the `h2rt_*` exports.
+# Without it the crate is the std-only page contract (options, clock, disc
+# reader, store codec, frame clock) and the lifted module's contract
+# (wasmgen-abi).
+machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline"]
+# The HLE services on the machine (src/services.rs): XAPI with the page's
+# pads, DirectSound with its samples for the page, the disc's movies, the
+# guest's D3D entries, the frame wait and vblank, and boot's feature plan
+# (`game::plan::register_game`) over them, and the disc served through
+# the content set's rewrite (src/content.rs, the packages build.rs bakes
+# from content/). Not default: the page contract
+# and the machine check without them (docs/apps/web-runtime/web-runtime.md,
+# "Services").
+services = ["machine", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
+# The frame step's scenes drawn on the page's canvas: boot's renderer and
+# its glue (`game::render_glue::install_game`) on the page's device, drawn
+# by `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU),
+# and the plan's `gpu` profile, the native host's (the frame step, the
+# native stages).
+# On wasm32 the module is then a wasm-bindgen one (scripts/game-web.sh runs
+# `wasm-bindgen --target web` over it): wgpu's WebGPU backend needs its glue,
+# the page's `h2rt` imports are bindgen imports on the worker's global
+# (src/host.rs), and `h2rt_gpu` takes the worker's OffscreenCanvas
+# (src/page_gpu.rs).
+draw = ["services", "dep:native-render", "dep:gfx", "game/gpu", "h1-runtime/gpu", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
+
+[dependencies]
+background = { path = "../../runtime/background" }
+# The contract with the lifted module (docs/recompiler/wasmgen/wasm-tier.md): imports,
+# frame, registry and strings sections; its one dependency is the shared
+# fast-memory layout (lowering, without the IR).
+wasmgen-abi.workspace = true
+runtime = { workspace = true, optional = true }
+# No default features: zstd is C (docs/apps/web-runtime/web-runtime.md).
+kernel = { path = "../../runtime/kernel", default-features = false, optional = true }
+vfs = { workspace = true, optional = true }
+# The 35 x87 helpers and the SSE helper the import table hands the lifted module.
+x87 = { workspace = true, optional = true }
+ir = { workspace = true, optional = true }
+xbe = { workspace = true, optional = true }
+timeline = { path = "../../runtime/timeline", optional = true }
+# The tag definitions `h2rt_init` installs for the game (feature `services`).
+tags = { workspace = true, optional = true }
+tag-defs-data = { workspace = true, optional = true }
+# The services (feature `services`). No default features: no zstd (C), no
+# host input backends, no audio device.
+xapi = { path = "../../platform/xapi", default-features = false, optional = true }
+dsound = { path = "../../platform/dsound", default-features = false, features = ["playback"], optional = true }
+audio = { path = "../../platform/audio", default-features = false, optional = true }
+input = { path = "../../platform/input", default-features = false, optional = true }
+hooks = { path = "../../hooking/hooks", optional = true }
+guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"], optional = true }
+render-bridge = { path = "../../engine/render-bridge", optional = true }
+# The player with the disc's .bik decoder (`playback`), not the transcode
+# fallback (`transcode`: files and a platform codec). The decoder is
+# GPL-3.0-or-later, so the browser's module is too
+# (crates/platform/bink-hle/Cargo.toml).
+bink-hle = { path = "../../platform/bink-hle", default-features = false, features = ["playback"], optional = true }
+# The feature plan boot builds (`game::plan`, `game::registration`), with
+# the rules runtime the native game runs, and the movies' install
+# (`movie-player`: `movies_glue::install_from_disc`), and the settings
+# store the page keeps as text (`plan::text_settings`, src/page_settings.rs).
+game = { path = "../../extensions/game", default-features = false, features = ["rules", "movie-player"], optional = true }
+h1-runtime = { path = "../../games/h1-runtime", default-features = false, optional = true }
+# Where a setting came from (`settings::Source`): the browser's Frame Rate
+# default yields to a row the page kept (src/services.rs `browser_frame_rate`).
+settings = { path = "../../formats/settings", optional = true }
+# The content set (src/content.rs): the baked packages, their kits and
+# the one rewrite of the game's files, boot's (`workspace::serve`).
+workspace = { path = "../../tools/workspace", optional = true }
+# The network seam every Live client sends through in the browser
+# (`live_net::page::Transport`): src/net.rs installs the worker's requests
+# and WebSockets on it.
+live-net = { workspace = true, optional = true }
+# The agent API's relay and gate (src/services.rs `agent`, src/agent.rs),
+# for a page on the dev server; boot's plan brings the agent itself.
+agent = { path = "../../extensions/agent", default-features = false, optional = true }
+# The game's Live client, signed in to the page's server when the page says
+# so (options `live`, src/services.rs `install_live`).
+live-hle = { path = "../../live/live-hle", optional = true }
+# The draw (feature `draw`).
+native-render = { path = "../../engine/native-render", optional = true }
+gfx = { path = "../../platform/gfx", optional = true }
+
+# The page glue of a `draw` build (src/host.rs, src/page_gpu.rs): the
+# versions the other web crates build with, which scripts/game-web.sh's wasm-bindgen
+# CLI must match.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4.80", optional = true }
+web-sys = { version = "0.3.107", default-features = false, features = ["OffscreenCanvas"], optional = true }
+
+[dev-dependencies]
+# tests/retail_boot.rs: lift the retail XBE (wasmgen, with the image's
+# exposed entries from guest-layout) and run the module on the host through
+# a pure-Rust wasm interpreter (wasmi).
+wasmgen = { path = "../../recompiler/wasmgen" }
+guest-layout = { path = "../../hooking/guest-layout" }
+wasmi = { version = "2.0.4", default-features = false, features = ["std", "validate"] }
+# The game's warnings on stderr, as the native boot shows them (H2_LOG).
+logging = { path = "../../runtime/logging" }
+# src/page_accounts.rs: an account saved in game, read back as the page reads it.
+live-proto.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

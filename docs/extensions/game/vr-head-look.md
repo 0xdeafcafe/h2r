@@ -545,7 +545,7 @@ point is never one tick behind). The shot:
 | Origin | the unit's sight point (`0x000cafc0`, `weapon_origin::eye`), the shot's own origin, not the camera's position |
 | Direction | the player control's facing (`E+0x10/+0x14`, `aim_hit::facing_dir`): what the action carries into the unit's aiming vector (`unit +0x168`) at the next step. The unit's aim itself still holds the previous step's, which is why the reticle was a tick behind the camera |
 | Assist | with a shot-assist target in the unit (`Unit::SHOT_ASSIST_TARGET`, `+0x1c8`) and a primary score above 0 (`Unit::SHOT_ASSIST_SCORE`, `+0x1e4`), the direction is blended toward the target's point by the score and normalised (`aim_hit::blend_toward`), as the shot aim `0x001a4c00` blends the obstruction ray and the target (`sim_players::seats::aim::blend_shot`). The target's point is its unit eye, else its position |
-| Cast | the ray the shot aim casts at `0x001a4ed7` through collision entry J `0x001697c0`: delta the direction times the float at `0x0045dd60`, flags the immediate at `0x001a4ece`, the unit's root handle's low word ignored; read-only through `sim_collision::queries::abi::query::trace` (the planner `collision.trace` runs), so the simulation sees nothing |
+| Cast | the ray the shot aim casts at `0x001a4ed7` through collision entry J `0x001697c0`: delta the direction times the float at `0x0045dd60`, flags the immediate at `0x001a4ece`, the unit's root handle's low word ignored; read-only through `sim_collision_bridge::queries::query::trace` (the planner `collision.trace` runs), so the simulation sees nothing |
 
 With no unit, or a cast the planner declines (a logged `aim_hit` error), the
 reticle stands `hud.aim_stub` (30 world units) along the shot's own ray from its origin (`aim_hit::landing`), the ray the sim fires along, never the retail camera's: each eye then sees the point with the parallax of a point on that ray. Only with no pose and no shot (`immersive::aim_point`) does it stand along the retail camera's ray. The
@@ -1151,7 +1151,7 @@ extensions. Each profile binds the same sticks, buttons and hand poses.
 
 The wire names controls, not actions; `headset::BINDINGS` (`crates/platform/input-hands/src/headset.rs`)
 is the one map from controls to actions, and the
-[control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs) lists it.
+[control mapping](../../platform/input/input.md#headset-controllers-cratesplatforminput-hands-headsetrs-handsrs) lists it.
 `lt`, `rt`, `lg` and `rg` carry the index triggers and grips as 0..1; the
 game reads `rg` as fire and `lg` as the left trigger, and the index
 triggers through their bits. Grips and index triggers press at 0.6 and

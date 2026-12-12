@@ -1,0 +1,15 @@
+[package]
+name = "campaign-cards"
+description = "Build campaign pictures and multiplayer slots into mainmenu.map"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+content.workspace = true
+map.workspace = true
+tags.workspace = true
+
+[lints]
+workspace = true

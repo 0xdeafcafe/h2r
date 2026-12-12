@@ -1,5 +1,5 @@
 // What the game keeps in the visitor's browser between visits
-// (docs/runtime/web-runtime/web-runtime.md, "Kept between visits"): the
+// (docs/apps/web-runtime/web-runtime.md, "Kept between visits"): the
 // hard disk's saves and profiles, per disc, and the game's settings file.
 // The game worker (gameWorker.ts) hands both to the runtime at boot
 // (`h2rt_init`'s saves, `h2rt_settings_load`) and offers each new copy the

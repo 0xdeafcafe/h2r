@@ -1,73 +1,84 @@
-//! The Firefight kit of every bundled multiplayer map that takes one
-//! (docs/formats/firefight/firefight.md, "The kit"), built here from the disc's own map
-//! by the offline builder `h2 firefight kit` uses, so the host's package is
-//! the one its players build from their discs. Each is carried as
-//! `firefight/firefight-<map>/` (the package's manifest and patch), with
-//! `firefight/kits.json` naming the kit version and each map's package ID.
-//! A Firefight lease's host places its map's package in its data root
-//! ([`crate::install_firefight_kit`]).
+//! Package the desktop command's staged Firefight kits. Keep their
+//! original map bytes and list the package IDs in `firefight/kits.json`.
+//! The host places the leased map's kit with [`crate::install_firefight_kit`].
 
-use std::{collections::BTreeMap, fs, io::{Read, Write}, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
 
 use super::{Payload, Source};
 use crate::{Error, FIREFIGHT_DIR, KIT_INDEX, KitIndex};
 
-/// One multiplayer map's disc copy, the kit's base.
+/// The owner's tag tree and the command that turns it into per-map kits.
+pub struct FirefightKits {
+    /// The extracted tag tree (`--tags`).
+    pub tags: PathBuf,
+    /// Called once after the bundle's inputs and output have been checked.
+    pub prepare: PrepareKits,
+}
+
+/// A preparation failure refuses each multiplayer map with the same reason.
+pub type PrepareKits = fn(&Path) -> Result<Box<dyn KitBuilder>, String>;
+
+/// A prepared builder, supplied by the desktop host command.
+pub trait KitBuilder {
+    /// The version to record in [`KitIndex`].
+    fn version(&self) -> u32;
+
+    /// Write the package under `out/<kit_dir(map)>` from the unstripped
+    /// disc copy. Return its map ID or the reason this map has no kit.
+    fn build(&self, map: &str, base: &[u8], out: &Path) -> Result<String, String>;
+}
+
 pub(super) struct KitMap {
-    /// The lower-case map name (`beavercreek`): the disc file's stem.
     pub key: String,
     pub source: Source,
+    pub size: u64,
+    pub stripped: bool,
 }
 
-/// What [`stage`] carried and what it left out.
-pub(super) struct Staged {
-    pub index: KitIndex,
-    /// Maps the kit refuses (no headroom, too few drops, no Elite), with
-    /// the builder's reason.
+#[derive(Default)]
+pub(super) struct KitsOut {
+    pub built: usize,
     pub refused: Vec<(String, String)>,
+    pub unstripped: usize,
 }
 
-/// Build each map's kit into `staging/firefight`, add the packages and the
-/// index to `payload`. `elite` is the campaign Elite's behaviour rows from
-/// the tag tree (`firefight_kit::EliteRows::from_tree`); when the tree
-/// cannot give them, every map is refused by name.
 pub(super) fn stage(
     maps: &[KitMap],
-    elite: &Result<firefight_kit::EliteRows, String>,
+    kits: &FirefightKits,
     staging: &Path,
     payload: &mut Vec<Payload>,
-) -> Result<Staged, Error> {
+) -> Result<KitsOut, Error> {
+    let mut result = KitsOut::default();
+    let builder = match (kits.prepare)(&kits.tags) {
+        Ok(builder) => builder,
+        Err(why) => {
+            for map in maps {
+                eprintln!("host-data: no Firefight kit for {}: {why}", map.key);
+                result.refused.push((map.key.clone(), why.clone()));
+            }
+            return Ok(result);
+        }
+    };
     let out = staging.join(FIREFIGHT_DIR);
     crate::private_dir(&out, false)?;
-    let mut index = KitIndex { kit: firefight_kit::KIT_VERSION, maps: BTreeMap::new() };
-    let mut refused = Vec::new();
+    let mut index = KitIndex {
+        kit: builder.version(),
+        maps: BTreeMap::new(),
+    };
     for map in maps {
-        let elite = match elite {
-            Ok(rows) => rows,
-            Err(why) => {
-                eprintln!("host-data: no Firefight kit for {}: {why}", map.key);
-                refused.push((map.key.clone(), why.clone()));
-                continue;
-            }
-        };
         let mut base = Vec::new();
         map.source.open()?.read_to_end(&mut base)?;
         let dir = crate::kit_dir(&map.key);
-        let built = firefight_kit::build_package(
-            &base,
-            &map.key,
-            firefight_kit::Mode::Kit,
-            &firefight_kit::Config::default(),
-            elite,
-            &out,
-            &dir,
-            false,
-        );
-        let package = match built {
-            Ok(package) => package,
-            Err(error) => {
-                eprintln!("host-data: no Firefight kit for {}: {error:#}", map.key);
-                refused.push((map.key.clone(), format!("{error:#}")));
+        let id = match builder.build(&map.key, &base, &out) {
+            Ok(id) => id,
+            Err(why) => {
+                eprintln!("host-data: no Firefight kit for {}: {why}", map.key);
+                result.refused.push((map.key.clone(), why));
                 continue;
             }
         };
@@ -87,7 +98,21 @@ pub(super) fn stage(
                 sha256: String::new(),
             });
         }
-        index.maps.insert(map.key.clone(), package.id.to_string());
+        index.maps.insert(map.key.clone(), id);
+        if map.stripped {
+            // The patch applies only to the bytes the builder read.
+            let path = format!("maps/{}.map", map.key);
+            let file = payload
+                .iter_mut()
+                .find(|file| file.path.eq_ignore_ascii_case(&path))
+                .ok_or_else(|| Error::Bundle(format!("{path} left the payload")))?;
+            eprintln!(
+                "host-data: {path} comes from the disc, not the stripped copy: its Firefight kit is bound to the disc map"
+            );
+            file.source = map.source.clone();
+            file.size = map.size;
+            result.unstripped += 1;
+        }
     }
     if !index.maps.is_empty() {
         let json = serde_json::to_vec_pretty(&index)
@@ -104,5 +129,6 @@ pub(super) fn stage(
         });
     }
     payload.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(Staged { index, refused })
+    result.built = index.maps.len();
+    Ok(result)
 }

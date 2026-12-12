@@ -15,7 +15,7 @@
 use super::*;
 use mopp::Code;
 use sim_collision::layout::mopp_ray as l;
-use sim_collision::mopp::abi::walk_ray;
+use sim_collision_bridge::mopp::walk_ray;
 use sim_collision::mopp::ray::{Constants, Precision, Ray};
 
 const VM: u32 = 0x0063_6000;

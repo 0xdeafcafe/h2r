@@ -33,7 +33,7 @@ on the map being edited. "Build slices" orders the slices of all five.
 | A retail map with only its movable tags rebuilt | `build::onto_retail` (`--onto`) | built; a map with its movable tags moved ran in the game ([tag-schema.md](../../formats/tags/tag-schema.md), "Load test") |
 | A map of ours over a retail base's globals | `h1_convert::scratch::{build, LevelSource}`, `h1_campaign::scratch` | built; converted Halo 1 maps are the only from-scratch maps the game has loaded |
 | Typed tag fields with defaults | `tags::defs` ([tag-definitions.md](../../formats/tags/tag-definitions.md)) | built for the groups the Halo 1 converter writes |
-| Writers for our own assets | `h1_assets::models::mode::convert_model` (a `mode`), `collision_build` (a collision BSP), `mopp::build_structure`, `pathfind::generate`, `tags::rgba_bitmap` and `content_kit::texture::bitmap` (a `bitm`), `h1_convert::shad::Library` (a `shad` on a retail template), `h1sounds::merge_sound` (the gestalt) | built, each inside the converter or a kit |
+| Writers for our own assets | `h1_assets::models::mode::convert_model` (a `mode`), `collision_build` (a collision BSP), `mopp::build_structure`, `pathfind::generate`, `tags::rgba_bitmap` and `content_kit::texture::bitmap` (a `bitm`), `h1_convert::shad::Library` (a `shad` on a retail template), `tag_writers::sounds::merge_sound` (the gestalt) | built |
 | Content added to a map | each kit patches a map: `content_kit::inject::add_pogo`, `firefight_kit::build_package`, `ui_kit::inject::tag::add_screens`, `campaign_cards::add_cards`, the font and gear rewrites; most run as a `vfs::Rewrite` when the game first reads the map | built; no shared shape |
 | Tag editing | Studio's Tags and scenario tools on an open `.map`, saved as a patch package ([scenario-editor.md](../scenario-edit/scenario-editor.md)); `tag.export` and `tag.import` move `.h2tag` bundles between maps and only replace tags a map already has | built |
 | Edit files on loose tags | `workspace::edits` (`Edited`, `apply`, `set_line`), over the `edits` builder's format | built; invented tags |
@@ -523,7 +523,7 @@ same retail map it writes the same bytes on any install
 (`slot_art::tests::import_package_and_a_clean_rebuild_are_byte_equal`).
 The index counts from the retail images, so a package adds images to a
 bitmap once. Studio's methods are `import.slot` and `slot.preview`
-([agent-api-workspace.md](../../apps/studio/agent-api/agent-api-workspace.md#art-into-a-material-slot)).
+(`crates/apps/studio/src/api/slot_art.rs`).
 
 ### Build speed
 
@@ -722,7 +722,7 @@ All decided by the owner.
 - Every kit adds tags to a `TagSet` and most run as a `vfs::Rewrite`
   with a cache of their own (**Code**, `crates/tools/workspace/src/rewrite.rs`,
   `crates/extensions/game-core/src/ui_kit/inject/`,
-  `crates/extensions/game-core/src/campaign_cards.rs`).
+  `crates/formats/campaign-cards/src/lib.rs`).
 - `tag.import` replaces tags and does not add them (**Code**,
   `crates/apps/studio/src/api/tag_io.rs`).
 - Build times are targets (**S**: W6's note).

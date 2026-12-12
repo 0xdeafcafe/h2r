@@ -10,7 +10,7 @@
 //! in the caller's output directory.
 
 /// Public for the web runtime, whose import table keeps this slot order
-/// (crates/runtime/web-runtime/src/abi.rs).
+/// (crates/apps/web-runtime/src/abi.rs).
 pub mod abi;
 pub mod cache;
 pub mod lower;

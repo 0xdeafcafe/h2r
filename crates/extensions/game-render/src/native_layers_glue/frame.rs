@@ -263,7 +263,7 @@ pub(super) fn draw(
             continue;
         }
         if upload.is_none() {
-            upload = native_render::structure_parameters::read(&Ro(mem));
+            upload = scene_extract::layout::structure_parameters::read(&Ro(mem));
         }
         let Some(upload) = upload.as_ref() else {
             render_bridge::gap::once(format_args!(
@@ -401,7 +401,7 @@ pub(super) fn draw(
 /// Guest memory, read only.
 struct Ro<'a>(&'a dyn GuestMemory);
 
-impl native_render::camera::GuestRead for Ro<'_> {
+impl scene_extract::GuestRead for Ro<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }

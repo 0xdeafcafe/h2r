@@ -543,7 +543,7 @@ at the next open) it is written as its bundle and the pending file goes.
   In the browser the refresh is a `game_variants::Refresh` stepped by a
   `background::every` job, each read asked again at the next step until
   its answer comes or its wait has passed
-  ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "The
+  ([web-runtime.md](../../apps/web-runtime/web-runtime.md), "The
   network"); with no data root the store is in memory and nothing is
   ported.
 - **Porting.** In `h2 import`'s "Finishing" step (`port::port_for_import`,

@@ -620,7 +620,7 @@ pub struct LayerSkip {
 /// current or the list does not read; nothing is written then. Callers
 /// plan the writes in a `skip::MaskPreview`.
 pub fn clear_layer_items(
-    mem: &mut dyn crate::camera::GuestWrite,
+    mem: &mut dyn scene_extract::GuestWrite,
     layer: u32,
     ask: &dyn Fn(ListItem) -> ItemSkip,
 ) -> Option<LayerSkip> {
@@ -698,7 +698,7 @@ pub fn clear_layer_items(
 /// List slot `i`'s item for `layer` as the skip reads it: `Some(None)`
 /// for an item of unknown effect (not a geometry build, or no record),
 /// `None` when a word does not read.
-fn list_item(mem: &dyn crate::camera::GuestRead, items: u32, i: u32) -> Option<Option<ListItem>> {
+fn list_item(mem: &dyn scene_extract::GuestRead, items: u32, i: u32) -> Option<Option<ListItem>> {
     use crate::skip::{GEOMETRY_BUILD, ITEM_SIZE, RENDER_RECORD_SIZE, RENDER_RECORDS};
     use crate::world::Owner;
     let item = items.checked_add(ITEM_SIZE.checked_mul(i)?)?;
@@ -742,7 +742,7 @@ pub struct LayerRun {
 /// Nothing is written. `None` when the layer is not current, or the list
 /// or an entry does not read, or an entry names a slot outside the list.
 pub fn sorted_layer_run(
-    mem: &dyn crate::camera::GuestRead,
+    mem: &dyn scene_extract::GuestRead,
     layer: u32,
     sorted: &crate::sorted_entries::Sorted,
     from: u32,

@@ -6,7 +6,6 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use map::build::Block;
 use map::{FourCC, Map};
 use tags::defs::{Record, StructDef, Target, Val, default_record, encode};
 use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree, Value};
@@ -151,6 +150,26 @@ fn keys(root: &std::path::Path) -> BTreeSet<TagKey> {
 
 const A10: &str = "halo1\\levels\\a10\\a10";
 
+/// Record the level and the revision of this fixture's empty index.
+fn write_entry(root: &std::path::Path, stem: &str, scenario: TagKey, source: level_store::SourceKind) {
+    use level_store::{LevelEntry, LevelKind, key::Game};
+
+    let entry = LevelEntry {
+        stem: stem.into(),
+        kind: LevelKind::Multiplayer,
+        source,
+        sandbox: "bb".into(),
+        scenario,
+        variants: Default::default(),
+        info: Default::default(),
+    };
+    let dir = root.join(Game::Halo1.dir());
+    std::fs::create_dir_all(dir.join("levels")).unwrap();
+    std::fs::write(dir.join("levels").join(format!("{stem}.toml")), entry.to_toml()).unwrap();
+    let levels = LevelEntry::list_in(Game::Halo1, root).into_iter().map(|e| (e.stem.clone(), e)).collect();
+    std::fs::write(dir.join("revision"), level_store::revision("", &levels)).unwrap();
+}
+
 /// An invented store: the sandboxes' tags; Halo 2's globals (the units of
 /// both modes, the multiplayer globals' lists); a Halo 1 level `a10`
 /// (weapons, a vehicle, a biped, one scripted weapon, a sky), a level `mix`
@@ -159,8 +178,7 @@ const A10: &str = "halo1\\levels\\a10\\a10";
 fn fixture(name: &str) -> Fx {
     let dir = temp(name);
     let root = dir.join("tags");
-    let mut store = h1_store::Store::open(&root).unwrap();
-    let repo = store.repo();
+    let mut repo = tags::repo::TagRepo::create(&root).unwrap();
     for (g, p) in [
         ("weap", "a\\smg"),
         ("weap", "a\\extra"),
@@ -207,14 +225,14 @@ fn fixture(name: &str) -> Fx {
     }
     repo.put(&tag_of(&sbsp, &rec)).unwrap();
     // The stored sound, string list and sky carry their payloads.
-    let sound = h1_assets::sounds::convert::ConvertedSound {
+    let sound = tag_writers::sounds::convert::ConvertedSound {
         header: [0; 20],
         playback: [0; 0x38],
         scale: [0; 0x14],
-        ranges: vec![h1_assets::sounds::convert::RangeOut {
+        ranges: vec![tag_writers::sounds::convert::RangeOut {
             name: "r".into(),
             parameters: [0; 10],
-            permutations: vec![h1_assets::sounds::convert::PermutationOut {
+            permutations: vec![tag_writers::sounds::convert::PermutationOut {
                 name: "p".into(),
                 skip_fraction: 0,
                 gain: 0,
@@ -226,28 +244,34 @@ fn fixture(name: &str) -> Fx {
         promotion: None,
     };
     let payloads = [
-        (snd.clone(), Block::new(vec![0; 20]), sound.to_payload()),
+        (snd.clone(), 20, sound.to_payload()),
         (
             unic.clone(),
-            Block::new(vec![0; 0x34]),
-            h1_assets::text::store::rows_payload(&[(
+            0x34,
+            tag_writers::locales::rows_payload(&[(
                 "halo1\\text\\hello\\0".into(),
                 "hello".into(),
             )]),
         ),
         (
             k("sky ", "halo1\\sky\\a10"),
-            Block::new(vec![0; 0xac]),
-            h1_assets::sky::store::nearest_payload(Some(10.0)),
+            0xac,
+            tag_writers::sky::nearest_payload(Some(10.0)),
         ),
     ];
-    for (key, root_block, payload) in payloads {
-        let built = h1_store::Built::new(key, &root_block, &[], None, &h1_store::Refs::new(), Some(&payload))
-            .unwrap();
-        for r in &built.raws {
-            repo.put_raw(r).unwrap();
-        }
-        repo.put(&built.tag).unwrap();
+    for (key, size, payload) in payloads {
+        repo.put_raw(&payload).unwrap();
+        let tree = Tree {
+            format: tags::repo::TagFormat::Halo1,
+            nodes: vec![Node { bytes: vec![0; size], count: 1, size: size as u32, align: 4, fields: vec![] }],
+            raws: vec![tags::repo::RawRes {
+                origin: tags::repo::Origin::Local,
+                len: payload.len() as u32,
+                hash: tags::repo::sha256(&payload),
+            }],
+            ..Tree::default()
+        };
+        repo.put(&LooseTag { key, body: Body::Tree(tree) }).unwrap();
     }
     // The multiplayer globals' lists name Halo 2's rifle and vehicle.
     let mulg = k("mulg", "globals\\multiplayer_globals");
@@ -447,20 +471,10 @@ fn fixture(name: &str) -> Fx {
         ("mix", "halo1\\levels\\mix\\mix"),
         ("bad", "halo1\\levels\\bad\\bad"),
     ] {
-        store
-            .add_level(h1_store::LevelEntry {
-                stem: stem.into(),
-                kind: h1_store::LevelKind::Multiplayer,
-                source: h1_store::SourceKind::Disc,
-                sandbox: "bb".into(),
-                scenario: k("scnr", scenario),
-                variants: Default::default(),
-                info: Default::default(),
-            })
-            .unwrap();
+        write_entry(&root, stem, k("scnr", scenario), level_store::SourceKind::Disc);
     }
     // `bad`'s weapon goes missing after the import.
-    let gone = store.repo().path_of(&k("weap", "b\\broken"), None);
+    let gone = repo.path_of(&k("weap", "b\\broken"), None);
     std::fs::remove_file(gone).unwrap();
     let set = resolve(
         vec![
@@ -539,8 +553,8 @@ fn level_sandbox_a_miss_builds_and_a_hit_is_the_same_image() {
     assert_eq!(first.applied.players, 2);
     assert_eq!(first.applied.list_entries, 2);
     // The entry's format table names the converted Halo 1 tags by the
-    // datum the image gave them (the sound and string list `b\ar` reaches,
-    // built through `h1_store::Built`), and no Halo 2 tag.
+    // datum the image gave them (the sound and string list `b\ar` reaches)
+    // and no Halo 2 tag.
     let table = entry.format_table().unwrap();
     let datum = |group: &[u8; 4], name: &str| {
         m.tags()
@@ -944,7 +958,7 @@ fn level_sandbox_sound_gestalt_locale_and_sky_scale_are_made_per_build() {
     // The sky's scale: the nearest surface 10 over a level 100 by 100 wide.
     let sky = m.read_tag_bytes("halo1\\sky\\a10").unwrap();
     let scale = f32::from_le_bytes(sky[0x14..0x18].try_into().unwrap());
-    let want = h1_assets::sky::convert::model_scale(Some(10.0), (2.0f32 * 100.0 * 100.0).sqrt());
+    let want = tag_writers::sky::model_scale(Some(10.0), (2.0f32 * 100.0 * 100.0).sqrt());
     assert!((scale - want).abs() < 1e-3 && scale > 14.0, "{scale} vs {want}");
 }
 
@@ -994,7 +1008,7 @@ fn level_sandbox_sweep_drops_images_of_another_revision() {
     let h2 = fx.assemble("a10", "aa").unwrap();
     assert_eq!(a.entry.as_ref().unwrap().revision.len(), 64, "{:?}", a.entry);
     // The current revision keeps both.
-    let rev = h1_store::Store::read_revision(&fx.root);
+    let rev = level_store::read_revision(level_store::key::Game::Halo1, &fx.root);
     assert!(sweep(&fx.images, rev.as_deref()).is_empty());
     // Another revision drops the images built from the old one.
     let gone = sweep(&fx.images, Some("not the revision"));
@@ -1071,24 +1085,11 @@ fn level_sandbox_the_vfs_builds_serve_store_levels_by_file_name() {
     // A level whose stem is not its scenario's basename (a Custom Edition
     // map's file name).
     {
-        let mut store = h1_store::Store::open(&fx.root).unwrap();
-        let a10 = tags::repo::TagSource::read(store.repo(), &k("scnr", A10)).unwrap().unwrap();
+        let mut repo = tags::repo::TagRepo::open(&fx.root).unwrap();
+        let a10 = tags::repo::TagSource::read(&mut repo, &k("scnr", A10)).unwrap().unwrap();
         let key = k("scnr", "halo1\\levels\\ce\\island");
-        store
-            .repo()
-            .put(&LooseTag { key: key.clone(), body: a10.body })
-            .unwrap();
-        store
-            .add_level(h1_store::LevelEntry {
-                stem: "island_v2".into(),
-                kind: h1_store::LevelKind::Multiplayer,
-                source: h1_store::SourceKind::CustomEdition,
-                sandbox: "bb".into(),
-                scenario: key,
-                variants: Default::default(),
-                info: Default::default(),
-            })
-            .unwrap();
+        repo.put(&LooseTag { key: key.clone(), body: a10.body }).unwrap();
+        write_entry(&fx.root, "island_v2", key, level_store::SourceKind::CustomEdition);
     }
     let seen: Arc<std::sync::Mutex<Vec<(String, Option<String>)>>> = Arc::default();
     let log = Arc::clone(&seen);
@@ -1154,7 +1155,7 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
         "stem = \"tiny\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"own\"\nscenario = \"scnr:halo1\\\\tiny\"\n",
     )
     .unwrap();
-    assert!(h1_store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
+    assert!(level_store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
     assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
     // Its map name has the game in it: that is the Halo 1 level, built
     // under its qualified stem, in any sandbox.
@@ -1265,7 +1266,7 @@ fn halo3_guardian_builds_from_the_real_store() {
     let level = level_ref(&store, "halo3/guardian").unwrap();
     let sheet = TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH);
     let mut repo = tags::repo::TagRepo::open(&store).unwrap();
-    let mut view = h1_store::View::new(&mut repo, &level.variants);
+    let mut view = level_store::View::new(&mut repo, &level.variants);
     let read = tags::repo::TagSource::read(&mut view, &sheet).unwrap();
     assert!(read.is_some(), "the level's own reads miss {sheet}: variant {:?}", level.variants.get(&sheet));
     let target = target_of(vfs::level_map::NATIVE, &level, &set).unwrap();
@@ -1310,7 +1311,7 @@ fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current
         let (g, p) = text.split_once(':').unwrap();
         TagKey::new(g.parse::<FourCC>().unwrap(), p)
     };
-    let game = h1_store::key::Game::Halo3;
+    let game = level_store::key::Game::Halo3;
     let got = foreign_variants(&root, game, &Default::default());
     assert_eq!(got.get(&key(jmad)).map(String::as_str), Some("zzzzzzzzzzzz"), "the most complete conversion first");
     assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
@@ -1326,7 +1327,7 @@ fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current
     assert!(!got.contains_key(&key(jmad)));
     assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
     // Another game's store has none.
-    assert!(foreign_variants(&root, h1_store::key::Game::Halo1, &Default::default()).is_empty());
+    assert!(foreign_variants(&root, level_store::key::Game::Halo1, &Default::default()).is_empty());
     // A level naming more keys under the prefix outranks the rest.
     halo3_entry(&root, "eta", &[(jmad, "eeeeeeeeeeee"), (bsp, "e2e2e2e2e2e2"), (hud, "e1e1e1e1e1e1"), (r"bitm:halo3\x", "e4e4e4e4e4e4")]);
     let got = foreign_variants(&root, game, &Default::default());
@@ -1335,7 +1336,27 @@ fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current
     assert!(!got.contains_key(&key(shader)));
 }
 
-fn level_of(cache_type: map::CacheType, game: Option<h1_store::key::Game>) -> LevelRef {
+#[test]
+fn mixed_sandbox_revisions_follow_store_order_once_per_game() {
+    use level_store::key::Game::{Halo1, Halo3};
+    use map::CacheType::Multiplayer;
+
+    let root = temp("mixed-revisions");
+    for (game, rev) in [(Halo1, "one"), (Halo3, "three")] {
+        let dir = root.join(game.dir());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("revision"), rev).unwrap();
+    }
+    let retail = level_of(Multiplayer, None);
+    let imported = level_of(Multiplayer, Some(Halo3));
+    assert_eq!(revision_of(&root, &retail, &[]), "");
+    assert_eq!(revision_of(&root, &imported, &[]), "three");
+    assert_eq!(revision_of(&root, &retail, &[Halo3, Halo1]), "one+three");
+    assert_eq!(revision_of(&root, &imported, &[Halo3, Halo1]), "one+three");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn level_of(cache_type: map::CacheType, game: Option<level_store::key::Game>) -> LevelRef {
     let mut level = level_of_stem("b40", cache_type);
     level.halo1 = game.map(|_| "halo1".into());
     level.game = game;
@@ -1351,18 +1372,18 @@ fn a_halo_1_campaign_level_is_built_under_the_native_campaign_limit() {
     let native = u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT);
     let retail = map::writer::cache_size_limit(Campaign).unwrap();
     assert!(native > retail);
-    let h1 = Some(h1_store::key::Game::Halo1);
+    let h1 = Some(level_store::key::Game::Halo1);
     assert_eq!(file_size_limit(&level_of(Campaign, h1)), Some(native));
     // A store multiplayer level is served from slot 3, grown for it.
     let store_mp = Some(u64::from(map::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT));
     assert_eq!(file_size_limit(&level_of(Multiplayer, h1)), store_mp);
-    assert_eq!(file_size_limit(&level_of(Multiplayer, Some(h1_store::key::Game::Halo3))), store_mp);
+    assert_eq!(file_size_limit(&level_of(Multiplayer, Some(level_store::key::Game::Halo3))), store_mp);
     // A retail Halo 2 level built under another game's sandbox (Zanzibar
     // under halo3) is served from the same grown slot.
     assert_eq!(file_size_limit(&level_of(Multiplayer, None)), store_mp);
     assert!(store_mp.unwrap() > u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT));
     assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
-    assert_eq!(file_size_limit(&level_of(Campaign, Some(h1_store::key::Game::Halo3))), None);
+    assert_eq!(file_size_limit(&level_of(Campaign, Some(level_store::key::Game::Halo3))), None);
 }
 
 /// A retail Halo 2 level's `sbsp` lost the block holding its collision BSP

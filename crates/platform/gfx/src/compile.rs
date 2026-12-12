@@ -31,7 +31,7 @@
 //! On wasm32 there are no workers ([`Compiler::with_worker_setup`]): every
 //! value is built inline, by a draw's submit or by its first user, so
 //! [`Pending::get`] never waits and nothing is queued
-//! (docs/runtime/web-runtime/wasm32-port.md, `gfx`).
+//! (docs/apps/web-runtime/wasm32-port.md, `gfx`).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, Ordering};

@@ -25,8 +25,7 @@ use frame_scene::{FrameScene, Instance, InstanceKey, LayerOwner, ObjectPlanInput
 use native_render::object_program_gpu::{LayerPlanRefusal, LitObjects, ObjectLayerEntry, PipelineState, PlannedDraw};
 use native_render::object_streams::StreamFormats;
 use native_render::stage::{FrameOp, Plan};
-use native_render::structure_lit::{NO_PLACEMENT, adds_streams};
-use scene_extract::layout::structure_lit::{Stream, Streams};
+use scene_extract::layout::structure_lit::{NO_PLACEMENT, Stream, Streams, adds_streams};
 
 use super::frame::{is_sorted, log_render_gap, opaque_states, sorted_draws, tap_held};
 use super::{Models, ObjectsPass, frame_accumulation, objects_op};

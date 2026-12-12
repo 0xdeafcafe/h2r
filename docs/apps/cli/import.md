@@ -1,7 +1,7 @@
 # h2 import
 
 Status: Built. One import per source, the picker, and the import `h2 play` does at start.
-Code: `crates/apps/cli/src/import_cmd.rs` (`at_start`, the picker's `Installer`, "Finishing"); `crates/apps/cmd-import/src/lib.rs` (`scan`), `schedule.rs` (parts, `run_picks`, `run_stale`), `run.rs` (flags, `Installer`), `ui.rs` (the screen), `log.rs` (the log's rows and file), `ring.rs`; `crates/extensions/game-core/src/finish_stamp.rs` (the stamp). Tests: `import_cmd::tests`, `crates/apps/cmd-import/src/tests.rs`, `ui_tests.rs`, `workspace::convert_tests`.
+Code: `crates/apps/cli/src/import_cmd.rs` (arguments and launch), `crates/apps/cmd-import/src/schedule.rs` (parts and progress), `crates/apps/ark-install/src/discovery.rs` (snapshot), `crates/apps/ark-install/src/lib.rs` (probes and finishing), `crates/apps/ark-install/src/prepare.rs` (converters), `crates/extensions/game-core/src/finish_stamp.rs` (stamp). Tests: `import_cmd::tests`, `cmd_import::schedule::tests`, `ark_install::discovery::tests`, `workspace::convert_tests`.
 Switch: `H2_DISC` names the default folder; `--no-import`, `H2_IMPORT=0` skip the import at start ([switches](../../runtime/switches.md)).
 
 `h2 import` is the one way disc content gets into the data root. Every source
@@ -47,11 +47,23 @@ a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
 `H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
 the import whole (lab, CI).
 
-The scan, not a name, says what is there. The converter is handed the Halo 3 disc
-the scan found (`Opts::halo3_iso`, `Halo3::iso`), so a disc in a subfolder is the
-input; the other converters look beside the Halo 2 disc. No part is asked about
-and then dropped: a part the scan finds is stale-checked by its converter's own
-stamp, never by a state kept apart from the run.
+### Discovery and execution
+
+The CLI and Studio use `ark_install::discovery::Snapshot`. Registered
+finders classify each disc and loose map from one folder read. The picker
+lists paths in order. Studio groups the same sources by game and edition.
+
+An explicit base disc takes precedence over the first matching path.
+
+The Halo 3 converter uses the selected disc in both its probe and its
+write, including a renamed image in a subfolder. The other converters look
+beside the base disc. The installer rechecks inputs before writing from an
+open picker and asks for a refresh on a change.
+
+A failed probe appears as **probe failed**. Automatic launch reports the
+failure and continues to independent parts. Unit stamps keep unchanged
+failed conversions out of the queue until forced. Explicit picks reach
+the converter even when the part looks current.
 
 ## Picker
 
@@ -104,7 +116,7 @@ until the run ends; then any other key quits.
 (`State::scroll_max`, which depends on the width); `State::key` and
 `State::apply` are the only changes, and the tests draw it on ratatui's
 `TestBackend`. The screen drives the same per-source import: `cmd_import::Installer`
-(`state`, `install`) is implemented in `import_cmd.rs` over `Work`, which `h2 import
+(`state`, `install`) is implemented by `ark_install::Ark` over `ark_install::Import`, which `h2 import
 halo2` and the import at start use too. A kind maps to its part (`Part::of`:
 `Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo1Xbox|Pc|Ce` to Halo 1,
 `Halo3Xbox`); its state is that part's staleness; a picked part runs
@@ -139,7 +151,7 @@ at start prints them as `import: ` lines.
 ## Finishing
 
 After an import, the work that depends only on the disc imports runs, so a
-launch does not (`import_cmd::finish`; at start, when a disc is there and a step
+launch does not (`ark_install::Import::finish`; at start, when a disc is there and a step
 is pending). Each step stores its result where the launch reads it, and the
 stamp `<data>/finish-stamp.toml` (`game_core::finish_stamp`) holds the inputs hash
 each step was built from.

@@ -1,5 +1,5 @@
 // Which browser pad sits on which of Halo 2's four controller ports
-// (docs/runtime/web-runtime/web-runtime.md, "Input"). A pad keeps the port
+// (docs/apps/web-runtime/web-runtime.md, "Input"). A pad keeps the port
 // it took when it connected until it unplugs; a new pad takes the lowest
 // free port; an unplugged pad's port stays empty, so nobody shifts up a
 // port mid-game. A fifth pad waits for a free port. The page keeps one map

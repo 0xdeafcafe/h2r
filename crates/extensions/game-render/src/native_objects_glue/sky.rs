@@ -3,7 +3,7 @@ use super::*;
 use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass, SceneBuilder};
 use gfx::state::{CullMode, RenderStateType};
 use native_render::object_program_gpu::{MaterialConstant18, ObjectLayerEntry};
-use native_render::sky_rows;
+use scene_extract::layout::sky_rows;
 
 const LAYER: u8 = 15;
 

@@ -18,7 +18,7 @@
 //! "Unit aim, held weapon"), the sight point is the unit eye
 //! (`weapon_origin::eye`, `0x000cafc0`). We cast the same
 //! ray with the same flags, scale and ignore, read-only
-//! (`sim_collision::queries::abi::query::trace`, the planner the agent's
+//! (`sim_collision_bridge::queries::query::trace`, the planner the agent's
 //! `collision.trace` runs): nothing is scattered or marked, so the
 //! simulation does not see it.
 //!
@@ -316,7 +316,7 @@ pub fn landing(cast: Option<f32>) -> f32 {
 pub fn cast(mem: &mut runtime::ffi::MemoryGuard<'_>, ray: &Ray) -> Option<f32> {
     use std::sync::OnceLock;
 
-    use sim_collision::queries::abi::query;
+    use sim_collision_bridge::queries::query;
     use sim_collision::{CollisionWorld, EPOCH};
 
     // Its own world: probe decodes stay out of the simulation's map

@@ -17,7 +17,7 @@ use render_bridge::effect_materials::{self as proof, Kind};
 use tags_material::ShaderLibrary;
 
 struct Ro<'a>(&'a dyn GuestMemory);
-impl native_render::camera::GuestRead for Ro<'_> {
+impl scene_extract::GuestRead for Ro<'_> {
     fn read_u32(&self, address: u32) -> Option<u32> {
         self.0.u32(address).ok()
     }

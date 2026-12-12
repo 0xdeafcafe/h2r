@@ -32,7 +32,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::camera::GuestRead;
+use scene_extract::GuestRead;
 
 /// The stream format table: one record per stream type.
 pub const STREAM_FORMATS: u32 = 0x0043_f408;
@@ -392,14 +392,13 @@ pub fn expand(declaration: &[Element], streams: &[Option<StreamData<'_>>], count
     Ok(out)
 }
 
-/// The `vrtx` classification of a section (moved with the object walk
-/// that reads it).
-pub use scene_extract::layout::object_walk::classification;
+/// The same vertex program classification the scene's object walk uses.
+pub use frame_scene::object::classification;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::tests::Mem;
+    use scene_extract::testing::Mem;
 
     /// A synthetic table: type 1 a 3-float position (semantic 0) and a
     /// 2-normshort coordinate (semantic 3); type 2 two padding bytes, a

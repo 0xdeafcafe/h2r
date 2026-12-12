@@ -534,7 +534,7 @@ fn build_text_map(lists: &[(&str, Vec<&str>)]) -> BuiltText {
         let ustr = Ustr {
             strings: strings.iter().map(|s| s.to_string()).collect(),
         };
-        let (converted, _) = locales.add_ustr(&mut set, path, &ustr).unwrap();
+        let (converted, _) = crate::text::convert::add_ustr(&mut locales, &mut set, path, &ustr).unwrap();
         unic.push(
             converted
                 .install(&mut set, &format!("unic\\{path}"))
@@ -778,7 +778,7 @@ fn real_disc_a30_converts_and_reads_back_through_halo_2() {
             g if g == Group::new(b"ustr") => {
                 let ustr = Ustr::read(&map, t).unwrap();
                 let ids = {
-                    let (converted, ids) = locales.add_ustr(&mut set, &t.name, &ustr).unwrap();
+                    let (converted, ids) = crate::text::convert::add_ustr(&mut locales, &mut set, &t.name, &ustr).unwrap();
                     let id = converted
                         .install(&mut set, &format!("unic\\{}", t.name))
                         .unwrap();
@@ -790,7 +790,7 @@ fn real_disc_a30_converts_and_reads_back_through_halo_2() {
             g if g == Group::new(b"hmt ") => {
                 let hmt = Hmt::read(&map, t).unwrap();
                 let ids = {
-                    let (converted, ids) = locales.add_hmt(&mut set, &t.name, &hmt).unwrap();
+                    let (converted, ids) = crate::text::convert::add_hmt(&mut locales, &mut set, &t.name, &hmt).unwrap();
                     let id = converted
                         .install(&mut set, &format!("unic\\{}", t.name))
                         .unwrap();
@@ -850,7 +850,7 @@ fn an_extended_table_keeps_the_base_rows_first() {
     let ustr = Ustr {
         strings: vec!["three".into()],
     };
-    let (unic, ids) = locales.add_ustr(&mut set, "h1\\list", &ustr).unwrap();
+    let (unic, ids) = crate::text::convert::add_ustr(&mut locales, &mut set, "h1\\list", &ustr).unwrap();
     // The base rows and blob are untouched; the new row follows them, and
     // the unic's English range starts after the base rows.
     assert_eq!(&locales.index()[..16], &index[..]);

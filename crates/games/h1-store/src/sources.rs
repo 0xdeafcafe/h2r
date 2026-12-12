@@ -11,51 +11,7 @@ use h1_map::{CacheType, CE_VERSION, HEADER_LEN, ResourceKind, disc, parse_header
 
 use crate::{Error, Result};
 
-/// Where a map came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum SourceKind {
-    /// The Xbox disc (cache version 5).
-    Disc,
-    /// One of Halo PC's own multiplayer levels ([`PC_LEVELS`]), in Custom
-    /// Edition's format (`0x261`): official, like the disc's.
-    Pc,
-    /// A community Custom Edition map (`0x261`).
-    CustomEdition,
-}
-
-impl SourceKind {
-    /// The name written in store files.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Disc => "disc",
-            Self::Pc => "pc",
-            Self::CustomEdition => "ce",
-        }
-    }
-
-    /// From [`SourceKind::as_str`].
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "disc" => Some(Self::Disc),
-            "pc" => Some(Self::Pc),
-            "ce" => Some(Self::CustomEdition),
-            _ => None,
-        }
-    }
-
-    /// A map file in Custom Edition's format (`0x261`): a Halo PC level or
-    /// a community map. The disc's keys win over its keys.
-    pub fn is_pc_file(self) -> bool {
-        matches!(self, Self::Pc | Self::CustomEdition)
-    }
-
-    /// An official level (the Xbox disc's or Halo PC's), not the
-    /// community's: the map select lists it under Halo: CE, a community
-    /// level under Custom Maps.
-    pub fn official(self) -> bool {
-        matches!(self, Self::Disc | Self::Pc)
-    }
-}
+pub use level_store::{LevelKind, SourceKind};
 
 /// Halo PC's own multiplayer levels, the six the Xbox disc has not. Their
 /// Custom Edition files are [`SourceKind::Pc`]; any other Custom Edition
@@ -68,16 +24,6 @@ pub const PC_LEVELS: [&str; 6] = [
     "infinity",
     "timberland",
 ];
-
-/// Campaign or multiplayer level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LevelKind {
-    /// A campaign level.
-    Campaign,
-    /// A multiplayer level.
-    Multiplayer,
-}
 
 /// One map to import.
 #[derive(Clone, Debug, PartialEq, Eq)]

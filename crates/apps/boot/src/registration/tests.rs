@@ -84,7 +84,25 @@ fn a_desktop_player_registers_only_the_films_render_groups() {
         assert_eq!(ids.contains(&"native-world"), profile == Gpu);
         assert_eq!(ids.contains(&"native-hud"), profile == Gpu);
         assert_eq!(ids.contains(&"native-scene-lists"), profile == Gpu);
-        assert!(ids.contains(&"h1-scope-zoom"));
+        // The shared plan interleaves each game's registrations with its own.
+        // Keep both the allocation order and the VM's checkpoint sections.
+        for group in [
+            &["intro-hold", "h1-recordings", "h1-passengers", "layout-guest-calls"][..],
+            &[
+                "h1-particle-physics", "h1-flag", "h1-glow", "h1-lightning",
+                "h1-sound-promotion", "h1-conversations", "h1-command-atoms",
+                "campaign-squad-pools", "hs-runtime", "h1-health", "h1-ai-control",
+                "h1-script-builtins", "data-salts",
+            ],
+            &["h1-hud", "h1-hud-text"],
+            &["h1-projectiles", "h1-scope-zoom"],
+        ] {
+            assert!(ids.windows(group.len()).any(|ids| ids == group), "{profile:?}: {group:?}");
+        }
+        for id in ["hs-runtime", "h1-script-builtins"] {
+            let saved = plan.snapshot.iter().find(|f| f.id == id).unwrap();
+            assert_eq!(saved.policy.name(), "section", "{profile:?}: {id}");
+        }
         if profile == Slim {
             assert!(
                 plan.chains
@@ -1590,6 +1608,7 @@ fn every_guest_call_list_is_declared_in_a_boot_plan() {
         engine::hs_runtime::BUILTIN_GUEST_CALLS,
         agent::sim::calls::GUEST_CALL_LISTS,
         game::GUEST_CALL_LISTS,
+        h1_runtime::GUEST_CALL_LISTS,
         render_bridge::GUEST_CALL_LISTS,
         #[cfg(feature = "gpu")]
         render_bridge::GPU_GUEST_CALL_LISTS,

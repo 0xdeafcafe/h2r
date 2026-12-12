@@ -17,6 +17,8 @@ font = { path = "../../formats/font" }
 content-hash.workspace = true
 level-packs.workspace = true
 content.workspace = true
+campaign-cards.workspace = true
+anyhow.workspace = true
 # The tag set the build changes.
 map.workspace = true
 # Tag definitions (`defs`), the loose tag sources (`repo`), the relocator
@@ -53,19 +55,15 @@ ui-prim = { path = "../../engine/ui-prim" }
 rules.workspace = true
 # The `map-variant` builder reads a Forge document.
 forge-doc.workspace = true
-# The set's `map-variant` items as the map variant store holds them
-# (`serve::packaged_variants`).
-forge.workspace = true
 # A `variant` item makes a record of its script.
 variants = { path = "../../formats/variants" }
 # The `sound` builder's import: Xbox ADPCM encoding and resampling.
 audio = { path = "../../platform/audio", default-features = false }
-# The sound gestalt model and the converter's sound entries, which a
-# `sound` item with a `tag` is written through (`import`).
-h1-assets = { path = "../../games/h1-assets" }
-# The build on load reads a Halo 1 level's entry, variants and revision
+# Shared sound, locale and sky writers for package imports and level builds.
+tag-writers.workspace = true
+# The build on load reads an imported level's entry, variants and revision
 # (docs/games/h1/asset-store.md, "Build on load").
-h1-store = { path = "../../games/h1-store" }
+level-store.workspace = true
 # A sheet the store lacks, or a Halo 1 sound a sheet names, is logged once
 # (`sandbox_source`).
 logging.workspace = true

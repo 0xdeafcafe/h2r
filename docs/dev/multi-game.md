@@ -99,7 +99,7 @@ The sketch is the shape. As built, `h1_render::register()` and `h3_render::regis
 | `tags` | layouts owned by the game crate (`h1-tags`: `attachment`, `glow`, `lightning`; `h3-tags`: `shader`); built: `ShaderLibrary::stored_bytes` hands a game's crate the root of a tag in its group, and `tags` names no game group for it | none |
 | `hs` | `marked::MarkedCalls` and `marked::register` (`crates/formats/hs/src/marked.rs`, built: `h1-tags` registers its AI control calls, which `Scenario::builtin_names` and `validate` consult; the composition root and the converter's entry points call `h1_tags::register()`) | none |
 | `font` | `patch::Patcher` (built: the shared `weapon_glyph::Set`, which `h1-tags` and `h3-tags` give a layout, implements it and boot hands each to the `glyphs` kit) | none |
-| `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
+| `game-core` | `GameFeatures` in `src/lib.rs`. Boot and the browser supply `h1_runtime::Halo1` to the hook registry before layout, before the script VM, after health, after the HUD swap and before post-processing. | `h1_options.rs`, `h1_options_row.rs` |
 | `game-render` | `cinematic_pass` (`ReflectionTint`, `Request`, `install_draw`: built, `h1-runtime`'s `h1_cinematics` registers the tint and pushes the pass), layer glue | the `native_*` glue that loads and draws Halo 1's and Halo 3's looks, probes, lights and parts through `h1_render` and `h3_render` types (including `native_layers_glue/h3.rs`) |
 | `engine` | `render::live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker; it sits in `engine` because `native-render` is guest-free); `render::level_light::LevelObjectLight`: a level that lights its objects itself, whose light the record refresh writes over Halo 2's build for the body's sphere (built; `h3-render` answers from its probes while a Halo 3 level is installed) | none |
 
@@ -133,7 +133,7 @@ each game's crate names what it owns:
 | picture | `Finder::picture` | the level's picture as encoded PNG or JPEG bytes, read at run time from the user's own files: Halo 1 the store's rendered card (`<data>/tags/halo1/levels/<stem>/preview.png`, `h2 h1 cards`), Halo 3 the import's `preview.jpg` else the disc's `maps/images/<picture>.blf` through `maps/info/<stem>.mapinfo`; none in the repository. Studio reads them on a thread after each folder look and draws a glyph for a level with none |
 | the call | `studio::app::level_catalog::registry` | one `register` per game, the composition root |
 
-A level the store holds opens through one more seam, `studio::app::store_levels::StoreLevels` (`holds`, `map_bytes`): the window uses `FromStore`, which calls the game's own level builder (`boot::store_status::level_map_bytes`, the build `h2 play` runs, keyed by the store folder `h1_store::key::Game`, so Halo 3 and Halo 1 share it); a test gives an invented store. Studio reads the built Halo 2 map image and never a Halo 3 map file ([Halo 3 in Studio](../games/h3/import.md#in-studio)).
+A level the store holds opens through one more seam, `studio::app::store_levels::StoreLevels` (`holds`, `map_bytes`): the window uses `FromStore`, which calls the game's own level builder (`boot::store_status::level_map_bytes`, the build `h2 play` runs, keyed by the store folder `level_store::key::Game`, so Halo 3 and Halo 1 share it); a test gives an invented store. Studio reads the built Halo 2 map image and never a Halo 3 map file ([Halo 3 in Studio](../games/h3/import.md#in-studio)).
 
 To add a game: write `<game>-<role>::finder` with a `Finder`, add its
 `register` to that function, and add its disc or folder to the Open level
@@ -149,6 +149,7 @@ A tools crate reads another game through plain data in a `formats` crate, never 
 |---|---|
 | A tag built outside the cache (`Converted`, `SELF_ID`) | `map::converted` |
 | An invented `bitm` for fixtures | `map::flat_bitmap` |
+| Map sound gestalts, locale rows and stored sky scale | `tag-writers`, shared by importers, `workspace` and kits |
 | The Halo 2 `sky ` reader | `map::sky` (`h1_assets::sky::h2` re-exports it) |
 | Halo 1 maps as Studio's read-only source | `h1-view`, used by `studio` only |
 | The levels a disc folder holds, by game, edition and kind | `level-sources`; each game's `finder` module registers with it |
@@ -167,7 +168,7 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `h1-sim` `Halo1Movement` | every type control but the tread's is ported; the tread type answers its slice's gap after reading the store and the structure the vehicle host lends (`VehicleHost::step_structure`); the biped step is a named gap ([physics.md](../games/h1/physics.md), "What's left"); when it runs, the biped's registered route replaces only Halo 2's movement, where retail Halo 1's `0x4c980` replaced the whole update |
 | `studio` (`src/api/h1_look.rs` reaches `h1-render`'s looks), `editor-core`, `cmd-live` | rule 2 |
 | `cmd-import`'s `scan` and `Kind` (the installer's own detection of the same discs and folders the finders name; `level_catalog_tests` keeps the two equal) | rule 5: the installer should read `level_sources::Registry::find` and keep only the install states |
-| `content-kit`, `workspace` and `firefight-kit` in `tools`: one `[[exception]]` each per Halo 1 crate they call (`h1-assets`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-campaign`) | rule 1: they stage, sandbox and rebuild Halo 1 content through the converters' own functions (`Converted` trees, shader and material tables, `ScenarioAi`, the store's level index); the cut is an importer seam in `content-kit` that `h1-*` implement and the apps register, which has not been built |
+| `content-kit`, `workspace` and `firefight-kit` in `tools`: one `[[exception]]` each per Halo 1 crate they call (`h1-assets`, `h1-convert`, `h1-map`, `h1-objects`, `h1-campaign`) | rule 1: they stage, sandbox and rebuild Halo 1 content through the converters' own functions (`Converted` trees, shader and material tables, `ScenarioAi`); the cut is an importer seam in `content-kit` that `h1-*` implement and the apps register, which has not been built |
 | The modules in the seam table above | rule 2 |
 | `game-render` (`native_objects_glue`, `native_world_glue`, `first_person_*`, `lights_glue`, `native_layers_glue/h3.rs`): names `h1-render` and `h3-render` types, with `[[exception]]`s; the shape of a fix is a per-family object and layer seam, which moves the glue with it | rule 1 |
 | `native-render/src/family/view.wgsl`: keeps the `h1_position` and `h1_w_depth` identifiers the shared view block grew from; families that do not claim levels by tag content are installed by the host per level, with no claims registry | rule 2 |

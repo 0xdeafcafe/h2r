@@ -680,11 +680,11 @@ impl Sandbox {
 
     /// The store game the tags under this sandbox's prefix come from: `None`
     /// for Halo 2's own (no prefix), Halo 3 for `halo3\`, else Halo 1.
-    pub fn store_game(&self) -> Option<h1_store::key::Game> {
+    pub fn store_game(&self) -> Option<level_store::key::Game> {
         match self.prefix.as_str() {
             "" => None,
-            "halo3\\" => Some(h1_store::key::Game::Halo3),
-            _ => Some(h1_store::key::Game::Halo1),
+            "halo3\\" => Some(level_store::key::Game::Halo3),
+            _ => Some(level_store::key::Game::Halo1),
         }
     }
 
@@ -1050,7 +1050,7 @@ impl Resolved {
     }
 
     /// The store games the sandboxes of `mix` read tags of.
-    pub fn games_of(&self, mix: &Mix) -> Vec<h1_store::key::Game> {
+    pub fn games_of(&self, mix: &Mix) -> Vec<level_store::key::Game> {
         let mut out = Vec::new();
         for (_, id) in mix.axes() {
             if let Some(g) = self.plain(id).and_then(Sandbox::store_game)

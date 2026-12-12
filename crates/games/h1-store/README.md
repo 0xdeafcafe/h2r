@@ -1,7 +1,8 @@
 # h1-store
 
-The Halo 1 side of the tag store: the `halo1\` key scheme, the order sources
-are imported in, the inputs hash, and the `<store>/halo1/` index, level
-entries, errors and revision. Design and slices:
-`docs/games/h1/asset-store.md`. It converts nothing; converters hand it
-`LooseTag`s.
+Halo 1 source discovery, tag path mappings, conversion memo and store
+writer. The writer and the game use the same [level-store](../../formats/level-store)
+records, variant view and revision format. This crate re-exports the
+records for importers.
+
+See [the store layout and import rules](../../../docs/games/h1/asset-store.md).

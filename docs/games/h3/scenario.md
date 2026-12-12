@@ -173,7 +173,7 @@ Not by design, so still errors: `game_engine_flags` of an object (it is placed i
 
 The store keeps one main file per key, the first map's copy, with shared caches first: for a key `mainmenu` holds, that is the menu's copy ([tag-repo.md](../../formats/tags/tag-repo.md), "Variants"). The keys a multiplayer level reads (`multiplayer\multiplayer_globals.mulg`, `globals\globals.matg`, `ui\hud\masterchief.nhdt`, the player biped, sounds, `sound\sound_gestalt`) are stubs there ([notes/2026-12-05-guardian-game-start.md](notes/2026-12-05-guardian-game-start.md)). Built from main files the game never starts: no biped or item, `rules: idle`, `hud_kit` finds no text widget or scoreboard.
 
-So the entry names as variants every key the base map holds as a variant, then the import's own, which win (`h3_store_level::entry_variants`); the build reads each in place of the main file (`h1_store::View`). Guardian's entry names 2,159 of `beavercreek`'s; a re-import rewrites them from current manifests. The base's gestalt names extra-info resources in `shared.map`: `SoundGestalt::from_block` reads such an external pointer as the word the map holds (`h1_assets::sounds::gestalt`).
+So the entry names as variants every key the base map holds as a variant, then the import's own, which win (`h3_store_level::entry_variants`); the build reads each in place of the main file (`level_store::View`). Guardian's entry names 2,159 of `beavercreek`'s; a re-import rewrites them from current manifests. The base's gestalt names extra-info resources in `shared.map`: `SoundGestalt::from_block` reads such an external pointer as the word the map holds (`tag_writers::sounds::gestalt`).
 
 ### Fog and the structure
 
@@ -217,7 +217,7 @@ Halo 3's `skya` is read for each material's atmosphere ([objects.md](objects.md)
 | 4 | Convert and put the scenario; record unmapped entries. A key the object step put goes under `halo3\<scenario path>\objects.scnr` (`losses_key`) since the level reaches it |
 | 5 | Enter the level (`Store::add_level`, sandbox `halo2`) with the base map's and the import's variants. A missing or errored closure key, or a base with no manifest, refuses the level, named |
 
-A step that cannot run refuses the level with a named error under the scenario's key. Discovery reads every game's folder (`h1_store::LevelEntry::{find, list}`, `Game::ALL`), so `workspace::level_sandbox::level_ref`, `game_core::sandbox::store_levels` and custom map packages find a Halo 3 level; an image records the Halo 3 store's revision (`level_sandbox::revision_of`).
+A step that cannot run refuses the level with a named error under the scenario's key. Discovery reads every game's folder (`level_store::LevelEntry::{find, list}`, `Game::ALL`), so `workspace::level_sandbox::level_ref`, `game_core::sandbox::store_levels` and custom map packages find a Halo 3 level; an image records the Halo 3 store's revision (`level_sandbox::revision_of`).
 
 ## Tests
 

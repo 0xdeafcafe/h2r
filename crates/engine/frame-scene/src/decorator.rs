@@ -23,6 +23,75 @@ pub const REGISTERS: usize = 5;
 /// numbering): the detail level's two factors, 0, 1.
 pub const LOD_CONSTANT: u8 = 53;
 
+/// The classification the build asks for and the draw binds
+/// (`0x0001c590` with 1).
+pub const DECORATOR_CLASSIFICATION: u32 = 1;
+
+/// Instance (`0x18` bytes): `+0` the packed word, `+4` the position, `+8`
+/// and `+0xc` colours, `+0x10` the normal, `+0x14` the fade input.
+pub const INSTANCE_SIZE: u32 = 0x18;
+
+/// What the draw reads of an instance.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct InstanceWords {
+    pub packed: u32,
+    pub position: u32,
+    pub colours: [u32; 2],
+    pub normal: u32,
+    pub fade: f32,
+}
+
+impl InstanceWords {
+    /// The instance at the start of `b` ([`INSTANCE_SIZE`] bytes, little
+    /// endian as the cache block holds it); `None` when `b` is shorter.
+    pub fn decode(b: &[u8]) -> Option<Self> {
+        let w = |at: usize| Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?));
+        Some(Self {
+            packed: w(0)?,
+            position: w(4)?,
+            colours: [w(8)?, w(0xc)?],
+            normal: w(0x10)?,
+            fade: f32::from_bits(w(0x14)?),
+        })
+    }
+
+    /// Its class (bits 0..2) and permutation (bits 3..8).
+    pub fn class(&self) -> u32 {
+        self.packed & 7
+    }
+    pub fn permutation(&self) -> u32 {
+        (self.packed >> 3) & 0x3f
+    }
+}
+
+/// A set's geometry as the draw binds it: its vertex stream's type and
+/// stride, the stream's bytes for every vertex its indices name, and its
+/// u16 indices (a triangle list per model).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetGeometry {
+    pub stream_type: u8,
+    pub stride: u8,
+    /// `stride` bytes per vertex, vertex 0 first.
+    pub vertices: Vec<u8>,
+    pub indices: Vec<u16>,
+}
+
+impl SetGeometry {
+    pub fn vertex_count(&self) -> usize {
+        self.vertices.len().checked_div(usize::from(self.stride)).unwrap_or(0)
+    }
+}
+
+/// One BSP decorator geometry record (block `+0x14`, in its order) as the
+/// native load mounts it from the map: its cache block's instances (the
+/// section's block at `+0`, [`INSTANCE_SIZE`] bytes each), `None` when the
+/// record names no raw block, or why it does not load. The guest reads
+/// them through `[record +0x28]`, which only the geometry cache fills
+/// (`0x0012de70`); one_frame never fills it.
+pub type MountedRecord = Result<Option<Vec<InstanceWords>>, String>;
+/// The active BSP's records, or why its decorator block does not read.
+pub type MountedRecords = Result<Vec<MountedRecord>, String>;
+
 /// Topology of a decal decorator's vertices in the BSP resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecalTopology {

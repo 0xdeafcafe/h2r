@@ -12,7 +12,7 @@ Domain `runtime`; it depends on `analyze`, `lift`, `ir`, `emit`, `x87`,
 `lifted`, `runtime`, `xbe` and `xiso`, and on `clif` behind a feature.
 `clif` and `libloading` are native only: loading code is a host service,
 and on wasm32 the module is the page's lifted wasm module, which
-`web-runtime` registers ([docs/runtime/web-runtime/wasm32-port.md](../../../docs/runtime/web-runtime/wasm32-port.md),
+`web-runtime` registers ([docs/apps/web-runtime/wasm32-port.md](../../../docs/apps/web-runtime/wasm32-port.md),
 "Host services"). `boot` and `game` use it. The retail image's hooked
 render sites come from the composition root (`register_retail_entries`,
 called by `boot::register_image_entries`), not from a hooking crate.

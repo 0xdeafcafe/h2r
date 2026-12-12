@@ -25,7 +25,7 @@ readiness (`socket_wait.rs`, `polling`) and the dedicated tunnel's WebSocket
 wasm32 the socket adapter is `host_windows.rs` (WSASYSNOTREADY),
 `socket_wait_web.rs` opens no readiness source, `tunnel_client_web.rs`
 reports not connected and `tunnel_host_web.rs` has no peers
-(docs/runtime/web-runtime/wasm32-port.md, "Host services").
+(docs/apps/web-runtime/wasm32-port.md, "Host services").
 
 `Hle::new(LiveConfig)` reads account identities once and chooses a host LAN
 endpoint. `Hle::with_address` supplies an explicit endpoint, while

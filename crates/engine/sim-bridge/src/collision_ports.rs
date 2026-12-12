@@ -7,7 +7,7 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, sphere_contact, volume_query, wrappers};
+use sim_collision_bridge::queries::{object_flags, placement_test, point_test, selection, sphere_contact, volume_query, wrappers};
 
 /// One hook body: the port's `run` for the entry and every resume site.
 macro_rules! port {

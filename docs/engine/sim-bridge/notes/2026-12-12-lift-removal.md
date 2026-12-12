@@ -24,6 +24,7 @@ The graph has 18,647 functions. Of these, 1,106 are marked Rust, 2,377
 dropped and 15,164 lifted. The query below finds 109 lifted entries
 with implementation hooks. Cross-checking three tables in source leaves
 19 entries with explicit empty site slices.
+
 These are candidates only.
 The byte counts measure original function spans. Generated object size,
 reachable descendants and performance require a separate measurement.

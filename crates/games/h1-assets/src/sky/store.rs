@@ -47,38 +47,7 @@ pub fn used_by_skies(ctx: &Ctx<'_>) -> Result<SkyUse> {
     Ok(out)
 }
 
-/// The payload of a stored sky: `H1SK`, a version `u32`, the nearest
-/// surface of the model as an `f32` (infinity: none).
-pub fn nearest_payload(nearest: Option<f32>) -> Vec<u8> {
-    let mut out = b"H1SK".to_vec();
-    out.extend_from_slice(&1u32.to_le_bytes());
-    out.extend_from_slice(&nearest.unwrap_or(f32::INFINITY).to_le_bytes());
-    out
-}
-
-/// The nearest surface of a [`nearest_payload`], `None` if it names none or
-/// is not one.
-pub fn nearest_of(payload: &[u8]) -> Option<f32> {
-    if payload.len() != 12 || &payload[..4] != b"H1SK" {
-        return None;
-    }
-    let v = f32::from_le_bytes(payload[8..12].try_into().ok()?);
-    v.is_finite().then_some(v)
-}
-
-/// The model scale a stored sky takes in a level `reach` wide
-/// ([`crate::sky::convert::model_scale`] of the payload's nearest surface),
-/// written into `sky`, the built `sky ` block of the stored tag
-/// (`model_scale` at `+0x14`). This is the per-build half of [`to_store`].
-/// Returns the scale.
-pub fn place(payload: &[u8], reach: f32, sky: &mut map::build::Block) -> Option<f32> {
-    const MODEL_SCALE: usize = 0x14;
-    let scale = crate::sky::convert::model_scale(nearest_of(payload), reach);
-    sky.bytes
-        .get_mut(MODEL_SCALE..MODEL_SCALE + 4)?
-        .copy_from_slice(&scale.to_le_bytes());
-    Some(scale)
-}
+pub use tag_writers::sky::{nearest_of, nearest_payload, place};
 
 /// Converts the `sky ` `tag` and puts it as `halo1\<path>.sky `: its model
 /// and each light's lens flare named by key.

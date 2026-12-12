@@ -9,7 +9,7 @@ autotests = false
 [features]
 default = ["zstd"]
 # Compressed snapshot sections. The browser build turns default features
-# off: zstd is C (docs/runtime/web-runtime/web-runtime.md).
+# off: zstd is C (docs/apps/web-runtime/web-runtime.md).
 zstd = ["snapshot/zstd"]
 
 [dependencies]

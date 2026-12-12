@@ -13,7 +13,7 @@
 about = "Disc, tag and file formats, ours and the game's: plain data, no guest, no host"
 uses = []
 crates = [
-    "asf", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hs", "level-packs", "map", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tag-repo-build", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma",
+    "asf", "campaign-cards", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hs", "level-packs", "level-store", "map", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tag-repo-build", "tag-writers", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma",
 ]
 
 [recompiler]
@@ -53,7 +53,7 @@ crates = [
 about = "Rust that replaces a guest subsystem: the native simulation, FrameScene, the native renderer, ported engine functions, and the bridge that installs each one"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking"]
 crates = [
-    "engine", "frame-scene", "hud-kit-core", "level-frame", "level-light", "native-render", "render-bridge", "scene-extract", "sim-anim", "sim-bridge", "sim-collision", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-players", "sim-script", "sim-state",
+    "engine", "frame-scene", "hud-kit-core", "level-frame", "level-light", "native-render", "render-bridge", "scene-extract", "sim-anim", "sim-bridge", "sim-collision", "sim-collision-bridge", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-players", "sim-script", "sim-state",
 ]
 # Guest-free: these take typed values and may use only `formats`,
 # `platform` and each other (in any domain). No guest memory, no hook, no
@@ -96,7 +96,7 @@ crates = [
 about = "What links a binary: the composition root, the desktop shell, the command line and its command crates, the editor, the embedded hosts"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools", "games"]
 crates = [
-    "app", "app-icon", "ark-install", "boot", "cli", "cli-common", "cli-help", "cmd", "cmd-ark", "cmd-dev", "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp", "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
+    "app", "app-icon", "ark-install", "boot", "cli", "cli-common", "cli-help", "cmd", "cmd-ark", "cmd-dev", "cmd-drive", "cmd-h1", "cmd-host", "cmd-import", "cmd-live", "cmd-play", "cmd-recomp", "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host", "web-runtime",
 ]
 live_owned = ["cmd-drive", "cmd-live"]
 
@@ -107,12 +107,7 @@ live_owned = ["cmd-drive", "cmd-live"]
 [[exception]]
 from = "native-render"
 to = "scene-extract"
-until = "the guest readers native-render re-exports (src/camera.rs, the `layout` modules in src/lib.rs, decorators_load.rs, object_streams.rs) are reached from render-bridge or scene-extract instead (docs/engine/frame-scene/frame-scene.md, slices 3 to 6)"
-
-[[exception]]
-from = "sim-collision"
-to = "logging"
-until = "the ABI layer's named gaps (logging::gap!, mopp/abi/ray/callbacks.rs) move with it out of sim-collision; optional, behind `runtime-glue`"
+until = "the remaining guest readers in native-render (layout, layer_pass, fog and HUD) move behind render-bridge or scene-extract (docs/engine/frame-scene/frame-scene.md, slices 3 to 6)"
 
 [[exception]]
 from = "level-light"
@@ -150,11 +145,6 @@ to = "game-core"
 until = "the screen document parser, layout resolver and tag generator can be shared without constructing a game UI sample (docs/apps/studio/studio-redesign.md, PK5)"
 
 [[exception]]
-from = "host-data"
-to = "firefight-kit"
-until = "a host bundle's Firefight kits are built by `h2 host bundle` in cli and handed to host-data as bytes: bundle/kits.rs calls firefight_kit::build_package behind the `firefight` feature"
-
-[[exception]]
 from = "native-render"
 to = "logging"
 until = "logging's once-per-site macros (error_once!, frame_graph.rs and frame_graph/mirror.rs) move to a guest-free crate native-render may use"
@@ -165,89 +155,9 @@ to = "x87"
 until = "x87's model for det::x87_neg_quotient_under (off the fast path) moves to a guest-free crate sim-core may use"
 
 [[exception]]
-from = "sim-collision"
-to = "x87"
-until = "the lifter's x87 instruction helpers the ports' x87 sequences use move to a guest-free crate sim-collision may use"
-
-[[exception]]
-from = "sim-collision"
-to = "simd"
-until = "the x87 and packed SSE models mopp::abi::walk_ray runs on move to a guest-free crate; optional, behind `runtime-glue`"
-
-[[exception]]
-from = "sim-collision"
-to = "runtime"
-until = "the ABI layer (bsp::abi, mopp::abi, queries::abi, clusters::abi, glue, preflight, sources) moves out of sim-collision to a crate that may reach the guest; optional, behind `runtime-glue`"
-
-[[exception]]
-from = "sim-collision"
-to = "sim-havok"
-until = "the ABI layer's Havok allocator model moves with it out of sim-collision; optional, behind `runtime-glue`"
-
-[[exception]]
-from = "sim-collision"
-to = "guest-layout"
-until = "the ABI layer's named points move with it out of sim-collision; optional, behind `runtime-glue`"
-
-[[exception]]
 from = "sim-script"
 to = "sim-world"
 until = "sim-world's store trait, section kinds and restore errors (table.rs) move to a guest-free crate sim-script may use"
-
-[[exception]]
-from = "web-runtime"
-to = "audio"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "bink-hle"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "dsound"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "game"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "gfx"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "guest-layout"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "hooks"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "input"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "native-render"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "render-bridge"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "xapi"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "content"
@@ -263,36 +173,6 @@ until = "timeline, which has no dependencies of its own, moves to a domain emit 
 from = "game-render"
 to = "blockout-build"
 until = "blockout-build's starter materials (Starter, materials::Resolved) move to a format crate; instance_draw.rs reads the live instances' base maps from them"
-
-[[exception]]
-from = "web-runtime"
-to = "agent"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "live-hle"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "live-net"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "web-runtime"
-to = "workspace"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "workspace"
-to = "forge"
-until = "forge's packaged variants (forge::files::variants) move to a format crate; serve.rs installs the packages' variants"
-
-[[exception]]
-from = "game-core"
-to = "h1-store"
-until = "the store's level index (h1_store::LevelEntry, LevelKind) moves to a format crate; sandbox.rs lists the store's levels for game.sandbox"
 
 [[exception]]
 from = "content-kit"
@@ -316,11 +196,6 @@ until = "content-kit reaches h1-objects through an engine seam instead (docs/dev
 
 [[exception]]
 from = "firefight-kit"
-to = "h1-assets"
-until = "firefight-kit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "firefight-kit"
 to = "h1-campaign"
 until = "firefight-kit reaches h1-campaign through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
@@ -330,24 +205,9 @@ to = "h1-convert"
 until = "firefight-kit reaches h1-convert through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
-from = "game"
-to = "h1-runtime"
-until = "game reaches h1-runtime through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "workspace"
-to = "h1-assets"
-until = "workspace reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
 from = "workspace"
 to = "h1-convert"
 until = "workspace reaches h1-convert through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "workspace"
-to = "h1-store"
-until = "workspace reaches h1-store through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 
 [[exception]]

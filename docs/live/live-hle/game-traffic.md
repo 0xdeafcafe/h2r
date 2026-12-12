@@ -84,7 +84,7 @@ bearer to `/v1/hosts/{lease}/tunnel/ticket` for a 15 s, one-upgrade ticket
   for browsers, a provider that gives `tunnel` hosts (Cloudflare, or local).
 - **Browser side:** the page's WebSocket, read once a frame, its frames
   delivered into the in-memory sockets
-  ([web-network.md](../../runtime/web-runtime/web-network.md#game-traffic)).
+  ([web-network.md](../../apps/web-runtime/web-network.md#game-traffic)).
 
 ## WebRTC links
 
@@ -145,5 +145,5 @@ Matchmaking never puts a browser on a path it cannot open
 - [live-client-hle.md](live-client-hle.md): XNet sockets, addresses and the tunnel client.
 - [webrtc-peers.md](webrtc-peers.md): the link, its signalling and its limits.
 - [dedicated-host-ops.md](../live-server/dedicated-host/dedicated-host-ops.md#host-tunnel): the tunnel's wire and the host's side.
-- [web-network.md](../../runtime/web-runtime/web-network.md): the browser's transport and in-memory sockets.
+- [web-network.md](../../apps/web-runtime/web-network.md): the browser's transport and in-memory sockets.
 - [live-coop.md](../coop/live-coop.md): the co-op link and relay design.

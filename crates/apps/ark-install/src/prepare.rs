@@ -4,9 +4,9 @@
 //! ([`Halo1`], [`Halo3`]) (docs/apps/studio/studio-redesign.md, "How the game
 //! consumes packages", Prepare; "Conversions"). What each converted is
 //! stamped under `<data>/packages/stamps/` (`workspace::convert`). `h2
-//! package prepare`, the look before a boot and `h2 ark` run them through
+//! package prepare`, the look before a boot and `h2 import` run them through
 //! here; Studio's content home through [`crate::Ark`].
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cmd_h1::h1_import::package::Halo1;
 use cmd_h1::h3_store_import::package::Halo3;
@@ -14,26 +14,29 @@ use cmd_live::mappack_cmd::package::MapPack;
 use workspace::{Converted, Converter, GameSet};
 
 /// Which converters run, and whether the stamps are forgotten.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opts {
     pub force: bool,
     pub halo1: bool,
     pub halo3: bool,
     pub map_pack: bool,
+    /// The Halo 3 disc, when the caller scanned the disc folder and found
+    /// it; else the converter looks beside the game disc.
+    pub halo3_iso: Option<PathBuf>,
 }
 
 /// Run the set's `convert` items for the game disc `disc` into `data`.
-pub fn prepare(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -> Converted {
+pub fn prepare(disc: &Path, data: &Path, o: &Opts, say: &mut dyn FnMut(String)) -> Converted {
     walk(disc, data, o, false, say)
 }
 
-/// What [`prepare`] would convert, without converting (the `h2 ark` status,
-/// the look before a boot).
-pub fn look(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -> Converted {
+/// What [`prepare`] would convert, without converting (`h2 import`'s
+/// staleness check).
+pub fn look(disc: &Path, data: &Path, o: &Opts, say: &mut dyn FnMut(String)) -> Converted {
     walk(disc, data, o, true, say)
 }
 
-fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
+fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
     let (baked, problems) = boot::packages::baked();
     for p in problems {
         say(p);
@@ -48,7 +51,7 @@ fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String
         game_disc: disc.to_owned(),
         data: data.to_owned(),
         force: o.force,
-        iso: None,
+        iso: o.halo3_iso.clone(),
     };
     let map_pack = MapPack {
         game_disc: disc.to_owned(),

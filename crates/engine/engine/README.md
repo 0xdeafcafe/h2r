@@ -4,18 +4,18 @@ Hand-written Rust replacements for Halo 2 engine functions, installed behind the
 
 ## Where it sits
 
-`rewrites` domain. Depends on `guest-layout`, `sim-core`, `sim-anim`, `sim-collision`, `simd`, `x87` and, with `runtime-glue`, `runtime`. Used by `render-bridge`, `sim-bridge`, `scene-extract`, `game`, `agent`, `bots`, `h1-campaign` and `boot`.
+`engine` domain. Depends on `guest-layout`, `sim-core`, `sim-anim`, `sim-collision`, `simd`, `x87` and, with `runtime-glue`, `runtime` and `sim-collision-bridge`. Used by `render-bridge`, `sim-bridge`, `scene-extract`, `game`, `agent`, `bots`, `h1-campaign` and `boot`.
 
 ## Layout
 
 - `src/lib.rs`: the ported functions (tag lookup, datum arrays, locale, hs, squads, screen effects, lights).
-- `src/sim_native/`, `src/sim_objects/`, `src/sim_collision/`, `src/sim_physics/`, `src/sim_anim.rs` (with `src/sim_anim/skeleton.rs`, `src/sim_anim/markers.rs`, `src/sim_anim/palette.rs` and `src/sim_anim/filter.rs`): the adapters that gather, call the sim crates and scatter. The first-person filter step on gathered state (`src/filter_step.rs`) and the director record layout (`src/camera_mode.rs`) are guest-free and build without `runtime-glue`.
+- `src/sim_native/`, `src/sim_objects/`, `src/sim_physics/`, `src/sim_anim.rs` (with `src/sim_anim/skeleton.rs`, `src/sim_anim/markers.rs`, `src/sim_anim/palette.rs` and `src/sim_anim/filter.rs`): the adapters that gather, call the sim crates and scatter. The first-person filter step on gathered state (`src/filter_step.rs`) and the director record layout (`src/camera_mode.rs`) are guest-free and build without `runtime-glue`.
 - `src/render_loop/`, `src/render.rs`: the render-loop ports.
 - `entry`, `abi`, `locale`, `point_shapes`, `runtime_glue`: async entries, the override adapters and hook shapes, re-exported from `guest-layout` (`crates/hooking/guest-layout/src`).
 
 ## Features
 
-- `runtime-glue`: the adapters over the runtime's guest memory (`dep:runtime`, `dep:mopp`).
+- `runtime-glue`: the adapters over the runtime's guest memory (`dep:runtime`, `dep:mopp`, `dep:sim-collision-bridge`).
 - `differential`: differential tests against the lifted original (implies `runtime-glue`).
 
 ## Tests

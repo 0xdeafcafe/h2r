@@ -171,7 +171,7 @@ pub struct PlanarInputs {
 }
 
 impl PlanarInputs {
-    pub fn read(mem: &dyn crate::camera::GuestRead) -> Option<Self> {
+    pub fn read(mem: &dyn scene_extract::GuestRead) -> Option<Self> {
         use scene_extract::layout::layer_inputs::{scalar, vector};
         Some(Self { colour: vector(mem, 31, None)?, weights: [scalar(mem, 35)?, scalar(mem, 36)?] })
     }

@@ -1,10 +1,10 @@
 # scene-extract
 
-Guest memory to `FrameScene`: the only render code that knows guest offsets. It reads the guest's records on the sim thread and fills a scene from them.
+Reads the guest's records on the simulation thread and fills a `FrameScene`.
 
 ## Where it sits
 
-`rewrites` domain, not guest-free: it reads guest offsets. Depends on `frame-scene` and `engine`. Used by `native-render` and `render-bridge`.
+In the `engine` domain. The default `frame-step` feature gives `render-bridge` the view builders and simulation walks. With default features off, `native-render` can use the shared record readers without building the `engine` crate.
 
 ## Layout
 

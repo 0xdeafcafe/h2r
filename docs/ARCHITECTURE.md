@@ -146,6 +146,7 @@ the workspace checks are in
 | crate | domain | purpose | docs | status |
 |---|---|---|---|---|
 | `asf` | formats | ASF demuxer for the retail sound permutations ([wma.md](platform/wma/wma.md)) † | [wma.md](platform/wma/wma.md) | done |
+| `campaign-cards` | formats | Build campaign pictures and multiplayer slots into mainmenu.map |  |  |
 | `content` | formats | Map packages: the manifest, MapId, PPF/IPS/BPS patch readers and the resolver that turns a package into the bytes of maps\<name>.map (docs/formats/content/maps.md) | [maps.md](formats/content/maps.md) | foundation built |
 | `content-hash` | formats | SHA-256 digests as lowercase hex (Sha256, Hasher), the form every manifest, MapId and tag-repo entry uses | [maps.md](formats/content/maps.md) |  |
 | `dev-texture` | formats | Forge block-out dev textures: code-drawn family grid tiles, a 5 by 7 font atlas and the face label layout | [forge-blockout.md](extensions/forge/forge-blockout.md) | in progress |
@@ -158,6 +159,7 @@ the workspace checks are in
 | `host-log` | formats | Canonical hash-chained command entries for Forge and Firefight |  |  |
 | `hs` | formats | HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM | [haloscript.md](formats/hs/haloscript.md), [hs_vm.md](formats/hs/hs_vm.md) | decoding done, VM checks supported campaign script executions against the guest |
 | `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
+| `level-store` | formats | Shared level entries, tag variants, pictures and revisions for imported levels | [asset-store.md](games/h1/asset-store.md) |  |
 | `map` | formats | Reader for retail cache v8 `.map` files, with no game data ([map-format.md](formats/map/map-format.md)) † | [map-format.md](formats/map/map-format.md) | done |
 | `mopp` | formats | Havok MOPP code for Halo 2 structure BSPs: the engine's interpreter semantics as a query model, and an offline compiler over collision surfaces | [mopp.md](formats/mopp/mopp.md) | done |
 | `movies` | formats | Manifest, hashing and naming for optional Bink-to-MP4 conversion with the user's ffmpeg ([movies.md](formats/movies/movies.md)) † | [movies.md](formats/movies/movies.md) | done |
@@ -169,6 +171,7 @@ the workspace checks are in
 | `tag-defs-data` | formats | The checked-in tag definition files, which binaries install into `tags` at startup | [tag-definitions.md](formats/tags/tag-definitions.md) | done |
 | `tag-names` | formats | Developer comparison of retail plugin layouts against the checked-in tag definitions |  |  |
 | `tag-repo-build` | formats | *(no description)* † |  |  |
+| `tag-writers` | formats | Shared map writers for sound gestalts, locale tables and stored skies |  |  |
 | `tags` | formats | Reviewed tag definitions, fixed-record codecs and owned domain types, including sound ([sound.md](formats/tags/sound.md)), localized text ([localization.md](formats/tags/localization.md)) and the effects family ([effects.md](formats/tags/effects.md)) † | [sound.md](formats/tags/sound.md), [localization.md](formats/tags/localization.md), [effects.md](formats/tags/effects.md) | done |
 | `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
@@ -205,7 +208,6 @@ the workspace checks are in
 | `snapshot` | runtime | Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshot/snapshots.md) | [snapshots.md](runtime/snapshot/snapshots.md) |  |
 | `timeline` | runtime | Near-zero-cost timeline events (Chrome/Perfetto trace JSON) and a frame counter | [profiling.md](tools/perf/profiling.md) | done |
 | `vfs` | runtime | Xbox object-manager storage, independent of guest memory ([storage.md](runtime/vfs/storage.md)) † | [storage.md](runtime/vfs/storage.md) | done |
-| `web-runtime` (cdylib `web_runtime`) | runtime | The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime/web-runtime.md) | [web-runtime.md](runtime/web-runtime/web-runtime.md) | in progress |
 | `assets` | platform | Glue from decoded game tags (bitmaps first) to gfx texture decoding | [bitmaps.md](platform/assets/bitmaps.md) | done |
 | `audio` | platform | DirectSound-level audio model, Xbox ADPCM decoder and software mixer for h2recomp | [audio.md](platform/audio/audio.md) | done |
 | `bink-hle` | platform | High-level replacement for the statically linked Bink player ([bink-hle.md](platform/bink-hle/bink-hle.md)) † | [bink-hle.md](platform/bink-hle/bink-hle.md) | Plays the disc's `.bik` movies, decoded in Rust a frame at a time (`infinitier_bik_decoder`, GPL-3.0-or-later, so binaries built with it are GPL-3.0-or-later), with audio through the game mixer, on the native hosts and in the browser; or skips them at the movie wrapper. Transcodes from `h2 movies` play a movie the disc lacks on the native hosts. |
@@ -234,11 +236,12 @@ the workspace checks are in
 | `level-light` | engine | Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, the rebake job's state machine, Dynamic's own-bake decision and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it | [crate-structure.md](dev/crate-structure.md) |  |
 | `native-render` | engine | Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/engine/native-render/native-renderer.md) | [native-renderer.md](engine/native-render/native-renderer.md) |  |
 | `render-bridge` | engine | The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/engine/frame-scene/frame-scene.md) | [native-renderer.md](engine/native-render/native-renderer.md), [frame-scene.md](engine/frame-scene/frame-scene.md) | in progress |
-| `scene-extract` | engine | Guest memory to FrameScene: the only render code with guest offsets (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
+| `scene-extract` | engine | Guest record readers and simulation frame extraction for FrameScene (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
 | `sim-ai` | engine | The AI of the native simulation: store kind 8, the Ai record store and the ports of the AI's functions (docs/engine/sim-ai/ai-port-plan.md) | [ai-port-plan.md](engine/sim-ai/ai-port-plan.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
 | `sim-anim` | engine | Native animation sampling: decoded clips and the node-record sampler (docs/engine/sim-anim/anim-sampling.md) | [anim-sampling.md](engine/sim-anim/anim-sampling.md) |  |
 | `sim-bridge` | engine | The guest side of the native simulation: adapters from hook entries to the sim crates, the installs under impl.sim.native and the tick driver (docs/engine/sim-rewrite.md) | [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
 | `sim-collision` | engine | The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-collision/sim-rewrite-collision.md) | [sim-rewrite-collision.md](engine/sim-collision/sim-rewrite-collision.md) |  |
+| `sim-collision-bridge` | engine | Guest ABI adapters, memory watches and write-back for the collision kernels | [collision-queries.md](engine/sim-collision/collision-queries.md) |  |
 | `sim-core` | engine | Shared math, exact SSE-order lanes and float rules for the native simulation subsystems |  |  |
 | `sim-effects` | engine | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](engine/sim-effects/effects-parts.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
 | `sim-game` | engine | The game state's small tick phases as systems over typed World stores (docs/engine/sim-world/sim-world.md) | [sim-world.md](engine/sim-world/sim-world.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
@@ -259,7 +262,7 @@ the workspace checks are in
 | `film` | live | Seekable Halo 2 engine films, presentation records and the local film library |  |  |
 | `host-data` | live | The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/live-server/dedicated-host/dedicated-host.md, Game data bundle) | [dedicated-host.md](live/live-server/dedicated-host/dedicated-host.md) |  |
 | `live-hle` | live | Opt-in Xbox Live public API HLE for Halo 2 retail 5849 | [live-boundary.md](retail/live-boundary.md) | in progress, opt-in |
-| `live-net` | live | The network transport Live's clients run over, as a host service: ureq on the operating system's sockets natively, the page's fetch and WebSocket in the browser (docs/runtime/web-runtime/wasm32-port.md, "Host services") | [wasm32-port.md](runtime/web-runtime/wasm32-port.md) |  |
+| `live-net` | live | The network transport Live's clients run over, as a host service: ureq on the operating system's sockets natively, the page's fetch and WebSocket in the browser (docs/apps/web-runtime/wasm32-port.md, "Host services") | [wasm32-port.md](apps/web-runtime/wasm32-port.md) |  |
 | `live-proto` | live | Wire types, signing and verification shared by the Xbox Live replacement's clients and server (docs/live/live-server/api/live-api.md, docs/live/live-security.md) | [live-api.md](live/live-server/api/live-api.md), [live-security.md](live/live-security.md) | in progress |
 | `live-prune` (bin `live-prune`) | live | What deploy.sh deletes after a healthy deploy: old site blobs in R2 and old host image tags (docs/live/live-worker/live-worker-deploy.md, "Pruning") | [live-worker-deploy.md](live/live-worker/live-worker-deploy.md) |  |
 | `live-server` (bin `h2-live-server`) | live | The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md) | [live.md](live/live.md), [live-api.md](live/live-server/api/live-api.md) | in progress |
@@ -319,7 +322,7 @@ the workspace checks are in
 | `h1-map` | games | Halo 1 Xbox cache (v5) reader ([map-format.md](games/h1/assets/map-format.md)) † | [map-format.md](games/h1/assets/map-format.md) | done |
 | `h1-objects` | games | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
 | `h1-render` | games | Halo 1's side of the engine's render seams: its shader family (looks, world and object passes) and which converted levels' models read the live reflection probe (docs/engine/native-render/h1-shaders.md, h1-live-reflections.md) | [h1-live-reflections.md](engine/native-render/h1-live-reflections.md), [h1-shaders.md](engine/native-render/h1-shaders.md) | in progress |
-| `h1-runtime` | games | Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, above game-core and game-render and below game (docs/games/h1/README.md) | [README.md](games/h1/README.md) | in progress |
+| `h1-runtime` | games | Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, registered by the native and browser hosts (docs/games/h1/README.md) | [README.md](games/h1/README.md) | in progress |
 | `h1-sim` | games | Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md) | [physics.md](games/h1/physics.md) | in progress |
 | `h1-store` | games | *(no description)* † |  |  |
 | `h1-tags` | games | Halo 1's tag layouts and script slots as the converter writes and the runtime reads them | [multi-game.md](dev/multi-game.md) | in progress |
@@ -332,7 +335,7 @@ the workspace checks are in
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
 | `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon |  |  |
-| `ark-install` | apps | The installs behind h2 ark and Studio's content home: the disc folder's sources into the data root (docs/apps/cli/ark.md, "Installs") | [ark.md](apps/cli/ark.md) |  |
+| `ark-install` | apps | Install discovered sources into the local store for h2 import and Studio (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |
 | `boot` | apps | The composition root: a built module run on the runtime with the kernel HLE, the hooks and every feature attached | [BOOT.md](runtime/boot.md) | done |
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
 | `cli-common` | apps | What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
@@ -348,12 +351,13 @@ the workspace checks are in
 | `h2-tools` (bin `h2-tools`) | apps | Offline map, tag and script commands forwarded by h2 (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
 | `h2-web` (cdylib `h2_web`) | apps | The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/apps/h2-web/web-play.md) | [web-play.md](apps/h2-web/web-play.md), [web-intro.md](apps/h2-web/web-intro.md), [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `h2host` (staticlib `h2host`) | apps | The tvOS and iOS apps' Rust half: a static library the UIKit hosts (ship/platform/tvos, ship/platform/ios) call to boot the game into their CAMetalLayer | [tvos.md](apps/h2host/tvos.md), [ios.md](apps/h2host/ios.md) | in progress |
-| `lift-web` (cdylib `lift_web`) | apps | The browser's lifter: wasmgen's whole pipeline for wasm32, so the page lifts the visitor's own default.xbe into the module the web runtime runs (docs/runtime/web-runtime/web-runtime.md) | [web-runtime.md](runtime/web-runtime/web-runtime.md), [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) | in progress |
+| `lift-web` (cdylib `lift_web`) | apps | The browser's lifter: wasmgen's whole pipeline for wasm32, so the page lifts the visitor's own default.xbe into the module the web runtime runs (docs/apps/web-runtime/web-runtime.md) | [web-runtime.md](apps/web-runtime/web-runtime.md), [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) | in progress |
 | `live-mirror` | apps | The editor's live object and player stream, sample store and interpolation |  |  |
 | `studio` (bin `h2-editor`) | apps | h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
 | `studio-proto` | apps | The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local Unix socket, as the game's agent API (docs/apps/studio/agent-api/agent-api.md) | [agent-api.md](apps/studio/agent-api/agent-api.md) |  |
 | `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `uwp-host` (bin `h2uwp`) | apps | The Xbox (UWP, Dev Mode) app: a CoreApplication view that runs the game into a composition swap chain, and the Mac-side packaging helpers (AppxManifest, package identity, the app-container API check) | [xbox.md](apps/uwp-host/xbox.md) | in progress: boots on a Series X (DX12, audio); out of memory in App mode |
+| `web-runtime` (cdylib `web_runtime`) | apps | The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/apps/web-runtime/web-runtime.md) | [web-runtime.md](apps/web-runtime/web-runtime.md) | in progress |
 
 † Written here by hand. The text belongs in the crate's `Cargo.toml` `description`; `scripts/crate-table.py --strict` fails until it is there.
 <!-- crate-table:end -->

@@ -1,4 +1,4 @@
-//! The feature plan boot and the browser share (docs/runtime/web-runtime/web-runtime.md,
+//! The feature plan boot and the browser share (docs/apps/web-runtime/web-runtime.md,
 //! "The feature plan").
 //!
 //! Boot's `run_hosted_with_live` builds its plan from
@@ -63,6 +63,7 @@ pub fn register_sim(features: &mut hooks::Registry, rt: &Arc<Runtime>) -> anyhow
 /// The host services a player's game takes. Each is the host's own: the
 /// native boot's, or the page's in the browser.
 pub struct Host<'a> {
+    pub games: &'a [&'a dyn crate::GameFeatures],
     pub rt: &'a Arc<Runtime>,
     /// The mounted VFS (files): the disc, the partitions, the maps.
     pub vfs: Option<Arc<Mutex<vfs::Vfs>>>,
@@ -190,6 +191,7 @@ pub fn setup_audible_mixer(mixer: &Arc<Mutex<audio::Mixer>>, switches: &hooks::S
 /// relays its connections.
 pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::Result<Game> {
     let Host {
+        games,
         rt,
         vfs,
         settings,
@@ -208,6 +210,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
     let core = register_core(
         features,
         CoreInputs {
+            games,
             rt,
             telemetry,
             vfs: vfs.clone(),
@@ -229,6 +232,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
     let late = register_late(
         features,
         LateInputs {
+            games,
             #[cfg(feature = "gpu")]
             output: None,
             #[cfg(feature = "gpu")]
@@ -326,75 +330,5 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(back.state(key).unwrap().saved, after);
         assert_eq!(back.get(key), Some(after));
-    }
-
-    /// The browser's plan (`web_runtime::services::install_plan`): the
-    /// page's switches, no data root, packages or disc, no telemetry, and
-    /// a Live HLE signed in to a server. It registers, and the features
-    /// Live turns on keep off the filesystem with no data root.
-    #[test]
-    fn the_browser_plan_registers_with_live_and_no_data_root() {
-        let rt = Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
-        let live = live_hle::Hle::new(live_hle::LiveConfig {
-            enabled: true,
-            server_url: Some("https://live.example".into()),
-            ..Default::default()
-        })
-        .unwrap();
-        let switches = browser_switches(crate::registration::profile_switches(hooks::Switches::defaults(), false));
-        let mut features = hooks::Registry::new(switches);
-        let nowhere = Path::new("");
-        let game = register_game(
-            &mut features,
-            Host {
-                rt: &rt,
-                vfs: None,
-                settings: Some(memory_settings()),
-                data_root: nowhere,
-                packages: nowhere,
-                disc: nowhere,
-                live: Some(live),
-                telemetry: Err("the browser has no telemetry transport".to_owned()),
-                xa: None,
-                presents: false,
-                agent: false,
-            },
-        );
-        assert!(game.is_ok(), "{:#}", game.err().unwrap());
-        let store = crate::game_variants::store();
-        assert!(store.lock().unwrap().root().is_none(), "the game variant store is in memory");
-    }
-
-    /// The browser's plan on the dev server (`agent=1`): the agent and its
-    /// tick observer are in it.
-    #[test]
-    fn the_browser_plan_with_the_agent_has_its_tick_observer() {
-        let rt = Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
-        let switches = crate::registration::profile_switches(hooks::Switches::defaults(), false);
-        let mut features = hooks::Registry::new(switches);
-        let nowhere = Path::new("");
-        let game = register_game(
-            &mut features,
-            Host {
-                rt: &rt,
-                vfs: None,
-                settings: Some(memory_settings()),
-                data_root: nowhere,
-                packages: nowhere,
-                disc: nowhere,
-                live: None,
-                telemetry: Err("the browser has no telemetry transport".to_owned()),
-                xa: None,
-                presents: false,
-                agent: true,
-            },
-        )
-        .unwrap();
-        assert!(game.late.agent.is_some(), "the agent is in the plan");
-        let plan = features.build(&hooks::Base).map_err(|c| format!("{c:?}")).unwrap();
-        assert!(
-            plan.features.iter().any(|f| f.id == "agent" && f.off.is_none()),
-            "the tick observer is planned"
-        );
     }
 }

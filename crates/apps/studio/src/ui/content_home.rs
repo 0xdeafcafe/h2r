@@ -1,5 +1,5 @@
-//! Home's content sections (docs/apps/studio/home.md, "Content"): what the
-//! disc folder holds (`app::content_sources`, `h2 ark`'s scan), one section
+//! Home's content sections (docs/apps/studio/home.md, "The Maps page"): what the
+//! disc folder holds (`app::content_sources`, `h2 import`'s scan), one section
 //! per game. Each source is a header row (icon, name, size, map count, its
 //! install chip and Install or Update) and its maps are cards below; a kind
 //! Studio cannot open shows its cards dimmed with the reason.
@@ -62,6 +62,7 @@ fn chip(state: &str) -> (&'static str, LinkTone) {
         "installing" => ("Installing", LinkTone::Live),
         "installed" => ("Installed", LinkTone::View),
         "stale" => ("Out of date", LinkTone::Warn),
+        "probe_failed" => ("Probe failed", LinkTone::Warn),
         _ => ("Not installed", LinkTone::Notice),
     }
 }
@@ -86,6 +87,7 @@ fn header(ui: &Ui, app: &App, s: &Source, actions: &mut Vec<Action>) {
     let verb = match state {
         "new" => Some("Install"),
         "stale" => Some("Update"),
+        "probe_failed" => Some("Retry"),
         _ => None,
     };
     if let Some(verb) = verb {

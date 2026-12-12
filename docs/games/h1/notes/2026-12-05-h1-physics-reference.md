@@ -230,10 +230,10 @@ airborne movement. Flying bipeds use the branch of stage 5 that Halo 1 uses.
 
 | Halo 1 query | Halo 1 routine | Used by | Ours |
 |---|---|---|---|
-| Ray, with material | `0x1721b0` | biped ground and step checks, vehicle stuck checks | `sim_collision::queries::abi::query::trace` with structure-only flags; `QueryResult.material` |
+| Ray, with material | `0x1721b0` | biped ground and step checks, vehicle stuck checks | `sim_collision_bridge::queries::query::trace` with structure-only flags; `QueryResult.material` |
 | Collision features in a sphere | `0x171f10`, with `0x88110`, `0x868f0` | biped slide, mass point ground probe | new `sim_collision::queries::features::in_sphere` |
 | Test a sphere or segment against gathered features | `0x86720`, `0x864c0` (**S** on which is which) | ground probe, vehicle and biped moves | new, in `h1_sim::world`, pure arithmetic |
-| Depth of a point below the cluster's water plane | `0x58020` | mass point buoyancy, hover over water | new public `sim_collision::queries::liquid::depth`, from the private `liquid()` in `queries/abi/query/clusters.rs` |
+| Depth of a point below the cluster's water plane | `0x58020` | mass point buoyancy, hover over water | new public `sim_collision::queries::liquid::depth`, from the private `liquid()` in `sim-collision-bridge/src/queries/query/clusters.rs` |
 | World bounds | scenario cell read in `0x39450` | flying ceiling | the structure's world bounds |
 
 ## Oracle (rig)

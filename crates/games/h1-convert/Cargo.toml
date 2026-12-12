@@ -42,6 +42,7 @@ variants = { path = "../../formats/variants" }
 
 [dev-dependencies]
 tag-repo-build.workspace = true
+tag-writers.workspace = true
 tag-defs-data.workspace = true
 # Converted maps' bitmaps decoded against the base's (tests/disc_maps.rs).
 assets.workspace = true
