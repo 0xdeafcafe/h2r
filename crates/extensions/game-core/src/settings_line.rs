@@ -7,7 +7,7 @@
 //! ```
 //!
 //! The values are what the run uses now (`Store::get`), labelled as the
-//! settings menu labels them. Under Lighting Evolved and Dynamic, which
+//! settings menu labels them. Under Lighting Dynamic, which
 //! draw our lightmaps, the line also says whether the loaded BSPs draw a
 //! matching bundle, a stale one or none, from `lighting.state`
 //! ([`Bundle::from_state`]).
@@ -135,11 +135,10 @@ mod tests {
     fn lighting_on_our_lightmaps_says_what_bundle_is_loaded() {
         let s = store();
         assert!(line(&s, Bundle::Stale).contains("Light Retail \u{b7}"), "retail lightmaps: no note");
-        s.set("graphics.lighting", settings::Value::Int(1)).unwrap();
-        assert!(line(&s, Bundle::Stale).contains("Light Evolved (stale) \u{b7}"));
-        assert!(line(&s, Bundle::Missing).contains("Light Evolved (no bundle) \u{b7}"));
-        assert!(line(&s, Bundle::Partial { have: 2, total: 3 }).contains("Light Evolved (2/3 bundled) \u{b7}"));
         s.set("graphics.lighting", settings::Value::Int(2)).unwrap();
+        assert!(line(&s, Bundle::Stale).contains("Light Dynamic (stale) \u{b7}"));
+        assert!(line(&s, Bundle::Missing).contains("Light Dynamic (no bundle) \u{b7}"));
+        assert!(line(&s, Bundle::Partial { have: 2, total: 3 }).contains("Light Dynamic (2/3 bundled) \u{b7}"));
         assert!(line(&s, Bundle::Refused).contains("Light Dynamic (bundle refused) \u{b7}"));
     }
 

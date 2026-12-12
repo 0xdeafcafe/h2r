@@ -498,7 +498,8 @@ pub const SKY_VISIBILITY_BINDINGS: [u32; 2] = [25, 26];
 /// static surface stands over it. Five taps (the point lifted off its
 /// surface by the bias, and four on a cross `info.z` units out) give a
 /// soft edge at an eave, a doorway or a wall's foot; under a roof every tap
-/// is shut, so an interior takes no sky light through its walls or roof.
+/// is shut and the point keeps a quarter of the open sky (an overhang's
+/// underside is lit rock in Retail, not black).
 /// With no field bound (`info.y` 0) the sky is shut. The CPU twin is
 /// `native_render::sky_visibility::RoofField::open`.
 pub const SKY_VISIBILITY_WGSL: &str = r#"
@@ -526,7 +527,8 @@ fn xps_sky_roof(p: vec3f) -> f32 {
     return select(0.0, 1.0, p.z >= top - xps_sky.info.w);
 }
 
-// The share of the sky p sees, on unit normal n.
+// The share of the sky p sees, on unit normal n, never under 0.25 once a
+// field is bound.
 fn xps_sky_open(p: vec3f, n: vec3f) -> f32 {
     if xps_sky.info.y < 0.5 {
         return 0.0;
@@ -535,7 +537,9 @@ fn xps_sky_open(p: vec3f, n: vec3f) -> f32 {
     let r = xps_sky.info.z;
     let x = vec3f(r, 0.0, 0.0);
     let y = vec3f(0.0, r, 0.0);
-    return 0.2 * (xps_sky_roof(q) + xps_sky_roof(q + x) + xps_sky_roof(q - x) + xps_sky_roof(q + y) + xps_sky_roof(q - y));
+    let seen = 0.2 * (xps_sky_roof(q) + xps_sky_roof(q + x) + xps_sky_roof(q - x) + xps_sky_roof(q + y) + xps_sky_roof(q - y));
+    // sky_visibility::OCCLUDED_SKY: shade is lit rock, not black.
+    return 0.25 + 0.75 * seen;
 }
 
 // The sky's light at p on the geometric normal `geo` (any length; zero
@@ -606,7 +610,7 @@ pub struct LightmapArmBlock {
     /// `x`: 1 where the arm evaluates the vectors with Hazel's non-linear
     /// L1 ([`LIGHTMAP_WGSL`]'s `xps_lightmap_halo2_soft`; Evolved and
     /// Dynamic), 0 where it is linear (Retail); `y`: 1 where `ambient` is
-    /// read with [`BICUBIC_WGSL`]'s four taps (Evolved and Dynamic, not VR),
+    /// read with [`BICUBIC_WGSL`]'s four taps (Dynamic, not VR),
     /// 0 where it is one bilinear tap.
     pub s: [f32; 4],
 }
@@ -632,7 +636,7 @@ impl LightmapArmBlock {
 
     /// This block with Hazel's non-linear L1 for the vectors when `soft`
     /// and the smooth four-tap `ambient` when `bicubic`
-    /// (`ProgramSet::install_bundle` sets them for Evolved and Dynamic).
+    /// (`ProgramSet::install_bundle` sets them for Dynamic).
     pub fn with_look(mut self, soft: bool, bicubic: bool) -> Self {
         self.s = [if soft { 1.0 } else { 0.0 }, if bicubic { 1.0 } else { 0.0 }, 0.0, 0.0];
         self
@@ -933,6 +937,21 @@ pub const SUN_RECEIVE_GROUP: u32 = 3;
 /// their comparison sampler.
 pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
 
+/// The factor `xps_sun_receive_n` scales an object's vertex-lit diffuse by:
+/// `share` the record's direct share, `facing` the part of it the face
+/// holds (0 for a face turned from the sun), `lit` the cascades' lit
+/// fraction and `strength` the live sun's scale. The diffuse is ambient
+/// plus direct, and only the direct part takes the shadow.
+pub fn sun_receive_factor(share: f32, facing: f32, lit: f32, strength: f32) -> f32 {
+    if share <= 0.0 {
+        return 1.0;
+    }
+    let s = share.clamp(0.0, 1.0);
+    let d = s * facing.clamp(0.0, 1.0);
+    let held = d / ((1.0 - s) + d).max(1e-6);
+    (1.0 - held) + held * lit * strength
+}
+
 /// [`SUN_WGSL`]'s lookup with its three resources in
 /// [`SUN_RECEIVE_GROUP`] ([`SUN_RECEIVE_BINDINGS`]), and
 /// `xps_sun_receive`: the factor an object's vertex-lit diffuse is scaled
@@ -940,7 +959,11 @@ pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
 /// lit * strength` for `share` the part of the object's lighting record
 /// that is direct light (`0..1`), `lit` the cascades' lit fraction there
 /// and `strength` the live sun's scale with the Glamour boost (1 is
-/// retail's `1 - share * (1 - lit)`). The
+/// retail's `1 - share * (1 - lit)`). Only the direct part of the diffuse
+/// is the sun's to shadow: `share` is scaled by how much the face turns to
+/// the sun (the geometric normal, toward the eye, against the sun), so a
+/// face the sun does not reach keeps its whole diffuse, its ambient
+/// ([`sun_receive_factor`] is the same arithmetic on the CPU). The
 /// derivatives are taken before the early return, so the call may sit in
 /// uniform control flow whatever `share` is.
 pub fn sun_receive_wgsl() -> String {
@@ -950,20 +973,41 @@ pub fn sun_receive_wgsl() -> String {
         .replace("@group(1) @binding(11)", "@group(3) @binding(2)");
     s.push_str(
         r#"
-fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
-    let wpos = xps_sun_world(p, 1.0 / p.w);
-    let n = cross(dpdx(wpos), dpdy(wpos));
+// The factor an object's vertex-lit diffuse is scaled by. The diffuse is
+// the ambient plus the direct light on the face, and only the direct part is
+// the sun's to shadow: a face the sun does not reach (turned from it, as a
+// tree's far side is) holds no direct light, so it keeps its whole diffuse.
+// `facing` is how much of the record's direct share the face holds, 0 to 1.
+fn xps_sun_receive_n(p: vec4f, n: vec3f, share: f32, facing: f32) -> f32 {
     if share <= 0.0 {
         return 1.0;
     }
     let lit = xps_sun_lit(p, n);
     let s = clamp(share, 0.0, 1.0);
+    // The direct part's share of the diffuse this face holds.
+    let d = s * clamp(facing, 0.0, 1.0);
+    let held = d / max((1.0 - s) + d, 1e-6);
     // The world's `I + D * S`: the indirect share stays, the direct share
     // is the lit fraction at the sun's strength (the Glamour boost and the
     // live scale), so a strength of 0 leaves no direct light in the sun or
     // half in shadow.
     let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w);
-    return (1.0 - s) + s * lit * strength;
+    return (1.0 - held) + held * lit * strength;
+}
+
+fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
+    let wpos = xps_sun_world(p, 1.0 / p.w);
+    // The eye is where clip x, y and w are all 0.
+    let eye = xps_sun_world(p, 0.0);
+    let n = cross(dpdx(wpos), dpdy(wpos));
+    var facing = 1.0;
+    let nl = length(n);
+    if nl > 1e-12 {
+        var g = n / nl;
+        if dot(g, eye - wpos) < 0.0 { g = -g; }
+        facing = smoothstep(-0.2, 0.3, dot(g, xps_sun.light.xyz));
+    }
+    return xps_sun_receive_n(p, n, share, facing);
 }
 "#,
     );
@@ -2830,6 +2874,28 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
 
 #[cfg(test)]
 mod tests {
+    /// An object in shade under Dynamic keeps its ambient. The diffuse is
+    /// `A + D * g` (`g` the face's turn to the sun); the receiver leaves
+    /// `A + D * g * lit`, whatever the face: a back face (g 0) is not
+    /// dimmed by a share that is not on it, a face in shade drops to the
+    /// ambient, and in the sun it is retail's colour.
+    #[test]
+    fn a_receiver_in_shade_keeps_its_ambient() {
+        let (a, d) = (0.2_f32, 0.8_f32);
+        let share = d / (a + d);
+        for g in [0.0_f32, 0.3, 1.0] {
+            let diffuse = a + d * g;
+            let shade = diffuse * sun_receive_factor(share, g, 0.0, 1.0);
+            assert!((shade - a).abs() < 1e-5, "g {g}: in shade {shade} is the ambient {a}");
+            let sun = diffuse * sun_receive_factor(share, g, 1.0, 1.0);
+            assert!((sun - diffuse).abs() < 1e-5, "g {g}: in the sun {sun} is retail's {diffuse}");
+        }
+        // The share alone dimmed a back face's ambient to a fifth.
+        assert!(a * (1.0 - share) < 0.3 * a);
+        assert_eq!(sun_receive_factor(share, 0.0, 0.0, 1.0), 1.0, "a face the sun does not reach takes no shadow");
+        assert_eq!(sun_receive_factor(0.0, 1.0, 0.0, 1.0), 1.0);
+    }
+
     use super::*;
 
     /// The sky fade's rows rebuild the view's ray through a window pixel:

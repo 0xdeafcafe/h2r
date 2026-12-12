@@ -8,9 +8,7 @@
 pub mod first_person;
 
 use engine::light_passes::flag;
-use frame_scene::{FrameScene, SceneLight, View, ViewKey, ViewKind};
-use native_render::cone_shadows;
-use native_render::light_choice::{self, ViewChoice};
+use frame_scene::SceneLight;
 
 use super::LightConstants;
 
@@ -58,93 +56,12 @@ pub fn ready(light: &SceneLight, shadowed: bool) -> Option<ChosenLight> {
     })
 }
 
-/// The game views' keys of `scene`, then those of the scene before
-/// (`previous`) it has not reached: the views a share of a cap is among.
-fn game_keys(scene: &FrameScene, previous: &[ViewKey]) -> Vec<ViewKey> {
-    let mut keys: Vec<ViewKey> = scene.views.iter().map(|v| v.key).filter(|k| k.kind == ViewKind::Game).collect();
-    keys.extend(previous.iter().copied().filter(|k| k.kind == ViewKind::Game));
-    keys
-}
-
-/// The choice Vibey makes for `view`, a game view of `scene` (the one open
-/// during the frame step, or a sealed one): the render thread's own
-/// ([`light_choice::choose_view`]) with the view's share of
-/// [`light_choice::LIT_CAP`]. The share counts the views the scene has so
-/// far, then those of the scene before (`previous`,
-/// `SceneBuilder::previous_views`) that it has not reached.
-pub fn choice(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> ViewChoice {
-    let cap = light_choice::share_of(&game_keys(scene, previous), view.key);
-    light_choice::choose_view(scene.lights_of(view), view.lights.start, cap, view.eyes.as_ref())
-}
-
-/// The shadow byte's bit in a light's flags (`Light::shadowed`).
-const SHADOW_BYTE: u32 = 4;
-
-/// The lights of `view` the renderer shadows under Shadows Ultra, as
-/// indices into `scene.lights` in slot order
-/// ([`cone_shadows::view_shadows`]).
-fn view_casts(scene: &FrameScene, view: &View, previous: &[ViewKey], lit: &ViewChoice) -> Vec<u32> {
-    let slots = cone_shadows::slot_share_of(&game_keys(scene, previous), view.key);
-    cone_shadows::view_shadows(scene.lights_of(view), view.lights.start, &lit.lit, slots)
-}
-
-/// The handles of the cones the guest drew unshadowed that the renderer
-/// shadows under Shadows Ultra, the view's flashlight first
-/// ([`view_casts`]): the frame graph draws their shadowed sequence and drops
-/// the guest's unshadowed pass. A light the guest shadowed keeps its own
-/// tile and is not among them.
-pub fn guest_casts(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> Vec<u32> {
-    let lit = choice(scene, view, previous);
-    view_casts(scene, view, previous, &lit)
-        .into_iter()
-        .filter_map(|i| scene.lights.get(i as usize))
-        .filter(|l| l.guest_selected && !l.shadowed())
-        .map(|l| l.handle)
-        .collect()
-}
-
-/// The lit game lights of `view` the guest did not draw
-/// ([`ViewChoice::beyond_guest`]), in draw order: Vibey's own light passes.
-/// The ones the renderer shadows under Shadows Ultra
-/// ([`native_render::cone_shadows::view_shadows`]: cones only, four a
-/// frame, the flashlight first, the view's share of the slots) come with
-/// the shadow byte set, as the guest's shadowed lights have it
-/// ([`SceneLight::shadowed`]); the frame graph takes the shadowed passes
-/// in Ultra alone.
-pub fn beyond_guest(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> Vec<SceneLight> {
-    let lit = choice(scene, view, previous);
-    let casts = view_casts(scene, view, previous, &lit);
-    lit.beyond_guest
-        .iter()
-        .filter_map(|&i| {
-            let mut light = scene.lights.get(i as usize).cloned()?;
-            if casts.contains(&i) {
-                light.flags |= SHADOW_BYTE;
-            }
-            Some(light)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use frame_scene::{LightCandidate, LightVolume, RenderCamera, SceneBuilder, SceneId, Stamp};
+    use frame_scene::{LightCandidate, LightVolume};
 
     const NO_SHADOW: u32 = 1 << 3;
-
-    fn camera() -> RenderCamera {
-        RenderCamera {
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fov: 1.5,
-            projection_xy: None,
-            viewport: [0, 0, 480, 640],
-            near: 0.1,
-            far: 100.0,
-        }
-    }
 
     /// A lit light the guest did not draw: a frustum looking down, or a
     /// sphere, of the given score.
@@ -184,29 +101,6 @@ mod tests {
             }),
             ..Default::default()
         }
-    }
-
-    fn scene(lights: Vec<SceneLight>) -> FrameScene {
-        let mut b = SceneBuilder::default();
-        b.begin(SceneId::default());
-        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera()).unwrap();
-        b.add_light_candidates(lights).unwrap();
-        (*b.seal(Stamp::default()).unwrap()).clone()
-    }
-
-    /// A cone the content flagged no-shadow is chosen to cast, four a
-    /// frame by score; a sphere never casts, however high its score.
-    #[test]
-    fn a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does() {
-        let mut lights = vec![light(0, 100.0, false)];
-        lights.extend((1..=5).map(|k| light(k, k as f32, true)));
-        let s = scene(lights);
-        let got = beyond_guest(&s, &s.views[0], &[]);
-        assert_eq!(got.len(), 6, "all six are lit and beyond the guest");
-        let casts: Vec<u32> = got.iter().filter(|l| l.shadowed()).map(|l| l.handle & 0xffff).collect();
-        assert!(!got.iter().find(|l| l.handle & 0xffff == 0).unwrap().shadowed(), "a sphere does not cast");
-        assert_eq!(casts.len(), cone_shadows::SHADOW_CAP, "four of the five cones");
-        assert!(!casts.contains(&1), "the lowest score is the one over the cap");
     }
 
     fn constants(colour_a: [f32; 3], colour_b: [f32; 3], animated_gel: bool) -> LightConstants {
@@ -255,31 +149,5 @@ mod tests {
         let gelled = constants([1.0; 3], [1.0; 3], true);
         assert!(ready(&with_constants(gelled), false).is_none());
         assert!(ready(&light(1, 1.0, false), false).is_none(), "no constants");
-    }
-
-    /// The scene's own lights are untouched: the byte is on the copies Vibey
-    /// draws.
-    #[test]
-    fn the_scene_keeps_its_lights_unshadowed() {
-        let s = scene(vec![light(1, 1.0, true)]);
-        assert!(beyond_guest(&s, &s.views[0], &[])[0].shadowed());
-        assert!(s.lights.iter().all(|l| !l.shadowed()));
-    }
-
-    /// The guest's unshadowed cones are the renderer's to shadow, the
-    /// flashlight first; one the guest shadowed keeps its own tile, and a
-    /// sphere never casts.
-    #[test]
-    fn the_guests_unshadowed_cones_are_shadowed_flashlight_first() {
-        let mut lights: Vec<SceneLight> = (1..=3).map(|k| light(k, k as f32, true)).collect();
-        lights.push(light(4, 50.0, false));
-        for l in &mut lights {
-            l.guest_selected = true;
-        }
-        lights[0].definition_flags |= light_choice::FIRST_PERSON_LIGHT;
-        lights[2].flags |= SHADOW_BYTE;
-        let s = scene(lights);
-        let got: Vec<u32> = guest_casts(&s, &s.views[0], &[]).iter().map(|h| h & 0xffff).collect();
-        assert_eq!(got, [1, 2], "the flashlight, then the other unshadowed cone");
     }
 }

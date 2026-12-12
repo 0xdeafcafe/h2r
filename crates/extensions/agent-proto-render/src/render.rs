@@ -929,15 +929,14 @@ impl CompareReply {
 }
 
 /// Lighting for a private draw of one sealed scene: the renderer's
-/// lighting mode alone (`vibey` is Vibey lighting, the shading of the
-/// Lighting row's Evolved, and reads `evolved` too); the shadows, lightmaps
+/// lighting mode alone (`evolved` and `vibey`, the names of a removed
+/// Lighting value, read as `dynamic`); the shadows, lightmaps
 /// and ambient occlusion the row also sets come with `options.lighting`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CaptureLighting {
     Retail,
-    #[serde(alias = "evolved")]
-    Vibey,
+    #[serde(alias = "evolved", alias = "vibey")]
     Dynamic,
     #[serde(rename = "relight-on")]
     RelightOn,
@@ -1010,7 +1009,7 @@ impl CaptureOptions {
     /// The values each row takes, as the renderer's options spell them
     /// (`native_render::options`, which a test holds this table to).
     pub const VALUES: [(&'static str, &'static [&'static str]); 12] = [
-        ("lighting", &["retail", "evolved", "dynamic", "relight-on", "relight-off"]),
+        ("lighting", &["retail", "dynamic", "relight-on", "relight-off"]),
         ("shadows", &["retail", "high", "ultra", "off"]),
         ("reflections", &["retail", "planar", "full"]),
         ("anti_aliasing", &["off", "edge"]),
@@ -1028,6 +1027,8 @@ impl CaptureOptions {
     pub fn check(&self) -> Result<(), String> {
         for (row, value) in self.named() {
             let (_, values) = Self::VALUES.iter().find(|(r, _)| *r == row).expect("a named row has values");
+            // The removed Evolved value's names still read as Dynamic.
+            let value = if row == "lighting" && matches!(value, "evolved" | "vibey") { "dynamic" } else { value };
             if !values.contains(&value) {
                 return Err(format!("options.{row}: {value:?} is not one of {}", values.join(", ")));
             }
@@ -1607,7 +1608,7 @@ pub struct PickLight {
     /// The colour behind it.
     pub rgb: [f32; 3],
     /// What made the light when it is not the game: `glow`, a glowing
-    /// object's light under Lighting Evolved or Dynamic
+    /// object's light under Lighting Dynamic
     /// (docs/engine/native-render/lighting/glow-lights.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,

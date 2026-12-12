@@ -34,7 +34,6 @@ the global state's together (`clouds::overrides`).
 | Lighting | Sun's direct light | Cloud shadow |
 |---|---|---|
 | Retail | the game's, untouched | none |
-| Evolved | `strength * sun_share` | none: no map |
 | Dynamic | `strength * sun_share` | the map (`cloud_shadow`), by place, where the bundle or the host has noted the level's bounds |
 
 `cloud_shadow::sun_share_of(cover, optical, mapped)` is `1 - blocked * x^1.5`,
@@ -67,10 +66,9 @@ z.
 | Lighting | Fog | Source |
 |---|---|---|
 | Retail | the game's: per-shader fog and the planar fog | `ViewFog`, the sky tag |
-| Evolved | the game's, plus the grid: the haze, the planar fog in the air, shafts, low-cloud fog | `volumes::runs` (`Vibey`), `vol.*` |
 | Dynamic | the same grid, plus the atmosphere's aerial haze (`fog.aerial`) | `volumes::runs`, `atmosphere::offer_to_volumes` |
 
-Evolved and Dynamic share the grid and its inputs. The aerial haze needs
+Dynamic share the grid and its inputs. The aerial haze needs
 Dynamic's atmosphere model (`SunFrame` shape, only with the live bounce's
 exposure), so it is Dynamic's alone; with `fog.aerial` 0 the two draw the
 same air. Retail never builds the grid.

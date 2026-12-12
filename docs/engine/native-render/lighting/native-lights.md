@@ -52,7 +52,7 @@ neither 4 nor 5. A campaign is mode 1 and a multiplayer game mode 2,
 so there a lightmaps-only fixture is never a dynamic light: its light is
 in the lightmap ([gpu-lightmaps.md](gpu-lightmaps.md), step 5b).
 
-Lighting Evolved and Dynamic keep the rule: a lightmaps-only placement
+Lighting Dynamic keep the rule: a lightmaps-only placement
 is never a live light under any Lighting value. Its light is in retail's
 lightmap, and under Lightmaps Rebaked in our bake, which takes every
 placement as the tools did ([gpu-lightmaps.md](gpu-lightmaps.md)); drawing
@@ -77,7 +77,7 @@ light's `placement` ([agent-api-checks.md](../../../extensions/agent/agent-api-c
 
 ### Glow lights
 
-Under Lighting Evolved and Dynamic each visible glowing object (a
+Under Lighting Dynamic each visible glowing object (a
 self-illuminated material, no `ligh` of its own) casts a live sphere
 light of its glow's colour, drawn as a host light in those frames alone.
 Retail draws none. [glow-lights.md](glow-lights.md) has the design.

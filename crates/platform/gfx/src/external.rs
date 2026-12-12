@@ -79,13 +79,11 @@ pub enum Lighting {
     /// NV2A does (2x2 percentage-closer filtering when the stage filters).
     #[default]
     Retail,
-    /// The Lighting row's Evolved value: Vibey lighting, the renderer's
-    /// chosen lights per pixel
-    /// (docs/engine/native-render/lighting/vibey-lighting.md).
-    Vibey,
     /// The live sun (docs/engine/native-render/lighting/dynamic-lighting.md): the world's
     /// layer-3 lightmap fetch is the split's indirect page plus its direct
-    /// page under the sun's cascade shadow, `I + D * S`.
+    /// page under the sun's cascade shadow, `I + D * S`; the renderer's
+    /// chosen lights per pixel, with their cone shadows, glow lights and
+    /// material looks.
     Dynamic,
     /// The privately reconstructed BSP lightmap with its selected lamp on.
     RelightOn,
@@ -508,10 +506,6 @@ pub struct ExternalAttachments {
     /// docs/engine/native-render/post/graphics-options.md, "The ocean's
     /// Fresnel"). False at Retail and Planar, which draw the retail program.
     pub full_reflections: bool,
-    /// The texel edges of a renderer-shadowed cone's tile in target 9:
-    /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
-    /// shadows no cones (docs/engine/native-render/lighting/vibey-lighting-cones.md, "Drawing").
-    pub tile_edges: [u32; 2],
     pub copy: TargetCopy,
 }
 

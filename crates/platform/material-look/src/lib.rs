@@ -1,7 +1,7 @@
 //! Per-material look dials as data a content package's `material-look`
 //! item sets (docs/engine/native-render/material-look.md): which shader
 //! tags a look is for, and how much shinier, more reflective or more
-//! glowing they draw under Lighting Evolved and Dynamic. Retail ignores it.
+//! glowing they draw under Lighting Dynamic. Retail ignores it.
 //!
 //! A document is a list of looks. A look names shader tags by path globs
 //! and gives dials; a dial left out is 1 (the shader as authored). The last
