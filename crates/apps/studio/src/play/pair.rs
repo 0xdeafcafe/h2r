@@ -296,6 +296,8 @@ pub enum Request {
     /// The VR editor (`vr.editor.*`).
     VrEditor(super::vr_editor::EditorOp),
     Pause,
+    /// Leave the simulation mounted and the selected camera alone for session.step.
+    PauseTicks,
     Resume,
     Step(u64),
     MovePlayer(super::presence::PlayerMove),
@@ -370,7 +372,7 @@ impl Request {
             )) => None,
             Self::VrEditor(_) if !link.paired => Some("pair with a game first"),
             Self::Edit(_) if !link.state.can_edit() => Some("pair with a game first"),
-            Self::Pause => link.controls.pause,
+            Self::Pause | Self::PauseTicks => link.controls.pause,
             Self::Resume => link.controls.resume,
             Self::Step(_) => link.controls.step.or_else(|| {
                 (!link.paused).then_some("pause the game before stepping")

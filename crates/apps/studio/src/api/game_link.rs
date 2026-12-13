@@ -127,7 +127,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_CONTROL,
-        "Pause, step or resume through the editor's game link. Needs the window or --serve",
+        "Pause the running game without changing its camera, step by 1 to 600 ticks or resume. Use game.pause for the free editor camera. Needs the window or --serve",
         r#"{"action":"string","ticks?":"integer"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"action":"step","ticks":1}"#,
@@ -435,7 +435,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::GAME_CONTROL => {
             let req = match (p.str("action")?, p.get("ticks")) {
-                ("pause", None) => Request::Pause,
+                ("pause", None) => Request::PauseTicks,
                 ("resume", None) => Request::Resume,
                 ("step", _) => {
                     let ticks = p.opt_u64("ticks")?.unwrap_or(1);

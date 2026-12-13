@@ -464,6 +464,29 @@ fn the_draft_and_the_game_share_one_camera() {
     assert_ne!(*app.session.camera(), edit);
 }
 
+/// Stepping an animation needs the player's camera and the mounted simulation.
+#[test]
+fn pogo_tick_pause_keeps_the_player_camera_and_steps_the_own_game() {
+    let (_t, game, mut app, mut play) = playing("pogo-ticks");
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    app.pairing.view.choose(camera::Mode::Player, None);
+    play.publish(&mut app);
+    let mut api = crate::api::Api::new();
+    let control = studio_proto::method::GAME_CONTROL;
+    api.call(&mut app, control, json!({"action":"pause"})).unwrap();
+    until(&mut play, &mut app, "session pause", |p, _| p.paused);
+    assert!(game.agent.is_paused());
+    assert!(!game.agent.is_unmounted());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    api.call(&mut app, control, json!({"action":"step","ticks":3})).unwrap();
+    until(&mut play, &mut app, "step", |_, a| {
+        a.log().iter().any(|line| line.status.text() == "game: step")
+    });
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    api.call(&mut app, control, json!({"action":"resume"})).unwrap();
+    until(&mut play, &mut app, "resumed", |p, _| !p.paused);
+}
+
 /// Pause freezes the simulation in place and leaves the player's view for
 /// the free editor camera; Resume mounts it again. The Spartan is read
 /// before the unmount and goes when the game is live again.

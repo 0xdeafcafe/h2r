@@ -288,9 +288,15 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `game.pogo {"trick":"flair"}` to preview the trick on the local rider.
   The reply gives `player`, `trick` and `name`. Previewing awards no points.
 
-  Pause with `game.control` and step the game. A pause holds control,
-  so resume before requesting another trick. Compare the picture tick
-  with `game.pogo.at.tick` before treating the two as one sample.
+  Choose `game.camera {"mode":"player"}` for the chase view. Pause with
+  `game.control {"action":"pause"}` and advance with
+  `game.control {"action":"step","ticks":3}`. A pause holds control,
+  so resume before requesting another trick.
+
+  Check `game.status.camera` and wait for a fresh picture after changing
+  cameras. Compare its tick with `game.pogo.at.tick` before treating the
+  two as one sample. The editor camera can show a different view of the
+  same tick.
 
   The procedural pose and stick contacts
   are in the game picture. [Pogo Stick](../../../live/superbounce/pogo-stick.md)

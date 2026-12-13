@@ -1839,6 +1839,7 @@ impl Play {
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
                 Request::Pause => self.pause_request(app),
+                Request::PauseTicks => self.pause(),
                 Request::Resume => self.resume_request(app),
                 Request::Step(ticks) => self.step(ticks),
                 Request::MovePlayer(request) => {
