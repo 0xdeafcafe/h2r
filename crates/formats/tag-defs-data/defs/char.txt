@@ -9,12 +9,12 @@ group char 0xec align 4
   0x2c block variants 0xc align 4
     0x0 string variant_name
     0x4 i16 variant_index
-    0x6 unknown 0x2
+    0x6 pad 0x2 -- V zero on Xbox
     0x8 string variant_designator
   0x34 block general 0xc align 4
     0x0 u32 flags
     0x4 u16 actor_type
-    0x6 unknown 0x2
+    0x6 pad 0x2 -- V zero on Xbox
     0x8 f32 scariness
   0x3c block vitality 0x70 align 4
     0x0 u32 flags
@@ -45,7 +45,7 @@ group char 0xec align 4
     0x68 f32 runtime_body_recharge_velocity
     0x6c f32 runtime_shield_recharge_velocity
   0x44 block placement 0x34 align 4
-    0x0 unknown 0x4
+    0x0 pad 0x4 -- V zero on Xbox
     0x4 f32 few_upgrade_chance_easy
     0x8 f32 few_upgrade_chance_normal
     0xc f32 few_upgrade_chance_heroic
@@ -94,13 +94,13 @@ group char 0xec align 4
     0x12 enum16 obstacle_leap_maximum_size values=none|tiny|small|medium|large|huge|immobile
     0x14 enum16 obstacle_ignore_size values=none|tiny|small|medium|large|huge|immobile
     0x16 enum16 obstacle_smashable_size values=none|tiny|small|medium|large|huge|immobile
-    0x18 unknown 0x2
+    0x18 pad 0x2 -- V zero on Xbox
     0x1a enum16 jump_height values=none|down|step|crouch|stand|storey|tower|infinite
     0x1c flags32 movement_hints bits=vault_step|vault_crouch|_|_|_|mount_step|mount_crouch|mount_stand|_|_|_|hoist_crouch|hoist_stand
     0x20 f32 throttle_scale
   0x64 block swarm 0x28 align 4
     0x0 i16 scatter_killed_count
-    0x2 unknown 0x2
+    0x2 pad 0x2 -- V zero on Xbox
     0x4 f32 scatter_radius
     0x8 f32 scatter_time
     0xc f32[2] hound_distance axes=min|max
@@ -180,7 +180,7 @@ group char 0xec align 4
     0x18 f32 max_uncover_distance
     0x1c f32[2] min_suppressing_time
   0xac block idle 0xc align 4
-    0x0 unknown 0x4
+    0x0 pad 0x4 -- V zero on Xbox
     0x4 f32[2] idle_pose_delay_time axes=min|max
   0xb4 block vocalize 0x8 align 4
     0x0 f32 look_comment_time
@@ -191,7 +191,7 @@ group char 0xec align 4
     0x8 f32 abort_distance
     0xc f32 max_speed
   0xc4 block boss 0xc align 8
-    0x0 unknown 0x4
+    0x0 pad 0x4 -- V zero on Xbox
     0x4 f32 flurry_damage_threshold
     0x8 f32 flurry_time
   0xcc block weapons 0xcc align 4
@@ -228,7 +228,7 @@ group char 0xec align 4
     0xac f32 heroic_accuracy_time
     0xb0 f32[2] legendary_accuracy_bounds
     0xb8 f32 legendary_accuracy_time
-    0xbc unknown 0x8
+    0xbc u8[8] firing_patterns reserved=1 -- V inactive descriptor in Xbox caches
     0xc4 tagref weapon_melee_damage
   0xd4 block patterns 0x10 align 4
     0x0 tagref weapon groups=weap
@@ -250,7 +250,7 @@ group char 0xec align 4
     0x0 flags32 grenades_flags
     0x4 enum16 grenade_type values=human_fragmentation|covenant_plasma
     0x6 enum16 trajectory_type values=toss|lob|bounce
-    0x8 unknown 0x2
+    0x8 pad 0x2 -- V zero on Xbox
     0xa i16 minimum_enemy_count
     0xc f32 enemy_radius
     0x10 f32 grenade_ideal_velocity
@@ -306,4 +306,4 @@ group char 0xec align 4
     0xa8 f32 turtling_minimum_time
     0xac f32 turtling_timeout
     0xb0 enum16 obstacle_ignore_size values=none|tiny|small|medium|large|huge|immobile
-    0xb2 unknown 0x2
+    0xb2 pad 0x2 -- V zero on Xbox

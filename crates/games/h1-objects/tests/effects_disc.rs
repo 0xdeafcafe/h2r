@@ -665,7 +665,7 @@ fn halo2_dialogue_survey() {
     let ids: Vec<TagId> = base.tags.iter().filter(|t| t.1 == FourCC(*b"udlg")).map(|t| t.0).collect();
     for id in &ids {
         let r = base.record(d, *id).unwrap();
-        *roots.entry(format!("{:?} {:?} {:?} {:?}", r.at("unknown_0"), r.at("unknown_4"), r.at("flags"), r.at("mission_dialogue_designator"))).or_default() += 1;
+        *roots.entry(format!("{:?} {:?} {:?} {:?}", r.at("global_dialogue_group"), r.at("global_dialogue_datum"), r.at("flags"), r.at("mission_dialogue_designator"))).or_default() += 1;
         let tag_name = base.tags.iter().find(|x| x.0 == *id).map(|x| x.2.clone()).unwrap_or_default();
         println!("{tag_name}: mission_dialogue_designator {:?}, {} lines", text(r.at("mission_dialogue_designator")), block(&r, "vocalizations").len());
         for e in block(&r, "vocalizations") {
@@ -681,7 +681,7 @@ fn halo2_dialogue_survey() {
                         .entry(format!("{parent}\\{tail}"))
                         .or_default() += 1;
                 }
-                *groups.entry(format!("{g:?} {:?}", e.at("unknown_8"))).or_default() += 1;
+                *groups.entry(format!("{g:?} {:?}", e.at("sound_group"))).or_default() += 1;
             }
         }
     }
@@ -780,8 +780,8 @@ fn every_dialogue_converts() {
                     let slot = (offset / 0x10 - 1) as u32;
                     let marker = map::H1_DIALOGUE_SLOT | slot;
                     assert_eq!(
-                        row.at("unknown_0"),
-                        Some(&Val::Bytes(marker.to_le_bytes().to_vec())),
+                        row.at("vocalization_flags"),
+                        Some(&Val::Int(i64::from(marker))),
                         "{context} slot {slot}"
                     );
                     assert_sound(row, sound);
@@ -1142,12 +1142,12 @@ fn halo2_foot_survey() {
         for (k, e) in kinds.iter().enumerate() {
             let s = block(e, "sounds");
             let f = block(e, "effects");
-            println!("  kind {k}: {} sounds, {} effects, +0 {:?}", s.len(), f.len(), e.at("unknown_0"));
+            println!("  kind {k}: {} sounds, {} effects, +0 {:?}", s.len(), f.len(), e.at("old_materials"));
             for x in s.iter().take(6) {
-                println!("    sound {} [{}] +8 {:?} +14 {:?}", name(x.at("tag_0")), text(x.at("material")), x.at("unknown_8"), x.at("unknown_14"));
+                println!("    sound {} [{}] +8 {:?} +14 {:?}", name(x.at("sound")), text(x.at("material")), x.at("secondary_tag"), x.at("material_index"));
             }
             for x in f.iter().take(6) {
-                println!("    effect {} / {} [{}] +14 {:?}", name(x.at("tag_0")), name(x.at("tag_8")), text(x.at("material")), x.at("unknown_14"));
+                println!("    effect {} / {} [{}] +14 {:?}", name(x.at("effect")), name(x.at("secondary_effect")), text(x.at("material")), x.at("material_index"));
             }
         }
     }

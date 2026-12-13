@@ -1,7 +1,7 @@
 # fpch: fog patch. crates/formats/tags/src/lighting.rs (Atmosphere::decode); docs/formats/tags/lighting.md.
 group fpch 0x50 align 4
   0x0 flags16 flags bits=separate_layer_depths|sort_behind_transparents
-  0x2 unknown 0x2
+  0x2 pad 0x2 -- V zero on Xbox
   0x4 f32 rotation_multiplier
   0x8 f32 strafing_multiplier
   0xc f32 zoom_multiplier

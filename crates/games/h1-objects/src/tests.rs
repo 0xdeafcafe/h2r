@@ -2037,22 +2037,22 @@ fn dialogue_takes_the_first_slot_holding_a_sound_per_vocalization() {
     .unwrap();
     let def = Defs::builtin().group(FourCC(*b"udlg")).unwrap();
     let r = defs::from_built(def, &root).unwrap();
-    assert_eq!(r.at("unknown_0"), Some(&Val::Bytes(b"glda".to_vec())));
-    assert_eq!(r.at("unknown_4"), Some(&Val::Bytes(vec![0xff; 4])));
+    assert_eq!(r.at("global_dialogue_group"), Some(&Val::Int(i64::from(u32::from_le_bytes(*b"glda")))));
+    assert_eq!(r.at("global_dialogue_datum"), Some(&Val::Int(-1)));
     let Some(Val::Block(els)) = r.at("vocalizations") else { panic!() };
     assert_eq!(els.len(), 5);
     assert_eq!(els[1].at("vocalization"), Some(&Val::String(Str::Text("pain".into()))));
     assert_eq!(
-        els[1].at("unknown_0"),
-        Some(&Val::Bytes((map::H1_NATIVE_DIALOGUE_SLOT | 6).to_le_bytes().to_vec())),
+        els[1].at("vocalization_flags"),
+        Some(&Val::Int(i64::from(map::H1_NATIVE_DIALOGUE_SLOT | 6))),
     );
-    assert_eq!(els[1].at("unknown_8"), Some(&Val::Bytes(b"!dns".to_vec())));
+    assert_eq!(els[1].at("sound_group"), Some(&Val::Int(i64::from(u32::from_le_bytes(*b"!dns")))));
     assert_eq!(els[1].at("sound"), Some(&Val::Datum(Target::Id(sound(1)))));
     assert_eq!(els[2].at("sound"), Some(&Val::Datum(Target::Null)));
     assert_eq!(els[4].at("sound"), Some(&Val::Datum(Target::Id(sound(2)))));
     assert_eq!(
-        els[4].at("unknown_0"),
-        Some(&Val::Bytes((map::H1_DIALOGUE_SLOT | 0x0a).to_le_bytes().to_vec())),
+        els[4].at("vocalization_flags"),
+        Some(&Val::Int(i64::from(map::H1_DIALOGUE_SLOT | 0x0a))),
     );
 }
 

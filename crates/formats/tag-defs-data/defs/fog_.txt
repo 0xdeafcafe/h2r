@@ -5,7 +5,7 @@ group 666f6720 0x60 align 4
   0x2 i16 priority
   0x4 string global_material_name
   0x8 i16 global_material_index
-  0xa unknown 0x2
+  0xa pad 0x2 -- V zero on Xbox
   0xc f32 maximum_density
   0x10 f32 opaque_distance
   0x14 f32 opaque_depth
@@ -14,7 +14,7 @@ group 666f6720 0x60 align 4
   0x24 f32[3] color view=rgb -- retail reference RGB floats
   0x30 block patchy_fog 0x34 align 4
     0x0 f32[3] color view=rgb -- retail reference RGB floats
-    0xc unknown 0xc
+    0xc f32[3] secondary_fog_color reserved=1 -- V additional RGB triplet, zero on planar fog and populated on one sky. Role unconfirmed
     0x18 f32[2] density axes=min|max
     0x20 f32[2] distance axes=min|max
     0x28 f32 minimum_depth_fraction

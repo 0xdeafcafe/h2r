@@ -257,7 +257,7 @@ impl Interface {
         let mut r = defs::default_record(self.def);
         let mut parent = FourCC(*b"nhdt").as_u32().to_le_bytes().to_vec();
         parent.extend(u32::MAX.to_le_bytes());
-        set(&mut r, "unknown_0", Val::Bytes(parent))?;
+        set(&mut r, "parent_hud", Val::Bytes(parent))?;
         set(&mut r, "bitmap_widgets", Val::Block(self.bitmaps))?;
         set(&mut r, "text_widgets", Val::Block(self.texts))?;
         defs::to_built(self.def, &r, &mut |_| None).map_err(|e| Error::Invalid(e.to_string()))

@@ -229,7 +229,12 @@ At `+0x78` the emitter initialiser (`0x00249170`) switches on the u32
 `emission_shape` through the table at `0x00249a74` (**E**, values 0, 2, 3,
 4 and 5 on disc). The same function reads both shape and velocity inputs.
 The final five floats hold `translational_offset` at `+0x9c` and
-`relative_direction` at `+0xa8`. Two words remain at `+0xb0` and `+0xb4`.
+`relative_direction` at `+0xa8`.
+
+The mask at `+0xb0` selects alpha, tint and size (bits 0 to 2) for
+evaluation once per emitter. The input mask at `+0xb4` splits into
+`0x107f0` per emitter and `0xf80f` per particle. See `0x00175610` in
+`engine/src/particle_walk.rs`.
 
 Further **E** (the emitter update `0x00247470`, the particle creator
 `0x00247950`, the initialiser `0x00249170`):
@@ -266,9 +271,8 @@ The Halo 1 converter writes Halo 1's effect particles on these slots
 
 ### Open items (effe)
 
-- Root `flags`, `unknown_06` and the first word of retail events.
+- Root `flags`, the use of `local_location_index` and the first word of retail events.
 - `beams` and `accelerations` have no traced consumer; the names are **S**.
-- Emitter words at `+0xb0` and `+0xb4`.
 - `disposition` has only the value 0 on the disc; its other cases are known from
   the engine switch, not observed.
 - The part's `create_in` value 2 and the `type_group` `tdtl`/`MGS2` creation paths.

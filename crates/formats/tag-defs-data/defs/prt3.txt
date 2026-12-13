@@ -4,20 +4,20 @@
 # struct is effe's (defs/effe.txt), so this file comes after it.
 group prt3 0xbc align 4
   0x0 u16 flags applies=frame -- E 0x00224550: 0x2/0x4 random U/V mirror, 0x8 frames end on the last sprite, 0x10 sequence per particle, 0x20 no frame blend, 0x80/0x100 times the particle colour, 0x200 dies at rest, 0x2000 rotation +90 degrees
-  0x2 u16 flags_2 applies=frame -- E read with +0 as one u32: bit 0 (0x10000) draws the static quad and UV window instead of bitmap sprites (0x002246e0)
+  0x2 u16 flags_2 label="Particle flags, high word" applies=frame -- E read with +0 as one u32: bit 0 (0x10000) draws the static quad and UV window instead of bitmap sprites (0x002246e0)
   0x4 u16 vertex_shader applies=frame -- E 0x00224405: +7 indexes the particle vertex shader table (0x0023ec09); V 0..2
-  0x6 unknown 0x2 seen=zero
+  0x6 pad 0x2 -- V zero on Xbox
   0x8 i16 first_sequence applies=frame -- E 0x00224856: with flag 0x10, sequence = particle +0x16 mod count + first
   0xa i16 sequence_count applies=frame -- E 0x00224891
   0xc tagref shader_template groups=stem -- V 4,988 of 4,988 resolve to stem
   0x14 block parameters 0x28 align 4 -- V shader parameters by name (docs/formats/tags/effects.md)
     0x0 string name -- V nonzero string IDs
     0x4 enum16 kind values=bitmap|value|color|switch -- 0 or 1
-    0x6 unknown 0x2
+    0x6 pad 0x2 -- V zero on Xbox
     0x8 tagref bitmap groups=bitm -- V class on all non-null
     0x10 f32 value
     0x14 f32[3] color view=rgb -- retail reference, RGB float triplet
-    0x20 unknown 0x8 seen=zero -- an empty block descriptor on every tag
+    0x20 u8[8] animation_properties reserved=1 -- V inactive descriptor in Xbox caches
   0x1c struct color property applies=frame -- E 0x002245ad: the RGB colour (0x00246d80), times the emitter tint, clamped
   0x2c struct alpha property applies=frame -- E 0x002245bb: times the emitter alpha, clamped
   0x3c struct size property applies=frame -- E 0x00224ca7: times the emitter size
@@ -52,8 +52,8 @@ group prt3 0xbc align 4
       0x8c struct velocity_input property applies=use -- E 0x00249170
       0x9c f32[3] translational_offset axes=x|y|z
       0xa8 f32[2] relative_direction unit=degrees
-      0xb0 unknown 0x4 seen=8 -- small integers
-      0xb4 unknown 0x4 seen=many -- small integers
+      0xb0 u32 property_evaluation_mask reserved=1 -- E 0x00175610 evaluates alpha, tint and size once per emitter for set bits 0 through 2
+      0xb4 u32 input_mask reserved=1 -- E 0x00173ba0 masks the emitter inputs
   0x8c block postprocess 0x7c align 4 -- the compiled particle shader, the same layout as shad +0x20 (defs/shad.txt); V count 1
     0x0 datum template groups=stem -- E 0x00016bde path; V equals the root template (shader.rs:381)
     0x4 block bitmaps 0xc align 4 -- bitmap parameters, E 0x00016f60 (shader.rs:307). The Halo 1 converter patches +0 of these (h1-convert/src/textures.rs:494)
@@ -89,8 +89,8 @@ group prt3 0xbc align 4
       0x0 u16 property_refs -- E 0x0001759d: range into property_refs
     0x54 block animations 0x4 align 4 -- animation bindings, E 0x00017568 (shader.rs:365)
       0x0 u8 target -- texture slot, state table index or register, by the range that selects it
-      0x1 u8 param_1 -- kind-specific (render-state animations: 1 = scalar output) (shader.rs:371)
-      0x2 u8 param_2 -- kind-specific (colour: channel mask and transform) (shader.rs:373)
+      0x1 u8 param_1 label="Animation parameter 1" -- kind-specific (render-state animations: 1 = scalar output) (shader.rs:371)
+      0x2 u8 param_2 label="Animation parameter 2" -- kind-specific (colour: channel mask and transform) (shader.rs:373)
       0x3 u8 property_range -- index into property_ranges (shader.rs:375)
     0x5c block parameter_bitmaps 0x4 align 4 -- V count 5 in every tag; entry k (k < 4) belongs to root parameter bitmap k (+0x0, +0x8, +0x2c, +0x34); not dereferenced by the draw path (shader.rs:399)
       0x0 i16 bitmap_index -- V index into bitmaps holding the parameter's datum (1,735 of 1,736 for base_map), -1 when the parameter is null; entry 4 has no root parameter
@@ -100,7 +100,7 @@ group prt3 0xbc align 4
     0x6c block parameter_scalars 0x4 align 4 -- V count 6; not dereferenced by the draw path
       0x0 f32 value -- V equal to root parameter scalars +0x1c, +0x20, +0x24, +0x28, +0x48, +0x4c in order
     0x74 pad 0x8
-  0x94 unknown 0x4 seen=zero
+  0x94 pad 0x4 -- V zero on Xbox
   0x98 u32 input_mask -- E 0x002244f6, 0x0022456a: the particle inputs the functions use, filled by 0x00173ba0
   0x9c f32[4] quad applies=frame -- E copied at 0x00224714 to the vertex writer 0x0023ed30
   0xac f32[4] uv_window applies=frame -- E 0x002246f3: (u0, u1, v0, v1), swapped by the mirror flags

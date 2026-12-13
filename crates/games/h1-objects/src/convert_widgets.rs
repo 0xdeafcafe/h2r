@@ -381,7 +381,7 @@ impl Converter<'_> {
         )?;
         set(
             &mut layer,
-            "unknown_68",
+            "sampling_profile",
             Val::Bytes(profile.encode().to_vec()),
         )?;
         set(&mut root, "layers", Val::Block(vec![layer]))?;
@@ -559,7 +559,7 @@ impl FlagGrid {
         ] {
             profile.extend_from_slice(&f.to_le_bytes());
         }
-        set(&mut r, "unknown_34", Val::Bytes(profile))?;
+        set(&mut r, "cloth_profile", Val::Bytes(profile))?;
         let mut vertices = Vec::new();
         for row in 0..h {
             let y = source_y(row);

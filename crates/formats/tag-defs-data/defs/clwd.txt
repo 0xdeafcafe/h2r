@@ -14,7 +14,7 @@ group clwd 0x6c align 4
   0x28 f32 wind
   0x2c f32 wind_perpendicular
   0x30 f32 wind_period
-  0x34 unknown 0x18
+  0x34 u8[24] cloth_profile reserved=1 -- V zero on disc, holds physical properties for converted cloth (convert_widgets.rs)
   0x4c block vertices 0x14 align 4
     0x0 f32[3] position
     0xc f32[2] uv

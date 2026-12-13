@@ -125,7 +125,7 @@ impl Halo1Physics {
         set(&mut stage, "kind", Val::Int(1))?;
         set(
             &mut stage,
-            "unknown_c",
+            "stage_masks",
             Val::Bytes([3u32.to_le_bytes(), [0; 4]].concat()),
         )?;
         set(&mut stage, "parameters", Val::Block(parameters))?;

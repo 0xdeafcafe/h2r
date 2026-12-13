@@ -11,7 +11,7 @@ group bitm 0x4c align 4
   0x16 i16 sprite_sheet_count doc="Sets the number of sheets budgeted for sprites."
   0x18 i16 source_plate_width doc="Gives the source plate width in pixels." -- V: source span +0x18..+0x1c seen=many
   0x1a i16 source_plate_height doc="Gives the source plate height in pixels."
-  0x1c unknown 0x4 seen=many
+  0x1c u32 compressed_plate_size reserved=1 -- V retained size of source colour plate data, data itself stripped
   0x20 pad 0xc
   0x2c f32 blur_size doc="Sets the extent of the image blur filter." -- V: source span +0x2c..+0x30 seen=2; floats
   0x30 f32 alpha_bias doc="Adjusts the bitmap alpha during processing." -- V: source span +0x30..+0x34 seen=2; floats
@@ -23,11 +23,11 @@ group bitm 0x4c align 4
     0x0 u8[32] name -- retail reference fixed ASCII sequence name
     0x20 i16 first_image doc="Indexes the first image belonging to the sequence." -- V: source span +0x20..+0x24 seen=many
     0x22 i16 image_count doc="Counts the images belonging to the sequence."
-    0x24 unknown 0x10 seen=zero
+    0x24 pad 0x10 -- V zero on Xbox
     0x34 block sprites 0x20 align 4 -- V spans bounded (rebuild.rs:77); coordinates never rendered (map-format.md:376)
       0x0 i16 image_index doc="Selects the image used by this sprite." -- V: the packed word at +0 has eight observed values
-      0x2 unknown 0x2
-      0x4 unknown 0x4 seen=zero
+      0x2 pad 0x2 -- V zero on Xbox
+      0x4 pad 0x4 -- V zero on Xbox
       0x8 f32 left_edge doc="Gives the left boundary of this sprite on its sheet." -- V: source span +0x8..+0xc seen=many; floats
       0xc f32 right_edge doc="Gives the right boundary of this sprite on its sheet." -- V: source span +0xc..+0x10 seen=many; floats
       0x10 f32 top_edge doc="Gives the top boundary of this sprite on its sheet." -- V: source span +0x10..+0x14 seen=47; floats
@@ -59,7 +59,7 @@ group bitm 0x4c align 4
     0x40 pad 0xc
     0x4c datum own_tag groups=bitm -- V every retail image holds its own tag's datum (h1bitmaps/src/convert.rs:10, :124)
     0x50 pad 0x8
-    0x58 unknown 0x4 seen=10
+    0x58 f32 cached_mip_level reserved=1 -- V integer-valued float in image cache, exact selection rule unconfirmed
     0x5c pad 0x4
     0x60 i32 reduced_image_offset doc="Gives the stored offset for the reduced-detail image." -- V: source span +0x60..+0x64 seen=many
     0x64 i32 reduced_image_size doc="Gives the byte count for the reduced-detail image." -- V: source span +0x64..+0x68 seen=4; small integers

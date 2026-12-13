@@ -7,15 +7,15 @@ group wgit 0x68 align 4
   0x8 f32[4] default_text_colour doc="Colour used as the screen default for text." view=argb -- retail reference, float ARGB, alpha first
   0x18 tagref strings groups=unic -- E 0x00230134: every string ID in the screen resolves through it; V; ui.rs:976
   0x20 block panes 0x4c align 4 -- E 0x0022f899, builder 0x0022fc08; V; ui.rs:910,1010
-    0x0 unknown 0x2
+    0x0 pad 0x2 -- V zero on Xbox
     0x2 u16 animation -- E 0x0022f71c: copied to the screen widget when the pane is shown; ui.rs:914
     0x4 block buttons 0x3c align 4 -- E 0x00253cc8; V; ui.rs:931
       0x0 flags32 flags bits=justification_0|justification_1|font_option -- E 0x00253cff: bit 0 justification mode 0, else bit 1 mode 1, else 2; bit 2 a font-renderer option; ui.rs:578
       0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/tags/ui.md; ui.rs:603
       0x6 i16 intro_delay_ms doc="Time in milliseconds before this widget starts its entry animation."
-      0x8 unknown 0x2
+      0x8 pad 0x2 -- V zero on Xbox
       0xa i16 font -- E font index (0x00253cff); ui.rs:583
-      0xc unknown 0x4
+      0xc f32 text_alpha -- V alpha precedes the text RGB triplet
       0x10 f32[3] text_color view=rgb -- E text colour r, g, b; ui.rs:586
       0x1c i16[4] rect -- E top, left, bottom, right in UI units, Y up (0x002bafa4); ui.rs:588
       0x24 tagref bitmap groups=bitm -- E 0x00253ea8: drawn at rect top-left moved by bitmap_offset; V; ui.rs:589
@@ -31,20 +31,20 @@ group wgit 0x68 align 4
       0x8 i16[2] anchor -- E x, y top-left of the first item; ui.rs:629
       0xc u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/tags/ui.md; ui.rs:642
       0xe i16 intro_animation_delay_milliseconds
-      0x10 unknown 0x8
-    0x14 unknown 0x8
+      0x10 u8[8] item_text_value_pairs reserved=1 -- V inactive descriptor in Xbox caches
+    0x14 u8[8] obsolete_table_view reserved=1 -- V inactive descriptor in Xbox caches
     0x1c block text_blocks 0x2c align 4 -- E 0x0022fc08; V; ui.rs:933
       0x0 flags32 flags bits=justification_0|justification_1|font_option|force_font_1|large_widget -- E 0x0022f9bf, 0x00253765: bits 0/1 justification as buttons, bit 2 font option, bit 3 forces font 1 and applies wigl +0x4c, bit 4 larger widget allocation; ui.rs:651
       0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/tags/ui.md; ui.rs:670
       0x6 i16 intro_delay_ms doc="Time in milliseconds before this widget starts its entry animation."
-      0x8 unknown 0x2
+      0x8 pad 0x2 -- V zero on Xbox
       0xa i16 font -- E font index; ui.rs:673
-      0xc unknown 0x4
+      0xc f32 text_alpha -- V alpha precedes the text RGB triplet
       0x10 f32[3] text_color view=rgb -- E text colour r, g, b; ui.rs:675
       0x1c i16[4] rect -- E top, left, bottom, right in UI units, Y up; ui.rs:676
       0x24 string text -- E 0x00253765: resolved through the screen unic (0x00230134); V; ui.rs:662
       0x28 i16 render_depth_bias -- E draw-order key after depth; ui.rs:678
-      0x2a unknown 0x2
+      0x2a pad 0x2 -- V zero on Xbox
     0x24 block bitmaps 0x38 align 4 -- E 0x0022fc08; V; ui.rs:934
       0x0 flags32 flags bits=_|_|meter -- E 0x002b0a68: bit 2 makes a meter bounded by extent, width scaled by a runtime 0..1 value; ui.rs:687,710
       0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/tags/ui.md; ui.rs:738
@@ -55,17 +55,17 @@ group wgit 0x68 align 4
       0x10 f32[2] scroll_rate -- E 0x002b0328: texture-coordinate scroll per second u, v, wrapped to [0, 1); ui.rs:698
       0x18 tagref bitmap groups=bitm -- E; V; ui.rs:744
       0x20 i16 render_depth_bias -- E draw-order key after depth; ui.rs:701
-      0x22 unknown 0x2
+      0x22 pad 0x2 -- V zero on Xbox
       0x24 f32 sprite_fps -- E 0x002b0328: sprite frames per second, below 0.001 static; ui.rs:703
       0x28 i16[2] extent -- E 0x002b0328: meter right (x) and bottom (y); ui.rs:705
-      0x2c unknown 0x4
+      0x2c u32 string_identifier reserved=1 -- V empty in all Xbox maps
       0x30 f32[2] render_scale
     0x2c block model_scenes 0x4c align 4 -- E 0x0022fc08; V; ui.rs:935
       0x0 flags32 scene_flags doc="Options for drawing the model scene in this pane."
       0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/tags/ui.md; ui.rs:794
       0x6 i16 intro_delay_ms doc="Time in milliseconds before this widget starts its entry animation."
       0x8 i16 render_depth_bias -- E draw-order key after depth; ui.rs:774
-      0xa unknown 0x2
+      0xa pad 0x2 -- V zero on Xbox
       0xc block object_names 0x20 align 4 -- E 0x002b0baa: scenario objects looked up by name (resolver 0x000bb760); ui.rs:776
         0x0 u8[32] name -- E scenario object name, NUL padded; ui.rs:753
       0x14 block secondary_object_names 0x20 align 4 -- E a second name list (resolver 0x000c38e0); ui.rs:778
@@ -74,10 +74,11 @@ group wgit 0x68 align 4
       0x28 f32[3] camera -- E camera position; ui.rs:782
       0x34 f32 fov -- E field of view, clamped to at least 1 and scaled; ui.rs:783
       0x38 i16[4] viewport -- E top, left, bottom, right in UI units; ui.rs:785
-      0x40 unknown 0xc
-    0x34 unknown 0x10
+      0x40 pad 0xc -- V zero on Xbox
+    0x34 u8[8] text_value_blocks reserved=1
+    0x3c u8[8] hud_blocks reserved=1
     0x44 block tables 0x18 align 4 -- E 0x0022fc08; V; ui.rs:937
-      0x0 unknown 0x4
+      0x0 pad 0x4 -- V zero on Xbox
       0x4 tagref skin groups=skin -- E 0x002afdbc: skin drawn in every cell; V; ui.rs:899
       0xc i16[2] anchor -- E x, y of the first cell; ui.rs:850,882
       0x10 i8 order -- E 0x002afdbc: zero lays cells out by rows, nonzero by columns; ui.rs:851,867
@@ -87,7 +88,7 @@ group wgit 0x68 align 4
       0x14 i16 row_spacing -- E Y step per cell; ui.rs:856,887
       0x16 i16 column_spacing -- E X step per cell; ui.rs:858,884
   0x28 u16 shape_group -- E 0x0022facd: 1-based index into wigl shape groups (+0x128); ui.rs:979
-  0x2a unknown 0x2
+  0x2a pad 0x2 -- V zero on Xbox
   0x2c string header -- E 0x0022fda6: header text; V; ui.rs:982
   0x30 block string_lists 0xc align 4 -- E 0x00253c3a, 0x00230195: addressed as (list, item) by screen code; V; ui.rs:941,1014
     0x0 string section_name doc="Identifies this group of strings within the screen."

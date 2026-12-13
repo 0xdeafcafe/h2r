@@ -104,16 +104,16 @@ group jmad 0xbc align 4
           0x0 string full_name
           0x4 string state_name
           0x8 i16 transition_alignment reserved=1 -- Xbox alignment bytes preserved by the H3 converter
-          0xa i8 index_a default=-1
-          0xb i8 index_b default=-1
+          0xa i8 index_a label="State index A" default=-1 doc="Selects the first sub-index of the transition state."
+          0xb i8 index_b label="State index B" default=-1 doc="Selects the second sub-index of the transition state."
           0xc block destinations 0x14 align 4
             0x0 string full_name
             0x4 string mode_name
             0x8 string state_name
             0xc enum8 frame_event_link values=no_keyframe|keyframe_type_a|keyframe_type_b|keyframe_type_c|keyframe_type_d
             0xd u8 destination_alignment reserved=1 -- Xbox alignment byte preserved by the H3 converter
-            0xe i8 index_a default=-1
-            0xf i8 index_b default=-1
+            0xe i8 index_a label="State index A" default=-1 doc="Selects the first sub-index of the transition state."
+            0xf i8 index_b label="State index B" default=-1 doc="Selects the second sub-index of the transition state."
             0x10 i16 graph_index doc="Selects the graph supplying the transition animation." -- V: source span +0x10..+0x14 seen=many
             0x12 i16 animation_index doc="Indexes the transition animation in its graph."
         0x24 block preloaded_resources_a 0x4 align 4 -- E resource indices the engine preloads

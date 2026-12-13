@@ -18,7 +18,7 @@ group crea 0x180 align 4
   0xf0 i16 living_global_material_index
   0xf2 i16 dead_global_material_index
   0xf4 block dead_sphere_shapes 0x80 align 16
-    0x0 unknown 0x4
+    0x0 u32 shape_name_id reserved=1 -- V empty in all Xbox maps
     0x4 i16 material_index
     0x6 flags16 flags
     0x8 f32 relative_mass_scale
@@ -37,8 +37,8 @@ group crea 0x180 align 4
     0x30 u32 transform_runtime_code_pointer runtime=1
     0x34 i16 transform_size
     0x36 i16 transform_count
-    0x38 unknown 0x4
-    0x3c u32 transform_user_data
+    0x38 u32 transform_user_data reserved=1 -- E 0x1c2390, child shape follows at +0x3c
+    0x3c u32 transform_child_pointer reserved=1
     0x40 f32[3] rotation_i axes=x|y|z
     0x4c f32 w_rotation_i
     0x50 f32[3] rotation_j axes=x|y|z
@@ -48,7 +48,7 @@ group crea 0x180 align 4
     0x70 f32[3] translation axes=x|y|z
     0x7c f32 w_translation
   0xfc block pill_shapes 0x50 align 16
-    0x0 unknown 0x4
+    0x0 u32 shape_name_id reserved=1 -- V empty in all Xbox maps
     0x4 i16 material_index
     0x6 flags16 flags
     0x8 f32 relative_mass_scale
@@ -69,7 +69,7 @@ group crea 0x180 align 4
     0x40 f32[3] top axes=x|y|z
     0x4c f32 w_top
   0x104 block sphere_shapes 0x80 align 16
-    0x0 unknown 0x4
+    0x0 u32 shape_name_id reserved=1 -- V empty in all Xbox maps
     0x4 i16 material_index
     0x6 flags16 flags
     0x8 f32 relative_mass_scale
@@ -88,8 +88,8 @@ group crea 0x180 align 4
     0x30 u32 transform_runtime_code_pointer runtime=1
     0x34 i16 transform_size
     0x36 i16 transform_count
-    0x38 unknown 0x4
-    0x3c u32 transform_user_data
+    0x38 u32 transform_user_data reserved=1 -- E 0x1c2390, child shape follows at +0x3c
+    0x3c u32 transform_child_pointer reserved=1
     0x40 f32[3] rotation_i axes=x|y|z
     0x4c f32 w_rotation_i
     0x50 f32[3] rotation_j axes=x|y|z

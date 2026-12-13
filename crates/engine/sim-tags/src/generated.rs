@@ -174,6 +174,8 @@ impl Group for WeapGroup {
 pub struct Bipd {
     /// `+0x0`
     pub unit: Unit,
+    /// `+0x1c8`: Describes the seats available to riders.
+    pub seats: Vec<BipdSeats>,
     /// `+0x1d0`
     pub boost_peak_power: f32,
     /// `+0x1d4`
@@ -388,6 +390,7 @@ impl Decode for Bipd {
         let b = extended(r, at, 0x314, Self::SIZE)?;
         Ok(Self {
             unit: Unit::decode(r, at + 0x0)?,
+            seats: block::<BipdSeats>(r, &b, 0x1c8)?,
             boost_peak_power: f32_at(&b, 0x1d0),
             boost_rise_power: f32_at(&b, 0x1d4),
             boost_peak_time: f32_at(&b, 0x1d8),
@@ -550,8 +553,6 @@ pub struct BipdDeadSphereShapes {
     pub transform_size: i16,
     /// `+0x36`
     pub transform_count: i16,
-    /// `+0x3c`
-    pub transform_user_data: u32,
     /// `+0x40`
     pub rotation_i: [f32; 3],
     /// `+0x4c`
@@ -593,7 +594,6 @@ impl Decode for BipdDeadSphereShapes {
             radius: f32_at(&b, 0x2c),
             transform_size: i16_at(&b, 0x34),
             transform_count: i16_at(&b, 0x36),
-            transform_user_data: u32_at(&b, 0x3c),
             rotation_i: std::array::from_fn(|k| f32_at(&b, 0x40 + 4 * k)),
             w_rotation_i: f32_at(&b, 0x4c),
             rotation_j: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
@@ -676,6 +676,99 @@ impl Decode for BipdPillShapes {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct BipdSeats {
+    /// `+0x0`
+    pub flags: u32,
+    /// `+0x4`: Identifies the seat to scripts that select a rider position.
+    pub label: StringId,
+    /// `+0x8`: Names the model marker occupied by the rider.
+    pub seat_marker_name: StringId,
+    /// `+0xc`: Names the marker used to enter this seat.
+    pub entry_marker_name: StringId,
+    /// `+0x1c`: Scales a hit reaction for the occupant of this seat.
+    pub seat_hit_reaction_scale: f32,
+    /// `+0x20`
+    pub turnover_time: f32,
+    /// `+0x24`
+    pub acceleration_range: [f32; 3],
+    /// `+0x30`: Scales acceleration for actions performed from this seat.
+    pub seat_action_acceleration_scale: f32,
+    /// `+0x34`: Scales acceleration applied to the attached rider.
+    pub seat_attachment_acceleration_scale: f32,
+    /// `+0x38`: Sets the threat rating AI assigns to this seat.
+    pub ai_threat_rating: f32,
+    /// `+0x3c`: Classifies the seat for AI occupants.
+    pub ai_seat_role: u16,
+    /// `+0x3e`: Identifies the seat targeted during boarding.
+    pub boarding_target_seat: i16,
+    /// `+0x40`: Sets how far the sound listener interpolates toward the seat.
+    pub listener_blend: f32,
+    /// `+0x44`
+    pub yaw_rate_bounds: [f32; 2],
+    /// `+0x4c`
+    pub pitch_rate_bounds: [f32; 2],
+    /// `+0x54`: Sets the low endpoint of the seat's speed reference.
+    pub low_speed_reference: f32,
+    /// `+0x58`: Sets the high endpoint of the seat's speed reference.
+    pub high_speed_reference: f32,
+    /// `+0x5c`: Shapes the response between the seat's reference speeds.
+    pub speed_response_exponent: f32,
+    /// `+0x68`
+    pub pitch_auto_level: f32,
+    /// `+0x6c`
+    pub pitch_range: [f32; 2],
+    /// `+0x88`
+    pub yaw: [f32; 2],
+    /// `+0x98`
+    pub entry_radius: f32,
+    /// `+0x9c`
+    pub entry_marker_cone_angle: f32,
+    /// `+0xa0`
+    pub entry_marker_facing_angle: f32,
+    /// `+0xa4`
+    pub maximum_relative_velocity: f32,
+    /// `+0xac`
+    pub invisible_seat_region_index: i32,
+}
+
+impl Decode for BipdSeats {
+    const SIZE: u32 = 0xb4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            flags: u32_at(&b, 0x0),
+            label: StringId(u32_at(&b, 0x4)),
+            seat_marker_name: StringId(u32_at(&b, 0x8)),
+            entry_marker_name: StringId(u32_at(&b, 0xc)),
+            seat_hit_reaction_scale: f32_at(&b, 0x1c),
+            turnover_time: f32_at(&b, 0x20),
+            acceleration_range: std::array::from_fn(|k| f32_at(&b, 0x24 + 4 * k)),
+            seat_action_acceleration_scale: f32_at(&b, 0x30),
+            seat_attachment_acceleration_scale: f32_at(&b, 0x34),
+            ai_threat_rating: f32_at(&b, 0x38),
+            ai_seat_role: u16_at(&b, 0x3c),
+            boarding_target_seat: i16_at(&b, 0x3e),
+            listener_blend: f32_at(&b, 0x40),
+            yaw_rate_bounds: std::array::from_fn(|k| f32_at(&b, 0x44 + 4 * k)),
+            pitch_rate_bounds: std::array::from_fn(|k| f32_at(&b, 0x4c + 4 * k)),
+            low_speed_reference: f32_at(&b, 0x54),
+            high_speed_reference: f32_at(&b, 0x58),
+            speed_response_exponent: f32_at(&b, 0x5c),
+            pitch_auto_level: f32_at(&b, 0x68),
+            pitch_range: std::array::from_fn(|k| f32_at(&b, 0x6c + 4 * k)),
+            yaw: std::array::from_fn(|k| f32_at(&b, 0x88 + 4 * k)),
+            entry_radius: f32_at(&b, 0x98),
+            entry_marker_cone_angle: f32_at(&b, 0x9c),
+            entry_marker_facing_angle: f32_at(&b, 0xa0),
+            maximum_relative_velocity: f32_at(&b, 0xa4),
+            invisible_seat_region_index: i32_at(&b, 0xac),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct BipdSphereShapes {
     /// `+0x4`
     pub material_index: i16,
@@ -709,8 +802,6 @@ pub struct BipdSphereShapes {
     pub transform_size: i16,
     /// `+0x36`
     pub transform_count: i16,
-    /// `+0x3c`
-    pub transform_user_data: u32,
     /// `+0x40`
     pub rotation_i: [f32; 3],
     /// `+0x4c`
@@ -752,7 +843,6 @@ impl Decode for BipdSphereShapes {
             radius: f32_at(&b, 0x2c),
             transform_size: i16_at(&b, 0x34),
             transform_count: i16_at(&b, 0x36),
-            transform_user_data: u32_at(&b, 0x3c),
             rotation_i: std::array::from_fn(|k| f32_at(&b, 0x40 + 4 * k)),
             w_rotation_i: f32_at(&b, 0x4c),
             rotation_j: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
@@ -1089,6 +1179,8 @@ impl Decode for HlmtMaterials {
 pub struct HlmtModelObjectData {
     /// `+0x0`
     pub kind: u16,
+    /// `+0x4`
+    pub offset: [f32; 3],
     /// `+0x10`
     pub radius: f32,
 }
@@ -1101,6 +1193,7 @@ impl Decode for HlmtModelObjectData {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
             kind: u16_at(&b, 0x0),
+            offset: std::array::from_fn(|k| f32_at(&b, 0x4 + 4 * k)),
             radius: f32_at(&b, 0x10),
         })
     }
@@ -1734,6 +1827,8 @@ pub struct Item {
     pub switch_to_message: StringId,
     /// `+0xf0`
     pub switch_to_from_ai_message: StringId,
+    /// `+0xf4`
+    pub item_material_effects: TagRef<FootGroup>,
     /// `+0xfc`
     pub collision_sound: TagRef<AnyGroup>,
     /// `+0x104`
@@ -1771,6 +1866,7 @@ impl Decode for Item {
             plural_quantity_message: StringId(u32_at(&b, 0xe8)),
             switch_to_message: StringId(u32_at(&b, 0xec)),
             switch_to_from_ai_message: StringId(u32_at(&b, 0xf0)),
+            item_material_effects: TagRef::new(u32_at(&b, 0xf8)),
             collision_sound: TagRef::new(u32_at(&b, 0x100)),
             predicted_bitmaps: block::<ItemPredictedBitmaps>(r, &b, 0x104)?,
             detonation_damage_effect: TagRef::new(u32_at(&b, 0x110)),
@@ -2043,6 +2139,8 @@ pub struct Mode {
     pub section_groups: Vec<ModeSectionGroups>,
     /// `+0x3c`
     pub lod_section_groups: [u8; 6],
+    /// `+0x44`
+    pub node_list_checksum: u32,
     /// `+0x48`
     pub nodes: Vec<ModeNodes>,
     /// `+0x58`
@@ -2073,6 +2171,7 @@ impl Decode for Mode {
             invalid_section_pair_bits: block::<ModeInvalidSectionPairBits>(r, &b, 0x2c)?,
             section_groups: block::<ModeSectionGroups>(r, &b, 0x34)?,
             lod_section_groups: std::array::from_fn(|k| u8_at(&b, 0x3c + 1 * k)),
+            node_list_checksum: u32_at(&b, 0x44),
             nodes: block::<ModeNodes>(r, &b, 0x48)?,
             marker_groups: block::<ModeMarkerGroups>(r, &b, 0x58)?,
             materials: block::<ModeMaterials>(r, &b, 0x60)?,
@@ -2162,6 +2261,8 @@ pub struct ModeMarkerGroupsMarkers {
     pub translation: [f32; 3],
     /// `+0x10`
     pub rotation: [f32; 4],
+    /// `+0x20`
+    pub scale: f32,
 }
 
 impl Decode for ModeMarkerGroupsMarkers {
@@ -2176,6 +2277,7 @@ impl Decode for ModeMarkerGroupsMarkers {
             node: u8_at(&b, 0x2),
             translation: std::array::from_fn(|k| f32_at(&b, 0x4 + 4 * k)),
             rotation: std::array::from_fn(|k| f32_at(&b, 0x10 + 4 * k)),
+            scale: f32_at(&b, 0x20),
         })
     }
 }
@@ -2254,6 +2356,8 @@ pub struct ModeNodes {
     pub inverse_up: [f32; 3],
     /// `+0x50`
     pub inverse_position: [f32; 3],
+    /// `+0x5c`
+    pub distance_from_parent: f32,
 }
 
 impl Decode for ModeNodes {
@@ -2275,6 +2379,7 @@ impl Decode for ModeNodes {
             inverse_left: std::array::from_fn(|k| f32_at(&b, 0x38 + 4 * k)),
             inverse_up: std::array::from_fn(|k| f32_at(&b, 0x44 + 4 * k)),
             inverse_position: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
+            distance_from_parent: f32_at(&b, 0x5c),
         })
     }
 }
@@ -2629,6 +2734,8 @@ impl Decode for ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModeSections {
+    /// `+0x0`
+    pub global_geometry_classification: u16,
     /// `+0x4`
     pub vertex_count: u16,
     /// `+0x6`
@@ -2696,6 +2803,7 @@ impl Decode for ModeSections {
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
+            global_geometry_classification: u16_at(&b, 0x0),
             vertex_count: u16_at(&b, 0x4),
             triangle_count: u16_at(&b, 0x6),
             part_count: u16_at(&b, 0x8),
@@ -3534,6 +3642,10 @@ impl Decode for ShadPostprocess {
 pub struct ShadPostprocessAnimations {
     /// `+0x0`
     pub target: u8,
+    /// `+0x1`
+    pub param_1: u8,
+    /// `+0x2`
+    pub param_2: u8,
     /// `+0x3`
     pub property_range: u8,
 }
@@ -3546,6 +3658,8 @@ impl Decode for ShadPostprocessAnimations {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
             target: u8_at(&b, 0x0),
+            param_1: u8_at(&b, 0x1),
+            param_2: u8_at(&b, 0x2),
             property_range: u8_at(&b, 0x3),
         })
     }
@@ -4207,8 +4321,12 @@ pub struct Vehi {
     pub suspension_sound: TagRef<SndX21Group>,
     /// `+0x28c`: Names the sound used for a vehicle crash.
     pub crash_sound: TagRef<AnyGroup>,
+    /// `+0x294`
+    pub vehicle_material_effects: TagRef<FootGroup>,
     /// `+0x29c`
     pub special_effect: TagRef<AnyGroup>,
+    /// `+0x2a4`
+    pub plasma_vent_effect: TagRef<EffeGroup>,
     /// `+0x2ac`: Holds status flags for the vehicle physics parameters.
     pub vehicle_physics_flags: u32,
     /// `+0x2b0`
@@ -4381,7 +4499,9 @@ impl Decode for Vehi {
             thrust_multiplier: f32_at(&b, 0x280),
             suspension_sound: TagRef::new(u32_at(&b, 0x288)),
             crash_sound: TagRef::new(u32_at(&b, 0x290)),
+            vehicle_material_effects: TagRef::new(u32_at(&b, 0x298)),
             special_effect: TagRef::new(u32_at(&b, 0x2a0)),
+            plasma_vent_effect: TagRef::new(u32_at(&b, 0x2a8)),
             vehicle_physics_flags: u32_at(&b, 0x2ac),
             ground_friction: f32_at(&b, 0x2b0),
             ground_depth: f32_at(&b, 0x2b4),
@@ -4541,7 +4661,7 @@ pub struct VehiFrictionPoints {
     /// `+0x44`
     pub region_name: StringId,
     /// `+0x48`
-    pub region_index: i16,
+    pub region_index: i32,
 }
 
 impl Decode for VehiFrictionPoints {
@@ -4565,7 +4685,7 @@ impl Decode for VehiFrictionPoints {
             collision_material_index: i16_at(&b, 0x40),
             destroyed_model_state: u16_at(&b, 0x42),
             region_name: StringId(u32_at(&b, 0x44)),
-            region_index: i16_at(&b, 0x48),
+            region_index: i32_at(&b, 0x48),
         })
     }
 }
@@ -4642,36 +4762,10 @@ pub struct VehiPhantomShapes {
     pub size: i16,
     /// `+0x6`
     pub count: i16,
-    /// `+0xc`
-    pub user_data: u32,
     /// `+0x10`
     pub child_shapes_size: i32,
     /// `+0x14`
     pub child_shapes_capacity: u32,
-    /// `+0x18`
-    pub shape_type_0: u16,
-    /// `+0x1a`
-    pub shape_index_0: i16,
-    /// `+0x1c`
-    pub collision_filter_0: i32,
-    /// `+0x20`
-    pub shape_type_1: u16,
-    /// `+0x22`
-    pub shape_index_1: i16,
-    /// `+0x24`
-    pub collision_filter_1: i32,
-    /// `+0x28`
-    pub shape_type_2: u16,
-    /// `+0x2a`
-    pub shape_index_2: i16,
-    /// `+0x2c`
-    pub collision_filter_2: i32,
-    /// `+0x30`
-    pub shape_type_3: u16,
-    /// `+0x32`
-    pub shape_index_3: i16,
-    /// `+0x34`
-    pub collision_filter_3: i32,
     /// `+0x38`
     pub multisphere_count: u32,
     /// `+0x3c`
@@ -4728,6 +4822,12 @@ pub struct VehiPhantomShapes {
     pub sphere_7: [f32; 3],
     /// `+0xec`
     pub w_sphere_7: f32,
+    /// `+0xf0`
+    pub multisphere_1: VehicleMultisphere,
+    /// `+0x180`
+    pub multisphere_2: VehicleMultisphere,
+    /// `+0x210`
+    pub multisphere_3: VehicleMultisphere,
 }
 
 impl Decode for VehiPhantomShapes {
@@ -4739,21 +4839,8 @@ impl Decode for VehiPhantomShapes {
         Ok(Self {
             size: i16_at(&b, 0x4),
             count: i16_at(&b, 0x6),
-            user_data: u32_at(&b, 0xc),
             child_shapes_size: i32_at(&b, 0x10),
             child_shapes_capacity: u32_at(&b, 0x14),
-            shape_type_0: u16_at(&b, 0x18),
-            shape_index_0: i16_at(&b, 0x1a),
-            collision_filter_0: i32_at(&b, 0x1c),
-            shape_type_1: u16_at(&b, 0x20),
-            shape_index_1: i16_at(&b, 0x22),
-            collision_filter_1: i32_at(&b, 0x24),
-            shape_type_2: u16_at(&b, 0x28),
-            shape_index_2: i16_at(&b, 0x2a),
-            collision_filter_2: i32_at(&b, 0x2c),
-            shape_type_3: u16_at(&b, 0x30),
-            shape_index_3: i16_at(&b, 0x32),
-            collision_filter_3: i32_at(&b, 0x34),
             multisphere_count: u32_at(&b, 0x38),
             flags: u32_at(&b, 0x3c),
             x0: f32_at(&b, 0x48),
@@ -4782,6 +4869,9 @@ impl Decode for VehiPhantomShapes {
             w_sphere_6: f32_at(&b, 0xdc),
             sphere_7: std::array::from_fn(|k| f32_at(&b, 0xe0 + 4 * k)),
             w_sphere_7: f32_at(&b, 0xec),
+            multisphere_1: VehicleMultisphere::decode(r, at + 0xf0)?,
+            multisphere_2: VehicleMultisphere::decode(r, at + 0x180)?,
+            multisphere_3: VehicleMultisphere::decode(r, at + 0x210)?,
         })
     }
 }
@@ -4941,6 +5031,72 @@ impl Decode for VehiSeatsUnitHudInterface {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
             hud_interface: TagRef::new(u32_at(&b, 0x4)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VehicleMultisphere {
+    /// `+0xc`
+    pub number_of_spheres: u32,
+    /// `+0x10`
+    pub sphere_0: [f32; 3],
+    /// `+0x1c`
+    pub sphere_radius_0: f32,
+    /// `+0x20`
+    pub sphere_1: [f32; 3],
+    /// `+0x2c`
+    pub sphere_radius_1: f32,
+    /// `+0x30`
+    pub sphere_2: [f32; 3],
+    /// `+0x3c`
+    pub sphere_radius_2: f32,
+    /// `+0x40`
+    pub sphere_3: [f32; 3],
+    /// `+0x4c`
+    pub sphere_radius_3: f32,
+    /// `+0x50`
+    pub sphere_4: [f32; 3],
+    /// `+0x5c`
+    pub sphere_radius_4: f32,
+    /// `+0x60`
+    pub sphere_5: [f32; 3],
+    /// `+0x6c`
+    pub sphere_radius_5: f32,
+    /// `+0x70`
+    pub sphere_6: [f32; 3],
+    /// `+0x7c`
+    pub sphere_radius_6: f32,
+    /// `+0x80`
+    pub sphere_7: [f32; 3],
+    /// `+0x8c`
+    pub sphere_radius_7: f32,
+}
+
+impl Decode for VehicleMultisphere {
+    const SIZE: u32 = 0x90;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            number_of_spheres: u32_at(&b, 0xc),
+            sphere_0: std::array::from_fn(|k| f32_at(&b, 0x10 + 4 * k)),
+            sphere_radius_0: f32_at(&b, 0x1c),
+            sphere_1: std::array::from_fn(|k| f32_at(&b, 0x20 + 4 * k)),
+            sphere_radius_1: f32_at(&b, 0x2c),
+            sphere_2: std::array::from_fn(|k| f32_at(&b, 0x30 + 4 * k)),
+            sphere_radius_2: f32_at(&b, 0x3c),
+            sphere_3: std::array::from_fn(|k| f32_at(&b, 0x40 + 4 * k)),
+            sphere_radius_3: f32_at(&b, 0x4c),
+            sphere_4: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
+            sphere_radius_4: f32_at(&b, 0x5c),
+            sphere_5: std::array::from_fn(|k| f32_at(&b, 0x60 + 4 * k)),
+            sphere_radius_5: f32_at(&b, 0x6c),
+            sphere_6: std::array::from_fn(|k| f32_at(&b, 0x70 + 4 * k)),
+            sphere_radius_6: f32_at(&b, 0x7c),
+            sphere_7: std::array::from_fn(|k| f32_at(&b, 0x80 + 4 * k)),
+            sphere_radius_7: f32_at(&b, 0x8c),
         })
     }
 }

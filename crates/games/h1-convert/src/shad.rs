@@ -1786,7 +1786,7 @@ fn build_record(
     set(&mut root, "parameters", Val::Block(vec![params]))?;
     set(
         &mut root,
-        "unknown_14",
+        "lod_flags",
         Val::Bytes(layout.word_14.to_le_bytes().to_vec()),
     )?;
 

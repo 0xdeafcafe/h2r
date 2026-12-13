@@ -3361,14 +3361,14 @@ pub fn dialogue(
 ) -> Result<Block> {
     let d = def(b"udlg")?;
     let mut r = defs::default_record(d);
-    set(&mut r, "unknown_0", Val::Bytes(UDLG_GROUP.to_vec()))?;
-    set(&mut r, "unknown_4", Val::Bytes(vec![0xff; 4]))?;
+    set(&mut r, "global_dialogue_group", Val::Bytes(UDLG_GROUP.to_vec()))?;
+    set(&mut r, "global_dialogue_datum", Val::Bytes(vec![0xff; 4]))?;
     let el = d.child("vocalizations").expect("udlg vocalizations");
     let row = |name: &str, sound: TagId, marker: u32| -> Result<Record> {
         let mut x = defs::default_record(el);
         set(&mut x, "vocalization", Val::text(name))?;
-        set(&mut x, "unknown_0", Val::Bytes(marker.to_le_bytes().to_vec()))?;
-        set(&mut x, "unknown_8", Val::Bytes(UDLG_SOUND_GROUP.to_vec()))?;
+        set(&mut x, "vocalization_flags", Val::Int(i64::from(marker)))?;
+        set(&mut x, "sound_group", Val::Bytes(UDLG_SOUND_GROUP.to_vec()))?;
         set(&mut x, "sound", Val::Datum(defs::Target::Id(sound)))?;
         Ok(x)
     };
@@ -3529,7 +3529,7 @@ pub fn foot(kinds: &[FootKind]) -> Result<Block> {
         for l in &k.sounds {
             let mut y = defs::default_record(sd);
             set(&mut y, "sound", Val::tag(FourCC(*b"snd!"), l.tag))?;
-            set(&mut y, "unknown_8", Val::Bytes(vec![0xff; 8]))?;
+            set(&mut y, "secondary_tag", Val::Bytes(vec![0xff; 8]))?;
             set(&mut y, "material", Val::text(l.material))?;
             set(&mut y, "material_index", Val::Int(l.index.into()))?;
             set(&mut y, "sweetener_mode", Val::Enum(FOOT_SOUND_WORD.into()))?;

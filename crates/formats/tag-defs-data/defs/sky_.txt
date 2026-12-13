@@ -4,16 +4,16 @@
 group 736b7920 0xac align 4
   0x0 tagref model groups=mode -- render model; E 0x0003ea60 and 0x0003ede0 resolve the datum at +4
   0x8 tagref unused_ref -- V null on every retail sky (halo1/sky.md); group unknown
-  0x10 u32 word_10 -- V varies with the sky (0, 2, 6, 13, 18, 34, 35, 38); not interpreted
+  0x10 u32 flags -- V sky flags, bits 0, 1 and 5 vary
   0x14 f32 model_scale default=1 -- E 0x0003ebd0 assigns it as the sky transform's scale
   0x18 f32 camera_translation_scale default=1 -- E 0x0003ebd0 multiplies the camera position by it
   0x1c block bitmap_layers 0xc align 4 -- V 70 of 91 retail skies have one element
     0x0 tagref bitmap groups=bitm -- V a bitm reference
     0x8 f32 power_scale -- V 1.0, 1.5 or 0.0
-  0x24 f32[3] indoor_ambient_color
-  0x30 unknown 0x4
-  0x34 f32[3] fallback_color -- E 0x000d1a30: object lighting colour used without sky lights or after occlusion
-  0x40 unknown 0x4 seen=zero
+  0x24 f32[3] indoor_ambient_color view=rgb -- V RGB components in [0,1] on Xbox
+  0x30 pad 0x4 -- V zero on Xbox
+  0x34 f32[3] fallback_color view=rgb -- E 0x000d1a30: object lighting colour used without sky lights or after occlusion
+  0x40 pad 0x4 -- V zero on Xbox
   0x44 f32 fog_spread_distance -- V set (5.0) by one retail sky
   0x48 block fog_a 0x18 align 4 -- E 0x00131030 reads element 0 of each sky the camera sees, weighted, and 0x0012fb1b writes the normalized sums to the view state (+0x1c..+0x30); V 68 of 91 retail skies have one element
     0x0 f32[3] color view=rgb -- E 0x001301c0 clamps the blended colour to 0..1; V values in 0..1
@@ -21,19 +21,19 @@ group 736b7920 0xac align 4
     0x10 f32 start_distance -- E 0x001301c0: the opaque distance is raised past it; V 0 on retail skies
     0x14 f32 opaque_distance -- E 0x001301c0: at least the start distance; V 200 and 700 seen
   0x50 block fog_b 0x18 align 4 -- E 0x00131030 as fog_a, written to view state +0x34..+0x48; V 13 of 91 retail skies have one element
-    0x0 f32[3] color
+    0x0 f32[3] color view=rgb -- V RGB components in [0,1] on Xbox
     0xc f32 max_density
     0x10 f32 start_distance
     0x14 f32 opaque_distance
   0x58 block sky_fog 0x10 align 4 -- E 0x00131030 reads element 0 as fog_a's colour and one scalar, written to view state +0x4c..+0x58
-    0x0 f32[3] color
+    0x0 f32[3] color view=rgb -- V RGB components in [0,1] on Xbox
     0xc f32 density
   0x60 block patchy_fog 0x50 align 4
-    0x0 f32[3] color
-    0xc unknown 0xc
+    0x0 f32[3] color view=rgb -- V RGB components in [0,1] on Xbox
+    0xc f32[3] secondary_fog_color reserved=1 -- V additional RGB triplet, zero on planar fog and populated on one sky. Role unconfirmed
     0x18 f32[2] density
     0x20 f32[2] distance
-    0x28 unknown 0x20
+    0x28 pad 0x20 -- V zero on Xbox
     0x48 tagref patchy_fog
   0x68 f32 amount
   0x6c f32 threshold
@@ -44,15 +44,18 @@ group 736b7920 0xac align 4
     0xc f32 yaw -- direction, radians; E 0x0003eec0
     0x10 f32 pitch -- direction, radians; E 0x0003eec0
     0x14 tagref lens_flare groups=lens -- E 0x0003eec0
-    0x1c unknown 0x10 seen=zero
+    0x1c u8[8] fog reserved=1
+    0x24 u8[8] opposite_fog reserved=1
     0x2c block parameters 0x28 align 4 -- V one element per retail light
       0x0 u32 flags -- V 15 on 49 of 71 lights, 12, 13 and 0 also seen
-      0x4 unknown 0x4 seen=zero
-      0x8 f32[3] color -- V
+      0x4 f32 color_alpha -- V alpha precedes the light RGB triplet
+      0x8 f32[3] color view=rgb -- V RGB components in [0,1] on Xbox
       0x14 f32 power -- V
       0x18 f32 falloff_distance -- V 50.0 and 80.0 seen
-      0x1c unknown 0x8 seen=zero
+      0x1c pad 0x8 -- V zero on Xbox
       0x24 f32 cutoff_angle -- V radians, 0.035 to 0.35
   0x80 f32 rotation -- E 0x0003ebd0 and 0x0003eec0 take its sine and cosine
-  0x84 unknown 0x1c
-  0xa0 f32[3] clear_color
+  0x84 u8[8] shader_functions reserved=1
+  0x8c u8[8] animations reserved=1
+  0x94 pad 0xc
+  0xa0 f32[3] clear_color view=rgb -- V RGB components in [0,1] on Xbox
