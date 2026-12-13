@@ -584,8 +584,11 @@ mod tests {
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0x1_0041); }), "string");
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 9); }), "tab");
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe200); }), "icon");
-        for medal in 0xe2a0..=0xe2a8 {
-            assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, medal); }), "shape");
+        for icon in (0xe2a0..=0xe2a8).chain(0xe2b0..=0xe2b7).chain(0xe2c0..=0xe2fe) {
+            assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, icon); }), "shape");
+        }
+        for unused in [0xe2af, 0xe2b8, 0xe2bf, 0xe2ff] {
+            assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, unused); }), "icon");
         }
         // A button glyph the host's fonts do not lay out.
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe100); }), "shape");

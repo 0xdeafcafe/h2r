@@ -453,8 +453,7 @@ Named gaps (each logs once, never silently neutral):
 
 ### What the live host does for a request
 
-`BipedCalls::step_request` (`crates/engine/sim-bridge/src/sim_biped.rs`).
-"Falling element" is the game globals' falling damage element,
+`BipedCalls::step_request` in `crates/engine/sim-bridge/src/sim_biped.rs` uses the game globals' falling damage element
 `[[matg] + 0x144]` (block `+0x140`; its references at `+0x10` and `+0x24`,
 `tag-defs-data/defs/matg.txt`). Network mode 4 is `[game globals + 0xc]`.
 
@@ -464,6 +463,7 @@ Named gaps (each logs once, never silently neutral):
 | `ExitSeat`, `Eject` | action `1e` through `e68c0` (`biped::state::action`), the exit the biped update's seat timer raises | not in network mode 4. Halo 2 has no separate ejection here: both take the plain exit |
 | `Remove` | `object_delete` `b8540` | marks the object deleted and unlinks it; the slot stays live for the rest of the update, as when `e3700` deletes a fallen biped. Not in network mode 4 |
 | `FallingDamage { scale }` | the falling effect at `+0x14` in an unowned packet (`d6660`, `d7b80`), with share `+0x54` set to `scale` and forced depletion clear | `d9b60` weighs the damage's range against its lower bound by the share (`d6660` leaves 1). Not in network mode 4, nor when the element names no effect |
+| `CheckTerminalFall` | `e3700` after the host places the biped | A descending Halo 3 airborne step requests the host's check. It uses the final velocity, the active falling element's `+0x5c` limit and the unit's immunities. Network mode 4 skips it. |
 | `TerminalDamage` | the distance effect at `+0x28`, full share, owner set by `d66d0` and forced depletion set (packet `+4` bit 2) | the effect and packet `dd990` and `e3700` send. Not in network mode 4 |
 
 ## Tests

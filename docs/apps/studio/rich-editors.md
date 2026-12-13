@@ -141,6 +141,11 @@ swatch's right-click menu, **Copy** and **Paste** carry a `#aarrggbb`
 string between colour fields. A form without alpha drops that channel
 and an `hdr_rgb` field keeps its intensity.
 
+The field previews changes live. **Done** keeps them. **Cancel**, Escape
+and closing the picker restore the value present when the picker opened,
+including unsaved edits. An intervening edit from outside the picker
+becomes the new starting value.
+
 Each drag in the picker creates one undo step and adds the result to
 recent colours. The 12 recent colours and 24 saved colours in
 `fields::Settings` persist as `RecentColour=` and `SavedColour=` lines

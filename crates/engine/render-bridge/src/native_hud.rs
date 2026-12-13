@@ -145,10 +145,9 @@ fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) {
 
 /// What the screen draws become: boot's glue over the GPU and the device.
 pub trait Host: Send + Sync {
-    /// Draw a replacement for this user's top-right weapon panel. Only a
-    /// placed panel suppresses the weapon definitions' matching widgets.
-    fn replace_weapon_panel(&self, _mem: &mut dyn GuestMemory, _user: u32) -> bool {
-        false
+    /// A map-native HUD and battery reading for a matching weapon slot.
+    fn weapon_hud(&self, _user: u32) -> Option<definitions::WeaponHud> {
+        None
     }
 
     /// The host supplies a compact panel in place of the focused menu.
@@ -577,16 +576,10 @@ pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32
     if let Err(what) = definitions::bind(mem, record) {
         unimplemented!("hud definitions: {what} did not read for the record at {record:#x}");
     }
-    let replaced = host().is_some_and(|h| h.replace_weapon_panel(mem, user));
+    let weapon = host().and_then(|host| host.weapon_hud(user));
     for w in &walks {
-        let mut walked = walk::enter(&*mem, w.datum, user, record, w.slot);
-        if replaced && w.slot != 0 {
-            // Bitmap and text records share the anchor at +0x1c. Keep
-            // screen effects, reticles and the entire unit HUD (slot 0).
-            walked.shown.retain(|&(kind, widget, _)| {
-                kind == Kind::Screen || mem.u16(widget.wrapping_add(0x1c)).ok() != Some(0)
-            });
-        }
+        let binding = weapon.filter(|hud| hud.matches(w.datum, w.slot));
+        let walked = walk::enter(&*mem, w.datum, user, record, w.slot, binding);
         own_walk(mem, fp, stack, &walked);
     }
 }

@@ -348,7 +348,12 @@ impl Seat {
                 return Gamepad::default();
             }
             if cmd.goal != self.issued {
-                source.order(cmd.goal.map(Order::Go));
+                let order = if r.direct {
+                    Order::GoUntilCleared
+                } else {
+                    Order::Go
+                };
+                source.order(cmd.goal.map(order));
                 self.issued = cmd.goal;
             }
             if cmd.replan {

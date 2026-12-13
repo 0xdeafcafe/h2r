@@ -267,7 +267,9 @@ Empty lists fold to one line, `Parts    empty`, and do not expand.
 ### Choices, switches and references
 
 A choice opens a picker dialog: a modal with a search box, the list, and
-Cancel. There are no arrow rows and no combos in the panel.
+Cancel. In the search box, Up and Down highlight matches and Enter
+applies the highlighted result. An empty result never clears a reference.
+Choose **No tag** explicitly to clear it.
 
 - **Choice (enum).** The row shows the value's name. The picker lists
   every named value. A value named by a tag group's code (`weap`) shows

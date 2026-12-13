@@ -37,7 +37,7 @@ pub struct Rider {
     /// The biped's and the held stick's object handles (`world.object`).
     pub unit: u32,
     pub weapon: u32,
-    /// Lit cells in the Pogo pack, zero through nine.
+    /// Pogo charge level, zero through nine. The native HUD shows the fraction.
     #[serde(default)]
     pub charge: u8,
     /// The stick's look: `unsc`, `covenant` or `forerunner`.
