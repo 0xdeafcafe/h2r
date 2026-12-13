@@ -355,3 +355,23 @@ Moved to [Live co-op: over Live, latency and prediction](live-coop-live.md#15-la
 
 ### 15.5 What needs a game run
 
+
+## 16. Halo 1 levels
+
+A converted Halo 1 level runs as a Halo 2 v8 map, so the co-op path above
+applies to it unchanged. Three things are Halo 1's own:
+
+- **Roster.** `game_core::coop_roster` keeps a registry of roster
+  providers (`RosterProvider`, `register_provider`) that it asks for a
+  level its retail table does not know, before the stock bodies stand.
+  `h1_coop_roster` in h1-runtime is the Halo 1 provider, registered by
+  `Halo1::before_layout`: every seat is the level's own hero, the cyborg,
+  and seats 1 and up take a distinct primary armour colour
+  (`SEAT_COLOURS`). The roster writes the colour into the player's look
+  for the spawn and puts it back after, as it does a body.
+- **Starts.** The converter pads a level's player starts to
+  `MIN_STARTS` (4) in `h1-campaign` `scenario.rs` (`pad_start_points`),
+  as copies of start 0 on a ring around it, same height and facing, so a
+  level with fewer starts than seats still places everyone.
+- **Players.** h1-runtime reads the players table through
+  `game_core::coop_players`, named in its `lib.rs`.
