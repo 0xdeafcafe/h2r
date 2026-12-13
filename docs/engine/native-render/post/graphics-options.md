@@ -163,6 +163,15 @@ A mirror draws the view's stages that mirror again, in this order:
 5. The camera's basis is mirrored, so winding reverses: every culled world pass, the ones that inherit the layer's cull and the ones that set their own `CULLMODE` (`program::InheritedCull::turned`, `InheritedCull::pass`), and each object draw's cull take the other winding (`mirror::flip_winding`, where `mirror::turned` finds the mirror's range); an object pipeline not yet resident is made at once. A pass left with its own winding draws its back faces in the mirror: the world inside out, its parallax running the wrong way (`frame_graph::mirror::tests::a_point_above_the_pool_lands_where_the_view_sees_its_reflection`, `program::tests::a_mirror_turns_the_winding_of_every_culled_pass`).
 6. The sky draws last, depth-tested against what the replay drew: the ocean's is the reflection's own sky stage; a lake's is the view's sky stage (`Stage::pass` the sky) drawn again.
 
+Under Dynamic lighting, the reflected world and opaque objects share the
+view's light, exposure and shadow maps. Each mirror and live probe face
+reconstructs world positions from its own camera and target dimensions.
+For each layer-3 replay, `Walk::stage_with` saves the GPU projection in
+draw order, sets the inverse, translation and pixel scale of the replay
+and restores the saved rows after the draw
+(`sun_world::SunShared::{replay_view, restore_view}`). This preserves the
+active eye and the sun's enable flag across replays.
+
 The oblique clip needs no clip plane in the translated programs. They are W-buffered, so their clip z only clips and the depth is w (`shaders::vsh`, `xvs_fixup`). The mirrored view sets `c[2]` to the row `g / 4 * (0, 0, 1, -height)`, where `g` is the length of the w row (depth units per world unit), and starts the W range at `mirror::OBLIQUE_LO` (below 0, which no real range does): `xvs_fixup` then keeps the program's own z, and the rasterizer's `0 <= z <= w` keeps the world above the plane. The program's epilogue leaves that row as window z, `z c[10].z / w` (`c[10].z` the depth full scale, `c[11].z` 0), so `xvs_fixup` takes it back as `z / zs * w` (`shaders::vsh::interp::fixup_w_buffer`; `frame_graph::mirror::tests::the_far_shore_is_in_the_mirror_through_the_programs_epilogue`).
 
 A point above the plane that the mirrored camera sees has z below w for any field of view under about 150 degrees, so the far side is the range's own. Stages that do not mirror (decorators, decals, lights, transparents, the first person) draw nothing in a mirror.
