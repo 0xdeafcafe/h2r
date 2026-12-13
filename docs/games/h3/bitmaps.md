@@ -20,7 +20,7 @@ flowchart LR
 | Segment | the row's segment index into `play`'s segments | `Segment::required`, `Segment::optional` |
 | Plain image | whole chain at the required page and offset | `Image::levels` |
 | High resolution (`high_size > 0`) | level 0 at the optional page; levels 1+ at the required | `Image::levels` |
-| Interleaved cube | all authored levels, six padded faces per level | `Image::levels`, `allocation_plans` |
+| Interleaved cube | all authored levels, six faces per level | `Image::levels`, `allocation_plans` |
 | Other cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
 | Empty row or segment | `Bitmap::locate` returns `Error::NoData`. The exporter checks the [source bitmap index](#empty-resource-rows) for a matching image. | `Bitmap::locate`, `read_levels` |
 | Interleaved (`more_flags & 0x40`) | two images share one resource; see [Interleaved textures](#interleaved-textures) | `Bitmap::locate_interleaved` |
@@ -39,14 +39,15 @@ allocation:  [ the lead's tiles .... ]
 
 | Rule | Value | Code |
 |---|---|---|
-| Each texture's levels | as if it were alone: a 2D chain, or a cube map level by level, each level's six faces one after another, each face its own surface | `allocation_plans` |
+| Each texture's levels | as if it were alone: a 2D chain, or a cube map level by level, six faces per level. Packed levels reuse each face’s tile | `allocation_plans` |
 | The lead | at the allocation's start | `Bitmap::locate_interleaved` |
 | The other, the same size | the smallest `k >= 1` whole half tiles (`32 x 32 x bytes per block / 2`) at which none of its blocks lands on one of the lead's, over that allocation's levels | `interleave_shift` |
 | The other, smaller (a cube or 2D pair) | in the required data, at the start of the lead's level 1 plus the smallest `k` half tiles clear of the lead's levels 1+: its whole chain, or levels 1+ when it has high resolution data of its own (below) | `Bitmap::locate_interleaved` |
 | High resolution | the segment's optional data, not `high_res_pixels_size` (`numbers_plate` names 8 KiB and its segment has none; every 64 x 64 cube names 96 KiB and has none): the base level of each texture the lead's size | `Bitmap::locate_interleaved` |
 | High resolution of a smaller 2D texture | when the segment has optional data and the texture's own `high_res_pixels_size` is above 0: its base level in the optional data, the smallest `k` half tiles clear of the lead's base (a smaller cube's base is in the required data, whole chain) | `Bitmap::locate_interleaved` |
 | Levels in the optional data | the base level; levels 1+ in the required, as a plain image | `Image::levels` |
-| Cube map reaching the mip tail, array, volume, untiled, index past 1 | refused by name (`Error::Unsupported`). On the disc: two `010_jungle` cube pairs with a 16 x 16 texture, whose chain reaches the mip tail | `allocation_plans`, `Bitmap::locate_interleaved` |
+| Packed cube | A 16 x 16 `dxt5` cube with four mips uses one tile per face. The five levels start at block coordinates (4,0), (2,0), (1,0), (0,2) and (0,1). | `allocation_plans` |
+| Other cube tails, arrays, volumes, untiled pairs and indices past 1 | refused by name (`Error::Unsupported`) | `allocation_plans`, `Bitmap::locate_interleaved` |
 | Blank slot (`reference_grids` on most maps) | the blank zone row: `Error::NoData`, then the other maps' pixels as for any blank row | `Bitmap::locate`, `read_levels` |
 
 A smaller texture does not take the first clear half tile over the lead's whole chain: Construct's 64 x 64 and 32 x 32 pair would put the 32 x 32 beside the lead's base, and it is beside the lead's level 1. Counted from the lead's level 1, the rule is the same with or without the optional data:
@@ -66,6 +67,8 @@ The shifts the disc's pairs decode at, each the rule's:
 | the HUD compass | 128 x 128 `dxt1` | optional (base, a whole tile) | 8192 |
 | a glowbug | 32 x 32 `dxt5` | required | 8192 |
 | `scorpion\bitmaps\icon` | 64 x 64 `dxn_mono_alpha` | required | 8192 |
+| `010_jungle_010_bsp_050_cubemaps` pair 2 | 32 x 32 lead without mips, packed 16 x 16 cube | required, after the lead’s six faces | 98304 + 8192 |
+| `010_jungle_010_bsp_050_cubemaps` pair 4 | two packed 16 x 16 cubes | required | 8192 |
 | `shrine_shrine_cubemaps` | 32 x 32 `dxt5` cube, no mips | required (each face half a tile) | 8192 |
 | `cyberdyne_cyberdyne_cubemaps`, `riverworld_riverworld_cubemaps` | 128 x 128 `dxt5` cube | required (levels 1, 2) | 8192 |
 | `cyberdyne_cyberdyne_cubemaps` | 128 x 128 `dxt5` cube | optional (base: six whole tiles) | 98304 |
@@ -76,7 +79,11 @@ The shifts the disc's pairs decode at, each the rule's:
 | `truth_skin_detail_bump` (`020_base`, `100_citadel`) | 512 x 512 (9 mips) `ctx1` lead, 128 x 128 (7 mips) | required (levels 1+ of each) | 45056 |
 | `truth_skin_detail_bump` | the same | optional (the two bases: 131072 bytes, then 8192) | 131072 |
 
-`numbers_plate` is the assault rifle's counter: ten images, image `k` the digit `k` ([materials.md](materials.md), "Map frames"). The interleaved cube maps are `<map>_<map>_cubemaps`, by name the level's reflection cube maps. Pairs of two sizes are a 128 lead with a 64 or 32, or a 64 lead with a 32, either texture index the lead; every cube pair on the disc (683, 2 more refused for their mip tails) covers its allocations exactly by these rules ([notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md](notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md), "Cube pairs of two sizes"). The 2D pairs of two sizes follow them: the blocks the rules place cover every block the disc's allocations hold, except the levels of the mip tail past the third, which the reader does not place ([notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md](notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md)).
+`numbers_plate` is the assault rifle's counter: ten images, image `k` the digit `k` ([materials.md](materials.md), "Map frames"). The interleaved cube maps are `<map>_<map>_cubemaps`, by name the level's reflection cube maps.
+
+A smaller cube starts beside the lead’s first mip. A 32 x 32 lead without mips uses the same rule, leaving the first half of each following tile empty. `disc_packed_cubes_and_dam_probes` checks the source block hashes for Sierra’s two packed pairs and Valhalla’s two dam probes.
+
+The 2D pairs of two sizes follow them: the blocks the rules place cover every block the disc's allocations hold, except the levels of the mip tail past the third, which the reader does not place ([notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md](notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md)).
 
 ## Empty resource rows
 
@@ -205,5 +212,5 @@ Rolled up in [import.md](import.md), "What's left".
 - Halo 2 renderers' use of a Halo 3 normal map as A8R8G8B8 and luminance-only maps as Y8.
 - `water_ripples`: what in retail binds it (no shader or water look of The Pit or Sandtrap names it).
 - Whether every other map's empty rows are, like The Pit's and Sandtrap's, bitmaps nothing of the map loads.
-- Interleaved cube maps of other sizes than the three above, and with a mip tail.
+- In the packed cubes, the final two levels have identical bytes on every face. The source cannot distinguish their order.
 - Halo 3's bump shader on `v8u8` against a capture: the sign is read from the data, the rebuilt z from the `dxn` path.

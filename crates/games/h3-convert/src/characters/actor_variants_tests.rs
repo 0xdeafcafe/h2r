@@ -96,6 +96,26 @@ fn retains_indices_null_choices_and_zero_probabilities() {
 }
 
 #[test]
+fn unshielded_states_never_replace_the_base_permutation() {
+    let mut src = fixture();
+    word(&mut src.0, STATE + 4, 0xff04_0000);
+    let (variants, losses) = fixture_records(src).unwrap();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].contains("zeta: region helmet unshielded state 0"));
+    let root = round_trip(variants);
+    let region = &rows(&rows(&root, "variants")[0], "regions")[0];
+    let picks = rows(region, "permutations");
+    assert_eq!(picks.len(), 2);
+    assert!(rows(&picks[0], "block_c").is_empty());
+    assert_eq!(picks[1].get("permutation"), Some(&Val::text("on")));
+    for state in [0xff04_0005, 0xff84_0000, 0xff08_0000, 0x0204_0000] {
+        let mut src = fixture();
+        word(&mut src.0, STATE + 4, state);
+        assert!(fixture_records(src).is_err(), "{state:#x}");
+    }
+}
+
+#[test]
 fn an_instance_group_loss_keeps_the_underlying_region_and_rejects_dangling_links() {
     let mut src = fixture();
     let at = src.0.len();
@@ -161,6 +181,12 @@ fn disc_sierra_actor_variant_indices() {
         ),
         (r"dervish\dervish_ai", 3, &[(0, "default_arb")], 4),
         (r"grunt\grunt", 5, &[(0, "minor"), (4, "heavy")], 0),
+        (
+            r"jackal\jackal",
+            4,
+            &[(0, "minor"), (1, "shieldless"), (2, "sniper"), (3, "major")],
+            4,
+        ),
         (r"brute\brute", 12, &[(7, "major"), (11, "captain_major")], 12),
     ];
     for &(name, count, expected, lost) in checks {
@@ -175,6 +201,17 @@ fn disc_sierra_actor_variant_indices() {
         let root = round_trip(variants);
         let variants = rows(&root, "variants");
         assert_eq!(variants.len(), count);
+        if name == r"jackal\jackal" {
+            for (index, base) in [(0, "active"), (3, "major")] {
+                let shield = &rows(&variants[index], "regions")[0];
+                let pick = &rows(shield, "permutations")[0];
+                assert_eq!(pick.get("permutation"), Some(&Val::text(base)));
+                assert!(rows(pick, "block_c").is_empty());
+                assert!(losses.iter().any(|loss| loss.contains(&format!(
+                    "variant {}: region shield unshielded state 0 (inactive)", expected[index].1
+                ))));
+            }
+        }
         for &(index, variant) in expected {
             assert_eq!(
                 variants[index].get("name"),
