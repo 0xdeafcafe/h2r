@@ -235,6 +235,11 @@ const ONLY_IN_WORLD: u32 = 1 << 18;
 /// here, by its own collision model (as Halo 1's biped is stopped by it).
 const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16);
 
+/// Both the ray (1697c0) and volume (16a440) search the base BSP with
+/// bit 0, its instances with bit 2 and object lists with bit 3.
+const STRUCTURE_AND_INSTANCES: u32 = 1 | 4;
+const OBJECT_LISTS: u32 = 8;
+
 /// The ground probe's in-world bit also excludes structure instances
 /// without a pathfinding reference (1689b0). A pill must still hit those
 /// surfaces, including steep rocks that have no walkable sector. Only
@@ -242,7 +247,10 @@ const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16)
 fn movement_flags(probe: u32, object_clip: bool) -> u32 {
     let flags = probe & !ONLY_IN_WORLD;
     if object_clip {
-        flags | SOLID_TYPES
+        // The movement step already placed the pill against the level
+        // and static instances. Mixing them into this second sweep both
+        // repeats their contacts and can hide the object behind a floor hit.
+        (flags & !STRUCTURE_AND_INSTANCES) | OBJECT_LISTS | SOLID_TYPES
     } else {
         flags
     }
@@ -1409,6 +1417,15 @@ mod solid_type_tests {
         for ty in [2, 3, 4, 5] {
             assert_eq!(movement_flags(0, true) & bit(ty), 0, "type {ty} stays out");
         }
+    }
+
+    #[test]
+    fn object_clip_excludes_level_surfaces_but_keeps_the_object_list() {
+        let solid = movement_flags(0x0084_000d, true);
+        assert_eq!(solid, 0x0080_0008 | SOLID_TYPES);
+        assert_eq!(movement_flags(0, true), 8 | SOLID_TYPES);
+        // A step that delegates placement still needs the entire level.
+        assert_eq!(movement_flags(0x0084_000d, false), 0x0080_000d);
     }
 
     #[test]
