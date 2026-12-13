@@ -1725,6 +1725,7 @@ dependencies = [
  "live-proto",
  "live-server",
  "map",
+ "mappack-layout",
  "png 0.18.1",
  "rules",
  "scenario-edit",
@@ -6481,6 +6482,15 @@ name = "map"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mappack-layout"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "xiso",
 ]
 
 [[package]]

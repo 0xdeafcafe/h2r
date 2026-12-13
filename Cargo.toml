@@ -104,6 +104,7 @@ weapon-glyph = { path = "crates/tools/weapon-glyph" }
 light-bake = { path = "crates/tools/light-bake" }
 host-dirs = { path = "crates/formats/host-dirs" }
 hostfs = { path = "crates/formats/hostfs" }
+mappack-layout = { path = "crates/formats/mappack-layout" }
 live-proto = { path = "crates/live/live-proto" }
 live-net = { path = "crates/live/live-net" }
 live-server = { path = "crates/live/live-server" }

@@ -162,6 +162,7 @@ the workspace checks are in
 | `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
 | `level-store` | formats | Shared level entries, tag variants, pictures and revisions for imported levels | [asset-store.md](games/h1/asset-store.md) |  |
 | `map` | formats | Reader for retail cache v8 `.map` files, with no game data ([map-format.md](formats/map/map-format.md)) † | [map-format.md](formats/map/map-format.md) | done |
+| `mappack-layout` | formats | The Multiplayer Map Pack disc's layout: its content packages and the package each map becomes (docs/formats/content/map-pack.md) | [map-pack.md](formats/content/map-pack.md) |  |
 | `mopp` | formats | Havok MOPP code for Halo 2 structure BSPs: the engine's interpreter semantics as a query model, and an offline compiler over collision surfaces | [mopp.md](formats/mopp/mopp.md) | done |
 | `movies` | formats | Manifest, hashing and naming for optional Bink-to-MP4 conversion with the user's ffmpeg ([movies.md](formats/movies/movies.md)) † | [movies.md](formats/movies/movies.md) | done |
 | `pathfind` | formats | Halo 2 AI pathfinding data: decode retail sbsp pathfinding, generate it from a structure BSP's collision geometry, compare, and emit map::build blocks | [pathfinding.md](formats/tags/pathfinding.md) | in progress |
