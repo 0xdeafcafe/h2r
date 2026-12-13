@@ -503,6 +503,17 @@ pub fn resolve(disc: &Path, name: &str, difficulty: Difficulty) -> Result<Reques
     resolve_in(disc, None, name, difficulty)
 }
 
+/// Editor documents already identify their source. Imported maps have a
+/// game-prefixed filename. An exact disc filename means that disc, even
+/// when a different game has an identically named level in the store.
+pub fn editor_level_name<'a>(levels: &[DiscLevel], name: &'a str) -> std::borrow::Cow<'a, str> {
+    let stem = name.trim().trim_end_matches(".map");
+    match levels.iter().find(|l| l.name.eq_ignore_ascii_case(stem)) {
+        Some(level) => format!("halo2/{}", level.name).into(),
+        None => name.into(),
+    }
+}
+
 /// What a `--level` name is.
 #[derive(Debug)]
 enum Choice<'a> {

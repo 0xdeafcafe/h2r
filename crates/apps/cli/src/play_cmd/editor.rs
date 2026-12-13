@@ -71,17 +71,6 @@ pub fn boot_work(editor: bool) -> BootWork {
     BootWork { imports: !editor }
 }
 
-/// Editor documents already identify their source. Imported maps have a
-/// game-prefixed filename. An exact disc filename means that disc, even
-/// when a different game has an identically named level in the store.
-fn editor_name<'a>(levels: &[boot::level_boot::DiscLevel], name: &'a str) -> std::borrow::Cow<'a, str> {
-    let stem = name.trim().trim_end_matches(".map");
-    match levels.iter().find(|l| l.name.eq_ignore_ascii_case(stem)) {
-        Some(level) => format!("halo2/{}", level.name).into(),
-        None => name.into(),
-    }
-}
-
 pub fn resolve_level(
     disc: &std::path::Path,
     data: &std::path::Path,
@@ -89,7 +78,7 @@ pub fn resolve_level(
     difficulty: boot::level_boot::Difficulty,
 ) -> Result<boot::level_boot::Request> {
     let levels = boot::level_boot::launch_levels(disc)?;
-    let selected = editor_name(&levels, name);
+    let selected = boot::level_boot::editor_level_name(&levels, name);
     boot::level_boot::resolve_from(disc, &levels, Some(data), &selected, difficulty)
         .map_err(|e| anyhow::anyhow!("Cannot open {name} in Studio: {e:#}"))
 }
@@ -359,7 +348,7 @@ mod boot_work_tests {
 stem = "zanzibar"
 kind = "multiplayer"
 source = "disc"
-sandbox = "halo3"
+sandbox = "halo2"
 scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
 "#).unwrap();
         let resolve = |name| resolve_level(&disc, data.path(), name, Default::default()).unwrap();
@@ -378,9 +367,9 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             scenario: r"scenarios\multi\zanzibar\zanzibar".into(),
             kind: boot::level_boot::Kind::Multiplayer,
         }];
-        assert_eq!(editor_name(&levels, "Zanzibar.map"), "halo2/zanzibar");
+        assert_eq!(boot::level_boot::editor_level_name(&levels, "Zanzibar.map"), "halo2/zanzibar");
         for name in ["halo3_zanzibar", "halo3/zanzibar", "halo2/zanzibar", "custom"] {
-            assert_eq!(editor_name(&levels, name), name);
+            assert_eq!(boot::level_boot::editor_level_name(&levels, name), name);
         }
     }
 }

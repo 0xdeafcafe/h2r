@@ -399,12 +399,8 @@ fn find_launch_level(
         if name.is_empty() || names[..i].iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
             continue;
         }
-        // Imported documents carry their game's prefix. Qualify a known
-        // disc file before trying aliases, even when both share a basename.
-        let qualified = levels.iter().find(|l| l.name.eq_ignore_ascii_case(name))
-            .map(|l| format!("halo2/{}", l.name));
-        let name = qualified.as_deref().unwrap_or(name);
-        match boot::level_boot::resolve_from(disc, &levels, Some(data), name, Default::default()) {
+        let name = boot::level_boot::editor_level_name(&levels, name);
+        match boot::level_boot::resolve_from(disc, &levels, Some(data), &name, Default::default()) {
             Ok(request) => {
                 if let Some(other) = &level
                     && !request.name.eq_ignore_ascii_case(&other.name)
@@ -982,7 +978,7 @@ mod tests {
 stem = "zanzibar"
 kind = "multiplayer"
 source = "disc"
-sandbox = "halo3"
+sandbox = "halo2"
 scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
 "#).unwrap();
         // This is intentionally ambiguous for a human typing a bare name.
