@@ -9,7 +9,7 @@
 //! call normally gets answered here with the same three calls building campaign
 //! options (mode 1) for the requested scenario and difficulty, filled the way
 //! the main menu's own campaign start (`0x23643f`) fills them. A
-//! rendered retail campaign uses the main-menu cache and opens the retail loading
+//! rendered campaign with a local profile uses the menu cache and opens the loading
 //! widget at the root screen request. Its completed load queues the requested
 //! options. A multiplayer map gets mode 2 options filled the way the game's session
 //! start (`0x6ec80`) fills them for a local game, with a default Slayer
@@ -1249,7 +1249,7 @@ pub fn install(
     let Some(req) = req else { return Ok(()) };
     rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
     let editor = editor();
-    if loading_widget::eligible(&req, show_campaign_loading, editor) {
+    if loading_widget::eligible(&req, show_campaign_loading, editor, local_profile) {
         rt.memory().set_u8(REQUEST_TAKEN, loading_widget::ARMED)?;
         logging::info!(target: "level_boot", "widget: armed for {} (waiting for the shell's root-screen request at 0x1484df)", req.name);
         registry.add(&loading_widget::CampaignWidget(req, local_profile))
@@ -1260,9 +1260,8 @@ pub fn install(
         logging::warn!(target: "level_boot", "no generated entry at {REQUEST_MAINMENU:#x}; hook skipped");
         return Ok(());
     };
-    let sign_in = local_profile && loading_widget::player_campaign(&req, show_campaign_loading, editor);
     registry
-        .add(&MenuRequest { request: req, original: menu, sign_in })
+        .add(&MenuRequest { request: req, original: menu })
         .map_err(|e| anyhow::anyhow!("level boot menu: {e}"))?;
     Ok(())
 }
@@ -1270,7 +1269,6 @@ pub fn install(
 /// Replaces the first main-menu request in the feature plan. Sharing the
 /// registry chain lets `frame-items` observe both sides of this call.
 struct MenuRequest {
-    sign_in: bool,
     request: Arc<Request>,
     original: Arc<OriginalHandler>,
 }
@@ -1287,7 +1285,6 @@ impl hooks::Feature for MenuRequest {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let request = Arc::clone(&self.request);
         let original = Arc::clone(&self.original);
-        let sign_in = self.sign_in;
         b.raw().implement(
             &guest_layout::points::LOOP_TRANSITION_MAP,
             "start the requested level",
@@ -1295,7 +1292,7 @@ impl hooks::Feature for MenuRequest {
                 if !take_level_request(&mut ctx.runtime().memory())? {
                     return Ok(original.invoke(cpu, ctx, REQUEST_MAINMENU));
                 }
-                request_level(cpu, ctx, Arc::clone(&request), sign_in)
+                request_level(cpu, ctx, Arc::clone(&request))
             },
         );
         Ok(())
@@ -1365,7 +1362,7 @@ fn not_requested_note(name: &str, mode: u32, write_failures: u64) -> String {
 /// options at [`BUFFER`], then return as the original does (`ret 4`, ESI
 /// preserved; the game's functions preserve the other callee-saved
 /// registers).
-fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>, sign_in: bool) -> Result<TransferAbi, GuestFault> {
+fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>) -> Result<TransferAbi, GuestFault> {
     let rt = Arc::clone(ctx.runtime());
     let mem = rt.memory();
     let ret_pc = mem.u32(cpu.esp)?;
@@ -1380,18 +1377,6 @@ fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>, sign_in
         req.campaign as i32,
         req.map as i32
     );
-    if sign_in {
-        // Imported missions bypass the retail loading widget. Pause still
-        // needs the controller's signed-in player. request_mainmenu pops reason.
-        let mut writes = Writes::default();
-        if !fill_options(&mut writes, BUFFER, &req) {
-            logging::warn!(target: "level_boot", "could not write the options; loading the main menu");
-            return Ok(TransferAbi::jump(REQUEST_MAINMENU));
-        }
-        return hooks::entry::start_with(cpu, ctx, REQUEST_MAINMENU, move |cx| {
-            Box::pin(loading_widget::start_campaign(cx, writes, true, 4))
-        });
-    }
     let entry = Entry { ret_pc, esp: cpu.esp, esi: cpu.esi };
     let todo = steps_for(&req).into();
     run_from(cpu, ctx, req, todo, entry)
