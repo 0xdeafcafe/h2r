@@ -19,7 +19,7 @@ pub const RETAIL_RAM: u32 = 0x0400_0000;
 /// The arena as retail `0x0012b400` reserves it (physical, end exclusive).
 pub const RETAIL_ARENA: Range<u32> = 0x0006_1000..0x0314_5000;
 
-/// What our runtime adds to the arena's high end and to guest RAM: 8 MiB.
+/// What our runtime adds to the arena's high end and to guest RAM: 16 MiB.
 ///
 /// Every map's tag growth comes out of the pool that takes the arena's
 /// free pages after the load, so growing the arena by this much lets a
@@ -27,9 +27,9 @@ pub const RETAIL_ARENA: Range<u32> = 0x0006_1000..0x0314_5000;
 /// retail's worst case. Guest RAM grows by the same amount, so what lies
 /// after the arena (the XBE image, stacks, the kernel's and our own
 /// physical allocations) keeps the room it had on a retail console.
-/// 8 MiB is 50 times the 164 KiB Waterworks' Firefight kit was over and
-/// covers the largest DLC map's excess (Turf, about 380 KB) many times.
-pub const GROWTH: u32 = 0x0080_0000;
+/// Joined structures, navigation and mixed sandbox dependencies must fit
+/// together. The generated fast-memory layout also depends on this size.
+pub const GROWTH: u32 = 0x0100_0000;
 
 /// The arena our runtime reserves (physical, end exclusive).
 pub const ARENA: Range<u32> = RETAIL_ARENA.start..RETAIL_ARENA.end + GROWTH;
@@ -75,6 +75,18 @@ mod tests {
         // No overlap with the window above the alias.
         assert!(u64::from(ALIAS) + u64::from(RAM) <= 0xa000_0000);
         assert_eq!(ARENA.end - ARENA.start, 0x030e_4000 + GROWTH);
+    }
+
+    #[test]
+    fn joined_campaign_structures_keep_the_retail_pool() {
+        use crate::{CacheType, writer};
+
+        // Measured index and BSP region plus rebuilt metadata, both page aligned.
+        let required = 0x00ce_4000 + 0x0080_6000;
+        let limit = writer::max_metadata_size(CacheType::Campaign).unwrap();
+        let retail = writer::retail_max_metadata_size(CacheType::Campaign).unwrap();
+        assert!(required <= limit);
+        assert!(ARENA.end - ARENA.start - limit >= RETAIL_ARENA.end - RETAIL_ARENA.start - retail);
     }
 
     #[test]

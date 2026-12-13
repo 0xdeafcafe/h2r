@@ -1193,11 +1193,11 @@ before anything is installed. A refusal says by how much the kit is over
 and names its biggest part.
 
 Available is `writer::max_metadata_size(Campaign)` (`0xc24000`, the
-largest retail campaign map's, plus the arena's 8 MiB growth: the kit's
+largest retail campaign map's, plus the arena's 16 MiB growth: the kit's
 `KIT_METADATA_BUDGET`) minus the map's `+0x1c`. It is not a loader
 constant: the loader takes `+0x1c` from one physical arena that is the same
-size for every map type (`0x38e4000` in our runtime, retail's `0x30e4000`
-plus 8 MiB), and growth comes out of the pool that gets the arena's free
+size for every map type (`0x40e4000` in our runtime, retail's `0x30e4000`
+plus 16 MiB), and growth comes out of the pool that gets the arena's free
 pages after the load (map-format.md, "The tag arena" and "Growing the
 metadata"). A campaign map loads that much beside its two shared maps,
 which is more than a multiplayer map at that total beside its one shared
@@ -1207,7 +1207,7 @@ the map editor keeps). Before the kit, on the owner's disc (**V**,
 docs/games/h1-runtime/notes/shared-map.md), the room under the multiplayer maximum was:
 Waterworks none, Zanzibar 132 KiB, Headlong 340 KiB, Coagulation 876 KiB.
 Under the retail campaign maximum Zanzibar had 6.1 MiB and Waterworks
-was 164 KB short after every fit step; the arena's growth adds 8 MiB to
+was 164 KB short after every fit step; the arena's growth adds 16 MiB to
 each. Zanzibar keeps the Phantom with its drops (`h2 firefight kit zanzibar` reports the growth and the room).
 The numbers are in
 [notes/2026-11-23-firefight-kit-headroom.md](notes/2026-11-23-firefight-kit-headroom.md).

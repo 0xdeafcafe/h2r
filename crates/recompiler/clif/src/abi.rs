@@ -1,8 +1,8 @@
-//! The runtime ABI as the generated code sees it (`h2abi.h` v2,
+//! The runtime ABI as the generated code sees it (`h2abi.h` v3,
 //! `h2gen.h`, `h2x87.h`): field offsets and constants. The layout
 //! assertions in those headers fix them.
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 // TransferAbi kinds and routes.
 pub const CALL: u32 = 1;
