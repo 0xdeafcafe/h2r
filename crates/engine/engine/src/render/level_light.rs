@@ -13,7 +13,32 @@
 //! weapon included, then takes the light the level's own objects take.
 //! Where no source answers, the record is retail's.
 
+use guest_layout::memory::GuestMemory;
 use std::sync::RwLock;
+
+/// Extra points around a stationary object's centre in units of its
+/// bounding radius. An empty slice leaves the single sample unchanged.
+pub type Footprint = fn(&dyn GuestMemory, u16) -> &'static [[f32; 3]];
+
+static FOOTPRINTS: RwLock<Vec<Footprint>> = RwLock::new(Vec::new());
+
+/// Registers a level's lightmap sampling pattern at app startup.
+pub fn register_footprint(pattern: Footprint) {
+    FOOTPRINTS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(pattern);
+}
+
+pub(crate) fn footprint(mem: &dyn GuestMemory, kind: u16) -> &'static [[f32; 3]] {
+    FOOTPRINTS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|pattern| pattern(mem, kind))
+        .find(|points| !points.is_empty())
+        .unwrap_or_default()
+}
 
 /// The light a record draws with, in the light build's terms
 /// (`0x000d4080`'s fields): colours at half range for Halo 2's `x2`
