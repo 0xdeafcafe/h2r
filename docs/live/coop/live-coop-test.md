@@ -352,3 +352,46 @@ Then the join-in-progress part as for `--late` (14.7): each guest's
 Tests: `coop_test_cmd::tests::solo_start_holds_back_every_guest_and_leaves_the_host_alone_in_the_lobby`,
 `coop_verdict::tests::a_solo_start_passes_its_own_steps_and_the_lobby_steps` and
 `a_solo_start_fails_on_a_revert_a_misplaced_newcomer_or_a_closed_game`.
+
+### 12.8 `--game` and `--level`: an imported campaign's level
+
+`h2 coop test --auto --drive --extras --game halo1 --level a30` plays Halo 1's
+`a30` instead of the lobby's default Halo 2 level. `--game` is `halo1`,
+`halo2` (the default) or `halo3`; `--level` is a level's map or name in that
+campaign (default: its first) and needs a game other than Halo 2.
+
+The level resolves against the campaigns installed in the host's data
+(`<root>/alpha/data/campaigns/<key>/campaign.toml`, as `campaigns::installed`
+reads them; `--extras` adds Halo 1's built-in manifest), in the order the
+campaign picker lists them (`coop_level::picker_keys`: `order` below 20,
+then Halo 2, then the rest). A game that is not installed or a level it
+does not list stops the run before any window opens, naming what is
+installed. `--dry-run` prints the resolved level and its picker row.
+
+With `--drive` the host (`coop_drive::Driver::with_target`):
+
+1. On the main menu, A on Campaign opens the game picker; DOWN to the
+   campaign's row, A sets the game (the lobby's level list shows the last
+   game picked, [campaign-picker.md](../../games/h1-runtime/campaign-picker.md));
+   Campaign Options (`0xda`) opens, then B twice to the main menu. Xbox
+   Live and Co-op Campaign follow as in 12.6.
+2. On `coop-live: hosting`, in the lobby: DOWN to Change Level
+   (`coop_drive::LOBBY_LEVEL_ROW`, row 1; retried one row down), A, the
+   level list (screen 11), DOWN to the level's place, A, then UP to Start
+   Game and the usual wait for the guests.
+
+The lobby's list offers only the levels the host's progress has opened
+(campaign-picker.md "Only the first level listed"), so a level past the first
+needs the progress in the host's `progress.toml`; a list too short leaves the
+cursor on its last level. The rows and screens are as the docs name them, not
+yet seen in a run. Guests take the host's lobby and press nothing extra.
+
+The log's header carries `# game` and `# level`, and the verdict's first line
+names them (`run: halo1, level a30 (Halo)`). A log without them is a Halo 2
+run.
+
+Tests: `coop_level::tests`, `coop_test_cmd::tests::game_and_level_default_to_halo_2_and_parse`,
+`the_level_resolves_against_the_hosts_campaigns`,
+`the_run_header_names_the_game_and_level_and_the_verdict_says_so`,
+`coop_drive::tests::an_imported_campaign_is_picked_before_xbox_live` and
+`the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for`.

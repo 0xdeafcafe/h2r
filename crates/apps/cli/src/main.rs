@@ -25,6 +25,8 @@ static ALLOCATOR: mem_watch::TaggedAllocator = mem_watch::TaggedAllocator;
 
 use cmd_dev::agent_cmd;
 mod sim_cmd;
+#[cfg(feature = "desktop")]
+mod store_nav;
 use cmd_dev::sim_store_cmd;
 use cmd_dev::film_cmd;
 mod theater_cmd;
@@ -300,6 +302,7 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         if matches!(args.first().map(String::as_str), Some("test" | "verdict")) {
             return bots_test_cmd::run(args);
         }
+        store_nav::register();
         return bots_nav::run(args);
     }
     if cmd == "play" {

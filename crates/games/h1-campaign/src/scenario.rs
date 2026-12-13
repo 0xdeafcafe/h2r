@@ -734,21 +734,39 @@ pub fn write(
         .collect();
     put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, atmosphere);
 
-    let starts: Vec<Block> = mp
+    let mut points: Vec<([f32; 3], f32)> = mp
         .starting_locations
         .iter()
-        .map(|s| {
+        .map(|s| (s.position, s.facing))
+        .collect();
+    if points.is_empty() {
+        return Err(invalid("the Halo 1 level has no player starting location"));
+    }
+    // Co-op seats each need a start (docs/live/coop/live-coop.md, "Halo 1").
+    let at0 = points[0].0;
+    if let Some(bsp) = structures
+        .iter()
+        .find(|s| h1_convert::query::leaf_at(&s.collision, at0).is_some())
+        .or(structures.first())
+    {
+        let missing = pad_start_points(&mut points, MIN_STARTS, &CollisionGround(&bsp.collision));
+        if missing > 0 {
+            return Err(invalid(format!(
+                "the Halo 1 level has no walkable floor near its start for {missing} co-op start(s)"
+            )));
+        }
+    }
+    let starts: Vec<Block> = points
+        .iter()
+        .map(|(position, facing)| {
             let mut b = Block::zeroed(STARTING_LOCATION);
-            for (k, v) in s.position.iter().enumerate() {
+            for (k, v) in position.iter().enumerate() {
                 b.put_f32(4 * k, *v);
             }
-            b.put_f32(0xc, s.facing);
+            b.put_f32(0xc, *facing);
             b
         })
         .collect();
-    if starts.is_empty() {
-        return Err(invalid("the Halo 1 level has no player starting location"));
-    }
     rep.starts = starts.len();
     put_block(&mut root, STARTING_LOCATIONS, STARTING_LOCATION, starts);
 
@@ -2049,6 +2067,159 @@ pub fn write_simulation_table(set: &mut TagSet) -> usize {
         put_block(root, SIMULATION_TABLE, 4, list);
     }
     n
+}
+
+/// The fewest player starts a converted level carries: one per co-op seat
+/// of a four-player session.
+pub const MIN_STARTS: usize = 4;
+
+/// What the start padding asks of the level's collision.
+pub trait Ground {
+    /// Height of the first solid below `from`, searching `depth` down, or
+    /// `None` when there is none in reach or `from` is inside solid.
+    fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<f32>;
+    /// Whether solid stands between `a` and `b`.
+    fn blocked(&self, a: [f32; 3], b: [f32; 3]) -> bool;
+}
+
+/// The converted collision BSP as [`Ground`].
+pub struct CollisionGround<'a>(pub &'a tags::collision::Bsp);
+
+impl Ground for CollisionGround<'_> {
+    fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<f32> {
+        let to = [from[0], from[1], from[2] - depth];
+        let f = h1_convert::query::first_hit(self.0, from, to)?;
+        (f > 0.0).then(|| from[2] - depth * f as f32)
+    }
+    fn blocked(&self, a: [f32; 3], b: [f32; 3]) -> bool {
+        h1_convert::query::first_hit(self.0, a, b).is_some()
+    }
+}
+
+/// Height above the floor the padding's rays run at.
+const PAD_EYE: f32 = 0.3;
+/// How far above start 0 the downward ray begins, and how far it reaches
+/// from there to count as standing on that floor.
+const PAD_DROP_FROM: f32 = 1.0;
+const PAD_DROP_REACH: f32 = 2.0;
+/// Closest two padded starts may be (a body's width, about 0.6).
+const PAD_APART: f32 = 0.5;
+/// Ring radii tried, and angles per ring.
+const PAD_RADII: [f32; 8] = [0.6, 1.2, 1.8, 2.4, 3.0, 4.0, 5.0, 6.0];
+const PAD_ANGLES: usize = 16;
+
+/// Pads `points` (position, facing) to `min` entries with starts near
+/// start 0, each on walkable floor: candidates run on rings of growing
+/// radius at 16 angles; one is taken when a ray down from 1 unit above
+/// start 0's height meets floor within 2 units, no wall lies between it
+/// and start 0, and it is 0.5 clear of every start so far. The point takes
+/// the floor's height. Halo 1 world units are about three metres. Returns
+/// how many starts are still missing (0 when padded).
+pub fn pad_start_points(points: &mut Vec<([f32; 3], f32)>, min: usize, ground: &dyn Ground) -> usize {
+    let Some(&(origin, facing)) = points.first() else {
+        return 0;
+    };
+    let eye = |p: [f32; 3]| [p[0], p[1], p[2] + PAD_EYE];
+    'ring: for radius in PAD_RADII {
+        for k in 0..PAD_ANGLES {
+            if points.len() >= min {
+                break 'ring;
+            }
+            let angle = facing + k as f32 * std::f32::consts::TAU / PAD_ANGLES as f32;
+            let at = [
+                origin[0] + radius * angle.cos(),
+                origin[1] + radius * angle.sin(),
+            ];
+            let top = [at[0], at[1], origin[2] + PAD_DROP_FROM];
+            let Some(z) = ground.floor_below(top, PAD_DROP_REACH) else {
+                continue;
+            };
+            let spot = [at[0], at[1], z];
+            if ground.blocked(eye(origin), eye(spot)) {
+                continue;
+            }
+            let clear = points.iter().all(|(q, _)| {
+                (q[0] - spot[0]).hypot(q[1] - spot[1]) >= PAD_APART
+            });
+            if clear {
+                points.push((spot, facing));
+            }
+        }
+    }
+    min.saturating_sub(points.len())
+}
+
+#[cfg(test)]
+mod start_pad_tests {
+    use super::*;
+
+    /// Flat floor at `z` inside a disc of `reach` around the origin, with an
+    /// optional wall plane at `x = wall`.
+    struct Stub {
+        z: f32,
+        reach: f32,
+        wall: Option<f32>,
+    }
+
+    impl Ground for Stub {
+        fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<f32> {
+            let in_reach = (from[0] - 10.0).hypot(from[1] - 20.0) <= self.reach;
+            (in_reach && self.z <= from[2] && from[2] - self.z <= depth).then_some(self.z)
+        }
+        fn blocked(&self, a: [f32; 3], b: [f32; 3]) -> bool {
+            self.wall.is_some_and(|w| (a[0] - w) * (b[0] - w) < 0.0)
+        }
+    }
+
+    fn open() -> Stub {
+        Stub { z: 3.0, reach: 100.0, wall: None }
+    }
+
+    #[test]
+    fn a_single_start_pads_to_four_on_the_floor() {
+        let mut p = vec![([10.0, 20.0, 3.0], 1.25)];
+        assert_eq!(pad_start_points(&mut p, MIN_STARTS, &open()), 0);
+        assert_eq!(p.len(), 4);
+        for (i, (pos, f)) in p.iter().enumerate().skip(1) {
+            assert_eq!(*f, 1.25);
+            assert_eq!(pos[2], 3.0);
+            for (j, (q, _)) in p.iter().enumerate().take(i) {
+                assert!((pos[0] - q[0]).hypot(pos[1] - q[1]) >= PAD_APART, "{i} and {j}");
+            }
+        }
+        assert_eq!(p[0], ([10.0, 20.0, 3.0], 1.25));
+    }
+
+    #[test]
+    fn points_over_a_drop_or_behind_a_wall_are_rejected() {
+        // Floor only within 1.5 of start 0: the 0.6 and 1.2 rings fit, not 1.8+.
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        let near = Stub { z: 3.0, reach: 1.5, wall: None };
+        assert_eq!(pad_start_points(&mut p, 40, &near), 40 - p.len());
+        for (pos, _) in &p {
+            assert!((pos[0] - 10.0).hypot(pos[1] - 20.0) <= 1.5 + 1e-4);
+        }
+        // A wall at x = 10.4 keeps every pad on start 0's side.
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        let walled = Stub { z: 3.0, reach: 100.0, wall: Some(10.4) };
+        assert_eq!(pad_start_points(&mut p, 6, &walled), 0);
+        assert!(p.iter().all(|(pos, _)| pos[0] < 10.4));
+        // Floor too far below (more than 2 under the ray's start) is no ground.
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        let pit = Stub { z: -5.0, reach: 100.0, wall: None };
+        assert_eq!(pad_start_points(&mut p, 4, &pit), 3);
+        assert_eq!(p.len(), 1);
+    }
+
+    #[test]
+    fn enough_starts_are_left_alone_and_none_stay_none() {
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0); 5];
+        assert_eq!(pad_start_points(&mut p, MIN_STARTS, &open()), 0);
+        assert_eq!(p.len(), 5);
+        let mut none: Vec<([f32; 3], f32)> = Vec::new();
+        assert_eq!(pad_start_points(&mut none, MIN_STARTS, &open()), 0);
+        assert!(none.is_empty());
+    }
 }
 
 #[cfg(test)]

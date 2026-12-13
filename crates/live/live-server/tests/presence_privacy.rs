@@ -36,6 +36,7 @@ fn coop(visibility: session::Visibility) -> NewSession {
         skulls: None,
         campaign: Some(Campaign {
             level: "03a_oldmombasa".into(),
+            campaign: None,
             name: Some("Outskirts".into()),
             difficulty: 2,
         }),

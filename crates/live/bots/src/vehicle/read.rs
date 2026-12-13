@@ -149,13 +149,27 @@ fn definition(
         }
     }
     let alternate_fire = class == Class::Fighter && fighter_secondary(m, vehi).unwrap_or(false);
-    let hull = mode.and_then(|mode| entry::hull(m, mode).ok().flatten());
+    let hull = mode
+        .and_then(|mode| entry::hull(m, mode).ok().flatten())
+        .or_else(|| radius_hull(m.f32(vehi + OBJE_BOUNDING_RADIUS).ok()?));
     Ok(Some(Definition {
         class,
         alternate_fire,
         hull,
         seats,
     }))
+}
+
+/// `vehi` (`obje`) `+4`: the bounding radius (`f32`, world units).
+pub const OBJE_BOUNDING_RADIUS: u32 = 0x4;
+
+/// The clearance a tag's bounding radius implies, for a vehicle whose
+/// model bounds do not read (a converted Halo 1 or Halo 3 vehicle's own
+/// size, rather than a Halo 2 constant for its class): the half-width and
+/// the height, `None` when the radius is not a believable one.
+pub fn radius_hull(radius: f32) -> Option<[f32; 2]> {
+    (radius.is_finite() && (0.3..=12.0).contains(&radius))
+        .then(|| [(radius * 0.6).clamp(0.15, 7.0), (radius * 0.7).clamp(0.2, 8.0)])
 }
 
 /// The fighter uses the secondary fire input when its weapon has a second

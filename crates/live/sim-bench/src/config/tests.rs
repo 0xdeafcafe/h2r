@@ -1328,3 +1328,57 @@ fn the_siege_rounds_example_loads() {
     assert_eq!(m.bots.len(), 4);
     assert_eq!(teams_of(&m), [Some(0), Some(0), Some(1), Some(1)]);
 }
+
+// ---- sandboxes ----
+
+#[test]
+fn a_match_names_its_sandbox_and_a_bad_one_is_refused() {
+    let m = resolve(
+        parse_match("map = 'lockout'\nsandbox = 'Halo3'\n[[bot]]\n", false).unwrap(),
+        &no_files,
+    );
+    assert!(m.is_ok());
+    let e = parse_match("map = 'lockout'\nsandbox = 'halo4'\n[[bot]]\n", false)
+        .and_then(|c| resolve(c, &no_files).map(|_| ()))
+        .unwrap_err();
+    assert!(e.contains("unknown sandbox"), "{e}");
+    assert_eq!(parse_sandbox(" Native ").unwrap(), "native");
+}
+
+#[test]
+fn a_batch_expands_maps_by_sandboxes_by_seeds() {
+    let text = "out = 'r'\nmatch = 'm.toml'\nmaps = ['lockout', 'halo1_a10']\n\
+                sandboxes = ['native', 'halo1', 'halo2', 'halo3']\nseeds = [1, 2]\n[a]\n";
+    let b = batch(text, "map = 'lockout'\n[[bot]]\n[[bot]]\n").unwrap();
+    assert_eq!(b.runs.len(), 2 * 4 * 2);
+    assert_eq!(b.runs[0].id, "lockout-native-s1");
+    assert_eq!(b.runs[0].config.sandbox.as_deref(), Some("native"));
+    assert_eq!(b.runs[3].id, "lockout-halo1-s2");
+    assert_eq!(b.runs[15].id, "halo1_a10-halo3-s2");
+    assert_eq!(b.runs[15].config.sandbox.as_deref(), Some("halo3"));
+    // No sandboxes axis: ids and the match's own sandbox stay as they were.
+    let plain = batch(BATCH, "map = 'lockout'\nsandbox = 'halo1'\n[[bot]]\n[[bot]]\n").unwrap();
+    assert_eq!(plain.runs[0].id, "lockout-s1");
+    assert_eq!(plain.runs[0].config.sandbox.as_deref(), Some("halo1"));
+    let bad = batch(
+        "out = 'r'\nmatch = 'm.toml'\nsandboxes = ['halo9']\n[a]\n",
+        "map = 'lockout'\n[[bot]]\n[[bot]]\n",
+    )
+    .unwrap_err();
+    assert!(bad.contains("unknown sandbox"), "{bad}");
+}
+
+/// The every-map, every-sandbox batch in docs/runtime/sim-examples stays valid.
+#[test]
+fn the_all_maps_all_sandboxes_example_expands() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/runtime/sim-examples");
+    let b = load_batch(&dir.join("all-maps-all-sandboxes.toml")).unwrap();
+    assert_eq!(b.config.sandboxes, ["native", "halo1", "halo2", "halo3"]);
+    assert_eq!(b.runs.len(), 20 * 4);
+    let ids: std::collections::HashSet<_> = b.runs.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids.len(), b.runs.len());
+    assert!(ids.contains("halo3_guardian-halo1-s1"));
+    let r = &b.runs[0];
+    assert_eq!((r.config.bots.len(), r.config.team_play), (4, Some(false)));
+    assert_eq!(r.config.time_limit_s, Some(120));
+}

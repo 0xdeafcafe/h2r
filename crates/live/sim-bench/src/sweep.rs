@@ -90,8 +90,43 @@ pub struct SweepConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<BounceParams>,
     /// A bounce field (`bots::tuning::BounceTuning`'s names) and the values
-    /// to try.
+    /// to try; with `target = "bot"`, [`BotParams`](crate::config::BotParams)
+    /// fields ([`crate::tune::BOT_FIELDS`]).
     pub axes: BTreeMap<String, Vec<f64>>,
+    /// `bounce` (the default): the bounce practice. `bot`: Clanker
+    /// parameters, each candidate arm B against the baseline arm A of an
+    /// `arm_swap` batch ([`crate::tune`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Bot target: the score (`win_kd`, the only one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objective: Option<String>,
+    /// Bot target: what every round's baseline starts from (default: the
+    /// batch's arm A as it is).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_base: Option<crate::config::BotParams>,
+    /// Bot target: the K/D difference's weight in the score (default 0.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kd_weight: Option<f64>,
+    /// Bot target: a candidate takes over as baseline only when its lower
+    /// bound is over this (default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_lower: Option<f64>,
+    /// Bot target: seeds a round plays, drawn fresh each round (default:
+    /// as many as the batch lists, or 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeds_per_round: Option<usize>,
+    /// Bot target: maps the final best is checked on against the starting
+    /// baseline, after the last round.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holdout_maps: Vec<String>,
+}
+
+impl SweepConfig {
+    /// Whether `target = "bot"`.
+    pub fn is_bot(&self) -> bool {
+        self.target.as_deref().map(str::trim) == Some("bot")
+    }
 }
 
 /// One tuning to try.
@@ -148,22 +183,34 @@ fn trim(v: f64) -> String {
 
 /// Reads a sweep file (TOML, or JSON by its name) and checks it.
 pub fn load_sweep(path: &Path) -> Result<Sweep, String> {
+    let config = read_config(path)?;
+    plan(config, path.parent().unwrap_or(Path::new(".")))
+}
+
+/// Reads a sweep file (TOML, or JSON by its name) without checking it.
+pub fn read_config(path: &Path) -> Result<SweepConfig, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let json = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("json"));
-    let config: SweepConfig = if json {
-        serde_json::from_str(&text).map_err(|e| e.to_string())?
+    if json {
+        serde_json::from_str(&text).map_err(|e| e.to_string())
     } else {
-        toml::from_str(&text).map_err(|e| e.to_string())?
-    };
-    plan(config, path.parent().unwrap_or(Path::new(".")))
+        toml::from_str(&text).map_err(|e| e.to_string())
+    }
 }
 
 /// Checks a sweep file's config; paths are relative to `base`. Every
 /// problem is listed.
 pub fn plan(config: SweepConfig, base: &Path) -> Result<Sweep, String> {
     let mut problems = Vec::new();
+    match config.target.as_deref().map(str::trim) {
+        None | Some("bounce") => {}
+        Some("bot") => problems.push(
+            "target = \"bot\": plan it with tune::plan_bot, not the bounce sweep".into(),
+        ),
+        Some(t) => problems.push(format!("unknown target {t:?} (bounce, bot)")),
+    }
     let method = match config.method.as_deref() {
         Some(m) => Method::parse(m).unwrap_or_else(|e| {
             problems.push(e);
@@ -236,7 +283,7 @@ pub fn plan(config: SweepConfig, base: &Path) -> Result<Sweep, String> {
 }
 
 /// SplitMix64: the random search's draws.
-fn next(state: &mut u64) -> u64 {
+pub(crate) fn next(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = *state;
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

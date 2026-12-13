@@ -20,7 +20,7 @@ use crate::metrics::{Report, Winner};
 /// its bounce rate, primes, chain bounces, mean and best launch height in
 /// world units, Bounced deaths, and seconds to its first bounce;
 /// docs/live/sim-bench/sim.md, "Bounce practice").
-pub const METRICS: [&str; 23] = [
+pub const METRICS: [&str; 24] = [
     "kills",
     "deaths",
     "kd",
@@ -29,6 +29,7 @@ pub const METRICS: [&str; 23] = [
     "score",
     "stuck_s",
     "grenades",
+    "objective_ticks",
     "win",
     "ttk_s",
     "aim_error",
@@ -144,6 +145,10 @@ pub fn samples(run: &str, r: &Report) -> Vec<ArmSample> {
             v.insert("score".into(), mean(&|p| f64::from(p.score)));
             v.insert("stuck_s".into(), mean(&|p| p.stuck_ticks as f64 / 30.0));
             v.insert("grenades".into(), mean(&|p| p.grenades as f64));
+            v.insert(
+                "objective_ticks".into(),
+                mean(&|p| p.objective_ticks as f64),
+            );
             // Each of these is a mean over what it counts (kills with a
             // time, tracked views, flicks), pooled over the arm's bots.
             let mut pooled =
@@ -773,6 +778,17 @@ mod tests {
             assert!(!net.contains_key(name), "{name}");
         }
         assert_eq!(net["kills"], 2.0);
+    }
+
+    #[test]
+    fn objective_ticks_are_a_per_bot_mean() {
+        let mut a = bot(0, "code", 0, 1, 1, 1, 1);
+        a.objective_ticks = 300;
+        let r = report(vec![a, bot(2, "net", 1, 1, 1, 1, 1)], None);
+        let s = samples("r", &r);
+        assert_eq!(s[0].values["objective_ticks"], 300.0);
+        assert_eq!(s[1].values["objective_ticks"], 0.0);
+        assert!(METRICS.contains(&"objective_ticks"));
     }
 
     #[test]

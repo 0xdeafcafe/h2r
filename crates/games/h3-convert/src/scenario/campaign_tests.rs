@@ -73,6 +73,27 @@ fn starts_keep_pitch_and_remap_section_without_mp_fields() {
     assert!(write_starts(&mut fresh_root(), &opening, sections).is_err());
 }
 
+#[test]
+fn four_seats_name_their_bodies_and_seat_zero_its_coop_profile() {
+    let mut root = fresh_root();
+    let opening = opening();
+    let sections = Sections {
+        members: &opening.members,
+        composed: false,
+    };
+    write_starts(&mut root, &opening, sections).unwrap();
+    let points = child(child(child(&root, SCRIPTING_DATA).1, 0).1, 0x20).1;
+    assert_eq!(points.bytes.len(), 8 * 0x3c);
+    for (seat, name) in ["coop0_chief_p1", "coop1_arbiter", "coop2_elite", "coop3_elite"]
+        .into_iter()
+        .enumerate()
+    {
+        let at = (4 + seat) * 0x3c;
+        assert!(points.bytes[at..].starts_with(name.as_bytes()), "{name}");
+        assert_eq!(points.bytes[at + name.len()], 0);
+    }
+}
+
 fn structure(name: &str, sound: u8) -> BspRef {
     let mut acoustics = crate::acoustics::Acoustics::default();
     let mut bytes = vec![0; h1_convert::ambience::BACKGROUND_SOUND];

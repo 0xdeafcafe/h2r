@@ -355,3 +355,53 @@ Moved to [Live co-op: over Live, latency and prediction](live-coop-live.md#15-la
 
 ### 15.5 What needs a game run
 
+
+## 16. Halo 1 and Halo 3 levels
+
+A converted Halo 1 or Halo 3 level runs as a Halo 2 v8 map, so the co-op
+path above applies to it unchanged. Hosting and joining them is the
+campaign picker's own list: the Halo 1 parts first, then what both share.
+
+- **Roster.** `game_core::coop_roster` keeps a registry of roster
+  providers (`RosterProvider`, `register_provider`) that it asks for a
+  level its retail table does not know, before the stock bodies stand.
+  `h1_coop_roster` in h1-runtime is the Halo 1 provider, registered by
+  `Halo1::before_layout`: every seat is the level's own hero, the cyborg,
+  and seats 1 and up take a distinct primary armour colour
+  (`SEAT_COLOURS`). The roster writes the colour into the player's look
+  for the spawn and puts it back after, as it does a body.
+- **Starts.** The converter pads a level's player starts to
+  `MIN_STARTS` (4) in `h1-campaign` `scenario.rs` (`pad_start_points`).
+  Candidates sit on rings around start 0 (radii 0.6 to 6, 16 angles); one
+  is kept when a ray down from 1 unit above start 0 meets the converted
+  collision BSP (`Ground`, `CollisionGround`) within 2 units, no wall
+  lies between start 0 and it, and it is 0.5 clear of the starts so far.
+  The start takes the floor's height and start 0's facing. A level with
+  no such floor for every seat fails to convert, naming the shortfall.
+- **Players.** h1-runtime reads the players table through
+  `game_core::coop_players`, named in its `lib.rs`.
+
+### 16.1 Imported campaigns in the lobby
+
+- **Levels.** `coop_live::disc_levels` gives Halo 2's campaign levels;
+  `coop_live::installed_levels` adds the levels of every campaign under
+  `<data>/campaigns/<key>/campaign.toml` (`halo1`, `halo3`), built against
+  the disc's lists exactly as the campaign picker is
+  (`campaigns::installed`, `campaigns::build_installed`), so host and guest
+  derive the same campaign and map ids. Each `Level` carries its
+  `campaign_key` (`None` for Halo 2), its file stem (`halo1_a30`, the map
+  the game opens), the picker's ids and its English name. `coop_live::install`
+  logs how many levels are imported.
+- **Host.** The co-op screen's Level row steps through Halo 2's levels and
+  then the imported ones; the lobby's own Change Level list reads the
+  globals' lists, which `campaigns::extend` fills with the same ids, and
+  `sync_retail` finds the pick in `Lobby::levels` by those ids, so the
+  "the lobby holds ..." log line names an imported level too. The
+  advertised `live_proto::session::Campaign` carries `campaign` (the key)
+  beside `level` (the stem); it is absent for Halo 2.
+- **Guest.** `Lobby::resolve_level` looks the advertised key and stem up
+  among the console's levels. When this console lacks that campaign or
+  level, the join is refused: no hooks arm, no join screen opens, a warning
+  is logged once per session, and the lobby line reads "Cannot join: <key>
+  campaign level missing." It never plays another level in its place. A
+  Halo 2 level (no key) is joined as before.

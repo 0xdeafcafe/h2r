@@ -830,3 +830,17 @@ fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
         assert!(s.object.tags.iter().all(|t| !t.key.path.contains("\\fp\\") && !t.key.path.contains("\\fp_body\\")));
     }
 }
+
+#[test]
+fn coop_seats_play_chief_arbiter_and_two_elites() {
+    assert_eq!(h3_coop_seat_body(0), CHIEF.biped);
+    assert_eq!(h3_coop_seat_body(1), ARBITER_SEAT_BIPED);
+    assert_eq!(h3_coop_seat_body(2), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(3), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(4), ELITE.biped);
+    assert_eq!(
+        [0, 1, 4, 4].map(coop_seat_role),
+        [Some("chief"), Some("arbiter"), Some("elite"), Some("elite")]
+    );
+    assert_eq!(coop_seat_role(2), None);
+}

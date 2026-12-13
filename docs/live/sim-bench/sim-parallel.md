@@ -60,6 +60,17 @@ params = "tuning/aggressive.toml"
   to run each listed type. CTF and Assault enable team play, Juggernaut
   disables it, and the other types use the match file's team-play setting.
   Omit the axis to use the match file's game type and team-play setting.
+- **Sandboxes.** `sandboxes = ["native", "halo1", "halo2", "halo3"]` adds
+  a run per sandbox: maps x game types x sandboxes x skills x seeds. A
+  run's id carries the sandbox after the map and game type
+  (`halo3_guardian-halo1-s1`), and the run's match file has `sandbox` set
+  ([Sandbox](sim-match-setup.md#sandbox)). Omit the axis to use the match
+  file's own `sandbox`, if any, with ids as before. Maps may be disc maps
+  (`lockout`) or imported levels by the name the game opens them by
+  (`halo1_a10`, `halo3_guardian`). Build every map's nav first with
+  `h2 bots nav all --sandboxes all`; a run that finds none builds its map's
+  mesh itself before booting
+  ([every map, every sandbox](#every-map-every-sandbox)).
 - **Skills.** `skills = ["easy", "normal", "heroic", "legendary"]` adds
   a run per skill and overrides each bot's skill. When the runs cover
   multiple skills, `compare.json` has `by_skill` and the table repeats
@@ -69,6 +80,27 @@ params = "tuning/aggressive.toml"
   "Finding the first differing state" and [The spatial trace](sim-metrics.md#the-spatial-trace)).
   A spatial run writes `spatial.bin` beside its `report.json`.
 - `h2 sim batch --dry-run` prints the runs and stops.
+- **Verdict.** After the comparison, the batch prints (and writes to
+  `verdict.txt`) a verdict from the reports alone (`sim_bench::verdict`):
+  a run is flagged when its report's `nav` is `missing`, when a bot's
+  `stuck_ticks` pass 20% of the match's ticks, or when a bot has no
+  kills, shots or damage dealt (the report has no distance; a bot that
+  went nowhere does none of these). A run with no report is named too.
+  The verdict does not change the exit code.
+
+### Every map, every sandbox
+
+[`all-maps-all-sandboxes.toml`](../../runtime/sim-examples/all-maps-all-sandboxes.toml)
+(with its match file `ffa-4-bots.toml`: four Clankers, free-for-all
+Slayer, two minutes) plays each disc map and imported level under each
+sandbox. Build the meshes once, then run it:
+
+```sh
+h2 bots nav all --sandboxes all
+h2 sim batch docs/runtime/sim-examples/all-maps-all-sandboxes.toml
+```
+
+Read the verdict at the end of the summary.
 
 ### Arm swaps
 
@@ -87,6 +119,53 @@ H2_OPT=2 h2 sim batch docs/runtime/sim-examples/aim-net-vs-code.toml --disc disc
 
 How to read it and the rule for which model stays are in
 [bots.md §3.4.1](../bots/bots.md#341-the-aim-net-compared-the-code-aim-stays).
+
+### Tuning Clanker parameters
+
+`h2 sim sweep` with `target = "bot"` tunes `BotParams` fields
+([sim-match-setup.md](sim-match-setup.md#bot-parameters-from-a-file)) by
+arm swaps (`sim_bench::tune`, tested; the CLI is `sim_cmd/tune.rs`). The
+bounce sweep ([sim-bounce.md](sim-bounce.md)) is the default target and
+unchanged.
+
+```sh
+H2_OPT=2 h2 sim sweep docs/runtime/sim-examples/tune-bots.toml --disc disc/halo2.iso --parallel 3 --pace unpaced --out-params tuned.toml
+```
+
+- **Axes.** Any of `reaction`, `error`, `lead`, `gain`, `fire_cone_deg`,
+  `burst_on`, `burst_off`, `grenades_per_minute`, `awareness`,
+  `aggression`, `caution`, `teamwork`, `objective_focus`,
+  `perception_ticks`, `motor_ticks`, `button_sigma_ms`, `stick_step`,
+  each with the values to try (ranges as `BotParams` checks them).
+- **Candidates.** Each is arm B of an `arm_swap` batch built from the
+  sweep's `batch` (its maps, seeds, skills and match); arm A, named `base`,
+  is the baseline: `bot_base` (default: nothing) over the batch's arm A
+  tuning. The sweep sets the mode and the seeds. `method = "coordinate"`
+  (default) plays, a round, every axis value alone over the baseline;
+  `grid` and `random` (`samples`) play one round from `bot_base`.
+- **Score** (`objective = "win_kd"`): the candidate's mean win rate less
+  0.5, plus `kd_weight` (0.1) times its K/D less the baseline's. Its lower
+  bound takes the Welch 95% half widths of both differences
+  ([`compare.rs`](../../../crates/live/sim-bench/src/compare.rs)) off:
+  the win difference's halved, the K/D's whole. With too few runs for an
+  interval a candidate has no bound and cannot win.
+- **Rejection.** A candidate whose `stuck_s` mean is over the baseline's
+  mean plus its 95% half width is rejected, however well it scores.
+- **Rounds.** After a round the best ranked candidate with a lower bound
+  over `min_lower` (0) becomes the baseline; if none is, the baseline
+  stays. Each round draws fresh seeds (`seeds_per_round`, default the
+  batch's count) from `seed` and the round number, the same for all of
+  the round's candidates. `rounds` defaults to 4.
+- **Holdout.** `holdout_maps` lists maps no round played. After the last
+  round the final baseline plays the starting one there (arm swap, fresh
+  seeds), reported in `sweep.json` and `sweep.md`; it changes nothing.
+- **Results.** `<out>/rounds/rNN/<candidate>/` has each batch,
+  `sweep.json`, `sweep.csv`, `sweep.md` the ranked rounds, and
+  `best-params.toml`, the best as a `BotParams` TOML (also copied to
+  `--out-params FILE`). Use it as a bot's `params` file or an arm's.
+  `--dry-run` writes round 1's batch files and stops.
+- `objective_ticks` (ticks in an objective activity, a mean a bot) is in
+  the comparison's metrics for any batch.
 
 ### Watching in Uplink
 

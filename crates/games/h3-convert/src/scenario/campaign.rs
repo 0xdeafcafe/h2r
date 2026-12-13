@@ -3,6 +3,7 @@
 use super::*;
 use crate::acoustics::Element;
 use crate::structure::zone::Geometry;
+use crate::characters::coop_seat_role;
 use h3_map::campaign::{Mission, Opening, ZoneMember};
 
 #[path = "campaign_fade.rs"]
@@ -12,6 +13,8 @@ mod objects;
 #[path = "campaign_squads.rs"]
 pub mod squads;
 
+/// Player starts every opening keeps: Chief, Arbiter and two Elites.
+const COOP_SEATS: usize = 4;
 const PROFILES: u32 = 0xf8;
 const PROFILE: usize = 0x44;
 const SCRIPTING_DATA: u32 = 0x1d8;
@@ -116,6 +119,9 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
     let mut starts = Vec::new();
     let mut points = Vec::new();
     let mut bsp = None;
+    if opening.starts.len() < COOP_SEATS {
+        return Err(invalid("a co-op opening needs four player starts"));
+    }
     for (i, start) in opening.starts.iter().enumerate() {
         let section = sections
             .target(start.bsp_index)
@@ -134,6 +140,26 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
         // holds the complete authored pose without changing the flag pose.
         let mut p = Block::zeroed(0x3c);
         name32(&mut p, 0, &format!("player{i}_cc_start"))?;
+        put3(&mut p, 0x20, start.position);
+        p.put_u16(0x2c, u16::MAX)
+            .put_u32(0x30, u32::MAX)
+            .put_f32(0x34, start.facing[0])
+            .put_f32(0x38, start.facing[1]);
+        points.push(p);
+    }
+    // One scripting point per seat names the body it plays (see
+    // `characters::h3_coop_seat_body`) and, for seat 0, the starting profile
+    // its co-op Chief gets (`p<row>`, the `chief_coop_initial` row).
+    for (seat, start) in opening.starts.iter().enumerate() {
+        let role = coop_seat_role(start.player_type)
+            .ok_or_else(|| invalid(format!("seat {seat} has player type {}", start.player_type)))?;
+        let name = if seat == 0 {
+            format!("coop0_{role}_p{}", opening.coop_profile)
+        } else {
+            format!("coop{seat}_{role}")
+        };
+        let mut p = Block::zeroed(0x3c);
+        name32(&mut p, 0, &name)?;
         put3(&mut p, 0x20, start.position);
         p.put_u16(0x2c, u16::MAX)
             .put_u32(0x30, u32::MAX)
