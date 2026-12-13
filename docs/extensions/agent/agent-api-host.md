@@ -562,7 +562,8 @@ or the game's UI state without UI watch. All are read-only except
   settings are null. `card.details` gives a readable summary.
   The picker lists installed campaign keys. `card.stats` pairs each label
   with its value in display order. On either list, `card.description`
-  reads the guest caption and `card.picture_datum` identifies the bitmap.
+  reads the live text widget first and falls back to its guest string slot.
+  `card.picture_datum` identifies the bitmap.
   Missing artwork or an unpopulated caption returns null. Confirmation
   usually has one row, `resume` or `co_op`. A missing save can also expose
   `new_game` and `select_level`.

@@ -498,6 +498,16 @@ fn read_text(m: &dyn GuestMemory, widget: &Widget) -> Option<String> {
     m.utf16(interface.checked_add(0x44)?, cap - 1).ok()
 }
 
+/// Read the live pane label even when the page supplies its own text buffer.
+pub(crate) fn pane_text_at(m: &dyn GuestMemory, screen: u32, bounds: [i16; 4]) -> Option<String> {
+    let root = Widget::read(m, screen, &mut HashSet::new(), 0, true)?;
+    let label = root.children.iter().find(|w| {
+        w.kind == TEXT && w.enabled && rect(m, w.at)
+            .is_some_and(|r| [r.top, r.left, r.bottom, r.right] == bounds)
+    })?;
+    read_text(m, label).filter(|text| !text.trim().is_empty())
+}
+
 fn label(m: &dyn GuestMemory, widget: &Widget) -> Value {
     let text = read_text(m, widget);
     let status = match &text {
@@ -958,6 +968,23 @@ mod tests {
         set(&mut m, "TODO");
         m.put_u8(ITEM_AT + 0x6e, 0);
         assert!(observe(&m, SCREEN, Some(80), None).content.is_empty());
+    }
+
+    #[test]
+    fn pane_caption_uses_only_the_visible_text_at_its_bounds() {
+        let mut m = FakeGuest::new();
+        widget(&mut m, SCREEN, 0, 0);
+        widget(&mut m, ITEM_AT, TEXT, SCREEN);
+        let bounds = crate::skulls_menu::DESCRIPTION_TEXT.rect;
+        for (i, edge) in bounds.into_iter().enumerate() {
+            m.put_u16(ITEM_AT + 0x20 + i as u32 * 2, edge as u16);
+        }
+        let caption = "The Silent Cartographer. Restart mission.";
+        text(&mut m, ITEM_AT, caption);
+        assert_eq!(pane_text_at(&m, SCREEN, bounds).as_deref(), Some(caption));
+        assert_eq!(pane_text_at(&m, SCREEN, [0; 4]), None);
+        m.put_u8(ITEM_AT + 0x6d, 0);
+        assert_eq!(pane_text_at(&m, SCREEN, bounds), None);
     }
 
     #[test]

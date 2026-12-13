@@ -118,18 +118,20 @@ fn inspect_menu(
         "options" | "levels" | "difficulty" | "setup" | "sandbox" | "start"
     )
     .then(|| key(s.selection.campaign()));
+    let caption = |id| {
+        crate::ui_audit::pane_text_at(m, screen, crate::skulls_menu::DESCRIPTION_TEXT.rect)
+            .or_else(|| crate::layout_glue::string_address(id).and_then(|at| card_description(m, at)))
+    };
     let card = focus.and_then(|row| {
         if let Some(entry) = entries.as_ref().and_then(|v| v.get(row)) {
-            let description = crate::layout_glue::string_address(entry.ids().1)
-                .and_then(|at| card_description(m, at));
+            let description = caption(entry.ids().1);
             let saved = match entry { Entry::Resume(_,run)=>Some(run), _=>None };
             return Some(json!({"description":description, "picture_datum":entry.picture(s,&games),
                 "save":saved,"details":saved.map(crate::campaign_info::resume_detail)}));
         }
         if page != "picker" { return None; }
         let id = games.campaign(row as i16)?;
-        let description = crate::layout_glue::string_address(INFO_IDS.id(row as u32))
-            .and_then(|at| card_description(m, at));
+        let description = caption(INFO_IDS.id(row as u32));
         let seen = s.selection.seen();
         let store = super::STORE.get().map(|store| store.as_ref());
         let infos = crate::campaign_info::infos_with_data(&s.built, &games.rows, &s.progress,
