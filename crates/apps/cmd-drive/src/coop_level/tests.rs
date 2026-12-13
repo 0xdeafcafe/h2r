@@ -21,7 +21,7 @@ fn lists() -> Vec<CampaignManifest> {
 
 #[test]
 fn the_picker_lists_below_halo_2_then_halo_2_then_the_rest() {
-    assert_eq!(picker_keys(&lists()), ["halo1", "halo2", "extra", "halo3"]);
+    assert_eq!(picker_keys(&lists()), ["halo1", "halo2", "halo3", "extra"]);
     assert_eq!(picker_keys(&[]), ["halo2"]);
 }
 
@@ -39,7 +39,7 @@ fn a_level_resolves_by_map_or_name_to_its_picker_row_and_place() {
     let by_name = resolve(Title::Halo1, Some("TRUTH"), &lists()).unwrap().unwrap();
     assert_eq!(by_name.map, "a50");
     let h3 = resolve(Title::Halo3, Some("crows_nest"), &lists()).unwrap().unwrap();
-    assert_eq!((h3.campaign_row, h3.level_index), (3, 1));
+    assert_eq!((h3.campaign_row, h3.level_index), (2, 1));
 }
 
 #[test]
