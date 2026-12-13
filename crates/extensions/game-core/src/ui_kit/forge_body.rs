@@ -9,10 +9,36 @@ use settings::Store;
 
 use crate::skulls::DEFAULT_PROFILE;
 use crate::ui_kit::picker::Pick;
+use crate::ui_kit::view::Opener;
 
 pub const LABEL: &str = "Forge Body";
 pub const HELP: &str =
-    "Choose the body you fly in Forge. Press D-pad Up to switch between editing and playing.";
+    "Choose your body for Forge edit mode. Press D-pad Up to switch between editing and playing.";
+
+const SETTINGS: &str = "settings.forge-body";
+const GAME_SETUP: &str = "game-setup.forge-body";
+
+/// Both entry points use the standard value picker. Identify them by
+/// their opener, independently of the title or the highlighted row.
+pub fn is_picker(pick: &Pick) -> bool {
+    matches!(pick.opener.name, SETTINGS | GAME_SETUP)
+}
+
+pub(crate) fn lobby_pick(store: Arc<Store>, profile: String) -> Pick {
+    pick(store, profile).over(Opener {
+        name: GAME_SETUP,
+        focus: 2,
+        ..Opener::GAME_SETUP_FORGE
+    })
+}
+
+pub(crate) fn lobby_help(store: &Store, profile: &str) -> String {
+    let (body, _) = load(store, profile);
+    format!(
+        "{} selected. Choose your body for Forge edit mode.",
+        body.name()
+    )
+}
 
 /// A choice made before sign-in is the default for profiles that have
 /// never picked a body. A named profile's own preference always wins.
@@ -33,19 +59,18 @@ pub fn pick(store: Arc<Store>, profile: String) -> Pick {
     if let Some(problem) = problem {
         logging::warn!(target: "forge", "{problem}");
     }
-    let owner = if profile == DEFAULT_PROFILE {
-        "Default Forge body".to_owned()
-    } else {
-        format!("For {profile}")
-    };
     let details = Body::ALL
         .map(|body| {
             let line = match body {
-                Body::Monitor => "Fly the Monitor in edit mode.",
-                Body::Sentinel => "Fly a Sentinel on maps that support it.",
-                Body::Prophet => "Play as a Prophet on maps that support it.",
+                Body::Monitor => "fly as the Monitor",
+                Body::Sentinel => "fly as a Sentinel on supported maps",
+                Body::Prophet => "ride a gravity throne on supported maps",
             };
-            format!("{owner}\n{line}")
+            if profile == DEFAULT_PROFILE {
+                format!("Players without a saved choice will {line}.")
+            } else {
+                format!("{profile} will {line}.")
+            }
         })
         .to_vec();
     Pick::new(
@@ -65,8 +90,8 @@ pub fn pick(store: Arc<Store>, profile: String) -> Pick {
         }),
     )
     .details(details)
-    .over(crate::ui_kit::view::Opener {
-        name: "settings.forge-body",
+    .over(Opener {
+        name: SETTINGS,
         tag: r"ui\screens\game_shell\settings_screen\settings",
         pane: 1,
         rows: &["Player Profiles", "Game Variants", "Video", "Voice", LABEL],
@@ -78,7 +103,46 @@ pub fn pick(store: Arc<Store>, profile: String) -> Pick {
 mod tests {
     use super::*;
     use crate::ui::{Chosen, List, RowKind};
+    use crate::ui_kit::input::Input;
+    use crate::ui_kit::page::{Focus, ListEffect, ListPage, Page, described};
     use crate::ui_kit::picker;
+    use crate::ui_kit::spec::Describe;
+
+    #[test]
+    fn moving_the_highlight_and_cancelling_leave_the_saved_body_alone() {
+        let store = Arc::new(Store::defaults(crate::setting_defs::ALL));
+        forge::body::save(&store, DEFAULT_PROFILE, Body::Sentinel).unwrap();
+        let picker = Arc::new(picker::Picker::new(false));
+        let page = ListPage::new(picker.class(), described(&picker));
+        let settings = || pick(Arc::clone(&store), "Ada".into());
+        let lobby = || lobby_pick(Arc::clone(&store), "Ada".into());
+        assert!(!is_picker(&settings().over(Opener::GAME_SETUP_FORGE)));
+
+        assert_eq!(picker::offer(settings()), Some(picker::NAME));
+        assert_eq!(picker::inspect(is_picker), Some(true));
+        let mut focus = Focus(picker.spec().focus);
+        assert_eq!(focus.0, 1);
+        assert_eq!(page.step(&mut focus, Input::Down), ListEffect::Focus(2));
+        assert_eq!(picker::inspect(|p| p.current), Some(1));
+        assert_eq!(page.step(&mut focus, Input::B), ListEffect::Close);
+        assert!(store.profile_get("Ada", forge::body::KEY).is_none());
+        assert!(lobby_help(&store, "Ada").contains(Body::Sentinel.name()));
+
+        let pick = lobby();
+        assert_eq!(
+            pick.opener.rows[pick.opener.focus],
+            crate::lobby_mode::FORGE_BODY_LABEL
+        );
+        assert_eq!(picker::offer_list(pick), Some(picker::NAME));
+        assert_eq!(picker::inspect(is_picker), Some(true));
+        let mut focus = Focus(picker.spec().focus);
+        assert_eq!(focus.0, 1);
+        assert_eq!(page.step(&mut focus, Input::Down), ListEffect::Focus(2));
+        assert_eq!(page.step(&mut focus, Input::A), ListEffect::Action);
+        assert!(lobby_help(&store, "Ada").contains(Body::Prophet.name()));
+        assert_eq!(picker::offer(settings()), Some(picker::NAME));
+        assert_eq!(picker.spec().focus, 2);
+    }
 
     #[test]
     fn settings_and_the_lobby_pick_the_same_body_without_changing_other_profiles() {
@@ -110,10 +174,9 @@ mod tests {
         let ada = picker::current().unwrap();
         assert_eq!(ada.current, 1);
         assert!(ada.line(1).contains("Ada"));
-        // B can dismiss it without committing anything.
         assert!(store.profile_get("Ada", forge::body::KEY).is_none());
         (ada.set)(2);
-        let lobby = pick(Arc::clone(&store), "Ada".into());
+        let lobby = lobby_pick(Arc::clone(&store), "Ada".into());
         assert_eq!(lobby.current, 2);
         assert_eq!(load(&store, "Ada"), (Body::Prophet, None));
         assert_eq!(load(&store, "Grace"), (Body::Sentinel, None));

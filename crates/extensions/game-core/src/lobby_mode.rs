@@ -817,7 +817,7 @@ fn after_rows(h: hooks::HookRef<'_>) {
 pub struct LobbyMode {
     pub theater: Option<crate::mode_hooks::OpenFilms>,
     pub offer: Offer,
-    /// The settings store Firefight's choices live in.
+    /// The settings store for Firefight options and the local Forge body.
     pub store: Option<Arc<Store>>,
     /// The data directory, whose `forge` folder holds the saved maps.
     pub data: PathBuf,
@@ -891,8 +891,7 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
             return c.ret(8).map(Flow::Return);
         };
         let profile = crate::skulls::profile_or_default(&*c.ctx.runtime().memory(), 0);
-        let pick = crate::ui_kit::forge_body::pick(Arc::clone(store), profile)
-            .over(Opener { focus: 2, ..Opener::GAME_SETUP_FORGE });
+        let pick = crate::ui_kit::forge_body::lobby_pick(Arc::clone(store), profile);
         return open_pick(c, request_at, player, stack, pick, crate::ui_kit::forge_body::LABEL);
     }
     if action != Some(MAP_VARIANT_ACTION) {
@@ -928,18 +927,20 @@ fn open_pick(
     pick: Pick,
     what: &str,
 ) -> Result<Flow, GuestFault> {
-    let loader = picker::offer_list(pick).and_then(list_class_loader);
+    // Offering replaces the active picker. Keep it intact when this
+    // request has no player, stack or loader to open the new one.
+    let loader = crate::list_class::loader_of(picker::NAME);
     let (Some(player), Some((window, slot)), Some(loader)) = (player, stack, loader) else {
         logging::warn!(
             target: "lobby_mode", "the {what} picker not opened (player {player:?}, stack {stack:?}, picker {})",
-            if list_class_loader(picker::NAME).is_some() {
-                "on"
-            } else {
-                "off"
-            }
+            if loader.is_some() { "on" } else { "off" }
         );
         return c.ret(8).map(Flow::Return);
     };
+    if picker::offer_list(pick).is_none() {
+        logging::warn!(target: "lobby_mode", "the {what} picker has an invalid number of choices");
+        return c.ret(8).map(Flow::Return);
+    }
     logging::info!(
         target: "lobby_mode", "opening the {what} picker (player {player}) on window {window}, slot {slot}"
     );
@@ -951,10 +952,6 @@ fn open_pick(
             Ok(Ret::new(0, 8))
         })
     })
-}
-
-fn list_class_loader(name: &'static str) -> Option<u32> {
-    crate::list_class::loader_of(name)
 }
 
 fn save_state() -> Vec<u8> {
@@ -1187,13 +1184,20 @@ pub fn install(registry: &mut hooks::Registry, feature: LobbyMode) -> anyhow::Re
         );
     }
     if feature.offer.forge {
+        let store = feature.store.clone();
         crate::game_setup_help::register(
             FORGE_BODY_ACTION,
             crate::ui_art::XBOX_LIVE.image("live-forge")
                 .and_then(|i| u16::try_from(i).ok())
                 .unwrap_or(crate::game_setup_help::image::QUICK_OPTIONS),
-            Arc::new(|m| {
-                let id = TEXTS.set(FORGE_BODY_HELP_SLOT, crate::ui_kit::forge_body::HELP);
+            Arc::new(move |m| {
+                let help = if let Some(store) = &store {
+                    let profile = crate::skulls::profile_or_default(&crate::layout_glue::ReadGm(m), 0);
+                    crate::ui_kit::forge_body::lobby_help(store, &profile)
+                } else {
+                    crate::ui_kit::forge_body::HELP.to_owned()
+                };
+                let id = TEXTS.set(FORGE_BODY_HELP_SLOT, &help);
                 TEXTS.write(m).ok()?;
                 Some(id)
             }),
