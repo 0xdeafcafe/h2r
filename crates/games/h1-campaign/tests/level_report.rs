@@ -170,6 +170,13 @@ fn converted_campaign_scenarios_read_through_the_tag_definitions() {
             .unwrap_or_else(|e| panic!("{level}: {e}"));
         let scenario = &loose.tags[0].tag;
         assert_eq!(scenario.key, loose.scenario, "{level}: the scenario comes first");
+        if level == "a30" {
+            check_lifepod_bipeds(scenario);
+            let valley = loose.tags.iter().map(|tag| &tag.tag)
+                .find(|t| t.key.group == map::FourCC(*b"sbsp") && t.key.path.ends_with("a30_a"))
+                .expect("a30 crash site");
+            check_lifepod_collision(scenario, valley);
+        }
         if level == "c10" {
             check_swamp_scenery(scenario);
         }
@@ -192,23 +199,79 @@ fn converted_campaign_scenarios_read_through_the_tag_definitions() {
     }
 }
 
-/// Both exterior swamps fit individually. Loading them together with
-/// every interior leaves no room for the player and the insertion ship.
-fn check_swamp_scenery(scenario: &tags::repo::LooseTag) {
-    use tags::bytes::{i16_at, u32_at};
-    use tags::repo::{Body, Value};
+/// The opening pod is named because the script seats bodies in it.
+/// Both it and the unnamed wreck in the same valley need solid hulls.
+fn check_lifepod_collision(scenario: &tags::repo::LooseTag, valley: &tags::repo::LooseTag) {
+    use tags::bytes::{f32_at, i16_at, u32_at};
+    use tags::repo::Body;
+
+    let (Body::Tree(s), Body::Tree(b)) = (&scenario.body, &valley.body) else {
+        panic!("expected scenario and BSP trees");
+    };
+    let scenery = child(s, &s.nodes[0], 0x50);
+    let places = child(b, &b.nodes[0], 0x140);
+    let defs = child(b, &b.nodes[0], 0x138);
+    for (index, x, named) in [(172, 31.4845, true), (168, -14.3115, false)] {
+        let prop = scenery.bytes.chunks_exact(scenery.size as usize).nth(index).unwrap();
+        assert!((f32_at(prop, 8) - x).abs() < 0.001);
+        assert_eq!(i16_at(prop, 2) >= 0, named);
+        let mut hulls = places.bytes.chunks_exact(places.size as usize)
+            .filter(|p| p[0x28..0x34] == prop[8..0x14]);
+        let hull = hulls.next().expect("missing lifepod hull");
+        assert!(hulls.next().is_none(), "duplicate lifepod contact");
+        let def = i16_at(hull, 0x34) as usize * defs.size as usize;
+        assert!(u32_at(&defs.bytes, def + 0x70 + 5 * 8) > 0);
+    }
+}
+
+/// The lifepod crash includes both automatic bodies and scripted ones.
+/// The gunner, shotgun passenger and Chief spawn alive on the same map.
+fn check_lifepod_bipeds(scenario: &tags::repo::LooseTag) {
+    use tags::bytes::u32_at;
+    use tags::repo::Body;
 
     let Body::Tree(tree) = &scenario.body else {
         panic!("expected a scenario tree");
     };
-    let scenery = tree.nodes[0]
+    let bipeds = child(tree, &tree.nodes[0], 0x60);
+    assert_eq!((bipeds.count, bipeds.size), (21, 0x54));
+    for (i, row) in bipeds.bytes.chunks_exact(0x54).enumerate() {
+        let scripted = matches!(i, 0 | 1 | 11..=15);
+        let dead = !matches!(i, 0 | 1 | 11);
+        assert_eq!(
+            u32_at(row, 4) & 1,
+            u32::from(scripted),
+            "a30 biped {i} timing"
+        );
+        assert_eq!(u32_at(row, 0x50), u32::from(dead), "a30 biped {i} death");
+    }
+}
+
+fn child<'a>(
+    tree: &'a tags::repo::Tree,
+    parent: &tags::repo::Node,
+    offset: u32,
+) -> &'a tags::repo::Node {
+    parent
         .fields
         .iter()
-        .find_map(|(at, field)| match field {
-            Value::Block(i) if *at == 0x50 => tree.nodes.get(*i as usize),
+        .find_map(|(at, value)| match value {
+            tags::repo::Value::Block(i) if *at == offset => tree.nodes.get(*i as usize),
             _ => None,
         })
-        .unwrap();
+        .unwrap_or_else(|| panic!("missing block at {offset:#x}"))
+}
+
+/// Both exterior swamps fit individually. Loading them together with
+/// every interior leaves no room for the player and the insertion ship.
+fn check_swamp_scenery(scenario: &tags::repo::LooseTag) {
+    use tags::bytes::{i16_at, u32_at};
+    use tags::repo::Body;
+
+    let Body::Tree(tree) = &scenario.body else {
+        panic!("expected a scenario tree");
+    };
+    let scenery = child(tree, &tree.nodes[0], 0x50);
     assert_eq!(scenery.count, 1523);
     let mut resident = [0; 6];
     for row in scenery.bytes.chunks_exact(scenery.size as usize) {
@@ -231,13 +294,7 @@ fn check_swamp_scenery(scenario: &tags::repo::LooseTag) {
 /// The visible a50 rock beside the landing and its two physics query paths.
 fn check_rock_instances(scenario: &tags::repo::LooseTag, exterior: &tags::repo::LooseTag) {
     use tags::bytes::{f32_at, i16_at, u32_at};
-    use tags::repo::{Body, Node, Tree, Value};
-    fn child<'a>(tree: &'a Tree, parent: &Node, offset: u32) -> &'a Node {
-        parent.fields.iter().find_map(|(at, value)| match value {
-            Value::Block(i) if *at == offset => tree.nodes.get(*i as usize),
-            _ => None,
-        }).unwrap_or_else(|| panic!("missing block at {offset:#x}"))
-    }
+    use tags::repo::{Body, Node, Value};
 
     let (Body::Tree(s), Body::Tree(b)) = (&scenario.body, &exterior.body) else {
         panic!("expected scenario and BSP trees");

@@ -21,6 +21,16 @@ exported gameplay keys before allocating a new scenario. For campaign,
 a new `sbsp` and `ltmp` in Halo 1 order so that BSP switches, AI zones
 and placements keep their indices.
 
+### Placed bipeds
+
+`scenario::write_biped_placement` copies the body vitality at `+0x48`
+and the dead bit at `+0x4c` into the Halo 2 biped placement at `+0x4c`
+and `+0x50` bit 0. Zero vitality leaves a living unit at its default.
+The dead bit applies both at map load and on scripted creation, regardless
+of which sandbox supplies the body. On a30 this keeps the Marines around
+the wreck and the scripted `dead_marine_1` through `dead_marine_3` dead,
+while the Warthog crew spawn alive.
+
 ### Scenery across BSP switches
 
 `scenario::scenery_origin` assigns automatic, unnamed scenery to a BSP
@@ -40,8 +50,13 @@ the six BSPs with `H1_LEVELS=c10`.
 ### Solid scenery
 
 `h1_campaign::structure::scenery` builds collision-only instances in each
-structure containing a permanent placement. Named targets, conditional
-placements, explicit permutation requests, animated or movable objects,
+structure containing a permanent placement. The crashed lifepod on Halo
+keeps its hull because scripts use its name only as the parent of
+`objects_attach` calls. A second use as a child or a target rules it out.
+Bulk creation or destruction by substring rules out every named placement.
+
+Other named targets, conditional placements, explicit permutation requests,
+animated or movable objects,
 breakable surfaces and objects with vitality or switchable damage states
 stay out of the static geometry. Coincident copies of the same object
 share one contact shape. Each structure loads its own instances at a BSP

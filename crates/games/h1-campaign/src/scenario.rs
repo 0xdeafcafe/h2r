@@ -145,6 +145,10 @@ pub mod h1 {
     pub const NOT_AUTOMATIC: u16 = 1;
     pub const BIPEDS: (usize, usize) = (0x228, 0x78);
     pub const BIPED_PALETTE: (usize, usize) = (0x234, 0x30);
+    /// Placed biped vitality and unit flags. Bit 0 marks a corpse even
+    /// when a script creates the biped later (a30's dead_marine_1..3).
+    pub const BIPED_VITALITY: usize = 0x48;
+    pub const BIPED_FLAGS: usize = 0x4c;
     pub const VEHICLES: (usize, usize) = (0x240, 0x78);
     pub const VEHICLE_PALETTE: (usize, usize) = (0x24c, 0x30);
     pub const EQUIPMENT: (usize, usize) = (0x258, 0x28);
@@ -1411,7 +1415,9 @@ fn place_objects(
             {
                 b.string_id(0x34, variant);
             }
-            if k.device != Device::No {
+            if k.h1_type == 0 {
+                write_biped_placement(&mut b, e);
+            } else if k.device != Device::No {
                 write_device(&mut b, e, k.device, groups);
             }
             let out = &mut placement_block(&mut blocks, ty).placements;
@@ -1497,6 +1503,14 @@ fn placement_type(source_type: u16, group: Option<[u8; 4]>) -> u16 {
         }
     }
     source_type
+}
+
+/// The Halo 2 unit initializer (0xc42e0) checks the dead flag separately
+/// from body vitality. Zero vitality alone is the default for live units.
+fn write_biped_placement(b: &mut Block, e: &[u8]) {
+    use tags::bytes::{f32_at, u32_at};
+    b.put_f32(0x4c, f32_at(e, h1::BIPED_VITALITY));
+    b.put_u32(0x50, u32_at(e, h1::BIPED_FLAGS) & 1);
 }
 
 /// The device fields of a placement ([`H2_DEVICE_FIELDS`]) from Halo 1's
@@ -2080,6 +2094,36 @@ pub fn write_simulation_table(set: &mut TagSet) -> usize {
         put_block(root, SIMULATION_TABLE, 4, list);
     }
     n
+}
+
+#[cfg(test)]
+mod biped_placement_tests {
+    use super::{Block, h1, write_biped_placement};
+    use tags::bytes::{f32_at, u32_at};
+
+    #[test]
+    fn biped_placement_keeps_death_independent_of_vitality_and_creation_time() {
+        for (automatic, vitality, flags) in [
+            (true, 0.0_f32, 1_u32),
+            (false, 0.0, 1),
+            (false, 0.0, 0),
+            (true, 3.0, 1),
+            (false, 3.0, 0),
+            (true, 0.5, 4),
+        ] {
+            let mut source = [0; h1::BIPEDS.1];
+            let timing = if automatic { 0 } else { h1::NOT_AUTOMATIC };
+            source[4..6].copy_from_slice(&timing.to_le_bytes());
+            source[0x48..0x4c].copy_from_slice(&vitality.to_le_bytes());
+            source[0x4c..0x50].copy_from_slice(&flags.to_le_bytes());
+            let mut dest = Block::zeroed(0x54);
+            dest.put_u32(4, timing.into());
+            write_biped_placement(&mut dest, &source);
+            assert_eq!(u32_at(&dest.bytes, 4), u32::from(timing));
+            assert_eq!(f32_at(&dest.bytes, 0x4c), vitality);
+            assert_eq!(u32_at(&dest.bytes, 0x50), flags & 1);
+        }
+    }
 }
 
 #[cfg(test)]
