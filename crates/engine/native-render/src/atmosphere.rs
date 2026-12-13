@@ -879,10 +879,20 @@ impl SkyTint {
         sum.map(|v| v / n)
     }
 
-    /// Brightness whole, colour at the repaint's share, over the floor.
+    /// The share of the model's colour the painted sky takes: the repaint's
+    /// by day, all of it through the blue hour ([`twilight_blue_share`]), so
+    /// a map's own dusk paint (Coagulation's mauve) gives way to the blue
+    /// sky from -2 degrees to -12 (`sky_draw.wgsl`'s `sky_tint`,
+    /// `block.sky_sun.w`).
+    pub fn colour_share(&self) -> f32 {
+        let elevation = crate::day_cycle::angles(self.to_sun).1.to_degrees();
+        self.repaint.clamp(0.0, 1.0).max(twilight_blue_share(elevation))
+    }
+
+    /// Brightness whole, colour at [`Self::colour_share`], over the floor.
     fn finish(&self, t: [f32; 3]) -> [f32; 3] {
         let l = lum(t);
-        let k = self.repaint.clamp(0.0, 1.0);
+        let k = self.colour_share();
         std::array::from_fn(|c| {
             let colour = if l > 1e-6 { t[c] / l } else { 1.0 };
             ((1.0 + (colour - 1.0) * k) * l).max(self.floor[c])
@@ -1056,7 +1066,13 @@ pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], re
         zenith_lum: [lum(zenith_now), lum(zenith_ref)],
         zenith: blue_zenith(ratio([0.0, 0.0, 1.0], TINT_MAX), elevation),
         toward: row(1.0),
-        away: row(-1.0),
+        // The top row away from the sun takes the blue hour's hue too, so the
+        // sky between it and the zenith is blue; the sun's side keeps its glow.
+        away: {
+            let mut away = row(-1.0);
+            away[2] = blue_zenith(away[2], elevation);
+            away
+        },
         glow,
         to_sun,
         authored,
@@ -1839,6 +1855,19 @@ mod tests {
             let inscatter = t.radiance([0.0, 0.0, 1.0], at(e)).map(|v| v * scale);
             crate::sky_compose::dome_pixel(paint, tint.at([0.0, 0.0, 1.0]), tv, inscatter, [0.0; 3], tint.dome, true, 0.35)
         };
+        // At the default repaint (0.5) the blue hour's colour is taken whole:
+        // Coagulation's mauve zenith is a clear blue from -2 to -8, and the
+        // day's sky keeps the repaint's share.
+        let lavender = [65.0f32, 63.0, 77.0].map(|v| v / 255.0);
+        for e in [-2.0f32, -4.0, -6.0] {
+            let tint = sky_tint(&t, at(e), authored, 0.5, [0.0; 3]);
+            assert_eq!(tint.colour_share(), 1.0, "whole at {e}");
+            let scale = lut_light(&t, authored);
+            let inscatter = t.radiance([0.0, 0.0, 1.0], at(e)).map(|v| v * scale);
+            let p = crate::sky_compose::dome_pixel(lavender, tint.at([0.0, 0.0, 1.0]), tv, inscatter, [0.0; 3], tint.dome, true, 0.35);
+            assert!(p[2] > 1.3 * p[0] && p[2] > 1.3 * p[1], "a clear blue at {e}: {p:?}");
+        }
+        assert_eq!(sky_tint(&t, at(28.0), authored, 0.5, [0.0; 3]).colour_share(), 0.5);
         for paint in [[65.0, 96.0, 171.0], [65.0, 63.0, 77.0]].map(|p| p.map(|v| v / 255.0)) {
             let mut last = f32::MAX;
             for e in [6.0f32, -2.0, -3.0, -4.0, -6.0, -8.0, -10.0, -11.0, -12.0] {
