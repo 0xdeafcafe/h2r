@@ -84,6 +84,12 @@ travel with the snapshot.
 
 ## Cinematic renderer and light caches
 
+Halo 2's campaign reset (`0x13bf60`) starts with full letterbox bars.
+Before the converted campaign scripts start, `h1_cinematics::prepare_letterbox`
+clears the initial amount and target. This lets a skip restore a full gameplay
+frame even when the opening checkpoint precedes `cinematic_start` and the
+skipped scene contains `cinematic_stop`. The scripts control later framing.
+
 | Builtin | Behaviour and evidence |
 |---|---|
 | `cinematic_screen_effect_set_convolution` | Halo 1's blur (`0x6c4c4`, `0x6b9ff`, `0x6bac0`) selects and repeats the kernel; the renderer samples the viewport and alternates two render targets. a30's opening runs it |

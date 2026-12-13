@@ -266,11 +266,41 @@ impl ReflectionTint for Reflection {
     }
 }
 
+/// The campaign reset at 0x13bf60 starts Halo 2 maps fully letterboxed.
+/// A converted campaign can take its opening checkpoint before its first
+/// cinematic_start and skip the entire scene, including cinematic_stop.
+/// Give that checkpoint a gameplay frame. Subsequent framing belongs to
+/// the map scripts, including a deliberate letterbox outside a cinematic.
+fn prepare_letterbox(m: &mut runtime::Guest) -> Result<(), runtime::GuestFault> {
+    use engine::game_seam::clock::{BLOCK, RISING};
+
+    if !crate::h1_script_builtins::converted_campaign(m) {
+        return Ok(());
+    }
+    let block = m.u32(BLOCK)?;
+    // A console evaluation can also initialise the VM. Leave an active
+    // scene, a skip in progress or a partially animated frame alone.
+    if block != 0 && m.u8(block + 5)? == 0 && m.u8(block + engine::cinematic_skip::SKIP)? == 0
+        && m.u8(block + RISING)? == 1 && m.u32(block)? == 1.0f32.to_bits()
+    {
+        m.set_u8(block + RISING, 0)?;
+        m.set_u32(block, 0)?;
+    }
+    Ok(())
+}
+
 /// Registers the reflection tint with `game-render` and the screen
 /// effect's draw with the frame step (`render_bridge::late_seam`, run where
 /// the guest's `render_screen_effects` was called; the guest entry is left
 /// out of the lift, so no hook sits on it).
-pub fn hooks(_b: &mut hooks::Builder) {
+pub fn hooks(b: &mut hooks::Builder) {
+    b.raw()
+        .before(&points::HS_NEW_MAP, "Set the Halo 1 opening frame", |call| {
+            prepare_letterbox(&mut call.ctx.memory())?;
+            Ok(hooks::Flow::Continue)
+        })
+        .after_feature("campaign-squad-pools")
+        .context_only();
     cinematic_pass::install_reflection(&Reflection);
     #[cfg(feature = "gpu")]
     render_bridge::late_seam::before_screen_effects(

@@ -201,3 +201,40 @@ fn a_seven_colour_reflection_changes_colours_only_and_other_shaders_are_left() {
     assert!(!tint_model_reflection(&mut plain, [1.; 4]));
     assert_eq!(plain, before);
 }
+
+#[test]
+fn opening_checkpoint_inherits_a_full_frame_only_on_converted_campaigns() {
+    use crate::health::CACHE_MAP_NAME;
+    use engine::game_seam::clock::{BLOCK, RISING};
+    use runtime::guest::Permissions;
+
+    let mut m = runtime::Guest::new();
+    let block = 0x10000;
+    for address in [CACHE_MAP_NAME, BLOCK, block] {
+        m.map_zeroed(address & !0xfff, 0x1000, Permissions::RW).unwrap();
+    }
+    m.set_u32(BLOCK, block).unwrap();
+    for (name, active, skipping, initial, expected) in [
+        ("c20", 0, 0, 1.0f32, 0.0f32),
+        ("d40", 0, 0, 1.0, 0.0),
+        ("01b_spacestation", 0, 0, 1.0, 1.0),
+        ("bloodgulch", 0, 0, 1.0, 1.0),
+        ("c20", 1, 0, 1.0, 1.0),
+        ("c20", 0, 1, 1.0, 1.0),
+        ("c20", 0, 0, 0.5, 0.5),
+    ] {
+        m.write_bytes(CACHE_MAP_NAME, &[0; 32], 1).unwrap();
+        m.write_bytes(CACHE_MAP_NAME, name.as_bytes(), 1).unwrap();
+        m.set_u32(block, initial.to_bits()).unwrap();
+        m.set_u8(block + RISING, 1).unwrap();
+        m.set_u8(block + 5, active).unwrap();
+        m.set_u8(block + 6, skipping).unwrap();
+        m.set_u8(block + 7, 0x55).unwrap();
+        prepare_letterbox(&mut m).unwrap();
+        assert_eq!(m.u32(block).unwrap(), expected.to_bits(), "{name}");
+        assert_eq!(m.u8(block + RISING).unwrap(), u8::from(expected != 0.0));
+        assert_eq!(m.u8(block + 5).unwrap(), active);
+        assert_eq!(m.u8(block + 6).unwrap(), skipping);
+        assert_eq!(m.u8(block + 7).unwrap(), 0x55);
+    }
+}
