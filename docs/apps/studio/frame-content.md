@@ -130,9 +130,10 @@ with Alt it opens the fields (`library::open_fields`).
 
 Bitmap and model
 previews are on the [tag hover card](frame.md#tag-hover-card) and at the top of the tag
-form. Links sits beside the form. The fields are editable at
-once. The Bench head says which maps an edit reaches. Click the scope
-chip beside the size to change where edits go.
+form, with Links beside the fields.
+
+The fields are editable at once. The Bench head says which maps an edit
+reaches. Click the scope chip beside the size to change where edits go.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. Choose a language, then click a row to edit its text
