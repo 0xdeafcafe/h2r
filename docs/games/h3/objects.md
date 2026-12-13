@@ -88,7 +88,9 @@ It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type`
 | One rigid body (node -1; several for a static crate over 64 cells), flags 0, size class by bounding radius; motion 5 (Havok fixed) and mass 1000 (`CRATE_MASS`), or the Halo 3 dynamic bodies' motion and mass | `h1_objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path, or at the Halo 3 physics model's path when that has phantoms or moves and is not at the `coll`'s (a man cannon and its short variant share a collision and push differently, `objects::crate_phmo_key`); the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
-Shielded machines use the same `new_damage_info` conversion as characters. The carrier owns the shield when an actor attaches to the machine. Halo’s control room reads the monitor carrier’s shield directly.
+Shielded machines, scenery and crates use the same `new_damage_info` conversion as characters. Halo’s control room reads the monitor carrier’s shield directly. Cortana’s prison is scenery with 200 shield points and the `energy_shield_solid_melee` material. The reactor pylon crates have 60 shield points before any scripted difficulty changes.
+
+`disc_cortana_targets_keep_collision_and_authored_shields` checks the converted collision tags, shield materials and vitality on the prison and a pylon crate.
 
 Tsavo Highway's damaged elevator uses one moving body with 18 boxes for its floor, sides and frame. A single hull around the cabin blocks all four campaign starts. `disc_tsavo_elevator_keeps_its_floor_and_walls_and_all_four_starts_clear` checks the exported boxes against Halo 2's standing capsule at each start, including the 0.0701-unit lift in the spawn test at `0x23bb70`.
 

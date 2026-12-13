@@ -1,10 +1,15 @@
 //! Direct on-foot insertion in The Storm. Vehicle loading and the convoy's
 //! command scripts are outside this branch. Keep the actual vehicle test.
 use super::opening_threads::{append_scripts, delay, entry_ready, require_machine, resident, save};
-use super::{Block, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, name32, trigger_names};
+use super::{
+    Block, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, name32, trigger_names,
+};
 use crate::campaign_scripts::lower_body;
 use h3_map::campaign::scripts::{Program, storm::*};
 use std::io::{Read, Seek};
+
+#[path = "storm/factory.rs"]
+mod factory;
 
 const WAVE_SLOT: u32 = 1;
 const INDEX_SLOT: u32 = 2;
@@ -36,7 +41,7 @@ fn on_foot(nodes: &mut fade::Syntax, tail: usize) -> usize {
     gate
 }
 
-fn wait_for_door(nodes: &mut fade::Syntax, tail: usize, plan: &FactoryA) {
+fn wait_for_door(nodes: &mut fade::Syntax, tail: usize, plan: &FactoryA) -> usize {
     let (gate, head) = nodes.typed_call(21, "sleep_until", 4);
     let (test, args) = nodes.typed_call(15, ">", 5);
     let (position, arg) = nodes.typed_call(257, "device_get_position", 6);
@@ -50,6 +55,7 @@ fn wait_for_door(nodes: &mut fade::Syntax, tail: usize, plan: &FactoryA) {
     nodes.link(arg, device);
     nodes.link(position, zero);
     nodes.link(test, poll);
+    gate
 }
 
 pub(super) fn write<R: Read + Seek>(
@@ -62,12 +68,27 @@ pub(super) fn write<R: Read + Seek>(
     let program = Program::read(&mission.scenario.root)?;
     let plan = factory_a(map, mission, &program)?;
     let linked = entry_ready(root, &plan.switch, steps)?;
-    link(root, &program, pitch, &plan, linked)
+    let lake = if steps.len() > 1 {
+        let source = lake::read(map, mission, &program, &plan)?;
+        factory::bind(root, &source, steps)?;
+        Some(source)
+    } else {
+        None
+    };
+    link(root, &program, pitch, &plan, linked, lake.as_ref())
 }
 
-fn link(root: &mut Block, program: &Program, pitch: i16, plan: &FactoryA, linked: bool) -> Result<()> {
+fn link(
+    root: &mut Block,
+    program: &Program,
+    pitch: i16,
+    plan: &FactoryA,
+    linked: bool,
+    lake: Option<&lake::LakeEntry>,
+) -> Result<()> {
     let timing = fade::handoff(&lower_body(&program.scripts[plan.handoff].root, &[]))?;
-    let (mut nodes, mut scripts, mut globals, release) = fade::visual_with_tail(pitch, &timing, INTRO)?;
+    let (mut nodes, mut scripts, mut globals, release) =
+        fade::visual_with_tail(pitch, &timing, INTRO)?;
     scripts.put_u16(0x20, 1);
     globals.bytes.resize(3 * 0x28, 0);
     for (slot, name, value) in [(WAVE_SLOT, WAVE, 1), (INDEX_SLOT, INDEX, 0)] {
@@ -82,6 +103,11 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &FactoryA, linked
     // Wait for a live player before starting insertion zero. Keep the source
     // dispatch independent of the intro's subsequent vehicle wait.
     let (startup, players) = fade::player_gate(&mut nodes, &plan.alliances)?;
+    let players = if lake.is_some() {
+        factory::disable_kill(&mut nodes, players)
+    } else {
+        players
+    };
     let ready = delay(&mut nodes, players, plan.insertion_delay);
     let inserted = checkpoint::objective(&mut nodes, ready, INDEX, INDEX_SLOT, 1, false);
     let first = checkpoint::objective(&mut nodes, inserted, WAVE, WAVE_SLOT, 1, false);
@@ -101,12 +127,16 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &FactoryA, linked
         let active = resident(&mut nodes, saved, plan.save_interval);
         save(&mut nodes, active);
         let active = resident(&mut nodes, dispatched, plan.dispatch_interval);
-        fade::wake(&mut nodes, active, FACTORY, FACTORY_SCRIPT);
+        let dispatch = fade::wake(&mut nodes, active, FACTORY, FACTORY_SCRIPT);
         let (factory, head) = nodes.typed_call(0, "begin", 4);
-        let gate = checkpoint::volume_wait(&mut nodes, head, &trigger_names(root)?, ENTRY, &plan.enter)?;
+        let gate =
+            checkpoint::volume_wait(&mut nodes, head, &trigger_names(root)?, ENTRY, &plan.enter)?;
         let next = checkpoint::objective(&mut nodes, gate, WAVE, WAVE_SLOT, 2, false);
-        wait_for_door(&mut nodes, next, plan);
+        let opened = wait_for_door(&mut nodes, next, plan);
         definitions.push((FACTORY, 1, factory));
+        if let Some(lake) = lake {
+            definitions.extend(factory::threads(&mut nodes, opened, dispatch, lake));
+        }
     }
     append_scripts(&mut scripts, definitions)?;
     fade::install(root, nodes, scripts, globals);
@@ -137,9 +167,49 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     // The production writer checks the destination and automatic row. Here the
     // VM receives controlled section changes independently of BSP composition.
     let mut linked = root.clone();
-    link(&mut linked, &program, pitch, &plan, true).unwrap();
+    link(&mut linked, &program, pitch, &plan, true, None).unwrap();
     verify(&linked, pitch, true, false, &bytes);
     verify(&linked, pitch, true, true, &bytes);
+
+    let lake = lake::read(map, mission, &program, &plan).unwrap();
+    assert_eq!(
+        (lake.switch.prepare[0].volume, lake.switch.commit[0].volume),
+        (134, 121)
+    );
+    assert_eq!(
+        (
+            lake.grace,
+            lake.loading,
+            lake.closed_poll,
+            lake.prepare_poll
+        ),
+        (330, 300, 5, 5)
+    );
+    assert_eq!((lake.arrival.volume, lake.lake_poll), (15, 1));
+    let mut full = root.clone();
+    link(&mut full, &program, pitch, &plan, true, Some(&lake)).unwrap();
+    factory::verify(&full, &bytes);
+
+    // A continuously active commit box or a power-up before the timer
+    // changes the mission. Do not convert either as a scripted crossing.
+    let script = |name: &str| program.scripts.iter().position(|s| s.name == name).unwrap();
+    let start = script(MISSION);
+    let close = script(lake::CLOSER);
+    let enabled = program.scripts[close].root.args[10].args[1].kind;
+    let startup = &mut program.scripts[start].root.args;
+    let commit = startup
+        .iter()
+        .position(|e| {
+            e.name.as_deref() == Some("zone_set_trigger_volume_enable")
+                && e.args[0].name.as_deref() == Some(lake::COMMIT)
+        })
+        .unwrap();
+    let disabled = std::mem::replace(&mut startup[commit].args[1].kind, enabled);
+    assert!(lake::read(map, mission, &program, &plan).is_err());
+    program.scripts[start].root.args[commit].args[1].kind = disabled;
+    program.scripts[close].root.args.swap(9, 11);
+    assert!(lake::read(map, mission, &program, &plan).is_err());
+    program.scripts[close].root.args.swap(9, 11);
 
     // Reject a subtly different predicate instead of treating three tests as
     // an all-player check. Mutate only the already decoded source fixture.
@@ -161,10 +231,12 @@ fn verify(root: &Block, pitch: i16, linked: bool, aboard: bool, bytes: &[u8]) {
     assert_eq!(scenario.script(MISSION).unwrap().kind(), 0);
     assert_eq!(scenario.script(FACTORY).is_ok(), linked);
     assert_eq!(scenario.globals()[WAVE_SLOT as usize].name().unwrap(), WAVE);
-    assert!(!scenario.builtin_names().unwrap().values().any(|s| matches!(
-        s.as_str(),
-        "object_teleport" | "objectives_show_up_to" | "ai_place"
-    )));
+    assert!(
+        !scenario.builtin_names().unwrap().values().any(|s| matches!(
+            s.as_str(),
+            "object_teleport" | "objectives_show_up_to" | "ai_place"
+        ))
+    );
     let exe = xbe::Xbe::parse(bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
     catalog.observe(&scenario).unwrap();
@@ -230,7 +302,9 @@ fn verify(root: &Block, pitch: i16, linked: bool, aboard: bool, bytes: &[u8]) {
     );
     let state = vm.export_state().encode();
     let mut resumed = Vm::new(&scenario, &catalog, &image);
-    resumed.import_state(VmState::decode(&state).unwrap()).unwrap();
+    resumed
+        .import_state(VmState::decode(&state).unwrap())
+        .unwrap();
     bind(&mut resumed);
     for tick in 126..=330 {
         host.time = tick;
@@ -266,7 +340,10 @@ fn verify(root: &Block, pitch: i16, linked: bool, aboard: bool, bytes: &[u8]) {
             );
         }
     }
-    assert_eq!(host.counts.get(&588).copied(), Some(if linked { 3 } else { 2 }));
+    assert_eq!(
+        host.counts.get(&588).copied(),
+        Some(if linked { 3 } else { 2 })
+    );
     assert_eq!(host.counts.contains_key(&257), linked);
     if linked {
         assert!(host.log.iter().find(|e| e.index == 257).unwrap().tick >= 185);

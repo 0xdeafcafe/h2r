@@ -336,6 +336,16 @@ instance surfaces and in-game traversal of hints unverified. AI door boundaries 
 converter reports jumps attached to mobile endpoints as losses and
 rejects unknown hint kinds and nonempty giant tables.
 
+`navigation::detached` reads the auxiliary 2D root at pathfinding
+offset `+0x70`. It accepts one isolated tree of walkable floors in
+the XY plane. The converter rejects shared subtrees, links to other
+sectors, hinted floors and references from terrain or object surfaces.
+
+Every slot keeps the nodes, sectors and link rings. Halo 2 has one
+root per collision surface and no separate entry for this tree.
+`Converted::left_out` counts the unbound root. The converter never
+assigns it to a terrain surface.
+
 A jump seam stores one take-off rail in each BSP. The importer checks
 the local hint chain and pairs rails by scenario user-jump index. When
 both sides are active, it splits the rails at the combined sector

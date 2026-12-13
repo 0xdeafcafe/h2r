@@ -66,6 +66,8 @@ Use `--floodgate-exit --captures DIR SOCKET halo3:halo3/050_floodvoi` with both 
 
 The mission must read a positive device group after the press, call `game_won` and load `070_waste` on its own. The verifier checks the scenario, live player and sandbox and saves both frames and the script calls.
 
+Use `--covenant-route --captures DIR SOCKET halo3:halo3/100_citadel` to check the beach and first tower. The verifier checks the six source switch rows, then places the player over the collision floors in volumes 170 and 1 with a stop in the shared cluster between them. It compares the structure floor height before and after each automatic change, checks for a grounded live player and records all three views. These placements test the handoffs separately from walking between them or operating the lift.
+
 Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe places the player near exported trigger centres, checks objective globals and live squads, and records save calls and checkpoint state. It skips a placement when overlapping triggers have already advanced that objective.
 
 A failed first crater save leaves the route check failed while allowing the later gates to run. This tests the script gates separately from walking the route, completing combat or reverting a save.

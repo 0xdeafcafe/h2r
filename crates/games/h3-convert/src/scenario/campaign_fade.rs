@@ -1,6 +1,6 @@
 //! Build the direct-start display script. Linked encounters can wake the
 //! transition from a mission thread instead of starting it independently.
-//! See docs/games/h3/scenario.md, "Sierra 117 campaign opening".
+//! See docs/games/h3/campaign.md, "Sierra 117 campaign opening".
 
 use super::{Block, Result, invalid, name32};
 use crate::campaign_scripts::{Lowered, Node, Op, lower};
@@ -248,6 +248,18 @@ pub(super) fn visual_with_wake(
     if let Some((title, slot)) = first {
         previous = wake(&mut nodes, previous, title, slot);
     }
+    let previous = append_handoff(&mut nodes, previous, fade);
+    let mut script = Block::zeroed(0x28);
+    name32(&mut script, 0, name)?;
+    script
+        .put_u16(0x20, 0)
+        .put_u16(0x22, 4)
+        .put_u32(0x24, datum(begin));
+    Ok((nodes, script, global, previous))
+}
+
+/// Reuse the same camera and fade sequence at a mid-mission handoff.
+pub(super) fn append_handoff(nodes: &mut Syntax, mut previous: usize, fade: &Transition) -> usize {
     let mut append = |kind, args: &[(u16, u32)]| {
         let (call, mut arg) = nodes.call(kind);
         nodes.link(previous, call);
@@ -274,13 +286,7 @@ pub(super) fn visual_with_wake(
     for &delay in &fade.after {
         append(SLEEP, &[(7, delay as u32)]);
     }
-    let mut script = Block::zeroed(0x28);
-    name32(&mut script, 0, name)?;
-    script
-        .put_u16(0x20, 0)
-        .put_u16(0x22, 4)
-        .put_u32(0x24, datum(begin));
-    Ok((nodes, script, global, previous))
+    previous
 }
 
 pub(super) fn install(root: &mut Block, nodes: Syntax, scripts: Block, globals: Block) {

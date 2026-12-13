@@ -326,3 +326,27 @@ fn disc_control_room_characters() {
         units.insert(unit);
     }
 }
+
+#[test]
+#[ignore = "reads the carrier and lakebed cast from Floodgate ($H3_ISO)"]
+fn disc_floodgate_carrier_and_lakebed() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/050_floodvoi.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::WORKERTOWN_ACTORS.into_iter()
+        .chain(crate::characters::FLOODGATE_ACTORS)
+        .map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    let carrier = warehouse_carrier(&mut map, prefix, &units, &mut style_template).unwrap();
+    let tag = carrier.tags.iter().find(|t| t.key == key(prefix, CHAR, CARRIER)).unwrap();
+    let root = defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap();
+    let unit = key(prefix, BIPD, r"objects\characters\floodcarrier\floodcarrier");
+    assert_eq!(root.at("general[0].actor_type"), Some(&Val::Int(11)));
+    assert!(matches!(root.at("unit"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == unit));
+    assert!(units.remove(&unit));
+    assert!(warehouse_carrier(&mut map, prefix, &units, &mut style_template).is_err());
+    let graph = lakebed(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(graph.tags.len(), 8);
+    for path in [STALKER, PURE_BASE, H2_FLOOD_ELITE, FLOOD_SHIELDED] {
+        assert!(graph.tags.iter().any(|tag| tag.key == key(prefix, CHAR, path)));
+    }
+}

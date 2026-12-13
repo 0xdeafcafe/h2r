@@ -337,7 +337,7 @@ fn disc_sierra_opening_allies() {
         map: &set.main,
         scenario: &mission.scenario.root,
         members: &opening.members,
-        warehouse_swarms: false,
+        floodgate_world_starts: false,
     };
     let mut row = reader.scenario.block("squads").unwrap()[1]
         .block("fire_teams")
@@ -390,6 +390,72 @@ fn disc_warehouse_room_a() {
             [7, 4, 8, 1, 3, 4, 5, 8, 8][i]
         );
     }
+
+    use FloodWave::*;
+    for (wave, ids, desired, starts) in [
+        (RoomB, &[62, 63, 67][..], 4, 7),
+        (Transition, &[87, 88][..], 8, 12),
+        (LakeB, &[23, 90, 91, 29][..], 14, 58),
+        (Factory, &[73, 74, 81, 75, 82][..], 15, 28),
+        (LakeA, &[89, 39, 40, 41, 42, 49, 50, 51][..], 25, 61),
+    ] {
+        let actors = read_floodgate_wave(&set.main, &mission, &program, &plan, wave).unwrap();
+        assert!(actors.squads.iter().map(|s|s.index).eq(ids.iter().copied()));
+        let teams = actors.squads.iter().flat_map(|s|&s.fireteams);
+        assert_eq!(teams.clone().map(|t|t.count).sum::<i16>(),desired);
+        assert_eq!(teams.map(|t|t.starts.len()).sum::<usize>(),starts);
+    }
+    let mut mission = mission;
+    let pure = read_lakebed_pure(&set.main, &mission, &program, &plan).unwrap();
+    assert_eq!(pure.group, 34);
+    assert!(pure.actors.squads.iter().map(|s| s.index).eq([43,45,46,47,48]));
+    assert!(pure.steps.iter().map(|s| (s.control,s.period,s.limit,s.rows.len()))
+        .eq([(2,1,6,1),(4,1,6,1),(5,1,6,3)]));
+    // Refuse both a capacity cap and a changed filter, even when all
+    // script operands and group names still match.
+    fn row<'a>(r: &'a mut Struct, field: &str, i: usize) -> &'a mut Struct {
+        let slot = r.def.index(field).unwrap();
+        let crate::tag::Value::Block(b) = &mut r.values[slot] else { panic!("expected {field}") };
+        &mut b.elements[i]
+    }
+    for (task, field, change) in [
+        (0, "filter", crate::tag::Value::Enum(25)),
+        (31, "capacity", crate::tag::Value::Ints(vec![0, 1])),
+    ] {
+        let edit = |mission: &mut crate::campaign::Mission, value| {
+            let objective = row(&mut mission.scenario.root, "ai_objectives", 10);
+            let t = row(objective, "tasks", task);
+            let slot = t.def.index(field).unwrap();
+            std::mem::replace(&mut t.values[slot], value)
+        };
+        let original = edit(&mut mission, change);
+        assert!(read_lakebed_pure(&set.main, &mission, &program, &plan).is_err());
+        edit(&mut mission, original);
+    }
+    let at = program.script("sc_la_flood_spawn","dormant").unwrap();
+    // A changed task operand cannot be repaired from its unchanged token.
+    let operand = &mut program.scripts[at].root.args[15].args[0].args[0].args[0];
+    operand.kind = Kind::Literal(0xa001_000a);
+    assert!(read_lakebed_pure(&set.main, &mission, &program, &plan).is_err());
+    program.scripts[at].root.args[15].args[0].args[0].args[0].kind = Kind::Literal(0xa000_000a);
+    let transfer = &mut program.scripts[plan.lake_a.encounter].root.args[1].args[1];
+    transfer.kind = Kind::Literal(0x794);
+    assert!(read_lakebed_pure(&set.main, &mission, &program, &plan).is_err());
+    program.scripts[plan.lake_a.encounter].root.args[1].args[1].kind = Kind::Literal(0x7b8);
+
+    // Reject a different control operand, a moved sleep, and a changed
+    // task datum even if the script and task names still match.
+    let room_b = program.script(RoomB.script().unwrap(), "dormant").unwrap();
+    program.scripts[room_b].root.args[0].args[0].args[0].kind = Kind::Global(plan.transition_global);
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, RoomB).is_err());
+    let lake_b = program.script(LakeB.script().unwrap(), "dormant").unwrap();
+    program.scripts[lake_b].root.args.swap(1, 2);
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, LakeB).is_err());
+    let factory = program.script(Factory.script().unwrap(), "dormant").unwrap();
+    program.scripts[factory].root.args[7].args[0].args[1].args[0].args[0].kind = Kind::Literal(0xa000_0006);
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, Factory).is_err());
+    program.scripts[plan.factory.encounter].root.args.pop();
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, LakeA).is_err());
 
     // A matching token with a different enum payload is not Heroic.
     let idx = program

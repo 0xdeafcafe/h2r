@@ -24,6 +24,7 @@ const GENERIC: &str = r"ai\generic";
 const MARINE: &str = r"objects\characters\marine\ai\marine";
 const MARINE_FEMALE: &str = r"objects\characters\marine\ai\marine_female";
 const MARINE_SGT: &str = r"objects\characters\marine\ai\marine_sgt";
+const CARRIER: &str = r"objects\characters\floodcarrier\ai\flood_carrier";
 const INFECTION: &str = r"objects\characters\flood_infection\ai\flood_infection";
 const ELITE: &str = r"objects\characters\elite\ai\elite";
 const MAJOR: &str = r"objects\characters\elite\ai\elite_major";
@@ -428,6 +429,27 @@ pub fn workertown_infection<R: Read + Seek>(
     templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
 ) -> Result<Characters> {
     export(map, prefix, units, templates, "050_floodvoi", WORKERTOWN_SWARM)
+}
+
+/// Room B uses its own carrier, independent of the later lakebed units.
+pub fn warehouse_carrier<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "050_floodvoi",
+        &[(GENERIC, None, None), (CARRIER, Some(GENERIC), None)])
+}
+
+/// The lakebed and summit share a character graph. Resolve every edge in Floodgate.
+pub fn lakebed<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "050_floodvoi", SUMMIT_ROLES)
 }
 
 /// Export the two control-room characters and their three ancestors.

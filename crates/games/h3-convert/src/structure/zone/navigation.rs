@@ -3,6 +3,7 @@
 //! See docs/games/h3/geometry.md, "Active campaign zones".
 
 mod components;
+mod detached;
 mod jumps;
 
 use std::collections::BTreeMap;
@@ -413,10 +414,14 @@ fn append(
             return Err(invalid(format!("zone navigation has {count} {name}")));
         }
     }
-    for name in ["giant_pathfinding_data", "unknown_70"] {
-        if !block(nav, name)?.is_empty() {
-            return Err(invalid(format!("unsupported navigation {name}")));
-        }
+    if !block(nav, "giant_pathfinding_data")?.is_empty() {
+        return Err(invalid("unsupported navigation giant_pathfinding_data"));
+    }
+    if let Some(root) = detached::read(nav)? {
+        // The ordinary nodes, sectors and links survive. H2 has no
+        // independent start reference for this extra projection.
+        projection.reference(root.0, pf)?;
+        *lost.entry(detached::UNBOUND.into()).or_default() += 1;
     }
     // H3 per-object BSP surface projections are not H2's contiguous
     // sector ranges. Preserve the world graph without dangling object IDs.
@@ -1097,6 +1102,79 @@ mod tests {
         }
         let machines = block(&mission.scenario.root, "machines").unwrap().len();
         (roots, owners, machines, offset, links)
+    }
+
+    #[test]
+    #[ignore = "reads the first tower navigation from the Halo 3 disc ($H3_ISO)"]
+    fn disc_citadel_auxiliary_navigation_survives_the_tower_join() {
+        use h3_map::{Value, campaign, disc};
+        use std::collections::BTreeSet;
+        let Some(path) = crate::tests::iso_path() else {
+            return;
+        };
+        let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+        let inventory = campaign::inventory(open().unwrap()).unwrap();
+        let stem = "100_citadel";
+        let entry = inventory.iter().find(|m| m.info.scenario == stem).unwrap();
+        let mut set = disc::open_set(open, stem).unwrap();
+        let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+        let (source, owners, machines, surfaces, _) = graph_fixture(&mut set.main, &mission, 4);
+        assert_eq!(owners[3].source.bsp_index, 9);
+        let nav = &block(&source[3], "pathfinding_data").unwrap()[0];
+        assert_eq!(detached::read(nav).unwrap(), Some(Ref::node(27)));
+        let partial = components::Projection::read(nav, false).unwrap();
+        assert!((0..28).all(|i| partial.nodes.kept(i)));
+        assert!((4283..4289).all(|i| partial.sectors.kept(i)));
+
+        let roots = source.iter().collect::<Vec<_>>();
+        let mut lost = BTreeMap::new();
+        let (pf, _) = convert(&roots, &owners, None, machines, 0, &mut lost).unwrap();
+        let pf = pf.unwrap();
+        assert_eq!(lost[detached::UNBOUND], 1);
+        assert_eq!(pf.sectors.len(), 6235);
+        assert_eq!(pf.refs.len(), surfaces);
+        assert!(pf.validate(Some(surfaces)).is_empty());
+
+        // Every node and leaf survives reindexing. No collision lookup
+        // is redirected to this otherwise unbound projection.
+        let base = pf.bsp2d_nodes.len() as u32 - 12_441;
+        let mut work = vec![Ref::node(base + 27)];
+        let mut seen = BTreeSet::new();
+        while let Some(r) = work.pop() {
+            if r == Ref::NONE || !seen.insert(r.0) {
+                continue;
+            }
+            if let RefTarget::Node(i) = r.target() {
+                let n = pf.bsp2d_nodes[i as usize];
+                work.extend([n.positive, n.negative]);
+            }
+        }
+        assert_eq!(seen.len(), 34);
+        assert!((6229..6235).all(|i| seen.contains(&i)));
+        assert!(pf.refs.iter().all(|r| !seen.contains(&r.0)));
+
+        fn rows<'a>(nav: &'a mut Struct, name: &str) -> &'a mut [Struct] {
+            let index = nav.def.index(name).unwrap();
+            let Value::Block(b) = &mut nav.values[index] else {
+                panic!("expected navigation block")
+            };
+            &mut b.elements
+        }
+        // Reject a corrupt root, an incoming terrain reference into the
+        // tree, a cycle, an external first link and a sector with a hint.
+        let first = int(&block(nav, "sectors").unwrap()[0], "first_link").unwrap();
+        for (name, i, field, value) in [
+            ("auxiliary_bsp2d_refs", 0, "node_ref_or_sector_ref", -1),
+            ("bsp2d_refs", 0, "node_ref_or_sector_ref", i32::MIN as i64),
+            ("bsp2d_nodes", 27, "left_child", i32::MIN as i64 + 27),
+            ("sectors", 4283, "first_link", first),
+            ("sectors", 4283, "hint_index", 0),
+        ] {
+            let mut bad = nav.clone();
+            let row = &mut rows(&mut bad, name)[i];
+            row.values[row.def.index(field).unwrap()] = Value::Int(value);
+            assert!(detached::read(&bad).is_err(), "{name}[{i}].{field}");
+        }
     }
 
     // Keep every source surface in this test, even those omitted by the

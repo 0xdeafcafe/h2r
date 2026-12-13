@@ -1,4 +1,8 @@
-//! Direct insertion into Intro Halls and the independent Pelican Hill wake.
+//! Insertion zero and the outbound mission through the Inner Sanctum.
+mod outbound;
+pub mod rescue;
+pub(crate) use outbound::ZONES;
+pub use outbound::{CONTROLS, Encounter, Gate, outbound};
 use super::insertion::{alliances, dispatch, first_objective, save, title};
 use super::opening::assignment;
 use super::{

@@ -138,6 +138,44 @@ fn bad_indices_and_oversize_pairs_are_refused() {
 }
 
 #[test]
+#[ignore = "reads the upper tower zone from the Halo 3 disc ($H3_ISO)"]
+fn disc_citadel_upper_tower_geometry() {
+    let Some(path) = iso_path() else {
+        return;
+    };
+    let stem = "100_citadel";
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let inventory = campaign::inventory(open().unwrap()).unwrap();
+    let entry = inventory.iter().find(|m| m.info.scenario == stem).unwrap();
+    let mut set = h3_map::disc::open_set(open, stem).unwrap();
+    let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+    let zone = 4;
+    assert_eq!(mission.zones[zone].name, "set_cell_a_int02");
+    let members = mission.zone_members(zone).unwrap();
+    let indices: Vec<_> = members.iter().map(|m| m.bsp_index).collect();
+    assert_eq!(indices, [3, 4, 8, 9]);
+    let prefix = "halo3\\";
+    let mut structures = Vec::new();
+    for member in members {
+        let mut c = crate::structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+        c.fogged = false;
+        structures.push(c);
+    }
+    let mut slots = compose_slots(&mut set.main, &mission, zone, prefix, structures).unwrap();
+    assert!((0..4).all(|i| slots.iter().any(|s| s.full[i])));
+    let globals = halo2_globals();
+    for slot in &mut slots {
+        let zone = &mut slot.geometry;
+        crate::lighting::zone::convert_for_start(&mut set, zone, stem, prefix, 3).unwrap();
+        let c = &zone.structure;
+        let pf = c.pathfinding.as_ref().unwrap();
+        assert!(pf.validate(Some(c.collision.surfaces.len())).is_empty());
+        assert_eq!(pf.sectors.len(), 6235);
+        c.to_store(&globals).unwrap();
+    }
+}
+
+#[test]
 #[ignore = "reads disc/halo3.iso (H3_ISO)"]
 fn disc_sierra_chief_crater_joins_both_sides() {
     let Some(path) = iso_path() else {

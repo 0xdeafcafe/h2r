@@ -272,6 +272,7 @@ pub(super) fn overlap(
     opening: &Opening,
     level: &Level<'_>,
     original: Option<&Geometry>,
+    initial: &[ActiveSlot],
     steps: &[(&Switch, &Geometry)],
     partitions: &[&[ActiveSlot]],
     changes: &mut Changes,
@@ -345,6 +346,32 @@ pub(super) fn overlap(
         } else {
             None
         };
+        // An authored zone change can retain the entire structure set.
+        // A single box can span both collision homes. Preserve the
+        // originating partition only when the actual collision agrees.
+        let unchanged = switch.from_mask == switch.to_mask && width > 1;
+        if unchanged {
+            let source = if index == 0 {
+                initial
+            } else {
+                partitions[index - 1]
+            };
+            if source.len() != group.len()
+                || source.iter().zip(group).any(|(a, b)| {
+                    let left = &a.geometry.structure;
+                    let right = &b.geometry.structure;
+                    a.full != b.full
+                        || a.resident != b.resident
+                        || a.crossings != b.crossings
+                        || left.leaf_clusters != right.leaf_clusters
+                        || left.collision != right.collision
+                })
+            {
+                return Err(invalid(
+                    "campaign switch changes retained collision partitions",
+                ));
+            }
+        }
         for entry in &switch.commit {
             if entry.volume >= count {
                 return Err(invalid("missing zone switch volume"));
@@ -359,11 +386,17 @@ pub(super) fn overlap(
                     return Err(invalid("ambiguous vehicle transfer volume"));
                 }
             }
-            let arrival = entry_slot(group, &retained, &volumes[entry.volume])?;
-            for origin in previous.clone() {
+            let arrival = if unchanged {
+                gate_bounds(&volumes[entry.volume])?;
+                None
+            } else {
+                Some(entry_slot(group, &retained, &volumes[entry.volume])?)
+            };
+            for (local, origin) in previous.clone().enumerate() {
+                let to = base + arrival.unwrap_or(local);
                 changes
                     .automatic
-                    .push(change(entry.volume, origin, (base + arrival) as u16)?);
+                    .push(change(entry.volume, origin, to as u16)?);
             }
         }
         for local in 0..width {

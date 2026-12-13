@@ -75,6 +75,7 @@ pub mod hlmt {
     pub const PHYSICS: usize = 0x30;
     pub const LEN: usize = 0x40;
     pub const REDUCE_TO_L1: usize = 0x4c;
+    pub const NEW_DAMAGE_INFO: usize = 0x88;
 }
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
@@ -1263,7 +1264,9 @@ pub fn convert_object_with<R: Read + Seek>(
     }
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
-    let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+    let header = set.main.read_tag(hlmt_id)?;
+    let refs3 = ModelRefs::read(&header, &hlmt_key.to_string())?;
+    let has_damage = header.len() >= hlmt::NEW_DAMAGE_INFO + 4 && be32(&header, hlmt::NEW_DAMAGE_INFO) != 0;
     let shaped = refs3.collision.is_some() || refs3.physics.is_some();
     // How its physics model's bodies move: a crate carries the motion and
     // mass of its Halo 3 dynamic bodies ([`crate_physics_moving`]); keyframed
@@ -1422,9 +1425,9 @@ pub fn convert_object_with<R: Read + Seek>(
     };
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));
-    // Some shielded devices are the actual damage target for an attached
-    // actor. Preserve their vitality and materials on the machine's model.
-    let shield = if group == b"mach" {
+    // A campaign shield can belong to scenery or a crate as well as a
+    // device. Keep the source material and vitality on the damage target.
+    let shield = if has_damage && matches!(group, b"mach" | b"scen" | b"bloc") {
         h3_map::biped::read_damage_information(&mut set.main, hlmt_id)?
             .filter(|i| i.maximum_shield_vitality > 0.0)
     } else {

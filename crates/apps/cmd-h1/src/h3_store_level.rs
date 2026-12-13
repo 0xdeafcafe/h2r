@@ -938,10 +938,12 @@ fn convert_and_enter<R: Read + Seek>(
             for (name, group) in [
                 ("Marine reinforcements", Encounter::WorkertownMarines),
                 ("infection swarm", Encounter::WorkertownInfection),
+                ("Warehouse carrier", Encounter::WarehouseCarrier),
+                ("Lakebed A combat forms", Encounter::Lakebed),
             ] {
                 if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, group) {
                     step.objects_failed += 1;
-                    objects.losses.push((losses_key(&path), format!("Workertown {name}: {why}")));
+                    objects.losses.push((losses_key(&path), format!("Floodgate {name}: {why}")));
                 }
             }
             let written = objects.written.keys().cloned().collect();
@@ -954,7 +956,11 @@ fn convert_and_enter<R: Read + Seek>(
                         &mut c, &set.main, &campaign.mission, &campaign.opening,
                         &switch.members, &written, waves,
                     ) {
-                        Ok(()) => {
+                        Ok(omissions) => {
+                            for why in omissions {
+                                step.objects_failed += 1;
+                                objects.losses.push((losses_key(&path), why));
+                            }
                             warehouse_linked = true;
                             return Ok(());
                         }
@@ -998,7 +1004,7 @@ fn convert_and_enter<R: Read + Seek>(
             ).map_err(|e| format!("Warehouse encounter: {e}"))?;
         }
         objects.losses.push((losses_key(&path),
-            "Warehouse Room A command scripts, task-gated reinforcements, Room B, both Lakebeds and Factory Arm B AI, dialogue, music, insertion points, navigation prompts and Floodship outro films are not linked".to_owned()));
+            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective transfers, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts and Floodship outro films are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
@@ -1913,6 +1919,7 @@ fn character_step<R: Read + Seek>(
             } else if source.stem == "050_floodvoi" {
                 for actor in h3_convert::characters::WORKERTOWN_ACTORS.into_iter()
                     .chain(h3_convert::characters::WORKERTOWN_REINFORCEMENTS)
+                    .chain(h3_convert::characters::FLOODGATE_ACTORS)
                 {
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }
@@ -2025,6 +2032,8 @@ enum Encounter {
     Workertown,
     WorkertownMarines,
     WorkertownInfection,
+    WarehouseCarrier,
+    Lakebed,
     Summit,
     ControlRoom,
 }
@@ -2049,6 +2058,8 @@ fn encounter_characters<R: Read + Seek>(
         Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
         Encounter::Workertown => h3_convert::characters::ai::workertown,
         Encounter::WorkertownMarines => h3_convert::characters::ai::workertown_reinforcements,
+        Encounter::WarehouseCarrier => h3_convert::characters::ai::warehouse_carrier,
+        Encounter::Lakebed => h3_convert::characters::ai::lakebed,
         Encounter::WorkertownInfection => h3_convert::characters::ai::workertown_infection,
     };
     let graph = export(&mut set.main, Game::Halo3.prefix(), &units, &mut |key| {

@@ -339,6 +339,16 @@ const FLOOD_BRUTE_ACTOR: Character<'static> = Character::Actor {
     halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
 };
 
+/// Additional Floodgate units. Read all three from the current mission.
+pub const FLOODGATE_ACTORS: [Character<'static>; 3] = [
+    Character::Actor {
+        biped: r"objects\characters\floodcarrier\floodcarrier",
+        halo2_template: r"objects\characters\floodcarrier\floodcarrier",
+    },
+    SUMMIT_ACTORS[2],
+    SUMMIT_ACTORS[3],
+];
+
 /// Halo's summit actors, exported from this mission's own units. The
 /// shielded promotion uses the same biped as the unshielded Elite.
 pub const SUMMIT_ACTORS: [Character<'static>; 4] = [

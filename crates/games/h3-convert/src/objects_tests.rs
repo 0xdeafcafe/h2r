@@ -975,3 +975,27 @@ fn disc_monitor_machine_keeps_the_shield_on_its_own_model() {
     assert_eq!(string_at(row, 0x90), Some("energy_shield_invincible_monitor"));
     model.to_store().unwrap();
 }
+
+#[test]
+#[ignore = "reads Cortana's shielded scenery and reactor crate from the Halo 3 disc"]
+fn disc_cortana_targets_keep_collision_and_authored_shields() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "110_hc").unwrap();
+    let source = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &source);
+    for (path, group, vitality, material) in [
+        (r"objects\levels\solo\110_hc\cortana_stasis_field\cortana_stasis_field", "scen", 200., "energy_shield_solid_melee"),
+        (r"objects\levels\solo\060_floodship\reactor_pylon_crate\reactor_pylon_crate", "bloc", 60., "hard_metal_thin_cov"),
+    ] {
+        let id = set.main.find_tag(path, h3_map::FourCc::new(group).unwrap()).unwrap();
+        let object = convert_object(&mut set, id, "halo3\\", &globals).unwrap();
+        assert!(object.tags.iter().any(|t| t.key.group.0 == *b"coll"));
+        let model = object.tags.iter().find(|t| t.key.group.0 == *b"hlmt").unwrap();
+        let (count, row) = child(&model.root, 0x60).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(f32_at(&row.bytes, 0x28), 1.);
+        assert_eq!(f32_at(&row.bytes, 0x8c), vitality);
+        assert_eq!(string_at(row, 0x90), Some(material));
+        model.to_store().unwrap();
+    }
+}

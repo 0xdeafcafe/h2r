@@ -8,6 +8,8 @@ use super::scripts::{
 use super::{Error, FourCc, H3Map, Mission, Result, TagId, ZoneMember, fields};
 use std::io::{Read, Seek};
 
+#[path = "transition_citadel.rs"]
+mod citadel;
 #[path = "transition_doors.rs"]
 mod doors;
 #[path = "transition_factory.rs"]
@@ -143,6 +145,10 @@ pub fn opening_switches<R: Read + Seek>(
 ) -> Result<Vec<Switch>> {
     let stem = map.header().name.as_str();
     let path: &[&str] = match stem {
+        "100_citadel" => {
+            let program = Program::read(&mission.scenario.root)?;
+            return citadel::read(map, mission, opening, &program);
+        }
         "010_jungle" => &[
             "set_chief_crater", "set_jungle_walk", "set_transition_a", "set_grunt_camp",
         ],
@@ -152,9 +158,9 @@ pub fn opening_switches<R: Read + Seek>(
             "020_01_03_encounter",
         ],
         "030_outskirts" => &["ab", "bc", "cd", "de"],
-        "040_voi" => &["intro", "intro_faa"],
+        "040_voi" => &["intro", "intro_faa", "faa_lakea"],
         "070_waste" => &["070_000", "070_000_005"],
-        "110_hc" => &["set_intro_halls", "set_pelican_hill"],
+        "110_hc" => &super::scripts::cortana::ZONES,
         "120_halo" => &["120_00_01_02", "120_01_02_03", "120_03_05"],
         "050_floodvoi" => {
             let program = Program::read(&mission.scenario.root)?;

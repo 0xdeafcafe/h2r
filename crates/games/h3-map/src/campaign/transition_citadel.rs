@@ -1,0 +1,209 @@
+//! The introductory beach and gameplay beach share every structure.
+//! Their automatic changes remain distinct from the tower's return gates.
+use super::*;
+use crate::campaign::Opening;
+
+fn lock_dispatch(program: &Program, main: usize, zone: usize) -> Result<()> {
+    let lock = program.script("locka_start", "dormant")?;
+    let mut gates =
+        program.scripts[main].root.args.windows(2).filter(|pair| {
+            pair[1].builtin("if") && pair[1].args.get(1).is_some_and(|e| e.wakes(lock))
+        });
+    let (Some([wait, wake]), None) = (gates.next(), gates.next()) else {
+        return Err(invalid("missing first tower dispatch"));
+    };
+    let either = wait.arg(0)?;
+    let active = either.arg(0)?;
+    let skip = either.arg(1)?;
+    let guard = wake.arg(0)?;
+    if !wait.builtin("sleep_until")
+        || wait.args.len() != 2
+        || wait.arg(1)?.short() != Some(1)
+        || !either.builtin("or")
+        || either.args.len() != 2
+        || !active.builtin("=")
+        || active.args.len() != 2
+        || !active.arg(0)?.builtin("current_zone_set_fully_active")
+        || !active.arg(0)?.args.is_empty()
+        || active.arg(1)?.kind != Kind::Literal(zone as u32)
+        || wake.args.len() != 2
+        || !skip.builtin(">=")
+        || !guard.builtin("<=")
+        || !skip.arg(0)?.named("g_insertion_index")
+        || !matches!(skip.arg(0)?.kind, Kind::Global(_))
+        || skip.arg(0)?.kind != guard.arg(0)?.kind
+        || [skip, guard]
+            .iter()
+            .any(|e| e.args.len() != 2 || e.args[1].short() != Some(5))
+    {
+        return Err(invalid("unexpected first tower activation"));
+    }
+    Ok(())
+}
+
+pub(super) fn read<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    program: &Program,
+) -> Result<Vec<Switch>> {
+    let intro = zone(mission, "set_beach_cin")?;
+    let beach = zone(mission, "set_beach")?;
+    let tower = zone(mission, "set_cell_a_int")?;
+    if opening.zone_index != intro
+        || mission.zone_members(intro)? != opening.members
+        || mission.zone_members(beach)? != opening.members
+        || mission.zones[beach].mask != 7
+        || mission.zones[tower].mask != 0x1c
+    {
+        return Err(invalid("unexpected Covenant beach or first tower geometry"));
+    }
+    let main = program.script("mission_citadel", "startup")?;
+    lock_dispatch(program, main, tower)?;
+    let route = program.mission_route(map, mission)?;
+    let mut to_beach = route.automatic_switch(mission, intro, beach)?;
+    let mut to_tower = route.automatic_switch(mission, beach, tower)?;
+    let rows = fields(&mission.scenario.root).block("zone_set_switch_trigger_volumes")?;
+    let check = |entries: &[EntryVolume], names: &[(&str, bool)]| -> Result<()> {
+        if entries.len() != names.len() {
+            return Err(invalid("incomplete Covenant transfer"));
+        }
+        for (entry, &(name, vehicle)) in entries.iter().zip(names) {
+            if map.string_id(entry.name_id) != Some(name)
+                || fields(&rows[entry.row]).int("flags")? != i64::from(vehicle)
+            {
+                return Err(invalid(format!("expected Covenant trigger {name}")));
+            }
+        }
+        Ok(())
+    };
+    check(
+        &to_beach.prepare,
+        &[
+            ("begin_zone_set:set_beach:*", true),
+            ("begin_zone_set:set_beach:old", false),
+            ("begin_zone_set:set_beach:backtrack", false),
+            ("begin_zone_set:set_beach:02:*", true),
+        ],
+    )?;
+    check(
+        &to_beach.commit,
+        &[
+            ("zone_set:set_beach:02", false),
+            ("zone_set:set_beach:01", false),
+        ],
+    )?;
+    check(
+        &to_tower.prepare,
+        &[
+            ("begin_zone_set:set_cell_a_int:*", true),
+            ("begin_zone_set:set_cell_a_int", false),
+        ],
+    )?;
+    check(&to_tower.commit, &[("zone_set:set_cell_a_int", false)])?;
+
+    // Only direct startup calls before insertion select the outbound
+    // boxes. The tower return thread changes them after tower1_switch.
+    let start = program.script("start", "static")?;
+    let startup = &program.scripts[main].root.args;
+    let before = startup
+        .iter()
+        .position(|e| e.builtin("if") && e.args.get(1).is_some_and(|a| a.kind == Kind::Call(start)))
+        .ok_or_else(|| invalid("missing Covenant insertion dispatch"))?;
+    let disabled = [to_beach.prepare[0].name_id, to_tower.prepare[1].name_id];
+    let mut seen = Vec::new();
+    for (site, action) in &route.zones {
+        let ZoneAction::Enable { name_id, enabled } = action else {
+            continue;
+        };
+        if site.script != main
+            || ![&to_beach, &to_tower].iter().any(|step| {
+                step.prepare
+                    .iter()
+                    .chain(&step.commit)
+                    .any(|v| v.name_id == *name_id)
+            })
+        {
+            continue;
+        }
+        if *enabled || !startup[..before].iter().any(|e| e.id == site.call.id) {
+            return Err(invalid("conditional Covenant trigger change"));
+        }
+        seen.push(*name_id);
+    }
+    if seen != disabled {
+        return Err(invalid("unexpected Covenant outbound trigger state"));
+    }
+    for step in [&mut to_beach, &mut to_tower] {
+        step.prepare.retain(|v| !disabled.contains(&v.name_id));
+    }
+    Ok(vec![to_beach, to_tower])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "reads The Covenant from H3_ISO"]
+    fn disc_citadel_uses_outbound_triggers_until_the_first_tower() {
+        let image = || crate::tests::image().expect("set H3_ISO");
+        let entry = crate::campaign::inventory(image())
+            .unwrap()
+            .into_iter()
+            .find(|e| e.info.scenario == "100_citadel")
+            .unwrap();
+        let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+        let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+        let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
+        let changes = opening_switches(&set.main, &mission, &opening).unwrap();
+        let [beach, tower] = changes.as_slice() else {
+            panic!("expected two outbound changes")
+        };
+        let rows = |v: &[EntryVolume]| {
+            v.iter()
+                .map(|e| (e.row, e.volume, e.teleport_vehicles))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!((beach.from, beach.to, tower.from, tower.to), (1, 2, 2, 3));
+        assert_eq!(beach.members, opening.members);
+        assert_eq!(
+            rows(&beach.prepare),
+            [(22, 212, false), (27, 239, false), (28, 240, true)]
+        );
+        assert_eq!(rows(&beach.commit), [(9, 170, false), (23, 213, false)]);
+        assert_eq!(rows(&tower.prepare), [(0, 0, true)]);
+        assert_eq!(rows(&tower.commit), [(1, 1, false)]);
+        assert_eq!(
+            (tower.retained(), tower.added(), tower.removed()),
+            (4, 24, 3)
+        );
+        assert!(beach.vehicle_member().unwrap().is_none());
+        assert!(tower.vehicle_member().unwrap().is_none());
+
+        let mut program = Program::read(&mission.scenario.root).unwrap();
+        let main = program.script("mission_citadel", "startup").unwrap();
+        let disable = program.scripts[main]
+            .root
+            .args
+            .iter()
+            .position(|e| {
+                e.builtin("zone_set_trigger_volume_enable")
+                    && e.args[0].named("begin_zone_set:set_cell_a_int")
+            })
+            .unwrap();
+        let original = program.scripts[main].root.args[disable].args[1].kind;
+        program.scripts[main].root.args[disable].args[1].kind = Kind::Literal(0x01ff_ffff);
+        assert!(read(&set.main, &mission, &opening, &program).is_err());
+        program.scripts[main].root.args[disable].args[1].kind = original;
+        let lock = program.script("locka_start", "dormant").unwrap();
+        let at = program.scripts[main]
+            .root
+            .args
+            .iter()
+            .position(|e| e.builtin("if") && e.args.get(1).is_some_and(|e| e.wakes(lock)))
+            .unwrap();
+        program.scripts[main].root.args[at - 1].args[0].args[0].args[1].kind = Kind::Literal(2);
+        assert!(read(&set.main, &mission, &opening, &program).is_err());
+    }
+}

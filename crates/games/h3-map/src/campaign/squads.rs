@@ -14,8 +14,8 @@ pub use summit::{Summit, SummitAction, SummitGate, read_summit};
 #[path = "squads_workertown.rs"]
 mod workertown;
 pub use workertown::{
-    WarehouseRoom, Wave, Workertown, WorkertownWaves, read_warehouse_room, read_workertown,
-    read_workertown_waves,
+    FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
+    read_floodgate_wave, read_lakebed_pure, read_warehouse_room, read_workertown, read_workertown_waves,
 };
 
 /// The source condition enclosing one ai_place call.
@@ -362,7 +362,7 @@ struct Reader<'a, R> {
     map: &'a H3Map<R>,
     scenario: &'a Struct,
     members: &'a [super::ZoneMember],
-    warehouse_swarms: bool,
+    floodgate_world_starts: bool,
 }
 
 impl<R: Read + Seek> Reader<'_, R> {
@@ -463,10 +463,10 @@ impl<R: Read + Seek> Reader<'_, R> {
         let roll = f.f32("roll")?;
         let movement_distance = f.f32("initial_movement_distance")?;
         let swarm_count = number(row, "swarm_count")?;
-        // One Warehouse swarm uses world positions without a BSP hint.
-        // The room reader checks the exact squad, command and swarm size.
-        let world_swarm = self.warehouse_swarms && bsp == -1 && swarm_count > 0;
-        if !world_swarm && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
+        // Room A's swarm and Lakebed A's first stalker lack a BSP hint.
+        // Both readers check the precise squad, BSP and swarm size after decoding.
+        let world_start = self.floodgate_world_starts && bsp == -1;
+        if !world_start && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
             return Err(invalid(format!(
                 "start {index} lies outside its encounter in BSP {bsp}"
             )));
@@ -689,13 +689,13 @@ fn read_zone_calls<R: Read + Seek>(
     mission: &Mission,
     members: &[super::ZoneMember],
     calls: Vec<(usize, Condition, TagId)>,
-    warehouse_swarms: bool,
+    floodgate_world_starts: bool,
 ) -> Result<Allies> {
     let reader = Reader {
         map,
         scenario: &mission.scenario.root,
         members,
-        warehouse_swarms,
+        floodgate_world_starts,
     };
     let squads = calls
         .into_iter()

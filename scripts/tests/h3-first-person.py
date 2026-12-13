@@ -303,6 +303,55 @@ class CampaignCheckpoint(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "eight Warehouse"):
             exercise(requests=7)
 
+    def test_covenant_changes_preserve_collision_and_contact(self):
+        from tempfile import TemporaryDirectory
+        rows = [(1, 2, 4), (1, 3, 4), (170, 0, 2), (170, 1, 3), (213, 0, 2), (213, 1, 3)]
+
+        def run(root, *, height=0, airborne=False, beach=2, omit=False):
+            slots = iter([0, beach, beach, 3, 3, 4])
+            floors = iter([0.65, 0.65 + height] + [0.65] * 4)
+            placed = []
+
+            def call(method, **kw):
+                if method == "campaign.route":
+                    return dict(switches=[{"volume": v, "from": a, "to": b}
+                                          for v, a, b in rows[int(omit):]])
+                if method == "sim.bsps":
+                    slot = next(slots)
+                    return dict(count=5, active=slot, loaded=slot)
+                if method == "sim.state.set":
+                    self.assertEqual(set(kw), {"player", "pos"})
+                    placed.append(kw["pos"])
+                    return {}
+                if method == "collision.trace":
+                    self.assertEqual(kw["flags"], 1)
+                    return dict(hit_type=1, fraction=next(floors))
+                if method == "sim.view":
+                    x, y, z = placed[-1]
+                    player = dict(health=1, physics=dict(airborne=airborne), pos=[x, y, z - 0.15])
+                    return dict(player={"0": player})
+                if method == "session.wait":
+                    return {}
+                if method == "hs.faults":
+                    return dict(faults=[])
+                if method == "render.capture":
+                    return dict(path=str(root / "frame.png"))
+                self.fail(method)
+
+            checks["covenant_route"](call, "halo3:halo3/100_citadel", root)
+            self.assertEqual(len(placed), 3)
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "frame.png").touch()
+            run(root)
+            for options, why in ((dict(height=0.08), "floor changed"),
+                                 (dict(airborne=True), "settle"),
+                                 (dict(beach=3), "partition"),
+                                 (dict(omit=True), "incomplete beach")):
+                with self.subTest(options=options), self.assertRaisesRegex(ValueError, why):
+                    run(root, **options)
+
     def test_floodgate_exit_requires_a_live_switch_press_and_the_ark(self):
         def exercise(selected=True, positive=True, won=True, level="070_waste", biped="halo1",
                      powered=False, pad=True, health=1, faults=False):

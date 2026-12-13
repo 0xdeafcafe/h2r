@@ -422,7 +422,7 @@ fn check_room_a<R: Read + Seek>(
 ) {
     use super::tests::child;
     use h3_map::campaign::{
-        squads::{read_warehouse_room, read_workertown_waves},
+        squads::{FloodWave, read_floodgate_wave, read_warehouse_room, read_workertown_waves},
         transition::workertown_to_warehouse,
     };
     let selection = WorkertownWaves::Infection;
@@ -431,6 +431,12 @@ fn check_room_a<R: Read + Seek>(
     let room = read_warehouse_room(map, mission, &wt.program, &plan).unwrap();
     let mut written = squads::required(&wt.actors).unwrap();
     written.extend(squads::required(&room.actors).unwrap());
+    let mut waves = Vec::new();
+    for wave in FloodWave::ALL {
+        let actors = read_floodgate_wave(map, mission, &wt.program, &plan, wave).unwrap();
+        written.extend(squads::required(&actors).unwrap());
+        waves.push(actors);
+    }
     let mut converted = base.clone();
     let mut missing = written.clone();
     missing.retain(|key| !key.path.ends_with("flood_infection"));
@@ -447,7 +453,20 @@ fn check_room_a<R: Read + Seek>(
         .is_err()
     );
     assert_eq!(converted.root, base.root);
-    schedule_warehouse_actors(
+    // Dropping the carrier must leave the two independent Lakebeds active.
+    let mut partial = base.clone();
+    let mut no_carrier = written.clone();
+    no_carrier.retain(|key| !key.path.ends_with("flood_carrier"));
+    let skipped = schedule_warehouse_actors(
+        &mut partial, map, mission, opening, members, &no_carrier, selection,
+    ).unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0].contains("flood_carrier"));
+    let sparse = fade::tests::decode(&partial.root);
+    assert!(sparse.script("sc_wh_ai_placement_room_b").is_err());
+    assert!(sparse.script("ai_lb_combat_spawn").is_ok());
+    assert!(sparse.script("sc_la_flood_spawn").is_ok());
+    let skipped = schedule_warehouse_actors(
         &mut converted,
         map,
         mission,
@@ -457,10 +476,18 @@ fn check_room_a<R: Read + Seek>(
         selection,
     )
     .unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
     converted.to_store().unwrap();
 
     let (count, rows) = child(&converted.root, 0x160);
-    assert_eq!(count, 24);
+    assert_eq!(count, 61);
+    let (group_count, groups) = child(&converted.root, 0x158);
+    let pure_group = groups.bytes.chunks_exact(0x24).position(|g|g.starts_with(b"gr_la_pureforms\0")).unwrap();
+    assert!(pure_group < group_count as usize);
+    for (i, starts) in [15,9,9,7,8].into_iter().enumerate() {
+        let at = (56 + i) * 0x74;
+        assert_eq!(child(rows, (at+0x48) as u32).0, starts);
+    }
     let short = |row: &[u8], at: usize| i16::from_le_bytes(row[at..at + 2].try_into().unwrap());
     for (i, squad) in room.actors.squads.iter().enumerate() {
         let at = (15 + i) * 0x74;
@@ -487,6 +514,21 @@ fn check_room_a<R: Read + Seek>(
         );
     }
 
+    let teams = waves.iter().flat_map(|a| &a.squads).flat_map(|s| &s.fireteams);
+    for (i, team) in teams.enumerate() {
+        let at = (24 + i) * 0x74;
+        let row = &rows.bytes[at..at + 0x74];
+        assert_eq!((short(row, 0x2c), short(row, 0x2e)), (team.count, team.count));
+        let (n, starts) = child(rows, (at + 0x48) as u32);
+        assert_eq!(n as usize, team.starts.len());
+        for (p, original) in starts.bytes.chunks_exact(0x64).zip(&team.starts) {
+            assert_eq!(short(p, 0x2e), original.swarm_count);
+            assert_eq!(short(p, 0x60), -1);
+            for j in 0..3 {
+                assert_eq!(&p[4+j*4..8+j*4], &original.position[j].to_le_bytes());
+            }
+        }
+    }
     let scenario = fade::tests::decode(&converted.root);
     assert_eq!(
         scenario.script("sc_wh_ai_placement_room_a").unwrap().kind(),
@@ -564,6 +606,77 @@ fn check_room_a<R: Read + Seek>(
         assert_eq!(vm.global(3).unwrap().short(), 0);
         assert!(!host.counts.contains_key(&588));
     }
+
+    // Hold each entrance closed independently. In particular Lakebed A
+    // must place its Flood from Factory seven even with its entrance closed.
+    let mut host = RecordingEngine::new(Policy::Neutral);
+    host.keep = 8192;
+    let mut vm = Vm::new(&scenario, &catalog, &image);
+    vm.bindings.bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+    vm.bindings.bind(510, Box::new(|_, _| Ok(Cell::from_short(1))));
+    vm.bindings.bind(33, Box::new(|engine, call| {
+        let tick = engine.game_time();
+        Ok(Cell::from_bool(match call.arguments[0].short() {
+            44..=49 => tick >= 20,
+            50..=57 => tick >= 40,
+            91 => tick >= 60,
+            58 => tick >= 80,
+            69..=75 => tick >= 100,
+            76 => tick >= 120,
+            _ => false,
+        }))
+    }));
+    assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+    for tick in 0..=145 {
+        host.time = tick;
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    }
+    let placed: Vec<_> = host.log.iter().filter(|c| c.index == 290 && c.arguments[0] >= 24)
+        .map(|c| (c.arguments[0], c.tick)).collect();
+    assert!(placed.iter().map(|p| p.0).eq(24..56), "{placed:?}");
+    for (i, earliest, offsets) in [
+        (0, 40, &[0,1,1,1][..]),
+        (4, 60, &[0,0][..]),
+        (6, 80, &[0,0,0,0,1,1,1][..]),
+        (13, 100, &[0,0,1,1,2][..]),
+        (18, 120, &[0,1,1,2,2,3,3,3,3,3,3,4,4,4][..]),
+    ] {
+        let first = placed[i].1;
+        assert!((earliest..earliest+20).contains(&first), "{placed:?}");
+        for (n, &offset) in offsets.iter().enumerate() {
+            assert_eq!(placed[i+n].1, first + offset);
+        }
+    }
+    assert_eq!(vm.global(7).unwrap().short(), 0);
+    // Progress 2 with seven survivors must skip the first conditional
+    // permanently. The next two see exactly six and then fewer than six.
+    let sample = std::sync::Arc::new(std::sync::Mutex::new(vec![5i16,6,7]));
+    let counts = sample.clone();
+    vm.bindings.bind(326, Box::new(move |_, call| {
+        assert_eq!(call.arguments[0].0, 0x4000_0000 | pure_group as u32);
+        Ok(Cell::from_short(counts.lock().unwrap().pop().expect("one sample per conditional")))
+    }));
+    vm.bindings.bind(33,Box::new(|engine, call| {
+        Ok(Cell::from_bool(match call.arguments[0].short() {
+            77 | 79 | 82 => true,
+            83..=84 => engine.game_time() >= 165,
+            85 => engine.game_time() >= 185,
+            _ => false,
+        }))
+    }));
+    for tick in 146..=205 {
+        host.time=tick;
+        assert_eq!(vm.update(&mut host),Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    }
+    assert!(sample.lock().unwrap().is_empty());
+    let placed: Vec<_> = host.log.iter().filter(|c|c.index==290 && c.arguments[0]>=56)
+        .map(|c| (c.arguments[0],c.tick)).collect();
+    assert!(placed.iter().map(|p|p.0).eq([57,58,59,60]),"{placed:?}");
+    assert!((165..185).contains(&placed[0].1));
+    assert!(placed[1].1>=185 && placed[1..].iter().all(|p|p.1==placed[1].1));
+    assert_eq!(vm.global(7).unwrap().short(),5);
 }
 
 fn install_ship<R: Read + Seek>(

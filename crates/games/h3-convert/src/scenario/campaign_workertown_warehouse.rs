@@ -3,7 +3,7 @@
 use super::super::{BSP, BSPS, FixupKind, FourCC, Game};
 use super::*;
 use h3_map::campaign::{
-    ZoneMember,
+    ZoneMember, squads::FloodWave,
     transition::{Warehouse, workertown_to_warehouse},
 };
 
@@ -262,10 +262,12 @@ fn append(
     // Reserve the encounter slot before appending its dormant placement thread.
     scripts.bytes.resize(script + 0x28, 0);
     let (begin, head) = nodes.typed_call(0, "begin", 4);
+    let room = room.as_ref();
     let head = match room {
         Some(room) => actors::append(&mut nodes, &mut scripts, head, room)?,
         None => head,
     };
+    let head = actors::wave(&mut nodes, &mut scripts, head, room, FloodWave::RoomB, slot)?;
     let exit = checkpoint::objectives(
         &mut nodes,
         head,
@@ -275,10 +277,20 @@ fn append(
         &names,
         None,
     )?;
+    let exit = checkpoint::objectives(
+        &mut nodes,
+        exit,
+        &plan.transition[..1],
+        TA_CONTROL,
+        slot + 1,
+        &names,
+        None,
+    )?;
+    let exit = actors::wave(&mut nodes, &mut scripts, exit, room, FloodWave::Transition, slot)?;
     checkpoint::objectives(
         &mut nodes,
         exit,
-        &plan.transition,
+        &plan.transition[1..],
         TA_CONTROL,
         slot + 1,
         &names,
@@ -302,6 +314,9 @@ fn append(
         )?;
         let lake_wake = fade::wake(&mut nodes, entrance, LAKEBED, (script / 0x28) as u32);
         let (begin, head) = nodes.typed_call(0, "begin", 4);
+        // Reserve the Lakebed encounter slot before its placement thread.
+        scripts.bytes.resize(script + 0x28, 0);
+        let head = actors::wave(&mut nodes, &mut scripts, head, room, FloodWave::LakeB, slot)?;
         let (entry, _) = nodes.typed_call(588, "game_save", 4);
         nodes.link(head, entry);
         checkpoint::objectives(
@@ -313,7 +328,6 @@ fn append(
             &names,
             None,
         )?;
-        scripts.bytes.resize(script + 0x28, 0);
         name32(&mut scripts, script, LAKEBED)?;
         scripts
             .put_u16(script + 0x20, 1)
@@ -328,6 +342,7 @@ fn append(
                 plan,
                 slot + 3,
                 lake_a,
+                room,
             )?;
             if last == plan.floodship.switch.to {
                 let wake = lake_a_wake.ok_or_else(|| invalid("missing Lakebed A dispatch"))?;

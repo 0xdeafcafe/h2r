@@ -66,7 +66,9 @@ impl Bindings<'_> {
     pub fn starting_location(&self, key: (usize, usize, usize)) -> Option<(i16, i16)> {
         let &(base, squad) = self.placements.iter().find(|(_, s)| s.index == key.0)?;
         let location = *self.starts.get(&key)?;
-        let offset = if squad.name == COV {
+        let offset = if split_floodgate(squad) {
+            i16::try_from(key.1).ok()?
+        } else if squad.name == COV {
             match (key.1, key.2) {
                 (0, 0) => 0,
                 (0, 1) => 1,

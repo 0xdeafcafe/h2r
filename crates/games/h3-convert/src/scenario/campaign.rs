@@ -500,6 +500,7 @@ fn build<R: Read + Seek>(
             opening,
             level,
             geometry,
+            active,
             steps,
             partitions,
             &mut changes,

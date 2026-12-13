@@ -130,11 +130,14 @@ impl Projection {
                 _ => {}
             }
         }
-        // Follow every static BSP surface, including those present only
-        // in the home slot. Object-only projection trees have no H2 root.
+        // Keep all terrain trees and the standalone XY projection even
+        // in a partial slot. Object-only projections have no H2 root.
         let mut used = vec![false; nodes.len()];
         let mut stack = Vec::new();
-        for row in block(nav, "bsp2d_refs")? {
+        for row in block(nav, "bsp2d_refs")?
+            .iter()
+            .chain(block(nav, "auxiliary_bsp2d_refs")?)
+        {
             stack.push(int(row, "node_ref_or_sector_ref")? as u32);
             while let Some(raw) = stack.pop() {
                 match Ref(raw).target() {

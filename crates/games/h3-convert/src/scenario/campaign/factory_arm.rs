@@ -6,7 +6,7 @@ use h3_map::campaign::transition::SafeSave;
 pub(super) const FB_CONTROL: &str = "g_fb_obj_control";
 pub(super) const LA_CONTROL: &str = "g_la_obj_control";
 
-fn dormant(scripts: &mut Block, name: &str, begin: usize) -> Result<u32> {
+pub(super) fn dormant(scripts: &mut Block, name: &str, begin: usize) -> Result<u32> {
     let at = scripts.bytes.len();
     scripts.bytes.resize(at + 0x28, 0);
     name32(scripts, at, name)?;
@@ -76,6 +76,7 @@ pub(super) fn append(
     plan: &Warehouse,
     slot: u32,
     lake_a: bool,
+    room: Option<&actors::Room<'_>>,
 ) -> Result<Option<usize>> {
     let entrance = checkpoint::volume_wait(
         nodes,
@@ -85,15 +86,27 @@ pub(super) fn append(
         &plan.factory.dispatch,
     )?;
     let (begin, head) = nodes.typed_call(0, "begin", 4);
-    checkpoint::objectives(
+    let head = actors::wave(nodes, scripts, head, room, FloodWave::Factory, slot - 3)?;
+    // The final Factory assignment wakes Lakebed A's Flood before saving.
+    let (last, earlier) = plan.factory.objectives.split_last()
+        .ok_or_else(|| invalid("missing Factory objectives"))?;
+    if last.value != 7 || !last.save {
+        return Err(invalid("expected a checkpoint at Factory objective seven"));
+    }
+    let tail = checkpoint::objectives(
         nodes,
         head,
-        &plan.factory.objectives,
+        earlier,
         FB_CONTROL,
         slot,
         names,
         None,
     )?;
+    let tail = checkpoint::volume_wait(nodes, tail, names, &last.name, &last.gate)?;
+    let tail = checkpoint::objective(nodes, tail, FB_CONTROL, slot, last.value, false);
+    let tail = actors::wave(nodes, scripts, tail, room, FloodWave::LakeA, slot - 3)?;
+    let (save, _) = nodes.typed_call(588, "game_save", 4);
+    nodes.link(tail, save);
     let index = dormant(scripts, "enc_factory_arm_b", begin)?;
     let wake = fade::wake(nodes, entrance, "enc_factory_arm_b", index);
     if !lake_a {

@@ -904,7 +904,7 @@ fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
 #[test]
 #[ignore = "reads the Halo 3 and Halo 2 discs"]
 fn disc_workertown_actors_use_their_own_models_and_no_player_resources() {
-    actor_models("050_floodvoi", WORKERTOWN_ACTORS.into_iter().chain(WORKERTOWN_REINFORCEMENTS));
+    actor_models("050_floodvoi", WORKERTOWN_ACTORS.into_iter().chain(WORKERTOWN_REINFORCEMENTS).chain(FLOODGATE_ACTORS));
 }
 
 fn actor_models(stem: &str, actors: impl IntoIterator<Item = Character<'static>>) {

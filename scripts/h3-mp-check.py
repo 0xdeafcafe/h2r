@@ -836,6 +836,69 @@ def warehouse_route(call, case, captures, opening_doors=()):
           "Lakebed A 9, Floodship entry checkpoint and 18 door commands", flush=True)
 
 
+def covenant_route(call, case, captures):
+    """Test the two automatic changes on retained ground, without selecting a BSP."""
+    route = call("campaign.route")
+    destination = captures / (case.split(":")[0] + "-covenant-route.json")
+    evidence = dict(case=case, method="controlled placements over shared floors", route=route, samples=[])
+
+    def save():
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+
+    def active():
+        bsp = call("sim.bsps")
+        if bsp["count"] != 5 or bsp["active"] != bsp["loaded"]:
+            raise ValueError(f"unsettled Covenant structures: {bsp}")
+        return bsp["active"]
+
+    def floor(pos):
+        # A ray through both collision trees must reach the same surface
+        # height. The surface indices change when the tower replaces the beach.
+        start = [pos[0], pos[1], pos[2] + 0.5]
+        hit = call("collision.trace", start=start, delta=[0, 0, -1], flags=1)
+        if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
+            raise ValueError(f"missing Covenant floor below {pos}")
+        return start[2] - hit["fraction"]
+
+    def crossing(label, pos, targets):
+        sample = dict(label=label, pos=pos, start=active())
+        evidence["samples"].append(sample)
+        save()
+        if sample["start"] not in targets:
+            raise ValueError(f"{label}: unexpected origin")
+        sample["before"] = floor(pos)
+        call("sim.state.set", player="player.0", pos=pos)
+        call("session.wait", until={"ticks": 60}, timeout_ms=90000)
+        sample["end"] = active()
+        sample["player"] = player = call("sim.view", roots=["player"])["player"].get("0")
+        sample["faults"] = call("hs.faults")["faults"]
+        save()
+        if sample["end"] not in targets[sample["start"]]:
+            raise ValueError(f"{label}: wrong destination partition")
+        sample["after"] = floor(pos)
+        save()
+        if abs(sample["before"] - sample["after"]) > 0.01:
+            raise ValueError(f"{label}: floor changed under player")
+        if (sample["faults"] or not player or player["health"] <= 0 or player["physics"]["airborne"]
+                or math.dist(player["pos"], [pos[0], pos[1], sample["after"]]) > 0.35):
+            raise ValueError(f"{label}: failed to settle on retained ground")
+        frame = call("render.capture")["path"]
+        shutil.copyfile(frame, captures / (case.split(":")[0] + "-covenant-" + label + ".png"))
+
+    save()
+    changes = sorted((s["volume"], s["from"], s["to"]) for s in route["switches"]
+                     if s["volume"] in (1, 170, 213))
+    if changes != [(1, 2, 4), (1, 3, 4), (170, 0, 2), (170, 1, 3), (213, 0, 2), (213, 1, 3)]:
+        raise ValueError("incomplete beach or tower changes")
+    # Use 0.15 above sector 229 on BSP 0, then enter the shared collision
+    # strip (cluster 2, sector 1535 of BSP 2) before approaching sector 0.
+    # A direct jump to the tower can miss the internal partition switch.
+    crossing("beach", [-202.407, 107.969, 13.597], {0: (2,)})
+    crossing("approach", [-192.959, 36.17, 43.700], {2: (2, 3)})
+    crossing("tower", [-183.787, 21.537, 26.201], {2: (4,), 3: (4,)})
+    print(f"{case}  Beach and first tower activated with retained ground", flush=True)
+
+
 def floodgate_exit(call, case, captures):
     """Operate the live control and follow the game's own next-level request."""
     sandbox = case.split(":")[0]
@@ -925,6 +988,8 @@ def main():
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
                         help="check the Command Center, Cave A and Highway A via controlled placements")
+    parser.add_argument("--covenant-route", action="store_true",
+                        help="check the beach and first tower changes on The Covenant")
     parser.add_argument("--floodgate-exit", action="store_true",
                         help="continue the Warehouse route, press the Cortana control and check The Ark loads")
     parser.add_argument("--warehouse-route", action="store_true",
@@ -945,6 +1010,11 @@ def main():
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/020_base", "halo3_020_base") for c in args.cases):
             parser.error("--crows-nest-route needs --captures and explicit sandbox:halo3/020_base cases")
+        args.campaign = True
+    if args.covenant_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/100_citadel", "halo3_100_citadel") for c in args.cases):
+            parser.error("--covenant-route needs --captures and explicit sandbox:halo3/100_citadel cases")
         args.campaign = True
     if args.floodgate_exit:
         args.warehouse_route = True
@@ -986,6 +1056,8 @@ def main():
     for case in args.cases or CASES:
         try:
             z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
+            if args.covenant_route:
+                covenant_route(call, case, args.captures)
             if args.sierra_route:
                 sierra_route(call, case, args.captures)
             if args.crows_nest_route:

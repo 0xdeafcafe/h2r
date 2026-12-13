@@ -226,3 +226,7 @@ pub fn factory_a<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program)
         door_interval: poll(opened)?,
     })
 }
+
+/// Scripted exit from Factory A into the first lake bed.
+#[path = "storm_lake.rs"]
+pub mod lake;

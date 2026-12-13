@@ -236,7 +236,8 @@ group sbsp 0x388 scenario_structure_bsp
     0x60 i32 structure_checksum
     0x64 block giant_pathfinding_data 0x4
       0x0 i32 bsp2d_root_index
-    0x70 block unknown_70 0x4
+    0x70 block auxiliary_bsp2d_refs 0x4
+      0x0 i32 node_ref_or_sector_ref
     0x7c block seams 0xc
       0x0 block link_mappings 0x4
         0x0 i32 link_index

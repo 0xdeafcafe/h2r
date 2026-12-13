@@ -267,6 +267,116 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         }
         scenario.to_store().unwrap();
     }
+    if stem == "100_citadel" {
+        let changes =
+            campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+        assert_eq!(changes.len(), 2);
+        let triggers = root.block("trigger_volumes").unwrap();
+        let mut first = 0;
+        for (i, change) in changes.iter().enumerate() {
+            let shared = change.retained().trailing_zeros() as usize;
+            let mut input = Vec::new();
+            for member in &change.members {
+                let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+                c.fogged = false;
+                input.push(c);
+            }
+            let mut target =
+                structure::zone::compose_slots(&mut set.main, &mission, change.to, prefix, input)
+                    .unwrap();
+            assert_eq!(target.len(), [2, 1][i]);
+            for slot in &mut target {
+                let zone = &mut slot.geometry;
+                let nav = zone.structure.pathfinding.as_ref().unwrap();
+                assert!(
+                    nav.validate(Some(zone.structure.collision.surfaces.len()))
+                        .is_empty()
+                );
+                let bundle =
+                    crate::lighting::zone::convert_for_start(&mut set, zone, stem, prefix, shared)
+                        .unwrap();
+                assert_eq!(bundle.manifest.structure_checksum, zone.structure.checksum);
+                zone.structure.to_store(&globals).unwrap();
+            }
+            for entry in &change.commit {
+                let at = slots[first..].iter().enumerate().find_map(|(j, before)| {
+                    let after = &target[if i == 0 { j } else { 0 }];
+                    change.members.iter().find_map(|m| {
+                        let bsp = m.bsp_index;
+                        if change.retained() & (1 << bsp) == 0 {
+                            return None;
+                        }
+                        crossing_point(
+                            &triggers[entry.volume],
+                            &before.geometry,
+                            &after.geometry,
+                            bsp,
+                        )
+                    })
+                });
+                assert!(
+                    at.is_some(),
+                    "missing Covenant crossing at {}",
+                    entry.volume
+                );
+            }
+            first = slots.len();
+            slots.extend(target);
+        }
+        let scenario = crate::scenario::campaign::convert_route(
+            &set.main, &mission, &opening, &source, &level, &slots, &changes,
+        )
+        .unwrap();
+        let field = scenario
+            .root
+            .fixups
+            .iter()
+            .find(|f| f.offset == 0x130)
+            .unwrap();
+        let map::build::FixupKind::Block { count: rows, child } = &field.kind else {
+            panic!("missing Covenant switches");
+        };
+        assert_eq!(*rows, 10);
+        let actual: Vec<_> = child
+            .bytes
+            .chunks_exact(14)
+            .map(|r| {
+                let word = |i: usize| usize::from(u16::from_le_bytes([r[i], r[i + 1]]));
+                (word(0), word(2), word(4))
+            })
+            .collect();
+        assert_eq!(
+            actual[..6],
+            [
+                (170, 0, 2),
+                (170, 1, 3),
+                (213, 0, 2),
+                (213, 1, 3),
+                (1, 2, 4),
+                (1, 3, 4),
+            ]
+        );
+        let mut internal: Vec<_> = actual[6..]
+            .iter()
+            .map(|&(id, from, to)| {
+                assert!(id >= triggers.len());
+                (from, to)
+            })
+            .collect();
+        internal.sort_unstable();
+        assert_eq!(internal, [(0, 1), (1, 0), (2, 3), (3, 2)]);
+        scenario.to_store().unwrap();
+        // An identical membership mask alone cannot justify reuse of the
+        // local slot number if one collision tree has different leaves.
+        slots[2].geometry.structure.leaf_clusters[0] ^= 1;
+        assert!(
+            crate::scenario::campaign::convert_route(
+                &set.main, &mission, &opening, &source, &level, &slots, &changes,
+            )
+            .is_err()
+        );
+        slots.truncate(count);
+    }
     if stem == "030_outskirts" {
         use map::scenario_layout::cluster_switch;
         let changes =
@@ -478,9 +588,8 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
     if stem == "110_hc" {
         let changes =
             campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
-        let [change] = changes.as_slice() else {
-            panic!("expected Pelican Hill")
-        };
+        assert_eq!(changes.len(), 4);
+        let change = &changes[0];
         assert_eq!(change.retained(), 0x21);
         let mut active = Vec::new();
         for member in &change.members {
@@ -501,7 +610,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         }
         slots.extend(target);
         let scenario = crate::scenario::campaign::convert_route(
-            &set.main, &mission, &opening, &source, &level, &slots, &changes,
+            &set.main, &mission, &opening, &source, &level, &slots, &changes[..1],
         )
         .unwrap();
         let field = scenario
@@ -521,13 +630,80 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert_eq!(rows[3][2..6], [2, 0, 1, 0]);
         assert_eq!(rows[4][2..6], [1, 0, 2, 0]);
         scenario.to_store().unwrap();
-        slots.pop();
+        let final_slot = slots.pop().unwrap();
         assert!(
             crate::scenario::campaign::convert_route(
-                &set.main, &mission, &opening, &source, &level, &slots, &changes,
+                &set.main, &mission, &opening, &source, &level, &slots, &changes[..1],
             )
             .is_err()
         );
+        slots.push(final_slot);
+        let mut origins = Vec::new();
+        let mut first = 1;
+        for (change, (prepare, commit, arrival)) in changes[1..]
+            .iter()
+            .zip([(&[4usize][..], 5, 1), (&[6][..], 7, 2), (&[8, 9][..], 10, 3)])
+        {
+            assert!(change.prepare.iter().map(|v| v.volume).eq(prepare.iter().copied()));
+            assert!(change.commit.iter().map(|v| v.volume).eq([commit]));
+            let mut active = Vec::new();
+            for member in &change.members {
+                let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+                c.fogged = false;
+                active.push(c);
+            }
+            let mut target =
+                structure::zone::compose_slots(&mut set.main, &mission, change.to, prefix, active)
+                    .unwrap();
+            for slot in &mut target {
+                crate::lighting::zone::convert_for_start(
+                    &mut set,
+                    &mut slot.geometry,
+                    stem,
+                    prefix,
+                    arrival,
+                )
+                .unwrap();
+                slot.geometry.structure.to_store(&globals).unwrap();
+            }
+            let end = slots.len();
+            let range = end..end + target.len();
+            origins.push((first..end, commit, arrival, range));
+            first = end;
+            slots.extend(target);
+        }
+        let scenario = crate::scenario::campaign::convert_route(
+            &set.main, &mission, &opening, &source, &level, &slots, &changes,
+        )
+        .unwrap();
+        let field = scenario
+            .root
+            .fixups
+            .iter()
+            .find(|f| f.offset == 0x130)
+            .unwrap();
+        let map::build::FixupKind::Block { child, .. } = &field.kind else {
+            panic!()
+        };
+        let mut rows = child.bytes.chunks_exact(14).skip(3);
+        for (previous, commit, member, range) in origins {
+            for from in previous {
+                let row = rows.next().unwrap();
+                let word = |i: usize| usize::from(u16::from_le_bytes([row[i], row[i + 1]]));
+                assert_eq!((word(0), word(2)), (commit, from));
+                let to = word(4);
+                assert!(range.contains(&to));
+                let slot = &slots[to];
+                assert!(
+                    slot.geometry
+                        .members
+                        .iter()
+                        .zip(&slot.full)
+                        .any(|(m, &full)| m.source.bsp_index == member && full)
+                );
+            }
+        }
+        scenario.to_store().unwrap();
         slots.truncate(1);
     }
     if matches!(stem, "020_base" | "040_voi" | "070_waste") {

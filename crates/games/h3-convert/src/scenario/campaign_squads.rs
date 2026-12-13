@@ -299,12 +299,12 @@ fn location(
     // Jungle Walk and Workertown validate their placement commands in
     // the source reader. No H3 command script index enters the H2 row.
     let jungle = encounter == Encounter::JungleWalk;
-    // The room reader validates its one swarm with no BSP hint. The
-    // Xbox row stores world coordinates without a source BSP field.
+    // Floodgate readers check each start against its own encounter.
+    // Xbox rows use world coordinates and have no source BSP field.
     let valid_bsp = if encounter == Encounter::Summit {
         matches!(s.bsp, 2 | 5) && s.script == -1
     } else if warehouse {
-        s.bsp == 1 || (s.bsp == -1 && s.swarm_count > 0)
+        matches!(s.bsp, -1 | 1..=5)
     } else {
         s.bsp == i16::from(jungle)
     };
@@ -377,6 +377,17 @@ fn location(
         }
     }
     Ok((row, character))
+}
+
+// Each later Floodgate fireteam has a separate quota and a larger pool
+// of possible starts. Keep the first row's source name and number the rest.
+fn split_floodgate(s: &Squad) -> bool {
+    s.fireteams.len() > 1 && h3_map::campaign::squads::FloodWave::ALL.iter()
+        .any(|wave| wave.sequence().0.contains(&s.name.as_str()))
+}
+
+pub(super) fn floodgate_name(s: &Squad, team: usize) -> String {
+    if team == 0 { s.name.clone() } else { format!("{}_ft{team}", s.name) }
 }
 
 // Preserve script placement order and share ancestors by source index.
@@ -542,7 +553,14 @@ fn write_rows<'a>(
         {
             return Err(invalid(format!("invalid campaign squad {}", s.name)));
         }
-        for (name, teams, mask) in jungle::rows(s, jungle) {
+        let names;
+        let rows = if split_floodgate(s) {
+            names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
+            names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
+        } else {
+            jungle::rows(s, jungle)
+        };
+        for (name, teams, mask) in rows {
             let mut locations = Vec::new();
             let mut common_character = None;
             let mut desired = 0usize;
