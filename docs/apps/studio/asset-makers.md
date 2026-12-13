@@ -53,7 +53,11 @@ Contract: standard-library Python, same params give the same bytes, output `out.
 
 **The sandbox.** `code::run_script` starts `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
 
-**Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. Dragging a slider runs again.
+**Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft.
+
+The window clears parameter overrides when the script path changes.
+History holds up to 16 runs. Each running script keeps its directory
+until it finishes. With all slots running, a new request returns `busy`.
 
 ## The window
 

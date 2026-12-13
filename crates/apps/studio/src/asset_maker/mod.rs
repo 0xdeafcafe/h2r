@@ -256,6 +256,8 @@ pub struct MakeUi {
     pub tag: String,
     pub script: String,
     pub name: String,
+    /// Latest edited parameter values awaiting a single run after release.
+    pub pending_run: bool,
     /// The slider values of the run shown.
     pub values: Map<String, Value>,
     /// The last line the window has to say.

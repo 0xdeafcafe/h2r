@@ -18,6 +18,12 @@ use crate::theme;
 pub fn window(ui: &Ui, app: &mut App) {
     // A run finished or an edited script seen, even with the window shut.
     if let Some(id) = app.make_code_tick() {
+        if let Some(run) = app.maker.runs.last()
+            && run.script == std::path::Path::new(&app.maker.ui.script)
+        {
+            app.maker.ui.values.retain(|key, value| run.described.params.iter()
+                .any(|p| p.name == *key && p.check(value).is_ok()));
+        }
         app.maker.ui.line = format!("the script changed: run {id} started");
     }
     if !app.maker.ui.open {
@@ -153,6 +159,11 @@ fn kept(ui: &Ui, tag: &str, package: &str) {
 fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     text(ui, "##make-name", "name (lowercase, digits, - and _)", &mut app.maker.ui.name);
     text(ui, "##make-script", "path of the script (.py)", &mut app.maker.ui.script);
+    if ui.is_item_edited() {
+        app.maker.ui.values.clear();
+        app.maker.ui.pending_run = false;
+        app.maker.ui.line.clear();
+    }
     let name_off = check_code_name(&app.maker.ui.name).err();
     let script_off = app.maker.ui.script.trim().is_empty().then_some("Give the script's path");
     let ask_off = name_off.as_deref().or(script_off);
@@ -165,8 +176,12 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
             Err(e) => e,
         };
     }
-    ui.same_line();
-    if controls::action_off(ui, "Run", "make-run", ask_off) {
+    controls::same_line_if_fits(ui, "Run");
+    let running = app.maker.runs.last().is_some_and(|r| {
+        r.script == std::path::Path::new(&app.maker.ui.script) && r.state_name() == "running"
+    });
+    if controls::action_off(ui, "Run", "make-run", ask_off.or(running.then_some("This script is running"))) {
+        app.maker.ui.pending_run = false;
         let script = PathBuf::from(&app.maker.ui.script);
         let values = app.maker.ui.values.clone();
         let name = app.maker.ui.name.clone();
@@ -182,6 +197,9 @@ fn code_run(ui: &Ui, app: &mut App) {
     let Ok(run) = app.make_code_report(None) else {
         return;
     };
+    if run["script"].as_str() != Some(app.maker.ui.script.as_str()) {
+        return;
+    }
     theme::section(ui, "Script output");
     ui.text(format!("Run {}: {}", run["id"], run["state"].as_str().unwrap_or("")));
     if let Some(out) = run["output"]["path"].as_str() {
@@ -193,7 +211,7 @@ fn code_run(ui: &Ui, app: &mut App) {
     if let Some(why) = run["why"].as_str() {
         ui.text_wrapped(format!("{}: {why}", run["error"].as_str().unwrap_or("")));
     }
-    // Each param the script exposes is a control; a change runs it again.
+    // Keep the interactive draft separate from the last completed output.
     let mut changed = false;
     for p in run["params"].as_array().cloned().unwrap_or_default() {
         let name = p["name"].as_str().unwrap_or("").to_owned();
@@ -211,19 +229,49 @@ fn code_run(ui: &Ui, app: &mut App) {
                 let mut v = cur.as_bool().unwrap_or(false);
                 theme::checkbox(ui, &label, &mut v).then(|| Value::from(v))
             }
-            _ => None,
+            "choice" => {
+                let mut picked = None;
+                if let Some(_list) = theme::combo(ui, &label, cur.as_str().unwrap_or("Choose…"), ui.content_region_avail()[0] * 0.55) {
+                    for option in p["options"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        if ui.selectable_config(option).selected(cur == option).build() {
+                            picked = Some(Value::from(option));
+                        }
+                    }
+                }
+                picked
+            }
+            "color" => cur.as_str().and_then(crate::fields::colour::parse_hex).and_then(|[r, g, b, _]| {
+                let mut rgb = [r, g, b];
+                ui.color_edit3(&label, &mut rgb).then(|| {
+                    let [r, g, b] = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                    Value::String(format!("#{r:02x}{g:02x}{b:02x}"))
+                })
+            }),
+            _ => {
+                ui.text_colored(theme::ERROR, format!("Unsupported parameter {name}"));
+                None
+            }
         };
         if let Some(v) = new {
             app.maker.ui.values.insert(name, v);
             changed = true;
         }
     }
-    if changed {
+    let busy = run["state"] == "running" || ui.is_mouse_down(dear_imgui_rs::MouseButton::Left);
+    if preview_due(&mut app.maker.ui.pending_run, changed, busy) {
         let script = std::path::PathBuf::from(&app.maker.ui.script);
         let (values, name) = (app.maker.ui.values.clone(), app.maker.ui.name.clone());
         if let Err(e) = app.make_code_run(&script, &name, &values) {
             app.maker.ui.line = format!("{}: {}", e.kind, e.why);
         }
+        return;
+    } else if app.maker.ui.pending_run {
+        ui.text_disabled("Preview changes pending");
+        return;
+    }
+    // Keep can only write the exact values behind the displayed output.
+    if app.maker.ui.values.iter().any(|(k, v)| &run["values"][k] != v) {
+        return;
     }
     let id = run["id"].as_u64().unwrap_or(0);
     if let Some(tag) = run["kept"]["tag"].as_str() {
@@ -256,4 +304,27 @@ fn ask(app: &mut App, name: &str, script: &std::path::Path, like: Option<(String
     let l = like.as_ref().map(|(b, i)| (b.as_str(), *i, game.as_str(), brief));
     let (text, _) = app.make_code_ask(name, "bitmap", script, l, None)?;
     app.make_code_send_to_chat(&text)
+}
+
+/// Coalesce pointer edits and edits made while the previous run is active.
+fn preview_due(pending: &mut bool, changed: bool, busy: bool) -> bool {
+    *pending |= changed;
+    !busy && std::mem::take(pending)
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn generator_edits_coalesce_until_the_runner_and_pointer_are_free() {
+        let mut pending = false;
+        for _ in 0..10 {
+            assert!(!preview_due(&mut pending, true, true));
+        }
+        assert!(!preview_due(&mut pending, false, true));
+        assert!(preview_due(&mut pending, false, false));
+        assert!(!preview_due(&mut pending, false, false));
+        assert!(preview_due(&mut pending, true, false));
+    }
 }
