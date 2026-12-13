@@ -991,8 +991,7 @@ impl Play {
         self.run_launch(app, launch)
     }
 
-    /// The launch for the open map: writes the edited map to the scratch
-    /// directory for `H2_MAP_DIR`.
+    /// Prepare the native store descriptor or the document's edited copy.
     pub fn prepare(&mut self, app: &mut App) -> Result<launch::Launch, String> {
         self.prepare_launch(app, None, None)
     }
@@ -1036,6 +1035,17 @@ impl Play {
             let data = app.data_root();
             let level = package.launch_level(&disc, &data)?;
             (data, package.dir().to_owned(), level, false)
+        } else if setup.sandbox == setup::Sandbox::Native && variant.is_none()
+            && let Some(preview) = Self::store_preview(app)
+        {
+            // A private descriptor keeps the normal editable launch and
+            // reload contract. It contains no map bytes or host paths.
+            let root = launch::scratch();
+            std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+            let dir = tempfile::Builder::new().prefix("store-").tempdir_in(root)
+                .map_err(|e| format!("Preparing the store launch: {e}"))?;
+            preview.write(dir.path()).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
+            (app.data_root(), dir.keep(), preview.stem, false)
         } else {
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
@@ -1160,8 +1170,12 @@ impl Play {
                 self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
                     // edits to the document. Later edits keep this identity.
-                    let source = scenario_edit::MapSource::file(launch::launch_copy(dir, &l.level));
-                    let checksum = source.open().ok()?.header().checksum;
+                    let checksum = if workspace::serve::StorePreview::read(dir).ok()?.is_some() {
+                        app.session.source_checksum()?
+                    } else {
+                        let source = scenario_edit::MapSource::file(launch::launch_copy(dir, &l.level));
+                        source.open().ok()?.header().checksum
+                    };
                     Some((endpoint.clone(), app.session.world_rev(), checksum))
                 });
                 self.start(
@@ -1252,6 +1266,13 @@ impl Play {
     /// on drawing the Editor camera.
     pub(crate) fn rests(&self) -> bool {
         self.own_game() && self.is_paired() && self.has_method(SIM_MOUNT)
+    }
+
+    // Stop leaves the editor camera drawing on a game with sim.mount.
+    // Only a session pause or a pending handoff has to defer live writes.
+    fn defer_warm_edits(&self, app: &App) -> bool {
+        app.pairing.play_state == PlayState::Warm
+            && !(app.pairing.held && self.rests() && self.figure_wait.is_none())
     }
 
     /// Mounts (`true`) or unmounts the own game's simulation in place
@@ -1731,9 +1752,7 @@ impl Play {
             // write is in flight: a drag sends at most one batch a frame,
             // each the diff of everything changed since the last answer.
             let changed = self.edits.document_changed(app);
-            if app.pairing.play_state == PlayState::Warm {
-                // A warm game is not shown: edits wait, and the next Play
-                // sends them (`playtest`: a send, or a reload for geometry).
+            if self.defer_warm_edits(app) {
                 if changed {
                     self.refresh_pending(app, false);
                 }

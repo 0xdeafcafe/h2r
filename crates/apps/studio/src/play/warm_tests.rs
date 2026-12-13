@@ -111,7 +111,22 @@ fn the_next_play_unpauses_the_warm_game_at_the_camera() {
 }
 
 #[test]
-fn edits_made_while_warm_wait_and_are_sent_on_play() {
+fn stop_keeps_live_edits_flowing_without_mounting_the_simulation() {
+    let (_t, game, mut app, mut play) = warm("warm-live-edits");
+    play.live_edits = true;
+    move_flag(&mut app, [5.0, 6.0, 7.0]);
+    until(&mut play, &mut app, "the edit acknowledged at rest", |p, _| {
+        !game.calls("edit.batch").is_empty() && !p.edit_in_flight()
+    });
+    assert_eq!(game.calls("edit.batch").len(), 1);
+    assert!(game.agent.is_unmounted());
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
+    assert!(game.calls("map.reload").is_empty());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted": false})]);
+}
+
+#[test]
+fn edits_made_during_a_session_pause_wait_and_are_sent_on_play() {
     let (_t, game, mut app, mut play) = warm_paused("warm-edits");
     move_flag(&mut app, [5.0, 6.0, 7.0]);
     for _ in 0..20 {

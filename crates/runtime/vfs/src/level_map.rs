@@ -327,6 +327,29 @@ pub struct LevelServe {
     pub builds: SharedBuilds,
     pub active: ActiveSandbox,
     pub paths: LevelPaths,
+    /// The immutable native document of a Studio launch, shared across
+    /// the DVD and any content-offer path for the same level.
+    pub preview: Option<Arc<StoreFile>>,
+}
+
+impl LevelServe {
+    /// Pin the exact store layout Studio used for its live edit offsets.
+    /// Imported levels also need the builder's sandbox metadata callback.
+    pub fn pin_preview(&mut self, stem: &str, hash: &str, imported: bool) -> std::result::Result<(), String> {
+        let file = if imported {
+            let image = self.builds.with(|b| b.image(stem, NATIVE))?
+                .ok_or_else(|| format!("no imported level for {stem}"))?;
+            open_image(stem, &image, self.root.join("raw"))?
+        } else {
+            StoreFile::open(&self.root, stem).map_err(|e| e.to_string())?
+        };
+        if file.file_hash() != hash {
+            return Err(format!("the stored level {stem} changed since Studio opened it. Reopen the level."));
+        }
+        file.check_raws().map_err(|e| e.to_string())?;
+        self.preview = Some(Arc::new(file));
+        Ok(())
+    }
 }
 
 /// Gives the image of a level under a sandbox.
@@ -412,6 +435,7 @@ pub struct LevelMapBackend<B> {
     active: ActiveSandbox,
     /// The data partition's level paths; `None` serves `maps\<level>.map`.
     paths: Option<LevelPaths>,
+    preview: Option<Arc<StoreFile>>,
     /// By lower-case level name (no extension).
     held: HashMap<String, Held>,
     /// First resolution, then the last pair seen by the slot check. A
@@ -443,10 +467,20 @@ impl<B: Backend> LevelMapBackend<B> {
             builds,
             active,
             paths: None,
+            preview: None,
             held: HashMap::new(),
             checked: HashMap::new(),
             used: Vec::new(),
         }
+    }
+
+    pub fn with_preview(mut self, preview: Option<Arc<StoreFile>>) -> Self {
+        self.preview = preview;
+        self
+    }
+
+    fn preview(&self, level: &str) -> Option<&StoreFile> {
+        self.preview.as_deref().filter(|f| f.map().eq_ignore_ascii_case(level))
     }
 
     /// Serve the paths `paths` names (on the data partition) as their
@@ -486,6 +520,15 @@ impl<B: Backend> LevelMapBackend<B> {
 
     fn load(&self, level: &str) -> Held {
         let sandbox = self.active.get();
+        if let Some(file) = self.preview(level) {
+            return Held {
+                loaded: Loaded::Image(Box::new(file.reader())),
+                sandbox,
+                id: Some(file.file_hash().to_owned()),
+                opens: 0,
+                told: false,
+            };
+        }
         let got = self.builds.with(|b| b.image(level, &sandbox));
         let (loaded, id) = match got {
             Ok(None) => (Loaded::Native, None),
@@ -564,7 +607,10 @@ impl<B: Backend> LevelMapBackend<B> {
     /// The pair the level would be served under now.
     fn target(&self, key: &str) -> (String, Option<String>) {
         let sandbox = self.active.get();
-        let id = self.builds.with(|b| b.id(key, &sandbox)).unwrap_or(None);
+        let id = match self.preview(key) {
+            Some(file) => Some(file.file_hash().to_owned()),
+            None => self.builds.with(|b| b.id(key, &sandbox)).unwrap_or(None),
+        };
         (sandbox, id)
     }
 

@@ -26,8 +26,9 @@ a foreign game. F5 leaves the Edit switch as set. A game someone else started as
 maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
-Nothing here starts on its own: opening a map or changing tabs starts no game, and
-the World draws the map with the game's renderer on Studio's device, no game running ([game-view.md](game-view.md), "Play and the warm game").
+Opening a map with Live World enabled starts its game at rest. The World
+shows the editor camera through that game. Play mounts the simulation
+in place ([game-view.md](game-view.md#the-game-at-rest)).
 
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its
@@ -78,12 +79,13 @@ his weapon, drawn by the game. The next Play (Walk here, Launch, F5) replaces hi
 
 **Stop** (Shift+F5) unmounts the simulation of the game the editor
 started (`sim.mount {mounted: false}`): the game stays booted, following the
-editor camera (its picture is not shown), and the next Play mounts it in place
+editor camera and showing live edits. The next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
-Play launches the copy in editor mode, with no window of its own:
+Play launches the document in editor mode, with no window of its own.
+A launch that needs a play copy uses this command.
 
 ```
 H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-play-<pid>/maps \
@@ -98,7 +100,12 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
   (`launch::find_h2`). A dangling `h2` link on the way is skipped and named
   once on stderr, in the job's first log lines and in `game.status.h2.skipped`
   (`launch::locate_h2_from`). The editor never builds it.
-- The game plays the copy as written. The package set's rewrite runs over every
+- For an unchanged native store level with the default setup, Studio writes
+  only `studio-store.json` in a fresh launch directory. The game opens the
+  named store file and checks its recorded SHA-256 against the document.
+  [Map overrides](../../runtime/vfs/storage.md#map-overrides) covers the
+  two store sources and the refusal when they change.
+- The game plays a copy as written. The package set's rewrite runs over every
   map the game serves, the override's files included, and would give a retail
   map the set's items and a new header checksum, so `launch::write_launch_copy`
   marks the copy's map as the directory's exact map
@@ -113,8 +120,8 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
 - The disc is the open image or the extracted disc containing the open
   `maps` folder or file. Otherwise Play uses `H2_DISC` or the repository's
   `disc/halo2.iso` (`launch::source_disc`, `editor_core::default_disc`).
-  Before stopping its running game, the editor resolves the launch level
-  with the same `level_boot::resolve_in` as `h2 play`. For a Map Pack map
+  For a play copy, the editor resolves the launch level with
+  `level_boot::resolve_from` over one scan of disc headers. For a Map Pack map
   this is still the Halo 2 disc: `h2 play` installs the map pack itself from
   `mappack.iso` beside that disc (the `map-pack` package's `convert` item,
   `package_prepare::before_boot`) and the
@@ -258,7 +265,7 @@ cannot take these choices.
 
 | Selection | Map and edits |
 |---|---|
-| Map native or the map’s own sandbox | Studio sends its play copy with document edits. |
+| Map native or the map’s own sandbox | Studio opens the matching native store file directly when eligible. A play copy includes document edits. |
 | Another game’s sandbox on a clean original level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
 | Another sandbox with changes the store cannot see | Studio explains which changes would be missing. Use Map native to keep editing. |
 | No matching store or level | Studio reports the missing import. Map native needs no sandbox conversion. |

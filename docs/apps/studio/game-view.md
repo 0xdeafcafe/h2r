@@ -412,7 +412,14 @@ the panel shows "Preparing the live view of <level>…" while the level loads, a
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
-**Preparing the play copy.** For an automatic start with Map native,
+**Starting from the store.** For a clean Map native document backed by
+the store, `Play::store_preview` passes the level name, source kind and
+recorded file hash to the game. The game pins that layout for live edits
+([Map overrides](../../runtime/vfs/storage.md#map-overrides)). A package,
+a changed document, custom variant or loadout, or sky tags to install
+requires a play copy.
+
+**Preparing the play copy.** When the automatic start needs a copy,
 Studio captures the document's edits and area record in a
 `scenario_edit::save::PreviewSnapshot`. A worker opens the source map and
 writes the private copy while the editor stays usable (`play::warm_copy`).
@@ -557,18 +564,16 @@ with a pill at its bottom left, a spinner and `Preparing the live view of <level
 
 Opening a map starts its game in the background, once per map, with the
 simulation unmounted (`Play::drive_rest`, `Request::StartAtRest`,
-`--editor-hold`), so Play drops in at once. The World does not show it
-at rest: outside Play Studio draws the level itself with the same
-renderer ([frame.md](frame.md#one-world)). The game is kept on the Editor
-camera and sent every Environment and Lighting change as it is made
-(`Play::live_pump`: `render.param` for each set parameter, `render.sun`
-for the sun and time of day; a new game is sent all of them), so its
-first frame in Play matches.
+`--editor-hold`). The game draws the World through the editor camera.
+`Play::live_pump` sends Environment and Lighting changes as they happen.
+After Stop, an unmounted game keeps receiving live edits. Changes that
+require a layout reload wait for Play. A game with only session pause
+also waits for Play to receive edits.
 
 | Step | What happens |
 |---|---|
-| Open a map | Studio's drawing at once; the game starts at rest behind it |
-| The game cannot start | Studio's drawing stays; Play says the reason, with **Restart** (`Play::retry_rest`) |
+| Open a map | The game starts at rest and draws the World |
+| The game cannot start | Play shows the reason and **Restart** (`Play::retry_rest`) |
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
 | **Play** with no Spartan | the first row: Walk here at the camera's ground point |
@@ -578,8 +583,8 @@ first frame in Play matches.
 The start is short because the held game does only what a held game
 needs ([the boot timeline](notes/2026-12-07-game-boot-timeline.md)): it
 boots straight into the level (no intro or menu), with no audio device, no
-Live, no Theater film and no telemetry, on the map's bytes Studio wrote
-(`H2_MAP_DIR`), and without the bots' nav worker. `--editor-hold` with no
+Live, no Theater film and no telemetry, on the pinned store level or play
+copy (`H2_MAP_DIR`), and without the bots' nav worker. `--editor-hold` with no
 `--bots` leaves that worker for the first mount: `sim.mount {mounted: true}`
 starts it for the level (`sim_mount::defers_bot_nav`, `on_next_mount`).
 Its visibility grids were the single largest cost of the level's load, and

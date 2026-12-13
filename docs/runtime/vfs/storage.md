@@ -304,6 +304,16 @@ read from the package cache, at its next read. Test:
 
 ### Map overrides
 
+For an unchanged native level Studio can put only `studio-store.json` in a
+fresh override directory. `workspace::serve::StorePreview` identifies the
+stem, source kind and whole-file SHA-256 recorded by the extent table.
+`LevelServe::pin_preview` opens a disc archive from the store, or asks the
+native level builder for an imported image and its sandbox metadata.
+Boot refuses a changed identity or missing resources. The DVD and content
+offer share the pinned skeleton and extent index, each with its own reader.
+The package rewrite leaves this level alone. A later explicit reload takes
+precedence over the pinned source.
+
 `MapOverrideBackend::new(inner, dir)` serves `maps\<name>.map` from
 `<dir>/<name>.map` when the inner backend (the disc) has that map and the
 directory holds a file of that name. Boot mounts the startup override
