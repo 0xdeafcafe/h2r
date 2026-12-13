@@ -1,15 +1,15 @@
 //! Feed the mapped action/reload button to Halo 2's script action test.
 
+use engine::hs_actions::{ACTION, LATCHED, PLAYER_CONTROL, UNTIL_RELEASE};
 use guest_layout::points;
-use engine::hs_actions::{ACTION, CAPTURE, LATCHED, PLAYER_CONTROL, UNTIL_RELEASE};
-use hooks::{Builder, Flow};
+use hooks::Builder;
 use runtime::{Guest, GuestFault};
 
 use super::converted_campaign;
 
 const INTERACTION: u32 = 0x20;
 const BUTTON_DOWN: u8 = 1;
-const SCRIPT_BUTTON: u8 = 4;
+const SCRIPT_HANDLED: u8 = 8;
 
 fn sample(m: &mut Guest, packet: u32) -> Result<(), GuestFault> {
     let buttons = m.u8(packet + INTERACTION)?;
@@ -21,37 +21,57 @@ fn sample(m: &mut Guest, packet: u32) -> Result<(), GuestFault> {
     // call, before it has claimed the button. Only the reset (479) clears it.
     let flags = m.u32(control + LATCHED)?;
     m.set_u32(control + LATCHED, flags | ACTION)?;
-    if (m.u32(control + CAPTURE)? | m.u32(control + UNTIL_RELEASE)?) & ACTION != 0 {
-        // While claimed, route the press into the bit retail consumes at
-        // 0x187cc0. Retail clears its hold threshold and marks it handled.
-        // After a reset it watches this same bit until the button comes up.
-        m.set_u8(
-            packet + INTERACTION,
-            (buttons & !BUTTON_DOWN) | SCRIPT_BUTTON,
-        )?;
+    // Native submit tests bit 2, but leaves the mapped button in bit 0.
+    // Bit 3 says it consumed a claim (including the last packet after
+    // reset). Keep that claim alive while X is down and withhold X from
+    // normal interaction. Submit clears the claim on the first neutral
+    // packet. Its other flags, including the second hand, stay intact.
+    if buttons & SCRIPT_HANDLED != 0 {
+        let held = m.u32(control + UNTIL_RELEASE)?;
+        m.set_u32(control + UNTIL_RELEASE, held | ACTION)?;
+        m.set_u8(packet + INTERACTION, buttons & !BUTTON_DOWN)?;
     }
     Ok(())
 }
 
 pub(super) fn install(b: &mut Builder) {
-    // The gathered packet and the checkpointed guest control words are the
-    // entire state. The original routine processes every other mapped input.
+    // sim_seats::look calls Leaf::Submit inline, bypassing a hook on
+    // 0x187b30. Both paths return the packet in ECX before the action
+    // builder consumes it at 0x186b1b.
     b.raw()
-        .before(
-            &points::PLAYER_ACTION_TEST_UPDATE,
+        .after(
+            &points::PLAYER_CONTROL_UPDATE,
             "sample the mapped Halo 1 action button",
-            |c| {
-                sample(&mut c.ctx.memory(), c.cpu.ecx)?;
-                Ok(Flow::Continue)
-            },
+            |c| sample(&mut c.ctx.memory(), c.cpu.ecx),
         )
+        .after_feature(crate::aim_assist::FEATURE)
         .context_only();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine::hs_actions::CAPTURE;
     use runtime::guest::Permissions;
+
+    #[test]
+    fn action_samples_the_live_control_update_after_native_submit() {
+        let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+        registry
+            .add(&crate::h1_script_builtins::ScriptBuiltins::default())
+            .unwrap();
+        let plan = registry.build(&hooks::Base).unwrap();
+        let chain = &plan.chains[&points::PLAYER_CONTROL_UPDATE.base];
+        assert!(chain.after.iter().any(|hook| {
+            hook.feature == "h1-script-builtins"
+                && hook.after_features.contains(&crate::aim_assist::FEATURE)
+        }));
+        assert!(
+            !plan
+                .chains
+                .contains_key(&points::PLAYER_ACTION_TEST_UPDATE.base)
+        );
+    }
 
     #[test]
     fn action_is_latched_before_poll_and_consumed_through_release() {
@@ -81,20 +101,21 @@ mod tests {
             assert_eq!(m.u8(packet + INTERACTION).unwrap(), buttons);
         }
 
-        // Values written by the action evaluator, then by the reset
-        // evaluator while X is still held, then by retail on button-up.
-        for (capture, held, buttons, expected) in [
-            (1, 1, 0x13, 0x16),
-            (0, 1, 0x13, 0x16),
-            (0, 1, 0x10, 0x10),
-            (0, 0, 0x11, 0x11),
+        // Native submit marks the claimed press handled and clears the
+        // threshold. On reset it drops the claim because bit 2 was zero.
+        for (capture, held, buttons, expected, carry) in [
+            (1, 1, 0x19, 0x18, 1),
+            (0, 0, 0x19, 0x18, 1),
+            (0, 0, 0x18, 0x18, 0),
+            (0, 0, 0x11, 0x11, 0),
         ] {
             m.set_u32(control + LATCHED, 0x400).unwrap();
             m.set_u32(control + CAPTURE, capture).unwrap();
-            m.set_u32(control + UNTIL_RELEASE, held).unwrap();
+            m.set_u32(control + UNTIL_RELEASE, held | 0x80).unwrap();
             m.set_u8(packet + INTERACTION, buttons).unwrap();
             sample(&mut m, packet).unwrap();
             assert_eq!(m.u8(packet + INTERACTION).unwrap(), expected);
+            assert_eq!(m.u32(control + UNTIL_RELEASE).unwrap(), carry | 0x80);
             assert_eq!(
                 m.u32(control + LATCHED).unwrap(),
                 0x400 | u32::from(buttons & BUTTON_DOWN)
@@ -103,10 +124,11 @@ mod tests {
 
         m.write_bytes(crate::health::CACHE_MAP_NAME, b"retail\0", 1)
             .unwrap();
+        m.set_u8(packet + INTERACTION, 0x19).unwrap();
         m.set_u32(control + CAPTURE, ACTION).unwrap();
         m.set_u32(control + LATCHED, 0).unwrap();
         sample(&mut m, packet).unwrap();
         assert_eq!(m.u32(control + LATCHED).unwrap(), 0);
-        assert_eq!(m.u8(packet + INTERACTION).unwrap(), 0x11);
+        assert_eq!(m.u8(packet + INTERACTION).unwrap(), 0x19);
     }
 }
