@@ -1584,6 +1584,8 @@ fn translate_program(
             provided_inputs: p.provided_inputs,
             input_fetch: p.input_fetch,
             stereo_rows: if STEREO.get() { VIEW_CONSTANTS as u8 } else { 0 },
+            // Dynamic's stage (either program) shades with the smooth normal.
+            world_normal: BUNDLE.get() && p.sun_stage.is_some(),
             ..Default::default()
         },
     )
@@ -9323,6 +9325,7 @@ mod tests {
                 flat_shading: false,
                 input_fetch: fetch,
                 stereo_rows: 0,
+                world_normal: false,
             };
             let vs = vsh::translate(&program, &options).unwrap();
             shaders::link(&vs, &psh::translate(def, &p.pixel_options)).unwrap()

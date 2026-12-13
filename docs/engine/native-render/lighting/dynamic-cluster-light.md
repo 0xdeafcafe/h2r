@@ -78,6 +78,19 @@ selector through the portals (`portal_openness`).
 checks the three maps and writes every cluster's openness and lights to
 `dyn-clusters.txt` in the temp dir.
 
+## Smooth normals
+
+The stage shades with the vertex's smooth world normal, not the face's.
+
+| Input | Where | Use |
+|---|---|---|
+| `v2`, the world normal | `VertexOptions::world_normal` → varying `n` (location 9) | shading normal (`xps_dl_smooth`), turned to the side the eye sees |
+| face normal, `cross(dpdx, dpdy)` | the pixel | fallback where `n` is zero; the shadow lookup's offset |
+
+The sun shadow takes `xps_sun_lit_soft` where there is a smooth normal, so
+the terminator follows the smooth shading. A low-poly cliff then shades as
+one surface, not as hard triangles.
+
 ## Dials
 
 `cluster_light::dials` scales every record live, applied in

@@ -1248,6 +1248,24 @@ fn the_dynamic_stage_lights_the_bumped_normal_only_with_a_bump_stage() {
     common::check(&flat.module());
 }
 
+/// Dynamic shades with the vertex's smooth world normal (the varying `n`),
+/// so a low-poly cliff is not lit facet by facet, and its sun shadow takes
+/// the soft terminator; the face's normal stays the fallback.
+#[test]
+fn the_dynamic_stage_shades_with_the_smooth_normal() {
+    for options in [dynamic(false), branch(false)] {
+        let ps = psh::translate(&def(), &options);
+        assert!(ps.world_normal);
+        common::check(&ps.module());
+        assert!(ps.module().contains("@location(9) n: vec3f"));
+        assert!(ps.body.contains("xps_n = v.n;"));
+        assert!(ps.body.contains("let dl_n = xps_dl_smooth(dl_g, xps_n, dl_eye);"));
+        assert!(ps.body.contains("xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye)"));
+    }
+    let retail = psh::translate(&def(), &options(Some(ARM)));
+    assert!(!retail.world_normal && !retail.module().contains("@location(9)"));
+}
+
 // Lighting Dynamic's own lightmap stage (`PixelOptions::dynamic_light`):
 // no page, remap, layer, roof field or blocker.
 
