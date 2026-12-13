@@ -70,6 +70,8 @@ The export indexes populated sample resources on the disc alongside bitmap pages
 
 The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. Missing samples, incompatible layouts and conflicting bytes have separate errors. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
 
+`disc_narrows_blank_sounds_require_their_own_takes` checks the indexed samples for Narrows and two ambiguous matches. The flag melee variants share their chunk layout but have different take names. The Elite and Master Chief Wraith driver entries share take names but have different sample counts. Neither permits substituting another sound.
+
 ## Sound scenery
 
 A Halo 3 `ssce` (`0x108`: `scen`'s object header, then `distance_bounds` `+0xf8` and `cone_angle_bounds` `+0x100`) has no model and one attachment, the `lsnd` of its own path. It becomes a Halo 2 `ssce` that attaches the converted `lsnd`; each placement becomes a Halo 2 sound scenery placement (`scnr +0xd8`, `0x50`).

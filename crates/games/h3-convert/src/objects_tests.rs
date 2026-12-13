@@ -79,6 +79,43 @@ fn the_object_header_is_its_type_bounding_sphere_and_model() {
 }
 
 #[test]
+fn explicit_prop_shadow_policy_requires_the_source_caster_flag_clear() {
+    let mut refs = Refs::new();
+    let hlmt = refs.id(&TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test"));
+    let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\objects\\test\\test"));
+    for (policy, flags, expected) in [(0u16, 0u16, 0), (1, 0, 0), (2, 0x2000, 2), (2, 1, 0), (3, 0, 0)] {
+        let mut bytes = with_ref(header::LEN, header::MODEL, b"hlmt", 0xe174_0003);
+        bytes[2..4].copy_from_slice(&flags.to_be_bytes());
+        bytes[0x18..0x1a].copy_from_slice(&policy.to_be_bytes());
+        let h = Header::read(&bytes, "prop").unwrap();
+        for group in [b"bloc", b"scen", b"mach", b"ctrl"] {
+            let root = object_root(group, &h, hlmt, mode).unwrap();
+            assert_eq!(u16_at(&root.bytes, 0x18), expected, "{} flags {flags:#x} policy {policy}", FourCC(*group));
+            assert_eq!(u16_at(&root.bytes, 2), 0, "unrelated source flags must stay out");
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_last_resort_coil_keeps_its_shadow_policy_and_range() {
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "zanzibar").unwrap();
+    let source = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &source);
+    let path = r"objects\gear\human\military\fusion_coil\fusion_coil";
+    let id = set.main.find_tag(path, h3_map::FourCc::new("bloc").unwrap()).unwrap();
+    let obj = convert_object(&mut set, id, "halo3\\", &globals).unwrap();
+    let prop = obj.tags.iter().find(|t| t.key == obj.key).unwrap();
+    let model = obj.tags.iter().find(|t| t.key.group.0 == *b"hlmt").unwrap();
+    assert_eq!(u16_at(&prop.root.bytes, 0x18), 2);
+    assert_eq!(u16_at(&model.root.bytes, 0x4c), 0);
+    assert_eq!(f32_at(&model.root.bytes, 0x34 + 4 * 4), 10.0);
+    prop.to_store().unwrap();
+    model.to_store().unwrap();
+}
+
+#[test]
 fn the_model_references_are_checked_by_group() {
     let mut b = vec![0xffu8; hlmt::LEN];
     for (at, g, d) in [(hlmt::RENDER, b"mode", 1u32), (hlmt::COLLISION, b"coll", 2), (hlmt::PHYSICS, b"phmo", 4)] {
@@ -190,12 +227,12 @@ fn render_model() -> crate::model::RenderModel {
 }
 
 #[test]
-fn unit_shadow_lod_uses_the_source_detail_distance_in_the_last_halo2_slot() {
+fn shadow_lod_uses_the_source_detail_distance_in_the_last_halo2_slot() {
     let key = TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test");
     let h1 = model::to_halo1(&render_model(), false).unwrap();
     let mode = Refs::new().id(&TagKey::new(FourCC(*b"mode"), key.path.clone()));
     let convert = |source: &[u8]| {
-        hlmt_root_edited(&h1, mode, None, None, None, &[], &mut |r| unit_shadow_lod(r, source, &key))
+        hlmt_root_edited(&h1, mode, None, None, None, &[], &mut |r| shadow_lod(r, source, &key))
     };
     let mut source = [0u8; 0x50];
     assert!(convert(&source[..0x4f]).is_err());
@@ -252,7 +289,7 @@ fn an_object_root_is_its_halo2_type_with_the_model_as_its_predicted_resource() {
     let mut refs = Refs::new();
     let hlmt = refs.id(&TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test"));
     let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\objects\\test\\test"));
-    let h = Header { object_type: 6, bounding_radius: 2.5, bounding_offset: [1.0, 2.0, 3.0], model: None };
+    let h = Header { object_type: 6, always_cast_shadow: false, bounding_radius: 2.5, bounding_offset: [1.0, 2.0, 3.0], model: None };
     for (group, ty) in [(b"scen", SCENERY_TYPE), (b"mach", MACHINE_TYPE), (b"bloc", CRATE_TYPE)] {
         let root = object_root(group, &h, hlmt, mode).unwrap();
         assert_eq!(u16_at(&root.bytes, 0), ty as u16, "{}", FourCC(*group));
