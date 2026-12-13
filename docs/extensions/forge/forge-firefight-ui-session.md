@@ -144,7 +144,7 @@ camera and tool take no input (`forge_screens::ui_up`, published to
 | Questions | delete with links, overwrite, leave unsaved | the same dialog with Yes and No | U4 |
 | Forge menu | Back, while the player flies the monitor | `forge.menu`, a list page on the Controller Settings host with its pages as tabs | U4 |
 | Controls | a row of the Forge menu | a list page made from the bindings table | U4 |
-| Coordinates | a row of Properties | a list page on the same host; A opens the keyboard | P1 |
+| Coordinates | Edit in Object actions or the Coordinates row of Properties | a list page on the same host; A opens the keyboard | P1 |
 | Placed objects | the row of the Forge menu's Objects tab | `kit.picker.game` over the objects placed, each flying the monitor to it | built |
 | Map limits | the Forge menu's Limits tab | the rows of `forge.map-limits`, read-only | built (P4) |
 | Waves, Round, Wave, Squad | **Waves...** on the Forge menu's Waves tab | list pages on the Controller Settings host, value rows opening `kit.picker.game` ("The Waves screens") | built (FA5) |

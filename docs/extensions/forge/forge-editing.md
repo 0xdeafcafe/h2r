@@ -4,8 +4,8 @@ Status: Partly built. The Halo 3 button table, flying with thrust and fine movem
 Code: `crates/extensions/forge/src/tool.rs` (`Tool`, `Action`, `Input`, `Command`), `crates/extensions/forge/src/session.rs` and `session/groups.rs` (`Session`), `crates/extensions/game-forge/src/forge_controls.rs` and `forge_controls/bindings.rs` (pad, keyboard and agent input; the bindings table), `crates/extensions/game-forge/src/forge_screens/sheet.rs` (the menus' tables), `crates/extensions/game-forge/src/forge_glue/editing.rs` (the host). Tests: `crates/extensions/forge/src/tool_tests.rs`, `link_tests.rs`, `props_tests.rs`, `group_tests.rs`, `tests.rs`; `forge_controls.rs`, `bindings.rs`, `forge_screens/tests.rs` and `forge_glue/editing/tests.rs` in `crates/extensions/game/src`.
 Switch: `forge`, listed in [switches.md](../../runtime/switches.md). No switch of its own.
 
-The monitor controls draw on Halo 3, Reach and Infinite. The
-[Forge interface](forge-firefight-ui.md) keeps the map in view.
+Try the [illustrated Ascension guide](forge-quickstart.md) to learn the
+[Forge interface](forge-firefight-ui.md) and monitor controls.
 
 Each edit adds one operation to the [session log](forge-design.md).
 `forge::Session` takes the same `tool::Command` from a controller,
@@ -82,7 +82,7 @@ Black and White buttons.
 | Push away or pull in | Hold RT and move the left stick forward or back | Scroll the wheel, or hold the right mouse button and press W or S |
 | Roll | Hold RT and move the left stick sideways | Hold the right mouse button and press A or D |
 | Duplicate the aimed or held object | Hold RT and tap X | C |
-| Object menu with nothing aimed at; Properties of the thing aimed at or held | X | F |
+| Objects over empty space, actions on a placed object, Properties on a placement preview | X | F |
 | Delete | Hold Y | Delete or Backspace |
 | Cycle area shape in Edit area | Y | Y |
 | Close and save a path | Start | Enter |
@@ -353,11 +353,11 @@ to Studio's copy. See the [Studio calls](../../apps/studio/agent-api/agent-api-w
 
 ## Properties
 
-X on the thing aimed at or held. One list page whose rows come from its
-doc's `props:` block by kind (`forge_screens::props::rows`,
-[forge-map-variants-ui.md](forge-map-variants-ui.md), "The Properties
-page"), so a slice adds rows and no screen. A value row
-opens a picker; an action row acts and closes.
+Press **X** or **F** and choose **Properties** or **Edit** for coordinates.
+On a placement preview, **X** or **F** opens **Properties** directly.
+
+`forge_screens::props::rows` reads the object's `props:` block for the
+[Properties page](forge-map-variants-ui.md). Values open pickers. Actions run and close the page.
 
 | Kind | Row | Writes | Class | Slice |
 |---|---|---|---|---|
