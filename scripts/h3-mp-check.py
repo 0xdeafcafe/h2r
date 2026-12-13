@@ -113,6 +113,36 @@ def capture(call, case, path):
     return info
 
 
+def check_first_person(fp):
+    """Check the native arm and held model at an ordinary Halo 3 spawn."""
+    if fp["outcome"] != "drawn" or not fp["submitted"]:
+        raise ValueError(f"first-person frame missing: {fp['outcome']}")
+    seen = set()
+    for instance in fp["instances"]:
+        if instance.get("family") != "halo3":
+            continue
+        path = (instance.get("model_path") or "").lower().replace("/", "\\")
+        if "\\characters\\" in path and "\\fp\\" in path:
+            role = "arms"
+        elif "\\weapons\\" in path:
+            role = "held model"
+        else:
+            continue
+        if not instance["parts_drawn"] or instance["parts_drawn"] != len(instance["parts"]):
+            raise ValueError(f"{path}: incomplete first-person draw")
+        for part in instance["parts"]:
+            palette = part.get("palette")
+            if not part["drawn"] or not palette or not palette["matrices"]:
+                raise ValueError(f"{path}: missing part or transform")
+            low, high = palette["axis_lengths"]
+            if not 0.99 <= low <= high <= 1.01:
+                raise ValueError(f"{path}: unexpected spawn scale {low}..{high}")
+        seen.add(role)
+    missing = {"arms", "held model"} - seen
+    if missing:
+        raise ValueError(f"first-person draw missing {', '.join(sorted(missing))}")
+
+
 def check_jump(report, sandbox):
     rows = report["ticks"]
     if report["model"] != sandbox or len(rows) != 80:
@@ -127,7 +157,7 @@ def check_jump(report, sandbox):
     return rise
 
 
-def run(call, case, captures=None, campaign=False, jump=False):
+def run(call, case, captures=None, campaign=False, jump=False, first_person=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
@@ -176,6 +206,13 @@ def run(call, case, captures=None, campaign=False, jump=False):
         if not campaign:
             info["rules"] = rules["script"]
         info["eye_height"] = info["camera"]["eye"][2] - info["player"]["pos"][2]
+        captures.mkdir(parents=True, exist_ok=True)
+        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
+        shutil.copyfile(info["frame"]["path"], captures / f"{name}.png")
+        destination = captures / f"{name}.json"
+        destination.write_text(json.dumps(info, indent=2) + "\n")
+        if first_person:
+            check_first_person(info["first_person"])
     if jump:
         trace = call("probe.move", player=0, ticks=80,
                      steps=[{"ticks": 5}, {"buttons": ["a"], "ticks": 2}, {"ticks": 73}])
@@ -188,12 +225,9 @@ def run(call, case, captures=None, campaign=False, jump=False):
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
     result = check_walk(report, sandbox)
     if info:
-        captures.mkdir(parents=True, exist_ok=True)
-        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
         info["movement"] = report["model"]
         info["walk_distance"] = result[1]
-        shutil.copyfile(info["frame"]["path"], captures / f"{name}.png")
-        (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
+        destination.write_text(json.dumps(info, indent=2) + "\n")
     return result
 
 
@@ -263,6 +297,7 @@ def main():
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
     parser.add_argument("--jump", action="store_true", help="measure standing jump height and landing at spawn")
+    parser.add_argument("--first-person", action="store_true", help="check Halo 3 spawn draws and transform scales")
     parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
     parser.add_argument("--sierra-route", action="store_true",
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
@@ -270,6 +305,9 @@ def main():
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
+    if args.first_person and (not args.captures or not args.cases or
+                             any(not c.startswith("halo3:") for c in args.cases)):
+        parser.error("--first-person requires --captures and explicit Halo 3 sandbox cases")
     if args.sierra_route:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
@@ -295,7 +333,7 @@ def main():
     failed = 0
     for case in args.cases or CASES:
         try:
-            z, distance = run(call, case, args.captures, args.campaign, args.jump)
+            z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
             if args.sierra_route:
                 sierra_route(call, case, args.captures)
             if args.launchers:

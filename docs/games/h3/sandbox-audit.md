@@ -10,6 +10,8 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` with disposable settings. It loads all 11 Halo 3 multiplayer scenarios plus Blood Gulch and Lockout in all three sandboxes.
 
+Use `python3 -I scripts/h3-mp-check.py --first-person --captures DIR SOCKET halo3:halo3/guardian` for a standing first-person check. It requires complete Halo 3 arm and held-model draws, and checks each transform axis within 1% of unit length. The PNG and JSON preserve the spawn view and pre-interpolation transforms even on failure. Check the image separately for grip alignment, projection and lighting.
+
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height. The capture includes the 80-tick trajectory.
 
 Use `python3 -I scripts/h3-mp-check.py --launchers SOCKET` to load only Guardian in each sandbox. After walking, the probe places the player in each man cannon and the main lift for 90 ticks with no input. It checks upward travel and the direction of each cannon, saving the traces with `--captures DIR`.
