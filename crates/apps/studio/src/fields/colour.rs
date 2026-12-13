@@ -336,6 +336,10 @@ pub struct Open {
     /// A drag is under way: its writes merge into one undo step, which
     /// [`finish`] ends.
     pub dragging: bool,
+    // Preserve all stored bits, including HDR and packed padding. A later
+    // external edit supersedes this dialog's preview and its rollback.
+    baseline: Vec<u8>,
+    preview: Option<Vec<u8>>,
     opening: bool,
 }
 
@@ -358,6 +362,8 @@ impl Open {
             colour: decode(form, &now),
             file,
             dragging: false,
+            baseline: now,
+            preview: None,
             opening: true,
         })
     }
@@ -375,6 +381,7 @@ pub fn pick(doc: &TagDoc, open: &mut Open, c: Colour) -> Option<Action> {
     if new == old {
         return None;
     }
+    open.preview = Some(new.clone());
     open.dragging = true;
     Some(write_action(open.tag, open.address, new, &open.field.name))
 }
@@ -390,16 +397,28 @@ pub fn finish(open: &mut Open, settings: &mut Settings) -> Option<Action> {
 }
 
 /// Follow a change made elsewhere (undo, the row's numbers, `tag.set`)
-/// while no drag is under way: the picker shows the field's bytes.
+/// including between drag frames. The picker shows the field's bytes.
 fn follow(doc: &TagDoc, open: &mut Open) {
-    if open.dragging {
-        return;
-    }
     if let Some(now) = doc.read(open.tag, open.address, width(open.form) as u32)
-        && encode(open.form, open.colour, &now) != now
+        && now != *open.preview.as_ref().unwrap_or(&open.baseline)
     {
         open.colour = decode(open.form, &now);
+        open.baseline = now;
+        open.preview = None;
     }
+}
+
+/// Restore only our own preview. Undo, an agent edit or a change of
+/// write scope while the picker was open must win over cancellation.
+pub(crate) fn cancel(doc: &TagDoc, open: &Open, actions: &mut Vec<Action>) {
+    let Some(preview) = &open.preview else { return };
+    if preview != &open.baseline
+        && doc.refusal(open.tag).is_none()
+        && doc.read(open.tag, open.address, preview.len() as u32).as_ref() == Some(preview)
+    {
+        actions.push(write_action(open.tag, open.address, open.baseline.clone(), &open.field.name));
+    }
+    actions.push(Action::Tag(TagAction::Seal));
 }
 
 /// The swatch colour of `c`: at intensity 1, opaque for a form without
@@ -549,11 +568,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     }
     let mut shown = true;
     let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
-        let mut s = st.settings.clone();
-        if let Some(a) = finish(&mut open, &mut s) {
-            actions.push(a);
-            st.set_settings(s);
-        }
+        cancel(doc, &open, actions);
         return;
     };
     let mut settings = st.settings.clone();
@@ -575,6 +590,10 @@ fn editor(
     actions: &mut Vec<Action>,
 ) -> bool {
     follow(doc, open);
+    if ui.is_key_pressed(Key::Escape) {
+        cancel(doc, open, actions);
+        return true;
+    }
     let read_only = doc.refusal(open.tag);
     if let Some(why) = read_only {
         ui.text_colored(theme::WARN, why);
@@ -658,11 +677,15 @@ fn editor(
     drop(off);
 
     ui.separator();
-    let close = theme::button(ui, "Done", theme::ButtonKind::Primary) || ui.is_key_pressed(Key::Escape);
-    if close {
+    let (apply, discard) = controls::action_group(ui, |row| {
+        (row.button("Done", theme::ButtonKind::Primary), row.ghost("Cancel", "cancel-colour"))
+    });
+    if discard {
+        cancel(doc, open, actions);
+    } else if apply {
         actions.extend(finish(open, settings));
     }
-    close
+    apply || discard
 }
 
 /// A row of colour chips with its words; a click sets `chosen`.
