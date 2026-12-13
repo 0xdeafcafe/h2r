@@ -301,6 +301,30 @@ def check_sierra_teams(squads, actors, calls):
             raise ValueError(f"{name}: expected team {expected[name]}, got {teams}")
 
 
+def check_jungle_support(readings):
+    """Use unambiguous floors. Pathfinding populates the sector on demand."""
+    verified = 0
+    for unit, reading in readings.items():
+        support = reading["support"]
+        contacts = support.get("contacts", [])
+        if len(contacts) != 1:
+            continue
+        contact = contacts[0]
+        key = int(contact["key"], 16)
+        if (key >> 29 != 1 or int(contact["flags"], 16) & 2 or contact["normal"][2] < 0.9
+                or math.dist(contact["normal"], support["normal"]) > 0.01
+                or math.dist(contact["point"], reading["pos"]) > 0.05):
+            continue
+        surface, _, instance = (int(w, 16) for w in support["words"][:3])
+        if (not support["copied"] or instance != 0xffffffff or surface != (key & 0xffff)
+                or not math.dist(contact["point"], support["contact_point"]) < 1e-4):
+            raise ValueError(f"Jungle Walk 03: {unit} lost its floor contact {contact['key']}")
+        verified += 1
+    if not verified:
+        raise ValueError("Jungle Walk 03: no unambiguous structure contact to verify")
+    return verified
+
+
 def check_jungle_floor(call, centre, readings):
     """The player's instance query must not lose the static floor at JW03."""
     for name, flags in (("structure", 1), ("with_instances", 5)):
@@ -332,14 +356,22 @@ def sierra_route(call, case, captures):
                    placements=call("hs.calls", builtin="ai_place")["calls"],
                    checkpoint=call("campaign.checkpoint"))
         if trigger in ("start", "tv_jw_03"):
-            row["ai"] = call("world.ai")
+            row["ai"] = call("world.ai", movement=True)
             row["squads"] = squads
             if trigger == "start":
                 evidence["alliances"] = call("hs.calls", builtin="ai_allegiance")["calls"]
+            elif case.startswith("halo3:"):
+                row["support"] = {}
+                for actor in row["ai"]["actors"]:
+                    if actor["team"] == 7:
+                        obj = call("world.object", id=actor["unit"])["object"]
+                        row["support"][actor["unit"]] = dict(pos=obj["pos"], support=obj["physics"]["support"])
         evidence["samples"].append(row)
         destination.write_text(json.dumps(evidence, indent=2) + "\n")
         if "ai" in row:
             check_sierra_teams(squads, row["ai"]["actors"], evidence["alliances"])
+        if "support" in row:
+            check_jungle_support(row["support"])
         if not row["player"] or row["player"].get("health", 0) <= 0:
             raise ValueError(f"{trigger}: player died during route probe")
         return row
@@ -426,9 +458,14 @@ def main():
             args.cases = [f"{sandbox}:halo3_guardian" for sandbox in ("halo3", "halo2", "halo1")]
 
     def call(method, **params):
-        cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", "230",
+        # A cold debug run can spend most of the normal deadline loading
+        # the joined BSP. Keep the same tick targets at slower frame rates.
+        if args.sierra_route and method == "session.wait":
+            params["timeout_ms"] = max(400_000, params.get("timeout_ms", 0))
+        timeout = max(230, math.ceil(params.get("timeout_ms", 0) / 1000) + 10)
+        cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", str(timeout),
                method, json.dumps(params)]
-        result = subprocess.run(cmd, text=True, capture_output=True, timeout=235)
+        result = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout + 5)
         if result.returncode:
             raise RuntimeError(f"{method}: {(result.stderr or result.stdout).strip()}")
         return json.loads(result.stdout)

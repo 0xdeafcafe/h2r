@@ -40,6 +40,11 @@ The route checks the six directed alliances at startup through `hs.calls`.
 It checks the live actors' teams through `world.ai` at spawn and Jungle
 Walk 03. The scenario's default squad team alone cannot verify allegiance.
 
+With Halo 3 movement, the probe also saves the encounter's `world.object`
+ground readings. It requires a clear single structure contact under at
+least one enemy. Each such contact must match the recorded surface and
+point. The AI sector can still be empty until a navigation query runs.
+
 At the Jungle Walk 03 trigger, the probe traces two world units down
 through the structure, then includes instances. Both rays must hit.
 The combined query may hit an instance sooner but must never pass

@@ -18,6 +18,22 @@ def spawn():
 
 
 class CampaignCheckpoint(unittest.TestCase):
+    def test_jungle_support_tracks_the_floor_before_a_sector_is_cached(self):
+        check_support = checks["check_jungle_support"]
+        point = [1, 2, 3]
+        contact = dict(key="20002aa3", flags="40000000", point=point, normal=[0, 0, 1])
+        support = dict(contacts=[contact], normal=[0, 0, 1], copied=True, contact_point=point,
+                       words=["00002aa3", "ffffffff", "ffffffff"])
+        readings = {"actor.1": dict(pos=point, support=support)}
+        self.assertEqual(check_support(readings), 1)
+        for change in (dict(copied=False), dict(contact_point=[0, 0, 0]),
+                       dict(words=["ffffffff"] * 3), dict(words=["00002aa3", "ffffffff", "00000001"])):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "lost its floor"):
+                check_support({"actor.1": dict(pos=point, support={**support, **change})})
+        support["contacts"] = []
+        with self.assertRaisesRegex(ValueError, "no unambiguous"):
+            check_support(readings)
+
     def test_jungle_floor_survives_instance_traversal(self):
         for kind, distance, succeeds in [(1, 0.4, True), (3, 0.2, True), (0, 1, False), (3, 0.8, False)]:
             def trace(method, *, start, delta, flags):
