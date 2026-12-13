@@ -494,7 +494,7 @@ impl App {
             Open::Halo1 { .. } => unreachable!("a Halo 1 open lands its own read"),
             Open::Store { game, stem } => {
                 // Whole bytes, so it opens as a new map: Save writes a package.
-                if let Err(e) = self.session.install_derived(read, None) {
+                if let Err(e) = self.session.install_import(read) {
                     let msg = format!("{}: {e}", open.label());
                     self.error(msg.clone());
                     return Err(msg);
@@ -538,8 +538,12 @@ impl App {
             Open::Derived { key, entry } => {
                 // A converted variant saves as a new package: the import's
                 // own package holds both variants and their origins.
-                let dir = entry.halo1.is_none().then(|| entry.dir.clone());
-                if let Err(e) = self.session.install_derived(read, dir) {
+                let installed = if entry.halo1.is_some() {
+                    self.session.install_import(read)
+                } else {
+                    self.session.install_derived(read, Some(entry.dir.clone()))
+                };
+                if let Err(e) = installed {
                     let msg = format!("{}: {e}", entry.label());
                     self.error(msg.clone());
                     return Err(msg);

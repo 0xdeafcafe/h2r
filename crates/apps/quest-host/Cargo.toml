@@ -1,0 +1,19 @@
+[package]
+name = "quest-host"
+description = "Quest NativeActivity bridge to the embedded game and Touch controllers"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "quest_host"
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+h2host = { path = "../h2host" }
+app = { path = "../app", default-features = false }
+input-hands = { path = "../../platform/input-hands" }
+ndk-context = "0.1"
+
+[lints]
+workspace = true

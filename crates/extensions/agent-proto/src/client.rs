@@ -166,6 +166,9 @@ impl Client {
                     format!("{}: no Unix sockets here; use tcp://HOST:PORT", p.display()),
                 ));
             }
+            Endpoint::Lab { .. } => return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported, "lab endpoints require the Studio relay",
+            )),
             Endpoint::Tcp(a) => {
                 let s = match timeout {
                     None => TcpStream::connect(a.as_str())?,
@@ -175,6 +178,16 @@ impl Client {
                 Conn::Tcp(s)
             }
         };
+        Self::from_conn(s)
+    }
+
+    /// Use an already connected local stream, such as a relay's stdio socket pair.
+    #[cfg(unix)]
+    pub fn from_unix_stream(stream: UnixStream) -> std::io::Result<Client> {
+        Self::from_conn(Conn::Unix(stream))
+    }
+
+    fn from_conn(s: Conn) -> std::io::Result<Client> {
         Ok(Client {
             out: s.try_clone()?,
             lines: BufReader::new(s),

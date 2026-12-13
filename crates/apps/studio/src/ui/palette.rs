@@ -49,8 +49,7 @@ const ROWS: usize = 15;
 /// The panel's widest and tallest, in points (capped by the viewport).
 const PANEL_W: f32 = 980.0;
 const PANEL_H: f32 = 540.0;
-/// A result row's height, and the footer's.
-const ROW_H: f32 = theme::ROW_H;
+/// Space for the footer.
 const FOOTER_H: f32 = 34.0;
 /// The list's share of the panel's width; the preview takes the rest.
 const LIST_SHARE: f32 = 0.58;
@@ -761,7 +760,7 @@ impl PaletteUi {
     fn body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32, reveal: bool) -> bool {
         let spacing = ui.clone_style().item_spacing()[0];
         let list_w = ((width - spacing) * LIST_SHARE).floor();
-        let height = (ui.content_region_avail()[1] - FOOTER_H).max(ROW_H * 3.0);
+        let height = (ui.content_region_avail()[1] - FOOTER_H).max(theme::row_h() * 3.0);
         let activated = self.list(ui, app.loaded_map(), list_w, height, reveal);
         ui.same_line();
         // The selection holds still before its preview is read.
@@ -779,8 +778,8 @@ impl PaletteUi {
         if !settled && !self.held.0.is_empty() {
             crate::perf::keep_drawing("command preview delay");
         }
-        theme::fixed_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
-            let body = (ui.content_region_avail()[1] - ACTIONS_H).max(ROW_H * 2.0);
+        theme::inset_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
+            let body = (ui.content_region_avail()[1] - ACTIONS_H).max(theme::row_h() * 2.0);
             theme::fixed_pane(ui, "##palette-preview-body", [0.0, body], || {
                 self.preview(ui, app, gpu, pictures, settled);
             });
@@ -799,57 +798,49 @@ impl PaletteUi {
         let off = (!entry["enabled"].as_bool().unwrap_or(true)).then_some("Not available right now");
         ui.separator();
         let mut quick = None;
-        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail_width();
-        let spacing = ui.clone_style().item_spacing()[0];
-        let pad = ui.clone_style().frame_padding()[0] * 2.0;
-        // Buttons wrap to a second line rather than run out of the pane.
-        let mut end = None::<f32>;
-        let mut button = |ui: &Ui, label: &str, key: &str, off: Option<&str>, what: Quick| {
-            if let Some(end) = end
-                && end + spacing + ui.calc_text_size(label)[0] + pad <= right
-            {
-                ui.same_line();
-            }
-            if controls::action_off(ui, label, &format!("palette-{key}"), off) {
-                quick = Some(what);
-            }
-            end = Some(ui.item_rect_max()[0]);
-        };
-        if let Some((map, group, path)) = tag_parts(id) {
-            let key = TagKey::new(group, path);
-            button(ui, "Open", "open", off, Quick::Open);
-            let tag = shown_result(map, app.shown_map_name()).then(|| crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))).flatten();
-            let beside = match tag {
-                Some(tag) => (None, Quick::Beside(tag)),
-                None => (Some(NOT_SHOWN), Quick::Open),
+        controls::action_group(ui, |row| {
+            let mut button = |label: &str, key: &str, off: Option<&str>, what: Quick| {
+                if row.action_off(label, &format!("palette-{key}"), off) {
+                    quick = Some(what);
+                }
             };
-            button(ui, "Open in new tab", "beside", beside.0, beside.1);
-            button(ui, "Reveal in Tags", "reveal", None, Quick::Reveal(Address::tag(&key)));
-            button(ui, "Copy path", "copy", None, Quick::Copy(path.to_owned()));
-            if matches!(preview::peek_kind(group), PeekKind::Sound { .. }) {
-                let ready = settled && tag.is_some_and(|tag| !self.sound.is_cold(app, tag));
-                let playing = app.audition.state().playing;
-                let label = if playing { "Stop sound" } else { "Play sound" };
-                button(ui, label, "sound", (!ready).then_some("The sound is not read yet"), Quick::Sound);
+            if let Some((map, group, path)) = tag_parts(id) {
+                let key = TagKey::new(group, path);
+                button("Open", "open", off, Quick::Open);
+                let tag = shown_result(map, app.shown_map_name()).then(|| crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))).flatten();
+                let beside = match tag {
+                    Some(tag) => (None, Quick::Beside(tag)),
+                    None => (Some(NOT_SHOWN), Quick::Open),
+                };
+                button("Open in new tab", "beside", beside.0, beside.1);
+                button("Reveal in Tags", "reveal", None, Quick::Reveal(Address::tag(&key)));
+                button("Copy path", "copy", None, Quick::Copy(path.to_owned()));
+                if matches!(preview::peek_kind(group), PeekKind::Sound { .. }) {
+                    let ready = settled && tag.is_some_and(|tag| !self.sound.is_cold(app, tag));
+                    let playing = app.audition.state().playing;
+                    let label = if playing { "Stop sound" } else { "Play sound" };
+                    button(label, "sound", (!ready).then_some("The sound is not read yet"), Quick::Sound);
+                }
+            } else if kind == "voice" {
+                let label = if self.voice.as_ref().is_some_and(|v| v.id() == id && v.needs_setup()) { "Set up voice" } else { "Open" };
+                button(label, "open", off, Quick::Open);
+            } else {
+                let label = match kind {
+                    "command" | "method" => "Run",
+                    "object" | "placement" => "Go to",
+                    "field" => "Go to field",
+                    "level" | "map" => "Open level",
+                    _ => "Open",
+                };
+                button(label, "open", off, Quick::Open);
             }
-        } else if kind == "voice" {
-            let label = if self.voice.as_ref().is_some_and(|v| v.id() == id && v.needs_setup()) { "Set up voice" } else { "Open" };
-            button(ui, label, "open", off, Quick::Open);
-        } else {
-            let label = match kind {
-                "command" | "method" => "Run",
-                "object" | "placement" => "Go to",
-                "field" => "Go to field",
-                "level" | "map" => "Open level",
-                _ => "Open",
-            };
-            button(ui, label, "open", off, Quick::Open);
-        }
-        if self.copied == id {
-            ui.same_line();
-            ui.align_text_to_frame_padding();
-            ui.text_disabled("Copied");
-        }
+            if self.copied == id {
+                row.item(ui.calc_text_size("Copied")[0], |ui| {
+                    ui.align_text_to_frame_padding();
+                    ui.text_disabled("Copied");
+                });
+            }
+        });
         quick
     }
 
@@ -890,7 +881,7 @@ impl PaletteUi {
                 ui.text_disabled(if self.query.trim().is_empty() { "Type to search" } else { "No results" });
                 return;
             }
-            let mut clipper = ListClipper::new(self.items.len()).begin(ui);
+            let mut clipper = ListClipper::new(self.items.len()).items_height(theme::row_h()).begin(ui);
             if reveal {
                 clipper.include_item_by_index(self.cursor);
             }
@@ -1146,8 +1137,8 @@ fn fields(entry: &Value) -> &[Value] {
 fn header(ui: &Ui, entries: &[Value], section: Section, count: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail_width();
-    let h = ui.frame_height();
-    ui.dummy([w, h]);
+    let h = theme::row_h();
+    controls::list_heading_space(ui);
     if !ui.is_item_visible() {
         return;
     }
@@ -1161,10 +1152,11 @@ fn header(ui: &Ui, entries: &[Value], section: Section, count: &str) {
         }
         s => s.title().to_owned(),
     };
-    let ty = y + (h - ui.text_line_height()) * 0.5;
-    let count_x = x + w - ui.calc_text_size(count)[0] - 4.0;
+    let ty = y + ((h - ui.text_line_height()) * 0.5).round();
+    let pad = theme::space().window_padding[0];
+    let count_x = x + w - ui.calc_text_size(count)[0] - pad;
     let draw = ui.get_window_draw_list();
-    draw.add_text([x + 8.0, ty], theme::DIM, fit_text(ui, &title, (count_x - x - 12.0).max(0.0)));
+    draw.add_text([x + pad, ty], theme::DIM, fit_text(ui, &title, (count_x - x - 2.0 * pad).max(0.0)));
     draw.add_text([count_x, ty], theme::DIM, count);
     draw.add_line([x, y + h], [x + w, y + h], theme::RAISED).build();
 }
@@ -1239,23 +1231,21 @@ fn entry_row(
     };
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail_width();
-    let height = ROW_H;
-    let clicked = ui
-        .selectable_config(format!("##palette-{i}"))
-        .size([0.0, height])
-        .selected(selected)
-        .close_popups(false)
-        .allow_double_click(true)
-        .build();
+    let height = theme::row_h();
+    let clicked = controls::ListRow::new(&format!("##palette-{i}"), selected)
+        .keep_open()
+        .double_click()
+        .draw(ui);
     if !ui.is_item_visible() {
         return clicked;
     }
-    let ty = y + (height - ui.text_line_height()) * 0.5;
+    let ty = y + ((height - ui.text_line_height()) * 0.5).round();
     let enabled = entry["enabled"] != false;
     let color = if enabled { theme::TEXT } else { theme::DIM };
     let draw = ui.get_window_draw_list();
-    draw.add_text([x + 8.0, ty], glyph_colour, glyph);
-    let left = x + 30.0;
+    let pad = theme::space().window_padding[0];
+    draw.add_text([x + pad, ty], glyph_colour, glyph);
+    let left = x + pad + 20.0;
     let label = text(entry, "label");
     let label = label.lines().next().unwrap_or("");
     let span = right - left;
@@ -1293,7 +1283,7 @@ fn entry_row(
         (_, Some(word)) => Some(word.to_owned()),
         _ => None,
     };
-    let mut limit = right - 8.0;
+    let mut limit = right - pad;
     if !shortcut.is_empty() {
         limit = chip_at(ui, &draw, limit, y, height, shortcut, theme::RAISED, theme::TEXT) - 8.0;
     } else if let Some(chip) = chip {
@@ -1316,17 +1306,14 @@ fn entry_row(
 /// A capped section's `N more` row.
 fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let height = ROW_H;
-    let clicked = ui
-        .selectable_config(format!("##palette-more-{i}"))
-        .size([0.0, height])
-        .selected(selected)
-        .close_popups(false)
-        .build();
+    let height = theme::row_h();
+    let clicked = controls::ListRow::new(&format!("##palette-more-{i}"), selected)
+        .keep_open()
+        .draw(ui);
     if ui.is_item_visible() {
-        let ty = y + (height - ui.text_line_height()) * 0.5;
+        let ty = y + ((height - ui.text_line_height()) * 0.5).round();
         ui.get_window_draw_list()
-            .add_text([x + 30.0, ty], theme::DIM, format!("{hidden} more"));
+            .add_text([x + theme::space().window_padding[0] + 20.0, ty], theme::DIM, format!("{hidden} more"));
     }
     clicked
 }

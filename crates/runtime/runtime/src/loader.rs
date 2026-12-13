@@ -47,7 +47,7 @@ pub struct LoadOptions {
 }
 impl LoadOptions {
     /// Reserve [`HALO2_PHYSICAL_ARENA`] with its contiguous alias window
-    /// `0x80061000..0x83945000`.
+    /// `0x80061000..0x84145000`.
     pub fn halo2() -> Self {
         Self {
             physical_reservations: vec![ReservationRequest {

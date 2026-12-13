@@ -127,11 +127,23 @@ pub struct EnvDoc {
     /// preset's, tuned). `None`: the map's own sky's preset
     /// (`level_light::sky_preset_package::default_for`).
     pub preset: Option<String>,
-    /// The 3D sky's bodies (`"bodies"`, [`crate::sky3d`]): the level's own
-    /// ring, planet and moon as its sky model paints them, as the owner
-    /// placed them. Drawn only under [`SkyChoice::Threed`]; kept when the
-    /// map switches back, so the 3D sky returns as it was left.
+    /// The owner's edits of single bodies (`"edits"`), keyed by the body's
+    /// identity and applied after the preset (the pick, else the map's own)
+    /// has resolved ([`crate::selection`]). Kept apart from the pick, so a
+    /// pick of another preset keeps the edits whose bodies it holds.
+    pub edits: Vec<crate::selection::BodyEdit>,
+    /// The 3D sky's bodies (`"bodies"`, [`crate::sky3d`]). With `resolved`
+    /// false they are the sky itself: the level's own ring, planet and moon
+    /// as its sky model paints them, as the owner placed them (a map with
+    /// no preset). With `resolved` true they are only a host's view of the
+    /// pick and edits, made by the one resolution
+    /// ([`crate::preset::SkyPreset::resolve_with_edits`]), and are not
+    /// saved. Drawn only under [`SkyChoice::Threed`]; kept when the map
+    /// switches back, so the 3D sky returns as it was left.
     pub bodies: Vec<crate::sky3d::Body>,
+    /// The sky is the pick (else the map's own preset) and the edits,
+    /// resolved by the host: `bodies` is not part of the file.
+    pub resolved: bool,
     pub kind: CycleKind,
     /// Static: the hour the sun stands at; `None` is the sky's own sun.
     pub hour: Option<f32>,
@@ -165,7 +177,9 @@ impl Default for EnvDoc {
         Self {
             sky: SkyChoice::Original,
             preset: None,
+            edits: Vec::new(),
             bodies: Vec::new(),
+            resolved: false,
             kind: CycleKind::Static,
             hour: None,
             sun: None,
@@ -180,13 +194,30 @@ impl Default for EnvDoc {
 }
 
 impl EnvDoc {
+    /// The file's JSON: the sky as the pick and the edits when the host
+    /// resolves it ([`Self::resolved`]), else as the bodies.
     pub fn json(&self) -> Value {
+        let mut v = self.json_without_sky_parts();
+        if !self.resolved {
+            v["bodies"] = crate::sky3d::json(&self.bodies);
+        }
+        if !self.edits.is_empty() {
+            v["edits"] = crate::selection::edits_json(&self.edits);
+        }
+        v
+    }
+
+    /// Whether `other` saves as the same file.
+    pub fn same_file(&self, other: &Self) -> bool {
+        self.json() == other.json()
+    }
+
+    fn json_without_sky_parts(&self) -> Value {
         json!({
             "sky": match &self.preset {
                 None => json!(self.sky.name()),
                 Some(p) => json!({"choice": self.sky.name(), "preset": p}),
             },
-            "bodies": crate::sky3d::json(&self.bodies),
             "cycle": self.kind.name(),
             "hour": self.hour,
             "sun": self.sun.map(|[yaw, pitch]| json!({"yaw": yaw, "pitch": pitch})),
@@ -226,9 +257,10 @@ impl EnvDoc {
                     Some(_) => return Err("sky.preset is a preset's name".into()),
                 };
                 // A pick with no choice is the 3D sky: a preset is a 3D sky's.
-                let choice = match m.get("choice").and_then(Value::as_str) {
-                    None => SkyChoice::Threed,
-                    Some(t) => SkyChoice::parse(t).ok_or_else(|| format!("sky.choice is original or 3d, not {t:?}"))?,
+                let choice = match m.get("choice") {
+                    None | Some(Value::Null) => SkyChoice::Threed,
+                    Some(Value::String(t)) => SkyChoice::parse(t).ok_or_else(|| format!("sky.choice is original or 3d, not {t:?}"))?,
+                    Some(other) => return Err(format!("sky.choice is original or 3d, not {other}")),
                 };
                 (choice, preset)
             }
@@ -238,6 +270,22 @@ impl EnvDoc {
             None | Some(Value::Null) => Vec::new(),
             Some(b) => crate::sky3d::from_json(b)?,
         };
+        let mut edits = match v.get("edits") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(e) => crate::selection::edits_from_json(e)?,
+        };
+        // A sky is its bodies or a pick with edits. An older file saved the
+        // bodies a pick resolved to beside the pick: those are edits of
+        // every field of each, keyed by the body's identity.
+        let mut bodies = bodies;
+        if !bodies.is_empty() && !edits.is_empty() {
+            return Err("a sky is a list of bodies or a pick with edits, not both".into());
+        }
+        if !bodies.is_empty() && preset.is_some() {
+            edits = crate::selection::edits_of_snapshot(&bodies);
+            bodies.clear();
+        }
+        let resolved = bodies.is_empty() && (preset.is_some() || !edits.is_empty() || sky == SkyChoice::Threed);
         let hour = match v.get("hour") {
             None | Some(Value::Null) => None,
             Some(x) => Some(x.as_f64().ok_or("hour is a number or null")? as f32),
@@ -281,7 +329,9 @@ impl EnvDoc {
             night,
             sky,
             preset,
+            edits,
             bodies,
+            resolved,
             kind,
             hour,
             sun,
@@ -292,6 +342,37 @@ impl EnvDoc {
         };
         doc.check()?;
         Ok(doc)
+    }
+
+    /// [`Self::from_json`] for a file already saved: a file whose sky does not
+    /// check (an old body list whose moon is as large as its planet, a pick
+    /// of the wrong type) is repaired, never dropped whole: the time of day,
+    /// the sun, the clouds and the rest are kept, the sky's saved bodies, then
+    /// edits, then choice set aside in that order until it reads. What was
+    /// set aside is said. A fault outside the sky is still the file's error.
+    pub fn from_json_repairing(v: &Value) -> Result<(Self, Vec<String>), String> {
+        let first = match Self::from_json(v) {
+            Ok(doc) => return Ok((doc, Vec::new())),
+            Err(why) => why,
+        };
+        for (set_aside, kept) in [(&["bodies"][..], "its pick"), (&["bodies", "edits"][..], "its pick"), (&["sky", "bodies", "edits"][..], "the original sky")] {
+            let mut cut = v.clone();
+            if let Some(m) = cut.as_object_mut() {
+                for key in set_aside {
+                    m.remove(*key);
+                }
+            }
+            if let Ok(doc) = Self::from_json(&cut) {
+                return Ok((doc, vec![format!("the saved sky does not read ({first}): its {} are set aside and the map keeps {kept}", set_aside.join(" and "))]));
+            }
+        }
+        Err(first)
+    }
+
+    /// [`Self::from_json_repairing`] for a file's text.
+    pub fn parse_repairing(text: &str) -> Result<(Self, Vec<String>), String> {
+        let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        Self::from_json_repairing(&v)
     }
 
     /// Hours in 0..=24, a period above 0 and at most [`PERIOD_MAX`], a
@@ -365,7 +446,16 @@ impl EnvDoc {
             },
             CycleKind::Scripted => Start { scale, ..Start::default() },
         };
-        Start { clouds: self.clouds.clone(), night: self.night.clone(), sky: self.sky, preset: self.preset.clone(), bodies: self.bodies.clone(), exposure: self.exposure, ..sun }
+        Start {
+            clouds: self.clouds.clone(),
+            night: self.night.clone(),
+            sky: self.sky,
+            preset: self.preset.clone(),
+            edits: self.edits.clone(),
+            bodies: if self.resolved { Vec::new() } else { self.bodies.clone() },
+            exposure: self.exposure,
+            ..sun
+        }
     }
 }
 
@@ -388,21 +478,34 @@ pub struct Start {
     pub sky: SkyChoice,
     /// The sky preset picked ([`EnvDoc::preset`]).
     pub preset: Option<String>,
-    /// The 3D sky's bodies ([`EnvDoc::bodies`]).
+    /// The owner's edits of single bodies ([`EnvDoc::edits`]).
+    pub edits: Vec<crate::selection::BodyEdit>,
+    /// The 3D sky's own bodies ([`EnvDoc::bodies`]) when the sky is not
+    /// resolved from a preset: empty then.
     pub bodies: Vec<crate::sky3d::Body>,
     /// The adaptive exposure's settings ([`EnvDoc::exposure`]).
     pub exposure: crate::exposure::ExposureDoc,
 }
 
 /// The saved doc of `map` under `data_root`: `Ok(None)` when none is saved.
+///
+/// A file whose sky does not read is repaired ([`EnvDoc::from_json_repairing`]),
+/// so one bad sky never costs the map its time of day and clouds; use
+/// [`load_repairing`] to hear what was set aside.
 pub fn load(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, String> {
+    load_repairing(data_root, map).map(|(doc, _)| doc)
+}
+
+/// [`load`] with what was set aside to make the file read.
+pub fn load_repairing(data_root: &Path, map: &str) -> Result<(Option<EnvDoc>, Vec<String>), String> {
     let file = path(data_root, map);
     let text = match std::fs::read_to_string(&file) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((None, Vec::new())),
         Err(e) => return Err(format!("{}: {e}", file.display())),
     };
-    EnvDoc::parse(&text).map(Some).map_err(|e| format!("{}: {e}", file.display()))
+    let (doc, said) = EnvDoc::parse_repairing(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok((Some(doc), said.into_iter().map(|s| format!("{}: {s}", file.display())).collect()))
 }
 
 /// Writes `doc` as `map`'s file under `data_root`, after its check.
@@ -467,6 +570,73 @@ mod tests {
         ] {
             assert!(EnvDoc::from_json(&bad).is_err(), "{bad}");
         }
+    }
+
+    /// A pick is saved apart from the edits; a file of the older shape (the
+    /// bodies a pick resolved to, saved beside it) reads as edits of every
+    /// field; a wrong-typed choice is refused, never read as the 3D sky.
+    #[test]
+    fn the_pick_and_the_edits_are_saved_apart() {
+        use crate::selection::{BodyEdit, BodyKey};
+        use crate::sky3d::{Body, BodyKind};
+        let key = BodyKey { kind: BodyKind::Moon, source: Some(r"x\shaders\moon".into()) };
+        let edit = BodyEdit::new(key.clone(), serde_json::from_value(json!({"yaw": 40.0})).unwrap());
+        let doc = EnvDoc { sky: SkyChoice::Threed, preset: Some("delta_halo".into()), edits: vec![edit.clone()], resolved: true, ..EnvDoc::default() };
+        let v = doc.json();
+        assert!(v.get("bodies").is_none(), "a resolved sky saves no bodies: {v}");
+        assert_eq!(v["edits"][0]["yaw"], json!(40.0));
+        assert_eq!(EnvDoc::parse(&doc.to_text()).unwrap(), doc);
+        // The host's view of it is not part of the file.
+        let seen = EnvDoc { bodies: vec![Body::of(BodyKind::Moon)], ..doc.clone() };
+        assert!(seen.same_file(&doc) && seen.start().bodies.is_empty());
+        assert_eq!(seen.start().edits, vec![edit]);
+        // The older shape: the bodies beside the pick.
+        let mut moon = Body::of(BodyKind::Moon);
+        moon.source = Some(r"X\Shaders\Moon".into());
+        let old = EnvDoc { sky: SkyChoice::Threed, preset: Some("earth_coast".into()), bodies: vec![moon], ..EnvDoc::default() };
+        let read = EnvDoc::from_json(&old.json()).unwrap();
+        assert!(read.resolved && read.bodies.is_empty() && read.edits.len() == 1, "{read:?}");
+        assert_eq!(read.edits[0].key, key, "keyed by identity, not by place or spelling");
+        // Not both ways at once.
+        let both = json!({"sky": "3d", "bodies": [{"kind": "ring"}], "edits": [{"kind": "ring", "yaw": 3}]});
+        assert!(EnvDoc::from_json(&both).is_err());
+        for bad in [json!({"sky": {"choice": false}}), json!({"sky": {"choice": 3}}), json!({"edits": [{"kind": "ring"}]})] {
+            assert!(EnvDoc::from_json(&bad).is_err(), "{bad}");
+        }
+        // No bodies saved under the 3D sky: the host resolves.
+        assert!(EnvDoc::from_json(&json!({"sky": "3d"})).unwrap().resolved);
+        assert!(!EnvDoc::from_json(&json!({"sky": "original"})).unwrap().resolved);
+    }
+
+    /// A sky that does not read never costs the map its other settings.
+    #[test]
+    fn a_bad_sky_is_set_aside_and_the_rest_kept() {
+        // A moon as large as its planet: refused as a whole, repaired on load.
+        let bad = json!({
+            "sky": {"choice": "3d", "preset": "delta_halo"},
+            "bodies": [{"kind": "planet", "radius_km": 1000.0}, {"kind": "moon", "radius_km": 5000.0}],
+            "hour": 19.5, "strength": 1.5, "clouds": {"coverage": 0.4}
+        });
+        assert!(EnvDoc::from_json(&bad).is_err());
+        let (doc, said) = EnvDoc::from_json_repairing(&bad).unwrap();
+        assert_eq!((doc.hour, doc.strength, doc.cloud_cover()), (Some(19.5), 1.5, Some(0.4)));
+        assert_eq!((doc.sky, doc.preset.as_deref()), (SkyChoice::Threed, Some("delta_halo")), "the pick survives the bodies");
+        assert!(doc.bodies.is_empty() && said.len() == 1 && said[0].contains("set aside"), "{said:?}");
+        // A sky of the wrong shape altogether: the original sky, the rest kept.
+        let (doc, said) = EnvDoc::from_json_repairing(&json!({"sky": {"choice": false, "preset": "x y"}, "hour": 7.0})).unwrap();
+        assert_eq!((doc.sky, doc.preset, doc.hour), (SkyChoice::Original, None, Some(7.0)));
+        assert_eq!(said.len(), 1);
+        // A fault outside the sky is the file's.
+        assert!(EnvDoc::from_json_repairing(&json!({"hour": 99, "sky": "3d"})).is_err());
+        // And the file on disk reads the same way.
+        let dir = std::env::temp_dir().join(format!("sky-light-env-repair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(DIR)).unwrap();
+        std::fs::write(path(&dir, "m"), bad.to_string()).unwrap();
+        let (doc, said) = load_repairing(&dir, "m").unwrap();
+        assert_eq!(doc.unwrap().hour, Some(19.5));
+        assert_eq!(said.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

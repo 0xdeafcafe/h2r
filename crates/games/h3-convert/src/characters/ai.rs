@@ -1,4 +1,4 @@
-//! Sierra 117's opening AI characters as Halo 2 `char` tags.
+//! Sierra 117's AI characters as Halo 2 `char` tags.
 //! See docs/games/h3/bipeds.md, "Campaign characters".
 
 use std::collections::BTreeSet;
@@ -23,11 +23,24 @@ const GENERIC: &str = r"ai\generic";
 const MARINE: &str = r"objects\characters\marine\ai\marine";
 const ELITE: &str = r"objects\characters\elite\ai\elite";
 const MAJOR: &str = r"objects\characters\elite\ai\elite_major";
+const GRUNT: &str = r"objects\characters\grunt\ai\grunt";
+const GRUNT_MAJOR: &str = r"objects\characters\grunt\ai\grunt_major";
+const GRUNT_ULTRA: &str = r"objects\characters\grunt\ai\grunt_ultra";
+const HEAVY: &str = r"objects\characters\grunt\ai\grunt_heavy";
+const BRUTE: &str = r"objects\characters\brute\ai\brute";
+const BRUTE_MAJOR: &str = r"objects\characters\brute\ai\brute_major";
+const BRUTE_ULTRA: &str = r"objects\characters\brute\ai\brute_ultra";
+const CAPTAIN: &str = r"objects\characters\brute\ai\brute_captain";
+const CAPTAIN_MAJOR: &str = r"objects\characters\brute\ai\brute_captain_major";
+const CAPTAIN_ULTRA: &str = r"objects\characters\brute\ai\brute_captain_ultra";
+const NO_GRENADE: &str = r"objects\characters\brute\ai\brute_captain_major_no_grenade";
+
+type Role = (&'static str, Option<&'static str>, Option<&'static str>);
 
 /// The opening's five palette keys, their ancestors and the promotion
 /// named by the Elite. The promotion points back to its parent, so this
 /// closure cannot be ordered as a tree. Check both directions on disc.
-const ROLES: &[(&str, Option<&str>, Option<&str>)] = &[
+const ROLES: &[Role] = &[
     (GENERIC, None, None),
     (MARINE, Some(GENERIC), None),
     (r"objects\characters\marine\ai\marine_female", Some(MARINE), None),
@@ -36,6 +49,24 @@ const ROLES: &[(&str, Option<&str>, Option<&str>)] = &[
     (ELITE, Some(GENERIC), Some(MAJOR)),
     (MAJOR, Some(ELITE), None),
     (r"objects\characters\dervish\ai\dervish", Some(ELITE), None),
+];
+
+/// Character palette 3, 4 and 11 and the transitive parent and promotion
+/// edges from those three roots. The captain and ordinary Brute promotion
+/// chains are distinct even though both use the same unit.
+const JUNGLE_ROLES: &[Role] = &[
+    (GENERIC, None, None),
+    (GRUNT, Some(GENERIC), Some(GRUNT_MAJOR)),
+    (GRUNT_MAJOR, Some(GRUNT), Some(GRUNT_ULTRA)),
+    (GRUNT_ULTRA, Some(GRUNT_MAJOR), None),
+    (HEAVY, Some(GRUNT_MAJOR), None),
+    (BRUTE, Some(GENERIC), Some(BRUTE_MAJOR)),
+    (BRUTE_MAJOR, Some(BRUTE), Some(BRUTE_ULTRA)),
+    (BRUTE_ULTRA, Some(BRUTE_MAJOR), None),
+    (CAPTAIN, Some(BRUTE), Some(CAPTAIN_MAJOR)),
+    (CAPTAIN_MAJOR, Some(CAPTAIN), Some(CAPTAIN_ULTRA)),
+    (CAPTAIN_ULTRA, Some(CAPTAIN_MAJOR), None),
+    (NO_GRENADE, Some(CAPTAIN_MAJOR), None),
 ];
 
 /// The complete character closure, ready for the store. This does not
@@ -220,7 +251,7 @@ fn convert<R: Read + Seek>(
         link(&mut root, field, target.map(|path| key(prefix, CHAR, path)))?;
     }
     if reference(map, src, "creature", "crea")?.is_some() {
-        return Err(invalid("unexpected creature in the Sierra ally set"));
+        return Err(invalid("unexpected creature in the Sierra character set"));
     }
     link(&mut root, "creature", None)?;
     let model = match reference(map, src, "unit", "bipd")? {
@@ -277,6 +308,27 @@ pub fn sierra<R: Read + Seek>(
     units: &BTreeSet<TagKey>,
     templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
 ) -> Result<Characters> {
+    export(map, prefix, units, templates, ROLES)
+}
+
+/// Convert Jungle Walk's first Covenant squads independently of the crater.
+/// The shared generic character is included so the graph is closed by itself.
+pub fn jungle_walk<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, JUNGLE_ROLES)
+}
+
+fn export<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+    roles: &[Role],
+) -> Result<Characters> {
     if map.header().name != "010_jungle" || prefix.is_empty() {
         return Err(invalid("Sierra characters require 010_jungle and a destination prefix"));
     }
@@ -284,16 +336,30 @@ pub fn sierra<R: Read + Seek>(
         tags: Vec::new(),
         losses: Vec::new(),
     };
-    for &(path, parent, major) in ROLES {
-        let k = TagKey::new(CHAR, path);
+    for &(path, parent, major) in roles {
+        // H2 has a single captain rank and stops ordinary Brutes at major.
+        // Only the H2 behaviour template is shared. Keep the source graph,
+        // variant index and inherited properties under each original key.
+        let base = match path {
+            BRUTE_ULTRA => BRUTE_MAJOR,
+            CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE => CAPTAIN,
+            _ => path,
+        };
+        let k = TagKey::new(CHAR, base);
         let target = key(prefix, CHAR, path);
         let id = map
             .find_tag(path, FourCc::new("char").unwrap())
-            .ok_or_else(|| invalid(format!("010_jungle has no {k}")))?;
+            .ok_or_else(|| invalid(format!("010_jungle has no {path}.char")))?;
         let source = map.read_typed(id).map_err(|e| invalid(format!("{target}: {e}")))?;
         let def = Defs::builtin().group(CHAR).expect("H2 char");
         let tag = templates(&k).map_err(|e| invalid(format!("{k}: {e}")))?;
         let mut lost = Vec::new();
+        if base != path {
+            lost.push(format!("H3 rank {path} uses the H2 behaviour template {k}"));
+        }
+        if path == NO_GRENADE {
+            lost.push("The H3 captain's grenade restriction is absent from the H2 combat template".into());
+        }
         let root = convert(
             map,
             prefix,

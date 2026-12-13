@@ -1,0 +1,24 @@
+# Bridge night (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Gephyrophobia's night sky (`gephyrophobia_skynight`; its dusk
+# references repeat for the other slots): the night set over the bridge.
+# Shader leaves from the coverage review (the Halo 1 maps cannot be read by
+# `h2 tags`).
+format: 1
+family: halo1
+label: Bridge night
+about: The ring, Threshold and Basis at night over the bridge.
+seed: 'sky\sky_gephyrophobia\gephyrophobia_skynight'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring night'
+  - kind: planet
+    art:
+      shader: 'threshold night'
+  - kind: moon
+    art:
+      shader: 'basis night'
+    phase: painted
+atmosphere:
+  eye: ground
+world: alpha

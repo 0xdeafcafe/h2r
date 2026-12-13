@@ -67,6 +67,8 @@ pub(crate) fn check_group(tag: &Tag, code: &str, what: &str) -> Result<()> {
 /// physics. Angles are radians; speeds are world units per second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Biped {
+    /// Campaign team inherited by squads without an override (`+0xfc`).
+    pub default_team: u32,
     /// `moving_turning_speed` (`+0x30c`).
     pub moving_turning_speed: f32,
     /// `biped_flags` (`+0x310`).
@@ -224,6 +226,7 @@ impl Biped {
         check_group(tag, "bipd", "biped")?;
         let f = Fields { s: &tag.root, what: "bipd" };
         Ok(Self {
+            default_team: f.u32("default_team")?,
             moving_turning_speed: f.f32("moving_turning_speed")?,
             biped_flags: f.u32("biped_flags")?,
             stationary_turning_threshold: f.f32("stationary_turning_threshold")?,
@@ -523,6 +526,10 @@ pub struct PlayerInformation {
     pub minimum_stun_time: f32,
     /// `maximum_stun_time` (`+0x44`).
     pub maximum_stun_time: f32,
+    /// Seconds idle before the first-person graph may play a pose.
+    pub first_person_idle_time: (f32, f32),
+    /// Probability of skipping an eligible idle pose.
+    pub first_person_skip_fraction: f32,
 }
 
 /// The `matg` `player_control` block (`+0x104`, `0x88`): the full-speed ramp.
@@ -621,6 +628,8 @@ impl Globals {
             stun_jumping_penalty: p.f32("stun_jumping_penalty")?,
             minimum_stun_time: p.f32("minimum_stun_time")?,
             maximum_stun_time: p.f32("maximum_stun_time")?,
+            first_person_idle_time: p.range("first_person_idle_time")?,
+            first_person_skip_fraction: p.f32("first_person_skip_fraction")?,
         };
 
         let c = first(&root, "player_control")?;

@@ -302,7 +302,7 @@ fn the_performance_window_fills_only_while_watched_and_game_vr_perf_reads_it() {
     until(&mut play, &mut app, "samples kept", |p, _| p.vr.perf.len() >= 2);
     play.publish(&mut app);
     let view = api.call(&mut app, studio_proto::method::GAME_VR, json!({"op": "perf"})).unwrap();
-    assert_eq!(view["series"]["fps"][0], 71.5);
+    assert_eq!(view["series"]["stream_fps"][0], 71.5);
     assert_eq!(view["bottleneck"]["stage"], "encode");
     assert_eq!(view["window_s"], 60);
 }
@@ -316,6 +316,24 @@ fn losing_the_session_forgets_the_service_and_says_why() {
     play.update(&mut app);
     assert!(play.vr.status.is_none());
     assert!(play.vr.line.contains("session ended"), "{}", play.vr.line);
+}
+
+#[test]
+fn lab_viewers_get_an_immediate_refusal_for_writes_and_can_still_capture() {
+    let (_t, _game, mut app, _play, _fake) = setup("vr-lab-read");
+    Arc::make_mut(app.pairing.link.as_mut().unwrap()).lab_read_only = true;
+    let mut api = crate::api::Api::new();
+    let gv = studio_proto::method::GAME_VR;
+    let before = app.pairing.requests.len();
+    for op in ["enable", "disable", "pose", "replay", "replay_stop"] {
+        let err = api.call(&mut app, gv, json!({"op":op, "file":"sample.h2vr"})).unwrap_err();
+        assert_eq!(err.code, studio_proto::code::REFUSED);
+        assert!(err.message.contains("Allow player controls"));
+    }
+    assert_eq!(app.pairing.requests.len(), before);
+    for op in ["capture", "recordings", "perf", "status"] {
+        api.call(&mut app, gv, json!({"op":op})).unwrap();
+    }
 }
 
 #[test]
@@ -339,4 +357,28 @@ fn adb_missing_is_a_named_refusal() {
         unsafe { std::env::set_var("PATH", p) };
     }
     assert!(why.unwrap_err().contains("adb is not on the PATH"));
+}
+
+#[test]
+fn quest_apps_can_be_checked_without_a_game_but_never_through_lab() {
+    let mut app = App::new();
+    let play = Play::new();
+    play.publish(&mut app);
+    let mut api = crate::api::Api::new();
+    let method = studio_proto::method::GAME_VR;
+    let status = api.call(&mut app, method, json!({"op": "status"})).unwrap();
+    assert_eq!(status["quest"]["state"], "idle");
+    let editor = api.call(&mut app, studio_proto::method::VR_EDITOR_STATUS, json!({})).unwrap();
+    assert_eq!(editor["vr"]["quest"], status["quest"]);
+    assert!(app.pairing.requests.is_empty());
+    let check = json!({"op": "check_quest"});
+    let reply = api.call(&mut app, method, check.clone()).unwrap();
+    assert_eq!(reply["requested"], true);
+    // Read the queued request without ever touching a real USB device.
+    assert_eq!(app.pairing.requests.pop(), Some(Request::Vr(VrOp::CheckQuest)));
+    Arc::make_mut(app.pairing.link.as_mut().unwrap()).over_lab = true;
+    let error = api.call(&mut app, method, check).unwrap_err();
+    assert_eq!(error.code, studio_proto::code::REFUSED);
+    assert!(error.message.contains("local USB"));
+    assert!(app.pairing.requests.is_empty());
 }

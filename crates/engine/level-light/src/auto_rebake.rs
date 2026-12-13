@@ -27,9 +27,9 @@ use serde_json::{Value, json};
 pub const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
 
 /// The plain-language reason the main menu's card gives.
-pub const WHY: &str = "This version of the game bakes new lighting for every map. It runs while \
-                       you are in the menus and waits while you play; maps show their original \
-                       lighting until theirs is ready.";
+pub const WHY: &str = "This version of the game imports the lighting of converted levels. It runs \
+                       while you are in the menus and waits while you play; retail maps always \
+                       show the lightmaps they ship.";
 
 /// The card's title while the rebuild runs, and the notice when it ends.
 pub const TITLE: &str = "Updating lighting";

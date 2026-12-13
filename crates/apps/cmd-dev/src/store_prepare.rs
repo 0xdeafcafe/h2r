@@ -14,7 +14,7 @@
 //! (the executable, the movies, the fonts) under `<data>/disc/`
 //! ([`copy_disc_files`]). The image itself is never written or deleted.
 use std::fs::{self, File};
-use std::io::{BufReader, Write};
+use std::io::{BufReader, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -219,6 +219,15 @@ pub fn prepare(
 /// After `h2 build` has built the image: extract, with progress on
 /// stderr. A failure is the build's failure.
 pub fn on_build(disc: &Path, data: &Path) -> Result<()> {
+    // Match read_xbe's magic check, including for a renamed executable.
+    // A standalone module build has no disc assets to extract.
+    if disc.is_file() {
+        let mut magic = [0; 4];
+        File::open(disc)?.read_exact(&mut magic)?;
+        if &magic == b"XBEH" {
+            return Ok(());
+        }
+    }
     prepare(disc, data, false, &mut |s| eprintln!("{s}"))?;
     Ok(())
 }
@@ -350,6 +359,20 @@ pub fn copy_disc_files(iso: &Path, dest: &Path) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_xbe_build_leaves_the_store_alone_but_bad_discs_fail() {
+        let dir = std::env::temp_dir().join(format!("h2-store-xbe-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let image = dir.join("image.bin");
+        let data = dir.join("data");
+        fs::write(&image, b"XBEH synthetic").unwrap();
+        on_build(&image, &data).unwrap();
+        assert!(!data.exists());
+        fs::write(&image, b"invalid disc").unwrap();
+        assert!(on_build(&image, &data).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_disc_entry_stays_under_the_directory() {

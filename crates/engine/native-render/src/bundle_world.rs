@@ -207,11 +207,8 @@ fn layer_texture(
 }
 
 /// Which of a page's six layers (`ambient`, `red`, `green`, `blue`, `sun0`,
-/// `shade0`) a Lighting mode reads from the baked page. Dynamic's arm reads
-/// none of the vector, sun and shade layers (`program::layer_sources`: its
-/// ambient is the live one, the rest a zero texel), so they are held only
-/// while another value draws; the `ambient` is the live bounce's baked input
-/// and is always held.
+/// `shade0`) remain resident. Dynamic keeps the ambient binding and
+/// releases the vector, sun and shade layers.
 pub const fn layers_needed(dynamic: bool) -> [bool; 6] {
     [true, !dynamic, !dynamic, !dynamic, !dynamic, !dynamic]
 }

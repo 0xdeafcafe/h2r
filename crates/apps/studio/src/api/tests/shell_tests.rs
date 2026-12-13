@@ -372,6 +372,32 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     assert_eq!(bad.code, code::INVALID_PARAMS);
 }
 
+/// A fresh capture creates the docks and the popup in the same UI context.
+/// A queued request alone does not prove that the popup made it on screen.
+#[test]
+fn play_setup_survives_the_first_capture_of_the_world() {
+    let t = Temp::new("play-setup-capture");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for width in [1024, 1440] {
+        call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"play-setup"}));
+        let out = t.path("setup.png");
+        let params = json!({"size":[width,700], "out":out.display().to_string()});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, params) {
+            Ok(got) => got,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        assert!(app.dialog_open("play-setup"), "{got}");
+        let windows = got["windows"].as_array().unwrap();
+        let popup = windows.iter().find(|w| w["name"].as_str().is_some_and(|name| name.starts_with("##Popup")));
+        let popup = popup.unwrap_or_else(|| panic!("missing Play setup in {got}"));
+        let rect = &popup["rect"];
+        assert!(rect[0].as_f64().unwrap() >= 0.0 && rect[2].as_f64().unwrap() <= f64::from(width), "{popup}");
+        assert!(rect[1].as_f64().unwrap() >= 0.0 && rect[3].as_f64().unwrap() <= 700.0, "{popup}");
+    }
+}
+
 /// In the window `shell.capture` asks the window's next frame, which
 /// writes the picture and answers; one capture runs at a time.
 #[test]

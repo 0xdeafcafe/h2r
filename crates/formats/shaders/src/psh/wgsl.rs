@@ -564,11 +564,11 @@ pub struct LightmapArmBlock {
     /// `x`: 1 where, under Dynamic (`p.y` 1), the ambient is the live sky
     /// term in place of the `ambient` layer: the open sky's light times
     /// the static world's sky visibility at the fragment
-    /// ([`SKY_VISIBILITY_WGSL`]'s `xps_sky_ambient`), for a page with no
-    /// live bounce yet or a BSP with no bundle; `y`: the share of the
+    /// ([`SKY_VISIBILITY_WGSL`]'s `xps_sky_ambient`), for a page without
+    /// baked ambient light; `y`: the share of the
     /// no-bake look (the sky term and the live sun at strength `w`, in the
-    /// sun's colour) the arm's light is mixed with, 0 none, while the
-    /// bounce fades in over it (`xps_lm_nobake`); `z`: the no-bake sky
+    /// sun's colour) the arm's light is mixed with, 0 for the page alone
+    ///  (`xps_lm_nobake`); `z`: the no-bake sky
     /// term's gain where above 0 (the dial), else 1: the ambient's own
     /// where `y` is 0 (the sky groups), the no-bake look's alone while a
     /// fade runs; `w`: the no-bake sun's strength in page units, read
@@ -645,8 +645,7 @@ impl LightmapArmBlock {
     }
 
     /// This block with the page's smooth normals bound in the `shade`
-    /// layer's place when `smooth` (Dynamic's arm with a live bounce file
-    /// that carries them).
+    /// layer's place when `smooth` is set.
     pub fn with_live_normal(mut self, smooth: bool) -> Self {
         self.p[3] = if smooth { 1.0 } else { 0.0 };
         self
@@ -974,8 +973,7 @@ fn xps_lm_live_sun(baked: vec4f, n: vec3f, side: vec3f, to_eye: vec3f) -> vec4f 
 
 // The normal Dynamic lights the live sun's facing on
 // (docs/engine/native-render/lighting/live-sun-facing.md, "The facing"):
-// the page's smooth shading normal, `t` its texel (the live bounce file's
-// gathers', (n, 1) where a gather covers it, bilinear over the grid), where
+// the page's smooth shading normal, `t` its texel (n, 1) where covered, where
 // xps_lm.p.w says the shade binding holds them; else `geo`, the fragment's
 // geometric normal. Lit on it the facets of a cliff or a field take the sun
 // as one smooth surface, never one facing a triangle.
@@ -1043,7 +1041,7 @@ fn xps_lm_encode(e: vec3f) -> vec3f {
     return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_lm.p.z > 0.5);
 }
 
-// The no-bake look the arm fades out of while the live bounce fades in
+// The no-bake term mixed with the page by xps_lm.a.y
 // (docs/engine/native-render/lighting/dynamic-live-gi.md, "No bake"):
 // the sky term (`sky`, at the block's gain) and the live sun at the
 // no-bake strength xps_lm.a.w in the colour of `k` (its luma taken out),

@@ -727,6 +727,51 @@ fn campaign_receipt_requires_both_opening_packs_and_their_checksums() {
     receipt.verify(&packs).unwrap();
 }
 
+// Walk the actual rebuilt references. A model path alone can still name
+// a library export missing the mission's variant rows.
+#[cfg(unix)]
+fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sandbox: &str) {
+    use h1_campaign::ai::h2::{Character, ScenarioAi};
+    use tags::geometry::TagView;
+
+    let ai = ScenarioAi::read_map(map).unwrap();
+    assert_eq!(ai.squads.len(), 7, "{sandbox}");
+    let metadata = tags::object::Metadata::read(map).unwrap();
+    let view = TagView::new(&metadata.bytes, metadata.base);
+    let word = |b: &[u8], off: usize| u32::from_le_bytes(b[off..off + 4].try_into().unwrap());
+    for (i, role, index, variant) in [
+        (3, "brute_captain_major_no_grenade", 11, "captain_major"),
+        (4, "brute_captain_major_no_grenade", 11, "captain_major"),
+        (5, "grunt", 0, "minor"),
+        (6, "grunt", 0, "minor"),
+    ] {
+        let squad = &ai.squads[i];
+        assert!(squad.character >= 0, "{sandbox}: {} lacks a character", squad.name);
+        assert!(squad.starting_locations.iter().all(|s| s.character == squad.character));
+        let id = ai.character_palette[squad.character as usize];
+        let tag = map.tag(id).unwrap();
+        assert_eq!(tag.group, FourCC(*b"char"));
+        // Other sandboxes may substitute their own cast.
+        if sandbox != "halo3" {
+            continue;
+        }
+        assert_eq!(tag.name.as_deref().unwrap().rsplit('\\').next(), Some(role));
+        let root = view.range(tag.index_address, 0xec).unwrap();
+        let character = Character::read(&TagView::new(root, tag.index_address)).unwrap();
+        let variants = view.block(root, 0x2c, 0xc).unwrap();
+        assert_eq!(variants.len(), 1);
+        let name = tags::StringId(word(variants[0], 0));
+        assert_eq!(name.resolve(map.strings()).unwrap(), Some(variant));
+        assert_eq!(word(variants[0], 4) as u16 as usize, index);
+        let biped = map.tag(character.unit).unwrap();
+        assert_eq!(biped.group, FourCC(*b"bipd"));
+        let model = map.tag(word(view.range(biped.index_address, 0x3c).unwrap(), 0x38)).unwrap();
+        assert_eq!(model.group, FourCC(*b"hlmt"));
+        let rows = view.block(view.range(model.index_address, 0x58).unwrap(), 0x50, 0x38).unwrap();
+        assert_eq!(tags::StringId(word(rows[index], 0)), name);
+    }
+}
+
 #[test]
 #[cfg(unix)]
 #[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted ($H2_TAGS)"]
@@ -778,11 +823,15 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     let scnr = &tree.nodes[0];
     let points = block(scnr, 0x1d8);
     assert_eq!((points.count, points.size), (1, 0x80));
-    assert_eq!(block(scnr, 0x1b8).count, 1);
-    assert_eq!(block(scnr, 0x238).count, 29);
+    assert_eq!(block(scnr, 0x1b8).count, 4);
+    assert_eq!(block(scnr, 0x1c0).count, 4);
+    assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    assert_eq!((squads.count, squads.size), (3, 0x74));
-    for (i, count) in [4, 1, 4].into_iter().enumerate() {
+    // Crater allies, mutually exclusive Brute starts, common and bonus Grunts.
+    // The importer can publish a partial opening with a named loss. This
+    // acceptance test requires the later encounter too.
+    assert_eq!((squads.count, squads.size), (7, 0x74));
+    for (i, count) in [4, 1, 4, 1, 1, 4, 3].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }
     let mut set = disc::open_set(|| File::open(&iso).map(BufReader::new), "010_jungle").unwrap();
@@ -795,12 +844,20 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     drop(store);
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let sandboxes = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
-    if sandboxes.get("halo1").is_some() {
-        let level = level_ref(&root, "010_jungle").unwrap();
-        let built = build_file(&root, &sandboxes, &level, "halo1").unwrap();
-        let map = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
-        for path in [scenario.path.as_str(), r"halo1\characters\cyborg\cyborg"] {
-            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "missing {path}");
+    let level = level_ref(&root, "010_jungle").unwrap();
+    for (sandbox, player) in [
+        ("halo1", r"halo1\characters\cyborg\cyborg"),
+        ("halo2", r"objects\characters\masterchief\masterchief"),
+        ("halo3", chief.path.as_str()),
+    ] {
+        if sandbox == "halo1" && sandboxes.get(sandbox).is_none() {
+            continue;
+        }
+        let built = build_file(&root, &sandboxes, &level, sandbox).unwrap_or_else(|e| panic!("{sandbox}: {e}"));
+        let mut map = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
+        check_jungle_cast(&mut map, sandbox);
+        for path in [scenario.path.as_str(), player] {
+            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "{sandbox}: missing {path}");
         }
     }
     assert!(import(&req, &mut |_| {}).unwrap().maps[0].skipped);

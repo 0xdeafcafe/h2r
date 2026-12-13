@@ -1,7 +1,7 @@
 # Public API changes from the independent runtime review
 
 The original review below used ABI_VERSION 1; the current generated-code
-contract is ABI v2 (see emit/RUNTIME-CONTRACT.md). CpuAbi, X87Abi, TransferAbi, GuestFn and all existing C
+contract is ABI v3 (see emit/RUNTIME-CONTRACT.md). CpuAbi, X87Abi, TransferAbi, GuestFn and all existing C
 accessor signatures retain their layouts and calling convention. Existing root
 exports and paths under runtime::exec remain available except the aliases named
 below. No files in crates/runtime/kernel were changed by this work.

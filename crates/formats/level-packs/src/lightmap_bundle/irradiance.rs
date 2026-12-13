@@ -192,8 +192,7 @@ pub fn live_sun(stored: [f32; 4], baked: [f32; 3], live: [f32; 3], normal: [f32;
 }
 
 /// [`live_sun`] with the frame about `normal`, the texel's smooth shading
-/// normal (the `.h2lb`'s `texel_normal`, the normal the bake's tangent
-/// frame is about), on the side of the geometric normal `side` the eye
+/// normal (the axis of the bake's tangent frame), on the side of the geometric normal `side` the eye
 /// sees. Lit on the smooth normal, the facets of a faceted surface take
 /// the live sun as one smooth surface: the facing never steps at a
 /// triangle's edge (live-sun-facing.md, "The facing"). A zero `side`

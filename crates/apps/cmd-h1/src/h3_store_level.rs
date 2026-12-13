@@ -648,7 +648,7 @@ fn convert_and_enter<R: Read + Seek>(
     character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
     if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
-            "campaign AI orders, placement scripts and mission execution are not installed".into()));
+            "campaign AI orders, dialogue, navigation, music and Jungle Walk combat are not installed".into()));
     }
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     effect_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
@@ -800,15 +800,45 @@ fn convert_and_enter<R: Read + Seek>(
     }.map_err(|e| e.to_string())?;
     if let Some(campaign) = inputs.campaign {
         let install = (|| -> Result<(), String> {
-            let allies = h3_map::campaign::squads::read(&set.main, &campaign.mission).map_err(|e| e.to_string())?;
-            crater_characters(store, source, set, &mut objects, variants, step)?;
+            use scenario::campaign::squads;
+            use h3_map::campaign::squads::{read, read_jungle_walk};
+            let allies = read(&set.main, &campaign.mission).map_err(|e| e.to_string())?;
+            encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Crater)?;
+            // Flight command scripts have no destination yet. Link the ground
+            // encounter independently, with an explicit import loss for pilots.
+            // Never commit a half-written squad palette or script table.
+            let jungle = (|| -> Result<_, String> {
+                let next = read_jungle_walk(&set.main, &campaign.mission).map_err(|e| e.to_string())?;
+                let joined = squads::combine_ground(&allies, &next).map_err(|e| e.to_string())?;
+                encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Jungle)?;
+                let mut candidate = c.clone();
+                let written = objects.written.keys().cloned().collect();
+                let bindings = squads::write(&mut candidate, &joined, &written).map_err(|e| e.to_string())?;
+                scenario::campaign::schedule_crater(&mut candidate, &set.main, &campaign.mission, &bindings)
+                    .map_err(|e| e.to_string())?;
+                for &why in bindings.jungle_walk_losses() {
+                    objects.losses.push((losses_key(&path), why.to_owned()));
+                }
+                Ok(candidate)
+            })();
+            match jungle {
+                Ok(candidate) => {
+                    c = candidate;
+                    return Ok(());
+                }
+                Err(why) => {
+                    step.objects_failed += 1;
+                    objects.losses.push((losses_key(&path), format!("Jungle Walk squads not scheduled: {why}")));
+                }
+            }
             let written = objects.written.keys().cloned().collect();
-            scenario::campaign::squads::write(&mut c, &allies, &written).map_err(|e| e.to_string())?;
-            Ok(())
+            let bindings = squads::write(&mut c, &allies, &written).map_err(|e| e.to_string())?;
+            scenario::campaign::schedule_crater(&mut c, &set.main, &campaign.mission, &bindings)
+                .map_err(|e| e.to_string())
         })();
         if let Err(why) = install {
             step.objects_failed += 1;
-            objects.losses.push((losses_key(&path), format!("crater squad definitions not installed: {why}")));
+            objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
@@ -1701,7 +1731,7 @@ fn character_step<R: Read + Seek>(
             if source.stem == "010_jungle" {
                 // Actor losses are named by unit_step. An incomplete squad must not be
                 // installed, but it does not prevent the playable opening from exporting.
-                for actor in CRATER_ACTORS {
+                for actor in CRATER_ACTORS.into_iter().chain(h3_convert::characters::JUNGLE_ACTORS) {
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }
             }
@@ -1801,18 +1831,27 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
     Ok(Built { tag, raws: Vec::new(), templates })
 }
 
-/// Export the character graph separately from its units. A rejected
-/// character chain leaves the playable insertion without actor placements.
-fn crater_characters<R: Read + Seek>(
+enum Encounter {
+    Crater,
+    Jungle,
+}
+
+/// Export each encounter's complete character graph separately from its units.
+fn encounter_characters<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut MapSet<R>,
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
+    encounter: Encounter,
 ) -> Result<(), String> {
     let units = out.written.keys().filter(|k| k.group == FourCC(*b"bipd")).cloned().collect();
-    let graph = h3_convert::characters::ai::sierra(&mut set.main, Game::Halo3.prefix(), &units, &mut |key| {
+    let export = match encounter {
+        Encounter::Crater => h3_convert::characters::ai::sierra,
+        Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
+    };
+    let graph = export(&mut set.main, Game::Halo3.prefix(), &units, &mut |key| {
         let tag = TagSource::read(store.repo(), key).map_err(|e| format!("{key}: {e}"))?
             .ok_or_else(|| format!("missing exported character template {key}"))?;
         Ok(LooseTag { key: key.clone(), body: tag.body.clone() })
@@ -1889,8 +1928,13 @@ fn unit_step<R: Read + Seek>(
         out.losses.push((
             bipd.clone(),
             format!(
-                "written over Halo 2's {}: Halo 3's movement numbers, jump, landing and crouch, slopes, melee damage effects and body materials are in its retail fields and its Halo 3 extension; the character shapes come from the template and the model draws the default variant",
-                unit.halo2_template()
+                "Halo 2's {} supplies the character shapes. Movement, melee damage and body materials use the converted Halo 3 fields.{}",
+                unit.halo2_template(),
+                if matches!(unit, h3_convert::characters::Character::Player(_)) {
+                    " The player model draws the default variant."
+                } else {
+                    ""
+                }
             ),
         ));
         Ok(())

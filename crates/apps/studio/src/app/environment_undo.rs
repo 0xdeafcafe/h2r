@@ -29,8 +29,9 @@ pub const MERGE: Duration = Duration::from_millis(500);
 pub enum Step {
     /// A dial: its value before (`None`: not set, the default).
     Dial { name: String, was: Option<f64> },
-    /// The time of day and sun: the draft and the hour before.
-    Draft { doc: Box<EnvDoc>, hour: f32 },
+    /// The time of day, the sun or the sky: the draft and the hour before,
+    /// and which kind of edit it was (only the same gesture joins a step).
+    Draft { doc: Box<EnvDoc>, hour: f32, edit: DraftEdit },
     /// The map's world, in its `wrld` tag document.
     WorldTag(TagId),
     /// The map's world, in the draft over its source (the world before).
@@ -44,7 +45,7 @@ impl Step {
     fn same_control(&self, other: &Step) -> bool {
         match (self, other) {
             (Step::Dial { name: a, .. }, Step::Dial { name: b, .. }) => a == b,
-            (Step::Draft { .. }, Step::Draft { .. }) => true,
+            (Step::Draft { edit: a, .. }, Step::Draft { edit: b, .. }) => a.joins(b),
             _ => false,
         }
     }
@@ -53,9 +54,52 @@ impl Step {
     fn what(&self) -> String {
         match self {
             Step::Dial { name, .. } => format!("the {name} dial"),
-            Step::Draft { .. } => "the time of day".into(),
+            Step::Draft { edit, .. } => edit.word(),
             Step::WorldTag(_) | Step::WorldDraft(_) => "the world".into(),
             Step::Clouds => "the clouds".into(),
+        }
+    }
+}
+
+/// What kind of edit of the draft a step is. A discrete action (a choice, a
+/// pick, a reset, a read) is a step of its own; a time edit joins a time
+/// edit and a drag of one body's control joins that same drag, within
+/// [`MERGE`]; nothing else joins.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DraftEdit {
+    /// The time of day, the sun or its strength.
+    Time,
+    /// Original sky or 3D sky.
+    Choice,
+    /// A preset picked.
+    Pick,
+    /// **Reset to preset**.
+    Reset,
+    /// **Read again**: the bodies from the level's sky.
+    Read,
+    /// One body's controls: its place in the sky and the fields moved.
+    Body { index: usize, fields: String },
+}
+
+impl DraftEdit {
+    /// Whether a change of `other`, soon after, is the same gesture.
+    fn joins(&self, other: &DraftEdit) -> bool {
+        match (self, other) {
+            (DraftEdit::Time, DraftEdit::Time) => true,
+            (DraftEdit::Body { index: a, fields: f }, DraftEdit::Body { index: b, fields: g }) => a == b && f == g,
+            _ => false,
+        }
+    }
+
+    /// A word for the status line.
+    fn word(&self) -> String {
+        match self {
+            DraftEdit::Time => "the time of day".into(),
+            DraftEdit::Choice => "the sky choice".into(),
+            DraftEdit::Pick => "the sky preset".into(),
+            DraftEdit::Reset => "the reset to the preset".into(),
+            DraftEdit::Read => "reading the sky again".into(),
+            DraftEdit::Body { index, fields } => format!("the {fields} of sky body {index}"),
         }
     }
 }
@@ -112,8 +156,14 @@ pub fn set_dial(app: &mut App, name: &str, value: Option<f64>) {
 /// Notes a change of the time of day or sun: the draft and the hour as
 /// they stand, before the edit.
 pub fn note_draft(app: &mut App) {
+    note_draft_as(app, DraftEdit::Time);
+}
+
+/// [`note_draft`] for an edit of the sky: `edit` says which kind, so a pick,
+/// a tune, a reset and a switch back to the original are each a step.
+pub fn note_draft_as(app: &mut App, edit: DraftEdit) {
     let env = &mut app.pairing.environment;
-    let step = Step::Draft { doc: Box::new(env.draft.clone()), hour: env.hour };
+    let step = Step::Draft { doc: Box::new(env.draft.clone()), hour: env.hour, edit };
     env.history.note(step, Instant::now());
 }
 
@@ -174,9 +224,9 @@ impl App {
                 self.pairing.engine.set_param(&name, was);
                 Step::Dial { name, was: now }
             }
-            Step::Draft { doc, hour } => {
+            Step::Draft { doc, hour, edit } => {
                 let env = &mut self.pairing.environment;
-                let now = Step::Draft { doc: Box::new(env.draft.clone()), hour: env.hour };
+                let now = Step::Draft { doc: Box::new(env.draft.clone()), hour: env.hour, edit };
                 env.draft = *doc;
                 env.hour = hour;
                 env.cycle_from = (env.draft.kind == CycleKind::Cycle).then(|| (Instant::now(), hour));
@@ -235,6 +285,38 @@ mod tests {
         assert_eq!(h.done.len(), 2, "a pause ends the drag");
         h.note(dial("sky.cloud", None), t0 + Duration::from_millis(1250));
         assert_eq!(h.done.len(), 3, "another control is a step of its own");
+    }
+
+    fn draft(edit: DraftEdit) -> Step {
+        Step::Draft { doc: Box::new(EnvDoc::default()), hour: 12.0, edit }
+    }
+
+    /// A pick, a tune, a reset and a switch back are four steps even when
+    /// they come within the merge time; the drag of one body's one control
+    /// and a run of time edits are one each.
+    #[test]
+    fn discrete_sky_actions_are_steps_of_their_own() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let body = |i: usize, f: &str| DraftEdit::Body { index: i, fields: f.to_owned() };
+        let mut h = History::default();
+        h.note(draft(DraftEdit::Pick), at(0));
+        h.note(draft(body(1, "yaw")), at(50));
+        h.note(draft(body(1, "yaw")), at(100));
+        h.note(draft(body(1, "yaw")), at(150));
+        assert_eq!(h.done.len(), 2, "the pick, then the one drag");
+        h.note(draft(body(1, "size")), at(200));
+        h.note(draft(body(2, "size")), at(250));
+        assert_eq!(h.done.len(), 4, "another control and another body are their own");
+        h.note(draft(DraftEdit::Reset), at(300));
+        h.note(draft(DraftEdit::Choice), at(350));
+        assert_eq!(h.done.len(), 6, "a reset and a switch back to the original");
+        h.note(draft(DraftEdit::Time), at(400));
+        h.note(draft(DraftEdit::Time), at(450));
+        assert_eq!(h.done.len(), 7, "time edits join each other, not the sky's");
+        assert_eq!(h.done[0].0.what(), "the sky preset");
+        assert_eq!(h.done[6].0.what(), "the time of day");
+        assert_eq!(h.done[1].0.what(), "the yaw of sky body 1");
     }
 
     #[test]

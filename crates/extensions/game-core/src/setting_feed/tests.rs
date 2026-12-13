@@ -281,8 +281,7 @@ fn the_graphics_page_and_the_store_agree_for_every_row() {
     }
 }
 
-/// The preset reads Custom after one row changes and writes every row for
-/// Retail.
+/// Dynamic completes the Enhanced preset. Choosing Retail writes every row.
 #[test]
 fn the_preset_follows_the_rows_through_the_feed() {
     use crate::graphics_options::{ENHANCED, LIGHTING, PRESET, ROWS};
@@ -293,7 +292,7 @@ fn the_preset_follows_the_rows_through_the_feed() {
     assert_eq!(feed.get(preset, &record(), &store), Some(2)); // Glamour starts On
     store.set(LIGHTING.key, Value::Int(2)).unwrap();
     assert_eq!(feed.get(lighting, &record(), &store), Some(2));
-    assert_eq!(feed.get(preset, &record(), &store), Some(2), "custom");
+    assert_eq!(feed.get(preset, &record(), &store), Some(1), "Dynamic with the other defaults is Enhanced");
     feed.set(preset, 0, &mut record(), &store).unwrap();
     assert_eq!(feed.get(lighting, &record(), &store), Some(0), "Retail writes every row");
     assert_eq!(feed.get(preset, &record(), &store), Some(0));

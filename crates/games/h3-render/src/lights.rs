@@ -93,7 +93,7 @@ pub struct Light {
     /// The light datum, which the local shadow records are keyed by.
     pub handle: u32,
     pub position: [f32; 3],
-    /// Unit vector along the light's axis.
+    /// Unit vector from the apex towards the far plane.
     pub forward: [f32; 3],
     /// Linear colour; the light's passes' colour A with its scale undone.
     pub colour: [f32; 3],
@@ -163,7 +163,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 impl Light {
     /// The light's diffuse irradiance on a surface at `point` with unit
     /// normal `n`, before the albedo and the diffuse coefficient: the CPU
-    /// copy of `h3_light` (`lights.wgsl`). Each light is clamped at zero
+    /// copy of `h3_light` (`lights_core.wgsl`). Each light is clamped at zero
     /// on its own, as retail's per-light pass ends `max(r0, 0)`.
     pub fn diffuse(&self, point: [f32; 3], n: [f32; 3]) -> [f32; 3] {
         let to = sub(self.position, point);
@@ -172,7 +172,8 @@ impl Light {
             return [0.0; 3];
         }
         let l = to.map(|v| v / d2.sqrt());
-        let a = self.falloff.attenuation(d2, dot(l, self.forward)) * dot(n, l);
+        // The cone measures from the apex to the surface. Lambert uses the reverse.
+        let a = self.falloff.attenuation(d2, -dot(l, self.forward)) * dot(n, l);
         self.colour.map(|c| (c * a).max(0.0))
     }
 

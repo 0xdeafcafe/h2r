@@ -153,6 +153,25 @@ fn disc_sierra_opening_dependencies_and_checkpoint_continuation() {
         ),
         (25, 1, 17327)
     );
+    let route = trace.jungle_route(&set.main, &mission).unwrap();
+    assert_eq!((route.crater.len(), route.jungle.len()), (10, 3));
+    assert_eq!(route.after_placements.len(), 5);
+    for (step, (value, expression, indices, interval, save)) in route.after_placements.iter().zip([
+        (4, 17745, &[42][..], Some(1), true),
+        (5, 17774, &[43][..], None, false),
+        (6, 17789, &[44, 151][..], Some(1), true),
+        (7, 17812, &[45][..], Some(1), true),
+        (8, 17830, &[46][..], Some(1), false),
+    ]) {
+        assert_eq!((step.value, step.expression.index()), (value, expression));
+        assert_eq!((step.interval, step.save), (interval, save));
+        assert!(
+            step.volumes
+                .iter()
+                .map(|(_, i)| *i)
+                .eq(indices.iter().copied())
+        );
+    }
     let opening = &trace.opening;
     assert_eq!(
         (

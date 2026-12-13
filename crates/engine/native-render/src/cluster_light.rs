@@ -130,7 +130,7 @@ pub struct NightShare {
 impl NightShare {
     fn mix(&self, day: [f32; 3], night: [f32; 3]) -> [f32; 3] {
         let t = finite(self.night, 0.0).clamp(0.0, 1.0);
-        std::array::from_fn(|k| day[k] + (night[k] - day[k]) * t)
+        std::array::from_fn(|k| day[k] * (1.0 - t) + night[k] * t)
     }
 }
 
@@ -1109,7 +1109,8 @@ mod tests {
         assert_eq!(set.records()[0], built, "not before the next frame");
         assert!(set.follow(&day()), "the same sky still rewrites after an override");
         let rec = set.records()[0];
-        assert_eq!(rec.upper(), [0.9, 0.1, 0.1]);
+        // Only blue falls below the ceiling floor (12% of the daytime sky).
+        assert_eq!(rec.upper(), [0.9, 0.1, 0.12]);
         assert_eq!(rec.bounce(), [0.0; 3]);
         assert_eq!(rec.light_count(), 2, "the id with no candidate is dropped");
         assert_eq!(rec.light(1).0[0], 2.0);
@@ -1124,7 +1125,7 @@ mod tests {
         assert!(!set.apply_overrides_file("a30", &back), "another map's file is refused");
         assert!(set.apply_overrides_file("a10", &back));
         assert!(set.follow(&day()));
-        assert_eq!(set.records()[0].upper(), [0.9, 0.1, 0.1]);
+        assert_eq!(set.records()[0], rec, "restoring the file restores the entire record");
         set.clear_cluster_override(0);
         assert!(set.follow(&day()));
         assert_eq!(set.records()[0], built);

@@ -6,6 +6,7 @@ mod buildtime;
 mod dedicated;
 mod memory;
 mod player;
+mod studio;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -476,6 +477,11 @@ fn connection<S: Read + Write>(
                 drop(transfer);
                 return logs(sh, &mut conn, &id, follow, &authorized);
             }
+            Request::Studio { target, pid, act } => {
+                // A session lasts as long as Studio does.
+                drop(transfer);
+                return studio::serve(sh, &mut conn, &target, pid, act, &authorized);
+            }
             Request::Sync {
                 branch,
                 commit,
@@ -793,6 +799,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
         | Request::PlayerData { .. }
         | Request::Mem { .. }
         | Request::Logs { .. }
+        | Request::Studio { .. }
         | Request::Sync { .. }
         | Request::Update => unreachable!(),
         Request::Run(run) => start(sh, Job::Run(run), requester),
@@ -2334,14 +2341,26 @@ fn player_agent(
     timeout: Option<f64>,
     stdin: Option<String>,
 ) -> Result<Value> {
-    let found = player_found(sh);
-    let game = match (pid, found.as_slice()) {
+    let game = player_pick(sh, pid)?;
+    run_agent(
+        &sh.cfg.h2,
+        &game.path,
+        args,
+        timeout.unwrap_or(proto::AGENT_TIMEOUT),
+        stdin,
+    )
+}
+
+/// The one game the player started, or the one `pid` names.
+fn player_pick(sh: &Arc<Shared>, pid: Option<u32>) -> Result<agent_proto::discover::Found> {
+    let mut found = player_found(sh);
+    let at = match (pid, found.as_slice()) {
         (_, []) => bail!("no game the player started is listening on this host (h2 lab games)"),
         (Some(p), _) => found
             .iter()
-            .find(|f| f.pid == Some(p))
+            .position(|f| f.pid == Some(p))
             .with_context(|| format!("no game with pid {p} (h2 lab games)"))?,
-        (None, [one]) => one,
+        (None, [_]) => 0,
         (None, many) => bail!(
             "{} games are open: {} (pick one with --pid N)",
             many.len(),
@@ -2355,13 +2374,7 @@ fn player_agent(
                 .join(", ")
         ),
     };
-    run_agent(
-        &sh.cfg.h2,
-        &game.path,
-        args,
-        timeout.unwrap_or(proto::AGENT_TIMEOUT),
-        stdin,
-    )
+    Ok(found.swap_remove(at))
 }
 
 /// `agent`: runs `h2 agent ARGS --socket <the run's socket>` and answers
@@ -2376,9 +2389,17 @@ fn agent_call(
     stdin: Option<String>,
 ) -> Result<Value> {
     let secs = timeout.unwrap_or(proto::AGENT_TIMEOUT);
+    let (sock, h2) = run_socket(sh, id)?;
+    let mut out = run_agent(&h2, &sock, args, secs, stdin)?;
+    relay_shots(&sh.cfg, id, &mut out);
+    Ok(out)
+}
+
+/// The agent socket of running run `id` and its image's `h2`.
+fn run_socket(sh: &Arc<Shared>, id: &str) -> Result<(PathBuf, PathBuf)> {
     // Up to two minutes for a just-started game to open its socket.
     let ready = Instant::now() + Duration::from_secs(120);
-    let (sock, h2) = loop {
+    loop {
         let m = {
             let inner = sh.inner.lock().unwrap();
             inner.jobs.get(id).cloned()
@@ -2402,7 +2423,7 @@ fn agent_call(
         };
         if sock.exists() {
             let h2 = m.h2.map_or_else(|| sh.cfg.h2.clone(), PathBuf::from);
-            break (sock, h2);
+            return Ok((sock, h2));
         }
         ensure!(
             Instant::now() < ready,
@@ -2410,10 +2431,7 @@ fn agent_call(
             sock.display()
         );
         std::thread::sleep(Duration::from_millis(100));
-    };
-    let mut out = run_agent(&h2, &sock, args, secs, stdin)?;
-    relay_shots(&sh.cfg, id, &mut out);
-    Ok(out)
+    }
 }
 
 /// Most bytes one relayed file or folder copy into `runs/<id>/shots/` may hold.

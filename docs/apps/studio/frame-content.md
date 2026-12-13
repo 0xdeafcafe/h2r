@@ -1,0 +1,397 @@
+# Studio content and workspace controls
+
+Status: Built. The Content menu, drawer, chain, commands and package stack share the open workspace.
+Code: `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
+Switch: [Switches](../../runtime/switches.md).
+
+[Back to The frame: Content, Chain, Bench](frame.md)
+
+## Surfaces and controls
+
+The global bar groups workspace and content menus at the left. The search
+button expands into the free space between the menus and game status.
+Narrow windows keep the shortcut and shorten the status to **Game**.
+
+Long package names use up to 180 points. Hover for the full name.
+A blue selection fill distinguishes the active tool from neutral hover. [Studio design standards](design-standards.md)
+
+| Size | Value |
+|---|---|
+| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
+| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
+| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
+| Radius | 4 controls, tabs, chips, wells, child wells and the focus ring (`CONTROL_R`), 3 checkboxes and slider grabs, 6 popups, menus, combo lists and tooltips (`POPUP_R`), 5 scrollbars; panes and full-width list rows stay square |
+| Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
+| Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
+| Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
+
+Two densities, chosen by the surface and never by a setting.
+`theme::density(ui, Density::Compact)` returns a guard that pushes the
+compact spacing and makes `control_h`, `row_h` and the primitives follow
+it. The field sheet (the Fields, Bytes, Live and Patches lenses and the
+placement inspector), the Library's tag tree and results, tables and the
+Problems list are compact; bars, panels, popups, dialogs and settings are
+comfortable.
+
+Wells and raised controls have a 1 pt border that brightens under the pointer; focus is a 1 pt accent outline inside the control ([control states](design-standards.md#control-states)). A bar that pushes its own padding gives it back to its popups and tooltips (`theme::popup_padding`), and `theme::float_shadows` shades every floating surface after the frame's last window.
+
+The terminal font is JetBrains Mono, which draws box drawing, blocks,
+arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
+the private-use rows (`theme::TERMINAL_SYMBOLS`).
+
+`theme.rs` holds the primitives the controls draw through; marks are
+strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
+
+| Primitive | Look |
+|---|---|
+| `button` | `Primary` is the brighter raised face with Medium text, `Secondary` and `Danger` are raised and bordered, `Ghost` is a bare toolbar verb |
+| `icon_button` | `control_h` square, dim glyph at rest, bright glyph on a grey fill when selected |
+| `combo`, `field_button` | raised and bordered, text left at 8, a chevron at the right edge less 12; no arrow square. An open combo keeps its bright border. A combo's name is its preview (`All types`) |
+| `checkbox` | a 16 pt box, a dark tick on a bright fill when on (brighter under the pointer, darker held), the label 8 after |
+| `paint_face` | the one surface painter of every custom control: `Face::Bare`, `Raised`, `Primary` or `Well` in its `Press` state |
+| `search` | the well with the search glyph, a ghost × while it has text |
+| `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
+| `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
+| `group_header` | SemiBold text, then a hairline to the right edge |
+| `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
+| `kv`, `kv_link`, `key_hint` | label and value rows; key caps |
+| `popup_style` | the popup fill, the strong border, `POPUP_R` and `POPUP_PADDING`, pushed around a popup's Begin |
+
+Breadcrumbs and toolbar menus sit directly on their surface and gain a
+fill on hover. Property values have their own surface inside the inspector.
+The selected object's name leads the sheet, followed by labelled values
+and expandable details. Inspector tabs collapse to a view picker when
+space is tight.
+
+The viewport groups test, placement, and editing controls on a single rail
+at wide widths. This takes its direction from [Prometheus's live map and
+placement workflow](https://connortumbleson.com/2025/02/03/halo-2-map-editor-prometheus/).
+The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephie/Baboon).
+
+## Content
+
+### Content menu
+
+Open **Game types & modes** to choose a map editor, rule script or
+variant. **Firefight**, **Siege** and **Forge** also have direct entries.
+When no compatible map is open, the mode explains how to choose one.
+
+### Drawer
+
+The bottom row toggles Jobs, Problems, Console and Imports. Open Jobs
+from the tag’s delivery menu to inspect a pending edit or reload.
+
+### Tag browser
+
+The Tags home's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
+tag of every map, by path, as a file tree. The unit is the tag path: a tag that
+14 maps hold is one tag. A path splits on `\` and `/` into folders
+(`scenarios > multi > lockout > lockout`), each folder with the count of the
+tags under it.
+
+A leaf has a coloured type glyph and a dim type suffix. A filter that already
+names its type takes the place of the suffix. Writable tags in the open level
+have brighter names. **Edited** marks changes to tag bytes. The Tags home
+also marks tags edited or supplied by enabled packages.
+
+Only the open folders' rows are listed, and a list
+clipper draws the ones on view, so 24 000 tags cost a screenful. A click opens
+or closes a folder.
+
+The rows are the Index's (`api::bench::library_tags`, the
+filters of `library.list`).
+
+The Tags home lays out from the top left: the heading, the search and its
+filters, then the rows, with no centred block (an index still building or
+failed is a heading and a wrapped line from the same corner). **View by**
+(Folders or Type) groups the rows by the tag path's folders, or under each
+tag type's word. The **Map filter** is a row of chips, one per picked map
+(a click drops it), and a picker that adds one; with maps picked, **Only in**
+keeps the tags those maps hold and no other map does, and **Shared by** keeps
+the tags every picked map holds. Both read the Index's reach and are kept in
+`App::frame.tags_home`, which `chain.layout` sets
+([agent-api-workspace.md](agent-api/agent-api-workspace.md)). The search box
+reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
+`map:name` keeps the tags that map holds (it may repeat); the rest is the name
+search.
+
+Search ranks matches (`ui/library.rs` `ranked`): exact names, then exact paths
+and name prefixes, then the named type, then where in the path the words are,
+then tags the open level holds. It reads group codes, type words, pasted paths
+(`path.vehicle`, `tag:vehi:path`) and ignores `halo 2`/`h2`.
+
+The line above the results counts matches against the tags
+searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and
+Reveal in tree opens its folders.
+
+A click, double-click or Enter opens a tag in its editor
+(`library::open_editor`), which is the field form for a type with no other;
+with Alt it opens the fields (`library::open_fields`). Bitmap and model
+previews are on the [tag hover card](frame.md#tag-hover-card) and at the top of the tag
+form. Links sits beside the form. The fields are editable at
+once; the sheet's edit line says whether edits go inside this map or to
+every map that uses the tag, and a click on its scope chip switches it.
+
+**Content → Text** searches **Localized strings** in the open or browsed map
+using `strings.list`. Choose a language, then click a row to edit its text
+in that language (`ui/text.rs`):
+
+```text
++-----------------------------------------------------------------+
+| [Find words or a string name]                              [en] |
+| 212 matches · lockout                                           |
+| Name              Text                                          |
+| a_button_prompt   Press (A) to start                            |
+| flag_taken        Taken by the enemy             edited         |
+| ...                                                             |
+|-----------------------------------------------------------------|
+| flag_taken · ui\mp_messages · edited                            |
+| [Taken by the enemy___________________________________]        |
+| Taken by the enemy                                              |
+| [Save] [Revert] [Use game text] [Icons...] [Copy]               |
++-----------------------------------------------------------------+
+```
+
+| Part | What it does |
+|---|---|
+| Table | Name and Text. A click selects a row. An overridden row's text is in the accent colour with **edited** at its right, and its tooltip gives the game's own text |
+| Field | the selected row's text in the language shown. Icons are `‹E123›` tokens in it (its font has no glyph for them) |
+| Preview line | the field's text as the game draws it, each icon as the game font's glyph picture |
+| **Save** | `strings.set`: writes the text as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off, "Nothing changed", while the field says what the row shows. The game shows it after a map reload, which the bar counts and offers |
+| **Revert** | puts the field back to the row's text. Off while nothing changed |
+| **Use game text** | `strings.reset`: takes the override out. Drawn on overridden rows only |
+| **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
+| **Copy** | puts the field's text on the clipboard |
+
+The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
+read from the open source's fonts folder (the font with the most icons); with
+no fonts the table and preview show the tokens and the picker says why.
+
+**Content → Fonts** opens the Font editor on the open source's `maps/fonts`
+([fonts.md](fonts.md)).
+
+**Content → Films & Screenshots** opens the browser of the owner's films and
+screenshots, the film player and the screenshot viewer ([films.md](films.md)).
+
+To place editor text, choose **More → Add map text…** in the map viewport
+and click a surface. Text opens **Map annotations** with that position. Save
+the label to show it in the editor viewport. Search the annotations and select
+one to edit it.
+
+Studio keeps annotations per source map or authored map package in its local
+data under `studio/map-text` (`app/map_text.rs`).
+
+**Engine** is one flat menu in two groups: **Parts** (VR, UI screens, HUD) and
+**Running engine** (the Engine bench, `Action::OpenEngineBench`, and Patches), the
+latter off with no level open. Go to includes the parts' destinations,
+the Text workspace, and New map and New cinematic.
+
+A tag that maps hold in different contents is one tag with variants; a variant
+is one asset of the store's catalogue, so files that differ only in what ties
+them to their map are one variant (`app/graph.rs`, `Index::copies`); without a
+current catalogue it is one file. Browsing by type is the Type filter. It is
+Here on the Tags home. A tag row drags onto the Scenario tab, which opens the
+map to drop it there.
+
+A tag's data lives in its Bench: the Fields lens (the header with its path, the
+export and import bar, the fields and a **Resources** list), the Bytes lens (the
+selected row's details, its element's bytes and the **Data and resources**
+fold with each data and raw resource's size) and, in the sheet, the size row
+(size) and **Links** (**Uses** and **Used by** with their fields). There is
+no panel of tags by type and none of data and bytes (`Panel::Tags` and
+`Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
+lens is the window `bench-bytes`).
+
+## Types and destinations
+
+A node has one type and one destination, whatever address names it
+(`NodeType::of`). A tag group the table does not list is Tag data.
+
+| Mark | Type | Groups | Opens in |
+|---|---|---|---|
+| `L` | Level | `scnr`, `sbsp`, a map | World |
+| `L` | Light | `ltmp`, `sky `, `fog `, `fpch`, `ligh` | Light |
+| `P` | Placement | `place:` | World |
+| `T` | Tag data | every other group | Fields |
+| `M` | Model | `hlmt`, `mode`, `coll`, `phmo` | Model |
+| `H` | Material | `shad`, `stem`, `spas` | Material |
+| `B` | Bitmap | `bitm` | Pixels |
+| `S` | Sound | `snd!`, `lsnd`, `udlg` | Wave |
+| `A` | Animation | `jmad` | Motion |
+| `F` | Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | Effect |
+| `C` | Cinematic | `cine:` | Timeline |
+| `U` | HUD | `nhdt`, `hudg`, `hud:` | HUD |
+| `U` | Screen | `wgit`, `wgtz`, `wigl`, `skin`, `unic`, `screen:` | Screen |
+| `R` | Script, rules | `script:`, `rules:` | Script |
+| `K` | Package, patch | `pkg:`, `patch:` | Packages |
+| `G` | Game, live object | `game:` | Engine |
+| `X` | Raw resource | `raw:` | Bytes |
+
+A tag also has the lenses `fields`, `bytes`, `live` and `patches` after its
+`primary` lens, and a type its own (`own_lenses`, `lens_ok`): `mouth` on a
+`snd!` or `udlg`, `rig` on a `mode`, `hlmt` or `jmad`, `light` on a map and on
+the Light groups. `hud:<package>/<name>` and `screen:<package>/<name>` are
+addresses of a package's own content, so it has a chain link; the chip says
+`in its package` and its origin is `package`. A group with a space in it
+(`sky `) is written as its eight hex digits by `fourcc_text`; `of_group` reads
+both forms.
+
+The bodies of the HUD, Screen, Timeline, Motion and Effect destinations, a
+sound's Mouth lens and a level's Environment tool are designed in
+[benches.md](benches.md), with the groups each takes. What every one of them
+stands on is built: the registry above, the stage's Draft, Game and Diff
+switch (`bench.stage`, `bench.compare`, `app::bench_stage`) and the reloads
+of the game's host sources (`ui.reload`, `hud.kit.reload`).
+
+## The chip
+
+A reference in the window shows its type glyph and name. The API describes the same link as `[B] crate_diffuse > Pixels  23 maps  disc  changed by: none`.
+Type and name, destination, reach (maps holding it, from the Index), origin
+(`disc`, `map pack`, or both) and the packages that patch it. Reach is
+`reach not read yet` while the Index builds and `not in the tree` for a
+node it lacks. `changed by` is always none until scoped patches exist.
+
+## The chain
+
+`Chain` holds links and a cursor. A link is an address, the bench's lens and
+selection when it was left, and the edit scope. The cursor is the link whose
+bench shows; none is Here alone.
+
+| Move | Does |
+|---|---|
+| open (`chain.open`) | replaces the links with that one (a pick in the Tags home, Scenario tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
+| hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
+| back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
+| forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |
+| a click on a link | the cursor to that link |
+| close (`chain.close`, `Chain::close`) | a middle-click or right-click Close on a link: drops it and the links past it; a cursor on or past it moves to the link before, or to Here |
+
+## Peek and edit strip
+
+`node.peek` reads what a click would open without moving the chain: type,
+path, destination, reach and variants, whether the open level holds the node
+(`here`), who changes it, the actions (`place` only for placeable groups),
+and the edit strip. A hover on a chain link shows the same card
+(`peek_text`).
+
+The edit strip marks level-only edits with a leading dot
+(`This level: lockout  1 of 23`). A tag reached from the repository edits
+every map that has it. A hop from a level-scoped bench keeps that scope.
+Use `scope: repository` on `chain.open` to override it.
+
+The strip names `scratch` when no package is chosen.
+
+The bar draws up to three breadcrumbs (`app::crumbs::shown`). Older links
+collapse into one `…` menu before the parent and current links. Each crumb
+leads with its type's glyph and adds its kind word when the name matches
+the preceding breadcrumb or level (`battle_rifle Bitmap`).
+
+The drawn path ends at the underlined current link. Back and Forward walk
+the full chain.
+
+## Keys
+
+| Key | Does (`shortcuts::TABLE`, everywhere) |
+|---|---|
+| Space | peek: the card of the chip the mouse is over (the bench in front's when none is); Space again or Esc closes it. The chain does not move |
+| Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
+
+The chain row's links are the chips Space reaches today (`Frame::hovered`).
+
+## Command bar
+
+Cmd/Ctrl+K opens Go to anything (`ui::palette`; its rows come from
+`command.list`, see [studio-redesign.md](studio-redesign.md)): a
+modal panel centred a little above the middle of the window, no title bar,
+at most 980 by 540 points.
+
+```
++----------------------------------------------------------+
+| (search) big field                                       |
+| All  > Commands  # Tags  @ Objects ...      map › tab    |
++------------------------------+---------------------------+
+| TAGS                      3  | [glyph] name              |
+| [g] name  …\folder  [Shader] | Shader · shad             |
+| COMMANDS                  2  | full\path\of\the\tag      |
+| [z] name  detail      [Cmd+S]| Map, Size, Used by        |
+|                              | [ picture / waveform ]    |
+|                              | [Open] [New tab] [Reveal] |
++------------------------------+---------------------------+
+| Enter open  Cmd+Enter new tab  ...  Tab section  Esc     |
++----------------------------------------------------------+
+```
+
+| Part | Is |
+|---|---|
+| Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab, with the caret at the end so typing adds to the query (`keys::CaretEnd`). Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. For a tag, Cmd/Ctrl+Enter opens it in a new tab, Cmd/Ctrl+Shift+E reveals it in Tags, Cmd/Ctrl+Shift+C copies its path and, for a sound, Cmd/Ctrl+Y plays or stops it (`keys::shortcut`). `verdict` and `Focus` hold the rules |
+| Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
+| Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). At the right of the strip, the open map and the front tab's name |
+| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row |
+| Footer | Key hints (`theme::key_hint`) for open, close and section, then the selected tag's action keys, or move for any other row |
+| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with a prompt to open that level for its preview |
+| Actions | Under the preview, a rule and buttons for the kind, wrapping to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
+
+## The test, read-only
+
+Placements, cutscenes and live objects are nodes beside tags
+(`app/places.rs`): `place:<map>/<list>/<index>` and `cine:<map>/<name>` from
+the open level (its palettes, object names and the Cinematics tool's rows),
+`game:object/<handle>` from the paired game's stream. Their chips read
+`this level` or `live` for reach, and `level` or `game` for origin.
+
+| Part | Reads | Method |
+|---|---|---|
+| Links column | the Index's edges, the open level's placements, the stream's objects, the cutscenes' calls | `node.column` |
+| Content (the tag tree) | every tag path once, with reach (maps, variants and the maps per variant) and origin | `library.list` |
+| Live lens | the paired game's object of a placement, a tag's objects, a level's counts | `bench.live` |
+| Timeline | one cutscene's calls by track, a placement's calls lit | `bench.timeline` |
+
+The Links column's edges are the table in the agent API's "The test,
+read-only" ([agent-api-workspace.md](agent-api/agent-api-workspace.md#the-test-read-only)).
+`library.list` offers `place` on a row the open level holds and `bring` on one
+it lacks; neither acts yet. A tag's Bench head offers **New from this** and
+**Bring into** (`ui/bring.rs`), two buttons that each open a popover: a path or
+a donor map, **Count**, which counts the closure each map would get and what
+blocks it, and **Write**, offered only when nothing blocks it (`tag.new_from`,
+`tag.take`). The count reads as one status line (**Ready to write**, or the
+first blocker), the whole count on hover; a write's result is a status-bar
+line. The head keeps its two rows. The Live
+lens has no acts either, and names what the stream lacks (an AI state, a
+bitmap's binding, a sound's instances) as a method the game's agent API would
+need.
+
+J1 (one object to everything about it, and back) runs as socket calls in
+`api::tests::bench_tests`: a placement's column, its tag, the tag's bitmap,
+back along the chain, the cutscene with the placement's call lit, the Live
+lens on the placement, the live object's own column, then Here. A hop from a
+bench drops the links ahead of it (`Chain::hop`), so the walked branch is in
+Back and Forward only until the next hop.
+
+## Scoped patches
+
+The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
+`N changes  a live, b needs reload`; the chip's `changed by` reads
+`pkg (maps)` (`frame::Edited`). A change made from the repository applies to
+every map that has the tag; one made from a level, to that level, marked with a leading dot. The Patches window (`ui/patches.rs`) lists the write
+target's patches with an on box, the op, the effect, the count over the
+maps, a maps picker that shows the counts of each scope before one is
+chosen, and Revert. The patch model is in
+[tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
+
+## The package stack
+
+The global bar (`ui/package_bar.rs`) carries the package part of the frame:
+
+| Control | Does |
+|---|---|
+| **Package ▾**, labelled with the package every edit is written to (**Unsaved content package** while none is chosen: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
+| Packages bench | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import…** reads a `.h2pkg` |
+| N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
+| Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
+
+A toggle rebuilds only the maps the package's patches reach
+(`App::changed_package`). `package.stack`, `package.move`,
+`package.import.check` and `package.import` do the same without the window;
+see [agent-api-workspace.md](agent-api/agent-api-workspace.md#packages).
+The state is `app/package_stack.rs`; a patch toggle made in the Patches
+window waits the same way (`App::patches_write`).

@@ -3,7 +3,7 @@
 //! tint for the live sun, the 3D sky's bodies each wearing its painted part,
 //! the air laid over them, the night's holes, and the moving sun's disc,
 //! each a fullscreen pass over the scene's sky pixels (`sky_draw.wgsl`),
-//! kept across frames a device ([`Volumes::encode_sky`]).
+//! kept across frames a device ([`SkyDraw::encode_sky`]).
 //!
 //! | Piece | Where |
 //! |---|---|
@@ -72,6 +72,28 @@ impl SkyCamera {
         Some(Self { eye: camera.position, right, up, forward, proj: [p[0][0], p[1][1], p[2][0], p[2][1]] })
     }
 
+    /// The lens of a view given by its clip rows over world points: `x`, `y`
+    /// and `w` (`c[0]`, `c[1]` and `c[3]` of a view's block). A mirror's or a
+    /// probe face's words are rows, not a camera, and the sky is at infinity:
+    /// the ray through clip position `(nx, ny)` is where `x - nx w` and
+    /// `y - ny w` are both 0 over the directions, `(x - nx w) x (y - ny w)`
+    /// (its sign taken so `w` is positive), which is `forward + right nx + up
+    /// ny` of the three cross products. The eye is not read by the sky
+    /// passes. `None` for rows that make no ray.
+    pub fn of_clip(x: [f32; 4], y: [f32; 4], w: [f32; 4]) -> Option<Self> {
+        let xyz = |r: [f32; 4]| [r[0], r[1], r[2]];
+        let (a, b, c) = (xyz(x), xyz(y), xyz(w));
+        let forward = cross(a, b);
+        let length = dot(forward, forward).sqrt();
+        if !length.is_finite() || length <= 0.0 {
+            return None;
+        }
+        let sign = if dot(c, forward) < 0.0 { -1.0 } else { 1.0 };
+        let k = sign / length;
+        let scaled = |v: [f32; 3]| v.map(|e| e * k);
+        Some(Self { eye: [0.0; 3], right: scaled(cross(b, c)), up: scaled(cross(c, a)), forward: scaled(forward), proj: [1.0, 1.0, 0.0, 0.0] })
+    }
+
     /// The block's five rows: eye, right, up, forward, projection.
     pub fn rows(&self) -> [[f32; 4]; 5] {
         let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
@@ -100,7 +122,7 @@ pub struct SkyBlock {
     pub sky: [[f32; 4]; 11],
     /// The 3D sky's bodies (`sky_bodies::rows`, read by `fs_sky_bodies`
     /// and `fs_sun_disc`): count 0 under the original sky. [`sky_block`]
-    /// leaves it empty; the frame sets it ([`Volumes::encode_sky`]).
+    /// leaves it empty; the frame sets it ([`SkyDraw::encode_sky`]).
     pub bodies: [[f32; 4]; crate::sky_bodies::ROWS],
 }
 
@@ -292,11 +314,10 @@ impl Paint {
         // The one width profile of the ring's band: the visible edges, its
         // triangles, the disc's cover, the shadows and the eclipse all cut by it
         // (`sky_bodies::set_ring_profile`).
-        let ring = worn.parts.iter().flatten().find(|p| p.frame.ring);
-        crate::sky_bodies::set_ring_profile(ring.map(|p| match &p.band {
-            Some(band) => band.table.iter().map(|t| t[0]).collect(),
-            None => vec![0.0; crate::sky_ring::BINS],
-        }));
+        // Published with the placement, ahead of the sun
+        // (`sky_bodies::publish_ring_profile`); here for a draw with no sun
+        // before it.
+        crate::sky_bodies::publish_ring_profile();
         fresh.worn = worn.key;
         fresh.key = self.key + 1;
         *self = fresh;
@@ -365,7 +386,7 @@ fn kept<K: PartialEq, V: Clone>(list: &mut Vec<(K, V)>, key: K, make: impl FnOnc
 type SkyKey = (wgpu::TextureFormat, wgpu::Texture, u64);
 
 /// A device's pipelines, bodies' paint and bind groups for the sky passes.
-pub struct Volumes {
+pub struct SkyDraw {
     module: wgpu::ShaderModule,
     /// The sky tint's pipelines, by format (`fs_sky_tint`).
     sky_tints: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
@@ -382,24 +403,66 @@ pub struct Volumes {
     /// The sky passes' one layout: the block, the scene's depth and the
     /// bodies' paint.
     sky_layout: wgpu::BindGroupLayout,
-    /// The 3D sky's bodies' paint ([`Volumes::sync_paint`]).
+    /// The 3D sky's bodies' paint ([`SkyDraw::sync_paint`]).
     paint: Paint,
-    /// The sky draw's block and its groups ([`Volumes::encode_sky`]).
+    /// The sky draw's block and its groups ([`SkyDraw::encode_sky`]).
     sky_block: wgpu::Buffer,
     sky_groups: Vec<(SkyKey, (wgpu::TextureView, wgpu::BindGroup))>,
+    /// The far models' layer over the sky's pixels ([`crate::sky_far_layer`]).
+    far_composite: crate::sky_far_layer::Composite,
 }
 
-/// Each device's [`Volumes`], made at first use.
-static SHARED: Mutex<Vec<(wgpu::Device, Arc<Mutex<Volumes>>)>> = Mutex::new(Vec::new());
+/// Each device's [`SkyDraw`], made at first use.
+static SHARED: Mutex<Vec<(wgpu::Device, Arc<Mutex<SkyDraw>>)>> = Mutex::new(Vec::new());
 
-pub(crate) fn shared_for(device: &wgpu::Device) -> Arc<Mutex<Volumes>> {
+pub(crate) fn shared_for(device: &wgpu::Device) -> Arc<Mutex<SkyDraw>> {
     let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, v)) = all.iter().find(|(d, _)| d == device) {
         return Arc::clone(v);
     }
-    let made = Arc::new(Mutex::new(Volumes::new(device)));
+    let made = Arc::new(Mutex::new(SkyDraw::new(device)));
     all.push((device.clone(), Arc::clone(&made)));
     made
+}
+
+/// Drops the 3D sky's paint from every device ([`SkyDraw::release_paint`]):
+/// the map the paint belonged to has gone, so no picture, strip, tile or
+/// albedo of it stays resident while the next map loads. The bodies of the
+/// next sky upload their own at their first sync.
+pub fn release_paint_everywhere() {
+    // The registry's lock is let go before any device's, as a frame holding
+    // its device's asks the registry for it.
+    let all: Vec<(wgpu::Device, Arc<Mutex<SkyDraw>>)> =
+        SHARED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(d, v)| (d.clone(), Arc::clone(v))).collect();
+    for (device, volumes) in all {
+        volumes.lock().unwrap_or_else(|e| e.into_inner()).release_paint(&device);
+    }
+}
+
+static REFLECTING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Held while a mirror's or a probe's replay of a view's sky also replays the
+/// 3D sky's own stages (`frame_graph::sky_stage::replayed`): the painted
+/// parts the bodies replace stay out of that replay, the live bodies stand
+/// in their place ([`reflecting`]).
+pub struct ReflectScope(());
+
+impl Drop for ReflectScope {
+    fn drop(&mut self) {
+        REFLECTING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Holds the 3D sky's reflection ([`ReflectScope`]) while the guard lives.
+pub fn reflect_scope() -> ReflectScope {
+    REFLECTING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ReflectScope(())
+}
+
+/// Whether a replay now draws the live 3D sky: the objects stage leaves out
+/// the painted parts of the bodies ([`reflect_scope`]).
+pub fn reflecting() -> bool {
+    REFLECTING.load(std::sync::atomic::Ordering::Relaxed) > 0
 }
 
 /// Where a stage lays the sky's tint (`fs_sky_tint`, the painted sky
@@ -417,7 +480,7 @@ pub enum SkyTinting {
     After,
 }
 
-/// What a stage draws of the sun's disc ([`Volumes::encode_sky`]).
+/// What a stage draws of the sun's disc ([`SkyDraw::encode_sky`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkyDisc {
     /// None: the sky's own stages.
@@ -429,7 +492,7 @@ pub enum SkyDisc {
     Only,
 }
 
-/// What one view's stage hands [`Volumes::encode_sky`].
+/// What one view's stage hands [`SkyDraw::encode_sky`].
 pub struct ViewWork<'a> {
     pub colour: &'a wgpu::TextureView,
     pub format: wgpu::TextureFormat,
@@ -439,9 +502,12 @@ pub struct ViewWork<'a> {
     pub rect: [f32; 4],
     /// The view's own lens.
     pub lens: SkyCamera,
+    /// The far models' layer the walk drew for this view, laid over the
+    /// sky's pixels before the air ([`crate::sky_far_layer`]).
+    pub far: Option<crate::sky_far_layer::Layer>,
 }
 
-impl Volumes {
+impl SkyDraw {
     fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sky draw"),
@@ -463,6 +529,7 @@ impl Volumes {
                 mapped_at_creation: false,
             }),
             sky_groups: Vec::new(),
+            far_composite: crate::sky_far_layer::Composite::new(device),
         }
     }
 
@@ -530,7 +597,24 @@ impl Volumes {
     pub fn sync_paint(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if crate::day_cycle::sky_3d() {
             self.paint.sync(device, queue);
+        } else if self.paint.worn != 0 {
+            // The original sky keeps no picture, strip, tile, albedo or
+            // bind group of the 3D sky resident.
+            self.release_paint(device);
         }
+    }
+
+    /// Drops the 3D sky's paint from this device: the pictures, the ring's
+    /// strip and tile, the albedos, the triangles, and the bind groups that
+    /// held them (a group keeps its textures alive until it is dropped). The
+    /// next [`Self::sync_paint`] under the 3D sky uploads what the bodies
+    /// wear again. Called when the 3D sky is left and by
+    /// [`release_paint_everywhere`] when a map retires.
+    pub fn release_paint(&mut self, device: &wgpu::Device) {
+        let key = self.paint.key + 1;
+        self.paint = Paint { sampler: self.paint.sampler.clone(), key, ..Paint::new(device) };
+        self.sky_groups.clear();
+        crate::sky_bodies::forget_ring_profile();
     }
 
     /// The painted sky's tint and the 3D sky's bodies over the scene's sky
@@ -581,7 +665,7 @@ impl Volumes {
         let noon = crate::sky_bodies::noon_now();
         let sky_tint = if live {
             let light = crate::sun_live::noted_light();
-            bodies_tint(noted, has_bodies, live_sun(light), noon)?
+            bodies_tint(noted, has_bodies || w.far.is_some(), live_sun(light), noon)?
         } else {
             let sun = noon?;
             crate::atmosphere::tint(sun, sun)
@@ -595,7 +679,11 @@ impl Volumes {
         // 0.08 stores 1 and comes back 0.08): so a split sky's bodies are
         // not divided but laid once after the tint, by the last stage, over
         // everything (`sky_compose::body_on_target`).
-        let dusk = split && crate::day_cycle::sky_3d() && crate::sky_compose::bodies_after_tint(&sky_tint);
+        // The sky's planning decided whether its parts take the night's alpha
+        // (`sky_compose::night_planned`); the stage lays the bodies the way
+        // the parts were planned for, not by a tint read again here. With no
+        // plan yet, the tint's own bound.
+        let dusk = split && crate::day_cycle::sky_3d() && crate::sky_compose::night_planned().unwrap_or_else(|| crate::sky_compose::bodies_after_tint(&sky_tint));
         // At dusk each body's stage cuts a hole where the body stands
         // (`hole`, the stage's own `mask`), and the last stage lays every
         // body through what the clouds after it left (`sky_compose::night_body`).
@@ -611,6 +699,7 @@ impl Volumes {
         let residual = crate::sky_bodies::residual_of(crate::sun_live::day_hours(), sky_tint.to_sun, then);
         block.bodies = crate::sky_bodies::rows(&bodies, residual, sky_tint.light, then, &wear, cut_sun, split && !dusk);
         crate::sky_bodies::mark_profiles(&mut block.bodies, &bodies, &self.paint.wear);
+        crate::sky_bodies::inert_unworn(&mut block.bodies, &crate::sky_bodies::sources(), &self.paint.wear);
         // Row 2's x: the bodies the hole pass draws (`fs_sky_hole`).
         for i in 0..sky_light::sky3d::MAX_BODIES {
             if hole >> i & 1 != 0 {
@@ -623,6 +712,13 @@ impl Volumes {
         let tint_pipe = self.sky_tint_pipeline(device, w.format);
         let body_pipe = self.sky_bodies_pipeline(device, w.format);
         let air_pipe = has_bodies.then(|| self.sky_air_pipeline(device, w.format));
+        // The far models over the sky's pixels, once (the stage that lays
+        // the air), under the sky's own tint and before its air.
+        let far_draw = if tinting != SkyTinting::Later && !only_disc {
+            w.far.as_ref().and_then(|layer| self.far_composite.prepare(device, w.format, layer, depth_texture))
+        } else {
+            None
+        };
         let disc_pipe = disc_drawn.then(|| self.sun_disc_pipeline(device, w.format));
         let hole_pipe = (hole != 0).then(|| self.sky_night_pipeline(device, w.format, if first_body { SkyPass::HoleFirst } else { SkyPass::HoleNext }));
         // The night's star cut before the tint (`fs_sky_star_cut`): only with
@@ -707,6 +803,13 @@ impl Volumes {
                     pass.set_pipeline(night_pipe);
                     pass.draw(0..3, 0..1);
                 }
+                // The far models, where the level's depth leaves the sky.
+                if let Some((pipe, far_group)) = &far_draw {
+                    pass.set_pipeline(pipe);
+                    pass.set_bind_group(0, far_group, &[]);
+                    pass.draw(0..3, 0..1);
+                    pass.set_bind_group(0, &group, &[]);
+                }
                 // The air over the sky and its bodies, once (the stage that lays
                 // the tint).
                 if let Some((air, floor)) = air_pipe.as_ref().filter(|_| tinting != SkyTinting::Later) {
@@ -763,6 +866,13 @@ fn live_sun(noted: Option<crate::day_cycle::Light>) -> Option<[f32; 3]> {
         crate::sun_live::note_light(Some(crate::sun_live::light(tag)));
     }
     live_sun_of(noted.map(|l| l.to_sun), crate::day_cycle::sky_3d(), crate::sun_live::noted_tag(), |tag| crate::sun_live::light(tag).to_sun)
+}
+
+/// The tint the 3D sky's stage resolves now under the live sun (the
+/// frame's noted tint, else the live sun's), for what the sky lights
+/// outside its own stage: the far models (`sky_far::sky_sun`).
+pub(crate) fn live_tint() -> Option<crate::atmosphere::SkyTint> {
+    bodies_tint(crate::atmosphere::noted_tint(), true, live_sun(crate::sun_live::noted_light()), crate::sky_bodies::noon_now())
 }
 
 fn live_sun_of(noted: Option<[f32; 3]>, sky_3d: bool, tag: Option<[f32; 3]>, live: impl Fn([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
@@ -946,6 +1056,48 @@ mod tests {
             near: 0.05,
             far: 1000.0,
         }
+    }
+
+    /// A view's rays from its clip rows are its camera's: the same unit rays
+    /// across the screen, and a mirror about the water's plane turns them
+    /// over (the sky a reflection shows is the one above, in the direction
+    /// with its z turned).
+    #[test]
+    fn a_views_rays_come_from_its_clip_rows_and_a_mirror_turns_them_over() {
+        let camera = camera();
+        let want = SkyCamera::of(&camera).unwrap();
+        let inputs = crate::program::ViewInputs::from_camera(&camera, (640, 480));
+        let c = inputs.constants;
+        let got = SkyCamera::of_clip(c[0], c[1], c[3]).expect("rays");
+        let ray = |l: &SkyCamera, nx: f32, ny: f32| {
+            let v: [f32; 3] = std::array::from_fn(|i| l.forward[i] + l.right[i] * (nx + l.proj[2]) / l.proj[0] + l.up[i] * (ny + l.proj[3]) / l.proj[1]);
+            unit(v).unwrap()
+        };
+        for (nx, ny) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.5), (0.3, -1.0), (0.9, 0.9), (-0.7, -0.4)] {
+            let (a, b) = (ray(&want, nx, ny), ray(&got, nx, ny));
+            assert!((0..3).all(|i| (a[i] - b[i]).abs() < 2e-3), "({nx}, {ny}): {a:?} against {b:?}");
+        }
+        // The same rows reflected about a plane: z of every ray turned.
+        let words = crate::frame_graph::mirror::reflected(&c, 3.5);
+        let row = |r: usize| -> [f32; 4] { std::array::from_fn(|i| f32::from_bits(words[4 * r + i])) };
+        let mirrored = SkyCamera::of_clip(row(0), row(1), row(3)).expect("rays");
+        for (nx, ny) in [(0.0, 0.0), (0.6, -0.3), (-0.8, 0.8)] {
+            let (a, b) = (ray(&want, nx, ny), ray(&mirrored, nx, ny));
+            assert!((a[0] - b[0]).abs() < 2e-3 && (a[1] - b[1]).abs() < 2e-3 && (a[2] + b[2]).abs() < 2e-3, "({nx}, {ny}): {a:?} against {b:?}");
+        }
+        assert!(SkyCamera::of_clip([0.0; 4], [0.0; 4], [0.0; 4]).is_none(), "rows that make no ray");
+    }
+
+    /// The reflection scope nests and ends with its guard.
+    #[test]
+    fn the_reflection_scope_nests_and_ends() {
+        let outside = reflecting();
+        {
+            let _a = reflect_scope();
+            let _b = reflect_scope();
+            assert!(reflecting());
+        }
+        assert_eq!(reflecting(), outside, "back to what it was");
     }
 
     /// Each pass's entry points are in the module, and the passes' block
@@ -1352,13 +1504,9 @@ mod tests {
         assert_eq!(tint.dome, 0.0, "night: not the full day dome");
     }
 
-    /// One live sun for the 3D sky, whatever the Lighting or `vol.on`: the
-    /// sky-only stage a grid-less plan makes (Retail, or Evolved and Dynamic
-    /// with the volumes off) is live under the 3D sky, so at 00:15 it has the
-    /// night's dome and the moving sun, not the tag's noon sun at its full
-    /// day dome; only a stage with no 3D sky keeps the level's own hour.
+    /// The 3D sky follows the clock even when the level keeps its own light.
     #[test]
-    fn the_3d_sky_is_live_under_every_lighting_and_with_the_volumes_off() {
+    fn the_3d_sky_is_live_under_every_lighting() {
         for planned_live in [false, true] {
             assert!(sky_stage_live(planned_live, true), "under the 3D sky: live ({planned_live})");
         }

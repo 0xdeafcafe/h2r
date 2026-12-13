@@ -132,3 +132,55 @@ fn disc_sierra_characters() {
     );
     assert!(output.losses.iter().any(|(_, l)| l.contains("auto-resurrection")));
 }
+
+#[test]
+fn encounter_character_sets_have_no_external_parent_or_promotion() {
+    for roles in [ROLES, JUNGLE_ROLES] {
+        let paths: BTreeSet<_> = roles.iter().map(|r| r.0).collect();
+        assert_eq!(paths.len(), roles.len());
+        for &(path, parent, major) in roles {
+            for target in [parent, major].into_iter().flatten() {
+                assert!(paths.contains(target), "{path} requires {target}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads Sierra 117 from the owner's Halo 3 disc ($H3_ISO)"]
+fn disc_sierra_jungle_walk_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/010_jungle.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::JUNGLE_ACTORS
+        .into_iter()
+        .map(|actor| key(prefix, BIPD, actor.biped()))
+        .collect();
+    let output = jungle_walk(&mut map, prefix, &units, &mut |k| {
+        assert!(matches!(k.path.as_str(), GENERIC | GRUNT | GRUNT_MAJOR | GRUNT_ULTRA | HEAVY
+            | BRUTE | BRUTE_MAJOR | CAPTAIN));
+        style_template(k)
+    }).unwrap();
+    assert_eq!(output.tags.len(), 12);
+    let get = |path| {
+        let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
+        defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
+    };
+    assert_eq!(get(HEAVY).at("variants[0].variant_index"), Some(&Val::Int(4)));
+    assert_eq!(get(GRUNT).at("vitality[0].body"), Some(&Val::Float(25.0)));
+    let captain = get(CAPTAIN_MAJOR);
+    assert_eq!(captain.at("vitality[0].shield"), Some(&Val::Float(79.0)));
+    assert!(matches!(captain.at("major"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, CAPTAIN_ULTRA)));
+    let role = get(NO_GRENADE);
+    assert_eq!(role.at("variants[0].variant_index"), Some(&Val::Int(11)));
+    assert!(matches!(role.at("parent"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, CAPTAIN_MAJOR)));
+    assert!(matches!(role.at("vitality"), Some(Val::Block(rows)) if rows.is_empty()));
+    assert!(output.losses.iter().any(|(k, loss)| {
+        *k == key(prefix, CHAR, NO_GRENADE) && loss.contains("grenade restriction")
+    }));
+    units.remove(&key(prefix, BIPD, r"objects\characters\brute\brute"));
+    let error = jungle_walk(&mut map, prefix, &units, &mut style_template).unwrap_err();
+    assert!(error.to_string().contains("missing converted unit"));
+}

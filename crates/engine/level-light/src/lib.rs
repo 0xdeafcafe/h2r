@@ -7,21 +7,22 @@
 //! | [`relight`] (`gpu`) | the lightmap bundle pick, the display-only relight reader and the object lighting query |
 //! | [`lightmap_state`] | the BSP's state hash (`expected_state`) |
 //! | [`sky_light_package`], [`material_look_package`] | the `content/sky` and material look packages in force |
-//! | [`rebake_job`] | the rebake's state machine and its output reader |
-//! | [`auto_rebake`] | the rebuild at launch: its plan, order, GPU share, progress, card and corner line |
+//! | [`auto_rebake`] | the rebuild at launch (the import of converted levels' own lighting): its plan, progress, card and corner line |
+//! | [`rebake_job`] | the reader of a custom map bake's output lines (Studio's) |
 //! | [`sky_tag_store`] | the map's `clds` and `wrld` tags put in force |
 //! | [`bake_dirty`], [`bake_sched`] | what an edit invalidates of the baked lighting, and the background scheduler that mends it |
 //!
 //! The game's glue (`game-render`, `game-core`) keeps the guest side: the
-//! loaded-BSP record, the bake's child process, the guest's tag index.
+//! loaded-BSP record, the launch import's child process, the guest's tag index.
 #[cfg(feature = "gpu")]
 pub mod relight;
 pub mod lightmap_state;
 pub mod sky_light_package;
 pub mod sky_preset_package;
+pub mod sky_selection;
 pub mod material_look_package;
-pub mod rebake_job;
 pub mod auto_rebake;
+pub mod rebake_job;
 pub mod sky_tag_store;
 pub mod bake_dirty;
 pub mod bake_sched;

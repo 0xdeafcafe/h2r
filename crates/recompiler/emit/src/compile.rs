@@ -218,6 +218,8 @@ pub enum Arch {
     X86_64Windows,
     /// x86-64 Linux with glibc, using the System V ABI.
     X86_64Linux,
+    /// Quest's arm64 Android game module, built against the NDK (docs/apps/h2host/quest.md).
+    Arm64Android,
 }
 
 /// The environment variable naming the xwin splat (the MSVC CRT and Windows
@@ -246,6 +248,7 @@ impl Arch {
             Arch::Arm64Ios => "arm64-ios",
             Arch::X86_64Windows => "x86_64-windows",
             Arch::X86_64Linux => "x86_64-linux",
+            Arch::Arm64Android => "arm64-android",
         }
     }
 
@@ -259,6 +262,7 @@ impl Arch {
             Arch::Arm64Ios => "arm64-apple-ios17.0",
             Arch::X86_64Windows => "x86_64-pc-windows-msvc",
             Arch::X86_64Linux => "x86_64-unknown-linux-gnu",
+            Arch::Arm64Android => "aarch64-linux-android32",
         }
     }
 
@@ -268,7 +272,7 @@ impl Arch {
         match self {
             Arch::Arm64Tvos => Some("appletvos"),
             Arch::Arm64Ios => Some("iphoneos"),
-            Arch::Arm64 | Arch::X86_64 | Arch::X86_64Windows | Arch::X86_64Linux => None,
+            Arch::Arm64 | Arch::X86_64 | Arch::X86_64Windows | Arch::X86_64Linux | Arch::Arm64Android => None,
         }
     }
 
@@ -283,6 +287,11 @@ impl Arch {
             return Ok(linux_target_args(root));
         }
         let mut v = vec!["-target".to_owned(), self.triple().to_owned()];
+        if self == Arch::Arm64Android {
+            let root = android_toolchain()?.join("sysroot");
+            let root = root.to_str().ok_or_else(|| err("H2_ANDROID_NDK must be UTF-8"))?;
+            v.push(format!("--sysroot={root}"));
+        }
         if let Some(sdk) = self.sdk() {
             v.push("-isysroot".into());
             v.push(sdk_path(sdk)?);
@@ -302,7 +311,7 @@ impl Arch {
     pub const fn module_file_name(self) -> &'static str {
         match self {
             Arch::X86_64Windows => "h2game.dll",
-            Arch::X86_64Linux => "libh2game.so",
+            Arch::X86_64Linux | Arch::Arm64Android => "libh2game.so",
             Arch::Arm64 | Arch::X86_64 | Arch::Arm64Ios | Arch::Arm64Tvos => "libh2game.dylib",
         }
     }
@@ -313,6 +322,8 @@ impl Arch {
             Arch::Arm64Tvos
         } else if cfg!(target_os = "ios") {
             Arch::Arm64Ios
+        } else if cfg!(all(target_os = "android", target_arch = "aarch64")) {
+            Arch::Arm64Android
         } else if cfg!(windows) {
             Arch::X86_64Windows
         } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -325,7 +336,7 @@ impl Arch {
     }
 
     /// What `h2 build` (`boot::build`) compiles for: `H2_EMIT_TARGET`
-    /// (`tvos`, `ios`, `windows`, `x86_64-linux`, or `host`/unset for the host), see
+    /// (`tvos`, `ios`, `android`, `windows`, `x86_64-linux`, or `host`/unset for the host), see
     /// [`Arch::target_from`].
     pub fn target() -> Result<Arch, Error> {
         Arch::target_from(std::env::var("H2_EMIT_TARGET").ok().as_deref())
@@ -338,10 +349,11 @@ impl Arch {
             "" | "host" => Ok(Arch::host()),
             "tvos" => Ok(Arch::Arm64Tvos),
             "ios" => Ok(Arch::Arm64Ios),
+            "android" | "arm64-android" => Ok(Arch::Arm64Android),
             "windows" => Ok(Arch::X86_64Windows),
             "linux" | "x86_64-linux" => Ok(Arch::X86_64Linux),
             "macos" if Arch::host().is_macos() => Ok(Arch::host()),
-            v => Err(err(format!("H2_EMIT_TARGET={v}: expected host, macos, tvos, ios, windows or x86_64-linux"))),
+            v => Err(err(format!("H2_EMIT_TARGET={v}: expected host, macos, tvos, ios, android, windows or x86_64-linux"))),
         }
     }
 
@@ -352,7 +364,7 @@ impl Arch {
     pub fn install_name(self, out: &Path) -> OsString {
         match self {
             Arch::Arm64Tvos | Arch::Arm64Ios => "@rpath/h2game.framework/h2game".into(),
-            Arch::X86_64Linux => out.file_name().unwrap_or_default().to_owned(),
+            Arch::X86_64Linux | Arch::Arm64Android => out.file_name().unwrap_or_default().to_owned(),
             Arch::Arm64 | Arch::X86_64 | Arch::X86_64Windows => out.as_os_str().to_owned(),
         }
     }
@@ -364,14 +376,14 @@ impl Arch {
 
     /// The optimisation level (`H2_OPT`) a generated object of this target
     /// compiles at when `H2_OPT` is unset. `1` (LIFTER.md §1) except on
-    /// Windows, which is `2`: the Xbox package's stamp is computed on the
+    /// Windows and Android, which use `2`: the Xbox package's stamp is computed on the
     /// console with `H2_OPT` unset (`pack` refuses it), so its level has to
     /// be the target's default, and on the console's Zen 2 the generated
     /// code is CPU-bound where -O1 leaves about a sixth more instructions
     /// than -O2 (docs/apps/uwp-host/xbox.md).
     pub fn default_opt(self) -> &'static str {
         match self {
-            Arch::X86_64Windows => "2",
+            Arch::X86_64Windows | Arch::Arm64Android => "2",
             Arch::Arm64 | Arch::X86_64 | Arch::Arm64Tvos | Arch::Arm64Ios | Arch::X86_64Linux => "1",
         }
     }
@@ -402,9 +414,43 @@ impl Arch {
                 });
                 &FLAGS
             }
+            Arch::Arm64Android => &["-fPIC", "-fvisibility=hidden"],
             Arch::X86_64Windows => &["-march=x86-64-v3", "-mtune=znver2", "-fno-math-errno"],
             Arch::Arm64 | Arch::X86_64 | Arch::Arm64Tvos | Arch::Arm64Ios => &[],
         }
+    }
+}
+
+/// The NDK directory for the build machine. The same installation supplies
+/// the compiler, sysroot and linker. Computing the stamp on-device needs none.
+fn android_toolchain() -> Result<PathBuf, Error> {
+    let ndk = std::env::var_os("H2_ANDROID_NDK")
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| err("set H2_ANDROID_NDK to the Android NDK directory for --arch android"))?;
+    let host = match std::env::consts::OS {
+        "macos" => "darwin-x86_64",
+        "linux" => "linux-x86_64",
+        "windows" => "windows-x86_64",
+        os => return Err(err(format!("no Android NDK toolchain for {os}"))),
+    };
+    let root = PathBuf::from(ndk).join("toolchains/llvm/prebuilt").join(host);
+    if !root.join("sysroot/usr/lib/aarch64-linux-android/32/libc.so").is_file() {
+        return Err(err(format!("no Android arm64 API 32 sysroot in {} (check H2_ANDROID_NDK)", root.display())));
+    }
+    Ok(root)
+}
+
+fn android_tool(name: &str) -> Result<PathBuf, Error> {
+    let bin = android_toolchain()?.join("bin");
+    resolve_on_path(name, Some(bin.clone().into_os_string()))
+        .ok_or_else(|| err(format!("no {name} in {} (check H2_ANDROID_NDK)", bin.display())))
+}
+
+/// The compiler for all of a target's objects, including the boot bridges.
+pub fn compiler_for(arch: Arch) -> Result<PathBuf, Error> {
+    match arch {
+        Arch::Arm64Android => android_tool("clang"),
+        _ => compiler(),
     }
 }
 
@@ -577,9 +623,10 @@ pub fn architectures(selection: Option<&str>) -> Result<Vec<Arch>, Error> {
         "x86_64" => Ok(vec![Arch::X86_64]),
         "tvos" => Ok(vec![Arch::Arm64Tvos]),
         "ios" => Ok(vec![Arch::Arm64Ios]),
+        "android" | "arm64-android" => Ok(vec![Arch::Arm64Android]),
         "windows" => Ok(vec![Arch::X86_64Windows]),
         "linux" | "x86_64-linux" => Ok(vec![Arch::X86_64Linux]),
-        value => Err(err(format!("--arch {value}: expected host, all, arm64, x86_64, tvos, ios, windows or x86_64-linux"))),
+        value => Err(err(format!("--arch {value}: expected host, all, arm64, x86_64, tvos, ios, android, windows or x86_64-linux"))),
     }
 }
 
@@ -900,7 +947,7 @@ pub fn install_header(src_dir: &Path, h2abi: &Path) -> Result<(), Error> {
 /// pinned under `out_dir` (see [`build_in`]); [`host_dylib`] links the
 /// pins.
 pub fn build(src_dir: &Path, out_dir: &Path, arch: Arch, jobs: usize) -> Result<Build, Error> {
-    build_with(src_dir, out_dir, arch, jobs, &compiler()?)
+    build_with(src_dir, out_dir, arch, jobs, &compiler_for(arch)?)
 }
 
 /// [`build`] with the compiler executable `cc`.
@@ -958,7 +1005,7 @@ fn source_prefix_map(src_dir: &Path) -> Result<(PathBuf, OsString), Error> {
 /// so a static library would be a second copy of every object that
 /// nothing reads (docs/recompiler/emit/build-cache.md).
 pub fn build_in(src_dir: &Path, out_dir: &Path, obj_dir: &Path, arch: Arch, jobs: usize, cc: &Path) -> Result<Build, Error> {
-    build_tiered(src_dir, out_dir, obj_dir, arch, jobs, cc, Tiers::from_env()?.as_ref())
+    build_tiered(src_dir, out_dir, obj_dir, arch, jobs, cc, Tiers::for_target(arch)?.as_ref())
 }
 
 /// [`build_in`] with the optimisation tiers given instead of read from
@@ -1166,17 +1213,17 @@ pub fn build_tiered(
 
 /// Link with the published SONAME even though the output is a temporary sibling.
 /// libm supplies fma/sqrt on baseline x86-64.
-fn linux_link_args(out: &Path, temporary: &Path, objects: &[PathBuf]) -> Vec<OsString> {
-    // Direct host imports are bound by dlopen against the executable's dynamic
-    // symbol table. Keep shared-output defaults for objects and permit undefined
-    // symbols in input shared libraries as well.
-    let mut args: Vec<OsString> = [
-        "-fuse-ld=lld", "-shared", "-Wl,--allow-shlib-undefined", "-Wl,-soname", "-Xlinker",
-    ]
-    .into_iter()
-    .map(OsString::from)
-    .collect();
-    args.push(Arch::X86_64Linux.install_name(out));
+fn elf_link_args(arch: Arch, out: &Path, temporary: &Path, objects: &[PathBuf]) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["-fuse-ld=lld".into(), "-shared".into()];
+    if arch == Arch::Arm64Android {
+        // The APK loads a self-contained module on both 4K and 16K devices.
+        args.extend(["-Wl,-z,max-page-size=16384", "-Wl,--no-undefined"].map(OsString::from));
+    } else {
+        // Linux can bind direct host imports against the executable at dlopen.
+        args.push("-Wl,--allow-shlib-undefined".into());
+    }
+    args.extend(["-Wl,-soname", "-Xlinker"].map(OsString::from));
+    args.push(arch.install_name(out));
     args.push("-o".into());
     args.push(temporary.as_os_str().to_owned());
     args.extend(objects.iter().map(|p| p.as_os_str().to_owned()));
@@ -1188,7 +1235,7 @@ fn linux_link_args(out: &Path, temporary: &Path, objects: &[PathBuf]) -> Vec<OsS
 /// ABI symbols) into a Mach-O dylib, an ELF shared object, or a Windows DLL
 /// (`lld-link`, exporting what the sources mark `H2_EXPORT`).
 pub fn host_dylib(build: &Build, src_dir: &Path, extra: &[(&str, &str)], out: &Path) -> Result<(), Error> {
-    let cc = compiler()?;
+    let cc = compiler_for(build.arch)?;
     let flags = cflags_for(build.arch)?;
     let target = build.arch.target_args()?;
     let mut args: Vec<PathBuf> = build.objects.clone();
@@ -1230,11 +1277,11 @@ pub fn host_dylib(build: &Build, src_dir: &Path, extra: &[(&str, &str)], out: &P
         temporary.require_nonempty().map_err(err)?;
         return temporary.publish(out).map_err(err);
     }
-    let o = if build.arch == Arch::X86_64Linux {
+    let o = if matches!(build.arch, Arch::X86_64Linux | Arch::Arm64Android) {
         Command::new(&cc)
             .args(&target)
             .args(generate.then_some(pgo::GEN_FLAG))
-            .args(linux_link_args(out, temporary.path(), &args))
+            .args(elf_link_args(build.arch, out, temporary.path(), &args))
             .output()
     } else {
         Command::new(&cc)
@@ -1267,6 +1314,7 @@ pub fn linker(arch: Arch, path: Option<OsString>) -> Result<PathBuf, Error> {
     let names: &[&str] = match arch {
         Arch::X86_64Windows => return windows_tool("lld-link"),
         Arch::X86_64Linux => &["ld.lld", "ld"],
+        Arch::Arm64Android => return android_tool("ld.lld"),
         Arch::Arm64 | Arch::X86_64 | Arch::Arm64Tvos | Arch::Arm64Ios => &["ld"],
     };
     names
@@ -1313,8 +1361,12 @@ pub fn link_args(
             v.extend(objs);
             v
         }
-        Arch::X86_64Linux => {
-            let mut v: Vec<OsString> = ["-shared", "-z", "noexecstack", "-soname"].into_iter().map(os).collect();
+        Arch::X86_64Linux | Arch::Arm64Android => {
+            let mut v: Vec<OsString> = ["-shared", "-z", "noexecstack"].into_iter().map(os).collect();
+            if arch == Arch::Arm64Android {
+                v.extend(["-z", "max-page-size=16384"].map(os));
+            }
+            v.push(os("-soname"));
             v.push(arch.install_name(out));
             v.push(os("-o"));
             v.push(temporary.as_os_str().to_owned());
@@ -1348,7 +1400,7 @@ pub fn link_objects(
     let ld = linker(arch, path)?;
     let sdk = match arch {
         Arch::Arm64 | Arch::X86_64 | Arch::Arm64Tvos | Arch::Arm64Ios => Some(sdk_path(arch.sdk().unwrap_or("macosx"))?),
-        Arch::X86_64Linux | Arch::X86_64Windows => None,
+        Arch::X86_64Linux | Arch::X86_64Windows | Arch::Arm64Android => None,
     };
     let temporary = Temporary::new(out).map_err(err)?;
     let args = link_args(arch, sdk.as_deref(), objects, exports, out, temporary.path());
@@ -1488,6 +1540,39 @@ mod tests {
     }
 
     #[test]
+    fn android_selects_arm64_api32_and_uses_its_own_object_keys() {
+        let android = Arch::Arm64Android;
+        for name in ["android", "arm64-android"] {
+            assert_eq!(Arch::target_from(Some(name)).unwrap(), android);
+            assert_eq!(architectures(Some(name)).unwrap(), [android]);
+        }
+        assert_eq!(Arch::host() == android, cfg!(all(target_os = "android", target_arch = "aarch64")));
+        assert!(!Arch::ALL.contains(&android));
+        assert_eq!(android.triple(), "aarch64-linux-android32");
+        assert_eq!(android.module_file_name(), "libh2game.so");
+        assert_eq!(android.codegen_flags(), ["-fPIC", "-fvisibility=hidden"]);
+        assert_eq!(profile_flags_for(android, None, None).unwrap(), ["-O2"]);
+        let key = |a| common_key(b"h2gen", b"h2abi", a, &[], "toolchain");
+        for other in [Arch::Arm64, Arch::Arm64Ios, Arch::X86_64Linux] {
+            assert_ne!(android.name(), other.name());
+            assert_ne!(key(android), key(other));
+        }
+    }
+
+    #[test]
+    fn android_link_guarantees_a_self_contained_module_with_16k_load_segments() {
+        let arch = Arch::Arm64Android;
+        let args = elf_link_args(arch, Path::new("/out/libh2game.so"), Path::new("/out/.tmp"), &["a.o".into()]);
+        let args: Vec<_> = args.iter().map(|a| a.to_str().unwrap()).collect();
+        assert!(args.contains(&"-shared"));
+        assert!(args.contains(&"-Wl,-z,max-page-size=16384"));
+        assert!(args.contains(&"-Wl,--no-undefined"));
+        assert!(!args.contains(&"-Wl,--allow-shlib-undefined"));
+        assert!(args.windows(3).any(|a| a == ["-Wl,-soname", "-Xlinker", "libh2game.so"]));
+        assert!(args.ends_with(&["a.o", "-lm"]));
+    }
+
+    #[test]
     fn linux_selects_the_gnu_target_and_uses_its_own_object_keys() {
         let linux = Arch::X86_64Linux;
         assert_eq!(Arch::target_from(Some("x86_64-linux")).unwrap(), linux);
@@ -1522,7 +1607,7 @@ mod tests {
     #[test]
     fn linux_link_uses_the_published_soname_and_links_math_after_objects() {
         let out = Path::new("/release/libh2game.so");
-        let args = linux_link_args(out, Path::new("/release/.temporary"), &[PathBuf::from("shard.o")]);
+        let args = elf_link_args(Arch::X86_64Linux, out, Path::new("/release/.temporary"), &[PathBuf::from("shard.o")]);
         assert!(args.contains(&OsString::from("-shared")));
         assert!(args.contains(&OsString::from("-fuse-ld=lld")));
         assert!(args.contains(&OsString::from("-Wl,--allow-shlib-undefined")));

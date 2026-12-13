@@ -62,9 +62,7 @@ impl GfxContext {
         } else {
             0
         };
-        // Storage buffers a stage may bind: the live bounce's compute
-        // passes bind more than wgpu's default 8 (surfels, links, gathers,
-        // water, lamps, attached lights: docs/engine/native-render/lighting/live-bounce.md).
+        // Allow compute stages to use more than the default eight storage buffers.
         // Apple silicon offers 31 and current Vulkan GPUs, Quest's included,
         // 24 or more; 16 is asked for where the adapter has it.
         let max_storage_buffers_per_shader_stage = adapter.limits().max_storage_buffers_per_shader_stage.min(16).max(8);

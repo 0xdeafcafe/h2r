@@ -234,10 +234,14 @@ The campaign player export reads both the Chief’s and the Arbiter’s first-pe
 
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
-The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). Encounter scripting, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
+The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). When the opening squad dependencies resolve, the mission runs the crater encounter and the initial Jungle Walk objectives. Subsequent zone switches remain outside the opening export. It does not select a campaign on launch.
 
 `read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
 It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.
+
+`Program::mission_route` in `crates/games/h3-map/src/campaign/scripts/progression.rs` groups consecutive startup waits with the actions they guard. It checks volume indices against their source names, keeps conditional wake targets with their branches and records the zone preparation, switch and enable operations alongside the scenario’s automatic triggers.
+
+The route includes the script location of each `game_won` call. These are possible paths through the source program. Only the statements linked into the exported scenario run in the game.
 
 Each zone mask selects scenario BSP indices. Each BSP must have exactly one `sLdT.lightmap_bsp_s` row with its `bsp_reference_index`.
 Epilogue stores these references in order 1, 3, 0, 2. The reader records surplus rows separately on Floodgate, The Ark and Halo.
@@ -252,6 +256,8 @@ For any selected zone, `Mission::zone_members` returns each source BSP index, it
 
 The reader checks all four starts against their teleport flags and the active BSP mask. It retains the authored yaw and pitch in radians and the separate short value of `g_player_start_pitch` used after teleport.
 
+`h3_map::campaign::squads::read_jungle_walk` resolves the four placement calls after `tv_jw_03`. It verifies the difficulty guard and keeps the original starting locations, command script indices, vehicle references and loadouts.
+
 `h3_map::campaign::squads::read` follows the three `ai_place` calls before the first crater gate. It checks the enclosing conditions and returns the source rows in script order.
 
 | Squad | Placement condition | Fireteams | Starting locations |
@@ -262,7 +268,7 @@ The reader checks all four starts against their teleport flags and the active BS
 
 All nine locations belong to BSP 0. The reader retains five ancestor groups and separates each fireteam’s defaults from its starts’ overrides. It resolves palette indices to source tag paths and salted datums, preserving the count and difficulty mask separately.
 
-The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. Scheduling the calls and spawning actors belong to the runtime.
+The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. The [scenario linker](scenario.md#opening-ally-squads) schedules the calls. The runtime places the actors.
 
 `h3_map::campaign::scripts::Program::read` walks script bodies and global initializers. It checks salted links, function heads, direct call arity, wake targets and variable bindings. It keeps call arguments nested under their parents and ignores unused expression slots.
 
@@ -286,9 +292,13 @@ H3 type 50 stores the enum in the high half of the word. The converter checks it
 
 `Lowered::checkpoint_body` selects the contiguous statements from the encounter's first wait through its next wait. Each `volume_test_players` lowers to `volume_test_objects` with a fresh `(players)` list. The destination trigger index comes from `Lowered::resolve`. The debug conditional, assignment, save request and both polling periods come from the source tree.
 
-The importer leaves the partial encounter body and the static definition unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
+The importer links this sequence into the direct-start encounter after the three ally placement statements and the fade wake. The static difficulty helper remains unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
 
-The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes. A live game check must verify the encounter and the checkpoint slots together.
+The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes.
+
+`OpeningScripts::jungle_route` follows the remaining crater gates and the parallel Jungle Walk entry through the third Jungle Walk objective. The reader checks the source volume names, insertion predicates, polling periods, assignment targets and save sites. The [scenario linker](scenario.md#opening-ally-squads) resolves each volume by name in the destination.
+
+The disc test `disc_sierra_linked_encounter_starts_once_and_restores_past_the_save` runs the converted scenario’s four threads together with delayed player availability and simulated trigger occupancy. It checks three distinct save requests, one set of placements and one camera release across VM restore. Live checkpoint acceptance and slot selection require a game check.
 
 ## Import CLI
 

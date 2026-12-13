@@ -7,6 +7,18 @@ use crate::app::environment as env;
 use crate::theme::{self, ValueBar};
 use crate::ui::controls;
 
+/// The widest a value bar grows (design-standards.md, "Visual tools").
+const BAR_MAX: f32 = 220.0;
+/// Each value's label and unit, in the order drawn.
+const FIELDS: [(&str, &str); 6] = [
+    ("Target", "log2"),
+    ("Night min", "stops"),
+    ("Day min", "stops"),
+    ("Day max", "stops"),
+    ("Night max", "stops"),
+    ("Adaptation", "/ tick"),
+];
+
 pub(super) fn draw(ui: &Ui, app: &mut App) {
     if env::ensure(app).is_err() {
         return;
@@ -17,86 +29,65 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     );
     let current = app.pairing.environment.draft.exposure;
     let mut next = current;
-    let width = ui.content_region_avail()[0].clamp(100.0, 420.0);
-    let bar = |id: &str,
-                   label: &'static str,
-                   v: &mut f32,
-                   lo: f32,
-                   hi: f32,
-                   decimals,
-                   unit: &'static str| {
-        if lo >= hi {
-            ui.text_disabled(format!("{label}   {lo:.2}{unit}"));
-        } else if controls::value_bar(
-            ui,
-            id,
-            v,
-            width,
-            ValueBar {
-                label,
+    let column = controls::field_column(ui, &FIELDS);
+    let bar = |id: &str, field: usize, v: &mut f32, lo: f32, hi: f32, decimals| {
+        let (label, unit) = FIELDS[field];
+        controls::field_row(ui, label, unit, column, |width| {
+            if lo >= hi {
+                ui.align_text_to_frame_padding();
+                ui.text_disabled(format!("{lo:.2}"));
+                return;
+            }
+            // The row shows the label and unit, so the bar holds the number.
+            let number = ValueBar {
+                label: "",
                 lo,
                 hi,
                 decimals,
-                unit,
-            },
-        ) {
-            *v = v.clamp(lo, hi);
-        }
+                unit: "",
+            };
+            if controls::value_bar(ui, id, v, width.min(BAR_MAX), number) {
+                *v = v.clamp(lo, hi);
+            }
+            // The probe still names the bar by its label.
+            #[cfg(feature = "native")]
+            crate::probe::label_last_item(&format!("{label}##{id}"));
+        });
     };
-    bar(
-        "exp-target",
-        "Target",
-        &mut next.target,
-        TARGET_MIN,
-        TARGET_MAX,
-        2,
-        " log2",
-    );
+    bar("exp-target", 0, &mut next.target, TARGET_MIN, TARGET_MAX, 2);
     bar(
         "exp-night-lo",
-        "Night min",
+        1,
         &mut next.night_min,
         -STOPS_MAX,
         next.day_min,
         2,
-        " stops",
     );
     bar(
         "exp-day-lo",
-        "Day min",
+        2,
         &mut next.day_min,
         next.night_min,
         next.day_max,
         2,
-        " stops",
     );
     bar(
         "exp-day-hi",
-        "Day max",
+        3,
         &mut next.day_max,
         next.day_min,
         next.night_max,
         2,
-        " stops",
     );
     bar(
         "exp-night-hi",
-        "Night max",
+        4,
         &mut next.night_max,
         next.day_max,
         STOPS_MAX,
         2,
-        " stops",
     );
-    bar(
-        "exp-rate",
-        "Adaptation",
-        &mut next.rate,
-        RATE_MIN,
-        RATE_MAX,
-        3,
-        " / tick",
-    );
+    bar("exp-rate", 5, &mut next.rate, RATE_MIN, RATE_MAX, 3);
     ui.set_item_tooltip("Fraction of the remaining adjustment per tick at 30 Hz");
     if controls::action(ui, "Reset exposure", "exp-reset") {
         next = ExposureDoc::default();

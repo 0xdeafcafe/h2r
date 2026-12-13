@@ -239,7 +239,7 @@ it, is `null`.
 | `base` | The map's tag base, virtual (`0x80061000`) |
 | `header_total`, `header_index`, `header_index_size`, `header_metadata_size` | The header copy the loader read (`0x547700`: `+0x1c`, `+0x10`, `+0x14`, `+0x18`), the size the cache asks for |
 | `pages_taken`, `loader_end` | `header_total` rounded up to a page; `base + pages_taken`, the end of the region the loader maps |
-| `depth`, `low_bound`, `high_bound` | The arena's stack depth and its physical bounds (`0x61000`, `0x3945000`) |
+| `depth`, `low_bound`, `high_bound` | The arena's stack depth and its physical bounds (`0x61000`, `0x4145000`) |
 | `low_cursor`, `high_cursor`, `low_cursor_virtual` | The cursors at that depth, physical, and the low one virtual |
 | `next_allocation` | The high cursor, virtual: where the next allocation from the top of the arena starts |
 | `gap_between_cursors` | `high_cursor - low_cursor`: the pages the pool takes |

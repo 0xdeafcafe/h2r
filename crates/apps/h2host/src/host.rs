@@ -1,5 +1,4 @@
-//! The shell and the C interface (`app::embedded` exists on Apple and Windows
-//! only; the crate's other modules build everywhere).
+//! The shell for Apple, Windows and Android, and the C interface for UIKit.
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::{Path, PathBuf};
@@ -25,6 +24,7 @@ pub struct H2Host {
 
 /// The environment the game reads, pointed at the app's own places. Only
 /// variables the user has not set (from the Xcode scheme) are set.
+#[cfg(not(target_os = "android"))]
 fn environment(layout: &Layout) -> Vec<(&'static str, PathBuf)> {
     vec![("H2_BOOT_CACHE", layout.boot_cache.clone())]
 }
@@ -210,11 +210,12 @@ fn start(
 /// as `h2 play` runs it) into `layer` inside [`app::embedded::Embedded`],
 /// returning the shell and the settings it runs with. The Apple hosts reach
 /// it through [`h2host_start`]; the Xbox app (crates/apps/uwp-host) calls it
-/// with [`Layout::for_package`].
+/// with [`Layout::for_package`]. The Quest host uses [`Layout::for_android`].
 ///
 /// # Safety
 /// `layer` is a live host surface ([`app::embedded::host_surface`]) kept
-/// alive while the returned shell is; main (UI) thread only.
+/// alive while the returned shell is. Call on the UI thread, or the
+/// OpenXR thread on Android.
 pub unsafe fn start_in(
     layer: *mut c_void,
     size: (u32, u32),
@@ -232,6 +233,12 @@ pub unsafe fn start_in(
         layout.disc.display(),
         layout.data.display()
     );
+    // NativeActivity already has VM and OpenXR threads running. Keep paths
+    // in the runtime rather than changing the process environment. The APK's
+    // extracted lib directory is read-only, so the stamp lives with the disc.
+    #[cfg(target_os = "android")]
+    boot::set_android_paths(&layout.module, &layout.stamp, &layout.boot_cache)?;
+    #[cfg(not(target_os = "android"))]
     for (k, v) in environment(&layout) {
         if std::env::var_os(k).is_none() {
             // SAFETY: called on the main thread before the guest, render and
@@ -260,12 +267,18 @@ pub unsafe fn start_in(
 /// cannot rebuild either as `h2 run` does on a Mac, and the game would
 /// first spend minutes redoing the analysis with nothing on screen, then
 /// refuse the module anyway. So check the stamp here, and say so when the
-/// analysis has to be redone. Call after `H2_BOOT_CACHE` is set.
+/// analysis has to be redone. Call after setting the runtime paths.
 fn check_bundle(layout: &Layout) -> Result<()> {
     // The stamp names the registered entries.
     boot::register_image_entries();
     let xbe = boot::read_xbe(&layout.disc)?;
     if !boot::dylib_current(&xbe, &layout.module) {
+        #[cfg(target_os = "android")]
+        anyhow::bail!(
+            "the game stamp at {} differs. Install the matching APK and push its game files.",
+            layout.stamp.display()
+        );
+        #[cfg(not(target_os = "android"))]
         anyhow::bail!(
             "the game module in this app was built from other sources than the app \
              (its stamp differs). Rebuild the app's inputs with build.sh, without \
@@ -833,12 +846,16 @@ mod tests {
         let stamp = l.module.with_extension("stamp");
         std::fs::write(&stamp, "xbe 0 generator old\n").unwrap();
         let e = check_bundle(&l).unwrap_err().to_string();
+        #[cfg(not(target_os = "android"))]
         assert!(e.contains("other sources") && e.contains("build.sh"), "{e}");
+        #[cfg(target_os = "android")]
+        assert!(e.contains("stamp") && e.contains("APK"), "{e}");
         std::fs::write(&stamp, boot::build_stamp(xbe)).unwrap();
         check_bundle(&l).unwrap();
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn the_boot_cache_points_into_caches() {
         let l = Layout::new(Path::new("/b"), Path::new("/c"), None);

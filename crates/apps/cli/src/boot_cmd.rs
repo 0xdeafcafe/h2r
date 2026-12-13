@@ -54,7 +54,7 @@ static HELP_BUILD: Help = Help {
         ("--data <PATH>", "the data folder to extract the asset store into (default: the data root)"),
         ("--jobs <N>", "compile jobs (default: the CPU count)"),
         ("--tier <fast|clang>", "clang's optimised module, or the Cranelift fast tier in OUT/fast (default: clang)"),
-        ("--arch <TARGET>", "build one target, e.g. x86_64-linux for a Linux dedicated host"),
+        ("--arch <TARGET>", "build one target, e.g. android for Quest or x86_64-linux for a Linux host"),
         ("--profile <host>", "build the light host's slim module (needs --coverage, a separate --out)"),
         ("--coverage <PATH>", "the light host audit's address list for --profile host"),
         ("--background", "build at low priority; do nothing when another build holds --out"),
@@ -65,6 +65,7 @@ static HELP_BUILD: Help = Help {
         &[
             ("H2_DISC", "the disc, when none is given"),
             ("H2_TIER", "the tier, when --tier is not given"),
+            ("H2_ANDROID_NDK", "NDK directory for --arch android (arm64, API 32)"),
             ("H2_EMIT_TARGET", "the build target, when --arch is not given"),
             ("H2_OPT", "the optimisation level; use the same for `h2 run`"),
         ],
@@ -216,7 +217,6 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     let mut no_halo3 = false;
     #[cfg(feature = "desktop")]
     let mut no_import = false;
-    #[cfg(feature = "desktop")]
     let mut tier = None;
     #[cfg(feature = "desktop")]
     let mut background = false;
@@ -422,7 +422,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         settings: settings_dir.map(|d| settings_store(cmd, &d)),
         ..boot::Host::default()
     };
-    // `lighting.rebake` bakes beside the game with this binary, this
+    // The launch rebuild's import children run with this binary, this
     // start's paths and the tier it runs (agent_proto::rebake::BakeEnv).
     let rebake_tier = match choice {
         Choice::Clang => Some("clang"),

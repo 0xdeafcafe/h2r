@@ -1200,24 +1200,21 @@ pub fn bake_memory(store: &Store) -> &'static str {
         .map_or("balanced", |c| c.name)
 }
 
-/// Whether the game bakes on its own: from launch, in the background, the
-/// lightmaps of every disc map whose bundle for its state is missing
+/// Whether the game imports, from launch and in the background, the own
+/// lighting of each converted level whose import for its state is missing
 /// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Rebuild at
-/// launch"), and, under Lighting Dynamic, the bounce light of the map on
-/// screen (docs/engine/native-render/lighting/dynamic-live-gi.md, "Before
-/// the bounce exists"). Off by default: nothing is planned at launch and
-/// Dynamic stays on its no-bake path. Turned off while a rebuild runs stops
-/// the bake under way (it carries on when turned on again or at the next
-/// launch). A `lighting.rebake` or `h2 lighting lightmaps` that is asked
-/// for bakes whatever the setting.
+/// launch"). Retail maps are never rebaked: each draws the lightmaps it
+/// ships. Off by default: nothing is planned at launch. Turned off while a
+/// rebuild runs stops the import under way (it carries on when turned on
+/// again or at the next launch).
 pub static BACKGROUND_REBUILD: Def = Def {
     key: "lighting.background_rebuild",
     label: "Rebuild Lighting in the Background",
-    help: "Bakes new lighting in the background: every map whose lighting is \
-           missing or out of date, from launch, and the bounce light of the \
-           map you are on under Dynamic. A map shows its original lighting \
-           until its own is ready. Off (the default) bakes nothing on its \
-           own; turned off while it runs, the bake under way stops.",
+    help: "Imports the lighting of converted levels in the background, from \
+           launch: every converted level whose imported lighting is missing \
+           or out of date. Retail maps always show the lightmaps they ship. \
+           Off (the default) imports nothing on its own; turned off while it \
+           runs, the import under way stops.",
     kind: Kind::Choice(&[
         Choice {
             value: 1,

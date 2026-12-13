@@ -1,23 +1,24 @@
-//! Packs what the tvOS, iOS or Xbox app bundles, on the Mac
-//! (ship/platform/tvos/build.sh, ship/platform/ios/build.sh, ship/platform/xbox/build.sh):
+//! Packs the tvOS, iOS, Xbox or standalone Quest app's inputs on the Mac
+//! (ship/platform/{tvos,ios,xbox,quest}/build.sh).
 //!
 //!     cargo run --release -p h2host --example pack -- <halo2.iso> <out-dir> \
-//!         [--platform tvos|ios|xbox] [--gen DIR] [--no-module]
+//!         [--platform tvos|ios|xbox|quest] [--maps demo|all] [--gen DIR] [--no-module]
 //!
-//! * `<out>/disc/`: the disc files in `h2host::layout::DISC_FILES`, copied
-//!   with their tree (files already the right size are kept);
+//! * `<out>/disc/`: the selected disc files, copied
+//!   with their tree (keep matching sizes except for the XBE);
 //! * `<out>/h2game.framework/`: the generated module, lifted, emitted and
 //!   compiled for the platform (`H2_EMIT_TARGET=tvos` or `ios`,
 //!   `boot::build`) in `--gen` (default `$TMPDIR/h2<platform>-gen`), with
 //!   its stamp and an Info.plist; for `xbox`, `<out>/h2game.dll` and
 //!   `<out>/h2game.dll.stamp` instead (`H2_EMIT_TARGET=windows`, which
-//!   needs `H2_XWIN`: ship/platform/windows/env.sh);
+//!   needs `H2_XWIN`: ship/platform/windows/env.sh). Quest uses
+//!   `<out>/libh2game.so` and `<out>/libh2game.so.stamp` (`H2_EMIT_TARGET=android`).
 //! * `<out>/bootcache/`: the image's analysis, so the first launch on the
 //!   device need not analyse the XBE.
 //!
 //! `--platform` defaults to tvos.
 //!
-//! `--maps demo|all` (default demo) picks the disc files: `demo` is
+//! `--maps demo|all` (default all on Quest, demo elsewhere) picks the disc files: `demo` is
 //! `DISC_FILES`, `all` the whole disc (`h2host::maps`). Files an earlier
 //! pack copied that this one does not want are removed from `<out>/disc/`,
 //! so going back to `demo` shrinks the bundle again. The map pack's
@@ -42,29 +43,45 @@ fn main() -> Result<()> {
     let mut gen_dir = None;
     let mut module = true;
     let mut platform = Platform::Tvos;
-    let mut maps = Maps::Demo;
+    let mut maps = None;
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--gen" => gen_dir = Some(PathBuf::from(args.next().context("--gen needs a directory")?)),
+            "--gen" => {
+                gen_dir = Some(PathBuf::from(
+                    args.next().context("--gen needs a directory")?,
+                ))
+            }
             "--platform" => {
-                let p = args.next().context("--platform needs tvos, ios or xbox")?;
-                platform = Platform::parse(&p).with_context(|| format!("--platform {p}: expected tvos, ios or xbox"))?;
+                let p = args
+                    .next()
+                    .context("--platform needs tvos, ios, xbox or quest")?;
+                platform = Platform::parse(&p).with_context(|| {
+                    format!("--platform {p}: expected tvos, ios, xbox or quest")
+                })?;
             }
             "--no-module" => module = false,
             "--maps" => {
                 let m = args.next().context("--maps needs demo or all")?;
-                maps = Maps::parse(&m).with_context(|| format!("--maps {m}: expected demo or all"))?;
+                maps = Some(
+                    Maps::parse(&m).with_context(|| format!("--maps {m}: expected demo or all"))?,
+                );
             }
             _ => pos.push(PathBuf::from(a)),
         }
     }
     let [iso, out] = pos.as_slice() else {
-        bail!("usage: pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox] [--gen DIR] [--no-module]");
+        bail!(
+            "usage: pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox|quest] [--maps demo|all] [--gen DIR] [--no-module]"
+        );
     };
     let gen_dir = gen_dir
         .unwrap_or_else(|| std::env::temp_dir().join(format!("h2{}-gen", platform.emit_target())));
     std::fs::create_dir_all(out)?;
-    disc(iso, &out.join("disc"), maps)?;
+    disc(
+        iso,
+        &out.join("disc"),
+        maps.unwrap_or_else(|| platform.default_maps()),
+    )?;
     if module {
         build_module(iso, out, &gen_dir, platform)?;
     }
@@ -77,7 +94,11 @@ fn disc(iso: &Path, dest: &Path, maps: Maps) -> Result<()> {
     ))?;
     let (mut files, mut bytes) = (0, 0u64);
     let mut keep = std::collections::BTreeSet::new();
-    for e in x.entries()?.iter().filter(|e| maps.wants(&e.path, e.is_dir)) {
+    for e in x
+        .entries()?
+        .iter()
+        .filter(|e| maps.wants(&e.path, e.is_dir))
+    {
         let rel = PathBuf::from(e.path.trim_start_matches('/'));
         let to = dest.join(&rel);
         keep.insert(rel);
@@ -88,7 +109,14 @@ fn disc(iso: &Path, dest: &Path, maps: Maps) -> Result<()> {
         std::fs::create_dir_all(to.parent().unwrap())?;
         files += 1;
         bytes += e.size as u64;
-        if std::fs::metadata(&to).is_ok_and(|m| m.len() == e.size as u64) {
+        // The executable identifies the module. A different disc revision
+        // can have an XBE of the same size. Always copy this small file.
+        if !e
+            .path
+            .trim_start_matches('/')
+            .eq_ignore_ascii_case("default.xbe")
+            && std::fs::metadata(&to).is_ok_and(|m| m.len() == e.size as u64)
+        {
             continue;
         }
         let tmp = to.with_extension("partial");
@@ -97,7 +125,10 @@ fn disc(iso: &Path, dest: &Path, maps: Maps) -> Result<()> {
     }
     let (gone, gone_bytes) = h2host::maps::prune(dest, &keep)?;
     if gone > 0 {
-        eprintln!("pack: disc: removed {gone} files ({:.0} MB) an earlier pack left", gone_bytes as f64 / 1e6);
+        eprintln!(
+            "pack: disc: removed {gone} files ({:.0} MB) an earlier pack left",
+            gone_bytes as f64 / 1e6
+        );
     }
     eprintln!(
         "pack: disc ({maps:?}): {files} files, {:.0} MB in {}",
@@ -138,24 +169,19 @@ fn build_module(iso: &Path, out: &Path, gen_dir: &Path, platform: Platform) -> R
     let xbe = boot::read_xbe(iso)?;
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let lib = boot::build(&xbe, gen_dir, jobs)?;
-    let mut stamp = lib.as_os_str().to_owned();
-    stamp.push(".stamp");
-    let module = match platform.framework_plist() {
-        Some(plist) => {
-            let fw = out.join("h2game.framework");
-            std::fs::create_dir_all(&fw)?;
-            std::fs::copy(&lib, fw.join("h2game"))?;
-            std::fs::copy(&stamp, fw.join("h2game.stamp"))?;
-            std::fs::write(fw.join("Info.plist"), plist)?;
-            fw.join("h2game")
-        }
-        None => {
-            let dll = out.join(h2host::layout::DLL);
-            std::fs::copy(&lib, &dll)?;
-            std::fs::copy(&stamp, out.join(format!("{}.stamp", h2host::layout::DLL)))?;
-            dll
-        }
-    };
+    let module = out.join(platform.packed_module());
+    if let Some(plist) = platform.framework_plist() {
+        let fw = module.parent().unwrap();
+        std::fs::create_dir_all(fw)?;
+        std::fs::write(fw.join("Info.plist"), plist)?;
+    }
+    if module.canonicalize().ok().as_ref() != Some(&lib.canonicalize()?) {
+        std::fs::copy(&lib, &module)?;
+        std::fs::copy(
+            lib.with_added_extension("stamp"),
+            module.with_added_extension("stamp"),
+        )?;
+    }
     // Only this build's analysis is for the app: the unread-target sets are
     // written on the device, and an older analysis (another analyzer or
     // Cargo.lock) would only be copied over and never match.

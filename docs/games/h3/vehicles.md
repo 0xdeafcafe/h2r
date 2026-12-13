@@ -74,6 +74,10 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 | Hornet | `pelican` | dropship (3) |
 | Chopper (`brute_chopper`) | `warthog` | jeep (1) |
 
+### Sierra 117 aircraft
+
+The Phantom, Pelican and their attached turrets use matching Halo 2 vehicle tags from the store. The aircraft transfer eleven movement fields from `human_plane_type` into the Halo 2 plane block. Unsupported rise and roll controls are import losses. Vehicle conversion is separate from flight scripting.
+
 ### The Hornet and the Chopper
 
 Each runs on the Halo 2 type nearest its handling, and what that type

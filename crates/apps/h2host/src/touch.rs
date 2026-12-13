@@ -199,7 +199,7 @@ mod tests {
     fn the_header_bits_are_the_touch_bits() {
         use input::touch::bits;
         let h = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../platform/apple/h2host.h"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ship/platform/apple/h2host.h"),
         )
         .unwrap();
         let mut seen = 0u32;
@@ -307,7 +307,7 @@ mod tests {
     fn the_header_layout_ids_and_flags_are_rusts() {
         use input::touch_layout::{Layout, flags};
         let h = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../platform/apple/h2host.h"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ship/platform/apple/h2host.h"),
         )
         .unwrap();
         let value = |name: &str| -> u32 {

@@ -31,6 +31,10 @@ fn the_retail_fields_carry_the_numbers_of_the_same_meaning() {
     {
         assert_eq!(float_at(&c[0], path), want, "{path}");
     }
+    let Some(Val::Block(info)) = r.at("block_130") else { panic!("player information") };
+    assert_eq!(info.len(), 1);
+    assert_eq!(info[0].at("first_person_idle_time"), Some(&Val::floats(&[12.5, 37.0])));
+    assert_eq!(float_at(&info[0], "first_person_skip_fraction"), 0.625);
     let Some(Val::Block(f)) = r.at("block_140") else { panic!("falling damage") };
     assert_eq!(f[0].at("harmful_falling_distance"), Some(&Val::floats(&[6.0, 10.0])));
     assert_eq!(float_at(&f[0], "maximum_falling_distance"), 14.0);

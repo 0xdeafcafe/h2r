@@ -123,8 +123,7 @@ pub fn cube_face(position: [f32; 3], radius: f32, k: usize) -> Cone {
 }
 
 /// [`cube_face`] for a face `edge` texels a side: the face is a texel
-/// wider than 90 degrees at that edge (the live solve's attached lights
-/// draw 128-texel cubes, `live_bounce::attached`).
+/// wider than 90 degrees at that edge.
 pub fn cube_face_at(position: [f32; 3], radius: f32, k: usize, edge: u32) -> Cone {
     const AXES: [([f32; 3], [f32; 3]); CUBE_FACES] = [
         ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),

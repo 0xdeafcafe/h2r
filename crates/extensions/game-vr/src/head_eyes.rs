@@ -13,13 +13,13 @@
 //! stream's eye and squeezed into it (foveated encoding, [`stream_pixels`],
 //! `gfx::foveation`); the render record names the warp. Encoded access units
 //! collect in a ring ([`drain`]) capped at [`CAP`], oldest dropped
-//! first, and [`crate::head_pose_server`] writes the ring out as HTTP
-//! chunks.
+//! first, and [`crate::head_pose_server`] writes the ring to the eye wire
+//! or the chunked preview.
 //!
 //! On macOS the immersive stream is encoded in process by a
 //! VideoToolbox HEVC session (`vt`, framing in `hevc_units`): the NV12
 //! picture is written into a `CVPixelBuffer` from the session's pool
-//! and the output callback hands each Annex-B access unit to [`push_as`].
+//! and the output callback hands each Annex-B access unit to [`push_unit`].
 //! The preview's H.264, and the immersive stream where the session
 //! cannot be made or fails a frame (an earlier build saw every session
 //! in the game's process answer kVTVideoEncoderMalfunctionErr after its
@@ -249,6 +249,9 @@ pub fn wants_ten_bit() -> bool {
 pub struct Entry {
     pub seq: u64,
     pub bytes: Vec<u8>,
+    // The wire sends these separately. Only the elementary stream needs SEI.
+    pub record: Option<crate::render_record::RenderRecord>,
+    pub hud: Option<Vec<u8>>,
     pub encoder_epoch: u64,
     pub key_picture: bool,
     /// The render record's frame id the unit carries (0: none, the
@@ -267,7 +270,7 @@ pub struct Entry {
 /// What the encoder knows of a unit beyond its bytes.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UnitMeta {
-    pub refresh: bool,
+    pub record: Option<crate::render_record::RenderRecord>,
     pub ltr_token: u64,
 }
 
@@ -486,6 +489,8 @@ pub fn detach() {
     // session, which would otherwise hold the pool's pictures, the
     // sidecar's process and its pipes until the process ends.
     if before == Ok(1) {
+        #[cfg(feature = "head-eyes")]
+        { *CLIENT_MS.lock().unwrap_or_else(|e| e.into_inner()) = (None, None); }
         encoder::reap();
     }
 }
@@ -619,7 +624,7 @@ pub fn frame_in_depth(result: ReadbackResult, planar: Option<gfx::nv12::Depth>, 
     set_layout(&mut record, layout, inset_fovs());
     // A layered frame's HUD rides beside the eyes (the readback hands both
     // over); the record says so and the encoder's output stage turns the
-    // HUD into the unit's second SEI ([`stamp`]).
+    // HUD into the unit's tile payload.
     if let Some(hud) = take_hud().filter(|hud| hud.len() == hud_tiles::WIDTH * hud_tiles::HEIGHT * 4)
         && record.mode == crate::render_record::Mode::Immersive
         && profile() == Profile::Immersive
@@ -886,24 +891,31 @@ static HUD: Mutex<HudStream> = Mutex::new(HudStream {
     tiles: hud_tiles::Tiles::new(),
 });
 
-/// Attach the record of the input frame. With reordering disabled, the
-/// sidecar's video packets come back in the order they were fed.
-#[cfg(any(feature = "head-eyes", test))]
-fn stamp_packet(
-    unit: Vec<u8>,
-    record: Option<crate::render_record::RenderRecord>,
-    hud: &mut HudStream,
+impl Entry {
+    fn payload_len(&self) -> usize {
+        self.bytes.len() + self.hud.as_ref().map_or(0, Vec::len)
+    }
+
+    /// Only the elementary stream (/eyes) embeds the metadata. The wire
+    /// borrows the encoder's bytes directly, including for a pinned key.
+    pub fn elementary(&self) -> std::borrow::Cow<'_, [u8]> {
+        elementary(&self.bytes, self.record.as_ref(), self.hud.as_deref(), Codec::Hevc)
+    }
+}
+
+fn elementary<'a>(
+    unit: &'a [u8],
+    record: Option<&crate::render_record::RenderRecord>,
+    hud: Option<&[u8]>,
     codec: Codec,
-) -> Vec<u8> {
-    let Some(record) = record else { return unit };
-    // A refresh restarts the picture after lost frames, whose HUD tiles
-    // went with them, so it carries the whole HUD as a key does.
-    let whole = hud_tiles::is_key(&unit, codec) || REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner()).contains(&record.frame_id);
-    let unit = match hud.payload(&record, whole) {
-        Some(payload) => hud_tiles::insert_sei(&unit, &payload, codec),
-        None => unit,
+) -> std::borrow::Cow<'a, [u8]> {
+    use std::borrow::Cow;
+    let Some(record) = record else { return Cow::Borrowed(unit) };
+    let unit = match hud {
+        Some(payload) => Cow::Owned(hud_tiles::insert_sei(unit, payload, codec)),
+        None => Cow::Borrowed(unit),
     };
-    crate::render_record::insert_sei(&unit, &record, codec)
+    Cow::Owned(crate::render_record::insert_sei(&unit, record, codec))
 }
 
 #[cfg(test)]
@@ -922,7 +934,11 @@ fn stamp_with(
     hud: &mut HudStream,
     codec: Codec,
 ) -> Vec<Vec<u8>> {
-    units.into_iter().map(|unit| stamp_packet(unit, pending.pop_front(), hud, codec)).collect()
+    units.into_iter().map(|unit| {
+        let record = pending.pop_front();
+        let payload = record.as_ref().and_then(|r| hud.payload(r, hud_tiles::is_key(&unit, codec)));
+        elementary(&unit, record.as_ref(), payload.as_deref(), codec).into_owned()
+    }).collect()
 }
 
 /// The frames the readback has handed over, for the once-a-second
@@ -979,7 +995,7 @@ pub fn pose_received(entry: &Entry) -> Option<Instant> {
 }
 
 pub fn sent(entry: &Entry) {
-    crate::stream_perf::sent(entry.bytes.len(), entry.key_picture);
+    crate::stream_perf::sent(entry.payload_len(), entry.key_picture);
     latency::sent(entry.frame_id);
 }
 
@@ -1501,25 +1517,29 @@ fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
         return;
     }
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let key = carries_key(&bytes, codec);
-    let frame_id = crate::render_record::parse_sei(&bytes, codec).map_or(0, |record| record.frame_id);
+    // Stop at the first picture slice. Its compressed payload can be
+    // megabytes long and emulation prevention excludes start codes in it.
+    let (key, key_picture) = picture_kind(&bytes, codec);
+    let frame_id = meta.record.map_or(0, |record| record.frame_id);
     if frame_id != 0 {
         latency::encoded(frame_id);
     }
-    let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
-    let key_picture = key && bytes.windows(4).any(|w| {
-        w[..3] == [0, 0, 1] && codec.is_idr(codec.nal_type(w[3]))
-    });
-    let refresh = meta.refresh || (frame_id != 0 && {
+    let refresh = frame_id != 0 && {
         let mut ids = REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner());
         while ids.front().is_some_and(|&id| id < frame_id) {
             ids.pop_front();
         }
         ids.front() == Some(&frame_id) && ids.pop_front().is_some()
+    };
+    // A refresh repairs missing HUD tiles as well as video references.
+    let hud = meta.record.as_ref().and_then(|record| {
+        HUD.lock().unwrap_or_else(|e| e.into_inner()).payload(record, key_picture || refresh)
     });
     let entry = Entry {
         seq,
         bytes,
+        record: meta.record,
+        hud,
         encoder_epoch,
         key_picture,
         frame_id,
@@ -1527,10 +1547,11 @@ fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
         ltr_token: meta.ltr_token,
         encoded_at: Instant::now(),
     };
+    let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
     if key {
         ring.key = Some(entry.clone());
     }
-    ring.bytes += entry.bytes.len();
+    ring.bytes += entry.payload_len();
     ring.queue.push_back(entry);
     if ring.queue.len() > BACKLOG
         && let Some(at) = ring.queue.iter().rposition(|entry| carries_key(&entry.bytes, codec))
@@ -1538,14 +1559,14 @@ fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
     {
         let skipped: Vec<Entry> = ring.queue.drain(..at).collect();
         for entry in skipped {
-            ring.bytes -= entry.bytes.len();
+            ring.bytes -= entry.payload_len();
             SKIPPED.fetch_add(1, Ordering::Relaxed);
         }
     }
     while ring.bytes > CAP
         && let Some(front) = ring.queue.pop_front()
     {
-        ring.bytes -= front.bytes.len();
+        ring.bytes -= front.payload_len();
         DROPPED_RING.fetch_add(1, Ordering::Relaxed);
     }
     drop(ring);
@@ -1556,9 +1577,21 @@ fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
 /// parameter set (H.264 7, HEVC the VPS and SPS 32, 33) or an IDR slice
 /// behind a start code.
 fn carries_key(bytes: &[u8], codec: Codec) -> bool {
-    (0..bytes.len().saturating_sub(4)).any(|at| {
-        bytes[at..].starts_with(&START_CODE) && codec.is_key_nal(codec.nal_type(bytes[at + 4]))
-    })
+    picture_kind(bytes, codec).0
+}
+
+/// Random access marker and actual IDR picture, respectively. Accept
+/// both three- and four-byte Annex-B start codes.
+fn picture_kind(bytes: &[u8], codec: Codec) -> (bool, bool) {
+    let mut key = false;
+    for header in bytes.windows(4).filter(|w| w[..3] == [0, 0, 1]) {
+        let kind = codec.nal_type(header[3]);
+        key |= codec.is_key_nal(kind);
+        if codec.is_slice(kind) {
+            return (key, codec.is_idr(kind));
+        }
+    }
+    (key, false)
 }
 
 #[cfg(test)]
@@ -1604,7 +1637,11 @@ pub fn last_key() -> Option<Entry> {
 pub fn drain(timeout: Duration) -> Vec<Entry> {
     let mut ring = wait_for_ring(timeout);
     ring.bytes = 0;
-    ring.queue.drain(..).collect()
+    let entries = ring.queue.drain(..).collect();
+    drop(ring);
+    #[cfg(feature = "head-eyes")]
+    encoder::writer_ready();
+    entries
 }
 
 /// Units waiting in the ring for the socket.
@@ -1616,7 +1653,10 @@ pub fn ring_len() -> usize {
 pub fn take_next(timeout: Duration) -> Option<Entry> {
     let mut ring = wait_for_ring(timeout);
     let entry = ring.queue.pop_front()?;
-    ring.bytes -= entry.bytes.len();
+    ring.bytes -= entry.payload_len();
+    drop(ring);
+    #[cfg(feature = "head-eyes")]
+    encoder::writer_ready();
     Some(entry)
 }
 
@@ -1687,8 +1727,8 @@ mod encoder {
     use std::time::Duration;
 
     use super::{
-        BROKEN, Codec, GAP, HUD, IMMERSIVE_SETTINGS, ImmersiveSettings, Profile, packet_pipe,
-        push_as, split_units, stamp_packet,
+        BROKEN, Codec, GAP, IMMERSIVE_SETTINGS, ImmersiveSettings, Profile, packet_pipe,
+        push_as, split_units,
     };
     use crate::render_record::RenderRecord;
     use std::collections::VecDeque;
@@ -1777,18 +1817,32 @@ mod encoder {
         reap: AtomicBool,
     }
 
+    /// Release the encoder after the socket takes the previous unit.
+    /// Synchronize with the check below without holding the ring lock.
+    pub(super) fn writer_ready() {
+        let _slot = INBOX.slot.lock().unwrap_or_else(|e| e.into_inner());
+        INBOX.arrived.notify_one();
+    }
+
     impl Inbox {
         /// Takes the slot's frame, waiting for one; `None` when the last
         /// client left and the thread is to drop its encoders.
         fn take(&self) -> Option<Job> {
             let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
             loop {
-                if let Some(job) = slot.take() {
+                if self.reap.swap(false, Ordering::AcqRel) && !super::wants() {
+                    slot.take();
+                    super::INBOX_BYTES.store(0, Ordering::Relaxed);
+                    return None;
+                }
+                // When the writer backs up, replace unsent raw frames in
+                // the inbox. Dropping encoded deltas instead would break
+                // the reference chain and force another key burst.
+                let blocked = slot.as_ref().is_some_and(|job| job.profile == Profile::Immersive)
+                    && super::wants() && super::ring_len() != 0;
+                if !blocked && let Some(job) = slot.take() {
                     super::INBOX_BYTES.store(0, Ordering::Relaxed);
                     return Some(job);
-                }
-                if self.reap.swap(false, Ordering::AcqRel) && !super::wants() {
-                    return None;
                 }
                 slot = self.arrived.wait(slot).unwrap_or_else(|e| e.into_inner());
             }
@@ -1811,10 +1865,11 @@ mod encoder {
             // recovery on to the frame that replaces it.
             if let Some(old) = slot.as_ref() {
                 job.recovery = job.recovery.max(old.recovery);
+                job.gap = job.gap.max(old.gap);
             }
             let replaced = slot.replace(job);
-            drop(slot);
             super::INBOX_BYTES.store(bytes, Ordering::Relaxed);
+            drop(slot);
             if replaced.is_some() {
                 super::REPLACED.fetch_add(1, Ordering::Relaxed);
             }
@@ -1915,8 +1970,7 @@ mod encoder {
             let result = if let Some(rows) = rows {
                 packet_pipe::read_packets(BufReader::new(rows), stdout, |packet| {
                     let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
-                    let packet = stamp_packet(packet, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
-                    push_as(packet, Codec::Hevc, settings.epoch);
+                    super::push_unit(packet, Codec::Hevc, settings.epoch, super::UnitMeta { record, ltr_token: 0 });
                 })
             } else {
                 read_preview(stdout, settings.epoch)
@@ -2391,8 +2445,11 @@ mod encoder {
                 ten_bit,
                 Box::new(move |unit, ltr_token| {
                     let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
-                    let unit = stamp_packet(unit, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
-                    let meta = super::UnitMeta { refresh: false, ltr_token: ltr_token.map_or(0, |t| t as u64) };
+                    let Some(unit) = unit else {
+                        super::DROPPED_PENDING.fetch_add(1, Ordering::Relaxed);
+                        return;
+                    };
+                    let meta = super::UnitMeta { record, ltr_token: ltr_token.map_or(0, |t| t as u64) };
                     super::push_unit(unit, Codec::Hevc, epoch, meta);
                 }),
             );
@@ -2453,7 +2510,7 @@ mod encoder {
         }
         live.acknowledge(std::mem::take(&mut *super::LTR_ACKS.lock().unwrap_or_else(|e| e.into_inner())));
         let key = force_key || recovery == super::RECOVERY_KEY || (recovery == super::RECOVERY_REFRESH && !live.ltr);
-        if !key && recovery == super::RECOVERY_REFRESH {
+        if !key && (recovery == super::RECOVERY_REFRESH || live.refresh_pending()) {
             live.request_refresh();
             let mut ids = super::REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner());
             if ids.len() >= 8 {
@@ -2623,10 +2680,11 @@ mod encoder {
                 recovery: 0,
             };
             // A replaced frame's recovery request carries to its successor.
-            INBOX.put(Job { recovery: super::super::RECOVERY_REFRESH, ..job(2) });
+            INBOX.put(Job { recovery: super::super::RECOVERY_REFRESH, gap: GAP * 2, ..job(2) });
             INBOX.put(job(4));
             INBOX.put(job(6));
             let taken = INBOX.take().expect("a frame waits");
+            assert!(taken.gap > GAP, "preserve the key after a pause");
             assert_eq!(taken.size, (6, 6), "the older frames were replaced");
             assert_eq!(taken.recovery, super::super::RECOVERY_REFRESH, "the recovery was not lost with its frame");
             assert_eq!(super::super::REPLACED.load(Ordering::Relaxed), 2);
@@ -2859,6 +2917,28 @@ mod tests {
         let stamped = stamp(vec![unit(Codec::Hevc, true)], &mut pending, Codec::Hevc);
         assert_eq!(crate::render_record::parse_sei(&stamped[0], Codec::Hevc).map(|r| r.frame_id), Some(21));
         assert!(carries_key(&stamped[0], Codec::Hevc));
+    }
+
+    #[test]
+    fn an_immersive_entry_keeps_video_clean_and_stamps_only_the_elementary_stream() {
+        use crate::render_record::{RenderRecord, tests::unit};
+        let _ = drain(Duration::ZERO);
+        let record = RenderRecord { frame_id: 75, hud: true, ..Default::default() };
+        let mut rows = vec![0; hud_tiles::WIDTH * hud_tiles::HEIGHT * 4];
+        rows[3] = 255;
+        HUD.lock().unwrap().keep(record.frame_id, rows);
+        REFRESH_IDS.lock().unwrap().extend([74, 75]); // 74 was dropped, 75 retries
+        let bytes = unit(Codec::Hevc, false);
+        push_unit(bytes.clone(), Codec::Hevc, 8, UnitMeta { record: Some(record), ltr_token: 22 });
+        let entry = take_next(Duration::ZERO).unwrap();
+        assert!(entry.refresh && !entry.key_picture);
+        assert_eq!(entry.bytes, bytes);
+        assert_eq!(entry.frame_id, 75);
+        assert!(hud_tiles::parse(entry.hud.as_deref().unwrap()).unwrap().0);
+        let (video, decoded, hud) = crate::eye_wire::take_apart(&entry.elementary(), Codec::Hevc);
+        assert_eq!(video, bytes);
+        assert_eq!(decoded.unwrap().frame_id, 75);
+        assert_eq!(hud, entry.hud);
     }
 
     #[test]

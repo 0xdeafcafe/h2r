@@ -1,0 +1,130 @@
+"""Regression fixtures for the Halo 3 spawn capture verifier."""
+import runpy
+import unittest
+from pathlib import Path
+
+checks = runpy.run_path(str(Path(__file__).resolve().parents[1] / "h3-mp-check.py"))
+check = checks["check_first_person"]
+
+
+def spawn():
+    def instance(path):
+        palette = dict(matrices=1, axis_lengths=[0.99999, 1.00001])
+        return dict(family="halo3", model_path=path, parts_drawn=1,
+                    parts=[dict(drawn=True, palette=palette)])
+    return dict(outcome="drawn", submitted=2,
+                instances=[instance(r"halo3\objects\characters\player\fp\fp"),
+                           instance(r"halo3\objects\weapons\item\fp_item")])
+
+
+class CampaignCheckpoint(unittest.TestCase):
+    def test_jungle_floor_survives_instance_traversal(self):
+        for kind, distance, succeeds in [(1, 0.4, True), (3, 0.2, True), (0, 1, False), (3, 0.8, False)]:
+            def trace(method, *, start, delta, flags):
+                self.assertEqual((method, start, delta), ("collision.trace", [1, 2, 3], [0, 0, -2]))
+                if flags == 1:
+                    return dict(hit_type=1, fraction=0.4)
+                self.assertEqual(flags, 5)
+                return dict(hit_type=kind, fraction=distance)
+
+            readings = {}
+            with self.subTest(kind=kind, fraction=distance):
+                if succeeds:
+                    checks["check_jungle_floor"](trace, [1, 2, 3], readings)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Jungle Walk 03"):
+                        checks["check_jungle_floor"](trace, [1, 2, 3], readings)
+                self.assertIn("with_instances", readings)
+
+    def test_sierra_uses_live_actor_teams_and_directed_calls(self):
+        check_teams = checks["check_sierra_teams"]
+        calls = [dict(script="mission_jungle", args=[hex(0xffff0000 | a), hex(0xffff0000 | b)])
+                 for a, b in [(3, 1), (1, 3), (2, 1), (1, 2), (3, 2), (2, 3)]]
+        squads = [dict(index=5, name="sq_jw_u_cov_01_grunts", actors=1, team=0)]
+        actors = [dict(squad=5, team=7)]
+        check_teams(squads, actors, calls)
+        with self.assertRaisesRegex(ValueError, "alliances"):
+            check_teams(squads, actors, calls[:-1])
+        for wrong in ([], [dict(squad=5, team=3)]):
+            with self.assertRaisesRegex(ValueError, "expected team 7"):
+                check_teams(squads, wrong, calls)
+
+    def test_checks_storage_even_if_first_slot_stays_zero(self):
+        written = checks["checkpoint_written"]
+        start = dict(checkpoint=dict(slot=0, valid=[False, False]), saves=[])
+        row = dict(checkpoint=dict(slot=0, valid=[False, False], saving=False, save_level=0),
+                   saves=[{"seq": 8}])
+        self.assertFalse(written(start, row))
+        row["checkpoint"]["valid"][0] = True
+        self.assertTrue(written(start, row))
+        row["checkpoint"]["saving"] = True
+        self.assertFalse(written(start, row))
+        row["checkpoint"]["saving"] = False
+        start["checkpoint"]["valid"][0] = True
+        self.assertFalse(written(start, row))
+        row["checkpoint"].update(slot=1, valid=[True, True])
+        self.assertTrue(written(start, row))
+        start["saves"] = [{"seq": 8}]
+        self.assertFalse(written(start, row))
+
+
+class FirstPerson(unittest.TestCase):
+    def test_capture_separates_live_and_configured_colours(self):
+        reply = dict(setting=dict(primary="steel", secondary="blue"),
+                     live=dict(look=dict(primary="white", secondary="blue")),
+                     colours=[dict(name="steel", rgb=[83] * 3), dict(name="white", rgb=[253, 254, 255])],
+                     pending=True, feature=True, profile=dict(name="private"))
+
+        def read(method):
+            self.assertEqual(method, "player.appearance")
+            return reply
+
+        colours = checks["arm_colours"](read)
+        self.assertEqual(colours["setting"]["primary"], "steel")
+        self.assertEqual(colours["live"]["primary"], "white")
+        self.assertEqual(colours["primary_rgb"], [253, 254, 255])
+        self.assertTrue(colours["pending"])
+        self.assertNotIn("profile", colours)
+        reply["live"] = None
+        self.assertIsNone(checks["arm_colours"](read)["live"])
+
+    def test_idle_timing_reads_the_active_level_globals(self):
+        values = {"idle_time": [15, 45], "skip_fraction": 0.75}
+
+        def field(method, *, tag, group, path):
+            self.assertEqual((method, tag, group), ("edit.get", r"globals\globals", "matg"))
+            return {"value": values[path.removeprefix("block_130[0].first_person_")]}
+
+        self.assertEqual(checks["idle_timing"](field), [15, 45, 0.75])
+
+    def test_complete_spawn(self):
+        check(spawn())
+
+    def test_arms_match_the_live_palette_even_if_the_held_model_is_white(self):
+        frame = spawn()
+        arms, held = (i["parts"][0] for i in frame["instances"])
+        held["change_colours"] = [[1, 1, 1]]
+        arms["change_colours"] = [[0.745098, 0.17255, 0.17255]]
+        check(frame, [190, 44, 44])
+        for stale in ([], [[1, 1, 1]], [[float("nan"), 0.17255, 0.17255]]):
+            with self.subTest(stale=stale), self.assertRaisesRegex(ValueError, "arm tint"):
+                arms["change_colours"] = stale
+                check(frame, [190, 44, 44])
+
+    def test_missing_or_unsubmitted_parts(self):
+        for field, value in (("family", "translated"), ("parts_drawn", 0), ("model_path", None)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                frame = spawn()
+                frame["instances"][0][field] = value
+                check(frame)
+
+    def test_collapsed_stretched_or_invalid_axes(self):
+        for low, high in ((0, 1), (1, 1.5), (float("nan"), 1)):
+            with self.subTest(low=low, high=high), self.assertRaises(ValueError):
+                frame = spawn()
+                frame["instances"][1]["parts"][0]["palette"]["axis_lengths"] = [low, high]
+                check(frame)
+
+
+if __name__ == "__main__":
+    unittest.main()

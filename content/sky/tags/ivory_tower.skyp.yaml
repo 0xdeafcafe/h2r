@@ -1,0 +1,23 @@
+# Ivory Tower (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Cyclotron's sky: Zanzibar's moon and low cloud with the
+# `ivory_sky` overlay. Names from the disc's cyclotron.map; the moon
+# bitmap is Zanzibar's.
+format: 1
+family: earth
+label: Ivory Tower
+about: A moon over the coast with the tower's ivory overlay.
+seed: 'scenarios\skies\multi\cyclotron\cyclotron'
+bodies:
+  - kind: moon
+    art:
+      shader: 'scenarios\skies\multi\cyclotron\shaders\moon'
+    phase: painted
+layers:
+  horizon:
+    - shader: 'scenarios\skies\multi\cyclotron\shaders\ivory_sky'
+      bitmap: 'scenarios\skies\multi\cyclotron\bitmaps\ivory_sky'
+    - shader: 'scenarios\skies\multi\cyclotron\shaders\clouds_low'
+      bitmap: 'scenarios\skies\multi\zanzibar\bitmaps\clouds_low_mask'
+atmosphere:
+  eye: ground
+world: zanzibar

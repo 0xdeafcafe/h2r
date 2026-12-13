@@ -30,85 +30,9 @@ void draw_laser(const int32_t viewport[4], const float eye_pos[3], const float e
                 const float fov[4], const float a[3], const float b[3], bool on_panel,
                 const float hit[3], const float squat[4], float ray_w, float dot_m);
 
-/// The swapchain format: sRGB bytes, straight alpha (the layer says so).
-#define UI_FORMAT 0x8C43 // GL_SRGB8_ALPHA8
-#define UI_LAYER_FLAGS (XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | \
-                        XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT)
-#define UI_IMAGES 4
-
-struct surface {
-    XrSwapchain sc;
-    GLuint tex[UI_IMAGES];
-    unsigned image_gen[UI_IMAGES]; // the content generation each image holds
-    uint32_t n;
-    int w, h;
-    uint8_t *px;      // the bitmap, rows from the top
-    uint8_t *flipped; // as GL wants it
-    unsigned gen;     // bumped when the bitmap changes
-};
+#include "ui_surface.h"
 
 static struct surface g_panel, g_stats_surf;
-
-static int surface_make(struct surface *s, XrSession session, int w, int h) {
-    XrSwapchainCreateInfo sci = {
-        .type = XR_TYPE_SWAPCHAIN_CREATE_INFO,
-        .usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT,
-        .format = UI_FORMAT,
-        .sampleCount = 1,
-        .width = (uint32_t)w,
-        .height = (uint32_t)h,
-        .faceCount = 1,
-        .arraySize = 1,
-        .mipCount = 1,
-    };
-    if (XR_FAILED(xrCreateSwapchain(session, &sci, &s->sc)))
-        return -1;
-    XrSwapchainImageOpenGLESKHR images[UI_IMAGES];
-    for (int i = 0; i < UI_IMAGES; i++)
-        images[i] = (XrSwapchainImageOpenGLESKHR){.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR};
-    if (XR_FAILED(xrEnumerateSwapchainImages(s->sc, UI_IMAGES, &s->n,
-                                             (XrSwapchainImageBaseHeader *)images)))
-        return -1;
-    for (uint32_t i = 0; i < s->n; i++)
-        s->tex[i] = images[i].image;
-    s->w = w;
-    s->h = h;
-    s->px = calloc((size_t)w * h, 4);
-    s->flipped = malloc((size_t)w * h * 4);
-    s->gen = 1;
-    memset(s->image_gen, 0, sizeof s->image_gen);
-    return s->px && s->flipped ? 0 : -1;
-}
-
-static void surface_free(struct surface *s) {
-    free(s->px);
-    free(s->flipped);
-    *s = (struct surface){0};
-}
-
-/// Brings the swapchain's next image up to the bitmap and releases it.
-static bool surface_submit(struct surface *s) {
-    uint32_t index;
-    if (!s->sc || XR_FAILED(xrAcquireSwapchainImage(s->sc, NULL, &index)))
-        return false;
-    if (XR_FAILED(xrWaitSwapchainImage(s->sc,
-            &(XrSwapchainImageWaitInfo){.type = XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO,
-                                        .timeout = XR_INFINITE_DURATION}))) {
-        xrReleaseSwapchainImage(s->sc, NULL);
-        return false;
-    }
-    if (index < UI_IMAGES && s->image_gen[index] != s->gen) {
-        size_t row = (size_t)s->w * 4;
-        for (int y = 0; y < s->h; y++)
-            memcpy(s->flipped + (size_t)y * row, s->px + (size_t)(s->h - 1 - y) * row, row);
-        glBindTexture(GL_TEXTURE_2D, s->tex[index]);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, s->w, s->h, GL_RGBA, GL_UNSIGNED_BYTE, s->flipped);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        s->image_gen[index] = s->gen;
-    }
-    xrReleaseSwapchainImage(s->sc, NULL);
-    return true;
-}
 
 // ---- state ----
 
@@ -125,6 +49,7 @@ static bool g_placed, g_need_place;
 static float g_card_pos[3], g_card_quat[4] = {0, 0, 0, 1};
 static bool g_card_placed;
 static enum ui_card_kind g_card = UI_CARD_NONE;
+static struct ui_link g_link;
 
 static bool g_recenter, g_start;
 static unsigned g_link_seq;
@@ -140,10 +65,11 @@ static float g_cursor_u, g_cursor_v;
 static struct {
     struct ui_menu menu;
     enum ui_card_kind card;
-    bool cursor, connected;
+    bool cursor;
+    enum ui_knock knock;
     int cu, cv;
-    unsigned knock_s;
-    char close[64], error[96];
+    unsigned age_s;
+    char close[96], error[96];
     bool visible_menu;
 } g_drawn;
 
@@ -170,6 +96,9 @@ void ui_teardown(void) {
     surface_free(&g_panel);
     surface_free(&g_stats_surf);
     g_state = XR_SESSION_STATE_UNKNOWN;
+    memset(&g_drawn, 0, sizeof g_drawn);
+    g_link = (struct ui_link){0};
+    g_card = UI_CARD_NONE;
 }
 
 static void pause_for_user(const char *why) {
@@ -205,7 +134,8 @@ static void act(enum ui_action a) {
     case UI_DO_PAUSE: app_link_send(APP_PAUSE, UI_Q_AUTO, "menu"); break;
     case UI_DO_RESUME: app_link_send(APP_RESUME, UI_Q_AUTO, "menu"); break;
     case UI_DO_RECENTER: g_recenter = true; break;
-    case UI_DO_RECONNECT: stream_request_reconnect(); break;
+    case UI_DO_RECONNECT: stream_request_reconnect(g_link.opened_ns); break;
+    case UI_DO_KNOCK: stream_knock(); break;
     case UI_DO_QUALITY: app_link_send(APP_QUALITY, g_menu.quality, "menu"); break;
     case UI_DO_GAME_MENU:
         // A game Studio holds hides Start from its guest; this request is the
@@ -239,9 +169,16 @@ void ui_frame(const struct ui_frame_in *in) {
             g_menu.quality = st.quality;
         }
     }
-    bool streaming = stream_connected();
-    struct render_record rec;
-    bool have_picture = streaming && codec_latched_record(&rec);
+    uint64_t previous = g_link.opened_ns;
+    g_link = stream_link_now();
+    bool streaming = g_link.opened_ns != 0;
+    g_menu.offline = !streaming;
+    if (previous != g_link.opened_ns) {
+        g_stats = (struct ui_stats){0};
+        g_app_error[0] = 0;
+        if (streaming && g_menu.open)
+            app_link_send(APP_STATUS, UI_Q_AUTO, "menu");
+    }
     g_focused = in->state == XR_SESSION_STATE_FOCUSED;
     struct ui_auto_out au = ui_auto_step(&g_auto, g_focused, streaming, st.known && st.paused);
     if (au.send_pause)
@@ -293,7 +230,8 @@ void ui_frame(const struct ui_frame_in *in) {
     enum ui_action action = ui_step(&g_menu, &mi);
     if (g_menu.open && !was_open) {
         g_need_place = true;
-        app_link_send(APP_STATUS, UI_Q_AUTO, "menu");
+        if (streaming)
+            app_link_send(APP_STATUS, UI_Q_AUTO, "menu");
     }
     if (g_need_place && in->head) {
         place_ahead(in->head, g_pos, g_quat, 0.08f);
@@ -313,7 +251,9 @@ void ui_frame(const struct ui_frame_in *in) {
     }
 
     // the card: where the head looked when it first showed
-    g_card = ui_card_pick(streaming, have_picture);
+    if (action == UI_DO_RECENTER || action == UI_DO_KNOCK || action == UI_DO_RECONNECT)
+        g_card_placed = false;
+    g_card = ui_card_pick(&g_link, view_now_ms());
     if (g_card == UI_CARD_NONE)
         g_card_placed = false;
     else if (!g_card_placed && in->head) {
@@ -323,7 +263,7 @@ void ui_frame(const struct ui_frame_in *in) {
 }
 
 void ui_note_picture(const struct render_record *rec, XrTime display_time) {
-    if (!rec || !g_menu.stats_on)
+    if (!rec || !g_menu.stats_on || !g_link.shown_ns)
         return;
     float latency = (float)((double)(display_time - rec->time_ns) / 1e6);
     ui_stats_note(&g_stats, view_now_ms(), rec->frame_id, latency, codec_last_decode_ms(),
@@ -340,15 +280,11 @@ void ui_draw_lasers(const int32_t viewport[4], const float eye_pos[3], const flo
 }
 
 static struct ui_status status_now(void) {
-    static char close[96];
-    stream_last_close(close, sizeof close);
-    uint64_t knocked = stream_last_knock_ms();
-    uint64_t now = view_now_ms();
     return (struct ui_status){
-        .connected = stream_connected(),
-        .have_picture = g_card == UI_CARD_NONE,
-        .knock_age_ms = knocked ? now - knocked : UI_NO_KNOCK,
-        .last_close = close,
+        .card = g_card,
+        .knock = g_link.knock,
+        .age_s = (unsigned)(ui_link_age_ms(&g_link, view_now_ms()) / 1000),
+        .last_close = g_link.last_close,
         .app_error = g_app_error,
     };
 }
@@ -358,10 +294,10 @@ static void panel_refresh(bool menu) {
     struct ui_status s = status_now();
     int cu = (int)(g_cursor_u * UI_PANEL_PX), cv = (int)(g_cursor_v * UI_PANEL_PX);
     bool cursor = menu && g_cursor;
-    unsigned knock_s = s.knock_age_ms == UI_NO_KNOCK ? ~0u : (unsigned)(s.knock_age_ms / 1000);
+    unsigned age_s = menu ? 0 : s.age_s;
     if (g_drawn.visible_menu == menu && !memcmp(&g_drawn.menu, &g_menu, sizeof g_menu) &&
-        g_drawn.card == g_card && g_drawn.cursor == cursor && g_drawn.connected == s.connected &&
-        g_drawn.cu == cu && g_drawn.cv == cv && g_drawn.knock_s == knock_s &&
+        g_drawn.card == g_card && g_drawn.cursor == cursor && g_drawn.knock == s.knock &&
+        g_drawn.cu == cu && g_drawn.cv == cv && g_drawn.age_s == age_s &&
         !strncmp(g_drawn.close, s.last_close, sizeof g_drawn.close) &&
         !strncmp(g_drawn.error, s.app_error, sizeof g_drawn.error))
         return;
@@ -370,17 +306,17 @@ static void panel_refresh(bool menu) {
     g_drawn.menu = g_menu;
     g_drawn.card = g_card;
     g_drawn.cursor = cursor;
-    g_drawn.connected = s.connected;
+    g_drawn.knock = s.knock;
     g_drawn.cu = cu;
     g_drawn.cv = cv;
-    g_drawn.knock_s = knock_s;
+    g_drawn.age_s = age_s;
     snprintf(g_drawn.close, sizeof g_drawn.close, "%s", s.last_close);
     snprintf(g_drawn.error, sizeof g_drawn.error, "%s", s.app_error);
     struct ui_canvas c = {g_panel.px, g_panel.w, g_panel.h};
     if (menu)
         ui_draw_menu(&c, &g_menu, &s, cursor, g_cursor_u, g_cursor_v);
     else
-        ui_draw_card(&c, g_card, &s);
+        ui_draw_card(&c, &s);
     g_panel.gen++;
 }
 
@@ -410,7 +346,7 @@ uint32_t ui_layers(const XrCompositionLayerBaseHeader **out, uint32_t cap, XrSpa
             out[n++] = (XrCompositionLayerBaseHeader *)&g_panel_layer;
         }
     }
-    if (g_menu.stats_on && stream_connected() && g_stats_surf.sc && n < cap) {
+    if (g_menu.stats_on && g_card == UI_CARD_NONE && g_stats_surf.sc && n < cap) {
         struct ui_canvas c = {g_stats_surf.px, g_stats_surf.w, g_stats_surf.h};
         static struct ui_stats drawn;
         if (memcmp(&drawn, &g_stats, sizeof drawn) || g_stats_surf.gen == 1) {

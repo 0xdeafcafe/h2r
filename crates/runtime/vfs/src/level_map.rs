@@ -400,8 +400,6 @@ struct Held {
     /// The image's `LevelId`, when it is one.
     id: Option<String>,
     opens: usize,
-    /// The pair a change was last reported for, so it is said once.
-    reported: Option<(String, Option<String>)>,
     told: bool,
 }
 
@@ -416,6 +414,10 @@ pub struct LevelMapBackend<B> {
     paths: Option<LevelPaths>,
     /// By lower-case level name (no extension).
     held: HashMap<String, Held>,
+    /// First resolution, then the last pair seen by the slot check. A
+    /// guest copy outlives both an idle image eviction and a fresh open
+    /// by another reader. Neither may acknowledge a slot change.
+    checked: HashMap<String, (String, Option<String>)>,
     /// Levels by last use, newest last: an image no handle holds is dropped
     /// past the newest [`IDLE_IMAGES`] ([`Self::trim`]).
     used: Vec<String>,
@@ -442,6 +444,7 @@ impl<B: Backend> LevelMapBackend<B> {
             active,
             paths: None,
             held: HashMap::new(),
+            checked: HashMap::new(),
             used: Vec::new(),
         }
     }
@@ -511,7 +514,6 @@ impl<B: Backend> LevelMapBackend<B> {
             sandbox,
             id,
             opens: 0,
-            reported: None,
             told: false,
         }
     }
@@ -519,8 +521,15 @@ impl<B: Backend> LevelMapBackend<B> {
     /// The level of a map path, loaded; `None` for any other path.
     fn ensure(&mut self, path: &str) -> Option<String> {
         let key = self.key_of(path)?;
-        if !self.held.contains_key(&key) {
+        // A refused stat never reaches opened(), so a previous sandbox's
+        // failure must not prevent the next sandbox's first open.
+        if self.held.get(&key).is_none_or(|h| {
+            matches!(h.loaded, Loaded::Failed(_)) && h.opens == 0 && h.sandbox != self.active.get()
+        }) {
             let held = self.load(&key);
+            self.checked.entry(key.clone()).or_insert_with(|| {
+                (held.sandbox.clone(), held.id.clone())
+            });
             self.held.insert(key.clone(), held);
         }
         if self.used.last() != Some(&key) {
@@ -814,27 +823,26 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
     fn cleanup(&mut self, path: &str, write_access: bool) -> Result<()> {
         self.inner.cleanup(path, write_access)
     }
-    /// A level whose (sandbox, image) pair is not the one it was loaded
-    /// under. Reported once per pair; with no handle open it is loaded
-    /// again at once, so the next open serves the new image.
+    /// Compare with the last slot check even if another reader has
+    /// already switched to the new image. An open file stays pinned.
     fn map_changed(&mut self, path: &str) -> bool {
-        let Some(key) = self.ensure(path) else {
+        let Some(key) = self.key_of(path) else {
             return self.inner.map_changed(path);
         };
         let now = self.target(&key);
-        let h = &self.held[&key];
-        let same = now.0 == h.sandbox && now.1 == h.id;
-        if same {
+        let Some(checked) = self.checked.get_mut(&key) else {
+            return self.inner.map_changed(path);
+        };
+        if *checked == now {
             return self.is_native(&key) && self.inner.map_changed(path);
         }
-        if h.reported.as_ref() == Some(&now) {
-            return false;
-        }
-        if h.opens == 0 {
+        let refresh = self.held.get(&key).is_some_and(|h| {
+            h.opens == 0 && (h.sandbox != now.0 || h.id != now.1)
+        });
+        *checked = now;
+        if refresh {
             let held = self.load(&key);
             self.held.insert(key, held);
-        } else if let Some(h) = self.held.get_mut(&key) {
-            h.reported = Some(now);
         }
         true
     }

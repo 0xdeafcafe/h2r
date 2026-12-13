@@ -327,6 +327,18 @@ pub fn record(name: &str, built: Option<Built>) {
     }
 }
 
+/// The game the loaded level `name` is of, as the word a sky preset routes by
+/// (`content::package::SKY_GAMES`): Halo 3's or Halo 1's by the movement and
+/// health model of the sandbox its image was built for ([`loaded`]); a level
+/// served from its own file is Halo 2's.
+pub fn game_word(name: &str) -> &'static str {
+    match loaded(name) {
+        Some(b) if b.movement == "halo3" => "h3",
+        Some(b) if b.movement == "halo1" || b.halo1_health => "h1",
+        _ => "h2",
+    }
+}
+
 /// What the level `name` (the loaded map's name) was built for, when it is
 /// served from a built image.
 pub fn loaded(name: &str) -> Option<Built> {

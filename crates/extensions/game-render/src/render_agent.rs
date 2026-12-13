@@ -2328,7 +2328,8 @@ mod frame_scene_tests {
         assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
         r.hosted.set_sun_coverage_source(no_sun_shadow);
         let none = call(json!({}));
-        assert_eq!(none["result"], json!({ "coverage": null }), "{none}");
+        assert_eq!(none["result"].get("coverage"), Some(&Value::Null), "{none}");
+        assert_eq!(none["result"]["at"]["ticks"], 0, "{none}");
         r.hosted.set_sun_coverage_source(redrawing_sun_shadow);
         let some = call(Value::Null);
         assert_eq!(some["result"]["coverage"]["half"], 128.0, "{some}");

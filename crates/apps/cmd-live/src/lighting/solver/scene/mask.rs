@@ -149,7 +149,7 @@ pub(super) struct Materials {
     pub warnings: Vec<String>,
     /// Live GI's reading (`Materials::for_gi`): a world water material
     /// casts and blocks nothing, and its triangles are kept apart in
-    /// `water_tris` for the water senders (live-bounce.md, "Water").
+    /// `water_tris` for the water senders.
     pub gi: bool,
     /// Per material: its template lives in a `water` folder.
     pub water: Vec<bool>,

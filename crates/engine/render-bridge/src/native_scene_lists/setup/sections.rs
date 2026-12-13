@@ -414,11 +414,15 @@ fn prepare_model(
             )?
         };
         palette::fill(m, model, chosen, &selected.sections, pose, offset, count, node_maps)?;
+        // A player can change the unit's colours without a colour function
+        // on the tag. The private first-person record must follow that unit,
+        // including when it reuses a previously published lighting record.
+        let refresh_colours = first_person || m.u8(at(definition, 0x1c)?)? & 1 != 0;
         lighting::refresh(
             m,
             owner,
             owner_body,
-            definition,
+            refresh_colours,
             entry,
             scene.frame,
             state.pixels,

@@ -67,6 +67,79 @@ fn placement_conditions_belong_to_their_calls() {
     assert!(placements(&body()[..2]).is_err());
 }
 
+fn jungle_body() -> Vec<Expr> {
+    let place = |name: &str, index: u32| {
+        let arg = expr(name, "ai", Kind::Literal(0x2000_0000 | index), vec![]);
+        expr("ai_place", "void", Kind::Builtin, vec![arg])
+    };
+    let difficulty = expr(
+        "game_difficulty_get",
+        "game_difficulty",
+        Kind::Builtin,
+        vec![],
+    );
+    let heroic = expr(
+        "heroic",
+        "game_difficulty",
+        Kind::Literal(0x0002_ffff),
+        vec![],
+    );
+    let test = expr(">=", "boolean", Kind::Builtin, vec![difficulty, heroic]);
+    let debug = expr("debug", "boolean", Kind::Global(106), vec![]);
+    let message = expr("placing upper covenant", "string", Kind::Literal(1), vec![]);
+    let print = expr("print", "void", Kind::Builtin, vec![message]);
+    let tick = expr("", "short", Kind::Literal(0x0001_ffff), vec![]);
+    let mut gate = expr("sleep_until", "void", Kind::Builtin, vec![]);
+    gate.id = TagId(17691);
+    vec![
+        gate,
+        expr("if", "void", Kind::Builtin, vec![]),
+        expr("set", "void", Kind::Builtin, vec![]),
+        place("sq_jw_phantom_01", 8),
+        place("sq_jw_phantom_05", 12),
+        expr("if", "void", Kind::Builtin, vec![debug, print]),
+        place("sq_jw_u_cov_01", 13),
+        expr(
+            "if",
+            "void",
+            Kind::Builtin,
+            vec![test, place("sq_jw_u_grunts_01", 14)],
+        ),
+        expr("sleep", "void", Kind::Builtin, vec![tick]),
+    ]
+}
+
+#[test]
+fn jungle_walk_placements_check_gate_order_predicate_and_squad_operands() {
+    let read = |body: &[Expr]| jungle_placements(body, TagId(17691));
+    assert_eq!(
+        read(&jungle_body()).unwrap(),
+        [
+            (8, Condition::Always, TagId(0)),
+            (12, Condition::Always, TagId(0)),
+            (13, Condition::Always, TagId(0)),
+            (14, Condition::HeroicOrHigher, TagId(0)),
+        ]
+    );
+    let mut changed = jungle_body();
+    changed[7].args[0].args[1].kind = Kind::Literal(0x0001_ffff);
+    assert!(read(&changed).is_err(), "heroic label over normal operand");
+    let mut changed = jungle_body();
+    changed[7].args[0].args[0].kind = Kind::Call(689);
+    assert!(read(&changed).is_err());
+    let mut changed = jungle_body();
+    changed[7].args[0].name = Some(">".into());
+    assert!(read(&changed).is_err());
+    let mut changed = jungle_body();
+    changed[3].args[0].kind = Kind::Literal(0x4000_0008);
+    assert!(read(&changed).is_err(), "group operand");
+    let mut changed = jungle_body();
+    changed.swap(3, 4);
+    assert!(read(&changed).is_err());
+    assert!(read(&jungle_body()[1..]).is_err());
+    assert!(read(&jungle_body()[..8]).is_err());
+}
+
 #[test]
 fn sparse_parents_are_deduplicated_and_bounded() {
     let mut groups: Vec<_> = [-1, 0, -1, 1, 1]
@@ -91,6 +164,74 @@ fn sparse_parents_are_deduplicated_and_bounded() {
     assert_eq!(checked(0, 1, "palette").unwrap(), Some(0));
     assert!(checked(-2, 1, "palette").is_err());
     assert!(checked(1, 1, "palette").is_err());
+}
+
+#[test]
+#[ignore = "reads Sierra 117 on the Halo 3 disc ($H3_ISO)"]
+fn disc_sierra_jungle_walk_squads() {
+    let image = || crate::tests::image().expect("set H3_ISO to the Halo 3 Xbox 360 disc");
+    let entry = crate::campaign::inventory(image())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3010)
+        .unwrap();
+    let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+    let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let source = read_jungle_walk(&set.main, &mission).unwrap();
+    assert_eq!(
+        source
+            .groups
+            .iter()
+            .map(|g| (g.index, g.parent))
+            .collect::<Vec<_>>(),
+        [(0, -1), (6, 0), (7, 0), (9, 6), (10, 9)]
+    );
+    assert_eq!(
+        source
+            .squads
+            .iter()
+            .map(|s| (s.index, s.expression.index(), s.condition, s.parent))
+            .collect::<Vec<_>>(),
+        [
+            (8, 17707, Condition::Always, 7),
+            (12, 17710, Condition::Always, 7),
+            (13, 17719, Condition::Always, 10),
+            (14, 17729, Condition::HeroicOrHigher, 10),
+        ]
+    );
+    let teams: Vec<_> = source.squads.iter().flat_map(|s| &s.fireteams).collect();
+    assert_eq!(
+        teams
+            .iter()
+            .map(|t| (
+                t.count,
+                t.loadout.character.as_ref().unwrap().index,
+                t.loadout.vehicle.as_ref().map(|p| p.index)
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (1, 4, Some(0)),
+            (1, 4, Some(0)),
+            (1, 11, None),
+            (4, 3, None),
+            (3, 3, None)
+        ]
+    );
+    let starts: Vec<_> = teams.iter().flat_map(|t| &t.starts).collect();
+    assert!(starts.iter().all(|s| s.bsp == 1));
+    assert_eq!(
+        starts.iter().map(|s| s.script).collect::<Vec<_>>(),
+        [378, 382, -1, -1, -1, 126, 127, -1, 121, 122, 125]
+    );
+    assert_eq!(teams[2].loadout.primary.as_ref().unwrap().index, 4);
+    assert_eq!(
+        teams[2]
+            .starts
+            .iter()
+            .map(|s| (s.place_on, s.loadout.primary.as_ref().map(|p| p.index)))
+            .collect::<Vec<_>>(),
+        [(0b0011, None), (0b1100, Some(5))]
+    );
 }
 
 #[test]

@@ -395,6 +395,23 @@ impl Play {
             .move_player(request, stream, ticket)
     }
 
+    /// Everything a move needs, checked before anything else changes: the
+    /// pairing, the session's writes (co-op and client refuse), the map and
+    /// the local unit's sample. `Err` is the refusal; nothing was emitted.
+    pub(crate) fn preflight_move(&self, app: &App, pos: Vec3, facing: bool) -> Result<PlayerMove, String> {
+        let scope = self
+            .player_move_scope(app, self.edits_blocked(app).as_deref())
+            .map_err(str::to_owned)?;
+        let request = PlayerMove::at(app, scope, pos, facing)?;
+        let stream = app
+            .pairing
+            .mirror
+            .as_ref()
+            .ok_or("waiting for the game's latest exact sample")?;
+        request.check_latest(stream)?;
+        Ok(request)
+    }
+
     pub(crate) fn player_here(&mut self, app: &mut App, pos: Vec3, facing: bool) {
         let result = self
             .player_move_scope(app, self.edits_blocked(app).as_deref())

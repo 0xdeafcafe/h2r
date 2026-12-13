@@ -1,0 +1,13 @@
+# Halo 3 Epitaph (`salvation`; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): a storm spire, sand, glass, tower lights and lightning, with no
+# body. The art is the converted level's `sky_strips` model; UNVERIFIED: no
+# Halo 3 map is on the disc this lane could read.
+format: 1
+family: halo3
+label: Halo 3 Epitaph
+about: A storm spire over sand and glass, with tower lights and lightning, no sky bodies.
+seed: 'halo3\levels\multi\salvation\sky\sky'
+atmosphere:
+  eye: ground
+  mie: 2.0
+  albedo: 0.45

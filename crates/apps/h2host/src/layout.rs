@@ -1,4 +1,4 @@
-//! Where the tvOS, iOS and Xbox (UWP) apps find and keep things.
+//! Where the tvOS, iOS, Xbox (UWP) and Quest apps find and keep things.
 //!
 //! The bundle is read-only: the trimmed disc (`disc/`, a directory of the
 //! disc's files, served by `vfs::DirDiscBackend`), the generated module (an
@@ -8,6 +8,8 @@
 //! directory. The hard disk, saves and settings go under Documents where
 //! the platform has one that lasts (iOS, docs/apps/h2host/ios.md); tvOS has none, so
 //! there they go in Caches too, which tvOS may purge (docs/apps/h2host/tvos.md).
+//! Quest installs the module in the APK. Its disc, stamp and caches live
+//! under the app's files directory (docs/apps/h2host/quest.md).
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +21,9 @@ pub const FRAMEWORK: &str = "Frameworks/h2game.framework/h2game";
 /// docs/apps/uwp-host/xbox.md): a DLL at the package root, its stamp beside it as
 /// `h2game.dll.stamp`.
 pub const DLL: &str = "h2game.dll";
+
+/// The Quest APK's library under lib/arm64-v8a.
+pub const ANDROID_MODULE: &str = "libh2game.so";
 
 /// The disc files the app bundles (`xiso::subset_matches` patterns): the
 /// XBE, the menu, the shared maps, The Heretic (`00a_introduction`),
@@ -45,6 +50,8 @@ pub enum Platform {
     /// The UWP app on an Xbox in Dev Mode (crates/apps/uwp-host): the module is
     /// [`DLL`], cross-built with `H2_EMIT_TARGET=windows`.
     Xbox,
+    /// The standalone Android app. The streamed viewer needs no disc.
+    Quest,
 }
 
 impl Platform {
@@ -53,6 +60,7 @@ impl Platform {
             "tvos" => Some(Platform::Tvos),
             "ios" => Some(Platform::Ios),
             "xbox" => Some(Platform::Xbox),
+            "quest" => Some(Platform::Quest),
             _ => None,
         }
     }
@@ -63,24 +71,40 @@ impl Platform {
             Platform::Tvos => "tvos",
             Platform::Ios => "ios",
             Platform::Xbox => "windows",
+            Platform::Quest => "android",
         }
     }
 
-    /// Whether the module goes in an Apple framework (with
-    /// [`Platform::framework_plist`]) or, for Xbox, is [`DLL`] at the
-    /// package root.
+    /// Include the whole campaign by default on Quest.
+    pub fn default_maps(self) -> crate::maps::Maps {
+        match self {
+            Self::Quest => crate::maps::Maps::All,
+            _ => crate::maps::Maps::Demo,
+        }
+    }
+
+    /// The generated module's path in the packer's output.
+    pub fn packed_module(self) -> &'static str {
+        match self {
+            Self::Tvos | Self::Ios => "h2game.framework/h2game",
+            Self::Xbox => DLL,
+            Self::Quest => ANDROID_MODULE,
+        }
+    }
+
+    /// Whether the module goes in an Apple framework.
     pub fn uses_framework(self) -> bool {
-        self != Platform::Xbox
+        matches!(self, Self::Tvos | Self::Ios)
     }
 
     /// The module framework's `Info.plist`. Its minimum OS matches
     /// emit's `TVOS_DEPLOYMENT_TARGET` / `IOS_DEPLOYMENT_TARGET`. `None`
-    /// for Xbox, which has no framework.
+    /// for Xbox and Quest.
     pub fn framework_plist(self) -> Option<String> {
         let (platform, min) = match self {
             Platform::Tvos => ("AppleTVOS", "17.0"),
             Platform::Ios => ("iPhoneOS", "17.0"),
-            Platform::Xbox => return None,
+            Platform::Xbox | Platform::Quest => return None,
         };
         Some(format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -118,10 +142,12 @@ impl Platform {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
-    /// The trimmed disc, mounted as D:.
+    /// The disc, mounted as D:.
     pub disc: PathBuf,
-    /// The generated module (`<module>.stamp` beside it).
+    /// The generated module.
     pub module: PathBuf,
+    /// The build stamp. Android keeps this separate from installed libraries.
+    pub stamp: PathBuf,
     /// The boot cache shipped in the bundle (read-only).
     pub bundled_cache: PathBuf,
     /// Hard-disk storage, settings and saves (`RunOpts::data_root`).
@@ -138,6 +164,7 @@ impl Layout {
         Self {
             disc: bundle.join("disc"),
             module: bundle.join(FRAMEWORK),
+            stamp: bundle.join(FRAMEWORK).with_added_extension("stamp"),
             bundled_cache: bundle.join("bootcache"),
             data: documents.unwrap_or(caches).join("h2data"),
             boot_cache: caches.join("h2boot-cache"),
@@ -152,9 +179,24 @@ impl Layout {
         Self {
             disc: package.join("disc"),
             module: package.join(DLL),
+            stamp: package.join(DLL).with_added_extension("stamp"),
             bundled_cache: package.join("bootcache"),
             data: local.join("h2data"),
             boot_cache: local.join("h2boot-cache"),
+        }
+    }
+
+    /// `files` is NativeActivity's externalDataPath. Android installs the
+    /// executable module in ApplicationInfo.nativeLibraryDir, while the
+    /// disc and matching stamp arrive via ship/platform/quest/push-game.sh.
+    pub fn for_android(files: &Path, native_library_dir: &Path) -> Self {
+        Self {
+            disc: files.join("disc"),
+            module: native_library_dir.join(ANDROID_MODULE),
+            stamp: files.join(ANDROID_MODULE).with_added_extension("stamp"),
+            bundled_cache: files.join("bootcache"),
+            data: files.join("h2data"),
+            boot_cache: files.join("h2boot-cache"),
         }
     }
 
@@ -167,13 +209,8 @@ impl Layout {
         if !self.module.is_file() {
             v.push(format!("no generated module at {}", self.module.display()));
         }
-        let mut stamp = self.module.as_os_str().to_owned();
-        stamp.push(".stamp");
-        if !Path::new(&stamp).is_file() {
-            v.push(format!(
-                "no module stamp at {}",
-                Path::new(&stamp).display()
-            ));
+        if !self.stamp.is_file() {
+            v.push(format!("no module stamp at {}", self.stamp.display()));
         }
         v
     }
@@ -257,6 +294,7 @@ mod tests {
         assert_eq!(Platform::parse("tvos"), Some(Platform::Tvos));
         assert_eq!(Platform::parse("ios"), Some(Platform::Ios));
         assert_eq!(Platform::parse("xbox"), Some(Platform::Xbox));
+        assert_eq!(Platform::parse("quest"), Some(Platform::Quest));
         assert_eq!(Platform::parse("macos"), None);
         assert_eq!(Platform::Xbox.emit_target(), "windows");
         assert!(!Platform::Xbox.uses_framework());
@@ -266,6 +304,15 @@ mod tests {
         let tv = Platform::Tvos.framework_plist().unwrap();
         let ios = Platform::Ios.framework_plist().unwrap();
         assert_eq!(Platform::Xbox.framework_plist(), None);
+        assert_eq!(Platform::Quest.framework_plist(), None);
+        assert_eq!(Platform::Quest.emit_target(), "android");
+        assert!(!Platform::Quest.uses_framework());
+        assert_eq!(Platform::Quest.default_maps(), crate::maps::Maps::All);
+        for p in [Platform::Tvos, Platform::Ios, Platform::Xbox] {
+            assert_eq!(p.default_maps(), crate::maps::Maps::Demo);
+        }
+        assert_eq!(Platform::Xbox.packed_module(), DLL);
+        assert_eq!(Platform::Ios.packed_module(), "h2game.framework/h2game");
         assert!(tv.contains("<string>AppleTVOS</string>") && !tv.contains("iPhoneOS"));
         assert!(ios.contains("<string>iPhoneOS</string>") && !ios.contains("AppleTVOS"));
         for p in [&tv, &ios] {
@@ -300,6 +347,29 @@ mod tests {
         std::fs::create_dir_all(b.join("disc")).unwrap();
         std::fs::write(b.join("h2game.dll"), b"").unwrap();
         std::fs::write(b.join("h2game.dll.stamp"), b"x").unwrap();
+        assert!(l.missing().is_empty());
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn quest_loads_only_the_installed_library_and_reads_the_pushed_stamp() {
+        let b = temp("quest");
+        let files = b.join("files");
+        let libs = b.join("lib/arm64");
+        let l = Layout::for_android(&files, &libs);
+        assert_eq!(l.module, libs.join(Platform::Quest.packed_module()));
+        assert_eq!(l.disc, files.join("disc"));
+        assert_eq!(l.bundled_cache, files.join("bootcache"));
+        assert_eq!(l.data, files.join("h2data"));
+        assert_eq!(l.boot_cache, files.join("h2boot-cache"));
+        assert_eq!(l.stamp, files.join("libh2game.so.stamp"));
+        std::fs::create_dir_all(&l.disc).unwrap();
+        std::fs::create_dir_all(&libs).unwrap();
+        std::fs::write(files.join(ANDROID_MODULE), b"wrong location").unwrap();
+        std::fs::write(libs.join("libh2game.so.stamp"), b"wrong location").unwrap();
+        assert_eq!(l.missing().len(), 2);
+        std::fs::write(&l.module, b"installed").unwrap();
+        std::fs::write(&l.stamp, b"pushed").unwrap();
         assert!(l.missing().is_empty());
         let _ = std::fs::remove_dir_all(&b);
     }

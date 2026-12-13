@@ -647,17 +647,34 @@ h2 agent render.parity '{"arm": true}'
   view draws is not loaded; `missing` is that model with its `load`, and
   `detail` the extract's error); `sections`; `stale_set`;
   `pipelines_warming`; `nothing_drawn` (the view held no part the host
-  kept). Each `instances` entry is one object of the view (the arms, the
-  weapon, the own body): `object` its handle, `definition` and `model` the
-  tag datums with their paths (`sim_bridge::tag_names::path_of`; absent
-  while the map names none), `load` the loader's state for the model (the
-  `load` of [`vr.body`](agent-api-input.md): `asked`, `tried`, `sends`,
-  `loaded`, `pending`, `failed`, `worker`, `phase`, `tag`), `nodes` and
-  `sections`. Each of its `parts` (layer 3) says whether the host kept it
-  (`drawn`) and, when not, `why`. `layers` counts the items of the view's
-  other layers. `submitted` counts all draws pushed, including resident
-  parts submitted by a native material family outside the layer lists.
-  Such parts count towards `drawn` even when the layer 3 list is empty.
+  kept). Each `instances` entry identifies one object's parts in a render
+  `family` (`translated` or `halo3`). A model can have parts in both.
+  `object` is the owner's handle. `definition` and `model` are tag datums
+  with paths when the map names them. `load` gives the loader state as in
+  [`vr.body`](agent-api-input.md). `nodes` counts scene nodes for translated
+  instances and model nodes for native instances (zero when unavailable).
+  `sections` lists section indices and `parts_drawn` counts accepted parts.
+
+  Each part gives `shader`, its `shader_path` when available, and
+  `auxiliary_depth`. Translated parts have `layer` 3. Native family parts
+  omit `layer` and report their own admission even if another owner draws
+  the same model. `drawn` means the host kept the part for submission.
+  `why` identifies a missing model, missing family part or skipped pass.
+  `layers` counts the other translated layers. `submitted` totals the
+  draws across all passes, including native parts when layer 3 is empty.
+
+  For a finite, nonempty skinning `palette`, `matrices` counts the
+  section's transforms and `first` gives the first 3×4 matrix with
+  translation in the last column. `min` and `max` bound the matrix
+  origins in world space before display interpolation. Mesh vertices
+  can extend beyond these bounds. `axis_lengths` gives the shortest and
+  longest basis vector across the palette. Compare those lengths between
+  arms and held models when investigating scale or stretching.
+
+  Native parts expose `change_colours` as four RGB triples in shader order.
+  Compare the arm part's first two triples with the live primary and secondary
+  palette values from [player.appearance](agent-api-sim.md#the-appearance-playerappearance).
+  Held models have their own colour slots.
 
   Arms that do not show: an instance whose `model_path` is the arms you
   expect (the Elite's `halo1\characters\elite\fp\fp`) with `load.failed`

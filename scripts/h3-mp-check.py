@@ -92,6 +92,21 @@ def check_scenario(call, level, actual):
     return path
 
 
+def arm_colours(call):
+    """Keep the render inputs without recording the player's profile name."""
+    answer = call("player.appearance")
+    live = (answer.get("live") or {}).get("look")
+    primary = next((c["rgb"] for c in answer["colours"]
+                    if live and c["name"] == live["primary"]), None)
+    return {
+        "setting": {k: answer["setting"][k] for k in ("primary", "secondary")},
+        "live": {k: live[k] for k in ("primary", "secondary")} if live else None,
+        "primary_rgb": primary,
+        "pending": answer["pending"],
+        "feature": answer["feature"],
+    }
+
+
 def capture(call, case, path):
     # At spawn, geometry can be queued behind the level loader. Record
     # that state and give the loader one bounded interval before capture.
@@ -106,14 +121,74 @@ def capture(call, case, path):
     unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
     if not unit:
         raise ValueError("no player biped at capture")
+    colours = arm_colours(call)
     camera = call("render.view.current")
     frame = call("render.capture")
-    info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit,
+    info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit, arm_colours=colours,
                 frame=frame, first_person=fp, first_person_at_spawn=early)
     return info
 
 
-def run(call, case, captures=None, campaign=False):
+def check_first_person(fp, primary_rgb=None):
+    """Check the native arm and held model at an ordinary Halo 3 spawn."""
+    if fp["outcome"] != "drawn" or not fp["submitted"]:
+        raise ValueError(f"first-person frame missing: {fp['outcome']}")
+    seen = set()
+    for instance in fp["instances"]:
+        if instance.get("family") != "halo3":
+            continue
+        path = (instance.get("model_path") or "").lower().replace("/", "\\")
+        if "\\characters\\" in path and "\\fp\\" in path:
+            role = "arms"
+        elif "\\weapons\\" in path:
+            role = "held model"
+        else:
+            continue
+        if not instance["parts_drawn"] or instance["parts_drawn"] != len(instance["parts"]):
+            raise ValueError(f"{path}: incomplete first-person draw")
+        for part in instance["parts"]:
+            palette = part.get("palette")
+            if not part["drawn"] or not palette or not palette["matrices"]:
+                raise ValueError(f"{path}: missing part or transform")
+            low, high = palette["axis_lengths"]
+            if not 0.99 <= low <= high <= 1.01:
+                raise ValueError(f"{path}: unexpected spawn scale {low}..{high}")
+            if role == "arms" and primary_rgb is not None:
+                colours = part.get("change_colours")
+                rgb = colours[0] if colours else []
+                if len(rgb) != 3 or not all(
+                        math.isclose(x * 255, y, abs_tol=1) for x, y in zip(rgb, primary_rgb, strict=True)):
+                    raise ValueError(f"{path}: arm tint {rgb} disagrees with live RGB {primary_rgb}")
+        seen.add(role)
+    missing = {"arms", "held model"} - seen
+    if missing:
+        raise ValueError(f"first-person draw missing {', '.join(sorted(missing))}")
+
+
+def idle_timing(call):
+    # The idle transition reads the level's original player row, even
+    # when movement attributes live in a separate globals tag.
+    def field(name):
+        return call("edit.get", tag=r"globals\globals", group="matg",
+                    path="block_130[0].first_person_" + name)["value"]
+    return [*field("idle_time"), field("skip_fraction")]
+
+
+def check_jump(report, sandbox):
+    rows = report["ticks"]
+    if report["model"] != sandbox or len(rows) != 80:
+        raise ValueError("wrong movement model or incomplete jump trace")
+    z = report["initial"]["position"][2]
+    heights = [r["position"][2] - z for r in rows]
+    if not all(map(math.isfinite, heights)):
+        raise ValueError("non-finite jump trajectory")
+    rise = max(heights)
+    if rise < 0.5 or abs(heights[-1]) > 0.1 or rows[-1]["airborne"]:
+        raise ValueError(f"standing jump rose {rise:.3f}, finished {heights[-1]:.3f} above spawn")
+    return rise
+
+
+def run(call, case, captures=None, campaign=False, jump=False, first_person=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
@@ -143,41 +218,205 @@ def run(call, case, captures=None, campaign=False):
     if not player.get("ammo"):
         raise ValueError("no starting weapon at spawn")
     info = capture(call, case, path) if captures else None
-    if campaign:
+    if info:
+        unit = info["unit"]
+    else:
         units = call("sim.objects", kinds=["bipd"])["objects"]
         unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
-        if not unit:
-            raise ValueError("no campaign player biped")
-        bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
-        biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
-        source = (biped or "").lower().partition("\\")[0]
-        actual = source if source in ("halo1", "halo3") else "halo2"
-        if not biped or actual != sandbox:
-            raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    if not unit:
+        raise ValueError("no player biped")
+    bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
+    biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
+    source = (biped or "").lower().partition("\\")[0]
+    actual = source if source in ("halo1", "halo3") else "halo2"
+    if not biped or actual != sandbox:
+        raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    if info:
+        info["player_biped"] = biped
+        info["mode"] = kind
+        if not campaign:
+            info["rules"] = rules["script"]
+        info["eye_height"] = info["camera"]["eye"][2] - info["player"]["pos"][2]
+        captures.mkdir(parents=True, exist_ok=True)
+        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
+        shutil.copyfile(info["frame"]["path"], captures / f"{name}.png")
+        destination = captures / f"{name}.json"
+        destination.write_text(json.dumps(info, indent=2) + "\n")
+        if first_person:
+            timing = idle_timing(call)
+            info["idle_timing"] = timing
+            destination.write_text(json.dumps(info, indent=2) + "\n")
+            if timing != [15, 45, 0.75]:
+                raise ValueError(f"unexpected Halo 3 first-person idle timing: {timing}")
+            primary = None
+            if not campaign:
+                primary = info["arm_colours"]["primary_rgb"]
+                if not primary or len(primary) != 3:
+                    raise ValueError("no live primary colour for the free-for-all spawn")
+            check_first_person(info["first_person"], primary)
+    if jump:
+        trace = call("probe.move", player=0, ticks=80,
+                     steps=[{"ticks": 5}, {"buttons": ["a"], "ticks": 2}, {"ticks": 73}])
+        rise = check_jump(trace, sandbox)
         if info:
-            info["player_biped"] = biped
+            info["jump"] = trace
+            info["jump_rise"] = rise
+        print(f"{case}\tjump_rise={rise:.3f}", flush=True)
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
     result = check_walk(report, sandbox)
     if info:
-        captures.mkdir(parents=True, exist_ok=True)
-        name = case.replace(":", "-").replace("/", "_").replace("\\", "_")
         info["movement"] = report["model"]
         info["walk_distance"] = result[1]
-        shutil.copyfile(info["frame"]["path"], captures / f"{name}.png")
-        (captures / f"{name}.json").write_text(json.dumps(info, indent=2) + "\n")
+        destination.write_text(json.dumps(info, indent=2) + "\n")
     return result
+
+
+def checkpoint_written(start, row):
+    """A request alone or an already valid slot cannot prove a write."""
+    cp = row["checkpoint"]
+    before = start["checkpoint"]
+    slot = cp["slot"]
+    previous = {c["seq"] for c in start["saves"]}
+    return (any(c["seq"] not in previous for c in row["saves"])
+            and slot is not None and cp["valid"][slot]
+            and (slot != before["slot"] or not before["valid"][slot])
+            and not cp["saving"] and cp["save_level"] == 0)
+
+
+def check_sierra_teams(squads, actors, calls):
+    """Check actual units, since a squad team of zero inherits the biped."""
+    pairs = [(int(c["args"][0], 16) & 0xffff, int(c["args"][1], 16) & 0xffff)
+             for c in calls if c.get("script") == "mission_jungle"]
+    if pairs != [(3, 1), (1, 3), (2, 1), (1, 2), (3, 2), (2, 3)]:
+        raise ValueError(f"unexpected mission_jungle alliances: {pairs}")
+    expected = {"sq_johnson_marines": 2, "sq_marines": 2, "sq_arbiter": 3,
+                "sq_jw_u_cov_01": 7, "sq_jw_u_cov_01_heroic": 7, "sq_jw_u_cov_01_grunts": 7}
+    for squad in squads:
+        name = squad["name"]
+        if name not in expected or not squad["actors"]:
+            continue
+        teams = [a["team"] for a in actors if a["squad"] == squad["index"]]
+        if not teams or any(team != expected[name] for team in teams):
+            raise ValueError(f"{name}: expected team {expected[name]}, got {teams}")
+
+
+def check_jungle_floor(call, centre, readings):
+    """The player's instance query must not lose the static floor at JW03."""
+    for name, flags in (("structure", 1), ("with_instances", 5)):
+        hit = call("collision.trace", start=centre, delta=[0, 0, -2], flags=flags)
+        readings[name] = hit
+        if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
+            raise ValueError(f"Jungle Walk 03: missing floor with {name}")
+    if readings["with_instances"]["fraction"] > readings["structure"]["fraction"] + 1e-5:
+        raise ValueError("Jungle Walk 03: instance trace passed through the structure")
+
+
+def sierra_route(call, case, captures):
+    """Exercise the exported script gates without claiming a traversal."""
+    route = call("campaign.route")
+    centres = {r["trigger"]: r["centre"] for r in route["route"]}
+    name = case.split(":")[0] + "-sierra"
+    evidence = dict(case=case, method="controlled room placements near trigger centres", route=route, samples=[])
+    destination = captures / f"{name}-route.json"
+
+    def sample(trigger, placed=False):
+        state = call("sim.view", roots=["player", "at"])
+        objectives = {g["name"]: g["value"]["number"] for g in call("hs.globals")["globals"]
+                      if g["name"] in ("g_cc_obj_control", "g_jw_obj_control")}
+        squads = call("sim.ai.squads")["squads"]
+        actors = {s["name"]: s["actors"] for s in squads}
+        row = dict(trigger=trigger, placed=placed, at=state["at"], player=state["player"].get("0"),
+                   objectives=objectives, actors=actors,
+                   saves=call("hs.calls", builtin="game_save")["calls"],
+                   placements=call("hs.calls", builtin="ai_place")["calls"],
+                   checkpoint=call("campaign.checkpoint"))
+        if trigger in ("start", "tv_jw_03"):
+            row["ai"] = call("world.ai")
+            row["squads"] = squads
+            if trigger == "start":
+                evidence["alliances"] = call("hs.calls", builtin="ai_allegiance")["calls"]
+        evidence["samples"].append(row)
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+        if "ai" in row:
+            check_sierra_teams(squads, row["ai"]["actors"], evidence["alliances"])
+        if not row["player"] or row["player"].get("health", 0) <= 0:
+            raise ValueError(f"{trigger}: player died during route probe")
+        return row
+
+    first_save = None
+    start = sample("start")
+    evidence["floor"] = {}
+    try:
+        check_jungle_floor(call, centres["tv_jw_03"], evidence["floor"])
+    finally:
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+    for squad in ("sq_johnson_marines", "sq_arbiter", "sq_marines"):
+        if not start["actors"].get(squad):
+            raise ValueError(f"no living actors in {squad} at spawn")
+    gates = [(f"tv_cc_{n:02}", "g_cc_obj_control", n) for n in range(1, 12)]
+    gates.append(("tv_enc_jungle_walk", None, 0))
+    gates.extend(("tv_jw_06a" if n == 6 else f"tv_jw_{n:02}", "g_jw_obj_control", n)
+                 for n in range(1, 9))
+    row = start
+    for trigger, control, expected in gates:
+        if trigger not in centres:
+            raise ValueError(f"script route lacks {trigger}")
+        # A trigger's centre can be inside collision. Let the engine find
+        # a nearby floor, then use the objective to verify the gate fired.
+        # Adjacent volumes overlap. If the script already advanced, let
+        # the player land instead of moving a falling unit a second time.
+        placed = control is None or row["objectives"].get(control, -1) < expected
+        if placed:
+            call("sim.state.set", player="player.0", pos=centres[trigger])
+        # The source wait at 05 has a 30-tick polling period.
+        settle = {"tv_cc_01": 45, "tv_jw_03": 42, "tv_jw_05": 42}.get(trigger, 9)
+        call("session.wait", until={"ticks": settle}, timeout_ms=30000)
+        row = sample(trigger, placed)
+        if trigger == "tv_cc_01":
+            if row["checkpoint"]["save_level"] or row["checkpoint"]["saving"]:
+                call("session.wait", until={"ticks": 215}, timeout_ms=30000)
+                row = sample("tv_cc_01_settled")
+            first_save = row
+            # Keep testing the independent script gates even on a failed save.
+        if control and row["objectives"].get(control, -1) < expected:
+            raise ValueError(f"{trigger}: {control} did not reach {expected}")
+        if trigger == "tv_jw_03":
+            actors = row["actors"]
+            if not actors.get("sq_jw_u_cov_01_grunts") or not any(
+                    actors.get(key) for key in ("sq_jw_u_cov_01", "sq_jw_u_cov_01_heroic")):
+                raise ValueError(f"{trigger}: expected live Brute and Grunt squads")
+            frame = call("render.capture")
+            shutil.copyfile(frame["path"], captures / f"{name}-encounter.png")
+        print(f"{case}\t{trigger}\tactors={sum(row['actors'].values())}\t"
+              f"save_requests={len(row['saves'])}", flush=True)
+    if not checkpoint_written(start, first_save):
+        raise ValueError(f"tv_cc_01: first checkpoint write unconfirmed: {first_save['checkpoint']}")
+    if len({c["seq"] for r in evidence["samples"] for c in r["saves"]}) < 6:
+        raise ValueError("missing scripted saves across crater and Jungle Walk")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
-    parser.add_argument("--campaign", action="store_true", help="check campaign mode and player biped instead of Slayer")
+    parser.add_argument("--jump", action="store_true", help="measure standing jump height and landing at spawn")
+    parser.add_argument("--first-person", action="store_true", help="check Halo 3 spawn draws and transform scales")
+    parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
+    parser.add_argument("--sierra-route", action="store_true",
+                        help="probe Sierra's scripted gates via controlled teleports, saving the observations")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
+    if args.first_person and (not args.captures or not args.cases or
+                             any(not c.startswith("halo3:") for c in args.cases)):
+        parser.error("--first-person requires --captures and explicit Halo 3 sandbox cases")
+    if args.sierra_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
+            parser.error("--sierra-route needs --captures and explicit sandbox:halo3/010_jungle cases")
+        args.campaign = True
     if args.campaign and not args.cases:
         parser.error("--campaign requires an explicit sandbox:level")
     if args.launchers:
@@ -198,7 +437,9 @@ def main():
     failed = 0
     for case in args.cases or CASES:
         try:
-            z, distance = run(call, case, args.captures, args.campaign)
+            z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
+            if args.sierra_route:
+                sierra_route(call, case, args.captures)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)

@@ -103,6 +103,9 @@ impl Server {
                     ),
                 ));
             }
+            Endpoint::Lab { .. } => return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported, "a lab address is a Studio client endpoint",
+            )),
             Endpoint::Tcp(addr) => {
                 let listener = TcpListener::bind(addr.as_str())?;
                 let local = listener.local_addr()?;

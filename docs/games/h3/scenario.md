@@ -31,9 +31,9 @@ The caller supplies the converted BSPs in zone order and resolves direct loose t
 |---|---|
 | `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
 | `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
-| `+0x1d8` scripting data | The Xbox record occupies `0x80` bytes. Its point set retains pitch and yaw for all four poses. Player starts hold only yaw. |
-| `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer at slot zero, followed by the opening transition. The insertion script still needs to apply pitch after teleport. |
-| `+0x1b0` string data and `+0x1b8` scripts | A single startup releases cinematic control and fades in the direct crater start. |
+| `+0x1d8` scripting data | The Xbox record occupies `0x80` bytes. A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
+| `+0x1c0` globals and `+0x238` syntax | The `g_player_start_pitch` short occupies slot zero. The linked encounter adds `debug`, `g_cc_obj_control` and `g_jw_obj_control`. The insertion script still needs to apply pitch after teleport. |
+| `+0x1b0` string data and `+0x1b8` scripts | The linked startup wakes the crater encounter, which wakes the display transition. |
 | `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
 | `+0x48` object names and placement blocks | Names retain script indices. Selected placements link back to their names and use direct palettes. Unselected names have no placement. |
 | `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
@@ -50,11 +50,11 @@ For each member, composition keeps the instance definitions still referenced aft
 
 The opt-in `disc_sierra_117_campaign_scenario` and `disc_sierra_117_composed_scenario` tests check the two representations and their loose tag references.
 The latter rejects swapped members and overlapping or incomplete cluster ranges.
-Runtime work remains for encounter execution, navigation and zone switching.
+AI orders, navigation and zone switching require further conversion.
 
 ### Opening display transition
 
-Halo 2 enters a campaign with a held fade. For a direct start in the crater, `scenario/campaign_fade.rs` schedules the visual portion of `md_cc_fade_in` once at startup. Sierra's full encounter wakes this dormant script from `enc_chief_crater`. The direct start uses its relative timing without scheduling the encounter.
+Halo 2 enters a campaign with a held fade. The direct start in `scenario/campaign_fade.rs` runs the visual portion of `md_cc_fade_in` once. When the importer links the [opening squads](#opening-ally-squads), this script becomes dormant and `enc_chief_crater` wakes it. Without a linked encounter the visual transition runs alone at startup.
 
 | Source | H2 Xbox operation and descriptor index |
 |---|---|
@@ -72,16 +72,45 @@ The opt-in test `disc_sierra_camera_release_and_fade_run_once_on_the_h2_vm` chec
 `squads::write` takes the exact set of exported tags and extends the loose scenario only when every dependency is present.
 A `bipd` or another game's character with the same name cannot fill a missing `char`.
 
+Squads with the default team inherit the source biped's `unit.default_team`.
+In Sierra, Marines belong to human (2), the Arbiter to covenant (3), and
+Grunts and Brutes to prophet (7).
+
+Before waking the crater encounter,
+the startup thread runs the directed `ai_allegiance` calls from
+`mission_jungle` in source order. These ally player (1), human and
+covenant in both directions. The enemy squads remain outside the alliance.
+
 | Halo 2 block | Source and remap |
 |---|---|
 | `+0x158` squad groups | Five groups with remapped parent indices. |
 | `+0x160` squads | One row per script operand in placement order. The Johnson group, Arbiter and Marine squad have four, one and four starts respectively. |
+| Squad `+0x36` character | The common character palette index after applying starting location overrides and difficulty masks. Mixed squads keep −1. |
 | Squad `+0x48` starting locations | Each of the six fireteams places all its starts. Both difficulty counts use the sum. Each location carries its effective character and two weapon indices, name, variants, flags, position, yaw and pitch. |
 | `+0x178` characters and `+0x98` weapons | Direct references under `halo3\`. Existing weapon placements keep their indices. |
 
 The returned bindings retain the source expressions, solo and player-count conditions, activities, roll and AI objective references alongside the remapped indices.
 
-The importer exports the actor bodies and character definitions before it installs these blocks. Any missing dependency leaves the opening without squads and records the reason. H2 zones and orders remain unset. Spawning still requires AI orders and encounter scripts.
+The importer exports the actor bodies and character definitions before it installs these blocks. Any missing dependency leaves the opening without squads and records the reason. H2 AI zones and orders remain unset.
+
+`scenario::campaign::schedule_crater` links the scripts against the destination squad and trigger tables. An invalid binding keeps the visual startup intact and records an import error. The direct start fixes the insertion point at zero.
+
+| Thread | Behaviour |
+|---|---|
+| `mission_jungle` | Poll the player list once per tick until a player exists, then wake `enc_chief_crater` once. Wait independently for `tv_enc_jungle_walk` and wake `enc_jungle_walk`. |
+| `enc_chief_crater` | Request Johnson’s squad, the Arbiter in solo play and the Marines with at most two players. Wake the fade while waiting for the first trigger. |
+| `md_cc_fade_in` | Release the camera and fade in independently of player movement. |
+| `enc_jungle_walk` | Request a regular save on entry. Follow `tv_jw_01` through `tv_jw_03`, updating `g_jw_obj_control` at each gate. |
+
+`scenario/campaign_checkpoint.rs` polls `tv_cc_01`, sets `g_cc_obj_control` to one, requests a regular save and waits for `tv_cc_02`. The same thread advances through `tv_cc_11` and requests its second save at `tv_cc_10`. The game decides when to accept each save.
+
+After `tv_jw_03`, `squads::combine_ground` links the upper Covenant group and its reinforcements. Two H2 squad rows represent the mutually exclusive Brute starts. The difficulty test selects one, places the common Grunts, and adds the extra Grunts on Heroic and Legendary.
+
+The ground encounter waits one tick after placement and continues through `tv_jw_08`. The wait at 05 uses the default interval. Either 06a or 06b advances the objective. Gates 04, 06 and 07 request saves.
+
+The script omits the dead Brute assignment, Phantom disregard, input scaling and segment markers.
+
+The importer commits the extended squad palette and script table together. A missing dependency keeps the crater branch and records the cause. The pilot and Grunt command scripts, Phantom flights, AI orders, ally migration, dialogue and music remain unlinked.
 
 The two disc scenario tests check loose tag references with expected keys only. They never install tags or run a mission.
 

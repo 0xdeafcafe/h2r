@@ -178,6 +178,29 @@ fn put_f32(node: &mut Node, at: usize, v: f32) {
     node.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
+/// Copy only the three floats read by the Xbox first-person idle timer
+/// (0x1674cb..0x167566). All other player data stays with the level.
+pub fn copy_first_person_timing(build: &mut Tree, sheet: &Tree) -> Result<(), String> {
+    const PLAYER: u32 = 0x130;
+    const TIMING: std::ops::Range<usize> = 0x94..0xa0;
+    let row = |tree: &Tree, owner: &str| {
+        child(tree, 0, PLAYER)
+            .filter(|&i| tree.nodes.get(i).is_some_and(|n| {
+                n.count == 1 && n.size == 0x11c && n.bytes.len() == 0x11c
+            }))
+            .ok_or_else(|| format!("{owner} lacks a complete player information row for first-person timing"))
+    };
+    let src = row(sheet, "the player globals sheet")?;
+    let dst = row(build, "the level globals")?;
+    let from = &sheet.nodes[src];
+    let [low, high, skip] = [0x94, 0x98, 0x9c].map(|at| f32_at(from, at));
+    if !low.is_finite() || !high.is_finite() || low < 0.0 || high < low || !(0.0..=1.0).contains(&skip) {
+        return Err(format!("invalid first-person idle range {low}..{high} or skip fraction {skip}"));
+    }
+    build.nodes[dst].bytes[TIMING].copy_from_slice(&from.bytes[TIMING]);
+    Ok(())
+}
+
 /// Copies the globals sheet's sounds, grenades and falling damage over the
 /// build's globals `build` (module docs).
 pub fn copy_globals(build: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut Copied) {

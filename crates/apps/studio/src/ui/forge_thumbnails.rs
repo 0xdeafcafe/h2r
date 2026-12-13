@@ -12,6 +12,7 @@ use crate::api::{Provider, blockout::Blockout, models::Models};
 use crate::app::{App, map_cards, map_pack::Picture};
 use crate::viewport::Gpu;
 
+pub(super) const THUMB: f32 = 24.0;
 const PREFIX: &str = "forge-thumbnail-";
 
 #[derive(Default)]
@@ -40,16 +41,16 @@ fn render_request(row: &Value, map: Option<&str>) -> Option<(&'static str, Value
 }
 
 impl Thumbnails {
-    pub(super) fn draw(
+    pub(super) fn texture(
         &mut self,
         ui: &Ui,
         app: &mut App,
         row: &Value,
         gpu: &mut Gpu<'_>,
         pictures: &mut MapListUi,
-    ) {
-        if !ui.is_rect_visible([24.0; 2]) {
-            return;
+    ) -> Option<dear_imgui_rs::TextureId> {
+        if !ui.is_rect_visible([THUMB; 2]) {
+            return None;
         }
         let map = app.forge_variants.open.as_ref().map(|o| o.map.clone());
         let context = (
@@ -64,7 +65,7 @@ impl Thumbnails {
             self.models = Models::default();
         }
         let Some((method, mut params)) = render_request(row, self.context.1.as_deref()) else {
-            return;
+            return None;
         };
         let key = format!("{PREFIX}{method}{params}");
         if !self.pictures.contains_key(&key) && self.rendered_frame != Some(ui.frame_count()) {
@@ -88,11 +89,6 @@ impl Thumbnails {
                 .and_then(|(w, h, rgba)| map_cards::picture(w, h, rgba));
             self.pictures.insert(key.clone(), picture);
         }
-        if let Some(Some(pic)) = self.pictures.get(&key)
-            && let Some(texture) = pictures.picture(gpu, &key, pic)
-        {
-            ui.image(texture, [24.0; 2]);
-            ui.same_line();
-        }
+        pictures.picture(gpu, &key, self.pictures.get(&key)?.as_ref()?)
     }
 }

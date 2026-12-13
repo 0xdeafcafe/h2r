@@ -27,6 +27,7 @@ mod game_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
+#[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
 mod review_tests;
 mod scope_tests;
@@ -770,6 +771,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             );
         }
         n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
+        #[cfg(unix)]
         n if n.starts_with("codex.") || n.starts_with("asset.new") => new_asset_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
@@ -7163,4 +7165,84 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     marks.set_game_draws(false);
     marks.refresh(&app, &camera, [640, 480]);
     assert!(!marks.prims().is_empty());
+}
+
+#[test]
+fn vr_editor_perf_lists_and_analyzes_saved_records_with_no_game() {
+    let t = Temp::new("vr-perf");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // No folder yet: an empty list.
+    let empty = call(&mut api, &mut app, m::VR_EDITOR_PERF, json!({}));
+    assert_eq!(empty["recordings"], json!([]));
+    assert_eq!(empty["truncated"], false);
+
+    let dir = app.data_root().join("studio").join("vr-perf");
+    std::fs::create_dir_all(dir.join("folder.jsonl")).unwrap();
+    let line = |t_ms: u64, fps: f32| {
+        let mut status = agent_proto_vr::VrStreamStatus { on: true, ..Default::default() };
+        status.perf.frames.stream_fps = Some(fps);
+        format!("{}\n", json!({"t_ms": t_ms, "status": status}))
+    };
+    // Longer than the live window, with a line still being written.
+    let text = line(0, 60.0) + &line(90_000, 72.0) + r#"{"t_ms":90500,"sta"#;
+    std::fs::write(dir.join("vr-perf-1.jsonl"), &text).unwrap();
+    std::fs::write(dir.join("vr-perf-2.jsonl"), "").unwrap();
+    std::fs::write(dir.join("notes.txt"), "no").unwrap();
+
+    let list = call(&mut api, &mut app, m::VR_EDITOR_PERF, json!({}));
+    assert_eq!(
+        list["recordings"],
+        json!([{"file": "vr-perf-2.jsonl", "bytes": 0}, {"file": "vr-perf-1.jsonl", "bytes": text.len()}])
+    );
+
+    let v = call(&mut api, &mut app, m::VR_EDITOR_PERF, json!({"file": "vr-perf-1.jsonl"}));
+    assert_eq!(v["partial_last_line"], true);
+    assert_eq!(v["view"]["samples"], 2);
+    assert_eq!(v["view"]["window_s"], 90);
+    assert_eq!(v["view"]["series"]["stream_fps"], json!([60.0, 72.0]));
+    assert_eq!(v["view"]["stats"]["stream_fps"]["mean"], 66.0);
+    let summary = v["summary"].as_str().unwrap();
+    assert!(summary.starts_with("VR performance, recorded 90 s (2 samples)"), "{summary}");
+
+    let none = call(&mut api, &mut app, m::VR_EDITOR_PERF, json!({"file": "vr-perf-2.jsonl"}));
+    assert_eq!(none["view"]["samples"], 0);
+}
+
+#[test]
+fn vr_editor_perf_refuses_paths_and_bad_records() {
+    let t = Temp::new("vr-perf-bad");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let dir = app.data_root().join("studio").join("vr-perf");
+    std::fs::create_dir_all(&dir).unwrap();
+    let outside = t.path("outside.jsonl");
+    std::fs::write(&outside, "").unwrap();
+    let mut refused = |file: &str| code_of(api.call(&mut app, m::VR_EDITOR_PERF, json!({"file": file})));
+    for file in ["../outside.jsonl", outside.to_str().unwrap(), ".hidden.jsonl", "vr-perf-1.txt", ""] {
+        assert_eq!(refused(file), code::INVALID_PARAMS, "{file}");
+    }
+    assert_eq!(refused("missing.jsonl"), code::FAILED);
+    let good = json!({"t_ms": 500, "status": agent_proto_vr::VrStreamStatus::default()});
+    let earlier = json!({"t_ms": 0, "status": agent_proto_vr::VrStreamStatus::default()});
+    for (name, text) in [
+        ("junk.jsonl", "not json\n".to_owned()),
+        ("untimed.jsonl", "{\"status\":{}}\n".to_owned()),
+        ("statusless.jsonl", "{\"t_ms\":0}\n".to_owned()),
+        ("backwards.jsonl", format!("{good}\n{earlier}\n")),
+        ("long.jsonl", format!("{good}\n").repeat(crate::play::vr_perf::MAX_RECORD_SAMPLES + 1)),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert_eq!(refused(name), code::FAILED, "{name}");
+    }
+    std::fs::File::create(dir.join("huge.jsonl"))
+        .unwrap()
+        .set_len(crate::play::vr_perf::MAX_RECORD_BYTES + 1)
+        .unwrap();
+    assert_eq!(refused("huge.jsonl"), code::FAILED);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, dir.join("link.jsonl")).unwrap();
+        assert_eq!(refused("link.jsonl"), code::FAILED);
+    }
 }

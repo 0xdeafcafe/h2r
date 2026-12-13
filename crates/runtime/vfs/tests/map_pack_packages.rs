@@ -487,3 +487,30 @@ fn a_t_content_package_map_path_has_a_file_source() {
     let device = vfs.content_map_path(map).unwrap();
     assert_eq!(source_bytes(&mut vfs, &device), served);
 }
+
+#[test]
+fn studio_and_shipped_maps_with_the_same_name_follow_the_resolved_slot() {
+    let t = TempDir::new();
+    install(&t);
+    let mut manifest = package(&t, "studio", "turf.map", &turf());
+    manifest.package.tool = Some(content::manifest::STUDIO_TOOL.into());
+    manifest.base.derived = true;
+    manifest.base.sha256 = None;
+    fs::write(t.maps().join("studio/manifest.toml"), manifest.to_toml()).unwrap();
+    let package = content::Library::open(t.maps()).packages()[0].clone();
+    assert!(package.manifest.package.studio_made());
+
+    let cfg = Config::new(t.data(), TITLE);
+    let mut vfs = Vfs::with_storage(cfg.clone()).unwrap();
+    vfs.create_standard_links(&cfg).unwrap();
+    let path = format!(r"TDATA\4D530064\{CONTENT_DIR}\{OTHER_OFFER}\turf.map");
+    cfg.content_maps.replace([(
+        path,
+        ContentMap { package, base: None, alias: None },
+    )]);
+    let slot = format!(r"t:\$c\{OTHER_OFFER}\turf.map");
+    let device = vfs.content_map_path("turf").unwrap();
+    assert!(vfs.is_custom_map(&slot));
+    assert!(vfs.is_custom_map(&device));
+    assert!(!vfs.is_custom_map(&pack_path()));
+}

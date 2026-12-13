@@ -553,7 +553,7 @@ fn run_one(args: Vec<String>) -> Result<()> {
     // the shared cache when a build is there; a failed build stops it.
     #[cfg(feature = "desktop")]
     if !m.bots.is_empty() {
-        crate::bots_nav::ensure(&disc, &data, &m.config.map)?;
+        crate::bots_nav::ensure(&disc, &data, &m.config.map, crate::bots_nav_store::source)?;
     }
     let matched = boot::sim_glue::Sim::new(file, m, Some(report.clone()));
     let r = boot::run_sim(&xbe, &lib, &sim_options(disc, data), matched, upload);

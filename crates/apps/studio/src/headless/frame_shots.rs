@@ -192,7 +192,7 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Siege => "level-siege",
             LevelTab::Playtest => "playtest",
             LevelTab::Scripts => "scripts",
-            LevelTab::Cinematics => "cinematics",
+            LevelTab::Cinematics => "##cine-document",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         assert!(pane[2] > pane[0], "{name} has room to draw");
@@ -203,8 +203,14 @@ fn the_frame_screens_render_with_one_shape() {
                 assert!(pane[2] <= source[0] && source[2] - source[0] >= 520.0, "{pane:?} {source:?}");
             }
             LevelTab::Cinematics => {
-                let stage = rect(&h, "viewport").expect("the game stage above the tracks");
-                assert!(stage[3] <= pane[1] && (stage[2] - pane[2]).abs() < 2.0, "{stage:?} {pane:?}");
+                let region = |id: &str| h.scene.windows.iter()
+                    .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
+                let stage = region("##cine-stage");
+                let tracks = region("##cine-timeline");
+                assert!(region("##cine-outline")[2] <= stage[0]);
+                assert!(stage[2] <= region("##cine-inspector")[0]);
+                assert!(stage[3] <= region("##cine-transport")[1]);
+                assert!(stage[3] <= tracks[1] && (tracks[2] - pane[2]).abs() < 2.0);
             }
             _ => {
                 let viewport = rect(&h, "viewport").unwrap_or_else(|| panic!("{name}: missing World"));
@@ -1322,10 +1328,13 @@ fn vr_status(i: usize) -> agent_proto_vr::VrStreamStatus {
     s.timing.frames = 72;
     s.timing.window_age_ms = Some(300);
     s.timing.draw = stage(wob(3.1, 0.3), 4.2);
+    s.timing.record = stage(wob(0.9, 0.1), 1.3);
     s.timing.gpu = stage(wob(2.4, 0.2), 3.0);
     s.timing.readback = stage(1.1, 1.6);
     s.timing.copy = stage(0.6, 0.9);
     s.timing.encode = stage(wob(6.2, 0.8), 8.4);
+    s.timing.encode_queue = stage(1.0, 1.8);
+    s.timing.encode_work = stage(wob(5.2, 0.8), 7.1);
     s.timing.send = stage(wob(1.4, 0.3), 2.6);
     s.timing.total = stage(wob(15.0, 1.2), 19.5);
     let p = &mut s.perf;
@@ -1344,6 +1353,16 @@ fn vr_status(i: usize) -> agent_proto_vr::VrStreamStatus {
     p.transport.client_decode_ms = Some(4.1);
     p.transport.client_display_ms = Some(9.8);
     p.transport.ack_rtt_ms = stage(2.2, 3.4);
+    p.wire.protocol = Some("h2-eye-wire/1".into());
+    p.wire.one_way_ms = stage(wob(3.2, 0.5), 5.1);
+    p.wire.app_queue_ms = stage(0.7, 1.5);
+    p.wire.decode_ms = stage(wob(4.1, 0.4), 5.9);
+    p.wire.display_ms = stage(wob(9.8, 1.0), 13.2);
+    p.wire.pose_to_photon_ms = stage(wob(39.0, 2.0), 46.0);
+    p.wire.dropped_headset = i as u64 / 40;
+    p.wire.superseded = i as u64 / 25;
+    p.wire.recoveries = i as u64 / 40;
+    p.frames.game_fps = Some(wob(72.0, 0.4));
     p.frames.stream_fps = Some(wob(71.8, 0.6));
     p.frames.headset_fps = Some(wob(71.5, 0.7));
     p.frames.display_hz = Some(72.0);

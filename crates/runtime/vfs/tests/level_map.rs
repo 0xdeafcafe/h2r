@@ -302,6 +302,39 @@ fn level_map_a_failed_build_refuses_the_open() {
     assert_eq!(r.read(LEN), r.disc);
 }
 
+#[test]
+fn level_map_a_refused_stat_can_retry_under_another_sandbox_without_a_slot() {
+    let mut r = rig();
+    r.give("level", "bad", Err("missing tag".into()));
+    r.active.set("bad");
+    assert!(matches!(r.backend.stat(PATH), Err(Error::FileCorrupt)));
+
+    // No slot was copied, so no map_changed call precedes this stat.
+    r.active.set("native");
+    assert_eq!(r.backend.stat(PATH).unwrap().end_of_file, LEN as u64);
+    assert_eq!(r.read(LEN), r.disc);
+}
+
+#[test]
+fn level_map_eviction_does_not_forget_a_copied_slots_build() {
+    let mut r = rig();
+    r.active.set("halo1");
+    for (i, name) in ["level", "other", "third"].iter().enumerate() {
+        let img = image(&r.dir.0, &r.dir.0, name, &bytes(i as u8, LEN));
+        r.give(name, "halo1", Ok(Some(img)));
+        let path = format!("maps\\{name}.map");
+        r.backend.opened(&path);
+        r.backend.closed(&path);
+    }
+    assert_eq!(r.backend.level_of("level"), None);
+    assert!(!r.backend.map_changed(PATH), "eviction alone is no change");
+    assert_eq!(r.backend.level_of("level"), None, "check leaves image cold");
+    r.active.set("native");
+    assert!(r.backend.map_changed(PATH), "the guest still holds halo1");
+    assert!(!r.backend.map_changed(PATH), "reported once");
+    assert_eq!(r.read(LEN), r.disc);
+}
+
 /// An image whose raw file is gone is refused where it loads, with the
 /// hash in the line, not served until a copy of the whole map meets the
 /// extent (a map copy stops there and the game returns to the menu).

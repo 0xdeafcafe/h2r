@@ -239,10 +239,18 @@ pub struct StepParams {
     pub ticks: Option<u32>,
 }
 
-/// `cinematic.restore`'s params: none.
+/// `cinematic.restore`'s params.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RestoreParams {}
+pub struct RestoreParams {
+    /// The caller has put the machine back from the checkpoint taken
+    /// before the scrub (`state.load`): the game ends the scrub's own
+    /// state and stops no script, so a script that played before that
+    /// checkpoint goes on. Without it the game stops the scrubbed
+    /// script's thread alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaded: Option<bool>,
+}
 
 /// Where the scrubbed cutscene is: the answer of `cinematic.seek`,
 /// `cinematic.pause` and `cinematic.step`.
@@ -290,6 +298,7 @@ mod tests {
         assert!(serde_json::from_value::<PauseParams>(json!({"on": 1})).is_err());
         assert_eq!(serde_json::from_value::<StepParams>(json!({})).unwrap().ticks, None);
         assert!(serde_json::from_value::<RestoreParams>(json!({"x": 1})).is_err());
+        assert_eq!(serde_json::from_value::<RestoreParams>(json!({"loaded": true})).unwrap().loaded, Some(true));
         let v = serde_json::to_value(Scrub { tick: 4, held: true, ..Default::default() }).unwrap();
         assert_eq!(v, json!({"tick": 4, "left": 0, "running": false, "held": true}));
     }

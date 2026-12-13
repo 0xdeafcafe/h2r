@@ -4,8 +4,8 @@
 //! definition and render model named by path, the loader's state for the
 //! model, and for each part whether the host kept it and why not.
 
-use agent_proto_render::{FirstPersonInstance, FirstPersonLayer, FirstPersonLoad, FirstPersonPart, RenderFirstPerson};
-use render_bridge::native_first_person::{self as fp, Last, SeenInstance};
+use agent_proto_render::{FirstPersonInstance, FirstPersonLayer, FirstPersonLoad, FirstPersonPalette, FirstPersonPart, RenderFirstPerson};
+use render_bridge::native_first_person::{self as fp, Admission, Last, SeenInstance};
 
 /// Registers the source with the agent.
 pub fn install() {
@@ -50,18 +50,36 @@ fn of(
             .parts
             .iter()
             .map(|p| {
-                let drawn = last.drawn.contains(&(i.model, p.section, p.part, p.layer));
-                let why = (!drawn).then(|| match (resident, last.outcome.as_str()) {
-                    (false, _) => "its model is not resident (see load)".to_owned(),
-                    (true, "drawn" | "nothing_drawn") => {
+                let drawn = match p.admission {
+                    Some(status) => status == Admission::Submitted,
+                    None => last.drawn.contains(&(i.model, p.section, p.part, p.layer)),
+                };
+                let why = (!drawn).then(|| match (p.admission, resident, last.outcome.as_str()) {
+                    (Some(Admission::MissingModel), _, _) | (None, false, _) =>
+                        "its model is not resident (see load)".to_owned(),
+                    (Some(Admission::MissingPart), _, _) =>
+                        "its part is not resident in the material family pass".to_owned(),
+                    (None, true, "drawn" | "nothing_drawn") => {
                         "planned, then left out: its pipeline was compiling past the wait or failed (a gap names it)".to_owned()
                     }
-                    (true, why) => format!("the frame did not draw: {why}"),
+                    (_, _, why) => format!("the frame did not draw: {why}"),
                 });
-                FirstPersonPart { section: p.section, part: p.part, layer: p.layer, shader: p.shader, drawn, why }
+                FirstPersonPart {
+                    section: p.section, part: p.part,
+                    layer: p.admission.is_none().then_some(p.layer),
+                    shader: p.shader, shader_path: path(p.shader),
+                    auxiliary_depth: p.auxiliary_depth,
+                    change_colours: p.change_colours,
+                    palette: p.palette.as_ref().map(|pose| FirstPersonPalette {
+                        matrices: pose.matrices, first: pose.first, min: pose.min,
+                        max: pose.max, axis_lengths: pose.axis_lengths,
+                    }),
+                    drawn, why,
+                }
             })
             .collect();
         FirstPersonInstance {
+            family: i.family.into(),
             object: i.object,
             definition: i.definition,
             definition_path: path(i.definition),
@@ -99,13 +117,14 @@ mod tests {
 
     fn arms() -> SeenInstance {
         SeenInstance {
+            family: "translated",
             object: 0xe001_0007,
             definition: 0xe123_0001,
             model: 0xe123_0050,
             nodes: 20,
             parts: vec![
-                SeenPart { section: 1, part: 0, layer: 3, shader: 0xe123_0060 },
-                SeenPart { section: 0, part: 0, layer: 3, shader: 0xe123_0061 },
+                SeenPart { section: 1, part: 0, layer: 3, shader: 0xe123_0060, ..SeenPart::default() },
+                SeenPart { section: 0, part: 0, layer: 3, shader: 0xe123_0061, ..SeenPart::default() },
             ],
         }
     }
@@ -142,6 +161,48 @@ mod tests {
         assert_eq!((i.parts_drawn, i.parts[0].drawn, i.parts[1].drawn), (1, true, false));
         assert!(i.parts[1].why.as_ref().unwrap().contains("pipeline"));
         assert_eq!(a.layers[0].items, 2);
+    }
+
+    #[test]
+    fn native_parts_report_their_own_admission_even_without_a_layer_list() {
+        let mut native = arms();
+        native.family = "halo3";
+        native.parts[0].admission = Some(Admission::Submitted);
+        native.parts[0].auxiliary_depth = true;
+        native.parts[0].change_colours = Some([[1.0, 0.25, 0.0]; 4]);
+        native.parts[0].palette = Some(fp::SeenPalette {
+            matrices: 1,
+            first: [[1.0, 0.0, 0.0, 3.0], [0.0, 1.0, 0.0, 4.0], [0.0, 0.0, 1.0, 5.0]],
+            min: [3.0, 4.0, 5.0],
+            max: [3.0, 4.0, 5.0],
+            axis_lengths: [1.0, 1.0],
+        });
+        native.parts[1].admission = Some(Admission::MissingPart);
+        let mut other = native.clone();
+        other.object += 1;
+        other.parts[0].admission = Some(Admission::MissingModel);
+        let last = Last {
+            outcome: "drawn".into(),
+            submitted: 1,
+            instances: vec![native, other],
+            ..Last::default()
+        };
+        let a = of(&Some(last), &|_| None, &|datum| Some(format!("tag-{datum:x}")));
+        assert_eq!(a.instances[0].family, "halo3");
+        assert_eq!(a.instances[0].parts_drawn, 1);
+        assert_eq!(a.instances[1].parts_drawn, 0);
+        assert_ne!(a.instances[0].object, a.instances[1].object);
+        assert!(a.instances[1].parts[0].why.as_ref().unwrap().contains("model"));
+        assert!(a.instances[0].parts[1].why.as_ref().unwrap().contains("part"));
+        let value = serde_json::to_value(&a).unwrap();
+        let part = &value["instances"][0]["parts"][0];
+        assert!(part.get("layer").is_none());
+        assert_eq!(part["drawn"], true);
+        assert_eq!(part["auxiliary_depth"], true);
+        assert_eq!(part["shader_path"], "tag-e1230060");
+        assert_eq!(part["change_colours"][0][1], 0.25);
+        assert_eq!(part["palette"]["first"][1][3], 4.0);
+        assert_eq!(serde_json::from_value::<RenderFirstPerson>(value).unwrap(), a);
     }
 
     #[test]

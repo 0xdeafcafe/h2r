@@ -123,7 +123,7 @@ pub fn cpu_flags(value: Option<&str>) -> Result<Vec<String>, Error> {
 /// macOS in `--arch all`, Windows) compiles without it.
 pub fn for_arch(flags: Vec<String>, arch: Arch) -> Vec<String> {
     match arch {
-        Arch::Arm64 | Arch::Arm64Tvos | Arch::Arm64Ios => flags,
+        Arch::Arm64 | Arch::Arm64Tvos | Arch::Arm64Ios | Arch::Arm64Android => flags,
         Arch::X86_64 | Arch::X86_64Windows | Arch::X86_64Linux => flags
             .into_iter()
             .filter(|f| !f.starts_with("-mcpu="))
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(cpu_flags(Some("apple-m3")).unwrap(), ["-mcpu=apple-m3"]);
         assert!(cpu_flags(Some("apple-m3 -O0")).is_err());
         let f = || vec!["-O2".to_owned(), "-mcpu=apple-m3".to_owned()];
-        for a in [Arch::Arm64, Arch::Arm64Tvos, Arch::Arm64Ios] {
+        for a in [Arch::Arm64, Arch::Arm64Tvos, Arch::Arm64Ios, Arch::Arm64Android] {
             assert_eq!(for_arch(f(), a), f(), "{a:?}");
         }
         for a in [Arch::X86_64, Arch::X86_64Windows, Arch::X86_64Linux] {

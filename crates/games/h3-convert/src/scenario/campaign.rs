@@ -5,6 +5,8 @@ use crate::acoustics::Element;
 use crate::structure::zone::Geometry;
 use h3_map::campaign::{Mission, Opening, ZoneMember};
 
+#[path = "campaign_checkpoint.rs"]
+mod checkpoint;
 #[path = "campaign_fade.rs"]
 mod fade;
 #[path = "campaign_objects.rs"]
@@ -402,6 +404,44 @@ fn build<R: Read + Seek>(
         refs,
         report,
     })
+}
+
+/// Link the direct-start encounter only after the exported ally references
+/// have resolved. Use the trigger names at the start of destination rows,
+/// excluding each optional frame name. A link error keeps the visual startup.
+pub fn schedule_crater<R: Read + Seek>(
+    converted: &mut Converted,
+    map: &H3Map<R>,
+    mission: &Mission,
+    bindings: &squads::Bindings<'_>,
+) -> Result<()> {
+    let source = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
+    let Some(FixupKind::Block { count, child }) = converted
+        .root
+        .fixups
+        .iter()
+        .find(|f| f.offset == flocks::TRIGGER_VOLUMES)
+        .map(|f| &f.kind)
+    else {
+        return Err(invalid("missing Sierra trigger volumes"));
+    };
+    let mut names = vec![""; *count as usize];
+    for field in &child.fixups {
+        let offset = field.offset as usize;
+        if offset % flocks::TRIGGER_VOLUME == 0 {
+            let FixupKind::StringId(name) = &field.kind else {
+                return Err(invalid("missing Sierra trigger name"));
+            };
+            *names
+                .get_mut(offset / flocks::TRIGGER_VOLUME)
+                .ok_or_else(|| invalid("Sierra trigger outside destination table"))? = name;
+        }
+    }
+    let lowered = crate::campaign_scripts::lower(&source, &names);
+    let route = source.jungle_route(map, mission)?;
+    let (nodes, scripts, globals) = fade::schedule(&lowered, bindings, &route, &names)?;
+    fade::install(&mut converted.root, nodes, scripts, globals);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,18 +1,6 @@
-//! `h2 lighting lightmaps`: the bake of every BSP asked for, each map read
-//! as the game serves it (docs/engine/native-render/lighting/gpu-lightmaps.md,
-//! "Install", "Who bakes").
-//!
-//! The game's loader takes a bundle only when its checksums and state hash
-//! are the loaded map's, and the loaded map is the disc's with the package
-//! set's items laid over it (a new header checksum, perhaps patched lights).
-//! So this verb boots the game as `h2 play` does (the same image, data root,
-//! switches, package set, staged maps and store levels) up to the moment its
-//! VFS is mounted (`boot::Host::on_vfs`), mounts the native loaders' sources
-//! over it (`game::native_map::mount`), and bakes there: each map is written
-//! out by `game::native_map::write_served` (`play_cmd::served_map_file`, the
-//! game's own bake queue's path), baked one BSP at a time, and removed. The
-//! process exits before the guest runs a frame. `--census` reads the disc
-//! and boots nothing.
+//! Studio's two offline lighting commands boot only to the mounted VFS.
+//! The native loader checks the selected map's origin before copying it,
+//! so both commands see the same custom map and checksums as the game.
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -21,15 +9,16 @@ use anyhow::{Context, Result, bail};
 use cmd_live::lighting::{self, LightmapArgs, ServedMap};
 
 pub fn run(args: Vec<String>) -> Result<()> {
-    let Some(mut a) = LightmapArgs::parse(args)? else {
-        return Ok(());
+    let mut args = args.into_iter();
+    let parsed = match args.next().as_deref() {
+        Some("bake") => lighting::parse_bake(args)?,
+        Some("lightmaps") => LightmapArgs::parse(args)?,
+        _ => bail!("expected lighting bake or lightmaps"),
     };
+    let Some(mut a) = parsed else { return Ok(()) };
     // The built-in packages (content/lighting's recipe) come from this
     // binary's checkout, as `h2 play`'s do.
     let checkout = cli_common::repo_root();
-    if a.census {
-        return lighting::lightmaps(&a, &checkout, None);
-    }
     let disc = match a.disc.clone() {
         Some(d) => d,
         None => cli_common::default_disc()?,
@@ -109,9 +98,9 @@ fn bake_on(vfs: &Arc<Mutex<vfs::Vfs>>, a: &LightmapArgs, checkout: &std::path::P
     // The native loaders' sources, as the boot mounts them after this.
     let sources = game::native_map::mount(Arc::clone(vfs), None, data);
     let mut serve = |map: &str| -> Result<ServedMap> {
-        crate::play_cmd::served_map_file(map, data).map_err(anyhow::Error::msg)
+        served_map_file(map, data)
     };
-    let result = lighting::lightmaps(a, checkout, Some(&mut serve));
+    let result = lighting::lightmaps(a, checkout, &mut serve);
     drop(sources);
     match result {
         Ok(()) => 0,
@@ -120,4 +109,28 @@ fn bake_on(vfs: &Arc<Mutex<vfs::Vfs>>, a: &LightmapArgs, checkout: &std::path::P
             1
         }
     }
+}
+
+fn served_map_file(
+    map: &str,
+    root: &std::path::Path,
+) -> Result<ServedMap> {
+    use std::io::Write;
+    let dir = root.join(level_packs::lightmap_bundle::DIRECTORY);
+    std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    let name: String = map
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let file = ServedMap::new(dir.join(format!("{name}.{}.level.map", std::process::id())));
+    let path = file.path();
+    let mut out = std::io::BufWriter::with_capacity(
+        1 << 20,
+        std::fs::File::create(path).with_context(|| format!("write {}", path.display()))?,
+    );
+    game::native_map::write_custom_map(map, &mut out)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    out.flush().with_context(|| format!("write {}", path.display()))?;
+    drop(out);
+    Ok(file)
 }

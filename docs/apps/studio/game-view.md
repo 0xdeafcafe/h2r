@@ -8,15 +8,17 @@ Studio has a **Game** panel that shows a running game's own frames, live.
 Studio holds **one game session** at a time. A session is a game process
 Studio acts on, obtained one of two ways: **launched** (Studio starts a
 game of its own in editor mode on the map open in Studio) or **connected**
-(an agent attaches Studio to a game someone else started, with
-`game.connect`: the UI has no control for it). Either way the panel,
-F5, edits, the camera, Stage, the mirror and `vr.*` all resolve the same
-session. The game is always another process; only its frames and Studio's
-input cross. The rule that must hold: process origin decides what Studio
-may do to a game. Studio launched it, so Studio may stop it, replace its
-map and edit it from the first frame. Someone else started it, so Studio
-watches it, edits it only under the pairing's existing consent
-([live-mirror.md](../live-mirror/live-mirror.md)) and never ends it.
+(the game link menu, [Pair over lab](#pair-over-lab) or `game.connect`
+attaches Studio to a running game).
+
+The panel, F5, edits, the camera, Stage, the mirror and `vr.*` all use
+the same session. The game runs in a separate process.
+
+Studio may stop a game it launched, replace its map and edit it from the
+first frame. When someone else started the game, Studio may watch it and
+edit it with [pairing consent](../live-mirror/live-mirror.md). Studio
+never ends that game. A read-only lab link also blocks control calls on
+the host.
 
 **Walk here** and **Launch** ([editor-play.md](editor-play.md), "Walk here and Launch") are the World's two ways to play the level.
 
@@ -24,7 +26,7 @@ watches it, edits it only under the pairing's existing consent
 
 | Part | Contract |
 |---|---|
-| Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` (agents only) and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
+| Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect`, Pair over lab and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
 | Launch or connect | The scenario viewport starts a held preview once per open level. Walk here mounts it; Launch starts the level afresh as a normal game. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
 | Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
 | Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
@@ -37,6 +39,46 @@ watches it, edits it only under the pairing's existing consent
 `game.status` returns the session with its origin, rights, access, endpoint,
 map, tick and placement beside the link and the picture
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
+### Pair over lab
+
+**Pair over lab** pairs the one session with a game on a paired lab Mac, for
+working on VR without running the game here (`ui::play::lab`). It is in the
+bar's game link menu and, in the VR workspace, in the headset status list.
+Nothing is paired until **Pair** is clicked.
+
+| Field | Contents |
+|---|---|
+| Host | The lab host's name; `lab-mac` to begin with |
+| Target | **Run job**: a running `run` job, by its number. **Player**: the game the host's player has open, with its process id if wanted |
+| Allow player controls | **Player** only, off to begin with: the pairing only reads the game unless it is on |
+
+**Pair** writes the address into `Play::socket_text` and calls
+`Play::pair_socket_text`:
+
+| Target | Address |
+|---|---|
+| Run job | `lab://HOST/0001` |
+| Player | `lab://HOST/player` or `lab://HOST/player/PID` |
+| Player with controls | either player address with `?act=1` |
+
+Studio opens one [lab relay](../cli/lab-runs.md) per link on macOS.
+Install matching `h2-lab` binaries beside Studio and on the host.
+If the host lacks the `studio` command, the link reports which binary
+needs updating. Pair again once the host supports it.
+
+Run jobs allow controls. The host enforces the player read list and filters
+`session.methods`. If the connection ends, pair again to choose the game.
+
+The relay carries JSON calls only. Binary subscriptions and the local
+shared-memory Game picture are unavailable.
+
+The headset stays attached to the lab Mac. Enabling USB uses that Mac's
+`adb reverse`. Disable removes a route this session made.
+
+The VR workspace saves PNGs up to 16 MiB locally. Its live preview requests at
+most 1280 pixels on the long side. Explicit shots and headset video keep
+their own resolution.
 
 ### The grip edit
 
@@ -112,20 +154,28 @@ charts the game's `vr.stream.status` `perf` block and `timing`
 
 | Part | Contract |
 |---|---|
-| Headline | **Frame rate**, **Latency** (pose to photon when the headset reports its times, else the game's pose-to-socket median) and **Bitrate**, large, each over a sparkline of the last 60 s; under them **Drops**, **Jitter** and the **Headset**'s fps the same way, smaller. A cell's tooltip has now, mean and max |
-| Stages | one stacked bar of the six stage medians (Draw, GPU, Read back, Copy, Encode, Send), then a row per stage with its median bar, a tick at its p95 and both numbers |
+| Frame rates | **Game** (the stereo draw feeding the stream), **Stream** (units on the socket) and **Headset** (its receipts, or its own figure), large, each over a sparkline of the last 60 s |
+| Latency and bitrate | large, the same way. A line under them says which latency it is: pose to display as the headset measured it, else the estimate (the game's pose-to-socket median plus decode and display), else pose to socket only; the last two are amber. Under them **Drops** and **Jitter**, smaller. A cell's tooltip has now, mean and max |
+| Stages | one stacked bar of the seven stage medians (Draw, Record, GPU, Read back, Copy, Encode, Send), then a row per stage with its median bar, a tick at its p95 and both numbers. Under Encode, indented and not counted again, its **Queue** (waiting for the encoder's submit) and **Work** |
 | Slowest | the stage with the largest median, named with it |
-| Details | a fold: the picture's codec and size, target bitrate, keyframes, frame gaps, ack round trip, backlog and stalls, encoder queue, skips and drops, headset decode and display, CPU by part, the GPU stage |
-| Foot | CPU, memory and the USB or LAN rate; **Record numbers** writes each sample as one JSON line `{t_ms, status}` to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` until **Stop recording numbers**; **Copy summary** puts per-metric now/mean/min/max/p95, the stage table and the bottleneck on the clipboard |
+| From the Mac to the eyes | **One way**, **Decoder queue**, **Decode** and **Display** with p50 and p95, from the eye wire's reports. One way starts at the frame's send, so it overlaps Send and none of these is stacked on the stages. Then measured pose to display (p50/p95) and the estimate, and over the window the frames lost (Mac and headset), pictures superseded before display and recoveries (and how many asked for a key) |
+| Details | a fold: the picture's codec and size, target bitrate, keyframes, frame gaps, ack round trip, backlog and stalls, encoder queue depth, skips and drops, the headset's newest decode and display, CPU by part, the GPU stage |
+| Foot | CPU, memory and the USB or LAN rate; **Record numbers** writes each sample as one JSON line `{t_ms, status}` to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` until **Stop recording numbers**; **Copy summary** puts now/mean/min/max/p95 of the rates and counters, the stage, encode and headset-link p50/p95 lines, pose to display, the wire's counts and the bottleneck on the clipboard |
 
 The poll is once a second. While the tab is drawn, or a record runs, or an
 agent read `perf` in the last 30 s, it is twice a second and each reply is
 kept in a 60 s window; with none of those nothing is kept.
-`game.vr {op: "perf"}` answers the window: `series` (a value per sample,
-`null` where not reported, per metric key: `fps`, `headset_fps`,
-`latency_ms`, `mbps`, `drops_per_s`, `jitter_stddev_ms`, `ack_rtt_ms`,
-`cpu_percent`, `backlog_kb`), `stats` (latest, mean, min, max, p95), `t_ms`,
-`latest` (the newest `perf`, `timing`, `stream`), `bottleneck` and `recording`.
+`game.vr {op: "perf"}` answers the window:
+
+| Field | Contents |
+|---|---|
+| `series` | a value per sample, `null` where not reported: `game_fps`, `stream_fps`, `headset_fps`; `latency_ms` (the best of the three), `pose_to_display_measured_ms`, `pose_to_display_measured_p95_ms`, `pose_to_display_estimate_ms`; `encode_queue_ms`, `encode_work_ms`, `one_way_ms`, `one_way_p95_ms`, `app_queue_ms`, `decode_ms`, `decode_p95_ms`, `display_ms`, `display_p95_ms`; `mbps`, `drops_per_s`, `jitter_stddev_ms`, `ack_rtt_ms`, `cpu_percent`, `backlog_kb`; `wire_lost`, `wire_superseded`, `wire_recoveries` (counted since the sample before) |
+| `stats` | latest, mean, min, max, p95 of each series but the three wire counts |
+| `latency` | `{ms, source}` of the newest sample, `source` being `measured`, `estimate` or `game` |
+| `wire` | `window` (counted across the window, surviving reconnects) and `connection` (the headset's current totals): `lost`, `dropped_mac`, `dropped_headset`, `superseded`, `recoveries`, `keys_asked`; `null` with no wire |
+| also | `window_s`, `samples`, `t_ms`, `latest` (the newest `perf`, `timing`, `stream`), `bottleneck`, `recording` |
+
+A series without `p95` in its name holds each window's median.
 The first read arms the window, so ask twice.
 
 ### VR bench

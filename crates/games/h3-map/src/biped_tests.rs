@@ -172,6 +172,9 @@ fn matg_memory() -> Mem {
     float(&mut b, pi + 0x3c, 1.0);
     float(&mut b, pi + 0x40, 0.5);
     float(&mut b, pi + 0x44, 3.0);
+    float(&mut b, pi + 0x48, 12.5);
+    float(&mut b, pi + 0x4c, 37.0);
+    float(&mut b, pi + 0x50, 0.625);
     float(&mut b, pc + 0x20, 4.0);
     float(&mut b, pc + 0x24, 0.8);
     float(&mut b, pc + 0x28, 2.0);
@@ -201,6 +204,8 @@ fn globals_read_the_player_blocks() {
     assert!(near(p.run_acceleration, 9.6) && near(p.airborne_acceleration, 1.05));
     assert!(near(p.stun_movement_penalty, 0.8) && near(p.stun_turning_penalty, 0.7) && near(p.stun_jumping_penalty, 1.0));
     assert!(near(p.minimum_stun_time, 0.5) && near(p.maximum_stun_time, 3.0));
+    assert_eq!(p.first_person_idle_time, (12.5, 37.0));
+    assert_eq!(p.first_person_skip_fraction, 0.625);
     let c = &g.player_control;
     assert!(near(c.seconds_to_start, 4.0) && near(c.seconds_to_full_speed, 0.8));
     assert!(near(c.decay_rate, 2.0) && near(c.full_speed_multiplier, 1.0));

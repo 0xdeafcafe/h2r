@@ -75,8 +75,8 @@ impl Panel {
                 for t in tags {
                     if !matches_path(&t.name, &self.query) { continue; }
                     any = true;
-                    let text = controls::fit_text(ui, &t.name, width - 20.);
-                    if ui.selectable_config(format!("{text}###phmo-{}",t.id.0)).selected(t.id == picked).build() {
+                    let text = controls::fit_text(ui, &t.name, ui.content_region_avail()[0]);
+                    if controls::list_row(ui, &format!("{text}###phmo-{}", t.id.0), t.id == picked) {
                         picked = t.id;
                         ui.close_current_popup();
                     }

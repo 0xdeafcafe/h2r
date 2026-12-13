@@ -36,6 +36,7 @@ use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, pa
 use native_render::stage_images::{LayeredImages, MapStageSource};
 
 mod display;
+mod far;
 pub mod host;
 mod hologram;
 mod hologram_material;
@@ -207,6 +208,9 @@ struct Models {
     /// The render models of the Halo 1 skies, drawn after the
     /// atmosphere's fog ([`sky::unfogged_model_ids`]).
     unfogged_skies: HashSet<TagId>,
+    /// The far models the 3D sky preset stands in the sky's painted
+    /// parts' place (`far.rs`), freed with the map.
+    far: Vec<far::FarModel>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
     lit: Mutex<Option<LitObjects>>,
@@ -1010,7 +1014,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, mirror_extra: Vec::new(), texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, sky: false });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, sky: false });
         Ok(())
     }
 }
@@ -1809,6 +1813,12 @@ fn load_objects(
     // In one order for the reader and the loader ([`LoadAhead`]).
     let sky_models: Vec<TagId> = sky::model_ids(&opened).into_iter().collect();
     let unfogged_skies = sky::unfogged_model_ids(&opened);
+    // This map's skies are the 3D sky's survey and paint, and the last
+    // map's are dropped with their pictures: a map with no sky model has
+    // none, whatever the last had.
+    if state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
+        native_render::sky_paint::begin_map(generation);
+    }
     if definitions.is_empty() && sky_models.is_empty() {
         let current = state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns);
         if current {
@@ -1879,10 +1889,23 @@ fn load_objects(
     }
     let Loaded { coverage, mut lit, h1, mut h3, casters } = loaded;
     // The sky models follow the definitions in the reader's order.
+    let donors = sky::donor_models(&opened);
     let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
         ahead.wait_for(definitions.len() + n);
         let read = ahead.take(mode);
-        (mode, sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3))
+        let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3, Some(generation));
+        // The sky's whole paint is put in force at once, only while this
+        // map load still owns it: a sky that failed, or a load that was
+        // replaced meanwhile, leaves none of its parts in force. A sky the
+        // preset reads its art from (a donor) is marked with it: its parts
+        // are the survey's and the bodies' art after the camera's own.
+        match &loaded {
+            Ok(_) => {
+                native_render::sky_paint::commit_model_in(generation, mode.0, donors.contains(&mode));
+            }
+            Err(_) => native_render::sky_paint::abort_model_in(generation, mode.0),
+        }
+        (mode, loaded)
     }).collect();
     // Every source read ahead has been asked for; what a refused model
     // left queued is not needed. The reader's decodes add their palettes.
@@ -1891,6 +1914,9 @@ fn load_objects(
         merge_used_palettes(&mut palettes, used);
     }
     drop(ahead);
+    // The far models the 3D sky preset names, read now the sky's parts have
+    // been offered (`sky_far::wanted`), their pipelines built with them.
+    let far = far::load_wanted(name, &palettes, &opened.formats, &device, &queue);
     // Every model's textures are uploaded: no decoded copy stays. Released
     // once here, not per definition, so a bitmap several models share is
     // decoded once.
@@ -1904,6 +1930,7 @@ fn load_objects(
         marker_variants,
         skies,
         unfogged_skies,
+        far,
         retire: Some(retire),
         lit: Mutex::new(lit),
         h1: Arc::new(Mutex::new(h1)),
@@ -3380,10 +3407,16 @@ struct ObjectsPass {
     models: Arc<Models>,
     /// The planned draws with their model index.
     draws: Vec<(u32, PlannedDraw)>,
-    /// The sky's parts the 3D sky's bodies replace, planned as they were
-    /// ([`sky::plan`]): drawn after `draws` in a mirror, which has no
-    /// bodies, never in the view. Empty for every other pass.
+    /// The sky's parts a far model of the 3D sky replaces, planned as they
+    /// were ([`sky::plan`]): drawn after `draws` in a mirror, which has no
+    /// far models, never in the view. Empty for every other pass.
     mirror_extra: Vec<(u32, PlannedDraw)>,
+    /// The sky's parts the 3D sky's bodies replace, planned as they were:
+    /// drawn after `draws` in a mirror or probe that does not replay the
+    /// live bodies (the clouds' cubes; a frame whose sky stages the replay
+    /// has none for), never in the view and never in a replay that does
+    /// ([`native_render::sky_draw::reflecting`]). Empty for every other pass.
+    mirror_bodies: Vec<(u32, PlannedDraw)>,
     /// Logical dimensions used by engine texture 3.
     texaccum: Option<(u32, u32)>,
     /// Each drawn object's bounding sphere in the scene as drawn
@@ -3402,20 +3435,20 @@ struct ObjectsPass {
 
 impl native_render::stage::Stage for ObjectsPass {
     fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
-        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra) {
+        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies) {
             draw.set_model_rows(rows);
         }
     }
 
     fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
-        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra) {
+        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies) {
             draw.set_aux_depth(swaps);
         }
     }
 
     /// The drawn objects' spheres, which a mirror's draw culls by.
     fn set_bounds(&mut self, scene: &frame_scene::FrameScene) {
-        let drawn: HashSet<frame_scene::InstanceKey> = self.draws.iter().chain(&self.mirror_extra).map(|(_, d)| d.instance).collect();
+        let drawn: HashSet<frame_scene::InstanceKey> = self.draws.iter().chain(&self.mirror_extra).chain(&self.mirror_bodies).map(|(_, d)| d.instance).collect();
         self.spheres = scene.instances.iter().filter(|i| drawn.contains(&i.key)).map(|i| (i.key, i.sphere)).collect();
     }
 
@@ -3429,9 +3462,18 @@ impl native_render::stage::Stage for ObjectsPass {
     /// The opaque base's objects are layer 3; the late run is the sky's.
     fn layer(&self) -> Option<u8> { (self.slot == ViewSlot::OpaqueBase).then_some(3) }
 
-    fn mirrors(&self) -> bool { true }
+    /// A far model of the 3D sky (a `sky` stage in the opaque base,
+    /// `far.rs`) is not replayed in the mirrors and probes: they draw the
+    /// painted part it replaces (`far_painted`), so each target holds one
+    /// representation of it, not a ship over a painting.
+    fn mirrors(&self) -> bool { !(self.sky && self.slot == ViewSlot::OpaqueBase) }
 
     fn bodies_after(&self) -> u32 { self.bodies_after }
+
+    /// A far model of the 3D sky draws on the walk's far layer
+    /// (`native_render::sky_far_layer`): its own depth, so the level's
+    /// neither hides nor shadows it.
+    fn far_layer(&self) -> bool { self.far() }
 
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
@@ -3515,6 +3557,12 @@ impl native_render::stage::Stage for ObjectsPass {
 }
 
 impl ObjectsPass {
+    /// The run is a far model of the 3D sky (`far.rs`): a `sky` stage in the
+    /// opaque base.
+    fn far(&self) -> bool {
+        self.sky && self.slot == ViewSlot::OpaqueBase
+    }
+
     /// The label `render.object`'s `gpu` stage names this encode by
     /// ([`native_render::object_tap`]).
     fn tap_label(&self, mirror: bool) -> String {
@@ -3558,7 +3606,9 @@ impl ObjectsPass {
         // wrote the sun's block ahead of its draws, so the objects' lit
         // passes take the cascades' shadow (docs/engine/native-render/lighting/dynamic-lighting.md,
         // slice 5). Anywhere else their share is zero: retail's colour.
-        lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic);
+        // A far model takes the sky's sun in its own lighting, never the
+        // level's cascades.
+        lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic && !self.far());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, false)?;
@@ -3580,10 +3630,12 @@ impl ObjectsPass {
         let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
-        if self.draws.iter().chain(&self.mirror_extra).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+        // A replay that lays the live 3D sky leaves the bodies' painted parts out.
+        let bodies: &[(u32, PlannedDraw)] = if native_render::sky_draw::reflecting() { &[] } else { &self.mirror_bodies };
+        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
             return Err("planned object geometry or material unavailable");
         }
-        if self.draws.iter().chain(&self.mirror_extra).any(|(_, d)| d.indices.is_empty()) {
+        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(_, d)| d.indices.is_empty()) {
             return Err("planned object indices empty");
         }
         let volume = native_render::frame_graph::mirror::frustum_of(request);
@@ -3599,7 +3651,7 @@ impl ObjectsPass {
         // "The painted mask"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(&self.mirror_extra).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(&self.mirror_extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
             if painting {
                 draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
@@ -3612,7 +3664,7 @@ impl ObjectsPass {
         // Every object outside the mirror's (or a probe face's) frustum: it
         // draws none, which is no error.
         if turned.is_empty() {
-            if mirror && !(self.draws.is_empty() && self.mirror_extra.is_empty()) {
+            if mirror && !(self.draws.is_empty() && self.mirror_extra.is_empty() && bodies.is_empty()) {
                 logging::warn_once!(
                     target: "native_objects",
                     key: "mirror: none seen",
