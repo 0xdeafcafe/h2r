@@ -362,7 +362,7 @@ impl LevelInfo {
     }
 }
 
-/// The first supported Halo 3 campaign entry. The store determines which
+/// Halo 3 missions in disc order. The store determines which
 /// entries are playable. An authored campaign.toml takes precedence.
 pub const HALO3: &str = r#"format = 1
 
@@ -377,6 +377,54 @@ map = "010_jungle"
 name = "Sierra 117"
 game = "halo3"
 description = "Follow the river through the jungle. Experimental opening."
+
+[[level]]
+map = "020_base"
+name = "Crow’s Nest"
+game = "halo3"
+description = "Regroup in the command center. Experimental opening."
+
+[[level]]
+map = "030_outskirts"
+name = "Tsavo Highway"
+game = "halo3"
+description = "Head for the highway. Experimental opening."
+
+[[level]]
+map = "040_voi"
+name = "The Storm"
+game = "halo3"
+description = "Reach the industrial district. Experimental opening."
+
+[[level]]
+map = "050_floodvoi"
+name = "Floodgate"
+game = "halo3"
+description = "Return to the factory district. Experimental opening."
+
+[[level]]
+map = "070_waste"
+name = "The Ark"
+game = "halo3"
+description = "Explore the landing zone. Experimental opening."
+
+[[level]]
+map = "100_citadel"
+name = "The Covenant"
+game = "halo3"
+description = "Approach the beach. Experimental opening."
+
+[[level]]
+map = "110_hc"
+name = "Cortana"
+game = "halo3"
+description = "Enter High Charity. Experimental opening."
+
+[[level]]
+map = "120_halo"
+name = "Halo"
+game = "halo3"
+description = "Leave the crash site. Experimental opening."
 "#;
 
 /// The Halo 1 campaign (`h2 import halo1` writes the levels' maps beside

@@ -994,5 +994,14 @@ fn campaign_halo3_discovers_sierra_without_registering_guardian_or_shared_assets
     let request = crate::level_boot::campaign_request(&built, "halo3_010_jungle", Default::default()).unwrap();
     assert_eq!(request.campaign, built[0].campaign_id);
     assert_eq!(request.map, built[0].levels[0].map_id);
+    // A sparse installation keeps disc order and still resolves a later
+    // mission without requiring all the intervening scenarios.
+    store_level_in(&dir, "halo3", "050_floodvoi", "campaign", "disc", r"halo3\levels\solo\050_floodvoi\050_floodvoi");
+    let (ms, _) = installed(&dir, &|_| false);
+    let built = build_installed(&dir, &ms, &[1], &[0x65]).unwrap();
+    assert_eq!(built[0].levels.len(), 2);
+    assert_eq!(built[0].levels[1].names[0], "Floodgate");
+    let request = crate::level_boot::campaign_request(&built, "halo3_050_floodvoi", Default::default()).unwrap();
+    assert_eq!(request.map, built[0].levels[1].map_id);
     std::fs::remove_dir_all(dir).unwrap();
 }

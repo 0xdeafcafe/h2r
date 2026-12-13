@@ -90,10 +90,14 @@ When a loose-tag import supplies missions without a campaign folder, the
 picker uses the built-in Halo CE and Halo 3 manifests in memory. A manifest
 on disk takes precedence.
 
-Halo 3 lists the experimental Sierra 117 opening
-when the campaign entry for `010_jungle` is installed. Guardian and shared
-character assets alone do not add a campaign. The level list, review and
-picker use the stored level preview if there is no authored card.
+The built-in Halo 3 manifest orders the nine gameplay missions from
+Sierra 117 through Halo. Only installed campaign scenarios appear, so
+Floodgate can appear without the preceding levels. The experimental
+imports cover mission openings.
+
+Multiplayer maps and shared character assets alone do not add a campaign.
+The level list, review and picker use the stored level preview if there is
+no authored card.
 
 A campaign is listed when its manifest parses, its key matches the folder and
 at least one level is available. Each level uses its explicit `game` or
