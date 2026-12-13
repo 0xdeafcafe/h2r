@@ -794,12 +794,15 @@ fn run_configured(
         Some(store) => sandbox::boot_id_of(store),
         None => sandbox::boot_id_of(&setting_defs::load(&opts.data_root, &[]).0),
     }));
-    // A directly opened store campaign need not have a menu manifest.
-    // Both the map writer and the header validator use the level's stem.
+    // Build the list from served scenarios, including Halo 2's extracted
+    // manifests and direct imports without a campaign menu entry.
+    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set));
     let stored = game::sandbox::store_levels(&opts.data_root);
     let store_campaign: std::sync::Arc<[String]> = stored.iter()
         .filter(|l| l.kind == game::level_boot::Kind::Campaign)
-        .map(|l| l.stem.clone()).collect();
+        .map(|l| l.stem.clone())
+        .chain(cfg.levels.iter().flat_map(|levels| store_status::campaign_headers(&levels.root)))
+        .collect();
     let store_multiplayer = stored.iter().any(|l| l.kind == game::level_boot::Kind::Multiplayer);
     drop(stored);
     // The discoverable socket can adopt this boot's DVD on a file reload.
@@ -834,10 +837,6 @@ fn run_configured(
     )?;
     // The packages folder the precision and HUD swaps read their manifests from.
     let packages = map_override::packages_dir(&opts.data_root);
-    // The store's levels: built on open for the sandbox in force, on the
-    // disc's map paths and the data partition's level paths
-    // (docs/games/h1/asset-store.md, "Build on load").
-    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set));
     // `sandbox.apply` builds the running level ahead through the same builds.
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it

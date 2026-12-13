@@ -1800,9 +1800,8 @@ fn level_of(cache_type: map::CacheType, game: Option<level_store::key::Game>) ->
     level
 }
 
-/// b40 is over retail's campaign file size but is served from a native
-/// campaign slot, so the build checks it against that slot's limit; every
-/// other level keeps its cache type's.
+/// Both b40 and a rebuilt Cairo Station can exceed the retail campaign
+/// file size. The builder and the package pass use their actual slot limit.
 #[test]
 fn store_campaign_levels_use_the_native_campaign_limit() {
     use map::CacheType::{Campaign, Multiplayer};
@@ -1819,7 +1818,10 @@ fn store_campaign_levels_use_the_native_campaign_limit() {
     // under halo3) is served from the same grown slot.
     assert_eq!(file_size_limit(&level_of(Multiplayer, None)), store_mp);
     assert!(store_mp.unwrap() > u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT));
-    assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
+    let cairo = level_of_stem("01b_spacestation", Campaign);
+    assert_eq!(file_size_limit(&cairo), Some(native));
+    assert_eq!(file_size_limit(&level_of(map::CacheType::MainMenu, None)), None);
+    assert_eq!(file_size_limit(&level_of(map::CacheType::Shared, None)), None);
     assert_eq!(file_size_limit(&level_of(Campaign, Some(level_store::key::Game::Halo3))), Some(native));
 }
 

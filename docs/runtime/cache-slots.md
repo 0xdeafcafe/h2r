@@ -87,14 +87,20 @@ This pause/reopen test does not terminate and relaunch the whole runner.
 ## Converted campaign slots
 
 At boot any installed store campaign reserves 520 MiB each for slots 4
-and 5. This includes direct loads without a campaign menu manifest.
+and 5. This includes Halo 2 scenarios rebuilt from loose tags and imported
+levels loaded directly without a campaign menu manifest. For Halo 2,
+`boot::store_status::campaign_headers` reads the type and internal header
+name from the scenario manifest via `TagRepo::scenario_identity`.
+
 Loose converted Halo 1 campaigns reserve the largest required size
 rounded up to a MiB, between 280 and 520 MiB.
 
 Both the allocator and the selector read the
 campaign row at `0x448fc8`. The header validator reads the new capacity
-for registered campaign stems and converted Halo 1 headers. The VFS
-adds two slots' worth of growth to each selectable utility partition and
+for registered campaign header names and converted Halo 1 headers.
+Unregistered campaign headers retain the 280 MiB limit.
+
+The VFS adds two slots' worth of growth to each selectable utility partition and
 accounts for the extra space in the synthetic disk geometry. The size
 lookup, slot selection and source inventory are documented with the
 converter. [Campaign audio](../games/h1/assets/sounds.md#campaign-loops-and-cache-slots-built).

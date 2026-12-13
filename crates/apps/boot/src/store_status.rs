@@ -14,6 +14,31 @@ pub use content::store::tags_root as root;
 /// main menu (the cache slots 0 to 2, docs/runtime/cache-slots.md).
 pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 
+/// Halo 2 campaign scenarios use the same built-image slots as imports.
+/// The validator compares the internal name, which can differ from the
+/// manifest's filename. A broken manifest does not register a larger slot.
+pub(crate) fn campaign_headers(store: &Path) -> Vec<String> {
+    let inventory = tags::repo::TagRepo::open(store)
+        .and_then(|repo| repo.maps().map(|maps| (repo, maps)));
+    let (repo, maps) = match inventory {
+        Ok(v) => v,
+        Err(e) => {
+            logging::warn!(target: "sandbox", "cannot list campaign headers: {e}");
+            return Vec::new();
+        }
+    };
+    maps.into_iter().filter_map(|stem| {
+        match repo.scenario_identity(&stem) {
+            Ok(Some((map::CacheType::Campaign, name))) => Some(name),
+            Ok(_) => None,
+            Err(e) => {
+                logging::warn!(target: "sandbox", "cannot read scenario identity for {stem}: {e}");
+                None
+            }
+        }
+    }).collect()
+}
+
 /// The store's levels as the VFS's level backend serves them
 /// (docs/games/h1/asset-store.md, "Build on load"): built for the sandbox
 /// in force under the set's sandboxes (`packages`' `sandbox` items), with
@@ -288,6 +313,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("maps/fonts")).unwrap();
         d
+    }
+
+    #[test]
+    fn campaign_slots_use_only_campaign_scenario_header_names() {
+        use tags::repo::{TagKey, TagRepo, store::Manifest};
+        let d = scratch("campaign-headers");
+        let repo = TagRepo::create(&d).unwrap();
+        for (stem, name, kind, scenario) in [
+            ("01b_spacestation", "01b_spacestation", 0, true),
+            ("mission", "internal_name", 0, true),
+            ("lockout", "lockout", 1, true),
+            ("mainmenu", "mainmenu", 2, true),
+            ("no_scenario", "no_scenario", 0, false),
+        ] {
+            repo.write_manifest(&Manifest {
+                map: stem.into(),
+                name: name.into(),
+                cache_type: kind,
+                scenario: scenario.then(|| TagKey::new(map::FourCC(*b"scnr"), stem)),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        std::fs::write(
+            d.join("maps/no-type.txt"),
+            "map\tno-type\nname\tno-type\nscenario\tscnr\tmission\n",
+        )
+        .unwrap();
+        assert_eq!(campaign_headers(&d), ["01b_spacestation", "internal_name"]);
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

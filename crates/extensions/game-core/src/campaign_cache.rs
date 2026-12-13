@@ -46,7 +46,7 @@ const MULTIPLAYER: Row = Row {
 };
 
 /// The retail selector assigns multiplayer to slot 3 and campaigns to
-/// slots 4 and 5 (kernel/tests/cache_slots.rs). Only a converted campaign
+/// slots 4 and 5 (kernel/tests/cache_slots.rs). Only a registered campaign
 /// header can use the enlarged campaign table and its validator override;
 /// every multiplayer map has slot 3's capacity, which the boot sets.
 pub fn reload_limits(
@@ -437,8 +437,12 @@ mod tests {
             Some(NATIVE_CAMPAIGN_FILE_LIMIT)
         );
         assert_eq!(converted_limit(&m, 1, header, &[]).unwrap(), None);
-        let installed = [String::from("010_jungle")];
+        let installed = [String::from("010_jungle"), String::from("01b_spacestation")];
         m.write(header + 0x198, *b"010_JUNGLE\0").unwrap();
+        assert_eq!(converted_limit(&m, 0, header, &installed).unwrap(), Some(NATIVE_CAMPAIGN_FILE_LIMIT));
+        assert_eq!(converted_limit(&m, 0, header, &[]).unwrap(), None);
+        assert_eq!(converted_limit(&m, 1, header, &installed).unwrap(), None);
+        m.write(header + 0x198, *b"01B_SPACESTATION\0").unwrap();
         assert_eq!(converted_limit(&m, 0, header, &installed).unwrap(), Some(NATIVE_CAMPAIGN_FILE_LIMIT));
         assert_eq!(converted_limit(&m, 0, header, &[]).unwrap(), None);
         assert_eq!(converted_limit(&m, 1, header, &installed).unwrap(), None);

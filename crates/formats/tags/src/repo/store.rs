@@ -958,6 +958,39 @@ impl TagRepo {
         Manifest::parse(&text)
     }
 
+    /// The cache type and internal name a scenario build writes to its
+    /// header. At boot read just the manifest fields preceding the tag
+    /// list, without loading a map or interpreting its tag variants.
+    pub fn scenario_identity(&self, map: &str) -> Result<Option<(CacheType, String)>> {
+        use std::io::{BufRead, BufReader};
+        let path = self.root.join("maps").join(format!("{map}.txt"));
+        let mut reader = BufReader::new(fs::File::open(path)?);
+        let mut prefix = String::new();
+        loop {
+            let at = prefix.len();
+            if reader.read_line(&mut prefix)? == 0 {
+                break;
+            }
+            if prefix[at..].starts_with("tag\t") || prefix[at..].starts_with("refused\t") {
+                prefix.truncate(at);
+                break;
+            }
+        }
+        // An absent type defaults to zero in the general parser. Only
+        // an explicit type may grant a scenario the larger campaign slot.
+        let Some(kind) = prefix
+            .lines()
+            .find_map(|line| line.strip_prefix("cache_type\t"))
+            .and_then(|v| v.parse::<u32>().ok())
+        else {
+            return Ok(None);
+        };
+        let m = Manifest::parse(&prefix)?;
+        let scenario = m.scenario.is_some_and(|s| s.group == FourCC(*b"scnr"));
+        Ok((scenario && !m.name.is_empty() && m.name.len() < 32)
+            .then_some((CacheType::from(kind), m.name)))
+    }
+
     /// A map's header.
     pub fn header(&self, map: &str) -> Result<Vec<u8>> {
         Ok(fs::read(
