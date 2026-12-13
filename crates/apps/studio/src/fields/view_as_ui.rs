@@ -103,7 +103,7 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let Some(_popup) = ui.begin_popup(POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
-        let locked = self.doc.refusal(self.tag).is_some();
+        let locked = f.reserved || self.doc.refusal(self.tag).is_some();
         let mut apply = false;
         let n = d.vals.len();
 

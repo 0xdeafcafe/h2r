@@ -285,6 +285,7 @@ mod tests {
             applies: None,
             label: None,
             unit: None,
+            reserved: false,
             axes: Vec::new(),
             view,
         }

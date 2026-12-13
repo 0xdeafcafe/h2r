@@ -1245,6 +1245,14 @@ impl Cx<'_, '_> {
             ui.text_disabled(format!("{}: outside the tag's address space", r.label));
             return;
         };
+        if let Some(why) = f.storage_refusal() {
+            self.label(at, layout, r);
+            let hex = b.iter().take(8).map(|v| format!("{v:02X}")).collect::<Vec<_>>().join(" ");
+            let more = if b.len() > 8 { " …" } else { "" };
+            ui.text_disabled(format!("{hex}{more}"));
+            ui.set_item_tooltip(format!("{why}  {} bytes", b.len()));
+            return;
+        }
         match &f.kind {
             Kind::Block(child) => return self.block(at, layout, r, child),
             Kind::Data => return self.data(at, layout, r, &b),
@@ -1975,6 +1983,7 @@ mod tests {
             applies: None,
             label: None,
             unit: None,
+            reserved: false,
             axes: Vec::new(),
             view: None,
         };

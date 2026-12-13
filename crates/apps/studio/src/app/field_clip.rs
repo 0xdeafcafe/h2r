@@ -248,7 +248,7 @@ pub fn plan(doc: &TagDoc, tag: TagId, element: &str, clip: &FieldsClip) -> Resul
             }));
             continue;
         };
-        if let Some(why) = row::reason(&f.kind, false, None) {
+        if let Some(why) = f.storage_refusal().or_else(|| row::reason(&f.kind, false, None)) {
             out.skipped.push(skip(format!("read-only: {why}")));
             continue;
         }

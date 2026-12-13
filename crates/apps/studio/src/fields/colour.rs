@@ -61,6 +61,9 @@ impl Colour {
 /// `rgb` for a three-float field whose name says colour (the name match
 /// kept from before the words). `None` for a field that is not a colour.
 pub fn form(f: &Field) -> Option<FieldView> {
+    if f.reserved {
+        return None;
+    }
     match (f.view, &f.kind) {
         (Some(v), _) if v.is_colour() => Some(v),
         (

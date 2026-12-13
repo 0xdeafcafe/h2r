@@ -124,7 +124,7 @@ fn named_definition_fields_sit_at_their_offsets() {
                 bad.push(format!("{path}+{:#x} {}: missing", leaf.at, f.name));
                 continue;
             };
-            if rf.name != f.name || !rf.named || rf.kind.width() != f.kind.width() {
+            if rf.name != f.name || !rf.named || rf.reserved != f.reserved || rf.kind.width() != f.kind.width() {
                 bad.push(format!(
                     "{path}+{:#x}: {} in the definition, {} ({}) in the registry",
                     leaf.at,
@@ -160,7 +160,7 @@ fn coverage_counts_every_byte_once() {
         c.named_fields, c.unnamed_fields, c.named, c.typed, c.pad, c.unknown
     );
     assert!(c.named_fields > 500, "{c:?}");
-    assert!(c.unnamed_fields > 0);
+    assert_eq!((c.unnamed_fields, c.typed, c.unknown), (0, 0, 0), "{c:?}");
 }
 
 #[test]

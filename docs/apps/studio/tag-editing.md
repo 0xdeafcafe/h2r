@@ -557,8 +557,12 @@ only: `tag_names::hints` names a field from one where the layout around
 it lines up, and the name carries its game.
 
 Each retail group has a definition. `tag.names` counts the fields in each
-block layout once, skips padding and includes inherited fields. A named
-vector or range occupies one row even when it spans several raw words.
+block layout once, skips padding and includes inherited fields.
+The `reserved` count is a subset of `named`. These rows show a read-only
+hex preview of cache storage, including compiled values, inactive
+descriptors and data whose use is still uncertain.
+
+A named vector or range occupies one row even when it spans several raw words.
 The change in row count can therefore differ from the number of names
 added to the definitions.
 
@@ -603,7 +607,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 | `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
 | `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden, header: [string]}` |
-| `tag.names` | `{group?}` | per group: `{title, named, unnamed, described, with_unit, with_effect, unnamed_fields: [{path, type, size}]}` |
+| `tag.names` | `{group?}` | per group: `{title, named, unnamed, reserved, described, with_unit, with_effect, unnamed_fields: [{path, type, size}], reserved_fields: [{path, offset, type, size, evidence}]}` |
 | `mirror.pending` (changed) | | a row's `class` is replaced by `effect` (an id of the table above, or `object`) and `text` |
 
 `tag.view` drives the panel itself: it sets the element shown, the

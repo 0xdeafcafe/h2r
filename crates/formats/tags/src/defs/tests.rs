@@ -1428,3 +1428,19 @@ fn the_device_extensions_are_past_every_retail_byte() {
         ["pathfinding_obstacle", "but_not_when_open", "elevator", "h3_portal_blocker", "h3_not_pathfinding_mobile", "h3_default_occlusion_bounds"]
     );
 }
+
+#[test]
+fn reserved_storage_survives_a_definition_round_trip() {
+    let group = FourCC(*b"test");
+    let mut defs = Defs::default();
+    defs.parse_into("test", "group test 0x8\n  0x0 u8[8] descriptor reserved=1\n").unwrap();
+    let field = defs.group(group).unwrap().field("descriptor").unwrap();
+    assert!(field.reserved && !field.runtime && !field.typed_only());
+    let mut copy = Defs::default();
+    copy.parse_into("copy", &text_of(&defs, group)).unwrap();
+    assert_eq!(copy, defs);
+    for invalid in ["u32 value reserved=2", "datum owner reserved=1", "u32 tint view=argb8 reserved=1"] {
+        let text = format!("group test 0x4\n  0x0 {invalid}\n");
+        assert!(Defs::default().parse_into("test", &text).unwrap_err().to_string().contains("reserved"));
+    }
+}

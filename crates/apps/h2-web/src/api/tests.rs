@@ -25,6 +25,7 @@ fn field(offset: u32, name: &str, named: bool, kind: Kind) -> Field {
         applies: None,
         label: None,
         unit: None,
+        reserved: false,
         axes: Vec::new(),
         view: None,
     }

@@ -253,7 +253,7 @@ fn row<'a>(
     };
     let word = |at: usize, n: usize| now.as_deref().map_or(0, |b| le(&b[at..at + n]));
     let scene = matches!(f.kind, Kind::Block(_)) && doc.scene_block(tag, a).is_some();
-    let read_only = reason(&f.kind, scene, refusal);
+    let read_only = reason(&f.kind, scene, refusal).or_else(|| f.storage_refusal());
     let (effect, why) = tag_sync::effect(doc, tag, a, f);
     let live = cx
         .link

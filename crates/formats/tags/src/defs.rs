@@ -161,6 +161,8 @@ pub struct FieldDef {
     /// `runtime=1`: the game writes this field while it plays, so a decoded
     /// copy of the tag (docs/engine/sim-tags/tag-store.md) must not hold it.
     pub runtime: bool,
+    /// Named cache storage, preserved in the tag but read-only in editors.
+    pub reserved: bool,
     /// `beside=<field>`: the display group. Editors and dumps list this
     /// field right after the named field of the same element (in byte
     /// order among the fields beside it); the bytes stay where they are
@@ -689,7 +691,17 @@ impl Defs {
                     Some(v)
                 }
             };
+            let reserved = match params.get("reserved").map(String::as_str) {
+                None => false,
+                Some("1") if view.is_none() && matches!(kind,
+                    Kind::Int { .. } | Kind::Float { .. } | Kind::Word |
+                    Kind::Enum { .. } | Kind::Flags { .. }
+                ) => true,
+                Some("1") => return Err(err("reserved=1 needs a plain numeric field".into())),
+                Some(w) => return Err(err(format!("reserved={w}: write reserved=1"))),
+            };
             out.push(FieldDef {
+                reserved,
                 offset,
                 name,
                 kind,
@@ -1103,6 +1115,9 @@ impl StructDef {
             }
             if let Some(a) = f.applies {
                 let _ = write!(out, " applies={a}");
+            }
+            if f.reserved {
+                out.push_str(" reserved=1");
             }
             if f.runtime {
                 out.push_str(" runtime=1");

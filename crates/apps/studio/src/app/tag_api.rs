@@ -394,6 +394,9 @@ fn resolve_path(
 /// length; for a colour field also `"#aarrggbb"` or `{rgba, intensity?}`.
 pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagAction, String> {
     let (at, _, f) = resolve(doc, tag, path)?;
+    if let Some(why) = f.storage_refusal() {
+        return Err(format!("{path}: {why}"));
+    }
     let a = at + f.offset;
     let w = f.kind.width();
     // A colour field also takes "#aarrggbb" or {rgba, intensity?}
@@ -646,6 +649,9 @@ pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, 
         return Err(why.into());
     }
     let (at, _, f) = resolve(doc, tag, path)?;
+    if let Some(why) = f.storage_refusal() {
+        return Err(format!("{path}: {why}"));
+    }
     if matches!(f.kind, Kind::Block(_) | Kind::Data) {
         return Err(format!(
             "{}: a list or data is put back by its elements or bytes",
