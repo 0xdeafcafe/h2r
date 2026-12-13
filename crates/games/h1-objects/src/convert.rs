@@ -335,8 +335,8 @@ pub struct Tree {
     /// collects object errors and continues preparing the rest of the palette.
     pub model_shader_error: Option<String>,
     pub tags: Vec<(String, Converted)>,
-    /// Local IDs of single-image shader instances and the render models
-    /// that select them. The asset pass only has the unsliced materials.
+    /// Local IDs of single-image shader instances and object-specific
+    /// render models. The asset pass only has the shared source assets.
     pub(crate) material_variants: std::collections::BTreeSet<TagId>,
     pub reports: Vec<ObjectReport>,
     /// Halo 1 sounds the tags play (effect parts), converted, by path;
@@ -410,6 +410,8 @@ pub enum PhysicsKind {
     Crate,
     /// One body per collision node, riding that node.
     Device,
+    /// A stationary seat whose animation drives each collision body.
+    ScriptedSeat,
     /// As a device, with a biped's rigid body words
     /// ([`crate::rebuild::BIPED_BODY`]); no stand-in.
     Biped,
@@ -1043,8 +1045,8 @@ pub struct Converter<'a> {
     done: HashMap<u32, TagId>,
     /// Per rebuilt machine or light, the variants used by fixture placements.
     fixture_variants: HashMap<(TagId, [u32; 4]), TagId>,
-    /// Render models by source, weapon counter maximum and object texture override.
-    render_models: HashMap<(h1_map::TagId, Option<i16>, i16), TagId>,
+    /// Source, weapon counter maximum, texture override and player tube.
+    render_models: HashMap<(h1_map::TagId, Option<i16>, i16, bool), TagId>,
     /// Seat entry markers by vehicle model ([`Self::entry_markers`]).
     entry_markers: HashMap<h1_map::TagId, Vec<h1_assets::models::h1::Marker>>,
     permuted_shaders: HashMap<(h1_map::TagId, i16), TagId>,
@@ -1683,14 +1685,22 @@ impl<'a> Converter<'a> {
         let mode_tag = self.h1_tag(mode_id)?;
         let (mut h1_model, _) =
             h1_assets::models::model_from_map(self.h1, mode_tag, &ModelOptions::default())?;
-        let key = (mode_id, rounds, obj.texture_override);
+        let vehicle = h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi");
+        let player_tube = vehicle
+            && obj.texture_override == 0
+            && mode_tag.name == name
+            && scripted_props::player_tube(self.h1, name, &mut h1_model);
+        // The machine and vehicle may be imported in separate trees.
+        // Both the hlmt and its mode need stable, distinct store keys.
+        let player_model = player_tube.then(|| format!("{name}_player"));
+        let key = (mode_id, rounds, obj.texture_override, player_tube);
         let mode = match self.render_models.get(&key) {
             Some(&mode) => mode,
             None => {
                 // A vehicle's powered mass points become markers, which
                 // its graph's suspension names (powered_markers). Its
                 // seats' entry points too, which they name.
-                if h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi") {
+                if vehicle {
                     let points = powered_markers(self.h1, obj, &h1_model)?;
                     let markers = point_markers(&h1_model, &points);
                     let entries = self.entry_markers(mode_id, &h1_model)?;
@@ -1718,13 +1728,16 @@ impl<'a> Converter<'a> {
                     &opts,
                 )?;
                 crate::rebuild::mode_materials(&mut mode.root, &opts.shaders)?;
-                let render_name = if obj.texture_override == 0 {
+                let render_name = if let Some(name) = &player_model {
+                    name.clone()
+                } else if obj.texture_override == 0 {
                     mode_tag.name.clone()
                 } else {
                     format!("{}_texture_{}", mode_tag.name, obj.texture_override)
                 };
                 let mode = self.tree.push(&render_name, mode);
-                if obj.texture_override != 0
+                if player_tube
+                    || obj.texture_override != 0
                     || opts.shaders.iter().any(|id| self.tree.material_variants.contains(id))
                 {
                     self.tree.material_variants.insert(mode);
@@ -1753,8 +1766,6 @@ impl<'a> Converter<'a> {
                 match self.done.get(&t.id.0) {
                     Some(id) => Some(*id),
                     None => {
-                        let vehicle =
-                            h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi");
                         let opts = h1_assets::models::jmad::GraphOptions {
                             mass_point_markers: if vehicle {
                                 self.mass_point_markers(obj)?
@@ -1784,7 +1795,8 @@ impl<'a> Converter<'a> {
             None => None,
         };
 
-        self.rebuilt_model(rep, obj, &h1_model, mode, coll, jmad, name)
+        let model_name = player_model.as_deref().unwrap_or(name);
+        self.rebuilt_model(rep, obj, &h1_model, mode, coll, jmad, model_name)
     }
 
     /// The `hlmt` from its typed definition ([`crate::rebuild::model`]):
@@ -2784,7 +2796,13 @@ impl<'a> Converter<'a> {
         let mut rep = Self::report(tag, "none: rebuilt from tags::defs");
         let hlmt = self.model(&mut rep, &dev.object, &tag.name, None)?;
         rep.physics = Some("none (no Halo 1 collision to build from)".into());
-        self.object_physics(&mut rep, hlmt, &dev.object, &tag.name, PhysicsKind::Device)?;
+        // The machine and vehicle start from the same cryotube collision
+        // model. Both need the same motion regardless of import order.
+        let kind = match scripted_props::ScriptedVehicle::of(&tag.name) {
+            Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::ScriptedSeat,
+            _ => PhysicsKind::Device,
+        };
+        self.object_physics(&mut rep, hlmt, &dev.object, &tag.name, kind)?;
         let predicted = self.predicted(hlmt);
         // The shader may consume a device function even when it has no attachments.
         let (attachments, creation, functions) =
@@ -2935,7 +2953,7 @@ impl<'a> Converter<'a> {
             );
         }
         let kind = match scripted {
-            Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::Device,
+            Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::ScriptedSeat,
             Some(scripted_props::ScriptedVehicle::Flyer) => PhysicsKind::ScriptedFlyer,
             None => PhysicsKind::Vehicle,
         };
@@ -3675,7 +3693,7 @@ impl<'a> Converter<'a> {
                     mass,
                 }]
             }
-            PhysicsKind::Device | PhysicsKind::Biped => parts
+            PhysicsKind::Device | PhysicsKind::ScriptedSeat | PhysicsKind::Biped => parts
                 .into_iter()
                 .map(|(node, cells)| {
                     let total = cells.len();
@@ -3714,6 +3732,7 @@ impl<'a> Converter<'a> {
         let words = match kind {
             PhysicsKind::Biped => crate::rebuild::BIPED_BODY,
             PhysicsKind::Crate => scripted_props::CRATE_BODY,
+            PhysicsKind::ScriptedSeat => scripted_props::SEAT_BODY,
             PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer | PhysicsKind::Device => {
                 crate::rebuild::DEVICE_BODY
             }
