@@ -238,9 +238,11 @@ Recordings tool.
 ## The document
 
 `ui::cinematics::document(ui, app, rect, actions, stage)` draws the shown
-cutscene as one page in a pinned window at `rect` (screen points). The caller
-draws the game picture: `stage` is called once a frame with the picture's
-16:9 rectangle. The old panel (`draw`) is unchanged.
+cutscene as one page in a pinned window at `rect` (screen points).
+**Cinematics** opens this document from the workspace strip.
+`ui/level_editors.rs` passes the 16:9 stage to the same game view as World,
+without the World toolbar or status line. Raw Halo 1 camera tracks open in
+the read-only panel.
 
 ```
 +----------+----------------------------+-------------+
@@ -262,7 +264,7 @@ draws the game picture: `stage` is called once a frame with the picture's
 
 | Region | Size at `[x, y, w, h]` (`regions`) | Holds |
 |---|---|---|
-| Outline | 17% of `w`, 150 to 240 points; none under 520 | scenes (cutscene scripts) and, under the shown one, its shots; **Helpers** below |
+| Outline | 17% of `w`, 150 to 240 points; none under 520 | scenes (cutscene scripts) and, under the shown one, its shots, helpers, drafts and camera points |
 | Game view | the room between the columns, fitted 16:9 (`fit_16_9`) | the caller's picture |
 | Inspector | 22% of `w`, 220 to 320 points; none under 760 | properties of the picked thing, then its verbs |
 | Transport | full `w`, 34 points | step, play, loop, snap, fit, zoom, readout, the game's verbs, **View** menu (`transport_tier`) |
