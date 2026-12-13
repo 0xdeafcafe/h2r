@@ -354,8 +354,17 @@ still see the original multiplayer state.
 The bitmap walk carries the original definition to
 `game-render/src/hud_overlay/pogo_icon.rs`. The renderer caches the
 stick’s artwork under that definition in the current map’s overlay.
-It replaces the symbol in the two Halo 2 panel backgrounds and the
-backpack icon.
+It replaces the symbol in the charged, unlimited and empty Halo 2
+panel images and the backpack icon. Each image supplies its own opacity
+range.
+
+`game-render/src/hud_native.rs` skips the borrowed centre-anchor
+crosshair. The Superbounce readout supplies the player’s approach cue.
+
+The native text path admits the installed HUD arrows (U+E2B0–E2B7)
+and nine seven-frame gauges (U+E2C0–E2FE) alongside the medals
+(`scene_extract::ui::is_icon`). An unsupported private cell rejects
+the row before the font can draw any of its text.
 
 A converted, tinted weapon schematic uses its own colour.
 The source textures remain available for a sword in the same frame.

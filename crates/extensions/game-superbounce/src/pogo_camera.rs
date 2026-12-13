@@ -508,7 +508,7 @@ fn eye(guest: &dyn GuestMemory, views: &[u32], body: Option<Pose>) -> Option<Eye
 /// Empty during a scan is unknown, not permission to extend the boom.
 fn resolve(guest: &dyn GuestMemory, views: &[u32]) -> Option<Pose> {
     use superbounce::view::LineOfSight;
-    let level = crate::superbounce_mode::current_room();
+    let level = crate::superbounce_mode::camera_room();
     let sight = level.view();
     resolve_with(guest, views, &|from, to| !sight.is_empty() && sight.clear(from, to))
 }

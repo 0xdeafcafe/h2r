@@ -506,6 +506,13 @@ pub fn draw_widget(
     mem: &mut dyn GuestMemory,
     widget: &WalkWidget,
 ) -> bool {
+    // Pogo borrows the battery panel, but the donor's aim and friendly
+    // crosshairs have no meaning here. Leave the actual weapon intact.
+    if widget.weapon_source.is_some()
+        && widget.anchor == render_bridge::native_hud::kept::CROSSHAIR_ANCHOR
+    {
+        return true;
+    }
     let (size, clip) = (FRAME, ClipRect::full(FRAME));
     let mut all = Overlay::new(size);
     for quad in &widget.quads {

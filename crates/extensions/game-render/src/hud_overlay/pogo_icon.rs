@@ -58,11 +58,13 @@ enum Layout {
 
 fn layout(name: &str, image: u16) -> Option<Layout> {
     match (name, image) {
-        (PANEL, 0) => Some(Layout::Panel {
+        // Each sequence has two images, one per user state. The
+        // finite empty widget selects sequence 2, i.e. images 4 and 5.
+        (PANEL, 0 | 1 | 4 | 5) => Some(Layout::Panel {
             height: 32,
             left: 47,
         }),
-        (PANEL, 2) => Some(Layout::Panel {
+        (PANEL, 2 | 3) => Some(Layout::Panel {
             height: 19,
             left: 29,
         }),
@@ -100,6 +102,19 @@ fn replace(art: &OverlayImage, layout: Layout) -> Option<OverlayImage> {
     // Baked monochrome sprites can be black outside the silhouette.
     let tint = art.rgba.chunks_exact(4).max_by_key(|p| p[3])?;
     let mask: Vec<_> = MASK.lines().map(str::as_bytes).collect();
+    // The empty panel has a dimmer symbol and background. Measure both
+    // endpoints in the original icon rectangle for the selected image.
+    let mut blue = 0;
+    let mut lo = 255;
+    let mut hi = 0;
+    for row in y..y + height {
+        let start = (row * w + x) * 4;
+        for p in art.rgba[start..start + 4 * width].chunks_exact(4) {
+            blue = blue.max(u32::from(p[2]));
+            lo = lo.min(u32::from(p[3]));
+            hi = hi.max(u32::from(p[3]));
+        }
+    }
     let mut pixels = art.rgba.to_vec();
     for row in 0..height {
         for col in 0..width {
@@ -120,12 +135,8 @@ fn replace(art: &OverlayImage, layout: Layout) -> Option<OverlayImage> {
                 pixels[at + 3] = (coverage * u32::from(tint[3]) / 255) as u8;
                 continue;
             }
-            pixels[at + 2] = coverage as u8;
-            pixels[at + 3] = if matches!(layout, Layout::Pack) {
-                (coverage * 68 / 255) as u8
-            } else {
-                (191 + coverage * 64 / 255) as u8
-            };
+            pixels[at + 2] = (coverage * blue / 255) as u8;
+            pixels[at + 3] = (lo + coverage * (hi - lo) / 255) as u8;
         }
     }
     Some(OverlayImage {
@@ -137,6 +148,26 @@ fn replace(art: &OverlayImage, layout: Layout) -> Option<OverlayImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pogo_empty_panel_keeps_its_dim_background() {
+        let mut rgba = [9, 77, 0, 133].repeat(103 * 32);
+        let at = 4 * (103 * 5 + 63);
+        rgba[at..at + 4].copy_from_slice(&[9, 77, 127, 178]);
+        let art = OverlayImage {
+            width: 103,
+            height: 32,
+            rgba: rgba.into(),
+        };
+        let icon = replace(&art, layout(PANEL, 4).unwrap()).unwrap();
+        assert!(
+            icon.rgba
+                .chunks_exact(4)
+                .all(|p| p[2] <= 127 && (133..=178).contains(&p[3]))
+        );
+        assert!(icon.rgba.chunks_exact(4).any(|p| p[2] > 64));
+        assert_eq!(icon.rgba[4 * (103 * 2 + 47) + 3], 133);
+    }
 
     #[test]
     fn a_baked_schematic_keeps_its_native_tint() {
@@ -153,11 +184,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_two_finite_panels_and_sword_pack_slot_are_edited() {
+    fn both_user_states_of_each_panel_and_only_the_sword_pack_slot_are_edited() {
         assert!(layout(PACK, 11).is_none());
-        assert!(layout(PANEL, 1).is_none());
+        assert!(layout(PANEL, 6).is_none());
         assert!(layout("other", 0).is_none());
-        for (path, image, w, h) in [(PANEL, 0, 103, 32), (PANEL, 2, 103, 19), (PACK, 12, 31, 15)] {
+        for (path, image, w, h) in [
+            (PANEL, 0, 103, 32),
+            (PANEL, 1, 103, 32),
+            (PANEL, 2, 103, 19),
+            (PANEL, 3, 103, 19),
+            (PANEL, 4, 103, 32),
+            (PANEL, 5, 103, 32),
+            (PACK, 12, 31, 15),
+        ] {
             let layout = layout(path, image).unwrap();
             for scale in [1, 4] {
                 let art = OverlayImage {

@@ -83,7 +83,7 @@ pub mod superbounce_readout {
     use crate::views::superbounce_readout::{
         FALL, FALL_COLUMNS, FALL_DOWN, FALL_UP, INFO, INFO_LONGEST, INFO_UP, KINDS, KINDS_LONGEST,
         KINDS_UP, LEFT, NAME, SPEED, SPEED_LONGEST, SPEED_UP, STEER, STEER_LEFT, STEER_LONGEST,
-        TAG, TARGET_1, TARGET_2,
+        FOCUS, FOCUS_LONGEST, TAG, TARGET_1, TARGET_2,
     };
 
     pub fn hud() -> Hud {
@@ -128,6 +128,13 @@ pub mod superbounce_readout {
                 Justify::Start,
                 KINDS_LONGEST,
                 row(KINDS_UP),
+            ),
+            Element::text(
+                FOCUS,
+                Font::Hud,
+                Justify::Centre,
+                FOCUS_LONGEST,
+                Place::new(Anchor::Centre, (0, -115)),
             ),
             navpoint(TAG),
             navpoint(TARGET_1),

@@ -174,10 +174,21 @@ A player who puts the stick away, or dies, has no rider. The chain files
 a bounce when its launch window closes, three ticks after the touchdown,
 which is why the piston waits in.
 
-The stick uses the map’s weapon panel, reticle, battery meter and
+The stick uses the map’s weapon panel, battery meter and
 backpack widget. Halo 2 supplies the finite-energy sword layout.
 Converted HUDs use the map’s energy weapon definitions when available
 (`game-core/src/hud.rs`).
+
+The stick hides the borrowed crosshair. With the approach guide on,
+`sbr.focus` above the rider points to the nearest crouch spot, prompts
+when to release crouch and walk out, then shows the run-up, chosen seam
+or jump timing. The arrow follows the player’s aim.
+
+In flight with alignment on, the arrow shows the correction from the
+predicted landing. `On seam` means inside the catch. `Edge` alone gives
+the distance to a floor edge without promising a bounce. The cue clears
+for launches and tricks. Stowing the stick restores the held weapon’s
+crosshair.
 
 The Pogo silhouette comes from the UNSC stick mesh. All three styles
 share the same grips, pegs and foot. The weapon glyph tool bakes
@@ -285,7 +296,8 @@ is counted in `pogo.state` (`camera.fallback_frames`), so a degenerate
 first-person view is never what is drawn.
 
 Each frame `pogo_camera::resolve` uses the player’s current eye, aim
-and lens. The scan supplies structure and placed-instance collision.
+and lens. The scan supplies structure and placed-instance collision
+as soon as the grid is built, while it still ranks bounce spots.
 `pogo_camera_collision.rs` checks the camera centre, the near-plane
 corners and edges, and the path from the last view during interpolation.
 The probes extend past both ends to catch contact at the lens.
