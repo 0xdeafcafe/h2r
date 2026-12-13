@@ -41,14 +41,14 @@ another object answers `GONE` and never another object's data.
 - **Tag names.** An object with a `tag` also has `tag_name`, the
   definition's path from the loaded map's name table (as `edit.tags`
   reads them); it is absent when the names cannot be read. A name filter
-  then matches nothing. The map is found as `game_core::map_override::map_source`
-  finds it (`active_map_bytes`): the cache slot's file, a map installed as
-  content by its offer path, then by file name, then by the cache header's
-  name (`+0x198`) among the maps folder's files, so a converted map served
-  under a disc map's file name is the one read. With two files of the same
-  header name the first in folder order wins. Its bytes are read as the
-  VFS serves them: a host region, a rewrite's bytes, or a store level's
-  image, whose names are the tag store's paths.
+  then matches nothing. `game_core::map_override::map_source` looks up
+  the cache slot's file, the installed content's offer path, then the file
+  name. A directly named store image or rewrite supplies its own bytes
+  without opening the other levels.
+
+  When those paths are missing, the reader searches for the cache header
+  name at `+0x198` so a converted level can use a different disc filename.
+  Store images use the tag store's paths.
 - **Fields.** `pos`, `velocity`, `team`, `tag`, `tag_name`, `vehicle`,
   `weapon`, `name` and `local_user` and `unit` (players), `mounted_on` (a
   turret is a vehicle with `mounted_on` set; its `pos` and `forward` are
