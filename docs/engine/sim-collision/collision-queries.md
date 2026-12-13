@@ -173,6 +173,19 @@ runs inline from its two callers with the return address pushed and popped.
 
 ### Volume search
 
+For the private sphere-contact result at `0x16a994`, the volume query
+can reject a distant object before calling `0x16a280`.
+`queries/volume_query/bounds.rs` tests the live collision sphere at body
+`+0x40` against the widened search sphere in the instruction order at
+`0x16a2cd`. Only a strict separation with the MXCSR precision flag
+already set skips a call. The filter can bypass the arithmetic that sets it.
+
+The loop still marks each visited object and follows the cluster list in order.
+A sibling at body `+0xc`, an unsupported float environment or an unreadable
+bound sends the object through the full call.
+The caller consumes the volume records and discards the rejected call's
+volatile registers and stack scratch.
+
 The volume query `0x16a440` finds the structure BSP's leaves, surfaces,
 edges and vertices near a sphere with `0x1dde10`. Its full search and its
 3D-tree walk `0x1ddea0` are register-exact bodies in
@@ -213,13 +226,13 @@ the runner.
 
 ```
 0x1dde10  context on its frame: +0 BSP, +4 count, +8 mask, +0xc centre,
-          +0x10 radius, +0x14 result, +0x18 plane count, +0x21f stop
+          +0x10 radius, +0x14 result, +0x18 plane count, +0x21f leaf mode
           result counts +0, +0x404, +0x808 and +0xc0c (leaves) = 0
   0x1ddea0(context, 0)
     node, sphere on both sides: record plane | 0x8000, walk child +2;
                                 record plane,          walk child +5
     node, one side:             walk that child
-    leaf: list it (+0xc10, at most 256); if stop, return; for each 2D reference
+    leaf: list it (+0xc10, at most 256); if leaf-only, return; for each 2D reference
           first() .. first() + count whose plane word is recorded:
           axis, side, projected centre -> +0x21c..+0x227; 0x1de220
   eax = any of result +0, +0x404, +0x808 > 0
@@ -230,15 +243,24 @@ the centre is in solid space. Its call at `0xbf55e` has a private stack
 result. At `0xbf563` it reads the leaf count and uses only the first leaf,
 or retries at the object's origin if the count is zero.
 
-For this return address alone, `volume_search` sets the tree's stop byte. The walk keeps
-the same child order, skips solid children and stops at the first open
-leaf without visiting any 2D references. All other searches clear the
-stop byte and collect the full bounded lists. The cases in
-`sim_collision_bridge::bsp::volume_tests` cover both modes.
+The search frame carries the leaf mode across batch boundaries.
+
+| Mode | Caller | Work |
+|---|---|---|
+| 0 | General search | Collect leaves, surfaces, edges and vertices. |
+| 1 | Object locator returning to `0xbf563` | Stop at the first open leaf. |
+| 2 | Volume query returning to `0x16a4c3` with `ebx == 0` and `esi == esp + 0x24` at search entry | Collect the full bounded leaf list for instance and object clusters. |
+
+Both leaf-only modes skip 2D references. At `0x16a4c3`, `ebx` holds bit 0
+of the query flags. When clear, the caller ignores the surface result in
+`eax` and consumes only the leaf count and IDs in its private stack
+buffer. The first 256 open leaves retain their order and duplicates.
+`sim_collision_bridge::bsp::volume_tests` compares those IDs with a full
+search and counts calls to the plane walk.
 
 The plane record (`+0x1c + 4 * count`) has no bound check, and the
 context is the `0x228` bytes of `0x1dde10`'s frame: entry 128 lands on
-`+0x21c` (axis, side, stop byte), entry 131 on `0x1dde10`'s return
+`+0x21c` (axis, side, leaf mode), entry 131 on `0x1dde10`'s return
 address. So a BSP must keep every path to 128 nodes or fewer. The walk
 also keeps no record of where it has been: a node with two parents is
 walked, with its leaves' references, once per path. Converted BSPs are

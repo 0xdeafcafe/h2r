@@ -203,7 +203,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         Some(Ok(info)) => info.clone(),
         Some(Err(e)) => {
             crate::ui::states::failed(ui, "The animations could not be read", e.to_string());
-            if ui.button("Try again##anim-info") {
+            if crate::theme::ButtonKind::Ghost.draw(ui, "Try again##anim-info") {
                 st.info = None;
             }
             return;

@@ -75,7 +75,7 @@ fn command(actions: &mut Vec<Action>, method: &'static str, params: Value) {
 }
 
 pub(super) fn new_package(ui: &Ui, name: &mut String, actions: &mut Vec<Action>) {
-    if ui.button("New package...") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "New package…") {
         name.clear();
         ui.open_popup("##new-package");
     }
@@ -83,7 +83,7 @@ pub(super) fn new_package(ui: &Ui, name: &mut String, actions: &mut Vec<Action>)
         ui.input_text("Name", name).build();
         let trimmed = name.trim();
         let _disabled = ui.begin_disabled_with_cond(trimmed.is_empty());
-        if ui.button("Create") {
+        if crate::theme::ButtonKind::Primary.draw(ui, "Create") {
             command(actions, m::PACKAGE_NEW, json!({"id": slug_of(trimmed), "name": trimmed}));
             ui.close_current_popup();
         }
@@ -92,13 +92,7 @@ pub(super) fn new_package(ui: &Ui, name: &mut String, actions: &mut Vec<Action>)
 
 /// A button with the reason it is off in its tooltip.
 fn button(ui: &Ui, label: &str, enabled: bool, reason: &str) -> bool {
-    let guard = ui.begin_disabled_with_cond(!enabled);
-    let clicked = ui.button(label);
-    drop(guard);
-    if !enabled && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.tooltip_text(reason);
-    }
-    clicked
+    crate::ui::controls::label_action(ui, label, (!enabled).then_some(reason))
 }
 
 pub(super) fn window(
@@ -169,7 +163,7 @@ pub(super) fn window(
             }
             ui.same_line();
         }
-        if button(ui, "Export...", local && dialogs, "Export is available for local packages in the window")
+        if button(ui, "Export…", local && dialogs, "Export is available for local packages in the window")
             && let Some(path) = rfd::FileDialog::new().pick_folder()
         {
             command(actions, m::PACKAGE_EXPORT, json!({"id": id, "out": path.join(id)}));
@@ -230,7 +224,7 @@ pub(super) fn window(
                 ui.input_text("Name", &mut st.name).build();
                 let name = st.name.trim();
                 let _disabled = ui.begin_disabled_with_cond(name.is_empty());
-                if ui.button("Rename") {
+                if crate::theme::ButtonKind::Secondary.draw(ui, "Rename") {
                     command(actions, m::PACKAGE_SET, json!({"id": id, "path": "name", "value": name}));
                     ui.close_current_popup();
                 }

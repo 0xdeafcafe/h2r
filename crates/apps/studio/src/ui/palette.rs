@@ -642,7 +642,7 @@ impl PaletteUi {
             ui.input_text(query_id, &mut self.query)
                 .hint(match self.mode {
                     Mode::Open => "Open a level, project, tag or object…",
-                    Mode::All => "Search fields, commands, tags…",
+                    Mode::All => crate::theme::SEARCH_SCOPE,
                 })
                 .callback(keys::CaretEnd(&mut self.focus.caret_end))
                 .callback_flags(InputTextCallback::ALWAYS)

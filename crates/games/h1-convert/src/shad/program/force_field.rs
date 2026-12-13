@@ -113,28 +113,39 @@ impl FourUvs {
         if maps.len() != 4 * SOTR_MAP.0 {
             return Err(Error::Invalid("expected four transparent texture stages"));
         }
-        let mut axes = [Axis::default(); 8];
-        for (k, m) in maps.chunks_exact(SOTR_MAP.0).enumerate() {
-            let r = TagRef::read(m, SOTR_MAP.1).unwrap();
+        Self::read_maps(map, maps, SOTR_MAP, SOTR_ANIMATION)
+    }
+
+    /// The generic and Chicago layouts place the same transform at
+    /// different offsets. Unused texture coordinates stay at identity.
+    pub(super) fn read_maps(
+        map: &H1Map, maps: &[u8], (stride, bitmap, uv): (usize, usize, usize), animation: usize,
+    ) -> Result<Self> {
+        if maps.len() > 4 * stride || maps.len() % stride != 0 {
+            return Err(Error::Invalid("invalid transparent texture stage count"));
+        }
+        let mut axes = [Axis { scale: 1.0, ..Axis::default() }; 8];
+        for (k, m) in maps.chunks_exact(stride).enumerate() {
+            let r = TagRef::read(m, bitmap).unwrap();
             if r.group != Group::new(b"bitm")
                 || r.id.is_none()
                 || shad::h1_texture_kind(map, r.id) != Some(h1_map::bitmap::ImageKind::D2)
                 || word(m, 0) != 0
-                || scalar(m, 0x14) != 0.0
-                || word(m, 0x4c) != 0
-                || word(m, 0x4e) != 0
-                || scalar(m, 0x58).rem_euclid(360.0) != 0.0
+                || scalar(m, uv + 16) != 0.0
+                || word(m, animation + 32) != 0
+                || word(m, animation + 34) != 0
+                || scalar(m, animation + 44).rem_euclid(360.0) != 0.0
             {
                 return Err(Error::Invalid("unsupported generic texture transform"));
             }
             for axis in 0..2 {
-                let a = SOTR_ANIMATION + 16 * axis;
+                let a = animation + 16 * axis;
                 let function = word(m, a + 2);
                 let period = scalar(m, a + 4);
                 let phase_seconds = scalar(m, a + 8);
                 let amplitude = scalar(m, a + 12);
-                let scale = scalar(m, 4 + 4 * axis);
-                let base = scalar(m, 0x0c + 4 * axis);
+                let scale = scalar(m, uv + 4 * axis);
+                let base = scalar(m, uv + 8 + 4 * axis);
                 if word(m, a) != 0
                     || !matches!(function, 0 | SLIDE)
                     || amplitude != 1.0

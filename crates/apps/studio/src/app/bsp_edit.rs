@@ -322,7 +322,7 @@ impl App {
     /// Why [`Self::save_bsp`] would be refused now, if it would.
     pub fn bsp_save_refusal(&self) -> Option<String> {
         let g = &self.modeling.session;
-        if !g.has_changes() && self.modeling.level_collision.is_empty() {
+        if !g.has_changes() && self.modeling.session.collision_boxes().is_empty() {
             return Some(NOTHING_TO_SAVE.into());
         }
         self.geometry_changes().refusal

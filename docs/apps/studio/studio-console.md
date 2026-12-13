@@ -3,14 +3,14 @@
 Status: Built. Code: `crates/apps/studio/src/ui/console.rs`, `crates/apps/studio/src/app/jobs.rs`, `crates/apps/cli/build.rs`.
 Switch: `decline` (default Studio Cargo feature).
 
-| In the bottom Console tab | Action |
+| In the footer | Action |
 |---|---|
 | Terminal | Type a shell command or press Tab to complete an `h2` argument. Commands run in the interactive shell and their output stays in Terminal. The working directory and scrollback survive a switch to another view or scope. |
 | Terminal history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
 | Agent | Open the [Studio agent conversation](studio-chat.md). Switching views keeps the conversation available. |
-| Job output | Choose **Run job…** to start a monitored Studio task, even with no history. The newest job opens by default. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have their own drawer. |
-| Cmd/Ctrl+R | Open **Job output** and the job form directly. Mesh edit mode reserves the shortcut for loop cut. Ctrl+R in a focused shell goes to the shell's history search. |
-| Problems | Opening a job diagnostic shows **Job output** at the requested line. Older lines open from the saved log. A failed lighting bake opens its own job log. |
+| Jobs | Choose **Run job…** to start a monitored Studio task, even with no history. The newest job opens by default. Output rows abbreviate absolute paths to file names. Hover or copy to read the complete line. The form keeps separate inputs for each task. Narrow panels use a job selector above the log. Failed tasks show the reason above the output in both layouts. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have their own drawer. |
+| Cmd/Ctrl+R | Open **Jobs** and the job form directly. Mesh edit mode reserves the shortcut for loop cut. Ctrl+R in a focused shell goes to the shell's history search. |
+| Problems | Opening a job diagnostic shows **Jobs** at the requested line. Older lines open from the saved log. A failed lighting bake opens its own job log. |
 
 ## How it works
 
@@ -54,9 +54,9 @@ The CLI generates its completion forms from its command declarations and the too
 |---|---|
 | Lines | A click picks a log line, Shift-click or a drag picks a run, Cmd+C copies the picked lines (all when none), **Copy selected lines** and **Copy output** copy them with a "Copied" toast. Each 18 pt row has a monospace time column and text coloured by severity. |
 | The jobs list | Jobs appear newest first. Each row shows a status pill, name and elapsed time, with a moving bar while the job runs. |
-| The Console's job header | **Log file** offers **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under it, kept open. |
-| The Console's job list, right-click | The same two. A click opens the job's log. |
-| The Problems panel, a job's row | **Open log** (the Console's job view, at the row's line), **Reveal in Finder** and **Copy path**, as buttons for the selected row and in its right-click menu. |
+| The Jobs drawer's header | **Log file** offers **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under it, kept open. |
+| The Jobs drawer's list, right-click | The same two. A click opens the job's log. |
+| The Problems panel, a job's row | **Open log** (the Jobs drawer, at the row's line), **Reveal in Finder** and **Copy path**, as buttons for the selected row and in its right-click menu. |
 
 A child job's first log lines say which `h2` runs it (`using the h2 at <path>`)
 and name each dangling `h2` link `launch::locate_h2_from` skipped. Before an
@@ -80,7 +80,7 @@ links.
 
 | Check | Source |
 |---|---|
-| **Test**. The shortcut opens Job output with no prior jobs. Selecting a diagnostic leaves the Agent session intact. | `run_job_opens_the_console_on_job_output_even_with_no_previous_jobs`, `job_diagnostics_switch_views_without_closing_the_agent` |
+| **Test**. The shortcut opens Jobs with no prior jobs. Selecting a diagnostic leaves the Agent session intact. | `run_job_opens_the_jobs_drawer_even_with_no_previous_jobs`, `job_diagnostics_switch_views_without_closing_the_agent` |
 | **Test**. Split UTF-8 and escape sequences, cursor reports, colours, scrollback and resize across both backends. | `decline_terminal_contract`, `vt100_terminal_contract` |
 | **Test**. Selected text stays attached to its history row and wide characters copy once. | `selection_follows_output_into_history_and_back_to_the_view`, `fallback_copies_wrapped_text_and_both_columns_of_a_wide_cell` |
 | **Test**. Completion resolves nested commands in both executables. | `completion_follows_desktop_forwarded_and_nested_command_tables` |

@@ -70,7 +70,7 @@ impl WindowItem {
 /// A command of the global bar's workspace menus (`ui::bar`): what it is
 /// called, which menu holds it, its icon and what it does in one line.
 /// The bar's rich menus and the command bar ([`entries`]) read the same
-/// rows, so a title is never spelled two ways.
+/// rows. A tile can abbreviate a long command title.
 pub(crate) struct BarItem {
     pub id: &'static str,
     pub menu: &'static str,
@@ -98,13 +98,13 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("campaigns", "Rules", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels"),
         bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
-        bar("films", "Content", i::IMAGE, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
+        bar("films", "Content", i::PLAY, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
         bar("all", "Content", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("lightmaps", "Content", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake"),
         bar("imports", "Content", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps"),
-        bar("sky", "Content", i::SPARKLES, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
+        bar("sky", "Content", i::MOUNTAIN, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
         bar("water", "Content", i::PALETTE, "Water", "Drag out water on the open level, then pull its height"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
@@ -113,28 +113,40 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("engine-session", "Engine", i::RUN, "Session", "The running game: its link, state and timing"),
         bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
         bar("engine-objects", "Engine", i::BOX, "Objects", "The objects alive in the running game"),
-        bar("engine-physics", "Engine", i::BOX, "Physics", "Edit shapes, step game ticks and track bodies and contacts"),
+        bar("engine-physics", "Engine", i::MOVE, "Physics", "Edit shapes, step game ticks and track bodies and contacts"),
         bar("map-review", "Engine", i::ALERT, "Map Review", "Check starts, geometry, navigation and dark areas"),
-        bar("engine-simulations", "Engine", i::RUN, "Playtests and Simulations", "Launch in a game type, simulate superbounce, check readiness"),
+        bar("engine-simulations", "Engine", i::PLAY, "Playtests and Simulations", "Launch in a game type, simulate superbounce, check readiness"),
         bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
-        bar("engine-patches", "Engine", i::ALERT, "Patches", "The edits the running engine has not taken yet"),
+        bar("engine-patches", "Engine", i::DIFF, "Patches", "The edits the running engine has not taken yet"),
     ]
 };
 
-/// The Content menu's groups, in order: each heading and the ids of its
-/// rows (a [`BAR_ITEMS`] id, or the File menu's `new-map`). The bar draws
-/// them with a heading each and `shell.menus` lists each row's `group`.
-pub(crate) const CONTENT_GROUPS: &[(&str, &[&str])] = &[
-    ("Scenario", &["maps", "new-map", "map-tags", "sky", "water", "lightmaps", "forge"]),
-    ("Library", &["new-asset", "tags", "all", "text", "fonts", "films"]),
+/// Group order is shared by the bar and shell.menus. Context actions
+/// remain available by id without duplicating them in the ribbon.
+pub(crate) type Groups = &'static [(&'static str, &'static [&'static str])];
+pub(crate) const CONTENT_GROUPS: Groups = &[
+    ("Scenario", &["maps", "new-map", "map-tags", "forge"]),
+    ("Environment", &["sky", "water", "lightmaps"]),
+    ("Library", &["tags", "new-asset", "text", "fonts", "films"]),
     ("Sources", &["games", "imports"]),
-    ("Scripts", &["game-modes", "rules-script", "firefight", "siege"]),
+];
+pub(crate) const RULES_GROUPS: Groups = &[
+    ("Scripts", &["game-modes", "rules-script"]),
     ("Settings and rotation", &["game-variants", "playlists", "skulls", "campaigns"]),
 ];
+pub(crate) const ENGINE_GROUPS: Groups = &[
+    ("Interface", &["engine-ui", "engine-hud", "engine-vr"]),
+    ("Live game", &["engine-session", "engine-rendering", "engine-objects", "engine-patches"]),
+    ("Test and measure", &["engine-physics", "engine-simulations", "map-review", "engine-benchmarking"]),
+];
 
-/// The Content group holding menu row `id`.
 pub(crate) fn content_group(id: &str) -> Option<&'static str> {
-    CONTENT_GROUPS.iter().find(|(_, ids)| ids.contains(&id)).map(|(group, _)| *group)
+    match id {
+        "all" => Some("Library"),
+        "firefight" | "siege" => Some("Scripts"),
+        _ => [CONTENT_GROUPS, RULES_GROUPS, ENGINE_GROUPS].into_iter().flatten()
+            .find(|(_, ids)| ids.contains(&id)).map(|(group, _)| *group),
+    }
 }
 
 /// The New picture dialog's Codex rows: each runs the `codex.*` method of the
@@ -450,19 +462,29 @@ mod tests {
         let listed: HashSet<String> = listing(&app).iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();
         for item in BAR_ITEMS {
             assert!(listed.contains(item.id), "{} has no shell.menus id", item.id);
-            let groups = CONTENT_GROUPS.iter().filter(|(_, ids)| ids.contains(&item.id)).count();
-            assert_eq!(groups, usize::from(matches!(item.menu, "Content" | "Rules")), "{}: one group for each Content row", item.id);
+            let groups = [CONTENT_GROUPS, RULES_GROUPS, ENGINE_GROUPS].into_iter().flatten()
+                .filter(|(_, ids)| ids.contains(&item.id)).count();
+            let context = matches!(item.id, "all" | "firefight" | "siege");
+            assert_eq!(groups, usize::from(!context), "{}", item.id);
+            assert!(content_group(item.id).is_some());
         }
-        for (_, ids) in CONTENT_GROUPS {
-            for id in *ids {
-                assert!(listed.contains(*id), "{id}");
+        for (menu, groups) in [("Content", CONTENT_GROUPS), ("Rules", RULES_GROUPS), ("Engine", ENGINE_GROUPS)] {
+            for (name, ids) in groups {
+                assert!(!ids.is_empty());
+                for id in *ids {
+                    assert!(listed.contains(*id), "{id}");
+                    assert_eq!(content_group(id), Some(*name));
+                    if !matches!(*id, "new-map" | "new-asset") {
+                        assert_eq!(bar_item(id).menu, menu);
+                    }
+                }
             }
         }
         for (id, _, method) in ACCOUNT_METHODS {
             assert!(listed.contains(*id) && account_method(id) == Some(*method), "{id}");
         }
         let heads: Vec<&str> = CONTENT_GROUPS.iter().map(|g| g.0).collect();
-        assert_eq!(heads, ["Scenario", "Library", "Sources", "Scripts", "Settings and rotation"]);
+        assert_eq!(heads, ["Scenario", "Environment", "Library", "Sources"]);
     }
 
     /// The rows of the open scenario are off with none open, and say why in

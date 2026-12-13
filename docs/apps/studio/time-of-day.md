@@ -141,9 +141,13 @@ While something of the sky is picked the inspector shows its panel, with
 
 | Panel | Shows | Writes through |
 |---|---|---|
-| Sky | the time of day (hour, Play or Pause, speed, cycle type, Save) and the sky tag's fields that matter up front (`SKY_FIELDS`: the dome model and turn, the sky lights' direction, flare, colour and power, the fogs, the atmosphere and fallback colours), found from the open scenario's skies (`ui::sky::sky_tag`); **Open tag** shows every field | `environment::set_hour`, `set_playing`, `set_speed`, `set_kind`, `save`; the field panel (`fields::panel_only`), so an edit, its undo and its scope are any tag field's |
+| Sky | the time of day (hour, Play or Pause, speed, cycle type, Save) and the sky tag's fields that matter up front (`SKY_FIELDS`: the dome model and turn, the sky lights' direction, flare, colour and power, the fogs, the atmosphere and fallback colours), found from the open scenario's skies (`ui::sky::sky_tags`); **Open tag** shows every field | `environment::set_hour`, `set_playing`, `set_speed`, `set_kind`, `save`; the field panel (`fields::panel_only`), so an edit, its undo and its scope are any tag field's |
 | Clouds | where the `clds` tag lives, **Add clouds** for a map with none, every cloud field, coverage first (`clouds::fields`: every `sky_clouds::FIELDS` name valued from the tag now); the range is `play::look::control_of`'s. A field changed since the source has the reset mark | each bar or switch is a tag edit (`clouds::set_field`), a colour's swatch one of its three channels (`clouds::set_fields`; the drag's first frame begins one undo step); **Undo** (`clouds::undo`), **Save clouds** (`clouds::save`, into the source) |
 | Sun | yaw and pitch (the sun's or the path's now), strength, **Reset** for a custom sun, then the time of day | `environment::set_sun`, `set_strength`, `reset_sun` |
+
+When a scenario references several sky tags, select the tag in **Sky**
+before editing its fields. Studio shows the full path of the selected tag.
+The selection leaves the sky assignments of the map's areas unchanged.
 
 The panel's rows are the Environment tool's (`ui::light_sky`); both edit
 the `clds` tag ([Clouds and the world as tags](light-lens.md#clouds-and-the-world-as-tags)).

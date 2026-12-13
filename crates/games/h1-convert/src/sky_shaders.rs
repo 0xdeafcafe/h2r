@@ -23,7 +23,7 @@
 //! picture. D: every multi-map sky shader has exactly one map at scale
 //! 1×1 or none tiled less, and that one is the sky's picture (the dusk,
 //! night and clear-day domes, the horizon land); the others tile detail
-//! over it (stars at 8 to 18×, detail ground at 12 to 30×). The cloud
+//! over it (stars at 7 to 18×, detail ground at 12 to 30×). The cloud
 //! layers are the exception: a `schi` with two maps, a 1×1 mask first and
 //! a tiled cloud texture second.
 //!
@@ -73,10 +73,12 @@
 //! is not one of them, so it is drawn from an opaque copy
 //! ([`H1SkyShader::opaque_picture`]).
 //!
-//! Lost: the masked star layers of the night and dusk domes (the picture
-//! alone draws), the per-map colour functions, the phase, rotation, the
-//! other animation functions (cosine, noise, spark: a handful), and
-//! scrolling on the picture and additive layers.
+//! **Star domes.** A Chicago product of two or three detail samples
+//! added to a picture uses `shad::program::sky`. All authored maps
+//! are bound, with independent scaling and slide animations. Other
+//! picture and additive layouts omit per-map colour functions, rotation,
+//! phase, scrolling and the other animation functions (cosine, noise,
+//! spark).
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -237,6 +239,7 @@ pub struct H1SkyShader {
     pub additive: bool,
     /// Its maps with a bitmap, in order.
     pub maps: Vec<SkyMap>,
+    pub(crate) dome: Option<shad::program::sky::Dome>,
 }
 
 /// Reads the Halo 1 shader `id` of `h1` (module docs). `None` for a
@@ -256,11 +259,15 @@ pub fn read_h1(h1: &H1Map, id: h1_map::TagId) -> Option<H1SkyShader> {
     } else {
         None
     };
+    let mut dome = None;
     let (additive, maps) = match layout {
         Some((size, bitmap, scale)) => {
             let blend = u16::from_le_bytes(d.get(BLEND..BLEND + 2)?.try_into().ok()?);
             let block = h1_map::Block::read(d, MAPS)?;
             let bytes = h1.block(block, size).ok()?;
+            if tag.group == Group::new(b"schi") {
+                dome = shad::program::sky::Dome::read(h1, d, bytes);
+            }
             let elements: Vec<&[u8]> = bytes.chunks_exact(size).collect();
             let reach = if chicago {
                 let at = SCHI_FUNCTIONS + 2;
@@ -315,10 +322,20 @@ pub fn read_h1(h1: &H1Map, id: h1_map::TagId) -> Option<H1SkyShader> {
         chicago,
         additive,
         maps,
+        dome,
     })
 }
 
 impl H1SkyShader {
+    /// The actual map dependencies. A generated dome has its own complete
+    /// shader program and requires no template from the base map.
+    pub fn drawn(&self, templates: &SkyTemplates) -> Vec<usize> {
+        if self.dome.is_some() {
+            return (0..self.maps.len()).collect();
+        }
+        recipe(self).map_or_else(Vec::new, |r| templates.drawn(r))
+    }
+
     /// The map drawn as the picture with its alpha made opaque
     /// (`h1_assets::bitmaps::convert::convert_bitmap_opaque`): an alpha-blended
     /// shader's [`Recipe::Picture`] whose own alpha doesn't reach the
@@ -333,8 +350,9 @@ impl H1SkyShader {
     }
 }
 
-/// Which Halo 2 template a Halo 1 sky shader becomes, and with which of
-/// its maps (indices into [`H1SkyShader::maps`]).
+/// The base-template recipe and picture selection for a sky shader.
+/// Generated domes also use the picture index for the opaque copy.
+/// [`H1SkyShader::drawn`] lists all their map dependencies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recipe {
     /// [`ALPHA_TEMPLATE`], the picture on stage 3.
@@ -407,11 +425,8 @@ impl SkyTemplates {
     }
 
     /// The maps (indices into [`H1SkyShader::maps`]) the shader `recipe`
-    /// rebuilds draws, as [`Self::copy`] binds them: the picture; a cloud
-    /// layer's mask and tile. The
-    /// others (a dome's star mask, twinkle and stars) have no stage, so
-    /// their bitmaps aren't added: nothing would name them, and a fresh
-    /// map leaves them out anyway. Empty when no layout fits.
+    /// draws with a base template. Generated domes select their own
+    /// dependencies in [`H1SkyShader::drawn`]. Empty when no layout fits.
     pub fn drawn(&self, recipe: Recipe) -> Vec<usize> {
         if self.layout(recipe).is_none() {
             return Vec::new();
@@ -466,7 +481,8 @@ impl SkyTemplates {
 /// `swat` a sky's model names, [`h1_assets::sky::store::used_by_skies`])
 /// and puts it as `halo1\<path>.shad`, on the sky stem its recipe picks
 /// ([`SkyTemplates::layout`]) with the Halo 2 templates named by key
-/// ([`shad::Library::for_store`]). The bitmaps it draws are
+/// ([`shad::Library::for_store`]). A star dome writes a `vrtx`, `spas` and
+/// `stem` beside its `shad` instead. The bitmaps it draws are
 /// `halo1\<bitmap path>.bitm`, or for a picture drawn opaque
 /// ([`H1SkyShader::opaque_picture`]) the derived `halo1\<bitmap
 /// path>\opaque.bitm`, put here. Returns every tag put.
@@ -488,7 +504,7 @@ pub fn to_store(
     let sky = SkyTemplates {
         library: shad::Library::for_store(&mut refs, templates),
     };
-    let drawn = sky.drawn(recipe);
+    let drawn = s.drawn(&sky);
     if drawn.is_empty() {
         return Err(ctx.fail(tag, "no sky layout fits this shader"));
     }
@@ -510,9 +526,13 @@ pub fn to_store(
         };
         maps[k] = Some((refs.id(&bkey), m.scale, m.lod_offset));
     }
-    let root = sky
-        .copy(recipe, &maps, recipe.scroll(&s))
-        .ok_or_else(|| ctx.fail(tag, "the sky layout could not be built"))?;
+    let root = if let Some(dome) = &s.dome {
+        let stem = dome.to_store(ctx, tag, &mut out)?;
+        dome.instance(refs.id(&stem), &maps).map_err(|e| ctx.fail(tag, e))?
+    } else {
+        sky.copy(recipe, &maps, recipe.scroll(&s))
+            .ok_or_else(|| ctx.fail(tag, "the sky layout could not be built"))?
+    };
     let c = h1_assets::models::Converted {
         group: tags::shader::SHAD,
         root,
@@ -531,6 +551,7 @@ mod tests {
             name: "sky\\test".into(),
             chicago,
             additive,
+            dome: None,
             maps: scales
                 .iter()
                 .enumerate()
@@ -545,10 +566,8 @@ mod tests {
         }
     }
 
-    /// Only the maps a rebuilt sky shader draws get their bitmaps added
-    /// (`Sky::install`): Blood Gulch's clear afternoon added its dome's
-    /// `detail star twinkle`, which no stage names, so the pinned map held
-    /// a bitmap nothing reached and the fresh map left it out.
+    /// Template recipes without an authored combiner chain use only
+    /// their bound maps, even when several detail textures are present.
     #[test]
     fn a_sky_shader_draws_only_its_recipe_s_maps() {
         let stem = |l: &shad::Layout, k: u32| (l.stem, TagId(0xe000_0100 + k));
@@ -714,6 +733,67 @@ mod tests {
 
     fn id(v: u32) -> Option<tags::defs::Val> {
         Some(tags::defs::Val::Datum(tags::defs::Target::Id(TagId(v))))
+    }
+
+    #[test]
+    #[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+    fn disc_sky_domes_bind_every_map_and_scroll_the_authored_twinkle() {
+        use std::io::BufReader;
+        let file = std::fs::File::open(std::env::var_os("H1_ISO").unwrap()).unwrap();
+        let mut iso = xiso::Xiso::open(BufReader::new(file)).unwrap();
+        let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+        for (level, scales, slide, period) in [
+            ("a50", &[2.0f32, 6., 7., 1.][..], 1usize, 18.0f32),
+            ("a30", &[3., 8., 18., 1.][..], 1, 18.),
+            ("b30", &[12., 8., 1.][..], 0, 10.),
+        ] {
+            let h1 = disc.read_map(&mut iso, level).unwrap();
+            let (source, s) = h1.tags().iter()
+                .filter(|tag| tag.group == Group::new(b"schi") && tag.name.starts_with("sky\\"))
+                .filter_map(|tag| Some((tag, read_h1(&h1, tag.id)?)))
+                .find(|(_, s)| s.dome.is_some())
+                .unwrap_or_else(|| panic!("{level}: missing star dome"));
+            let dir = tempfile::tempdir().unwrap();
+            let mut store = h1_store::Store::open(dir.path()).unwrap();
+            store.start_import("domes", true);
+            let src = h1_store::Source {
+                kind: h1_store::SourceKind::Disc,
+                stem: level.into(),
+                level: h1_store::LevelKind::Campaign,
+                file: None,
+            };
+            let mut ctx = h1_assets::store::Ctx { store: &mut store, source: &src, map: &h1 };
+            let stored = to_store(&mut ctx, source, &shad::StoreTemplates::default()).unwrap();
+            for group in [b"vrtx", b"spas", b"stem", b"shad"] {
+                let key = ctx.key(source, group).unwrap();
+                assert!(stored.iter().any(|t| t.key == key), "{level}: {key}");
+            }
+            let drawn = s.drawn(&SkyTemplates::default());
+            assert_eq!(drawn, (0..scales.len()).collect::<Vec<_>>());
+            let dome = s.dome.as_ref().unwrap();
+            let mut set = map::build::TagSet::new(map::CacheType::Campaign, level, level);
+            let stem = dome.install(&mut set).unwrap();
+            assert_eq!(dome.install(&mut set).unwrap(), stem);
+            let maps: Vec<_> = s.maps.iter()
+                .map(|m| Some((TagId(m.bitmap.0), m.scale, m.lod_offset))).collect();
+            let r = read(&dome.instance(stem, &maps).unwrap());
+            for (k, &scale) in scales.iter().enumerate() {
+                assert_eq!(bitmap(&r, k), id(s.maps[k].bitmap.0));
+                let uv = |row| floats(&r, &format!("postprocess[0].vectors[{row}].vector"));
+                assert_eq!(uv(2 * k), [scale, 0., 0., 0.]);
+                assert_eq!(uv(2 * k + 1), [0., scale, 0., 0.]);
+            }
+            let property = format!("postprocess[0].properties[{}]", 2 * slide);
+            let Some(tags::defs::Val::Float(actual)) = r.at(&format!("{property}.input_b")) else {
+                panic!("{level}: missing twinkle animation")
+            };
+            assert_eq!(*actual, period);
+            let Some(tags::defs::Val::Data(bytes)) = r.at(&format!("{property}.function")) else {
+                panic!("{level}: missing twinkle function")
+            };
+            let f = tags::effects::function::Function::parse(bytes).unwrap();
+            assert!((f.evaluate(0.5, 0.) - 0.5).abs() < 1e-3);
+        }
     }
 
     #[test]

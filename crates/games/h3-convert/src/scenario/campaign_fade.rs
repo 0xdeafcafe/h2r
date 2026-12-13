@@ -485,7 +485,7 @@ pub(super) fn schedule(
             let arrive = super::checkpoint::volume_wait(
                 &mut nodes, entered, names, "tv_enc_path_a", &route.path_entrance,
             )?;
-            wake(&mut nodes, arrive, "enc_path_a", 7);
+            let entered = wake(&mut nodes, arrive, "enc_path_a", 7);
             let (path, head) = nodes.call(BEGIN);
             let (save, _) = nodes.typed_call(588, "game_save", 4);
             nodes.link(head, save);
@@ -499,6 +499,11 @@ pub(super) fn schedule(
             scripts.bytes.resize(at + 0x28, 0);
             name32(&mut scripts, at, "enc_path_a")?;
             scripts.put_u16(at + 0x20, 1).put_u16(at + 0x22, 4).put_u32(at + 0x24, datum(path));
+            if bindings.has_substation() {
+                super::squads::schedule_substation(
+                    &mut nodes, entered, &mut scripts, &mut globals, bindings, route, names,
+                )?;
+            }
         }
     }
     Ok((nodes, scripts, globals))

@@ -14,6 +14,7 @@ pub(crate) mod menu_text;
 pub(crate) mod widen;
 
 pub(crate) mod forge;
+mod pogo_icon;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -104,22 +105,30 @@ pub(crate) fn with_art_map<T>(mem: &dyn GuestMemory, f: impl FnOnce(&mut NativeM
 /// whether it was placed. With no map loaded, or when an image does not
 /// decode, nothing is placed.
 pub(crate) fn place_hud(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
-    place_slotted(mem, part, ViewSlot::Hud)
+    place_slotted(mem, part, ViewSlot::Hud, None)
 }
 
 /// [`place_hud`] for a menu's quad (a shader bitmap widget's), tagged
 /// [`ViewSlot::Ui`].
 pub(crate) fn place_ui(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
-    place_slotted(mem, part, ViewSlot::Ui)
+    place_slotted(mem, part, ViewSlot::Ui, None)
 }
 
-fn place_slotted(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot) -> bool {
+pub(crate) fn place_widget(mem: &mut dyn GuestMemory, part: Overlay, source: Option<u32>) -> bool {
+    place_slotted(mem, part, ViewSlot::Hud, source)
+}
+
+fn place_slotted(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot, source: Option<u32>) -> bool {
     part.set_slot(view);
     let Some((art, assets)) = slot(mem) else { return false };
     {
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
-        if !decode_images(&mut a, &part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
+        let mut assets = assets.lock().unwrap_or_else(|e| e.into_inner());
+        if !decode_images(&mut a, &part, &mut assets) {
             return false;
+        }
+        if let Some(source) = source {
+            pogo_icon::apply(&a.map, &mut assets, &mut part, source);
         }
     }
     let _ = render_bridge::scene_step::with_overlay(|o| o.append(&part));

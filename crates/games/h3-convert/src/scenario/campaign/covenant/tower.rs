@@ -14,6 +14,11 @@ use map::build::FixupKind;
 use std::collections::BTreeSet;
 use tags::repo::TagKey;
 
+mod aftermath;
+mod cell_c;
+mod generator;
+mod hornets;
+
 const CONTROL: &str = "lock_a_elevator_control";
 const OBJECTIVE: &str = "locka02_start";
 const ENTRY: &str = "locka_start";
@@ -23,6 +28,10 @@ const FLAG_SLOT: u32 = 2;
 
 pub(super) struct Link<'a> {
     plan: Tower<'a>,
+    aircraft: hornets::Link<'a>,
+    shore: cell_c::Link,
+    generator: generator::Link<'a>,
+    aftermath: aftermath::Link,
     route: Route,
     enemies: [(i16, String); 2],
     group: (u32, String),
@@ -30,6 +39,11 @@ pub(super) struct Link<'a> {
 
 struct Route {
     beach: std::ops::Range<usize>,
+    water: std::ops::Range<usize>,
+    interior: std::ops::Range<usize>,
+    summit: std::ops::Range<usize>,
+    rise: usize,
+    exit: usize,
     lower: usize,
     upper: usize,
     back: usize,
@@ -40,16 +54,46 @@ fn invalid_route() -> crate::Error {
     invalid("missing or ambiguous first tower collision homes")
 }
 
-fn bind_devices(root: &Block, p: &Tower<'_>) -> Result<()> {
+struct Lift<'a> {
+    names: &'static [&'static str],
+    devices: &'a [usize],
+    flags: &'static [i64],
+    lift: usize,
+    group: &'static str,
+    flag: usize,
+    global: &'static str,
+    slot: u32,
+    volume: &'static str,
+    test: usize,
+}
+fn first<'a>(p: &'a Tower<'_>) -> Lift<'a> {
+    Lift {
+        names: &DEVICES,
+        devices: &p.devices,
+        flags: &[0, 0, 2, 0, 2, 6, 0],
+        lift: p.lift,
+        group: LIFT,
+        flag: p.flag,
+        global: FLAG,
+        slot: FLAG_SLOT,
+        volume: TESTS[2],
+        test: p.tests[2],
+    }
+}
+fn bind_devices(root: &Block, p: &Lift<'_>) -> Result<()> {
     let names = table(root, OBJECT_NAMES, OBJECT_NAME_STRIDE as usize)?;
     let group = table(root, DEVICE_GROUPS, DEVICE_GROUP)?
         .chunks_exact(DEVICE_GROUP)
         .nth(p.lift)
         .ok_or_else(|| invalid("missing tower lift group"))?;
-    if !group.starts_with(b"tower1_lift\0") || group[32..36] != [0; 4] || word(group, 36) != 1 {
+    if !group.starts_with(p.group.as_bytes())
+        || group[p.group.len()] != 0
+        || group[32..36] != [0; 4]
+        || word(group, 36) != 1
+    {
         return Err(invalid("unexpected tower lift initial state"));
     }
-    for (i, &name) in DEVICES.iter().enumerate() {
+    for (i, &name) in p.names.iter().enumerate() {
         let (object, at, stride) = if (3..=5).contains(&i) {
             (object_type::CONTROL, CONTROLS, CONTROL_PLACEMENT)
         } else {
@@ -75,9 +119,9 @@ fn bind_devices(root: &Block, p: &Tower<'_>) -> Result<()> {
             || word(row, placement::FLAGS) & 0x41 != 0
             || word(row, placement::POWER_GROUP) != u16::MAX
             || word(row, placement::POSITION_GROUP) != position
-            || word(row, placement::DEVICE_FLAGS) != [0, 0, 2, 0, 2, 6, 0][i]
+            || word(row, placement::DEVICE_FLAGS) != p.flags[i] as u16
         {
-            return Err(invalid(format!("unusable first tower placement {name}")));
+            return Err(invalid(format!("unusable tower placement {name}")));
         }
     }
     Ok(())
@@ -88,8 +132,9 @@ fn bind_route(
     switches: &[Switch],
     slots: &[ActiveSlot],
     root: &mut Block,
+    exit: &Switch,
 ) -> Result<Route> {
-    let [beach, lower, upper, flight] = switches else {
+    let [beach, lower, upper, flight, cell, rise] = switches else {
         return Err(invalid_route());
     };
     if (
@@ -98,24 +143,42 @@ fn bind_route(
         || !matches!(beach.commit.as_slice(),[a,b] if a.volume==170 && b.volume==213)
         || !matches!(lower.commit.as_slice(),[a] if a.volume==1)
         || !matches!(upper.commit.as_slice(),[a] if a.volume==171)
+        || (cell.from, cell.to, cell.retained()) != (5, 6, 32)
+        || !matches!(cell.commit.as_slice(),[a] if a.volume==183 && !a.teleport_vehicles)
+        || (rise.from, rise.to, rise.retained()) != (6, 7, 0xc0)
+        || !matches!(rise.commit.as_slice(),[a] if a.volume==40 && !a.teleport_vehicles)
         || (flight.from, flight.to, flight.retained()) != (2, 5, 3)
         || !matches!(flight.commit.as_slice(),[a] if a.volume==172 && !a.teleport_vehicles)
     {
         return Err(invalid_route());
     }
     let mut groups = slots.chunk_by(|a, b| a.zone == b.zone);
-    let (Some(start), Some(outside), Some(inside), Some(top), Some(water), None) = (
+    let (
+        Some(start),
+        Some(outside),
+        Some(inside),
+        Some(top),
+        Some(water),
+        Some(interior),
+        Some(high),
+        None,
+    ) = (
         groups.next(),
         groups.next(),
         groups.next(),
         groups.next(),
         groups.next(),
         groups.next(),
-    ) else {
+        groups.next(),
+        groups.next(),
+    )
+    else {
         return Err(invalid_route());
     };
     if [start[0].zone, outside[0].zone, inside[0].zone, top[0].zone] != [1, 2, 3, 4]
         || water[0].zone != flight.to
+        || interior[0].zone != cell.to
+        || high[0].zone != rise.to
         || inside.len() != 1
         || slots.len() > 16
         || table(root, super::super::BSPS, super::super::BSP)?.len()
@@ -154,8 +217,31 @@ fn bind_route(
     // Trigger 172 is a normal commit in the retained airspace. Neither
     // preparation 69 nor the independently woken flight thread commits.
     let entry = landing(water, flight, flight.retained(), 172)?;
-    let destination = slots.len() - water.len() + entry;
+    let summit = slots.len() - high.len();
+    let lock = summit - interior.len();
+    let shore = lock - water.len();
+    let destination = shore + entry;
+    let high_entry = summit + landing(high, rise, rise.retained(), 40)?;
+    // The exit has the identical structures and lighting as zone 6.
+    // Use its BSP 6 collision home rather than allocating a duplicate.
+    let exit = lock + landing(interior, exit, exit.retained(), 165)?;
+    if slots[exit].full.get(1) != Some(&true) {
+        return Err(invalid_route());
+    }
+    let landing = lock + landing(interior, cell, cell.retained(), 183)?;
+    if slots[high_entry].full.get(1) != Some(&true)
+        || !interior.iter().any(|s| s.full.get(2) == Some(&true))
+    {
+        return Err(invalid_route());
+    }
+    if slots[landing].full.first() != Some(&true)
+        || !water.iter().any(|slot| slot.full.get(2) == Some(&true))
+    {
+        return Err(invalid_route());
+    }
     let mut onward: BTreeSet<_> = (base..lower_id).map(|i| (172, i, destination)).collect();
+    onward.extend((shore..lock).map(|i| (183, i, landing)));
+    onward.extend((lock..summit).map(|i| (40, i, high_entry)));
     let origin = outside
         .iter()
         .find(|s| s.full.get(1) == Some(&true))
@@ -185,7 +271,15 @@ fn bind_route(
             word(row, 2) as usize,
             word(row, 4) as usize,
         );
-        if key.0 == 172 && !onward.remove(&key) {
+        if matches!(key.0, 172 | 183 | 40) && !onward.remove(&key) {
+            return Err(invalid_route());
+        }
+        // Ascent and exit share the lower slots, so never leave an
+        // automatic ascent live after the post-crash descent.
+        if key.0 == 40 {
+            continue;
+        }
+        if matches!(key.0, 165 | 189) {
             return Err(invalid_route());
         }
         if matches!(key.0, 1 | 171) {
@@ -214,6 +308,11 @@ fn bind_route(
     child.bytes = keep;
     Ok(Route {
         beach: base..lower_id,
+        water: shore..lock,
+        interior: lock..summit,
+        summit: summit..slots.len(),
+        rise: high_entry,
+        exit,
         lower: lower_id,
         upper: upper_id,
         back,
@@ -239,12 +338,25 @@ pub fn schedule_tower<R: Read + Seek>(
     let program = Program::read(&mission.scenario.root)?;
     let plan = read(map, mission, &program)?;
     let mut out = dst.clone();
-    bind_devices(&out.root, &plan)?;
-    let route = bind_route(mission, switches, slots, &mut out.root)?;
-    let rows = squads::write_tower(&mut out, &plan.actors, written)?;
+    bind_devices(&out.root, &first(&plan))?;
+    let mut high = third::read(map, mission, &program)?;
+    squads::prepare_third(&mut high);
+    bind_devices(&out.root, &generator::lift(&high))?;
+    let crash = crash::read(map, mission, &program)?;
+    let route = bind_route(mission, switches, slots, &mut out.root, &crash.exit)?;
+    let flight = h3_map::campaign::transition::read_hornets(map, mission, &program)?;
+    let actors = squads::merge(&plan.actors, &flight.actors)?;
+    let cell = h3_map::campaign::squads::cell_c::read(map, mission, &program)?;
+    let actors = squads::merge(&actors, &cell.actors)?;
+    let actors = squads::merge(&actors, &high.actors)?;
+    let actors = squads::merge(&actors, &crash.actors)?;
+    let rows = squads::write_tower(&mut out, &actors, written)?;
+    let aircraft = hornets::bind(&mut out, flight, &rows, slots, route.water.clone())?;
+    let shore = cell_c::bind(cell, &rows)?;
     let enemies = rows
         .placements
         .iter()
+        .take(plan.actors.squads.len())
         .map(|(i, s)| (*i, s.name.clone()))
         .collect::<Vec<_>>()
         .try_into()
@@ -263,13 +375,17 @@ pub fn schedule_tower<R: Read + Seek>(
         .clone();
     let link = Link {
         plan,
+        aircraft,
+        shore,
+        generator: generator::bind(high, &rows)?,
+        aftermath: aftermath::bind(&out.root, &crash, &rows, route.interior.clone())?,
         route,
         enemies,
         group: (0x4000_0000 | index as u32, name),
     };
     super::link(&mut out.root, map, mission, opening, &program, Some(&link))?;
     out.report.unmapped.push(Unmapped{key:out.key.clone(),count:1,dropped:false,
-        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads, Hornet crews, driver tests and flight commands are not linked".into()});
+        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads, escort Pelican, other air forces, pilot task conditions, Elite drops, task-dependent waves and the High Charity film remain unlinked. The crash uses the source branch with cinematics off. Soft ceilings, vehicle cleanup, Marine task reassignment and task-dependent repeat placements after the first reinforcement remain unlinked. Third tower Stalkers omit H3 equipment. The zero-count bodyguard team has no H2 starts. H2 retains aircraft yaw and pitch without roll".into()});
     *dst = out;
     Ok(())
 }
@@ -291,23 +407,18 @@ fn call(n: &mut Syntax, op: u16, name: &str, ty: u16, args: &[usize]) -> usize {
     id
 }
 
-fn flag(n: &mut Syntax, lvalue: bool) -> usize {
-    let token = n.token(FLAG);
-    n.push(if lvalue { u16::MAX } else { 5 }, 5, 13, token, FLAG_SLOT)
+fn flag(n: &mut Syntax, p: &Lift<'_>, lvalue: bool) -> usize {
+    let token = n.token(p.global);
+    n.push(if lvalue { u16::MAX } else { 5 }, 5, 13, token, p.slot)
 }
 
 // Re-emit the source lift loop as a tree. Both the empty-lift descent and
 // the occupied wait on g_tower1 must survive inside the outer sleep_until.
-fn control(n: &mut Syntax, p: &Tower<'_>, e: &Expr, ty: u16) -> Result<usize> {
-    let bad = || {
-        invalid(format!(
-            "unsupported first tower lift expression {:?}",
-            e.id
-        ))
-    };
+fn control(n: &mut Syntax, p: &Lift<'_>, e: &Expr, ty: u16) -> Result<usize> {
+    let bad = || invalid(format!("unsupported tower lift expression {:?}", e.id));
     let name = e.name.as_deref().unwrap_or("");
-    if e.kind == Kind::Global(p.flag) && name == FLAG && ty == 5 {
-        return Ok(flag(n, false));
+    if e.kind == Kind::Global(p.flag) && name == p.global && ty == 5 {
+        return Ok(flag(n, p, false));
     }
     if let Kind::Literal(v) = e.kind {
         return Ok(match (e.ty, ty) {
@@ -315,14 +426,14 @@ fn control(n: &mut Syntax, p: &Tower<'_>, e: &Expr, ty: u16) -> Result<usize> {
             ("real", 6) if matches!(v, 0 | 0x3f000000 | 0x3f800000) => atom(n, 6, 6, "", v),
             ("short", 7) if matches!(v >> 16, 1 | 5) => atom(n, 7, 7, "", v >> 16),
             ("device", 54)
-                if DEVICES
+                if p.names
                     .iter()
-                    .zip(p.devices)
+                    .zip(p.devices.iter().copied())
                     .any(|(&s, i)| s == name && i == (v >> 16) as usize) =>
             {
                 atom(n, 60, 54, name, v >> 16)
             }
-            ("device_group", 18) if name == LIFT && v as u16 as usize == p.lift => {
+            ("device_group", 18) if name == p.group && v as u16 as usize == p.lift => {
                 let i = p.lift as u32;
                 atom(n, 18, 18, name, ((0xe564 + i) << 16) | i)
             }
@@ -337,12 +448,12 @@ fn control(n: &mut Syntax, p: &Tower<'_>, e: &Expr, ty: u16) -> Result<usize> {
         let [v] = e.args.as_slice() else {
             return Err(bad());
         };
-        if v.name.as_deref() != Some(TESTS[2])
-            || v.kind != Kind::Literal((p.tests[2] as u32) << 16 | 0xffff)
+        if v.name.as_deref() != Some(p.volume)
+            || v.kind != Kind::Literal((p.test as u32) << 16 | 0xffff)
         {
             return Err(bad());
         }
-        return Ok(checkpoint::volume_test(n, (TESTS[2], p.tests[2] as u16)));
+        return Ok(checkpoint::volume_test(n, (p.volume, p.test as u16)));
     }
     let (op, types): (u16, &[u16]) = match (name, ty, len) {
         ("begin", 4 | 5, 1..) => (0, &[]),
@@ -424,14 +535,26 @@ impl<'a> Thread<'a> {
         self.action(508, "switch_bsp", &[id]);
         self.active(slot..slot + 1);
     }
-    fn device(&mut self, p: &Tower<'_>, i: usize, op: u16, name: &str, value: f32) {
-        let d = atom(self.n, 60, 54, DEVICES[i], p.devices[i] as u32);
+    fn device(&mut self, p: &Lift<'_>, i: usize, op: u16, name: &str, value: f32) {
+        let d = atom(self.n, 60, 54, p.names[i], p.devices[i] as u32);
         let arg = if op == 263 {
             atom(self.n, 5, 5, "", value as u32)
         } else {
             atom(self.n, 6, 6, "", value.to_bits())
         };
         self.action(op, name, &[d, arg]);
+    }
+    fn setup(&mut self, p: &Lift<'_>, count: usize) {
+        for i in 0..count {
+            let name = atom(self.n, 56, 56, p.names[i], p.devices[i] as u32);
+            self.action(46, "object_create", &[name]);
+        }
+        self.delay(1);
+        let lift = atom(self.n, 56, 50, p.names[0], p.devices[0] as u32);
+        let marker = self.marker(MARKER);
+        let panel = atom(self.n, 56, 50, p.names[1], p.devices[1] as u32);
+        let origin = self.marker("");
+        self.action(74, "objects_attach", &[lift, marker, panel, origin]);
     }
     fn marker(&mut self, name: &str) -> usize {
         // The panel attaches at the model origin. Its empty marker is
@@ -487,23 +610,15 @@ impl Link<'_> {
         let mut entry = Thread::new(n);
         entry.active(route.beach.clone());
         entry.switch(route.gates[0], route.lower);
-        for i in 0..3 {
-            let name = atom(entry.n, 56, 56, DEVICES[i], p.devices[i] as u32);
-            entry.action(46, "object_create", &[name]);
-        }
-        entry.delay(1);
-        let lift = atom(entry.n, 56, 50, DEVICES[0], p.devices[0] as u32);
-        let marker = entry.marker(MARKER);
-        let panel = atom(entry.n, 56, 50, DEVICES[1], p.devices[1] as u32);
-        let origin = entry.marker("");
-        entry.action(74, "objects_attach", &[lift, marker, panel, origin]);
+        entry.setup(&first(p), 3);
         entry.volume((p.tests[0], TESTS[0]), 5);
         entry.wake(CONTROL, 5);
         entry.wake(OBJECTIVE, 6);
         entry.switch(route.gates[1], route.upper);
         let enter = entry.root;
 
-        let cycle = control(n, p, p.control, 4)?;
+        let lift = first(p);
+        let cycle = control(n, &lift, p.control, 4)?;
         let mut objective = Thread::new(n);
         objective.volume((p.tests[1], TESTS[1]), 5);
         for (index, name) in &self.enemies {
@@ -515,28 +630,32 @@ impl Link<'_> {
         objective.count(&self.group, false);
         objective.save();
         for i in [5, 2] {
-            objective.device(p, i, 254, "device_set_power", 1.0);
+            objective.device(&lift, i, 254, "device_set_power", 1.0);
         }
         let target = atom(objective.n, 60, 54, DEVICES[5], p.devices[5] as u32);
         let value = call(objective.n, 257, "device_get_position", 6, &[target]);
         let zero = atom(objective.n, 6, 6, "", 0);
         let clicked = call(objective.n, 15, ">", 5, &[value, zero]);
         objective.wait(clicked, 1);
-        objective.device(p, 2, 263, "device_operates_automatically_set", 0.);
-        objective.device(p, 2, 256, "device_set_position", 0.);
+        objective.device(&lift, 2, 263, "device_operates_automatically_set", 0.);
+        objective.device(&lift, 2, 256, "device_set_position", 0.);
         let first = atom(objective.n, 8, 8, "", 0);
         objective.action(752, "objectives_finish_up_to", &[first]);
-        let global = flag(objective.n, true);
+        let global = flag(objective.n, &lift, true);
         let yes = atom(objective.n, 5, 5, "", 1);
         objective.action(4, "set", &[global, yes]);
         objective.wake(NEXT, 7);
         objective.wake(RETURN, 8);
+        objective.wake(hornets::FLIGHT, 10);
+        objective.wake(cell_c::DISPATCH, 16);
         objective.save();
         objective.volume((p.tests[3], TESTS[3]), 30);
         objective.volume((p.tests[4], TESTS[4]), 5);
         objective.active(route.beach.clone());
-        objective.device(p, 6, 258, "device_set_position_immediate", 0.);
-        objective.device(p, 6, 254, "device_set_power", 0.);
+        objective.device(&lift, 6, 258, "device_set_position_immediate", 0.);
+        objective.device(&lift, 6, 254, "device_set_power", 0.);
+        objective.delay(1);
+        objective.wake(hornets::SPAWN, 9);
         let clear = objective.root;
 
         let mut next = Thread::new(n);
@@ -557,20 +676,83 @@ impl Link<'_> {
                 (NEXT, 1, show),
                 (RETURN, 1, back.root),
             ],
-        )
+        )?;
+        self.aircraft.append(n, scripts)?;
+        self.shore.append(n, scripts, route)?;
+        self.generator
+            .append(n, scripts, globals, &self.aftermath)?;
+        self.aftermath.append(n, scripts, route)
     }
 }
 
 #[cfg(test)]
-pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
+pub(crate) fn check_tower(
+    root: &Block,
+    upper: usize,
+    back: usize,
+    arrival: usize,
+    interior: usize,
+    high: usize,
+    exit: usize,
+) {
     use hs::vm::mock::{Policy, RecordingEngine};
     use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
     let switches = table(root, 0x130, 14).unwrap();
     assert!(
         switches
             .chunks_exact(14)
-            .all(|r| !matches!(word(r, 0), 1 | 171))
+            .all(|r| !matches!(word(r, 0), 1 | 171 | 40 | 165))
     );
+    fn child(parent: &Block, offset: u32) -> &Block {
+        parent
+            .fixups
+            .iter()
+            .find_map(|f| match &f.kind {
+                FixupKind::Block { child, .. } if f.offset == offset => Some(child),
+                _ => None,
+            })
+            .unwrap()
+    }
+    let rows = child(root, 0x160);
+    assert_eq!(rows.bytes.len(), 36 * 0x74);
+    for (i, (count, pool)) in [
+        (3, 3),
+        (2, 5),
+        (1, 4),
+        (1, 2),
+        (3, 3),
+        (1, 3),
+        (2, 4),
+        (2, 2),
+        (2, 2),
+        (3, 4),
+        (2, 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = (25 + i) * 0x74;
+        assert_eq!(word(&rows.bytes, at + 0x2c), count);
+        assert_eq!(child(rows, (at + 0x48) as u32).bytes.len(), pool * 0x64);
+    }
+    for (i, count) in [(22, 1), (23, 2), (24, 2)] {
+        assert_eq!(word(&rows.bytes, i * 0x74 + 0x2c), count);
+        let starts = child(rows, (i * 0x74 + 0x48) as u32);
+        assert_eq!(starts.bytes.len(), usize::from(count) * 0x64);
+    }
+    for squad in [8, 9] {
+        let starts = child(rows, squad * 0x74 + 0x48);
+        assert_eq!(word(&starts.bytes, 0x2a), 3);
+        assert_eq!(word(&starts.bytes, 0x64 + 0x2a), 2);
+        for offset in [0x34, 0x64 + 0x34] {
+            assert!(starts.fixups.iter().any(|f| f.offset==offset && f.kind==FixupKind::StringId("anti_air".into())));
+        }
+    }
+    for (squad, count) in [(15, 4), (16, 6), (17, 8)] {
+        assert_eq!(word(&rows.bytes, squad * 0x74 + 0x2c), count);
+        let starts = child(rows, (squad * 0x74 + 0x48) as u32);
+        assert!(starts.bytes.chunks_exact(0x64).all(|s| word(s, 0x3e) == 2));
+    }
     let scenario = fade::tests::decode(root);
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
@@ -579,12 +761,40 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
     assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
     assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
     let image = VmImage::from_xbe(&exe, &catalog).unwrap();
-    for present in [false, true] {
+    for (present, players, seated) in [
+        (false, 1, false),
+        (true, 1, false),
+        (true, 1, true),
+        (true, 2, true),
+        (true, 3, true),
+        (true, 4, true),
+    ] {
         let mut host = RecordingEngine::new(Policy::Neutral);
-        host.keep = 4096;
+        host.keep = 8192;
         let mut vm = Vm::new(&scenario, &catalog, &image);
         vm.bindings
-            .bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+            .bind(38, Box::new(move |_, _| Ok(Cell::from_short(players))));
+        vm.bindings
+            .bind(569, Box::new(move |_, _| Ok(Cell::from_bool(players > 1))));
+        // Give each vehicle the identity of its starting location. Only
+        // the last eligible player craft has a driver in this trace.
+        vm.bindings.bind(340, Box::new(|_, c| Ok(c.arguments[0])));
+        vm.bindings.bind(
+            223,
+            Box::new(move |e, c| {
+                let driver = 0xc000_0000 | ((players as u32 + 1) << 16);
+                Ok(Cell::from_bool(
+                    seated && e.game_time() >= 500 && c.arguments[0].0 == driver,
+                ))
+            }),
+        );
+        vm.bindings.bind(
+            34,
+            Box::new(|e, c| {
+                assert_eq!(c.arguments[0].short(), 75);
+                Ok(Cell::from_bool(e.game_time() >= 620))
+            }),
+        );
         vm.bindings.bind(
             510,
             Box::new(move |e, _| {
@@ -594,24 +804,45 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
                     60..=149 => 4,
                     150..=329 => upper,
                     330..=399 => 4,
-                    _ => back,
+                    400..=639 => back,
+                    640..=839 => arrival,
+                    840..=1099 => interior,
+                    // The exit volume fires before the return home is resident.
+                    1100..=1810 if seated => high,
+                    _ if seated && players == 1 => exit,
+                    _ => interior,
                 };
                 Ok(Cell::from_short(slot as i16))
             }),
         );
         vm.bindings.bind(
             33,
-            Box::new(|e, call| {
+            Box::new(move |e, call| {
                 let time = e.game_time();
                 let entered = match call.arguments[0].short() {
                     1 => (40..80).contains(&time) || time >= 310,
                     4 => time >= 61,
+                    15 => time >= 430,
                     39 => time >= 120,
-                    115 => true,
+                    75 => time >= 570,
+                    115 | 114 => true,
+                    40 => seated && time >= 1080,
+                    41 => (1095..1200).contains(&time) || time >= 1550,
+                    165 => (1200..1340).contains(&time) || time >= 1600,
+                    48 => time >= 1760,
+                    103 => time >= 1110,
                     171 => time >= 130,
                     96 => time >= 315,
                     98 => time >= 335,
                     170 => time >= 370,
+                    70 => seated && time >= 660,
+                    251 => players <= 2 && time >= 770,
+                    43 => seated && time >= 860,
+                    109 => time >= 900,
+                    102 => time >= 910,
+                    79 => time >= 930,
+                    81 => players == 1 && time >= 1000,
+                    101 => players == 2 && time >= 1000,
                     other => panic!("unexpected tower volume {other}"),
                 };
                 Ok(Cell::from_bool(entered))
@@ -620,6 +851,18 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
         vm.bindings.bind(
             326,
             Box::new(move |e, call| {
+                if matches!(call.arguments[0].0, 22..=24) {
+                    // In the two-player run one placement failed. A zero
+                    // count after the others die must never arm the switch.
+                    let live = (call.arguments[0].0 != 24 || players == 1) && e.game_time() < 1180;
+                    return Ok(Cell::from_short(i16::from(live)));
+                }
+                if matches!(call.arguments[0].0, 20 | 21) {
+                    let live = players >= 3
+                        && e.game_time() >= 750
+                        && call.arguments[0].0 == players as u32 + 17;
+                    return Ok(Cell::from_short(i16::from(live)));
+                }
                 assert_eq!(call.arguments[0].0 >> 16, 0x4000);
                 Ok(Cell::from_short(if present && e.game_time() < 200 {
                     5
@@ -628,22 +871,110 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
                 }))
             }),
         );
+        // The combat wait must not use the initial infection squad
+        // as evidence that the other three squads have all died.
+        vm.bindings.bind(
+            330,
+            Box::new(|e, c| {
+                assert!((25..=28).contains(&c.arguments[0].0));
+                Ok(Cell::from_short(i16::from(
+                    c.arguments[0].0 == 28 && e.game_time() < 1500,
+                )))
+            }),
+        );
+        vm.bindings.bind(
+            585,
+            Box::new(move |e, _| Ok(Cell::from_bool(players == 1 && e.game_time() >= 970))),
+        );
         // In this VM the device handles are opaque. Supply the observed
         // sequence of positions, independently of the AI and volume gates.
+        let pressed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let button = pressed.clone();
+        vm.bindings.bind(
+            256,
+            Box::new(move |e, _| {
+                if e.game_time() >= 1200 {
+                    button.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                Ok(Cell::from_bool(true))
+            }),
+        );
         vm.bindings.bind(
             257,
-            Box::new(|e, _| {
+            Box::new(move |e, _| {
                 Ok(Cell::from_real(match e.game_time() {
-                    100..=180 | 240..=289 | 340.. => 1.,
+                    100..=180 | 240..=289 | 340..=800 | 1040..=1150 | 1300.. => 1.,
+                    1230..=1299 if !pressed.load(std::sync::atomic::Ordering::Relaxed) => 1.,
                     _ => 0.,
                 }))
             }),
         );
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-        for tick in 0..=470 {
+        let mut pilots = Vec::new();
+        let mut finished = [None; 2];
+        for tick in 0..=2150 {
             host.time = tick;
             assert_eq!(vm.update(&mut host), Pass::Done);
+            // The recording host has no AI scheduler. Run the two
+            // dispatched commands in real VM command threads.
+            if tick == 420 && present {
+                assert!(
+                    host.log
+                        .iter()
+                        .filter(|c| c.index == 365)
+                        .map(|c| c.arguments[1])
+                        .take(2)
+                        .eq([12, 13])
+                );
+                for command in [12, 13] {
+                    pilots.push(
+                        vm.create_command_thread(&mut host, command)
+                            .unwrap()
+                            .unwrap(),
+                    );
+                }
+            }
+            for (i, &slot) in pilots.iter().enumerate() {
+                if finished[i].is_none() {
+                    let _ = vm.run_command_thread(&mut host, slot);
+                    if vm.command_status(slot) == 0 {
+                        finished[i] = Some(tick);
+                    }
+                }
+            }
             assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            if tick == 1640 && seated && players == 1 {
+                assert!(
+                    host.log
+                        .iter()
+                        .any(|e| e.index == 290 && e.arguments[0] == 31)
+                );
+                // Both waits are live. Restoring must not restart the
+                // first lower wave or skip the 120-tick delay.
+                assert!(
+                    !host
+                        .log
+                        .iter()
+                        .any(|e| e.index == 290 && e.arguments[0] >= 32)
+                );
+                let state = vm.export_state().encode();
+                vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+            }
+            if tick == 1420 && seated && players == 1 {
+                assert!(host.log.iter().any(|e| e.index == 111));
+                assert!(!host.log.iter().any(|e| e.index == 299));
+                assert_eq!(host.counts.get(&508), Some(&5));
+                let state = vm.export_state().encode();
+                vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+            }
+            if tick == 1270 {
+                assert!(!vm.global(3).unwrap().boolean());
+                if seated && players == 1 {
+                    assert!(host.log.iter().any(|e| e.index == 263 && e.tick >= 1230));
+                    let state = vm.export_state().encode();
+                    vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+                }
+            }
             if tick == 220 {
                 assert!(!vm.global(FLAG_SLOT as usize).unwrap().boolean());
                 assert_eq!(host.counts.get(&508), Some(&2));
@@ -657,13 +988,180 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
             .filter(|e| e.index == 508)
             .map(|e| e.arguments[0] as usize)
             .collect();
-        assert_eq!(host.counts.get(&74), Some(&1));
-        assert_eq!(host.counts.get(&290), Some(&2));
+        assert_eq!(host.counts.get(&74), Some(&(if seated { 2 } else { 1 })));
+        let operands = |op: u16, i: usize| {
+            host.log
+                .iter()
+                .filter(|c| c.index == op)
+                .map(|c| c.arguments[i])
+                .collect::<Vec<_>>()
+        };
+        let mut placements = vec![0, 1];
+        let mut commands = Vec::new();
+        if present {
+            placements.extend([2, 3]);
+            commands.extend([12, 13]);
+            if players == 1 {
+                placements.push(6);
+                commands.push(14);
+            } else {
+                placements.extend(4..(2 + players as u32));
+            }
+            if seated {
+                commands.push(15);
+            }
+            // Zone 5 dispatches the batteries even when the independent
+            // seat wait has not passed. A mere zone hop never clears AI.
+            placements.extend(7..11);
+            if seated {
+                placements.extend(11..18);
+                if players <= 2 {
+                    placements.extend([18, 19, 22, 23, 24]);
+                    commands.extend([24; 3]);
+                    if players == 1 {
+                        // Continue beyond the first task waits. No
+                        // default host count may cause an extra repeat.
+                        placements.extend(25..36);
+                    }
+                }
+                let at = |i| {
+                    host.log
+                        .iter()
+                        .find(|c| c.index == 290 && c.arguments[0] == i)
+                        .unwrap()
+                        .tick
+                };
+                assert!(at(11) >= 660);
+                assert!(at(12) >= at(11) + 60 && at(12) >= if players <= 2 { 770 } else { 750 });
+                assert!(at(14) >= 931);
+                assert!(at(15) > at(14) && at(16) > at(15) && at(17) > at(16));
+                if players <= 2 {
+                    assert!(at(18) >= 1000);
+                    assert!(at(22) >= 1095);
+                    if players == 1 {
+                        assert!(at(32) >= at(31) + 120 && at(32) < 1760);
+                        assert!(at(33) > 1810);
+                        assert_eq!(at(33), at(34));
+                        assert_eq!(at(34), at(35));
+                    }
+                }
+            }
+            assert_eq!(operands(383, 0), [0x10000, 0x10002]);
+            assert_eq!(operands(379, 0), [0x10001, 0x10003]);
+            assert_eq!(operands(398, 1), [0x20000, 0x20000]);
+            assert_eq!(host.counts.get(&233), Some(&2));
+            assert!(
+                host.log
+                    .iter()
+                    .filter(|c| c.index == 233)
+                    .all(|c| c.tick >= 460)
+            );
+            if seated && players <= 2 {
+                assert_eq!(finished[1].unwrap() - finished[0].unwrap(), 30);
+            } else {
+                // The pilots wait on the first pair only, even though
+                // the main thread accepts co-op craft three and four.
+                assert_eq!(finished, [None; 2]);
+            }
+        }
+        assert_eq!(operands(290, 0), placements);
+        assert_eq!(operands(365, 1), commands);
+        let board = host
+            .log
+            .iter()
+            .filter(|c| c.index == 343)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            board.len(),
+            if !seated {
+                0
+            } else if players == 1 {
+                4
+            } else {
+                2
+            }
+        );
+        assert!(
+            board
+                .iter()
+                .all(|c| c.tick >= if players == 1 { 590 } else { 620 }
+                    && c.arguments[0] == c.arguments[1]
+                    && c.arguments[2] == 0x10000)
+        );
+        assert_eq!(
+            host.log
+                .iter()
+                .filter(|c| c.index == 588 && (640..660).contains(&c.tick))
+                .count(),
+            if present && players == 1 {
+                1 + usize::from(seated)
+            } else {
+                0
+            }
+        );
+        assert_eq!(
+            host.log
+                .iter()
+                .filter(|c| c.index == 588 && (660..840).contains(&c.tick))
+                .count(),
+            usize::from(seated)
+        );
+        let safe = host
+            .log
+            .iter()
+            .filter(|c| c.index == 588 && c.tick >= 840)
+            .collect::<Vec<_>>();
+        let cleared = seated && players == 1;
+        assert_eq!(safe.len(), if cleared { 5 } else { 0 });
+        if cleared {
+            assert_eq!(operands(299, 0), [25, 26, 27, 28]);
+            assert_eq!(operands(111, 2), [4]);
+            assert!(host.log.iter().any(|e| e.index == 591 && e.tick >= 1370));
+            assert!(
+                host.log
+                    .iter()
+                    .any(|e| e.index == 751 && e.arguments[0] == 2 && e.tick >= 1400)
+            );
+            assert!(
+                host.log
+                    .iter()
+                    .any(|e| e.index == 290 && e.arguments[0] == 29 && e.tick >= 1550)
+            );
+            assert!(
+                host.log
+                    .iter()
+                    .any(|e| e.index == 508 && e.arguments[0] == exit as u32 && e.tick >= 1600)
+            );
+        } else {
+            assert!(!host.counts.contains_key(&111));
+        }
+        assert_eq!(vm.global(3).unwrap().boolean(), cleared);
+        if cleared {
+            assert_eq!(operands(752, 0), [0, 1]);
+            assert!(
+                host.log
+                    .iter()
+                    .filter(|e| e.index == 752)
+                    .last()
+                    .unwrap()
+                    .tick
+                    >= 1300
+            );
+            assert!(safe.iter().any(|s| s.tick >= 1180));
+        }
+        assert!(safe.iter().all(|c| c.tick >= 970));
         assert_eq!(vm.global(FLAG_SLOT as usize).unwrap().boolean(), present);
         if present {
-            assert_eq!(changes, [4, upper, 4, back]);
-            assert_eq!(host.counts.get(&752), Some(&1));
-            assert_eq!(host.counts.get(&265), Some(&4));
+            let mut wanted = vec![4, upper, 4, back];
+            if seated {
+                wanted.push(high);
+            }
+            if cleared {
+                wanted.push(exit);
+            }
+            assert_eq!(changes, wanted);
+            assert_eq!(host.counts.get(&752), Some(&(if cleared { 2 } else { 1 })));
+            assert_eq!(host.counts.get(&265), Some(&(if cleared { 6 } else { 4 })));
             assert_eq!(host.counts.get(&258), Some(&2));
             assert!(host.log.iter().find(|e| e.index == 752).unwrap().tick >= 240);
         } else {
@@ -680,7 +1178,11 @@ fn lift_origin_has_an_empty_marker_token_and_no_string_id_relocation() {
     let marker = Thread::new(&mut nodes).marker("");
     let at = marker * 20;
     let word = |offset: usize| {
-        u32::from_le_bytes(nodes.0.bytes[at + offset..at + offset + 4].try_into().unwrap())
+        u32::from_le_bytes(
+            nodes.0.bytes[at + offset..at + offset + 4]
+                .try_into()
+                .unwrap(),
+        )
     };
     assert_eq!(nodes.1.get(word(12) as usize), Some(&0));
     assert_eq!(word(16), 0);

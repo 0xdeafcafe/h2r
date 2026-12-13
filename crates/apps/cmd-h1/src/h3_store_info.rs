@@ -36,25 +36,36 @@ pub struct Menu {
     pub notes: Vec<String>,
 }
 
-/// The entry's text from a `levl` chunk's.
-pub fn info_of(chunk: &level_info::LevelInfo) -> LevelInfo {
-    let pick = |list: &[String], slot: &str| level_info::LevelInfo::text(list, slot).map(str::to_owned);
-    let mut info = LevelInfo::default();
-    for (code, slot) in CODES {
+fn localize(strings: &[String]) -> std::collections::BTreeMap<String, String> {
+    CODES.into_iter().filter_map(|(code, slot)| {
         debug_assert!(LANGUAGES.contains(&slot));
-        if let Some(name) = pick(&chunk.names, slot) {
-            info.names.insert(code.to_owned(), name);
-        }
-        if let Some(text) = pick(&chunk.descriptions, slot) {
-            info.descriptions.insert(code.to_owned(), text);
-        }
+        level_info::LevelInfo::text(strings, slot).map(|text| (code.to_owned(), text.to_owned()))
+    }).collect()
+}
+
+/// The entry's text from a `levl` chunk.
+pub fn info_of(chunk: &level_info::LevelInfo) -> LevelInfo {
+    LevelInfo {
+        names: localize(&chunk.names),
+        descriptions: localize(&chunk.descriptions),
+        ..Default::default()
     }
-    info
+}
+
+fn rally_point(point: level_info::RallyPoint) -> h1_store::RallyPoint {
+    h1_store::RallyPoint {
+        ordinal: point.ordinal,
+        initial_zone: point.initial_zone,
+        names: localize(&point.names),
+        descriptions: localize(&point.descriptions),
+    }
 }
 
 /// The campaign inventory already validated the manifest, map ID and picture.
-pub fn campaign(entry: h3_map::campaign::Entry) -> Menu {
-    Menu { info: info_of(&entry.info), preview: Some(entry.picture), notes: Vec::new() }
+pub fn campaign(entry: h3_map::campaign::Entry, points: Vec<level_info::RallyPoint>) -> Menu {
+    let mut info = info_of(&entry.info);
+    info.rally_points = points.into_iter().map(rally_point).collect();
+    Menu { info, preview: Some(entry.picture), notes: Vec::new() }
 }
 
 /// Level `stem`'s menu data from the disc. A file the disc lacks or that
@@ -119,6 +130,21 @@ mod tests {
         assert_eq!(info.names.len(), 2, "{:?}", info.names);
         assert_eq!(info.descriptions.len(), 1);
         assert!(info.teams.is_empty(), "the scenario gives the teams");
+    }
+
+    #[test]
+    fn rally_points_keep_source_slots_and_menu_languages() {
+        let source = chunk();
+        let point = rally_point(level_info::RallyPoint {
+            ordinal: 2,
+            initial_zone: 7,
+            names: source.names.clone(),
+            descriptions: source.descriptions.clone(),
+        });
+        assert_eq!((point.ordinal, point.initial_zone), (2, 7));
+        let menu = info_of(&source);
+        assert_eq!(point.names, menu.names);
+        assert_eq!(point.descriptions, menu.descriptions);
     }
 
     #[test]

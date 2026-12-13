@@ -212,7 +212,7 @@ The checkpoint requires both crew spawns and an observed occupied seat or a dead
 
 The route checks `vol_lz_exit_intro`, `vol_lz_middle_explore`, `vol_lz_end` and `vol_lz_near_cave` in order. Each gate polls the players every 10 ticks and sets `s_lz_progression` to 10, 20, 30 or 40. Only visits during an active wait count.
 
-The on-foot path keeps the six directed player, human and Covenant alliances. Neither 1,800-tick timeout marks a Pelican as landed. Bowl 1 needs a genuine arrival and a player inside `vol_b1_cave_0`.
+The on-foot path keeps the six directed player, human and Covenant alliances. Neither 1,800-tick timeout marks a Pelican as landed. The mission checks `vol_b1_cave_0` and the two arrival flags independently of both timed waits.
 
 `h3-map/src/campaign/scripts/ark/flights.rs` reads both pilot fireteams and their command scripts. `campaign/ark_flights.rs` creates named vehicles at the pilot starts and binds the vignette graph to the two model-free cinematic anchors. The graph and clip IDs are relocated when the Halo 2 map is built. The co-op clip names come from the source string IDs.
 
@@ -220,9 +220,46 @@ Each flight requires a successful relative animation start and live playback. Th
 
 The exit thread uses the dialogue delays, the current animation time and the authored exit clip. It removes the aircraft after playback ends. A missing dependency leaves both flights unscheduled and records the loss.
 
+`h3-map/src/campaign/scripts/ark/bowl.rs` reads both bowls from the mission, encounter and player scripts. `h3-convert/src/scenario/campaign/ark/bowl.rs` appends each pair of dormant threads after the optional flights. From insertion zero the mission polls every tick for a player inside the cave and a real arrival from either Pelican. The source insertion comparison also releases the wait at index 2 or later and suppresses the wake above 2.
+
+The player thread polls every ten ticks. Cave 0 or restored progress sets `s_b1_progression` to 10. Cave 1 sets 20, then left, down and middle set 30, 32 and 35. The rear volume satisfies each of those three alternatives and sets 40.
+
+The encounter waits for Bowl 1 progress 10, then polls every five ticks for landing-zone progress 30 before requesting its first save. The flight installation also links the seven initial `ai_place` calls through `cov_b1_watchtower` when their character and gear tags resolve. A failed squad import reports the missing dependency and preserves the flights.
+
+`h3-map/src/campaign/squads_ark.rs` checks the calls, intervening one-tick sleeps, group ancestry, objective and placement commands. The eight Halo 2 squad rows retain 20 starts in BSP 0, including the three-of-five Grunt pool. The second sniper's separate row shares the first sniper's tick on Heroic and Legendary. The seven calls request 17 actors on Easy and Normal and 18 on the higher difficulties.
+
+After the initial orders the combat thread sleeps 30 ticks. It polls every 15 ticks for active combat in any initial squad, an empty first squad or progress above 30, with a 3,600-tick limit. The second sniper fireteam counts toward the same combat test.
+
+The rear route sets `b_b1_combat_started`, waits for control 40, then checks the live `gr_cov_b1` subtree including its snipers and watchtower. The wait for at most one survivor has no timeout. Only the final wait for zero has a 1,800-tick limit, polling every 30 ticks before setting `b_b1_finished`.
+
+The alternative before rear control requires live membership of `obj_b1_cov/front` and placement of `cov_b1_wave_1`. It remains unlinked, as do patrols, wake and hold commands, turret boarding, allied migration and objective orders.
+
+The mission independently polls `vol_b2_cave_0` each tick. Insertion 3 also releases the wait and higher indices suppress the wake. Bowl 2 requests a save and wakes its player thread even with surviving Bowl 1 defenders.
+
+The three cave volumes advance `s_b2_progression` through 10, 20 and 25. Middle and ramp base set 26 and 27, and the first ramp also satisfies both tests. The ramps set 30 and 40, with all gates polling every ten ticks. Bowl 2 combat, music and onward dispatch remain unlinked.
+
 The players start on foot. Pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
 
 `disc_campaign_source_scenarios` runs the timeout path and tests each arrival signal separately. It rewinds the serialised Halo 2 VM to the chapter save request and compares the remaining route on every tick.
+
+### Verify Bowl 1 on Normal
+
+Use a settings-enabled game with a fresh campaign. The first command loads The Ark directly. The second operates the Cortana switch on Floodgate and continues into the same Ark check after the game changes maps.
+
+```sh
+python3 -I scripts/h3-mp-check.py --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/070_waste
+python3 -I scripts/h3-mp-check.py --floodgate-exit --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/050_floodvoi
+```
+
+The check reads both flight starts, live playback at the landing markers, arrival flags and the completed chapter save. It places player zero over ten navigation sectors and traces the active floor at each one.
+
+The first cave visit precedes landing-zone control 20. The first Bowl 1 save and seven placement calls must follow control 30. The check requires 17 distinct live defenders, a newly completed checkpoint and the six player controls through 40.
+
+Only the player moves by API request. The scripts own each trigger test, assignment, spawn and save.
+
+The sandbox-prefixed `ark-bowl.json` records the samples, calls and completion status. Captures show the chapter, defenders and rear.
+
+This checks the player route and opening placements. Clearing combat and reaching Bowl 2 require separate evidence. Run `python3 -I scripts/tests/h3-ark-bowl.py` for the isolated verifier fixtures.
 
 ## Cortana campaign opening
 
@@ -338,7 +375,9 @@ After two resets and the third hit, the activation handoff restores `post_spark_
 | `cinematic_fade_to_gameplay` | Release camera, input and movement, then request a normal save |
 | `beach_pelican_setup` | Wait 20 ticks, run the four authored random unload delays, wait 30 ticks and request an immediate save |
 
-The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach and on to the waterfront. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
+The ship and both Warthogs must resolve to distinct placements. The linker checks each name, object type, placement back-reference and creation flags, including the third tower crash objects and all six debris placements. An unresolved scripted object fails assembly with its name. The tower linker replaces the beach scripts only after all dependencies bind.
+
+The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach, across the waterfront and into the third tower. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
 
 | Source change | Commit volumes | Halo 2 destination |
 |---|---|---|
@@ -348,6 +387,9 @@ The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach throu
 | `set_cell_a_int02` → `set_cell_a_int` | 1 | After the generator switch, descend to the same lower tower slot. |
 | `set_cell_a_int` → `set_beach` | 170 | Return to the beach slot that owns BSP 2. |
 | `set_beach` → `set_waterfront` | 172 | Retain BSPs 0 and 1, release BSP 2 and load BSP 5. The crossing lies in BSP 1. |
+| `set_waterfront` → `set_cell_c_int` | 183 | Retain BSP 5 and load BSPs 6 and 7. Only the preparation box 51 carries the vehicle flag. |
+| `set_cell_c_int` → `set_cell_c_int02` | 40 | Volume 188 prepares the lift crossing. Retain BSPs 6 and 7, release BSP 5 and load BSP 9. The crossing lies in BSP 7. |
+| `set_cell_c_int02` → `set_cell_c_exit` | 165 | Volume 189 prepares the descent. The destination reuses the lower tower’s BSP 6 collision home. |
 
 Volume 170 touches both collision homes. For equal structure masks, `campaign_slots.rs` preserves the current partition only after comparing the full and resident members, seam crossings, collision trees and leaf assignments. Each beach zone has its own internal switches.
 
@@ -363,11 +405,41 @@ The waterfront branch originates in the same beach slots as the first departure.
 
 `transition_citadel_flight.rs` validates the separate encounter conditions. After `g_tower1`, the mission wakes `cellb_start`. The tower thread waits for the beach to become fully active before waking `spawn_air_forces`.
 
-The two pilots approach on `vol_cell_b_start`, fly to their beach points and unload. The two extra co-op craft have no pilots. A player must occupy `hornet_d` on one of those four craft before the flight thread advances to `vol_cell_b_objectives` and waits for zone 5. The mission independently dispatches `cellc_start` on zone 5 activation.
+The Hornet scripts in `h3-convert/src/scenario/campaign/covenant/tower/hornets.rs` use the original squad starts and the driver mask from the mission. Both pilots wait for `vol_cell_b_start`, fly to the beach, reserve their driver seats and unload. Solo play adds the escort. The third and fourth players each add a pilotless aircraft.
 
-The converter omits ground-floor and departure squads, AI orders, scripted poses, dialogue and the generator cinematic. Physical lift movement and rider attachment need a game check.
+A player must occupy `hornet_d` on one of the four pickup craft. The flight thread waits for `vol_cell_b_objectives`, releases the escort and waits for a waterfront slot. A solo game requests a save there. In co-op the pilots wait for all players to enter the objective volume before reboarding, and the waterfront thread releases seats on either craft left at the pickup.
 
-Hornet spawning, transport seats and flight scripts remain unlinked. The geometry change alone cannot start the Hornet encounter.
+The pilot role inherits from the Marine and retains its source model variant. Halo 2 supplies Marine behaviour and stores yaw and pitch for aircraft starts. Storm and The Covenant share the command point writer in `campaign/points.rs`.
+
+The main script dispatches `cellc_start` on waterfront activation and `lockc_start` on third tower activation. These waits run independently of Hornet occupancy after the first generator. The flight thread recognises only waterfront slots.
+
+`h3-map/src/campaign/squads_cell_c.rs` resolves the four shore batteries, their vehicle variants and three Brute groups. `campaign/covenant/tower/cell_c.rs` waits for `vol_cell_c_init` and the authored 60 ticks. The next two groups and save require the reinforcement volume or living Elites in either of the two landing squads. The Phantom drops remain unlinked, so neither landing squad spawns automatically.
+
+The lower hall starts the Hunters and three Drone groups one tick apart. The Halo 2 starts retain initial movement distance and flying mode. Either entrance volume releases the two lower Brute squads. The recurring hall save requires the save volume and `game_safe_to_save`, then sleeps for 2,700 ticks.
+
+The third lift shares the first lift’s control translator. `h3-map/src/campaign/squads_third.rs` verifies the six devices, the lift group, the hall dispatch and the upper objective. `campaign/covenant/tower/generator.rs` creates the lift and attaches its indicator at the lower entrance. The empty lift can descend. An occupied lift waits for `g_tower3`.
+
+The upper trigger stops the recurring hall save and starts a safe-save wait in the upper room. The three squads on `lock_c02_cov_obj` place one Chieftain and four Stalkers. The zero-count bodyguard team contributes no starts. The command enables targeting, waits for 80% lift travel and applies the source random delay before alerting the defenders.
+
+Other squads share the same parent group. The generator therefore counts the three squads individually. Each must have live actors before a zero count for all three powers the switch and hologram.
+
+The switch press resets the hologram. Its separate positive position check completes the objective and sets `g_tower3`.
+
+The converter omits first tower ground-floor and departure squads, pilot task conditions, Pelican escort, other air forces, respawns, dialogue and cinematics. The Stalkers retain their source model variant and omit equipment unsupported by Halo 2 squad starts.
+
+`h3-map/src/campaign/squads_crash.rs` checks the two crash branches against each other. `campaign/covenant/tower/aftermath.rs` follows the mission’s branch with cinematics off. The generator powers down three beams and starts the fade. There is no movie or player teleport on this path.
+
+The crash creates the Flood squads, six pieces of debris and the broken window state. One squad places three infection starts. The other keeps its two human, one Brute and one Elite quotas in separate Halo 2 squads. The zero-count carrier pool contributes no starts.
+
+The exit becomes eligible after the shield removal. The exit and the lower hall have identical BSP and lightmap references. One-shot script waits at volumes 40 and 165 prevent another ascent through the same slots. The new objective appears after 30 ticks.
+
+A separate wait starts 90 ticks after the immediate save. Lift descent or zero living non-swarm members of the upper objective releases the wait. On re-entering `vol_lock_c02_init`, the script marks the upper squads disposable, saves and places the first lower Flood wave.
+
+The lower hall reinforcement starts independently of the exterior wave. After 120 ticks it places two Elite combat forms. The carrier team in that squad has a quota of zero. Volume 48 in the exit corridor releases the exterior wave as soon as BSP 5 is resident, with separate quotas for two Brute combat forms, three human combat forms and two carriers.
+
+`squads_crash_return.rs` verifies both conditions after the 220-tick pause. The script waits until `lock_c04_flood_obj/init` has at most 20 actors, then repeats only if `lock_c_marines_obj/init` still has actors. The latter is one of 13 tasks, and survivors transfer between objectives. The linker stops the reinforcement thread at this boundary because Halo 2 squad counts cannot distinguish those memberships.
+
+Vehicle cleanup, Marine reassignment and soft ceiling changes remain unlinked. The lift, combat, crash effects and return crossing need a game check.
 
 The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
 
@@ -386,13 +458,23 @@ Objective 6 accepts any of three approaches. Objective 7 accepts either ledge. T
 
 Path A waits for the encounter trigger and saves at entry. Its nine player volumes advance the checkpointed control in order. The first three advances save the game, with the upper wave following the third save. The two waves share eight source squads and 26 starting positions.
 
-The sleeper’s perception commands, the Brute slam scene, tactical orders, later encounters and the Pelican extraction remain unlinked.
+Substation wakes independently on `tv_enc_substation`. Its ten triggers from `tv_ss_01` to `tv_ss_10` update the saved control. Entry and every trigger except the third request a checkpoint. The eighth save precedes the Heroic and Legendary sniper on the Path B ridge.
+
+`campaign_squads_substation.rs` links the dock Marines and two Covenant threads. The initial wave staggers three squads five ticks apart in two groups. It adds the five Jackal squads on Heroic and Legendary, with one or two snipers in the first squad. The first trigger releases the initial protection flags.
+
+Before the airlift, the objective has an exclusive Phantom task and an unrestricted infantry root. The latter includes the live Covenant ground squads and nested Jackals. The first ground reinforcements wait for control 2, then for at most six infantry or control 4.
+
+The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
 
 Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
 The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.
 The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
 
+The `--sierra-route` check uses the navigation sector inside Jungle Walk 02 because the centre of the volume can refuse the player. It records the requested position and the script control after each placement.
+
 Add `--grunt-camp` to check the initial three Grunt squads and both objective forks on the way. The check records the live actors, save calls and checkpoint state after each placement.
+
+Use `--substation` with either dam route to include Grunt Camp, both Path A waves and the Substation ground squads. The final two pairs of Substation volumes overlap on walkable ground. Each pair must reach its second control in one placement.
 
 `scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.
 The [campaign reader](import.md#campaign-reader) supplies Sierra's opening, including its four starts and both members of `set_chief_crater`.

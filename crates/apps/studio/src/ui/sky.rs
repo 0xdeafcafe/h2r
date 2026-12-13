@@ -40,16 +40,24 @@ pub fn live_atmosphere(tags: &TagDoc) -> Option<Atmosphere> {
     )
 }
 
-/// The first of the open scenario's skies the document holds (its `sky `
-/// tag), as [`live_atmosphere`] finds it: what the inspector's Sky panel
-/// edits. `None` when the document is closed or the scenario names none.
-pub fn sky_tag(tags: &TagDoc) -> Option<map::TagId> {
-    let scnr = tags.tags().iter().find(|t| t.group == SCNR && t.size != 0)?;
-    let payload = tags.read(scnr.id, scnr.address, scnr.size)?;
-    scene::skies_in(&payload, scnr.address)
-        .into_iter()
-        .filter(|id| *id != map::TagId::NULL)
-        .find(|id| tags.tag(*id).is_some_and(|t| t.group == SKY && t.size != 0))
+/// Unique editable sky tags in scenario order. Multiple BSPs may name
+/// the same sky. Selecting a tag for editing never remaps a BSP.
+pub fn sky_tags(tags: &TagDoc) -> Vec<map::TagId> {
+    let Some(scnr) = tags.tags().iter().find(|t| t.group == SCNR && t.size != 0) else {
+        return Vec::new();
+    };
+    let Some(payload) = tags.read(scnr.id, scnr.address, scnr.size) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    for id in scene::skies_in(&payload, scnr.address) {
+        if id != map::TagId::NULL && !result.contains(&id)
+            && tags.tag(id).is_some_and(|t| t.group == SKY && t.size != 0)
+        {
+            result.push(id);
+        }
+    }
+    result
 }
 
 /// Draw the viewport with the document's sky: its live atmosphere, else
@@ -69,6 +77,6 @@ mod tests {
     fn a_closed_document_has_no_live_atmosphere() {
         let tags = TagDoc::new(crate::app::tag_tests::registry());
         assert_eq!(live_atmosphere(&tags), None);
-        assert_eq!(sky_tag(&tags), None);
+        assert!(sky_tags(&tags).is_empty());
     }
 }

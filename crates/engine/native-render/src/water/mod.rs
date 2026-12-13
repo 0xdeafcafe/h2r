@@ -220,8 +220,8 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         [p[at], p[at + 1], (p[at + 2] + p[at + 4] * time).rem_euclid(1.0), (p[at + 3] + p[at + 5] * time).rem_euclid(1.0)]
     };
     let rows: [[f32; 4]; 27] = [
-        [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], 0.0, 0.0],
-        v(param::DISPLACEMENT_XFORM, 4),
+        [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], f32::from(look.paired_normals()), 0.0],
+        if look.paired_normals() { scrolled(param::DISPLACEMENT_XFORM, param::NORMAL_SCROLL) } else { v(param::DISPLACEMENT_XFORM, 4) },
         scrolled(param::SLOPE_XFORM, param::SLOPE_SCROLL),
         [p[param::DETAIL_SLOPE_SCALE], p[param::DETAIL_SLOPE_SCALE + 1], p[param::DETAIL_SLOPE_SCALE + 2], p[param::DETAIL_SLOPE_STEEPNESS]],
         [p[param::DISPLACEMENT_RANGE], p[param::DISPLACEMENT_RANGE + 1], p[param::DISPLACEMENT_RANGE + 2], p[param::WAVE_VISUAL_DAMPING_DISTANCE]],

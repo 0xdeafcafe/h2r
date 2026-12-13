@@ -142,6 +142,11 @@ swatch's right-click menu, **Copy** and **Paste** carry a `#aarrggbb`
 string between colour fields. A form without alpha drops that channel
 and an `hdr_rgb` field keeps its intensity.
 
+The field previews changes live. **Done** keeps them. **Cancel**, Escape
+and closing the picker restore the value present when the picker opened,
+including unsaved edits. An intervening edit from outside the picker
+becomes the new starting value.
+
 Each drag in the picker creates one undo step and adds the result to
 recent colours. The 12 recent colours and 24 saved colours in
 `fields::Settings` persist as `RecentColour=` and `SavedColour=` lines
@@ -407,8 +412,12 @@ and stays a viewer with a working preview.
    start `render.dump` writes its translation. **Push** writes the text as
    `<program>_studio.wgsl` in the override directory (the game's default,
    on this machine) and sends `render.reload {dir}` on the game link;
-   **Revert** deletes the file and reloads, so the program draws its
-   translation; **Discard edits** drops the draft. A push shows as queued,
+   **Revert** deletes the file and reloads the translation. It requires a
+   pushed override and a connected game. **Discard edits** asks before
+   deleting the draft and leaves any pushed override intact. Push shows
+   why it is unavailable when the draft, program or link is missing.
+
+   A push shows as queued,
    sent, `loaded` (the game lists the program) or refused with the game's
    words; whether the program takes the text (the game compares its
    interface with the program's, `hot_render::iface::check`) is
@@ -798,8 +807,9 @@ share a descriptor share its bytes, so the last drawing wins for both. A
 refusal (`check_writable`) names the cause. On the Sound window, a drag
 along the track draws (one stroke is one write), **From the sound** fills
 the curve from the decoded audio at the window's **Gain** and
-**Smoothing**, and **Revert** and **Undo** sit beside it; the waveform
-keeps click-to-play.
+**Smoothing**. **Revert** is available when the selected take has a
+redrawn curve. **Undo** takes the sound document’s most recent edit.
+The waveform keeps click-to-play.
 **From the sound** is our own generator: the RMS of each 30 Hz tick,
 scaled so the loudest is the gain (0 to 4), then smoothed forward (0 to
 0.95); it needs the audio decoded, and keeps the stored length. The Halo 1 converter is the one existing writer of
@@ -856,6 +866,7 @@ package
 - A sound with more than one pitch range is refused: the builder writes
   one range.
 
+Changing takes clears the replacement message and waveform selection.
 **Play replacement** hears the trimmed file here at once (`sound.play`
 with `replacement`). **Preview in game** (`game.preview` with
 `what: "sound"`) plays the map's sound on the paired game, so the game

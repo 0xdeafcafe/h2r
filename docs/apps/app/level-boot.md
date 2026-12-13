@@ -195,7 +195,9 @@ builds the variant with the game's own defaults for a game type
 (`0x19d220`, game type 0, Slayer: what `0x1489b5` starts from before the
 built-in's tag pairs), and adds the one default player through
 `0x138640`, which marks players differently for mode 2 and so runs after
-the mode is written. It is queued through `0x18e790` like the campaign
+the mode is written. Each default-player call keeps the options address
+in ESI and passes it as the second stack argument, matching the retail
+calls at `0x18f1a9` and `0x18f23d`. It is queued through `0x18e790` like the campaign
 request, rather than started directly.
 
 Studio can supply a portable variant record for an editor-mode

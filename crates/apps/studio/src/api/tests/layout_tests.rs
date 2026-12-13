@@ -29,10 +29,37 @@ fn the_default_layout_lists_every_panel_of_the_workspace_in_front() {
         assert_eq!(p["state"], "docked", "{p}");
     }
     // The drawer's panels start closed.
-    assert_eq!(g["closed"], json!(["console", "problems", "jobs", "imports"]));
+    assert_eq!(g["closed"], json!(["console", "problems", "jobs", "patches", "imports"]));
     // The Outliner and the scenario's tags share a place at first.
     assert!(with(&g, "outliner").contains(&"tags".to_owned()));
     assert!(g["tree"]["split"].is_string());
+}
+
+#[test]
+fn imports_opens_from_home_and_refuses_moves_in_both_directions() {
+    let t = Temp::new("layout-imports");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.frame.home = true;
+    let g = set(&mut api, &mut app, json!({"open":"imports"}));
+    assert!(!app.frame.home);
+    assert!(app.imports_visible());
+    assert_eq!(panel(&g, "imports")["open"], true);
+    assert!(with(&g, "imports").is_empty());
+    for movement in [
+        json!({"panel":"imports","tab":"inspector"}),
+        json!({"panel":"imports","window":"right"}),
+        json!({"panel":"imports","float":true}),
+        json!({"panel":"inspector","above":"imports"}),
+        json!({"panel":"inspector","tab":"imports"}),
+    ] {
+        let request = json!({"move":movement, "close":"outliner"});
+        assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, request)), code::REFUSED);
+        assert_eq!(call(&mut api, &mut app, m::LAYOUT_GET, json!({})), g);
+    }
+    let g = set(&mut api, &mut app, json!({"open":"problems"}));
+    assert_eq!(panel(&g, "imports")["open"], false);
+    assert!(!app.imports_visible());
 }
 
 #[test]

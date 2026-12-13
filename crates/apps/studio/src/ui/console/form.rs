@@ -15,7 +15,7 @@ pub(super) struct Form {
     opening: bool,
     active: bool,
     kind: usize,
-    values: BTreeMap<&'static str, String>,
+    drafts: BTreeMap<&'static str, BTreeMap<&'static str, String>>,
     error: Option<String>,
 }
 
@@ -47,7 +47,8 @@ impl Form {
             return None;
         }
 
-        let width = 360.0_f32.min(ui.main_viewport().work_size()[0] * 0.65);
+        let width = controls::dialog_width(ui, 430.0);
+        crate::theme::section(ui, "Task");
         if let Some(_combo) = crate::theme::combo(ui, "##job", CATALOG[self.kind].label, width) {
             for (i, spec) in CATALOG.iter().enumerate() {
                 if ui
@@ -57,37 +58,72 @@ impl Form {
                     && self.kind != i
                 {
                     self.kind = i;
-                    self.values.clear();
                     self.error = None;
                 }
             }
         }
         let spec = &CATALOG[self.kind];
-        for param in spec.params {
-            let text = self.values.entry(param.name).or_default();
-            let label = if param.required {
-                param.name.to_owned()
-            } else {
-                format!("{} (optional)", param.name)
-            };
-            ui.set_next_item_width(width);
-            ui.input_text(label, text).hint(param.hint).build();
+        let values = self.drafts.entry(spec.key).or_default();
+        let labels: Vec<_> = spec
+            .params
+            .iter()
+            .map(|p| {
+                let mut text = p.name.replace('_', " ");
+                if let Some(first) = text.get_mut(..1) {
+                    first.make_ascii_uppercase();
+                }
+                (text, if p.required { "" } else { "optional" })
+            })
+            .collect();
+        let column = controls::field_column(
+            ui,
+            &labels
+                .iter()
+                .map(|(s, unit)| (s.as_str(), *unit))
+                .collect::<Vec<_>>(),
+        );
+        let scope = ui.push_id(spec.key);
+        for (param, (label, unit)) in spec.params.iter().zip(&labels) {
+            let text = values.entry(param.name).or_default();
+            if param.switch {
+                let mut on = text == "true";
+                if controls::toggle(
+                    ui,
+                    param.hint.trim_start_matches("true: "),
+                    param.name,
+                    &mut on,
+                ) {
+                    *text = on.to_string();
+                }
+                continue;
+            }
+            controls::field_row(ui, label, unit, column, |w| {
+                ui.set_next_item_width(w);
+                ui.input_text(format!("##{}", param.name), text)
+                    .hint(param.hint)
+                    .build();
+            });
         }
+        drop(scope);
+        ui.separator();
         if let Some(why) = &self.error {
             crate::ui::states::failed(ui, "The command did not run", why);
         }
         let missing = spec
             .params
             .iter()
-            .any(|p| p.required && self.values.get(p.name).is_none_or(|v| v.trim().is_empty()));
+            .any(|p| p.required && values.get(p.name).is_none_or(|v| v.trim().is_empty()));
         let (cancel, run) = controls::action_group(ui, |row| {
             let cancel = row.ghost("Cancel", "job-cancel");
-            let run = row.primary_action_off("Run", "job-start", missing.then_some("Fill in the required parameters"));
+            let run = row.primary_action_off(
+                "Run",
+                "job-start",
+                missing.then_some("Fill in the required parameters"),
+            );
             (cancel, run)
         });
         if run {
-            let params = self
-                .values
+            let params = values
                 .iter()
                 .filter(|(_, v)| !v.trim().is_empty())
                 .collect::<BTreeMap<_, _>>();

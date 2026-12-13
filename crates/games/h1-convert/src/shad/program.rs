@@ -10,6 +10,7 @@ use super::{Layout, Root, build_record, set};
 use crate::{Error, Result};
 
 pub(super) mod clouds;
+pub mod environment;
 pub mod force_field;
 pub mod glass;
 pub mod meter;
@@ -17,6 +18,7 @@ pub mod model_defaults;
 pub mod model_effects;
 pub mod particle_vertex;
 pub mod scope_filters;
+pub(crate) mod sky;
 pub mod waves;
 
 const SPAS: FourCC = FourCC(*b"spas");

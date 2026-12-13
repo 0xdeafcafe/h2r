@@ -12,8 +12,6 @@ use std::sync::Arc;
 use guest_layout::memory::GuestMemory;
 use render_bridge::native_hud::{Host, HudTagQuad, HudVertices, UiScope};
 
-mod pogo;
-
 struct Glue;
 
 /// A guest UI draw with no typed stage.
@@ -33,8 +31,9 @@ fn biped_hud(mem: &dyn GuestMemory, definition: u32) -> Option<u32> {
 }
 
 impl Host for Glue {
-    fn replace_weapon_panel(&self, mem: &mut dyn GuestMemory, user: u32) -> bool {
-        pogo::draw(mem, user)
+    fn weapon_hud(&self, user: u32) -> Option<render_bridge::native_hud::definitions::WeaponHud> {
+        let (source, definition, remaining) = game_core::hud::pogo_battery(user)?;
+        Some(render_bridge::native_hud::definitions::WeaponHud { source, definition, remaining })
     }
 
     fn hud_unit_definition(&self, mem: &dyn GuestMemory, user: u32) -> Option<u32> {

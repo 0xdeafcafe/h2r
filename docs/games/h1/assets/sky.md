@@ -91,17 +91,27 @@ The Halo 2 sky pass draws every part as a triangle strip whatever the part's fla
 
 ### The model's shaders
 
-Material `k` of the converted model is Halo 1's model shader `k`. `h1_convert::sky_shaders` rebuilds its `shad` from the tag definition with the source bitmaps and UV transforms. Halo 1's sky shaders are `schi`, `sotr` and `swat`; all three draw through the base's sky shaders (Coagulation's):
+Material `k` of the converted model is Halo 1's model shader `k`. `h1_convert::sky_shaders` rebuilds its `shad` from the tag definition with the source bitmaps and UV transforms. The `schi`, `sotr` and `swat` materials use the following programs.
 
 | Halo 1 shader | Halo 2 template | Bitmaps |
 |---|---|---|
 | additive (galaxy, x10's space, d20's canyons) | `one_add_illum_detail` | least tiled map on stage 1, `color_white` on stage 2, tint white |
 | `schi`, two maps, a 1x1 mask then a tiled one (cloud layers) | `two_alpha_clouds` | mask on stage 1, tile on stage 2 |
+| `schi`, colour functions 2, 2, 4, 0 | generated masked dome | mask × twinkle × stars + picture |
+| `schi`, colour functions 2, 4, 0 | generated dome | twinkle × stars + picture |
 | anything else | `sky_one_alpha_env` | least tiled map on stage 3 |
 
 The sky's picture is the least tiled map. A dome picture whose alpha is not the shader's is drawn opaque (`H1SkyShader::opaque_picture`) through a copy named `<bitmap> opaque` with alpha set to 255 (`h1_assets::bitmaps::convert::force_opaque`); `sky_pictures_disc` checks every sky. When a base lacks `two_alpha_clouds`, the converter installs one shared `stem` and `spas`.
 
-Not carried over: the masked star layers of the night and dusk domes, per-map colour functions and `schi` animation. Field offsets, the cloud program, alpha handling and UV vectors: [The model's shaders](notes/2026-12-05-sky-reference.md#the-models-shaders).
+`h1_convert::shad::program::sky` matches the colour operations and requires every alpha function to keep the first sample. It writes a layer-15 pass with the shared four-UV vertex program, independent texture scales and game-time slides. The first map supplies source alpha, even when the picture stores a separate mask. Loose imports store `vrtx`, `spas` and `stem` beside the `shad`.
+
+| Dome | Mask | Twinkle | Stars | Picture | U slide |
+|---|---:|---:|---:|---:|---:|
+| a50 night | 2× | 6× | 7× | 1× | 18 s |
+| a30 dusk | 3× | 8× | 18× | 1× | 18 s |
+| b30 clear | none | 12× | 8× | 1× | 10 s |
+
+`disc_sky_domes_bind_every_map_and_scroll_the_authored_twinkle` checks both conversion paths on the Xbox disc. See [The model's shaders](notes/2026-12-05-sky-reference.md#the-models-shaders) for the field offsets and UV layout.
 
 ## Clouds
 
@@ -180,7 +190,7 @@ every field Halo 2 has comes back equal.
 |---|---|---|
 | a10's grey slab: `sky\space\space` drawn over walls 5-10 units away when the cryo bay's clusters are forced to sky 0 | open; not what a player sees. The sky's W-buffered, depth-clamped fragments store w under 1,000 from triangles with a vertex behind the eye; hypothesis: host guard-band problem near w = 0, bounded by `CLIP_DISTANCES` clip planes. Measurements: [notes/sky.md](../notes/sky.md) | renderer, clamped draws ([shaders.md](../../../formats/shaders/shaders.md)) |
 | the shader that consumes Halo 2's blended fog view state | not traced | `0x0012fb1b` consumers |
-| masked star layers of night and dusk domes, per-map colour functions, `schi` animation | not carried over | `h1_convert::sky_shaders` |
+| other per-map colour functions, rotation and non-slide animation | outside the supported dome combinations | `h1_convert::sky_shaders` |
 | Halo 1 sky light flags (1/3), the `0x006e7500` word | meaning unknown; flags written as 15 | `sky::convert` |
 | animation graph on the two `space_x10` skies | no Halo 2 slot; not written | `sky::convert` |
 | clouds on the other 23 maps: which skies have a two-map cloud `schi`, which paint clouds on a single-map shader (not detected), and each converted layer's look in a game | census and game run not done; Blood Gulch's inputs read off the disc | `h1_convert::sky_clouds` |

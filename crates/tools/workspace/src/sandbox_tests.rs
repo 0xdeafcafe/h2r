@@ -117,6 +117,8 @@ fn campaign_seat_modes_follow_the_rider_even_under_other_gameplay() {
         assert_eq!(aliases["pelican_p_l01"], "pelican_p_l05");
         assert_eq!(aliases["pelican_p_r01"], "pelican_p_r05");
     }
+    assert_eq!(seats("halo3", "halo1")["c_turret_ap_d"], "turret_g");
+    assert!(!seats("halo2", "halo3").contains_key("c_turret_ap_d"));
     assert!(seats("halo1", "halo2").is_empty());
 }
 
@@ -231,6 +233,42 @@ fn sandbox_a_shipped_path_absent_from_the_store_drops_its_row() {
         r.unavailable,
         vec![("halo1.sandbox.yaml".into(), "roles.vehicle.warthog.rocket".into(), gone)]
     );
+}
+
+#[test]
+fn sandbox_halo1_keeps_the_ai_sword_out_of_the_starting_weapon_list() {
+    let h2_sword = k("weap", r"objects\weapons\melee\energy_blade\energy_blade");
+    let h1_sword = k("weap", r"halo1\weapons\energy sword\energy sword");
+    let rifle = k("weap", r"halo1\weapons\plasma rifle\plasma rifle");
+    let player = Swap::Replace { key: rifle.clone(), variant: None };
+    let mut r = resolve(shipped(), &full_store()).unwrap();
+    // Blood Gulch takes the Halo 2 multiplayer globals. A list that
+    // already refers to the converted item needs the same treatment.
+    assert_eq!(r.list_entry("halo1", &h2_sword).unwrap(), player);
+    assert_eq!(r.list_entry("halo1", &h1_sword).unwrap(), player);
+    assert_eq!(r.object("halo1", &h1_sword, false).unwrap(), Swap::Itself);
+    assert_eq!(r.object("halo1", &h2_sword, false).unwrap(), Swap::Replace { key: h1_sword.clone(), variant: None });
+    assert_eq!(r.list_entry("halo2", &h2_sword).unwrap(), Swap::Itself);
+    assert_eq!(r.list_entry("halo1", &k("weap", r"custom\alternate")).unwrap(), Swap::Itself);
+
+    // In a mixed build only the weapons axis changes this list.
+    let h1 = mix("halo2", "halo1", "halo2", "halo2");
+    let h2 = mix("halo1", "halo2", "halo1", "halo1");
+    r.add_mix(&h1).unwrap();
+    r.add_mix(&h2).unwrap();
+    assert_eq!(r.list_entry(&h1.id(), &h2_sword).unwrap(), player);
+    assert_eq!(r.list_entry(&h2.id(), &h2_sword).unwrap(), Swap::Itself);
+
+    // A multiplayer-only import may lack the campaign item. Conversely
+    // the absence of the player item must never offer the AI one.
+    let mut store = full_store();
+    assert!(store.remove(&h1_sword));
+    let r = resolve(shipped(), &store).unwrap();
+    assert_eq!(r.list_entry("halo1", &h2_sword).unwrap(), player);
+    let mut store = full_store();
+    assert!(store.remove(&rifle));
+    let r = resolve(shipped(), &store).unwrap();
+    assert_eq!(r.list_entry("halo1", &h2_sword).unwrap(), Swap::Drop);
 }
 
 #[test]
@@ -610,6 +648,11 @@ fn sandbox_parse_refuses_bad_files_by_row() {
     )
     .unwrap_err();
     assert!(e.to_string().contains("aliases.r"), "{e}");
+    for to in ["missing", "car", "rifle"] {
+        let rows = format!("roles:\n  rifle: {{ group: weap, path: 'x\\a' }}\n  car: {{ group: vehi, path: 'x\\b' }}\nweapon_list:\n  rifle: {to}\n");
+        let e = Sandbox::parse("x.sandbox.yaml", &ok(&rows)).unwrap_err();
+        assert!(e.to_string().contains("weapon_list.rifle"), "{e}");
+    }
     // `placed-bipeds` is not a kept kind: casts swap through `characters`
     let e = Sandbox::parse("x.sandbox.yaml", &ok("keep: [placed-bipeds]\n")).unwrap_err();
     assert!(e.to_string().contains("placed-bipeds"), "{e}");

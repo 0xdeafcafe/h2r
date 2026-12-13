@@ -47,7 +47,8 @@ use crate::layout_glue::Gm;
 pub const REQUEST_MAINMENU: u32 = guest_layout::game::REQUEST_MAINMENU;
 /// Clear and default a game-options block; the block in ESI.
 pub const OPTIONS_NEW: u32 = hooks::points::OPTIONS_NEW.base;
-/// Default local players: stdcall `(count, options)`, `ret 8`.
+/// Default local players: stdcall `(count, options)`, `ret 8`. Both retail
+/// calls (0x18f1a9 and 0x18f23d) also keep the options address in ESI.
 pub const OPTIONS_PLAYERS: u32 = guest_layout::game::OPTIONS_PLAYERS;
 /// Queue game options for the next transition; the block in EAX.
 pub const OPTIONS_QUEUE: u32 = hooks::points::OPTIONS_QUEUE.base;
@@ -1103,7 +1104,7 @@ pub fn call_of(step: Step, buf: u32) -> Option<GuestCall> {
         Step::New => (OPTIONS_NEW, vec![], None, Some(buf)),
         Step::Fill => return None,
         Step::Variant => (VARIANT_DEFAULTS, vec![buf + OPT_VARIANT, GAME_TYPE_SLAYER], None, None),
-        Step::Players => (OPTIONS_PLAYERS, vec![1, buf], None, None),
+        Step::Players => (OPTIONS_PLAYERS, vec![1, buf], None, Some(buf)),
         Step::Check => (OPTIONS_CHECK, vec![buf], None, None),
         Step::Queue => (OPTIONS_QUEUE, vec![], Some(buf), None),
     };
@@ -1174,7 +1175,7 @@ pub fn game_steps(req: &Request) -> Option<Vec<GameStep>> {
                 OPTIONS_PLAYERS,
                 vec![Arg::Value(1), opts],
                 None,
-                None,
+                Some(opts),
                 None,
             ),
             Step::Check => call(OPTIONS_CHECK, vec![opts], None, None, Some("check")),
@@ -1828,7 +1829,7 @@ mod tests {
         );
         assert_eq!(
             call_of(Step::Players, b),
-            Some(GuestCall { target: OPTIONS_PLAYERS, args: vec![1, b], eax: None, esi: None })
+            Some(GuestCall { target: OPTIONS_PLAYERS, args: vec![1, b], eax: None, esi: Some(b) })
         );
         assert_eq!(
             call_of(Step::Check, b),
@@ -1841,6 +1842,29 @@ mod tests {
         // The variant fits in the options block.
         const { assert!(OPT_VARIANT + VARIANT_SIZE <= OPTIONS_SIZE) };
         const { assert!(OPT_VARIANT_INDEX + 4 == OPT_VARIANT) };
+    }
+
+    #[test]
+    fn default_player_calls_keep_the_options_address_in_esi() {
+        use guest_layout::entry::live_in;
+
+        let direct = call_of(Step::Players, BUFFER).unwrap();
+        let set = if direct.esi.is_some() { live_in::ESI } else { 0 };
+        assert_eq!(live_in::missing(direct.target, set).own, 0);
+
+        // Agent loads relocate the options block. The register and second
+        // argument must both resolve to the agent's buffer.
+        let opts = Arg::Options(0);
+        let players = GameStep::Call {
+            target: OPTIONS_PLAYERS,
+            args: vec![Arg::Value(1), opts],
+            eax: None,
+            esi: Some(opts),
+            report: None,
+        };
+        for req in [request(Difficulty::Normal), mp_request()] {
+            assert!(game_steps(&req).unwrap().contains(&players));
+        }
     }
 
     #[test]

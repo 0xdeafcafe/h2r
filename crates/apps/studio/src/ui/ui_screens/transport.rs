@@ -100,7 +100,7 @@ pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
         }
     }
     ui.same_line();
-    if ui.button(if t.playing { "Pause##ui-play" } else { "Play##ui-play" }) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, if t.playing { "Pause##ui-play" } else { "Play##ui-play" }) {
         if !t.playing && t.tick >= t.transition.ticks() as f32 {
             t.tick = 0.0;
         }
@@ -125,9 +125,15 @@ pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
     ui.set_next_item_width(90.0);
     ui.slider_f32("Speed##ui-speed", &mut t.speed, 0.25, 2.0);
     ui.same_line();
-    crate::theme::checkbox(ui, "Onion##ui-onion", &mut t.onion);
+    {
+        let _off = ui.begin_disabled_with_cond(!t.active);
+        crate::theme::checkbox(ui, "Onion##ui-onion", &mut t.onion);
+    }
+    if !t.active && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.set_item_tooltip("Play or scrub a transition to show its other poses");
+    }
     ui.same_line();
-    if ui.button("Rest##ui-rest") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Rest##ui-rest") {
         t.playing = false;
         t.active = false;
         t.tick = 0.0;

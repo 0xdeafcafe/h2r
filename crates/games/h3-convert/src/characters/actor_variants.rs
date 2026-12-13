@@ -3,7 +3,7 @@
 //! An empty permutation with index -1 also occurs in retail Halo 2 actors.
 
 use crate::objects::{HlmtVariant, VARIANT_REGIONS, hlmt_variants};
-use crate::structure::{block, floats, int};
+use crate::structure::{block, int};
 use crate::{Result, invalid};
 use h1_assets::models::h1 as model;
 use h3_map::tag::Struct;
@@ -50,57 +50,6 @@ fn weight(row: &Struct, field: &str) -> Result<f32> {
     row.float(field)
         .filter(|f| f.is_finite() && *f >= 0.0)
         .ok_or_else(|| invalid(format!("invalid actor {field}")))
-}
-
-/// The default model variant and the biped's initial colour choices.
-/// Halo 2 matches each choice by variant name (0xbe3c7..0xbe44d).
-/// The order of the Brute's colours differs from its model's variant order.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ActorColours {
-    pub(super) default_variant: String,
-    pub(super) channels: Vec<Record>,
-}
-
-pub(crate) fn colours(root: &Struct, names: Names<'_>) -> Result<ActorColours> {
-    let def = Defs::builtin()
-        .group(FourCC(*b"bipd"))
-        .and_then(|d| d.child("unit.obje.change_colors"))
-        .expect("Halo 2 biped change colours");
-    let pd = def.child("initial_permutations").expect("initial colours");
-    let mut channels = Vec::new();
-    for channel in block(root, "change_colors")? {
-        let choices = block(channel, "initial_permutations")?;
-        // The Halo 2 chooser builds a 32-bit mask of eligible rows. Retail
-        // campaign bipeds have static choices and no colour functions.
-        let functions = block(channel, "functions")?;
-        if choices.len() > 32 || !functions.is_empty() {
-            return Err(crate::Error::Unsupported(format!(
-                "actor colour channel {} has {} choices and {} functions",
-                channels.len(), choices.len(), functions.len()
-            )));
-        }
-        let mut rows = Vec::with_capacity(choices.len());
-        for choice in choices {
-            let mut row = defs::default_record(pd);
-            set(&mut row, "variant_name", Val::text(&name(choice, "variant_name", names)?))?;
-            set(&mut row, "weight", Val::Float(weight(choice, "weight")?))?;
-            for field in ["color_lower_bound", "color_upper_bound"] {
-                let rgb = floats::<3>(choice, field)?;
-                if !rgb.iter().all(|v| v.is_finite()) {
-                    return Err(invalid(format!("non-finite actor {field}")));
-                }
-                set(&mut row, field, Val::floats(&rgb))?;
-            }
-            rows.push(row);
-        }
-        let mut target = defs::default_record(def);
-        set(&mut target, "initial_permutations", Val::Block(rows))?;
-        channels.push(target);
-    }
-    Ok(ActorColours {
-        default_variant: name(root, "default_model_variant", names)?,
-        channels,
-    })
 }
 
 // -1 with a name is meaningful too. Dervish's two unused variants name a
@@ -165,7 +114,10 @@ fn permutations(
             let (text, index) = choice(s, region, names, variant, losses)?;
             let state = int(s, "state")? as u16;
             let flags = int(s, "property_flags")? as u8;
-            if flags & !crate::vehicles::STATE_FLAGS_KEPT != 0 || state > 4 {
+            // Halo 2 has no unshielded predicate. Clearing the bit would
+            // select the Jackal's inactive shield in the default state.
+            const UNSHIELDED: u8 = 1 << 2;
+            if flags & !(crate::vehicles::STATE_FLAGS_KEPT | UNSHIELDED) != 0 || state > 4 {
                 return Err(crate::Error::Unsupported(format!(
                     "variant {variant}: unsupported state {state}, flags {flags:#x}"
                 )));
@@ -173,26 +125,27 @@ fn permutations(
             let effect = s
                 .tag_ref("looping_effect")
                 .ok_or_else(|| invalid("missing actor state effect field"))?;
+            let probability = weight(s, "initial_probability")?;
+            let marker = name(s, "looping_effect_marker_name", names)?;
             if !effect.datum.is_none() {
                 losses.push(format!(
                     "variant {variant}: state {state} looping effect {:?} omitted",
                     effect.datum
                 ));
             }
+            if flags & UNSHIELDED != 0 {
+                losses.push(format!(
+                    "variant {variant}: region {} unshielded state {state} ({text}) omitted because Halo 2 has no unshielded condition",
+                    region.name
+                ));
+                continue;
+            }
             let mut t = defs::default_record(sd);
             let [lo, hi] = state.to_le_bytes();
             set(&mut t, "permutation_name", Val::text(&text))?;
             set(&mut t, "@0x4", Val::Bytes(vec![index, flags, lo, hi]))?;
-            set(
-                &mut t,
-                "looping_effect_marker_name",
-                Val::text(&name(s, "looping_effect_marker_name", names)?),
-            )?;
-            set(
-                &mut t,
-                "@0x14",
-                Val::Bytes(weight(s, "initial_probability")?.to_le_bytes().to_vec()),
-            )?;
+            set(&mut t, "looping_effect_marker_name", Val::text(&marker))?;
+            set(&mut t, "@0x14", Val::Bytes(probability.to_le_bytes().to_vec()))?;
             states.push(t);
         }
         set(&mut r, "states", Val::Block(states))?;
@@ -208,6 +161,9 @@ fn records(
 ) -> Result<(Vec<Record>, Vec<String>)> {
     let rows = block(root, "variants")?;
     let groups = block(root, "instance_groups")?;
+    let attachments = render.regions.iter().position(|r| r.name == crate::model::instances::REGION)
+        .map(|index| crate::model::instances::Plan::read(root).map(|p| (index, p)))
+        .transpose()?;
     let mut variants = Vec::with_capacity(rows.len());
     let mut losses = Vec::new();
     for row in rows {
@@ -215,10 +171,8 @@ fn records(
         if variant.is_empty() {
             return Err(invalid(format!("unnamed actor variant at {}", variants.len())));
         }
-        // mode omits instanced meshes. The ordinary geometry, variant
-        // order and region maps still apply to the Brute underneath.
         let group = int(row, "instance_group_index")?;
-        if group != -1 {
+        if group != -1 && attachments.is_none() {
             let instance = groups.get(group as usize).ok_or_else(|| {
                 invalid(format!("variant {variant}: invalid instance group {group}"))
             })?;
@@ -261,6 +215,11 @@ fn records(
                 object.datum,
                 name(o, "parent_marker", names)?
             ));
+        }
+        if let Some((index, plan)) = &attachments {
+            // Append after checking the source reverse map. hlmt_variants
+            // builds the new reverse map, including this extra H2 region.
+            regions.push((*index, plan.choices[variants.len()].clone()));
         }
         variants.push(HlmtVariant {
             name: variant,

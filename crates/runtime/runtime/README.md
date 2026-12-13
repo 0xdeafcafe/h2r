@@ -1,4 +1,4 @@
-# Runtime ABI v3
+# Runtime ABI v4
 
 Generated C11 includes `include/h2abi.h` and returns explicit transfers to the
 Rust runner. Registers and memory addresses keep their guest widths. Ext80
@@ -19,8 +19,8 @@ to `Dispatch::register_generated_object`. Runtime version queries use the
 separate `RuntimeAbiVersion` identity; the Rust convenience query cannot coerce
 to a generated C probe. The native `h2abi_v1_version` scalar ABI is unchanged.
 Registration compares the object's compiled-in version with the runtime's.
-Version 3 requires an 80 MiB guest store. The fast-memory dirty bitmap has
-320 words, so older generated handlers would read the wrong watch flags.
+Version 4 requires a 96 MiB guest store. The fast-memory dirty bitmap has
+384 words, so older generated handlers would read the wrong watch flags.
 The older explicit-version registration remains available. Duplicate generated
 entries and resumes fail. Registering an override returns the displaced
 `Override`, which can be restored with `restore_override`.
@@ -77,8 +77,8 @@ and the returned old operand. Bit operations use the decoded effective word
 address. Ordinary accesses allow 1/2/4/8/10/16 bytes and explicit alignment.
 Failure leaves memory and output unchanged and records an access fault.
 
-Memory has `RAM_SIZE` (80 MiB: a retail Xbox's 64 MiB plus the tag arena's
-16 MiB growth, `map::arena`) of physical backing. Sorted mappings preserve aliases and
+Memory has `RAM_SIZE` (96 MiB: a retail Xbox's 64 MiB plus the tag arena's
+32 MiB growth, `map::arena`) of physical backing. Sorted mappings preserve aliases and
 holes; checked accesses use validated mapping-index hints with binary-search
 fallback. Cross-mapping writes
 validate the entire span before changing bytes. NV2A addresses report an
@@ -98,7 +98,7 @@ Generated code uses `h2fastmem.h` unless built with `H2_FASTMEM=0`. The runtime
 provides `h2abi_v1_fast_acquire`, `h2abi_v1_fast_release` and `h2abi_v1_exit`
 (the release with the accounting charge, at every handler exit); a dynamic
 bridge must forward all three. `ExecCtx::enable_fast_memory(false)` selects checked Rust
-helpers in the same generated image for comparison or diagnosis. ABI v3's
+helpers in the same generated image for comparison or diagnosis. ABI v4's
 architectural layouts and context preempt-word prefix do not change.
 
 The fast path uses an eight-MB virtual-page table, allocated lazily per Guest.
@@ -191,8 +191,8 @@ list, permissions and bytes are exactly as before.
   pages. Kernel allocators must use them instead of scanning `mappings()`.
 
 `load_xbe_with(bytes, &LoadOptions::halo2())` reserves `HALO2_PHYSICAL_ARENA`
-`0x61000..0x4145000` (0x40e4000 bytes, retail's arena plus 16 MiB,
-`map::arena::ARENA`) with the window `0x80061000..0x84145000`. It does this before headers, sections, the stack or
+`0x61000..0x5145000` (0x50e4000 bytes, retail's arena plus 32 MiB,
+`map::arena::ARENA`) with the window `0x80061000..0x85145000`. It does this before headers, sections, the stack or
 DATA exports get backing. `load_xbe` reserves nothing. From the retail XBE,
 `0x0012b400` stores cursors 0x61000/0x3145000 at `0x004e6424..` and calls
 `XPhysicalAlloc(0x30e4000, 0x61000, 0, PAGE_READWRITE)` at `0x0012b43e`

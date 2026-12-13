@@ -53,6 +53,7 @@ mod feedback;
 mod forge;
 pub(crate) mod film;
 pub mod grip;
+pub(crate) mod possession;
 pub mod vr;
 pub mod vr_perf;
 pub mod vr_bench;
@@ -1718,6 +1719,7 @@ impl Play {
         }
         // Revalidate queued controls against the newest map, session and local unit.
         self.take_requests(app, now);
+        self.observe_possession(app);
         self.poll_rest_copy(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
@@ -1890,6 +1892,7 @@ impl Play {
                     self.playtest_consent = false;
                 }
                 Request::Grip(op) => self.grip_request(app, op),
+                Request::Possession(id) => self.possession_request(app, id),
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
@@ -2131,6 +2134,7 @@ impl Play {
                 if self.is_paired() {
                     self.feedback.toast(format!("The live view stopped answering: {why}"), true, Instant::now());
                 }
+                app.pairing.possession.clear();
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
                     app.error("game link closed before the player move was acknowledged");
@@ -2189,6 +2193,9 @@ impl Play {
             Event::Poll(status) => {
                 let activation = status["at"]["activation"].as_u64();
                 if let Ok(s) = serde_json::from_value::<Status>(status) {
+                    if self.status_activation != activation || self.map() != s.at.map.as_deref() || s.load.is_some() {
+                        app.pairing.possession.clear();
+                    }
                     self.status_activation = activation;
                     self.world_cut.observe(&s.at, self.reload_copy.is_some());
                     self.paused = s.at.paused;
@@ -2306,6 +2313,7 @@ impl Play {
             }
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
+            (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
             (Purpose::VrEditor, result) => self.editor_answer(app, method, result),

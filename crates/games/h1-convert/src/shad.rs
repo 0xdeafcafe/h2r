@@ -79,7 +79,7 @@ pub enum Role {
     Bump,
     /// A reflection cube map (Halo 1 `senv +0x324`).
     Cube,
-    /// A cloud layer's mask (`two_alpha_clouds` stage 1).
+    /// An environment illumination mask or cloud layer's mask (`two_alpha_clouds` stage 1).
     Mask,
     /// A cloud layer's tiled texture (stage 2).
     Tile,
@@ -1040,6 +1040,8 @@ pub struct Extras {
     /// of [`AMMUNITION_DIGITS`] ([`counter_properties`]); over
     /// [`Self::scroll`]. `None`: no counter.
     pub counter: Option<&'static str>,
+    /// RGB emission masks and plasma phase on an opaque environment surface.
+    pub illumination: Option<Box<program::environment::Illumination>>,
     /// Separate Halo 1 operations after the details are blended, then
     /// after sampling the micro detail. The retail stem already does [0, 0].
     pub detail_blend: [DetailBlend; 2],
@@ -1084,7 +1086,8 @@ pub struct Library {
     stems: HashMap<&'static str, TagId>,
     fixed: HashMap<Fixed, Bound>,
     detail: Option<detail::Program>,
-    model_lighting: Option<std::sync::Arc<tags::shader::TemplatePostprocess>>,
+    lighting: HashMap<&'static str, std::sync::Arc<tags::shader::TemplatePostprocess>>,
+    illumination_vertex: Option<TagId>,
     glass_vertex: Option<TagId>,
 }
 
@@ -1103,6 +1106,7 @@ impl Library {
                 .map(|t| t.id)
         };
         out.glass_vertex = find(base, b"vrtx", program::glass::GLASS_VERTEX);
+        out.illumination_vertex = find(base, b"vrtx", program::model_defaults::VERTEX);
         for l in LAYOUTS {
             if let Some(id) = find(base, b"stem", l.stem) {
                 out.stems.insert(l.stem, id);
@@ -1137,7 +1141,8 @@ impl Library {
             stems: stems.iter().copied().collect(),
             fixed: fixed.iter().copied().collect(),
             detail: None,
-            model_lighting: None,
+            lighting: HashMap::new(),
+            illumination_vertex: None,
             glass_vertex: None,
         }
     }
@@ -1306,6 +1311,12 @@ impl Library {
                 colors.push(MODEL_REFLECTION_SIGNATURE);
             }
         }
+        if extras.illumination.is_some() {
+            let mask = *maps.get(&Role::Mask)
+                .ok_or(Error::Invalid("missing environment illumination mask"))?;
+            bitmaps.push(Some(mask));
+            vectors.push([mask.scale[0], mask.scale[1], 0.0, 0.0]);
+        }
         let mut rec = build_record(layout, stem, &bitmaps, &colors, &vectors, picture)?;
         if let Some(tree) = layout.animation {
             let props = match (extras.counter, scroll) {
@@ -1346,6 +1357,7 @@ impl Library {
     pub(crate) fn build_surface(
         &self,
         set: &mut map::build::TagSet,
+        path: &str,
         layout: &Layout,
         maps: &HashMap<Role, Bound>,
         extras: &Extras,
@@ -1383,6 +1395,9 @@ impl Library {
                 id
             };
             return glass::clear_instance(id);
+        }
+        if let Some(light) = &extras.illumination {
+            return light.build(self, set, path, layout, maps, extras);
         }
         if !uses_detail_program(layout, extras) {
             return self.build_with(layout, maps, extras);
@@ -2382,6 +2397,14 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
                 let mut c = mk(&TEX_BUMP_ENV_FOUR_CHANGE_COLOR, cc, extras);
                 c.fallback = Some(Box::new(out));
                 out = c;
+            }
+            if group == "senv"
+                && !alpha_tested
+                && !uses_detail_program(out.layout, &out.extras)
+                && let Some((light, mask)) = program::environment::Illumination::read(d)
+            {
+                out.maps.push((Role::Mask, mask));
+                out.extras.illumination = Some(Box::new(light));
             }
             Some(out)
         }
@@ -3789,8 +3812,8 @@ impl Library {
 /// needed ([`crate::textures::bind_to_store`]).
 ///
 /// A shader Halo 1 draws as nothing has no `shad`, and a layout whose stem
-/// the build generates (the terrain's detail program, the glass's clear
-/// stem) is converted with the structure it is drawn on
+/// the build generates (terrain details, environment emission or clear
+/// glass) is converted with the structure it is drawn on
 /// (`Library::build_surface` writes the stem into the set): neither gives
 /// a tag here, and neither is an error.
 pub fn to_store(
@@ -3824,6 +3847,7 @@ pub fn to_store(
     if s.layout.stem == program::glass::CLEAR.stem
         || s.layout.stem == program::waves::WAVES.stem
         || uses_detail_program(s.layout, &s.extras)
+        || s.extras.illumination.is_some()
     {
         // The stem is generated with the structure the shader is drawn on
         // (`Library::build_surface` writes it into the level's set): the

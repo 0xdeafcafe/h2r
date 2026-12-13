@@ -22,6 +22,7 @@ const BIPD: FourCC = FourCC(*b"bipd");
 const CREA: FourCC = FourCC(*b"crea");
 const GENERIC: &str = r"ai\generic";
 const MARINE: &str = r"objects\characters\marine\ai\marine";
+const MARINE_PILOT: &str = r"objects\characters\marine\ai\marine_pilot";
 const MARINE_FEMALE: &str = r"objects\characters\marine\ai\marine_female";
 const MARINE_SGT: &str = r"objects\characters\marine\ai\marine_sgt";
 const JACKAL: &str = r"objects\characters\jackal\ai\jackal";
@@ -502,10 +503,32 @@ pub fn storm<R: Read + Seek>(
     export(map, prefix, units, templates, "040_voi", &roles)
 }
 
+/// The Ark's six starting character types and their parents and promotions.
+pub fn ark_bowl<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut roles: Vec<_> = JUNGLE_ROLES.iter().copied().filter(|r| r.0 != NO_GRENADE).collect();
+    roles.extend([
+        (JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)),
+        (JACKAL_MAJOR, Some(JACKAL), None),
+        (JACKAL_SNIPER, Some(JACKAL), None),
+    ]);
+    export(map, prefix, units, templates, "070_waste", &roles)
+}
+
 const GUARD: &str = r"objects\characters\brute\ai\brute_bodyguard";
 const CHIEFTAIN: &str = r"objects\characters\brute\ai\brute_chieftain_armor";
 
-/// Parent and promotion links for the first shield generator's two squads.
+const BRUTE_STALKER: &str = r"objects\characters\brute\ai\brute_stalker";
+const CHIEF_WEAPON: &str = r"objects\characters\brute\ai\brute_chieftain_weapon";
+const HUNTER: &str = r"objects\characters\hunter\ai\hunter";
+const DRONE: &str = r"objects\characters\bugger\ai\bugger";
+const DRONE_MAJOR: &str = r"objects\characters\bugger\ai\bugger_major";
+
+/// The Covenant's tower defenders, Hornet pilots and shoreline teams.
 pub fn tower<R: Read + Seek>(
     map: &mut H3Map<R>,
     prefix: &str,
@@ -514,11 +537,27 @@ pub fn tower<R: Read + Seek>(
 ) -> Result<Characters> {
     export(map, prefix, units, templates, "100_citadel", &[
         (GENERIC, None, None),
+        (MARINE, Some(GENERIC), None),
+        (MARINE_PILOT, Some(MARINE), None),
         (BRUTE, Some(GENERIC), Some(BRUTE_MAJOR)),
         (BRUTE_MAJOR, Some(BRUTE), Some(BRUTE_ULTRA)),
         (BRUTE_ULTRA, Some(BRUTE_MAJOR), None),
         (GUARD, Some(BRUTE_MAJOR), None),
         (CHIEFTAIN, Some(BRUTE), None),
+        (CHIEF_WEAPON, Some(BRUTE), None),
+        (BRUTE_STALKER, Some(BRUTE), None),
+        (CARRIER, Some(GENERIC), None),
+        (INFECTION, Some(GENERIC), None),
+        (FLOOD_BASE, Some(GENERIC), None),
+        (FLOOD_HUMAN, Some(FLOOD_BASE), None),
+        (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+        (H2_FLOOD_ELITE, Some(FLOOD_BASE), Some(FLOOD_SHIELDED)),
+        (FLOOD_SHIELDED, Some(H2_FLOOD_ELITE), None),
+        (HUNTER, Some(GENERIC), None),
+        (DRONE, Some(GENERIC), Some(DRONE_MAJOR)),
+        (DRONE_MAJOR, Some(DRONE), None),
+        (ELITE, Some(GENERIC), Some(MAJOR)),
+        (MAJOR, Some(ELITE), None),
     ])
 }
 
@@ -555,8 +594,11 @@ fn export<R: Read + Seek>(
         let base = match path {
             FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
             JOHNSON_BOSS => JOHNSON,
+            MARINE_PILOT => MARINE,
             BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
-            CHIEFTAIN => CAPTAIN,
+            CHIEFTAIN | CHIEF_WEAPON => CAPTAIN,
+            BRUTE_STALKER => BRUTE,
+            DRONE_MAJOR => DRONE,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
             _ => path,
         };

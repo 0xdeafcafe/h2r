@@ -476,7 +476,7 @@ pub fn inspector(
         let tag = crate::app::ui_screens::menu::MAIN_MENU_TAG;
         let shown = matches!(app.ui_screens.pick.as_ref(), Some(Pick::Retail { tag: t, .. }) if t == tag);
         if !shown {
-            if ui.button(format!("{} Main menu##ui-main-menu", icon::FLAG)) {
+            if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Main menu##ui-main-menu", icon::FLAG)) {
                 actions.push(Action::UiPick(Pick::retail(tag)));
             }
             ui.set_item_tooltip("Show the main menu screen of the disc's mainmenu.map");
@@ -499,7 +499,7 @@ pub fn inspector(
                 if i > 0 {
                     ui.same_line();
                 }
-                if ui.button_with_size(format!("{label}##pad-{label}"), [56.0, 0.0]) {
+                if crate::theme::ButtonKind::Secondary.draw_sized(ui, format!("{label}##pad-{label}"), 56.0) {
                     actions.push(Action::UiPress(*input));
                 }
             }
@@ -554,7 +554,7 @@ pub fn inspector(
         "The picture, its widgets as JSON and the sheet of every screen, into a folder \
          outside any Git checkout.",
     );
-    if ui.button(format!("{} Export...", icon::SAVE))
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Export…", icon::SAVE))
         && dialogs
         && let Some(dir) = rfd::FileDialog::new()
             .set_title("Export the screen into a folder")

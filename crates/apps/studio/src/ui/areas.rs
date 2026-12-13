@@ -18,7 +18,7 @@ use crate::app::{Action, App};
 use crate::theme;
 use crate::viewport::ViewportView;
 
-pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
+pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, label_width: f32) {
     let groups = app.bsp_groups();
     if groups.is_empty() {
         return;
@@ -26,9 +26,10 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
     let label = app.areas.selected
         .and_then(|target| groups.iter().find(|group| group.tag == target.tag))
         .map_or_else(|| "BSPs".to_owned(), |group| format!("BSP: {}", group.label));
-    let label = super::controls::fit_text(ui, &label, (ui.content_region_avail()[0] - 36.0).max(28.0));
-    super::controls::same_line_if_fits(ui, &label);
-    if let Some(_popup) = super::controls::menu(ui, &label, "viewport-bsps", "Find and open geometry") {
+    let fitted = super::controls::fit_text(ui, &label, label_width);
+    ui.same_line();
+    let tip = if fitted == label { "Find and open geometry" } else { &label };
+    if let Some(_popup) = super::controls::menu(ui, &fitted, "viewport-bsps", tip) {
         bsp_list(ui, app, viewport, actions);
     }
 }

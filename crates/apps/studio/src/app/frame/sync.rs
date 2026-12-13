@@ -12,7 +12,7 @@ use ::tags::repo::TagKey;
 
 use super::{Link, Scope};
 use crate::app::graph::Address;
-use crate::app::{App, Doc, NavAction, cinematics, places, tag_api};
+use crate::app::{App, Doc, NavAction, places, tag_api};
 
 /// The address of a placement of the open level.
 pub fn place_address(map: &str, kind: BlockKind, index: usize) -> Option<Address> {
@@ -57,23 +57,32 @@ impl App {
             .position(|l| matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"))
     }
 
-    /// Open on the first authored multiplayer camera, or frame the play
-    /// space its placements mark (`Session::opening_bounds`).
+    pub(in crate::app) fn opening_aspect(&self) -> f32 {
+        self.frame.picture_aspect.unwrap_or(1.4).clamp(0.4, 4.0)
+    }
+
+    /// Keep the camera computed by the map loader. The first frame only
+    /// needs a new fit if the pane changed shape during the read.
+    pub(in crate::app) fn accept_opening_camera(&mut self, fitted_aspect: Option<f32>) {
+        self.see_level();
+        let has_world = !self.session.world().0.is_empty();
+        self.frame.level_framed =
+            fitted_aspect.is_none() || has_world || !self.session.markers().is_empty();
+        self.frame.level_fit = fitted_aspect
+            .filter(|_| self.frame.level_framed)
+            .map(|aspect| (*self.session.camera(), aspect, has_world));
+    }
+
+    /// Frame the play space once it has content and refit an automatic
+    /// view on resize until the camera is moved.
     fn fit_level_camera(&mut self) {
         let fresh = !self.frame.level_framed;
-        if fresh && let Some(camera) = self.session.source().and_then(cinematics::opening_camera) {
-            *self.session.camera_mut() = camera;
-            self.frame.level_framed = true;
-            // An authored pose does not need to be refitted on resize.
-            self.frame.level_fit = None;
-            return;
-        }
         let has_world = !self.session.world().0.is_empty();
         let has_markers = !self.session.markers().is_empty();
         if !has_world && !has_markers {
             return;
         }
-        let aspect = self.frame.picture_aspect.unwrap_or(1.4).clamp(0.4, 4.0);
+        let aspect = self.opening_aspect();
         if !fresh {
             let Some((cam, was_aspect, had_world)) = self.frame.level_fit else {
                 return;
@@ -93,7 +102,7 @@ impl App {
     /// from yaw 45 degrees and 35 degrees down, fitted to the picture, and
     /// remember it so a later fit knows the user has not moved it.
     pub fn frame_level_camera(&mut self) {
-        let aspect = self.frame.picture_aspect.unwrap_or(1.4).clamp(0.4, 4.0);
+        let aspect = self.opening_aspect();
         let world = self.session.world().0;
         let has_world = !world.is_empty();
         if has_world {

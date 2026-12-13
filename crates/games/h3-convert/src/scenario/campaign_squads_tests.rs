@@ -44,6 +44,7 @@ fn fixture() -> (Converted, Allies) {
         facing: [0.25, -0.5],
         roll: 0.1,
         movement_distance: 0.0,
+        movement_mode: 0,
         swarm_count: 0,
         bsp: 0,
         reference_frame: -1,
@@ -861,5 +862,153 @@ fn disc_path_a_retains_both_waves_across_resume() {
                 .map(|&i| (0, i))
                 .chain(upper.iter().map(|&i| (1, i))))
         );
+    }
+}
+
+#[test]
+#[ignore = "reads Sierra 117 and the Halo 2 Xbox executable"]
+fn disc_substation_reverts_and_ground_reinforcements() {
+    use super::super::fade;
+    use h3_map::campaign as source;
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
+    let iso = crate::tests::iso_path().expect("set H3_ISO");
+    let image = || std::fs::File::open(&iso).map(std::io::BufReader::new);
+    let entry = source::inventory(image().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3010)
+        .unwrap();
+    let mut set = h3_map::disc::open_set(image, &entry.info.scenario).unwrap();
+    let mission = source::read_mission(&mut set.main, &entry).unwrap();
+    let map = &set.main;
+    let route = source::scripts::sierra_117_scripts(map, &mission)
+        .unwrap()
+        .jungle_route(map, &mission)
+        .unwrap();
+    let opening = source::squads::read(map, &mission).unwrap();
+    let jungle = source::squads::read_jungle_walk(map, &mission).unwrap();
+    let camp = source::squads::read_grunt_camp(map, &mission).unwrap();
+    let path = source::squads::read_path_a(map, &mission).unwrap();
+    let station = source::squads::read_substation(map, &mission).unwrap();
+    let prior = combine_grunt_camp(&combine_ground(&opening, &jungle).unwrap(), &camp).unwrap();
+    assert!(combine_substation(&prior, &station).is_err());
+    let path = combine_path_a(&prior, &path).unwrap();
+    let all = combine_substation(&path, &station).unwrap();
+    let (mut c, _) = fixture();
+    let mut missing = required(&all).unwrap();
+    missing.retain(|key| key.group != VEHI);
+    assert!(write(&mut c, &all, &missing).is_err());
+    let b = write(&mut c, &all, &required(&all).unwrap()).unwrap();
+    assert!(b.has_path_a() && b.has_substation());
+    assert_eq!(b.starting_location((55, 2, 0)), Some((40, 0)));
+    assert_eq!(b.starting_location((55, 2, 1)), Some((39, 0)));
+    assert_eq!(b.starting_location((73, 1, 5)), Some((58, 5)));
+    let (count, rows) = child(&c.root, 0x160);
+    assert_eq!(count, 63);
+    let (low, lo) = child(rows, 39 * 0x74 + 0x48);
+    let (high, hi) = child(rows, 40 * 0x74 + 0x48);
+    assert_eq!((low, high), (2, 3));
+    assert_eq!(half(lo, 0x28), -1);
+    assert!(half(hi, 0x28) >= 0);
+    assert_eq!(half(rows, 40 * 0x74 + 0x2c), 2);
+    let names = [
+        "tv_enc_substation",
+        "tv_ss_01",
+        "tv_ss_02",
+        "tv_ss_03",
+        "tv_ss_04",
+        "tv_ss_05",
+        "tv_ss_06",
+        "tv_ss_07",
+        "tv_ss_08",
+        "tv_ss_09",
+        "tv_ss_10",
+    ];
+    let mut n = fade::Syntax::new();
+    let (root, head) = n.typed_call(0, "begin", 4);
+    let mut scripts = Block::zeroed(0x28);
+    name32(&mut scripts, 0, "test_dispatch").unwrap();
+    scripts.put_u16(0x22, 4).put_u32(0x24, fade::datum(root));
+    let mut globals = Block::zeroed(0);
+    schedule_substation(&mut n, head, &mut scripts, &mut globals, &b, &route, &names).unwrap();
+    let mut root = Block::zeroed(ROOT);
+    fade::install(&mut root, n, scripts, globals);
+    let scenario = fade::tests::decode(&root);
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    for difficulty in 0..=3 {
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 2048;
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        vm.bindings
+            .bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+        vm.bindings.bind(
+            33,
+            Box::new(|e, call| {
+                let v = call.arguments[0].short();
+                assert!((0..=10).contains(&v));
+                Ok(Cell::from_bool(e.game_time() >= i32::from(v) * 40))
+            }),
+        );
+        let marines = 0x4000_0000 | b.groups[&5] as u32;
+        let infantry = 0x4000_0000 | b.groups[&30] as u32;
+        let low = difficulty % 2 == 0;
+        vm.bindings.bind(
+            326,
+            Box::new(move |_, call| {
+                let id = call.arguments[0].0;
+                assert!(id == marines || id == infantry);
+                Ok(Cell::from_short(if id == marines {
+                    if low { 4 } else { 5 }
+                } else if low {
+                    6
+                } else {
+                    7
+                }))
+            }),
+        );
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        let mut controls = vec![];
+        for tick in 0..=460 {
+            host.time = tick;
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            if host.counts.get(&588).copied().unwrap_or(0) as usize > controls.len() {
+                let control = vm.global(0).unwrap().short();
+                controls.push(control);
+                if matches!(control, 1 | 8) {
+                    let state = vm.export_state().encode();
+                    vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+                }
+            }
+        }
+        assert_eq!(controls, [0, 1, 2, 4, 5, 6, 7, 8, 9, 10]);
+        let mut expected = if difficulty >= 2 {
+            vec![
+                38, 40, 42, 43, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 57, 58, 60, 61, 62,
+            ]
+        } else {
+            vec![38, 39, 41, 43, 44, 46, 47, 49, 55, 56, 58, 59, 61]
+        };
+        let placed: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| matches!(c.index, 290 | 291))
+            .collect();
+        assert!(placed.iter().map(|c| c.arguments[0]).eq(expected.drain(..)));
+        let rear = placed.iter().find(|c| c.arguments[0] == 55).unwrap();
+        assert_eq!(rear.tick < 160, low);
+        if difficulty >= 2 {
+            let snipers = placed.iter().find(|c| c.index == 291).unwrap();
+            assert_eq!(snipers.arguments[1], (difficulty - 1) as u32);
+        }
+        assert_eq!(host.counts.contains_key(&295), !low);
+        assert_eq!(host.counts[&293], 28);
     }
 }

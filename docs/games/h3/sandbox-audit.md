@@ -28,6 +28,12 @@ Only the initial position and facing are set. The walk must stop at the lip.
 The jump must finish on the upper surface and remain grounded there for
 eight ticks. Both traces and final views are saved for each ledge.
 
+Use `python3 -I scripts/h3-mp-check.py --gate SOCKET` to check Last Resort in each sandbox. Append `halo1:halo3/zanzibar` to check just the Halo 1 player. The probe places the player on the upper walkway and aims from the measured eye at the switch. It requires the player’s interaction record to select `house_gate_control` before holding X for 45 ticks.
+
+The one-use `gate` group drives `house_gate` and `zan_barricade`. Both live machines must travel from zero to one and the switch must stop offering the action. The check reads the animated device positions through `world.query`. It does not test vehicle clearance through the opening.
+
+With `--captures DIR`, the probe saves the switch view and `<sandbox>-last-resort-gate.json` with the interaction, input and machine readings. A failed check keeps the readings collected so far.
+
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height.
 
 For Halo 3, the movement probe’s `store.h3` must show a grounded start, an airborne transition with `since_jump = 0` and a grounded finish. The guest flag alone does not report this motor’s jump state. The capture includes the 80-tick trajectory even when the check fails.
@@ -52,11 +58,19 @@ The probe places the player in the loaded trigger boxes. It requires
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.
 
+Use `--tsavo-route --captures DIR SOCKET halo3:halo3/030_outskirts` for Tsavo Highway. The probe checks the elevator controls, save request and scripted entrance button. It requires eight cavern controls and a new checkpoint at both the first and fifth cavern gates. The title save alone cannot satisfy these checks.
+
+The seventh cavern gate enters the first Highway switch box. The probe follows the automatic changes through `de`, including both intervening cluster switches. Each placement checks the floor against the source height, the live floor on arrival, player contact and script faults. The route JSON and frames cover on-foot placements.
+
+Continuous driving, combat and onward progression are separate checks.
+
 Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
 
 Use `--warehouse-route` to continue the same probe through the Floodship entry checkpoint. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 
-The verifier uses the automatic switch boxes from `campaign.route`. Overlapping triggers can advance multiple objectives on one placement. The game initiates all six section changes. Volume 8 can activate section 3 before the last Transition A objective.
+The verifier uses the automatic switch boxes from `campaign.route`. Where the centre is obstructed or over a drop, the verifier checks the floor below a navigation sector inside the trigger with `collision.trace`. The Warehouse route file records the requested landings and collision hits.
+
+Overlapping triggers can advance multiple objectives on one placement. The game initiates all six section changes. Volume 8 can activate section 3 before the last Transition A objective.
 
 Factory Arm B adds seven objectives and seven save requests. Its last two triggers can activate Lakebed A before the Factory Arm thread completes. The verifier checks the door commands, a fresh Factory Arm checkpoint, nine Lakebed A objectives and both independent safety-gated save requests. It rejects script faults.
 
@@ -72,6 +86,8 @@ Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controll
 
 A failed first crater save leaves the route check failed while allowing the later gates to run. This tests the script gates separately from walking the route, completing combat or reverting a save.
 
+Add `--sierra-revert` to request a [checkpoint restore](../../extensions/agent/agent-api-sim.md#campaignrevert) after the second Crater objective. The probe requires a completed first save, a changed revert stamp, restored objectives and a player position within one world unit of the saved position. It then checks that the second objective advances again.
+
 The route checks the six directed alliances at startup through `hs.calls`.
 It checks the live actors' teams through `world.ai` at spawn and Jungle
 Walk 03. The scenario's default squad team alone cannot verify allegiance.
@@ -81,10 +97,19 @@ ground readings. It requires a clear single structure contact under at
 least one enemy. Each such contact must match the recorded surface and
 point. The AI sector can still be empty until a navigation query runs.
 
+On the Halo 3 sandbox the Jungle Walk 03 sample resolves the live Brute’s
+`world.ai` character through `edit.tags`. Both difficulty branches require
+one Captain Major from the source encounter. The character table and
+actor data stay in the route capture even if the rank check fails.
+
 At the Jungle Walk 03 trigger, the probe traces two world units down
 through the structure, then includes instances. Both rays must hit.
 The combined query may hit an instance sooner but must never pass
 through the floor found by the structure query.
+
+For a mixed spawn, use `--campaign --first-person --captures DIR SOCKET halo1:halo3/010_jungle`.
+The draw must contain both Halo 1 arms and a Halo 1 held model, with all parts submitted and unit-scale transforms.
+The verifier checks the model paths as well as the renderer family because translated models share a renderer.
 
 For a visual regression, check `halo3:halo3/guardian` and `halo3:halo2/zanzibar` first. Inspect the shield, counts, motion tracker, first-person textures and level geometry before running the full set. A passing movement check says nothing about those pixels.
 

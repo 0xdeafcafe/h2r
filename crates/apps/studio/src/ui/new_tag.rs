@@ -21,24 +21,16 @@ pub(super) fn open(app: &mut App, scope: NewTagScope) {
         scope,
         group: map::FourCC(*group),
         path: prefix.to_owned(),
+        package: String::new(),
+        destination: Default::default(),
         query: String::new(),
         checked: None,
     });
 }
 
-pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let Some(draft) = app.edits.new_tag.as_ref() else {
+pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
+    if app.edits.new_tag.is_none() {
         return;
-    };
-    let (group, typed) = (draft.group, draft.path.clone());
-    let destination = app.edit_target();
-    // Checked again only when the question changes: it reads the disk.
-    let asked = format!("{destination:?} {group} {typed}");
-    if draft.checked.as_ref().is_none_or(|(last, _)| *last != asked) {
-        let why = app.new_tag_check(destination.as_deref(), group, &typed).err().map(|e| keep_words(&e));
-        if let Some(draft) = app.edits.new_tag.as_mut() {
-            draft.checked = Some((asked, why));
-        }
     }
     let opening = !ui.is_popup_open(POPUP);
     if opening {
@@ -51,14 +43,15 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         return;
     };
-    let draft = app.edits.new_tag.as_mut().expect("the new tag dialog is open");
+    let mut draft = app.edits.new_tag.take().expect("the new tag dialog is open");
     let scope: &str = match &draft.scope {
         NewTagScope::Repository => "All scenarios",
         NewTagScope::Map(map) | NewTagScope::Hud(map) => map,
         NewTagScope::Screens => "Main menu",
     };
-    ui.text_disabled(format!("Applies to {scope}"));
     let width = controls::dialog_width(ui, 360.0);
+    controls::note(ui, &format!("Applies to {scope}"), None);
+    theme::section(ui, "Tag type and path");
     // The tag types are many: a button that opens a searchable list.
     if controls::picker(ui, &group_label(draft.group), "create-tag-group") {
         draft.query.clear();
@@ -101,33 +94,50 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         .hint("Tag path")
         .enter_returns_true(true)
         .build();
+    draft.destination.draw(ui, app, width, &mut draft.package);
     let path = new_tag_path(&draft.path);
-    match &destination {
-        Some(package) => controls::readout(ui, &format!("Goes to package {package}"), None),
-        None => controls::readout(ui, "No package yet: you pick one after Create", None),
+    let blocked = draft.destination.blocked(&draft.package);
+    // The disk check follows the current inputs, including a selection made
+    // this frame. The write rechecks them in case another editor got there first.
+    let asked = format!("{} {} {}", draft.package, draft.group, draft.path);
+    if blocked.is_some() || path.is_err() {
+        draft.checked = None;
+    } else if draft.checked.as_ref().is_none_or(|(last, _)| *last != asked) {
+        let why = app.new_tag_check(Some(&draft.package), draft.group, &draft.path).err().map(|e| keep_words(&e));
+        draft.checked = Some((asked.clone(), why));
     }
-    // The answer is for the path as last checked; a fresh key stroke shows
-    // next frame, and Create checks again.
-    let why = draft.checked.as_ref().and_then(|(_, why)| why.clone());
-    match &why {
-        Some(why) if !draft.path.trim().is_empty() && !draft.path.ends_with('\\') => {
-            crate::ui::states::failed(ui, "It cannot be created", why);
+    let refusal = draft.checked.as_ref().and_then(|(_, why)| why.as_deref());
+    let off = path.as_ref().err().map(String::as_str).or(blocked).or(refusal);
+    if let Some(why) = refusal {
+        controls::note(ui, why, Some(theme::ERROR));
+    } else if let Err(why) = &path
+        && !draft.path.trim().is_empty() && !draft.path.ends_with('\\')
+    {
+        controls::note(ui, why, Some(theme::WARN));
+    } else if let Some(reason) = blocked {
+        controls::note(ui, reason, None);
+    } else {
+        controls::note(ui, "The new tag opens with its default values.", None);
+    }
+    let (cancel, create) = controls::action_group(ui, |row| {
+        (row.action_off("Cancel", "create-tag-cancel", None),
+         row.primary_action_off("Create tag", "create-tag-submit", off))
+    });
+    if cancel || (!choosing && ui.is_key_pressed(Key::Escape)) {
+        ui.close_current_popup();
+        return;
+    }
+    if (create || enter) && off.is_none() && let Ok(path) = path {
+        let request = CreateAsset::Tag { group: draft.group, path, maps: draft.scope.maps() };
+        match app.create_asset(request, &draft.package) {
+            Ok(_) => {
+                ui.close_current_popup();
+                return;
+            }
+            Err(error) => draft.checked = Some((asked, Some(keep_words(&error)))),
         }
-        _ => controls::readout(ui, "Starts with every field at its default, then opens in the editor", Some(theme::FAINT)),
     }
-    // Cancel on the left, the primary on the right.
-    let cancel = controls::action(ui, "Cancel", "create-tag-cancel") || (!choosing && ui.is_key_pressed(Key::Escape));
-    ui.same_line();
-    let off = why.as_deref().or(path.as_ref().err().map(String::as_str));
-    let create = controls::primary_action_off(ui, "Create", "create-tag-submit", off);
-    if cancel {
-        ui.close_current_popup();
-        app.edits.new_tag = None;
-    } else if (create || (enter && why.is_none())) && let Ok(path) = path {
-        actions.push(Action::CreateAsset(CreateAsset::Tag { group: draft.group, path, maps: draft.scope.maps() }));
-        ui.close_current_popup();
-        app.edits.new_tag = None;
-    }
+    app.edits.new_tag = Some(draft);
 }
 
 fn group_label(group: map::FourCC) -> String {

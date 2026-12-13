@@ -128,7 +128,7 @@ impl App {
         if let Some(why) = self.geometry_save_refusal() {
             report.findings.push(Finding::error("geometry_save", why, None));
         }
-        if self.modeling.session.has_changes() || !self.modeling.level_collision.is_empty() {
+        if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
             report
                 .skipped
                 .push("Unsaved geometry. Collision and light samples use the loaded BSP.".into());

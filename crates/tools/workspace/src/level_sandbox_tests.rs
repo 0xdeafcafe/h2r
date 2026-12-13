@@ -1938,9 +1938,10 @@ fn level_of(cache_type: map::CacheType, game: Option<level_store::key::Game>) ->
 #[test]
 fn store_campaign_levels_use_the_native_campaign_limit() {
     use map::CacheType::{Campaign, Multiplayer};
-    let native = u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT);
+    let native = u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
     let retail = map::writer::cache_size_limit(Campaign).unwrap();
-    assert!(native > retail);
+    assert!(native > u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT));
+    assert_eq!(retail, 280 << 20);
     let h1 = Some(level_store::key::Game::Halo1);
     assert_eq!(file_size_limit(&level_of(Campaign, h1)), Some(native));
     // A store multiplayer level is served from slot 3, grown for it.
@@ -2029,4 +2030,36 @@ fn check_structure_pairs(kind: CacheType) {
     }
     assert!(failures.is_empty(), "{checked} built, failures\n{}", failures.join("\n"));
     assert!(checked > 0, "no {kind:?} manifests at {}", store.display());
+}
+
+/// Joined layouts put pressure on both the tag arena and the on-disk slot.
+/// Exercise the real sandbox closure, including campaign sounds and bitmaps.
+#[test]
+#[ignore = "reads Floodgate and Tsavo Highway exports under H2_DATA"]
+fn disc_joined_campaign_images_fit_their_slots() {
+    let store = content::store::tags_root(&content::store::default_data_root());
+    let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
+    let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
+    let mut failures = Vec::new();
+    for stem in ["halo3/050_floodvoi", "halo3/030_outskirts"] {
+        let level = level_ref(&store, stem).unwrap();
+        assert_eq!(level.cache_type, CacheType::Campaign);
+        for sandbox in ["halo3", "halo1", "halo2"] {
+            let image = match build_file(&store, &set, &level, sandbox) {
+                Ok(image) => image,
+                Err(why) => {
+                    failures.push(why);
+                    continue;
+                }
+            };
+            let size = image.bytes.len() as u64;
+            assert!(size <= file_size_limit(&level).unwrap());
+            assert!(image.memory <= map::writer::max_metadata_size(level.cache_type).unwrap());
+            let map = Map::from_reader(Cursor::new(image.bytes)).unwrap();
+            assert_eq!(map.header().cache_type, level.cache_type);
+            assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path));
+            eprintln!("{stem} {sandbox} file {size} metadata {}", image.memory);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

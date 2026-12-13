@@ -484,6 +484,7 @@ pub(super) fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2]
             input.request_release();
         } else {
             input.feed(&sample(ui));
+            super::play::possession::shortcuts(ui, app);
         }
         return true;
     }

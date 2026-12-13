@@ -192,15 +192,15 @@ pub fn on_tick(
                 crate::pogo_camera::Feel::of(&r.sample)
             }),
     );
-    // Publish every seat, including vacated ones. A preview only changes
-    // the move label, never the stored charge.
+    // Publish the actual battery, independent of any previewed trick.
     for user in 0..crate::hud_kit::USERS {
-        let rider = reads.iter().find(|r| r.user == Some(user as u8))
+        let rider = reads
+            .iter()
+            .find(|r| r.user == Some(user as u8))
             .and_then(|r| ridden.iter().find(|p| p.slot == r.slot));
         game_core::hud::set_pogo(
             user as u8,
-            rider.map(|r| r.charge),
-            rider.and_then(|r| r.sample.trick.map(|(t, _)| t.name())),
+            rider.map(|r| f32::from(r.charge) / f32::from(crate::pogo::CAPACITY)),
         );
     }
     *lock(&RIDDEN) = ridden;

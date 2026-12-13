@@ -65,6 +65,37 @@ fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
 }
 
 #[test]
+fn converter_changes_expire_obsolete_errors_even_for_maps_outside_the_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"bitm"), r"halo3\levels\solo\010_jungle\bitmaps\water\cubemap_junglewalk_river_night");
+    let mut store = open();
+    // An earlier, unversioned failure and a level that depended on its key.
+    store.record_error("010_jungle", &key, "no optional data").unwrap();
+    store.refuse_level("010_jungle", std::slice::from_ref(&key)).unwrap();
+    store.set_converter("h3.1").unwrap();
+    drop(store);
+
+    let mut store = open();
+    assert!(begin_import(&mut store, "h3.2", false).unwrap());
+    assert!(store.error_lines().is_empty());
+    assert!(open().error_lines().is_empty());
+    store.record_error("010_jungle", &key, "invalid span").unwrap();
+    store.refuse_level("010_jungle", std::slice::from_ref(&key)).unwrap();
+    store.set_converter("h3.2").unwrap();
+    drop(store);
+
+    let mut store = open();
+    assert_eq!(store.error_converter("010_jungle", &key), Some("h3.2"));
+    assert!(!begin_import(&mut store, "h3.2", false).unwrap());
+    assert!(!begin_import(&mut store, "h3.2", true).unwrap());
+    assert!(store.is_errored_in("010_jungle", &key));
+    assert!(store.refused_levels().contains_key("010_jungle"));
+    assert!(begin_import(&mut store, "h3.3", false).unwrap());
+    assert!(open().error_lines().is_empty());
+}
+
+#[test]
 fn reused_sounds_select_the_right_variant_for_each_source() {
     use h1_assets::sounds::convert::{ConvertedSound, snd};
     use h3_assets::sounds::SoundOut;
@@ -741,7 +772,7 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
     use tags::geometry::TagView;
 
     let ai = ScenarioAi::read_map(map).unwrap();
-    assert_eq!(ai.squads.len(), 38, "{sandbox}");
+    assert_eq!(ai.squads.len(), 63, "{sandbox}");
     let metadata = tags::object::Metadata::read(map).unwrap();
     let view = TagView::new(&metadata.bytes, metadata.base);
     let word = |b: &[u8], off: usize| u32::from_le_bytes(b[off..off + 4].try_into().unwrap());
@@ -756,6 +787,10 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
         (26, "brute_captain_no_grenade", 1, "captain"),
         (30, "jackal_sniper", 2, "sniper"),
         (36, "jackal", 0, "minor"),
+        (41, "brute_captain_no_grenade", 1, "captain"),
+        (50, "jackal_sniper", 2, "sniper"),
+        (55, "jackal", 0, "minor"),
+        (62, "jackal_sniper", 2, "sniper"),
     ] {
         let squad = &ai.squads[i];
         assert!(squad.character >= 0, "{sandbox}: {} lacks a character", squad.name);
@@ -844,17 +879,23 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     assert_eq!(block(scnr, 0x130).count, 10);
     let points = block(scnr, 0x1d8);
     assert_eq!((points.count, points.size), (1, 0x80));
-    assert_eq!(block(scnr, 0x1b8).count, 8);
-    assert_eq!(block(scnr, 0x1c0).count, 7);
+    let schedule_failures: Vec<_> = result.level.losses.iter()
+        .filter(|(_, reason)| reason.contains("not scheduled"))
+        .collect();
+    assert!(schedule_failures.is_empty(), "incomplete Sierra encounters: {schedule_failures:?}");
+    assert_eq!(block(scnr, 0x1b8).count, 11);
+    assert_eq!(block(scnr, 0x1c0).count, 8);
     assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    // Crater, Jungle Walk, Grunt Camp and both Path A waves.
-    assert_eq!((squads.count, squads.size), (38, 0x74));
+    // Crater through Substation, including the Path B ridge sniper.
+    assert_eq!((squads.count, squads.size), (63, 0x74));
     for (i, count) in [
         4, 1, 4, 1, 1, 4, 3,
         1, 1, 4, 8, 4, 4, 1, 1, 4, 2,
         1, 2, 4, 4, 2, 1, 1, 3, 3,
         1, 1, 3, 4, 2, 2, 1, 1, 1, 4, 2, 4,
+        2, 2, 3, 1, 1, 6, 1, 1, 6, 1, 1, 6,
+        3, 3, 1, 1, 1, 2, 1, 1, 6, 1, 1, 6, 1,
     ].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }

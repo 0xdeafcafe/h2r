@@ -1,7 +1,9 @@
 //! Campaign checkpoint state at a tick boundary. No observation hooks or
 //! synthetic saves: the slot flags belong to the game's storage worker.
 
-use agent_proto::campaign::{CHECKPOINT, CheckpointParams, CheckpointReply};
+use agent_proto::campaign::{
+    CHECKPOINT, CheckpointParams, CheckpointReply, REVERT, RevertParams, RevertReply,
+};
 use agent_proto::{Boundary, RpcError, code};
 use engine::cinematic_skip::{REVERT_NOW, REVERTED_TICK, SAVING, TIME};
 use engine::game_seam::save;
@@ -29,6 +31,41 @@ pub(super) fn install(agent: &Agent) {
         let reply = ctx.read_guest(read)??;
         Ok(serde_json::to_value(reply).expect("campaign.checkpoint serialises"))
     });
+}
+
+pub(crate) fn install_revert(agent: &Agent, sim: crate::sim::SimHandle) {
+    agent.add_game_method(REVERT, Access::Act, move |params, ctx| {
+        let p: RevertParams = serde_json::from_value(params)
+            .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("{REVERT}: {e}")))?;
+        if ctx.at.boundary != Boundary::Tick
+            || ctx.at.mode.as_deref() != Some("campaign")
+            || ctx.at.phase != agent_proto::Phase::Gameplay
+            || ctx.at.paused
+            || ctx.at.activation != p.activation
+        {
+            return Err(unavailable("expected the same running campaign activation"));
+        }
+        sim.writable_session(ctx)?;
+        let reply = ctx.with_guest(|m| request(m, &p))?;
+        Ok(serde_json::to_value(reply).expect("campaign.revert serialises"))
+    });
+}
+
+fn request(m: &mut dyn GuestMemory, p: &RevertParams) -> Result<RevertReply, RpcError> {
+    let state = read(m)?;
+    if state.saving || state.save_level != 0 || state.revert_requested || state.revert_refused {
+        return Err(unavailable("checkpoint busy or previous revert refused"));
+    }
+    if state.slot != Some(p.slot)
+        || !state.valid[usize::from(p.slot)]
+        || state.last_save_tick != Some(p.last_save_tick)
+    {
+        return Err(unavailable("no matching completed checkpoint"));
+    }
+    save::request_revert(m).map_err(|e| {
+        unavailable(format!("cannot queue checkpoint revert at {:#010x}", e.addr))
+    })?;
+    Ok(RevertReply { requested_at: state.tick, slot: p.slot })
 }
 
 fn fault(e: MemFault) -> RpcError {
@@ -143,6 +180,35 @@ mod tests {
         let restored = read(&m).unwrap();
         assert!(!restored.revert_requested && !restored.revert_refused);
         assert_eq!((restored.tick, restored.reverted_tick), (112, 111));
+    }
+
+    #[test]
+    fn revert_requires_the_observed_completed_slot_and_queues_only_once() {
+        let mut m = game();
+        let mut p = RevertParams { activation: 0, slot: 1, last_save_tick: 138 };
+        m.put_u8(0x0054_7f75, 0).put_u8(0x0054_7f74, 0);
+        assert!(request(&mut m, &p).is_err());
+        m.put_u32(save::KIND, 0).put_u16(CHECKPOINT_SLOT, 1).put_u32(0x3000, 138);
+        assert!(request(&mut m, &p).is_err());
+        m.put_u8(SLOT_VALID + 1, 1);
+        for flag in [SAVING, REVERT_REFUSED, save::KIND] {
+            m.put_u8(flag, 1);
+            assert!(request(&mut m, &p).is_err());
+            m.put_u8(flag, 0);
+        }
+        p.slot = u16::MAX;
+        assert!(request(&mut m, &p).is_err());
+        p.slot = 1;
+        p.last_save_tick = 137;
+        assert!(request(&mut m, &p).is_err());
+        assert!(!read(&m).unwrap().revert_requested);
+        p.last_save_tick = 138;
+        assert_eq!(request(&mut m, &p).unwrap(), RevertReply { requested_at: 140, slot: 1 });
+        for addr in [REVERT_NOW, 0x0054_7f75, 0x0054_7f74] {
+            assert_eq!(m.u8(addr).unwrap(), 1);
+        }
+        assert_eq!(read(&m).unwrap().reverted_tick, -1);
+        assert!(request(&mut m, &p).is_err());
     }
 
     #[test]

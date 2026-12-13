@@ -6,6 +6,8 @@
 //! The work is `App::new_asset_*`, the calls `asset.new*` run; this only
 //! holds the picture on the GPU and the fields.
 
+mod destination;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,11 +30,10 @@ const FIELD: f32 = 440.0;
 /// How many picker rows are listed before the search must narrow them.
 const ROWS: usize = 12;
 
-/// How often the local packages and the briefs are listed again.
+/// How often the briefs are listed again.
 const LIST_EVERY: Duration = Duration::from_secs(2);
 
 const POPUP: &str = "New picture###new-asset";
-const PACKAGE_POPUP: &str = "Package###new-asset-package-dialog";
 const BRIEF_POPUP: &str = "Art brief###new-asset-brief-dialog";
 
 /// What the window holds besides the app's fields: the preview on the GPU,
@@ -41,22 +42,13 @@ const BRIEF_POPUP: &str = "Art brief###new-asset-brief-dialog";
 pub struct Pictures {
     pictures: MapListUi,
     read: Option<(PathBuf, Option<Arc<Picture>>)>,
-    packages: Option<(Instant, Vec<String>)>,
+    destination: crate::app::new_asset::PackageDraft,
     briefs: Option<(Instant, Vec<(String, String)>)>,
-    package_query: String,
     brief_query: String,
     check: TargetCheck,
 }
 
 impl Pictures {
-    fn packages(&mut self, app: &App) -> Vec<String> {
-        let stale = self.packages.as_ref().is_none_or(|(at, _)| at.elapsed() > LIST_EVERY);
-        if stale {
-            self.packages = Some((Instant::now(), app.new_asset_packages()));
-        }
-        self.packages.as_ref().map(|(_, p)| p.clone()).unwrap_or_default()
-    }
-
     /// The briefs a picture can take: sha256 and a line for each.
     fn briefs(&mut self, app: &App) -> Vec<(String, String)> {
         let stale = self.briefs.as_ref().is_none_or(|(at, _)| at.elapsed() > LIST_EVERY);
@@ -178,9 +170,9 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     theme::section(ui, "Art brief");
     brief_row(ui, app, st);
 
-    theme::section(ui, "Keep it in");
-    let packages = st.packages(app);
-    package_row(ui, app, st, &packages);
+    let mut package = app.new_asset.form.package.clone();
+    st.destination.draw(ui, app, field_width(ui), &mut package);
+    app.new_asset.form.package = package;
     let conflict = destination(ui, app, st, kind);
 
     ui.spacing();
@@ -188,7 +180,9 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     let off = off.or_else(|| {
         app.new_asset.form.prompt.trim().is_empty().then_some("Say what the picture shows")
     });
-    // Not drawn when it could not be kept: a picture takes about a minute.
+    // Resolve the destination before spending a generation on either
+    // Make or Try again. Keep rechecks it after the job completes.
+    let off = off.or(st.destination.blocked(&app.new_asset.form.package));
     let off = off.or(conflict.then_some("Change the name or the package first"));
     // Cancel on the left, the primary on the right.
     if controls::action(ui, "Cancel", "new-asset-close") {
@@ -202,7 +196,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     result(ui, app, st, gpu, off);
     if !app.new_asset.form.line.is_empty() {
         ui.separator();
-        ui.text_disabled(app.new_asset.form.line.clone());
+        controls::note(ui, &app.new_asset.form.line, None);
     }
 }
 
@@ -221,7 +215,7 @@ fn destination(ui: &Ui, app: &mut App, st: &mut Pictures, kind: &AssetKind) -> b
         st.check.get(&app.data_root(), &form.package, Made::Bitmap, &tag).map(Some)
     });
     match checked {
-        Ok(Some(t)) => controls::readout(ui, &format!("Writes {} and {}", t.tag, t.file), Some(theme::FAINT)),
+        Ok(Some(t)) => controls::note(ui, &format!("Keep adds {} and {}", t.tag, t.file), None),
         Ok(None) => {}
         Err(why) => {
             crate::ui::states::failed(ui, "It could not be kept there", &why);
@@ -278,35 +272,6 @@ fn brief_row(ui: &Ui, app: &mut App, st: &mut Pictures) {
     rows.extend(briefs);
     if let Some(sha) = pick_dialog(ui, BRIEF_POPUP, "new-asset-brief-pick", &mut st.brief_query, &rows, chosen.as_deref().unwrap_or("")) {
         app.new_asset.form.brief = Some(sha).filter(|s| !s.is_empty());
-    }
-}
-
-/// The package the picture is kept in: the one picked, the edit target, or
-/// the first there is. More than one is a searchable picker.
-fn package_row(ui: &Ui, app: &mut App, st: &mut Pictures, packages: &[String]) {
-    if packages.is_empty() {
-        ui.text_disabled("No local package yet: make one in the Package menu");
-        return;
-    }
-    let held = &app.new_asset.form.package;
-    if !packages.contains(held) {
-        app.new_asset.form.package = crate::app::package_doc::target(&app.data_root())
-            .filter(|t| packages.contains(t))
-            .unwrap_or_else(|| packages[0].clone());
-    }
-    if packages.len() == 1 {
-        controls::readout(ui, &format!("Package {}", packages[0]), None);
-        return;
-    }
-    let current = app.new_asset.form.package.clone();
-    if controls::picker(ui, &current, "new-asset-package") {
-        st.package_query.clear();
-        ui.open_popup(PACKAGE_POPUP);
-    }
-    ui.set_item_tooltip("The local package the picture is kept in");
-    let rows: Vec<(String, String)> = packages.iter().map(|p| (p.clone(), p.clone())).collect();
-    if let Some(p) = pick_dialog(ui, PACKAGE_POPUP, "new-asset-package-pick", &mut st.package_query, &rows, &current) {
-        app.new_asset.form.package = p;
     }
 }
 
@@ -395,11 +360,11 @@ fn done_row(ui: &Ui, app: &mut App, st: &mut Pictures, r: &serde_json::Value, pa
         controls::readout(ui, &format!("Kept as {tag} in {into}"), Some(theme::OK));
         controls::readout(ui, "A new tag shows in the game after a build and a load", None);
         keep_off = Some("Already kept: make another to keep again".to_owned());
-    } else if package.is_empty() {
-        keep_off = Some("Make a package first".to_owned());
+    } else if let Some(reason) = st.destination.blocked(&package) {
+        keep_off = Some(reason.to_owned());
     } else {
         match tag.as_deref().map_err(Clone::clone).and_then(|tag| st.check.get(&app.data_root(), &package, Made::Bitmap, tag)) {
-            Ok(t) => controls::readout(ui, &format!("Keep writes {} into {package}", t.tag), None),
+            Ok(t) => controls::note(ui, &format!("Keep adds {} to {package}", t.tag), None),
             Err(why) => {
                 crate::ui::states::failed(ui, "It cannot be kept: change the name or the package", &why);
                 keep_off = Some(why);

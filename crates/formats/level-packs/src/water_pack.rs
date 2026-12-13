@@ -55,6 +55,10 @@ pub mod param {
     /// The slope maps' range, x and y: a texel `s` is the slope
     /// `s * range - range / 2`.
     pub const SLOPE_RANGE: usize = 0;
+    /// Paired normals use the full signed range. These two values hold
+    /// the base normal's UV scroll per second, alongside SLOPE_SCROLL
+    /// for the detail normal. The two transforms stay in their own slots.
+    pub const NORMAL_SCROLL: usize = SLOPE_RANGE;
     /// The displacement array's transform (scale x, y, offset x, y): the
     /// main wave's coordinates.
     pub const DISPLACEMENT_XFORM: usize = 2;
@@ -129,9 +133,11 @@ pub mod param {
 
 /// A look's maps, by index into [`Look::maps`].
 pub mod map {
-    /// The waves' displacement (an array: one slice per step of the wave).
+    /// With two flat maps, the base normal (see [`Look::paired_normals`]).
+    /// Otherwise the waves' displacement (an array: one slice per step of the wave).
     pub const DISPLACEMENT: usize = 0;
-    /// The waves' slope (an array, signed values stored biased: a byte
+    /// With two flat maps, the detail normal.
+    /// Otherwise the waves' slope (an array, signed values stored biased: a byte
     /// `b` is `(b - 128) / 127`).
     pub const SLOPE: usize = 1;
     /// The global shape: red the wave height, green the choppiness, blue
@@ -230,6 +236,14 @@ pub struct Look {
     pub options: Options,
     pub params: [f32; param::COUNT],
     pub maps: [MapRef; MAPS],
+}
+
+impl Look {
+    /// A pair of independently scrolling 2D normal maps in place of the
+    /// two time-sliced wave arrays. Neither contributes vertex displacement.
+    pub fn paired_normals(&self) -> bool {
+        self.maps[map::DISPLACEMENT].layout == Layout::Flat && self.maps[map::SLOPE].layout == Layout::Flat
+    }
 }
 
 /// One water vertex.
@@ -671,6 +685,20 @@ mod tests {
         let mut bad = with_ripples();
         bad.ripples.as_mut().unwrap().materials[0].sizes[1] = Some(2);
         assert!(bad.to_bytes().is_err());
+    }
+
+    #[test]
+    fn two_flat_maps_preserve_both_normal_scrolls() {
+        let mut p = sample();
+        let l = &mut p.looks[0];
+        l.maps[map::DISPLACEMENT] = MapRef { key: 5, layout: Layout::Flat, layers: 1, clamp: false };
+        assert!(!l.paired_normals());
+        l.maps[map::SLOPE] = MapRef { key: 6, layout: Layout::Flat, layers: 1, clamp: false };
+        l.params[param::NORMAL_SCROLL] = 0.25;
+        l.params[param::SLOPE_SCROLL + 1] = -0.125;
+        let back = Pack::parse(&p.to_bytes().unwrap()).unwrap();
+        assert!(back.looks[0].paired_normals());
+        assert_eq!(back, p);
     }
 
     /// A pack reads back as written.

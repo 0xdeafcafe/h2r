@@ -762,6 +762,22 @@ fn change_colours_go_to_halo2_slots_with_c_first_when_read() {
     assert_eq!(ChangeColour::halo2_slots(&[], false).len(), 4);
 }
 
+#[test]
+fn change_colour_thresholds_keep_zero_weight_and_reject_invalid_ranges() {
+    use crate::h1::ChangeColour;
+    let row = |threshold: f32| {
+        let mut bytes = [0; ChangeColour::PERMUTATION_SIZE];
+        bytes[..4].copy_from_slice(&threshold.to_le_bytes());
+        bytes
+    };
+    let colours = ChangeColour::read_permutations(&[&row(0.25), &row(0.25), &row(1.0)]).unwrap();
+    assert_eq!(colours.iter().map(|p| p.weight).collect::<Vec<_>>(), [0.25, 0., 0.75]);
+    for bad in [0.1, -1., 1.5, f32::NAN, f32::INFINITY] {
+        let error = ChangeColour::read_permutations(&[&row(0.25), &row(bad)]).unwrap_err();
+        assert!(error.to_string().contains("change colour permutation 1"), "{error}");
+    }
+}
+
 /// Rebuilt scenery with change colours: `obje +0xac` holds one element
 /// per slot, each with Halo 1's permutations (weight, lower, upper bound)
 /// as its initial permutations, any variant, and no functions.

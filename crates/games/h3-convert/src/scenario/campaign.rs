@@ -26,6 +26,7 @@ mod objects;
 mod halo;
 pub use halo::schedule_summit;
 mod opening_threads;
+mod points;
 mod storm;
 pub use storm::schedule_storm;
 mod tsavo;

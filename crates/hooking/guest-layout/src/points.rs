@@ -2396,6 +2396,9 @@ points! { ALL;
     GAME_STATE_REVERT @ 0x0012_3f60: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Restore the whole game state from a saved image (header checked).
     GAME_STATE_RESTORE @ 0x0012_4380: [opaque], Optional; "docs/runtime/checkpoints.md";
+    /// Run the state callbacks after a save, revert or full restore. On
+    /// the full restore path AL still holds the bulk read's result here.
+    GAME_STATE_FINISH_CALLBACKS @ 0x0019_9540: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Switch the structure BSP (prepare, dispose, load, publish): stdcall
     /// `(bsp, unload)`, the index an `i16` in the first word, `unload`
     /// (a byte) whether the old BSP's tag data is released. Returns at
@@ -2756,6 +2759,8 @@ points! { ALL;
     SOUND_PROMOTION_BANK @ 0x0021_94a0: [fn(tag: eax) -> eax ret 0]; "docs/engine/sim-sound/sound-instances.md";
     /// Bind the sound instance to the speaking biped's mouth animation.
     BIPED_DIALOGUE_LIP_SYNC @ 0x0010_9220: [fn(unit: ebx, sound: stack 0, instance: stack 1) ret 8]; "docs/live/actor-net/ai-networking.md";
+    /// Checks one cache header, preserving ESI and returning success in AL.
+    CACHE_VALIDATE_HEADER @ 0x0012_2870: [fn(header: esi) -> al ret 0]; "docs/runtime/cache-slots.md";
     /// Per-type file bound called by the cache header validator (0x1228b8).
     CACHE_TYPE_LIMIT @ 0x0021_4ed0: [fn(kind: ecx) -> eax ret 0]; "docs/games/h1/assets/sounds.md";
     /// Apply the unit control packet (EAX unit datum, ECX control). The

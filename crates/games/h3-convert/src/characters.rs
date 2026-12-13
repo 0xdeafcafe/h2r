@@ -27,6 +27,8 @@ use crate::objects::{
 use crate::structure::key;
 use crate::{Result, animation, invalid, model};
 
+pub(crate) mod actor_colours;
+pub use actor_colours::ActorColours;
 pub mod actor_variants;
 
 /// The Spartan's third-person render model.
@@ -205,9 +207,6 @@ pub struct BipedSource {
     pub markers: Vec<String>,
     /// The right and left hand markers named by the campaign biped.
     pub hand_markers: [Option<String>; 2],
-    /// The source actor's initial colours, keyed by its model variants.
-    /// Multiplayer players keep the template's profile colour slots.
-    pub actor_colours: Option<actor_variants::ActorColours>,
     /// The HUD step's `nhdt` for the player's `chdt` ([`SPARTAN_HUD`],
     /// `arsenal::hud_key`), which the biped names in its HUD interfaces;
     /// `None` when the map has no such `chdt` (the template's HUD stays,
@@ -216,6 +215,9 @@ pub struct BipedSource {
     /// Halo 3's movement numbers ([`biped_numbers`]); `None` leaves the
     /// template's (a test's).
     pub numbers: Option<Biped>,
+    /// H2 colour channels keyed by the source actor's model variants.
+    /// Players and actors without named permutations keep their template.
+    pub actor_colours: Option<ActorColours>,
     /// The Halo 2 global material names of the living and dead bodies
     /// (`living_global_material_name`, `dead_global_material_name`), the
     /// Halo 3 names resolved through the conversion's list; `None` keeps
@@ -337,8 +339,22 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
-/// The first generator's two source units share H2 Brute behaviour.
-pub const TOWER_ACTORS: [Character<'static>; 2] = [
+/// The Covenant's tower defenders and post-crash combat forms.
+pub const TOWER_ACTORS: [Character<'static>; 10] = [
+    FLOODGATE_ACTORS[0],
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+    SUMMIT_ACTORS[2],
+    ELITE_ACTOR,
+    Character::Actor {
+        biped: r"objects\characters\hunter\hunter",
+        halo2_template: r"objects\characters\hunter\hunter",
+    },
+    Character::Actor {
+        biped: r"objects\characters\bugger\bugger",
+        halo2_template: r"objects\characters\bugger\bugger",
+    },
+    MARINE_ACTOR,
     JUNGLE_ACTORS[1],
     Character::Actor {
         biped: r"objects\characters\brute\brute_chieftain",
@@ -798,7 +814,8 @@ pub fn convert_character<R: Read + Seek>(
         losses.push((k, "Halo 3's physics model is not read: the biped's is built from its collision (by design: the biped dies and ragdolls on Halo 2's physics model, which Halo 2 builds from the collision model's regions; Halo 3's rigid bodies and joints are not a Halo 2 ragdoll)".to_owned()));
     }
 
-    let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
+    let actor = (!matches!(character, Character::Player(_))).then_some(hlmt);
+    let (mode_key, m) = crate::objects::render_model_with_attachments(set, render, prefix, &mut losses, actor)?;
     let (h1, extra) = model::to_halo1_skinned(&m, false)?;
     materials.extend(m.materials.iter().map(|x| x.key.clone()));
 
@@ -868,9 +885,8 @@ pub fn convert_character<R: Read + Seek>(
     let class = crate::object_water::class_of(&set.main.read_tag(bipd)?);
     let (water, why) = crate::object_water::water(set, class, refs3.physics, hlmt, h.bounding_radius, h.bounding_offset);
     losses.extend(why.into_iter().map(|w| (bipd_key.clone(), format!("no buoyancy or a fallback: {w}"))));
-    let mut source = BipedSource {
+    let source = BipedSource {
         water,
-        actor_colours: None,
         key: bipd_key.clone(),
         hlmt: hlmt_key.clone(),
         mode: mode_key.clone(),
@@ -904,6 +920,12 @@ pub fn convert_character<R: Read + Seek>(
             },
         },
         numbers: Some(numbers),
+        actor_colours: match character {
+            Character::Player(_) => None,
+            Character::Actor { .. } | Character::Sandbox(_) => {
+                actor_colours::read(&root, |id| set.main.string_id(id).map(str::to_owned))?
+            }
+        },
         materials: materials_of,
         melee,
         melee_empty,
@@ -973,11 +995,6 @@ pub fn convert_character<R: Read + Seek>(
             }
         }
     };
-    if !variants.is_empty() {
-        source.actor_colours = Some(actor_variants::colours(&root, &|id| {
-            set.main.string_id(id).map(str::to_owned)
-        })?);
-    }
     let hlmt_root = hlmt_root_edited(
         &h1,
         mode_id,

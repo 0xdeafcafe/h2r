@@ -469,7 +469,7 @@ fn clock(ui: &Ui, st: &mut FxUi, length: f32) {
         st.playing = true;
     }
     ui.same_line();
-    ui.checkbox("Loop##fx-loop", &mut st.looping);
+    crate::theme::checkbox(ui, "Loop##fx-loop", &mut st.looping);
     ui.same_line();
     ui.set_next_item_width(110.0);
     ui.slider_config("Speed##fx-speed", 0.1, 2.0).build(&mut st.speed);

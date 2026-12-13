@@ -1,6 +1,6 @@
 //! The bottom Console shares the PTY, job selection and form across scopes.
 //! Each scope docks its own window. See docs/apps/studio/studio-console.md.
-//! Terminal, Agent (docs/apps/studio/studio-chat.md) and Job output keep
+//! Terminal, Agent (docs/apps/studio/studio-chat.md) and the Jobs drawer keep
 //! their state independently. Only the selected view receives input.
 
 mod ask;
@@ -64,7 +64,6 @@ enum View {
     #[default]
     Terminal,
     Agent,
-    Output,
 }
 
 #[derive(Default)]
@@ -109,7 +108,6 @@ impl ConsoleUi {
     }
 
     pub(super) fn select_job(&mut self, id: u64, line: Option<u64>) {
-        self.view = View::Output;
         self.selected = Some(id);
         self.reveal = line;
     }
@@ -126,8 +124,7 @@ impl ConsoleUi {
             && ui.is_key_pressed_with_repeat(Key::R, false)
         {
             app.frame.home = false;
-            app.frame.drawer = Some(Drawer::Console);
-            self.view = View::Output;
+            app.frame.drawer = Some(Drawer::Jobs);
             self.form.open();
             self.focus = 3;
         }
@@ -142,10 +139,6 @@ impl ConsoleUi {
         anchor: &WindowKey,
         fonts: &Fonts,
     ) {
-        if let Some((id, seq)) = app.jobs.reveal.take() {
-            self.select_job(id, Some(seq));
-            self.focus = 3;
-        }
         let _ = anchor;
         self.shell_focused = false;
         let key = key(scope);
@@ -157,6 +150,19 @@ impl ConsoleUi {
         });
         self.terminal.end_hidden_drag(ui);
         self.chat.end_hidden_drag(ui);
+    }
+
+    pub(super) fn jobs_window(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
+        if let Some((id, seq)) = app.jobs.reveal.take() {
+            self.select_job(id, Some(seq));
+            self.focus = 3;
+        }
+        self.shell_focused = false;
+        super::frame::pane(ui.window("Jobs###studio-jobs"), WindowFlags::empty())
+            .focused(self.focus > 0).build(|| {
+                self.focus = 0;
+                self.output(ui, app, fonts);
+            });
         // The modal keeps the same parent ID when an API call changes scope.
         if let Some(id) = self.form.draw(ui, app) {
             self.select_job(id, None);
@@ -165,8 +171,8 @@ impl ConsoleUi {
     }
 
     fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        let views = [View::Terminal, View::Agent, View::Output];
-        let labels = ["Terminal", "Agent", "Job output"];
+        let views = [View::Terminal, View::Agent];
+        let labels = ["Terminal", "Agent"];
         if let Some(i) = controls::segmented(ui, &labels, "console-view", self.view as usize) {
             self.view = views[i];
             if self.view == View::Agent {
@@ -186,54 +192,69 @@ impl ConsoleUi {
                     self.view = View::Terminal;
                 }
             }
-            View::Output => self.output(ui, app, fonts),
         }
     }
 
     fn output(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        let width = theme::action_width(ui, "Run job…", theme::ButtonKind::Ghost);
-        controls::same_line_with_room(ui, width + ui.clone_style().item_spacing()[0]);
-        if controls::picker(ui, "Run job", "console-run-job") {
+        if controls::primary_action_off(ui, "Run job…", "console-run-job", None) {
             self.form.open();
         }
         ui.set_item_tooltip("Choose a Studio job to run (Cmd/Ctrl+R)");
 
         let jobs = app.jobs.list();
         let rows = jobs.as_array().map(Vec::as_slice).unwrap_or_default();
+        if !rows.is_empty() {
+            let running = app.jobs.running_count();
+            let failed = rows.iter().filter(|job| job["state"] == "failed").count();
+            let summary = format!("{running} running · {failed} failed · {} total", rows.len());
+            controls::same_line_with_room(ui, ui.calc_text_size(&summary)[0]);
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(summary);
+        }
+        ui.separator();
         if self.selected.is_none_or(|id| !rows.iter().any(|job| job["id"] == id)) {
             self.selected = rows.last().and_then(|job| job["id"].as_u64());
             self.reveal = None;
         }
         if rows.is_empty() {
-            ui.spacing();
-            theme::bold_text(ui, fonts, "No jobs yet");
-            ui.text_wrapped("Run a Studio job to follow its progress and read its log. Shell commands stay in Terminal.");
+            theme::empty_state(ui, icon::LOG, "No jobs yet", "Run a task here or start an import or lighting bake. Progress and logs appear here.");
             return;
         }
         let room = ui.content_region_avail()[0];
-        let list = (room * 0.32).clamp(180.0, 265.0).min(room * 0.45).max(1.0);
-        theme::panel_pane(ui, "##console-jobs", list, WindowFlags::empty(), || {
-            for job in rows.iter().rev() {
-                let id = job["id"].as_u64().expect("job id");
-                if jobs::job_row(ui, job, self.selected == Some(id)) {
-                    self.select_job(id, None);
-                }
-                if let Some(_menu) = ui.begin_popup_context_item()
-                    && let Some(path) = job["log_path"].as_str()
-                {
-                    if ui.menu_item("Reveal in Finder") {
-                        app.dispatch(Action::RevealPath(path.to_owned()));
+        if room < 560.0 {
+            let title = jobs::summary;
+            let preview = rows.iter().find(|job| job["id"].as_u64() == self.selected)
+                .map(title).unwrap_or_default();
+            if let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0)) {
+                for job in rows.iter().rev() {
+                    let Some(id) = job["id"].as_u64() else { continue };
+                    if ui.selectable_config(title(job)).selected(self.selected == Some(id)).build() {
+                        self.select_job(id, None);
                     }
-                    if ui.menu_item("Copy path") {
-                        log::copy_text(ui, path);
-                    }
-                }
-                if let Some(why) = job["reason"].as_str().filter(|_| job["state"] == "failed") {
-                    super::message::line(ui, &format!("job-{id}"), why, theme::ERROR);
                 }
             }
-        });
-        ui.same_line();
+        } else {
+            let list = (room * 0.32).clamp(215.0, 310.0);
+            theme::panel_pane(ui, "##console-jobs", list, WindowFlags::empty(), || {
+                for job in rows.iter().rev() {
+                    let id = job["id"].as_u64().expect("job id");
+                    if jobs::job_row(ui, job, self.selected == Some(id)) {
+                        self.select_job(id, None);
+                    }
+                    if let Some(_menu) = ui.begin_popup_context_item()
+                        && let Some(path) = job["log_path"].as_str()
+                    {
+                        if ui.menu_item("Reveal in Finder") {
+                            app.dispatch(Action::RevealPath(path.to_owned()));
+                        }
+                        if ui.menu_item("Copy path") {
+                            log::copy_text(ui, path);
+                        }
+                    }
+                }
+            });
+            ui.same_line();
+        }
         theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
             if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
                 self.log.draw(ui, app, job, &mut self.reveal, fonts);
@@ -253,9 +274,9 @@ mod tests {
         console.open_chat();
         assert!(console.chat_open());
         console.select_job(7, Some(41));
-        assert_eq!(console.view, View::Output);
+        assert_eq!(console.view, View::Agent);
         assert_eq!((console.selected, console.reveal), (Some(7), Some(41)));
-        assert!(!console.chat_open());
+        assert!(console.chat_open());
         assert!(console.chat.is_open());
         console.open_chat();
         assert_eq!(console.selected, Some(7));

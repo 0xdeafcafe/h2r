@@ -538,7 +538,12 @@ pub fn modes_hub(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         let across = width >= 520.0;
         let list_w = if across { (width * 0.4).floor() } else { width };
-        let mut at = entries.iter().position(|e| e.label == app.game_setup.rule_pick).unwrap_or(0);
+        let mut at = entries.iter().position(|e| e.label == app.game_setup.rule_pick).unwrap_or_else(|| {
+            // The detail and its actions must keep referring to the visible selection
+            // when the filter is cleared.
+            app.game_setup.rule_pick.clone_from(&entries[0].label);
+            0
+        });
         {
             let _panel = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::PANEL);
             theme::inset_pane(ui, "##rule-list", [list_w, if across { 0.0 } else { 140.0 }], || {

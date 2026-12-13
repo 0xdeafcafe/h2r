@@ -82,6 +82,7 @@ fn list_body(ui: &Ui, app: &mut App) {
         if let Some(i) = row.item(0.0, |ui| controls::segmented(ui, &labels, "imports-game", tab)) {
             app.imports.tab = i;
             app.imports.picked = None;
+            app.imports.log = None;
         }
         let search = (width * 0.34).clamp(120.0, 240.0).min(width);
         row.item(search, |ui| {
@@ -96,14 +97,20 @@ fn list_body(ui: &Ui, app: &mut App) {
     let game = current_game(app);
     let rows = app.imports_rows(game, false);
     progress(ui, app, game, &rows);
+    if let Some(note) = &app.imports.note {
+        wrapped(ui, note, theme::WARN);
+    }
     // The outer window owns the inset. Keep filters and progress above
     // the scrolling list, with a few rows even in a short drawer.
     theme::section_gap(ui);
     let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
     theme::fixed_pane(ui, &format!("##imports-list-{}", game.dir()), [0.0, height], || {
-        theme::group_header(ui, "Sources");
-        sources(ui, app, game, &rows);
-        theme::group_header(ui, "Maps");
+        // Short drawers should show maps immediately when there is something to open.
+        let has_maps = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
+        if theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {
+            sources(ui, app, game, &rows);
+            theme::section_gap(ui);
+        }
         summary(ui, &rows);
         maps(ui, &mut app.imports, game, &rows);
     });
@@ -221,9 +228,6 @@ fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
     if let Some((id, force)) = ask {
         app.imports.note = app.imports_convert(game, Some(&id), None, force).err();
     }
-    if let Some(note) = app.imports.note.clone() {
-        wrapped(ui, &note, theme::WARN);
-    }
 }
 
 /// A source's state: quiet when it is all converted, a badge when it needs
@@ -275,8 +279,9 @@ fn maps(ui: &Ui, view: &mut imports::Imports, game: Game, rows: &[MapRow]) {
         if theme::fold_count(ui, &label, of.len(), group != Group::Other) {
             for r in of {
                 let picked = view.picked.as_deref() == Some(r.stem.as_str());
-                if map_row(ui, r, picked) {
-                    view.picked = (!picked).then(|| r.stem.clone());
+                if map_row(ui, r, picked) && !picked {
+                    view.log = None;
+                    view.picked = Some(r.stem.clone());
                 }
             }
         }
@@ -362,6 +367,35 @@ fn map_row(ui: &Ui, r: &MapRow, picked: bool) -> bool {
 /// The picked map: what it is, its actions, and its gaps by tag kind.
 fn detail_body(ui: &Ui, app: &mut App) {
     let game = current_game(app);
+    if let Some(log) = &app.imports.log
+        && log.game == game && log.map == app.imports.picked
+    {
+        theme::section(ui, &format!("Import log · {}", log.map.as_deref().unwrap_or(game.dir())));
+        let mut back = false;
+        let mut refresh = false;
+        let mut reveal = None;
+        controls::action_group(ui, |actions| {
+            back = actions.ghost("Back", "imports-log-back");
+            refresh = actions.ghost("Refresh", "imports-log-refresh");
+            if log.path.is_some() && actions.ghost("Reveal in Finder", "imports-log-file") {
+                reveal = log.path.clone();
+            }
+        });
+        if log.lines.is_empty() {
+            controls::note(ui, "The last conversion has no entries for this map.", None);
+        }
+        for text in &log.lines {
+            ui.text_wrapped(text);
+        }
+        if back {
+            app.imports.log = None;
+        } else if refresh {
+            app.show_import_log(game);
+        } else if let Some(path) = reveal {
+            app.dispatch(crate::app::Action::RevealPath(path.to_string_lossy().into_owned()));
+        }
+        return;
+    }
     let Some(stem) = app.imports.picked.clone() else {
         theme::section(ui, "Map details");
         controls::note(ui, "Select a map to see its conversion details.", None);
@@ -394,9 +428,9 @@ fn detail_body(ui: &Ui, app: &mut App) {
             ui.set_item_tooltip(convert_tip(force));
         }
         if actions.ghost("Open log", "imports-log") {
-            app.imports.show_console = true;
+            app.show_import_log(game);
         }
-        ui.set_item_tooltip("Show the last Studio conversion in the Console");
+        ui.set_item_tooltip("Read this map’s section of the last conversion log");
     });
     if row.refused > 0 {
         wrapped(ui, &format!("{} refused: its tags reach an errored tag", thousands(row.refused)), theme::WARN);
@@ -503,6 +537,56 @@ mod tests {
                 let [x0, y0, x1, y1] = item.rect;
                 assert!(x1 - x0 > width * 0.8, "row starts in another column: {item:?}");
                 assert_eq!(y1 - y0 > theme::row_h(), width < 300.0);
+            }
+            let _ = ctx.render_legacy();
+        }
+    }
+
+    #[test]
+    fn populated_imports_drawer_keeps_maps_in_their_pane_and_on_distinct_rows() {
+        use crate::play::testing::Temp;
+        use crate::probe;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("imports-drawer");
+        let levels = ::content::store::tags_root(&temp.0).join("halo1/levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        for stem in [
+            "a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40",
+            "beavercreek", "bloodgulch", "boardingaction", "carousel", "chillout", "damnation",
+            "dangercanyon", "deathisland", "gephyrophobia", "hangemhigh", "icefields", "infinity",
+            "longest", "prisoner", "putput", "ratrace", "sidewinder", "timberland", "wizard",
+            "a_very_long_custom_multiplayer_level_name", "ui", "shared",
+        ] {
+            let kind = if stem.len() == 3 { "campaign" } else { "multiplayer" };
+            let text = format!(
+                "stem = '{stem}'\nkind = '{kind}'\nsource = 'ce'\nsandbox = 'halo1'\nscenario = 'scnr:halo1\\levels\\{stem}'\n"
+            );
+            std::fs::write(levels.join(format!("{stem}.toml")), text).unwrap();
+        }
+        let mut app = App::new();
+        app.set_data_root(temp.0.clone());
+        app.set_content_folder(temp.0.join("disc"));
+        app.imports_show(true, Some(Game::Halo1));
+        app.imports.picked = Some("beavercreek".into());
+        assert_eq!(app.imports_rows(Game::Halo1, true).len(), 32);
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([1600.0, 2200.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        for width in [1000.0, 260.0] {
+            let ui = ctx.frame();
+            probe::begin();
+            list_pane(ui, &mut app, Rect { pos: [0.0, 80.0], size: [width, 2100.0] });
+            detail_pane(ui, &mut app, Rect { pos: [width + 2.0, 80.0], size: [400.0, 2100.0] });
+            let items: Vec<_> = probe::items().into_iter().filter(|item| item.label.contains("##imp-")).collect();
+            // Ten campaign maps, twenty multiplayer maps, three headers. Other starts folded.
+            assert_eq!(items.len(), 33, "{items:?}");
+            for pair in items.windows(2) {
+                assert!(pair[0].rect[3] <= pair[1].rect[1], "overlap at {width}: {pair:?}");
+            }
+            for item in items.iter().filter(|item| item.label.contains("###imp-")) {
+                let [left, _, right, _] = item.rect;
+                assert!(left >= 0.0 && right <= width && right - left > 0.75 * width, "{item:?}");
             }
             let _ = ctx.render_legacy();
         }

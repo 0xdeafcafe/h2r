@@ -126,6 +126,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"mode":"play"}"#,
     ),
     def(
+        m::GAME_POSSESSION,
+        "World > Possess. refresh asks the running level for nearby AI units and the current body's abilities. status reads Studio's answer without contacting the game. possess takes a listed unit by its eight-digit hex handle, release restores the original player, and ability uses a listed id. Actions require Play in Studio's own solo game. Wait for busy to clear and check error after each request",
+        r#"{"op":"status|refresh|possess|release|ability","unit?":"string (possess)","id?":"string (ability)"}"#,
+        r#"{"busy":"boolean","error":"string|null","snapshot":"{targets:[{unit,name,team,distance,abilities}],possessed:{player,unit,own,actor?}|null,abilities:[{id,label}]}|null"}"#,
+        r#"{"op":"status"}"#,
+    ),
+    def(
         m::GAME_CONTROL,
         "Pause without moving the camera, step or resume through the editor's game link. Step (1 to 600 ticks) runs the own game at rest without a pause (cinematic.step), else a game paused with pause (session.step). Needs the window or --serve",
         r#"{"action":"pause|resume|step","ticks?":"integer 1..600 (step)"}"#,
@@ -159,6 +166,25 @@ pub(super) fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GAME_LIST => Ok(list(app)),
+        m::GAME_POSSESSION => {
+            use crate::play::possession::{Op, request};
+            let op = match p.str("op")? {
+                "status" => return Ok(app.pairing.possession.status()),
+                "refresh" => Op::Refresh,
+                "possess" => {
+                    let unit = p.str("unit")?;
+                    if unit.len() != 8 || !unit.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(err(code::INVALID_PARAMS, "unit must be an eight-digit hex handle"));
+                    }
+                    Op::Possess(unit.to_ascii_lowercase())
+                }
+                "release" => Op::Release,
+                "ability" => Op::Ability(p.str("id")?.to_owned()),
+                _ => return Err(err(code::INVALID_PARAMS, "choose status, refresh, possess, release or ability")),
+            };
+            request(app, op).map_err(|why| err(code::REFUSED, why))?;
+            Ok(app.pairing.possession.status())
+        }
         m::PLAY_STATE => Ok(json!({
             "state": if app.pairing.held && app.pairing.play_state == crate::play::warm::PlayState::Playing {
                 "warm"

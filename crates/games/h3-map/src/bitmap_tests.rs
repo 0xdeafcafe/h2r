@@ -476,7 +476,7 @@ fn a_cube_allocation_is_level_by_level_six_faces_each() {
     // A 2D image's plan is the chain's.
     let flat = interleaved(Format::Dxt5, 128, 2, 0, 0);
     assert_eq!(allocation_plans(&flat, 2, 1).unwrap(), xenos::plan_levels(flat.format.shape(), 128, 128, 2, 1));
-    // A cube whose chain reaches the mip tail is refused by name.
+    // A cube mixing separate levels and a packed tail is still unsupported.
     assert!(matches!(allocation_plans(&interleaved_cube(128, 7, 0), 7, 0), Err(Error::Unsupported(w)) if w.contains("mip tail")));
 }
 
@@ -537,6 +537,28 @@ fn an_interleaved_cube_pair_reads_each_texture_s_faces() {
     }
 }
 
+#[test]
+fn packed_cube_faces_reuse_one_tile_per_face() {
+    let img = interleaved_cube(16, 4, 0);
+    let mut tiles = vec![0xcd; 6 * 0x4000];
+    for face in 0..6 {
+        // Byte addresses of the first DXT5 block in each level,
+        // independent of the image planner. Distinguish even 2x2 and 1x1.
+        for (level, start) in [0x200, 0x100, 0x20, 0x400, 0x10].into_iter().enumerate() {
+            let offset = face * 0x4000 + start;
+            tiles[offset..offset + 16].fill((6 * level + face) as u8);
+        }
+    }
+    let levels = img.levels(Some(&tiles), None).unwrap();
+    assert_eq!(levels.len(), 30);
+    for (i, level) in levels.iter().enumerate() {
+        assert_eq!((level.level, level.face), ((i / 6) as u32, (i % 6) as u32));
+        assert_eq!(&level.data[..16], &[i as u8; 16]);
+    }
+    assert!(img.levels(Some(&tiles[..5 * 0x4000]), None).is_err());
+    assert!(allocation_plans(&img, 4, 1).is_err());
+}
+
 /// Tiles `img`'s cube levels `first..` into `alloc`, `shift` bytes on, as
 /// [`allocation_plans`] lays them; returns all six faces of each level
 /// in the usual order.
@@ -563,9 +585,15 @@ fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
     // no optional data: half a tile into the lead's level 1, after its base's
     // six faces. The same texture 1 is not where the half-tile rule over the
     // lead's whole chain would put it (0x2000, beside the 64 x 64 base).
-    for (lead_size, lead_mips, small_first, optional, want) in [(128, 2, false, true, 0x2000usize), (64, 1, true, false, 0x1a000)] {
+    // Sierra's 32 + 16 pair has no lead mip. The smaller cube starts
+    // half a tile beyond the six base faces.
+    for (lead_size, lead_mips, small_size, small_mips, small_first, optional, want) in [
+        (128, 2, 32, 0, false, true, 0x2000usize),
+        (64, 1, 32, 0, true, false, 0x1a000),
+        (32, 0, 16, 4, false, false, 0x1a000),
+    ] {
         let lead = interleaved_cube(lead_size, lead_mips, i8::from(small_first));
-        let small = interleaved_cube(32, 0, i8::from(!small_first));
+        let small = interleaved_cube(small_size, small_mips, i8::from(!small_first));
         let mut req = vec![0xcd; 12 * 0x4000];
         let mut opt = vec![0xcd; 6 * 0x4000];
         let lead_faces = if optional {
@@ -602,7 +630,7 @@ fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
         assert_eq!(at_small, Location { low: Some(Span { page: 3, offset: want }), high: None }, "{what}");
         let lead_levels = lead.levels(Some(&req[..]), optional.then_some(&opt[..])).unwrap();
         let small_levels = small.levels(Some(&req[want..]), None).unwrap();
-        for (levels, faces, size, who) in [(lead_levels, lead_faces, lead_size, "lead"), (small_levels, small_faces, 32, "smaller")] {
+        for (levels, faces, size, who) in [(lead_levels, lead_faces, lead_size, "lead"), (small_levels, small_faces, small_size, "smaller")] {
             assert_eq!(levels.len(), faces.len(), "{what}: {who}");
             for (i, l) in levels.iter().enumerate() {
                 let (mip, face) = ((i / 6) as u32, (i % 6) as u32);
@@ -956,6 +984,40 @@ fn disc_interleaved_cube_maps_read_their_faces() {
     }
 }
 
+/// Disc hashes over the untiled DXT5 blocks in level, face, row order.
+/// Sierra has both a 32 + 16 pair and a 16 + 16 pair. Valhalla's dam
+/// probes have separate optional bases and two unpacked required levels.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_packed_cubes_and_dam_probes() {
+    for (stem, path, expected) in [
+        ("010_jungle", r"levels\solo\010_jungle\010_jungle_010_bsp_050_cubemaps", &[
+            (4, 6, 0xb22c_3d53_169e_8ad5u64),
+            (5, 30, 0x6c77_8f00_c76e_8af1),
+            (8, 30, 0xc7bf_2f27_f11e_0ae9),
+            (9, 30, 0xb9ab_fc12_f947_9dbd),
+        ][..]),
+        ("riverworld", r"levels\multi\riverworld\riverworld_riverworld_cubemaps", &[
+            (28, 18, 0xfb87_cf44_1a3f_0d37),
+            (29, 18, 0x661e_5d96_62c4_cdd3),
+        ][..]),
+    ] {
+        let Some(mut set) = disc_set(stem) else { return };
+        let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+        let id = set.main.find_tag(path, crate::FourCc::new("bitm").unwrap()).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        let mut pages = Pages::default();
+        for &(i, count, hash) in expected {
+            let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i).unwrap();
+            assert_eq!(levels.len(), count, "{stem} cube {i}");
+            let got = levels.iter().flat_map(|l| &l.data).fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+            });
+            assert_eq!(got, hash, "{stem} cube {i}");
+        }
+    }
+}
+
 /// Shrine's HEV bump maps are `v8u8`: signed, so most texels of a bump map
 /// sit near (0, 0), not near 128; every level reads and decodes biased.
 #[test]
@@ -1148,9 +1210,10 @@ fn disc_the_bitmap_index_resolves_blank_rows() {
         ("cyberdyne", r"levels\shared\decals\stains\bitmaps\ustdamage_old_oil", true),
         ("shrine", r"levels\multi\shrine\bitmaps\sand_mound_decal_dif", false),
         ("shrine", r"rasterizer\invalid", false),
-        // Campaign zone rows with empty play segments. The disc has a
-        // matching image for the vehicle, but none for the particle.
+        // Owned campaign rows with empty segments, with and without pixels elsewhere.
         ("020_base", r"objects\vehicles\lod\bitmaps\lod_pelican_hull", true),
+        ("020_base", r"fx\particles\steam\_bitmaps\spout", false),
+        ("020_base", r"levels\solo\020_base\fx\wind_tunnel\particles\_bitmaps\dust", false),
         ("110_hc", r"fx\particles\dripping\_bitmaps\bubble_drip", false),
     ] {
         let Some(mut set) = disc_indexed_set(stem) else { return };
@@ -1165,6 +1228,57 @@ fn disc_the_bitmap_index_resolves_blank_rows() {
             assert!(levels[0].data.windows(2).any(|w| w[0] != w[1]), "{stem} {name}: a flat picture");
         } else {
             assert!(matches!(read, Err(Error::NoData(_))), "{stem} {name}: {read:?}");
+        }
+    }
+}
+
+/// A populated zone row with an empty segment must recover the complete
+/// image, including all mip levels or all six cube faces. Compare against a
+/// direct read of the same tag from a map with pages of its own.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_campaign_empty_segments_match_the_source_pixels() {
+    let group = crate::FourCc::new("bitm").unwrap();
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("020_base", "010_jungle", &[
+            r"fx\particles\weather\_bitmaps\rain_alpha",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\jail_shield_mask",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\plasma_jail",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\plasma_jail_bump",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\plasma_jail_illum",
+        ]),
+        ("020_base", "100_citadel", &[
+            r"objects\vehicles\lod\bitmaps\lod_pelican",
+            r"objects\vehicles\lod\bitmaps\lod_pelican_hull",
+            r"objects\vehicles\lod\bitmaps\lod_phantom",
+            r"objects\vehicles\lod\bitmaps\lod_phantom_diffuse",
+        ]),
+        ("010_jungle", "005_intro", &[
+            r"levels\solo\010_jungle\bitmaps\water\cubemap_junglewalk_river_night",
+            r"levels\solo\010_jungle\bitmaps\water\cubemap_junglewalk_stream_night",
+        ]),
+    ];
+    for &(stem, source, names) in cases {
+        let Some(mut indexed) = disc_indexed_set(stem) else { return };
+        let mut direct = disc_set(source).unwrap();
+        let (play, zone) = (indexed.main.play().unwrap(), indexed.main.zone().unwrap());
+        let (src_play, src_zone) = (direct.main.play().unwrap(), direct.main.zone().unwrap());
+        let mut pages = Pages::default();
+        for &name in names {
+            let id = indexed.main.find_tag(name, group).unwrap();
+            let bm = Bitmap::read(&indexed.main.read_typed(id).unwrap()).unwrap();
+            assert!(matches!(bm.locate(&zone, &play, id, 0), Err(Error::NoData(_))), "{stem} {name}");
+            let src_id = direct.main.find_tag(name, group).unwrap();
+            let src = Bitmap::read(&direct.main.read_typed(src_id).unwrap()).unwrap();
+            src.locate(&src_zone, &src_play, src_id, 0).unwrap();
+            let expected = read_levels(&mut direct, &src_play, &src_zone, &mut pages, &src, src_id, 0).unwrap();
+            let got = read_levels(&mut indexed, &play, &zone, &mut Pages::default(), &bm, id, 0).unwrap();
+            if bm.images[0].kind == Kind::Cube {
+                assert_eq!(got.len(), 6, "{name}");
+            } else {
+                assert!(got.len() > 1, "{name}");
+            }
+            assert!(got == expected, "{stem} {name} differs from {source}");
         }
     }
 }

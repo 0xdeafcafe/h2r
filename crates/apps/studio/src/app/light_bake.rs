@@ -1,5 +1,5 @@
 //! The Environment tool's Bake (docs/apps/studio/light-lens.md, "Bake"): the
-//! map's lightmaps baked by `h2 lighting lightmaps` as a console job
+//! map's lightmaps baked by `h2 lighting lightmaps` as a background job
 //! (`app::jobs`, catalogue key [`BAKE_LIGHTMAPS`]), its log read into
 //! each BSP's phases and outcome, and the paired game told to reread
 //! `<data>/lightmaps` (`lighting.reload`) when a bake succeeds.
@@ -76,7 +76,7 @@ impl BakeAsk {
     }
 }
 
-/// One bake Studio started: its console job and what it was asked.
+/// One bake Studio started: its background job and what it was asked.
 #[derive(Clone, Debug)]
 pub struct BakeRun {
     pub job: u64,
@@ -157,7 +157,7 @@ pub struct LightBake {
     /// A Bake the Environment tool's button asked and the confirm dialog is
     /// waiting on; `lighting.bake {confirm}` settles it.
     pub confirm: Option<BakeAsk>,
-    /// A bake failed: the window opens the console on its log (`ui`
+    /// A bake failed: the window opens its log in Jobs (`ui`
     /// takes this once).
     pub show_log: Option<u64>,
     /// The recipe editor of the tool's map, read on first show.
@@ -209,7 +209,7 @@ impl LightBake {
         self.runs.last()
     }
 
-    /// The bake of console job `job`.
+    /// The bake of background job `job`.
     pub fn run(&self, job: u64) -> Option<&BakeRun> {
         self.runs.iter().find(|r| r.job == job)
     }
@@ -275,7 +275,7 @@ impl BspOutcome {
             "running" => format!("BSP {}: baking", self.bsp),
             "none" => format!("BSP {}: no lightmap", self.bsp),
             "failed" => {
-                format!("BSP {}: failed: {}", self.bsp, self.error.as_deref().unwrap_or("see the console"))
+                format!("BSP {}: failed: {}", self.bsp, self.error.as_deref().unwrap_or("see Jobs"))
             }
             state => format!(
                 "BSP {} {tier}: {state} in {:.1} s, {}",
@@ -471,7 +471,7 @@ impl App {
         started.map(Some)
     }
 
-    /// Starts `ask` as the console job [`BAKE_LIGHTMAPS`]; its id. Refused
+    /// Starts `ask` as the background job [`BAKE_LIGHTMAPS`]; its id. Refused
     /// while another bake runs (one GPU bake at a time), and for a map that
     /// is not a custom one ([`gate`]).
     pub fn light_bake_start(&mut self, ask: BakeAsk) -> Result<u64, String> {
@@ -551,7 +551,7 @@ impl App {
         let summary = list
             .as_array()
             .and_then(|jobs| jobs.iter().find(|j| j["id"] == job))
-            .ok_or_else(|| format!("job {job} is no longer kept (the console keeps the last 50)"))?;
+            .ok_or_else(|| format!("job {job} is no longer kept (Jobs keeps the last 50)"))?;
         let log = self.jobs.log(job, 0)?;
         let lines = log["lines"].as_array().cloned().unwrap_or_default();
         let state = summary["state"].as_str().unwrap_or("running").to_owned();
@@ -583,7 +583,7 @@ impl App {
                 (Some(e), _) if !e.trim().is_empty() => e.to_owned(),
                 (_, Some(e)) => e.to_owned(),
                 _ if state == "stopped" => "cancelled".to_owned(),
-                _ => "the bake failed (see the console)".to_owned(),
+                _ => "the bake failed (see Jobs)".to_owned(),
             }
         });
         Ok(BakeStatus {

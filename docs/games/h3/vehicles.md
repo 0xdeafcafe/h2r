@@ -56,7 +56,7 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 
 | Halo 3 | Halo 2 template | Type |
 |---|---|---|
-| warthog, Mongoose | `warthog` | jeep (1) |
+| warthog, Last Resort’s separate `warthog_gauss` vehicle, Mongoose | `warthog` | jeep (1) |
 | warthog chaingun, troop; Scorpion machine gun | warthog `chaingun` | turret (6) |
 | warthog gauss | warthog `gauss` | turret |
 | Ghost, Wraith | `ghost`, `wraith` | scout (4) |

@@ -20,7 +20,7 @@ const ASK: &str = "Ask AI to edit script###script-ai-request";
 #[derive(Default)]
 pub(super) struct DraftAi {
     request: String,
-    status: Option<Result<String, String>>,
+    error: Option<String>,
 }
 
 impl DraftAi {
@@ -29,38 +29,35 @@ impl DraftAi {
     }
 
     pub(super) fn draw(&mut self, ui: &Ui, app: &App, entry: &Entry, edit: &Draft, actions: &mut Vec<Action>) {
-        if ui.button("Ask AI…##script-ai") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Ask AI…##script-ai") {
+            self.error = None;
             ui.open_popup(ASK);
         }
         if ui.is_item_hovered() {
             ui.tooltip_text("Ask the Chat to edit this definition. It runs on your Rush account");
         }
         if let Some(_popup) = ui.begin_popup(ASK) {
-            ui.text("Sent to the Chat, on your Rush account");
+            ui.text("Send this definition to Chat using your Rush account");
             ui.set_next_item_width(390.0f32.min(ui.main_viewport().work_size()[0] * 0.8));
-            ui.input_text("##script-ai-change", &mut self.request)
+            if ui.input_text("##script-ai-change", &mut self.request)
                 .hint("Describe the change to this definition")
-                .build();
+                .build() {
+                self.error = None;
+            }
             let _off = ui.begin_disabled_with_cond(self.request.trim().is_empty());
-            if ui.button("Send to Chat") {
+            if crate::theme::ButtonKind::Primary.draw(ui, "Send to Chat") {
                 match message(app, entry, edit, &self.request) {
                     Ok(message) => {
                         actions.push(Action::Script(ScriptAction::AskChat { message }));
-                        self.status = Some(Ok("Sent to the Chat. It edits through Studio's script methods.".into()));
                         self.request.clear();
                         ui.close_current_popup();
                     }
-                    Err(error) => self.status = Some(Err(error)),
+                    Err(error) => self.error = Some(error),
                 }
             }
-            if let Some(Err(error)) = &self.status {
+            if let Some(error) = &self.error {
                 crate::ui::message::line(ui, "script_ai-1", &error, theme::ERROR);
             }
-        }
-        match &self.status {
-            Some(Ok(text)) => ui.text_wrapped(text),
-            Some(Err(text)) if !ui.is_popup_open(ASK) => crate::ui::message::line(ui, "script_ai-2", &text, theme::ERROR),
-            _ => {}
         }
     }
 }

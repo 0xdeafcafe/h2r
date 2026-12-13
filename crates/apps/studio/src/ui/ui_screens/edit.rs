@@ -450,7 +450,7 @@ pub fn selected(
                     "font {font}, {justify:?}, colour {colour:?} (from the component)"
                 ));
             }
-            if ui.button(format!("{} Copy JSON", icon::COPY))
+            if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Copy JSON", icon::COPY))
                 && let Some(json) = app.ui_screens.edit_widget_json(&w.id)
             {
                 let text = serde_json::to_string_pretty(&json).unwrap_or_default();
@@ -461,21 +461,21 @@ pub fn selected(
                 }
             }
             ui.same_line();
-            if ui.button(format!("{} Revert widget", icon::UNDO)) {
+            if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Revert widget", icon::UNDO)) {
                 actions.push(Action::UiEdit(EditAction::Revert(Some(w.id.clone()))));
             }
             // A picture: the Generate window on the bitmap image it draws.
             if matches!(w.kind, Kind::Art { .. })
                 && let Some((bitmap, image)) = app.ui_screens.widget_bitmap(&w.id)
             {
-                if ui.button(format!("{} Generate image...##ui-sel-generate", icon::ZAP)) {
+                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Generate image…##ui-sel-generate", icon::ZAP)) {
                     actions.push(Action::Image(ImageAction::Open { bitmap: bitmap.clone(), image }));
                 }
                 ui.set_item_tooltip(format!(
                     "Make a new picture for {bitmap} image {image}"
                 ));
                 ui.same_line();
-                if ui.button(format!("{} New image...##ui-sel-new-image", icon::PLUS)) {
+                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} New image…##ui-sel-new-image", icon::PLUS)) {
                     actions.push(Action::Image(ImageAction::NewSlot {
                         bitmap: bitmap.clone(),
                         like: image,
@@ -489,17 +489,17 @@ pub fn selected(
             if sink == Sink::Retail {
                 // Tag edits past a rect (app::ui_screens::edit::retail_tag);
                 // a refusal names the owner in the log.
-                if ui.button("Hide##ui-sel-hide") {
+                if crate::theme::ButtonKind::Secondary.draw(ui, "Hide##ui-sel-hide") {
                     actions.push(Action::UiEdit(EditAction::Hide { id: w.id.clone() }));
                 }
                 ui.same_line();
-                if ui.button("Duplicate##ui-sel-duplicate") {
+                if crate::theme::ButtonKind::Secondary.draw(ui, "Duplicate##ui-sel-duplicate") {
                     actions.push(Action::UiEdit(EditAction::Duplicate { id: w.id.clone() }));
                 }
             }
         }
     }
-    if ui.button(format!("{} Revert screen", icon::UNDO)) {
+    if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Revert screen", icon::UNDO)) {
         actions.push(Action::UiEdit(EditAction::Revert(None)));
     }
     ui.same_line();
@@ -507,7 +507,7 @@ pub fn selected(
         Sink::Ours => "Save screen files",
         Sink::Retail => "Save map",
     };
-    if ui.button(format!("{} {save}", icon::SAVE)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} {save}", icon::SAVE)) {
         actions.push(Action::UiEdit(EditAction::Save));
     }
     match sink {

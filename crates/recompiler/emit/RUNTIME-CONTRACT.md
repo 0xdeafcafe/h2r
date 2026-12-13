@@ -3,8 +3,8 @@
 This is the contract between the C the emitter writes (`crates/recompiler/emit`) and
 the runtime that loads it (`crates/runtime/runtime`). It covers what a generated
 module imports, what it exports, and how the runtime has to register and
-drive it. It uses `h2abi.h` ABI v3. The 80 MiB physical store fixes the
-stride of a flat plane and the 320-word dirty bitmap in `H2MemoryData`.
+drive it. It uses `h2abi.h` ABI v4. The 96 MiB physical store fixes the
+stride of a flat plane and the 384-word dirty bitmap in `H2MemoryData`.
 The host checks the version before calling a handler because earlier
 images use different offsets after the bitmap. The layouts there
 (`CpuAbi`, `X87Abi`, `TransferAbi`) and the named version probes are used
@@ -39,7 +39,7 @@ before the faulting one keep their stores and their ESI/EDI/ECX progress.
 `h2abi_v1_fast_acquire(ctx)` returns an invocation-scoped `H2FastAccess *`,
 or null to retain the Rust path. `h2fastmem.h` defines the extension layout;
 its 64-bit host sizes are asserted in both C and Rust. The named extension
-functions do not change ABI v3 layouts. A bridge must forward them explicitly;
+functions do not change ABI v4 layouts. A bridge must forward them explicitly;
 use a versioned install symbol with an explicit size when extending its table.
 The test bridge uses `h2bridge_install_v3(table, size)` and
 `h2bridge_layout_v3`; installation rejects a wrong size before reading the

@@ -454,7 +454,7 @@ fn a_crate_with_no_collision_model_becomes_scenery() {
     assert_eq!(halo2_group(b"bloc", true), Some(b"bloc"));
     assert_eq!(halo2_group(b"bloc", false), Some(b"scen"));
     assert_eq!(halo2_group(b"scen", false), Some(b"scen"));
-    assert_eq!(halo2_group(b"ctrl", true), Some(b"mach"));
+    assert_eq!(halo2_group(b"ctrl", true), Some(b"ctrl"));
     assert_eq!(halo2_group(b"eqip", true), Some(b"scen"));
     assert_eq!(halo2_group(b"eqip", false), Some(b"scen"));
     assert_eq!(halo2_group(b"weap", true), None);
@@ -719,6 +719,96 @@ fn disc_the_pines_leaves_have_a_native_family() {
     }
 }
 
+#[test]
+fn shared_model_layouts_commit_prepared_objects_in_placement_order() {
+    let mut first = ModelLayouts::default();
+    let a = TagKey::new(FourCC(*b"hlmt"), r"halo3\model");
+    let b = TagKey::new(FourCC(*b"coll"), r"halo3\collision");
+    let prepare = |physics: bool| {
+        let mut local = ModelLayouts::default();
+        local.bind(&mut a.clone(), Some(&mut b.clone()), !physics, physics);
+        local
+    };
+    for physics in [false, true] {
+        let later = prepare(!physics);
+        assert!(first.accept(prepare(physics)));
+        assert!(first.accept(prepare(physics)));
+        assert!(!first.accept(later));
+        let (mut model, mut collision) = (a.clone(), b.clone());
+        first.bind(&mut model, Some(&mut collision), physics, !physics);
+        assert_ne!(model, a);
+        assert_ne!(collision, b);
+        assert!(first.accept(prepare(physics)));
+        first = ModelLayouts::default();
+    }
+}
+
+#[test]
+fn shared_model_layouts_keep_the_first_key_and_reuse_each_other_layout() {
+    let model = TagKey::new(FourCC(*b"hlmt"), r"halo3\shared");
+    let collision = TagKey::new(FourCC(*b"coll"), r"halo3\shared");
+    for first_is_scenery in [false, true] {
+        let mut layouts = ModelLayouts::default();
+        let mut bind = |scenery, physics| {
+            let (mut m, mut c) = (model.clone(), collision.clone());
+            layouts.bind(&mut m, Some(&mut c), scenery, physics);
+            (m, c)
+        };
+        let first = bind(first_is_scenery, !first_is_scenery);
+        let other = bind(!first_is_scenery, first_is_scenery);
+        assert_eq!(first, (model.clone(), collision.clone()));
+        assert_ne!(first.0, other.0);
+        assert_ne!(first.1, other.1);
+        assert_eq!(bind(!first_is_scenery, first_is_scenery), other);
+        assert_eq!(bind(first_is_scenery, !first_is_scenery), first);
+        // A device and a crate share collision without BSP slots. The
+        // device does not name the crate's physics model.
+        let device = bind(false, false);
+        let body = bind(false, true);
+        assert_eq!(device.1, body.1);
+        assert_ne!(device.0, body.0);
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_shared_area_emitters_keep_both_collision_layouts() {
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let halo2 = crate::tests::disc_halo2_globals();
+    for map in ["guardian", "riverworld", "zanzibar"] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let mut layouts = ModelLayouts::default();
+        let mut written = BTreeMap::new();
+        for (group, name) in [
+            ("bloc", r"objects\multi\koth\koth_hill_static"),
+            ("scen", r"objects\multi\ctf\ctf_respawn_zone"),
+            ("scen", r"objects\multi\vip\vip_respawn_zone"),
+        ] {
+            let id = set.main.find_tag(name, h3_map::FourCc::new(group).unwrap()).unwrap();
+            let o = convert_level_object(&mut set, id, "halo3\\", &halo2, None, None, &mut layouts).unwrap();
+            let tag = |code: &[u8; 4]| o.tags.iter().find(|t| &t.key.group.0 == code).unwrap();
+            let names = |parent: &Out, child: &Out| {
+                parent.root.fixups.iter().any(|f| {
+                    matches!(f.kind, FixupKind::TagRef(id) if parent.refs.key(id) == Some(&child.key))
+                })
+            };
+            let (model, collision) = (tag(b"hlmt"), tag(b"coll"));
+            assert!(names(&o.tags[0], model) && names(model, collision) && names(model, tag(b"mode")));
+            assert_eq!(tag_ref_at(&model.root, 0x20).is_some(), group == "bloc");
+            let (_, regions) = child(&collision.root, 0x1c).unwrap();
+            let (_, perms) = child(regions, 4).unwrap();
+            assert_eq!(child(perms, 0xc).is_some(), group == "scen");
+            for t in [model, collision, tag(b"mode")] {
+                let bytes = tags::repo::format::encode(&t.to_store().unwrap().tag);
+                if let Some(previous) = written.insert(t.key.clone(), bytes.clone()) {
+                    assert_eq!(bytes, previous, "{map} {name} {}", t.key);
+                }
+            }
+        }
+        assert_eq!(written.len(), 5, "two models, two collisions and one render model on {map}");
+    }
+}
+
 /// Deadlock's and Zanzibar's machines and controls (Guardian holds none)
 /// convert to Halo 2's `mach` and `ctrl` layout with the Halo 3 extension:
 /// each written byte is the typed read's value
@@ -737,7 +827,7 @@ fn disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extensio
                 let name = set.main.tag_name(id).unwrap_or("?").to_owned();
                 let typed = set.main.read_typed(id).unwrap().root;
                 let o = convert_object(&mut set, id, "halo3\\", &halo2).unwrap_or_else(|e| panic!("{map} {name}: {e}"));
-                assert_eq!(&o.key.group.0, b"mach", "{name}: a control is placed as a machine");
+                assert_eq!(o.key.group.0.as_slice(), code.as_bytes(), "{name}: own device class");
                 let placed = &o.tags[0];
                 assert_eq!(placed.key, o.key);
                 placed.to_store().unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -763,21 +853,17 @@ fn disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extensio
                     }
                 } else {
                     controls += 1;
-                    let c = o.tags.iter().find(|t| &t.key.group.0 == b"ctrl").unwrap_or_else(|| panic!("{name}: no ctrl tag"));
-                    assert_eq!(c.key.path, o.key.path);
-                    c.to_store().unwrap_or_else(|e| panic!("{name}: {e}"));
-                    let b = &c.root.bytes;
+                    assert!(!o.tags.iter().any(|t| &t.key.group.0 == b"mach" && t.key.path == o.key.path));
+                    let b = &placed.root.bytes;
                     assert_eq!(b.len(), 0x148, "{name}");
                     assert_eq!(u16_at(b, 0), CONTROL_TYPE as u16);
                     assert_eq!(i64::from(u16_at(b, 0x11c)), typed.int("control_type").unwrap(), "{name}: control type");
                     assert_eq!(i64::from(u16_at(b, 0x11e)), typed.int("control_trigger").unwrap(), "{name}: trigger");
                     assert_eq!(u32_at(b, 0x144), flags, "{name}: Halo 3's word, whole");
                     assert!(
-                        c.root.fixups.iter().any(|f| f.offset == 0x124 && matches!(f.kind, FixupKind::StringId(_))),
+                        placed.root.fixups.iter().any(|f| f.offset == 0x124 && matches!(f.kind, FixupKind::StringId(_))),
                         "{name}: action string"
                     );
-                    assert_eq!(u16_at(&placed.root.bytes, 0x11c), PLATFORM as u16, "{name}: the placed stand-in is inert");
-                    assert!(o.losses.iter().any(|(_, why)| why.contains("inert machine")), "{name}: {:?}", o.losses);
                 }
             }
         }

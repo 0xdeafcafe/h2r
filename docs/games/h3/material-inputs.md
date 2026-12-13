@@ -227,7 +227,7 @@ Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 1
 
 ### Change colours
 
-For actors with converted model variants, `characters::actor_variants::colours`
+For actors with named colour choices, `characters::actor_colours::read`
 copies the biped’s default variant and initial colour permutations from
 `bipd +0x30` and `+0xd4` into Halo 2’s `obje.default_variant` and
 `obje.change_colors`. Halo 2 selects eligible rows by **variant name**

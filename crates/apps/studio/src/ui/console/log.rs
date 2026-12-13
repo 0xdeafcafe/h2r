@@ -156,27 +156,10 @@ impl Stream {
             }
         }
 
-        let label = job["label"].as_str().unwrap_or_default();
+        // Both history layouts already name the selected task and its status.
         let state = job["state"].as_str().unwrap_or_default();
-        let elapsed = if state == "running" {
-            let start = job["started_at"].as_u64().unwrap_or_default();
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            let secs = now.saturating_sub(start.into()) / 1000;
-            format!("  {}:{:02}", secs / 60, secs % 60)
-        } else {
-            String::new()
-        };
-        // The head fits the pane, the whole line its tooltip; the buttons
-        // are the row under it.
-        let head = format!("{label}  ·  {state}{elapsed}");
-        let room = ui.content_region_avail()[0].max(60.0);
-        let shown = crate::ui::controls::fit_text(ui, &head, room);
-        ui.text(&shown);
-        if shown != head {
-            ui.set_item_tooltip(&head);
+        if let Some(why) = job["reason"].as_str().filter(|_| state == "failed") {
+            crate::ui::message::line(ui, &format!("job-{id}"), why, theme::ERROR);
         }
         let mut resume = false;
         controls::action_group(ui, |row| {
@@ -218,7 +201,7 @@ impl Stream {
         });
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
         if let Some(why) = &self.error {
-            crate::ui::states::failed(ui, "The job did not do that", why);
+            crate::ui::states::failed(ui, "Job output unavailable", why);
         }
         if Pick::copy_pressed(ui) {
             copy_lines(ui, picked_rows(&self.pick, displayed).unwrap_or(displayed));
@@ -262,7 +245,7 @@ impl Stream {
                     let hovered = ui.is_item_hovered();
                     self.pick.touch(ui, i);
                     let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
-                    let shown = crate::ui::controls::fit_text(ui, text, (width - TEXT_AT).max(0.0));
+                    let shown = crate::ui::controls::fit_text(ui, &short_paths(text), (width - TEXT_AT).max(0.0));
                     let dl = ui.get_window_draw_list();
                     if self.pick.has(i) {
                         dl.add_rect(origin, [origin[0] + width, origin[1] + ROW], theme::SELECT).filled(true).build();

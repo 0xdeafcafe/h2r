@@ -19,8 +19,9 @@
 //! clockwise about their first vertex's normal, decided once for the whole
 //! model by majority ([`wind`]). A model whose meshes name more than one
 //! compression record per mesh, a part naming a material the model lacks,
-//! and a skinned vertex naming a node the model lacks are errors. A model's instanced meshes
-//! (`instance_placements`) and each mesh's PRT stream (checked by
+//! and a skinned vertex naming a node the model lacks are errors. Actor attachments
+//! become a model variant region. Other instance placements and each
+//! mesh's PRT stream (checked by
 //! [`geometry::decode_mesh`], not carried) are named losses; a mesh's
 //! vertex colour is carried as its sections' colour stream
 //! ([`stream_colour`]; docs/games/h3/objects.md, "Render models").
@@ -141,8 +142,16 @@ fn sid<R: Read + Seek>(m: &H3Map<R>, s: &Struct, name: &str) -> Result<String> {
         .ok_or_else(|| invalid(format!("{} {name}: string id {id:#x} not in the map's table", s.def.name)))
 }
 
+pub(crate) mod instances;
+
 /// Reads the render model `id` of `set`, its material keys under `prefix`.
 pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<RenderModel> {
+    read_with_attachments(set, id, prefix, None)
+}
+
+pub(crate) fn read_with_attachments<R: Read + Seek>(
+    set: &mut MapSet<R>, id: H3Id, prefix: &str, actor: Option<H3Id>,
+) -> Result<RenderModel> {
     let path = set
         .main
         .tag_name(id)
@@ -220,7 +229,12 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
         }
     }
     let instances = block(r, "instance_placements")?.len();
-    if instances > 0 {
+    let attachment_plan = if instances > 0 {
+        actor.map(|hlmt| instances::Plan::read(&set.main.read_typed(hlmt)?.root)).transpose()?
+    } else {
+        None
+    };
+    if instances > 0 && attachment_plan.is_none() {
         out.losses.push(format!(
             "{instances} instanced mesh placement(s) (instance_placements): not drawn"
         ));
@@ -289,6 +303,9 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
             _ => 0,
         };
         out.meshes.push(ModelMesh { mesh, node });
+    }
+    if let Some(plan) = attachment_plan {
+        instances::append(&mut out, r, &defs, &buffers, &plan)?;
     }
     Ok(out)
 }

@@ -870,7 +870,9 @@ impl Cx<'_, '_> {
                     let label = row::section_label(self.doc, layout, &section);
                     let rows = named.iter().filter(|row| row.field.section == section).count();
                     let label = hierarchy::section_words(&label, rows);
-                    crate::theme::group_header_reserving(ui, &label, 105.0);
+                    let copy = crate::theme::ButtonKind::Ghost;
+                    let room = crate::theme::action_width(ui, "Copy section", copy) + ui.clone_style().item_spacing()[0];
+                    crate::theme::group_header_reserving(ui, &label, room);
                     let names: Vec<String> = named.iter()
                         .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_)))
                         .map(|row| row.field.name.clone())
@@ -878,7 +880,7 @@ impl Cx<'_, '_> {
                     let _id = ui.push_id(r.field.offset as usize);
                     ui.same_line();
                     let _off = ui.begin_disabled_with_cond(names.is_empty());
-                    if ui.small_button("Copy section") {
+                    if copy.draw(ui, "Copy section") {
                         self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
                             crate::app::interact::Source::Fields {
                                 tag: self.tag,

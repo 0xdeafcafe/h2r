@@ -4,8 +4,8 @@
 //! their guest bits on both Macs. TOP lives in status bits 11..13; `st` stores
 //! physical x87 registers (and therefore also the MMX aliases).
 
-/// Version 3 uses the 80 MiB fast-memory dirty bitmap and plane stride.
-pub const ABI_VERSION: u32 = 3;
+/// Version 4 uses the 96 MiB fast-memory dirty bitmap and plane stride.
+pub const ABI_VERSION: u32 = 4;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -17,6 +17,11 @@ mod grunt;
 pub use grunt::{combine_grunt_camp, combine_path_a};
 pub(super) use grunt::{append_grunt_camp, append_grunt_jackals, append_grunt_reinforcements, append_path_a, append_path_a_upper};
 
+#[path = "campaign_squads_substation.rs"]
+mod substation;
+pub use substation::combine_substation;
+pub(super) use substation::schedule_substation;
+
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
 pub(super) use jungle::{append_jungle_walk, heroic};
@@ -180,7 +185,12 @@ fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, Tag
             .enumerate()
         {
             if load.equipment.is_some()
-                || (load.vehicle.is_some() && !storm && !jungle::phantom(squad))
+                || (load.vehicle.is_some() && !storm && !jungle::phantom(squad)
+                    && !(i == 0 && h3_map::campaign::transition::AIRCRAFT.contains(&squad.name.as_str())
+                        && load.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet"))
+                    && !(i == 0 && h3_map::campaign::squads::cell_c::battery(&squad.name, team))
+                    && !(substation::dock(squad) && team.index == 2 && i == 1
+                        && load.vehicle.as_ref().is_some_and(|v| v.index == 3)))
                 || (load.grenades != 0
                     && !((storm || squad.name.starts_with("ziggurat_finale_"))
                         && matches!(load.grenades, 1 | 2)
@@ -292,6 +302,7 @@ pub(super) fn extend(
 
 #[derive(Clone, Copy, PartialEq)]
 enum Encounter {
+    Bowl,
     Crater,
     JungleWalk,
     SierraGround,
@@ -314,14 +325,19 @@ fn location(
     // Floodgate readers check each start against its own encounter.
     // Xbox rows use world coordinates and have no source BSP field.
     let storm = encounter == Encounter::Storm;
+    let interior = encounter == Encounter::Tower && matches!(s.bsp, 6 | 7);
+    let battery = encounter == Encounter::Tower && s.bsp == 5 && team.loadout.vehicle.is_some();
     let valid_bsp = if encounter == Encounter::SierraGround {
-        matches!(s.bsp, 3 | 4) && s.seat == 0 && s.script == -1
+        matches!(s.bsp, -1 | 3..=6) && s.seat == 0 && s.script == -1
     } else if storm {
         (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
     } else if encounter == Encounter::Summit {
         matches!(s.bsp, 2 | 5) && s.script == -1
     } else if encounter == Encounter::Tower {
-        s.bsp == 4 && s.script == -1
+        s.script == -1 && ((matches!(s.bsp, 4..=7) && s.seat == 0)
+            || (battery && matches!(s.seat, 2 | 3))
+            || (s.bsp == 0 && matches!(s.seat, 0 | 3 | 6)
+                && team.loadout.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet")))
     } else if warehouse {
         matches!(s.bsp, -1 | 1..=5)
     } else {
@@ -329,14 +345,15 @@ fn location(
     };
     if !valid_bsp
         || s.reference_frame != -1
-        || (!jungle && encounter != Encounter::SierraGround && (s.place_on != 0 || (!storm && s.seat != 0)))
+        || (!jungle && encounter != Encounter::SierraGround && (s.place_on != 0 || (!storm && encounter != Encounter::Tower && s.seat != 0)))
         || (encounter == Encounter::Crater && s.script != -1)
         || !s.movement_distance.is_finite()
         || s.movement_distance < 0.0
         || s.swarm_count < 0
         || (encounter != Encounter::Workertown
-            && (s.movement_distance != 0.0 || s.swarm_count != 0))
-        || s.flags & !(if storm { 4 | 16 } else { 4 }) != 0
+            && ((!interior && s.movement_distance != 0.0) || s.swarm_count != 0))
+        || (s.movement_mode != 0 && !(interior && s.bsp == 7 && s.movement_mode == 2))
+        || s.flags & !(if storm || battery { 4 | 16 } else { 4 }) != 0
         || !s.position.iter().chain(&s.facing).all(|v| v.is_finite())
     {
         return Err(invalid(format!(
@@ -385,11 +402,12 @@ fn location(
         .put_u16(0x2e, s.swarm_count as u16)
         .put_f32(0x38, s.movement_distance)
         .put_u16(0x3c, u16::MAX)
+        .put_u16(0x3e, s.movement_mode as u16)
         .put_u16(0x60, u16::MAX);
     for (off, value) in [
         (0, &s.name),
         (0x30, &s.actor_variant),
-        (0x34, if storm && b.vehicle_variant.is_empty() {
+        (0x34, if (storm || battery) && b.vehicle_variant.is_empty() {
             &a.vehicle_variant
         } else {
             &b.vehicle_variant
@@ -402,9 +420,12 @@ fn location(
     Ok((row, character))
 }
 
-// Each later Floodgate fireteam has a separate quota and a larger pool
+// Each later Floodgate or Covenant fireteam has a separate quota and a larger pool
 // of possible starts. Keep the first row's source name and number the rest.
 pub(super) fn split_floodgate(s: &Squad) -> bool {
+    if matches!(s.name.as_str(), "lock_c03_flood02" | "lock_c04_flood01" | "lock_c04_flood03") {
+        return true;
+    }
     if matches!(s.name.as_str(), "sq_la_combat_04" | "sq_la_combat_05" | "sq_la_combat_06") {
         return true;
     }
@@ -496,6 +517,14 @@ pub(super) fn write_summit<'a>(
     write_rows(scenario, actors, written, Encounter::Summit, None)
 }
 
+pub(super) fn write_bowl<'a>(
+    scenario: &mut Converted,
+    actors: &'a Allies,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    write_rows(scenario, actors, written, Encounter::Bowl, None)
+}
+
 pub(super) fn write_tower<'a>(
     scenario: &mut Converted,
     actors: &'a Allies,
@@ -512,6 +541,7 @@ fn write_rows<'a>(
     warehouse_from: Option<usize>,
 ) -> Result<Bindings<'a>> {
     let path = match opening {
+        Encounter::Bowl => r"levels\solo\070_waste\070_waste",
         Encounter::Storm => r"levels\solo\040_voi\040_voi",
         Encounter::Crater => r"levels\solo\010_jungle\010_jungle",
         Encounter::Workertown => r"levels\solo\050_floodvoi\050_floodvoi",
@@ -597,7 +627,8 @@ fn write_rows<'a>(
         let jungle = encounter == Encounter::JungleWalk;
         let i = index(squad_rows.len())?;
         if squads.insert(s.index, i).is_some()
-            || (!jungle && s.flags != 0)
+            || (!jungle && s.flags != 0 && !(encounter == Encounter::Tower && s.flags == 32
+                && matches!(s.name.as_str(), "cell_c_aa_right" | "cell_c_aa_left")))
             || (s.team != 0 && !(encounter == Encounter::Workertown && s.team == 4))
             || s.fireteams.is_empty()
         {
@@ -608,7 +639,8 @@ fn write_rows<'a>(
         // a quota. One H2 squad would allow five Grunts and no captain.
         let rows = if encounter == Encounter::SierraGround {
             grunt::rows(s)
-        } else if split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
+        } else if (encounter == Encounter::Bowl && s.name == h3_map::campaign::squads::BOWL_SNIPERS)
+            || split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
         } else {
@@ -621,11 +653,15 @@ fn write_rows<'a>(
             let upgrade = teams[0].major_upgrade;
             for team in teams {
                 let before = locations.len();
-                if (team.place_on != 0 && !(encounter == Encounter::Summit && team.place_on == 15))
+                // The second sniper is an independent row guarded by the
+                // encounter script. The shared writer never stores H3 script IDs.
+                let high = encounter == Encounter::Bowl && team.index == 1
+                    && s.name == h3_map::campaign::squads::BOWL_SNIPERS && team.place_on == 12;
+                if (team.place_on != 0 && !high && !(encounter == Encounter::Summit && team.place_on == 15))
                     || team.count <= 0
                     || team.major_upgrade != upgrade
                     || (!jungle && upgrade != 0)
-                    || (encounter != Encounter::Workertown && team.script != -1)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Bowl) && team.script != -1)
                 {
                     return Err(invalid(format!(
                         "cannot flatten {} fireteam {}",
@@ -633,12 +669,20 @@ fn write_rows<'a>(
                     )));
                 }
                 for start in &team.starts {
-                    if mask != 0 && start.place_on & mask == 0 {
+                    if encounter == Encounter::SierraGround && !matches!(start.bsp, 3 | 4)
+                        && !h3_map::campaign::squads::SUBSTATION.contains(&s.name.as_str())
+                    {
+                        return Err(invalid("start outside the Sierra ground encounter"));
+                    }
+                    // The dock's third fireteam chooses two Marines. Only
+                    // its Heroic pool includes the turret start.
+                    let dock_common = substation::dock(s) && team.index == 2 && start.place_on == 0;
+                    if mask != 0 && !dock_common && start.place_on & mask == 0 {
                         continue;
                     }
                     // The reinforcement captain's all-mode start belongs to
                     // both pools. Keep the first binding as the canonical one.
-                    let shared = encounter == Encounter::SierraGround && start.place_on == 15 && mask == 12;
+                    let shared = encounter == Encounter::SierraGround && (dock_common || start.place_on == 15) && mask == 12;
                     if !shared && starts
                         .insert((s.index, team.index, start.index), index(locations.len())?)
                         .is_some()
@@ -667,7 +711,7 @@ fn write_rows<'a>(
                 let requested = team.count as usize;
                 desired += requested;
                 if available < requested
-                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::SierraGround)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::SierraGround | Encounter::Bowl)
                         && available != requested)
                 {
                     return Err(invalid(format!(
@@ -715,3 +759,17 @@ fn write_rows<'a>(
 #[cfg(test)]
 #[path = "campaign_squads_tests.rs"]
 mod tests;
+
+// The checked source encounter has one bodyguard fireteam with no quota.
+// H2 draws every squad from a single start pool. Including the zero-count
+// alternatives can replace the sole Chieftain with a bodyguard.
+pub(crate) fn prepare_third(plan: &mut h3_map::campaign::squads::tower::third::Third<'_>) {
+    for s in &mut plan.actors.squads {
+        s.fireteams.retain(|t| t.count > 0);
+        for t in &mut s.fireteams {
+            // The reader checks both Stalker teams for the same H3-only
+            // equipment. The schedule reports this explicit conversion loss.
+            t.loadout.equipment = None;
+        }
+    }
+}

@@ -10,6 +10,7 @@ use std::io::{Read, Seek};
 
 #[path = "transition_citadel.rs"]
 mod citadel;
+pub use citadel::flight::{Hornets, read_hornets, AIRCRAFT, COMMANDS as HORNET_COMMANDS};
 #[path = "transition_doors.rs"]
 mod doors;
 #[path = "transition_ending.rs"]

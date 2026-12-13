@@ -270,6 +270,64 @@ fn text(r: &Record, path: &str) -> String {
 
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn a10_cryotube_frame_and_lid_follow_their_nodes_in_both_import_orders() {
+    let h1 = h1_level("a10");
+    let mut base_map = h2_map("05a_deltaapproach");
+    let base = Base::read(&mut base_map).unwrap();
+    let name = r"levels\a10\devices\cryotube\cryotube";
+    let source = h1.find(h1_map::Group::new(b"mode"), name).unwrap();
+    let src = h1_assets::models::h1::Model::read(&h1, source.data_address).unwrap();
+    assert_eq!(src.regions[0].permutations[0].lods, [1, 1, 1, 1, 0]);
+    assert_eq!(src.geometries[1].parts.len(), 4);
+    let armor = src.geometries[0].parts[4].shader;
+    let tag = h1.tag(src.shaders[armor as usize].tag).unwrap();
+    assert_eq!(tag.name, r"characters\cyborg\shaders\armor");
+    for order in [[b"mach", b"vehi"], [b"vehi", b"mach"]] {
+        let mut c = Converter::new(&h1, &base);
+        for group in order {
+            let tag = h1.find(h1_map::Group::new(group), name).unwrap();
+            let id = c.object(tag).unwrap();
+            let object = local(&c.tree, id).unwrap();
+            let obj = defs::from_built(def(group), &object.root).unwrap();
+            let path = if group == b"mach" { "devi.obje.model" } else { "unit.obje.model" };
+            let model_id = reference(&obj, path).unwrap();
+            let hlmt = local(&c.tree, model_id).unwrap();
+            let model = defs::from_built(def(b"hlmt"), &hlmt.root).unwrap();
+            let render_id = reference(&model, "render_model").unwrap();
+            let render = local(&c.tree, render_id).unwrap();
+            let mode = defs::from_built(def(b"mode"), &render.root).unwrap();
+            let (expected, lods) = if group == b"vehi" {
+                (format!("{name}_player"), [1; 6])
+            } else {
+                (name.to_owned(), [1, 1, 1, 1, 0, 0])
+            };
+            for id in [model_id, render_id] {
+                assert_eq!(c.tree.tags[id.0 as usize & 0xffff].0, expected);
+            }
+            for (i, section) in lods.into_iter().enumerate() {
+                let field = format!("regions[0].permutations[0].lod{i}_section");
+                assert_eq!(mode.at(&field), Some(&Val::Int(section)), "{expected} LOD {i}");
+            }
+            let tag = local(&c.tree, reference(&model, "physics_model").unwrap()).unwrap();
+            let p = defs::from_built(def(b"phmo"), &tag.root).unwrap();
+            let Some(Val::Block(bodies)) = p.at("rigid_bodies") else {
+                panic!("missing cryotube bodies");
+            };
+            assert_eq!(bodies.len(), 2, "frame and lid");
+            for (node, body) in bodies.iter().enumerate() {
+                assert_eq!(body.at("node"), Some(&Val::Int(node as _)));
+                assert_eq!(
+                    body.at("unknown_18"),
+                    Some(&Val::Bytes(vec![0, 0, 4, 0])),
+                    "cryotube node {node} must follow the opening animation"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn a10_vehicles_without_templates_are_rebuilt() {
     let mut base_map = h2_map("05a_deltaapproach");
     let base = Base::read(&mut base_map).unwrap();

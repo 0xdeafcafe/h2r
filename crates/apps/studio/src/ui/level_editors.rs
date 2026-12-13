@@ -74,7 +74,7 @@ impl Studio {
                                 false, &mut stage_actions);
                         } else {
                             self.viewport.hide_surface();
-                            ui.invisible_button("##cine-empty", [w, h]);
+                            ui.dummy([w, h]);
                             self.play.overlay(ui, app, Some(stage));
                         }
                         theme::settle_cursor(ui);

@@ -107,18 +107,16 @@ extensions"; `jpt!` has both). Today the area is Halo 3's.
 
 | Step | What happens | Where |
 |---|---|---|
-| Convert | a Halo 3 `mach` is read through `h3-map`'s typed layout and written as a Halo 2 `mach` in Halo 3's format; a `ctrl` is written as a `ctrl` beside an inert machine that stands in for it in the scenario | `h3_convert::devices::read`, `apply`; `objects::device_root`, `convert_object` |
+| Convert | a Halo 3 `mach` is read through `h3-map`'s typed layout and written as a Halo 2 `mach` in Halo 3's format; a `ctrl` is written directly as a Halo 2 `ctrl` with the Halo 3 extension | `h3_convert::devices::read`, `apply`; `objects::device_root`, `convert_object` |
 | Store | `defs::to_built_as(.., Halo3)` writes the whole root and the signature; the store refuses a shorter one | `tags::defs`, `h1_store::Store::marked` |
 | Load | the image's format table marks the tag; `sim_tags::device::Machine::read` and `Control::read` read the retail fields and, for a marked tag, the extension | `sim-tags/src/device.rs` |
 | Create | `machine_new` reads the format of the machine's definition once and keeps its code in the machine word, bits 8 and 9 (0 for Halo 2's own tags); later rules read the code, not the tag | `sim_objects::machine_slots::machine_new`, [Slice 3](#slice-3-the-type-slots) |
 | Tick | the shared update (power, position, groups, door, gear, platform); `·h3` adds the door obstacle test and mobility class; `·h1` the per-tick values | `sim_objects::device`, `machine` |
 | Callers | scripts, AI, player use, HUD, network, damage call the device API | slices 2 to 7 |
 
-The scenario places a control on its `ctrl` tag: control placements
+The control palette names the converted `ctrl` directly. Control placements
 (`scnr +0xb8`, `0x44`, palette `+0xc0`) share the machine placement's head
-and device fields (V: Halo 1's control placements are written to it and
-run). The inert machine stand-in beside the `ctrl` is written and not
-placed ([Slice 5](#slice-5-placements)).
+and device fields ([Slice 5](#slice-5-placements)).
 
 ## What stays Halo 2's
 
@@ -343,14 +341,18 @@ control's `on`, `off`, `deny`) goes to the Halo 2 slot of the same name
 (`devi +0xdc..+0x104`, `+0x110`; `ctrl +0x128`, `+0x130`, `+0x138`), whose
 meaning is the same: the sound or effect that starts when the device opens,
 closes, finishes opening or closing, loses or regains power, and when the
-delayed effect fires, and the control's use feedback. A `snd!` is stored as
+delayed effect fires, and the control's use feedback.
+
+A `snd!` is stored as
 an item's sounds are (`h3_store_level::ItemSounds`) and an `effe` converts
 by `effects::convert`, both through `arsenal::convert_refs`
-(`objects::convert_object_with`); a reference that does not convert leaves
+(`objects::convert_level_object`). A reference that does not convert leaves
 its slot empty and is named, and a reference of any other group is a named
 loss (`devices::Source::losses`). Halo 3's effect parts that Halo 2 cannot
 play are the effect conversion's losses. Device group names are kept to 31
-bytes. Tests: `devices_tests.rs` (`converted_sounds_are_written_at_the_slots_bytes`,
+bytes.
+
+Tests: `devices_tests.rs` (`converted_sounds_are_written_at_the_slots_bytes`,
 `a_slot_goes_to_the_halo_2_field_of_its_name`),
 `scenario_tests.rs` (`machines_are_placed_with_their_groups_and_flags`,
 `controls_are_placed_on_their_ctrl_tag_with_the_device_groups`,
@@ -367,7 +369,9 @@ in Halo 3's format, and to no other. The seam is
 the machine word's format code (`machine_slots::format_code`, written at
 machine new, slice 3) by `MachineRulesSet::for_word`. Code 0, Halo 2's, has
 no rules, so a Halo 2 machine keeps Halo 2's behaviour; the engine names no
-game. Halo 3's side is `h3_sim::machine`, registered with the other seams
+game.
+
+Halo 3's side is `h3_sim::machine`, registered with the other seams
 (`h3_sim::register`). Nothing in the engine calls the questions yet: the AI
 pass that asks them is not a Rust system, so the first caller is its port.
 Every address is the Halo 3 XEX.

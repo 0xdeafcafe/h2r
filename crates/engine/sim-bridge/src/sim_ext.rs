@@ -8,9 +8,8 @@
 //! - Revert `0x123f60`: the observer before reads which slot the guest
 //!   reverts to; the observer after, first among the observers after, puts
 //!   that slot's records back.
-//! - Full restore `0x124380` (observer after): the save file has no
-//!   records beside it, so they are cleared, with a line when there were
-//!   any.
+//! - Full restore `0x124380`: clear the live records and slot copies once
+//!   the whole file has loaded, before the state callbacks run.
 use std::sync::{Arc, Mutex};
 
 use ::sim_world::ext::State;
@@ -60,6 +59,13 @@ pub fn on_revert(slot: Option<u16>, state: &mut State) -> Result<(), String> {
 /// Returns how many were dropped.
 pub fn on_full_restore(state: &mut State) -> usize {
     state.full_restore()
+}
+
+// 124455 reads the arena. At the next call (12445a), AL is still the
+// read's success byte. The twenty callbacks can overwrite it before
+// 124380 returns. Header failures never reach this call.
+fn loaded_arena(mem: &dyn GuestMemory, esp: u32, eax: u32) -> bool {
+    eax as u8 == 1 && mem.u32(esp).ok() == Some(0x0012_445f)
 }
 
 /// Always registered: it hooks nothing a run without extension records
@@ -123,7 +129,10 @@ impl Feature for SimExtFeature {
             .first()
             .optional();
         b.raw()
-            .observe_after(&points::GAME_STATE_RESTORE, "sim-ext-restore", |_| {
+            .observe_before(&points::GAME_STATE_FINISH_CALLBACKS, "sim-ext-restore", |o| {
+                if !loaded_arena(&*o.guest(), o.cpu.esp, o.cpu.eax) {
+                    return;
+                }
                 let dropped = on_full_restore(&mut ::sim_world::ext::global());
                 if dropped > 0 {
                     eprintln!(
@@ -207,6 +216,23 @@ mod tests {
 
         assert_eq!(on_full_restore(&mut loaded), 2);
         assert!(loaded.ext.is_empty());
+        assert!(loaded.save_section().is_empty());
+        for slot in [0, 1] {
+            loaded.checkpoint_reverted(slot).unwrap();
+            assert!(loaded.ext.is_empty());
+        }
+    }
+
+    #[test]
+    fn only_a_complete_arena_read_invalidates_the_previous_world() {
+        let mut mem = FlatMemory::new(0x1000, 16);
+        mem.set_u32(0x1000, 0x0012_445f).unwrap();
+        assert!(loaded_arena(&mem, 0x1000, 0xdead_be01));
+        assert!(!loaded_arena(&mem, 0x1000, 0xdead_be00));
+        assert!(!loaded_arena(&mem, 0x2000, 1));
+        // A normal revert runs the same callbacks with a different return.
+        mem.set_u32(0x1000, 0x0012_4099).unwrap();
+        assert!(!loaded_arena(&mem, 0x1000, 1));
     }
 
     #[test]

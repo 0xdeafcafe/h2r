@@ -200,7 +200,7 @@ const OBJECT_GROUPS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach",
 fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let save = {
         let _disabled = ui.begin_disabled_with_cond(!app.rules_view.model_ready());
-        ui.button("Save")
+        crate::theme::ButtonKind::Primary.draw(ui, "Save")
     };
     if save {
         app.dispatch(crate::app::Action::SaveRules);
@@ -213,7 +213,7 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let view = &mut app.rules_view;
     if let Some(error) = &view.error {
         crate::ui::message::line(ui, "game_script-1", &error, theme::ERROR);
-        if ui.button("Retry editor") {
+        if crate::theme::ButtonKind::Ghost.draw(ui, "Retry editor") {
             view.retry_requested = true;
         }
     }
@@ -709,11 +709,11 @@ fn conflict_row(ui: &Ui, app: &mut App) {
     }
     ui.text_colored(theme::WARN, "The file changed on disk, and this script has unsaved changes.");
     ui.same_line();
-    if ui.button("Keep mine##rules-keep") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Keep mine##rules-keep") {
         app.rules.keep_mine();
     }
     ui.same_line();
-    if ui.button("Take the file's##rules-take") && app.rules.take_conflict() {
+    if crate::theme::ButtonKind::Danger.draw(ui, "Take the file's##rules-take") && app.rules.take_conflict() {
         app.rules_took_from_disk();
     }
 }
@@ -768,9 +768,9 @@ fn rename_row(ui: &Ui, app: &mut App) {
         .enter_returns_true(true)
         .build();
     ui.same_line();
-    let cancel = ui.button("Cancel##rules-rename-cancel") || (!typing && ui.is_key_pressed(Key::Escape));
+    let cancel = crate::theme::ButtonKind::Ghost.draw(ui, "Cancel##rules-rename-cancel") || (!typing && ui.is_key_pressed(Key::Escape));
     ui.same_line();
-    let go = ui.button("Rename##rules-rename-go");
+    let go = crate::theme::ButtonKind::Primary.draw(ui, "Rename##rules-rename-go");
     if cancel {
         app.rules.renaming = None;
         app.rules.want_cursor = Some(app.rules.cursor);

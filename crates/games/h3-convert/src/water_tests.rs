@@ -244,6 +244,121 @@ fn with(picks: &[(String, String)], category: &str, option: &str) -> Vec<(String
     picks.iter().map(|(c, o)| if c == category { s(c, option) } else { (c.clone(), o.clone()) }).collect()
 }
 
+#[test]
+fn paired_bumps_read_only_active_maps_and_require_authored_damping() {
+    let (picks, mut floats, mut textures, mut animated) = riverworld();
+    let picks = with(&with(&with(&with(&picks, "waveshape", "bump"), "watercolor", "pure"), "global_shape", "none"), "foam", "none");
+    floats.retain(|(n, _)| !n.contains("wave") && !n.contains("slope") && !n.starts_with("choppiness") && !n.starts_with("displacement"));
+    floats.extend([
+        ("bump_map".into(), [0.09, 0.09, 0.0, 0.0]),
+        ("bump_detail_map".into(), [0.07, 0.07, 0.0, 1.0]),
+        ("water_color_pure".into(), [0.5; 4]),
+    ]);
+    textures.retain(|(n, ..)| n == "environment_map");
+    textures.push(("bump_map".into(), Some("base".into()), 0));
+    textures.push(("bump_detail_map".into(), Some("detail".into()), 0));
+    assert!(build("w", &picks, &floats, &textures, &animated).unwrap_err().contains("wave_visual_damping_distance"));
+    animated.push(Animated { parameter: "wave_visual_damping_distance".into(), kind: 0, period: 0.0, from: 500.0, to: 500.0 });
+    animated.push(Animated { parameter: "bump_detail_map".into(), kind: 6, period: 40.0, from: 1.0, to: 0.0 });
+    animated.reverse(); // stale array scroll comes after the detail normal
+    let (l, paths, losses) = build("w", &picks, &floats, &textures, &animated).unwrap();
+    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(paths.len(), 3);
+    assert!(l.paired_normals());
+    assert_eq!(l.params[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2], [0.0, -1.0 / 40.0]);
+    assert_eq!(l.params[param::TIME_WARP_PERIOD], 0.0);
+    assert_eq!(l.params[param::WAVE_HEIGHT..=param::WAVE_HEIGHT_AUX], [0.0; 2]);
+    textures.last_mut().unwrap().1 = None;
+    assert!(build("w", &picks, &floats, &textures, &animated).unwrap_err().contains("bump_detail_map"));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_floodgate_bump_maps_are_two_independent_flat_textures() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "050_floodvoi").unwrap();
+    let id = set.main.find_tag(r"levels\solo\050_floodvoi\shaders\voi_flood_small_water", FourCc::new(RMW).unwrap()).unwrap();
+    let (l, paths, losses) = look(&mut set.main, id).unwrap();
+    assert!(losses.is_empty(), "{losses:?}");
+    assert!(l.paired_normals());
+    assert_eq!(l.params[param::WAVE_VISUAL_DAMPING_DISTANCE], 500.0);
+    assert_eq!(l.params[param::DISPLACEMENT_XFORM..param::DISPLACEMENT_XFORM + 4], [0.09, 0.09, 0.0, 0.0]);
+    assert_eq!(l.params[param::SLOPE_XFORM..param::SLOPE_XFORM + 4], [0.07, 0.07, 0.0, 1.0]);
+    assert_eq!(l.params[param::NORMAL_SCROLL..param::NORMAL_SCROLL + 2], [1.0 / 30.0, 1.0 / 30.0]);
+    assert_eq!(l.params[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2], [1.0 / 30.0, -1.0 / 40.0]);
+    assert_eq!(paths.len(), 3);
+    let mut pages = Pages::default();
+    for (slot, side) in [(map::DISPLACEMENT, 256), (map::SLOPE, 128)] {
+        let (name, layout) = &paths[slot];
+        assert_eq!(*layout, Layout::Flat);
+        let (t, format, _) = crate::textures::texture(&mut set, &mut pages, name).unwrap();
+        assert_eq!(format, Format::Ctx1);
+        assert_eq!((t.key, t.width, t.height), (l.maps[slot].key, side, side));
+    }
+}
+
+#[test]
+fn painted_foam_keeps_both_textures_without_height_or_bank_constants() {
+    let (picks, mut floats, textures, animated) = riverworld();
+    let painted = with(&with(&picks, "foam", "paint"), "bankalpha", "none");
+    floats.retain(|(n, _)| !matches!(n.as_str(), "foam_height" | "foam_pow" | "bankalpha_infuence_depth"));
+    let (l, paths, losses) = build("painted", &painted, &floats, &textures, &animated).unwrap();
+    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!((l.options.foam, l.options.global_shape, l.options.bank_alpha), (2, 1, 0));
+    assert_eq!(paths.len(), 7);
+    for slot in [map::SHAPE, map::FOAM, map::FOAM_DETAIL] {
+        assert_eq!(l.maps[slot].layout, Layout::Flat);
+    }
+    assert_eq!(&l.params[param::FOAM_XFORM..param::FOAM_XFORM + 4], &[2.0, 1.0, 0.0, 0.0]);
+    assert_eq!(&l.params[param::FOAM_DETAIL_XFORM..param::FOAM_DETAIL_XFORM + 4], &[3.0, 1.5, 0.0, 0.0]);
+    assert_eq!(l.params[param::FOAM_DETAIL_SCROLL + 1], 1.0 / 22.0);
+
+    for option in ["auto", "both"] {
+        let picks = with(&painted, "foam", option);
+        assert!(build("w", &picks, &floats, &textures, &animated).unwrap_err().contains("foam_height"));
+    }
+    let depth = with(&painted, "bankalpha", "depth");
+    assert!(build("w", &depth, &floats, &textures, &animated).unwrap_err().contains("bankalpha_infuence_depth"));
+    for name in ["global_shape_texture", "foam_texture", "foam_texture_detail"] {
+        let short: Vec<_> = textures.iter().filter(|(n, ..)| n != name).cloned().collect();
+        assert!(build("w", &painted, &floats, &short, &animated).unwrap_err().contains(name));
+    }
+}
+
+/// Sierra's rivers and dam paint foam in the blue channel of their shape
+/// maps. The dam and the base pool have no bank attenuation.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_campaign_water_respects_painted_foam_and_disabled_bank_alpha() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let group = FourCc::new(RMW).unwrap();
+    for (stem, count) in [("010_jungle", 10), ("020_base", 3), ("100_citadel", 3)] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let m = &mut set.main;
+        let methods = m.tags_of_group(group);
+        assert_eq!(methods.len(), count, "{stem}");
+        for id in methods {
+            let (l, _, _) = look(m, id).unwrap_or_else(|e| panic!("{stem} {id:?}: {e}"));
+            let name = l.name.rsplit('\\').next().unwrap();
+            if name == "hb_water_010" {
+                assert_eq!((l.options.foam, l.options.bank_alpha), (1, 0));
+                assert_eq!(l.params[param::FOAM_POW], 2.0);
+            }
+            let (shape, scale, bank) = match name {
+                "water_river_010" => ("water_010_river_shape", 3.0, 1),
+                "water_river_060" => ("water_060_river_shape", 5.0, 1),
+                "water_dam" => ("water_050_river_shape", 2.0, 0),
+                _ => continue,
+            };
+            assert_eq!((l.options.foam, l.options.global_shape, l.options.bank_alpha), (2, 1, bank), "{name}");
+            assert_eq!(l.maps[map::SHAPE].key, map_key(&format!(r"levels\solo\010_jungle\bitmaps\water\{shape}")));
+            assert_eq!(l.params[param::FOAM_XFORM], scale, "{name}");
+            assert_eq!(l.maps[map::FOAM].layout, Layout::Flat);
+            assert_eq!(l.maps[map::FOAM_DETAIL].layout, Layout::Flat);
+        }
+    }
+}
+
 /// `watercolor=pure` reads `water_color_pure` and no coefficient;
 /// `bankalpha=paint` reads no influence depth but keeps the colour map,
 /// for its alpha (the `shaders\water` options' `rmop` parameters:

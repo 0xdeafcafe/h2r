@@ -1646,6 +1646,16 @@ fn navpoint_samples_draw_without_claiming_fixed_layout_space() {
     assert!(r.of(Check::Own).next().is_none());
 }
 
+#[test]
+fn script_objective_clears_the_tallest_base_score_block() {
+    use crate::views::{objective::Base, script_objective::ScriptObjective};
+
+    let r = check::together(&mut synthetic(), &[&Base, &ScriptObjective], &[Mode::Full]).unwrap();
+    let conflicts: Vec<_> = r.of(Check::Own).chain(r.of(Check::Retail))
+        .map(ToString::to_string).collect();
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+}
+
 /// Reproduce the reported layout even if the shipped rows move. The
 /// second Assault label is a real local collision in either check.
 #[test]

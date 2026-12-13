@@ -235,3 +235,32 @@ fn save_writes_outside_git_and_refuses_inside() {
     o.origin = Origin::Disc(out.clone());
     assert!(o.save(&out).unwrap_err().contains("disc image"));
 }
+
+#[test]
+fn switching_fonts_checks_changes_after_save_and_keeps_history() {
+    let t = Temp::new("switch-after-save");
+    for name in ["one-8", "two-8"] {
+        std::fs::write(t.0.join(name), invented()).unwrap();
+    }
+    let mut fe = FontEdit::default();
+    fe.set_origin(Some(Origin::Folder(t.0.clone())));
+    fe.open_font("one-8", false).unwrap();
+    let first = fe.open.as_mut().unwrap();
+    first.set_metrics(A, Some(6), None, None).unwrap();
+    first.save(&t.0.join("saved/one-8")).unwrap();
+    assert!(first.edited());
+    assert!(!first.unsaved());
+    first.set_metrics(A, Some(9), None, None).unwrap();
+    assert!(fe.open_font("two-8", false).unwrap_err().contains("unsaved"));
+    let first = fe.open.as_mut().unwrap();
+    assert_eq!(first.name, "one-8");
+    first.step(false);
+    assert!(!first.unsaved());
+    first.step(false);
+    assert!(first.unsaved(), "the original differs from the saved copy");
+    first.step(true);
+    fe.save_path = "saved/one-8".into();
+    fe.open_font("two-8", false).unwrap();
+    assert!(fe.save_path.is_empty());
+    assert_eq!(fe.open.as_ref().unwrap().name, "two-8");
+}

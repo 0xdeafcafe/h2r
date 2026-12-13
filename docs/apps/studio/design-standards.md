@@ -29,12 +29,20 @@ Choose a density for the panel with `theme::density`. The panel owns the
 inset, controls own their hit areas and groups own the gaps between
 items. All dimensions are in logical points.
 
+Use `controls::action_group` to wrap a row of commands. A standalone
+command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
+Both share the focus ring and disabled appearance.
+
+The primary action
+has a filled face. Destructive commands use an explicit verb in red.
+Use `controls::action_off` for a disabled command with a reason.
+
 | Component | Use | Examples |
 |---|---|---|
 | `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
-| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Console jobs, Review, Playlists |
+| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
-| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Game types and modes, sky presets, restore changes |
+| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Browse rules, sky presets, restore changes |
 | `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
@@ -248,16 +256,16 @@ collision alone) is an icon switch beside the badge
 Studio is a map editor. The engine it runs for the World is **the live
 view**, never a game, a test or a launch it was not asked for. Code:
 `play::preparing`, `Play::link_view`, `PlayUi::preview_header`,
-`PlayUi::world_loading`, `App::panel_state` (`Panel::Game`).
+`PlayUi::world_note`, `App::panel_state` (`Panel::Game`).
 
 | Moment | What Studio shows |
 |---|---|
 | The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line, a thin progress line over the World's own frame; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A dim line that says what failed in the editor's words (`<level> did not open in the live view: …`, `The live view closed before it showed <level> (…)`) and one primary **Start again**. Nothing starts again on its own |
+| It failed | A centred explanation with **Restart** in the empty World |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
-| The live view on another level | `Live view of <map>` |
-| Off | `No live view` |
+| The live view on another level | `Live view of <map>` with **Open in Studio** |
+| Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
 | An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
 | The engine did not answer | One line, `The engine didn't answer`, with **Retry**. Repeated timeouts stay one line; no method name, code or duration |
 | Rows and lines | A row whose reason is a missing capability is hidden, not greyed; a greyed row keeps a short plain reason. The menu's lines are one per kind, the newest wins (`play::notes::Notes`) |
@@ -316,9 +324,18 @@ Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
+Content, Rules and Engine use the same command ribbon
+(`ui/controls/ribbon.rs`). The groups in `app/commands/menu_bar.rs` supply
+both the tile order and the groups in `shell.menus`. Each group has
+a heading and a distinct icon tint.
+
+Each tile names its action.
+Hover shows the description or the requirement for a disabled action.
+When width runs short, groups lose a column and then wrap as units.
+
 ### Menu bars
 
-The menus of the global bar (Workspace, Content, Engine, the Package menu
+The menus of the global bar (Workspace, Content, Rules, Engine, Live, the Package menu
 named for the write target, and the status pill) and of the World toolbar
 (More, Camera, View and the others beside them) act as one menu bar, as on
 macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);

@@ -36,7 +36,7 @@ use map::build::Block;
 use tags::repo::{LooseTag, TagKey, TagSource, Value};
 use workspace::sandbox::{Row, Sandbox};
 
-use crate::h3_store_import::{CONVERTER, Counts};
+use crate::h3_store_import::{CONVERTER, Counts, MAX_WORKERS, SourceReader};
 
 /// A Halo 3 level's native sandbox: its items are Halo 2's, and a `halo1`
 /// or `halo3` build swaps them by role (the level step converts Halo 3's
@@ -540,6 +540,8 @@ impl Campaign {
 
 /// What the level step is given.
 pub struct LevelInputs<'a> {
+    /// Independent map cursors for placement and library workers.
+    pub open: &'a (dyn Fn() -> Result<MapSet<SourceReader>, String> + Sync),
     /// Root for the composed campaign texture pack.
     pub data: &'a Path,
     /// Required for campaign and forbidden for multiplayer.
@@ -851,8 +853,12 @@ fn convert_and_enter<R: Read + Seek>(
     }.map_err(|e| e.to_string())?;
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {
         let install = (|| -> Result<_, String> {
+            if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ArkBowl) {
+                step.objects_failed += 1;
+                objects.losses.push((losses_key(&path), format!("Ark Bowl 1 character graph: {why}")));
+            }
             let written = objects.written.keys().cloned().collect();
-            let (candidate, graph) = scenario::campaign::schedule_ark_flights(
+            let (candidate, graph, bowl_loss) = scenario::campaign::schedule_ark_flights(
                 &c, set, &campaign.mission, &campaign.opening, &written,
             ).map_err(|e| e.to_string())?;
             let built = graph.to_store().map_err(|e| e.to_string())?;
@@ -861,6 +867,12 @@ fn convert_and_enter<R: Read + Seek>(
             step.items.add(&out);
             note_variant(variants, &graph.key, &out);
             objects.written.insert(graph.key, bytes);
+            if let Some(why) = bowl_loss {
+                step.objects_failed += 1;
+                objects.losses.push((losses_key(&path), format!("Ark Bowl 1 placements not scheduled: {why}")));
+            } else {
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked".into()));
+            }
             Ok(candidate)
         })();
         match install {
@@ -907,7 +919,26 @@ fn convert_and_enter<R: Read + Seek>(
                             let linked = h3_map::campaign::squads::read_path_a(&set.main, &campaign.mission)
                                 .map_err(|e| e.to_string())
                                 .and_then(|actors| squads::combine_path_a(&all, &actors).map_err(|e| e.to_string()))
-                                .and_then(|joined| schedule(&joined));
+                                .and_then(|joined| {
+                                    if campaign.onward.iter().any(|s| s.to == 6 && s.to_mask == 0x1470) {
+                                        let station = h3_map::campaign::squads::read_substation(&set.main, &campaign.mission)
+                                            .map_err(|e| e.to_string())
+                                            .and_then(|actors| squads::combine_substation(&joined, &actors).map_err(|e| e.to_string()))
+                                            .and_then(|actors| schedule(&actors));
+                                        match station {
+                                            Ok(pair) => {
+                                                objects.losses.push((losses_key(&path),
+                                                    "Substation flights, airlift-dependent waves, patrols, target preferences, grenade permission, crates and chapter presentation remain unlinked".into()));
+                                                return Ok(pair);
+                                            }
+                                            Err(why) => {
+                                                step.objects_failed += 1;
+                                                objects.losses.push((losses_key(&path), format!("Substation squads not scheduled: {why}")));
+                                            }
+                                        }
+                                    }
+                                    schedule(&joined)
+                                });
                             match linked {
                                 Ok(pair) => {
                                     objects.losses.push((losses_key(&path),
@@ -1771,60 +1802,99 @@ fn object_step<R: Read + Seek>(
     let jobs = wanted.into_iter().map(|o| (o, false, true))
         .chain(skies.into_iter().map(|o| (o, true, true)))
         .chain(library.into_iter().map(|o| (o, false, false)));
-    for (o, sky, placed) in jobs {
-        let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
-        let done = match id {
-            None => Err(format!("{}: not in the map", o.key(prefix))),
-            Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if sky {
-                    h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
-                } else {
-                    let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
-                    h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, Some(&mut store_sound), inputs.particles)
-                }
-            }))
-            .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
-            .map_err(|e| e.to_string()),
-        };
-        let result = done.and_then(|c| {
-            for t in &c.tags {
-                let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
-                let bytes = tags::repo::format::encode(&built.tag);
-                if let Some(had) = out.written.get(&t.key) {
-                    if *had != bytes {
-                        out.losses.push((
-                            t.key.clone(),
-                            "converted two ways (by two objects); the first is kept".into(),
-                        ));
+    let (globals, sounds, particles) = (inputs.globals, inputs.sounds, inputs.particles);
+    let mut layouts = h3_convert::objects::ModelLayouts::default();
+    // The same ordered queue as the Halo 1 export. Only the writer can
+    // select a shared model's first layout or commit a store variant.
+    let Ok(()) = crate::import_workers::ordered_init(
+        jobs.collect::<Vec<_>>(),
+        MAX_WORKERS,
+        inputs.open,
+        |reader, (o, sky, placed)| {
+            let mut local = h3_convert::objects::ModelLayouts::default();
+            let prepared = reader.as_mut().ok().map(|reader| {
+                prepare_object(reader, &o, sky, sky_fallback, globals, sounds, particles, &mut local)
+            });
+            (o, sky, placed, local, prepared)
+        },
+        |(o, sky, placed, local, prepared)| {
+            // A shared model can require a second collision layout. Only
+            // rebind that chain, or use the warm map if no cursor opened.
+            let done = match prepared {
+                Some(done) if layouts.accept(local) => done,
+                _ => prepare_object(set, &o, sky, sky_fallback, globals, sounds, particles, &mut layouts),
+            };
+            let result = done.and_then(|c| {
+                for t in &c.tags {
+                    let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+                    let bytes = tags::repo::format::encode(&built.tag);
+                    if let Some(had) = out.written.get(&t.key) {
+                        if *had != bytes {
+                            out.losses.push((
+                                t.key.clone(),
+                                "converted two ways (by two objects); the first is kept".into(),
+                            ));
+                        }
+                        continue;
                     }
-                    continue;
+                    let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+                    step.objects.add(&put);
+                    note_variant(variants, &t.key, &put);
+                    out.written.insert(t.key.clone(), bytes);
                 }
-                let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
-                step.objects.add(&put);
-                note_variant(variants, &t.key, &put);
-                out.written.insert(t.key.clone(), bytes);
+                let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());
+                materials.extend(c.materials.iter().cloned());
+                out.losses.extend(c.losses.iter().cloned());
+                Ok(c.key)
+            });
+            if result.is_ok() {
+                step.objects_converted += 1;
+            } else {
+                step.objects_failed += 1;
             }
-            let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());
-            materials.extend(c.materials.iter().cloned());
-            out.losses.extend(c.losses.iter().cloned());
-            Ok(c.key)
-        });
-        if result.is_ok() {
-            step.objects_converted += 1;
-        } else {
-            step.objects_failed += 1;
-        }
-        if !placed {
-            if let Err(why) = result {
-                out.losses.push((o.key(prefix), format!("object export: {why}")));
+            if !placed {
+                if let Err(why) = result {
+                    out.losses.push((o.key(prefix), format!("object export: {why}")));
+                }
+            } else if sky {
+                out.skies.insert(o, result);
+            } else {
+                out.placed.insert(o, result);
             }
-        } else if sky {
-            out.skies.insert(o, result);
-        } else {
-            out.placed.insert(o, result);
-        }
-    }
+            Ok::<_, std::convert::Infallible>(())
+        },
+    );
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_object<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    o: &Object,
+    sky: bool,
+    sky_fallback: [f32; 3],
+    globals: &[String],
+    sounds: &BTreeSet<TagKey>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+    layouts: &mut h3_convert::objects::ModelLayouts,
+) -> Result<h3_convert::objects::Object, String> {
+    let prefix = Game::Halo3.prefix();
+    let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
+    match id {
+        None => Err(format!("{}: not in the map", o.key(prefix))),
+        Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if sky {
+                h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
+            } else {
+                let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(sounds, set, id);
+                h3_convert::objects::convert_level_object(
+                    set, id, prefix, globals, Some(&mut store_sound), particles, layouts,
+                )
+            }
+        }))
+        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
+        .map_err(|e| e.to_string()),
+    }
 }
 
 /// Exports all sound scenery and resolves each placement
@@ -1981,7 +2051,13 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "040_voi" {
+            if source.stem == "070_waste" {
+                for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter()
+                    .chain([h3_convert::characters::JACKAL_ACTOR])
+                {
+                    let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
+                }
+            } else if source.stem == "040_voi" {
                 for actor in h3_convert::characters::STORM_ACTORS {
                     unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
                 }
@@ -2107,6 +2183,7 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 }
 
 enum Encounter {
+    ArkBowl,
     Storm,
     Crater,
     Jungle,
@@ -2135,6 +2212,7 @@ fn encounter_characters<R: Read + Seek>(
         .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
         .cloned().collect();
     let export = match encounter {
+        Encounter::ArkBowl => h3_convert::characters::ai::ark_bowl,
         Encounter::Summit => h3_convert::characters::ai::summit,
         Encounter::ControlRoom => h3_convert::characters::ai::control_room,
         Encounter::Tower => h3_convert::characters::ai::tower,

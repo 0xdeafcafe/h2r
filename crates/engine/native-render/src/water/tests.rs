@@ -220,6 +220,39 @@ fn look() -> Look {
     Look { name: "w".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false, cube_reflection: false }, params, maps: [MapRef::default(); MAPS] }
 }
 
+#[test]
+fn paired_slopes_limit_xy_independently_and_only_reconstruct_the_base_z() {
+    assert_eq!(paired_slope([0.0; 2], [0.5, 0.0]), [0.5, 0.0]);
+    assert_eq!(paired_slope([0.6, 0.0], [-0.6, 0.0]), [0.0; 2]);
+    let v = paired_slope([0.6, 0.0], [1.0, 1.0]);
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    assert!((v[0] - (0.6 + q) / 0.8).abs() < 1e-6 && (v[1] - q / 0.8).abs() < 1e-6);
+    let v = paired_slope([1.0, 1.0], [0.0; 2]);
+    assert!((v[0] - q / 0.01).abs() < 1e-5 && v[0] == v[1]);
+}
+
+#[test]
+fn paired_normal_maps_scroll_independently_without_changing_array_looks() {
+    use level_packs::water_pack::{Layout, map};
+
+    let mut l = look();
+    l.params[param::DISPLACEMENT_XFORM..param::DISPLACEMENT_XFORM + 4].copy_from_slice(&[0.09, 0.09, 0.0, 0.0]);
+    l.params[param::NORMAL_SCROLL..param::NORMAL_SCROLL + 2].copy_from_slice(&[1.0 / 30.0, 1.0 / 30.0]);
+    l.params[param::SLOPE_XFORM..param::SLOPE_XFORM + 4].copy_from_slice(&[0.07, 0.07, 0.0, 1.0]);
+    l.params[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2].copy_from_slice(&[1.0 / 30.0, -1.0 / 40.0]);
+    for layout in [Layout::Array, Layout::Flat] {
+        for slot in [map::DISPLACEMENT, map::SLOPE] {
+            l.maps[slot].layout = layout;
+        }
+        let block = look_block(&l, 15.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
+        let paired = layout == Layout::Flat;
+        assert_eq!(block[2], f32::from(paired));
+        let base = if paired { 0.5 } else { 0.0 };
+        assert_eq!(&block[4..8], &[0.09, 0.09, base, base]);
+        assert_eq!(&block[8..12], &[0.07, 0.07, 0.5, 0.625]);
+    }
+}
+
 /// The block steps the animation: the slices' positions are the time over
 /// their periods' fractions, the slope map's offset scrolls and wraps.
 #[test]

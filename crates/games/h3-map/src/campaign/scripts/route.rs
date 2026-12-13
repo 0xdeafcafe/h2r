@@ -39,6 +39,10 @@ pub struct JungleRoute {
     pub path_entrance: Wait,
     /// Path A objectives, including the upper encounter after gate three.
     pub path_a: Vec<JungleObjective>,
+    /// Substation starts independently of the Path A objective thread.
+    pub substation_entrance: Wait,
+    /// Dock, mid and ridge controls in source order.
+    pub substation: Vec<JungleObjective>,
 }
 
 // Both encounter threads use the same direct diagnostic and assignment
@@ -248,11 +252,36 @@ fn path_steps<R: Read + Seek>(
     {
         return Err(invalid("unexpected Path A entry or checkpoint order"));
     }
+    direct_steps(map, volumes, body, global, "pa", &[22, 26, 30, 40, 44, 47, 50, 53, 56])
+}
+
+fn substation_steps<R: Read + Seek>(
+    map: &H3Map<R>, volumes: &[Struct], body: &[Expr], p: &Program,
+) -> Result<Vec<JungleObjective>> {
+    let global = p.globals.iter().position(|g|
+        g.name == "g_ss_obj_control" && g.root.short() == Some(0)
+    ).ok_or_else(|| invalid("missing Substation control"))?;
+    let saves = body.iter().enumerate().filter_map(|(i, e)|
+        (e.builtin("game_save") && e.args.is_empty()).then_some(i));
+    if body.len() != 81 || !saves.eq([2, 24, 37, 47, 56, 60, 65, 71, 76, 80])
+        || !body[20].builtin("sleep") || body[20].arg(0)?.short() != Some(1)
+        || !body[48].arg(0)?.named("010_51_substation_mid")
+        || !body[66].arg(0)?.named("010_52_substation_ridge")
+        || body.iter().flat_map(Expr::walk).filter(|e| e.builtin("sleep_until")).count() != 10
+    {
+        return Err(invalid("unexpected Substation entry or checkpoint order"));
+    }
+    direct_steps(map, volumes, body, global, "ss", &[21,34,41,44,53,57,62,68,73,77])
+}
+
+fn direct_steps<R: Read + Seek>(
+    map: &H3Map<R>, volumes: &[Struct], body: &[Expr], global: usize, prefix: &str, indices: &[usize],
+) -> Result<Vec<JungleObjective>> {
     let mut gates = Vec::new();
-    for (i, at) in [22, 26, 30, 40, 44, 47, 50, 53, 56].into_iter().enumerate() {
+    for (i, &at) in indices.iter().enumerate() {
         let value = i as i16 + 1;
-        let name = format!("tv_pa_{value:02}");
-        let bad = || invalid(format!("invalid Path A gate {name}"));
+        let name = format!("tv_{prefix}_{value:02}");
+        let bad = || invalid(format!("invalid Sierra gate {name}"));
         let wait = &body[at];
         let test = wait.arg(0)?;
         let target = test.arg(0)?;
@@ -337,6 +366,11 @@ impl OpeningScripts {
             map, volumes, main, self.insertion_global, i + 4, path, 4, "tv_enc_path_a",
         )?;
         let path_a = path_steps(map, volumes, &p.scripts[path].root.args, p)?;
+        let station = p.script("enc_substation", "dormant")?;
+        let substation_entrance = insertion_gate(
+            map, volumes, main, self.insertion_global, i + 6, station, 5, "tv_enc_substation",
+        )?;
+        let substation = substation_steps(map, volumes, &p.scripts[station].root.args, p)?;
         let body = &p.scripts[next].root.args;
         let stop = position(body, "first Jungle Walk placement", |e| {
             e.builtin("ai_place")
@@ -367,6 +401,8 @@ impl OpeningScripts {
             camp,
             path_entrance,
             path_a,
+            substation_entrance,
+            substation,
         })
     }
 }

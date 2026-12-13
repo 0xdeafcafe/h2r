@@ -21,6 +21,7 @@ pub struct ProblemsUi {
     /// The source the list is narrowed to.
     pub source: Option<&'static str>,
     selected: Option<usize>,
+    show_notes: bool,
     /// Frames left to ask the dock to bring the panel to the front (a
     /// new tab reaches the dock's tab bar a frame later).
     pub focus: u8,
@@ -48,11 +49,11 @@ pub fn finding_line(ui: &Ui, severity: Severity, text: &str) -> bool {
 
 /// Keep the order of the first occurrence and the original navigation indexes.
 /// A shared message alone is insufficient, e.g. build and UI can both report a missing file.
-fn grouped(rows: &[Problem], source: Option<&str>) -> Vec<Vec<usize>> {
+fn grouped(rows: &[Problem], source: Option<&str>, show_notes: bool) -> Vec<Vec<usize>> {
     let mut keys = std::collections::HashMap::new();
     let mut groups = Vec::<Vec<usize>>::new();
     for (i, p) in rows.iter().enumerate() {
-        if source.is_some_and(|s| p.source != s) {
+        if (!show_notes && p.severity == Severity::Note) || source.is_some_and(|s| p.source != s) {
             continue;
         }
         let key = (p.source, &p.area, &p.code, p.severity.name(), &p.message);
@@ -96,10 +97,34 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
     if list.checked {
         let c = list.counts(st.source);
         let count = |key: &str| c[key].as_u64().unwrap_or(0);
+        let notes = count("note");
+        if notes > 0 {
+            let label = format!("Notes ({notes})");
+            controls::same_line_with_room(ui, controls::switch_width(ui, &label) + 8.0);
+            if controls::toggle(ui, &label, "problems-notes", &mut st.show_notes) {
+                st.selected = None;
+            }
+            ui.set_item_tooltip("Include informational notes in the list");
+        }
+        let skipped = list.skipped.iter().filter(|v| st.source.is_none_or(|s| v["source"] == s))
+            .collect::<Vec<_>>();
+        if !skipped.is_empty() {
+            let label = format!("{} skipped", skipped.len());
+            controls::same_line_with_room(ui, ui.calc_text_size(&label)[0] + 8.0);
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(&label);
+            if ui.is_item_hovered() {
+                ui.tooltip(|| {
+                    for v in skipped {
+                        let name = v["check"].as_str().or(v["source"].as_str()).unwrap_or("Check");
+                        ui.text_wrapped(format!("{name} — {}", v["why"].as_str().unwrap_or_default()));
+                    }
+                });
+            }
+        }
         let parts: Vec<(String, [f32; 4])> = [
             (count("error"), "error", "errors", theme::ERROR),
             (count("warning"), "warning", "warnings", theme::WARN),
-            (count("note"), "note", "notes", theme::DIM),
         ]
         .into_iter()
         .filter(|(n, ..)| *n > 0)
@@ -108,28 +133,29 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         let sep = " \u{b7} ";
         let total: f32 = parts.iter().map(|(t, _)| ui.calc_text_size(t)[0]).sum::<f32>()
             + parts.len().saturating_sub(1) as f32 * ui.calc_text_size(sep)[0];
-        if ui.cursor_screen_pos()[0] + ui.content_region_avail()[0] - ui.item_rect_max()[0] > total + 16.0 {
-            ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - total);
+        if !parts.is_empty() {
+            let available = ui.content_region_avail()[0];
+            if ui.cursor_screen_pos()[0] + available - ui.item_rect_max()[0] > total + 16.0 {
+                ui.same_line_with_pos(ui.cursor_pos()[0] + available - total);
+            }
             for (n, (text, tone)) in parts.iter().enumerate() {
-                if n > 0 {
+                if n > 0 && total <= available {
                     ui.same_line_with_spacing(0.0, 0.0);
                     ui.text_disabled(sep);
                     ui.same_line_with_spacing(0.0, 0.0);
                 }
+                ui.align_text_to_frame_padding();
                 ui.text_colored(*tone, text);
-                if n + 1 < parts.len() {
-                    ui.same_line_with_spacing(0.0, 0.0);
-                }
             }
         }
     }
     ui.separator();
-    // A job's row: its log, in the Console, in the Finder, or as a path.
+    // A job's row: its log, in Jobs, in the Finder, or as a path.
     if let Some((i, path)) = st.selected.and_then(|i| job_log(list.rows.get(i)?).map(|p| (i, p))) {
         if crate::ui::controls::action(ui, "Open log", "problems-open-log") {
             actions.push(Action::OpenProblem(i));
         }
-        ui.set_item_tooltip("Open the job's log in the Console, at this line");
+        ui.set_item_tooltip("Open the job's log in Jobs, at this line");
         ui.same_line();
         if crate::ui::controls::action(ui, "Reveal in Finder", "problems-reveal-log") {
             actions.push(Action::RevealPath(path.to_owned()));
@@ -141,13 +167,15 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         }
         ui.set_item_tooltip("Copy the path of the job's log file");
     }
-    let groups = grouped(&list.rows, st.source);
+    let groups = grouped(&list.rows, st.source, st.show_notes);
     theme::panel_body(ui, "##problems-rows", || {
         if groups.is_empty() {
-            if list.rows.is_empty() {
+            if !list.checked && list.rows.is_empty() {
                 states::panel(ui, app, Panel::Problems);
+            } else if list.ran.iter().any(|v| st.source.is_none_or(|s| v["source"] == s)) {
+                states::empty(ui, "No errors or warnings in the completed checks");
             } else {
-                states::empty(ui, "No problems from this source");
+                states::empty(ui, "No checks completed for this source");
             }
             return;
         }
@@ -269,8 +297,10 @@ mod tests {
             Problem {target:"screen/1".into(), ..issue.clone()},
             Problem {source:"hud", ..issue},
         ];
-        assert_eq!(grouped(&rows, None), [vec![0, 2], vec![1], vec![3]]);
-        assert_eq!(grouped(&rows, Some("hud")), [vec![3]]);
+        assert_eq!(grouped(&rows, None, true), [vec![0, 2], vec![1], vec![3]]);
+        assert_eq!(grouped(&rows, Some("hud"), false), [vec![3]]);
+        assert_eq!(grouped(&rows, None, false), [vec![0, 2], vec![3]]);
+        assert!(grouped(&rows[1..2], None, false).is_empty());
         let mut problems = crate::app::problems::Problems::default();
         problems.rows = rows.to_vec();
         assert_eq!(problems.badge(), (3, Severity::Error));

@@ -69,7 +69,7 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 183;
+pub const CONVERTER: u32 = 196;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -443,6 +443,28 @@ pub fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Start a converter run and report whether its stored receipts are stale.
+fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
+    // Stale under another converter, and also when the store holds a level
+    // but not the global materials sheet: every level reads it, so a store
+    // that lacks it (an import whose sheet did not store, still stamped
+    // current) converts again on the next `h2 play`, `serve` or Studio import.
+    // A store with no level entered (no Halo 2 extracted) has no sheet to hold.
+    let sheet = h3_convert::materials::sheet_key();
+    let sheet_missing = !store.level_names().is_empty()
+        && tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
+    let stale = store.converter().as_deref() != Some(version) || sheet_missing;
+    // A partial export can read campaign tags from maps it never enters.
+    // Version their diagnostics too, before committing the reset receipts.
+    store.start_import(version, force || stale);
+    // The store's sources were done under the converter it records; under
+    // a new one none is, the maps this run leaves alone included.
+    if stale {
+        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
+    }
+    Ok(stale)
+}
+
 /// The import. `Err` only when nothing could start (the disc or a map
 /// unreadable); a tag that fails is in the report and the store.
 pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
@@ -462,20 +484,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     };
     let mut store = Store::open_repo(Game::Halo3, repo).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
-    // Stale under another converter, and also when the store holds a level
-    // but not the global materials sheet: every level reads it, so a store
-    // that lacks it (an import whose sheet did not store, still stamped
-    // current) converts again on the next `h2 play`, `serve` or Studio import.
-    // A store with no level entered (no Halo 2 extracted) has no sheet to hold.
-    let sheet = h3_convert::materials::sheet_key();
-    let sheet_missing = !store.level_names().is_empty()
-        && tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
-    let stale = store.converter().as_deref() != Some(version.as_str()) || sheet_missing;
-    // The store's sources were done under the converter it records; under
-    // a new one none is, the maps this run leaves alone included.
-    if stale {
-        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
-    }
+    let stale = begin_import(&mut store, &version, r.force)?;
     let mut active: Option<Gameplay> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     let mut run = Run::default();
@@ -571,13 +580,31 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 
 /// The most threads that build lightmaps and texture packs at once: each
 /// holds a map set and a structure's worth of lighting in memory.
-const MAX_WORKERS: usize = 4;
+pub(crate) const MAX_WORKERS: usize = 4;
 /// The shared default bitmaps' folder: the same tags in every map, read
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
 
-type SourceReader = xiso::FileSlice<BufReader<File>>;
+pub(crate) type SourceReader = xiso::FileSlice<BufReader<File>>;
 type SourceResources = Arc<h3_map::resource_index::ResourceIndex<SourceReader>>;
+
+/// Each worker needs its own seek position. Share the resource catalogue
+/// and already inflated pages without holding the writer's map borrowed.
+fn worker_reader<'a>(
+    iso: &'a Path,
+    stem: &'a str,
+    set: &h3_map::resource::MapSet<SourceReader>,
+) -> impl Fn() -> Result<h3_map::resource::MapSet<SourceReader>, String> + Sync + use<'a> {
+    let resources = set.resources.clone();
+    let cache = set.cache.clone();
+    move || {
+        let mut reader = disc::open_set(|| File::open(iso).map(BufReader::new), stem)
+            .map_err(|e| e.to_string())?;
+        reader.resources.clone_from(&resources);
+        reader.cache.clone_from(&cache);
+        Ok(reader)
+    }
+}
 
 /// Build the source table on the first actual conversion. A dry run or a
 /// run that skips every map has no bitmap tags to read.
@@ -986,9 +1013,12 @@ fn read_campaign(
     stem: &str,
 ) -> Result<(Campaign, crate::h3_store_info::Menu)> {
     use h3_map::campaign::{inventory, mission_opening, read_mission};
-    let entry = inventory(BufReader::new(File::open(iso)?))?.into_iter()
+    let mut image = BufReader::new(File::open(iso)?);
+    let entry = inventory(&mut image)?.into_iter()
         .find(|entry| entry.info.scenario == stem)
         .with_context(|| format!("{stem} missing from the campaign manifest"))?;
+    let points = h3_map::level_info::read_rally_points(&mut image, stem)
+        .with_context(|| format!("{stem}: reading campaign rally points"))?;
     let mission = read_mission(&mut set.main, &entry)?;
     let opening = mission_opening(&set.main, &mission)?;
     if opening.members.len() == 1 {
@@ -996,7 +1026,7 @@ fn read_campaign(
             "{stem}: a single opening structure must occupy slot zero");
     }
     let onward = h3_map::campaign::transition::opening_switches(&set.main, &mission, &opening)?;
-    Ok((Campaign { mission, opening, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry)))
+    Ok((Campaign { mission, opening, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
 }
 
 fn compose_opening(
@@ -1039,10 +1069,10 @@ fn compose_opening(
         let initial = h3_convert::lighting::convert(set, 0, stem)?;
         write_bundle(data, stem, 0, &initial.bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
     }
+    let packing = h3_convert::lighting::zone::Packing::for_route(&slots, base == 1);
     for (i, slot) in slots.iter_mut().enumerate() {
         let index = base + i;
         let entry = campaign.onward.iter().find(|s| s.to == slot.zone);
-        let zone = &mut slot.geometry;
         // Select a retained member at each continuous crossing. The
         // insertion structure can be absent after the first retirement.
         let start = if let Some(step) = entry {
@@ -1051,8 +1081,8 @@ fn compose_opening(
         } else {
             opening.starts[0].bsp_index
         };
-        let mut bundle = h3_convert::lighting::zone::convert_for_start(set, zone, stem, prefix, start)?;
-        anyhow::ensure!(bundle.manifest.structure_checksum == zone.structure.checksum,
+        let mut bundle = packing.convert(set, slot, stem, prefix, start)?;
+        anyhow::ensure!(bundle.manifest.structure_checksum == slot.geometry.structure.checksum,
             "{stem}: composed lighting does not match structure {index}");
         bundle.manifest.bsp = u16::try_from(index)?;
         write_bundle(data, stem, bundle.manifest.bsp, &bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
@@ -1180,7 +1210,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
             say(line);
         }
     }
+    let open = worker_reader(r.iso, &source.stem, &set);
     let inputs = LevelInputs {
+        open: &open,
         data: r.data,
         campaign: campaign.as_ref(),
         content: r.content,
@@ -1679,15 +1711,7 @@ fn structures(
     } else {
         // Independent cursors, shared resource index. Only this thread owns
         // the store, water files, report and selection of active structures.
-        let resources = set.resources.clone();
-        let open = || {
-            disc::open_set(|| File::open(iso).map(BufReader::new), &source.stem)
-                .map(|mut reader| {
-                    reader.resources.clone_from(&resources);
-                    reader
-                })
-                .map_err(|e| e.to_string())
-        };
+        let open = worker_reader(iso, &source.stem, set);
         let Ok(()) = crate::import_workers::ordered_init(
             0..names.len(),
             MAX_WORKERS,

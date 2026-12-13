@@ -459,7 +459,7 @@ impl State {
             .as_ref()
             .is_some_and(|span| keys.iter().any(|k| span.contains(&k.frame)));
         let disabled = ui.begin_disabled_with_cond(!has_selected);
-        if ui.button("Copy##anim-keys")
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Copy##anim-keys")
             && let Some(span) = &selected
         {
             self.clipboard = Some((kind, keys.iter().filter(|k| span.contains(&k.frame)).copied().collect()));
@@ -468,7 +468,7 @@ impl State {
 
         ui.same_line();
         let disabled = ui.begin_disabled_with_cond(!self.clipboard.as_ref().is_some_and(|(held, _)| *held == kind));
-        if ui.button("Paste at head##anim-keys")
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Paste at head##anim-keys")
             && let Some((held, copied)) = &self.clipboard
             && *held == kind
             && let Some(first) = copied.first()
@@ -494,13 +494,13 @@ impl State {
 
         ui.same_line();
         let disabled = ui.begin_disabled_with_cond(!has_selected);
-        if ui.button("Delete##anim-keys") {
+        if crate::theme::ButtonKind::Danger.draw(ui, "Delete##anim-keys") {
             self.delete_selection(doc);
         }
         ui.set_next_item_width(90.0);
         ui.slider_f32("##anim-time-factor", &mut self.time_scale, 0.1, 4.0);
         ui.same_line();
-        if ui.button("Scale time##anim-keys")
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Scale time##anim-keys")
             && let Some(span) = &selected
         {
             let start = *span.start();

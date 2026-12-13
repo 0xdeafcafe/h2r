@@ -329,7 +329,9 @@ impl App {
         };
         // The native worlds take their bakes as the game's loader does.
         self.session.bake_roots = self.bake_roots();
-        let options = self.session.read_options();
+        let mut options = self.session.read_options();
+        options.opening_camera = Some(super::cinematics::opening_camera);
+        options.opening_aspect = self.opening_aspect();
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         if !self.loads.background || self.loads.replaying {
@@ -496,6 +498,7 @@ impl App {
                 };
             }
         };
+        let fitted_aspect = read.fitted_aspect();
         match open {
             Open::Halo1 { .. } => unreachable!("a Halo 1 open lands its own read"),
             Open::Store { game, stem } => {
@@ -530,6 +533,7 @@ impl App {
                     // content is not taken for the package's.
                     Some(Err(e)) => {
                         self.session.install(read);
+                        self.accept_opening_camera(fitted_aspect);
                         let msg = format!(
                             "{}: the package could not be opened ({e}); showing the disc's {} without it",
                             entry.label(),
@@ -563,6 +567,7 @@ impl App {
                 }
             }
         }
+        self.accept_opening_camera(fitted_aspect);
         Ok(())
     }
 }

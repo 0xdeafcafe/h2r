@@ -66,7 +66,16 @@ impl Bindings<'_> {
     pub fn starting_location(&self, key: (usize, usize, usize)) -> Option<(i16, i16)> {
         let &(base, squad) = self.placements.iter().find(|(_, s)| s.index == key.0)?;
         let location = *self.starts.get(&key)?;
-        let offset = if split_floodgate(squad) {
+        let offset = if substation::dock(squad) {
+            // Unmasked starts have the lower-difficulty row as their
+            // canonical location. The turret exists only in the upper pool.
+            match (key.1, key.2) {
+                (0 | 1, _) => 0,
+                (2, 0) => 2,
+                (2, _) => 1,
+                _ => return None,
+            }
+        } else if split_floodgate(squad) {
             i16::try_from(key.1).ok()?
         } else if squad.name == COV || grunt::captain(squad).is_some() {
             match (key.1, key.2) {

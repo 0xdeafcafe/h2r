@@ -587,3 +587,27 @@ fn a_biped_of_another_kind_or_a_model_without_lighting() {
     assert!(!r.model_lighting(other, 0x20_0000, 0x20_0004).unwrap());
     assert_eq!(r.u32(0x20_0000).unwrap(), 0);
 }
+
+#[test]
+fn footprint_uses_the_radius_and_keeps_a_side_hit_when_the_centre_and_last_rays_miss() {
+    let mut m = world();
+    m.h(DEFINITION, 6);
+    m.h(PARTS, 4);
+    m.f(BODY + 0x3c, 0.5);
+    let s = Rc::new(RefCell::new(Script::default()));
+    s.borrow_mut().answers = vec![None, Some(cluster_hit(0.5, 0.25)), None];
+    let mut starts = Vec::new();
+    let mut answer = scripted(&s);
+    let query = |g: &mut Flat, esp: u32| {
+        starts.push(g.fv(g.u32(esp + 8)?));
+        answer(g, esp)
+    };
+    let store = Store::empty();
+    let mut r = Run::new(&mut m, &store, FPU, query);
+    let offsets = [[0.5, 0., 0.], [-0.5, 0., 0.]];
+    assert!(sample_with_offsets(&mut r, ENTRY, OBJECT, [1, OUT], &offsets).unwrap());
+    assert_eq!(starts, [0.25, 0.5, 0.0]);
+    assert_eq!(m.fv(BODY + 0x30), 0.25);
+    assert_eq!(m.u32(OUT + 0xc).unwrap(), 0xff40_4040);
+    assert_eq!(m.fv(OUT + 8), -1.0);
+}

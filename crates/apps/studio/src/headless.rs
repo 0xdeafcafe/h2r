@@ -755,6 +755,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_world_distinguishes_another_map_from_a_separate_window() {
+        use crate::play::testing::{Temp, fake};
+        use agent_proto::{Endpoint, sim::SessionKind};
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let temp = Temp::new("other-map");
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        let game = fake::Game::start("other-map", "zanzibar", SessionKind::Local);
+        let play = &mut h.studio.play.play;
+        play.pair(&mut app, Endpoint::Unix(game.path.clone()));
+        fake::until(play, &mut app, "the other map", |p, _| p.map() == Some("zanzibar"));
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("###world-open-game-map").is_ok());
+        assert!(h.scene.find("###enable-live-world").is_err());
+        assert_eq!(app.loaded_map(), Some("example"), "no automatic document switch");
+        app.game_window.opened();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("###world-snap-back").is_ok());
+        assert!(h.scene.find("###world-open-game-map").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_game_link_shows_in_every_tool() {
         use crate::ToolKind;
         use crate::play::Play;
@@ -904,6 +929,28 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:here-library").is_ok());
         assert_eq!(app.loaded_map(), Some("invented"));
+    }
+
+    #[test]
+    fn laptop_world_keeps_one_transform_row_and_a_reachable_overflow() {
+        let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };
+        let source = crate::app::map_cards_tests::Temp::new("laptop-world");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        app.pairing.live_world = false;
+        h.frames(&mut app, 4).unwrap();
+        let row = ["###launch-level", "###area-objects", "###toolbar-transform-0",
+            "###toolbar-transform-1", "###toolbar-more"].map(|id| h.scene.find(id).unwrap().0);
+        for pair in row.windows(2) {
+            assert!(pair[0][2] <= pair[1][0] && (pair[0][1] - pair[1][1]).abs() < 2.0, "{row:?}");
+        }
+        assert!(h.scene.find("###enable-live-world").is_ok());
+        assert!(h.scene.find("###find-placements").is_err());
+        h.step(&mut app, &Step::Click("###toolbar-more".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("###more-find").is_ok());
     }
 
     #[test]
@@ -1582,7 +1629,7 @@ mod tests {
     }
 
     #[test]
-    fn run_job_opens_the_console_on_job_output_even_with_no_previous_jobs() {
+    fn run_job_opens_the_jobs_drawer_even_with_no_previous_jobs() {
         use crate::app::frame::Drawer;
         use dear_imgui_rs::Key;
 
@@ -1594,12 +1641,12 @@ mod tests {
         h.step(&mut app, &Step::Key(Key::R, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.frame.drawer, Some(Drawer::Console));
+        assert_eq!(app.frame.drawer, Some(Drawer::Jobs));
         h.scene.find("win:###console-run-job").unwrap();
         h.step(&mut app, &Step::Click("###job-cancel".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         for tab in ["Terminal###console-view-0", "Agent###console-view-1", "Job output###console-view-2"] {
-            h.scene.find(tab).unwrap();
+            assert!(h.scene.find(tab).is_err());
         }
         h.scene.find("###console-run-job").unwrap();
         assert!(h.scene.find("win:##studio-pty").is_err());

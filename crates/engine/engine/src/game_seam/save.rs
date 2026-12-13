@@ -27,6 +27,16 @@ use sim_game::GameState;
 use sim_game::inputs::Save;
 use sim_game::save_policy::{Inputs, State};
 
+/// Queue the same revert as the script builtin `game_revert` (0x2a9a10).
+/// The game loop picks the slot and restores the simulation. A request
+/// alone does not imply a successful restore.
+pub fn request_revert(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    for addr in [0x0054_7f6f, 0x0054_7f75, 0x0054_7f74] {
+        m.set_u8(addr, 1)?;
+    }
+    Ok(())
+}
+
 /// The row's guest entry.
 pub const ENTRY: u32 = 0x0022_6050;
 /// The checkpoint itself (the save module: sounds, UI, the save write).

@@ -131,7 +131,23 @@ A model material with a null base uses the matching H1 shader rebuild ([role-aud
 
 ### Starting weapons (**Built**)
 
-A game variant's starting weapons are bytes (primary `+0xd6`, secondary `+0xd7`) that `0x0019eda0` turns into an entry of the multiplayer globals' weapon list (`h1_convert::globals::STARTING_WEAPON_ENTRY`). The list is Halo 2's, and the Halo 1 cyborg's graph has no Halo 2 weapon type, so in the Halo 1 sandbox every entry naming a weapon names a Halo 1 one (`sandbox::HALO1_WEAPON_LIST`, `convert::halo1`), the first of its choices the map has. The byte table and the XBE jump table: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#starting-weapon-bytes).
+The variant's primary and secondary bytes (`+0xd6` and `+0xd7`) select
+entries in the multiplayer globals' weapon list (`mulg +0x8[0].+0x68`).
+See the [byte table and XBE jump table](notes/2026-12-05-multiplayer-sandbox-reference.md#starting-weapon-bytes).
+When building the level, `workspace::sandbox_source::SandboxSource::swap_lists`
+resolves each entry through `sandbox::Resolved::list_entry`.
+
+The optional `weapon_list` table maps one role to another after resolving
+aliases. Both roles must name `weap` tags in this sandbox and the destination
+must be a direct choice. Scenario placements, character loadouts and item
+collections keep their original role mappings.
+
+Halo 1's `weapon_list` in `content/halo1/sandboxes/halo1.sandbox.yaml`
+maps the energy sword role to the plasma rifle for variant starts. The
+sword stays available to AI. If the store lacks the rifle, the corresponding
+list entry stays empty. The [sandbox build](../asset-store.md#build-on-load)
+uses the resolved table in its image key, so reopening the level with the
+updated package reuses the converted tags.
 
 | Halo 2 weapon | Halo 1 weapon | Why |
 |---|---|---|
@@ -143,7 +159,7 @@ A game variant's starting weapons are bytes (primary `+0xd6`, secondary `+0xd7`)
 | beam rifle | sniper rifle | **D**: long-range precision |
 | brute shot | rocket launcher | **D**: explosive launcher |
 | brute plasma rifle | plasma rifle | **D**: automatic Covenant plasma |
-| energy sword | plasma rifle | **D**: Halo 1 has no melee weapon; nearest close-range Covenant one |
+| energy sword | plasma rifle | Halo 1's AI sword lacks first-person assets |
 | sentinel beam | plasma rifle | **D**: continuous Covenant beam |
 
 **Byte 0, the map's default** takes the first scenario starting-equipment row whose game type matches (`0x0019ef40`); with no matching row the player spawns unarmed. Halo 1 arms a player the same way (the first matching `scnr +0x390` row replaces the biped's own weapons unless the variant's "generic" bit is set). The XBE chain, flag bits and the built-in variant table: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#byte-0-and-how-halo-1-arms-a-player).

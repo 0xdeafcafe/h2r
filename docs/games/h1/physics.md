@@ -37,7 +37,7 @@ object creation each biped and vehicle looks for that model's data:
 
 | Model | Data an object needs | Has it | Lacks it |
 |---|---|---|---|
-| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a biped: a named gap, logged once per definition and listed by `check.run`, then Halo 2's update; a vehicle: Halo 2's update, no gap |
+| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a biped follows the actor rule below; a vehicle: Halo 2's update, no gap |
 | `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | |
 | `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's update with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)) | as `halo1` |
 
@@ -72,22 +72,19 @@ The dispatch is one place in `sim-objects` (`movement::route`, with
 match's model, the vehicle update with the vehicle's game, and both with the
 data the definition has.
 
-`halo1` for a definition `h1-sim`'s registered step
-claims (`Halo1Movement`, `h1_sim::seam`, by the `TagFormat::Halo1` marker)
-runs that step; a biped it does not claim, or a `halo3` biped with neither
-Halo 3's data nor a movement table in the globals, is the named gap. Vehicles outside that
-step use the Halo 2 update.
+The first dispatch seals the sandbox’s movement model. A biped takes its
+own data first, then the selected model’s match table when available
+(`movement::Data::globals`). Halo 1 reads the object’s movement entry through
+`h1_sim::seam`. Halo 3 supplies `h3_biped_movement` in its globals.
 
-The model is read
-from the sandbox at each game start and sealed by the first dispatch. A biped
-lacking the model's data takes the match's numbers where the globals carry
-them (`movement::Data::globals`): the Halo 3 globals' `h3_biped_movement`.
+When the selected step lacks both sources, a unit with an actor and no
+player uses the sole registered biped step claiming its definition’s format.
+Sierra 117 can therefore keep the Arbiter’s Halo 3 movement alongside a Halo 1
+player. Damage still follows the match model.
 
-Halo 1 reads the converted tag's movement entry through `h1_sim::seam`.
-A vehicle keeps its own numbers under every model. An object
-never borrows another game's numbers by role: on a Halo 1 map the sandbox's
-role swaps already place Halo 1's own vehicles, so a biped gap appears only
-under a script override or a mixed sandbox.
+A missing match step or unresolved biped reports a gap once per definition
+and runs Halo 2’s update. Players and unattended bipeds never switch to an
+actor’s movement step. Vehicles keep their own numbers under every model.
 
 A converted tag's identity is the
 source-format marker in its `H2TG` header (`vehi·h1`,
@@ -206,6 +203,16 @@ Order is Halo 1's biped update (`0x0004c980`, **E**): a seated biped takes the p
 
 `h1_sim::biped::step` runs this order on the biped's words: the host's (`Frame`: pose, unit control, animation bytes) and its own (`BipedState`, saved in the store). The ported stages and the host's own systems are a `Stages` the caller hands in: live, `h1_sim::biped::Walk` (every ported stage) in front of `h1_sim::host::Live` (the host's systems); the unit tests' `Gaps` answers each stage with a named gap (`SEATED`, `PHYSICS`, `AFTER`, `ANIMATION`), and a step that meets one changes nothing and answers `Unported`.
 
+For a grounded AI with an explicit facing request, `step_host::motion`
+passes control bit 3 as `Motion::precise_facing`. The Halo 1 host sets
+control bit 5 and uses the biped's moving turn rate even at zero throttle.
+A stationary turn would otherwise wait for animation yaw that the host
+does not supply.
+
+This lets a command that checks body alignment complete
+when the actor faces its target. The player's turn and ordinary idle
+requests keep their own controls.
+
 The physics stage is `h1_sim::biped::Walk`, a `Stages` that runs the head of `0x4b9d0` (`drive::block`: the pill `0x487e0`, the slope words, the speed variance, the move request, the root motion, the flying and player speeds, the crouch) and the target part of `0x49600` (`walk::target`: the set target, the air change held to the air acceleration, the walk projected on the ground plane with the slope falloff and cutoff and the climber's frame, the acceleration limit, the push into the ground, gravity) and the rest of `0x49600` (`walk::step`): the collide part (`collide::collide`, `0x172bf0`, which gathers with `0x171f10` and slides in `0x170c10`), the edge walk over the ground surface's ring, the ground pick, the riding part (`walk::riding`: the record owner underfoot and the machine that lets the biped ride, read through `World::object`, which the structure world answers with none), the out part with a player's head probe. Then `0x4b9d0`'s writeback (`drive::writeback`, `0x4c4b0` to `0x4c96d`): the riding unit's 60-tick timer, position, velocity, ground surface and plane, the flags, then `biped::land`: the landing `0x47520` (the action word and its length from the `bipd`'s landing times and speeds), the stand `0x4b330` (the landing counter, a held jump), the ride through `+0x44c` in unit mode 3 (`Stages::ride`), the object underfoot `0x4b720` (`Stages::bumped`, `Stages::actor_bumps`, the bump possession cheat's `Stages::possess`) and the fall `0x4b820` (`Stages::falling_damage`, `Stages::terminal_damage`, the removal below the world), and the rest bits. A root motion turn that passes the desired facing takes it and calls `Stages::root_snap` (`0x40880`). `0x4bc90` is a branch inside `0x4b9d0`'s request part, not a routine. `H1Store::step_walk` builds `Walk` from the biped's `bipd` and unit words (`drive::Tag`); `h1_sim::host::frame` fills the `Frame` from the host's `Motion` (position, velocity times a tick, forward, up, throttle, desired facing, the unit's aim, crouch, jump and melee requests, the animation state, stun, player and its speed, the animation's root motion, the game time) and `h1_sim::host::motion` writes back position (`Motion::placed`: the step moved the biped itself), velocity, forward, up, crouch, the ground normal and the melee action's timing when the step ran.
 
 For a hard landing, `0x4b820` clears the damage packet at `0x4b8d1`,
@@ -312,7 +319,7 @@ palette or a referenced row without a mapped type raises a named gap.
 | Concern | Owner |
 |---|---|
 | Vehicle with `phys` against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
-| Scripted seat or prop without `phys` | Havok keeps structure contacts. `h1_sim::seam::tick` reads the host pose and runs animation without writing a pose or corrective velocity. This lets `unit_open` move the cryotube door while its rider stays seated. |
+| Scripted seat or prop without `phys` | Havok keeps structure contacts. `h1_sim::seam::tick` reads the host pose and runs animation without writing a pose or corrective velocity. Stationary seats have keyframed bodies. The cryotube lid follows `unit_open` while the base stays anchored. |
 | Biped against structure | the Halo 1 step, stages 5 and 6 |
 | Two Halo 1 vehicles with positive `phys` radii | `Halo1Vehicles` rejects the contact. Neither vehicle runs the object pair pass. |
 | Other vehicle pairs, vehicle against crate, scenery or biped | Havok contacts on the converted `phmo` body |

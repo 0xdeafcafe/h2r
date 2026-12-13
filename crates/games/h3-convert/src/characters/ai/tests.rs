@@ -134,6 +134,23 @@ fn disc_sierra_characters() {
 }
 
 #[test]
+#[ignore = "reads The Ark characters from $H3_ISO"]
+fn disc_ark_bowl_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/070_waste.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::JUNGLE_ACTORS.into_iter()
+        .map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    assert!(ark_bowl(&mut map, prefix, &units, &mut style_template).is_err());
+    units.insert(key(prefix, BIPD, crate::characters::JACKAL_ACTOR.biped()));
+    let output = ark_bowl(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(output.tags.len(), 14);
+    for path in [GRUNT, HEAVY, BRUTE, CAPTAIN, JACKAL, JACKAL_SNIPER] {
+        assert!(output.tags.iter().any(|t| t.key == key(prefix, CHAR, path)));
+    }
+}
+
+#[test]
 fn encounter_character_sets_have_no_external_parent_or_promotion() {
     for roles in [ROLES, JUNGLE_ROLES, WORKERTOWN_ROLES, WORKERTOWN_MARINES, WORKERTOWN_SWARM] {
         let paths: BTreeSet<_> = roles.iter().map(|r| r.0).collect();
@@ -361,4 +378,50 @@ fn disc_floodgate_carrier_and_lakebed() {
     for path in [STALKER, PURE_BASE, H2_FLOOD_ELITE, FLOOD_SHIELDED] {
         assert!(graph.tags.iter().any(|tag| tag.key == key(prefix, CHAR, path)));
     }
+}
+
+#[test]
+#[ignore = "reads The Covenant's Hornet pilots from the supplied Halo 3 disc"]
+fn disc_covenant_hornet_pilot_keeps_its_variant_and_parent() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/100_citadel.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::TOWER_ACTORS
+        .into_iter().map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    assert!(tower(&mut map, prefix, &units, &mut style_template).is_err());
+    let infection = key(prefix, CREA, r"objects\characters\flood_infection\flood_infection");
+    units.insert(infection.clone());
+    let output = tower(&mut map, prefix, &units, &mut |k| {
+        assert_ne!(k.path, MARINE_PILOT);
+        style_template(k)
+    }).unwrap();
+    assert_eq!(output.tags.len(), 22);
+    let carrier = output.tags.iter().find(|t| t.key == key(prefix, CHAR, CARRIER)).unwrap();
+    let carrier = defs::decode(Defs::builtin().group(CHAR).unwrap(), carrier).unwrap();
+    let carrier_unit = key(prefix, BIPD, r"objects\characters\floodcarrier\floodcarrier");
+    assert!(matches!(carrier.at("unit"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == carrier_unit));
+    let swarm = output.tags.iter().find(|t| t.key == key(prefix, CHAR, INFECTION)).unwrap();
+    let swarm = defs::decode(Defs::builtin().group(CHAR).unwrap(), swarm).unwrap();
+    assert!(matches!(swarm.at("creature"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == infection));
+    let stalker = output.tags.iter().find(|t| t.key == key(prefix, CHAR, BRUTE_STALKER)).unwrap();
+    let stalker = defs::decode(Defs::builtin().group(CHAR).unwrap(), stalker).unwrap();
+    assert_eq!(stalker.at("variants[0].variant_index"), Some(&Val::Int(3)));
+    assert_eq!(stalker.at("variants[0].string_0"), Some(&Val::text("stalker")));
+    assert!(matches!(stalker.at("parent"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, BRUTE)));
+    let chief = output.tags.iter().find(|t| t.key == key(prefix, CHAR, CHIEF_WEAPON)).unwrap();
+    let chief = defs::decode(Defs::builtin().group(CHAR).unwrap(), chief).unwrap();
+    assert_eq!(chief.at("variants[0].variant_index"), Some(&Val::Int(5)));
+    assert_eq!(chief.at("variants[0].string_0"), Some(&Val::text("chieftain_weapon")));
+    let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, MARINE_PILOT)).unwrap();
+    let pilot = defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap();
+    assert_eq!(pilot.at("variants[0].string_0"), Some(&Val::text("pilot")));
+    assert_eq!(pilot.at("variants[0].variant_index"), Some(&Val::Int(2)));
+    assert!(matches!(pilot.at("parent"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, MARINE)));
+    let unit = key(prefix, BIPD, r"objects\characters\marine\marine");
+    assert!(matches!(pilot.at("unit"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == unit));
+    assert!(units.remove(&unit));
+    assert!(tower(&mut map, prefix, &units, &mut style_template).is_err());
 }

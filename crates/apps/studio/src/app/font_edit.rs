@@ -493,6 +493,8 @@ pub struct OpenFont {
     pub rows: Vec<GlyphRow>,
     /// Where it was last saved.
     pub saved: Option<PathBuf>,
+    /// A save need not replace the source. Keep the API’s edited flag relative to the original.
+    saved_bytes: Option<Vec<u8>>,
 }
 
 impl OpenFont {
@@ -508,6 +510,7 @@ impl OpenFont {
             rev: 1,
             rows,
             saved: None,
+            saved_bytes: None,
         })
     }
 
@@ -518,6 +521,9 @@ impl OpenFont {
 
     pub fn edited(&self) -> bool {
         self.bytes != self.source
+    }
+    pub fn unsaved(&self) -> bool {
+        self.bytes.as_slice() != self.saved_bytes.as_deref().unwrap_or(&self.source)
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
@@ -704,6 +710,7 @@ impl OpenFont {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         std::fs::write(out, &self.bytes).map_err(|e| format!("{}: {e}", out.display()))?;
         self.saved = Some(out.to_path_buf());
+        self.saved_bytes = Some(self.bytes.clone());
         Ok(())
     }
 }
@@ -752,6 +759,7 @@ pub struct FontEdit {
     pub range: String,
     pub slant: f32,
     pub save_path: String,
+    pub switching: Option<String>,
     pub status: Option<Result<String, String>>,
     /// Pictures for the window, by what they show.
     pub sheet: Option<((u64, usize), Arc<Picture>)>,
@@ -776,6 +784,7 @@ impl Default for FontEdit {
             range: "U+0020-U+007E".into(),
             slant: SLANT,
             save_path: String::new(),
+            switching: None,
             status: None,
             sheet: None,
             sample_pic: None,
@@ -800,7 +809,7 @@ impl FontEdit {
         if self.open.as_ref().is_some_and(|o| o.name.eq_ignore_ascii_case(name) && o.origin == origin) {
             return Ok(());
         }
-        if !discard && self.open.as_ref().is_some_and(|o| o.edited() && o.saved.is_none()) {
+        if !discard && self.open.as_ref().is_some_and(OpenFont::unsaved) {
             let open = &self.open.as_ref().expect("checked").name;
             return Err(format!("{open} has unsaved edits: save it, or pass discard"));
         }
@@ -811,6 +820,10 @@ impl FontEdit {
         let name = listed.ok_or_else(|| format!("no font {name:?} here (font.list names them)"))?;
         let bytes = read(&origin, &name)?;
         self.open = Some(OpenFont::new(name, origin, bytes)?);
+        self.save_path.clear();
+        self.switching = None;
+        self.sheet = None;
+        self.sample_pic = None;
         self.unit = None;
         self.page = 0;
         self.painting = None;

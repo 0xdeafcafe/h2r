@@ -504,7 +504,8 @@ impl Bitmap {
     /// wholly in the required data, at [`interleave_shift`] past the start of
     /// the lead's level 1, against the lead's levels 1 on (a cube pair, as
     /// Guardian's and Construct's reflection cube maps, or a 2D pair, as
-    /// `reference_grids`).
+    /// `reference_grids`). A packed cube beside a mipless lead uses
+    /// the same placement after the lead's six base faces.
     fn locate_interleaved(&self, index: usize, segment: &crate::resource::Segment) -> Result<Location> {
         let img = &self.images[index];
         if !matches!(img.kind, Kind::D2 | Kind::Cube) {
@@ -548,10 +549,17 @@ impl Bitmap {
             // the optional data, else follow the base's surface (a cube's six
             // faces; a 2D base's own tile rows, none when the lead's levels
             // are all in the mip tail).
-            if lead.mip_count == 0 {
-                return Err(Error::Unsupported("interleaved texture smaller than a lead with no mips".into()));
-            }
-            let start = if optional.is_some() {
+            let start = if lead.mip_count == 0 {
+                // Sierra's 32 + 16 DXT5 pair. The first six tiles hold
+                // the lead alone. Its empty level-1 allocation still
+                // reserves the first half tile for the lead.
+                if !packed_cube(img) || (lead.width, lead.height, lead.format) != (32, 32, Format::Dxt5)
+                    || optional.is_some()
+                {
+                    return Err(Error::Unsupported("interleaved texture smaller than a lead with no mips".into()));
+                }
+                6 * xenos::surface_bytes(xenos::TILE, xenos::TILE, shape.bytes)
+            } else if optional.is_some() {
                 0
             } else {
                 allocation_plans(lead, lead.mip_count, 0)?.iter().find(|p| p.level == 1).map_or(0, |p| p.offset)
@@ -577,13 +585,20 @@ impl Bitmap {
     }
 }
 
+// A complete 16..1 DXT5 chain occupies one tile per face. The
+// first three levels run along x, then the final two along y.
+// These block origins are for this cube layout only. Other packed
+// chains still use the 2D planner's independently verified prefix.
+fn packed_cube(img: &Image) -> bool {
+    img.kind == Kind::Cube && (img.format, img.width, img.height, img.mip_count) == (Format::Dxt5, 16, 16, 4)
+}
+
 /// The surfaces one image's allocation holds, laid out as if the image were
 /// alone, levels `first..=mip_count`: a 2D image's chain
 /// ([`xenos::plan_levels`]); a cube map's level by level, each level's six
-/// faces one after another, each face its own surface (every interleaved
-/// cube map of the disc; docs/games/h3/bitmaps.md, "Interleaved
-/// textures"). A cube map whose levels reach the mip tail is
-/// [`Error::Unsupported`]: none of the interleaved cube maps seen does.
+/// faces one after another. A packed cube reuses each face's tile
+/// across its levels (docs/games/h3/bitmaps.md, "Interleaved textures").
+/// Other cube mip tails are [`Error::Unsupported`].
 pub fn allocation_plans(img: &Image, mip_count: u32, first: u32) -> Result<Vec<xenos::LevelPlan>> {
     let shape = img.format.shape();
     let plans = xenos::plan_levels(shape, img.width, img.height, mip_count, first);
@@ -591,7 +606,26 @@ pub fn allocation_plans(img: &Image, mip_count: u32, first: u32) -> Result<Vec<x
         Kind::D2 => Ok(plans),
         Kind::Cube => {
             if plans.iter().any(|p| p.packed) {
-                return Err(Error::Unsupported("interleaved cube map with a mip tail".into()));
+                if !packed_cube(img) || first != 0 || mip_count != img.mip_count {
+                    return Err(Error::Unsupported("interleaved cube map with a mip tail".into()));
+                }
+                let pitch = xenos::TILE;
+                let stride = xenos::surface_bytes(pitch, xenos::TILE, shape.bytes);
+                let mut out = Vec::with_capacity(30);
+                for (i, at) in [(4, 0), (2, 0), (1, 0), (0, 2), (0, 1)].into_iter().enumerate() {
+                    for face in 0..6 {
+                        out.push(xenos::LevelPlan {
+                            level: i as u32,
+                            width: img.width >> i,
+                            height: img.height >> i,
+                            offset: face * stride,
+                            pitch,
+                            at,
+                            packed: true,
+                        });
+                    }
+                }
+                return Ok(out);
             }
             let mut out = Vec::with_capacity(plans.len() * 6);
             let mut offset = 0;

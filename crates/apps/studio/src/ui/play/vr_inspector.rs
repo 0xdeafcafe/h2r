@@ -44,16 +44,15 @@ pub(super) fn class_words(c: Class) -> &'static str {
 
 impl super::PlayUi {
     /// A tab with nothing to show: one quiet line.
-    fn vr_quiet(&self, ui: &Ui, line: &str) {
-        ui.dummy([0.0, 6.0]);
-        controls::note(ui, line, None);
+    fn vr_quiet(&self, ui: &Ui, title: &str, line: &str) {
+        controls::empty_view(ui, ui.content_region_avail(), "", title, line, None);
     }
 
     // Hold -------------------------------------------------------------
 
     pub(super) fn vr_hold(&mut self, ui: &Ui, app: &mut App) {
         if !self.play.is_paired() {
-            return self.vr_quiet(ui, "Grip adjustments are available during a test.");
+            return self.vr_quiet(ui, "Grip adjustments", "During a test, choose what to hold and adjust the hand position.");
         }
         theme::group_header(ui, "Weapon");
         controls::row_label(ui, "In the hands", LABEL_W);
@@ -187,7 +186,7 @@ impl super::PlayUi {
 
     pub(super) fn vr_body(&mut self, ui: &Ui) {
         if !self.play.is_paired() {
-            return self.vr_quiet(ui, "Camera controls are available during a test.");
+            return self.vr_quiet(ui, "Body camera", "During a test, orbit the player and adjust the camera distance.");
         }
         theme::group_header(ui, "Camera");
         let mirror = self.play.bench.mirror;
@@ -316,7 +315,7 @@ impl super::PlayUi {
 
     pub(super) fn vr_settings(&mut self, ui: &Ui) {
         if !self.play.is_paired() {
-            return self.vr_quiet(ui, "Video and comfort settings come from the running game.");
+            return self.vr_quiet(ui, "Video and comfort", "The running game provides the available settings.");
         }
         let rows: Vec<Row> = self.play.editor.graphics.rows.clone();
         if controls::action(ui, "Pause menu", "vr-pause-menu") {
@@ -348,7 +347,7 @@ impl super::PlayUi {
             } else {
                 "This game build lists no VR settings."
             };
-            self.vr_quiet(ui, line);
+            controls::note(ui, line, None);
         }
     }
 

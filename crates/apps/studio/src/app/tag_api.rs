@@ -395,7 +395,7 @@ fn resolve_path(
 pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagAction, String> {
     let (at, _, f) = resolve(doc, tag, path)?;
     if let Some(why) = f.storage_refusal() {
-        return Err(format!("{path}: {why}"));
+        return Err(why.to_owned());
     }
     let a = at + f.offset;
     let w = f.kind.width();
@@ -650,7 +650,7 @@ pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, 
     }
     let (at, _, f) = resolve(doc, tag, path)?;
     if let Some(why) = f.storage_refusal() {
-        return Err(format!("{path}: {why}"));
+        return Err(why.to_owned());
     }
     if matches!(f.kind, Kind::Block(_) | Kind::Data) {
         return Err(format!(

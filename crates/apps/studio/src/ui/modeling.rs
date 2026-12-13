@@ -325,10 +325,10 @@ fn collision_box(
     if ui.is_item_hovered() {
         preview = wrap;
     }
-    if let Some(edit) = app.modeling.level_collision.get(&structure) {
+    if let Some(edit) = app.modeling.session.collision_boxes().get(&structure) {
         ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
         let tip = format!(
-            "Clear the added boxes: {} surfaces back to the file's {}",
+            "Clear all added boxes (Undo restores them). {} surfaces return to {}",
             edit.added.level.bsp.surfaces.len(),
             edit.source.level.bsp.surfaces.len()
         );
@@ -360,13 +360,17 @@ pub(crate) fn falloff_curve(falloff: Falloff, x: f32) -> f32 {
 /// radius, strength and detail as bars, the falloff as tiles of its curve.
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     theme::section_gap(ui);
-    controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut b.on);
-    ui.set_item_tooltip("Drag over the mesh: the stroke applies when the button lifts, one undo step");
-    if !b.on {
+    if kind != TargetKind::Cluster {
+        let _off = ui.begin_disabled_with_cond(true);
+        controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut false);
+        drop(_off);
+        controls::note(ui, "Select a structure cluster to sculpt in the viewport.", None);
         return;
     }
-    if kind != TargetKind::Cluster {
-        controls::readout(ui, "The viewport brush draws on structure clusters only", None);
+    controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut b.on);
+    ui.set_item_tooltip("Drag over the mesh to sculpt. Each stroke is one undo step.");
+    if !b.on {
+        return;
     }
     let names: Vec<String> = Brush::ALL.iter().map(|x| x.name().to_string()).collect();
     let shown: Vec<&str> = names.iter().map(String::as_str).collect();

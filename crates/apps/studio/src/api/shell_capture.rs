@@ -53,6 +53,17 @@ pub(super) fn call(
     mut lent: Option<&mut crate::play::Play>,
     p: &P,
 ) -> Reply {
+    let menu = match p.opt_str("menu")? {
+        None => None,
+        Some(_) if window => return Err(err(code::REFUSED, "menu requires a serve capture")),
+        Some("content") => Some("##bar-content-list"),
+        Some("rules") => Some("##bar-rules-list"),
+        Some("engine") => Some("##bar-engine-list"),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be content, rules or engine")),
+    };
+    if menu.is_some() && p.get("chat").is_some() {
+        return Err(err(code::INVALID_PARAMS, "choose menu or chat for one capture"));
+    }
     if window {
         return ask_window(app, p);
     }
@@ -100,6 +111,14 @@ pub(super) fn call(
                 h.capture(app, 1).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
+        }
+        if menu.is_some() {
+            // Initial focus goes to the restored document. Opening a popup
+            // before that focus transfer closes it on the very first frame.
+            for _ in 0..3 {
+                h.frame(app, 1.0 / 60.0).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+            }
+            h.studio.want_menu = menu;
         }
         h.screenshot(app, frames, &out)
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;

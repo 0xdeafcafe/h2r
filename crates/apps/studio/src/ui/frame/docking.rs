@@ -57,7 +57,7 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !parked(),
         Panel::Library => !parked(),
-        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Imports => true,
+        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports => true,
         Panel::Bench => !level_panel::tools_front(app),
         _ => !repository(app) && app.level_tab().is_some(),
     }
@@ -142,7 +142,8 @@ enum Hit {
 /// The tab strip's labels, a drawer's with its count.
 fn tab_label(app: &mut App, panel: Panel) -> String {
     match panel {
-        Panel::Jobs => counted("Pending edits", app.patch_view().rows.len()),
+        Panel::Jobs => counted("Jobs", app.jobs.running_count()),
+        Panel::Patches => counted("Pending edits", app.patch_view().rows.len()),
         Panel::Imports => app.imports_tab_label(),
         Panel::Problems => counted("Problems", app.problems.badge().0),
         other => other.label().to_owned(),
@@ -189,6 +190,9 @@ fn raise_since(before: &[*mut dear_imgui_rs::sys::ImGuiWindow]) {
 
 /// What a drag of a tab at `m` would do, over `area` with `placed`.
 fn target_at(placed: &Placed, area: Area, m: [f32; 2], panel: Panel) -> Hit {
+    if panel == Panel::Imports || placed.leaves.iter().any(|l| l.active == Panel::Imports && l.rect.contains(m)) {
+        return Hit::Nothing;
+    }
     if !area.contains(m) {
         return Hit::Outside;
     }
@@ -250,7 +254,7 @@ impl Studio {
     /// the tab's placement actions on the same hit target.
     pub(super) fn footer_dock_actions(&mut self, ui: &Ui, app: &mut App, drawer: Drawer) {
         let idx = panel_index(app);
-        if app.frame.panels[idx].locked || scripts_in_front(app) || cinematics_in_front(app) || full_width_editor(app) {
+        if drawer == Drawer::Imports || app.frame.panels[idx].locked || scripts_in_front(app) || cinematics_in_front(app) || full_width_editor(app) {
             return;
         }
         let panel = Panel::of_drawer(drawer);
@@ -618,7 +622,7 @@ impl Studio {
                 let _t = crate::perf::span("ui.bench");
                 self.bench(ui, app, gpu, r, actions);
             }
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Imports => {
+            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports => {
                 if let Some(d) = panel.drawer() {
                     self.drawer_body(ui, app, gpu, d, r, actions);
                 }

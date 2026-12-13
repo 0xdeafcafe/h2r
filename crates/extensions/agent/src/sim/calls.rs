@@ -181,6 +181,9 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::OBJECT_SET_POSITION,
     addr::PLAYER_SET_FACING,
     addr::PLAYER_SET_UNIT,
+    super::possess::abilities::CAMO,
+    super::possess::abilities::BERSERK,
+    super::possess::abilities::VELOCITY,
     guest_layout::points::UNIT_ENTER_VEHICLE.base,
     addr::PLAYER_PLACE_NEAR,
     addr::SOUND_START_AT_MARKER,
@@ -481,6 +484,8 @@ pub enum Call {
     /// `unit.release`, `crate::possess`): `player_set_unit_index`, then the
     /// player's unit read back. Answers `{"unit", "was"}`.
     Possess { player: u32, unit: u32 },
+    /// Validated at entry, including both sides of the salted actor link.
+    UnitAbility { unit: u32, actor: u32, power: super::possess::abilities::Power },
     /// Build game options with `steps` and queue them: a new game loads
     /// at the game's next transition.
     QueueGame { steps: Vec<GameStep> },
@@ -2048,6 +2053,10 @@ async fn run_call(
             step,
         } => run_body(cx, scratch, guard, player, step).await,
         Call::ReactivateStructure => reactivate_structure(cx).await,
+        Call::UnitAbility { unit, actor, power } => {
+            cx.call(power.call(unit, actor)).await?;
+            Ok(Ok(json!({ "unit": hex(unit), "id": power.info().id })))
+        }
         Call::Possess { player, unit } => {
             if cx.read(|m| body_of(m, unit)).is_none() {
                 return Ok(Err(unavailable("the unit is gone (it died?)")));

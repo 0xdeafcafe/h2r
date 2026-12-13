@@ -117,6 +117,35 @@ impl Memory for Guest {
     ) -> std::result::Result<(), GuestFault> {
         Guest::write_bytes_from(self, 0, a, src, alignment)
     }
+
+    // In the volume walk the generic slice adapter survives inlining
+    // and sends even four-byte stack spills through a variable-length
+    // copy. Keep the width known at the checked bus, preserving the
+    // original store order, write barrier and per-access trap events.
+    fn set_u32(&mut self, a: u32, v: u32) -> std::result::Result<(), GuestFault> {
+        Guest::write_bytes_from(self, 0, a, &v.to_le_bytes(), 1)
+    }
+}
+
+#[test]
+fn collision_word_stores_preserve_unaligned_overlapping_writes() {
+    use runtime::guest::Permissions;
+
+    let mut g = Guest::new();
+    g.map(0x1000, 0x1000, 0x1000, Permissions::RW).unwrap();
+    g.prepare_fast_pages();
+    let ((), recorded) = g.capture_hle_writes(8, |g| {
+        Memory::set_u32(g, 0x1003, 0x1122_3344).unwrap();
+        Memory::set_u32(g, 0x1001, 0x5566_7788).unwrap();
+    });
+    assert_eq!(
+        recorded.unwrap().writes,
+        [
+            (0x1003, vec![0x44, 0x33, 0x22, 0x11]),
+            (0x1001, vec![0x88, 0x77, 0x66, 0x55]),
+        ]
+    );
+    assert_eq!(g.load::<6>(0x1001).unwrap(), [0x88, 0x77, 0x66, 0x55, 0x22, 0x11]);
 }
 
 /// The physical start of `[addr, addr + len)` when its bytes run on in

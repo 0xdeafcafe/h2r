@@ -106,9 +106,9 @@ hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
 header, one picture and one inspector, on the one game session.
 
 ```text
- VR  Content stage ▾  [Start VR test]     (● Headset · USB · 72 Hz ▾)  ● Rec ▾  Screenshot ▾
+ VR  Next scene · Content stage…  [Stop]     (● Headset · USB · 72 Hz ▾)  ● Rec ▾  Screenshot ▾
  ───────────────────────────────────────────────────────────────────────────────────────────────────────
- View  Headset | Left eye | Body | Wide      1832 × 1920 each eye │ Performance  Hold  Body  Controls  Settings
+ View  Lens | Left eye | Body | Wide         1832 × 1920 each eye │ Performance  Hold  Camera  Controls  Settings
  ┌──────────────────────────────────────────────────────────────┐ │ ─────────────
  │                                                              │ │ Frame rate   Latency   Bitrate
  │            one picture, fitted to the canvas                 │ │ 71.8 fps     38.2 ms   46.0 Mbit/s
@@ -120,16 +120,16 @@ header, one picture and one inspector, on the one game session.
 | Part | Contract |
 |---|---|
 | Scene… | the Maps picker's level cards (grouped, searchable; [frame.md](frame.md#opening-a-level)) with **Content stage** at its top right: the stage, the open scenario or a Halo 2 map. Studio remembers the choice in the data root (`studio/vr-scene.json`) and leaves the editor's open scenario in place |
-| Start VR test / Stop | the header's one primary verb: starts the chosen scene and turns VR on in it (`Request::StartVrScene`); while Studio's own game runs it is **Stop**. Greyed with its reason while the link connects, a playtest runs or the map is not on any source |
+| Start VR test / Stop | The idle canvas starts the chosen scene in VR (`Request::StartVrScene`) or shows the reason it cannot start. The same space shows progress and offers retry on failure. Once connected, the header picker selects the **Next scene** and only Studio's own game offers **Stop** |
 | Headset | Offline, **Headset** offers **Check Quest apps** over USB. With a game paired, a hollow dot means VR is off or waiting for a headset. A connected headset shows a green dot, route and refresh rate such as `Headset · USB · 72 Hz`. Amber marks a failed call. The menu holds the connection (route, display rate, picture, pose, port, the game's process, the cable's line) and **Turn VR on**, **Over LAN** or **Turn VR off** (`vr.stream.start` / `vr.stream.stop`; the process, map and session stay, and Disable releases the headset's input). After a USB enable, `adb reverse tcp:8771 tcp:8771` runs off the UI thread; no `adb`, no device or an unauthorised headset is the cable's line and the service stays open |
 | ● Rec ▾ | what the game holds of the headset's motion (`vr.record.status`), **Save the last minutes** (`vr.record.save`), the recordings (`vr.recordings`), the speed and **Replay** / **Stop replay** through the game's pose path; after a replay, the hand ray's aim error ([agent-api-input.md](../../extensions/agent/agent-api-input.md#recording-and-replay-the-owners-headset-motion-through-the-real-game-code)) |
 | Screenshot ▾ | a wide shot from the head's centre eye (fisheye by default; F12 takes one), both eyes, the left or the right (`vr.capture`); the file's name is the list's last line, and the wide shot's field of view, projection, size, level horizon and HUD are kept below it |
-| View | **Headset**: the left eye cut to the lens's centre (the middle 72 %); **Left eye**: the whole eye; **Body**: the third-person orbit; **Wide**: the game's own flat picture. One picture, fitted, never the two eyes side by side. The eye views turn the headset stream on (`vr.capture {view: "eyes"}` at the Studio preview rate) and the others turn it off; **Body** turns the body camera on and the others turn it off |
+| View | **Lens**: the left eye cut to the lens's centre (the middle 72 %); **Left eye**: the whole eye; **Body**: the third-person orbit; **Wide**: the game's own flat picture. One picture, fitted, never the two eyes side by side. The eye views turn the headset stream on (`vr.capture {view: "eyes"}` at the Studio preview rate) and the others turn it off; **Body** turns the body camera on and the others turn it off |
 | Orbit | on **Body**, a drag walks round the player and the wheel comes closer (`vr.bench` orbit, `render.view`) |
 | State line | Hidden when idle. During a test a muted line shows launch progress or describes the picture (`The left eye at the lens's centre…`, `Drag to walk round, scroll to come closer · 35° round, 2.5 m away, 1.5 m up`), or the last failure in the editor's words with an amber dot (`play::vr_editor::plain_words`: no method names, no `VR frame:` prefixes). The stream's frames and polls never reach the status bar |
-| Inspector | 372 pt at the right, worded tabs: **Performance** (the default), **Hold**, **Body**, **Controls**, **Settings** |
+| Inspector | Up to 372 pt on the right, or below the canvas when the workspace is narrower than 580 pt. Sections include **Performance** (the default), **Hold**, **Camera**, **Controls** and **Settings** |
 | Hold | the weapon in the hands (a menu of `content/vr/grips`), the hold for its class with sets **A** and **B**, **Copy to** the other set, the support hand, shoulder and steadying as labelled rows, **Better** / **Same** / **Worse**, **Save the hold**; with a grip open, the right hand's contact in centimetres, **Undo** and **Save the grip** ([VR bench](#vr-bench), [the grip edit](#the-grip-edit)) |
-| Body | **Follow the body** (the body camera), **Round**, **Away** and **Eye height** as labelled rows, **Reset camera**; what moves the body: **Live headset**, **Recording** or **Nothing** |
+| Camera | **Follow the body** (the body camera), **Round**, **Away** and **Eye height** as labelled rows, **Reset camera**; what moves the body: **Live headset**, **Recording** or **Nothing** |
 | Controls | a table of Action and Binding. A click on a binding listens (**Press a button…** in the accent) for the first controller input (`vr.hands`); a click again stops. A changed action is bright with an accent dot. **Reset all** and **Save** (`content/vr/bindings.yaml`) |
 | Settings | **Pause menu** opens the game's own pause menu (`editor.pause_menu`), followed by the rows of Settings > Video from `settings.list {screen: "video"}` (`play::vr_editor::SettingGroup`): **Picture** (VR resolution, the Studio preview rate), **Comfort** (world scale), **Input** (what a plugged-in headset does) and **Video** (the flat picture's: field of view, lighting, shadows), each set live with `settings.set` |
 | Test pose | a fold at the inspector's foot, closed at first: **Head turn**, **Head tilt** and **Head height** as labelled rows, **Hands**, **Send pose** (one `vr.pose.set` of head, derived eyes and hands). The game holds a pose for a second, so a pose is sent again to keep it |
@@ -557,9 +557,8 @@ first status with phase `gameplay` or `cinematic` and mode `campaign` or
 frame only once that frame's present count is higher
 (`PlayUi::show_engine_picture`). A load, the main menu, a lobby or a
 reload Studio asked for (`reload_copy`) starts the wait over; so does
-every new pairing. While it waits, the canvas draws Studio's own frame
-with a pill at its bottom left, a spinner and `Preparing the live view of <level>…`
-(`PlayUi::world_loading`, `toasts::loading`).
+every new pairing. While it waits, the canvas shows a spinner and the launch or connection
+status at the bottom left (`PlayUi::world_note`, `toasts::loading`).
 
 ### The game at rest
 
@@ -575,7 +574,8 @@ also waits for Play to receive edits.
 | Step | What happens |
 |---|---|
 | Open a map | The game starts at rest and draws the World |
-| The game cannot start | Play shows the reason and **Restart** (`Play::retry_rest`) |
+| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest |
+| The game cannot start | The empty World shows the reason and **Restart** (`Play::retry_rest`) |
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
 | **Play** with no Spartan | the first row: Walk here at the camera's ground point |
@@ -640,7 +640,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | Part | What |
 |---|---|
 | The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines |
-| The World | Studio's own drawing; asked for the game (in Play), the reason along its foot (`<reason>. Restarting…` while the restart is due), with **Restart** after a failure (`PlayUi::world_note`, [frame.md](frame.md#one-world)) |
+| The World | The reason while a restart is due, or a centred explanation with **Restart** after a failure (`PlayUi::world_note`, [frame.md](frame.md#one-world)) |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart** clears the count |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts}` and `restarts` |
 

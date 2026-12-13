@@ -10,7 +10,7 @@ pub struct Param {
     pub required: bool,
     flag: Option<&'static str>,
     /// A flag with no value: `"true"` passes it, `"false"` leaves it out.
-    switch: bool,
+    pub(crate) switch: bool,
 }
 
 const fn arg(name: &'static str, hint: &'static str) -> Param {

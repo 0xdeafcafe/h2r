@@ -714,7 +714,7 @@ reads the new bytes and writes its own copy at the same boundary.
   owner the image's pointer names, which the overlay serves.
 - A play copy's baseline (`RawBaseline::of_copy`) holds the geometry the
   save wrote; pixel edits are not in the copy.
-- `play/collision_sync.rs` diffs `Modeling::level_collision` (one
+- `play/collision_sync.rs` diffs `GeometrySession::collision_boxes` (one
   `geometry_edit::level_collision::LevelEdit` per structure, set through
   `App::set_level_collision`) and the geometry session's collision
   (`GeometrySession::live_collision`: a sculpted structure's rebuilt

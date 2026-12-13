@@ -35,6 +35,8 @@ player:
   campaign_seats:
     pelican_p_l01: pelican_p_l05
     pelican_p_r01: pelican_p_r05
+    # CE's CT-driver uses the stationary turret seat name in the script.
+    c_turret_ap_d: turret_g
   # Halo 3's first-person hands (`characters::first_person_hands`): Halo 3's
   # first-person weapon graphs bind its nodes by name.
   arms:        { group: mode, path: 'halo3\objects\characters\masterchief\mp_masterchief\fp\fp' }
@@ -118,7 +120,7 @@ roles:
   equipment.bubble.shield:   { group: eqip, path: 'halo3\objects\equipment\bubbleshield_equipment\bubbleshield_equipment' }
   equipment.trip.mine:       { group: eqip, path: 'halo3\objects\equipment\tripmine_equipment\tripmine_equipment' }
   equipment.power.drain:     { group: eqip, path: 'halo3\objects\equipment\powerdrain_equipment\powerdrain_equipment' }
-  equipment.instant.cover:   { group: eqip, path: 'halo3\objects\equipment\instantcover_equipment\instantcover_equipment' }
+  equipment.instant.cover:   { group: eqip, path: 'halo3\objects\equipment\instantcover_equipment\instantcover_equipment', also: ['halo3\objects\equipment\instantcover_equipment\instantcover_equipment_mp'] }
   equipment.grav.lift:       { group: eqip, path: 'halo3\objects\equipment\gravlift_equipment\gravlift_equipment' }
   equipment.flare:           { group: eqip, path: 'halo3\objects\equipment\superflare_equipment\superflare_equipment' }
   # The radar jammer (Narrows, Last Resort) and the regenerator (Cyberdyne,

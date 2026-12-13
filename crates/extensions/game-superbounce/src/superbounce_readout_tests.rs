@@ -1028,8 +1028,8 @@ fn the_line_up_is_to_the_landing_point_and_wants_the_seams_drift() {
 #[test]
 fn the_approach_guide_is_the_states_with_its_option() {
     use crate::superbounce_guide::{Body, guide};
-    use hud_kit_core::views::superbounce_guide::{BOX, Call, DRIFT, MARKS, PIPPER, TAKEOFF, TICKS};
     use hud_kit_core::model::Style;
+    use hud_kit_core::views::superbounce_guide::{BOX, Call, DRIFT, MARKS, PIPPER, TAKEOFF, TICKS};
     let spot = Spot {
         drift: [1.0, 0.0],
         ..seam()
@@ -1351,4 +1351,63 @@ fn the_waypoint_bottom_inset_is_raised_while_the_mode_is_on() {
     assert_eq!(g.f32(at), Ok(WAYPOINT_BOTTOM_INSET));
     keep_waypoint_inset(&mut g, false);
     assert_eq!(g.f32(at), Ok(4.0), "the map's own is put back");
+}
+
+#[test]
+fn pogo_focus_turns_from_the_prime_to_the_landing_and_respects_the_guide() {
+    use rd::Focus;
+    let focus = |s: &State, o| pogo_focus(s, o, &view(s, o, None));
+    let o = Options::DEFAULT;
+    let mut s = on();
+    s.position = Some([0.0; 3]);
+    s.nav_target = Some(mode::NavTarget {
+        at: [0.0, -1.0, 0.0],
+        kind: mode::NavKind::Crouch,
+        distance: 1.0,
+        fall: 0.0,
+    });
+    assert_eq!(
+        focus(&s, o),
+        Some(Focus::Target {
+            label: "Prime",
+            heading: FRAC_PI_2,
+            metres: M,
+        })
+    );
+    s.charge = Some(mode::Charge {
+        phase: mode::ChargePhase::Under,
+        fill: 0.3,
+        lost: None,
+    });
+    assert_eq!(focus(&s, o), Some(Focus::Action("Release crouch")));
+    s.charge.as_mut().unwrap().phase = mode::ChargePhase::Held;
+    assert_eq!(focus(&s, o), Some(Focus::Action("Walk out")));
+    s.charge = None;
+    s.word = Some(mode::PRIMED_WORD as u32);
+    assert_eq!(focus(&s, o), None);
+    s.airborne = true;
+    s.landing = Some(predicted([9.0, 0.0, 2.0], 5.4));
+    assert_eq!(
+        focus(&s, o),
+        Some(Focus::Steering(Steer::Off {
+            heading: 0.0,
+            metres: M
+        }))
+    );
+    assert_eq!(
+        focus(
+            &s,
+            Options {
+                approach_guide: false,
+                ..o
+            }
+        ),
+        None
+    );
+    s.landing = None;
+    s.phase = Some(phase(3.45));
+    s.phase.as_mut().unwrap().edge = Some(0.05);
+    assert_eq!(focus(&s, o), Some(Focus::Edge(0.05 * M)));
+    s.vz = Some(14.0);
+    assert_eq!(focus(&s, o), None);
 }

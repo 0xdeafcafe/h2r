@@ -44,13 +44,16 @@ pan, Alt-drag orbit; the moved pose goes to the game each frame it changes
 it shows the picture only, bar a Forge palette item placed by the game's
 own camera sample.
 
-Until the game's first frame of this level (booting, an exit, the restart,
-a game on another level) the pane is empty under one quiet line,
-`Starting the game...` (`PlayUi::world_loading`); an exit or a failed start
-says why along the picture's foot, with **Restart** after a failure
-(`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits)).
-`world.get` and `view.stats`' `world` answer `source: draft` with the
-`why`.
+Until the first frame on the open level, the canvas shows launch progress
+or the reason the picture is elsewhere (`PlayUi::world_note`).
+`world.get` and the `world` field of `view.stats` report the source and reason.
+
+| State | Action |
+|---|---|
+| Live World off | **Enable Live World** starts the open level at rest |
+| Failed launch | **Restart** retries the launch after the [failure](game-view.md#when-the-game-exits) |
+| Connected on another level | **Open in Studio** opens the running game's level in the editor |
+| Game window open | **Snap back** returns the picture to the dock |
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
@@ -69,8 +72,8 @@ it, else the Outliner, and put the pointer back to Select
 (`App::leave_geometry`, `Action::LeaveGeometry`, `App::step_out`).
 Esc in a text field drops its focus first; a second Esc leaves the mode.
 
-With `game.settings {live_world: false}` (tests) no game starts at rest;
-the World is the empty pane until a game is started.
+With `game.settings {live_world: false}` (tests) the editor waits for
+**Enable Live World** or an explicit launch.
 
 **One editor camera.** Studio's viewport camera is the only editor
 camera. The game is sent its pose and lens every frame it changes (outside Play it is the only camera: no

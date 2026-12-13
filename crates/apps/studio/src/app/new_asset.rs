@@ -251,6 +251,18 @@ pub fn keep_tag(made: &str, name: &str) -> Result<String, String> {
     })
 }
 
+/// The package chooser belongs to one draft. Its selected id stays in the
+/// form so opening a picture through the API and drawing it agree.
+#[derive(Default)]
+pub(crate) struct PackageDraft {
+    pub choosing: bool,
+    pub creating: bool,
+    pub query: String,
+    pub name: String,
+    pub error: Option<String>,
+    pub missing: Option<String>,
+}
+
 /// The window's fields.
 #[derive(Clone, Debug, Default)]
 pub struct Form {

@@ -915,7 +915,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
     }
     let mut layers = app.layers.clone();
     let mut changed = false;
-    if ui.button("Show playtest##playtest-show") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Show playtest##playtest-show") {
         layers.apply(scenario_edit::layers::Preset::Playtest);
         changed = true;
     }

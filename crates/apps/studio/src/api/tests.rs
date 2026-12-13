@@ -6558,9 +6558,9 @@ fn collision_boxes_chain_save_and_clear_as_modeling_actions() {
     assert_eq!(one["structure"], "0xe1000004");
     let file = one["file_surfaces"].as_u64().unwrap();
     assert!(one["surfaces"].as_u64().unwrap() > file, "{one}");
-    // The edit is what Play sends (`Modeling::level_collision`).
+    // The edit is what Play sends (`GeometrySession::collision_boxes`).
     let tag = map::TagId(0xe100_0004);
-    assert_eq!(app.modeling.level_collision.len(), 1);
+    assert_eq!(app.modeling.session.collision_boxes().len(), 1);
     let rev = app.modeling.level_collision_rev;
 
     // A second box goes onto the first, from the same file.
@@ -6573,7 +6573,15 @@ fn collision_boxes_chain_save_and_clear_as_modeling_actions() {
     assert!(two["surfaces"].as_u64().unwrap() > one["surfaces"].as_u64().unwrap(), "{two}");
     assert_eq!(two["file_surfaces"].as_u64().unwrap(), file);
     assert!(app.modeling.level_collision_rev > rev);
-    let edit = app.modeling.level_collision[&tag].clone();
+    let edit = app.modeling.session.collision_boxes()[&tag].clone();
+
+    // Undo removes only the last box. Redo restores exactly the same level.
+    use crate::app::{Action, modeling::ModelAction};
+    app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+    let remaining = app.modeling.session.collision_boxes()[&tag].added.level.bsp.surfaces.len();
+    assert_eq!(remaining as u64, one["surfaces"].as_u64().unwrap());
+    app.perform(Action::Model(ModelAction::Redo), false).unwrap();
+    assert_eq!(app.modeling.session.collision_boxes()[&tag], edit);
 
     // A box with no volume, or one outside the room, changes nothing.
     for bad in [
@@ -6581,7 +6589,7 @@ fn collision_boxes_chain_save_and_clear_as_modeling_actions() {
         json!({"structure": structure, "lo": [20, 20, 1], "hi": [21, 21, 2]}),
     ] {
         assert!(api.call(&mut app, m::GEOMETRY_COLLISION_ADD_BOX, bad.clone()).is_err(), "{bad}");
-        assert_eq!(app.modeling.level_collision[&tag], edit);
+        assert_eq!(app.modeling.session.collision_boxes()[&tag], edit);
     }
     // Not a structure: refused.
     assert!(
@@ -6596,10 +6604,16 @@ fn collision_boxes_chain_save_and_clear_as_modeling_actions() {
     // Clear: the file's collision again, and nothing for the save.
     let cleared = call(&mut api, &mut app, m::GEOMETRY_COLLISION_CLEAR, json!({"structure": structure}));
     assert_eq!(cleared["cleared"], true);
-    assert!(app.modeling.level_collision.is_empty());
+    assert!(app.modeling.session.collision_boxes().is_empty());
     assert_eq!(call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null)["save_refusal"], Value::Null);
     let again = call(&mut api, &mut app, m::GEOMETRY_COLLISION_CLEAR, json!({"structure": structure}));
     assert_eq!(again["cleared"], false);
+
+    // Clearing an empty set adds no step. Undo restores both boxes.
+    app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+    assert_eq!(app.modeling.session.collision_boxes()[&tag], edit);
+    app.perform(Action::Model(ModelAction::Redo), false).unwrap();
+    assert!(app.modeling.session.collision_boxes().is_empty());
 
     // The same two boxes again: the same level.
     for (lo, hi, material) in [([2, 2, 1], [3, 3, 2], 0), ([5, 5, 1], [6, 6, 2], 1)] {
@@ -6610,7 +6624,7 @@ fn collision_boxes_chain_save_and_clear_as_modeling_actions() {
             json!({"structure": structure, "lo": lo, "hi": hi, "material": material}),
         );
     }
-    assert_eq!(app.modeling.level_collision[&tag], edit);
+    assert_eq!(app.modeling.session.collision_boxes()[&tag], edit);
 
     // The save needs the unverified switch, then writes both boxes.
     let check = call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null);

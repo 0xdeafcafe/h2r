@@ -2,9 +2,9 @@
 //! "Enable VR"; the calls in `play::vr_editor`).
 //!
 //! ```text
-//!  VR  Scene ▾  [Start VR test]        (● Headset · USB · 72 Hz ▾) (● Rec ▾) (Screenshot ▾)
+//!  VR  Next scene…  [Stop]        (● Headset · USB · 72 Hz ▾) (● Rec ▾) (Screenshot ▾)
 //!  ─────────────────────────────────────────────────────────────────────────────────────
-//!  View: Headset | Left eye | Body | Wide       │ Performance  Hold  Body  Controls  Settings
+//!  View: Lens | Left eye | Body | Wide       │ Performance  Hold  Camera  Controls  Settings
 //!  ┌───────────────────────────────────────┐   │ the open tab
 //!  │ one picture, fitted                   │   │
 //!  └───────────────────────────────────────┘   │
@@ -12,7 +12,7 @@
 //! ```
 //!
 //! The canvas shows one picture at a time, never the two eyes side by side:
-//! **Headset** is the left eye cut to the lens's centre, **Left eye** the
+//! **Lens** is the left eye cut to the lens's centre, **Left eye** the
 //! whole eye, **Body** the third-person orbit (drag to walk round, wheel to
 //! come closer) and **Wide** the game's own flat picture.
 use std::cell::Cell;
@@ -43,7 +43,7 @@ impl View {
 
     fn label(self) -> &'static str {
         match self {
-            View::Headset => "Headset",
+            View::Headset => "Lens",
             View::LeftEye => "Left eye",
             View::Body => "Body",
             View::Wide => "Wide",
@@ -72,7 +72,7 @@ impl Tab {
         match self {
             Tab::Performance => "Performance",
             Tab::Hold => "Hold",
-            Tab::Body => "Body",
+            Tab::Body => "Camera",
             Tab::Controls => "Controls",
             Tab::Settings => "Settings",
         }
@@ -103,7 +103,7 @@ pub(super) const INSPECTOR_W: f32 = 372.0;
 pub(super) const LABEL_W: f32 = 128.0;
 /// The gap between the canvas and the inspector.
 const GAP: f32 = 20.0;
-/// How much of the left eye **Headset** keeps about the lens's centre.
+/// How much of the left eye **Lens** keeps about the lens's centre.
 const LENS: f32 = 0.72;
 
 impl super::PlayUi {
@@ -111,7 +111,14 @@ impl super::PlayUi {
     pub(super) fn vr_workspace(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &Fonts, pictures: &mut crate::ui::map_list::MapListUi) {
         self.vr_header(ui, app, gpu, fonts, pictures);
         let [w, h] = ui.content_region_avail();
-        let (canvas, inspector) = workspace_widths(w);
+        let Some((canvas, inspector)) = workspace_widths(w) else {
+            let top = (h * 0.48).max(120.0);
+            theme::fixed_pane(ui, "##vr-canvas", [w, top], || self.vr_canvas(ui, app, gpu));
+            ui.separator();
+            let below = ui.content_region_avail()[1].max(120.0);
+            theme::fixed_pane(ui, "##vr-inspector", [w, below], || self.vr_inspector(ui, app, fonts));
+            return;
+        };
         theme::fixed_pane(ui, "##vr-canvas", [canvas, h], || self.vr_canvas(ui, app, gpu));
         ui.same_line_with_spacing(0.0, GAP);
         let [x, y] = ui.cursor_screen_pos();
@@ -133,8 +140,7 @@ impl super::PlayUi {
         }
         ui.set_cursor_screen_pos([ui.item_rect_max()[0] + 16.0, y0]);
         self.vr_scene_menu(ui, app, gpu, pictures);
-        ui.same_line_with_spacing(0.0, 8.0);
-        self.vr_start(ui, app);
+        self.vr_stop(ui, app);
 
         let headset = self.vr_pill(app);
         let gap = theme::space().item_spacing[0];
@@ -147,7 +153,7 @@ impl super::PlayUi {
             + theme::menu_button_width(ui, "Screenshot", false);
         let first_row_end = ui.item_rect_max()[0];
         let wrap = first_row_end + 8.0 + right > x0 + width;
-        let bar_y = if wrap { y0 + h + 6.0 } else { y0 };
+        let bar_y = if wrap { ui.item_rect_max()[1] + 6.0 } else { ui.item_rect_min()[1] };
         let at = if wrap { x0 } else { x0 + width - right };
         ui.set_cursor_screen_pos([at, bar_y]);
         // The global link owns the session. Without one this menu still
@@ -158,12 +164,12 @@ impl super::PlayUi {
         } {
             self.vr_connection(ui, app);
         }
-        ui.same_line_with_spacing(0.0, gap);
+        controls::same_line_with_room(ui, controls::dot_menu_width(ui, "Rec") + gap);
         let rec = Dot { colour: theme::ERROR, filled: true, framed: false };
         if let Some(_list) = controls::dot_menu(ui, "Rec", "vr-rec", "Record the headset's motion and replay it", rec) {
             self.vr_rec_menu(ui);
         }
-        ui.same_line_with_spacing(0.0, gap);
+        controls::same_line_if_fits(ui, "Screenshot");
         let mut take_wide = self.play.vr.on()
             && !self.play.vr.busy()
             && !ui.io().want_text_input()
@@ -181,7 +187,7 @@ impl super::PlayUi {
             let settings = self.play.vr.wide();
             self.play.request(R::Vr(VrOp::CaptureWide(settings)));
         }
-        let y = bar_y + h + 10.0;
+        let y = ui.item_rect_max()[1] + 10.0;
         theme::paint().add_line([x0, y], [x0 + width, y], theme::RULE).build();
         ui.set_cursor_screen_pos([x0, y + 12.0]);
         ui.dummy([0.0, 0.0]);
@@ -194,7 +200,7 @@ impl super::PlayUi {
             return None;
         }
         let Some(s) = self.play.vr.status.as_ref().filter(|s| s.on) else {
-            return Some(("VR off".into(), hollow(theme::DIM), "Enable headset streaming"));
+            return Some(("Headset".into(), hollow(theme::DIM), "Enable headset streaming"));
         };
         let p = &s.perf;
         let connected = p.transport.route.is_some();
@@ -440,6 +446,16 @@ impl super::PlayUi {
     // Canvas -----------------------------------------------------------
 
     fn vr_canvas(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+        if !self.play.displayed_link(app).paired {
+            // A stale body or wide frame never obscures the next launch.
+            SET_FOR.with(|s| s.set(None));
+            let caption = self.vr_state_line(app, View::Headset);
+            let [w, h] = ui.content_region_avail();
+            let footer = if caption.is_some() { ui.text_line_height_with_spacing() + 8.0 } else { 0.0 };
+            self.vr_setup(ui, app, [w, (h - footer).max(80.0)]);
+            self.vr_caption(ui, caption);
+            return;
+        }
         let view = VIEW.with(Cell::get);
         let labels: Vec<&str> = View::ALL.iter().map(|v| v.label()).collect();
         let at = View::ALL.iter().position(|v| *v == view).unwrap_or(0);
@@ -447,8 +463,13 @@ impl super::PlayUi {
         let width = ui.content_region_avail()[0];
         let h = theme::control_h();
         let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
-        theme::paint().add_text([x0, ty], theme::DIM, "View");
-        ui.set_cursor_screen_pos([x0 + ui.calc_text_size("View")[0] + 10.0, y0]);
+        let tabs = labels.iter().map(|label| theme::tab_width(ui, label, None)).sum::<f32>()
+            + theme::SEGMENT_GAP * (labels.len() - 1) as f32;
+        let prefix = ui.calc_text_size("View")[0] + 10.0;
+        if width >= tabs + prefix {
+            theme::paint().add_text([x0, ty], theme::DIM, "View");
+            ui.set_cursor_screen_pos([x0 + prefix, y0]);
+        }
         if let Some(i) = controls::segmented(ui, &labels, "vr-view", at) {
             VIEW.with(|v| v.set(View::ALL[i]));
         }
@@ -466,6 +487,10 @@ impl super::PlayUi {
         let footer = if caption.is_some() { ui.text_line_height_with_spacing() + 8.0 } else { 0.0 };
         let [w, h] = ui.content_region_avail();
         self.vr_picture(ui, app, gpu, view, [w, (h - footer).max(80.0)]);
+        self.vr_caption(ui, caption);
+    }
+
+    fn vr_caption(&self, ui: &Ui, caption: Option<(String, bool)>) {
         let Some((line, problem)) = caption else { return };
         ui.dummy([0.0, 2.0]);
         if problem {
@@ -550,7 +575,6 @@ impl super::PlayUi {
     /// title and a line in the well. Drag and wheel orbit the body.
     fn vr_picture(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, view: View, area: [f32; 2]) {
         let [x, y] = ui.cursor_screen_pos();
-        let (_, hovered, held) = theme::press_box(ui, "##vr-picture", area);
         let end = [x + area[0], y + area[1]];
         {
             let dl = theme::paint();
@@ -559,6 +583,10 @@ impl super::PlayUi {
         }
         match self.vr_texture(app, gpu, view) {
             Some((tex, uv0, uv1, aspect)) => {
+                let (_, hovered, held) = theme::press_box(ui, "##vr-picture", area);
+                if view == View::Body {
+                    self.vr_orbit(ui, hovered, held);
+                }
                 let inset = 1.0;
                 let (aw, ah) = (area[0] - 2.0 * inset, area[1] - 2.0 * inset);
                 let (pw, ph) = if aw / ah > aspect { (ah * aspect, ah) } else { (aw, aw / aspect) };
@@ -566,42 +594,36 @@ impl super::PlayUi {
                 ui.image_config(tex, [pw.floor(), ph.floor()]).uv0(uv0).uv1(uv1).build();
             }
             None => {
-                let (title, line) = self.vr_empty_words(app, view);
+                use controls::{EmptyAction, empty_view};
                 let glyph = if view.eyes() { theme::icon::EYE } else { theme::icon::USERS };
-                ui.set_cursor_screen_pos([x, y]);
-                // Start lives beside the scene picker. Only offer the
-                // separate enable step for an existing writable session.
-                if self.play.is_paired() && view.eyes() && !self.play.vr.on()
-                    && !self.play.vr.busy() && !self.play.lab_read_only()
-                {
-                    if theme::empty_well_action(ui, glyph, title, line, "Turn VR on", area[1]) {
-                        self.play.request(R::Vr(VrOp::Enable { lan: false }));
+                if view.eyes() && !self.play.vr.on() && self.play.vr_scene.starting() {
+                    empty_view(ui, area, glyph, "Starting the VR test…", "Waiting for headset streaming.", None);
+                } else if view.eyes() && !self.play.vr.on() {
+                    let enable = R::Vr(VrOp::Enable { lan: false });
+                    let off = enable.refusal(&self.play.displayed_link(app))
+                        .or_else(|| self.play.vr.busy().then_some("Waiting for the game"));
+                    let cmd = EmptyAction { label: "Turn VR on", id: "vr-preview-enable", off };
+                    let hint = off.unwrap_or("Stream this game over USB or choose Over LAN in the Headset menu.");
+                    if empty_view(ui, area, glyph, "Headset preview", hint, Some(cmd)) {
+                        self.play.request(enable);
+                    }
+                } else if view.eyes() && !self.play.can_stream_eyes() {
+                    let cmd = EmptyAction { label: "Show wide view", id: "vr-show-wide", off: None };
+                    if empty_view(ui, area, glyph, "No headset preview", "This game build only shares the flat picture.", Some(cmd)) {
+                        show_view(View::Wide);
                     }
                 } else {
-                    theme::empty_well(ui, glyph, title, line, area[1]);
+                    let title = match view {
+                        View::Headset | View::LeftEye => "Waiting for the first eye frame…",
+                        View::Body => "Waiting for the body camera…",
+                        View::Wide => "Waiting for the game picture…",
+                    };
+                    empty_view(ui, area, glyph, title, "", None);
                 }
             }
         }
-        if view == View::Body && self.play.is_paired() {
-            self.vr_orbit(ui, hovered, held);
-        }
         ui.set_cursor_screen_pos([x, end[1]]);
         ui.dummy([area[0], 0.0]);
-    }
-
-    /// What the empty well says for `view`.
-    fn vr_empty_words(&self, app: &App, view: View) -> (&'static str, &'static str) {
-        if !self.play.displayed_link(app).paired {
-            let hint = if self.vr_scene_line().is_some() { "" } else { "Choose a scene above to start a test." };
-            return ("VR preview", hint);
-        }
-        match view {
-            View::Headset | View::LeftEye if !self.play.vr.on() => ("Headset preview", "Enable streaming to see the left eye."),
-            View::Headset | View::LeftEye if !self.play.can_stream_eyes() => ("No headset picture", "This game build doesn't draw the eyes for Studio."),
-            View::Headset | View::LeftEye => ("Waiting for the headset's eyes", "The first frame is on its way."),
-            View::Body => ("Waiting for the body camera", "The game's picture comes with its next frame."),
-            View::Wide => ("Waiting for the game's picture", "It comes with the game's next frame."),
-        }
     }
 
     /// A drag on the body walks round it; the wheel comes closer.
@@ -627,7 +649,11 @@ impl super::PlayUi {
 
     /// The canvas's one line, and whether it names a problem.
     fn vr_state_line(&self, app: &App, view: View) -> Option<(String, bool)> {
-        if let Some(line) = self.vr_scene_line() {
+        // Offline, the canvas already owns launch progress and errors.
+        if self.play.displayed_link(app).paired
+            && !(view.eyes() && !self.play.vr.on() && self.play.vr_scene.starting())
+            && let Some(line) = self.vr_scene_line()
+        {
             return Some(line);
         }
         for (line, error) in [
@@ -706,10 +732,13 @@ fn wrap_deg(d: f32) -> f32 {
 }
 
 /// Keep the picture useful while leaving enough width for inspector rows.
-fn workspace_widths(width: f32) -> (f32, f32) {
+fn workspace_widths(width: f32) -> Option<(f32, f32)> {
+    if width < 300.0 + GAP + 260.0 {
+        return None;
+    }
     let available = (width - GAP).max(0.0);
     let inspector = INSPECTOR_W.min((available - 480.0).max(260.0)).min(available);
-    ((available - inspector).max(0.0), inspector)
+    Some((available - inspector, inspector))
 }
 
 #[cfg(test)]
@@ -722,6 +751,10 @@ mod tests {
         let mut view = super::super::PlayUi::default();
         let mut app = App::new();
         assert!(view.vr_pill(&app).is_none());
+        view.play.vr_scene.failure = Some("No image available".into());
+        assert_eq!(view.vr_scene_line(), Some(("No image available".into(), true)));
+        assert!(view.vr_state_line(&app, View::Headset).is_none(), "the canvas already shows the failure");
+        view.play.vr_scene.failure = None;
         for mode in View::ALL {
             assert!(view.vr_state_line(&app, mode).is_none());
         }
@@ -747,10 +780,13 @@ mod tests {
 
     #[test]
     fn workspace_reserves_canvas_and_restores_inspector() {
-        assert_eq!(workspace_widths(1024.0), (632.0, 372.0));
-        assert_eq!(workspace_widths(800.0), (480.0, 300.0));
-        assert_eq!(workspace_widths(600.0), (320.0, 260.0));
-        assert_eq!(workspace_widths(1600.0), (1208.0, 372.0));
+        assert_eq!(workspace_widths(400.0), None);
+        assert_eq!(workspace_widths(579.0), None);
+        assert_eq!(workspace_widths(580.0), Some((300.0, 260.0)));
+        assert_eq!(workspace_widths(600.0), Some((320.0, 260.0)));
+        assert_eq!(workspace_widths(800.0), Some((480.0, 300.0)));
+        assert_eq!(workspace_widths(1024.0), Some((632.0, 372.0)));
+        assert_eq!(workspace_widths(1600.0), Some((1208.0, 372.0)));
     }
 
     #[test]

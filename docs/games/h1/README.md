@@ -97,7 +97,7 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Import, PC | retail Halo PC (cache version 7) maps | refused by name; none at hand | [map-format.md](assets/map-format.md#halo-pc-maps) |
 | Import | build time on a miss, stored `snd!`/`unic`/`sky ` read-back, package set over a built level | unmeasured or not applied | [asset-store.md](asset-store.md) |
 | Cards | every level card rendered and reviewed | not rendered on the real store | [level-cards.md](level-cards.md) |
-| Assets | a10 grey slab (sky over walls when the cryo bay forces sky 0), masked star layers | open | [sky.md](assets/sky.md) |
+| Assets | a10 grey slab (sky over walls when the cryo bay forces sky 0) | open | [sky.md](assets/sky.md) |
 | Assets | campaign loops in a running game; gestalt 16-bit index limit on a whole level | read back only | [sounds.md](assets/sounds.md) |
 | Assets | header flags, type 3 bitmaps | meaning unverified | [bitmaps.md](assets/bitmaps.md), [map-format.md](assets/map-format.md) |
 | Objects | Scorpion and Ghost draw partly depending on view angle (Blood Gulch play test) | being fixed | [rebuild-vehicles.md](objects/rebuild-vehicles.md) |
