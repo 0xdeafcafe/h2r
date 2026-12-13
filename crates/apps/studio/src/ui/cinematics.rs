@@ -450,7 +450,7 @@ fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) 
             e.call,
             e.args.join(" "),
         );
-        if ui.selectable_config(label).selected(on).build() {
+        if controls::option_row(ui, label, on) {
             actions.push(Action::Cinematic(CinematicAction::Scrub(e.tick)));
         }
     }

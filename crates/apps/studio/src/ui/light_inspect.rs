@@ -45,7 +45,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     {
         for l in lights {
             let on = shown.as_ref().is_some_and(|s| s.index == l.index);
-            if ui.selectable_config(format!("{}##light-{}", l.line(), l.index)).selected(on).build() {
+            if controls::option_row(ui, format!("{}##light-{}", l.line(), l.index), on) {
                 chose = Some(l.index);
             }
         }

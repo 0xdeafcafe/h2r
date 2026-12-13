@@ -109,7 +109,7 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
                 "Replaces: the game sound this line stands in for. Kept lines go into the \
                  edit target package over it.",
             );
-            if ui.selectable_config("Standalone sound item").selected(target.is_none()).build() {
+            if crate::ui::controls::option_row(ui, "Standalone sound item", target.is_none()) {
                 app.voices.batch.rows[i].tag = None;
             }
             match st.tags.clone() {
@@ -119,7 +119,7 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
                         ui.text_disabled(format!("{} match: the first 200 are shown, search to narrow", shown.len()));
                     }
                     for n in shown.into_iter().take(200) {
-                        if ui.selectable_config(n).selected(target.as_deref() == Some(n.as_str())).build() {
+                        if crate::ui::controls::option_row(ui, n, target.as_deref() == Some(n.as_str())) {
                             app.voices.batch.rows[i].tag = Some(n.clone());
                         }
                     }

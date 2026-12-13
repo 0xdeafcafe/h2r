@@ -437,7 +437,7 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
             let now = choices.iter().find(|(v, _)| (*v - value).abs() < 0.5).map_or("?", |(_, l)| *l);
             if let Some(_list) = controls::menu(ui, &format!("{label}: {now}"), id, &d.about) {
                 for (v, name) in choices.iter() {
-                    if ui.selectable_config(name).selected(*name == now).build() {
+                    if crate::ui::controls::option_row(ui, name, *name == now) {
                         set = Some(*v);
                     }
                 }

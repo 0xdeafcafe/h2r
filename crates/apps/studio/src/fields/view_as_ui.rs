@@ -67,12 +67,12 @@ impl Cx<'_, '_> {
                 "view-as",
                 "Read these numbers as a vector, bounds, a colour or an angle. Kept for this field of every tag of the kind",
             ) {
-                if ui.selectable_config("Numbers").selected(chosen.is_none()).build() {
+                if crate::ui::controls::option_row(ui, "Numbers", chosen.is_none()) {
                     self.set_view(f, None);
                 }
                 ui.separator();
                 for kind in ViewAs::options(count) {
-                    if ui.selectable_config(kind.words()).selected(chosen == Some(kind)).build() {
+                    if crate::ui::controls::option_row(ui, kind.words(), chosen == Some(kind)) {
                         self.set_view(f, Some(kind));
                     }
                 }

@@ -425,7 +425,7 @@ impl super::PlayUi {
         controls::value_row(ui, "vr-wide-fov", "Field of view", &mut wide.fov_deg, bar, 100.0);
         if let Some(_combo) = theme::combo(ui, "Projection", wide.projection.name(), 160.0) {
             for p in Projection::ALL {
-                if ui.selectable_config(p.name()).selected(p == wide.projection).build() {
+                if crate::ui::controls::option_row(ui, p.name(), p == wide.projection) {
                     wide.projection = p;
                 }
             }
@@ -433,7 +433,7 @@ impl super::PlayUi {
         let size = format!("{} x {}", wide.size[0], wide.size[1]);
         if let Some(_combo) = theme::combo(ui, "Size", &size, 160.0) {
             for s in crate::play::vr::WIDE_SIZES {
-                if ui.selectable_config(format!("{} x {}", s[0], s[1])).selected(s == wide.size).build() {
+                if crate::ui::controls::option_row(ui, format!("{} x {}", s[0], s[1]), s == wide.size) {
                     wide.size = s;
                 }
             }
@@ -696,7 +696,7 @@ impl super::PlayUi {
         if ui.content_region_avail()[0] < required {
             if let Some(_list) = controls::menu(ui, tab.label(), "vr-tab-compact", "Inspector section") {
                 for (i, name) in names.iter().enumerate() {
-                    if ui.selectable_config(format!("{name}##vr-tab-{i}")).selected(i == at).build() {
+                    if crate::ui::controls::option_row(ui, format!("{name}##vr-tab-{i}"), i == at) {
                         TAB.with(|t| t.set(Tab::ALL[i]));
                     }
                 }
