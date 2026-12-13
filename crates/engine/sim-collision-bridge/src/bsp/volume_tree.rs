@@ -388,6 +388,25 @@ fn refs_scalar(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     }
 }
 
+/// The projection spills at ESP+10h..30h can overlap the inputs through
+/// another mapping. Forward values only on plain, physically disjoint
+/// spans. Traps and uncertain spans retain every load in retail order.
+fn independent_projection(g: &impl Memory, stack: u32, plane: u32, center: u32) -> bool {
+    let Some(frame) = g.physical_read(w(stack, 0x10), 0x20) else {
+        return false;
+    };
+    [plane, center].into_iter().all(|input| {
+        g.physical_read(input, 12).is_some_and(|base| {
+            u64::from(base) + 12 <= u64::from(frame) || u64::from(frame) + 0x20 <= u64::from(base)
+        })
+    })
+}
+
+#[inline]
+fn reload(g: &impl Memory, independent: bool, address: u32, value: u32) -> Fault<u32> {
+    if independent { Ok(value) } else { g.u32(address) }
+}
+
 /// `0x1de0b4`: the reference at EBP lies on the recorded plane EAX. Pick
 /// the plane normal's largest axis, the side, and the centre projected
 /// onto the plane; walk the reference's 2D tree.
@@ -398,48 +417,55 @@ fn matched(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     c.xmm[1] = [0; 16];
     c.eax &= 0x7fff;
     c.eax <<= 4;
-    x.fld32(g.u32(w(c.eax, c.ecx))?);
+    let nx = g.u32(w(c.eax, c.ecx))?;
+    x.fld32(nx);
     c.eax = w(c.eax, c.ecx);
     c.ecx = g.u32(w(c.esi, 0xc))?;
+    let independent = independent_projection(g, c.esp, c.eax, c.ecx);
     x.unary(unary_op::ABS);
     // xmm2: the centre's signed distance from the plane.
-    load(c, 2, g.u32(w(c.ecx, 8))?);
-    mulss(c, &mut fp, 2, g.u32(w(c.eax, 8))?);
-    load(c, 0, g.u32(w(c.ecx, 4))?);
-    mulss(c, &mut fp, 0, g.u32(w(c.eax, 4))?);
+    let cz = g.u32(w(c.ecx, 8))?;
+    load(c, 2, cz);
+    let nz = g.u32(w(c.eax, 8))?;
+    mulss(c, &mut fp, 2, nz);
+    let cy = g.u32(w(c.ecx, 4))?;
+    load(c, 0, cy);
+    let ny = g.u32(w(c.eax, 4))?;
+    mulss(c, &mut fp, 0, ny);
     addr(c, &mut fp, 2, 0);
-    load(c, 0, g.u32(c.ecx)?);
-    mulss(c, &mut fp, 0, g.u32(c.eax)?);
+    let cx = g.u32(c.ecx)?;
+    load(c, 0, cx);
+    mulss(c, &mut fp, 0, reload(g, independent, c.eax, nx)?);
     addr(c, &mut fp, 2, 0);
     subss(c, &mut fp, 2, g.u32(w(c.eax, 0xc))?);
-    let v = x.fstp32_store();
-    g.set_u32(w(c.esp, 0x10), v)?;
-    x.fld32(g.u32(w(c.eax, 4))?);
+    let abs_x = x.fstp32_store();
+    g.set_u32(w(c.esp, 0x10), abs_x)?;
+    x.fld32(reload(g, independent, w(c.eax, 4), ny)?);
     movaps(c, 0, 1);
     x.unary(unary_op::ABS);
     let neg = fp.sub(lo(c, 0), lo(c, 2));
     set_lo(c, 0, neg);
-    let v = x.fstp32_store();
-    g.set_u32(w(c.esp, 0x2c), v)?;
-    x.fld32(g.u32(w(c.eax, 8))?);
+    let abs_y = x.fstp32_store();
+    g.set_u32(w(c.esp, 0x2c), abs_y)?;
+    x.fld32(reload(g, independent, w(c.eax, 8), nz)?);
     // The projected centre: centre - distance * normal, at [esp+18h].
     movaps(c, 2, 0);
-    mulss(c, &mut fp, 2, g.u32(c.eax)?);
+    mulss(c, &mut fp, 2, reload(g, independent, c.eax, nx)?);
     x.unary(unary_op::ABS);
-    addss(c, &mut fp, 2, g.u32(c.ecx)?);
+    addss(c, &mut fp, 2, reload(g, independent, c.ecx, cx)?);
     g.set_u32(w(c.esp, 0x18), lo(c, 2))?;
     movaps(c, 2, 0);
-    mulss(c, &mut fp, 2, g.u32(w(c.eax, 4))?);
-    addss(c, &mut fp, 2, g.u32(w(c.ecx, 4))?);
+    mulss(c, &mut fp, 2, reload(g, independent, w(c.eax, 4), ny)?);
+    addss(c, &mut fp, 2, reload(g, independent, w(c.ecx, 4), cy)?);
     g.set_u32(w(c.esp, 0x1c), lo(c, 2))?;
-    load(c, 2, g.u32(w(c.eax, 8))?);
-    let v = x.fstp32_store();
-    g.set_u32(w(c.esp, 0x28), v)?;
-    x.fld32(g.u32(w(c.esp, 0x2c))?);
+    load(c, 2, reload(g, independent, w(c.eax, 8), nz)?);
+    let abs_z = x.fstp32_store();
+    g.set_u32(w(c.esp, 0x28), abs_z)?;
+    x.fld32(reload(g, independent, w(c.esp, 0x2c), abs_y)?);
     mulr(c, &mut fp, 2, 0);
-    x.fld32(g.u32(w(c.esp, 0x28))?);
-    addss(c, &mut fp, 2, g.u32(w(c.ecx, 8))?);
-    load(c, 0, g.u32(w(c.esp, 0x10))?);
+    x.fld32(reload(g, independent, w(c.esp, 0x28), abs_z)?);
+    addss(c, &mut fp, 2, reload(g, independent, w(c.ecx, 8), cz)?);
+    load(c, 0, reload(g, independent, w(c.esp, 0x10), abs_x)?);
     // |z| below |y| (or unordered): CF.
     let (_, _, z_below_y) = x.fcomip_flags();
     x.pop_st0();
@@ -447,13 +473,13 @@ fn matched(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     g.set_u32(w(c.esp, 0x20), lo(c, 2))?;
     let mut z = false;
     if !z_below_y {
-        load(c, 2, g.u32(w(c.esp, 0x28))?);
+        load(c, 2, reload(g, independent, w(c.esp, 0x28), abs_z)?);
         z = !below(fp.comiss(lo(c, 2), lo(c, 0)));
     }
     c.ecx = if z {
         2
     } else {
-        load(c, 2, g.u32(w(c.esp, 0x2c))?);
+        load(c, 2, reload(g, independent, w(c.esp, 0x2c), abs_y)?);
         if below(fp.comiss(lo(c, 2), lo(c, 0))) { 0 } else { 1 }
     };
     g.set_u16(w(c.esi, 0x21c), c.ecx as u16)?;

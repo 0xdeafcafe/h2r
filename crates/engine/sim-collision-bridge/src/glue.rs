@@ -97,6 +97,9 @@ impl Memory for Guest {
         contiguous(self, addr, len)
     }
 
+    // Preserve the constant byte count of the typed loads and stores
+    // through this adapter to the runtime's inline fast-page checks.
+    #[inline]
     fn read_bytes(
         &self,
         a: u32,
@@ -105,13 +108,14 @@ impl Memory for Guest {
     ) -> std::result::Result<(), GuestFault> {
         Guest::read_bytes(self, a, dst, alignment)
     }
+    #[inline]
     fn write_bytes(
         &mut self,
         a: u32,
         src: &[u8],
         alignment: u32,
     ) -> std::result::Result<(), GuestFault> {
-        Guest::write_bytes(self, a, src, alignment)
+        Guest::write_bytes_from(self, 0, a, src, alignment)
     }
 }
 
