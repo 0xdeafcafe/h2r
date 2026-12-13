@@ -221,6 +221,7 @@ impl PlayUi {
             Resume,
             Step,
             Aim,
+            MovePicture,
         }
         let held = app.pairing.held;
         let mut rows: Vec<MenuRow<Session>> = Vec::new();
@@ -241,6 +242,16 @@ impl PlayUi {
             });
         }
         let first_others = rows.len();
+        // Offer the move once World has a frame. A detached window can
+        // always be brought back, including during a reconnect.
+        if app.game_window.hosted() && (app.game_window.popped() || self.show_engine_picture(app)) {
+            let (glyph, label, hint) = if app.game_window.popped() {
+                (icon::UNDO, "Snap back", "Return the game picture to World")
+            } else {
+                (icon::MAXIMIZE, "Move game to window", "Keep the game in view while you edit another tab")
+            };
+            rows.push(MenuItem::new(Session::MovePicture, "session-window", glyph, label, hint).row());
+        }
         if view.step.refusal().is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
@@ -268,6 +279,11 @@ impl PlayUi {
             Some(Session::Pause) => self.play.request(Request::Pause),
             Some(Session::Resume) => self.play.request(Request::Resume),
             Some(Session::Step) => self.step_by(app.pairing.inspect.step_ticks()),
+            Some(Session::MovePicture) => {
+                if let Err(why) = app.game_window.toggle() {
+                    app.error(why);
+                }
+            }
             Some(Session::Aim) => {
                 let enabled = app.pairing.selection.enabled;
                 if let Err(why) = crate::play::Play::set_aim_select(app, !enabled) {
