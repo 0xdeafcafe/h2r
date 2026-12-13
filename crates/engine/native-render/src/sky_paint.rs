@@ -705,14 +705,12 @@ impl Store {
     }
 
     /// Every sky model of the level whose far items resolve: each loaded
-    /// sky that is not a donor (a map whose only sky is a donor uses it).
+    /// sky, donors included. A preset's seed sky is loaded as a donor, and on
+    /// a level whose own sky it is (05a's temple sky) it is also the sky in
+    /// force; a donor that is never in force has items that never draw (the
+    /// draw takes the sky of the frame, `sky_far::items_for`).
     fn far_models(&self) -> Vec<u32> {
-        let own: Vec<u32> = self.begun.iter().copied().filter(|m| !self.donors.contains(m)).collect();
-        if !own.is_empty() {
-            own
-        } else {
-            vec![self.begun.last().copied().unwrap_or(0)]
-        }
+        if self.begun.is_empty() { vec![0] } else { self.begun.clone() }
     }
 
     /// The slot of the donor skies' parts named exactly `want` (normalised),
@@ -2065,6 +2063,28 @@ mod tests {
         assert!(!crate::sky_far::hides_in(epoch, 1, CARRIER_PART), "sky 1 hides nothing");
         assert!(crate::sky_far::hides_in(epoch, 2, CARRIER_PART), "sky 2's painted carrier is hidden");
         assert!(far_refusals().is_empty(), "a sky of the level paints it");
+        begin_map(61);
+    }
+
+    /// A preset's seed sky loaded as a donor that is also the level's sky in
+    /// force (05a's temple sky, which paints the carrier) resolves its far
+    /// items: the carrier draws there and its painted part is hidden.
+    #[test]
+    fn a_donor_sky_in_force_resolves_the_far_item_it_paints() {
+        let _one = alone();
+        sky_bodies::set_bodies(&[]);
+        begin_map(60);
+        set_preset(Some(carrier_preset()));
+        assert!(begin_model_in(60, 1) && commit_model_in(60, 1, false));
+        assert!(begin_model_in(60, 2));
+        offer_carrier(2);
+        assert!(commit_model_in(60, 2, true));
+        select(2);
+        let epoch = map_loaded();
+        assert_eq!(crate::sky_far::items_of(epoch, 2).len(), 1, "the donor in force draws it");
+        assert!(crate::sky_far::hides_in(epoch, 2, CARRIER_PART));
+        assert!(crate::sky_far::items_of(epoch, 1).is_empty());
+        assert!(far_refusals().is_empty(), "{:?}", far_refusals());
         begin_map(61);
     }
 
