@@ -179,7 +179,7 @@ export function LiftedGame(props: {
         if (r.width === want.width && r.height === want.height) props.onSized?.();
       } else if (r.kind === "picture-ready") {
         // The first step that presents a frame: the game has a picture.
-        if (!pictured) { pictured = true; props.onStage?.("picture"); }
+        if (!pictured) { pictured = true; add("First picture"); props.onStage?.("picture"); }
       }
       else if (r.kind === "end") {
         add(`End: ${describe(r.code, r.report)}`);
