@@ -23,10 +23,18 @@ fn dot(a: Vec3, b: Vec3) -> f32 {
 /// second ray finds the same plane there. A miss can be a real edge.
 pub(super) async fn nearest(
     center: Vec3,
-    back: Vec3,
+    push: Vec3,
+    ray_reach: f32,
     direction: Vec3,
     rays: &mut impl Rays,
 ) -> Option<Vec3> {
+    let len = dot(push, push).sqrt();
+    if !(len > 1e-6) {
+        return None;
+    }
+    // The volume can touch both faces without a ray of that length
+    // reaching either along the diagonal between their normals.
+    let back = push.map(|x| -x / len * ray_reach);
     let hit = rays.cast(center, back).await?;
     let at = |delta: Vec3, t: f32| [0, 1, 2].map(|i| center[i] + t * delta[i]);
     let original = Some(at(back, hit.fraction));
@@ -79,31 +87,37 @@ mod tests {
 
     struct Scene {
         edge: bool,
-        wall: bool,
+        wall_distance: Option<f32>,
     }
 
     impl Rays for Scene {
-        async fn cast(&mut self, _: Vec3, delta: Vec3) -> Option<RayHit> {
-            if delta[2] < 0.0 && (!self.edge || delta[1] < 0.0) {
-                return Some(RayHit {
-                    fraction: (FLOOR - CENTER[2]) / delta[2],
-                    normal: UP,
-                });
-            }
-            if self.wall && delta[1] < 0.0 {
-                return Some(RayHit {
-                    fraction: -0.19 / delta[1],
+        async fn cast(&mut self, start: Vec3, delta: Vec3) -> Option<RayHit> {
+            let floor = (delta[2] < 0.0 && (!self.edge || delta[1] < 0.0)).then(|| RayHit {
+                fraction: (FLOOR - start[2]) / delta[2],
+                normal: UP,
+            });
+            let wall = self
+                .wall_distance
+                .filter(|_| delta[1] < 0.0)
+                .map(|d| RayHit {
+                    fraction: -d / delta[1],
                     normal: [0.0, 1.0, 0.0],
                 });
-            }
-            None
+            floor
+                .into_iter()
+                .chain(wall)
+                .filter(|h| (0.0..=1.0).contains(&h.fraction))
+                .min_by(|a, b| a.fraction.total_cmp(&b.fraction))
         }
     }
 
     fn probe(direction: Vec3, edge: bool, wall: bool) -> Vec3 {
-        let back = [0.0, -0.51524 * 0.425, -0.85704 * 0.425];
-        let mut scene = Scene { edge, wall };
-        let mut future = std::pin::pin!(nearest(CENTER, back, direction, &mut scene));
+        let mut scene = Scene {
+            edge,
+            wall_distance: wall.then_some(0.19),
+        };
+        let push = [0.0, 0.51524, 0.85704];
+        let mut future = std::pin::pin!(nearest(CENTER, push, 0.425, direction, &mut scene));
         let Poll::Ready(Some(point)) = future
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
@@ -111,6 +125,33 @@ mod tests {
             panic!("all test rays answer immediately")
         };
         point
+    }
+
+    #[test]
+    fn a_short_glancing_sweep_reaches_the_wall_beside_the_floor() {
+        // A 0.12 sphere moves 0.020 along a ledge, 0.006 toward it.
+        // At the endpoint it would penetrate the ledge by 0.002.
+        let center = [0.0, 0.124, FLOOR + 0.121];
+        let direction = [0.9539392, -0.3, 0.0];
+        let run = |reach| {
+            let mut scene = Scene {
+                edge: false,
+                wall_distance: Some(center[1]),
+            };
+            let push = [0.0, 0.020, 0.023];
+            let mut future = std::pin::pin!(nearest(center, push, reach, direction, &mut scene));
+            match future
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+            {
+                Poll::Ready(result) => result,
+                Poll::Pending => panic!("all test rays answer immediately"),
+            }
+        };
+        assert_eq!(run(0.144), None);
+        let hit = run(0.37).unwrap();
+        assert!(hit[1].abs() < 1e-6);
+        assert_eq!(hit[2], center[2]);
     }
 
     #[test]

@@ -895,7 +895,7 @@ impl BipedHost for BipedCalls {
         self.solid = on;
     }
 
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, direction: [f32; 3]) -> Option<[f32; 3]> {
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, direction: [f32; 3]) -> Option<[f32; 3]> {
         // The sphere contact query `16a8e0` (a guest callout, as the light
         // link's: `entry/live_in/table.rs` has it): flags, the centre, the
         // radius, the object it ignores, none, a point out at `+10` and a
@@ -924,13 +924,7 @@ impl BipedHost for BipedCalls {
         let at = s.at(0x10);
         let mean = [0, 4, 8].map(|off| f32::from_bits(self.read32(at + off)));
         let push = [mean[0] - center[0], mean[1] - center[1], mean[2] - center[2]];
-        let len = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
-        if !(len > 1e-6) {
-            // No surface the sphere reaches pushes it.
-            return None;
-        }
-        let back = push.map(|x| -x / len * radius);
-        surface::nearest(center, back, direction, self).await
+        surface::nearest(center, push, ray_reach, direction, self).await
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
