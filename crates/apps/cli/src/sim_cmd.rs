@@ -558,9 +558,10 @@ fn run_one(args: Vec<String>) -> Result<()> {
         crate::store_nav::register();
         crate::bots_nav::ensure(&disc, &data, &m.config.map, m.config.sandbox.as_deref())?;
     }
-    if let Some(id) = &m.config.sandbox {
-        write_sandbox(&data, id)?;
-    }
+    // The run's own sandbox, whatever the user's settings say: the match's,
+    // else each level's own game (a headless match never reads the saved
+    // sandbox).
+    apply_sandbox(m.config.sandbox.as_deref().unwrap_or("native"))?;
     let matched = boot::sim_glue::Sim::new(file, m, Some(report.clone()));
     let r = boot::run_sim(&xbe, &lib, &sim_options(disc, data), matched, upload);
     drop(slot);
@@ -832,34 +833,36 @@ fn keep_bounce_files(run: &RunDir) -> Result<usize> {
     Ok(kept)
 }
 
-/// `game.sandbox` of the match's `sandbox` key, written into the run's own
-/// `settings.toml` before it boots (the boot reads it for the sandbox the
-/// level loads in, `game::sandbox::boot_id_of`). A bad id is an error.
-fn write_sandbox(data: &Path, id: &str) -> Result<()> {
-    use boot::setting_defs as defs;
+/// The match's `sandbox` key as the run's own sandbox: every level opens in
+/// it whatever the user's settings say (saved preset, saved axes,
+/// environment), held in this process only and never written to a
+/// settings file (`boot::sandbox::set_run_override`). A bad id is an
+/// error. Returns the effective id, which the report records.
+fn apply_sandbox(id: &str) -> Result<&'static str> {
     let id = sim_bench::config::parse_sandbox(id).map_err(anyhow::Error::msg)?;
-    let value = match id {
-        "native" => defs::SANDBOX_NATIVE,
-        "halo1" => defs::SANDBOX_HALO1,
-        "halo2" => defs::SANDBOX_HALO2,
-        _ => defs::SANDBOX_HALO3,
-    };
-    std::fs::create_dir_all(data)?;
-    settings::write_value(&settings::path_in(data), &defs::GAME_SANDBOX, settings::Value::Int(value))
-        .map_err(anyhow::Error::msg)
-        .context("writing game.sandbox into the run's settings")
+    boot::sandbox::set_run_override(Some(id)).map_err(anyhow::Error::msg)?;
+    Ok(id)
 }
 
-/// A run's own data directory, its `bots/` linked to the shared one.
+/// What a run's data directory shares with the batch's: the nav meshes
+/// (`bots/`), the tag store (`tags/`: the imported Halo 1 and Halo 3
+/// levels and the sandbox stores their builds read, as
+/// `boot::level_boot` and `boot::new_maps` read them) and the installed
+/// campaigns (`campaigns/`, which `level_boot::installed_request` reads).
+const SHARED_DATA: [&str; 3] = ["bots", "tags", "campaigns"];
+
+/// A run's own data directory, [`SHARED_DATA`] linked to the shared one.
 fn make_data(run: &RunDir, shared: &Path) -> Result<()> {
     let data = run.data();
     std::fs::create_dir_all(&data)?;
-    let bots = shared.join("bots");
-    let link = data.join("bots");
-    if bots.is_dir() && !link.exists() {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&bots, &link)
-            .with_context(|| format!("linking {}", link.display()))?;
+    for name in SHARED_DATA {
+        let from = shared.join(name);
+        let link = data.join(name);
+        if from.is_dir() && link.symlink_metadata().is_err() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&from, &link)
+                .with_context(|| format!("linking {}", link.display()))?;
+        }
     }
     Ok(())
 }
@@ -988,8 +991,15 @@ fn batch(args: Vec<String>) -> Result<()> {
         }
     }
     let file = std::path::absolute(file.ok_or_else(|| HELP.error("batch needs a batch file"))?)?;
-    let mut b = sim_bench::config::load_batch(&file)
-        .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
+    // `maps = "all-mp"`: the disc's multiplayer maps and the imported
+    // store's, listed once here for the whole batch.
+    let mut b = sim_bench::config::load_batch_with(&file, &|| {
+        let disc = common.disc().map_err(|e| format!("{e:#}"))?;
+        let data = common.data();
+        boot::level_boot::multiplayer_names(&disc, Some(data.as_path()))
+            .map_err(|e| format!("listing the multiplayer maps: {e:#}"))
+    })
+    .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let audit = b.config.audit;
     if cloud_provider {
         if audit {
@@ -2229,18 +2239,23 @@ fn finish_batch(b: &sim_bench::config::Batch, failed: usize, started: Instant) -
     );
     print!("{table}");
     println!("\n{}", b.out.join("compare.json").display());
-    let verdict = batch_verdict(b);
+    let (verdict, unsound) = batch_verdict(b);
     std::fs::write(b.out.join("verdict.txt"), &verdict)?;
     print!("\n{verdict}");
     if failed > 0 {
         bail!("{failed} sim runs failed; see the run logs");
     }
+    if b.config.acceptance && unsound > 0 {
+        bail!("acceptance: {unsound} of {} runs flagged or without a report; see {}", b.runs.len(), b.out.join("verdict.txt").display());
+    }
     Ok(())
 }
 
 /// The verdict on a batch's runs (`sim_bench::verdict`): nav missing, a bot
-/// stuck for over a fifth of the match, or a bot that did nothing.
-fn batch_verdict(b: &sim_bench::config::Batch) -> String {
+/// stuck for over a fifth of the match, or a bot that did nothing; with
+/// `acceptance = true` the acceptance checks too. The text, and how many runs
+/// are flagged or have no report.
+fn batch_verdict(b: &sim_bench::config::Batch) -> (String, usize) {
     let mut reports = Vec::new();
     let mut missing = Vec::new();
     for r in &b.runs {
@@ -2253,8 +2268,9 @@ fn batch_verdict(b: &sim_bench::config::Batch) -> String {
             None => missing.push(r.id.clone()),
         }
     }
-    let flags = sim_bench::verdict::judge(&reports);
-    sim_bench::verdict::text(b.runs.len(), &flags, &missing)
+    let flags = sim_bench::verdict::judge_with(&reports, b.config.acceptance);
+    let unsound = flags.len() + missing.len();
+    (sim_bench::verdict::text(b.runs.len(), &flags, &missing), unsound)
 }
 
 /// Reads `<dir>/runs/*/report.json` and compares them, arms in
@@ -2301,21 +2317,18 @@ mod tests {
 
     use super::*;
 
-    /// The match's sandbox lands in the run's settings, where the boot
-    /// reads it, and a bad id writes nothing.
+    /// The match's sandbox is the run's own: in force for the process, and
+    /// no settings file is written; a bad id changes nothing.
     #[test]
-    fn a_matchs_sandbox_is_written_as_game_sandbox() {
-        let dir = std::env::temp_dir().join(format!("h2-sim-sandbox-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        for id in ["halo1", "halo2", "halo3"] {
-            write_sandbox(&dir, id).unwrap();
-            let text = std::fs::read_to_string(settings::path_in(&dir)).unwrap();
-            assert!(text.contains("[game]") && text.contains(&format!("sandbox = \"{id}\"")), "{text}");
+    fn a_matchs_sandbox_is_the_runs_own_and_writes_no_settings() {
+        for id in ["halo1", "halo2", "halo3", "native"] {
+            assert_eq!(apply_sandbox(id).unwrap(), id);
+            assert_eq!(boot::sandbox::run_override().as_deref(), Some(id));
         }
-        write_sandbox(&dir, "native").unwrap();
-        let e = write_sandbox(&dir, "halo4").unwrap_err();
+        let e = apply_sandbox("halo4").unwrap_err();
         assert!(e.to_string().contains("unknown sandbox"), "{e}");
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(boot::sandbox::run_override().as_deref(), Some("native"));
+        boot::sandbox::set_run_override(None).unwrap();
     }
 
     #[test]
@@ -2533,12 +2546,17 @@ mod tests {
         let shared = dir.join("shared");
         std::fs::create_dir_all(shared.join("bots")).unwrap();
         let rd = RunDir::new(&dir, "r1");
+        std::fs::create_dir_all(shared.join("tags/halo3/levels")).unwrap();
         make_data(&rd, &shared).unwrap();
         #[cfg(unix)]
-        assert_eq!(
-            std::fs::read_link(rd.data().join("bots")).unwrap(),
-            shared.join("bots")
-        );
+        for name in ["bots", "tags"] {
+            assert_eq!(
+                std::fs::read_link(rd.data().join(name)).unwrap(),
+                shared.join(name)
+            );
+        }
+        // A directory the shared data lacks is not linked.
+        assert!(rd.data().join("campaigns").symlink_metadata().is_err());
         // Again: no error for the link already there.
         make_data(&rd, &shared).unwrap();
         let _ = std::fs::remove_dir_all(&dir);

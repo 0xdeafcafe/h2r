@@ -21,6 +21,8 @@ cmd-live = { path = "../cmd-live", default-features = false }
 content.workspace = true
 # The runtime's installed-campaign resolver (`game_core::campaigns::installed`), so a run lists the levels the game lists.
 game-core = { path = "../../extensions/game-core", default-features = false, features = ["rules"] }
+# One reading of a level's name for every resolver (`level_store::key::parse_map_ref`).
+level-store.workspace = true
 # The app data, cache and config directories (coop, Live, lab, follow).
 host-dirs.workspace = true
 map = { workspace = true, optional = true }

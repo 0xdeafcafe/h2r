@@ -1,26 +1,23 @@
 # A sim batch (docs/live/sim-bench/sim-parallel.md, "Every map, every
 # sandbox"): `h2 sim batch` this file after `h2 bots nav all --sandboxes all`.
-# Each map is played under each of the four sandboxes, four bots free for
-# all for two minutes, one seed: maps x 4 runs. The batch summary ends with
-# a verdict: runs whose nav was missing, whose bots were stuck for over a
-# fifth of the match, or that did nothing.
+# Every multiplayer map, the disc's and the imported store's (`maps =
+# "all-mp"`), is played under each of the four sandboxes, in Slayer and in
+# Capture the Flag, with three seeds: maps x 4 sandboxes x 3 seeds x 2 game
+# types runs, four bots free for all (or split into two teams for CTF) for
+# two minutes each. `acceptance = true` judges every run by the acceptance
+# verdict (docs/live/sim-bench/sim-parallel.md, "Verdict") and fails the
+# batch for a flagged or missing report.
 #
-# The halo1_ and halo3_ names are imported levels (`h2 import halo1`,
-# `h2 import halo3`); a name the store does not hold fails its run with the
-# map named. Edit the list to the levels your store has.
+# The store's levels come from `h2 import halo1` and `h2 import halo3`; with
+# none imported only the disc's maps are played. A level whose map the sim
+# cannot host fails its run with the map named.
 out = "results/all-maps-all-sandboxes"
 match = "ffa-4-bots.toml"
-seeds = [1]
+maps = "all-mp"
+seeds = [1, 2, 3]
+game_types = ["slayer", "ctf"]
 sandboxes = ["native", "halo1", "halo2", "halo3"]
-maps = [
-    # The disc's multiplayer maps.
-    "ascension", "beavercreek", "burial_mounds", "coagulation", "colossus",
-    "cyclotron", "foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar",
-    # Imported Halo 1 levels.
-    "halo1_bloodgulch", "halo1_dangercanyon", "halo1_beavercreek", "halo1_hangemhigh",
-    # Imported Halo 3 levels.
-    "halo3_guardian", "halo3_construct", "halo3_isolation", "halo3_valhalla",
-]
+acceptance = true
 
 [a]
 name = "clankers"

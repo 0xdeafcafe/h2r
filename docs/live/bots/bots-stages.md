@@ -120,6 +120,15 @@ Sections 5 and 6 describe the join and action path.
     the XOR checksum of the rest (every map writer here recomputes it).
     Checking a requested mesh costs 2 KiB of source reads. A converted
     Halo 1 map's two sandbox variants have separate cache identities.
+  - **Names and the store.** `h2 bots nav <map>` and `h2 sim` read a map's
+    name as the level boot does (`level_store::key::parse_map_ref`):
+    `halo2/x` is the disc's, `halo1/x`, `halo3/x` and `halo3_x` the store's,
+    a bare name the disc's or the store's, and a bare name more than one
+    source holds is an error listing the qualified choices. A named lookup
+    builds only that level's map image from the store
+    (`cmd_drive::bots_nav::StoreApi::build`); `nav all` lists the store's
+    levels and builds each once for all the `--sandboxes`, and a level that
+    will not build counts as a failed map in the totals and the exit code.
   - **Shared cache.** The game and `h2 bots nav all` can restore
     completed files to a fresh data directory. `autonav::shared_cache`
     keys a nav bundle by SHA-256 of the whole source map and the nav
