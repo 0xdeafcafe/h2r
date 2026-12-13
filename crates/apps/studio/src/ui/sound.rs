@@ -361,11 +361,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
                     row.range,
                     row.permutation
                 );
-                if ui
-                    .selectable_config(label)
-                    .selected(st.pick == pick)
-                    .build()
-                {
+                if super::controls::list_row(ui, &label, st.pick == pick) {
                     st.pick = pick;
                     st.problem = None;
                     st.selection = None;
@@ -373,7 +369,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             }
         };
         if rows.len() > VISIBLE_TAKES {
-            let h = VISIBLE_TAKES as f32 * ui.text_line_height_with_spacing();
+            let h = VISIBLE_TAKES as f32 * theme::row_h();
             let _tag = ui.push_id(id.0 as usize);
             theme::fixed_pane(ui, "##sound-takes", [0.0, h], list);
         } else {
