@@ -46,8 +46,10 @@ pub enum ViewRequest {
 impl ViewParams {
     /// The private camera's pitch limit (the spectator camera's).
     pub const PITCH_LIMIT: f32 = 1.55;
-    /// The horizontal lens range, degrees.
-    pub const FOV_DEGREES: std::ops::RangeInclusive<f32> = 1.0..=150.0;
+    /// The horizontal lens range, degrees. Under 5 (narrower than a 10x
+    /// scope) is refused, so a lens sent in radians (70 degrees is 1.22) is
+    /// named rather than drawn as a pinhole.
+    pub const FOV_DEGREES: std::ops::RangeInclusive<f32> = 5.0..=150.0;
 
     /// `{reset: true}` alone, or an eye, yaw and pitch with an optional
     /// lens, all finite and in range.
@@ -81,8 +83,11 @@ impl ViewParams {
         if let Some(fov) = self.fov
             && !(fov.is_finite() && Self::FOV_DEGREES.contains(&fov))
         {
+            let radians = (fov.is_finite() && fov > 0.0 && fov < std::f32::consts::PI)
+                .then(|| format!(" ({fov} looks like radians: {:.0} degrees?)", fov.to_degrees()))
+                .unwrap_or_default();
             return Err(format!(
-                "fov must be {}..={} horizontal degrees",
+                "fov must be {}..={} horizontal degrees{radians}",
                 Self::FOV_DEGREES.start(),
                 Self::FOV_DEGREES.end()
             ));
@@ -2800,5 +2805,23 @@ mod tests {
         assert!(p(serde_json::json!({"target": "scene_colour", "nth": 1})).check().is_err());
         assert!(p(serde_json::json!({"engine_texture": 17, "stage": "layers"})).check().is_err());
         assert!(serde_json::from_value::<RenderTargetParams>(serde_json::json!({"layer": 3})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+
+    fn pose(fov: Option<f32>) -> ViewParams {
+        ViewParams { eye: Some([0.0; 3]), yaw: Some(0.0), pitch: Some(0.0), fov, ..Default::default() }
+    }
+
+    #[test]
+    fn a_lens_in_radians_is_refused_by_name() {
+        let e = pose(Some(1.22)).check().unwrap_err();
+        assert!(e.contains("degrees") && e.contains("radians") && e.contains("70"), "{e}");
+        assert!(matches!(pose(Some(70.0)).check(), Ok(ViewRequest::Pose { fov: Some(70.0), .. })));
+        assert!(matches!(pose(None).check(), Ok(ViewRequest::Pose { fov: None, .. })));
+        assert!(pose(Some(200.0)).check().is_err());
     }
 }
