@@ -1889,8 +1889,13 @@ fn unit_step<R: Read + Seek>(
         out.losses.push((
             bipd.clone(),
             format!(
-                "written over Halo 2's {}: Halo 3's movement numbers, jump, landing and crouch, slopes, melee damage effects and body materials are in its retail fields and its Halo 3 extension; the character shapes come from the template and the model draws the default variant",
-                unit.halo2_template()
+                "Halo 2's {} supplies the character shapes. Movement, melee damage and body materials use the converted Halo 3 fields.{}",
+                unit.halo2_template(),
+                if matches!(unit, h3_convert::characters::Character::Player(_)) {
+                    " The player model draws the default variant."
+                } else {
+                    ""
+                }
             ),
         ));
         Ok(())
