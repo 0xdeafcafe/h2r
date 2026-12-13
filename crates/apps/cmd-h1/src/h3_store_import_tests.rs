@@ -782,8 +782,11 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     assert_eq!(block(scnr, 0x1c0).count, 4);
     assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    assert_eq!((squads.count, squads.size), (3, 0x74));
-    for (i, count) in [4, 1, 4].into_iter().enumerate() {
+    // Crater allies, mutually exclusive Brute starts, common and bonus Grunts.
+    // The importer can publish a partial opening with a named loss. This
+    // acceptance test requires the later encounter too.
+    assert_eq!((squads.count, squads.size), (7, 0x74));
+    for (i, count) in [4, 1, 4, 1, 1, 4, 3].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }
     let mut set = disc::open_set(|| File::open(&iso).map(BufReader::new), "010_jungle").unwrap();
@@ -796,12 +799,19 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     drop(store);
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let sandboxes = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
-    if sandboxes.get("halo1").is_some() {
-        let level = level_ref(&root, "010_jungle").unwrap();
-        let built = build_file(&root, &sandboxes, &level, "halo1").unwrap();
+    let level = level_ref(&root, "010_jungle").unwrap();
+    for (sandbox, player) in [
+        ("halo1", r"halo1\characters\cyborg\cyborg"),
+        ("halo2", r"objects\characters\masterchief\masterchief"),
+        ("halo3", chief.path.as_str()),
+    ] {
+        if sandbox == "halo1" && sandboxes.get(sandbox).is_none() {
+            continue;
+        }
+        let built = build_file(&root, &sandboxes, &level, sandbox).unwrap_or_else(|e| panic!("{sandbox}: {e}"));
         let map = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
-        for path in [scenario.path.as_str(), r"halo1\characters\cyborg\cyborg"] {
-            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "missing {path}");
+        for path in [scenario.path.as_str(), player] {
+            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "{sandbox}: missing {path}");
         }
     }
     assert!(import(&req, &mut |_| {}).unwrap().maps[0].skipped);
