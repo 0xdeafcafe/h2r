@@ -54,8 +54,23 @@ pub(super) fn picker(ui: &Ui, fonts: &Fonts, active: usize) -> Option<usize> {
             pick = Some(i);
         }
         let hot = ui.is_item_hovered();
+        let (brand, owner) = match target {
+            crate::device_build::Target::Ios | crate::device_build::Target::Tvos => {
+                ("\u{e001}", "Apple Inc.")
+            }
+            crate::device_build::Target::Quest | crate::device_build::Target::QuestViewer => {
+                ("\u{e002}", "Meta Platforms, Inc.")
+            }
+            crate::device_build::Target::Xbox => ("\u{e003}", "Microsoft Corporation"),
+        };
         if hot {
-            ui.set_item_tooltip(format!("{label} · {}", DETAILS[i]));
+            if ui.is_mouse_hovering_rect([x + 6., y + 5.], [x + 32., y + 31.]) {
+                ui.set_item_tooltip(format!(
+                    "Trademark of {owner}\nIcon from Simple Icons. No endorsement implied."
+                ));
+            } else {
+                ui.set_item_tooltip(format!("{label} · {}", DETAILS[i]));
+            }
         }
         let accent = [0.45, 0.88, 0.83, 1.];
         let ink = if selected {
@@ -87,14 +102,6 @@ pub(super) fn picker(ui: &Ui, fonts: &Fonts, active: usize) -> Option<usize> {
             }
         }
         let mid = x + w * 0.5;
-        // These are the original Simple Icons outlines, not approximations.
-        let brand = match target {
-            crate::device_build::Target::Ios | crate::device_build::Target::Tvos => "\u{e001}",
-            crate::device_build::Target::Quest | crate::device_build::Target::QuestViewer => {
-                "\u{e002}"
-            }
-            crate::device_build::Target::Xbox => "\u{e003}",
-        };
         {
             let _font = ui.push_font(fonts.device_marks);
             ui.get_window_draw_list()

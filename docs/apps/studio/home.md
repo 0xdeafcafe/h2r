@@ -15,6 +15,9 @@ also use **Home → Device builds**, **File → Device builds** or **Quest
 builds** in VR status. **Return to editor** keeps the active document and
 its unsaved edits.
 
+Hover over a device's brand mark for its owner and icon credit.
+See [Studio device marks](../../../THIRD_PARTIES.md#studio-device-marks).
+
 Select a device card and an action. Studio shows
 the local checkout and previews the [root command](../cli/building.md).
 **Copy command** copies it for a terminal. Only the main action button

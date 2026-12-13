@@ -113,6 +113,7 @@ pub(super) fn first_start(
         if devices {
             {
                 let _font = ui.push_font(fonts.title);
+                ui.align_text_to_frame_padding();
                 ui.text("Device builds");
             }
             controls::same_line_if_fits(ui, "Home");
