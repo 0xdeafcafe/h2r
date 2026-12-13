@@ -479,6 +479,21 @@ its backing state is unreadable or uninitialized.
   0 of each mask denotes the mapped action/reload button. The state is
   shared by local controls, so the method takes no player index.
 
+### `hs.faults`
+
+`hs.faults {}` reads the current VM's retained errors in occurrence order
+without clearing them. It returns `{"faults":[]}` for a clean VM and
+`UNAVAILABLE` when no map's scripts are loaded. Pass `{"script":"bridge"}`
+to match the thread's script name exactly, ignoring ASCII case.
+
+Each row has the thread slot `thread` at failure, the scenario definition's
+`script` name and `script_index`, the current frame's `expression` datum
+in hex and the VM's `error` message. The script fields are null for a
+global initializer or transient evaluation. A missing expression is null.
+
+Slots can be reused after a thread stops. The response's `at` stamp
+identifies the read boundary. The VM stores no tick for individual faults.
+
 ### `hs.calls`
 
 `hs.calls {since?, limit?, script?, builtin?}` answers the builtin calls
