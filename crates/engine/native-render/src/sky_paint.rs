@@ -667,6 +667,28 @@ impl Store {
         self.selected.or_else(|| self.begun.iter().rev().copied().find(|m| !self.donors.contains(m))).or_else(|| self.begun.last().copied())
     }
 
+    /// What the survey reads of sky model `model`: its parts, its far
+    /// parts, then the donor skies' parts.
+    fn surveyed_of(&self, model: u32) -> Vec<SurveyPart> {
+        let parts = self.slots.iter().filter(|slot| slot.origin.model == model).map(|slot| slot.survey.clone());
+        let far = self.far.iter().filter(|(origin, _)| origin.model == model).map(|(_, survey)| survey.clone());
+        // The donor skies' parts follow: a preset's body whose art only a donor
+        // holds is placed by where the donor paints it.
+        let donors = self.slots.iter().filter(|slot| slot.origin.model != model && self.donors.contains(&slot.origin.model)).map(|slot| slot.survey.clone());
+        parts.chain(far).chain(donors).collect()
+    }
+
+    /// Every sky model of the level whose far items resolve: each loaded
+    /// sky that is not a donor (a map whose only sky is a donor uses it).
+    fn far_models(&self) -> Vec<u32> {
+        let own: Vec<u32> = self.begun.iter().copied().filter(|m| !self.donors.contains(m)).collect();
+        if !own.is_empty() {
+            own
+        } else {
+            vec![self.begun.last().copied().unwrap_or(0)]
+        }
+    }
+
     /// The slot of the donor skies' parts named exactly `want` (normalised),
     /// of ring-ness `ring` when given: a body's art the camera's own sky
     /// lacks. By the whole path only; the latest offered wins.
@@ -931,12 +953,7 @@ pub fn select(model: u32) -> bool {
 pub fn surveyed() -> Vec<SurveyPart> {
     let s = store();
     let Some(model) = s.active() else { return Vec::new() };
-    let parts = s.slots.iter().filter(|slot| slot.origin.model == model).map(|slot| slot.survey.clone());
-    let far = s.far.iter().filter(|(origin, _)| origin.model == model).map(|(_, survey)| survey.clone());
-    // The donor skies' parts follow: a preset's body whose art only a donor
-    // holds is placed by where the donor paints it.
-    let donors = s.slots.iter().filter(|slot| slot.origin.model != model && s.donors.contains(&slot.origin.model)).map(|slot| slot.survey.clone());
-    parts.chain(far).chain(donors).collect()
+    s.surveyed_of(model)
 }
 
 /// Marks sky model `model` (loaded, its parts offered) a donor: a `sky `
@@ -1129,20 +1146,28 @@ fn resolve_preset() {
     }
     let parts = surveyed();
     // A far item placed by survey waits for the sky's parts; fixed ones
-    // need none.
-    let far_ready = if p.preset.far_needs_survey() { !parts.is_empty() } else { !p.preset.far.is_empty() };
-    if far_ready {
-        let (far, said) = p.preset.resolve_far(&parts);
-        if !said.is_empty() {
-            logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
+    // need none. Each sky of the level resolves its own items from its own
+    // parts, not only the sky in force: a level that opens in a cinematic
+    // sky and plays under another still has the second's items, and the
+    // draw takes the sky of the frame (`sky_far::items_for`).
+    let (epoch, per_model) = {
+        let s = store();
+        let per: Vec<(u32, Vec<SurveyPart>)> = s.far_models().into_iter().map(|m| (m, s.surveyed_of(m))).collect();
+        (s.map, per)
+    };
+    for (model, mparts) in &per_model {
+        let far_ready = if p.preset.far_needs_survey() { !mparts.is_empty() } else { !p.preset.far.is_empty() };
+        if !far_ready {
+            continue;
         }
-        // For the camera's sky model of this map load: another sky's items
-        // are its own, and a load's never stand in a later map's.
-        let (epoch, model) = {
-            let s = store();
-            (s.map, s.active().unwrap_or(0))
-        };
-        crate::sky_far::set_wanted(epoch, model, far);
+        let (far, said) = p.preset.resolve_far(mparts);
+        // A load's refusals wait for every sky ([`far_refusals`]): one sky
+        // that paints none of an item's parts is no refusal of the item.
+        let said: Vec<String> = said.into_iter().filter(|l| p.generation.is_none() || !l.contains(PAINTS_NONE)).collect();
+        if !said.is_empty() {
+            logging::info!(target: "native_render", "3D sky preset {:?}: sky model {model}: {}", p.preset.label, said.join(", "));
+        }
+        crate::sky_far::set_wanted(epoch, *model, far);
     }
     if p.preset.needs_survey() && parts.is_empty() {
         sky_bodies::set_bodies_resolved(&[]);
@@ -1156,6 +1181,41 @@ fn resolve_preset() {
     }
     logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, r.notes.join(", "));
     sky_bodies::set_bodies_resolved(&r.bodies);
+}
+
+/// The words `sky_light::far::resolve` says of an item no part of the
+/// loaded sky is painted for.
+const PAINTS_NONE: &str = "paints none of the parts it replaces";
+
+/// The far items of the preset in force that no sky of the level paints,
+/// one line each naming the level's skies: what the map's objects load
+/// says once every sky is in force. A level whose skies have not all been
+/// offered says nothing yet.
+pub fn far_refusals() -> Vec<String> {
+    let Some(p) = PRESET.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return Vec::new() };
+    let per_model: Vec<(u32, Vec<String>)> = {
+        let s = store();
+        if p.generation.is_some_and(|g| g != s.map) {
+            return Vec::new();
+        }
+        s.far_models()
+            .into_iter()
+            .map(|m| (m, p.preset.resolve_far(&s.surveyed_of(m)).1.into_iter().filter(|l| l.contains(PAINTS_NONE)).collect()))
+            .collect()
+    };
+    unpainted(&per_model)
+}
+
+/// The refusal lines every sky of `per_model` (its id, and what it said of
+/// the items it paints none of) shares, each naming the skies.
+fn unpainted(per_model: &[(u32, Vec<String>)]) -> Vec<String> {
+    let Some((_, first)) = per_model.first() else { return Vec::new() };
+    let skies = per_model.iter().map(|(m, _)| m.to_string()).collect::<Vec<_>>().join(", ");
+    first
+        .iter()
+        .filter(|line| per_model.iter().all(|(_, said)| said.contains(line)))
+        .map(|line| format!("{line} (the level's skies, sky models {skies}, paint none of them)"))
+        .collect()
 }
 
 /// The part the camera's sky offered for `shader`, by its whole name (a
@@ -1853,5 +1913,66 @@ mod tests {
         let blank = [0u8; 16];
         let none = Picture { corners: &corners, rgba: &blank, width: 0, height: 2 };
         assert!(far_survey("x", &none).is_err());
+    }
+
+    /// A preset with the carrier item replacing `CARRIER_PART`.
+    const CARRIER_PART: &str = r"scenarios\skies\solo\deltatemple\shaders\capital_ship";
+
+    fn carrier_preset() -> Pending {
+        let yaml = format!(
+            "format: 1\nlabel: t\nfar:\n  - source: {{model: 'ship\\capital_ship'}}\n    from_map: 05a\n    replaces: ['{CARRIER_PART}']\n    place: survey\n"
+        );
+        Pending { preset: SkyPreset::parse(&yaml).expect("a preset"), own: true, edits: Vec::new(), generation: Some(60) }
+    }
+
+    fn offer_carrier(model: u32) {
+        let c = dir(120.0, 25.0);
+        let corners = card(c, 8f32.to_radians().tan());
+        let rgba = disc(64, 64, 0.25);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        assert!(offer_far_survey_in(60, origin(model, 1), CARRIER_PART, &picture, None));
+    }
+
+    /// A level of two skies, the carrier painted only by the second: the
+    /// far item resolves at load for the second sky whichever sky is in
+    /// force, is hidden-for and drawn by that sky only, and the first sky
+    /// (a cinematic's) has none.
+    #[test]
+    fn a_far_item_resolves_for_the_sky_that_paints_it_not_only_the_one_in_force() {
+        let _one = alone();
+        sky_bodies::set_bodies(&[]);
+        begin_map(60);
+        set_preset(Some(carrier_preset()));
+        // Sky 1 (the intro's) paints none; sky 2 paints the carrier.
+        assert!(begin_model_in(60, 1) && commit_model_in(60, 1, false));
+        assert!(begin_model_in(60, 2));
+        offer_carrier(2);
+        assert!(commit_model_in(60, 2, false));
+        // Sky 1 is the one in force, as at the map's load.
+        select(1);
+        let epoch = map_loaded();
+        assert!(crate::sky_far::wanted_for(epoch).iter().any(|(m, _)| *m == 2), "resolved at load for sky 2");
+        assert!(crate::sky_far::items_of(epoch, 1).is_empty(), "sky 1 draws none");
+        assert_eq!(crate::sky_far::items_of(epoch, 2).len(), 1, "sky 2 draws it");
+        assert!(!crate::sky_far::hides_in(epoch, 1, CARRIER_PART), "sky 1 hides nothing");
+        assert!(crate::sky_far::hides_in(epoch, 2, CARRIER_PART), "sky 2's painted carrier is hidden");
+        assert!(far_refusals().is_empty(), "a sky of the level paints it");
+        begin_map(61);
+    }
+
+    /// An item no sky of the level paints is refused, naming the skies.
+    #[test]
+    fn a_far_item_no_sky_paints_is_refused_naming_the_skies() {
+        let _one = alone();
+        sky_bodies::set_bodies(&[]);
+        begin_map(60);
+        set_preset(Some(carrier_preset()));
+        assert!(begin_model_in(60, 1) && commit_model_in(60, 1, false));
+        assert!(begin_model_in(60, 2) && commit_model_in(60, 2, false));
+        let said = far_refusals();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("paints none") && said[0].contains("1, 2"), "{said:?}");
+        assert!(crate::sky_far::wanted_for(map_loaded()).is_empty());
+        begin_map(61);
     }
 }
