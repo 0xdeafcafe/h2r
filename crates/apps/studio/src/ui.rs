@@ -1543,7 +1543,8 @@ impl Studio {
                 } else {
                     format!("{} of {}", shown.len(), b.len())
                 };
-                let header = format!("{}  ({count})", b.def.label);
+                let glyph = theme::type_glyph::placement(kind);
+                let header = outliner::block_heading(ui, b.def.label, &count, glyph.0);
                 if !filter.is_empty() {
                     // A search opens every block with a match.
                     ui.set_next_item_open(true);
@@ -1552,7 +1553,10 @@ impl Studio {
                     ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
                 }
                 let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
-                    dear_imgui_rs::TreeNodeFlags::empty(), Some(theme::type_glyph::placement(kind)));
+                    dear_imgui_rs::TreeNodeFlags::empty(), Some(glyph));
+                if !header.starts_with(b.def.label) {
+                    ui.set_item_tooltip(format!("{}  ({count})", b.def.label));
+                }
                 if let Some(_p) = ui.begin_popup_context_item() {
                     place = entry_menu(ui, session, kind, None, actions).or(place);
                 }
@@ -1564,6 +1568,7 @@ impl Studio {
                 let block_type = (!hierarchy).then(|| outliner::common_group(
                     shown.iter().map(|&i| tag_of(i).map(|r| r.group))
                 )).flatten().map(crate::app::kinds::group_id).unwrap_or_default();
+                let cols = outliner::Columns::for_width(ui.content_region_avail()[0], b.def.field("team").is_some());
                 let draw_row = |i: usize, actions: &mut Vec<Action>, place: &mut Option<_>| {
                     if hierarchy {
                         ui.table_next_row();
@@ -1591,10 +1596,14 @@ impl Studio {
                     if inspector::marked_row(ui, label.clone(), issue, |marked| {
                         let selected = session.is_selected((kind, i));
                         let clicked = if hierarchy {
-                            outliner::instance_row(
+                            let clicked = outliner::instance_row(
                                 ui, &format!("{kind:?}-{i}"), &marked, suffix.as_deref(),
                                 suffix.is_some() && marked == label, selected,
-                            )
+                            );
+                            if !cols.ty && let Some((ty, _)) = &columns && ty != &label && ty != "—" {
+                                ui.set_item_tooltip(format!("{label} · {ty}"));
+                            }
+                            clicked
                         } else {
                             ui.selectable_config(format!("{marked}###{kind:?}-{i}"))
                                 .selected(selected)
@@ -1638,15 +1647,22 @@ impl Studio {
                         *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
                     }
                     if let Some((ty, team)) = columns {
-                        ui.table_next_column();
-                        ui.text_disabled(&ty);
-                        ui.set_item_tooltip(&ty);
-                        ui.table_next_column();
-                        ui.text_disabled(team);
+                        if cols.ty {
+                            ui.table_next_column();
+                            let fitted = controls::fit_text(ui, &ty, ui.content_region_avail()[0]);
+                            ui.text_disabled(&fitted);
+                            if fitted != ty {
+                                ui.set_item_tooltip(&ty);
+                            }
+                        }
+                        if cols.team {
+                            ui.table_next_column();
+                            ui.text_disabled(team);
+                        }
                     }
                 };
                 if hierarchy {
-                    if let Some(_table) = outliner::instance_table(ui, shown.len()) {
+                    if let Some(_table) = outliner::instance_table(ui, shown.len(), cols) {
                         for row in ListClipper::new(shown.len()).begin(ui).iter() {
                             draw_row(shown[row], actions, &mut place);
                         }

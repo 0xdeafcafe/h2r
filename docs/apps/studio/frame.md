@@ -125,7 +125,7 @@ closes it, a tool's row also picks the tool.
 |---|---|
 | Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts** and **Cinematics** ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
 | The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
-| Width | The main divider follows the window until a drag pins it: a quarter of the room between 340 and 420 points for the tools in front, the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
+| Width | The main divider follows the window until a drag pins it: the active tool’s width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
 | Drawer | The row's tabs open and close Console, Problems, Jobs, Pending edits and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Kept | One dock for the repository and one for the map, with the floats and the closed panels, in the session (`Frame::docks`, `app/restore.rs`); a panel a session did not know sits beside the Inspector |
 | Lock | **Lock layout** stops the drags, the menu rows and `layout.set` |
@@ -382,13 +382,13 @@ each level in the session.
 
 | Part | Rule |
 |---|---|
-| Width | A quarter of the room between 340 and 420 points; the viewport keeps 260 (`level_panel::width`) |
+| Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
 | Kept | The session keeps the dock, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
 
 | Tool | In the column |
 |---|---|
-| Outliner | **Level details** starts collapsed and holds the map card, path, file metadata, game types, dimensions and counts. Placements appear by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Outliner | **Level details** starts collapsed and holds the map card, path, file metadata, game types, dimensions and counts. Placements appear by kind. Counts stay visible beside shortened names. Expand a kind for instances and applicable teams. In a narrow table, hover a named instance for its type. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
 | Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
