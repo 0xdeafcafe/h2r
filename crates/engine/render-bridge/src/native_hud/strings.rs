@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use guest_layout::memory::GuestMemory;
 use frame_scene::OverlayBlend;
 use scene_extract::hud::{self, walk};
-use scene_extract::ui::{BUTTON_GLYPHS, ICON_GLYPHS, Justify, UiText};
+use scene_extract::ui::{BUTTON_GLYPHS, Justify, UiText};
 
 pub use walk::GlyphQuad;
 
@@ -228,7 +228,7 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
     // of the Choose Color rows, the medals) are characters of the font,
     // laid out by the host ([`UiText::shape_buttons`]; a font that does not
     // gives "shape"). The rest of the private-use range is not laid out.
-    if units.iter().any(|u| (0xe000..=0xe3ff).contains(u) && !BUTTON_GLYPHS.contains(u) && !ICON_GLYPHS.contains(u)) {
+    if units.iter().any(|u| (0xe000..=0xe3ff).contains(u) && !BUTTON_GLYPHS.contains(u) && !scene_extract::ui::is_icon(*u)) {
         return Err("icon");
     }
     let screen = read(hud::screen(mem))?;
@@ -584,6 +584,9 @@ mod tests {
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0x1_0041); }), "string");
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 9); }), "tab");
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe200); }), "icon");
+        for medal in 0xe2a0..=0xe2a8 {
+            assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, medal); }), "shape");
+        }
         // A button glyph the host's fonts do not lay out.
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe100); }), "shape");
         assert_eq!(refusal(&|m, _| { m.put_f32(COLOUR + 4, 2.0); }), "colour");

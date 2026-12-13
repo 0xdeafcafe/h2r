@@ -186,11 +186,12 @@ A script whose options do not fit is refused.
   See [the clip sources](../../../content/announcer/README.md).
 - **HUD and scoreboard.** The retail score plate shows score and time.
   Its widgets read no engine, so the game draws it on the script index as
-  on a retail record. The base HUD (`base`) shows the score under the
-  game's `points` label and the clock, two lines at the frame's bottom
-  right above the plate, in a Party game alone (`rules::base_hud::shows`):
-  the seven retail types have retail's plate, and Firefight and Siege
-  their own block in the same place (`firefight`, `siege`). Each type's
+  on a retail record. Only Party games show the base HUD
+  (`rules::base_hud::shows`). At the bottom right, `base.hud.yaml` leaves
+  the row above the score bar for the native variant name. The score with
+  the script's `points` label sits one HUD line above the name, with the
+  optional clock one line above the score. Firefight and Siege have their
+  own blocks (`firefight`, `siege`). Each type's
   objective parts are a HUD kit HUD of the kit's own: `ctf`
   (both flags' places), `assault` (the bomb, with its fuse once armed),
   `oddball` (the holder and your held time), `koth` (the hill's state, held

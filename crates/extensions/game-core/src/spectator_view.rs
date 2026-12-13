@@ -35,7 +35,7 @@ static PRIVATE_VIEW: AtomicBool = AtomicBool::new(false);
 /// view drawn is one of ours and has no player. The engine draws a view
 /// with no player (`VIEW_PLAYER` is `-1`) fully black, as it draws a
 /// local player's death or spawn fade; a private view (the agent camera,
-/// the Pogo chase camera, Theater's cameras) has none,
+/// Theater's cameras) has none,
 /// and a player's own view keeps its index, so the retail fade stays.
 pub fn skips_black_overlay(m: &dyn GuestMemory) -> bool {
     PRIVATE_VIEW.load(Ordering::Relaxed) && m.u32(VIEW_PLAYER).is_ok_and(|user| user == u32::MAX)
@@ -252,6 +252,47 @@ pub fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<DrawnView> {
         Pose::looking(eye, forward)?;
         Some(DrawnView { eye, forward, fov: horizontal_fov(vertical) })
     })
+}
+
+/// The single player's chase camera is drawn. The first-person pass
+/// checks this separately from the view owner so the player keeps the HUD.
+pub static CHASE_DRAWN: AtomicBool = AtomicBool::new(false);
+
+/// Move both cameras on a private copy, preserving the local HUD, lens and
+/// controller. Leave split screen, cinematics and free cameras untouched.
+pub fn draw_chase_view<M: GuestMemory>(
+    guest: &mut M,
+    records: &mut hooks::render_rows::Records,
+    scratch: u32,
+    resolve: impl FnOnce(&M, &[u32]) -> Option<Pose>,
+) -> bool {
+    let base = records.base;
+    let mut record = [0; VIEW_STRIDE as usize];
+    // view_records::build appends the shared UI after the player. Copy
+    // it unchanged so moving the world camera never drops the overlay.
+    if base == 0 || !(1..=2).contains(&records.count)
+        || guest.read(base, &mut record).is_err()
+        || record[..4] != [0; 4] || record[8..12] == [0xff; 4]
+    {
+        return false;
+    }
+    if records.count == 2 {
+        let Some(src) = base.checked_add(VIEW_STRIDE) else { return false };
+        let Some(dst) = scratch.checked_add(VIEW_STRIDE) else { return false };
+        let mut ui = [0; VIEW_STRIDE as usize];
+        if guest.read(src, &mut ui).is_err() || ui[..4] != 1u32.to_le_bytes()
+            || guest.write(dst, &ui).is_err()
+        {
+            return false;
+        }
+    }
+    let Some(pose) = resolve(guest, &[base]) else { return false };
+    put_view(&mut record, pose, clip_distances(guest));
+    if guest.write(scratch, &record).is_err() {
+        return false;
+    }
+    records.base = scratch;
+    true
 }
 
 /// Selects a private record for this frame's extraction.

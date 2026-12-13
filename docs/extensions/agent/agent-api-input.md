@@ -199,6 +199,27 @@ h2 agent audio.meter '{"play": "pogo/spring"}'
   5 seconds. Bad params and unknown clips are `INVALID_PARAMS`. Audio
   time is logical, so a paused game does not answer until it runs.
 
+### `audio.pcm`
+
+Read the stereo game mix before the device queue, including host clips.
+Claim control first. The output can include other players' voices.
+This uses the same ten-second buffer as [audio.meter](#audiometer).
+
+Send `{}` to arm capture and get the current frame cursor. Send
+`{"from":0}` with the returned `next` value in place of 0 to read up to
+4096 frames.
+
+Each response contains `{rate, channels, from, next, end,
+samples}`. The signed 16-bit samples alternate left and right from frame
+`from` up to but excluding `next`. The sample rate is in Hz.
+
+Read again from `next` while it is below `end`. Each reader keeps its own
+cursor. Reads return immediately, even on pause. For stepped video, use
+[logical audio time](../../runtime/switches.md) and read between steps.
+
+An expired or future cursor returns `INVALID_PARAMS` with the retained
+range. Clock-only games return `UNAVAILABLE`.
+
 ### `audio.play`
 
 Starts a sound tag at a player's unit, so a sound can be heard and read

@@ -15,7 +15,7 @@ A Superbounce player spawns with the magnum and a Pogo Stick as the
 secondary weapon. The stick is a real weapon of our own in the map, in
 one of three looks a script option picks, and it does nothing as a
 weapon. Held, it puts the camera behind the player; on the ground it is
-carried in the hands, and in the air the player rides it, with a trick
+tucked under the arm, and in the air the player rides it, with a trick
 for each bounce of a chain.
 
 The one rule: the stick changes the game only
@@ -186,12 +186,20 @@ The trick of a flight is the bounce's chain count (`pogo::trick_for`):
 | a Monster Bounce, any count | Front Flip |
 
 It is timed from the vertical speed (`pogo::trick_progress`): half way at
-the apex, taking `TRICK_SHARE` (0.7) of the hang time up to the trick's
-longest (`Trick::longest`, 0.9 to 1.5 s, since a high bounce hangs for
+the apex, taking `TRICK_SHARE` (0.75) of the hang time up to the trick's
+longest (`Trick::longest`, 1.2 to 2.0 s, since a high bounce hangs for
 seconds). A flight under `MIN_HANG` (0.9 s) gets the tuck alone. There
 are no points and no button for a trick.
 
+The rider eases into the trick, holds the pose around the peak and
+eases back into the landing stance.
+
 ### Impact and lean
+
+On a confirmed launch, `pogo_impact.rs` draws a pressure ring at the
+landing and sparks around the rising foot for eight ticks. The marks
+use amber for UNSC, violet for Covenant and cyan for Forerunner.
+The foot position is estimated from the mounted pose and tuck.
 
 The rider's `Sample` carries two more numbers, both from the tick reads,
 so they are the same on every machine.
@@ -211,11 +219,14 @@ so they are the same on every machine.
 While the first local player holds a stick, the world is drawn from a
 chase camera (`pogo_camera.rs`): the player's own first-person camera,
 read from the view the game built, moved back along the aim by `BOOM`
-(1.85 units) and up by `RISE` (0.13). It is the host camera Forge and
-Theater use (`spectator_view::draw_world_view`): the renderer gets a
-private, playerless copy of the view, the director stays in first person,
-and the aim, the bots and the netcode read what they always do. Putting
-the stick away is first person again on the next frame.
+(1.85 units) and up by `RISE` (0.13). The renderer gets a private copy of the
+view (`spectator_view::draw_chase_view`). It keeps the player and HUD,
+including the bounce readout and medals.
+
+The chase camera hides the
+first-person arms. The director stays in first person, so aiming, bots and
+netcode are unchanged. Putting the stick away restores the first-person
+view on the next frame.
 
 The followed rider also frames and knocks the camera
 (`pogo_camera::Feel`, given by `pogo_ride::on_tick`, eased each frame by
@@ -224,14 +235,19 @@ of it for a flip, a spin or the Superman, `SMALL_PULL` of it for the rest.
 A landing knocks the camera down by up to `DIP` and it comes back at
 `DIP_RECOVER`; the knock only takes from the height over the eye.
 
+During a flight trick the camera sweeps up to 45° to the side, or 68°
+for a spin, flip or Superman. The camera faces the rider, checks wall
+clearance at the eased angle and returns behind the rider for landing.
+A grounded preview keeps the chase heading.
+
 The private view looks
 0.24 units below the eye for a level aim, tilting down by at most 15°
 when a wall shortens the boom. The tilt fades near vertical aim.
 The player's actual aim and lens stay unchanged.
 
 While the chase camera draws, the first-person arms and weapon are left
-out (a hook on `points::FIRST_PERSON_RENDER` returns as the Blind skull's
-does). When the game's view does not read as a camera (no finite
+out. The native first-person pass reports `chase_camera` and the hook
+on `points::FIRST_PERSON_RENDER` skips the draw. When the game's view does not read as a camera (no finite
 position and aim, or no lens), the camera is placed from the body's eye
 and aim of the last tick instead (`pogo_camera::body_eye`) and the frame
 is counted in `pogo.state` (`camera.fallback_frames`), so a degenerate
@@ -249,8 +265,11 @@ another host camera (Forge's monitor, Theater, the agent's spawn view).
 
 `pogo_pose::pose` is a pure function from a biped's skeleton, its world
 node rows, the stick's two rows and a rider's `Sample` to posed rows for
-both. Carried with the piston out, the rows are the game's own (the
-weapon class's carry animation). Mounted:
+both. On foot, the carrying arm tucks the shaft under the shoulder.
+The legs, torso and free arm keep the game's running animation.
+The mount blends from this carry into the riding pose.
+
+While mounted,
 
 - the body frame is the biped's root row, upright, at its yaw;
 - the stick stands under the rider on the body's centre line, its

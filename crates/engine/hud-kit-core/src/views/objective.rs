@@ -855,38 +855,33 @@ mod tests {
         }
     }
 
-    /// The base HUD's two lines sit at the frame's bottom right, above the
-    /// score plate and off Halo 2's weapon at the top right: the score
-    /// where the Firefight block's and the Siege block's lowest line is,
-    /// the clock a line's height above it, so the two never overlap. A
-    /// Party game alone shows the base (`game::rules::base_hud::shows`),
-    /// so it declares both.
     #[test]
-    fn the_base_hud_sits_above_the_score_plate_and_never_with_the_blocks_there() {
+    fn party_score_and_clock_clear_the_native_variant_name() {
         use crate::model::Anchor;
-        let place = |hud: &Hud, id: &str| {
-            let e = hud.element(id).unwrap();
-            (e.at.anchor, e.at.full)
+
+        // The variant name occupies the row at -58 above the native score bar.
+        // Reserve a full HUD text line even when the clock is hidden.
+        const NAME_TOP: i16 = -58;
+        const LINE: i16 = 21;
+        let hud = base::hud();
+        let row = |id| {
+            let at = &hud.element(id).unwrap().at;
+            assert_eq!(at.anchor, Anchor::BottomRight);
+            assert_eq!(at.full.0, 0);
+            assert_eq!((at.half, at.quarter), (None, None), "{id}");
+            at.full.1
         };
-        let (ours, ff, siege_hud) = (base::hud(), super::super::firefight::hud(), siege::hud());
-        let score = (Anchor::BottomRight, (0, -58));
-        let clock = (Anchor::BottomRight, (0, -79));
-        assert_eq!(place(&ours, base::SCORE), score);
-        assert_eq!(place(&ours, base::TIME), clock);
-        assert_eq!(place(&ff, super::super::firefight::SCORE), score);
-        assert_eq!(place(&siege_hud, siege::CLOCK), score);
-        // The HUD font's line is 20 pixels, 21 as the kit measures a text:
-        // the clock's line ends where the score's starts.
-        assert_eq!((clock.1).1 + 21, (score.1).1);
+        let score = row(base::SCORE);
+        assert_eq!(score + LINE, NAME_TOP);
+        assert_eq!(row(base::TIME) + LINE, score);
+    }
+
+    #[test]
+    fn party_hud_excludes_the_other_score_blocks() {
         let never = Base.never_with();
         assert_eq!(never.len(), 2);
         assert!(never.contains(&super::super::firefight::NAME));
         assert!(never.contains(&siege::NAME));
-        // Fullscreen alone, as the lines were.
-        for id in [base::SCORE, base::TIME] {
-            let e = ours.element(id).unwrap();
-            assert_eq!((e.at.half, e.at.quarter), (None, None), "{id}");
-        }
     }
 
     fn text(d: &dyn Describe, state: &str, id: &str) -> Option<String> {
