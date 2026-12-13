@@ -40,6 +40,18 @@ fn check(path: &str, l: &Layout, s: Option<&schema::Struct>, bad: &mut Vec<Strin
     }
     for (o, sf) in &s.fields {
         let p = format!("{path}+{o:#x}");
+        // Plain-data markers can cross integer boundaries. Verify all
+        // four bytes still have a non-relocating representation.
+        if matches!(sf, S::Word) {
+            for byte in *o..*o + 4 {
+                if !covering(&l.fields, byte)
+                    .is_some_and(|f| matches!(f.kind, Kind::Word | Kind::Int { .. }))
+                {
+                    bad.push(format!("{p}: missing inline data at {byte:#x}"));
+                }
+            }
+            continue;
+        }
         let Some(f) = l.field_at(*o) else {
             bad.push(format!("{p}: no field starts here (schema {sf:?})"));
             continue;
@@ -52,7 +64,7 @@ fn check(path: &str, l: &Layout, s: Option<&schema::Struct>, bad: &mut Vec<Strin
             | (Kind::StringId, S::StringId)
             | (Kind::Raw, S::Raw)
             | (Kind::Bsp, S::Bsp)
-            | (Kind::Word, S::Word) => {}
+            | (Kind::Word, S::NodeData) => {}
             (Kind::RawSize { of }, S::RawSize(so)) if of == so => {}
             (k, sf) => bad.push(format!("{p}: registry {}, schema {sf:?}", k.label())),
         }
@@ -78,6 +90,17 @@ fn every_group_s_fields_tile_its_elements_and_hold_the_schema_s_fields() {
 fn the_definitions_merge_without_conflicts() {
     let r = Registry::builtin();
     assert!(r.conflicts.is_empty(), "{}", r.conflicts.join("\n"));
+}
+
+#[test]
+fn an_inline_word_does_not_mask_a_later_relocation() {
+    let schema = Schema::parse("group test 0x8 align 4\n  0x0 word\n  0x4 datum\n").unwrap();
+    let mut defs = Defs::default();
+    defs.parse_into("test", "group test 0x8\n  0x0 u16[4] indices\n").unwrap();
+    let r = Registry::build(&schema, &defs);
+    assert_eq!(r.conflicts.len(), 1);
+    let l = r.group(FourCC(*b"test")).unwrap();
+    assert!(matches!(l.field_at(4).unwrap().kind, Kind::Datum { .. }));
 }
 
 /// Every named definition field is in the registry at its offset (embedded

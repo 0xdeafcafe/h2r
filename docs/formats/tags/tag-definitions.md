@@ -160,6 +160,12 @@ In the registry (`tags::registry`), `Field` carries `label`, `unit`,
 `Layout::section_titles` maps the path of each embedded struct
 (`Field::section`) to its `title="..."`.
 
+Schema `word` markers can sit inside integer arrays or straddle adjacent
+integers. The registry keeps the named components for static poses,
+inline pixel shaders and layer masks. A relocation inside the same range
+still conflicts. A script node's `nodedata` keeps its per-element
+relocation in the schema and appears as one named word in the editor.
+
 `default=<value>` gives a fresh tag's value: an integer, floats
 `a,b,c`, an enum value name, flag names joined by `|`, or hex bytes for
 an unknown span. Without it the value is zero, null or empty.

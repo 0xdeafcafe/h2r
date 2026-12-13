@@ -40,13 +40,13 @@ group prt3 0xbc align 4
     0x24 f32[3] lod -- V (distance, range, 1/range) on every instance
     0x30 block emitters 0xb8 align 4 -- V tiling
       0x0 tagref movement groups=pmov -- V class
-      0x8 struct spawn_rate property applies=use
+      0x8 struct spawn_rate property applies=use -- E 0x00247100 evaluates the rate for the spawn accumulator
       0x18 struct lifespan property applies=use -- E 0x00249170: the particle lifespan, 1 / max(value, minimum)
-      0x28 struct initial_speed property applies=use
-      0x38 struct spin_rate property applies=use
-      0x48 struct particle_size property applies=use
-      0x58 struct particle_tint property applies=use
-      0x68 struct particle_alpha property applies=use
+      0x28 struct initial_speed property applies=use -- E 0x00249a35 scales the initial direction
+      0x38 struct spin_rate property applies=use -- E 0x00249170 stores turns per second for the phase update at 0x00247307
+      0x48 struct particle_size property applies=use -- E 0x00224caf multiplies particle size by emitter size
+      0x58 struct particle_tint property applies=use -- E 0x00224639 multiplies particle RGB by emitter tint
+      0x68 struct particle_alpha property applies=use -- E 0x002245ca multiplies particle alpha by emitter alpha
       0x78 u32 emission_shape applies=use -- E 0x00249170 switches on it (jump table 0x00249a74)
       0x7c struct shape_input property applies=use -- E 0x00249170
       0x8c struct velocity_input property applies=use -- E 0x00249170

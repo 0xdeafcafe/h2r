@@ -486,6 +486,7 @@ fn compatible(kind: &DefKind, s: &schema::Field) -> bool {
             | (DefKind::Raw, S::Raw)
             | (DefKind::RawSize { .. }, S::RawSize(_))
             | (DefKind::Word, S::Word)
+            | (DefKind::NodeData, S::NodeData)
             | (DefKind::Bsp, S::Bsp)
     )
 }
@@ -562,11 +563,15 @@ fn merge(
                 }
                 continue;
             }
-            // A schema field inside these bytes must be this field.
-            let clash = sfields
-                .range(lo..hi)
-                .next()
-                .filter(|(o, s)| **o != lo || !compatible(&f.kind, s));
+            // Inline words mark non-pointer bytes. They can sit inside a
+            // numeric array (jmad, spas) or span two integers (stem).
+            // Check every relocation even when a word comes before it.
+            let clash = sfields.range(lo..hi).find(|(o, s)| {
+                if matches!(s, schema::Field::Word) && matches!(f.kind, DefKind::Int { .. }) {
+                    return false;
+                }
+                **o != lo || !compatible(&f.kind, s)
+            });
             // ... and this field, if layout-dependent, must be the schema's
             // (or a field the schema never saw set: definition-only).
             if let Some((o, s)) = clash {
