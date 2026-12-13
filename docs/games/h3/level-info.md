@@ -1,7 +1,7 @@
 # Halo 3 level info: names, descriptions, pictures and teams
 
 Status: Built. `h2 import halo3` writes each multiplayer level's name, description and picture from Halo 3's own menu files, and its teams per game type from the converted scenario; the map list shows them. Not yet seen in game.
-Code: `crates/games/h3-map/src/level_info.rs` (`LevelInfo`, `picture_jpeg`, `read_info`, `read_picture`), `crates/apps/cmd-h1/src/h3_store_info.rs` (`read`, `info_of`), `crates/games/h3-convert/src/scenario.rs` (`Report::game_type_teams`), `crates/formats/level-store/src/level.rs` (`LevelInfo`, `preview_path`), `crates/extensions/game-core/src/new_maps.rs` (`store_packages`). Tests: `h1-store/tests/it.rs` (`a_levels_picture_is_stored_as_a_bitmap_and_reads_back`), `game-core/src/new_maps/tests.rs` (`a_store_levels_map_picture_is_its_list_picture_over_preview_files`), `h3-map/src/level_info_tests.rs` (invented files; the disc tier reads the 11 multiplayer levels), `cmd-h1/src/h3_store_info.rs`, `h3-convert/src/scenario_tests.rs`, `h1-store/tests/it.rs`, `game-core/src/new_maps/tests.rs`.
+Code: `crates/games/h3-map/src/level_info.rs` (`LevelInfo`, `RallyPoint`, `read_rally_points`, `picture_jpeg`, `read_info`, `read_picture`), `crates/apps/cmd-h1/src/h3_store_info.rs` (`read`, `info_of`), `crates/games/h3-convert/src/scenario.rs` (`Report::game_type_teams`), `crates/formats/level-store/src/level.rs` (`LevelInfo`, `preview_path`), `crates/extensions/game-core/src/new_maps.rs` (`store_packages`). Tests: `h1-store/tests/it.rs` (`a_levels_picture_is_stored_as_a_bitmap_and_reads_back`), `game-core/src/new_maps/tests.rs` (`a_store_levels_map_picture_is_its_list_picture_over_preview_files`), `h3-map/src/level_info_tests.rs` (invented files and disc campaign and multiplayer records), `cmd-h1/src/h3_store_info.rs`, `h3-convert/src/scenario_tests.rs`, `h1-store/tests/it.rs`, `game-core/src/new_maps/tests.rs`.
 Switch: none.
 
 ```mermaid
@@ -23,16 +23,41 @@ flowchart LR
 
 ## Where the disc keeps it
 
-Halo 3 keeps each multiplayer level's menu data in two chunked files beside its maps, not in a tag of `mainmenu.map`. Both start with a `_blf` header chunk (`0x30` bytes), then chunks of `signature, size (with the 12-byte header), version (u16, u16)`, then `_eof`. All integers are big-endian.
+Halo 3 keeps campaign and multiplayer menu data in two chunked files beside its maps. Both start with a `_blf` header chunk (`0x30` bytes), followed by chunks of `signature, size (with the 12-byte header), version (u16, u16)`, then `_eof`. All integers are big-endian.
 
 | File | Chunk | Body, from the chunk's start |
 |---|---|---|
 | `maps/info/<map>.mapinfo` | `levl` 3.1 | `+0xc` map id (u32); `+0x14` 12 names of 32 UTF-16BE units; `+0x314` 12 descriptions of 128 units; `+0xf14` the picture's file stem (256 ASCII); `+0x1014` the scenario's name (256) |
-| `maps/images/m_<map>.blf` | `mapi` 1.1 | `+0x10` the picture's byte count (u32); `+0x14` a JPEG |
+| `maps/images/<picture>.blf` | `mapi` 1.1 | `+0x10` the picture's byte count (u32) and `+0x14` a JPEG |
 
 The 12 text slots are English, Japanese, German, French, Spanish, Mexican Spanish, Italian, Korean, Traditional and Simplified Chinese, Portuguese, Polish (`h3_map::level_info::LANGUAGES`). A slot with no text is empty. The map list holds 9 languages (`content::manifest::LANGUAGES`); the import takes the slots of the same languages (`h3_store_info::CODES`) and drops the two Spanish and Chinese variants the list has no row for.
 
-The eleven multiplayer levels each have both files, and the import reads them for every multiplayer map it imports ([import.md](import.md), "The maps"). Campaign levels have a `.mapinfo` too; the import reads only the multiplayer ones.
+The eleven multiplayer levels each have both files ([import.md](import.md), "The maps"). Campaign inventory matches the map IDs against `halo3.campaign` and reads the picture named by each mission.
+
+## Campaign rally points
+
+`h3_map::level_info::read_rally_points` reads the mission's `.mapinfo` from the disc.
+`LevelInfo::rally_points` accepts the same file as bytes. The `levl` 3.1 chunk
+holds four insertion records at `+0x1130`, each `0xf08` bytes long.
+
+| Within a record | Meaning |
+|---|---|
+| `+0` | Enabled byte |
+| `+2` | Initial zone set, big-endian u16 |
+| `+8` | Twelve names of 32 UTF-16BE units each |
+| `+0x308` | Twelve descriptions of 128 UTF-16BE units each |
+
+The reader skips mission start in slot zero and disabled slots.
+Each `RallyPoint` keeps the original ordinal for the scenario's
+`game_insertion_point_get` branch. Its text uses the same language slots as the mission.
+
+The initial zone loads before the [insertion script](campaign.md#campaign-insertions).
+The script can switch zones and sets its own progression index.
+For example, Tsavo Highway's Alpha selects slot 1, preloads zone 3,
+switches to zone 4 and sets `s_insertion_index` to 7.
+
+The disc test `disc_campaign_rally_points_keep_their_initial_zones_and_descriptions`
+covers all nine playable missions, the intro, the epilogue and Guardian.
 
 ## What the entry keeps
 
