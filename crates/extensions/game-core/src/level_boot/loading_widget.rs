@@ -199,7 +199,7 @@ pub(super) async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool, 
             })?;
         }
         None => {
-            cx.call(GuestCall::new(OPTIONS_PLAYERS).args([1, BUFFER])).await?;
+            cx.call(GuestCall::new(OPTIONS_PLAYERS).esi(BUFFER).args([1, BUFFER])).await?;
         }
     }
     let checked = cx.call(GuestCall::new(OPTIONS_CHECK).args([BUFFER])).await?;
