@@ -359,7 +359,7 @@ impl Prepared {
             return Err(invalid("the converted sbsp should be built"));
         };
         let clusters = scenery::clusters(&self.instances.placements, self.sections.iter().map(Section::bounds))?;
-        self.instances.write_instances(root, sbsp, &clusters)?;
+        self.instances.write_instances(root, TagId::NULL, &clusters)?;
         root.fixups.retain(|f| f.offset != PATHFINDING);
         root.block(PATHFINDING, 1, element);
         Ok(section)

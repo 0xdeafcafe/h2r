@@ -221,6 +221,8 @@ fn check_lifepod_collision(scenario: &tags::repo::LooseTag, valley: &tags::repo:
             .filter(|p| p[0x28..0x34] == prop[8..0x14])
             .map(|part| {
                 let def = i16_at(part, 0x34) as usize * defs.size as usize;
+                let slot = child(b, defs, def as u32 + 0xb0);
+                assert_eq!(u32_at(&slot.bytes, 0x30), u32::MAX, "wreck material owner");
                 u32_at(&defs.bytes, def + 0x70 + 5 * 8)
             })
             .collect();
@@ -316,6 +318,8 @@ fn check_rock_instances(scenario: &tags::repo::LooseTag, exterior: &tags::repo::
     let defs = child(b, root, 0x138);
     let def = i16_at(instance, 0x34) as usize * defs.size as usize;
     assert_eq!(u32_at(&defs.bytes, def + 0xb0), 1, "physics slot");
+    let slot = child(b, defs, def as u32 + 0xb0);
+    assert_eq!(u32_at(&slot.bytes, 0x30), u32::MAX, "rock material owner");
     assert_eq!(u32_at(&defs.bytes, def + 0x70 + 5*8), 174, "source surfaces");
     let keys = |node: &Node| h1_convert::structure::leaf_order(&mopp::Code::parse(&node.bytes).unwrap());
     assert!(keys(child(b, root, 0x1e0)).contains(&mopp::geom::instance_key(index)));

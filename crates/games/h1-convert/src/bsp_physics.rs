@@ -55,8 +55,8 @@ fn share_key(bytes: &[u8]) -> u64 {
 }
 
 /// One BSP physics slot (`0x70`) and the size of its MOPP code: the box at
-/// `+0x10`/`+0x20`, `own` (the tag's own datum, a tool-time datum on retail
-/// that nothing reads) at `+0x30`, the MOPP code block at `+0x64`. The words
+/// `+0x10`/`+0x20`, the material owner at `+0x30` (a collision tag for an
+/// object, null for structure surfaces), the MOPP code at `+0x64`. The words
 /// at `+0x06`, `+0x46` and `+0x56` are retail's (`0x81`, `0x80`, `0x81`).
 pub fn slot(bsp: &Bsp, own: TagId) -> (Block, usize) {
     let (center, half) = bsp_box(bsp);
