@@ -2396,6 +2396,9 @@ points! { ALL;
     GAME_STATE_REVERT @ 0x0012_3f60: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Restore the whole game state from a saved image (header checked).
     GAME_STATE_RESTORE @ 0x0012_4380: [opaque], Optional; "docs/runtime/checkpoints.md";
+    /// Run the state callbacks after a save, revert or full restore. On
+    /// the full restore path AL still holds the bulk read's result here.
+    GAME_STATE_FINISH_CALLBACKS @ 0x0019_9540: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Switch the structure BSP (prepare, dispose, load, publish): stdcall
     /// `(bsp, unload)`, the index an `i16` in the first word, `unload`
     /// (a byte) whether the old BSP's tag data is released. Returns at
