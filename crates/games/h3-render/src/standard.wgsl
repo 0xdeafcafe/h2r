@@ -137,7 +137,8 @@ struct Batch {
     // second map) and `waterfall_layer2` (the third map). A period of 0 is
     // still. The clock is `h3_camera.z`.
     scroll: array<vec4<f32>, 6>,
-    // Object static_sh only. A zero coefficient leaves the diffuse path alone.
+    // Two-lobe structure highlights and object static_sh, respectively.
+    phong: H3Phong,
     cook: H3Cook,
 };
 
@@ -823,6 +824,9 @@ fn fs_main(v: V) -> Out {
     let albedo_alpha = select(select(own_alpha, detailed.a, option > 4.5 && option < 8.5), waterfall_alpha, option > 11.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit + env_add;
+    if (batch.phong.strength.x > 0.0 && batch.params.y < 2.5) {
+        lit += h3_phong(batch.phong, albedo, albedo_alpha, n, geo, to_eye, s0, s1, s2, s3, v.world);
+    }
     if (batch.cook.strength.x > 0.0) {
         lit += h3_cook(batch.cook, albedo, albedo_alpha, n, normalize(v.normal), to_eye, v.sh0, v.sh1, v.sh2, v.sh3);
         if (batch.env_k[1].z > 0.5) {

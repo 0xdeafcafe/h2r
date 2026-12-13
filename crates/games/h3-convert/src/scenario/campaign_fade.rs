@@ -1,11 +1,10 @@
 //! Build the direct-start display script. Linked encounters can wake the
 //! transition from a mission thread instead of starting it independently.
-//! See docs/games/h3/scenario.md, "Sierra 117 campaign opening".
+//! See docs/games/h3/campaign.md, "Sierra 117 campaign opening".
 
 use super::{Block, Result, invalid, name32};
-use crate::campaign_scripts::{Lowered, Node, Op, lower, lower_body};
-use h3_map::campaign::scripts::{Kind, OpeningScripts, Program};
-use h3_map::tag::Struct;
+use crate::campaign_scripts::{Lowered, Node, Op, lower};
+use h3_map::campaign::scripts::OpeningScripts;
 
 #[cfg(test)]
 #[path = "campaign_fade_tests.rs"]
@@ -16,7 +15,7 @@ const TITLE: &str = "cinematic_fade_to_title";
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Transition {
-    before: Vec<i16>,
+    pub(super) before: Vec<i16>,
     between: [i16; 2],
     colour: [u32; 3],
     duration: i16,
@@ -114,56 +113,6 @@ pub(super) fn handoff(title: &Node<'_>) -> Result<Transition> {
         duration: duration(ticks.op)?,
         after: after.iter().map(|n| sleep(n)).collect::<Result<_>>()?,
     })
-}
-
-// Resolve the actual direct call made by the opening, even where the same
-// map also contains other title helpers. A direct start skips the cinematic
-// and its setup. It runs only the called helper's display operations.
-pub(super) fn write_direct(
-    root: &mut Block,
-    pitch: i16,
-    stem: &str,
-    scenario: &Struct,
-) -> Result<()> {
-    let caller = match stem {
-        "030_outskirts" => "sc_elev_title1",
-        "040_voi" => "intro",
-        "070_waste" => "ins_landing_zone",
-        "100_citadel" => "beach_pelican_setup",
-        "110_hc" => "ins_intro_halls",
-        "120_halo" => "cin_halo_intro",
-        _ => return Err(invalid(format!("{stem} has no direct camera handoff"))),
-    };
-    let program = Program::read(scenario)?;
-    let mut owners = program.scripts.iter().filter(|s| s.name == caller);
-    let (Some(owner), None) = (owners.next(), owners.next()) else {
-        return Err(invalid(format!("expected one {caller} script")));
-    };
-    if owner.root.kind != Kind::Builtin || owner.root.name.as_deref() != Some("begin") {
-        return Err(invalid(format!("unexpected {caller} body")));
-    }
-    let mut calls = owner.root.args.iter().filter(|row| {
-        matches!(
-            row.name.as_deref(),
-            Some(TITLE | "cinematic_fade_to_title_slow" | "cinematic_fade_to_gameplay")
-        )
-    });
-    let (Some(call), None) = (calls.next(), calls.next()) else {
-        return Err(invalid(format!(
-            "expected one direct camera handoff in {caller}"
-        )));
-    };
-    let Kind::Call(slot) = call.kind else {
-        return Err(invalid(format!("invalid handoff call in {caller}")));
-    };
-    let helper = &program.scripts[slot];
-    if !call.args.is_empty() || helper.schedule != Some("static") {
-        return Err(invalid(format!("unsupported {} signature", helper.name)));
-    }
-    let timing = handoff(&lower_body(&helper.root, &[]))?;
-    let (nodes, script, global) = visual(pitch, &timing, &helper.name)?;
-    install(root, nodes, script, global);
-    Ok(())
 }
 
 pub(super) fn write(root: &mut Block, pitch: i16, source: &OpeningScripts) -> Result<()> {
@@ -279,6 +228,16 @@ pub(super) fn visual_with_tail(
     fade: &Transition,
     name: &str,
 ) -> Result<(Syntax, Block, Block, usize)> {
+    visual_with_wake(pitch, fade, name, None)
+}
+
+// Some openings wake the title before starting the camera transition.
+pub(super) fn visual_with_wake(
+    pitch: i16,
+    fade: &Transition,
+    name: &str,
+    first: Option<(&str, u32)>,
+) -> Result<(Syntax, Block, Block, usize)> {
     let mut nodes = Syntax::new();
     let init = nodes.push(7, 7, 9, NONE, pitch as u32);
     let mut global = Block::zeroed(0x28);
@@ -286,6 +245,21 @@ pub(super) fn visual_with_tail(
     global.put_u16(0x20, 7).put_u32(0x24, datum(init));
 
     let (begin, mut previous) = nodes.call(BEGIN);
+    if let Some((title, slot)) = first {
+        previous = wake(&mut nodes, previous, title, slot);
+    }
+    let previous = append_handoff(&mut nodes, previous, fade);
+    let mut script = Block::zeroed(0x28);
+    name32(&mut script, 0, name)?;
+    script
+        .put_u16(0x20, 0)
+        .put_u16(0x22, 4)
+        .put_u32(0x24, datum(begin));
+    Ok((nodes, script, global, previous))
+}
+
+/// Reuse the same camera and fade sequence at a mid-mission handoff.
+pub(super) fn append_handoff(nodes: &mut Syntax, mut previous: usize, fade: &Transition) -> usize {
     let mut append = |kind, args: &[(u16, u32)]| {
         let (call, mut arg) = nodes.call(kind);
         nodes.link(previous, call);
@@ -312,13 +286,7 @@ pub(super) fn visual_with_tail(
     for &delay in &fade.after {
         append(SLEEP, &[(7, delay as u32)]);
     }
-    let mut script = Block::zeroed(0x28);
-    name32(&mut script, 0, name)?;
-    script
-        .put_u16(0x20, 0)
-        .put_u16(0x22, 4)
-        .put_u32(0x24, datum(begin));
-    Ok((nodes, script, global, previous))
+    previous
 }
 
 pub(super) fn install(root: &mut Block, nodes: Syntax, scripts: Block, globals: Block) {
@@ -355,6 +323,8 @@ pub(super) fn player_gate(nodes: &mut Syntax, allegiances: &[[u16; 2]]) -> Resul
                 1 => "player",
                 2 => "human",
                 3 => "covenant",
+                5 => "sentinel",
+                7 => "prophet",
                 _ => {
                     return Err(invalid(format!(
                         "unsupported campaign alliance team {team}"
@@ -433,7 +403,7 @@ pub(super) fn schedule(
         "tv_enc_jungle_walk",
         &route.entrance,
     )?;
-    wake(&mut nodes, entrance, "enc_jungle_walk", 3);
+    let walking = wake(&mut nodes, entrance, "enc_jungle_walk", 3);
     let (jungle, head) = nodes.call(BEGIN);
     let (save, _) = nodes.typed_call(588, "game_save", 4);
     nodes.link(head, save);
@@ -464,6 +434,72 @@ pub(super) fn schedule(
             .put_u16(at + 0x20, kind)
             .put_u16(at + 0x22, 4)
             .put_u32(at + 0x24, datum(entry));
+    }
+    if bindings.has_grunt_camp() {
+        use super::checkpoint::camp::{SLOT, continue_camp};
+        let group = bindings.groups.get(&17).and_then(|&i| u16::try_from(i).ok())
+            .ok_or_else(|| invalid("missing Grunt Camp Covenant group"))?;
+        let control = SLOT as usize * 0x28;
+        globals.bytes.resize(control + 0x28, 0);
+        let init = nodes.push(7, 7, 9, NONE, 0);
+        name32(&mut globals, control, "g_gc_obj_control")?;
+        globals.put_u16(control + 0x20, 7).put_u32(control + 0x24, datum(init));
+
+        let arrive = super::checkpoint::volume_wait(
+            &mut nodes, walking, names, "tv_enc_grunt_camp", &route.camp.entrance,
+        )?;
+        let entered = wake(&mut nodes, arrive, "enc_grunt_camp", 4);
+        let (camp, head) = nodes.call(BEGIN);
+        let (save, _) = nodes.typed_call(588, "game_save", 4);
+        nodes.link(head, save);
+        let reinforcements = "ai_gc_cov_reinforcements";
+        let jackals = "ai_gc_jackal_spawn";
+        let last = wake(&mut nodes, save, reinforcements, 5);
+        let last = wake(&mut nodes, last, jackals, 6);
+        let placed = super::squads::append_grunt_camp(&mut nodes, last, bindings)?;
+        let (delay, args) = nodes.typed_call(19, "sleep", 4);
+        let tick = nodes.push(7, 7, 9, NONE, 1);
+        nodes.link(placed, delay);
+        nodes.link(args, tick);
+        continue_camp(&mut nodes, delay, names, &route.camp, group)?;
+
+        let (reinforce, head) = nodes.call(BEGIN);
+        super::squads::append_grunt_reinforcements(&mut nodes, head, bindings, SLOT)?;
+        let (snipers, head) = nodes.call(BEGIN);
+        super::squads::append_grunt_jackals(&mut nodes, head, bindings, &mut globals)?;
+        scripts.bytes.resize(7 * 0x28, 0);
+        for (slot, name, entry) in [
+            (4, "enc_grunt_camp", camp), (5, reinforcements, reinforce), (6, jackals, snipers),
+        ] {
+            let at = slot * 0x28;
+            name32(&mut scripts, at, name)?;
+            scripts.put_u16(at + 0x20, 1).put_u16(at + 0x22, 4).put_u32(at + 0x24, datum(entry));
+        }
+        if bindings.has_path_a() {
+            let at = globals.bytes.len();
+            let slot = (at / 0x28) as u32;
+            globals.bytes.resize(at + 0x28, 0);
+            let init = nodes.push(7, 7, 9, NONE, 0);
+            name32(&mut globals, at, "g_pa_obj_control")?;
+            globals.put_u16(at + 0x20, 7).put_u32(at + 0x24, datum(init));
+            let arrive = super::checkpoint::volume_wait(
+                &mut nodes, entered, names, "tv_enc_path_a", &route.path_entrance,
+            )?;
+            wake(&mut nodes, arrive, "enc_path_a", 7);
+            let (path, head) = nodes.call(BEGIN);
+            let (save, _) = nodes.typed_call(588, "game_save", 4);
+            nodes.link(head, save);
+            let placed = super::squads::append_path_a(&mut nodes, save, bindings)?;
+            let (delay, args) = nodes.typed_call(19, "sleep", 4);
+            let tick = nodes.push(7, 7, 9, NONE, 1);
+            nodes.link(placed, delay);
+            nodes.link(args, tick);
+            super::checkpoint::path_a(&mut nodes, delay, names, &route.path_a, slot, bindings)?;
+            let at = scripts.bytes.len();
+            scripts.bytes.resize(at + 0x28, 0);
+            name32(&mut scripts, at, "enc_path_a")?;
+            scripts.put_u16(at + 0x20, 1).put_u16(at + 0x22, 4).put_u32(at + 0x24, datum(path));
+        }
     }
     Ok((nodes, scripts, globals))
 }

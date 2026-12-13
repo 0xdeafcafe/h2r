@@ -23,132 +23,7 @@ flowchart LR
 
 ## Campaign insertions
 
-`scenario::campaign::convert_with_source` uses every original structure in the opening mask, in scenario order. A single member retains its original identifiers. `convert_slots` checks member spans and collision coverage against the source, then writes the appropriate [structure switches](geometry.md#active-campaign-zones).
-
-Scripted teleports use the named flags. Vehicle arrivals retain the pre-boarding positions. The converter keeps moving trigger frames and their original object name indices.
-
-On Floodgate, `campaign_workertown.rs` links the Workertown display transition, volume waits, objective control assignments and five save requests. The script test exercises trigger order and serialized VM state.
-
-The importer links the Arbiter and the two distance-scene squads, then the roof and alley groups, Marine reinforcements and infection swarm as their character graphs permit. Each selection checks the source predicates and exported keys before replacing the squad and script tables together. The loss report identifies any omitted waves.
-
-Alternate fireteam starts share a squad. The infection wave uses the source dialogue timeout. The distance-scene command scripts, AI tasks and dialogue still need bindings.
-
-A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. Volumes 3 and 4 link the opening to this second section. Volumes 5 and 6 then switch to the third section, which releases structure 0 and keeps structures 1, 2 and 7. Scripted door changes run when the destination section becomes active.
-
-The mission wakes the Warehouse thread on its own encounter trigger. Warehouse sets control values 1 through 13, with either `tv_wh_13a` or `tv_wh_13b` satisfying the final wait. It requests saves at 1, 3, 5, 7, 9, 11, 12 and 13.
-
-The same thread advances Transition A through seven player-volume waits. Both loading and activation door sequences use the active Halo 2 section, in source order.
-
-Workertown cleanup runs after section 2 activates. It addresses exported placements by their source identifiers, including crates converted to scenery. Warehouse AI placement, task transfers and dialogue remain unlinked.
-
-## Crow's Nest campaign opening
-
-`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero from `mission_base` to the command centre. `h3-convert/src/scenario/campaign/crows_nest.rs` uses the four authored player flags. The mission waits for a player, clears objective state, closes the cinematic door and runs the camera handoff. The title and initial objective have independent threads.
-
-| Trigger | Halo 2 script action |
-|---|---|
-| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save |
-| Title waits finish | Request the separate `020_title1` checkpoint |
-| Player enters `command_center_intro_marines` | Wait 270 ticks and show objective slot 0 |
-| Player enters `cave_a_start_trig` | Request a save, set control to 20 and wait for `cave_a_marine_1` on the Cave A thread |
-| Section 1 is active and a player enters `highway_a_start_trig` | Request a save and set control to 30 |
-
-The Highway A thread requires the complete `020_00_01_encounter` destination and its switch row. Source volume 154 prepares the zone and volume 153 activates it. The mission checks the active section separately from the Cave A encounter.
-
-The objective slot follows the player-volume branch. Miranda's dialogue branch, localized objective text, cutscene and encounter AI are outside this conversion. `disc_campaign_source_scenarios` runs the serialized script tables in the Halo 2 VM with controlled player, volume and active-section inputs and restores a save taken in Cave A.
-
-## Sierra 117 campaign opening
-
-`scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.
-The [campaign reader](import.md#campaign-reader) supplies Sierra's opening, including its four starts and both members of `set_chief_crater`.
-The caller supplies the converted BSPs in zone order and resolves direct loose tags. A missing structure or profile weapon fails conversion.
-
-| Halo 2 field | Campaign data |
-|---|---|
-| `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
-| `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
-| `+0x1d8` scripting data | The Xbox record occupies `0x80` bytes. A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
-| `+0x1c0` globals and `+0x238` syntax | The `g_player_start_pitch` short occupies slot zero. The linked encounter adds `debug`, `g_cc_obj_control` and `g_jw_obj_control`. The insertion script still needs to apply pitch after teleport. |
-| `+0x1b0` string data and `+0x1b8` scripts | The linked startup wakes the crater encounter, which wakes the display transition. |
-| `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
-| `+0x48` object names and placement blocks | Names retain script indices. Selected placements link back to their names and use direct palettes. Unselected names have no placement. |
-| `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
-
-`campaign_objects.rs` checks the placement policy and BSP mask. Both scripted weapon placements belong to the zone despite an origin of −1.
-The converter preserves the flag that prevents automatic placement.
-The opening has no netgame flags, collections or synthesized respawn points.
-
-`convert_composed` accepts both original references and the geometry built by `structure::zone::compose`.
-It checks the member identities, cluster and instance ranges, source centroids and output keys before writing a single descriptor for `zone_1`.
-Starts, scripting points and object origins from either member address section 0. Unbound object origins stay unbound.
-
-For each member, composition keeps the instance definitions still referenced after baking scaled collision shapes. It remaps each placement to its retained definition. Placement order stays fixed for lighting, navigation and cluster queries. The separate source BSP exports keep their original tables.
-
-The opt-in `disc_sierra_117_campaign_scenario` and `disc_sierra_117_composed_scenario` tests check the two representations and their loose tag references.
-The latter rejects swapped members and overlapping or incomplete cluster ranges.
-AI orders, navigation and zone switching require further conversion.
-
-### Opening display transition
-
-Halo 2 enters a campaign with a held fade. The direct start in `scenario/campaign_fade.rs` runs the visual portion of `md_cc_fade_in` once. When the importer links the [opening squads](#opening-ally-squads), this script becomes dormant and `enc_chief_crater` wakes it. Without a linked encounter the visual transition runs alone at startup.
-
-| Source | H2 Xbox operation and descriptor index |
-|---|---|
-| `md_cc_fade_in`, then `cinematic_fade_to_title` | `begin` (0), two `sleep` (19) calls of 15 ticks each |
-| `cinematic_fade_to_title` | `cinematic_stop` (555) clears the cinematic and letterbox flags. `camera_control false` (449) returns the camera to the player. |
-| Same script | Two one-tick waits, `fade_in` (552) from black over 15 ticks, then a 15-tick wait |
-
-The exporter checks the call chain and reads the durations and colour from the source. The title's temporary bars and the later release through `md_cc_johnson_move_out → chapter_walk → cinematic_title_to_gameplay` stay together outside this direct start. The transition does not advance objectives, trigger dialogue or request a save.
-
-The opt-in test `disc_sierra_camera_release_and_fade_run_once_on_the_h2_vm` checks the emitted tables against the Halo 2 disc's executable and records the calls from the H2 VM.
-
-### Opening ally squads
-
-`scenario::campaign::squads::required` lists the five direct `char` and four `weap` keys for the [campaign reader](import.md#campaign-reader)'s opening allies.
-`squads::write` takes the exact set of exported tags and extends the loose scenario only when every dependency is present.
-A `bipd` or another game's character with the same name cannot fill a missing `char`.
-
-Squads with the default team inherit the source biped's `unit.default_team`.
-In Sierra, Marines belong to human (2), the Arbiter to covenant (3), and
-Grunts and Brutes to prophet (7).
-
-Before waking the crater encounter,
-the startup thread runs the directed `ai_allegiance` calls from
-`mission_jungle` in source order. These ally player (1), human and
-covenant in both directions. The enemy squads remain outside the alliance.
-
-| Halo 2 block | Source and remap |
-|---|---|
-| `+0x158` squad groups | Five groups with remapped parent indices. |
-| `+0x160` squads | One row per script operand in placement order. The Johnson group, Arbiter and Marine squad have four, one and four starts respectively. |
-| Squad `+0x36` character | The common character palette index after applying starting location overrides and difficulty masks. Mixed squads keep −1. |
-| Squad `+0x48` starting locations | Each of the six fireteams places all its starts. Both difficulty counts use the sum. Each location carries its effective character and two weapon indices, name, variants, flags, position, yaw and pitch. |
-| `+0x178` characters and `+0x98` weapons | Direct references under `halo3\`. Existing weapon placements keep their indices. |
-
-The returned bindings retain the source expressions, solo and player-count conditions, activities, roll and AI objective references alongside the remapped indices.
-
-The importer exports the actor bodies and character definitions before it installs these blocks. Any missing dependency leaves the opening without squads and records the reason. H2 AI zones and orders remain unset.
-
-`scenario::campaign::schedule_crater` links the scripts against the destination squad and trigger tables. An invalid binding keeps the visual startup intact and records an import error. The direct start fixes the insertion point at zero.
-
-| Thread | Behaviour |
-|---|---|
-| `mission_jungle` | Poll the player list once per tick until a player exists, then wake `enc_chief_crater` once. Wait independently for `tv_enc_jungle_walk` and wake `enc_jungle_walk`. |
-| `enc_chief_crater` | Request Johnson’s squad, the Arbiter in solo play and the Marines with at most two players. Wake the fade while waiting for the first trigger. |
-| `md_cc_fade_in` | Release the camera and fade in independently of player movement. |
-| `enc_jungle_walk` | Request a regular save on entry. Follow `tv_jw_01` through `tv_jw_03`, updating `g_jw_obj_control` at each gate. |
-
-`scenario/campaign_checkpoint.rs` polls `tv_cc_01`, sets `g_cc_obj_control` to one, requests a regular save and waits for `tv_cc_02`. The same thread advances through `tv_cc_11` and requests its second save at `tv_cc_10`. The game decides when to accept each save.
-
-After `tv_jw_03`, `squads::combine_ground` links the upper Covenant group and its reinforcements. Two H2 squad rows represent the mutually exclusive Brute starts. The difficulty test selects one, places the common Grunts, and adds the extra Grunts on Heroic and Legendary.
-
-The ground encounter waits one tick after placement and continues through `tv_jw_08`. The wait at 05 uses the default interval. Either 06a or 06b advances the objective. Gates 04, 06 and 07 request saves.
-
-The script omits the dead Brute assignment, Phantom disregard, input scaling and segment markers.
-
-The importer commits the extended squad palette and script table together. A missing dependency keeps the crater branch and records the cause. The pilot and Grunt command scripts, Phantom flights, AI orders, ally migration, dialogue and music remain unlinked.
-
-The two disc scenario tests check loose tag references with expected keys only. They never install tags or run a mission.
+The [campaign converter](campaign.md) builds a type-0 scenario from the selected insertion and its active structures. It links the source triggers, placements and script actions against the exported tags. The [mission descriptions](campaign.md#campaign-insertions) list which encounters and transitions are available.
 
 ## What a placement becomes
 
@@ -212,7 +87,7 @@ A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret
 
 ### Characters
 
-A `char` describes an AI unit and its behaviour. A squad references the character palette through fireteam defaults or individual starting locations. Sierra’s [opening squads](#opening-ally-squads) use the mission’s converted character definitions.
+A `char` describes an AI unit and its behaviour. A squad references the character palette through fireteam defaults or individual starting locations. Sierra’s [opening squads](campaign.md#opening-ally-squads) use the mission’s converted character definitions.
 
 The `characters` rows of `halo3.sandbox.yaml` supply [converted bipeds](animation.md#campaign-units) to other campaigns. Their existing squads keep their AI.
 

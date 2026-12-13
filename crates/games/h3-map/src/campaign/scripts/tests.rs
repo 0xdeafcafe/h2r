@@ -156,6 +156,20 @@ fn disc_sierra_opening_dependencies_and_checkpoint_continuation() {
     let route = trace.jungle_route(&set.main, &mission).unwrap();
     assert_eq!((route.crater.len(), route.jungle.len()), (10, 3));
     assert_eq!(route.after_placements.len(), 5);
+    assert_eq!(route.path_entrance.expression.index(), 17106);
+    assert_eq!(route.path_a.len(), 9);
+    for (i, gate) in route.path_a.iter().enumerate() {
+        assert_eq!(gate.volumes, [(format!("tv_pa_{:02}", i + 1), 62 + i)]);
+        assert_eq!(gate.value as usize, i + 1);
+        assert_eq!((gate.save, gate.interval), (i < 3, None));
+    }
+    assert_eq!(route.camp.entrance.expression.index(), 17085);
+    assert_eq!(route.camp.entrance.interval, 1);
+    assert_eq!(route.camp.initial.volume, 122);
+    assert_eq!(route.camp.gates.iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 2, 3, 2]);
+    assert_eq!(route.camp.gates[0][0].1.volume, 52);
+    assert_eq!(route.camp.gates[2][1].1.volume, 56);
+    assert!(route.camp.gates.iter().flatten().all(|(_, w)| w.interval == 5));
     for (step, (value, expression, indices, interval, save)) in route.after_placements.iter().zip([
         (4, 17745, &[42][..], Some(1), true),
         (5, 17774, &[43][..], None, false),

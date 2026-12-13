@@ -87,8 +87,8 @@ pub struct Motion {
     /// The air acceleration (the input's `+0x164`): the horizontal change
     /// an airborne biped may make in a second. 0 leaves no air control.
     pub air_acceleration: f32,
-    /// The unit's airborne state bit (the bit at bit 2 of the halfword the
-    /// biped part holds): the animation velocity is zero while it is set.
+    /// The host biped's airborne animation flag. A player can still steer
+    /// with animation motion while this flag is set.
     pub unit_airborne: bool,
     /// The move found ground under an airborne biped, or a ground biped
     /// that just landed, at this downward speed (the object's `+0x538`);

@@ -7,28 +7,35 @@ use super::*;
 pub struct Door {
     /// Source script expression.
     pub expression: TagId,
-    /// Zone threshold and whether the script waits for full readiness.
-    pub zone: usize,
-    pub fully_active: bool,
-    /// Authored polling interval.
-    pub interval: i16,
     /// Object name and index in the scenario object_names table.
     pub name: String,
+    /// Name index in the source scenario.
     pub object_name: usize,
     /// Corresponding machine placement and its manual BSP mask.
     pub machine: usize,
+    /// Manual structure mask on the source machine.
     pub mask: u32,
     /// Normalized value passed to the setter.
     pub position: f32,
 }
 
-fn device(
-    mission: &Mission,
-    call: &Expr,
-    zone: usize,
-    fully_active: bool,
-    interval: i16,
-) -> Result<Door> {
+/// One readiness wait, its device commands, then any folder retirements.
+/// A phase with no commands still represents an authored synchronization.
+#[derive(Debug)]
+pub struct LockPhase {
+    /// Zone index the readiness test observes.
+    pub zone: usize,
+    /// Require full activation instead of a loading indication.
+    pub fully_active: bool,
+    /// Ticks between readiness checks.
+    pub interval: i16,
+    /// Commands issued once the readiness test succeeds.
+    pub doors: Vec<Door>,
+    /// Source folders cleared after the door commands.
+    pub retiring_folders: Vec<usize>,
+}
+
+fn device(mission: &Mission, call: &Expr) -> Result<Door> {
     let bad = || invalid(format!("invalid lock command at {:?}", call.id));
     let [object, value] = call.args.as_slice() else {
         return Err(bad());
@@ -63,9 +70,6 @@ fn device(
     super::super::check_mask(mask, mission.bsps.len())?;
     Ok(Door {
         expression: call.id,
-        zone,
-        fully_active,
-        interval,
         name,
         object_name,
         machine,
@@ -101,9 +105,8 @@ pub(super) fn read(
     program: &Program,
     route: &MissionRoute<'_>,
     startup: &[Expr],
-    switch: &Switch,
-    retirement: &Switch,
-) -> Result<(Vec<Door>, Vec<usize>)> {
+    [switch, retirement, lakebed, factory, lake_a, floodship]: [&Switch; 6],
+) -> Result<Vec<LockPhase>> {
     let script = program.script("gs_lock_doors", "dormant")?;
     if !startup
         .iter()
@@ -125,7 +128,7 @@ pub(super) fn read(
     {
         return Err(invalid("unexpected lock script zone guard"));
     }
-    let mut doors = Vec::new();
+    let mut phases = Vec::new();
     for (zone, active, names) in [
         (switch.from, false, &["door_sm_wt02"][..]),
         (switch.from, true, &["door_sm_wt02"][..]),
@@ -136,6 +139,23 @@ pub(super) fn read(
             false,
             &["door_sm_wt02", "door_sm_lb01", "door_sm_tr03"][..],
         ),
+        (retirement.to, true, &[][..]),
+        (lakebed.to, false, &["door_sm_lb01", "door_sm_tr03"][..]),
+        (
+            lakebed.to,
+            true,
+            &["door_sm_lb01", "door_lg_ab01", "door_lg_ab05"][..],
+        ),
+        (
+            factory.to,
+            false,
+            &["door_sm_lb01", "door_lg_ab01", "door_lg_ab05"][..],
+        ),
+        (factory.to, true, &[][..]),
+        (lake_a.to, false, &["door_lg_ab01"][..]),
+        (lake_a.to, true, &["door_lg_ab05"][..]),
+        (floodship.to, false, &["door_lg_ab05"][..]),
+        (floodship.to, true, &[][..]),
     ] {
         let [wait, debug, rest @ ..] = body else {
             return Err(invalid("truncated zone door commands"));
@@ -146,19 +166,50 @@ pub(super) fn read(
             return Err(invalid("unexpected action before a zone door command"));
         }
         body = rest;
+        let mut doors = Vec::new();
         for &expected in names {
             let (call, rest) = body
                 .split_first()
                 .ok_or_else(|| invalid("missing door command"))?;
-            let door = device(mission, call, zone, active, interval)?;
+            let door = device(mission, call)?;
             if door.name != expected {
                 return Err(invalid(format!("expected command for {expected}")));
             }
             doors.push(door);
             body = rest;
         }
+        let mut retiring_folders = Vec::new();
+        let release = match (zone, active) {
+            (n, false) if n == retirement.to => Some((switch, "workertown")),
+            (n, false) if n == lakebed.to => Some((retirement, "warehouse")),
+            (n, false) if n == factory.to => Some((lakebed, "trans_a")),
+            (n, false) if n == lake_a.to => Some((factory, "lakebed_b")),
+            (n, false) if n == floodship.to => Some((lake_a, "factory_arm_b")),
+            _ => None,
+        };
+        if let Some((previous, area)) = release {
+            (retiring_folders, body) = retire(mission, route, script, previous, area, body)?;
+        }
+        phases.push(LockPhase {
+            zone,
+            fully_active: active,
+            interval,
+            doors,
+            retiring_folders,
+        });
     }
-    // Both commit shapes share one enabling ID. A single disable must
+    Ok(phases)
+}
+
+fn retire<'a>(
+    mission: &Mission,
+    route: &MissionRoute<'_>,
+    script: usize,
+    switch: &Switch,
+    area: &str,
+    mut body: &'a [Expr],
+) -> Result<(Vec<usize>, &'a [Expr])> {
+    // The commit shapes share one enabling ID. A single disable must
     // cover the entire list, not just the first matching trigger volume.
     for entries in [&switch.commit, &switch.prepare] {
         let (call, rest) = body
@@ -175,25 +226,32 @@ pub(super) fn read(
             .iter()
             .find(|(site, _)| site.script == script && site.call.id == call.id)
         else {
-            return Err(invalid("expected Warehouse switch disable"));
+            return Err(invalid("expected prior switch disable"));
         };
         if entries.is_empty() || entries.iter().any(|t| t.name_id != *name_id) {
-            return Err(invalid("inconsistent Warehouse switch names"));
+            return Err(invalid("inconsistent prior switch names"));
         }
         body = rest;
     }
     let mut folders = Vec::new();
     let rows = fields(&mission.scenario.root).block("editor_folders")?;
-    for name in ["bp_workertown", "sc_workertown", "cr_workertown"] {
+    let prefixes: &[&str] = match area {
+        "workertown" | "warehouse" => &["bp", "sc", "cr"],
+        "trans_a" | "lakebed_b" => &["sc", "cr"],
+        "factory_arm_b" => &["cr"],
+        _ => return Err(invalid("unexpected retirement area")),
+    };
+    for prefix in prefixes {
+        let name = format!("{prefix}_{area}");
         let (call, rest) = body
             .split_first()
             .ok_or_else(|| invalid("missing folder retirement"))?;
         if call.builtin("object_destroy_folder")
             && let [arg] = call.args.as_slice()
             && arg.ty == "folder"
-            && arg.named(name)
+            && arg.named(&name)
             && let Kind::Literal(i) = arg.kind
-            && rows.get(i as usize).and_then(|r| r.text("name")).as_deref() == Some(name)
+            && rows.get(i as usize).and_then(|r| r.text("name")).as_deref() == Some(name.as_str())
         {
             folders.push(i as usize);
         } else {
@@ -201,16 +259,10 @@ pub(super) fn read(
         }
         body = rest;
     }
-    check_wait(
-        body.first()
-            .ok_or_else(|| invalid("missing retirement wait"))?,
-        retirement.to,
-        true,
-    )?;
-    Ok((doors, folders))
+    Ok((folders, body))
 }
 
-impl Warehouse {
+impl LockPhase {
     /// The direct members of each object_destroy_folder, in script order.
     /// Rows identify source placement blocks, including unnamed objects.
     /// A nested or otherwise unsupported folder needs explicit resolution

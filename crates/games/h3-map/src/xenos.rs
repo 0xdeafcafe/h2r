@@ -139,14 +139,14 @@ pub const TAIL_LEVELS: u32 = 3;
 ///   the packed level, `min(from(width), from(height))`, where `from(n)` is 0
 ///   for `n <= 16` and `log2(n) - 4` rounded up above. From there the levels
 ///   share one tile, in a surface of the first packed level's pitch: the
-///   `i`-th packed level at 16 >> i texels along the long axis (x for a texture
-///   at least as tall as wide, y for a wider one).
+///   `i`-th packed level starts at 16 >> i texels along y when the
+///   power-of-two width exceeds the power-of-two height, along x otherwise.
 /// - A texture with no mip levels is one plain surface: nothing is packed.
 /// - Only the first [`TAIL_LEVELS`] packed levels are returned: the smaller
 ///   ones sit at positions the disc does not settle.
 pub fn plan_levels(shape: Shape, width: u32, height: u32, mip_count: u32, first: u32) -> Vec<LevelPlan> {
     let packed_at = if mip_count == 0 { u32::MAX } else { packed_from(width).min(packed_from(height)) };
-    let wide = width > height;
+    let wide = width.next_power_of_two() > height.next_power_of_two();
     let mut out = Vec::new();
     let mut offset = 0usize;
     let mut tail: Option<(usize, u32)> = None;
@@ -277,6 +277,21 @@ mod tests {
         let p = plan_levels(DXT, 512, 256, 9, 1);
         let tail: Vec<_> = p.iter().filter(|l| l.packed).map(|l| (l.level, l.at)).collect();
         assert_eq!(tail, [(4, (0, 4)), (5, (0, 2)), (6, (0, 1))]);
+    }
+
+    /// The first packed surface of each CTX1 chain ends exactly at the
+    /// last occupied block. Raw dimensions would put that block past the end.
+    #[test]
+    fn packed_axis_uses_power_of_two_extents() {
+        for (width, height, mips, end) in [(512, 318, 9, 0xe330), (512, 384, 9, 0xe330), (128, 107, 7, 0x4340)] {
+            let levels = plan_levels(DXT, width, height, mips, 1);
+            let tail: Vec<_> = levels.iter().filter(|p| p.packed).collect();
+            assert_eq!(tail.iter().map(|p| p.at).collect::<Vec<_>>(), [(4, 0), (2, 0), (1, 0)]);
+            let p = tail[0];
+            let read = |size| untile(&vec![0; size], p.offset, p.at, p.blocks_wide(DXT), p.blocks_high(DXT), p.pitch, DXT.bytes);
+            assert!(read(end).is_some(), "{width} x {height}");
+            assert!(read(end - 1).is_none(), "{width} x {height}");
+        }
     }
 
     /// A thin texture with mips is packed from level 0: its base is in the tail.

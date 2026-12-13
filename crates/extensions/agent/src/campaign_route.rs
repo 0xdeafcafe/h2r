@@ -537,7 +537,9 @@ fn automatic_switches(
                 let record = m.bytes(address, cluster_switch::SIZE)?;
                 if let Some(range) = cluster_switch::range(&record) {
                     clusters = Some([range.start, range.end]);
-                    centre = None;
+                    if !cluster_switch::is_transfer(&record) {
+                        centre = None;
+                    }
                 }
             }
             Ok(wire::RouteSwitch {

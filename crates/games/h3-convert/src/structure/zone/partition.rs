@@ -1,6 +1,7 @@
 //! Overlapping H2 collision slots for a zone too large for one tree.
 //! Each original member is whole in a home slot. Every slot also owns
-//! both sides of each paired seam, down to complete authored clusters.
+//! both sides of each paired seam. Prefer whole crossing clusters and
+//! keep complete cells in a shared corridor if a home would overflow.
 //! A switch on entry to a member therefore lands in the same open cells.
 //! Render clusters, lighting, placement and navigation IDs stay zone-wide.
 
@@ -18,6 +19,9 @@ pub(super) struct Slot {
     pub(super) full: Vec<bool>,
     /// Resident source clusters in the same order, excluding render spills.
     pub(super) clusters: Vec<Vec<bool>>,
+    /// Whole cells within this many world units of each seam. A slot
+    /// without a margin retains complete crossing clusters instead.
+    pub(super) corridor: Option<u8>,
 }
 
 // Same budgets as collision::append. Seam faces disappear in append,
@@ -83,7 +87,11 @@ fn overlap(structures: &[Converted], seam: &Seam) -> Result<Vec<Vec<bool>>> {
         let mut keep: Vec<_> = selected.drain(..c.source_clusters).collect();
         // A seam face can touch several leaves, including a cluster other
         // than the one containing the centroid used to create the portal.
-        cut::include_seam_leaves(c, removed, &mut keep)?;
+        for (i, touching) in cut::seam_leaves(c, removed)?.into_iter().enumerate() {
+            if touching {
+                keep[c.leaf_clusters[i] as usize] = true;
+            }
+        }
         // Without an authored crossing there is no safe switch point.
         if !keep.contains(&true) {
             keep.fill(true);
@@ -93,16 +101,26 @@ fn overlap(structures: &[Converted], seam: &Seam) -> Result<Vec<Vec<bool>>> {
     Ok(out)
 }
 
+#[cfg(test)]
 pub(super) fn plan(structures: &[Converted], seam: &Seam) -> Result<Vec<Slot>> {
+    plan_with_navigation(structures, seam, false)
+}
+
+pub(super) fn plan_with_navigation(
+    structures: &[Converted],
+    seam: &Seam,
+    split_navigation: bool,
+) -> Result<Vec<Slot>> {
     let common = overlap(structures, seam)?;
     let all: Vec<_> = structures
         .iter()
         .zip(&seam.removed)
         .map(|(c, mask)| cost(&c.collision, mask.iter().filter(|&&r| r).count()))
         .collect();
-    if fits(all.iter().copied()) {
+    if !split_navigation && fits(all.iter().copied()) {
         return Ok(vec![Slot {
             full: vec![true; structures.len()],
+            corridor: None,
             clusters: structures
                 .iter()
                 .map(|c| vec![true; c.source_clusters])
@@ -113,7 +131,7 @@ pub(super) fn plan(structures: &[Converted], seam: &Seam) -> Result<Vec<Slot>> {
     let mandatory: Vec<_> = common.iter().map(|mask| !mask.contains(&false)).collect();
     for (i, c) in structures.iter().enumerate() {
         if !mandatory[i] {
-            let subset = cut::select(c, &common[i], &seam.removed[i])?;
+            let subset = cut::select(c, &common[i], &seam.removed[i], None)?;
             partial[i] = cost(&subset.bsp, seam.removed[i].iter().filter(|&&r| r).count());
         }
     }
@@ -123,16 +141,57 @@ pub(super) fn plan(structures: &[Converted], seam: &Seam) -> Result<Vec<Slot>> {
     let mut slots = Vec::new();
     while let Some(first) = covered.iter().position(|&v| !v) {
         let mut full = mandatory.clone();
+        let mut staged = partial.clone();
+        let mut clusters = common.clone();
+        let mut corridor = None;
+        let room = |home: &[bool], staged: &[Cost]| {
+            fits(
+                home.iter()
+                    .enumerate()
+                    .map(|(j, &whole)| if whole { all[j] } else { staged[j] }),
+            )
+        };
         for i in first..structures.len() {
+            // Under link pressure each switchable member owns its full
+            // graph once. All other slots keep its shared components.
+            if split_navigation && i != first {
+                break;
+            }
             if covered[i] {
                 continue;
             }
             full[i] = true;
-            if !fits(
-                full.iter()
-                    .enumerate()
-                    .map(|(j, &whole)| if whole { all[j] } else { partial[j] }),
-            ) {
+            // Narrow the overlap only when this member cannot have any
+            // home at all. An extra slot is preferable to a narrower seam.
+            if i == first && !room(&full, &staged) {
+                // Use the widest whole-unit overlap that fits. Keep at
+                // least two world units on both sides for the crossing.
+                // Start each trial from the authored cluster mask, since
+                // a wider cut may have included neighbouring clusters.
+                for margin in (2..=5).rev() {
+                    clusters.clone_from(&common);
+                    for (j, c) in structures.iter().enumerate() {
+                        if !full[j] {
+                            let removed = &seam.removed[j];
+                            let cut = cut::select(c, &common[j], removed, Some(margin))?;
+                            for &cluster in &cut.clusters {
+                                clusters[j][cluster as usize] = true;
+                            }
+                            staged[j] = cost(&cut.bsp, removed.iter().filter(|&&r| r).count());
+                        }
+                    }
+                    if room(&full, &staged)
+                        && clusters
+                            .iter()
+                            .zip(&full)
+                            .all(|(mask, &whole)| whole || mask.contains(&false))
+                    {
+                        corridor = Some(margin);
+                        break;
+                    }
+                }
+            }
+            if !room(&full, &staged) {
                 full[i] = false;
                 if i == first {
                     return Err(invalid(format!(
@@ -143,13 +202,20 @@ pub(super) fn plan(structures: &[Converted], seam: &Seam) -> Result<Vec<Slot>> {
                 covered[i] = true;
             }
         }
-        let mut clusters = common.clone();
         for (mask, &whole) in clusters.iter_mut().zip(&full) {
             if whole {
                 mask.fill(true);
+            } else if !mask.contains(&false) {
+                return Err(invalid(
+                    "partition corridor spans every cluster of a partial member",
+                ));
             }
         }
-        slots.push(Slot { full, clusters });
+        slots.push(Slot {
+            full,
+            clusters,
+            corridor,
+        });
     }
     if slots.is_empty() {
         return Err(invalid("mandatory collision overlap exceeds the H2 limits"));
@@ -187,7 +253,10 @@ pub(super) fn apply(
             plane_ids.extend((0..c.collision.planes.len()).map(|j| Some(base + j)));
             maps.push((0..c.collision.surfaces.len()).map(Some).collect());
         } else {
-            let cut = cut::select(c, mask, &seam.removed[i])?;
+            let cut = cut::select(c, mask, &seam.removed[i], slot.corridor)?;
+            if cut.clusters.iter().any(|&cluster| !mask[cluster as usize]) {
+                return Err(invalid("partition slot omits a resident cluster"));
+            }
             for portal in &mut c.visibility.portals {
                 portal.plane = cut.planes[portal.plane as usize]
                     .ok_or_else(|| invalid("partition dropped a visibility plane"))?

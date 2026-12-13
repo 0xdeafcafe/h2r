@@ -36,7 +36,7 @@ use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
 
 mod textures;
-mod reflections;
+pub(crate) mod reflections;
 
 /// A part by model tag, section and part index.
 pub type PartKey = (u32, u16, u8);

@@ -677,7 +677,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     }
     let bsps_at = ResourceData::definition_offset(bsps_at.expect("non-empty"))?;
     let mut losses = Losses::default();
-    let collision = collision::decode_counted(
+    let collision = collision::decode_structure(
         &collision::read_blocks(&res, bsps_at)?,
         &mut map_material,
         &mut losses.structure,

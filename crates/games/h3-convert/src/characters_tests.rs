@@ -904,7 +904,7 @@ fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
 #[test]
 #[ignore = "reads the Halo 3 and Halo 2 discs"]
 fn disc_workertown_actors_use_their_own_models_and_no_player_resources() {
-    actor_models("050_floodvoi", WORKERTOWN_ACTORS.into_iter().chain(WORKERTOWN_REINFORCEMENTS));
+    actor_models("050_floodvoi", WORKERTOWN_ACTORS.into_iter().chain(WORKERTOWN_REINFORCEMENTS).chain(FLOODGATE_ACTORS));
 }
 
 fn actor_models(stem: &str, actors: impl IntoIterator<Item = Character<'static>>) {
@@ -920,6 +920,9 @@ fn actor_models(stem: &str, actors: impl IntoIterator<Item = Character<'static>>
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(s.biped.key.path, format!("halo3\\{name}"));
         assert!(s.biped.hud.is_none());
+        if name == MONITOR_BIPED {
+            assert!(s.object.losses.iter().any(|(_, w)| w.contains("one rigid shell")));
+        }
         assert!(s.object.tags.iter().any(|t| t.key == s.biped.hlmt));
         assert!(s.object.tags.iter().any(|t| t.key == s.biped.mode));
         for g in [b"jmad", b"coll", b"phmo"] {
@@ -927,4 +930,32 @@ fn actor_models(stem: &str, actors: impl IntoIterator<Item = Character<'static>>
         }
         assert!(s.object.tags.iter().all(|t| !t.key.path.contains("\\fp\\") && !t.key.path.contains("\\fp_body\\")));
     }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_control_room_actors_use_their_own_models_and_no_player_resources() {
+    actor_models("120_halo", CONTROL_ROOM_ACTORS);
+}
+
+#[test]
+fn control_room_monitor_uses_its_native_sentinel_team_only() {
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let mut r = defs::default_record(d);
+    r.set("unit.default_team", Val::Enum(5)).unwrap();
+    let monitor = CONTROL_ROOM_ACTORS[2].biped();
+    let key = TagKey::new(FourCC(*b"bipd"), monitor);
+    let template = defs::encode(d, key.clone(), &r, Region::Metadata).unwrap();
+    let mut src = source();
+    let mut b = h3_biped();
+    b.default_team = 8;
+    src.numbers = Some(b);
+    assert!(spartan_biped(&template, &src).is_err());
+    src.key = TagKey::new(FourCC(*b"bipd"), format!("halo3\\{monitor}"));
+    assert!(spartan_biped(&template_tag(), &src).is_err());
+    let (tag, _) = spartan_biped(&template, &src).unwrap();
+    assert_eq!(defs::decode(d, &tag).unwrap().at("unit.default_team"), Some(&Val::Enum(5)));
+    r.set("unit.default_team", Val::Enum(2)).unwrap();
+    let wrong = defs::encode(d, key, &r, Region::Metadata).unwrap();
+    assert!(spartan_biped(&wrong, &src).is_err());
 }

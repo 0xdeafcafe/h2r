@@ -4,7 +4,7 @@ use level_packs::lightmap_bundle::Bundle;
 use level_packs::texture_pack::{Curve, Format, Pack};
 
 #[derive(Clone, Copy)]
-pub(super) struct Probe {
+pub(crate) struct Probe {
     position: [f32; 3],
     key: u64,
     curve: Curve,
@@ -12,7 +12,7 @@ pub(super) struct Probe {
 
 /// Repeated cluster links can point to the same bitmap. Discard missing
 /// images at install so a previous level's exports never supply a cube.
-pub(super) fn install(bundle: Option<&Bundle>, pack: Option<&Pack>) -> Vec<Probe> {
+pub(crate) fn install(bundle: Option<&Bundle>, pack: Option<&Pack>) -> Vec<Probe> {
     let (Some(bundle), Some(pack)) = (bundle, pack) else {
         return Vec::new();
     };
@@ -44,17 +44,22 @@ pub(super) fn install(bundle: Option<&Bundle>, pack: Option<&Pack>) -> Vec<Probe
 /// The blend travels with the draw. Only the texture identities enter
 /// the material cache. Stable key order avoids a new group at a bisector.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Pair {
+pub(crate) struct Pair {
     pub keys: [u64; 2],
     pub curves: [Curve; 2],
     pub weight: f32,
+    pub origins: [[f32; 3]; 2],
 }
 
 /// Approximate retail's environment selector with the nearest two
 /// distinct local cubes and inverse-distance weights at the model root.
-pub(super) fn select(probes: &[Probe], rows: &[[f32; 4]]) -> Option<Pair> {
+pub(crate) fn select(probes: &[Probe], rows: &[[f32; 4]]) -> Option<Pair> {
     let [x, y, z, ..] = rows else { return None };
-    let at = [x[3], y[3], z[3]];
+    at(probes, [x[3], y[3], z[3]])
+}
+
+/// Pick distinct probes at a world-space point for either a model or a BSP part.
+pub(crate) fn at(probes: &[Probe], at: [f32; 3]) -> Option<Pair> {
     let mut nearest = [(f32::INFINITY, None); 2];
     for probe in probes {
         let d = (0..3)
@@ -84,6 +89,7 @@ pub(super) fn select(probes: &[Probe], rows: &[[f32; 4]]) -> Option<Pair> {
         keys: [a.key, b.key],
         curves: [a.curve, b.curve],
         weight,
+        origins: [a.position, b.position],
     })
 }
 

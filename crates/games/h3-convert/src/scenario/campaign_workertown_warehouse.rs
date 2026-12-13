@@ -1,21 +1,28 @@
-//! Extend the continuous mission thread once the destination geometry and
-//! the two automatic switches have been installed. The insertion script is
-//! deliberately absent: its fades, profile changes and teleports are for a
-//! fresh start at Warehouse, not this crossing.
+//! Extend continuous play through the installed destination sections.
+//! Only fresh starts use insertion fades, profiles and teleports.
 use super::super::{BSP, BSPS, FixupKind, FourCC, Game};
 use super::*;
 use h3_map::campaign::{
-    ZoneMember,
+    ZoneMember, squads::FloodWave,
     transition::{Warehouse, workertown_to_warehouse},
 };
 
+#[path = "campaign/warehouse_actors.rs"]
+mod actors;
+#[path = "campaign/factory_arm.rs"]
+mod factory_arm;
+#[path = "campaign/floodship.rs"]
+mod floodship;
 #[path = "campaign/transition_doors.rs"]
 mod transition_doors;
+pub use actors::schedule_warehouse_actors;
 
 const ENTRANCE: &str = "tv_enc_warehouse";
 const WAREHOUSE: &str = "enc_warehouse";
 const WH_CONTROL: &str = "g_wh_obj_control";
 const TA_CONTROL: &str = "g_ta_obj_control";
+const LAKEBED: &str = "enc_lakebed_b";
+const LB_CONTROL: &str = "g_lb_obj_control";
 
 fn field(root: &Block, offset: u32) -> Result<&FixupKind> {
     let mut matches = root.fixups.iter().filter(|f| f.offset == offset);
@@ -41,19 +48,13 @@ fn destination_ready(
     plan: &Warehouse,
     opening: &Opening,
     destination: &[ZoneMember],
-) -> Result<bool> {
+) -> Result<usize> {
     let expected = crate::structure::key(
         Game::Halo3.prefix(),
         FourCC(*b"scnr"),
         r"levels\solo\050_floodvoi\050_floodvoi",
     );
     if converted.key != expected
-        || (
-            plan.switch.from,
-            plan.switch.to,
-            plan.retirement.from,
-            plan.retirement.to,
-        ) != (0, 1, 1, 2)
         || opening.zone_index != plan.switch.from
         || destination != plan.switch.members.as_slice()
     {
@@ -71,58 +72,114 @@ fn destination_ready(
             .ok_or_else(|| invalid("invalid Warehouse BSP tag reference"))
     };
     let current = key(0x10, FourCC(*b"sbsp"))?;
-    let retire = descriptors.bytes.len() >= BSP * 3;
-    // The campaign writer keeps the original volume indices and may
-    // append other triggers. Each pair of shapes shares one source name.
-    let switches = block(&converted.root, 0x130, 0xe)?;
-    for step in [&plan.switch, &plan.retirement]
-        .into_iter()
-        .take(if retire { 2 } else { 1 })
-    {
-        let at = step.to * BSP;
+    let count = descriptors.bytes.len() / BSP;
+    // Each section up to Lakebed A uses one slot. The Flood ship has
+    // two, with the retained Lakebed side first. Do not link half a ship.
+    let ship = plan.floodship.switch.to;
+    let last = match count {
+        n if (2..=ship).contains(&n) => n - 1,
+        n if n == ship + 2 => ship,
+        _ => return Err(invalid("unsupported Floodgate section count")),
+    };
+    for slot in 1..count {
+        let at = slot * BSP;
         let geometry = key(at + 0x10, FourCC(*b"sbsp"))?;
         let lighting = key(at + 0x18, FourCC(*b"ltmp"))?;
-        if current == geometry
-            || geometry.path != lighting.path
-            || geometry.path != format!(r"{}\zone_{}", converted.key.path, step.to)
-        {
+        let mut path = format!(r"{}\zone_{}", converted.key.path, slot.min(ship));
+        if slot > ship {
+            path.push_str("_slot_1");
+        }
+        if current == geometry || geometry.path != lighting.path || geometry.path != path {
             return Err(invalid(
                 "expected a distinct destination BSP and its lighting",
             ));
         }
-        for entry in &step.commit {
-            let volume =
-                i16::try_from(entry.volume).map_err(|_| invalid("Warehouse volume overflow"))?;
-            if !switches.bytes.chunks_exact(0xe).any(|row| {
-                row[..2] == volume.to_le_bytes()
-                    && row[2..4] == (step.from as u16).to_le_bytes()
-                    && row[4..6] == (step.to as u16).to_le_bytes()
-            }) {
-                return Err(invalid(format!(
-                    "missing Warehouse switch at volume {volume}"
-                )));
-            }
-        }
     }
-    // The source disables the Warehouse prepare and commit volumes on
-    // retirement. H2 has no prepare rows. Commit rows require BSP 0 and
-    // cannot fire again once the mission permanently leaves Workertown.
-    if retire
-        && switches
-            .bytes
-            .chunks_exact(0xe)
-            .any(|row| row[4..6] == [0, 0])
-    {
-        return Err(invalid(
-            "reverse switch would reactivate retired Workertown",
-        ));
-    }
-    Ok(retire)
+    Ok(last)
 }
 
-/// Enable the Warehouse and Transition A objectives after the caller has built the
-/// destination and installed its switch rows. Run this after linking the
-/// optional Workertown actors. Any failure leaves the old scenario intact.
+fn check_switches(root: &Block, mission: &Mission, plan: &Warehouse, last: usize) -> Result<()> {
+    use crate::flocks::{TRIGGER_VOLUME, TRIGGER_VOLUMES};
+    use map::scenario_layout::cluster_switch;
+
+    let ship = &plan.floodship.switch;
+    let route = [
+        &plan.switch,
+        &plan.retirement,
+        &plan.lakebed.switch,
+        &plan.factory.switch,
+        &plan.lake_a.switch,
+        ship,
+    ];
+    if route
+        .iter()
+        .enumerate()
+        .any(|(i, s)| (s.from, s.to) != (i, i + 1))
+    {
+        return Err(invalid("unexpected Floodgate route"));
+    }
+    // H2 has no prepare rows. Each source commit shape must change
+    // from its own predecessor into the retained side of the new zone.
+    let mut expected = BTreeSet::new();
+    for step in route.into_iter().take(last) {
+        for entry in &step.commit {
+            expected.insert((entry.volume, step.from, step.to));
+        }
+    }
+    if last == ship.to {
+        let volumes = block(root, TRIGGER_VOLUMES, TRIGGER_VOLUME)?;
+        let first = mission
+            .scenario
+            .root
+            .block("trigger_volumes")
+            .ok_or_else(|| invalid("missing Floodgate source triggers"))?
+            .len();
+        // BSP 7 is resident in both slots. Only the two sides of
+        // the crossing need generated switches, each towards its home.
+        if !ship.members.iter().map(|m| m.bsp_index).eq([5, 6, 7])
+            || (ship.retained(), ship.added()) != (0xa0, 0x40)
+        {
+            return Err(invalid("unexpected Flood ship membership"));
+        }
+        let mut start = 0u16;
+        for (i, member) in ship.members[..2].iter().enumerate() {
+            let volume = first + i;
+            let length = mission
+                .bsps
+                .get(member.bsp_index)
+                .and_then(|b| u16::try_from(b.clusters).ok())
+                .ok_or_else(|| invalid("missing Flood ship clusters"))?;
+            let end = start
+                .checked_add(length)
+                .ok_or_else(|| invalid("Flood ship cluster overflow"))?;
+            let range = volumes
+                .bytes
+                .chunks_exact(TRIGGER_VOLUME)
+                .nth(volume)
+                .and_then(cluster_switch::range);
+            if range != Some(start..end) {
+                return Err(invalid("missing Flood ship partition trigger"));
+            }
+            expected.insert((volume, ship.to + 1 - i, ship.to + i));
+            start = end;
+        }
+    }
+    let switches = block(root, 0x130, 0xe)?;
+    for row in switches.bytes.chunks_exact(0xe) {
+        let word = |at: usize| usize::from(u16::from_le_bytes([row[at], row[at + 1]]));
+        if !expected.remove(&(word(0), word(2), word(4))) {
+            return Err(invalid("unexpected or duplicate Floodgate switch"));
+        }
+    }
+    if !expected.is_empty() {
+        return Err(invalid(format!("missing Floodgate switches {expected:?}")));
+    }
+    Ok(())
+}
+
+/// Enable the encounter threads after installing the automatic switch
+/// rows and any Workertown actors. A short route omits later sections.
+/// Any failure leaves the original scenario intact.
 pub fn schedule_warehouse<R: Read + Seek>(
     converted: &mut Converted,
     map: &H3Map<R>,
@@ -132,7 +189,7 @@ pub fn schedule_warehouse<R: Read + Seek>(
 ) -> Result<()> {
     let source = Program::read(&mission.scenario.root)?;
     let plan = workertown_to_warehouse(map, mission, &source)?;
-    let retire = destination_ready(converted, &plan, opening, destination)?;
+    let last = destination_ready(converted, &plan, opening, destination)?;
     if mission.zone_members(opening.zone_index)? != opening.members {
         return Err(invalid("incomplete Workertown opening"));
     }
@@ -143,7 +200,8 @@ pub fn schedule_warehouse<R: Read + Seek>(
         opening.script_pitch,
         &plan,
         mission,
-        retire,
+        last,
+        None,
     )?;
     converted.root = root;
     Ok(())
@@ -155,8 +213,10 @@ fn append(
     pitch: i16,
     plan: &Warehouse,
     mission: &Mission,
-    retire: bool,
+    last: usize,
+    room: Option<actors::Room<'_>>,
 ) -> Result<()> {
+    check_switches(root, mission, plan, last)?;
     let names = trigger_names(root)?;
     let prefix = startup(program, pitch, &names)?;
     let FixupKind::Data(strings) = field(root, 0x1b0)? else {
@@ -178,7 +238,15 @@ fn append(
         return Err(invalid("expected the original Workertown mission thread"));
     }
     let slot = (globals.bytes.len() / 0x28) as u32;
-    for name in [WH_CONTROL, TA_CONTROL] {
+    let lakebed = last >= plan.lakebed.switch.to;
+    let factory = last >= plan.factory.switch.to;
+    let lake_a = last >= plan.lake_a.switch.to;
+    for name in [WH_CONTROL, TA_CONTROL]
+        .into_iter()
+        .chain(lakebed.then_some(LB_CONTROL))
+        .chain(factory.then_some(factory_arm::FB_CONTROL))
+        .chain(lake_a.then_some(factory_arm::LA_CONTROL))
+    {
         let global = globals.bytes.len();
         let init = nodes.push(7, 7, 9, u32::MAX, 0);
         globals.bytes.resize(global + 0x28, 0);
@@ -190,8 +258,20 @@ fn append(
 
     let script = scripts.bytes.len();
     let gate = checkpoint::volume_wait(&mut nodes, prefix.tail, &names, ENTRANCE, &plan.dispatch)?;
-    fade::wake(&mut nodes, gate, WAREHOUSE, (script / 0x28) as u32);
+    let warehouse_wake = fade::wake(&mut nodes, gate, WAREHOUSE, (script / 0x28) as u32);
+    // Reserve the encounter slot before appending its dormant placement thread.
+    scripts.bytes.resize(script + 0x28, 0);
     let (begin, head) = nodes.typed_call(0, "begin", 4);
+    let mut room = room;
+    if let Some(c) = room.as_mut().and_then(|r| r.combat.as_mut()) {
+        c.globals(&mut nodes, &mut globals)?;
+    }
+    let room = room.as_ref();
+    let head = match room {
+        Some(room) => actors::append(&mut nodes, &mut scripts, head, room)?,
+        None => head,
+    };
+    let head = actors::wave(&mut nodes, &mut scripts, head, room, FloodWave::RoomB, slot)?;
     let exit = checkpoint::objectives(
         &mut nodes,
         head,
@@ -201,26 +281,92 @@ fn append(
         &names,
         None,
     )?;
-    checkpoint::objectives(
+    let exit = checkpoint::objectives(
         &mut nodes,
         exit,
-        &plan.transition,
+        &plan.transition[..1],
         TA_CONTROL,
         slot + 1,
         &names,
         None,
     )?;
-    scripts.bytes.resize(script + 0x28, 0);
+    let exit = actors::wave(&mut nodes, &mut scripts, exit, room, FloodWave::Transition, slot)?;
+    checkpoint::objectives(
+        &mut nodes,
+        exit,
+        &plan.transition[1..],
+        TA_CONTROL,
+        slot + 1,
+        &names,
+        None,
+    )?;
     name32(&mut scripts, script, WAREHOUSE)?;
     scripts
         .put_u16(script + 0x20, 1)
         .put_u16(script + 0x22, 4)
         .put_u32(script + 0x24, fade::datum(begin));
+    if lakebed {
+        // Follow the mission's earlier wake, independently of the
+        // Warehouse thread's final Transition A waits.
+        let script = scripts.bytes.len();
+        let entrance = checkpoint::volume_wait(
+            &mut nodes,
+            warehouse_wake,
+            &names,
+            "tv_enc_lakebed_b",
+            &plan.lakebed.dispatch,
+        )?;
+        let lake_wake = fade::wake(&mut nodes, entrance, LAKEBED, (script / 0x28) as u32);
+        let (begin, head) = nodes.typed_call(0, "begin", 4);
+        // Reserve the Lakebed encounter slot before its placement thread.
+        scripts.bytes.resize(script + 0x28, 0);
+        let head = actors::wave(&mut nodes, &mut scripts, head, room, FloodWave::LakeB, slot)?;
+        let (entry, _) = nodes.typed_call(588, "game_save", 4);
+        nodes.link(head, entry);
+        checkpoint::objectives(
+            &mut nodes,
+            entry,
+            &plan.lakebed.objectives,
+            LB_CONTROL,
+            slot + 2,
+            &names,
+            None,
+        )?;
+        name32(&mut scripts, script, LAKEBED)?;
+        scripts
+            .put_u16(script + 0x20, 1)
+            .put_u16(script + 0x22, 4)
+            .put_u32(script + 0x24, fade::datum(begin));
+        if factory {
+            let lake_a_wake = factory_arm::append(
+                &mut nodes,
+                &mut scripts,
+                &names,
+                lake_wake,
+                plan,
+                slot + 3,
+                lake_a,
+                room,
+            )?;
+            if last == plan.floodship.switch.to {
+                let wake = lake_a_wake.ok_or_else(|| invalid("missing Lakebed A dispatch"))?;
+                floodship::append(
+                    root,
+                    &mut nodes,
+                    &mut scripts,
+                    &mut globals,
+                    &names,
+                    wake,
+                    &plan.floodship,
+                )?;
+            }
+        }
+    }
     let wake = transition_doors::append(
         root,
         mission,
         plan,
-        retire,
+        last,
         &mut nodes,
         &mut scripts,
         prefix.tail,

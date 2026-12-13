@@ -1,4 +1,4 @@
-//! Chief's Crater and Jungle Walk objective waits, assignments and saves.
+//! Chief's Crater, Jungle Walk and Grunt Camp objective waits, assignments and saves.
 //! These statements join each encounter's existing begin.
 //! No new thread or explicit revert belongs to this part of the script.
 
@@ -6,6 +6,9 @@ use super::fade::Syntax;
 use crate::campaign_scripts::{Lowered, Node, Op};
 use crate::{Result, invalid};
 use h3_map::campaign::scripts::{JungleObjective, Objective, Wait};
+
+#[path = "campaign_grunt_camp.rs"]
+pub(super) mod camp;
 
 #[cfg(test)]
 #[path = "campaign_checkpoint_tests.rs"]
@@ -104,7 +107,7 @@ fn read<'a>(lowered: &Lowered<'a>) -> Result<Checkpoint<'a>> {
 
 // H2 Xbox descriptors. The wait reevaluates (players) on each poll.
 // Trigger indices come from the destination block's unique names.
-fn volume_test(nodes: &mut Syntax, (name, index): (&str, u16)) -> usize {
+pub(super) fn volume_test(nodes: &mut Syntax, (name, index): (&str, u16)) -> usize {
     let (test, args) = nodes.typed_call(33, "volume_test_objects", 5);
     let name = nodes.token(name);
     let volume = nodes.push(13, 13, 9, name, u32::from(index));
@@ -318,4 +321,25 @@ pub(super) fn volume_wait(
     );
     nodes.link(previous, sleep);
     Ok(sleep)
+}
+
+/// Path A sets its control before saving. The script inserts the upper
+/// squads between the third checkpoint and the next volume wait.
+pub(super) fn path_a(
+    n: &mut Syntax, mut tail: usize, names: &[&str], steps: &[JungleObjective], slot: u32,
+    bindings: &super::squads::Bindings<'_>,
+) -> Result<()> {
+    for step in steps {
+        let [(name, _)] = step.volumes.as_slice() else {
+            return Err(invalid("expected one Path A trigger"));
+        };
+        let index = volume_index(names, name)?;
+        let wait = player_wait(n, (name, index), None, step.interval);
+        n.link(tail, wait);
+        tail = objective(n, wait, "g_pa_obj_control", slot, step.value, step.save);
+        if step.value == 3 {
+            tail = super::squads::append_path_a_upper(n, tail, bindings)?;
+        }
+    }
+    Ok(())
 }

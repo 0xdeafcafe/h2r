@@ -1,13 +1,9 @@
 //! Direct gameplay in Crow's Nest. Preserve the independent objective,
 //! title and mission threads, including their checkpoint ordering.
-use super::{
-    BSP, BSPS, Block, FixupKind, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, invalid, name32,
-    trigger_names,
-};
+use super::opening_threads::{append_scripts, delay, entry_ready, require_machine, resident, save};
+use super::{Block, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, name32, trigger_names};
 use crate::campaign_scripts::lower_body;
-use crate::scenario::object_type;
 use h3_map::campaign::scripts::{Program, crows_nest::*};
-use map::scenario_layout::{OBJECT_NAME_STRIDE, OBJECT_NAMES};
 use std::io::{Read, Seek};
 
 const BASE: u32 = 1;
@@ -17,42 +13,6 @@ const CAVE_SCRIPT: u32 = 2;
 const TITLE_SCRIPT: u32 = 3;
 const OBJECTIVE_SCRIPT: u32 = 4;
 const HIGHWAY_SCRIPT: u32 = 6;
-
-fn table(root: &Block, offset: u32, stride: usize) -> Result<&[u8]> {
-    if let Some(FixupKind::Block { count, child }) =
-        root.fixups.iter().find(|f| f.offset == offset).map(|f| &f.kind)
-        && child.bytes.len() == *count as usize * stride
-    {
-        return Ok(&child.bytes);
-    }
-    Err(invalid(format!("missing Crow's Nest block {offset:#x}")))
-}
-
-fn word(row: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([row[at], row[at + 1]])
-}
-
-// slots::overlap has already matched every target member and tag to the
-// descriptor. Require the exact authored commit and its installed row.
-fn highway_ready(root: &Block, expected: &Switch, steps: &[(&Switch, &Geometry)]) -> Result<bool> {
-    let Some(&(step, geometry)) = steps.first() else {
-        return Ok(false);
-    };
-    if (step.from, step.to) != (expected.from, expected.to)
-        || step.members != expected.members
-        || !geometry.members.iter().map(|m| &m.source).eq(&expected.members)
-        || step.commit.len() != 1
-        || step.commit[0].row != expected.commit[0].row
-        || step.commit[0].volume != expected.commit[0].volume
-        || table(root, BSPS, BSP)?.len() < 2 * BSP
-        || !table(root, 0x130, 14)?
-            .chunks_exact(14)
-            .any(|r| usize::from(word(r, 0)) == expected.commit[0].volume && word(r, 2) == 0 && word(r, 4) == 1)
-    {
-        return Err(invalid("missing or unlinked Crow's Nest entry switch"));
-    }
-    Ok(true)
-}
 
 fn shut(nodes: &mut fade::Syntax, tail: usize, index: usize) -> usize {
     let (call, head) = nodes.typed_call(258, "device_set_position_immediate", 4);
@@ -65,36 +25,6 @@ fn shut(nodes: &mut fade::Syntax, tail: usize, index: usize) -> usize {
     call
 }
 
-fn delay(nodes: &mut fade::Syntax, tail: usize, ticks: i16) -> usize {
-    let (call, head) = nodes.typed_call(19, "sleep", 4);
-    let arg = nodes.push(7, 7, 9, u32::MAX, ticks as u32);
-    nodes.link(tail, call);
-    nodes.link(head, arg);
-    call
-}
-
-fn save(nodes: &mut fade::Syntax, tail: usize) -> usize {
-    let (call, _) = nodes.typed_call(588, "game_save", 4);
-    nodes.link(tail, call);
-    call
-}
-
-fn resident(nodes: &mut fade::Syntax, tail: usize, interval: i16) -> usize {
-    // A player reaching Cave A does not imply a zone switch. Wait until
-    // the target structure is live before polling its highway trigger.
-    let (gate, head) = nodes.typed_call(21, "sleep_until", 4);
-    let (test, args) = nodes.typed_call(13, "=", 5);
-    let (current, _) = nodes.typed_call(510, "structure_bsp_index", 7);
-    let section = nodes.push(7, 7, 9, u32::MAX, 1);
-    let poll = nodes.push(7, 7, 9, u32::MAX, interval as u32);
-    nodes.link(tail, gate);
-    nodes.link(head, test);
-    nodes.link(args, current);
-    nodes.link(current, section);
-    nodes.link(test, poll);
-    gate
-}
-
 pub(super) fn write<R: Read + Seek>(
     root: &mut Block,
     map: &H3Map<R>,
@@ -104,24 +34,13 @@ pub(super) fn write<R: Read + Seek>(
 ) -> Result<()> {
     let program = Program::read(&mission.scenario.root)?;
     let plan = command_center(map, mission, &program)?;
-    let highway = highway_ready(root, &plan.switch, steps)?;
+    let highway = entry_ready(root, &plan.switch, steps)?;
     link(root, &program, pitch, &plan, highway)
 }
 
 fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, highway: bool) -> Result<()> {
     let names = trigger_names(root)?;
-    let door = table(root, OBJECT_NAMES, OBJECT_NAME_STRIDE as usize)?
-        .chunks_exact(OBJECT_NAME_STRIDE as usize)
-        .nth(plan.door)
-        .ok_or_else(|| invalid("missing cinematic door name"))?;
-    if !door.starts_with(DOOR.as_bytes())
-        || door[DOOR.len()] != 0
-        || word(door, 0x20) != u16::from(object_type::MACHINE)
-        || word(door, 0x22) == u16::MAX
-    {
-        return Err(invalid("unbound Command Center cinematic door"));
-    }
-
+    require_machine(root, plan.door, DOOR)?;
     let timing = fade::handoff(&lower_body(&program.scripts[plan.handoff].root, &[]))?;
     let (mut nodes, mut scripts, mut globals, release) = fade::visual_with_tail(pitch, &timing, INSERTION)?;
     // Slot zero is a dormant insertion. Its continuation executes after
@@ -187,15 +106,7 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, h
         checkpoint::objective(&mut nodes, request, CONTROL, BASE, plan.highway_control, false);
         definitions.push((HIGHWAY, 1, encounter));
     }
-    for (name, kind, entry) in definitions {
-        let at = scripts.bytes.len();
-        scripts.bytes.resize(at + 0x28, 0);
-        name32(&mut scripts, at, name)?;
-        scripts
-            .put_u16(at + 0x20, kind)
-            .put_u16(at + 0x22, 4)
-            .put_u32(at + 0x24, fade::datum(entry));
-    }
+    append_scripts(&mut scripts, definitions)?;
     fade::install(root, nodes, scripts, globals);
     Ok(())
 }

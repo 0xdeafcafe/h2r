@@ -92,6 +92,18 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
 /// [`draw_with`] on a level whose fog is `fog`. The triangle lies in the
 /// plane `z = 0` around the origin, the eye at the origin.
 fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2], fog: LevelFog) -> Option<[u8; 4]> {
+    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None)
+}
+
+fn draw_packed(
+    shader: Halo3Shader,
+    bundle: Option<&Bundle>,
+    maps: &Maps,
+    exposure: f32,
+    lightmap_uv: [f32; 2],
+    fog: LevelFog,
+    pack: Option<&level_packs::texture_pack::Pack>,
+) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -108,10 +120,26 @@ fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: 
         tangent: [1.0, 0.0, 0.0],
         ..Default::default()
     };
-    let world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
+    let mut world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
+    if pack.is_some() {
+        use native_render::world::{Owner, PartInput, Placement, SectionInput, WorldBuilder};
+        let mut builder = WorldBuilder::new();
+        let section = SectionInput {
+            positions: vec![[-1., -1., 0.], [3., -1., 0.], [-1., 3., 0.]],
+            uvs: vec![[0.5; 2]; 3],
+            normals: vec![[0., 0., 1.]; 3],
+            parts: vec![PartInput { material: 3, transparent: false, triangles: vec![[0, 1, 2]] }],
+            ..Default::default()
+        };
+        builder.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, None);
+        world = builder.finish();
+    }
     let looks = HashMap::from([(3, H3Look { tag: TagId(1), shader })]);
-    let mut images = |key: u64| maps.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, None, Camera::at(exposure), fog).expect("a batch of the look");
+    let reflections = h3_render::world::split_reflections(&mut world, &looks, bundle, pack);
+    let mut images = |key: u64| maps.get(&key).map(|&(c, curve)| (Image::solid(c), curve))
+        .or_else(|| h3_render::world::pack_image(pack?, key, false));
+    let mut h3 = H3World::with_reflections(&ctx.device, &ctx.queue, &world, looks, &mut images,
+        bundle, None, Camera::at(exposure), fog, &reflections).expect("a batch of the look");
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
     let half = SIZE as f32 / 2.0;
@@ -258,6 +286,43 @@ fn close(got: [u8; 4], want: [u8; 3], what: &str) {
         assert!(got[c].abs_diff(want[c]) <= 3, "{what}: drew {got:?}, the reference {want:?}");
     }
     assert_eq!(got[3], 255, "{what}: opaque");
+}
+
+/// A rough wall must sample both local cubes at their coarsest supplied
+/// level. Both finer levels are green and the two final levels red and blue.
+/// Neutral ambient light and zero diffuse isolate the reflection response.
+#[test]
+fn h3_world_phong_blends_two_probes_at_the_last_authored_mip() {
+    use h3_tags::shader::TwoLobePhong;
+    use level_packs::lightmap_bundle::ReflectionProbe;
+    use level_packs::texture_pack::{Format, Pack, Texture};
+    let mut ambient = [[0.; 4]; 4];
+    ambient[0] = [1., 1., 1., 0.];
+    let mut b = bundle(&[ambient], 1);
+    let mut pack = Pack { structure_checksum: b.manifest.structure_checksum, textures: vec![] };
+    for (key, z, colour) in [(28, -3., [255, 0, 0, 255]), (29, 3., [0, 0, 255, 255])] {
+        b.manifest.reflection_probes.push(ReflectionProbe { cluster: 0, position: [0., 0., z], key });
+        let green = [0, 255, 0, 255];
+        pack.textures.push(Texture {
+            key, width: 8, height: 48, format: Format::Rgba8, curve: Curve::Linear,
+            levels: vec![green.repeat(6 * 64), green.repeat(6 * 16), colour.repeat(6 * 4)],
+        });
+    }
+    let shader = Halo3Shader {
+        page: Some(0),
+        layers: vec![standard(false, 0., KEYS.map(Some))],
+        phong: Some(TwoLobePhong {
+            coefficient: 1. / 256., area: 0., analytical: 0., environment: 1.,
+            normal_tint: [1.; 3], normal_power: 10.,
+            glancing_tint: [1.; 3], glancing_power: 10.,
+            fresnel_steepness: 5., albedo_blend: 0., anti_shadow: 0., dynamic: Some([1.; 4]),
+        }),
+        ..Default::default()
+    };
+    let m = maps([Curve::Linear; 2]);
+    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack))
+        else { return };
+    assert!(r > 20 && b > 20 && g <= 1 && r.abs_diff(b) <= 1, "reflection RGB {r}, {g}, {b}");
 }
 
 #[test]
@@ -602,10 +667,10 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
     use h3_render::world::{ANIM, ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, ENV, EXT, EXT_XFORMS, GLOW};
-    assert_eq!((BATCH_FLOATS, ANIM), (284, GLOW + 16), "the animated parameters follow the glow");
+    assert_eq!((BATCH_FLOATS, ANIM), (312, GLOW + 16), "the animated parameters follow the glow");
     assert_eq!((EXT, EXT_XFORMS), (ANIM + 20, ANIM + 24), "detail bump and parallax follow the animated parameters");
     assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
-    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 124][..], "no glow, nothing animated, no detail bump or parallax, no scrolling layers");
+    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 152][..], "no glow, nothing animated, no detail bump or parallax, no scrolling layers");
     // A foliage material's sway: the amplitude, drawn.
     let leaf = Halo3Shader { sway: Some(0.04), ..s.clone() };
     let l = batch_uniform(&leaf, true, curves, [false; 4]);
@@ -879,7 +944,7 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let world = b.finish();
     let mut set = ProgramSet::new(&ctx.device, &ctx.queue, &world, HashMap::new(), &mut |_| None, &mut |_| None);
     let mut images = |key: u64| m.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    h3_render::world::install(&mut set, &ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, None, LevelFog::Halo2);
+    h3_render::world::install(&mut set, &ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, None, LevelFog::Halo2, &Default::default());
     let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
     let half = SIZE as f32 / 2.0;
     let mut constants = [[0.0; 4]; VIEW_CONSTANTS];

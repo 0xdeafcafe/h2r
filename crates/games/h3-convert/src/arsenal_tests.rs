@@ -1595,3 +1595,57 @@ fn disc_guardian_equipment_body_is_not_a_second_pickup() {
     let pickup = find(&set, "eqip", "bubbleshield_equipment");
     assert!(convert_item(&mut set, pickup, "halo3\\", &globals, kind).is_err());
 }
+
+#[test]
+fn control_room_beam_cannot_override_a_world_placement() {
+    use crate::scenario::{Object, Placement, Source};
+    let prefix = "halo3\\";
+    let [beam, overloaded, standard] = control_room_gear(prefix);
+    let mut src = Source::default();
+    let held = campaign_unit_weapons(&src, prefix, [beam.clone()]);
+    assert_eq!(held, BTreeSet::from([beam.clone()]));
+    assert_ne!(overloaded, standard);
+    let object = Object { group: "weap".into(), path: beam.path.strip_prefix(prefix).unwrap().into() };
+    src.placements.push(Placement { object: Some(object), ..Placement::default() });
+    assert!(campaign_unit_weapons(&src, prefix, [beam]).is_empty());
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_control_room_gear_preserves_the_beam_and_both_laser_tags() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "120_halo").unwrap();
+    let halo2 = crate::tests::disc_halo2_globals();
+    let prefix = "halo3\\";
+    let scenario = set.main.singleton(FourCc::new("scnr").unwrap()).unwrap();
+    let tag = set.main.read_typed(scenario).unwrap();
+    let src = crate::scenario::read(&set.main, &tag.root, set.main.tag_name(scenario).unwrap()).unwrap();
+    let weapons = tag.root.block("weapon_palette").unwrap();
+    let gear = control_room_gear(prefix);
+    let held = campaign_unit_weapons(&src, prefix, [gear[0].clone()]);
+    for (key, index) in gear.into_iter().zip([17, 14, 0]) {
+        let id = reference(&weapons[index], "weapon", "weap").unwrap().unwrap();
+        assert_eq!(h3_key(&set.main, id, prefix).unwrap(), key);
+        // The normal laser is also the johnson_swap profile primary.
+        // It has a sandbox role and therefore stays on the pickup path.
+        assert_eq!(held.contains(&key), index != 14);
+        let unit = index == 17;
+        let kind = if unit { ItemKind::UnitWeapon } else { ItemKind::Weapon };
+        let output = convert_item(&mut set, id, prefix, &halo2, kind).unwrap_or_else(|e| panic!("{key}: {e}"));
+        assert_eq!(output.key, key);
+        for item in &output.tags {
+            item.to_store().unwrap_or_else(|e| panic!("{}: {e}", item.key));
+        }
+        let root = record(&output, b"weap", &key.path);
+        assert_eq!(blocks(&root, "barrels").len(), if unit { 1 } else { 2 });
+        assert!(output.tags.iter().any(|t| t.key.group == FourCC(*b"proj")));
+        let model = root.at("item.obje.model").unwrap();
+        if unit {
+            assert!(matches!(model, Val::Ref { target: Target::Null, .. }));
+            assert!(convert_item(&mut set, id, prefix, &halo2, ItemKind::Weapon).is_err());
+        } else {
+            assert!(matches!(model, Val::Ref { target: Target::Id(_), .. }));
+            assert_eq!(root.at("h3_weapon_type"), Some(&Val::Enum(7)));
+        }
+    }
+}
