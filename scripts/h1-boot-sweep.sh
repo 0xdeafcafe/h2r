@@ -123,6 +123,10 @@ PY
                 state=no-player
             elif ! ask hs.faults '{}' >"$work/$run.faults" || ! grep -q '"faults": *\[\]' "$work/$run.faults"; then
                 state=script
+            elif [ "$stem" = a30 ] || [ "$stem" = a50 ]; then
+                if ! python3 "$(dirname "$0")/h1-opening-contacts.py" "$h2bin" "$socket" "$stem" >"$work/$run.contacts" 2>&1; then
+                    state=contacts
+                fi
             fi
         fi
         loops=$(ask sim.ledger '{}' | sed -n 's/.*"loops": *\([0-9]*\).*/\1/p' | head -1)

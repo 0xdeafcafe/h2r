@@ -196,6 +196,11 @@ would mark in traversal order. The query leaves guest memory untouched.
 A path outside the native kernel returns `UNAVAILABLE` with the bail
 name in `error.data.reason`.
 
+Combine the low mask bits to select terrain (`1`), water (`2`),
+structure instances (`4`) or objects (`8`). For example, `5` includes
+terrain and instanced scenery. A rock that blocks the ray before the
+ground gives `hit_type: 3` and a shorter fraction than terrain alone.
+
 ```sh
 h2 agent collision.trace '{"start":[0,0,1],"delta":[0,0,-2],"flags":1}'
 ```
