@@ -1711,7 +1711,7 @@ fn the_wire_names_a_level_by_key_and_stem_and_each_console_finds_its_own_ids() {
     let want = guest.local_want(&c).unwrap();
     assert_eq!((want.campaign, want.map), (14, 0x2001));
     assert_eq!(host.local_want(&c).map(|w| (w.campaign, w.map)), Some((9, 0x1001)));
-    assert_eq!(want.difficulty, c.difficulty, "the guest plays the host's difficulty");
+    assert_eq!(want.difficulty, u16::from(c.difficulty), "the guest plays the host's difficulty");
     // Not installed here: no ids to set up.
     assert!(guest.local_want(&zeta_campaign("zeta_zz", None)).is_none());
 }
