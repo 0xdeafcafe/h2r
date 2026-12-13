@@ -213,6 +213,10 @@ repeat Setup. For a missing SDK, Setup requests iOS through
 If the device SDK remains unavailable, install iOS Platform Support in
 [Xcode Settings → Components](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
 
+When Xcode reports pending setup tasks, Setup checks the license separately.
+With an accepted license it continues checking the selected platform.
+It never accepts terms or runs administrator actions on your behalf.
+
 Setup checks Rust against `rust-toolchain.toml`. It uses rustup to add
 `rust-src` for a rustup-managed compiler. On a Mac without Rust it can
 install Rust via rustup or Homebrew. The build uses `-Zbuild-std` and

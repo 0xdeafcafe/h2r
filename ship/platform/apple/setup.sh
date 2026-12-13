@@ -109,8 +109,13 @@ apple_setup() (
     echo "Using $DEVELOPER_DIR"
     # -runFirstLaunch implicitly accepts the license. Let Xcode show it.
     if ! xcodebuild -checkFirstLaunchStatus; then
-        echo "Open ${DEVELOPER_DIR%/Contents/Developer} to review the license, complete installation and approve any administrator prompts. Then run just $target-setup." >&2
-        return 1
+        # Pending components can be unrelated to the selected device.
+        # Confirm the license independently before requesting any download.
+        if ! xcodebuild -license check </dev/null; then
+            echo "Open ${DEVELOPER_DIR%/Contents/Developer} to review the license, complete installation and approve any administrator prompts. Then run just $target-setup." >&2
+            return 1
+        fi
+        echo "Xcode has pending setup tasks. Checking the $platform tools directly. Open Xcode to finish any remaining prompts." >&2
     fi
     if ! apple_sdk_available "$sdk"; then
         echo "Requesting $platform support from Xcode. This can include a large simulator download."

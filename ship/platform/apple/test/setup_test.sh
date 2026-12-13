@@ -31,7 +31,8 @@ xcode-select() { [[ "$*" == -p ]] || fail 'attempted global switch'; echo "$good
 xcodebuild() {
     echo "xcodebuild $*" >>"$log"
     case "$*" in
-        -checkFirstLaunchStatus) [[ ${fixture:-} != license ]] ;;
+        -checkFirstLaunchStatus) [[ ${fixture:-} != license && ${fixture:-} != pending ]] ;;
+        '-license check') [[ ${fixture:-} != license ]] ;;
         '-downloadPlatform iOS') touch "$DEVELOPER_DIR/iphoneos" ;;
         '-downloadPlatform tvOS')
             [[ ${fixture:-} != network ]] || return 1
@@ -104,7 +105,10 @@ fixture=absent expect_failure apple_setup ios
 grep -qx 'open macappstore://itunes.apple.com/app/id497799835' "$log"
 fixture=license expect_failure apple_setup ios
 grep -q 'review the license' "$work/out"
-[[ "$(cat "$log")" == 'xcodebuild -checkFirstLaunchStatus' ]] || fail 'license check performed additional work'
+[[ "$(cat "$log")" == $'xcodebuild -checkFirstLaunchStatus\nxcodebuild -license check' ]] || fail 'license check performed additional work'
+fixture=pending apple_setup ios >"$work/out" 2>&1
+grep -q 'pending setup tasks' "$work/out"
+grep -q 'iOS device tools are ready' "$work/out"
 fixture=missing-devicectl expect_failure apple_setup ios
 grep -q 'Missing devicectl' "$work/out"
 rm "$good/appletvos" "$other/appletvos"
