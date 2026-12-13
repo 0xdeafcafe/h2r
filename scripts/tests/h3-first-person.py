@@ -2,6 +2,7 @@
 import runpy
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 checks = runpy.run_path(str(Path(__file__).resolve().parents[1] / "h3-mp-check.py"))
 check = checks["check_first_person"]
@@ -15,6 +16,65 @@ def spawn():
     return dict(outcome="drawn", submitted=2,
                 instances=[instance(r"halo3\objects\characters\player\fp\fp"),
                            instance(r"halo3\objects\weapons\item\fp_item")])
+
+
+class Movement(unittest.TestCase):
+    @staticmethod
+    def jump():
+        def row(t):
+            flying = 6 <= t < 52
+            state = dict(mode="airborne" if flying else "ground", grounded=not flying,
+                         since_jump=0 if flying else 127, crouching=t > 70)
+            return dict(position=[0, 0, 1 if flying else 0], airborne=False, store=dict(h3=state))
+
+        return dict(model="halo3", initial=row(-1), ticks=[row(i) for i in range(80)])
+
+    def test_registered_motor_flies_and_lands_while_guest_bit_stays_clear(self):
+        report = self.jump()
+        self.assertEqual(checks["check_jump"](report, "halo3"), 1)
+        report["ticks"][-1]["store"]["h3"].update(mode="airborne", grounded=False)
+        with self.assertRaisesRegex(ValueError, "launch and landing"):
+            checks["check_jump"](report, "halo3")
+
+    def test_no_jump_for_a_walk_off_or_a_non_biped_mode(self):
+        for change in (dict(since_jump=127), dict(mode="ground", grounded=True),
+                       dict(mode="vehicle"), dict(mode="dead"), dict(grounded=True)):
+            report = self.jump()
+            for row in report["ticks"][6:52]:
+                row["store"]["h3"].update(change)
+                row["airborne"] = True
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "launch and landing"):
+                checks["check_jump"](report, "halo3")
+
+    def test_older_models_keep_guest_landing_check(self):
+        for model in ("halo1", "halo2"):
+            report = self.jump()
+            report["model"] = model
+            for row in report["ticks"]:
+                del row["store"]
+            self.assertEqual(checks["check_jump"](report, model), 1)
+            report["ticks"][-1]["airborne"] = True
+            with self.assertRaisesRegex(ValueError, "standing jump"):
+                checks["check_jump"](report, model)
+
+    def test_showcase_checks_the_jump_after_walking(self):
+        driver = runpy.run_path(str(Path(__file__).resolve().parents[1] / "h3-showcase.py"))
+        move = driver["move_step"]
+        report = self.jump()
+        report["ticks"][:0] = [report["initial"]] * 45
+        report["initial"] = dict(position=[-2, 0, 0])
+        record = Mock()
+        with patch.dict(move.__globals__, run_probe=lambda *a: (report, None, []),
+                        save=Mock(), record=record):
+            move()
+            self.assertTrue(record.call_args.args[1]["jumped"])
+            report["ticks"][-1]["store"]["h3"].clear()
+            move()
+            self.assertFalse(record.call_args.args[1]["jumped"])
+            report["model"] = "vehicle"
+            report["ticks"][52]["airborne"] = True
+            move()
+            self.assertFalse(record.call_args.args[1]["jumped"])
 
 
 class CampaignCheckpoint(unittest.TestCase):

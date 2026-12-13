@@ -18,7 +18,9 @@ byte of rounding per channel. Held models and campaign use their own colours.
 
 The PNG and JSON preserve the spawn view and pre-interpolation transforms even on failure. Check the image separately for grip alignment, projection and lighting.
 
-Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height. The capture includes the 80-tick trajectory.
+Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height.
+
+For Halo 3, the movement probe’s `store.h3` must show a grounded start, an airborne transition with `since_jump = 0` and a grounded finish. The guest flag alone does not report this motor’s jump state. The capture includes the 80-tick trajectory even when the check fails.
 
 Use `python3 -I scripts/h3-mp-check.py --launchers SOCKET` to load only Guardian in each sandbox. After walking, the probe places the player in each man cannon and the main lift for 90 ticks with no input. It checks upward travel and the direction of each cannon, saving the traces with `--captures DIR`.
 

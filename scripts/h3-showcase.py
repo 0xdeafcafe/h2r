@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Halo 3 sandbox showcase driver (docs/games/h3/showcase.md). Run it through
+"""Halo 3 sandbox showcase driver (docs/games/h3/sandbox-audit.md). Run it through
 scripts/h3-showcase.sh (which runs it with `python3 -I`). It drives a running
 `h2 serve` through `h2 agent`: weapons, grenades and movement on guardian,
 vehicles on riverworld. Per step it takes screenshots (`render.capture`,
@@ -10,6 +10,7 @@ steps-<phase>.json to the output directory.
 Usage: h3-showcase.py guardian|riverworld SOCKET OUTDIR"""
 import json
 import os
+import runpy
 import subprocess
 import sys
 import threading
@@ -19,6 +20,8 @@ W3 = "halo3\\objects\\"
 SOCK = None
 OUT = None
 RESULTS = []
+# Both drivers run under python -I, without the scripts directory on sys.path.
+h3_jump_landed = runpy.run_path(os.path.join(os.path.dirname(__file__), "h3-mp-check.py"))["h3_jump_landed"]
 
 
 def call(method, params=None, timeout=60):
@@ -234,9 +237,12 @@ def move_step():
         p0, p1 = rows[0]["position"], rows[50]["position"]
         walked = sum((a - b) ** 2 for a, b in zip(p0[:2], p1[:2])) ** 0.5
         h3 = [x.get("store", {}).get("h3", {}) for x in rows]
+        model = r.get("model")
+        jumped = (h3_jump_landed(rows[50:]) if model == "halo3"
+                  else model in ("halo1", "halo2") and any(x["airborne"] for x in rows[50:]))
         record("walk_jump_crouch", {
             "walked": walked > 1.0,
-            "jumped": any(x["airborne"] for x in rows[50:]),
+            "jumped": jumped,
             "crouched": any(x.get("crouching") for x in h3),
         }, shots, detail={"walked_units": round(walked, 2), "model": r.get("model")})
     except Exception as e:
@@ -326,4 +332,5 @@ def main():
     sys.exit(0 if all(r["pass"] for r in RESULTS) else 1)
 
 
-main()
+if __name__ == "__main__":
+    main()

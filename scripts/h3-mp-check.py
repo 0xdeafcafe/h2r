@@ -174,6 +174,25 @@ def idle_timing(call):
     return [*field("idle_time"), field("skip_fraction")]
 
 
+def h3_jump_landed(rows):
+    """From the tick before jump input, require launch and a grounded finish."""
+    # The registered motor leaves the guest landing-delay bit unchanged.
+    # Its own since_jump resets on launch, never on walking off an edge.
+    states = [row.get("store", {}).get("h3", {}) for row in rows]
+    if not states or states[0].get("mode") != "ground" or states[-1].get("mode") != "ground":
+        return False
+    launched = False
+    previous = None
+    for state in states:
+        mode = state.get("mode")
+        if (mode, state.get("grounded")) not in (("ground", True), ("airborne", False)):
+            return False
+        if previous == "ground" and mode == "airborne" and state.get("since_jump") == 0:
+            launched = True
+        previous = mode
+    return launched
+
+
 def check_jump(report, sandbox):
     rows = report["ticks"]
     if report["model"] != sandbox or len(rows) != 80:
@@ -183,7 +202,9 @@ def check_jump(report, sandbox):
     if not all(map(math.isfinite, heights)):
         raise ValueError("non-finite jump trajectory")
     rise = max(heights)
-    if rise < 0.5 or abs(heights[-1]) > 0.1 or rows[-1]["airborne"]:
+    if sandbox == "halo3" and not h3_jump_landed(rows[4:]):
+        raise ValueError("Halo 3 motor did not confirm jump launch and landing")
+    if rise < 0.5 or abs(heights[-1]) > 0.1 or (sandbox != "halo3" and rows[-1]["airborne"]):
         raise ValueError(f"standing jump rose {rise:.3f}, finished {heights[-1]:.3f} above spawn")
     return rise
 
@@ -257,9 +278,11 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
     if jump:
         trace = call("probe.move", player=0, ticks=80,
                      steps=[{"ticks": 5}, {"buttons": ["a"], "ticks": 2}, {"ticks": 73}])
-        rise = check_jump(trace, sandbox)
         if info:
             info["jump"] = trace
+            destination.write_text(json.dumps(info, indent=2) + "\n")
+        rise = check_jump(trace, sandbox)
+        if info:
             info["jump_rise"] = rise
         print(f"{case}\tjump_rise={rise:.3f}", flush=True)
     report = call("probe.move", player=0, ticks=60,
