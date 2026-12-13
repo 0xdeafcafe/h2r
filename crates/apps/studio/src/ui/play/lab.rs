@@ -1,5 +1,4 @@
 //! **Pair over lab**: a game on a paired lab Mac, for the Game link popup
-//! and the VR header's connection list
 //! (docs/apps/studio/game-view.md, "Pair over lab").
 
 use dear_imgui_rs::Ui;

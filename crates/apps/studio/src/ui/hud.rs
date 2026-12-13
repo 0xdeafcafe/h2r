@@ -86,7 +86,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
         super::new_tag::open(app, crate::app::assets::NewTagScope::Hud(map));
     }
     let opened = app.hud.opened.clone();
-    let shown = opened.clone().unwrap_or_else(|| "pick a map".to_owned());
+    let shown = opened.clone().unwrap_or_else(|| "Choose a map".to_owned());
     if let Some(_combo) = crate::theme::combo(ui, "##hud-map-combo", &format!("{}  {shown}", icon::MAP), ui.content_region_avail()[0]) {
         ui.set_next_item_width(-1.0);
         ui.input_text("##hud-filter", &mut st.filter)
@@ -140,14 +140,15 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
         }
         draw_source(&shared, &mut last, actions);
     }
-    ui.separator();
-    contents(ui, app, st, fonts, actions);
+    if app.hud.session.is_some() {
+        ui.separator();
+        contents(ui, app, st, fonts, actions);
+    }
 }
 
 /// The current map's HUD definitions and their widgets, shared by both layouts.
 pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, actions: &mut Vec<Action>) {
     let Some(s) = app.hud.session.as_ref() else {
-        ui.text_disabled("Pick a map to list its HUDs.");
         return;
     };
     ui.set_next_item_width(-1.0);
@@ -219,8 +220,16 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
 }
 
 pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>, fit: bool) {
-    let mut state = app.hud.state.clone();
     let panel = app.panel_state(Panel::HudPreview);
+    if panel != State::Ready {
+        states::draw(ui, &panel, true);
+        return;
+    }
+    if app.hud.session.as_ref().is_some_and(|s| s.huds.is_empty()) {
+        crate::theme::empty_state(ui, icon::SLIDERS, "No HUDs in this map", "Choose another map or create a HUD tag.");
+        return;
+    }
+    let mut state = app.hud.state.clone();
     let h = &mut app.hud;
     // Fullscreen, half and quarter screen (split screen), by their short names.
     let labels = ["Full", "Half", "Quarter"];
@@ -246,11 +255,7 @@ pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, 
         .and_then(|i| h.shot().and_then(|s| s.findings.get(i)).map(|f| f.widgets.clone()))
         .unwrap_or_default();
     let Some(shot) = h.shot() else {
-        if panel == State::Ready {
-            crate::theme::empty_state(ui, icon::SLIDERS, "No HUD picked", "Pick a HUD in the list to see it.");
-        } else {
-            states::draw(ui, &panel, false);
-        }
+        crate::theme::empty_state(ui, icon::SLIDERS, "Choose a HUD from the list", "");
         state_panel(ui, &mut state, fonts, None);
         if state != app.hud.state {
             actions.push(Action::HudState(Box::new(state)));
@@ -573,8 +578,7 @@ pub fn inspector(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    let Some(_) = app.hud.session.as_ref() else {
-        states::draw(ui, &app.panel_state(Panel::HudInspector), false);
+    if app.hud.session.as_ref().is_none_or(|s| s.current.is_none()) {
         rules(ui, fonts);
         return;
     };
@@ -630,20 +634,20 @@ pub fn inspector(
     rules(ui, fonts);
     ui.spacing();
     ui.separator();
-    theme::bold_text(ui, fonts, "Save");
-    let s = app.hud.session.as_ref().unwrap();
-    ui.text_disabled(if s.is_dirty() {
-        format!("{} unsaved edits in {} HUD(s)", icon::ALERT, s.edited().len())
-    } else {
-        "no unsaved edits".to_owned()
-    });
-    let off = s.edited().is_empty().then_some("No unsaved edits to write");
+    let edited = app.hud.session.as_ref().unwrap().edited().len();
+    if edited > 0 {
+        let count = crate::app::frame::plural(edited, "HUD", "HUDs");
+        ui.text_disabled(format!("{} Unsaved changes in {count}", icon::ALERT));
+    }
+    let off = (edited == 0).then_some("No unsaved edits to write");
     if controls::action_off(ui, &format!("{} Save map as...", icon::SAVE), "hud-save-as", off)
         && let Some(p) = save_dialog(dialogs, app)
     {
         actions.push(Action::HudSaveAs(p));
     }
-    ui.text_wrapped("Writes a new .map: the source byte for byte but for the edited widget fields.");
+    if off.is_none() {
+        ui.set_item_tooltip("Save a copy of the map with the edited widget fields.");
+    }
 }
 
 /// The file the HUD tool's map saves to.

@@ -4,7 +4,7 @@ Status: Built to the game's seams. The workspace, the headset stream, the body v
 Code: `crates/apps/studio/src/ui/play/vr_editor.rs` (the workspace: header, canvas, inspector), `ui/play/vr_inspector.rs` (Hold, Body, Controls, Settings, Test pose), `ui/play/vr_perf.rs` (Performance), `ui/play/vr_scene.rs` (Scene and Start), `ui/controls/pane.rs` (its controls), `src/play/vr_editor.rs` (the calls and state), `src/play/vr_keys.rs` (the key map), `src/play/vr_bench.rs` (`Orbit`, the body camera), `src/api/vr_editor.rs` (`vr.editor.*`); `settings.list {screen}` in `crates/extensions/agent/src/menu.rs`. Tests: `studio::ui::play::vr_editor::tests`, `studio::play::vr_keys::tests`, `studio::play::vr_editor::tests`, `studio::play::vr_editor_tests`, `studio::headless::frame_shots::the_vr_workspace_shots`, `agent::menu::tests::settings_list_takes_a_screen_and_answers_it_in_menu_order`.
 Switch: none.
 
-**Engine → VR** opens the workspace ([game-view.md](game-view.md#enable-vr) has its parts): a header with the scene (the Maps picker's level cards, with **Content stage** beside the search), **Start VR test**, the headset's status pill, **● Rec** and **Screenshot**; one picture on the left with its **View**; an inspector on the right with worded tabs and the **Test pose** fold. The header wraps when the status and capture actions do not fit; the inspector section picker replaces its tabs when they do not fit. The canvas keeps 480 points where the available width permits. It sits on the Game panel's pieces: the one game session, the VR bench and the grip inspector. It adds no second way to reach the game.
+**Engine → VR** opens the workspace ([game-view.md](game-view.md#enable-vr) has its parts): a header with the scene (the Maps picker's level cards, with **Content stage** beside the search), **Start VR test**, the **Headset** menu, **● Rec** and **Screenshot**; one picture on the left with its **View**; an inspector on the right with worded tabs and the **Test pose** fold. The header wraps when the status and capture actions do not fit; the inspector section picker replaces its tabs when they do not fit. The canvas keeps 480 points where the available width permits. It sits on the Game panel's pieces: the one game session, the VR bench and the grip inspector. It adds no second way to reach the game.
 
 ```
  VR  Scene ▾  [Start VR test]            (● Headset · USB · 72 Hz ▾)  ● Rec ▾  Screenshot ▾
@@ -16,7 +16,14 @@ Switch: none.
  one muted line: what it is, or what is wrong  │ ▸ Test pose
 ```
 
-Every value is a labelled row with its number beside the bar, a switch, a segmented control or a menu, as the other custom editors are ([design-standards.md](design-standards.md#rule-1-no-number-boxes)). With no game paired, the picture and each tab that needs one say so in one line; the empty picture offers the step it waits for (**Start VR test**, or **Turn VR on**).
+Every value is a labelled row with its number beside the bar, a switch, a segmented control or a menu, as the other custom editors are ([design-standards.md](design-standards.md#rule-1-no-number-boxes)). The global game menu shows the session state and offers **Pair over lab**.
+Offline, **Headset** offers the local USB check and the preview points to
+the scene picker. **Start VR test** appears once, beside the picker.
+
+Launch progress and errors appear below the picture. A writable session
+with VR disabled offers **Turn VR on** in the eye preview. The headset
+menu shows the route and refresh rate while streaming. Frame rate and
+latency belong to **Performance**.
 
 | Part | Shows | Edits | Game calls |
 |---|---|---|---|
@@ -29,7 +36,7 @@ Every value is a labelled row with its number beside the bar, a switch, a segmen
 
 ## Quest apps on USB
 
-Open the status menu and choose **Check Quest apps** to inspect the headset
+Open **Headset** and choose **Check Quest apps** to inspect the headset
 on this computer's USB port, even with no game running. Studio keeps the
 last result and its age until another check or a new game connection.
 Lab sessions hide this local check. Streaming and pairing work independently.

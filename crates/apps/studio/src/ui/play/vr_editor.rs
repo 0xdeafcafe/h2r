@@ -25,7 +25,6 @@ use crate::play::pair::Request as R;
 use crate::play::vr::VrOp;
 use crate::play::vr_bench::{BenchOp, Orbit, OrbitPatch};
 use crate::play::vr_editor::{EditorOp, plain_words};
-use crate::play::vr_perf::Metric;
 use crate::theme::{self, Fonts, ValueBar};
 use crate::ui::controls::{self, Dot};
 use crate::viewport::Gpu;
@@ -137,10 +136,12 @@ impl super::PlayUi {
         ui.same_line_with_spacing(0.0, 8.0);
         self.vr_start(ui, app);
 
-        let (pill, dot, tip) = self.vr_pill(app);
-        let gap = 6.0;
-        let right = controls::dot_menu_width(ui, &pill)
-            + gap
+        let headset = self.vr_pill(app);
+        let gap = theme::space().item_spacing[0];
+        let right = match &headset {
+            Some((pill, ..)) => controls::dot_menu_width(ui, pill),
+            None => theme::menu_button_width(ui, "Headset", false),
+        } + gap
             + controls::dot_menu_width(ui, "Rec")
             + gap
             + theme::menu_button_width(ui, "Screenshot", false);
@@ -149,8 +150,13 @@ impl super::PlayUi {
         let bar_y = if wrap { y0 + h + 6.0 } else { y0 };
         let at = if wrap { x0 } else { x0 + width - right };
         ui.set_cursor_screen_pos([at, bar_y]);
-        if let Some(_list) = controls::dot_menu(ui, &pill, "vr-status", tip, dot) {
-            self.vr_connection(ui, app);
+        // The global link owns the session. Without one this menu still
+        // offers the local Quest check, without another connection light.
+        if let Some(_list) = match headset {
+            Some((pill, dot, tip)) => controls::dot_menu(ui, &pill, "vr-status", tip, dot),
+            None => controls::menu(ui, "Headset", "vr-status", "Check Quest apps over USB"),
+        } {
+            self.vr_connection(ui);
         }
         ui.same_line_with_spacing(0.0, gap);
         let rec = Dot { colour: theme::ERROR, filled: true, framed: false };
@@ -181,52 +187,42 @@ impl super::PlayUi {
         ui.dummy([0.0, 0.0]);
     }
 
-    /// The status pill's words, its dot and its tooltip.
-    fn vr_pill(&self, app: &App) -> (String, Dot, &'static str) {
+    /// Only a live session has headset status to report.
+    fn vr_pill(&self, app: &App) -> Option<(String, Dot, &'static str)> {
         let hollow = |colour| Dot { colour, filled: false, framed: true };
         if !self.play.displayed_link(app).paired {
-            return ("No game".into(), hollow(theme::DIM), "Check Quest apps over USB or start a VR test");
+            return None;
         }
         let Some(s) = self.play.vr.status.as_ref().filter(|s| s.on) else {
-            return ("VR off".into(), hollow(theme::DIM), "The game's headset service is off");
+            return Some(("VR off".into(), hollow(theme::DIM), "Enable headset streaming"));
         };
         let p = &s.perf;
         let connected = p.transport.route.is_some();
         if !connected {
             let colour = if self.play.vr.error { theme::WARN } else { theme::DIM };
-            return ("No eye client".into(), hollow(colour), "No eye-stream client reported; tracking can be separate");
+            return Some(("Headset".into(), hollow(colour), "Waiting for a headset to receive the picture"));
         }
         let mut words = vec!["Headset".to_owned(), route(s).to_owned()];
         if let Some(hz) = p.transport.client_display_hz.or(p.frames.display_hz) {
             words.push(format!("{hz:.0} Hz"));
         }
-        if let Some(fps) = p.transport.client_fps.or(p.frames.headset_fps).or(p.frames.stream_fps) {
-            words.push(format!("{fps:.0} fps"));
-        }
-        if let Some(ms) = Metric::Latency.of(s) {
-            words.push(format!("{ms:.0} ms"));
-        }
         let colour = if self.play.vr.error { theme::WARN } else { theme::OK };
-        (words.join(" · "), Dot { colour, filled: true, framed: true }, "The headset's connection")
+        Some((words.join(" · "), Dot { colour, filled: true, framed: true }, "Headset connection"))
     }
 
-    /// The pill's list: how the headset is connected, and VR on or off.
-    fn vr_connection(&mut self, ui: &Ui, app: &mut App) {
+    /// The headset menu contains only device and stream controls.
+    fn vr_connection(&mut self, ui: &Ui) {
         ui.dummy([300.0, 0.0]);
-        let paired = self.play.is_paired();
-        let status = self.play.vr.status.clone();
-        let on = status.as_ref().is_some_and(|s| s.on);
         let row = |name: &str, value: &str| {
             ui.text_colored(theme::DIM, name);
             ui.same_line_with_pos(110.0);
             ui.text(value);
         };
-        theme::group_header(ui, "Streaming");
-        match &status {
-            Some(s) if s.on => {
+        if self.play.is_paired() {
+            theme::group_header(ui, "Streaming");
+            if let Some(s) = self.play.vr.status.as_ref().filter(|s| s.on) {
                 let p = &s.perf;
-                let connected = p.transport.route.is_some();
-                row("Eye stream", &if connected { format!("Connected over {}", route(s)) } else { "No eye client reported".into() });
+                row("Eye stream", if p.transport.route.is_some() { route(s) } else { "No client reported" });
                 if let Some(hz) = p.transport.client_display_hz.or(p.frames.display_hz) {
                     row("Display", &format!("{hz:.0} Hz"));
                 }
@@ -234,46 +230,49 @@ impl super::PlayUi {
                     let codec = p.encoding.codec.as_deref().unwrap_or("video").to_ascii_uppercase();
                     row("Picture", &format!("{codec}, {w} × {h} each eye"));
                 }
-                row("Pose", if s.pose_held { "Held (headset or test pose)" } else { "No pose held" });
-                row("Port", &s.port.map_or("-".into(), |p| p.to_string()));
+                row("Pose", if s.pose_held { "Held (headset or test pose)" } else { "None" });
+                ui.set_item_tooltip("A test pose can be active without a connected headset");
+                if let Some(port) = s.port {
+                    row("Port", &port.to_string());
+                }
                 row("Game process", &s.pid.to_string());
             }
-            _ => row("Headset", if paired { "VR is off" } else { "No game is running" }),
-        }
-        if !self.play.vr.usb.is_empty() {
-            row("Cable", &plain_words(&self.play.vr.usb));
-        }
-        controls::readout(ui, "Eye connection and held pose are separate signals; a held pose may be a test pose.", Some(theme::FAINT));
-        ui.dummy([0.0, 4.0]);
-        let busy = self.play.vr.busy();
-        let off = if !paired {
-            Some("Pair a game or start a VR test first")
-        } else if self.play.lab_read_only() {
-            Some("Pair again with Allow player controls to change VR")
-        } else if busy {
-            Some("Waiting for the game")
-        } else {
-            None
-        };
-        if on {
-            if controls::action_off(ui, "Turn VR off", "vr-disable", off) {
-                self.play.request(R::Vr(VrOp::Disable));
+            if !self.play.vr.usb.is_empty() {
+                controls::note(ui, &plain_words(&self.play.vr.usb), None);
             }
-        } else {
-            if controls::action_off(ui, "Turn VR on", "vr-enable", off) {
-                self.play.request(R::Vr(VrOp::Enable { lan: false }));
+            let off = if self.play.lab_read_only() {
+                Some("Pair again with Allow player controls to change VR")
+            } else if self.play.vr.busy() {
+                Some("Waiting for the game")
+            } else {
+                None
+            };
+            if self.play.vr.on() {
+                if controls::action_off(ui, "Turn VR off", "vr-disable", off) {
+                    self.play.request(R::Vr(VrOp::Disable));
+                }
+            } else {
+                controls::action_group(ui, |actions| {
+                    if actions.action_off("Turn VR on", "vr-enable", off) {
+                        self.play.request(R::Vr(VrOp::Enable { lan: false }));
+                    }
+                    if off.is_none() {
+                        ui.set_item_tooltip("Stream to a headset over USB");
+                    }
+                    if actions.action_off("Over LAN", "vr-enable-lan", off) {
+                        self.play.request(R::Vr(VrOp::Enable { lan: true }));
+                    }
+                    if off.is_none() {
+                        ui.set_item_tooltip("Stream to a headset on the same network");
+                    }
+                });
             }
-            ui.set_item_tooltip("Turn VR on for a headset on a cable");
-            ui.same_line();
-            if controls::action_off(ui, "Over LAN", "vr-enable-lan", off) {
-                self.play.request(R::Vr(VrOp::Enable { lan: true }));
-            }
-            ui.set_item_tooltip("Turn VR on for a headset on the same network, with no cable");
         }
-        ui.dummy([0.0, 4.0]);
         if !self.play.over_lab() {
-            theme::group_header(ui, "Quest apps on USB");
             let quest = &self.play.vr.quest;
+            if self.play.is_paired() || quest.result.is_some() {
+                theme::group_header(ui, "Quest apps on USB");
+            }
             if let Some((at, result)) = &quest.result {
                 match result {
                     Ok(apps) => {
@@ -291,7 +290,7 @@ impl super::PlayUi {
                         }
                         ui.text_wrapped(apps.next());
                         if let Some(command) = apps.command() {
-                            if ui.button("Copy command##quest-command") {
+                            if controls::action(ui, "Copy command", "quest-command") {
                                 crate::ui::console::copy_text(ui, command);
                             }
                             ui.set_item_tooltip(command);
@@ -305,9 +304,10 @@ impl super::PlayUi {
             if controls::action_off(ui, label, "quest-apps", quest.busy().then_some("Waiting for USB")) {
                 self.play.request(R::Vr(VrOp::CheckQuest));
             }
-            ui.dummy([0.0, 4.0]);
+            ui.set_item_tooltip("Check the apps installed on the Quest connected by USB");
+        } else if !self.play.is_paired() {
+            controls::note(ui, "USB checks are local to this Mac.", None);
         }
-        self.lab_pairing(ui, app);
     }
 
     /// **● Rec**: the game's ring of headset motion, the recordings and the replay.
@@ -316,6 +316,10 @@ impl super::PlayUi {
         use crate::play::vr_editor::RecordOp;
         ui.dummy([320.0, 0.0]);
         let paired = self.play.is_paired();
+        if !paired && self.play.vr.recordings.is_empty() {
+            controls::note(ui, "A VR test records headset motion for replay.", None);
+            return;
+        }
         // Opening the list reads what the game holds; Refresh reads it again.
         if paired && ui.is_window_appearing() {
             self.play.request(R::VrEditor(EditorOp::Record(RecordOp::Status)));
@@ -329,7 +333,7 @@ impl super::PlayUi {
             None if paired => "Reading what the game holds…".into(),
             None => "Start a VR test to record the headset".into(),
         };
-        controls::readout(ui, &line, None);
+        controls::note(ui, &line, None);
         let off = if !paired { Some("Start a VR test first") } else if self.play.vr.busy() { Some("Waiting for the game") } else if held.is_none() { Some("Wait for recording status") } else if held.is_some_and(|(_, n)| n == 0) { Some("No motion samples to save") } else { None };
         if controls::action_off(ui, "Save the last minutes", "vr-record-save", off) {
             self.play.request(R::VrEditor(EditorOp::Record(RecordOp::Save(None))));
@@ -453,18 +457,22 @@ impl super::PlayUi {
         }
         ui.set_cursor_screen_pos([x0, y0 + h + 10.0]);
         ui.dummy([0.0, 0.0]);
-        let line_h = ui.text_line_height_with_spacing();
+        let caption = self.vr_state_line(app, view);
+        let footer = if caption.is_some() { ui.text_line_height_with_spacing() + 8.0 } else { 0.0 };
         let [w, h] = ui.content_region_avail();
-        let area = [w, (h - line_h - 8.0).max(80.0)];
-        self.vr_picture(ui, app, gpu, view, area);
+        self.vr_picture(ui, app, gpu, view, [w, (h - footer).max(80.0)]);
+        let Some((line, problem)) = caption else { return };
         ui.dummy([0.0, 2.0]);
-        let (line, problem) = self.vr_state_line(app, view);
         if problem {
             let [x, y] = ui.cursor_screen_pos();
             theme::paint().add_circle([x + 4.0, y + ui.text_line_height() * 0.5], 3.0, theme::WARN).filled(true).build();
             ui.set_cursor_screen_pos([x + 14.0, y]);
         }
-        controls::readout(ui, &line, None);
+        let fitted = controls::fit_text(ui, &line, ui.content_region_avail()[0]);
+        controls::readout(ui, &fitted, None);
+        if fitted != line {
+            ui.set_item_tooltip(&line);
+        }
     }
 
     /// The stream is on while an eye is shown, and the body camera while
@@ -556,27 +564,16 @@ impl super::PlayUi {
                 let (title, line) = self.vr_empty_words(app, view);
                 let glyph = if view.eyes() { theme::icon::EYE } else { theme::icon::USERS };
                 ui.set_cursor_screen_pos([x, y]);
-                // The well offers the step it waits for, when it can be taken.
-                let paired = self.play.displayed_link(app).paired;
-                let start = (!paired).then(|| self.vr_start_plan(app)).filter(|(_, off)| off.is_none());
-                let enable = paired && view.eyes() && !self.play.vr.on() && !self.play.vr.busy();
-                let label = if start.is_some() {
-                    Some("Start VR test")
-                } else if enable {
-                    Some("Turn VR on")
-                } else {
-                    None
-                };
-                match label {
-                    Some(label) => {
-                        if theme::empty_well_action(ui, glyph, title, line, label, area[1]) {
-                            match start {
-                                Some((request, _)) => self.play.request(request),
-                                None => self.play.request(R::Vr(VrOp::Enable { lan: false })),
-                            }
-                        }
+                // Start lives beside the scene picker. Only offer the
+                // separate enable step for an existing writable session.
+                if self.play.is_paired() && view.eyes() && !self.play.vr.on()
+                    && !self.play.vr.busy() && !self.play.lab_read_only()
+                {
+                    if theme::empty_well_action(ui, glyph, title, line, "Turn VR on", area[1]) {
+                        self.play.request(R::Vr(VrOp::Enable { lan: false }));
                     }
-                    None => theme::empty_well(ui, glyph, title, line, area[1]),
+                } else {
+                    theme::empty_well(ui, glyph, title, line, area[1]);
                 }
             }
         }
@@ -590,10 +587,11 @@ impl super::PlayUi {
     /// What the empty well says for `view`.
     fn vr_empty_words(&self, app: &App, view: View) -> (&'static str, &'static str) {
         if !self.play.displayed_link(app).paired {
-            return ("No game is running", "Pick a scene above and start a VR test.");
+            let hint = if self.vr_scene_line().is_some() { "" } else { "Choose a scene above to start a test." };
+            return ("VR preview", hint);
         }
         match view {
-            View::Headset | View::LeftEye if !self.play.vr.on() => ("VR is off", "The game draws no eyes until the headset service is on."),
+            View::Headset | View::LeftEye if !self.play.vr.on() => ("Headset preview", "Enable streaming to see the left eye."),
             View::Headset | View::LeftEye if !self.play.can_stream_eyes() => ("No headset picture", "This game build doesn't draw the eyes for Studio."),
             View::Headset | View::LeftEye => ("Waiting for the headset's eyes", "The first frame is on its way."),
             View::Body => ("Waiting for the body camera", "The game's picture comes with its next frame."),
@@ -623,9 +621,9 @@ impl super::PlayUi {
     }
 
     /// The canvas's one line, and whether it names a problem.
-    fn vr_state_line(&self, app: &App, view: View) -> (String, bool) {
+    fn vr_state_line(&self, app: &App, view: View) -> Option<(String, bool)> {
         if let Some(line) = self.vr_scene_line() {
-            return line;
+            return Some(line);
         }
         for (line, error) in [
             (&self.play.editor.line, self.play.editor.error),
@@ -633,16 +631,16 @@ impl super::PlayUi {
             (&self.play.bench.line, self.play.bench.error),
         ] {
             if error && !line.is_empty() {
-                return (plain_words(line), true);
+                return Some((plain_words(line), true));
             }
         }
-        if !self.play.displayed_link(app).paired {
-            return ("Nothing is running. Start a VR test to see the headset, the body and the numbers.".into(), false);
+        if !self.play.displayed_link(app).paired
+            || (view.eyes() && (!self.play.vr.on() || !self.play.can_stream_eyes()))
+        {
+            return None;
         }
         let stream = self.play.editor.stream;
         let line = match view {
-            View::Headset | View::LeftEye if !self.play.can_stream_eyes() => "This game does not offer a headset preview.".into(),
-            View::Headset | View::LeftEye if !self.play.vr.on() => "VR is off in this game.".into(),
             View::Headset => format!("Centre crop of the left eye · Studio preview target {:.0} fps", stream.fps),
             View::LeftEye => format!("Whole left eye, lens edges included · Studio preview target {:.0} fps", stream.fps),
             View::Body => {
@@ -654,7 +652,7 @@ impl super::PlayUi {
             }
             View::Wide => "The game's own picture, as a flat screen shows it.".into(),
         };
-        (line, false)
+        Some((line, false))
     }
 
     // Inspector --------------------------------------------------------
@@ -712,6 +710,34 @@ fn workspace_widths(width: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_headset_menu_only_offers_the_local_check() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut view = super::super::PlayUi::default();
+        let app = App::new();
+        assert!(view.vr_pill(&app).is_none());
+        for mode in View::ALL {
+            assert!(view.vr_state_line(&app, mode).is_none());
+        }
+        view.play.vr.line = "USB check failed".into();
+        view.play.vr.error = true;
+        assert!(view.vr_state_line(&app, View::Headset).is_some_and(|(_, problem)| problem));
+
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([700.0, 600.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let ui = ctx.frame();
+        crate::probe::begin();
+        ui.window("Headset")
+            .size([420.0, 490.0], dear_imgui_rs::Condition::Always)
+            .build(|| view.vr_connection(ui));
+        let items = crate::probe::items();
+        assert!(items.iter().any(|item| item.label.ends_with("###quest-apps")));
+        assert!(!items.iter().any(|item| item.label.contains("vr-enable") || item.label.contains("lab-")));
+        let _ = ctx.render_legacy();
+    }
 
     #[test]
     fn workspace_reserves_canvas_and_restores_inspector() {

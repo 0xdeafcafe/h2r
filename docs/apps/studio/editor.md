@@ -283,9 +283,9 @@ Moved to [editor-scenario.md](editor-scenario.md#what-the-viewport-shows-and-wha
 
 Moved to [editor-play.md](editor-play.md#play-and-pair).
 
-### Embedded play (not built)
+### Embedded play
 
-Moved to [editor-play.md](editor-play.md#embedded-play-not-built).
+Moved to [editor-play.md](editor-play.md#embedded-play).
 
 ## Playlists
 
@@ -360,7 +360,9 @@ UI; `ui/ui_screens.rs` draws it.
   docs/extensions/game/ui-builder.md "Retail screens in a believable state"), not
   checked. The canvas goes to a `Rgba8Unorm` texture registered with the
   renderer (not sRGB, as the viewport's), re-uploaded when the shot's
-  `rev` changes.
+  `rev` changes. The preview shows the selection prompt or a drawing
+  error. The inspector shows checks only for a rendered picture and widget
+  details on hover. **Main menu** stays available with a disc open.
 - **Overlays**, clipped to the picture: widget rectangles
   (`Widget::pixels`), the rules' title-safe and reserved areas, and the
   findings' widgets (`layout::Issue::ids`) in red; a finding hovered in
@@ -421,7 +423,10 @@ rules and their proof, the checks, the save, and how the widget fields
 use the generic field panel (`fields.rs`, named by
 `tag-defs-data/defs/nhdt.txt`) with the HUD tool's own history. `app/hud.rs` (`HudTool`) holds the tool's state
 and its `Hud*` actions. `ui/hud.rs` draws it and uses the shared map
-sections for the source and package picker. The logic lives in
+sections for the source and package picker. The preview prompts for a map
+before showing its controls. The inspector keeps placement rules available
+without a selection and shows the edited HUD count next to **Save map as**
+when changes are pending. The logic lives in
 `crates/tools/hud-edit`.
 
 ## Modeling

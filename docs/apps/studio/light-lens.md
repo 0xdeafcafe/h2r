@@ -537,7 +537,9 @@ is drawn. **Pick in World** arms the Inspect tool: its next click in the
 World is also a `render.pick {lights: true}`, and the strongest light that
 lit that point is shown, matched to the list by position (within 0.25 wu;
 `light_inspect::match_pick`). **Pick at centre** picks under the
-crosshair. The **Light: …▾** menu chooses from the list.
+crosshair. **Choose a light** appears when the game returns a nonempty
+list. The menu shows the current selection. An empty frame or a failed
+read shows a single message.
 
 The light shown: source (`placed`, `object`, `effect`, `glow`), handle,
 definition, colour (`colour_a`, or a glow light's `colour`) with a swatch,
