@@ -68,9 +68,9 @@ pub fn picker_keys(manifests: &[CampaignManifest]) -> Vec<String> {
             .cmp(&(b.campaign.order.unwrap_or(0), &b.campaign.key))
     });
     let above = |m: &&CampaignManifest| m.campaign.order.is_some_and(|o| o < HALO2_ORDER);
-    let mut keys: Vec<String> = sorted.iter().filter(above).map(|m| m.campaign.key.clone()).collect();
+    let mut keys: Vec<String> = sorted.iter().copied().filter(above).map(|m| m.campaign.key.clone()).collect();
     keys.push(Title::Halo2.key().into());
-    keys.extend(sorted.iter().filter(|m| !above(m)).map(|m| m.campaign.key.clone()));
+    keys.extend(sorted.iter().copied().filter(|m| !above(m)).map(|m| m.campaign.key.clone()));
     keys
 }
 
