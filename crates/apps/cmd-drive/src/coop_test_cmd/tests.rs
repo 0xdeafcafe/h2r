@@ -631,3 +631,67 @@ fn solo_start_holds_back_every_guest_and_leaves_the_host_alone_in_the_lobby() {
         .to_string();
     assert!(e.contains("--solo-start needs --auto"), "{e}");
 }
+
+#[test]
+fn game_and_level_default_to_halo_2_and_parse() {
+    let o = opts(&["test"]);
+    assert_eq!((o.game, o.level.clone()), (Title::Halo2, None));
+    let o = opts(&["test", "--game", "halo1", "--level", "a30"]);
+    assert_eq!((o.game, o.level.as_deref()), (Title::Halo1, Some("a30")));
+    assert_eq!(opts(&["test", "--game", "halo3"]).game, Title::Halo3);
+    let err = |a: &[&str]| format!("{:#}", parse(args(a), Convention::Xdg, env).unwrap_err());
+    assert!(err(&["test", "--game", "halo4"]).contains("halo1, halo2 or halo3"));
+    assert!(err(&["test", "--game"]).contains("needs a value"));
+    assert!(err(&["test", "--level", "a30"]).contains("--game halo1 or halo3"));
+    assert!(err(&["test", "--game", "halo2", "--level", "a30"]).contains("--game halo1 or halo3"));
+}
+
+#[test]
+fn the_level_resolves_against_the_hosts_campaigns() {
+    let dir = scratch("level");
+    // Halo 1 is built in: --extras installs it when the game starts.
+    let o = opts(&["test", "--game", "halo1", "--level", "a30", "--extras"]);
+    let t = resolve_target(&o, &dir).unwrap().unwrap();
+    assert_eq!((t.map.as_str(), t.campaign_row, t.level_index), ("a30", 0, 1));
+    // Without --extras nothing is installed there.
+    let o = opts(&["test", "--game", "halo1", "--level", "a30"]);
+    let e = resolve_target(&o, &dir).unwrap_err().to_string();
+    assert!(e.contains("no `halo1` campaign") && e.contains("--extras"), "{e}");
+    // Halo 2 is the default and needs no pick.
+    assert_eq!(resolve_target(&opts(&["test"]), &dir).unwrap(), None);
+    // Halo 3 comes from its manifest in the host's data.
+    let at = dir.join("campaigns").join("halo3");
+    fs::create_dir_all(&at).unwrap();
+    fs::write(
+        at.join("campaign.toml"),
+        "format = 1\n[campaign]\nkey = \"halo3\"\nname = \"Halo 3\"\norder = 30\n\n[[level]]\nmap = \"sierra117\"\nname = \"Sierra 117\"\n",
+    )
+    .unwrap();
+    let o = opts(&["test", "--game", "halo3", "--extras"]);
+    let t = resolve_target(&o, &dir).unwrap().unwrap();
+    // Halo 1 (extras), Halo 2, then Halo 3.
+    assert_eq!((t.map.as_str(), t.campaign_row), ("sierra117", 2));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_run_header_names_the_game_and_level_and_the_verdict_says_so() {
+    let o = opts(&["test", "--game", "halo1", "--level", "a30", "--extras"]);
+    let t = resolve_target(&o, &scratch("hdr")).unwrap();
+    let run = run_info(&o, t.as_ref());
+    assert_eq!(run.level.as_deref(), Some("a30 (Halo)"));
+    let roles = Roles {
+        host: "Alpha".into(),
+        guests: vec!["Bravo".into()],
+        late: vec![],
+    };
+    let log = format!("{}{}", roles.header(), run.header());
+    assert_eq!(coop_verdict::RunInfo::read(&log), Some(run));
+    let v = coop_verdict::verdict(&log, true).unwrap();
+    assert!(v.render().contains("run: halo1, level a30 (Halo)"), "{}", v.render());
+    // A Halo 2 run says so, and an old log says nothing.
+    let h2 = run_info(&opts(&["test"]), None);
+    assert_eq!(h2.says(), "halo2, the lobby's first level");
+    let old = coop_verdict::verdict(&roles.header(), true).unwrap();
+    assert!(!old.render().contains("run:"));
+}

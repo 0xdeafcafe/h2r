@@ -687,3 +687,114 @@ fn the_step_timeout_scales_with_the_games_on_the_mac() {
     assert_eq!(step_ms(16), 8 * STEP_MS);
     assert_eq!(Driver::new("Bravo", Role::Guest).for_games(16).step_ms, 120_000);
 }
+
+fn target(row: u32, index: u32) -> Target {
+    Target {
+        title: crate::coop_level::Title::Halo1,
+        map: "a30".into(),
+        name: "Halo".into(),
+        campaign_row: row,
+        level_index: index,
+    }
+}
+
+/// Polls `d` every 100 ms from `*t` for `ms`, collecting presses.
+fn presses(d: &mut Driver, t: &mut u64, ms: u64) -> Vec<&'static str> {
+    let until = *t + ms;
+    let mut v = Vec::new();
+    while *t < until {
+        if let Some(p) = d.poll(*t) {
+            v.push(p.button);
+        }
+        *t += 100;
+    }
+    v
+}
+
+#[test]
+fn an_imported_campaign_is_picked_before_xbox_live() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(2, 1)));
+    d.line(0, "Alpha", "ui: screen none");
+    d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
+    let mut t = 0;
+    // The main menu: A on Campaign, nothing for Xbox Live yet.
+    assert_eq!(presses(&mut d, &mut t, 5000), ["a"]);
+    // The picker (any screen of ours): DOWN to row 2, A.
+    d.line(t, "Alpha", "ui: screen 0x31 (window 1, slot 4)");
+    assert_eq!(presses(&mut d, &mut t, 6000), ["down", "down", "a"]);
+    // Campaign Options: back to the picker, then to the main menu.
+    d.line(t, "Alpha", "ui: screen 0xda (window 3, slot 4)");
+    assert_eq!(presses(&mut d, &mut t, 4000), ["b", "b"]);
+    // The main menu again: Xbox Live as always.
+    d.line(t, "Alpha", "ui: screen none");
+    assert_eq!(presses(&mut d, &mut t, 4000), ["down", "a"]);
+    assert!(
+        d.take_said()
+            .iter()
+            .any(|s| s.contains("picked the game halo1")),
+    );
+}
+
+#[test]
+fn halo_2_and_guests_press_no_picker() {
+    for with in [None, Some(target(0, 0))] {
+        let role = if with.is_some() { Role::Guest } else { Role::Host { lobby: vec![] } };
+        let mut d = Driver::new("Alpha", role).with_target(with);
+        d.line(0, "Alpha", "ui: screen none");
+        d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
+        let mut t = 0;
+        assert_eq!(presses(&mut d, &mut t, 5000), ["down", "a"]);
+    }
+}
+
+#[test]
+fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
+    let mut d = Driver::new(
+        "Alpha",
+        Role::Host {
+            lobby: vec!["Bravo".into()],
+        },
+    )
+    .with_target(Some(target(0, 3)));
+    d.picked = Picked::Done;
+    d.line(0, "Alpha", "ui: screen 0xba (window 5, slot 4), live menu row 3");
+    d.step = Step::Hosting { at: 0, tries: 0 };
+    d.line(100, "Alpha", "coop-live: hosting a co-op campaign in the game's own lobby");
+    assert!(matches!(d.step, Step::PickLevel { .. }));
+    let mut t = 100;
+    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
+    // Change Level is the lobby's row 1.
+    assert_eq!(presses(&mut d, &mut t, 5000), ["down", "a"]);
+    // The level list: DOWN to the level's place, A.
+    d.line(t, "Alpha", "ui: screen 0x0b (window 3, slot 4)");
+    assert_eq!(presses(&mut d, &mut t, 8000), ["down", "down", "down", "a"]);
+    // Back in the lobby: up to Start Game, then it waits for Bravo.
+    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
+    assert_eq!(presses(&mut d, &mut t, 4000), ["up"]);
+    assert!(matches!(d.step, Step::Lobby { .. }));
+    assert!(presses(&mut d, &mut t, 4000).is_empty());
+    d.line(t, "Bravo", "coop-live: guest: joined Alpha's co-op session 839a");
+    assert_eq!(presses(&mut d, &mut t, 4000), ["a"]);
+    assert!(
+        d.take_said()
+            .iter()
+            .any(|s| s.contains("picked the level a30 (Halo)")),
+    );
+}
+
+#[test]
+fn a_level_list_that_never_opens_ends_stuck() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 0)));
+    d.picked = Picked::Done;
+    d.step = Step::Hosting { at: 0, tries: 0 };
+    d.line(0, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
+    d.line(10, "Alpha", "coop-live: hosting a co-op campaign in the game's own lobby");
+    let mut t = 0;
+    presses(&mut d, &mut t, 400_000);
+    assert!(d.done());
+    assert!(
+        d.take_said()
+            .iter()
+            .any(|s| s.contains("stuck: the lobby's level list never took a30"))
+    );
+}
