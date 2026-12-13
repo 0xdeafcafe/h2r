@@ -36,7 +36,7 @@ static NUMBERS: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 
 /// The default `lights.budget`: enough for a firefight's muzzle flashes and a
 /// blast beside the placed lamps.
-pub const DEFAULT_BUDGET: u32 = 12;
+pub const DEFAULT_BUDGET: u32 = 20;
 /// The most `lights.budget` takes (the ranking's history holds 32 rows).
 pub const MAX_BUDGET: u32 = 32;
 
@@ -203,7 +203,7 @@ mod tests {
         set_budget(100.0);
         assert_eq!(budget(), MAX_BUDGET as usize);
         set_budget(DEFAULT_BUDGET as f32);
-        assert_eq!(budget(), 12);
+        assert_eq!(budget(), 20);
         note_lighting(Lighting::Retail);
         assert_eq!(budget(), 0, "Retail ranks as retail does");
         mark(4_000_001);

@@ -476,7 +476,7 @@ flashlight drew at weight 0: the "culled hard by the engine's limit on
 lights in view" of the [pstencil notes](../post/pstencil.md).
 
 Under
-Dynamic the ranking's limit is `render.param lights.budget` (12 by
+Dynamic the ranking's limit is `render.param lights.budget` (20 by
 default, 3 to 32; 3 is retail's), set each frame by
 `render_bridge::native_lights::draw_view` from
 `native_render::glow_lights::budget`, which is 0 (retail's three) while
