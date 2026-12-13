@@ -181,7 +181,7 @@ fn blank_line_padding_can_touch_an_icon_but_ink_spilling_across_it_warns() {
     let mut ink = crate::render::Cover::new();
     ink.set(52, 421);
     count.cover = Some(ink);
-    let spills = |p| checks::check(p).iter().any(|f| f.code == "text_spills");
+    let spills = |p: &crate::render::Picture| checks::check(p).iter().any(|f| f.code == "text_spills");
     assert!(!spills(&p));
     let count = p.placed.iter_mut().find(|w| w.key == TEXT0).unwrap();
     count.cover.as_mut().unwrap().set(52, 419);
@@ -198,7 +198,7 @@ fn safe_frame_checks_ignore_padding_but_keep_visible_overhangs() {
     let mut ink = crate::render::Cover::new();
     ink.set(52, 443);
     text.cover = Some(ink);
-    let outside = |p| checks::check(p).iter().any(|f| f.code == "outside_frame");
+    let outside = |p: &crate::render::Picture| checks::check(p).iter().any(|f| f.code == "outside_frame");
     assert!(!outside(&p));
     let text = p.placed.iter_mut().find(|w| w.key == TEXT0).unwrap();
     text.cover.as_mut().unwrap().set(52, 444);
