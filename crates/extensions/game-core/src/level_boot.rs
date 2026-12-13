@@ -1446,18 +1446,6 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn mp_request() -> Request {
-        Request {
-            name: "Ascension".into(),
-            scenario: "scenarios\\multi\\ascension\\ascension".into(),
-            campaign: u32::MAX,
-            map: u32::MAX,
-            difficulty: Difficulty::Normal,
-            kind: Kind::Multiplayer,
-            variant: None,
-            options: None,
-        }
-    }
 
     #[test]
     fn a_stock_variant_takes_its_time_and_score_limits() {
