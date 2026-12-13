@@ -77,6 +77,11 @@ checkpoints. CE help and objectives keep their own visibility controls.
 
 Across all HUD styles, `h1_hud_text::mission_ink` gives scripted help and objectives a black one-pixel shadow. Help takes the mission's flash colour and opacity. Objectives keep their own colour and fade. Contextual prompts such as a vehicle exit use Halo 2's own prompt colours.
 
+The exit prompt disappears when the rider starts leaving the seat.
+`h1_hud_text::prompts::exit_subject` checks the unit's active exit action
+(`0x1d`, tested at `0xeaba2`) because the parent and seat remain set
+through the Pelican exit animation.
+
 The scenario countdown uses `sim_script::natives::hud_timer` and the same HUD fields that `h1_runtime::h1_hud_text::timer` draws. The Maw's escape script reads `hud_get_timer_ticks` at the finish volume. A positive value starts the finale. Zero or less runs the timeout sequence.
 
 Every HUD builtin slot (664 to 672 messages and timers, 657 to 663 controls, 903 `display_scenario_help`) has a native evaluator that `h1_campaign::scripts::hud::BUILTINS` checks by address and signature in the retail XBE. `h1_runtime::h1_hud_text` draws the selected message through Halo 2's legacy HUD path, with the countdown, help flashing and widget colours handled in its hooks. Slot table, evaluator addresses and draw path: [reference](notes/2026-12-05-text-reference.md#script-control-and-the-native-hud-draw).

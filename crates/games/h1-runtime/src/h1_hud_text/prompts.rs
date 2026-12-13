@@ -119,6 +119,12 @@ fn subject(mem: &dyn GuestMemory, tag: u32, definition: u32) -> Option<u16> {
 
 fn exit_subject(mem: &dyn GuestMemory, tag: u32, unit: u32) -> Option<u16> {
     let seat = u32::try_from(mem.u16(unit + UNIT_SEAT).ok()? as i16).ok()?;
+    // The rider remains seated through the exit clip. The exit handler
+    // (0xeaba2) tests action 0x1d here before accepting another request.
+    let actions = unit.wrapping_add_signed(i32::from(mem.u16(unit + 0x346).ok()? as i16));
+    if word(mem, actions.wrapping_add(4))? & (1 << 0x1d) != 0 {
+        return None;
+    }
     // A seated unit can have its input disabled (player_enable_input,
     // 0x2a8f16) or its action reserved for a script. In either case a
     // contextual exit prompt would advertise an unavailable interaction.
@@ -508,6 +514,22 @@ mod tests {
         mem.set_u16(0x0045_3400 + 0x12c, 2).unwrap();
         mem.set_u16(TARGET_DEF + 0x12c, 3).unwrap();
         mem
+    }
+
+    #[test]
+    fn vehicle_exit_prompt_stops_before_the_rider_detaches() {
+        let mut mem = fixture();
+        mem.set_u32(UNIT_BODY + OBJECT_PARENT, VEHICLE_DATUM).unwrap();
+        mem.set_u16(UNIT_BODY + UNIT_SEAT, 1).unwrap();
+        let candidates = [None; PLAYER_LIMIT];
+        for offset in [-0x40_i16, 0x380] {
+            mem.set_u16(UNIT_BODY + 0x346, offset as u16).unwrap();
+            let bitmap = UNIT_BODY.wrapping_add_signed(i32::from(offset)) + 4;
+            mem.set_u32(bitmap, 1 << 0x1d).unwrap();
+            assert!(prompt(&mem, USER, &candidates).is_none());
+            mem.set_u32(bitmap, 1 << 7).unwrap();
+            assert!(prompt(&mem, USER, &candidates).is_some());
+        }
     }
 
     #[test]
