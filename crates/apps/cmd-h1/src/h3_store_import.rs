@@ -69,7 +69,7 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 190;
+pub const CONVERTER: u32 = 191;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -1066,10 +1066,10 @@ fn compose_opening(
         let initial = h3_convert::lighting::convert(set, 0, stem)?;
         write_bundle(data, stem, 0, &initial.bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
     }
+    let packing = h3_convert::lighting::zone::Packing::for_route(&slots, base == 1);
     for (i, slot) in slots.iter_mut().enumerate() {
         let index = base + i;
         let entry = campaign.onward.iter().find(|s| s.to == slot.zone);
-        let zone = &mut slot.geometry;
         // Select a retained member at each continuous crossing. The
         // insertion structure can be absent after the first retirement.
         let start = if let Some(step) = entry {
@@ -1078,8 +1078,8 @@ fn compose_opening(
         } else {
             opening.starts[0].bsp_index
         };
-        let mut bundle = h3_convert::lighting::zone::convert_for_start(set, zone, stem, prefix, start)?;
-        anyhow::ensure!(bundle.manifest.structure_checksum == zone.structure.checksum,
+        let mut bundle = packing.convert(set, slot, stem, prefix, start)?;
+        anyhow::ensure!(bundle.manifest.structure_checksum == slot.geometry.structure.checksum,
             "{stem}: composed lighting does not match structure {index}");
         bundle.manifest.bsp = u16::try_from(index)?;
         write_bundle(data, stem, bundle.manifest.bsp, &bundle).map_err(|why| anyhow!("{stem}: {why}"))?;
