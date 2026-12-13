@@ -91,9 +91,10 @@ and a context menu for docking. Mixed docks keep their own strip.
 separate Terminal, Agent and Job output views. **Imports** tracks map
 conversions.
 
-**Problems** groups identical messages by source, check
-and severity. Expand a group to open an individual location. Counts
-include every occurrence, and `problems.list` returns each one.
+The **Problems** badge counts errors and warnings. The panel also lists
+notes and groups identical messages by source, check and severity.
+Expand a group to open an individual location. The panel totals and
+`problems.list` include every occurrence.
 
 ### Tag browser
 

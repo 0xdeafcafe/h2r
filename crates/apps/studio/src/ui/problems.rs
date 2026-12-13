@@ -271,5 +271,13 @@ mod tests {
         ];
         assert_eq!(grouped(&rows, None), [vec![0, 2], vec![1], vec![3]]);
         assert_eq!(grouped(&rows, Some("hud")), [vec![3]]);
+        let mut problems = crate::app::problems::Problems::default();
+        problems.rows = rows.to_vec();
+        assert_eq!(problems.badge(), (3, Severity::Error));
+        problems.rows.retain(|p| p.severity == Severity::Note);
+        assert_eq!(problems.badge(), (0, Severity::Note));
+        assert_eq!(problems.counts(None)["note"], 1);
+        problems.rows[0].severity = Severity::Warning;
+        assert_eq!(problems.badge(), (1, Severity::Warning));
     }
 }

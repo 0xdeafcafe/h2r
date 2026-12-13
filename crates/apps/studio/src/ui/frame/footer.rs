@@ -22,13 +22,11 @@ impl Tab {
     fn all(app: &mut App) -> [Self; 4] {
         use crate::api::checks::Severity;
         let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
-        let rows = &app.problems.rows;
-        let severity = if rows.iter().any(|r| r.severity == Severity::Error) {
-            theme::ERROR
-        } else if rows.iter().any(|r| r.severity == Severity::Warning) {
-            theme::WARN
-        } else {
-            theme::DIM
+        let (problems, worst) = app.problems.badge();
+        let severity = match worst {
+            Severity::Error => theme::ERROR,
+            Severity::Warning => theme::WARN,
+            Severity::Note => theme::DIM,
         };
         let progress = app
             .content_progress()
@@ -50,7 +48,7 @@ impl Tab {
             Self {
                 drawer: Drawer::Problems,
                 glyph: icon::ALERT,
-                count: count(rows.len()),
+                count: count(problems),
                 tone: severity,
             },
             Self {

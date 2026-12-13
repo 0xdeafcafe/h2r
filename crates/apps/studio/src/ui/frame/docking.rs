@@ -144,7 +144,7 @@ fn tab_label(app: &mut App, panel: Panel) -> String {
     match panel {
         Panel::Jobs => counted("Pending edits", app.patch_view().rows.len()),
         Panel::Imports => app.imports_tab_label(),
-        Panel::Problems => counted("Problems", app.problems.rows.len()),
+        Panel::Problems => counted("Problems", app.problems.badge().0),
         other => other.label().to_owned(),
     }
 }
