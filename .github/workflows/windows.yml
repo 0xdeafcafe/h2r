@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# push to master also publishes the zip to the rolling `windows-latest`
+# prerelease (as editors.yml does `editors-latest`).
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -59,3 +62,105 @@ jobs:
       - name: Link and start h2.exe
         if: ${{ !cancelled() }}
         run: cargo run --locked -p cli -- settings list
+      - name: Draw a frame on the runner's software adapter
+        if: ${{ !cancelled() }}
+        env:
+          WGPU_BACKEND: dx12
+          H2_REQUIRE_GPU: "1"
+          H2_SMOKE_PNG: ${{ runner.temp }}\frame.png
+        run: cargo test --locked -p gfx --test headless_frame -- --nocapture
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-warp-frame
+          path: ${{ runner.temp }}\frame.png
+          if-no-files-found: error
+      # What the zip has: no clang, no MSVC environment, `lld-link` from a
+      # directory of its own (the package puts it beside h2.exe).
+      - name: Run with no LLVM installed
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $lld = Join-Path $env:RUNNER_TEMP 'lld-only'
+          New-Item -ItemType Directory -Force $lld | Out-Null
+          Copy-Item "$env:ProgramFiles\LLVM\bin\lld-link.exe" $lld
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and !(Test-Path (Join-Path $_ 'clang.exe')) }) -join ';'
+          foreach ($v in 'LIB', 'LIBPATH', 'INCLUDE', 'CC', 'CXX') { Remove-Item "Env:$v" -ErrorAction Ignore }
+          $env:H2_LLD = $lld
+          $env:H2_EXPECT_NO_CLANG = '1'
+          cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
+          exit $LASTEXITCODE
+
+  # The zip people download: release-profile h2.exe and h2-editor.exe, and
+  # the lld-link that links the fast tier's module. Starts with no LLVM on
+  # PATH.
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      - uses: ./.github/actions/windows-toolchain
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: windows-release
+          cache-on-failure: true
+      - name: Build the release executables
+        run: cargo build --locked --release -p cli -p studio
+      - name: Assemble the zip
+        shell: pwsh
+        run: |
+          $dir = 'h2recomp-windows-x64'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item target\release\h2.exe, target\release\h2-editor.exe $dir
+          Copy-Item "$env:ProgramFiles\LLVM\bin\lld-link.exe" $dir
+          Copy-Item LICENSE, THIRD_PARTIES.md $dir
+          Copy-Item ship\platform\windows\README.txt $dir
+          Get-ChildItem $dir | Format-Table Name, Length
+          Compress-Archive -Path $dir -DestinationPath h2recomp-windows-x64.zip
+      - name: Unpack and start it with no LLVM
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'unzipped'
+          Expand-Archive h2recomp-windows-x64.zip $out
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and !(Test-Path (Join-Path $_ 'clang.exe')) -and !(Test-Path (Join-Path $_ 'lld-link.exe')) }) -join ';'
+          foreach ($v in 'LIB', 'LIBPATH', 'INCLUDE') { Remove-Item "Env:$v" -ErrorAction Ignore }
+          $h2 = Join-Path $out 'h2recomp-windows-x64\h2.exe'
+          & $h2 settings list | Select-Object -First 5
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $h2 help play | Select-Object -First 3
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: h2recomp-windows-x64
+          path: h2recomp-windows-x64.zip
+          if-no-files-found: error
+
+  # Master only: the rolling release the zip is downloaded from. The tag
+  # moves to this commit; the asset is replaced.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [desktop, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: h2recomp-windows-x64
+          path: dist
+      - name: Create or move the windows-latest release
+        run: |
+          if gh release view windows-latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-latest" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
+              --title "Windows x64 (latest)" \
+              --notes "h2.exe and h2-editor.exe for Windows 10 or later, rebuilt on each push to master. Unzip, then run h2.exe play with your own disc (docs/apps/app/windows.md)."
+          fi
+      - name: Upload the asset
+        run: gh release upload windows-latest dist/h2recomp-windows-x64.zip --clobber
