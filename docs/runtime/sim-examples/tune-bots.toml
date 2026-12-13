@@ -1,35 +1,66 @@
-# Tune Clanker parameters by arm swaps (docs/live/sim-bench/sim-parallel.md,
+# Tune Clanker parameters by a staged search (docs/live/sim-bench/sim-parallel.md,
 # "Tuning Clanker parameters"):
 #   H2_OPT=2 h2 sim sweep docs/runtime/sim-examples/tune-bots.toml --disc disc/halo2.iso --parallel 3 --pace unpaced --out-params tuned.toml
 #
-# Each round plays every axis value alone against the baseline: five maps by
-# four fresh seeds, each played twice (both arms in every seat). The best
-# candidate whose 95% lower bound on win - 0.5 + 0.1 * K/D is over 0, and
-# that is not stuck more than the baseline's upper bound, becomes the next
-# round's baseline. The last baseline is written as a BotParams TOML.
+# Every stage plays each candidate as arm B against the original baseline,
+# arm A, over the batch's five maps; every (map, seed) is played twice, both
+# arms in every seat, and the two legs are averaged into one pair.
+#   stage 0  A/A: the baseline against itself, 12 pairs. The run fails if the
+#            mean's 95% interval leaves out 0, or a report has no nav mesh.
+#   stage 1  the 8 candidates below, 12 pairs each; the top 4 by paired mean stay
+#   stage 2  18 fresh pairs; the top 2 stay
+#   stage 3  24 fresh pairs; the top 1 is the finalist
+#   confirm  the finalist against the original baseline on confirm_maps (maps
+#            the search never played), 24 pairs. It is promoted, and written
+#            as params, only when the paired lower bound is over min_lower and
+#            its stuck_s did not regress (the paired difference's upper bound
+#            is within max_stuck_regression_s). Otherwise the original
+#            baseline is written and the report says so.
+# All seeds come from one pool drawn from `seed`, so no stage repeats another's.
+# About 580 matches in all (see the first line the sweep prints).
 out = "results/tune-bots"
 batch = "tune-bots-batch.toml"
 target = "bot"
 objective = "win_kd"
-method = "coordinate"
-rounds = 4
 seed = 1
-seeds_per_round = 4
-kd_weight = 0.1
+# The score is win - 0.5 per leg; K/D only a diagnostic unless weighted.
+kd_weight = 0.0
 min_lower = 0.0
-# Maps no round plays: the final best against the start, checked once.
-# holdout_maps = ["warlock"]
+max_stuck_regression_s = 2.0
+aa_seeds = 12
+stage_seeds = [12, 18, 24]
+stage_keep = [4, 2, 1]
+confirm_maps = ["warlock", "turf", "waterworks"]
+confirm_seeds = 24
 
-# What round 1 starts from, over the batch's own tuning.
+# What the baseline is, over the batch's own tuning (default: nothing).
 # [bot_base]
 # aggression = 0.5
 
-[axes]
-aggression = [0.2, 0.4, 0.6, 0.8]
-awareness = [0.4, 0.6, 0.8, 1.0]
-grenades_per_minute = [0.0, 1.0, 2.0, 4.0]
-lead = [0.5, 0.75, 1.0]
-gain = [1.0, 1.5, 2.5]
-error = [0.01, 0.03, 0.06]
-reaction = [6, 10, 16]
-fire_cone_deg = [2.0, 4.0, 8.0]
+# Each candidate lays its fields over the baseline.
+[[candidates]]
+aggression = 0.7
+
+[[candidates]]
+aggression = 0.3
+
+[[candidates]]
+awareness = 0.9
+
+[[candidates]]
+aggression = 0.6
+awareness = 0.8
+
+[[candidates]]
+grenades_per_minute = 3.0
+
+[[candidates]]
+reaction = 8
+
+[[candidates]]
+reaction = 14
+
+[[candidates]]
+aggression = 0.6
+grenades_per_minute = 2.0
+reaction = 10

@@ -405,7 +405,7 @@ variable is refused on the driving Mac before anything syncs.
 
 The bots' data goes with the files. For every map the file names (a
 match's `map`, a batch's `maps`, else its match's `map`; a sweep's batch's,
-plus the sweep's `holdout_maps`) the client
+plus the sweep's `confirm_maps`) the client
 uploads `bots/<map>.<bsp>.bots` and `.vis` from the data root, up to 64
 files and 60 MiB (`bots::cache::file_name`, `bots::vis::file_name`,
 `simbench::bot_data`). A map whose `<map>.0.bots` is missing is refused
