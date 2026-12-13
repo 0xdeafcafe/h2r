@@ -196,7 +196,7 @@ const MATG_STUN_JUMPING_PENALTY: u32 = 0x2b8;
 /// The converted `matg`'s movement table block (`h3_biped_movement`,
 /// `tag-defs-data/defs/matg.txt`): a count and the elements' address, one
 /// element of [`sim_objects::steps::MovementTable::NAMES`]' sixteen floats.
-const MATG_MOVEMENT: u32 = 0x2fc;
+pub(crate) const MATG_MOVEMENT: u32 = 0x2fc;
 /// Halo 2's `player_control` block of the `matg` (`+0xf0`: a count and the
 /// elements' address) and its `full_speed_multiplier` (`+0x2c` of an
 /// element).

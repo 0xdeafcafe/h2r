@@ -31,7 +31,7 @@ static HELP_NAV: Help = Help {
     summary: "Build each map's bot nav mesh and line-of-sight walls from its collision into the data root.",
     commands: &[],
     options: &[
-        ("--sandboxes <LIST|all>", "the sandboxes to build for: native, halo1, halo2, halo3 (comma-separated) or all; each map once"),
+        ("--sandboxes <LIST|all>", "the sandboxes to build for: native, halo1, halo2, halo3 (comma-separated) or all; one pass per distinct movement profile, each map once, into files keyed by it"),
         ("--force", "rebuild and skip the shared cache (a named map always does)"),
         ("--disc <PATH>", "the disc .iso to read maps from (default: the repo disc or H2_DISC)"),
         ("--data <PATH>", "the data root to write <data>/bots/ into (default: the one `h2 play` uses)"),
@@ -88,36 +88,66 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let all = map == "all";
     let root = data.unwrap_or_else(content::store::default_data_root);
     let scratch = scratch_dir();
-    // The store's levels are listed and built once, whatever the sandboxes:
-    // a mesh is keyed by its map's name, not by the sandbox it is played in.
+    // The store's levels are listed and built once, whatever the sandboxes;
+    // each distinct movement profile then gets its own pass over them.
     let mut build_failures: Vec<String> = Vec::new();
     let sources = if all {
         let disc = disc.map(Ok).unwrap_or_else(super::default_disc)?;
-        println!("h2 bots nav: sandboxes {} (each map once)", sandboxes.join(", "));
+        println!("h2 bots nav: sandboxes {}", sandboxes.join(", "));
         let (sources, failures) = all_sources(&disc, &root, &scratch, STORE.get().copied())?;
         build_failures = failures;
         dedup_keys(sources)
     } else {
         vec![nav_source(disc.as_deref(), &root, &scratch, STORE.get().copied(), map, sandboxes[0])?]
     };
-    let mut sources = Some(sources);
-    let (worker, _) = Worker::new(out, Box::new(move || sources.take().unwrap_or_default()));
-    let sum = worker
-        .shared_cache(bots::autonav::shared_cache_dir())
-        .force(force || !all)
-        .any_kind(!all)
-        .log(|l| println!("{l}"))
-        .run();
+    let mut failed: Vec<String> = Vec::new();
+    // One build per distinct movement profile: each sandbox's links are
+    // made for its own movement and land in files keyed by it, so the
+    // game finds them ahead of play. Sandboxes of one profile share a pass.
+    for (sandbox, profile) in distinct_profiles(&sandboxes) {
+        bots::movement::set_active(profile);
+        println!("h2 bots nav: sandbox {sandbox} ({})", profile_files(&profile));
+        let mut sources = Some(sources.clone());
+        let (worker, _) = Worker::new(out.clone(), Box::new(move || sources.take().unwrap_or_default()));
+        let sum = worker
+            .shared_cache(bots::autonav::shared_cache_dir())
+            .force(force || !all)
+            .any_kind(!all)
+            .log(|l| println!("{l}"))
+            .run();
+        failed.extend(sum.failed.iter().map(|f| format!("{f} ({sandbox})")));
+    }
+    bots::movement::set_active(Default::default());
     let _ = std::fs::remove_dir_all(&scratch);
-    let failed: Vec<&String> = sum.failed.iter().chain(&build_failures).collect();
+    failed.extend(build_failures);
     if !failed.is_empty() {
-        bail!(
-            "{} maps failed: {}",
-            failed.len(),
-            failed.iter().map(|f| f.as_str()).collect::<Vec<_>>().join(", ")
-        );
+        bail!("{} maps failed: {}", failed.len(), failed.join(", "));
     }
     Ok(())
+}
+
+/// The movement profile a sandbox builds its links for
+/// (`MovementProfile::of_model`; Halo 3's table is read by the game, so
+/// building ahead of play assumes Halo 2's numbers for it).
+fn sandbox_profile(sandbox: &str) -> bots::movement::MovementProfile {
+    bots::movement::MovementProfile::of_model(sandbox, None)
+}
+
+/// `sandboxes` with their profiles, the first of each distinct profile.
+fn distinct_profiles(sandboxes: &[&'static str]) -> Vec<(&'static str, bots::movement::MovementProfile)> {
+    let mut out: Vec<(&'static str, bots::movement::MovementProfile)> = Vec::new();
+    for &sandbox in sandboxes {
+        let profile = sandbox_profile(sandbox);
+        if !out.iter().any(|(_, p)| p.hash() == profile.hash()) {
+            out.push((sandbox, profile));
+        }
+    }
+    out
+}
+
+/// What the profile's files are called, for the log.
+fn profile_files(profile: &bots::movement::MovementProfile) -> String {
+    bots::cache::file_name_for("<map>", 0, profile)
 }
 
 /// The nav step of `h2 import`'s "Finishing" (docs/apps/cli/import.md): the
@@ -153,6 +183,8 @@ pub fn build_all(disc: &Path, data: &Path, log: impl FnMut(&str) + Send + 'stati
 pub fn ensure(disc: &Path, data: &Path, map: &str, sandbox: Option<&str>) -> Result<()> {
     let base = map.strip_prefix("firefight-").unwrap_or(map);
     let scratch = scratch_dir();
+    // The files the run loads are keyed by its sandbox's movement.
+    bots::movement::set_active(sandbox_profile(parse_sandbox(sandbox)?));
     let source = nav_source(
         Some(disc),
         data,
@@ -535,6 +567,11 @@ mod tests {
         assert_eq!(parse_sandboxes("halo3, Halo1,halo3").unwrap(), ["halo3", "halo1"]);
         assert!(parse_sandboxes("halo9").unwrap_err().contains("unknown sandbox"));
         assert!(parse_sandboxes(",").is_err());
+        // Native and Halo 2 share a profile and its files; Halo 1 has its own.
+        let all = distinct_profiles(&SANDBOXES);
+        assert_eq!(all.iter().map(|(s, _)| *s).collect::<Vec<_>>(), ["native", "halo1"]);
+        assert!(sandbox_profile("native").is_default() && !sandbox_profile("halo1").is_default());
+        assert_ne!(profile_files(&sandbox_profile("halo1")), profile_files(&sandbox_profile("native")));
         let e = ensure(Path::new("none.iso"), Path::new("none"), "lockout", Some("halo9")).unwrap_err();
         assert!(e.to_string().contains("unknown sandbox"), "{e}");
         let dir = std::env::temp_dir().join(format!("h2-dedup-keys-{}", std::process::id()));

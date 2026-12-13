@@ -81,7 +81,7 @@ current snapped endpoint.
 
 Each driver caches portal clearance for its loaded map, vehicle datum and
 exact hull dimensions. Steering still checks the next leg from the vehicle's
-current position. The hull is the model's bounds, else 0.6 and 0.7 of the tag's bounding radius (`obje+4`, `read::radius_hull`), else the class constants, so converted Halo 1 and 3 vehicles keep their own size. A blocked leg drops the cached corridor for the next plan
+current position. The hull is the collision model's box (the union of its BSP physics boxes, `coll+0x1c` regions, `entry::collision_hull`), else the render model's bounds, else 0.6 and 0.7 of the tag's bounding radius (`obje+4`, `read::radius_hull`, the last resort, said once), else the class constants, so converted Halo 1 and 3 vehicles keep their own size. A blocked leg drops the cached corridor for the next plan
 and keeps the normal steering retry.
 
 **Which vehicles.** By class (`vehicle::Class::spec`).
@@ -195,8 +195,12 @@ and B for the bomb, are **[guess]** in the phantom action path pending a
 game run. The phantom lane already maps these pad buttons and triggers
 to actions (§5.1). [Original Xbox manual](https://halo.wiki.gallery/images/7/76/H2_Human_Manual.pdf)
 
-A gunner aims and shoots (the gun's trigger held within 15 units and in
-the skill's bursts beyond, §3.4); a
+A driver or gunner shoots the vehicle's own gun: the first weapon of the
+vehicle's tag (`V+0x1c0`, `Vehicle::gun`) gives the projectile speed that
+leads the aim, the reach (the projectile's damage range or travel) that
+bounds the shot and the trigger it is worked with (held in the skill's
+bursts, once per pull, or held through a charge, §3.4). A gun that does not
+read shoots at 90 units a second within 25 units. A
 passenger shoots its own gun as on foot. With nothing to shoot they look
 where the enemy was last seen, else ahead.
 

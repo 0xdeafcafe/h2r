@@ -46,6 +46,15 @@ pub const HOLD_CONE: f32 = 2.2;
 /// ...and through this many ticks outside that.
 pub const HOLD_GRACE: u32 = 4;
 
+/// A charging trigger stays down this many ticks past its charge time:
+/// the discharge fires while it is still held.
+pub const CHARGE_MARGIN: u32 = 3;
+/// A charging trigger is let go this many ticks after the target is lost
+/// (outside [`HOLD_CONE`] cones throughout): the charge rides out a strafe.
+pub const CHARGE_GRACE: u32 = 20;
+/// Ticks between a discharge and the next press.
+pub const CHARGE_REST: u32 = 6;
+
 /// No grenade at a target with a teammate this close to it.
 pub const FRIENDLY_SPLASH: f32 = 3.0;
 /// Pre-aims at where an enemy went out of view within this (world units)...
@@ -127,8 +136,37 @@ pub enum Pull {
     /// Pulled for 2–3 ticks. The number is the minimum time between
     /// starts: holding a once-per-pull trigger fires only one shot.
     Tap(u32),
+    /// Held through the charge, for this many ticks, then let go at the
+    /// discharge (Spartan Laser, plasma pistol overcharge).
+    Charge(u32),
     /// No gunfire. The mind chooses B or the lunge trigger for a sword.
     Never,
+}
+
+/// How the trigger of a gun with handling `p` (role `role`) is worked:
+/// held through a charge, tapped once per pull, held in `hold`'s bursts,
+/// or never (a blade).
+pub fn pull_for(
+    p: &crate::arms::Profile,
+    role: Role,
+    style: &Style,
+    hold: Option<(u32, u32)>,
+) -> Pull {
+    match p.trigger {
+        crate::arms::Trigger::Charge if p.charge_time > 0.0 => Pull::Charge(
+            ((p.charge_time * 30.0).ceil() as u32).saturating_add(CHARGE_MARGIN),
+        ),
+        crate::arms::Trigger::Single | crate::arms::Trigger::Charge => {
+            let every = if p.rate > 0.0 {
+                (30.0 / p.rate).ceil() as u32
+            } else {
+                PULL_DEFAULT
+            };
+            Pull::Tap(every.max(PULL_MIN).saturating_add(style.pace))
+        }
+        crate::arms::Trigger::Absent if role == Role::Blade => Pull::Never,
+        _ => Pull::Hold(hold),
+    }
 }
 
 /// What the held weapon means for shooting.
@@ -162,18 +200,7 @@ impl Shot {
     ) -> Shot {
         let role = held.map_or(Role::Unknown, |g| g.role());
         let p = held.map(|g| g.profile).unwrap_or_default();
-        let pull = match p.trigger {
-            crate::arms::Trigger::Single | crate::arms::Trigger::Charge => {
-                let every = if p.rate > 0.0 {
-                    (30.0 / p.rate).ceil() as u32
-                } else {
-                    PULL_DEFAULT
-                };
-                Pull::Tap(every.max(PULL_MIN).saturating_add(style.pace))
-            }
-            crate::arms::Trigger::Absent if role == Role::Blade => Pull::Never,
-            _ => Pull::Hold(hold),
-        };
+        let pull = pull_for(&p, role, style, hold);
         let height = match role {
             Role::Precise | Role::Sniper if style.head => HEAD,
             Role::Blast if style.feet => FEET,
@@ -223,6 +250,60 @@ pub fn hold_pattern(
 /// reaction jitter, half each; 0.5 with no name.
 pub(crate) fn spray(weights: Option<crate::name_profile::Weights>) -> f32 {
     weights.map_or(0.5, |w| 0.5 * w.aggression + 0.5 * w.reaction_jitter)
+}
+
+/// A charging trigger: pressed on target, held for the charge, let go at
+/// the discharge, or [`CHARGE_GRACE`] ticks after the target is lost.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Charge {
+    /// The tick the press began.
+    since: Option<u32>,
+    strayed: Option<u32>,
+    next: Option<u32>,
+}
+
+impl Charge {
+    pub(crate) fn down(&self) -> bool {
+        self.since.is_some()
+    }
+
+    pub(crate) fn stop(&mut self, tick: u32) {
+        if self.since.take().is_some() {
+            self.next = Some(tick.wrapping_add(2));
+        }
+        self.strayed = None;
+    }
+
+    pub(crate) fn step(&mut self, tick: u32, ticks: u32, on: bool, near: bool) -> bool {
+        if let Some(since) = self.since {
+            if tick.wrapping_sub(since) >= ticks {
+                *self = Charge {
+                    next: Some(tick.wrapping_add(CHARGE_REST)),
+                    ..Charge::default()
+                };
+                return false;
+            }
+            if near {
+                self.strayed = None;
+                return true;
+            }
+            let strayed = *self.strayed.get_or_insert(tick);
+            if tick.wrapping_sub(strayed) < CHARGE_GRACE {
+                return true;
+            }
+            *self = Charge {
+                next: Some(tick.wrapping_add(2)),
+                ..Charge::default()
+            };
+            return false;
+        }
+        if !on || self.next.is_some_and(|next| !reached(tick, next)) {
+            return false;
+        }
+        self.since = Some(tick);
+        self.strayed = None;
+        true
+    }
 }
 
 /// A held trigger: down on target, kept down through a near miss
@@ -410,6 +491,7 @@ pub struct Tactics {
     next_pull: Option<u32>,
     pull_until: Option<u32>,
     hold: Hold,
+    charge: Charge,
     /// For the movement: the range (min, max, world units) to keep the
     /// target at, from the held weapon ([`crate::arms::preferred_range`]).
     pub band: (f32, f32),
@@ -472,6 +554,7 @@ impl Tactics {
             next_pull: None,
             pull_until: None,
             hold: Hold::default(),
+            charge: Charge::default(),
             band: (0.0, 0.0),
             wants_cover: false,
         }
@@ -567,6 +650,7 @@ impl Tactics {
         self.next_pull = None;
         self.pull_until = None;
         self.hold = Hold::default();
+        self.charge = Charge::default();
         self.wants_cover = false;
     }
 
@@ -579,11 +663,12 @@ impl Tactics {
             }
         }
         self.hold.stop(tick);
+        self.charge.stop(tick);
     }
 
     /// Whether a held trigger is down (it rides out a near miss).
     pub(crate) fn holding(&self) -> bool {
-        self.hold.down()
+        self.hold.down() || self.charge.down()
     }
 
     /// Whether the trigger is down this tick, with the aim `on` the fire
@@ -599,10 +684,11 @@ impl Tactics {
             (None, _) => true,
         };
         if changed {
-            let was_down = self.pull_until.is_some() || self.hold.down();
+            let was_down = self.pull_until.is_some() || self.hold.down() || self.charge.down();
             self.pull = Some(pull);
             self.pull_until = None;
             self.hold = Hold::default();
+            self.charge = Charge::default();
             self.next_pull = was_down.then_some(tick.wrapping_add(2));
             self.hold.next = self.next_pull;
         }
@@ -610,6 +696,7 @@ impl Tactics {
         let ready = self.next_pull.is_none_or(|t| reached(tick, t));
         match pull {
             Pull::Never => false,
+            Pull::Charge(ticks) => self.charge.step(tick, ticks, on, near),
             Pull::Hold(pattern) => self
                 .hold
                 .step(tick, pattern, on, near, &mut self.trigger_rng),

@@ -1430,3 +1430,19 @@ fn converted_halo_1_and_3_weapons_get_their_role_from_the_profile() {
         assert_eq!(profile.role(), role, "{name}");
     }
 }
+
+#[test]
+fn a_charging_trigger_reads_its_charge_time() {
+    let mut w = world();
+    let g = &mut w.g;
+    let triggers = PP_TAG + 0x340;
+    g.put_u32(PP_TAG + WEAP_TRIGGERS, 1)
+        .put_u32(PP_TAG + WEAP_TRIGGERS + 4, triggers)
+        .put_u16(triggers + TRIGGER_DEF_BEHAVIOUR, 3)
+        .put_f32(triggers + TRIGGER_DEF_CHARGING_TIME, 2.5);
+    let p = WeaponDef::profile(&*g, PP_TAG).unwrap();
+    assert_eq!((p.trigger, p.charge_time), (Trigger::Charge, 2.5));
+    // A trigger that does not charge keeps none.
+    g.put_u16(triggers + TRIGGER_DEF_BEHAVIOUR, 1);
+    assert_eq!(WeaponDef::profile(&*g, PP_TAG).unwrap().charge_time, 0.0);
+}
