@@ -181,6 +181,12 @@ installed by `sim-bridge/src/collision_lists.rs`; their cases are in
 `engine/tests/sim_collision_differential/volume_search.rs`, with the
 plane-tree walk `0x1de220` as a stand-in.
 
+`volume_tree::Batch` runs recursive 3D calls on the guest stack inside
+one Rust loop. Each 2D walk still goes through the runner. The loop also
+hands the next recursive call to the runner after 128 local calls or
+at depth 128. Entry profiles count those handoffs and the root, while
+the walk visits every required child in the same order.
+
 | Entry | Point | ABI | Body |
 |---|---|---|---|
 | `0x1dde10` | `COLLISION_VOLUME_SEARCH` | `eax` BSP, `cx` breakable count, `edx` breakable mask, `esi` result; stack: centre, radius; `eax`, `ret 8`; calls `0x1ddea0` | `volume_search` |

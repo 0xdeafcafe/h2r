@@ -67,6 +67,11 @@ fn guest(first: u32) -> Guest {
 /// Run the search from its entry; every call of the plane-tree walk
 /// `0x1de220` is answered here, and its 2D root recorded.
 fn search(g: &mut Guest, caller: u32) -> (u32, Vec<u16>) {
+    let (cpu, roots, _) = drive(g, caller, true);
+    (cpu.eax, roots)
+}
+
+fn drive(g: &mut Guest, caller: u32, batch: bool) -> (CpuAbi, Vec<u16>, usize) {
     let mut c = CpuAbi { eax: BSP, ecx: 0, edx: 0, esi: RESULT, esp: STACK - 0x100, mxcsr: 0x1f80, ..CpuAbi::default() };
     c.x87.control = 0x027f;
     c.x87.tag = 0xffff;
@@ -74,16 +79,34 @@ fn search(g: &mut Guest, caller: u32) -> (u32, Vec<u16>) {
     g.set_u32(c.esp + 4, CENTRE).unwrap();
     g.set_u32(c.esp + 8, 1.0f32.to_bits()).unwrap();
     let mut roots = Vec::new();
+    let mut batches = Vec::new();
+    let mut entries = 0;
     let mut t = volume_search::run(&mut c, g, volume_search::ENTRY).unwrap();
     for _ in 0..3000 {
         let pc = t.target_pc;
+        c.eip = pc;
         t = if pc == caller {
             assert_eq!(c.esp, STACK - 0x100 + 12);
-            return (c.eax, roots);
+            assert!(batches.is_empty());
+            return (c, roots, entries);
         } else if pc == volume_search::ENTRY || volume_search::SITES.contains(&pc) {
             volume_search::run(&mut c, g, pc).unwrap()
         } else if pc == volume_tree::ENTRY || volume_tree::SITES.contains(&pc) {
-            volume_tree::run(&mut c, g, pc).unwrap()
+            if pc == volume_tree::ENTRY {
+                entries += 1;
+            }
+            if batch {
+                if pc == volume_tree::ENTRY {
+                    batches.push(volume_tree::Batch::default());
+                }
+                let next = batches.last_mut().unwrap().advance(&mut c, g, pc).unwrap();
+                if next.kind == runtime::abi::RETURN {
+                    batches.pop();
+                }
+                next
+            } else {
+                volume_tree::run(&mut c, g, pc).unwrap()
+            }
         } else if pc == volume_tree::WALK {
             roots.push(g.u32(c.esp + 8).unwrap() as u16);
             let back = g.u32(c.esp).unwrap();
@@ -160,9 +183,7 @@ fn object_location_finds_the_same_first_open_leaf_without_walking_surfaces() {
     }
 }
 
-#[test]
-fn full_volume_query_keeps_the_first_256_leaves_in_walk_order() {
-    let mut g = guest(FIRST);
+fn wide_tree(g: &mut Guest) {
     // Nine straddled planes, with a separate node on every path. The
     // terminal children are 512 distinct leaves in traversal order.
     for i in 0..511 {
@@ -173,9 +194,36 @@ fn full_volume_query_keeps_the_first_256_leaves_in_walk_order() {
             } else {
                 0x80_0000 | (index - 511)
             };
-            child(&mut g, NODES + 8 * i + 2 + 3 * side, word);
+            child(g, NODES + 8 * i + 2 + 3 * side, word);
         }
     }
+}
+
+#[test]
+fn batched_tree_preserves_registers_stack_and_plane_walks_across_yields() {
+    for many in [false, true] {
+        let run = |batch| {
+            let mut g = guest(FIRST);
+            if many {
+                wide_tree(&mut g);
+            }
+            let (cpu, roots, entries) = drive(&mut g, EXIT, batch);
+            let stack = g.read::<4096>(STACK - 4096).unwrap();
+            let result = g.read::<0x1014>(RESULT).unwrap();
+            ((cpu, roots, stack, result), entries)
+        };
+        let (expected, calls) = run(false);
+        let (actual, batches) = run(true);
+        assert_eq!(actual, expected);
+        assert!(batches < calls);
+        assert_eq!(batches > 1, many, "only long walks yield to the runner");
+    }
+}
+
+#[test]
+fn full_volume_query_keeps_the_first_256_leaves_in_walk_order() {
+    let mut g = guest(FIRST);
+    wide_tree(&mut g);
     g.set_u32(RESULT + 0x1010, u32::MAX).unwrap();
     search(&mut g, EXIT);
     assert_eq!(g.u32(RESULT + 0xc0c).unwrap(), 256);

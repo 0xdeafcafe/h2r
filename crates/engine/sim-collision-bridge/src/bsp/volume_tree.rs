@@ -29,7 +29,7 @@ use sim_collision::bsp::{LEAF, Leaf};
 use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
 use crate::queries::regs::{self, addr, addss, lo, load, low8, movaps, mulr, mulss, set_lo, subss};
 use crate::replay::{Fpu, above, below, unary_op};
-use runtime::{CpuAbi, GuestFault};
+use runtime::{CpuAbi, GuestFault, abi};
 
 const WHO: &str = "volume tree";
 pub const ENTRY: u32 = 0x001d_dea0;
@@ -71,6 +71,39 @@ fn exit(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     add_flags(c, c.esp, 0x14);
     c.esp = w(c.esp, 0x14);
     ret(g, c, 8)
+}
+
+/// A single runner invocation of the sphere walk. Keep the recursive
+/// calls' retail return words on the guest stack. Only the number of
+/// frames owned here survives an external plane-tree call.
+#[derive(Default)]
+pub struct Batch {
+    depth: u8,
+}
+
+impl Batch {
+    /// Run the same segments as [`run`] without a runner continuation
+    /// per node. Hand a long traversal back to the runner at a real call
+    /// boundary, so even a malformed cycle cannot monopolise dispatch.
+    pub fn advance(&mut self, c: &mut CpuAbi, g: &mut impl Memory, mut pc: u32) -> Result {
+        const LIMIT: u8 = 128;
+        let mut calls = 0;
+        loop {
+            let transfer = run(c, g, pc)?;
+            match (transfer.kind, transfer.target_pc) {
+                (abi::CALL, ENTRY) if self.depth < LIMIT && calls < LIMIT => {
+                    self.depth += 1;
+                    calls += 1;
+                }
+                (abi::RETURN, AFTER_FIRST | AFTER_SECOND | AFTER_ONE) if self.depth != 0 => {
+                    self.depth -= 1;
+                }
+                _ => return Ok(transfer),
+            }
+            pc = transfer.target_pc;
+            c.eip = pc;
+        }
+    }
 }
 
 pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
