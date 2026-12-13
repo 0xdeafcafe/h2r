@@ -94,7 +94,6 @@ pub(super) fn call(
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new(size, scale)
         .map_err(|e| err(code::NO_GPU, format!("no renderer here: {e:#}")))?;
-    h.studio.want_menu = menu;
     // The capture never starts a game of its own. With the serve loop's
     // game link lent it draws that one (pill and status match the real
     // link); with none, it draws a link that is off.
@@ -112,6 +111,14 @@ pub(super) fn call(
                 h.capture(app, 1).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
+        }
+        if menu.is_some() {
+            // Initial focus goes to the restored document. Opening a popup
+            // before that focus transfer closes it on the very first frame.
+            for _ in 0..3 {
+                h.frame(app, 1.0 / 60.0).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+            }
+            h.studio.want_menu = menu;
         }
         h.screenshot(app, frames, &out)
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;

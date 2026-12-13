@@ -92,7 +92,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         let names: Vec<_> = docs
             .iter()
             .map(|tab| {
-                let title = app.doc_title(tab.doc);
+                let mut title = app.doc_title(tab.doc);
+                if tab.doc == Doc::Hud && title != "HUD" {
+                    title = format!("HUD · {title}");
+                }
                 if app.doc_dirty(tab.doc) { format!("* {title}") } else { title }
             })
             .collect();

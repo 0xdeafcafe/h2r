@@ -124,6 +124,7 @@ closes it, a tool's row also picks the tool.
 | Part | Rule |
 |---|---|
 | Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts** and **Cinematics** ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
+| HUD tab | The HUD tab includes the HUD label before the source name to distinguish it from the open map |
 | The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
 | Width | The main divider follows the window until a drag pins it: the active tool’s width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
 | Drawer | The row's tabs open and close Console, Problems, Jobs, Pending edits and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
