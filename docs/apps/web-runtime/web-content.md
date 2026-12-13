@@ -1,7 +1,7 @@
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`. Tests: the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
 The browser game has no data root and no host file system. It reads the
@@ -53,6 +53,23 @@ frame index in 570 and 3602 small reads
 bytes, the page's reads and their bytes), and a dev page's `pace:` line
 ends with them a second (`disc:`, `web/src/halo2/stepStats.ts`), with the
 milliseconds the page's reads took.
+
+## Other discs
+
+The page also takes the visitor's own Multiplayer Map Pack, Halo 1 and
+Halo 3 discs (`web/src/halo2/extraDiscs.ts`; the home list's "Add the ...
+disc" items). Each is one `.iso`/`.xiso`, remembered like Halo 2's in its
+own IndexedDB store (`remember.ts`, `pickExtra`, `lastExtras`;
+silently reopened where the browser still allows it, else on the next
+Continue click). Nothing from them is ever served by Live.
+
+The worker holds each `File` under its own read handle (Halo 2's is 1;
+map pack 2, Halo 1 3, Halo 3 4: `extraHandle`), answered by the same
+`h2rt.read_at` and `file_size`. Before `h2rt_init` it calls
+`h2rt_extra_disc(kind)` per disc; the runtime then holds one
+`storage::SharedDisc` (its own `BlockCache`) per disc in
+`extra::ExtraDiscs`, reachable as `WebMachine::extras`, and
+`ExtraDiscs::backend` opens one as an XDVDFS `vfs::DiscBackend`.
 
 ## Content
 
