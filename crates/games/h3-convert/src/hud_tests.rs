@@ -167,10 +167,29 @@ fn a_kudos_count_is_a_loss_and_a_grenade_count_reads_its_type() {
     assert_eq!(plan.pieces[2].state, h1hud::STATE);
     assert_eq!(plan.pieces[0].anchor, Anchor::TopLeft);
     // Each type at its own anchor, 53 virtual pixels apart.
-    assert_eq!(plan.pieces[2].offset, (6, -2), "frag ink centred at (6, 9)");
-    assert_eq!(plan.pieces[3].offset, (37, -2), "plasma ink centred at (37, 9)");
+    assert_eq!(plan.pieces[2].offset, (8, 0), "frag ink centred at (8, 11)");
+    assert_eq!(plan.pieces[3].offset, (39, 0), "plasma ink centred at (39, 11)");
     assert_eq!(plan.losses.len(), 2, "{:?}", plan.losses);
     assert!(plan.losses.iter().all(|l| l.contains("impulse_value")), "{:?}", plan.losses);
+}
+
+#[test]
+fn grenade_counts_centre_in_the_left_half_of_each_selection_frame() {
+    let slots = ["grenade_human", "grenade_plasma", "grenade_brute", "grenade_fire"];
+    let count = Widget {
+        text: true,
+        bitmap: None,
+        string: Some("chud_out_a".into()),
+        ..widget("count", "text_simple", "grenade_count", Some(place("parent", [0.0; 2], [22.0, 23.0], [1.0; 2])), &[])
+    };
+    let (top, bottom) = h1hud::TEXT_DIGIT_INK;
+    for (slot, anchor) in slots.into_iter().enumerate() {
+        let c = collection("slot", "grenades", Some(place(anchor, [0.0; 2], [-12.0, -8.0], [1.0; 2])), vec![]);
+        let i = count_input(&count, Some(slot as u8)).unwrap();
+        let number = piece(&c, &count, Role::Count(i), h1hud::STATE).unwrap();
+        let left = (slot as f32 * GRENADE_ANCHOR_OFFSET * SCALE).round() as i16;
+        assert_eq!((number.offset.0 - left, number.offset.1 + (top + bottom) / 2), (8, 11), "{anchor}");
+    }
 }
 
 #[test]

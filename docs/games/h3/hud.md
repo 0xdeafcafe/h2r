@@ -71,6 +71,8 @@ Halo 3 places anchors in the virtual frame (E Halo 3 `0x8249ba68`, notes "The an
 
 The centre anchors use corner offsets for layout because Halo 2's centre follows the aim point. The converter also records each group's pivot in the [widget flags](../../engine/native-render/ui/native-hud-overlay.md). The shield's pivot is the middle of the top edge, so the frame and filled meter stay together at half the view width on widescreen displays. The crosshair keeps its projected aim point.
 
+For centred grenade counts, `hud::piece` places the ink at (8, 11) HUD pixels from each rounded slot anchor. This centres the number in the left half of the selection frame alongside its icon. Both the Conduit digits and the text rectangle use this placement. Weapon counts keep their authored position.
+
 ## What the plan draws
 
 | Source | Halo 2 piece | Rule |

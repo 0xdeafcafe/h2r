@@ -625,6 +625,14 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
     let off = |v: f32, shift: f32| ((v + shift) * SCALE).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
     let registration = origin.map(|v| (v + 1.0) / 2.0);
     let mut offset = (off(x, shift[0]), off(y, shift[1]));
+    if matches!(role, Role::Count(_)) && w.input_a == "grenade_count" && registration == [0.5; 2] {
+        // On the 544-wide HUD, the selector spans 31 pixels with its
+        // centre 11 pixels below the top safe edge. Register the ink in
+        // its left half (8, 11) instead of the font's point (6, 9).
+        // Keep the same adjustment across the four rounded anchors.
+        offset.0 = offset.0.saturating_add(2);
+        offset.1 = offset.1.saturating_add(2);
+    }
     if role.text() {
         // Halo 2 justifies the string horizontally, but its y is always
         // the top of the text rectangle (hud_kit_core::walk::text_rect).
@@ -896,10 +904,10 @@ fn in_view(c: &Collection, w: &Widget) -> bool {
 }
 
 /// The unit HUD's pieces from `chud` (the player's: `spartan`): the shield
-/// meter and its border, the helmet frame, the motion tracker's frame and
-/// range label, and the frag and plasma grenades with their counts, each
+/// meter and its border, the motion tracker's frame and range label, and
+/// all four grenade types with their counts, each
 /// type at its own anchor and its highlight shown while it is selected.
-/// The shield's overshield layers, spike and fire grenades, messages,
+/// The shield's overshield layers, the helmet frame, messages,
 /// widgets gated by states Halo 2 has no word for and the other views are
 /// losses.
 pub fn plan_unit(chud: &Chud) -> Plan {
