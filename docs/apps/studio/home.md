@@ -10,7 +10,12 @@ while the map and its edits stay open.
 
 ## Device builds
 
-Choose **Home → Device builds** or **File → Device builds**. Studio shows
+**Devices** in the global bar opens this workspace from anywhere in Studio. You can
+also use **Home → Device builds**, **File → Device builds** or **Quest
+builds** in VR status. **Return to editor** keeps the active document and
+its unsaved edits.
+
+Studio shows
 the local checkout and previews the [root command](../cli/building.md).
 **Copy command** copies it for a terminal. Only the main action button
 starts the job.
@@ -59,7 +64,7 @@ Choose **Reload screen**, then reopen that screen in the game. Xbox
 requires a running [agent](../uwp-host/xbox.md#remote-control) with
 `agent-on` enabled on a trusted network.
 
-The job keeps running when you return to the editor. Reopen the page to
+The Devices badge shows job status while you edit. Reopen the page to
 see the elapsed time, **Cancel** a job or **Copy log** with its command
 and last 200 lines. **Reveal build** shows the local output after a successful
 Build or Install.

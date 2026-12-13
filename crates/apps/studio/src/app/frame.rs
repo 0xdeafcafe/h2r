@@ -381,6 +381,9 @@ pub struct Frame {
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Home page is in front of the open documents.
     pub home: bool,
+    /// Devices uses the full Home area, leaving the current scope, chain
+    /// and editor in place for Return to editor.
+    pub devices: bool,
     /// The global tag browser can be in front while a map stays open.
     pub repository: bool,
     pub chain: Chain,

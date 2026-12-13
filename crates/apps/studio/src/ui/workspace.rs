@@ -17,7 +17,6 @@ enum Page {
     Home,
     Extract,
     Maps,
-    Devices,
 }
 
 /// A destination for the shell to open.
@@ -50,9 +49,23 @@ pub struct WorkspaceUi {
 }
 
 impl WorkspaceUi {
-    pub(super) fn device_builds(&mut self) {
-        self.page = Page::Devices;
+    pub(super) fn device_builds(&mut self, app: &mut App) {
+        if app.frame.home && app.frame.devices {
+            return;
+        }
+        // Leave the active editor intact. ShowHome would switch scopes.
+        self.home();
+        app.frame.home = true;
+        app.frame.devices = true;
+        if app.pairing.input.captured() && !app.game_window.popped() {
+            app.pairing.input.request_release();
+        }
         self.devices.open();
+    }
+
+    pub(super) fn open_target(&mut self, app: &mut App, target: crate::device_build::Target) {
+        self.device_builds(app);
+        self.devices.select(target);
     }
 
     pub(super) fn home(&mut self) {
@@ -87,17 +100,43 @@ pub(super) fn first_start(
     can_resume: bool,
 ) -> Option<HomeExit> {
     let width = ui.content_region_avail()[0];
-    let column = width.min(680.0);
+    let devices = app.frame.home && app.frame.devices;
+    let column = width.min(if devices { 1180.0 } else { 680.0 });
     let [x, y] = ui.cursor_pos();
-    ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
+    let top = if devices { 4.0 } else { 20.0 };
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + top]);
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, if devices { 6.0 } else { 10.0 }]));
     let mut exit = None;
-    theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
+    // Devices has its own scroll position, independent of the Maps list.
+    let pane = if devices { "##devices-content" } else { "##home-content" };
+    theme::panel_pane(ui, pane, column, WindowFlags::empty(), || {
+        if devices {
+            {
+                let _font = ui.push_font(fonts.title);
+                ui.align_text_to_frame_padding();
+                ui.text("Device builds");
+            }
+            controls::same_line_if_fits(ui, "Home");
+            if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
+                app.frame.devices = false;
+                st.home();
+                return;
+            }
+            if can_resume {
+                controls::same_line_if_fits(ui, "Return to editor");
+                if controls::action(ui, "Return to editor", "workspace-resume") {
+                    app.frame.devices = false;
+                    exit = Some(HomeExit::Editor);
+                    return;
+                }
+            }
+            st.devices.draw(ui, app, fonts, dialogs);
+            return;
+        }
         let title = match st.page {
             Page::Home => "Home",
             Page::Extract => "Set up Tags",
             Page::Maps => "Maps",
-            Page::Devices => "Device builds",
         };
         {
             let _font = ui.push_font(fonts.title);
@@ -115,10 +154,6 @@ pub(super) fn first_start(
             Page::Home => destinations(ui, app, st, fonts, can_resume),
             Page::Extract => extract(ui, app, st, dialogs),
             Page::Maps => maps(ui, app, st, dialogs, actions),
-            Page::Devices => {
-                st.devices.draw(ui, app, fonts, dialogs);
-                None
-            }
         };
     });
     exit
@@ -126,7 +161,7 @@ pub(super) fn first_start(
 
 fn destinations(
     ui: &Ui,
-    app: &App,
+    app: &mut App,
     st: &mut WorkspaceUi,
     fonts: &Fonts,
     can_resume: bool,
@@ -177,7 +212,7 @@ fn destinations(
             "Build, install and debug on iPhone, iPad, Apple TV, Quest or Xbox."
         },
     ) {
-        st.device_builds();
+        st.device_builds(app);
     }
     if can_resume && controls::action(ui, "Return to editor", "workspace-resume") {
         return Some(HomeExit::Editor);
@@ -425,6 +460,76 @@ mod tests {
     use crate::app::Action;
     use crate::headless::Headless;
     use crate::script::{Button, Step};
+
+    #[test]
+    fn global_devices_preserves_the_unsaved_editor_and_the_active_document() {
+        use crate::app::{Doc, shell_tests};
+
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1440.0, 960.0], 1.0) else {
+            return;
+        };
+        let t = shell_tests::Temp::new("devices-dirty");
+        let mut app = shell_tests::app(&t.0);
+        let kit = Doc::Tag(shell_tests::kit_id());
+        app.dispatch(Action::OpenDoc(kit));
+        shell_tests::set(&mut app, shell_tests::kit_id(), "count", serde_json::json!(9));
+        h.capture(&mut app, 3).unwrap();
+        assert!(app.doc_dirty(kit));
+        let before = (app.scope(), app.front_doc(), app.nav_location());
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let devices = "##studio-bar>###bar-devices";
+        assert!(h.scene.find("##document-tabs>###document-devices").is_err());
+        h.step(&mut app, &click(devices)).unwrap();
+        assert!(app.frame.home && app.frame.devices);
+        assert_eq!(app.front_doc(), Some(kit));
+        assert!(app.doc_dirty(kit));
+        h.step(&mut app, &click("Return to editor###workspace-resume")).unwrap();
+        assert!(!app.frame.home && !app.frame.devices);
+        assert_eq!((app.scope(), app.front_doc(), app.nav_location()), before);
+        assert!(app.doc_dirty(kit));
+
+        // Selecting a different document exits the workspace directly.
+        h.step(&mut app, &click(devices)).unwrap();
+        h.step(&mut app, &click("##document-tabs>###document-Map")).unwrap();
+        assert_eq!(app.front_doc(), Some(Doc::Map));
+        assert!(!app.frame.home && !app.frame.devices);
+        assert!(app.doc_dirty(kit));
+        app.dispatch(Action::ShowHome);
+        h.capture(&mut app, 2).unwrap();
+        assert!(h.scene.find("Device builds###home-devices").is_ok());
+    }
+
+    #[test]
+    fn global_devices_opens_without_a_document_and_consumes_target_requests_once() {
+        use crate::device_build::{State, Target};
+
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1100.0, 920.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("devices-home");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.dispatch(Action::ShowHome);
+        h.capture(&mut app, 3).unwrap();
+        assert!(app.tabs().is_empty());
+        assert!(h.scene.find("win:##document-tabs").is_err());
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        h.step(&mut app, &click("##studio-bar>###bar-devices")).unwrap();
+        assert!(app.frame.devices);
+        h.step(&mut app, &click("###workspace-home-back")).unwrap();
+        assert!(app.frame.home && !app.frame.devices);
+        app.device_build.open_target = Some(Target::Quest);
+        h.capture(&mut app, 3).unwrap();
+        assert!(app.frame.devices);
+        assert!(app.device_build.open_target.is_none());
+        assert_eq!(app.device_build.state, State::Idle);
+        app.dispatch(Action::ShowHome);
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.frame.home && !app.frame.devices);
+        assert!(h.scene.find("Device builds###home-devices").is_ok());
+    }
 
     /// Home's Maps page shows the disc folder by game: a source's header
     /// row with Install, and its maps as cards; a kind Studio does not open

@@ -111,10 +111,7 @@ impl Studio {
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
             OpenPackage => self.show_open_package = true,
-            DeviceBuilds => {
-                self.workspace.device_builds();
-                actions.push(Action::ShowHome);
-            }
+            DeviceBuilds => self.workspace.device_builds(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
             ImportPng | ExportPng => {
                 textures::file_command(app, self.dialogs, item == ImportPng, actions)

@@ -255,6 +255,7 @@ fn recipe(root: &Path) -> Command {
 
 #[derive(Default)]
 pub struct DeviceBuild {
+    pub open_target: Option<Target>,
     pub id: u64,
     pub target: Target,
     pub action: Option<Action>,

@@ -1,5 +1,5 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding Workspace, Content, Engine, Account, Package, command search
+//! holding Workspace, Content, Engine, Devices, Account, Package, command search
 //! and the active game at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
@@ -12,6 +12,7 @@ use super::play::{LINK_POPUP, PlayUi};
 use crate::app::commands::menu_bar::bar_item;
 use crate::app::dock::{Panel, Preset};
 use crate::app::{Action, App};
+use crate::device_build::State;
 use crate::play::pair::Request;
 use crate::theme::{self, Fonts, icon};
 use crate::update::Restart;
@@ -22,6 +23,7 @@ pub(super) const EDGE: f32 = theme::BAR_PAD_X;
 pub(super) enum Command {
     /// The command bar: Go to anything.
     Find,
+    Devices,
 }
 
 /// One row: the global bar and the chain row share it.
@@ -47,9 +49,20 @@ fn bar_widths(available: f32, search: f32, game: f32, compact_game: f32) -> (f32
     (launcher, link)
 }
 
+fn device_status(state: State) -> (Option<&'static str>, [f32; 4]) {
+    match state {
+        State::Idle => (None, theme::DIM),
+        State::Running => (Some("Running"), theme::ACCENT),
+        State::Cancelling => (Some("Stopping"), theme::WARN),
+        State::Succeeded => (Some("Done"), theme::OK),
+        State::Failed => (Some("Failed"), theme::ERROR),
+        State::Cancelled => (Some("Cancelled"), theme::DIM),
+    }
+}
+
 #[cfg(test)]
 mod layout_tests {
-    use super::bar_widths;
+    use super::{State, bar_widths, device_status, theme};
 
     #[test]
     fn the_command_launcher_yields_to_the_game_menu() {
@@ -60,6 +73,16 @@ mod layout_tests {
             let (launcher, link) = bar_widths(room as f32, 60., 250., 75.);
             assert!(launcher + link <= room as f32);
         }
+    }
+
+    #[test]
+    fn device_build_badge_distinguishes_live_and_finished_jobs() {
+        assert!(device_status(State::Idle).0.is_none());
+        assert_eq!(device_status(State::Running).0, Some("Running"));
+        assert_eq!(device_status(State::Cancelling).0, Some("Stopping"));
+        assert_eq!(device_status(State::Succeeded), (Some("Done"), theme::OK));
+        assert_eq!(device_status(State::Failed), (Some("Failed"), theme::ERROR));
+        assert_eq!(device_status(State::Cancelled).0, Some("Cancelled"));
     }
 }
 
@@ -129,9 +152,20 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| controls::button_width(ui, item.label))
                 .sum();
+            let search_min = theme::search_button_width(ui);
+            let compact_game = controls::status_menu_width(ui, "Game");
+            let (badge, tint) = device_status(app.device_build.state);
+            let device_glyph = Some((icon::PACKAGE, tint));
+            let nav_room = width - 2.0 * EDGE - nav_width - update_width - spacing;
+            let full_device_width = theme::document_tab_marked_width(ui, "Devices", device_glyph, badge) + spacing;
+            let (device_word, device_badge, device_width) = if full_device_width + search_min + compact_game <= nav_room {
+                ("Devices", badge, full_device_width)
+            } else {
+                ("", None, theme::document_tab_marked_width(ui, "", device_glyph, None) + spacing)
+            };
+            let nav_width = nav_width + device_width;
             let (search_w, link_w) = bar_widths(
-                width - 2.0 * EDGE - nav_width - update_width - spacing,
-                theme::search_button_width(ui), session_width, controls::status_menu_width(ui, "Game"),
+                nav_room - device_width, search_min, session_width, compact_game,
             );
             ui.set_cursor_pos([EDGE, row]);
             workspace_menu(ui, app);
@@ -147,6 +181,18 @@ pub(super) fn draw(
             ui.same_line();
             engine_menu(ui, app, actions);
             ui.same_line();
+            if controls::document_tab_marked(
+                ui, device_word, "bar-devices", app.frame.home && app.frame.devices,
+                device_glyph, device_badge, false,
+            ) {
+                command = Some(Command::Devices);
+            }
+            if let Some(status) = badge {
+                ui.set_item_tooltip(format!("Devices: {status} · {}\nOpen the device log", app.device_build.command));
+            } else {
+                ui.set_item_tooltip("Devices: build, install and debug apps for Apple devices, Quest and Xbox");
+            }
+            ui.same_line();
             live_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             let link_start = width - EDGE - link_w;
@@ -156,7 +202,7 @@ pub(super) fn draw(
             let max_x = link_start - update_width - spacing - search_w;
             let x = ((width - search_w) * 0.5).min(max_x).max(after_menus);
             ui.set_cursor_pos([x.round(), row]);
-            if controls::search(ui, "bar-studio", "Find a tag, map or command (Cmd+K)", search_w) {
+            if controls::search(ui, "bar-studio", "Find a tag, map or command (Cmd+K)", search_w) && command.is_none() {
                 command = Some(Command::Find);
             }
             controls::bar_bottom_rule(ui);
@@ -262,7 +308,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("text").row(),
             bar_row("fonts").row(),
             bar_row("films").current(!app.frame.home && films_shown(app)).row(),
-            bar_row("games").current(app.frame.home).row(),
+            bar_row("games").current(app.frame.home && !app.frame.devices).row(),
             MenuRow::group("Imports"),
             bar_row("imports").row(),
         ]
