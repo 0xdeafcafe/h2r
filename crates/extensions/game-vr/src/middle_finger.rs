@@ -33,7 +33,7 @@ use vr_tuning::MiddleFinger;
 type V = [f32; 3];
 
 /// The feature's name (`H2_FEATURES=-middle-finger` turns it off).
-pub const FEATURE: &str = "middle-finger";
+pub const FEATURE: &str = game_core::feature_ids::MIDDLE_FINGER;
 
 /// What the left controller says in one step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -397,7 +397,13 @@ mod glue {
                 call.answer_async(move |cx| -> guest_layout::entry::EntryFuture {
                     Box::pin(react_and_tick(cx, actors, reentry))
                 })
-            });
+            })
+            // Inside the co-op lobby setups, which re-enter the tick too;
+            // Firefight's entries and the rules scripts run inside this one
+            // (they order after `feature_ids::MIDDLE_FINGER`).
+            .after_feature(game_core::coop_probe::ID)
+            .after_feature(game_core::coop_probe::LIVE_ID)
+            .after_feature(game_core::coop_live::FEATURE);
             Ok(())
         }
     }
