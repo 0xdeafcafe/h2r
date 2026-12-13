@@ -1,10 +1,10 @@
 # Studio Home
 
 Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only.
-Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
+Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/workspace/devices.rs` (Device builds), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
-Home offers **Tags**, **Content Packages**, **Rules** and **Maps**.
+Home offers **Tags**, **Content Packages**, **Rules**, **Maps** and **Device builds**.
 **Continue** and **Recent** reopen levels here. A restored editor session
 keeps its active document. Imported levels reopen from their tag store,
 using the disc only for shared data. A loose map of the same name keeps
@@ -18,7 +18,77 @@ or out of date has **Install** or **Update**, which runs the installer
 with their state, errors and gaps ([imports.md](imports.md)). **Workspace → Home** brings the page back while the map and
 its edits stay open.
 
+## Device builds
+
+**Devices** in the global bar opens this workspace from anywhere in Studio. You can
+also use **Home → Device builds**, **File → Device builds** or **Quest
+builds** in VR status. **Return to editor** keeps the active document and
+its unsaved edits.
+
+Studio shows
+the local checkout and previews the [root command](../cli/building.md).
+**Copy command** copies it for a terminal. Only the main action button
+starts the job.
+
+| Target | Content | Device |
+|---|---|---|
+| iPhone & iPad | All maps from the Halo 2 disc and the Multiplayer Map Pack when present | Paired name or UDID |
+| Apple TV | Same as iPhone & iPad | Paired name or UDID |
+| Quest | Standalone game with the full disc on a virtual screen | ADB serial |
+| Quest viewer | Stereo stream from the Mac, no game disc on the headset | ADB serial |
+| [Xbox](../uwp-host/xbox.md) | Full disc and the Map Pack when present | Console IP address or `H2_XBOX` |
+
+Browse for disc images or type their paths. Blank fields use the root
+recipe defaults, including `disc/halo2.iso` and optional `disc/mappack.iso`.
+
+With one matching paired Apple device or one USB headset, leave **Device**
+blank. To target an iPad when an iPhone is also connected, enter the iPad's
+name or UDID. The two Quest apps share the headset selection.
+For Xbox, set up Device Portal in Developer Mode.
+
+| Action | Result |
+|---|---|
+| Build | Creates an unsigned Apple app, a Quest APK or a signed Xbox MSIX. No device needed. |
+| Install | Builds, signs, installs and launches. Set `DEVELOPMENT_TEAM` in `ship/platform/apple/Local.xcconfig` for Apple. Allow USB debugging on Quest. |
+| Run | Launches the installed app without rebuilding. |
+| Debug | Launches the installed Apple app with its console. On Quest, open the app first to follow its logs. Xbox reads the package, startup report and available runtime diagnostics. |
+| Data | Transfers Apple disc images or the standalone Quest pack. The installed app stays in place. |
+| Reload | Sends a UI screen to a running Apple or Xbox development build. The change appears the next time the screen opens. |
+
+Apple builds default to **Bundled**. For a smaller app, choose **ISO in
+Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use
+`maps=external` and need the game disc to generate code. **Install**
+launches the app without transferring the images.
+
+Close the app, choose **Data** and transfer the game disc and optional
+Map Pack. Choose **Run** to launch again. On iPhone and iPad you can also
+open the ISO from Files.
+
+On **Quest**, close H2 Standalone and choose **Data** to copy the existing
+pack over USB. Use the pack built with the installed APK. To change the
+disc, choose **Install** to rebuild and send both together.
+
+To try a UI edit without restarting, save the screen, select **Reload**
+and use **Screen** to pick its `.yaml` file from `content/ui/screens/`.
+Choose **Reload screen**, then reopen that screen in the game. Xbox
+requires a running [agent](../uwp-host/xbox.md#remote-control) with
+`agent-on` enabled on a trusted network.
+
+The Devices badge shows job status while you edit. Reopen the page to
+see the elapsed time, **Cancel** a job or **Copy log** with its command
+and last 200 lines. **Reveal build** shows the local output after a successful
+Build or Install.
+
+`shell.menu {"item":"device-builds"}` opens the page in the window.
+[`device.build`](agent-api/agent-api-workspace.md#device-builds) controls
+the same job from the Studio agent API.
+
 ## The Maps page
+
+The Maps page shows what `h2 import` finds in the disc folder, grouped by
+game, and opens any map Studio can read. **Install** or **Update** runs
+the same installer as `h2 import`. **Content → Imports...** lists Halo 1
+and Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
 
 ```text
  Maps   < Home

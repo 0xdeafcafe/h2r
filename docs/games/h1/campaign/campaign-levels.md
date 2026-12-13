@@ -21,6 +21,16 @@ exported gameplay keys before allocating a new scenario. For campaign,
 a new `sbsp` and `ltmp` in Halo 1 order so that BSP switches, AI zones
 and placements keep their indices.
 
+### Placed bipeds
+
+`scenario::write_biped_placement` copies the body vitality at `+0x48`
+and the dead bit at `+0x4c` into the Halo 2 biped placement at `+0x4c`
+and `+0x50` bit 0. Zero vitality leaves a living unit at its default.
+The dead bit applies both at map load and on scripted creation, regardless
+of which sandbox supplies the body. On a30 this keeps the Marines around
+the wreck and the scripted `dead_marine_1` through `dead_marine_3` dead,
+while the Warthog crew spawn alive.
+
 ### Scenery across BSP switches
 
 `scenario::scenery_origin` assigns automatic, unnamed scenery to a BSP
@@ -36,6 +46,48 @@ in the object pool for the player and insertion Pelican on c10 while the
 second swamp and interior scenery stay unloaded. The level report test
 `converted_campaign_scenarios_read_through_the_tag_definitions` checks
 the six BSPs with `H1_LEVELS=c10`.
+
+### Solid scenery
+
+`h1_campaign::structure::scenery` builds collision-only instances in each
+structure containing a permanent placement. The crashed lifepod on Halo
+keeps its hull because scripts use its name only as the parent of
+`objects_attach` calls. A second use as a child or a target rules it out.
+Bulk creation or destruction by substring rules out every named placement.
+
+The original starts at `pod_of_death` sit below the cabin floor. Halo 2
+rejects both at its standing clearance check. The hatch also catches
+the top of a standing Halo 2 biped.
+
+For a solid pod, `scenario::hatch_start`
+moves the two starts along the aisle to the open end. They retain their
+order, spacing and facing in every sandbox. The hull, bodies and script
+attachment points stay in place.
+
+Other named targets, conditional placements, explicit permutation requests,
+animated or movable objects,
+breakable surfaces and objects with vitality or switchable damage states
+stay out of the static geometry. Coincident copies of the same object
+share one contact shape. Each structure loads its own instances at a BSP
+switch.
+
+`h1_convert::instances` writes a reusable collision BSP per shape, its
+physics slot, the placements and the MOPP keys for the structure and
+each intersecting cluster. `Pose::placement` turns the axes by yaw, pitch
+and roll in that order. The collision material keeps the source substance.
+Halo 1 character and vehicle movement includes these instances through
+`h1_sim::structure`.
+
+The scenario object draws the model and retains its AI pathfinding spheres.
+`sim_ai::path::obstacles` uses those spheres for local steering. The
+generated pathfinding has one reference per instance and keeps its sectors
+on the terrain.
+
+For single-region scenery with matching render and
+collision choices, the source row selects a stable shape. The placement
+names its `hlmt` variant at `+0x34` and the collision instance uses that
+same permutation. The level report test with `H1_LEVELS=a50` checks both
+the landing rock's query paths and the redrock variants.
 
 ### Campaign gameplay tags
 

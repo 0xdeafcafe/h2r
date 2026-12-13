@@ -527,6 +527,12 @@ impl Campaign {
             .filter(move |m| seen.insert(m.bsp_index))
     }
 
+    /// Direct openings already have their own slot zero in the source
+    /// tag library. Multi-member openings need an assembled slot zero.
+    pub fn direct_opening(&self) -> bool {
+        self.opening.members.len() == 1 && !self.onward.is_empty()
+    }
+
     pub fn composed(&self) -> bool {
         !self.onward.is_empty() || self.opening.members.len() > 1
     }
@@ -724,7 +730,7 @@ fn convert_and_enter<R: Read + Seek>(
     step.object_methods = object_methods(&objects.materials);
     if let Some(campaign) = inputs.campaign && !campaign.slots.is_empty() {
         let methods: Vec<_> = step.object_methods.iter().cloned().collect();
-        let base = u16::from(!campaign.onward.is_empty());
+        let base = u16::from(campaign.direct_opening());
         if base == 1 {
             let b = bsps.first().ok_or("missing direct opening structure")?;
             let initial = h3_convert::textures::pack(set, 0, b.checksum, &methods)
@@ -735,8 +741,8 @@ fn convert_and_enter<R: Read + Seek>(
         }
         // Collision partitions of one zone share their render layout. A
         // subsequent zone owns a different set of texture dependencies.
-        let group = if campaign.onward.is_empty() { campaign.slots.len() } else { 1 };
-        for (group_index, slots) in campaign.slots.chunks(group).enumerate() {
+        let mut first = 0;
+        for slots in campaign.slots.chunk_by(|a, b| a.zone == b.zone) {
             let geometry = &slots[0].geometry;
             let mut pack = h3_convert::textures::pack_zone(set, geometry, &methods)
                 .map_err(|e| format!("{stem}: zone texture pack: {e}"))?;
@@ -745,7 +751,7 @@ fn convert_and_enter<R: Read + Seek>(
             }
             for (i, slot) in slots.iter().enumerate() {
                 let current = &slot.geometry;
-                let index = group_index * group + i;
+                let index = first + i;
                 if current.structure.materials != geometry.structure.materials ||
                     !current.members.iter().map(|m| &m.source).eq(geometry.members.iter().map(|m| &m.source)) {
                     return Err(format!("{stem}: mismatched render members in collision slot {index}"));
@@ -754,6 +760,7 @@ fn convert_and_enter<R: Read + Seek>(
                 let path = level_packs::texture_pack::path_for(inputs.data, &stem, base + index as u16);
                 pack.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             }
+            first += slots.len();
             let k = geometry.structure.ltmp.clone();
             objects.losses.extend(pack.losses.into_iter().map(|why| (k.clone(), format!("zone texture pack: {why}"))));
         }
@@ -836,16 +843,37 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut c = match inputs.campaign {
         Some(c) if c.slots.is_empty() => scenario::campaign::convert_with_source(&set.main, &c.mission, &c.opening, &src, &level),
-        Some(c) if !c.onward.is_empty() => {
-            if c.onward.len() != c.slots.len() {
-                return Err(format!("{stem}: missing transition destination"));
-            }
-            let steps: Vec<_> = c.onward.iter().zip(c.slots.iter().map(|s| &s.geometry)).collect();
-            scenario::campaign::convert_overlap(&set.main, &c.mission, &c.opening, &src, &level, &steps)
-        }
+        Some(c) if !c.onward.is_empty() => scenario::campaign::convert_route(
+            &set.main, &c.mission, &c.opening, &src, &level, &c.slots, &c.onward,
+        ),
         Some(c) => scenario::campaign::convert_slots(&set.main, &c.mission, &c.opening, &src, &level, &c.slots),
         None => scenario::convert(&src, &level),
     }.map_err(|e| e.to_string())?;
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {
+        let install = (|| -> Result<_, String> {
+            let written = objects.written.keys().cloned().collect();
+            let (candidate, graph) = scenario::campaign::schedule_ark_flights(
+                &c, set, &campaign.mission, &campaign.opening, &written,
+            ).map_err(|e| e.to_string())?;
+            let built = graph.to_store().map_err(|e| e.to_string())?;
+            let bytes = tags::repo::format::encode(&built.tag);
+            let out = store.put_built(source, CONVERTER, &built).map_err(|e| e.to_string())?;
+            step.items.add(&out);
+            note_variant(variants, &graph.key, &out);
+            objects.written.insert(graph.key, bytes);
+            Ok(candidate)
+        })();
+        match install {
+            Ok(candidate) => {
+                c = candidate;
+                objects.losses.push((losses_key(&path), "Ark Pelicans fly without pilots, riders, shunts or insertion dialogue".into()));
+            }
+            Err(why) => {
+                step.objects_failed += 1;
+                objects.losses.push((losses_key(&path), format!("Ark Pelican flights not scheduled: {why}")));
+            }
+        }
+    }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "010_jungle") {
         let install = (|| -> Result<(), String> {
             use scenario::campaign::squads;
@@ -858,6 +886,62 @@ fn convert_and_enter<R: Read + Seek>(
             let jungle = (|| -> Result<_, String> {
                 let next = read_jungle_walk(&set.main, &campaign.mission).map_err(|e| e.to_string())?;
                 let joined = squads::combine_ground(&allies, &next).map_err(|e| e.to_string())?;
+                if campaign.onward.iter().any(|s| s.to == 4 && s.to_mask == 0x1c) {
+                    let camp = (|| -> Result<_, String> {
+                        let actors = h3_map::campaign::squads::read_grunt_camp(&set.main, &campaign.mission)
+                            .map_err(|e| e.to_string())?;
+                        let all = squads::combine_grunt_camp(&joined, &actors).map_err(|e| e.to_string())?;
+                        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::GruntCamp)?;
+                        let written = objects.written.keys().cloned().collect();
+                        let schedule = |actors: &h3_map::campaign::squads::Allies| -> Result<_, String> {
+                            let mut candidate = c.clone();
+                            let bindings = squads::write(&mut candidate, actors, &written).map_err(|e| e.to_string())?;
+                            scenario::campaign::schedule_crater(&mut candidate, &set.main, &campaign.mission, &bindings)
+                                .map_err(|e| e.to_string())?;
+                            Ok((candidate, bindings.jungle_walk_losses()))
+                        };
+                        // Both Path A waves reuse the Crater and camp palettes.
+                        // Retry the shorter schedule from the pristine scenario
+                        // if any later source call, binding or link fails.
+                        let next = if campaign.onward.iter().any(|s| s.to == 5 && s.to_mask == 0x1038) {
+                            let linked = h3_map::campaign::squads::read_path_a(&set.main, &campaign.mission)
+                                .map_err(|e| e.to_string())
+                                .and_then(|actors| squads::combine_path_a(&all, &actors).map_err(|e| e.to_string()))
+                                .and_then(|joined| schedule(&joined));
+                            match linked {
+                                Ok(pair) => {
+                                    objects.losses.push((losses_key(&path),
+                                        "Path A Brute slam, Marine pose and perception changes, target preferences and tactical orders remain unlinked".into()));
+                                    Some(pair)
+                                }
+                                Err(why) => {
+                                    step.objects_failed += 1;
+                                    objects.losses.push((losses_key(&path), format!("Path A squads not scheduled: {why}")));
+                                    None
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        let (candidate, losses) = match next {
+                            Some(pair) => pair,
+                            None => schedule(&all)?,
+                        };
+                        for &why in losses {
+                            objects.losses.push((losses_key(&path), why.to_owned()));
+                        }
+                        objects.losses.push((losses_key(&path),
+                            "Grunt Camp patrol waypoints, sleeper perception and tactical orders remain unlinked".into()));
+                        Ok(candidate)
+                    })();
+                    match camp {
+                        Ok(candidate) => return Ok(candidate),
+                        Err(why) => {
+                            step.objects_failed += 1;
+                            objects.losses.push((losses_key(&path), format!("Grunt Camp squads not scheduled: {why}")));
+                        }
+                    }
+                }
                 encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Jungle)?;
                 let mut candidate = c.clone();
                 let written = objects.written.keys().cloned().collect();
@@ -889,34 +973,90 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
+    if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "040_voi" && c.onward.len() >= 2) {
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Storm)?;
+        let written = objects.written.keys().cloned().collect();
+        scenario::campaign::schedule_storm(
+            &mut c, &set.main, &campaign.mission, &campaign.opening, &written,
+        ).map_err(|why| format!("Storm encounters: {why}"))?;
+    }
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "120_halo") {
+        for key in arsenal::control_room_gear(Game::Halo3.prefix()) {
+            if !objects.written.contains_key(&key) {
+                return Err(format!("Halo control room requires the exported item {key}"));
+            }
+        }
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Summit)?;
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ControlRoom)?;
+        let written = objects.written.keys().cloned().collect();
+        scenario::campaign::schedule_summit(
+            &mut c, &set.main, &campaign.mission, &campaign.opening,
+            &campaign.onward, &campaign.slots, &written,
+        ).map_err(|why| format!("Halo summit: {why}"))?;
+    }
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "100_citadel") {
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Tower)?;
+        let written = objects.written.keys().cloned().collect();
+        scenario::campaign::schedule_tower(
+            &mut c, &set.main, &campaign.mission, &campaign.opening,
+            &campaign.onward, &campaign.slots, &written,
+        ).map_err(|why| format!("first tower: {why}"))?;
+    }
+    let mut warehouse_linked = false;
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi") {
         let install = (|| -> Result<(), String> {
             encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Workertown)?;
             for (name, group) in [
                 ("Marine reinforcements", Encounter::WorkertownMarines),
                 ("infection swarm", Encounter::WorkertownInfection),
+                ("Warehouse carrier", Encounter::WarehouseCarrier),
+                ("Lakebed A combat forms", Encounter::Lakebed),
             ] {
                 if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, group) {
                     step.objects_failed += 1;
-                    objects.losses.push((losses_key(&path), format!("Workertown {name}: {why}")));
+                    objects.losses.push((losses_key(&path), format!("Floodgate {name}: {why}")));
                 }
             }
             let written = objects.written.keys().cloned().collect();
-            use scenario::campaign::WorkertownWaves::{Alley, Infection, Marines};
+            use scenario::campaign::WorkertownWaves::{Alley, Base, Infection, Marines};
             // Each branch is a strict superset of the preceding one. The
             // linker commits the squad palette and script table together.
-            for waves in [Infection, Marines, Alley] {
+            for waves in [Infection, Marines, Alley, Base] {
+                let warehouse_error = if let Some(switch) = campaign.onward.first() {
+                    match scenario::campaign::schedule_warehouse_actors(
+                        &mut c, &set.main, &campaign.mission, &campaign.opening,
+                        &switch.members, &written, waves,
+                    ) {
+                        Ok(omissions) => {
+                            for why in omissions {
+                                step.objects_failed += 1;
+                                objects.losses.push((losses_key(&path), why));
+                            }
+                            warehouse_linked = true;
+                            return Ok(());
+                        }
+                        Err(why) => Some(why),
+                    }
+                } else {
+                    None
+                };
                 match scenario::campaign::schedule_workertown_waves(
                     &mut c, &set.main, &campaign.mission, &campaign.opening, &written, waves,
                 ) {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => {
+                        if let Some(why) = warehouse_error {
+                            step.objects_failed += 1;
+                            objects.losses.push((losses_key(&path),
+                                format!("Warehouse Room A not scheduled: {why}")));
+                        }
+                        return Ok(());
+                    }
+                    Err(why) if waves == Base => return Err(why.to_string()),
                     Err(why) => objects.losses.push((losses_key(&path),
                         format!("Workertown {waves:?} waves not scheduled: {why}"))),
                 }
             }
-            scenario::campaign::schedule_workertown(
-                &mut c, &set.main, &campaign.mission, &campaign.opening, &written,
-            ).map_err(|e| e.to_string())
+            Err("no Workertown actor selection".to_owned())
         })();
         if let Err(why) = install {
             step.objects_failed += 1;
@@ -926,12 +1066,16 @@ fn convert_and_enter<R: Read + Seek>(
                 "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), AI task objectives, conditional distance reinforcements and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
         }
     }
-    if let Some(campaign) = inputs.campaign && let Some(switch) = campaign.onward.first() {
-        scenario::campaign::schedule_warehouse(
-            &mut c, &set.main, &campaign.mission, &campaign.opening, &switch.members,
-        ).map_err(|e| format!("Warehouse encounter: {e}"))?;
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi")
+        && let Some(switch) = campaign.onward.first()
+    {
+        if !warehouse_linked {
+            scenario::campaign::schedule_warehouse(
+                &mut c, &set.main, &campaign.mission, &campaign.opening, &switch.members,
+            ).map_err(|e| format!("Warehouse encounter: {e}"))?;
+        }
         objects.losses.push((losses_key(&path),
-            "Warehouse encounter AI and objective progression beyond tv_wh_02 are not linked".to_owned()));
+            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective transfers, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts and Floodship outro films are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
@@ -1216,7 +1360,13 @@ fn item_step<R: Read + Seek>(
     let prefix = Game::Halo3.prefix();
     let mut losses = Vec::new();
     let library = library_objects(set, &["weap", "eqip", "vehi"]);
-    let profile_only = inputs.campaign.map(|_| arsenal::profile_only_weapons(src, prefix)).unwrap_or_default();
+    let unit_only = inputs.campaign.map(|_| {
+        let beam = (source.stem == "120_halo").then(|| {
+            let [beam, _, _] = arsenal::control_room_gear(prefix);
+            beam
+        });
+        arsenal::campaign_unit_weapons(src, prefix, beam)
+    }).unwrap_or_default();
     for (role, key, in_sandbox) in item_exports(rows, library) {
         let key = &key;
         if key.group == FourCC(*b"vehi") {
@@ -1250,7 +1400,7 @@ fn item_step<R: Read + Seek>(
             continue;
         }
         let unassigned = !in_sandbox && role == "unassigned";
-        let kind = if unassigned && profile_only.contains(key) {
+        let kind = if unassigned && unit_only.contains(key) {
             Some(arsenal::ItemKind::UnitWeapon)
         } else if unassigned && key.group == FourCC(*b"eqip") {
             Some(arsenal::ItemKind::Equipment(arsenal::EquipmentKind::Uncharged))
@@ -1831,16 +1981,32 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "050_floodvoi" {
+            if source.stem == "040_voi" {
+                for actor in h3_convert::characters::STORM_ACTORS {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "120_halo" {
+                for actor in h3_convert::characters::SUMMIT_ACTORS.into_iter()
+                    .chain(h3_convert::characters::CONTROL_ROOM_ACTORS)
+                {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "100_citadel" {
+                for actor in h3_convert::characters::TOWER_ACTORS {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "050_floodvoi" {
                 for actor in h3_convert::characters::WORKERTOWN_ACTORS.into_iter()
                     .chain(h3_convert::characters::WORKERTOWN_REINFORCEMENTS)
+                    .chain(h3_convert::characters::FLOODGATE_ACTORS)
                 {
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }
             } else if source.stem == "010_jungle" {
                 // Actor losses are named by unit_step. An incomplete squad must not be
                 // installed, but it does not prevent the playable opening from exporting.
-                for actor in CRATER_ACTORS.into_iter().chain(h3_convert::characters::JUNGLE_ACTORS) {
+                for actor in CRATER_ACTORS.into_iter().chain(h3_convert::characters::JUNGLE_ACTORS)
+                    .chain([h3_convert::characters::JACKAL_ACTOR]) {
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }
             }
@@ -1941,11 +2107,18 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 }
 
 enum Encounter {
+    Storm,
     Crater,
     Jungle,
+    GruntCamp,
     Workertown,
     WorkertownMarines,
     WorkertownInfection,
+    WarehouseCarrier,
+    Lakebed,
+    Summit,
+    ControlRoom,
+    Tower,
 }
 
 /// Export each encounter's complete character graph separately from its units.
@@ -1962,10 +2135,17 @@ fn encounter_characters<R: Read + Seek>(
         .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
         .cloned().collect();
     let export = match encounter {
+        Encounter::Summit => h3_convert::characters::ai::summit,
+        Encounter::ControlRoom => h3_convert::characters::ai::control_room,
+        Encounter::Tower => h3_convert::characters::ai::tower,
+        Encounter::Storm => h3_convert::characters::ai::storm,
         Encounter::Crater => h3_convert::characters::ai::sierra,
         Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
+        Encounter::GruntCamp => h3_convert::characters::ai::grunt_camp,
         Encounter::Workertown => h3_convert::characters::ai::workertown,
         Encounter::WorkertownMarines => h3_convert::characters::ai::workertown_reinforcements,
+        Encounter::WarehouseCarrier => h3_convert::characters::ai::warehouse_carrier,
+        Encounter::Lakebed => h3_convert::characters::ai::lakebed,
         Encounter::WorkertownInfection => h3_convert::characters::ai::workertown_infection,
     };
     let graph = export(&mut set.main, Game::Halo3.prefix(), &units, &mut |key| {

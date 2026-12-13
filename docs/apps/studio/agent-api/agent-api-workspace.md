@@ -94,6 +94,69 @@ when the folder's fingerprint changes (checked every 5 s), so a new disc
 image shows without a call. An install cannot be stopped part way:
 `job.stop` on it is refused.
 
+## Device builds
+
+`device.build` shares the window's **File > Device builds** job in both
+Studio and `h2-editor --serve`. The [root recipes](../../cli/building.md)
+run on the Studio computer. Studio looks for the checkout above the
+working directory, then in the tree that built the editor.
+
+| Request | Result |
+|---|---|
+| `{"op":"preview","target":"tvos","action":"install","device":"Living Room"}` | The exact `command` and `checkout`. Starts nothing. |
+| `{"op":"start","target":"ios","action":"build"}` | Starts one local job and returns its status. A second concurrent start is refused. |
+| `{"op":"status"}` | The current or last job with its output. |
+| `{"op":"cancel","id":1}` | Stops that job's process group. A stale ID or a finished job is refused. |
+
+Preview and start take the same arguments. Targets are `ios` (iPhone and
+iPad), `tvos`, `quest` (standalone), `quest-viewer` (streaming) and `xbox`.
+Build creates an unsigned Apple app, a signed Quest APK or a signed Xbox
+package. Install builds, signs, deploys and launches.
+
+Run launches an installed app. Debug launches an installed Apple app with
+its console, follows a running Quest app's log or reads Xbox diagnostics.
+Cancel ends the local command. It cannot undo an installation.
+
+| Argument | Applies to |
+|---|---|
+| `action` | `build`, `install`, `run`, `debug`, `data` (Apple and standalone Quest) or `reload` (Apple and Xbox) |
+| `device` | Optional for all actions except build. Apple name or UDID, ADB serial or Xbox address. Omit for a single eligible device or the configured Xbox. |
+| `iso` | Halo 2 ISO for build or install except the streaming viewer, or for Apple data transfer. Omit to use the root recipe's disc settings. |
+| `mappack` | Optional Multiplayer Map Pack ISO or `off` for Xbox and bundled Apple builds and installs, or Apple data transfers. |
+| `external` | Apple build or install only. Set to `true` to package the app separately from the maps. Defaults to `false`. |
+| `screen` | Required for reload only. One screen YAML path, absolute or relative to the checkout. |
+
+For a smaller Apple app, start `{"op":"start","target":"ios","action":"install","external":true}`.
+The build still needs the Halo 2 ISO to compile the game.
+
+After install, start `{"op":"start","target":"ios","action":"data"}` on the same device.
+This transfers disc content and the optional map pack without executable
+code. Use `tvos` for Apple TV.
+
+On standalone Quest, `{"op":"start","target":"quest","action":"data"}`
+copies the existing Quest pack over USB to the installed game. The only
+optional argument is `device`. Use the pack built with that APK.
+
+To try a saved screen in a running development build, use
+`{"op":"start","target":"ios","action":"reload","screen":"content/ui/screens/skulls.yaml"}`.
+API starts require a regular file directly under `content/ui/screens/`
+in the Studio checkout. Studio rejects links, invalid screen documents
+and payloads over 1 MiB including the screen name and its newline.
+
+On Apple, a successful transfer stages the screen for the app to validate.
+Check its console and reopen the screen in the game. Xbox uses the game
+agent on a trusted network and requires `agent-on` enabled.
+
+Xbox install, run and debug use Device Portal. The API refuses to start
+any Xbox action except build unless Studio has `H2_XBOX` set and any supplied `device` matches it.
+Preview accepts another address without connecting. To deploy to another
+console, enter its address in the window.
+
+Status reports `id` (zero before the first job), `target`, `action`,
+`command`, `state`, `elapsed_s` and `log` (the last 200 lines in order).
+States are `idle`, `running`, `cancelling`, `succeeded`, `failed` and
+`cancelled`. Closing the panel keeps the job running.
+
 ## Imports
 
 What Content > Imports shows ([imports.md](../imports.md)): the Halo 1 and

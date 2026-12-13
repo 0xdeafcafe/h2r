@@ -13,6 +13,13 @@ impl Provider for JobApi {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(
+                m::DEVICE_BUILD,
+                "Preview a root device recipe, start it, read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data copies Apple discs or the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
+                r#"{"op":"preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Apple or Xbox Map Pack ISO or off","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","id?":"integer, required to cancel"}"#,
+                r#"{"command":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines"}"#,
+                r#"{"op":"status"}"#,
+            ),
+            def(
                 m::JOB_LIST,
                 "The Run job forms and the jobs in this Studio session, oldest first",
                 "{}",
@@ -46,7 +53,7 @@ impl Provider for JobApi {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !matches!(
             method,
-            m::JOB_LIST | m::JOB_START | m::JOB_STOP | m::JOB_LOG
+            m::DEVICE_BUILD | m::JOB_LIST | m::JOB_START | m::JOB_STOP | m::JOB_LOG
         ) {
             return None;
         }
@@ -59,6 +66,7 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
         app.poll_jobs();
     }
     match method {
+        m::DEVICE_BUILD => device(app, p),
         m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list()})),
         m::JOB_START => {
             let key = p.str("key")?;
@@ -86,4 +94,211 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
             .map_err(|e| err(code::REFUSED, e)),
         _ => unreachable!(),
     }
+}
+
+fn device(app: &mut App, p: &P<'_>) -> Reply {
+    use crate::device_build::{Action, Options, Target, checkout};
+    let invalid = |why| err(code::INVALID_PARAMS, why);
+    let refused = |why| err(code::REFUSED, why);
+    let job = &mut app.device_build;
+    let op = p.str("op")?;
+    let allowed: &[&str] = match op {
+        "preview" | "start" => &[
+            "op", "target", "action", "device", "iso", "mappack", "external", "screen",
+        ],
+        "cancel" => &["op", "id"],
+        _ => &["op"],
+    };
+    if let Some(fields) = p.0.as_object() {
+        if let Some(field) = fields.keys().find(|k| !allowed.contains(&k.as_str())) {
+            return Err(err(
+                code::INVALID_PARAMS,
+                format!("Device {op} does not take {field}."),
+            ));
+        }
+    }
+    job.poll();
+    match op {
+        "preview" | "start" => {
+            let target = match p.str("target")? {
+                "ios" => Target::Ios,
+                "tvos" => Target::Tvos,
+                "quest" => Target::Quest,
+                "quest-viewer" => Target::QuestViewer,
+                "xbox" => Target::Xbox,
+                _ => {
+                    return Err(invalid(
+                        "target must be ios, tvos, quest, quest-viewer or xbox",
+                    ));
+                }
+            };
+            let action = match p.str("action")? {
+                "build" => Action::Build,
+                "install" => Action::Install,
+                "run" => Action::Run,
+                "debug" => Action::Debug,
+                "data" => Action::Data,
+                "reload" => Action::Reload,
+                _ => {
+                    return Err(invalid(
+                        "action must be build, install, run, debug, data or reload",
+                    ));
+                }
+            };
+            if action == Action::Build && p.has("device") {
+                return Err(invalid("Build does not take a device."));
+            }
+            if action != Action::Reload && p.has("screen") {
+                return Err(invalid("Only reload takes a screen."));
+            }
+            if !target.takes_iso(action) && (p.has("iso") || p.has("mappack")) {
+                return Err(invalid("This recipe does not take disc image paths."));
+            }
+            if p.has("external")
+                && !(target.apple() && matches!(action, Action::Build | Action::Install))
+            {
+                return Err(invalid("Only an Apple build or install takes external."));
+            }
+            let external = p.bool("external")?;
+            if p.has("mappack") && (external || !(target.apple() || target == Target::Xbox)) {
+                return Err(invalid(
+                    "Use mappack with a bundled Apple build, Apple data transfer or Xbox build.",
+                ));
+            }
+            let opts = Options {
+                target,
+                device: p.opt_str("device")?.unwrap_or_default().into(),
+                iso: p.opt_str("iso")?.unwrap_or_default().into(),
+                mappack: p.opt_str("mappack")?.unwrap_or_default().into(),
+                external,
+                screen: p.opt_str("screen")?.unwrap_or_default().into(),
+            };
+            let command = opts
+                .preview(action)
+                .map_err(|e| err(code::INVALID_PARAMS, e))?;
+            if op == "preview" {
+                return Ok(json!({"command":command, "checkout":checkout().map_err(refused)?}));
+            }
+            // Only the local UI may choose where to send Device Portal
+            // credentials. An agent must use this Studio process's console.
+            if target == Target::Xbox
+                && action != Action::Build
+                && !configured_console(&opts.device, std::env::var("H2_XBOX").ok().as_deref())
+            {
+                return Err(err(
+                    code::REFUSED,
+                    "Use the Xbox address configured by H2_XBOX when starting Studio.",
+                ));
+            }
+            if action == Action::Reload {
+                check_reload(&checkout().map_err(refused)?, opts.screen.trim()).map_err(refused)?;
+            }
+            job.start(opts, action).map_err(refused)?;
+        }
+        "status" => {}
+        "cancel" => {
+            if p.u64("id")? != job.id {
+                return Err(err(code::REFUSED, "This device job is no longer current."));
+            }
+            job.cancel().map_err(refused)?;
+        }
+        _ => return Err(invalid("op must be preview, start, status or cancel")),
+    }
+    Ok(json!({
+        "command": job.command, "id": job.id, "state": job.state.name(),
+        "action": job.action.map(Action::name), "target": job.action.map(|_| job.target.name()),
+        "elapsed_s": job.elapsed_s(), "log": job.log,
+    }))
+}
+
+/// An API caller can only send checked screen documents in this checkout.
+/// The window can use an explicit local file selection.
+fn check_reload(root: &std::path::Path, screen: &str) -> Result<(), String> {
+    use crate::app::ui_screens::edit::ours::{SCREENS_DIR, file_of};
+    use boot::ui_kit::data::{self, ScreenDoc};
+    use std::io::Read;
+    const MAX_BYTES: usize = 1024 * 1024;
+    let name = crate::device_build::screen_name(screen)?;
+    let path = root.join(screen);
+    if path != file_of(root, name) {
+        return Err(format!("Choose a screen directly in {SCREENS_DIR}."));
+    }
+    let io_error = |e| format!("Reading {screen}: {e}");
+    let root = root.canonicalize().map_err(io_error)?;
+    if path.canonicalize().map_err(io_error)? != file_of(&root, name)
+        || !path.symlink_metadata().map_err(io_error)?.is_file()
+    {
+        return Err(format!(
+            "Use a regular file in {SCREENS_DIR} without links."
+        ));
+    }
+    // Include the line containing the screen name in the transfer limit.
+    let mut yaml = String::new();
+    std::fs::File::open(path)
+        .map_err(io_error)?
+        .take((MAX_BYTES - name.len()) as u64)
+        .read_to_string(&mut yaml)
+        .map_err(io_error)?;
+    if yaml.len() + name.len() + 1 > MAX_BYTES {
+        return Err("The screen and its name exceed 1 MiB.".into());
+    }
+    // Validate against the same checkout as the recipe, even if Studio was
+    // installed elsewhere or couldn't load its own UI package at launch.
+    let source = std::fs::read_to_string(root.join(data::design_path()))
+        .map_err(|e| format!("Reading the UI design: {e}"))?;
+    let design = data::DesignDoc::parse(&source).map_err(|e| e.to_string())?;
+    ScreenDoc::parse(name, &yaml, &design)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(unix)]
+#[test]
+fn device_build_reload_checks_content_paths_and_wire_size() {
+    use std::{fs, os::unix::fs::symlink};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let relative = "content/ui/screens/kit.example.yaml";
+    let screen = root.join(relative);
+    fs::create_dir_all(screen.parent().unwrap()).unwrap();
+    fs::write(
+        root.join("content/ui/design.yaml"),
+        include_str!("../../../../../content/ui/design.yaml"),
+    )
+    .unwrap();
+    let outside = root.join("kit.example.yaml");
+    let valid = include_str!("../../../../../content/ui/screens/kit.example.yaml");
+    fs::write(&outside, valid).unwrap();
+    symlink(&outside, &screen).unwrap();
+    assert!(check_reload(root, relative).is_err());
+    fs::remove_file(&screen).unwrap();
+    fs::write(&screen, "screen: wrong").unwrap();
+    assert!(check_reload(root, relative).is_err());
+    let mut limit = String::from(valid);
+    limit.push_str("\n#");
+    limit.push_str(&"x".repeat(1024 * 1024 - "kit.example\n".len() - limit.len()));
+    fs::write(&screen, &limit).unwrap();
+    check_reload(root, relative).unwrap();
+    check_reload(root, screen.to_str().unwrap()).unwrap();
+    limit.push('x');
+    fs::write(&screen, &limit).unwrap();
+    assert!(check_reload(root, relative).unwrap_err().contains("1 MiB"));
+}
+
+fn configured_console(requested: &str, configured: Option<&str>) -> bool {
+    let requested = requested.trim();
+    configured.is_some_and(|address| {
+        !address.trim().is_empty() && (requested.is_empty() || requested == address)
+    })
+}
+
+#[test]
+fn device_build_allows_only_the_locally_configured_xbox() {
+    let console = Some("192.0.2.1");
+    assert!(configured_console("", console));
+    assert!(configured_console("192.0.2.1", console));
+    assert!(!configured_console("192.0.2.10", console));
+    assert!(!configured_console("", None));
+    assert!(!configured_console("192.0.2.1", None));
+    assert!(!configured_console("", Some(" ")));
 }

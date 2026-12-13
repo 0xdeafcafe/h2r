@@ -458,6 +458,7 @@ fn read(gp: &GCExtendedGamepad) -> Snapshot {
         let ls = gp.leftThumbstick();
         let rs = gp.rightThumbstick();
         let dpad = gp.dpad();
+        let options = gp.buttonOptions();
         let pressed =
             |b: Option<Retained<GCControllerButtonInput>>| b.is_some_and(|b| b.isPressed());
         Snapshot {
@@ -476,7 +477,8 @@ fn read(gp: &GCExtendedGamepad) -> Snapshot {
             dpad_left: dpad.left().isPressed(),
             dpad_right: dpad.right().isPressed(),
             menu: gp.buttonMenu().isPressed(),
-            options: pressed(gp.buttonOptions()),
+            menu_only: cfg!(any(target_os = "ios", target_os = "tvos")) && options.is_none(),
+            options: pressed(options),
             left_stick_press: pressed(gp.leftThumbstickButton()),
             right_stick_press: pressed(gp.rightThumbstickButton()),
             touchpad: read_touchpad(gp),

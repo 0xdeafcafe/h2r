@@ -564,8 +564,9 @@ pub fn rgba8(l: &Level) -> std::result::Result<Vec<u8>, String> {
 }
 
 /// The bitmap at `path` as a pack texture laid out as `layout`: an array
-/// or cube's square slices stacked down one texture with their mips made
-/// here ([`stacked`]), a flat map as the texture pack takes any
+/// or cube's square slices stacked down one texture, with original mips
+/// for interleaved cubes and generated mips ([`stacked`]) for other stacks.
+/// Flat maps use the ordinary texture pack path
 /// (`crate::textures::texture`).
 pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, layout: Layout) -> std::result::Result<(Texture, Format, u8), String> {
     texture_at(set, pages, path, layout, 0)
@@ -591,13 +592,35 @@ pub(crate) fn texture_at<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages,
     }
     let (zone, play) = (set.main.zone().map_err(|e| e.to_string())?, set.main.play().map_err(|e| e.to_string())?);
     let mut levels = read_levels(set, &play, &zone, pages, &bm, id, index).map_err(|e| e.to_string())?;
-    levels.retain(|l| l.level == 0);
-    levels.sort_by_key(|l| l.face);
-    let count = levels.len();
-    if count == 0 || count > 255 || (layout == Layout::Cube && count != 6) {
-        return Err(format!("{count} slices"));
-    }
-    let slices = levels.iter().map(rgba8).collect::<std::result::Result<Vec<_>, _>>()?;
+    let (count, pixels) = if want == Kind::Cube && img.is_interleaved() {
+        // The coarsest level is part of the material's roughness response.
+        // Upload exactly this range, including a single-level reflection.
+        if levels.len() != 6 * (1 + img.mip_count as usize) {
+            return Err("incomplete interleaved cube".into());
+        }
+        let mut pixels = Vec::new();
+        for (mip, faces) in levels.chunks_exact(6).enumerate() {
+            let side = img.width >> mip;
+            let mut layer = Vec::new();
+            for (i, face) in faces.iter().enumerate() {
+                if (face.level, face.face, face.width, face.height) != (mip as u32, i as u32, side, side) {
+                    return Err(format!("invalid cube mip {mip} face {i}"));
+                }
+                layer.extend(rgba8(face)?);
+            }
+            pixels.push(layer);
+        }
+        (6, pixels)
+    } else {
+        levels.retain(|l| l.level == 0);
+        levels.sort_by_key(|l| l.face);
+        let count = levels.len();
+        if count == 0 || count > 255 || (layout == Layout::Cube && count != 6) {
+            return Err(format!("{count} slices"));
+        }
+        let slices = levels.iter().map(rgba8).collect::<std::result::Result<Vec<_>, _>>()?;
+        (count, stacked(img.width, &slices))
+    };
     let (curve, _) = crate::textures::curve(img.curve);
     let curve = if img.format == Format::V8U8 { Curve::Linear } else { curve };
     let t = Texture {
@@ -606,7 +629,7 @@ pub(crate) fn texture_at<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages,
         height: img.height * count as u32,
         format: PackFormat::Rgba8,
         curve,
-        levels: stacked(img.width, &slices),
+        levels: pixels,
     };
     Ok((t, img.format, count as u8))
 }

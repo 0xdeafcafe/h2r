@@ -246,3 +246,39 @@ fn a_played_clip_meters_through_a_mixer_into_the_null_sink() {
     // Answered: the buffer left the mixer.
     assert_eq!(lock(&mixer).buffer_count(), 0);
 }
+
+#[test]
+fn pcm_reads_interleaved_stereo_without_consuming_it() {
+    let (mut meter, _) = connected();
+    let start = meter.pcm(PcmParams::default()).unwrap();
+    assert_eq!((start.rate, start.channels, start.next), (RATE, 2, 0));
+    assert!(start.samples.is_empty());
+    meter.feed(&[-1.5, 1.5, 0.5, -0.25, 0.0]);
+    let read = || PcmParams { from: Some(0) };
+    let page = meter.pcm(read()).unwrap();
+    assert_eq!(page.samples, [-32768, 32767, 16384, -8192]);
+    assert_eq!((page.from, page.next, page.end), (0, 2, 2));
+    assert_eq!(meter.pcm(read()).unwrap(), page);
+    let tail = meter.pcm(PcmParams::default()).unwrap();
+    assert_eq!((tail.from, tail.next, tail.end), (2, 2, 2));
+    assert!(tail.samples.is_empty());
+}
+
+#[test]
+fn pcm_pages_and_refuses_gaps() {
+    let read = |from| PcmParams { from: Some(from) };
+    assert!(Meter::new().pcm(read(0)).is_err());
+    let (mut meter, _) = connected();
+    meter.pcm(PcmParams::default()).unwrap();
+    meter.feed(&vec![0.0; 4097 * 2]);
+    let page = meter.pcm(read(0)).unwrap();
+    assert_eq!(
+        (page.next, page.end, page.samples.len()),
+        (4096, 4097, 8192)
+    );
+    assert_eq!(meter.pcm(read(page.next)).unwrap().samples.len(), 2);
+    assert!(meter.pcm(read(u64::MAX)).is_err());
+    meter.feed(&vec![0.0; (RATE * KEEP_SECONDS * 2) as usize]);
+    assert!(meter.pcm(read(4096)).is_err());
+    assert!(meter.pcm(read(4097)).is_ok());
+}

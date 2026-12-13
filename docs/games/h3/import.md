@@ -99,7 +99,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Item | Slice | Owner page | Size | Blocker |
 |---|---|---|---|---|
 | Surfaces against a retail capture | 11 | [materials.md](materials.md) | M | A matched-exposure capture to compare |
-| `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights' gel and specular | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
+| Other `rmsh` specular masks and environment maps, simple lights' gel and specular | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
 | Glass and halogram against retail: glass's specular and cube map, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
 | Decals: palettized, tinted and animated `rmd ` options, random rotation and mirror, collision-surface projection, a capture to compare | 8, 11 | [decals.md](decals.md) | M | A matched capture |
 | Halo 3's atmosphere on decals, water and Halo 2 objects of a level without `[fog]`; a blend between the camera cluster's settings, if retail has one | 8, 11 | [materials.md](materials.md), "The atmosphere" | S | A level drawn without `[fog]` against a capture |
@@ -108,7 +108,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Dynamic lights and the live sun on Halo 3 surfaces seen in game, both Lighting values | 11 | [dynamic-lighting.md](dynamic-lighting.md) | S | A game run |
 | Studio render against a Halo 3 capture | 5, 11 | [lighting.md](lighting.md) | S | A capture to compare |
 | Per-material cull mode, texture filter, `curve` of an `unknown` image | 11 | [materials.md](materials.md) | S | Not read |
-| Cube mips, 2D mip tail from level four | 10 | [bitmaps.md](bitmaps.md) | S | Not read |
+| Non-interleaved cube mips, 2D mip tail from level four | 10 | [bitmaps.md](bitmaps.md) | S | Not read |
 | Volume textures; `water_ripples` for the ripple pass | 3 | [bitmaps.md](bitmaps.md), "Arrays" | M | No Halo 2 format holds them; the native water draws no ripple pass |
 | Bitmap channel conventions: `abgrfp16` order, normal maps as A8R8G8B8, luminance as Y8 | 3 | [bitmaps.md](bitmaps.md) | S | Check against Halo 2 shaders |
 | Man cannons and lifts: push converted ([objects.md](objects.md), "Man cannons and lifts"); not yet seen in game | 8 | [objects.md](objects.md) | S | A boot on Guardian: step into a man cannon; compare a retail Halo 2 lift's terms and `type6_shapes` words |
@@ -233,7 +233,41 @@ h2 import halo3 --map 010_jungle
 
 `campaign::mission_opening` binds the first insertion to its script-selected zone, profile and four player poses. A vehicle insertion supplies the pre-boarding poses. It does not place a player in a seat.
 
-A single opening BSP keeps its original tags and uses slot zero for its lightmap, texture and water packs. Floodgate also builds Warehouse in slot one with the original Workertown structure included in the join. The third slot retains structures 1, 2 and 7 when Workertown retires. Each distinct zone gets its own texture, lighting and water packs.
+A single opening BSP keeps its original tags and uses slot zero for its lightmap, texture and water packs. Floodgate also builds Warehouse in slot one with the original Workertown structure included in the join. The third slot retains structures 1, 2 and 7 when Workertown retires. Lakebed B uses structures 2, 3 and 4 in the fourth slot.
+
+Factory Arm B keeps structures 3 and 4 and brings back structure 7. Lakebed A retains 4 and 7 and loads structure 5. All seven Lakebed A commit volumes switch from Factory Arm B.
+
+Each distinct zone gets its own texture, lighting and water packs.
+
+`h3_map::campaign::transition::opening_switches` binds named, overlapping
+zones to the scenario's commit volumes. Each destination consists of its
+own joined geometry, collision, lighting and material dependencies.
+The importer reads each shared structure once and reuses its conversion
+before remapping indices for each destination.
+
+| Mission | Active zone | Next active zone | Commit volume |
+|---|---|---|---|
+| Sierra 117 | `set_chief_crater` | `set_jungle_walk` | 2 |
+| Sierra 117 | `set_jungle_walk` | `set_transition_a` | 4 |
+| Sierra 117 | `set_transition_a` | `set_grunt_camp` | 7 |
+| Sierra 117 | `set_grunt_camp` | `set_path_a` | 11 |
+| Sierra 117 | `set_path_a` | `set_substation` | 13 |
+| Sierra 117 | `set_substation` | `set_path_b` | 17 |
+| Sierra 117 | `set_path_b` | `set_path_c` | 19 or 162 |
+| Sierra 117 | `set_path_c` | `set_dam` | 21 or 22 |
+| Crow’s Nest | `020_06_00_cinematic` | `020_00_01_encounter` | 153 |
+| Crow’s Nest | `020_00_01_encounter` | `020_01_03_encounter` | 155 or 207 |
+| The Storm | `intro` | `intro_faa` | 38 |
+| The Storm | `intro_faa` | `faa_lakea` | 121, armed by `faa_entry_door_closer` |
+| The Ark | `070_000` | `070_000_005` | 1 |
+| Halo | `120_00_01_02` | `120_01_02_03` | 205 |
+| Halo | `120_01_02_03` | `120_03_05` | 216 |
+| Cortana | `set_intro_halls` | `set_pelican_hill` | 1, 2 or 3 |
+| Floodgate | `set_workertown` | `set_warehouse` | 3 or 4 |
+| Floodgate | `set_warehouse` | `set_trans_a` | 5 or 6 |
+| Floodgate | `set_trans_a` | `set_lakebed_b` | 7 or 8 |
+| Floodgate | `set_lakebed_b` | `set_factory_arm_b` | 9 or 10 |
+| Floodgate | `set_factory_arm_b` | `set_lakebed_a` | 11 through 17 |
 
 A zone with multiple members requires a successful [geometry join](geometry.md#active-campaign-zones) and matching lighting before the importer can publish the level. Each source keeps its baked lighting. If live suns differ, the player’s starting BSP determines the shared sun and the importer reports the differences.
 
@@ -247,7 +281,7 @@ The campaign player export reads both the Chief’s and the Arbiter’s first-pe
 
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
-The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). When the opening squad dependencies resolve, the mission runs the crater encounter and the initial Jungle Walk objectives. Subsequent zone switches remain outside the opening export. It does not select a campaign on launch.
+The experimental level export schedules the [opening display transition](campaign.md#opening-display-transition). When the opening squad dependencies resolve, the mission runs the crater encounter and the initial Jungle Walk objectives. Subsequent zone switches remain outside the opening export. It does not select a campaign on launch.
 
 `read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
 It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.
@@ -281,7 +315,7 @@ The reader checks all four starts against their teleport flags and the active BS
 
 All nine locations belong to BSP 0. The reader retains five ancestor groups and separates each fireteam’s defaults from its starts’ overrides. It resolves palette indices to source tag paths and salted datums, preserving the count and difficulty mask separately.
 
-The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. The [scenario linker](scenario.md#opening-ally-squads) schedules the calls. The runtime places the actors.
+The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. The [scenario linker](campaign.md#opening-ally-squads) schedules the calls. The runtime places the actors.
 
 `h3_map::campaign::scripts::Program::read` walks script bodies and global initializers. It checks salted links, function heads, direct call arity, wake targets and variable bindings. It keeps call arguments nested under their parents and ignores unused expression slots.
 
@@ -309,7 +343,7 @@ The importer links this sequence into the direct-start encounter after the three
 
 The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes.
 
-`OpeningScripts::jungle_route` follows the remaining crater gates and the parallel Jungle Walk entry through the third Jungle Walk objective. The reader checks the source volume names, insertion predicates, polling periods, assignment targets and save sites. The [scenario linker](scenario.md#opening-ally-squads) resolves each volume by name in the destination.
+`OpeningScripts::jungle_route` follows the remaining crater gates and the parallel Jungle Walk entry through the third Jungle Walk objective. The reader checks the source volume names, insertion predicates, polling periods, assignment targets and save sites. The [scenario linker](campaign.md#opening-ally-squads) resolves each volume by name in the destination.
 
 The disc test `disc_sierra_linked_encounter_starts_once_and_restores_past_the_save` runs the converted scenario’s four threads together with delayed player availability and simulated trigger occupancy. It checks three distinct save requests, one set of placements and one camera release across VM restore. Live checkpoint acceptance and slot selection require a game check.
 
@@ -351,10 +385,13 @@ The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 
 | tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
-| lightmap bundles and texture packs | after the tags, one job per map on up to 4 threads (`h3_store_import::finish_deferred`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| shared campaign characters | The cast index selects a source for each role by tag path. Shared diagnostics appear under `shared-<source>` and count towards the error total without adding a level or changing a requested map’s counts. A source exported in this pass reuses its own bitmap writes and successful sound keys. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
 
 A bitmap's reuse is decided from the bytes it converts to, so only a bitmap known to be identical in every map can skip the decode.
+
+Lightmap and texture pack wall time overlaps the shared character step. The importer waits for both before recording completed campaign sources.
 
 ### Losses
 

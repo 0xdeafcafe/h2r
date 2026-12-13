@@ -126,6 +126,10 @@ build and run (`crates/recompiler/emit/src/compile.rs`,
 
 ## Tools
 
+The [CE boot sweep](../games/h1-runtime/parity.md#boot-sweep) uses
+`SWEEP_SANDBOXES` for its space-separated presets and `SWEEP_TICKS` for
+the earliest map tick to check. `H2_BIN` selects the built CLI.
+
 `H2_THEATER_EXPORT_JOB` passes a private job directory from the watching
 Theater process to its offline clip worker. The worker reports progress and
 the final result through that directory.
@@ -314,7 +318,7 @@ The cross builds use Cargo target directories of their own, because `RUSTC_BOOTS
 | Switch | What |
 |---|---|
 | `H2_APPLE_TARGET_DIR` | the `h2host` runtime cross-built for tvOS or iOS (`ship/platform/apple/build.sh`). Default `target/<tvos\|ios>-cross`. |
-| `H2_APPLE_HOST_TARGET_DIR` | the host-side `h2` and packer that `build.sh` runs for the disc subset and game module. Default `target/apple-host-pack`. |
+| `H2_APPLE_HOST_TARGET_DIR` | The Mac packer and map importer share `CARGO_TARGET_DIR` (default `target`) with other host builds unless overridden. |
 | `H2_WINDOWS_TARGET_DIR` | the Windows cross build (`ship/platform/windows/env.sh`, so `windows-dll` and `check-windows`). Default `target/windows-cross`. |
 
 ## DualSense speaker and mute
@@ -342,10 +346,10 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 | `H2_OPT_VALUE` | The `H2_OPT` a Buck module rule exports to the build (`ship/platform/linux/BUCK`). |
 | `H2_MAKEMSIX`, `H2_XBSYMDB` | Paths to the `makemsix` tool (`scripts/doctor.sh`) and the XbSymbolDatabase checkout (`crates/recompiler/symbols/src/lib.rs`, default `.tools/XbSymbolDatabase`). |
 | `H2_APPLE_TARGET_DIR`, `H2_APPLE_HOST_TARGET_DIR`, `H2_WINDOWS_TARGET_DIR` | Cargo target directories for the tvOS and iOS cross build, its host-side packer, and the Windows cross build ([building.md](../apps/cli/building.md)). |
-| `H2_XBOX` | The console's address for the `just` Xbox recipes. |
+| `H2_XBOX` | Console host, IPv4 address or HTTPS portal URL for the `just` Xbox recipes. Studio passes `_STUDIO_PORTAL_TMPDIR` internally so it can clean up temporary credentials if a job is cancelled. |
 | `H2_XBOX_OUT`, `H2_XBOX_TARGET_DIR`, `H2_XBOX_HOST_TARGET_DIR`, `H2_XBOX_KEYS`, `H2_XBOX_BUILD_DRY_RUN`, `H2_XBOX_API_CHECK` | `ship/platform/xbox/build.sh`: package output directory, the two Cargo target directories, the signing key directory, a dry run that prints the plan, and `warn` to package despite imports missing on the console. |
 | `H2_XBOX_CER`, `H2_XBOX_PACKAGE_NAME`, `H2_XBOX_USER` | `ship/platform/xbox/deploy.sh` and `xbox.sh`: the certificate to install, the package name (default `h2recomp.Halo2`) and the Device Portal user. |
-| `H2_XBOX_AGENT_CMD`, `H2_XBOX_SYMBOLIZE_CMD`, `H2_XBOX_SYMBOLS`, `H2_XBOX_PROFILE_DIR` | `xbox.sh profile`: the agent and symbolizer commands, the symbol directory and where profiles are written. |
+| `H2_XBOX_AGENT_CMD`, `H2_XBOX_SYMBOLIZE_CMD`, `H2_XBOX_SYMBOLS`, `H2_XBOX_PROFILE_DIR` | `xbox.sh`: the agent command for diagnostics and profiling, the symbolizer command, the symbol directory and where profiles are written. |
 | `H2_WORKER_HOME` | The Worker toolchain's home for `crates/live/live-worker/deploy.sh` and the deploy workflow, and `site-blobs/` there, the browser site's heavy files between the build's split and the R2 upload (default `~/.cache/h2-live-worker`; [web-play.md](../apps/h2-web/web-play.md#heavy-files)). |
 | `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` | `scripts/studio-web.sh`: an existing dear-imgui-rs v0.23.0 checkout to build the `imgui-sys-v1` provider from (default: a clone in the target directory), and `1` to build only Studio's module and its glue ([web-editor.md](../apps/studio-web/web-editor.md)). |
 | `H2_CLOUDFLARED` | The `cloudflared` binary the tunnel helper starts (`crates/apps/cmd/src/tunnel.rs`); default `cloudflared` on `PATH`. |

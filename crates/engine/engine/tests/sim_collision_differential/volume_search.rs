@@ -3,14 +3,15 @@
 //! lifted guest: each entry and every resume site, the guest running
 //! between the ports' segments (the pattern of `lists`).
 //!
-//! The plane-tree walk `0x1de220` the sphere walk calls for a matched 2D
+//! For the tree and search tests, the plane-tree walk `0x1de220` the sphere walk calls for a matched 2D
 //! reference is replaced in both arms by one deterministic stand-in: it
 //! logs its node argument and the context's axis, side and 2D point
 //! (`+0x21c` to `+0x227`), sometimes counts a surface in the result
 //! (`+0x404`), preserves ESI, EDI, EBX and EBP, clobbers the rest, sets
 //! flags from its result and cleans its two arguments, as retail's does.
 //! Leaves are retail-shaped (flags bits 1 to 7 clear); the wide first
-//! reference is `sim_collision_bridge::bsp::volume_tests`.
+//! reference is `sim_collision_bridge::bsp::volume_tests`. The surface
+//! cases enter the plane walk directly and use the original edge tests.
 use super::*;
 use sim_collision_bridge::bsp::{volume_search, volume_tree};
 
@@ -74,7 +75,7 @@ fn run_guest<'m>(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'m>, case: &str, e
         if pc == HARNESS_EXIT {
             return (cpu, mem);
         }
-        if let Some(next) = stand_in(pc, &mut cpu, &mut mem) {
+        if entry != volume_tree::WALK && let Some(next) = stand_in(pc, &mut cpu, &mut mem) {
             pc = next;
             continue;
         }
@@ -261,6 +262,82 @@ fn volume_search_matches_the_guest() {
             c.edx = rng.next();
             c.esi = RESULT;
             compare(oracle, &c, &m, &format!("volume search #{n}"), volume_search::ENTRY, &ported, &both);
+        }
+    });
+}
+
+#[test]
+fn volume_surface_matches_the_guest_including_all_edge_tests() {
+    use sim_collision_bridge::clusters::volume_walk;
+    const SURFACES: u32 = 0x0069_0000;
+    const EDGES: u32 = 0x0069_1000;
+    const VERTICES: u32 = 0x0069_2000;
+    const BREAKABLE: u32 = 0x0069_3000;
+    with_oracle("volume surface differential test", |oracle, image| {
+        let mut rng = Rng(0xb216_4375_bd8d_f169);
+        let mut base = fresh(image);
+        base.word(STACK, HARNESS_EXIT);
+        base.word(STACK + 4, CTX);
+        base.word(STACK + 8, 0xffff_8001);
+        base.word(CTX, HEADER);
+        base.word(CTX + 4, 96);
+        base.word(CTX + 8, BREAKABLE);
+        base.word(CTX + 0xc, POINT);
+        base.word(CTX + 0x14, RESULT);
+        base.word(CTX + 0x21c, 2);
+        base.word(sim_collision::layout::PROJECTION + 6 * 4, 1 << 16);
+        base.word(HEADER + 0x2c, SURFACES);
+        base.word(HEADER + 0x34, EDGES);
+        base.word(HEADER + 0x3c, VERTICES);
+        base.word(SURFACES + 8, 2 << 16);
+        // Four oriented edges with alternating left/right ownership,
+        // starting at edge 2 so a hit tests nonnumeric insertion order.
+        for (i, (x, y)) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].into_iter().enumerate() {
+            let index = i as u32;
+            let p = VERTICES + index * 16;
+            base.float(p, x);
+            base.float(p + 4, y);
+            base.float(p + 8, 0.);
+            let edge = EDGES + index * 12;
+            let dir = index & 1;
+            let next = (index + 1) % 4;
+            base.store(edge + 2 * dir, &(index as u16).to_le_bytes());
+            base.store(edge + 2 * (dir ^ 1), &(next as u16).to_le_bytes());
+            base.store(edge + 4 + 2 * dir, &(next as u16).to_le_bytes());
+            base.word(edge + 8, if dir == 1 { 0x0001_ffff } else { 0xffff_0001 });
+        }
+        for (name, x, y, z, radius, count, mask) in [
+            ("interior", 0., 0., 0., 0.25, 0, None),
+            ("outside", 3., 0., 0., 0.25, 0, None),
+            ("edge only", 1.125, 0., 0., 0.25, 0, None),
+            ("tangent", 1., 1., 0.5, 0.5, 0, None),
+            ("all", 0., 0., 0., 2., 0, None),
+            ("duplicates", 0., 0., 0., 2., 1, None),
+            ("full", 0., 0., 0., 2., 256, None),
+            ("broken", 0., 0., 0., 2., 0, Some(0)),
+            ("intact", 0., 0., 0., 2., 0, Some(8)),
+        ] {
+            let mut m = base.clone();
+            for (k, value) in [x, y, z].into_iter().enumerate() {
+                m.float(POINT + k as u32 * 4, value);
+            }
+            m.float(CTX + 0x10, radius);
+            m.float(CTX + 0x220, x);
+            m.float(CTX + 0x224, y);
+            m.word(SURFACES + 12, if mask.is_some() { 8 | (67 << 8) } else { 0 });
+            m.word(BREAKABLE + 8, mask.unwrap_or(0));
+            for list in [RESULT, RESULT + 0x404, RESULT + 0x808] {
+                m.word(list, count);
+                for i in 0..count {
+                    m.word(list + 4 + 4 * i, if count == 1 { 1 } else { 400 + i });
+                }
+            }
+            let c = start(&mut rng, volume_walk::ENTRY);
+            compare(oracle, &c, &m, name, volume_walk::ENTRY, &[], &|c, m, pc| {
+                let t = volume_walk::advance(c, m, pc)?;
+                assert_eq!(t.target_pc, HARNESS_EXIT, "{name}: unexpected guest dispatch");
+                Ok(t)
+            });
         }
     });
 }

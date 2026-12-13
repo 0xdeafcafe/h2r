@@ -7,7 +7,7 @@
 //! | `+0x48` object names | `0x24` | Halo 1's names; each placement index mapped to the converted placement, or -1 |
 //! | `+0x50`..`+0x330` object placements and palettes | per type (`tags::object::OBJECT_TYPES`) | emptied; weapons, equipment, vehicles, scenery and bipeds from Halo 1's |
 //! | `+0xf8` player starting profiles | `0x44` | Halo 1's, weapons the converted tags ([`crate::profiles`]) |
-//! | `+0x100` player starting locations | `0x34` | Halo 1's positions and facing |
+//! | `+0x100` player starting locations | `0x34` | Halo 1's positions and facing, with the crashed pod starts at the hatch |
 //! | `+0x108` trigger volumes | `0x44` | Halo 1's |
 //! | `+0x130` BSP switch trigger volumes | `0xe` | Halo 1's (`h1::BSP_SWITCHES`), on its volumes and BSPs |
 //! | AI fields (`crate::ai::convert::ScenarioBlocks`) | | Halo 1's AI, or empty |
@@ -145,6 +145,10 @@ pub mod h1 {
     pub const NOT_AUTOMATIC: u16 = 1;
     pub const BIPEDS: (usize, usize) = (0x228, 0x78);
     pub const BIPED_PALETTE: (usize, usize) = (0x234, 0x30);
+    /// Placed biped vitality and unit flags. Bit 0 marks a corpse even
+    /// when a script creates the biped later (a30's dead_marine_1..3).
+    pub const BIPED_VITALITY: usize = 0x48;
+    pub const BIPED_FLAGS: usize = 0x4c;
     pub const VEHICLES: (usize, usize) = (0x240, 0x78);
     pub const VEHICLE_PALETTE: (usize, usize) = (0x24c, 0x30);
     pub const EQUIPMENT: (usize, usize) = (0x258, 0x28);
@@ -399,6 +403,25 @@ fn f32s<const N: usize>(b: &[u8], at: usize) -> [f32; N] {
 fn name32(b: &[u8]) -> String {
     let end = b[..32].iter().position(|&c| c == 0).unwrap_or(32);
     String::from_utf8_lossy(&b[..end]).into_owned()
+}
+
+/// The two a30 starts sit on terrain below the cabin floor. The standing
+/// spawn test rejects both. Raising them inside the cabin still leaves a
+/// hatch too low for the 0.725 unit tall player. Move the pair down the
+/// aisle together, keeping their separation, facing and order.
+fn hatch_start(pod: &h1_convert::instances::Placement, start: [f32; 3]) -> [f32; 3] {
+    let [x, y, z] = start;
+    let [px, py, pz] = pod.position;
+    let [fx, fy, _] = pod.basis[0];
+    let length = fx.hypot(fy);
+    if length < 0.99 || (x - px).hypot(y - py) > 1.0 || (z - pz).abs() > 0.15 {
+        return start;
+    }
+    // The rear lip ends 1.45 units behind the origin. The forward
+    // start is 0.90 ahead of it. Leave 0.24 for the standing capsule
+    // and follow the slope of the ground down to the mouth.
+    let distance = (1.45 + 0.90 + 0.24) / length;
+    [x - distance * fx, y - distance * fy, z - 0.08]
 }
 
 /// Concatenates fixed-size elements into one block child.
@@ -734,12 +757,27 @@ pub fn write(
         .collect();
     put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, atmosphere);
 
+    let h1_names = h1_block(h1, h1::OBJECT_NAMES)?;
+    let wreck = h1_names
+        .iter()
+        .find(|row| i16_at(row, 0x20) == 6 && name32(row) == "pod_of_death");
+    let cabin = if let Some(row) = wreck {
+        let props = h1_block(h1, h1::SCENERY)?;
+        let origin = props.get(i16_at(row, 0x22) as usize).map(|row| f32s::<3>(row, 8));
+        structures
+            .iter()
+            .flat_map(|bsp| &bsp.instances.placements)
+            .find(|p| p.collidable && Some(p.position) == origin)
+    } else {
+        None
+    };
     let starts: Vec<Block> = mp
         .starting_locations
         .iter()
         .map(|s| {
             let mut b = Block::zeroed(STARTING_LOCATION);
-            for (k, v) in s.position.iter().enumerate() {
+            let position = cabin.map_or(s.position, |pod| hatch_start(pod, s.position));
+            for (k, v) in position.iter().enumerate() {
                 b.put_f32(4 * k, *v);
             }
             b.put_f32(0xc, s.facing);
@@ -805,7 +843,6 @@ pub fn write(
             .iter()
             .filter_map(|(&(kind, from), &(_, to))| (kind == 8).then_some((from, to))),
     );
-    let h1_names = h1_block(h1, h1::OBJECT_NAMES)?;
     let names: Vec<Block> = h1_names
         .iter()
         .map(|e| {
@@ -1406,7 +1443,14 @@ fn place_objects(
             b.bytes[0x2e] = ty as u8;
             b.bytes[0x2f] = 1;
             b.put_u16(0x32, 0xffff);
-            if k.device != Device::No {
+            if k.h1_type == 6
+                && let Some(variant) = structures.iter().find_map(|s| s.scenery_variants.get(&i))
+            {
+                b.string_id(0x34, variant);
+            }
+            if k.h1_type == 0 {
+                write_biped_placement(&mut b, e);
+            } else if k.device != Device::No {
                 write_device(&mut b, e, k.device, groups);
             }
             let out = &mut placement_block(&mut blocks, ty).placements;
@@ -1442,16 +1486,16 @@ fn scenery_origin(ty: i16, row: &[u8], bounds: impl Iterator<Item = [f32; 6]>) -
         return -1;
     }
     let position = f32s::<3>(row, 8);
-    let mut matches = bounds.enumerate().filter(|(_, b)| {
-        position
-            .iter()
-            .enumerate()
-            .all(|(i, &x)| b[2 * i] <= x && x <= b[2 * i + 1])
-    });
+    let mut matches = bounds.enumerate().filter(|(_, b)| contains_placement(*b, position));
     match (matches.next(), matches.next()) {
         (Some((index, _)), None) => i16::try_from(index).unwrap_or(-1),
         _ => -1,
     }
+}
+
+/// Active structure membership for scenery residency and collision instances.
+pub(crate) fn contains_placement(bounds: [f32; 6], position: [f32; 3]) -> bool {
+    position.iter().enumerate().all(|(i, &x)| bounds[2 * i] <= x && x <= bounds[2 * i + 1])
 }
 
 struct PlacementBlock {
@@ -1492,6 +1536,14 @@ fn placement_type(source_type: u16, group: Option<[u8; 4]>) -> u16 {
         }
     }
     source_type
+}
+
+/// The Halo 2 unit initializer (0xc42e0) checks the dead flag separately
+/// from body vitality. Zero vitality alone is the default for live units.
+fn write_biped_placement(b: &mut Block, e: &[u8]) {
+    use tags::bytes::{f32_at, u32_at};
+    b.put_f32(0x4c, f32_at(e, h1::BIPED_VITALITY));
+    b.put_u32(0x50, u32_at(e, h1::BIPED_FLAGS) & 1);
 }
 
 /// The device fields of a placement ([`H2_DEVICE_FIELDS`]) from Halo 1's
@@ -2075,6 +2127,61 @@ pub fn write_simulation_table(set: &mut TagSet) -> usize {
         put_block(root, SIMULATION_TABLE, 4, list);
     }
     n
+}
+
+#[cfg(test)]
+mod hatch_tests {
+    use super::hatch_start;
+
+    #[test]
+    fn hatch_starts_keep_spacing_and_leave_distant_players_alone() {
+        let pod = h1_convert::instances::Placement {
+            definition: 0,
+            collidable: true,
+            basis: [[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]],
+            position: [0.; 3],
+            scale: 1.,
+            sphere: ([0.; 3], 2.),
+        };
+        let a = hatch_start(&pod, [0., -0.9, 0.05]);
+        let b = hatch_start(&pod, [0., 0., 0.]);
+        assert!((a[1] - 1.69).abs() < 0.001);
+        assert!((b[1] - a[1] - 0.9).abs() < 0.001);
+        assert!((a[2] - b[2] - 0.05).abs() < 0.001);
+        for outside in [[0., -3., 0.], [0., 0., 1.]] {
+            assert_eq!(hatch_start(&pod, outside), outside);
+        }
+    }
+}
+
+#[cfg(test)]
+mod biped_placement_tests {
+    use super::{Block, h1, write_biped_placement};
+    use tags::bytes::{f32_at, u32_at};
+
+    #[test]
+    fn biped_placement_keeps_death_independent_of_vitality_and_creation_time() {
+        for (automatic, vitality, flags) in [
+            (true, 0.0_f32, 1_u32),
+            (false, 0.0, 1),
+            (false, 0.0, 0),
+            (true, 3.0, 1),
+            (false, 3.0, 0),
+            (true, 0.5, 4),
+        ] {
+            let mut source = [0; h1::BIPEDS.1];
+            let timing = if automatic { 0 } else { h1::NOT_AUTOMATIC };
+            source[4..6].copy_from_slice(&timing.to_le_bytes());
+            source[0x48..0x4c].copy_from_slice(&vitality.to_le_bytes());
+            source[0x4c..0x50].copy_from_slice(&flags.to_le_bytes());
+            let mut dest = Block::zeroed(0x54);
+            dest.put_u32(4, timing.into());
+            write_biped_placement(&mut dest, &source);
+            assert_eq!(u32_at(&dest.bytes, 4), u32::from(timing));
+            assert_eq!(f32_at(&dest.bytes, 0x4c), vitality);
+            assert_eq!(u32_at(&dest.bytes, 0x50), flags & 1);
+        }
+    }
 }
 
 #[cfg(test)]

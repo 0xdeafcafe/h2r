@@ -2756,22 +2756,43 @@ pub fn convert_grenades<R: Read + Seek>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemKind {
     Weapon,
-    /// A weapon held by a vehicle or supplied by a unit's starting
-    /// profile. It may have no world model.
+    /// A weapon held by a vehicle, squad or starting unit. It may
+    /// have no world model.
     UnitWeapon,
     Equipment(EquipmentKind),
+}
+
+/// Halo's control-room squad weapons and the standard laser the script
+/// exchanges for Johnson's overloaded variant. Only the beam lacks a model.
+pub fn control_room_gear(prefix: &str) -> [TagKey; 3] {
+    [
+        r"objects\characters\monitor\weapons\monitor_beam\monitor_beam",
+        r"objects\weapons\support_high\spartan_laser\spartan_laser_overloaded",
+        r"objects\weapons\support_high\spartan_laser\spartan_laser",
+    ].map(|path| crate::structure::key(prefix, FourCC(*b"weap"), path))
 }
 
 /// Campaign profile weapons without a world placement. The importer can
 /// export these as unit weapons when no sandbox row or alias needs a pickup.
 /// An explicit source model still uses the complete model conversion.
 pub fn profile_only_weapons(src: &crate::scenario::Source, prefix: &str) -> BTreeSet<TagKey> {
+    campaign_unit_weapons(src, prefix, std::iter::empty())
+}
+
+/// Allow additional squad-held weapons through the same world-placement
+/// exclusion as starting profiles. A world pickup always requires a model.
+pub fn campaign_unit_weapons(
+    src: &crate::scenario::Source,
+    prefix: &str,
+    additional: impl IntoIterator<Item = TagKey>,
+) -> BTreeSet<TagKey> {
     let mut keys: BTreeSet<_> = src
         .profiles
         .iter()
         .flat_map(|p| p.primary.iter().chain(&p.secondary))
         .filter(|o| o.group == "weap")
         .map(|o| o.key(prefix))
+        .chain(additional.into_iter().filter(|k| k.group == FourCC(*b"weap")))
         .collect();
     for object in src.placements.iter().filter_map(|p| p.object.as_ref()) {
         if object.group == "weap" {

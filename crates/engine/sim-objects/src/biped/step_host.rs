@@ -280,7 +280,7 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
     let mut approaching = None;
     for _ in 0..ROUNDS {
         let center = add(start, scale(dir, t));
-        let Some(point) = host.step_surface_near(center, radius + LOOK).await else {
+        let Some(point) = host.step_surface_near(center, radius + LOOK, dir).await else {
             approaching = None;
             if t >= len {
                 return None;
@@ -358,7 +358,7 @@ pub async fn contacts_of<H: BipedHost>(host: &mut H, pill: &Pill, margin: f32) -
     if out.is_empty() && host.step_sweeps() {
         // The ray under the foot missed: the sphere may still rest on an
         // edge or a corner.
-        if let Some(point) = host.step_surface_near(pill.bottom, reach).await {
+        if let Some(point) = host.step_surface_near(pill.bottom, reach, [0.0; 3]).await {
             let off = sub(pill.bottom, point);
             let dist = length(off);
             if dist > 1e-6 && dist - pill.radius <= margin {

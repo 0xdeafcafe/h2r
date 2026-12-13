@@ -46,7 +46,13 @@ if [ "$install" = yes ]; then
     fi
     apk="$(dirname "$pack")/h2quest-game.apk"
     [ -s "$apk" ] || { echo "Missing standalone APK at $apk" >&2; exit 1; }
-    python3 "$root/test/verify_native.py" "$apk" --pack "$pack"
+    # A portable kit carries the builder's checksum. Never ignore a broken
+    # receipt or fall back to another install path after a failed check.
+    if [ -e "$apk.sha256" ] || [ -L "$apk.sha256" ]; then
+        python3 "$root/test/verify_native.py" "$apk" --pack "$pack" --check-sidecar
+    else
+        python3 "$root/test/verify_native.py" "$apk" --pack "$pack"
+    fi
     "$adb" install -r "$apk"
 fi
 if ! "$adb" shell pm path "$package" | grep -q '^package:'; then

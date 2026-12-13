@@ -48,7 +48,7 @@ Halo 3 lays its HUD out per view in a virtual frame (`curvature_infos`). Halo 2'
 | View | widgets with no window state, or `f_480i_fullscreen` (the collection's and the widget's) | drawn; other views' widgets are skipped, not losses |
 | Offset | collection offset plus widget offset, x right, y down | (offset + anchor shift) x `SCALE` |
 | Origin | the placement point in the sprite, -1 to 1 across, y down; beyond 1 outside it | registration `(origin + 1) / 2` |
-| Text origin | counts are centred, scoreboard rows end at the bottom right | Centred counts use the disc’s Conduit 18 digit sprites at the source scale, registered to the ink centre. For text rectangles, horizontal justification follows the x origin. Halo 2 draws from the rectangle top, so `hud::piece` subtracts the registered row of the font's ink (`h1hud::TEXT_DIGIT_INK`, rows 5 to 16). Centred text moves up 11 HUD pixels and bottom-aligned text moves up 17 |
+| Text origin | counts are centred, scoreboard rows end at the bottom right | Centred counts use the disc’s Conduit 18 digit sprites at the source scale, registered to the ink centre. For text rectangles, horizontal justification follows the x origin. Halo 2 draws from the rectangle top, so `hud::piece` subtracts the registered row of the font's ink (`h1hud::TEXT_DIGIT_INK`, rows 5 to 16). Centred text moves up 11 HUD pixels and bottom-aligned text moves up 17. The [scoreboard](#the-scoreboard) aligns its two scores with their meters |
 | Scale | collection scale times widget scale | times `SCALE`, an `nhdt` scale effect ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement") |
 | Negative scale | | widget flag bit 0 (across) or 1 (up and down), the size kept (E Halo 2 `0x22b29c`); zero is a loss |
 | Mirror flags | a second copy flipped across the placement point, per flag (**S**, from the data: notes, "The widgets") | a copy with the registration mirrored and flag bit 0 or 1 toggled (`hud::mirrored`); both flags make four |
@@ -70,6 +70,8 @@ Halo 3 places anchors in the virtual frame (E Halo 3 `0x8249ba68`, notes "The an
 | `parent` | the collection's | the collection's |
 
 The centre anchors use corner offsets for layout because Halo 2's centre follows the aim point. The converter also records each group's pivot in the [widget flags](../../engine/native-render/ui/native-hud-overlay.md). The shield's pivot is the middle of the top edge, so the frame and filled meter stay together at half the view width on widescreen displays. The crosshair keeps its projected aim point.
+
+For centred grenade counts, `hud::piece` places the ink at (8, 11) HUD pixels from each rounded slot anchor. This centres the number in the left half of the selection frame alongside its icon. Both the Conduit digits and the text rectangle use this placement. Weapon counts keep their authored position.
 
 ## What the plan draws
 
@@ -167,6 +169,8 @@ Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**
 | `time_remaining` text | `scoreboard_timeleft` | show D `0x40`, hide D `0x80` |
 | `speaker_name` text | `blahblahblah`, text flag 8 | show D `0x800` |
 | `arming_meter` / `arming_meter_1st_person` | `bomb_defusal` | input 67; `bomb_defusal_meter`; show D `0x400` |
+
+`hud::align_score_rows` centres each score's digit ink vertically beside its scaled meter. It keeps the source x offset and right justification. The importer uses the sprite height saved with the ramp, including when both rows share its bitmap. A missing meter leaves the text at its source placement.
 
 Every piece hides on A `0x400`, as Halo 2's do. The meters take ramp bitmaps as other meters do ([Meters](#meters)). Losses, each named: the possession icons and the viewer's marker `who_am_i` (they sit on the `_score_offset` anchors, which follow the drawn score's width), the third-person arming meter, the arming meter's name, the CTF alerts, the radio indicator, the latency readout, and widgets with no render data (Halo 3 draws nothing of them).
 

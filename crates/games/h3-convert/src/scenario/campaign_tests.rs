@@ -198,6 +198,46 @@ fn disc_encounters(composed: bool, ground: bool) -> hs::Scenario {
         )
         .unwrap();
         let c = convert_composed(&set.main, &mission, &opening, &src, &level, &geometry).unwrap();
+        if !ground {
+            let steps = source::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+            let targets: Vec<_> = steps.iter().map(|change| {
+                let active = change.members.iter().map(|m| {
+                    let mut c = crate::structure::convert(&mut set, m.bsp_index, prefix).unwrap();
+                    c.fogged = false;
+                    c
+                }).collect();
+                crate::structure::zone::compose_members(
+                    &mut set.main, &mission, change.to, prefix, active,
+                ).unwrap()
+            }).collect();
+            // The river and dam share two sets of four panes. Each
+            // local ID is used twice per set, once on each side.
+            for zone in [9, 10] {
+                let target = steps.iter().position(|s| s.to == zone).unwrap();
+                let mut counts = BTreeMap::new();
+                for s in &targets[target].structure.collision.surfaces {
+                    if s.flags & 8 != 0 {
+                        *counts.entry(s.breakable_surface).or_insert(0) += 1;
+                    }
+                }
+                assert_eq!(counts, (0..8).map(|n| (n, 2)).collect(), "zone {zone}");
+            }
+            let destinations: Vec<_> = steps.iter().zip(&targets).collect();
+            let joined = convert_overlap(
+                &set.main, &mission, &opening, &src, &level, Some(&geometry), &destinations,
+            ).unwrap();
+            let field = joined.root.fixups.iter().find(|f| f.offset == 0x130).unwrap();
+            let FixupKind::Block { count, child } = &field.kind else { panic!() };
+            let expected = [
+                (2, 0), (4, 1), (7, 2), (11, 3), (13, 4), (17, 5),
+                (19, 6), (162, 6), (21, 7), (22, 7),
+            ];
+            assert_eq!(*count as usize, expected.len());
+            for (i, (volume, from)) in expected.into_iter().enumerate() {
+                assert_eq!(child.bytes[14 * i..14 * i + 6], [volume, 0, from, 0, from + 1, 0]);
+            }
+            joined.to_store().unwrap();
+        }
         output = vec![BspRef::from(&geometry.structure)];
         geometry.members.swap(0, 1);
         assert!(convert_composed(&set.main, &mission, &opening, &src, &level, &geometry).is_err());

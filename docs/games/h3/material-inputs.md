@@ -101,7 +101,9 @@ map k offset += value (translation x, y)              h3_illum_xform: the self-i
 intensity     = value                                 h3_intensity (else self_illum_intensity)
 ```
 
-`t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv. Kinds other than 8 and 1 (periodic, splines) are not read for scalars: those parameters stay at their first values. Colours are "Colour functions".
+`t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv.
+
+The converter also reads a time-driven map translation with a scalar kind 2 transition, shape 0 and unit interval. The light beams in `110_hc` use this form to scroll the detail texture once every 100 seconds. Other transition shapes and periodic scalar functions stay at their first values. For animated colours see "Colour functions".
 
 ### Colour functions
 

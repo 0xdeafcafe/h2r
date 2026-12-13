@@ -35,11 +35,15 @@ fn ring(c: &Converted, i: usize) -> Result<Vec<[f32; 3]>> {
 }
 
 fn reversed(a: &[[f32; 3]], b: &[[f32; 3]]) -> bool {
+    // The two sides can round shared vertices independently. Keep the
+    // tolerance below the cluster probe offset. The seam ID, unique
+    // reversed winding and exact opposing plane are still mandatory.
+    const VERTEX_TOLERANCE: f32 = 0.0001;
     a.len() == b.len()
         && (0..b.len()).any(|i| {
             a.iter()
                 .enumerate()
-                .all(|(j, v)| *v == b[(i + b.len() - j) % b.len()])
+                .all(|(j, v)| distance(*v, b[(i + b.len() - j) % b.len()]) <= VERTEX_TOLERANCE)
         })
 }
 
@@ -54,6 +58,44 @@ fn faces(root: &Struct, c: &Converted, seam: usize) -> Result<Vec<usize>> {
         }
     }
     Ok(faces)
+}
+
+// A mapping centre can describe an entire cluster, including geometry
+// beyond this portal. A narrow face can also have solid space just past
+// its centroid. Prefer the unique centre match, then require the opposing
+// open cell to identify exactly one authored row when no centre matches.
+fn adjoining_cluster(
+    si: usize,
+    ca: u16,
+    centre: [f32; 3],
+    rows: &[(i64, [f32; 3])],
+    probe: impl FnOnce() -> Option<u16>,
+) -> Result<i64> {
+    if !centre.into_iter().all(f32::is_finite)
+        || rows.iter().any(|(_, p)| !p.iter().all(|v| v.is_finite()))
+    {
+        return Err(invalid(format!("seam {si}: non-finite cluster centre")));
+    }
+    let mut exact = rows.iter().filter(|(_, p)| distance(centre, *p) <= 0.001);
+    if let Some(&(id, _)) = exact.next() {
+        if exact.next().is_some() {
+            return Err(invalid(format!(
+                "seam {si} cluster {ca}: ambiguous adjoining cluster"
+            )));
+        }
+        return Ok(id);
+    }
+    let cb = probe().map(i64::from).ok_or_else(|| {
+        invalid(format!(
+            "seam {si} cluster {ca}: no matching centre or adjoining open cell"
+        ))
+    })?;
+    if rows.iter().filter(|(id, _)| *id == cb).count() != 1 {
+        return Err(invalid(format!(
+            "seam {si} cluster {ca}: expected one mapping for adjoining cluster {cb}"
+        )));
+    }
+    Ok(cb)
 }
 
 pub(super) fn read(roots: [&Struct; 2], [a, b]: [&Converted; 2]) -> Result<Seam> {
@@ -80,6 +122,10 @@ pub(super) fn read(roots: [&Struct; 2], [a, b]: [&Converted; 2]) -> Result<Seam>
         if lb.is_empty() {
             continue;
         }
+        let rows = lb
+            .iter()
+            .map(|c| Ok((int(c, "cluster_index")?, floats::<3>(c, "cluster_center")?)))
+            .collect::<Result<Vec<_>>>()?;
         let mut other = faces(roots[1], b, si)?;
         let source = faces(roots[0], a, si)?;
         if source.is_empty() || source.len() != other.len() {
@@ -124,31 +170,22 @@ pub(super) fn read(roots: [&Struct; 2], [a, b]: [&Converted; 2]) -> Result<Seam>
                 .iter()
                 .map(|&v| distance(v, centroid))
                 .fold(0.0, f32::max);
-            // Use a point inside the first owner. The exact centre can sit
-            // on the solid side by rounding. The paired mapping's centres
-            // are independently rounded to three decimal places on disc.
+            // The exact face centre can round to the solid side.
             let sign = if pa & 0x8000 == 0 { 1.0 } else { -1.0 };
-            let point = std::array::from_fn(|k| centroid[k] + sign * 0.001 * plane.0[k]);
-            let ca = h1_convert::collision::locate(&a.collision, point)
-                .and_then(|l| a.leaf_clusters.get(l).copied())
+            let inside = |owner: &Converted, side: f32| {
+                let point = std::array::from_fn(|k| centroid[k] + side * 0.001 * plane.0[k]);
+                h1_convert::collision::locate(&owner.collision, point)
+                    .and_then(|l| owner.leaf_clusters.get(l).copied())
+            };
+            let ca = inside(a, sign)
                 .ok_or_else(|| invalid(format!("seam {si} surface {i}: no open cluster")))?;
             let from = la
                 .iter()
                 .find(|c| c.int("cluster_index") == Some(i64::from(ca)))
                 .ok_or_else(|| invalid(format!("seam {si}: missing cluster {ca}")))?;
             let centre = floats::<3>(from, "cluster_center")?;
-            let mut targets = Vec::new();
-            for c in lb {
-                if distance(centre, floats(c, "cluster_center")?) <= 0.001 {
-                    targets.push(int(c, "cluster_index")?);
-                }
-            }
-            let [target] = targets.as_slice() else {
-                return Err(invalid(format!(
-                    "seam {si} cluster {ca}: ambiguous adjoining cluster"
-                )));
-            };
-            let cb = usize::try_from(*target)
+            let target = adjoining_cluster(si, ca, centre, &rows, || inside(b, -sign))?;
+            let cb = usize::try_from(target)
                 .ok()
                 .filter(|&c| c < b.source_clusters)
                 .ok_or_else(|| invalid("invalid opposite seam cluster"))?;
@@ -213,4 +250,80 @@ pub(super) fn read_all(roots: &[&Struct], structures: &[Converted]) -> Result<Se
         plane_base += a.collision.planes.len();
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reversed;
+
+    #[test]
+    fn seam_rounding_preserves_winding_and_rejects_a_real_gap() {
+        let a = [
+            [-71.5036, 92.240936, 4.562813],
+            [-71.50115, 92.37802, 4.848945],
+            [-71.46684, 92.65595, 4.415326],
+        ];
+        let mut b = [a[2], a[1], [-71.5036, 92.2409, 4.56281]];
+        assert!(reversed(&a, &b));
+        assert!(!reversed(&a, &a));
+        assert!(!reversed(&a, &b[..2]));
+        b[2][1] += 0.001;
+        assert!(!reversed(&a, &b));
+    }
+
+    #[test]
+    fn adjoining_cluster_requires_one_authored_row_or_an_unambiguous_centre() {
+        use super::adjoining_cluster;
+        let p = [0.; 3];
+        let rows = [(2, [0., 6., 0.]), (0, [0., 0.003, 0.])];
+        // A centre can belong to the nearest cluster without that cluster
+        // owning the other side of this particular polygon.
+        assert_eq!(adjoining_cluster(4, 5, p, &rows, || Some(2)).unwrap(), 2);
+        assert_eq!(adjoining_cluster(4, 5, p, &rows, || Some(0)).unwrap(), 0);
+        assert!(adjoining_cluster(4, 5, p, &rows, || None).is_err());
+        assert!(adjoining_cluster(4, 5, p, &rows, || Some(9)).is_err());
+        assert!(adjoining_cluster(4, 5, p, &[rows[0]; 2], || Some(2)).is_err());
+        assert!(adjoining_cluster(4, 5, p, &[(2, p), (0, p)], || Some(2)).is_err());
+        assert!(adjoining_cluster(4, 5, [f32::NAN; 3], &rows, || Some(2)).is_err());
+        assert_eq!(
+            adjoining_cluster(4, 5, p, &[(2, p)], || panic!("centre resolved")).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    #[ignore = "reads Halo campaign seam pairs from the Halo 3 disc ($H3_ISO)"]
+    fn disc_halo_noncoincident_centres_follow_the_opposing_collision_leaf() {
+        use h3_map::{campaign, disc};
+        let Some(path) = crate::tests::iso_path() else {
+            return;
+        };
+        let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+        let inventory = campaign::inventory(open().unwrap()).unwrap();
+        let entry = inventory
+            .iter()
+            .find(|m| m.info.scenario == "120_halo")
+            .unwrap();
+        let mut set = disc::open_set(open, "120_halo").unwrap();
+        let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+        for (i, j, expected) in [
+            (2usize, 3usize, vec![(5, 0, 5), (15, 2, 1)]),
+            (3, 6, vec![(0, 19, 5), (2, 15, 1)]),
+            (8, 9, vec![(0, 9, 2)]),
+        ] {
+            let [left, right] = [i, j].map(|k| set.main.read_typed(mission.bsps[k].tag).unwrap());
+            let [a, b] = [i, j].map(|k| crate::structure::convert(&mut set, k, "halo3\\").unwrap());
+            let seam = super::read([&left.root, &right.root], [&a, &b]).unwrap();
+            let mut pairs = std::collections::BTreeMap::new();
+            for portal in seam.portals {
+                let mut ids = portal.clusters;
+                ids.sort();
+                assert!((ids[0] as usize) < a.source_clusters);
+                let other = ids[1] as usize - a.source_clusters;
+                *pairs.entry((ids[0], other)).or_insert(0usize) += 1;
+            }
+            let counts: Vec<_> = pairs.into_iter().map(|((l, r), n)| (l, r, n)).collect();
+            assert_eq!(counts, expected, "BSPs {i} and {j}");
+        }
+    }
 }

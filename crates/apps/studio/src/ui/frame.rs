@@ -567,7 +567,7 @@ impl Studio {
             .build();
         if app.frame.home || self.first_start(app) {
             let _t = crate::perf::span("ui.first_start");
-            let can_resume = app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
+            let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
             let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
             let exit = window.build(|| {
                 super::workspace::first_start(

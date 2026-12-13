@@ -338,7 +338,8 @@ Both DVD paths and installed content offers report those decisions to
 map by its game-prefixed file stem, such as `halo3_guardian`.
 
 The sandbox's swaps apply to each placement kind, the globals' player units and the multiplayer lists; the per-build parts (sound gestalt, locale rows, sky scale, bitmap blocks, low-detail region) are made after the closure. An image's id covers the scenario key, sandbox rows, store revision, extraction identity, package set and builder version. Details and the key table: [reference](notes/2026-12-05-asset-store-reference.md#build-on-load).
-A changed input is a new id, so a stale image is never served.
+
+The VFS checks build ids only for maps it has served. For each sandbox tag and `extract.toml`, `SandboxLevels` hashes the current file bytes before reusing a canonical hash. A changed file is decoded again even if its length and modification time match. Failed reads and decodes are retried at the next check.
 `level_sandbox::sweep` (run by `h2 import halo1` and `h2 tags extract`)
 deletes images whose recorded store revision is not current.
 

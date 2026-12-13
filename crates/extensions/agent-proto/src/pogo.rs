@@ -37,6 +37,9 @@ pub struct Rider {
     /// The biped's and the held stick's object handles (`world.object`).
     pub unit: u32,
     pub weapon: u32,
+    /// Lit cells in the Pogo pack, zero through nine.
+    #[serde(default)]
+    pub charge: u8,
     /// The stick's look: `unsc`, `covenant` or `forerunner`.
     pub style: String,
     /// `carried`, `mount`, `ride`, `compress`, `spring` or `dismount`.
@@ -57,8 +60,7 @@ pub struct Rider {
     pub lean: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trick: Option<Trick>,
-    /// The pose is drawn over the game's own (anything but carried with
-    /// the piston out).
+    /// Includes the underarm carry during ground locomotion.
     pub posed: bool,
 }
 

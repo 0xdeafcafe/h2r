@@ -390,11 +390,15 @@ just that.
 `switches` lists automatic BSP changes in scenario order, independently of
 script waits. Each entry reports `volume`, `from`, `to` and `centre`. The
 volume index distinguishes alternate boxes with the same name. A parented,
-unresolved or cluster-qualified volume has a null centre.
+unresolved or cluster-only volume has a null centre.
 
 For a cluster-qualified switch, `clusters` gives the first cluster and the
-exclusive upper bound. `sim.bsps` reports whether the runtime completed a
-change. Empty switch lists are omitted.
+exclusive upper bound in the active structure. A vehicle transfer keeps
+both `centre` and `clusters`. One player or their vehicle must enter the
+box while all controlled players occupy the retained cluster range.
+
+`sim.bsps` reports whether the runtime completed a change. Empty switch
+lists are omitted.
 
 ```sh
 h2 agent campaign.route

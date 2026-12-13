@@ -64,8 +64,7 @@ use crate::superbounce_targets::Marks;
 
 /// The feature's name.
 pub const FEATURE: &str = "superbounce";
-/// Metres in a world unit (10 feet).
-pub const METRES_PER_UNIT: f32 = 3.048;
+pub use crate::bounce_model::METRES_PER_UNIT;
 /// Where the bounding sphere's centre is in an object's body (`+0x30`):
 /// the frame the approach guide's depth rule was measured in
 /// (`superbounce_guide::depth`). The mode reads it only for the lift.
@@ -1164,6 +1163,12 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker::new());
 /// Every player's chain and medals this game.
 static MEDALS: Mutex<Medals> = Mutex::new(Medals::empty());
+
+/// The Party HUD reads the viewer's own measurements, including between lives.
+pub fn personal_bests(slot: u8) -> chain::Bests {
+    lock(&MEDALS).chain(slot).map(chain::Chain::bests).unwrap_or_default()
+}
+
 /// The first local player's off-spot bounces this game, oldest first.
 static OFF_SPOT: Mutex<Vec<OffSpot>> = Mutex::new(Vec::new());
 /// Off-spot bounces kept for `superbounce.state`; the oldest go first.
@@ -1228,6 +1233,7 @@ fn reset() {
     crate::superbounce_assist::set_marked(None);
     crate::superbounce_view::reset();
     crate::pogo_ride::reset();
+    impact::reset();
     crate::pogo_sound::reset();
     crate::superbounce_ghost::reset();
     crate::superbounce_targets::reset();
@@ -1292,6 +1298,7 @@ fn decide(o: &hooks::Obs) {
         lock(&OFF_SPOT).clear();
         *lock(&LOCAL) = None;
         crate::pogo_ride::reset();
+        impact::reset();
         crate::superbounce_ghost::reset();
         crate::superbounce_targets::reset();
         *lock(&FACING) = crate::superbounce_seams::Facing::new();
@@ -1603,6 +1610,7 @@ fn on_tick(o: &hooks::Obs) {
         // The local players' pistons are heard (pogo_sound.rs).
         let cues = crate::pogo_ride::on_tick(m, map.as_deref(), &players, &awards);
         crate::pogo_sound::play(&cues);
+        impact::on_tick(tick, &players, &physics, &room);
     }
     // The film and Live get each bounce and Bounced, as the kills.
     if !awards.is_empty()
@@ -1711,6 +1719,10 @@ pub fn install(
 /// Registers the world-line source before boot (windowed hosts).
 #[cfg(feature = "gpu")]
 pub use gpu::register;
+
+#[path = "pogo_impact.rs"]
+pub(crate) mod impact;
+pub use impact::current as pogo_impact;
 
 #[cfg(feature = "gpu")]
 mod gpu {

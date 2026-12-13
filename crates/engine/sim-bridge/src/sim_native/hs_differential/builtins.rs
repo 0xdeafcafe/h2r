@@ -618,6 +618,8 @@ fn compare_evaluators(shard: Option<usize>) {
             case(0x002a_1010, &[list, index as u16 as u32], game);
         }
         case(0x002a_1060, &[list], game);
+        // Null and empty lists succeed. A live unit has no animation graph.
+        case(0x002a_36e0, &[list, u32::MAX, 0, 0x101], game);
     }
     case(0x002a_0d10, &[], game);
     case(0x002a_0d10, &[], game);
@@ -825,10 +827,10 @@ const SOUND_CALLS: [u32; 18] = [
 /// scenery start), which this harness's world cannot answer;
 /// `sim_script::natives::tests::calls` checks each call's registers and stack
 /// against the disassembly.
-const CALL_ONLY: [u32; 18] = [
+const CALL_ONLY: [u32; 19] = [
     0x002a_12f0, 0x002a_26c0, 0x002a_2400, 0x002a_c4b0, 0x002a_c500, 0x002a_8c20, 0x002a_3c30, 0x002a_3070,
     0x002a_1170, 0x002a_1340, 0x002a_1390, 0x002a_13e0, 0x002a_1430, 0x002a_1480, 0x002a_14d0, 0x002a_1520,
-    0x002a_1570, 0x002a_1590,
+    0x002a_1570, 0x002a_1590, 0x002a_3110,
 ];
 
 /// The `sim_script::natives::hand_calls` bodies: each branches on its cells,
@@ -995,6 +997,25 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
         ] {
             add(evaluate, &[], vec![word(ACTION_BLOCK + 4, held), word(ACTION_BLOCK + 0xc, held >> 3)], game);
         }
+    }
+    // 0x11b930 checks the channel before accepting the custom state ID.
+    add(0x002a_37a0, &[u32::MAX], vec![], game);
+    let channel = BODIES + 0x300;
+    for (graph, slot, animation, state) in [
+        (1, 2u16, 3, 0x0e00_00c2),
+        (1, 2, 3, 0),
+        (u32::MAX, 2, 3, 0x0e00_00c2),
+        (1, u16::MAX, 3, 0x0e00_00c2),
+        (1, 2, u32::MAX, 0x0e00_00c2),
+    ] {
+        let patch = vec![
+            (BODIES + 0x12a, 0x300u16.to_le_bytes().to_vec()),
+            word(channel, graph),
+            (channel + 6, slot.to_le_bytes().to_vec()),
+            word(channel + 0x68, animation),
+            word(channel + 0x7c, state),
+        ];
+        add(0x002a_37a0, &[w.objects[0]], patch, game);
     }
     for seat in [0u16, 2, 0xffff] {
         for unit in [w.objects[0], w.objects[1], u32::MAX] {

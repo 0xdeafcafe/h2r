@@ -1043,7 +1043,7 @@ pub fn leaf_00276770(m: &mut dyn GuestMemory, ai: u32, script: u16) -> Result<u3
 /// `0x0011b930(unit)`: whether the unit plays a custom animation: its body's
 /// animation block (`+0x12a`) names an animation, a graph and a state, and
 /// its word at `+0x7c` is the custom animation id.
-fn custom_animation_playing(m: &dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
+pub(super) fn custom_animation_playing(m: &dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
     if unit == NONE {
         return Ok(false);
     }

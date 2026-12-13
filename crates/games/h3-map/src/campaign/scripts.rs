@@ -3,10 +3,19 @@
 use super::{Error, Mission, Opening, Result, Struct, TagId, expression, fields, value};
 use std::collections::{BTreeMap, HashSet};
 
+pub mod ark;
+pub mod cortana;
+pub mod covenant;
+pub mod crows_nest;
+pub mod halo;
+mod insertion;
 mod opening;
 mod progression;
+pub mod storm;
+/// Insertion zero in the damaged elevator on Tsavo Highway.
+pub mod tsavo;
 pub(super) use opening::{objectives, player_wait, wait};
-pub use opening::{Dependencies, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
+pub use opening::{Dependencies, GruntCamp, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
 pub use progression::{EncounterStage, MissionRoute, ScriptSite, ZoneAction, ZoneTrigger};
 
 /// An objective in the upper Jungle Walk encounter after its first placements.
@@ -19,7 +28,7 @@ pub struct JungleObjective {
     pub volumes: Vec<(String, usize)>,
     /// Explicit polling interval, or None when the source omits it.
     pub interval: Option<i16>,
-    /// Authored short assigned to g_jw_obj_control.
+    /// Authored short assigned to this encounter’s objective control.
     pub value: i16,
     /// Whether a direct game_save follows the assignment.
     pub save: bool,

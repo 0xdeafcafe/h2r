@@ -262,6 +262,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 win(W::OpenSource),
                 win(W::OpenFolder),
                 win(W::OpenPackage),
+                win(W::DeviceBuilds),
                 sep(),
                 cmd(MenuCommand::Save),
                 win(W::ExportMap),

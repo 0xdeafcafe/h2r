@@ -211,7 +211,11 @@ cargo h2 import-mappack ~/Downloads/<map pack>.iso
 cargo h2 import-mappack <iso> --data <data root> --disc disc/halo2.iso --dry-run
 ```
 
-It reads the disc's directory tree and, for every `/demos/dlc/<8 hex
+Device packers use `--disk-only --no-update --data DIR` to write the
+nine hard disk packages without building a second copy in the desktop
+tag store. This mode requires an explicit data directory.
+
+The normal import reads the disc's directory tree and, for every `/demos/dlc/<8 hex
 digits>/` package, its `ContentMeta.xbx` and `patch_v3.lvl`. It stores
 each map through `workspace::converted::store_converted`, with shared
 caches supplied by the Halo 2 disc. Then it writes

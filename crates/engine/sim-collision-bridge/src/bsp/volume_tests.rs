@@ -232,3 +232,159 @@ fn full_volume_query_keeps_the_first_256_leaves_in_walk_order() {
     }
     assert_eq!(g.u32(RESULT + 0x1010).unwrap(), u32::MAX);
 }
+
+#[test]
+fn wide_references_and_their_surface_tests_stay_in_one_batch() {
+    const SURFACES: u32 = BSP + 0x5000;
+    const EDGES: u32 = BSP + 0x6000;
+    const VERTICES: u32 = BSP + 0x7000;
+    let mut g = guest(FIRST);
+    g.set_u32(BSP + 0x2c, SURFACES).unwrap();
+    g.set_u32(BSP + 0x34, EDGES).unwrap();
+    g.set_u32(BSP + 0x3c, VERTICES).unwrap();
+    // Two references share one triangle, with a mismatch between them.
+    g.set_u8(LEAVES + 1, 3).unwrap();
+    for i in 0..3 {
+        g.set_u32(REFS + 4 * (FIRST + i), 0x8000_0000 | (i & 1)).unwrap();
+        let next = (i + 1) % 3;
+        g.set_u32(EDGES + 12 * i, i | (next << 16)).unwrap();
+        g.set_u32(EDGES + 12 * i + 4, next).unwrap();
+        g.set_u32(EDGES + 12 * i + 8, 0xffff_0000).unwrap();
+        let [y, z] = [[0.0f32, 0.0], [1.0, 0.0], [0.5, 1.0]][i as usize];
+        g.set_u32(VERTICES + 16 * i + 4, y.to_bits()).unwrap();
+        g.set_u32(VERTICES + 16 * i + 8, z.to_bits()).unwrap();
+    }
+    let mut c = CpuAbi { eax: BSP, esi: RESULT, esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+    c.x87.control = 0x027f;
+    c.x87.tag = 0xffff;
+    g.set_u32(STACK, EXIT).unwrap();
+    g.set_u32(STACK + 4, CENTRE).unwrap();
+    g.set_u32(STACK + 8, 1.0f32.to_bits()).unwrap();
+    let tree = volume_search::run(&mut c, &mut g, volume_search::ENTRY).unwrap();
+    let mut batch = volume_tree::Batch::default();
+    let done = batch.advance_native(&mut c, &mut g, tree.target_pc).unwrap();
+    assert_eq!(done.target_pc, tree.resume_pc);
+    let done = volume_search::run(&mut c, &mut g, done.target_pc).unwrap();
+    assert_eq!((done.target_pc, c.esp, c.eax), (EXIT, STACK + 12, 1));
+    assert_eq!(g.u32(RESULT).unwrap(), 1);
+    assert_eq!(g.u32(RESULT + 4).unwrap(), 0);
+    for list in [RESULT + 0x404, RESULT + 0x808] {
+        assert_eq!(g.u32(list).unwrap(), 3);
+        for i in 0..3 {
+            assert_eq!(g.u32(list + 4 + 4 * i).unwrap(), i);
+        }
+    }
+}
+
+#[test]
+fn a_long_edge_ring_yields_and_resumes_at_the_segment_test() {
+    use crate::clusters::volume_walk;
+    use crate::queries::object_sphere_pretest;
+
+    const CONTEXT: u32 = BSP + 0x9000;
+    const SURFACES: u32 = BSP + 0x5000;
+    const EDGES: u32 = BSP + 0x6000;
+    const VERTICES: u32 = BSP + 0x7000;
+    let mut g = guest(FIRST);
+    g.set_u32(CONTEXT, BSP).unwrap();
+    g.set_u32(CONTEXT + 0xc, CENTRE).unwrap();
+    g.set_u32(CONTEXT + 0x10, 1.0f32.to_bits()).unwrap();
+    g.set_u32(CONTEXT + 0x14, RESULT).unwrap();
+    g.set_u32(BSP + 0x2c, SURFACES).unwrap();
+    g.set_u32(BSP + 0x34, EDGES).unwrap();
+    g.set_u32(BSP + 0x3c, VERTICES).unwrap();
+    for i in 0..129 {
+        g.set_u32(EDGES + 12 * i + 4, (i + 1) % 129).unwrap();
+        g.set_u32(EDGES + 12 * i + 8, 0xffff_0000).unwrap();
+    }
+    let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+    c.x87.control = 0x027f;
+    g.set_u32(STACK, EXIT).unwrap();
+    g.set_u32(STACK + 4, CONTEXT).unwrap();
+    g.set_u32(STACK + 8, 0x8000).unwrap();
+    let call = volume_walk::advance(&mut c, &mut g, volume_walk::ENTRY).unwrap();
+    assert_eq!((call.kind, call.target_pc), (runtime::abi::CALL, 0x0011_e5e0));
+    assert!(volume_walk::NATIVE_SITES.contains(&call.resume_pc));
+    assert_eq!(g.u32(RESULT + 0x404).unwrap(), 128);
+    let ret = object_sphere_pretest(&mut c, &mut g, &sim_collision::WORLD).unwrap().unwrap();
+    assert_eq!(ret.target_pc, call.resume_pc);
+    let done = volume_walk::advance(&mut c, &mut g, ret.target_pc).unwrap();
+    assert_eq!((done.target_pc, c.esp), (EXIT, STACK + 12));
+    assert_eq!(g.u32(RESULT).unwrap(), 1);
+    assert_eq!(g.u32(RESULT + 0x404).unwrap(), 129);
+    assert_eq!(g.u32(RESULT + 0x808).unwrap(), 1);
+}
+
+#[test]
+fn projection_reuses_disjoint_inputs_but_rereads_a_stack_alias() {
+    use crate::glue::Memory;
+    use runtime::GuestFault;
+    use std::cell::Cell;
+
+    struct Counted {
+        guest: Guest,
+        plain: bool,
+        center: u32,
+        inputs: Cell<usize>,
+    }
+
+    impl Memory for Counted {
+        fn physical_read(&self, address: u32, len: usize) -> Option<u32> {
+            if !self.plain {
+                return None;
+            }
+            self.guest.physical_read(address, len)
+        }
+
+        fn read_bytes(&self, address: u32, out: &mut [u8], alignment: u32) -> Result<(), GuestFault> {
+            if address.wrapping_sub(PLANES) < 12 || address.wrapping_sub(self.center) < 12 {
+                self.inputs.set(self.inputs.get() + 1);
+            }
+            self.guest.read_bytes(address, out, alignment)
+        }
+
+        fn write_bytes(&mut self, address: u32, bytes: &[u8], alignment: u32) -> Result<(), GuestFault> {
+            self.guest.write_bytes(address, bytes, alignment)
+        }
+    }
+
+    for alias in [false, true] {
+        let run = |plain| {
+            const CONTEXT: u32 = BSP + 0x9000;
+            let mut g = guest(FIRST);
+            let center = if alias {
+                // The first x87 spill at frame+0x10 overwrites the centre's
+                // x through another virtual mapping before its second use.
+                g.map(0x100_0000, 0x1000, STACK - 0x1000, Permissions::RW).unwrap();
+                0x100_1000 - 0x14
+            } else {
+                CENTRE
+            };
+            g.set_u32(center, 0.25f32.to_bits()).unwrap();
+            g.set_u32(center + 4, 0.5f32.to_bits()).unwrap();
+            g.set_u32(center + 8, 0.75f32.to_bits()).unwrap();
+            g.set_u32(CONTEXT, BSP).unwrap();
+            g.set_u32(CONTEXT + 0xc, center).unwrap();
+            g.set_u32(CONTEXT + 0x14, RESULT).unwrap();
+            g.set_u32(CONTEXT + 0x18, 1).unwrap();
+            g.set_u32(CONTEXT + 0x1c, 0).unwrap();
+            g.set_u32(STACK, EXIT).unwrap();
+            g.set_u32(STACK + 4, CONTEXT).unwrap();
+            g.set_u32(STACK + 8, 0xff80_0000).unwrap();
+            let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+            c.x87.control = 0x027f;
+            c.x87.tag = 0xffff;
+            let mut mem = Counted { guest: g, plain, center, inputs: Cell::new(0) };
+            let call = volume_tree::run(&mut c, &mut mem, volume_tree::ENTRY).unwrap();
+            assert_eq!(call.target_pc, volume_tree::WALK);
+            let frame = mem.guest.read::<80>(STACK - 64).unwrap();
+            let projection = mem.guest.read::<12>(CONTEXT + 0x21c).unwrap();
+            ((c, frame, projection), mem.inputs.get())
+        };
+        let (expected, scalar) = run(false);
+        let (actual, optimized) = run(true);
+        assert_eq!(actual, expected);
+        assert_eq!(scalar, 16);
+        assert_eq!(optimized, if alias { scalar } else { 7 });
+    }
+}

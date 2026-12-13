@@ -55,6 +55,15 @@ and cyborg bind pose match and all material dependencies are present.
 Otherwise it requires the Halo 1 disc. A failed fit refuses the level.
 [Node mapping and skin](objects/models.md#first-person-graphs).
 
+## Model material selections
+
+For a model with several images per material, the object converter
+selects the shader entry's image unless the object overrides it.
+`h1_objects::to_store` follows the `hlmt` to that `mode`, then to the
+selected `shad` instances and their single-image `bitm` tags. This keeps
+each Grunt armour texture paired with its own reflection and rank colour
+masks. Models without a selection use the asset converter's shared copy.
+
 ## The closure test
 
 The closure is the scenario's references through the Halo 1 map, each tag as

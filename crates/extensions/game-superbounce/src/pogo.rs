@@ -16,7 +16,7 @@
 //!   compresses the piston. The chain files its verdict when the launch
 //!   window closes, so the piston stays in for up to [`VERDICT_TICKS`].
 //! - **Bounce.** The verdict springs the piston out with a flare at the
-//!   foot and picks the trick of the flight by the chain's count
+//!   foot and picks the trick of the flight by the stick's charge
 //!   ([`trick_for`]).
 //! - **Impact.** A touchdown's fall speed ([`impact_of`]) squashes the
 //!   rider, and the bounce throws them up into a stretch that rings out
@@ -28,8 +28,9 @@
 //!   [`DISMOUNT_TICKS`]; still in the air it rides on.
 //! - **The trick** is timed from the vertical speed: it is centred on the
 //!   apex and takes [`TRICK_SHARE`] of the hang time, up to the trick's
-//!   longest ([`Trick::longest`]). A flight under [`MIN_HANG`] gets the
-//!   tuck alone.
+//!   longest ([`Trick::longest`]). The pose and camera share the windup
+//!   and recovery ([`trick_progress`]). A flight under [`MIN_HANG`] gets
+//!   the tuck alone.
 //!
 //! It is not in a snapshot: after a state load or a Theater seek a rider
 //! starts from the next tick, and a trick in flight is dropped.
@@ -61,11 +62,13 @@ pub const TUCK_TICKS: u32 = 5;
 /// A flight shorter than this (seconds, up and back to the launch
 /// height) has no trick.
 pub const MIN_HANG: f32 = 0.9;
-/// The share of the hang time a trick takes.
-pub const TRICK_SHARE: f32 = 0.7;
+/// Leave an eighth of even a short flight clear at takeoff and landing.
+pub const TRICK_SHARE: f32 = 0.75;
+/// Fraction of the trick spent accelerating, and again slowing down.
+const TRICK_RAMP: f32 = 0.125;
 /// Seconds a forced trick takes with no flight to time it from
 /// (`pogo.test` on the ground).
-pub const TEST_SECONDS: f32 = 1.2;
+pub const TEST_SECONDS: f32 = 2.0;
 /// The fall speed (units/s) of the hardest landing: full squash.
 pub const HARD_VZ: f32 = 14.0;
 /// The squash of the softest touchdown.
@@ -164,12 +167,12 @@ impl Trick {
     /// several seconds, and a flip that slow reads as a float.
     pub fn longest(self) -> f32 {
         match self {
-            Trick::NoHander | Trick::CanCan | Trick::HeelClicker => 1.0,
-            Trick::BarSpin => 0.9,
-            Trick::Superman => 1.3,
-            Trick::Backflip | Trick::FrontFlip => 1.1,
-            Trick::ThreeSixty => 1.2,
-            Trick::DoubleBackflip | Trick::Flair => 1.5,
+            Trick::NoHander | Trick::CanCan | Trick::HeelClicker => 1.3,
+            Trick::BarSpin => 1.2,
+            Trick::Superman => 1.7,
+            Trick::Backflip | Trick::FrontFlip => 1.5,
+            Trick::ThreeSixty => 1.6,
+            Trick::DoubleBackflip | Trick::Flair => 2.0,
         }
     }
 
@@ -194,18 +197,17 @@ impl Trick {
     }
 }
 
-/// The trick of the flight after a bounce at chain count `chain`: one a
-/// count up to nine, the ninth's (the Flair) for every count over it, and
-/// the Front Flip for a Monster Bounce whatever the count. `None` for no
-/// bounce.
-pub fn trick_for(chain: u32, monster: bool) -> Option<Trick> {
-    if chain == 0 {
+/// A full pack pays for a Flair. Monsters have their own signature trick.
+pub const CAPACITY: u8 = 9;
+
+pub fn trick_for(charge: u32, monster: bool) -> Option<Trick> {
+    if charge == 0 {
         return None;
     }
     if monster {
         return Some(Trick::FrontFlip);
     }
-    Some(match chain {
+    Some(match charge {
         1 => Trick::NoHander,
         2 => Trick::CanCan,
         3 => Trick::BarSpin,
@@ -234,16 +236,29 @@ pub fn trick_seconds(trick: Trick, vz: f32) -> Option<f32> {
 /// How far through a trick of `seconds` a body moving at `vz` is, 0 to 1:
 /// half at the apex (`vz` 0), from the time left to it (`vz` / gravity).
 pub fn trick_progress(vz: f32, seconds: f32) -> f32 {
-    if seconds <= 0.0 || !vz.is_finite() {
+    if !seconds.is_finite() || seconds <= 0.0 || !vz.is_finite() {
         return 1.0;
     }
-    (0.5 - vz / GRAVITY / seconds).clamp(0.0, 1.0)
+    trick_curve((0.5 - vz / GRAVITY / seconds).clamp(0.0, 1.0))
+}
+
+/// Integrate a short linear speed ramp at either end. Keep the middle
+/// at steady speed since the pose already eases the rotation itself.
+fn trick_curve(t: f32) -> f32 {
+    let edge = t.min(1.0 - t);
+    let distance = if edge < TRICK_RAMP {
+        edge * edge / (2.0 * TRICK_RAMP)
+    } else {
+        edge - TRICK_RAMP * 0.5
+    };
+    let p = distance / (1.0 - TRICK_RAMP);
+    if t <= 0.5 { p } else { 1.0 - p }
 }
 
 /// What a rider is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Phase {
-    /// On the ground, the stick in the hands.
+    /// On the ground, the stick under the arm.
     Carried,
     /// Getting on, in the air.
     Mount,
@@ -326,10 +341,12 @@ pub struct Sample {
 }
 
 impl Sample {
-    /// Whether the pose differs from the game's own: anything but the
-    /// stick carried with the piston out.
+    /// The underarm carry also needs a pose, including the last tick of
+    /// dismount when the mount blend has reached zero.
     pub fn posed(&self) -> bool {
-        self.mounted > 0.0 || self.compress > 0.0
+        matches!(self.phase, Phase::Carried | Phase::Dismount)
+            || self.mounted > 0.0
+            || self.compress > 0.0
     }
 }
 
@@ -361,6 +378,10 @@ struct Forced {
 /// One player's rider.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rider {
+    /// The same rider can build a pack across separate jumps.
+    charge: u8,
+    /// A full pack stays lit through the Flair and pays out at touchdown.
+    spent: bool,
     phase: Phase,
     /// Ticks in the phase.
     ticks: u32,
@@ -399,6 +420,8 @@ fn toward(value: f32, goal: f32, step: f32) -> f32 {
 impl Rider {
     pub const fn new() -> Rider {
         Rider {
+            charge: 0,
+            spent: false,
             phase: Phase::Carried,
             ticks: 0,
             air: 0,
@@ -414,6 +437,10 @@ impl Rider {
             flight: None,
             forced: None,
         }
+    }
+
+    pub fn charge(&self) -> u8 {
+        self.charge
     }
 
     pub fn phase(&self) -> Phase {
@@ -456,15 +483,23 @@ impl Rider {
         self.ticks += 1;
         let mut cue = None;
 
+        // A rebound can be filed without an intervening grounded sample.
+        if self.spent && (landed.is_some() || t.bounce.is_some() || (!t.airborne && self.phase != Phase::Spring)) {
+            self.charge = 0;
+            self.spent = false;
+        }
         if let Some(b) = t.bounce.filter(|b| b.chain > 0) {
             // The verdict: whatever the phase, a bounce is a bounce.
             self.enter(Phase::Spring);
             self.flare = 1.0;
             self.impact = self.impact.max(chain_snap(b.chain));
             self.rebound = Some(0);
-            self.flight = trick_for(b.chain, b.monster).and_then(|trick| {
+            let gain = if b.monster { 2 } else { 1 };
+            self.charge = (self.charge + gain).min(CAPACITY);
+            self.flight = trick_for(self.charge.into(), b.monster).and_then(|trick| {
                 trick_seconds(trick, vz).map(|seconds| Flight { trick, seconds })
             });
+            self.spent = self.flight.is_some_and(|f| f.trick == Trick::Flair);
             cue = Some(Cue::Spring);
         } else {
             match self.phase {
@@ -572,7 +607,7 @@ impl Rider {
             if f.ticks >= f.of {
                 self.forced = None;
             } else {
-                trick = Some((f.trick, f.ticks as f32 / f.of as f32));
+                trick = Some((f.trick, trick_curve(f.ticks as f32 / f.of as f32)));
                 mounted = 1.0;
             }
         }
@@ -597,6 +632,7 @@ impl Rider {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Riders {
     slots: [Rider; SLOTS],
+    held: [Option<(u32, u32)>; SLOTS],
 }
 
 impl Default for Riders {
@@ -609,6 +645,16 @@ impl Riders {
     pub const fn new() -> Riders {
         Riders {
             slots: [Rider::new(); SLOTS],
+            held: [None; SLOTS],
+        }
+    }
+
+    /// Detect respawns and swaps even when both adjacent ticks have a stick.
+    pub fn equip(&mut self, slot: u8, held: Option<(u32, u32)>) {
+        let i = usize::from(slot);
+        if i < SLOTS && self.held[i] != held {
+            self.held[i] = held;
+            self.slots[i] = Rider::new();
         }
     }
 
@@ -629,6 +675,7 @@ impl Riders {
         for (i, r) in self.slots.iter_mut().enumerate() {
             if !seen.contains(&(i as u8)) {
                 *r = Rider::new();
+                self.held[i] = None;
             }
         }
     }

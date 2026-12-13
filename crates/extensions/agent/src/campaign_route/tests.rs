@@ -216,6 +216,21 @@ fn automatic_switches_keep_volume_indices_and_exclude_non_spatial_targets() {
     assert_eq!(rows[1].clusters, Some([4, 9]));
     assert_eq!(rows[1].centre, None);
     assert_eq!((rows[2].from, rows[2].to, rows[2].centre), (2, 1, None));
+
+    // An authored transfer still requires its original box as well as
+    // the retained source clusters.
+    let mut row = [0; map::scenario_layout::cluster_switch::SIZE];
+    row[4..6].fill(0xff);
+    row[0x40..0x42].fill(0xff);
+    assert!(map::scenario_layout::cluster_switch::mark_transfer(
+        &mut row,
+        2..8
+    ));
+    g.put(VOLUMES + 6, &row[6..8])
+        .put(VOLUMES + 0x40, &row[0x40..]);
+    let transfers = automatic_switches(&g, &boxes).unwrap();
+    assert_eq!(transfers[0].centre, Some([1., 2., 3.]));
+    assert_eq!(transfers[0].clusters, Some([2, 8]));
 }
 
 #[test]

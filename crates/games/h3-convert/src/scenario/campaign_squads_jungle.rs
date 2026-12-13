@@ -20,21 +20,7 @@ pub fn combine(opening: &Allies, jungle: &Allies) -> Result<Allies> {
     if opening.squads.len() != 3 || jungle.squads.len() != 4 {
         return Err(invalid("expected three Crater and four Jungle Walk squads"));
     }
-    let mut all = opening.clone();
-    for g in &jungle.groups {
-        if let Some(prior) = all.groups.iter().find(|p| p.index == g.index) {
-            if prior.name != g.name || prior.parent != g.parent || prior.objective != g.objective {
-                return Err(invalid(format!(
-                    "conflicting Sierra squad group {}",
-                    g.index
-                )));
-            }
-        } else {
-            all.groups.push(g.clone());
-        }
-    }
-    all.groups.sort_by_key(|g| g.index);
-    all.squads.extend_from_slice(&jungle.squads);
+    let all = merge(opening, jungle)?;
     validate(&all.squads)?;
     dependencies(&all)?;
     Ok(all)
@@ -61,7 +47,7 @@ impl Bindings<'_> {
         const GROUND: &str = "unlinked Grunt command scripts cs_jw_grunt_01, _02, _05, _06 and _07";
         const POSE: &str =
             "Jungle Walk AI objectives, task migration and starting roll are not converted";
-        match self.placements.len() {
+        match self.jungle_len() {
             5 => &[
                 GROUND,
                 POSE,
@@ -80,7 +66,9 @@ impl Bindings<'_> {
     pub fn starting_location(&self, key: (usize, usize, usize)) -> Option<(i16, i16)> {
         let &(base, squad) = self.placements.iter().find(|(_, s)| s.index == key.0)?;
         let location = *self.starts.get(&key)?;
-        let offset = if squad.name == COV {
+        let offset = if split_floodgate(squad) {
+            i16::try_from(key.1).ok()?
+        } else if squad.name == COV || grunt::captain(squad).is_some() {
             match (key.1, key.2) {
                 (0, 0) => 0,
                 (0, 1) => 1,
@@ -227,8 +215,8 @@ pub(in super::super) fn append_jungle_walk(
     mut previous: usize,
     bindings: &Bindings<'_>,
 ) -> Result<usize> {
-    let selected = &bindings.placements;
-    if !matches!(selected.len(), 5 | 7) || bindings.squads.len() != selected.len() {
+    let selected = &bindings.placements[..bindings.jungle_len()];
+    if !matches!(selected.len(), 5 | 7) || bindings.squads.len() != bindings.placements.len() {
         return Err(invalid("missing Jungle Walk bindings"));
     }
     let mut next = 0;

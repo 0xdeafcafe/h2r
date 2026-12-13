@@ -93,11 +93,17 @@ For a Steam Machine in Developer Mode, use [the SteamOS setup](docs/apps/app/ste
 | [macOS](#macos-on-apple-silicon) and [Linux](#linux-and-steamos) | Native desktop game. The Mac renderer uses Metal. |
 | [SteamOS](docs/apps/app/steamos.md) | A Steam Machine boots to the main menu. Steam Deck is untested. |
 | [Windows](docs/apps/app/windows.md) | x64 desktop build. Booting from disc on a PC still needs verification. |
-| [iPhone and iPad](docs/apps/h2host/ios.md) | Native app with touch controls on iOS 17 or later. |
-| [Apple TV](docs/apps/h2host/tvos.md) | The menu, The Heretic and Zanzibar run at a few frames a second. |
+| [iPhone and iPad](docs/apps/h2host/ios.md) | iOS 17+, touch or controller. Load the disc from Files or bundle it. |
+| [Apple TV](docs/apps/h2host/tvos.md) | Controller and remote support, full disc or separate ISO. Performance is experimental. |
 | [Xbox Series X](docs/apps/uwp-host/xbox.md) | The Developer Mode app draws frames during boot. Controllers and levels are unverified. |
-| [Meta Quest 3](#halo-2-in-vr) | The Mac runs the game and streams both eyes to the headset. |
+| [Meta Quest 3](#halo-2-in-vr) | Stream stereo from the Mac or try [standalone](docs/apps/h2host/quest.md) on a virtual screen. |
 | [Browser](docs/apps/h2-web/web-play.md) | [Open the room](https://live.forbes.red/couch) to inspect your disc and browse map tags locally. Browser gameplay is experimental. |
+
+Use **Studio → Home → Device builds** to package, install and debug.
+From the root, `just doctor` checks the tools. `just ios-install maps=external`
+builds from your disc and keeps the ISO outside the signed app. Pick it in
+Files on the device, or use `just ios-data` to send it with the map pack.
+See [device recipes](docs/apps/cli/building.md) for every target.
 
 ## Halo 1 and Halo 3 in Halo 2
 

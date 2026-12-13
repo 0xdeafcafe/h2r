@@ -186,11 +186,12 @@ A script whose options do not fit is refused.
   See [the clip sources](../../../content/announcer/README.md).
 - **HUD and scoreboard.** The retail score plate shows score and time.
   Its widgets read no engine, so the game draws it on the script index as
-  on a retail record. The base HUD (`base`) shows the score under the
-  game's `points` label and the clock, two lines at the frame's bottom
-  right above the plate, in a Party game alone (`rules::base_hud::shows`):
-  the seven retail types have retail's plate, and Firefight and Siege
-  their own block in the same place (`firefight`, `siege`). Each type's
+  on a retail record. Only Party games show the base HUD
+  (`rules::base_hud::shows`). At the bottom right, `base.hud.yaml` leaves
+  the row above the score bar for the native variant name. The score with
+  the script's `points` label sits one HUD line above the name, with the
+  optional clock one line above the score. Firefight and Siege have their
+  own blocks (`firefight`, `siege`). Each type's
   objective parts are a HUD kit HUD of the kit's own: `ctf`
   (both flags' places), `assault` (the bomb, with its fuse once armed),
   `oddball` (the holder and your held time), `koth` (the hill's state, held
@@ -263,8 +264,11 @@ and by each guest's decode alike.
 A game using the host-owned object cannot reach the retail kill or
 objective scoring slots, and none is hooked. Retail's score plate shows
 the score and the clock, as on a retail record; the base HUD shows them
-under the script's `points` label in a Party game alone. The
-engine-globals entity uses the shared Slayer body on each client.
+under the script's `points` label in a Party game alone.
+
+In Superbounce the extra rows show the viewer’s longest chain, fastest launch and highest
+climb above a launch point. They persist through respawns in that game.
+The clock sits above the records in a timed match. The engine-globals entity uses the shared Slayer body on each client.
 
 **Old records on the script index.** At each multiplayer start, on every
 machine, a `before` of `GAME_ACTIVATE` (`rules/record.rs`) moves the

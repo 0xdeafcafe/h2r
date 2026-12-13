@@ -113,7 +113,7 @@ impl Describe for All {
 
     fn states(&self) -> Vec<(&'static str, Values)> {
         let sb = Superbounce.states();
-        let rd = Readout.states();
+        let rd = super::superbounce_readout::views();
         let pick = |list: &[(&'static str, Values)], n: &str| {
             list.iter()
                 .find(|(name, _)| *name == n)
@@ -124,7 +124,11 @@ impl Describe for All {
             .iter()
             .map(|(name, a, b)| {
                 let mut v = pick(&sb, a);
-                v.0.extend(pick(&rd, b).0);
+                let mut rows = rd.iter().find(|(id, _)| id == b).expect("readout state").1;
+                if matches!(moment_segments(name, a), Some(s) if matches!(s.stage, segs::Stage::Primed | segs::Stage::Warning)) {
+                    rows.prime.get_or_insert(super::superbounce_readout::Prime::Ready);
+                }
+                v.0.extend(super::superbounce_readout::values(&rows).0);
                 // One charge: the superbounce state's, whatever ring the
                 // readout's state has.
                 segs::set_values(&mut v, moment_segments(name, a).as_ref());
@@ -150,6 +154,13 @@ impl Describe for All {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primed_preview_uses_the_live_header_instead_of_a_message() {
+        let (_, values) = All.states().into_iter().find(|(n, _)| *n == "3-primed-targets").unwrap();
+        assert!(values.get(super::super::superbounce_readout::KINDS).unwrap().text.starts_with("Primed"));
+        assert!(!values.get(superbounce::MESSAGE).unwrap().shown);
+    }
 
     /// Every moment names states the two HUDs have, and gives each
     /// element of the combined HUD exactly one value.

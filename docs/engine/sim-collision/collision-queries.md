@@ -178,14 +178,33 @@ edges and vertices near a sphere with `0x1dde10`. Its full search and its
 3D-tree walk `0x1ddea0` are register-exact bodies in
 `sim-collision-bridge/src/bsp/volume_search.rs` and `volume_tree.rs`,
 installed by `sim-bridge/src/collision_lists.rs`; their cases are in
-`engine/tests/sim_collision_differential/volume_search.rs`, with the
-plane-tree walk `0x1de220` as a stand-in.
+`engine/tests/sim_collision_differential/volume_search.rs`. The randomized
+3D cases substitute a stand-in for the plane walk. Surface cases run the
+original plane walk and all edge tests against the native path, comparing
+CPU state, stack bytes and all three result lists.
 
-`volume_tree::Batch` runs recursive 3D calls on the guest stack inside
-one Rust loop. Each 2D walk still goes through the runner. The loop also
-hands the next recursive call to the runner after 128 local calls or
-at depth 128. Entry profiles count those handoffs and the root, while
-the walk visits every required child in the same order.
+`volume_tree::Batch::advance_native` keeps recursive 3D calls and matched
+2D walks on the guest stack. Each leaf scan reads the recorded planes
+once, discarding its copy before any callback. Trapped reads use the
+scalar scan. The runner handles front-child recursion in the 2D walk,
+3D recursion beyond 128 local calls or frames, and calls beyond 128
+local plane walks or segment tests in a batch.
+
+For a matched reference, `volume_tree::matched` keeps the plane normal,
+centre and x87 spill values in locals when their physical inputs are
+disjoint from the stack scratch space. It still writes the guest frame.
+Aliased inputs, traps and uncertain mappings retain the scalar reads.
+
+`clusters/volume_walk/surface.rs` handles `0x1de2c0` inside the walk.
+It checks the breakable mask and follows each oriented edge ring in
+order. It lists vertices within the radius, then edges intersecting the
+sphere using the same `0x11e5e0` pretest as the object queries. If neither
+pass hits, it tests the projected centre against the polygon.
+
+All three lists keep the first 256 unique IDs. A duplicate or a full list still
+counts as a hit. Memory traps keep the original surface call visible.
+A segment test that declines keeps its arguments and return site for
+the runner.
 
 | Entry | Point | ABI | Body |
 |---|---|---|---|

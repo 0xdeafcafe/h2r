@@ -441,6 +441,71 @@ fn the_elite_shield_instance_is_stored_with_its_model() {
     assert_eq!(report.tags.len(), 3, "ordinary shader stays with the asset pass");
 }
 
+/// Like the Grunt's two torso images. Conversion builds the image pairs,
+/// then their shader instances, then the model and finally its owner.
+#[test]
+fn stored_model_keeps_each_permutations_base_and_colour_mask() {
+    let h = h1();
+    let b = base();
+    let name = &h.tags().iter().find(|t| !t.name.is_empty()).unwrap().name;
+    let mut tree = Tree::default();
+    for image in 0..2 {
+        let material = format!(r"{name}\torso_permutation_{image}");
+        for role in ["base", "changecolour"] {
+            tree.tags
+                .push((format!("{material}_{role}"), converted(b"bitm", |_| {})));
+        }
+        tree.material_variants.insert(local(tree.tags.len()));
+        tree.tags.push((
+            material,
+            converted(b"shad", |r| {
+                r.tag_id(0, local(3 * image));
+                r.tag_id(4, local(3 * image + 1));
+            }),
+        ));
+    }
+    tree.material_variants.insert(local(6));
+    tree.tags.push((
+        name.clone(),
+        converted(b"mode", |r| {
+            r.tag_ref(0, local(2));
+            r.tag_ref(8, local(5));
+        }),
+    ));
+    tree.tags.push((
+        name.clone(),
+        converted(b"hlmt", |r| {
+            r.tag_ref(0, local(6));
+        }),
+    ));
+    let keys = tree_keys(&tree).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    put_tree(
+        &h,
+        &b,
+        &mut Fixed,
+        &mut store,
+        &src(h1_store::SourceKind::Disc, "mapx"),
+        &[],
+        &[],
+        Some(name),
+        tree,
+    )
+    .unwrap();
+    let closure = tags::repo::closure(store.repo(), &[keys[7].clone()]).unwrap();
+    assert!(closure.missing.is_empty(), "{:?}", closure.missing);
+    assert_eq!(closure.tags.len(), 8);
+    for image in 0..2 {
+        let shader = &keys[3 * image + 2];
+        let deps = tags::repo::closure(store.repo(), std::slice::from_ref(shader)).unwrap();
+        assert_eq!(deps.tags.len(), 3);
+        for k in &keys[3 * image..3 * image + 2] {
+            assert!(deps.get(k).is_some(), "{shader} does not name {k}");
+        }
+    }
+}
+
 /// A bitmap the converter derived (a campaign unit HUD's `<name>_alpha_<aa>`
 /// sprites) has no Halo 1 bitmap of its name, so no asset converter stores
 /// it: the object stage stores it with the HUD that names it. One nothing

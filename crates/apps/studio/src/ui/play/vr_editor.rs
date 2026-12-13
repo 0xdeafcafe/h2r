@@ -156,7 +156,7 @@ impl super::PlayUi {
             Some((pill, dot, tip)) => controls::dot_menu(ui, &pill, "vr-status", tip, dot),
             None => controls::menu(ui, "Headset", "vr-status", "Check Quest apps over USB"),
         } {
-            self.vr_connection(ui);
+            self.vr_connection(ui, app);
         }
         ui.same_line_with_spacing(0.0, gap);
         let rec = Dot { colour: theme::ERROR, filled: true, framed: false };
@@ -211,7 +211,7 @@ impl super::PlayUi {
     }
 
     /// The headset menu contains only device and stream controls.
-    fn vr_connection(&mut self, ui: &Ui) {
+    fn vr_connection(&mut self, ui: &Ui, app: &mut App) {
         ui.dummy([300.0, 0.0]);
         let row = |name: &str, value: &str| {
             ui.text_colored(theme::DIM, name);
@@ -308,6 +308,11 @@ impl super::PlayUi {
         } else if !self.play.is_paired() {
             controls::note(ui, "USB checks are local to this Mac.", None);
         }
+        if controls::action(ui, "Quest builds", "vr-quest-builds") {
+            app.device_build.open_target = Some(crate::device_build::Target::Quest);
+            ui.close_current_popup();
+        }
+        ui.set_item_tooltip("Open Devices to build or install Quest apps from this computer");
     }
 
     /// **● Rec**: the game's ring of headset motion, the recordings and the replay.

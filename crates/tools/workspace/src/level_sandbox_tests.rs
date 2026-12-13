@@ -419,7 +419,11 @@ fn fixture(name: &str) -> Fx {
         .unwrap();
         rec.set(
             "vehicles",
-            block(scnr_def, "vehicles", 1, |_, r| place(r, 0, -1)),
+            block(scnr_def, "vehicles", 1, |_, r| {
+                place(r, 0, -1);
+                r.set("body_vitality_percentage", Val::Float(3.0)).unwrap();
+                r.set("unit_flags", Val::Flags(6)).unwrap(); // closed, no player entry
+            }),
         )
         .unwrap();
         rec.set(
@@ -429,8 +433,14 @@ fn fixture(name: &str) -> Fx {
             }),
         )
         .unwrap();
-        rec.set("bipeds", block(scnr_def, "bipeds", 1, |_, r| place(r, 0, -1)))
-            .unwrap();
+        rec.set(
+            "bipeds",
+            block(scnr_def, "bipeds", 1, |_, r| {
+                place(r, 0, -1);
+                r.set("unit_flags", Val::Flags(1)).unwrap(); // dead
+            }),
+        )
+        .unwrap();
         rec.set(
             "character_palette",
             block(scnr_def, "character_palette", 1, |_, r| {
@@ -779,6 +789,28 @@ fn level_sandbox_halo2_swaps_replace_drop_and_keep_scripted() {
     }
     for gone in ["b\\health", "b\\hog", "b\\elite"] {
         assert!(!n.contains(gone), "{gone} still in {n:?}");
+    }
+}
+
+#[test]
+fn level_sandbox_unit_swaps_preserve_authored_death_and_vitality() {
+    use tags::bytes::{f32_at, u32_at};
+
+    let fx = fixture("unit-placement");
+    let a = fx.assemble("a10", "aa").unwrap();
+    let mut m = fx.map(&a);
+    let n = names(&m);
+    assert!(n.contains("a\\elite") && n.contains("a\\car"));
+    assert!(!n.contains("b\\elite") && !n.contains("b\\hog"));
+    let id = m.scenario().unwrap().id;
+    let scnr = m.read_tag_bytes(id).unwrap();
+    // Read the bytes consumed by the biped and vehicle post-create callbacks.
+    for (block, vitality, flags) in [(0x60, 0.0, 1), (0x70, 3.0, 6)] {
+        assert_eq!(u32_at(&scnr, block), 1);
+        let offset = m.file_offset(u32_at(&scnr, block + 4), 0x54).unwrap();
+        let row = m.read_file_range(offset, 0x54).unwrap();
+        assert_eq!(f32_at(&row, 0x4c), vitality);
+        assert_eq!(u32_at(&row, 0x50), flags);
     }
 }
 
@@ -1419,6 +1451,64 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     let other = levels.id("a10", "bb").unwrap().unwrap();
     assert_ne!(other, id);
     assert!(levels.image("bad", "bb").is_err());
+}
+
+#[test]
+fn level_sandbox_slot_checks_follow_content_and_retry_failed_reads() {
+    use vfs::level_map::LevelBuilds as _;
+    let fx = fixture("vfs-hashes");
+    let repo = TagRepo::open(&fx.root).unwrap();
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(),
+        fx.images.clone(),
+        fx.set.clone(),
+        Vec::<crate::Loaded>::new(),
+    );
+    let id = |levels: &mut SandboxLevels| levels.id("a10", "bb").unwrap().unwrap();
+    let first = levels.image("a10", "bb").unwrap().unwrap().id;
+    assert_eq!(id(&mut levels), first);
+
+    // A same-length edit with the old modification time must reach both
+    // the slot check and the next open, even on coarse filesystems.
+    let key = k("weap", r"a\smg");
+    let path = repo.path_of(&key, None);
+    let old = std::fs::metadata(&path).unwrap();
+    let mut tag = plain(&key, &[]);
+    let Body::Tree(tree) = &mut tag.body else { unreachable!() };
+    tree.nodes[0].bytes[3] = 9;
+    let bytes = tags::repo::format::encode(&tag);
+    assert_eq!(bytes.len() as u64, old.len());
+    std::fs::write(&path, &bytes).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(old.modified().unwrap())
+        .unwrap();
+    let edited = id(&mut levels);
+    assert_ne!(first, edited);
+    assert_eq!(edited, fx.assemble("a10", "bb").unwrap().id.to_string());
+
+    std::fs::remove_file(&path).unwrap();
+    assert!(levels.id("a10", "bb").is_err());
+    std::fs::write(&path, b"broken").unwrap();
+    assert!(levels.id("a10", "bb").is_err());
+    let other = repo.file(&k("weap", r"a\extra")).unwrap().unwrap();
+    std::fs::write(&path, other).unwrap();
+    assert!(levels.id("a10", "bb").unwrap_err().contains("holds"));
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(id(&mut levels), edited);
+
+    let extract = fx.root.join(tags::repo::store::EXTRACT_FILE);
+    std::fs::write(&extract, "extractor = 7\n").unwrap();
+    let extracted = id(&mut levels);
+    assert_ne!(extracted, edited);
+    std::fs::write(&extract, "# comment\nextractor = 7\n").unwrap();
+    assert_eq!(id(&mut levels), extracted, "canonical extraction identity");
+    std::fs::write(&extract, "# comment\nextractor = 8\n").unwrap();
+    assert_ne!(id(&mut levels), extracted);
+    std::fs::remove_file(&extract).unwrap();
+    assert_eq!(id(&mut levels), edited);
 }
 
 /// `sandbox.apply`'s build ahead: run off the lock, it writes the image the

@@ -28,7 +28,7 @@ macro_rules! port {
 }
 
 port!(volume_search_body, "COLLISION_VOLUME_SEARCH", volume_search::run, volume_search::SITES);
-port!(volume_walk_body, "COLLISION_VOLUME_WALK", volume_walk::run, volume_walk::SITES);
+port!(volume_walk_body, "COLLISION_VOLUME_WALK", volume_walk::advance, volume_walk::NATIVE_SITES);
 port!(list_init, "COLLISION_LIST_INIT", lists::init::run, lists::init::SITES);
 port!(list_reset, "COLLISION_LIST_RESET", lists::reset::run, lists::reset::SITES);
 port!(list_push, "COLLISION_LIST_PUSH", lists::push_front::run, lists::push_front::SITES);
@@ -48,8 +48,13 @@ fn resume_tree(
     pc: u32,
     mut batch: volume_tree::Batch,
 ) -> Result<TransferAbi, GuestFault> {
-    let transfer = batch.advance(cpu, &mut *ctx.memory(), pc)?;
-    crate::port_callout::finish(cpu, ctx, transfer, volume_tree::SITES, "COLLISION_VOLUME_TREE", move |cpu, ctx, site| {
+    let transfer = batch.advance_native(cpu, &mut *ctx.memory(), pc)?;
+    let sites = if volume_walk::NATIVE_SITES.contains(&transfer.resume_pc) {
+        volume_walk::NATIVE_SITES
+    } else {
+        volume_tree::SITES
+    };
+    crate::port_callout::finish(cpu, ctx, transfer, sites, "COLLISION_VOLUME_TREE", move |cpu, ctx, site| {
         resume_tree(cpu, ctx, site, batch)
     })
 }
@@ -72,6 +77,7 @@ pub(crate) fn install(b: &mut Builder) {
     // The sphere walk yields long recursions to its hook. It also calls
     // the plane-tree walk, which recurses. The search calls the sphere
     // walk, and the reset prunes, through their own hooks.
+    b.calls_guest(&points::COLLISION_GEOMETRY_TEST);
     b.calls_guest(&points::COLLISION_VOLUME_TREE);
     b.calls_guest(&points::COLLISION_VOLUME_WALK);
     b.calls_guest(&points::COLLISION_LIST_PRUNE);

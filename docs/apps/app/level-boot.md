@@ -165,7 +165,9 @@ The widget needs a signed-in local player. While the menu game (mode 3) has no p
 
 The widget logs each step on target `level_boot`, all prefixed `widget:`: `armed` at install, one `shell root request at 0x1484df` line per root request (latch state, window, slot, loader), `opening the loading widget`, `campaign start reached` or `campaign start left to the menu` (latch and selected campaign and map), and `a loading screen closed` with the latch. A run that stays on the menu without `opening the loading widget` never had an armed latch at a root request; one that opened it and then shows `closed before the campaign start` lost the widget to another loading screen or screen request.
 
-A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. New options in this path use a default local player. Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
+A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. A rendered campaign in `h2 play` outside the retail selector signs in and builds campaign players at this call so Start can open the pause menu. Recorded options keep their own players. Other launches on this path use a default local player.
+
+Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
 
 `level-boot-menu` installs the first-request handler through the hook plan.
 Frame timing observes the same map transition entry and measures both the

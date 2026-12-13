@@ -110,3 +110,63 @@ fn ordinary_switches_still_use_the_individual_units_strict_box_test() {
     assert!(inside(&m, &st, 0, a).unwrap());
     assert!(!inside(&m, &st, 0, b).unwrap());
 }
+
+#[test]
+fn transfer_tests_the_mounted_root_or_pedestrian_and_guards_separated_players() {
+    let mut m = guest();
+    let mut row = [0; cluster_switch::SIZE];
+    row[4..6].fill(0xff);
+    row[0x40..0x42].fill(0xff);
+    assert!(cluster_switch::mark_transfer(&mut row, 12..20));
+    m.put(VOLUME, &row)
+        .put_f32(ONE, 1.)
+        .put_f32(VOLUME + 0xc, 1.)
+        .put_f32(VOLUME + 0x20, 1.);
+    for i in 0..3 {
+        m.put_f32(VOLUME + 0x30 + 4 * i, 1.);
+    }
+    let (mut ps, mut os, mut rng) = (PlayersState::default(), ObjectTable::default(), Rng::new(7));
+    let mut st = Stores::new(&mut ps, &mut os, &mut rng);
+    let walker = object(&mut st, 11);
+    let rider = object(&mut st, 0);
+    let vehicle = object(&mut st, 12);
+    player(&mut st, walker);
+    player(&mut st, rider);
+    st.object_mut(rider)
+        .unwrap()
+        .set_field(ObjectCore::PARENT, Datum(vehicle));
+    for id in [walker, rider] {
+        st.object_mut(id)
+            .unwrap()
+            .set_field(ObjectCore::BOUND_CENTER, [2.; 3]);
+    }
+    st.object_mut(vehicle)
+        .unwrap()
+        .set_field(ObjectCore::BOUND_CENTER, [0.5; 3]);
+    assert!(!inside(&m, &st, 0, rider).unwrap());
+    st.object_mut(walker)
+        .unwrap()
+        .set_field(ObjectCore::LOCATION, location(13, 2));
+    // The second player alone enters, while the first is safely outside
+    // the box on the shared member.
+    assert!(inside(&m, &st, 0, rider).unwrap());
+    assert!(!inside(&m, &st, 0, walker).unwrap());
+    st.object_mut(vehicle)
+        .unwrap()
+        .set_field(ObjectCore::BOUND_CENTER, [1.; 3]);
+    st.object_mut(rider)
+        .unwrap()
+        .set_field(ObjectCore::BOUND_CENTER, [0.5; 3]);
+    assert!(!inside(&m, &st, 0, rider).unwrap());
+    st.object_mut(walker)
+        .unwrap()
+        .set_field(ObjectCore::BOUND_CENTER, [0.5; 3]);
+    assert!(inside(&m, &st, 0, walker).unwrap());
+    m.put_u8(BSP_PENDING, 1);
+    assert!(!inside(&m, &st, 0, walker).unwrap());
+    m.put_u8(BSP_PENDING, 0);
+    st.object_mut(vehicle)
+        .unwrap()
+        .set_field(ObjectCore::PARENT, Datum(rider));
+    assert!(!inside(&m, &st, 0, walker).unwrap());
+}

@@ -621,6 +621,16 @@ impl Studio {
             gpu,
         };
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions, level);
+        if matches!(bar_command, Some(bar::Command::Devices)) {
+            self.workspace.device_builds(app);
+        }
+        // A document, map or tool took focus from the full-page workspace.
+        if !app.frame.home {
+            app.frame.devices = false;
+        }
+        if let Some(target) = app.device_build.open_target.take() {
+            self.workspace.open_target(app, target);
+        }
         let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions);
         if !app.frame.home {
             chain_row::peek_card(ui, app);
@@ -1207,6 +1217,7 @@ impl Studio {
                 actions.extend(save);
             }
             self.window_menu_item(ui, app, OpenPackage, actions);
+            self.window_menu_item(ui, app, DeviceBuilds, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Quit, None, false, actions);
         }

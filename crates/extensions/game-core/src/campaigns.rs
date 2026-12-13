@@ -465,9 +465,8 @@ pub fn extend_with_cards<M: Gm>(
                 u32_at(e, cl::UI_LEVEL_PICTURE + 4),
             ]
         });
-        // A level with its own card shows it; one with a picture of its
-        // own choosing carries that; others take the free slot's (marked
-        // by FREE here).
+        // A partial card set can leave a blank retail slot. Use the
+        // campaign's picker art when neither mission source has a picture.
         let new: Vec<Vec<u8>> = built
             .iter()
             .flat_map(|b| {
@@ -481,7 +480,12 @@ pub fn extend_with_cards<M: Gm>(
                             .and_then(|p| retail.get(p))
                             .and_then(|&id| picture_of(id))
                     });
-                    cl::ui_level_record(b.campaign_id, l, own.unwrap_or([FREE, FREE]))
+                    let picture = own.or_else(|| {
+                        cards
+                            .get(&format!("@picker/{}", b.key))
+                            .map(|&datum| [CARD_GROUP, datum])
+                    });
+                    cl::ui_level_record(b.campaign_id, l, picture.unwrap_or([FREE, FREE]))
                 })
             })
             .collect();

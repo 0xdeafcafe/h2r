@@ -20,8 +20,9 @@ flowchart LR
 | Segment | the row's segment index into `play`'s segments | `Segment::required`, `Segment::optional` |
 | Plain image | whole chain at the required page and offset | `Image::levels` |
 | High resolution (`high_size > 0`) | level 0 at the optional page; levels 1+ at the required | `Image::levels` |
-| Cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
-| Empty row | `Bitmap::locate` returns `Error::NoData`. The exporter checks the [source bitmap index](#empty-resource-rows) for a matching image. | `Bitmap::locate`, `read_levels` |
+| Interleaved cube | all authored levels, six padded faces per level | `Image::levels`, `allocation_plans` |
+| Other cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
+| Empty row or segment | `Bitmap::locate` returns `Error::NoData`. The exporter checks the [source bitmap index](#empty-resource-rows) for a matching image. | `Bitmap::locate`, `read_levels` |
 | Interleaved (`more_flags & 0x40`) | two images share one resource; see [Interleaved textures](#interleaved-textures) | `Bitmap::locate_interleaved` |
 
 Each image has its own resource: `low_offset` is not added, `high_offset` is 0 on Guardian, and `low_size` is not trusted (some negative, many 0).
@@ -81,6 +82,8 @@ The shifts the disc's pairs decode at, each the rule's:
 
 A bitmap whose zone row is blank (type `0xff`, no owner, no segment) has no pixels in the level: not in its pages, not in the tag (`processed_pixel_data` empty), and `shared.map` and `campaign.map` are page stores with no tag index and no zone. The cache builder blanks the row of a bitmap no content of the level loads (a decal system with no placement, a default map no shader draws with), and the tag stays because another tag names it. The same tag is filled in the maps that do load it, and it is one tag: the same picture in every map.
 
+Some campaign bitmaps retain an owned zone row whose `play` segment sets both page indices and both offsets to `-1`. This sentinel also gives `Error::NoData`, even when the image header lists high-resolution pixels. A missing optional span on an ordinary split image with a populated required span remains an error.
+
 The exporter builds one bitmap index for the entire disc (`disc::resource_index`). Each populated row records the tag path, image number, image layout and the resource file, page and offset for each resolution. The index retains just those records and the bounded resource streams. Reading a blank row requires a matching path, image number, size, type, format, mip count and interleave layout.
 
 `h3_store_import::indexed_set` shares this index between the level conversions and the workers writing lightmaps and texture packs. They read pixel data on demand. A standalone map reader without the export index has only the level and its declared shared resources.
@@ -120,7 +123,8 @@ Each level is its own tiled surface (`xenos.rs`).
 | Tile | 32 x 32 blocks (one texel, or one 4 x 4 DXT block); `tiled_offset` mixes x and y bits into address bits 6 to 8 and 11 |
 | Surface | pitch and height round up to whole tiles; footprint to 4096 bytes |
 | Level pitch, height | below the base: power of two, then 32 blocks; the base: 32 only |
-| Mip tail | where a side is 16 texels or fewer; first three levels share a tile (`16 >> i` along y for wide, x otherwise); `plan_levels` stops there, level four on is not read |
+| Mip tail | The first three levels with a side of 16 texels or fewer share a tile. `plan_levels` stops there. |
+| Mip tail axis | Round both base dimensions up to powers of two. Offset level `i` of the tail by `16 >> i` texels along y if the rounded width exceeds the rounded height, along x otherwise. |
 | Mip count 0 | one plain surface |
 | Thin image with mips | base level is in the tail |
 | Tiled or linear | `more_flags` bit 3 (`xbox360_tiled_texture`, `Image::is_tiled`) selects tiled storage even at 16 x 8 blocks. Images without it have linear rows. |
@@ -182,7 +186,7 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 Rolled up in [import.md](import.md), "What's left".
 
 - The half-tile rule for interleaved pairs of other sizes and formats than the five above: the rule fits them, no pair outside them was decoded by eye.
-- Cube mips and 2D mip tail from level four: not read.
+- The reader omits non-interleaved cube mips and the 2D mip tail from level four.
 - Channel order of `abgrfp16`.
 - Halo 2 renderers' use of a Halo 3 normal map as A8R8G8B8 and luminance-only maps as Y8.
 - `water_ripples`: what in retail binds it (no shader or water look of The Pit or Sandtrap names it).

@@ -24,6 +24,11 @@ const GENERIC: &str = r"ai\generic";
 const MARINE: &str = r"objects\characters\marine\ai\marine";
 const MARINE_FEMALE: &str = r"objects\characters\marine\ai\marine_female";
 const MARINE_SGT: &str = r"objects\characters\marine\ai\marine_sgt";
+const JACKAL: &str = r"objects\characters\jackal\ai\jackal";
+const JACKAL_SNIPER: &str = r"objects\characters\jackal\ai\jackal_sniper";
+const CAMP_CAPTAIN: &str = r"objects\characters\brute\ai\brute_captain_no_grenade";
+const JACKAL_MAJOR: &str = r"objects\characters\jackal\ai\jackal_major";
+const CARRIER: &str = r"objects\characters\floodcarrier\ai\flood_carrier";
 const INFECTION: &str = r"objects\characters\flood_infection\ai\flood_infection";
 const ELITE: &str = r"objects\characters\elite\ai\elite";
 const MAJOR: &str = r"objects\characters\elite\ai\elite_major";
@@ -32,6 +37,12 @@ const FLOOD_BASE: &str = r"objects\characters\floodcombat_base\ai\floodcombat_ba
 const FLOOD_HUMAN: &str = r"objects\characters\floodcombat_human\ai\flood_combat_human";
 const FLOOD_BRUTE: &str = r"objects\characters\floodcombat_brute\ai\floodcombat_brute";
 const H2_FLOOD_ELITE: &str = r"objects\characters\floodcombat_elite\ai\floodcombat_elite";
+const FLOOD_SHIELDED: &str = r"objects\characters\floodcombat_elite\ai\floodcombat_elite_shielded";
+const PURE_BASE: &str = r"objects\characters\flood_pureforms\ai\flood_pureform";
+const STALKER: &str = r"objects\characters\flood_stalker\ai\flood_pureform_stalker";
+const JOHNSON: &str = r"objects\characters\marine\ai\marine_johnson";
+const JOHNSON_BOSS: &str = r"objects\characters\marine\ai\marine_johnson_boss";
+const MONITOR: &str = r"objects\characters\monitor\ai\monitor";
 const GRUNT: &str = r"objects\characters\grunt\ai\grunt";
 const GRUNT_MAJOR: &str = r"objects\characters\grunt\ai\grunt_major";
 const GRUNT_ULTRA: &str = r"objects\characters\grunt\ai\grunt_ultra";
@@ -54,7 +65,7 @@ const ROLES: &[Role] = &[
     (MARINE, Some(GENERIC), None),
     (MARINE_FEMALE, Some(MARINE), None),
     (MARINE_SGT, Some(MARINE), None),
-    (r"objects\characters\marine\ai\marine_johnson", Some(MARINE), None),
+    (JOHNSON, Some(MARINE), None),
     (ELITE, Some(GENERIC), Some(MAJOR)),
     (MAJOR, Some(ELITE), None),
     (DERVISH, Some(ELITE), None),
@@ -89,6 +100,25 @@ const WORKERTOWN_ROLES: &[Role] = &[
     (FLOOD_BASE, Some(GENERIC), None),
     (FLOOD_HUMAN, Some(FLOOD_BASE), None),
     (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+];
+
+const CONTROL_ROOM_ROLES: &[Role] = &[
+    (GENERIC, None, None),
+    (MARINE, Some(GENERIC), None),
+    (JOHNSON, Some(MARINE), None),
+    (JOHNSON_BOSS, Some(JOHNSON), None),
+    (MONITOR, Some(GENERIC), None),
+];
+
+const SUMMIT_ROLES: &[Role] = &[
+    (GENERIC, None, None),
+    (FLOOD_BASE, Some(GENERIC), None),
+    (FLOOD_HUMAN, Some(FLOOD_BASE), None),
+    (H2_FLOOD_ELITE, Some(FLOOD_BASE), Some(FLOOD_SHIELDED)),
+    (FLOOD_SHIELDED, Some(H2_FLOOD_ELITE), None),
+    (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+    (PURE_BASE, Some(GENERIC), None),
+    (STALKER, Some(PURE_BASE), None),
 ];
 
 const WORKERTOWN_MARINES: &[Role] = &[
@@ -212,6 +242,7 @@ fn variants<R: Read + Seek>(
 // the parent's properties. Only identically named numeric fields in the
 // two schemas correspond. In particular H3 scariness moved from +8 to +14.
 fn properties(
+    role: &str,
     src: &Struct,
     def: &StructDef,
     field: &str,
@@ -242,6 +273,10 @@ fn properties(
                         lost.push(format!("{field} flags {:#x} have no verified H2 mapping", *n & !kept));
                     }
                     Val::Int(kept)
+                }
+                Some(Value::Int(20)) if role == STALKER && field == "general" && name == "actor_type" => {
+                    lost.push("H2 has no Stalker actor class. It uses the Pure Form parent’s Flood class without transformations.".into());
+                    Val::Int(9)
                 }
                 Some(Value::Int(n)) if name == "actor_type" && (0..=19).contains(n) => Val::Int(*n),
                 Some(Value::Float(x)) if x.is_finite() => Val::Float(*x),
@@ -296,15 +331,25 @@ fn convert<R: Read + Seek>(
     // Replace both template references. The abstract Flood parent has
     // neither, and infection swarms use a creature.
     let (biped, creature, model) = match (path, unit, creature) {
-        (GENERIC | FLOOD_BASE, None, None) => (None, None, None),
+        (GENERIC | FLOOD_BASE | PURE_BASE, None, None) => (None, None, None),
         (INFECTION, None, Some((_, name))) => (None, Some(required(CREA, name)?), None),
-        (GENERIC | FLOOD_BASE | INFECTION, _, _) => return Err(invalid(format!("unexpected unit binding for {path}"))),
+        (GENERIC | FLOOD_BASE | PURE_BASE | INFECTION, _, _) => return Err(invalid(format!("unexpected unit binding for {path}"))),
         (_, Some((id, name)), None) => (Some(required(BIPD, name)?), None, Some(model_names(map, id)?)),
         _ => return Err(invalid(format!("expected a biped for {path}"))),
     };
     link(&mut root, "unit", biped)?;
     link(&mut root, "creature", creature)?;
-    let (_, style) = reference(map, src, "style", "styl")?.ok_or_else(|| invalid("no source style"))?;
+    let style = match reference(map, src, "style", "styl")? {
+        Some((_, path)) => path,
+        // The boss overrides Johnson's biped and variant. Its null style
+        // inherits through the verified parent, just like its empty vitality.
+        None if path == JOHNSON_BOSS && parent == Some(JOHNSON) => {
+            let (id, _) = reference(map, src, "parent", "char")?.ok_or_else(|| invalid("no Johnson parent"))?;
+            let actor = map.read_typed(id)?;
+            reference(map, &actor.root, "style", "styl")?.ok_or_else(|| invalid("no Johnson style"))?.1
+        }
+        None => return Err(invalid("no source style")),
+    };
     let Some(Val::Ref {
         target: Target::Key(h2_style),
         ..
@@ -322,7 +367,7 @@ fn convert<R: Read + Seek>(
     let variants = variants(map, src, model.as_deref(), def.child("variants").expect("H2 variants"), lost)?;
     set(&mut root, "variants", Val::Block(variants))?;
     for field in ["general", "vitality", "placement", "perception", "look", "ready"] {
-        let rows = properties(src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
+        let rows = properties(path, src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
         set(&mut root, field, Val::Block(rows))?;
     }
     for vitality in block(src, "vitality")? {
@@ -355,6 +400,24 @@ pub fn jungle_walk<R: Read + Seek>(
     templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
 ) -> Result<Characters> {
     export(map, prefix, units, templates, "010_jungle", JUNGLE_ROLES)
+}
+
+/// The Grunt Camp captain promotes to Jungle Walk's major. Reuse that
+/// graph and include Jackal infantry and their separate sniper variant.
+pub fn grunt_camp<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut roles = JUNGLE_ROLES.to_vec();
+    roles.extend([
+        (CAMP_CAPTAIN, Some(CAPTAIN), Some(NO_GRENADE)),
+        (JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)),
+        (JACKAL_MAJOR, Some(JACKAL), None),
+        (JACKAL_SNIPER, Some(JACKAL), None),
+    ]);
+    export(map, prefix, units, templates, "010_jungle", &roles)
 }
 
 /// Resolve the complete first Workertown encounter from Floodgate. The
@@ -390,6 +453,85 @@ pub fn workertown_infection<R: Read + Seek>(
     export(map, prefix, units, templates, "050_floodvoi", WORKERTOWN_SWARM)
 }
 
+/// Room B uses its own carrier, independent of the later lakebed units.
+pub fn warehouse_carrier<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "050_floodvoi",
+        &[(GENERIC, None, None), (CARRIER, Some(GENERIC), None)])
+}
+
+/// The lakebed and summit share a character graph. Resolve every edge in Floodgate.
+pub fn lakebed<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "050_floodvoi", SUMMIT_ROLES)
+}
+
+/// Export the two control-room characters and their three ancestors.
+pub fn control_room<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "120_halo", CONTROL_ROOM_ROLES)
+}
+
+/// The opening convoy, Factory A infantry and the first lake vehicle crews.
+pub fn storm<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut roles: Vec<_> = JUNGLE_ROLES.iter().copied().filter(|r| r.0 != NO_GRENADE).collect();
+    roles.extend([
+        (JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)),
+        (JACKAL_MAJOR, Some(JACKAL), None),
+        (MARINE, Some(GENERIC), None),
+        (MARINE_FEMALE, Some(MARINE), None),
+        (MARINE_SGT, Some(MARINE), None),
+    ]);
+    export(map, prefix, units, templates, "040_voi", &roles)
+}
+
+const GUARD: &str = r"objects\characters\brute\ai\brute_bodyguard";
+const CHIEFTAIN: &str = r"objects\characters\brute\ai\brute_chieftain_armor";
+
+/// Parent and promotion links for the first shield generator's two squads.
+pub fn tower<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "100_citadel", &[
+        (GENERIC, None, None),
+        (BRUTE, Some(GENERIC), Some(BRUTE_MAJOR)),
+        (BRUTE_MAJOR, Some(BRUTE), Some(BRUTE_ULTRA)),
+        (BRUTE_ULTRA, Some(BRUTE_MAJOR), None),
+        (GUARD, Some(BRUTE_MAJOR), None),
+        (CHIEFTAIN, Some(BRUTE), None),
+    ])
+}
+
+/// Export the complete promotion and parent graph for the Ziggurat waves.
+pub fn summit<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "120_halo", SUMMIT_ROLES)
+}
+
 fn export<R: Read + Seek>(
     map: &mut H3Map<R>,
     prefix: &str,
@@ -411,9 +553,11 @@ fn export<R: Read + Seek>(
         // Only the H2 behaviour template is shared. Keep the source graph,
         // variant index and inherited properties under each original key.
         let base = match path {
-            FLOOD_BASE | FLOOD_BRUTE => H2_FLOOD_ELITE,
-            BRUTE_ULTRA => BRUTE_MAJOR,
-            CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE => CAPTAIN,
+            FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
+            JOHNSON_BOSS => JOHNSON,
+            BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
+            CHIEFTAIN => CAPTAIN,
+            CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
             _ => path,
         };
         let k = TagKey::new(CHAR, base);
@@ -428,7 +572,7 @@ fn export<R: Read + Seek>(
         if base != path {
             lost.push(format!("H3 character {path} uses the H2 behaviour template {k}"));
         }
-        if path == NO_GRENADE {
+        if matches!(path, NO_GRENADE | CAMP_CAPTAIN) {
             lost.push("The H3 captain's grenade restriction is absent from the H2 combat template".into());
         }
         let root = convert(

@@ -186,7 +186,7 @@ fn checked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
 /// `0x000badc0(handle, types)`: the object's body when the salt and the
 /// pool's bound hold and `1 << type` (the type byte `+3` of its datum, the
 /// count taken mod 32) is in `types`; else 0.
-fn typed_body(m: &dyn GuestMemory, handle: u32, types: u32) -> Result<u32, MemFault> {
+pub(super) fn typed_body(m: &dyn GuestMemory, handle: u32, types: u32) -> Result<u32, MemFault> {
     if handle == NONE {
         return Ok(0);
     }

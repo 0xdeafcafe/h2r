@@ -4,6 +4,7 @@
 
 use super::Converted;
 use crate::{Result, invalid};
+use collision_build::cell::{TOUCH, V, dot, plane_of, wide};
 use tags::collision::{Bsp, Child, Child2d, Leaf};
 
 pub(super) struct Cut {
@@ -22,28 +23,104 @@ fn references(leaf: Leaf) -> std::ops::Range<usize> {
     start..start + leaf.ref_count as usize
 }
 
-pub(super) fn include_seam_leaves(
-    c: &Converted,
-    removed: &[bool],
-    keep: &mut [bool],
-) -> Result<()> {
+pub(super) fn seam_leaves(c: &Converted, removed: &[bool]) -> Result<Vec<bool>> {
     let src = &c.collision;
+    let mut touching = vec![false; src.leaves.len()];
     let mut faces = Vec::new();
-    for (&leaf, &cluster) in src.leaves.iter().zip(&c.leaf_clusters) {
-        let required = &mut keep[cluster as usize];
-        if !*required {
-            for r in &src.refs[references(leaf)] {
-                faces.clear();
-                collision_build::cell::surfaces_2d(src, r.target(), &mut faces)
-                    .map_err(|e| invalid(e.to_string()))?;
-                if faces.iter().any(|&f| removed[f as usize]) {
-                    *required = true;
-                    break;
+    for (&leaf, hit) in src.leaves.iter().zip(&mut touching) {
+        for r in &src.refs[references(leaf)] {
+            faces.clear();
+            collision_build::cell::surfaces_2d(src, r.target(), &mut faces)
+                .map_err(|e| invalid(e.to_string()))?;
+            if faces.iter().any(|&f| removed[f as usize]) {
+                *hit = true;
+                break;
+            }
+        }
+    }
+    Ok(touching)
+}
+
+// If x in a child cell is within margin of a point p on the portal,
+// p lies inside that child's half-space expanded by margin. Carry those
+// possible p through all ancestors. A tangent point or line suffices.
+// Only this temporary polygon is clipped, never a collision surface.
+fn clipped(poly: &[V], normal: V, d: f64, side: f64, margin: f64) -> Vec<V> {
+    let offset = margin * dot(normal, normal).sqrt() + TOUCH;
+    let distance = |p| side * (dot(normal, p) - d) + offset;
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        let (da, db) = (distance(a), distance(b));
+        if da >= 0.0 {
+            out.push(a);
+        }
+        if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+            let t = da / (da - db);
+            out.push(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t));
+        }
+    }
+    out
+}
+
+// One box around all faces also covers distant terrain between crossings.
+// Union the leaves reached by each face and pin all original references
+// to shared 2D trees, including references outside the geometric margin.
+fn corridor(c: &Converted, keep: &[bool], removed: &[bool], margin: f64) -> Result<Vec<bool>> {
+    let src = &c.collision;
+    if src.nodes.is_empty() || !removed.contains(&true) {
+        return Err(invalid("partition corridor has no bounded seam"));
+    }
+    let mut live = seam_leaves(c, removed)?;
+    let mut stack = Vec::new();
+    let mut visits = 0usize;
+    for (face, &paired) in removed.iter().enumerate() {
+        if !paired {
+            continue;
+        }
+        let poly: Vec<_> = src
+            .surface_ring(face)
+            .into_iter()
+            .map(|i| wide(src.vertices[i].point))
+            .collect();
+        if poly.len() < 3 {
+            return Err(invalid("partition corridor has a degenerate face"));
+        }
+        stack.push((Child::Node(0), poly));
+        while let Some((child, poly)) = stack.pop() {
+            visits += 1;
+            if visits > 1 << 23 {
+                return Err(invalid("partition corridor exceeds clipping budget"));
+            }
+            match child {
+                Child::None => {}
+                Child::Leaf(i) => live[i as usize] = true,
+                Child::Node(i) => {
+                    let n = src.nodes[i as usize];
+                    let (normal, d) =
+                        plane_of(src, n.plane as usize).map_err(|e| invalid(e.to_string()))?;
+                    for (child, side) in [(n.back, -1.), (n.front, 1.)] {
+                        if child != Child::None {
+                            let part = clipped(&poly, normal, d, side, margin);
+                            if !part.is_empty() {
+                                stack.push((child, part));
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    Ok(())
+    let mut missing = keep.to_vec();
+    for (&cluster, &selected) in c.leaf_clusters.iter().zip(&live) {
+        if selected {
+            missing[cluster as usize] = false;
+        }
+    }
+    if missing.contains(&true) {
+        return Err(invalid("partition corridor omits a required cluster"));
+    }
+    Ok(live)
 }
 
 // Keep the original order, especially the 3D root, the navigation surface
@@ -106,14 +183,19 @@ fn index(ids: &[Option<usize>], i: u16) -> Result<u16> {
 }
 
 /// The caller has checked the source trees, all index ranges and cycles.
-pub(super) fn select(c: &Converted, keep: &[bool], removed: &[bool]) -> Result<Cut> {
+pub(super) fn select(
+    c: &Converted,
+    keep: &[bool],
+    removed: &[bool],
+    margin: Option<u8>,
+) -> Result<Cut> {
     let src = &c.collision;
-    let leaves = numbering(
-        &c.leaf_clusters
-            .iter()
-            .map(|&i| keep[i as usize])
-            .collect::<Vec<_>>(),
-    );
+    let selected = if let Some(margin) = margin {
+        corridor(c, keep, removed, f64::from(margin))?
+    } else {
+        c.leaf_clusters.iter().map(|&i| keep[i as usize]).collect()
+    };
+    let leaves = numbering(&selected);
     let nodes = branches(src, &leaves)?;
     let mut planes = vec![false; src.planes.len()];
     let mut refs = vec![false; src.refs.len()];

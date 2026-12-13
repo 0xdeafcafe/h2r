@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use font::Font;
 use frame_scene::OverlayGlyph;
-use render_bridge::native_hud::ui_overlay::{BUTTON_GLYPHS, ICON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
+use render_bridge::native_hud::ui_overlay::{BUTTON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
 
 use super::map_glyphs::{self, Glyphs};
 use crate::ui_kit::preview::text_layout;
@@ -145,7 +145,7 @@ fn unlaid_before_metrics(
     sprites: Option<&Glyphs>,
 ) -> Option<&'static str> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
-    let icon = |u: &u16| buttons && ICON_GLYPHS.contains(u);
+    let icon = |u: &u16| buttons && scene_extract::ui::is_icon(*u);
     // Beyond the scanner's E4xx controls, private pictures can come
     // from a map or from a kit that patched the served font itself.
     let picture = |u: &u16| {
@@ -303,6 +303,9 @@ mod tests {
         assert!(shape(&face, &[0xe100], [0.; 4], Justify::Left, false, &plain, &|u| u).is_none());
         assert_eq!(shape(&face, &[0xe100], [0.; 4], Justify::Left, true, &plain, &|u| u), Some(Vec::new()), "the font's empty glyph");
         assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, true, &plain, &|u| u).is_none(), "not a button");
+        for (medal, _) in font::medals::MEDALS {
+            assert_eq!(unlaid_before_metrics(&face, &[medal], [0.; 4], true, &plain, None), None);
+        }
         // A refused label names why: the unit, a fractional rectangle.
         assert_eq!(unlaid(&face, &[0xe501], [0.; 4], true, &plain), "text_unit");
         assert_eq!(unlaid(&face, &[u16::from(b'x')], [0.5, 0., 1., 1.], true, &plain), "rect");

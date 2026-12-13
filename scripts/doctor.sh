@@ -8,6 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # The checkout you are in (its disc/ and Local.xcconfig files), else this
 # script's own.
 cd "$(git rev-parse --show-toplevel 2>/dev/null || echo "$here/..")" || exit 1
+# shellcheck source=scripts/just.sh
 . "$here/just.sh"
 iso=${iso:-${H2_ISO:-${H2_DISC:-}}}
 mappack=${mappack:-${H2_MAPPACK:-}}
@@ -72,11 +73,11 @@ else
   miss "rust-src (std from source for the device targets)" "rustup component add rust-src (Homebrew's rust ships it)"
 fi
 for p in tvos ios; do
-  team=$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*\([A-Z0-9]*\).*/\1/p' "platform/$p/Local.xcconfig" 2>/dev/null | tail -1)
+  team=$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*\([A-Z0-9]*\).*/\1/p' "ship/platform/apple/Local.xcconfig" "ship/platform/$p/Local.xcconfig" 2>/dev/null | tail -1)
   if [ -n "$team" ]; then
-    ok "signing team $team (platform/$p/Local.xcconfig)"
+    ok "signing team $team for $p"
   else
-    miss "a signing team for $p" "echo 'DEVELOPMENT_TEAM = <your team id>' > platform/$p/Local.xcconfig (team id: security find-identity -v -p codesigning)"
+    miss "a signing team for $p" "set DEVELOPMENT_TEAM = <your team id> in ship/platform/apple/Local.xcconfig (team id: security find-identity -v -p codesigning)"
   fi
 done
 if have security && security find-identity -v -p codesigning 2>/dev/null | grep -q 'Apple Development'; then
@@ -89,12 +90,22 @@ for plat in tvOS iOS; do
   if [ -n "$found" ]; then
     ok "paired $plat device(s): $found"
   else
-    miss "a paired $plat device" "pair it in Xcode > Window > Devices and Simulators; xcrun devicectl list devices should show it (docs/runtime/$(echo $plat | tr '[:upper:]' '[:lower:]').md)"
+    miss "a paired $plat device" "pair it in Xcode > Window > Devices and Simulators; xcrun devicectl list devices should show it (docs/apps/h2host/$(echo "$plat" | tr '[:upper:]' '[:lower:]').md)"
   fi
 done
 if have xcodegen; then ok "xcodegen (only to regenerate the Xcode projects)"; else
   note "xcodegen is not installed; only needed to regenerate the Xcode projects (brew install xcodegen)"
 fi
+
+section "Quest (just quest, quest-viewer, quest-install)"
+sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+ndk=${H2_ANDROID_NDK:-$sdk/ndk/27.0.12077973}
+for item in platforms/android-34/android.jar build-tools/34.0.0/apksigner cmake/3.22.1/bin/ninja; do
+  if [ -f "$sdk/$item" ]; then ok "$item"; else miss "$item" "install in Android Studio SDK Manager ($sdk)"; fi
+done
+if [ -f "$ndk/build/cmake/android.toolchain.cmake" ]; then ok "NDK ($ndk)"; else miss "NDK ($ndk)" "install Android NDK 27.0.12077973"; fi
+if have adb || [ -x "$sdk/platform-tools/adb" ]; then ok "adb"; else miss "adb" "install Android SDK platform-tools"; fi
+if [ -f "$HOME/.android/debug.keystore" ]; then ok "Android signing key"; else miss "debug.keystore" "see ship/platform/quest/README.md"; fi
 
 section "Windows (just windows-dll, check-windows)"
 llvm=${H2_LLVM:-/opt/homebrew/opt/llvm@22/bin}
@@ -123,7 +134,7 @@ fi
 
 section "Disk"
 # Rough needs: h2 build about 3 GB in $TMPDIR; a device build about 2.5 GB
-# (maps=demo) or 9 GB (maps=all) in platform/<target>/build, plus about
+# (maps=demo) or 9 GB (maps=all) in ship/platform/<target>/build, plus about
 # 1.2 GB of C and objects in $TMPDIR/h2<target>-gen.
 here_gb=$(free_gb .)
 tmp_gb=$(free_gb "${TMPDIR:-/tmp}")

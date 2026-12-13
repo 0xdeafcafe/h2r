@@ -35,14 +35,17 @@ pub fn declare_profile_calls(b: &mut Builder) {
     b.calls_guest_slice(profile::GUEST_CALLS);
 }
 
+/// Both campaign entry points build players from the signed-in profile.
+/// Recorded options bring their own player records.
+pub(super) fn player_campaign(req: &Request, rendered: bool, editor: bool) -> bool {
+    rendered && !editor && req.kind == Kind::Campaign && req.options.is_none()
+}
+
 /// Whether the campaign loading screen is drawn for `req`. Editor mode never
 /// draws it: a tool holds that game and the level boots straight in
 /// (docs/apps/studio/game-view.md, "Own mode").
 pub fn eligible(req: &Request, rendered: bool, editor: bool) -> bool {
-    rendered
-        && !editor
-        && req.kind == Kind::Campaign
-        && req.options.is_none()
+    player_campaign(req, rendered, editor)
         && req.campaign == crate::campaigns::RETAIL_CAMPAIGN
         && req.map != u32::MAX
 }
@@ -158,7 +161,7 @@ fn choose_widget(
     Ok(())
 }
 
-async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<Ret, EntryError> {
+pub(super) async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool, pop: u16) -> Result<Ret, EntryError> {
     let player = if local_profile {
         cx.write(clear_temporary_sign_in)?;
         match profile::sign_in_local(&cx, PROFILE_SCRATCH, "Player").await {
@@ -207,7 +210,7 @@ async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<R
     }
     cx.call(GuestCall::new(OPTIONS_QUEUE).eax(BUFFER)).await?;
     logging::info!(target: "level_boot", "options queued");
-    Ok(Ret::new(0, 0))
+    Ok(Ret::new(0, pop))
 }
 
 pub struct CampaignWidget(pub Arc<Request>, pub bool);
@@ -267,7 +270,7 @@ impl Feature for CampaignWidget {
                         logging::warn!(target: "level_boot", "could not write the requested campaign options");
                         return c.ret(0).map(Flow::Return);
                     }
-                    c.answer_async(move |cx| Box::pin(start_campaign(cx, writes, local_profile)))
+                    c.answer_async(move |cx| Box::pin(start_campaign(cx, writes, local_profile, 0)))
                 },
             )
             .after_feature(crate::campaigns::FEATURE);
@@ -387,6 +390,21 @@ mod tests {
         level.campaign = 2;
         assert!(!eligible(&level, true, false));
         assert!(!eligible(&super::super::tests::mp_request(), true, false));
+    }
+
+    #[test]
+    fn imported_campaigns_use_the_profile_without_opening_the_retail_widget() {
+        let mut level = super::super::tests::request(Difficulty::Normal);
+        for campaign in [2, 3] {
+            level.campaign = campaign;
+            assert!(player_campaign(&level, true, false));
+            assert!(!eligible(&level, true, false));
+            assert!(!player_campaign(&level, false, false));
+            assert!(!player_campaign(&level, true, true));
+        }
+        level.options = Some(vec![0; OPTIONS_SIZE as usize]);
+        assert!(!player_campaign(&level, true, false));
+        assert!(!player_campaign(&super::super::tests::mp_request(), true, false));
     }
 
     /// Every level a Studio start boots (`h2 play --editor`: a mission at

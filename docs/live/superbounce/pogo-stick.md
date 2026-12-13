@@ -15,8 +15,8 @@ A Superbounce player spawns with the magnum and a Pogo Stick as the
 secondary weapon. The stick is a real weapon of our own in the map, in
 one of three looks a script option picks, and it does nothing as a
 weapon. Held, it puts the camera behind the player; on the ground it is
-carried in the hands, and in the air the player rides it, with a trick
-for each bounce of a chain.
+tucked under the arm, and in the air the player rides it, with a trick
+selected by its battery on each confirmed launch.
 
 The one rule: the stick changes the game only
 through the weapon a spawn is given. The pose, the camera, the tricks and
@@ -170,9 +170,20 @@ A player who puts the stick away, or dies, has no rider. The chain files
 a bounce when its launch window closes, three ticks after the touchdown,
 which is why the piston waits in.
 
-The trick of a flight is the bounce's chain count (`pogo::trick_for`):
+The upper-right Pogo icon has nine battery cells. The battery belongs to
+the equipped stick and its rider. Each confirmed bounce lights one cell
+before selecting the trick (`pogo::trick_for`). A Monster adds two and
+plays its own Front Flip.
 
-| Chain | Trick |
+The battery carries across separate runs, even
+when the medal chain ends. Putting the stick away or replacing the rider
+or stick clears it. A preview, ordinary jump or miss earns nothing.
+
+A full battery stays lit through a Flair and empties at touchdown, before
+the next launch. The lower-left charge ring tracks the current prime
+independently. The battery changes presentation only.
+
+| Lit cells | Trick |
 |---|---|
 | 1 | No-Hander |
 | 2 | Can-Can |
@@ -182,16 +193,26 @@ The trick of a flight is the bounce's chain count (`pogo::trick_for`):
 | 6 | Double Backflip |
 | 7 | Heel Clicker |
 | 8 | 360 |
-| 9 and over | Flair (a backflip with a 360 spin) |
-| a Monster Bounce, any count | Front Flip |
+| 9 | Flair (a backflip with a 360 spin) |
+| Monster, any charge | Front Flip |
 
 It is timed from the vertical speed (`pogo::trick_progress`): half way at
-the apex, taking `TRICK_SHARE` (0.7) of the hang time up to the trick's
-longest (`Trick::longest`, 0.9 to 1.5 s, since a high bounce hangs for
+the apex, taking `TRICK_SHARE` (0.75) of the hang time up to the trick's
+longest (`Trick::longest`, 1.2 to 2.0 s, since a high bounce hangs for
 seconds). A flight under `MIN_HANG` (0.9 s) gets the tuck alone. There
 are no points and no button for a trick.
 
+The rider eases into the trick, holds the pose around the peak and
+eases back into the landing stance.
+
 ### Impact and lean
+
+On a confirmed launch, `pogo_impact.rs` supplies the contact under the
+rider at touchdown and the posed piston at render time. The native
+particle stage (`game-render/src/native_particle_systems/pogo.rs`) uses
+the equipped stick’s style for the contact flash and trailing particles.
+The floor stays fixed while the foot rises. The native picture feed and
+Studio see the effect with the rendered world.
 
 The rider's `Sample` carries two more numbers, both from the tick reads,
 so they are the same on every machine.
@@ -211,11 +232,15 @@ so they are the same on every machine.
 While the first local player holds a stick, the world is drawn from a
 chase camera (`pogo_camera.rs`): the player's own first-person camera,
 read from the view the game built, moved back along the aim by `BOOM`
-(1.85 units) and up by `RISE` (0.13). It is the host camera Forge and
-Theater use (`spectator_view::draw_world_view`): the renderer gets a
-private, playerless copy of the view, the director stays in first person,
-and the aim, the bots and the netcode read what they always do. Putting
-the stick away is first person again on the next frame.
+(1.85 units) and up by `RISE` (0.13). The renderer gets a private copy of the
+view (`spectator_view::draw_chase_view`). It keeps the player and HUD,
+including the bounce readout and medals.
+
+The native pose gather (`native_first_person::frame_prepare`) clears the
+first-person owner and model count for this view. This leaves the rider
+and attached stick visible in the world and hides the first-person arms.
+The director stays in first person, so aiming, bots and netcode are unchanged. Putting the stick away restores the first-person
+view on the next frame.
 
 The followed rider also frames and knocks the camera
 (`pogo_camera::Feel`, given by `pogo_ride::on_tick`, eased each frame by
@@ -224,14 +249,19 @@ of it for a flip, a spin or the Superman, `SMALL_PULL` of it for the rest.
 A landing knocks the camera down by up to `DIP` and it comes back at
 `DIP_RECOVER`; the knock only takes from the height over the eye.
 
+The camera turns a full 360° around the rider over each trick, returning
+behind them for landing. Trick progress sets the angle in both gameplay
+and Studio previews. A paused tick holds the angle. The camera checks
+wall clearance on each frame and lifts near obstructions.
+
 The private view looks
 0.24 units below the eye for a level aim, tilting down by at most 15°
 when a wall shortens the boom. The tilt fades near vertical aim.
 The player's actual aim and lens stay unchanged.
 
 While the chase camera draws, the first-person arms and weapon are left
-out (a hook on `points::FIRST_PERSON_RENDER` returns as the Blind skull's
-does). When the game's view does not read as a camera (no finite
+out. The pose gate reports `third_person`. The hook on
+`points::FIRST_PERSON_RENDER` skips the draw. When the game's view does not read as a camera (no finite
 position and aim, or no lens), the camera is placed from the body's eye
 and aim of the last tick instead (`pogo_camera::body_eye`) and the frame
 is counted in `pogo.state` (`camera.fallback_frames`), so a degenerate
@@ -249,8 +279,14 @@ another host camera (Forge's monitor, Theater, the agent's spawn view).
 
 `pogo_pose::pose` is a pure function from a biped's skeleton, its world
 node rows, the stick's two rows and a rider's `Sample` to posed rows for
-both. Carried with the piston out, the rows are the game's own (the
-weapon class's carry animation). Mounted:
+both. On foot, the carrying arm tucks the shaft under the shoulder.
+The carry solver uses the right-hand knuckles to place the palm on the
+grip and bends the finger bones around it where the skeleton has them.
+
+The legs, torso and free arm keep the game's running animation.
+The mount blends from this carry into the riding pose.
+
+While mounted,
 
 - the body frame is the biped's root row, upright, at its yaw;
 - the stick stands under the rider on the body's centre line, its
@@ -309,7 +345,7 @@ at once.
   three meshes as OBJ files, with no disc (`crates/apps/cli/src/pogo_cmd.rs`).
 - **`pogo.state`** and **`pogo.test`** on the agent API
   ([agent-api.md](../../extensions/agent/agent-api-world.md#pogo-superbounces-pogo-stick)):
-  the options, the map's weapon tags, every rider's phase and trick and
+  the options, the map's weapon tags, every rider's battery, phase and trick and
   the camera; and a trick shown on the local player's stick.
 - **Guest boundary.** One hook changes the simulation:
   `points::STARTING_WEAPON_PICK` (the feature `pogo`). The feature
@@ -333,12 +369,8 @@ at once.
 - **Split screen** has no chase camera; the pose is still drawn.
 - **Not in a snapshot.** After a state load or a Theater seek a rider
   starts from the next tick: a trick in flight is dropped.
-- **The flare** at the foot on a bounce is in the rider's `Sample` and in
-  `pogo.state`, and nothing draws it.
 - **The Elite** is posed with the Spartan's keys through the bone
   aliases; a skeleton they do not fit stays in the game's carry pose.
-- **A model the D3D path draws** is posed too: both paths read the body's
-  rows.
 - **The chase camera's wall test** runs up to seven line-of-sight tests a
   tick, only while a local player holds a stick.
 
@@ -349,7 +381,7 @@ route and the row override, are in
 [notes/2026-11-23-pogo-static-reads.md](notes/2026-11-23-pogo-static-reads.md).
 
 - **Test.** The rider: `pogo_tests.rs` (the phases on lists of ticks, the
-  trick of each count, the apex timing, the short bounce, the squash by
+  trick of each charge level, the apex timing, the short bounce, the squash by
   fall speed and its rebound, the lean).
 - **Test.** The pose: `pogo_pose_tests.rs` (feet on pegs and hands on
   grips, bone lengths kept, the piston's travel, each trick leaving from
@@ -397,7 +429,7 @@ route and the row override, are in
 - The chase view draws the player's own body and the HUD, and where the
   reticle sits against the aim.
 - The real Spartan's and Elite's bone names resolve through the aliases.
-- The riding pose and each trick as they look; nothing has been seen.
+- The riding pose on every biped and stick style.
   The squash, lean, pull-back and knock amounts are untuned, and the
   change between a landing's crouch and the bounce's stretch is one tick.
 - The posed body is not culled by its bounding sphere, and nothing in
@@ -407,8 +439,8 @@ route and the row override, are in
 
 ## Related
 
-- [superbounce.md](superbounce.md): the game type, the medal chain the
-  tricks follow, and the script's options.
+- [superbounce.md](superbounce.md): the game type, the medals that
+  charge the stick, and the script's options.
 - [rules-engine.md](../../formats/rules/rules-engine.md): how the host reads a script's
   options.
 - [game-options.md](../../extensions/game/game-options.md): the starting weapon bytes.

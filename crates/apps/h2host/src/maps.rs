@@ -1,10 +1,12 @@
-//! Which maps an app bundle carries (`maps=demo|all`, docs/apps/cli/building.md),
+//! Which maps an app bundle carries (`maps=demo|all|external`, docs/apps/cli/building.md),
 //! and the hard-disk seed that brings the Multiplayer Map Pack along.
 //!
 //! * `demo` is [`crate::layout::DISC_FILES`]: the menu, the shared maps, The
 //!   Heretic and Zanzibar, about 1 GB.
 //! * `all` is the whole disc, every campaign and multiplayer map, plus the
 //!   map pack when a `mappack.iso` is given.
+//! * `external` leaves the disc out of an Apple app. The device reads its
+//!   ISO from Games/halo2.iso and any Map Pack offers from Games/h2data.
 //!
 //! The map pack is not on the game disc. On the Mac, `h2 play` installs it
 //! into the data root's hard disk as nine 1.0 content packages
@@ -12,13 +14,13 @@
 //! `<data>/disk/Partition1/TDATA/4D530064/$c/<offer id>/`. A device's data
 //! root is writable but empty at install, so `build.sh` runs the same import
 //! into `bootcache/`[`SEED_DIR`] in the bundle, and the app copies that tree
-//! into its data root at launch ([`seed`], from `Layout::prepare`). The seed
+//! into its data root at launch ([`seed`], from `Layout::install_content`). The seed
 //! rides in `bootcache/` because that folder is already in both Xcode
 //! projects; `Layout::prepare` copies only the top level's files into the
 //! boot cache, so the seed directory never lands there.
 
 use std::collections::BTreeSet;
-use std::io;
+use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 
 /// The data-root seed's directory inside the bundled boot cache.
@@ -32,6 +34,8 @@ pub enum Maps {
     Demo,
     /// Every file on the disc.
     All,
+    /// Apple only. No disc or Map Pack in the signed bundle.
+    External,
 }
 
 impl Maps {
@@ -39,6 +43,7 @@ impl Maps {
         match s {
             "demo" => Some(Maps::Demo),
             "all" => Some(Maps::All),
+            "external" => Some(Maps::External),
             _ => None,
         }
     }
@@ -49,12 +54,125 @@ impl Maps {
         match self {
             Maps::Demo => xiso::subset_matches(path, is_dir, crate::layout::DISC_FILES),
             Maps::All => true,
+            Maps::External => false,
         }
+    }
+
+    pub fn validate(self, platform: crate::layout::Platform) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self != Maps::External || platform.uses_framework(),
+            "--maps external requires --platform ios or tvos"
+        );
+        Ok(())
     }
 }
 
+/// Keep the folder reference for Xcode, removing extracted disc files
+/// and the previous build's bundled Map Pack, including any nested data.
+pub fn prepare_external(out: &Path) -> io::Result<()> {
+    let disc = out.join("disc");
+    let cache = out.join("bootcache");
+    if disc.is_symlink() || cache.is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "linked app output directory",
+        ));
+    }
+    std::fs::create_dir_all(&disc)?;
+    prune(&disc, &BTreeSet::new())?;
+    let seed = cache.join(SEED_DIR);
+    match std::fs::symlink_metadata(&seed) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(seed),
+        Ok(_) => std::fs::remove_file(seed),
+    }
+}
+
+/// Pack one bounded XISO file. A different disc revision can have a map
+/// with exactly the same length. Compare in chunks before deciding to keep
+/// an existing file, so incremental packs leave unchanged resources alone.
+pub fn pack_file(mut source: impl Read + Seek, size: u64, dest: &Path) -> io::Result<bool> {
+    // Rewinding a FileSlice returns to the start of this file inside the
+    // XISO, not the start of the image or the caller's last read position.
+    source.rewind()?;
+    if std::fs::symlink_metadata(dest).is_ok_and(|m| m.is_file() && m.len() == size) {
+        let mut current = std::fs::File::open(dest)?;
+        let mut image = vec![0u8; 256 * 1024];
+        let mut packed = vec![0u8; image.len()];
+        let mut left = size;
+        while left > 0 {
+            let n = left.min(image.len() as u64) as usize;
+            source.read_exact(&mut image[..n])?;
+            current.read_exact(&mut packed[..n])?;
+            if image[..n] != packed[..n] {
+                break;
+            }
+            left -= n as u64;
+        }
+        if left == 0 {
+            return Ok(false);
+        }
+        source.rewind()?;
+    }
+    let tmp = dest.with_added_extension("partial");
+    remove_interrupted_copy(&tmp)?;
+    let mut output = std::fs::File::create_new(&tmp)?;
+    let mut reader = io::BufReader::with_capacity(256 * 1024, source.take(size));
+    let result = io::copy(&mut reader, &mut output);
+    drop(output);
+    if !matches!(&result, Ok(actual) if *actual == size) {
+        let _ = std::fs::remove_file(&tmp);
+        result?;
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "short XISO file",
+        ));
+    }
+    std::fs::rename(tmp, dest)?;
+    Ok(true)
+}
+
+fn remove_interrupted_copy(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+/// Publishes a complete file even if a launch is interrupted during a copy.
+/// The source timestamp lets the next launch recognise same-size changes
+/// without reading gigabytes of maps every time.
+pub(crate) fn copy_atomic(
+    from: &Path,
+    to: &Path,
+    modified: Option<std::time::SystemTime>,
+) -> io::Result<()> {
+    let tmp = to.with_added_extension("seeding");
+    remove_interrupted_copy(&tmp)?;
+    let source = std::fs::metadata(from)?;
+    if std::fs::copy(from, &tmp)? != source.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "short bundle copy",
+        ));
+    }
+    if let Some(time) = modified
+        && std::fs::metadata(&tmp)?.modified()? != time
+    {
+        // Bundled resources can have read-only permissions. On Unix the
+        // owner can set the timestamp without opening for writes.
+        #[cfg(unix)]
+        let file = std::fs::File::open(&tmp)?;
+        #[cfg(not(unix))]
+        let file = std::fs::File::options().write(true).open(&tmp)?;
+        file.set_modified(time)?;
+    }
+    std::fs::rename(tmp, to)
+}
+
 /// Copies every file under `from` that is missing from `to`, or there with
-/// another size, keeping the tree. Returns how many were copied. A missing
+/// another size or modification time. Returns how many were copied. A missing
 /// `from` is no seed (zero). Symlinks in `from` are skipped, never
 /// followed. Files already in `to` and not in `from` are left alone: they
 /// are the game's own writes.
@@ -63,13 +181,32 @@ impl Maps {
 /// `std::fs::copy` clones, so a seeded map pack takes no extra space until
 /// one side changes.
 pub fn seed(from: &Path, to: &Path) -> io::Result<usize> {
-    if !from.is_dir() {
-        return Ok(0);
+    transfer(from, to, false)
+}
+
+/// Publish newly transferred Files offers on the same volume by rename.
+pub(crate) fn move_offers(from: &Path, to: &Path) -> io::Result<usize> {
+    transfer(from, to, true)
+}
+
+fn transfer(from: &Path, to: &Path, by_rename: bool) -> io::Result<usize> {
+    match std::fs::symlink_metadata(from) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Ok(m) if m.is_symlink() => return Ok(0),
+        Err(e) => return Err(e),
+        _ => {}
     }
     let mut copied = 0;
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
-        std::fs::create_dir_all(to.join(&rel))?;
+        let dir = to.join(&rel);
+        if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_symlink()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("package directory is a symlink: {}", dir.display()),
+            ));
+        }
+        std::fs::create_dir_all(dir)?;
         for e in std::fs::read_dir(from.join(&rel))? {
             let e = e?;
             let kind = e.file_type()?;
@@ -78,14 +215,20 @@ pub fn seed(from: &Path, to: &Path) -> io::Result<usize> {
                 stack.push(rel);
             } else if kind.is_file() {
                 let dest = to.join(&rel);
-                let want = e.metadata()?.len();
-                if std::fs::symlink_metadata(&dest).is_ok_and(|m| m.is_file() && m.len() == want) {
+                if by_rename {
+                    std::fs::rename(e.path(), &dest)?;
+                    copied += 1;
                     continue;
                 }
-                let mut tmp = dest.clone().into_os_string();
-                tmp.push(".seeding");
-                std::fs::copy(e.path(), &tmp)?;
-                std::fs::rename(&tmp, &dest)?;
+                let source = e.metadata()?;
+                if let Ok(m) = std::fs::symlink_metadata(&dest)
+                    && m.is_file()
+                    && m.len() == source.len()
+                    && m.modified()? == source.modified()?
+                {
+                    continue;
+                }
+                copy_atomic(&e.path(), &dest, Some(source.modified()?))?;
                 copied += 1;
             }
         }
@@ -178,6 +321,64 @@ mod tests {
         }
     }
 
+    #[test]
+    fn external_packing_is_apple_only_and_leaves_no_previous_disc_or_seed() {
+        use crate::layout::Platform;
+        let mode = Maps::parse("external").unwrap();
+        assert!(!mode.wants("/default.xbe", false));
+        for platform in [Platform::Ios, Platform::Tvos] {
+            mode.validate(platform).unwrap();
+        }
+        for platform in [Platform::Quest, Platform::Xbox] {
+            assert!(mode.validate(platform).is_err());
+        }
+        let t = temp("external");
+        write(&t.join("disc/default.xbe"), b"game");
+        write(&t.join("disc/maps/mainmenu.map"), b"menu");
+        write(&t.join("bootcache/h2data/disk/offer"), b"package");
+        write(&t.join("bootcache/analysis.h2a"), b"analysis");
+        prepare_external(&t).unwrap();
+        prepare_external(&t).unwrap();
+        assert_eq!(std::fs::read_dir(t.join("disc")).unwrap().count(), 0);
+        assert!(!t.join("bootcache/h2data").exists());
+        assert!(t.join("bootcache/analysis.h2a").is_file());
+        std::fs::remove_dir_all(t).unwrap();
+    }
+
+    #[test]
+    fn pack_reuses_identical_maps_and_refuses_a_truncated_replacement() {
+        let t = temp("disc-revision");
+        let file = t.join("mainmenu.map");
+        let pack = |b: &[u8]| pack_file(io::Cursor::new(b), 4, &file);
+        assert!(pack(b"menu").unwrap());
+        assert!(!pack(b"menu").unwrap());
+        assert!(pack(b"MENU").unwrap());
+        assert_eq!(std::fs::read(&file).unwrap(), b"MENU");
+        assert_eq!(
+            pack(b"bad").unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"MENU");
+        assert!(pack(b"menu").unwrap());
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn pack_recovers_after_interruption_and_rewinds_to_the_xiso_file() {
+        let t = temp("partial");
+        let file = t.join("shared.map");
+        let tmp = file.with_added_extension("partial");
+        write(&file, b"old!");
+        write(&tmp, b"abandoned");
+        let mut image = xiso::FileSlice::new(io::Cursor::new(b"prefixmap!suffix"), 6, 4);
+        image.seek(io::SeekFrom::Start(2)).unwrap();
+        assert!(pack_file(&mut image, 4, &file).unwrap());
+        assert!(!tmp.exists());
+        assert_eq!(std::fs::read(&file).unwrap(), b"map!");
+        assert!(!pack_file(image, 4, &file).unwrap());
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
     /// The seed is the import's layout; it lands under the data root as is.
     const PACKAGE: &str = "disk/Partition1/TDATA/4D530064/$c/4d53006400000101";
 
@@ -233,6 +434,29 @@ mod tests {
             std::fs::read(to.join("disk/Partition1/UDATA/save.bin")).unwrap(),
             b"a save"
         );
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn seed_publishes_a_same_size_update_after_interruption() {
+        let t = temp("replace");
+        let (from, to) = (t.join("seed"), t.join("data"));
+        let name = Path::new(PACKAGE).join("patch.lvl");
+        write(&from.join(&name), b"old");
+        std::fs::File::options()
+            .write(true)
+            .open(from.join(&name))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .unwrap();
+        assert_eq!(seed(&from, &to).unwrap(), 1);
+        write(&from.join(&name), b"new");
+        let tmp = to.join(&name).with_added_extension("seeding");
+        write(&tmp, b"interrupted copy");
+        assert_eq!(seed(&from, &to).unwrap(), 1);
+        assert_eq!(std::fs::read(to.join(name)).unwrap(), b"new");
+        assert!(!tmp.exists());
+        assert_eq!(seed(&from, &to).unwrap(), 0);
         let _ = std::fs::remove_dir_all(&t);
     }
 

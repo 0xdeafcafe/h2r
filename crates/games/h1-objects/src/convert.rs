@@ -335,6 +335,9 @@ pub struct Tree {
     /// collects object errors and continues preparing the rest of the palette.
     pub model_shader_error: Option<String>,
     pub tags: Vec<(String, Converted)>,
+    /// Local IDs of single-image shader instances and the render models
+    /// that select them. The asset pass only has the unsliced materials.
+    pub(crate) material_variants: std::collections::BTreeSet<TagId>,
     pub reports: Vec<ObjectReport>,
     /// Halo 1 sounds the tags play (effect parts), converted, by path;
     /// the tags name them by [`sound`] placeholders. They need the map's
@@ -1721,6 +1724,11 @@ impl<'a> Converter<'a> {
                     format!("{}_texture_{}", mode_tag.name, obj.texture_override)
                 };
                 let mode = self.tree.push(&render_name, mode);
+                if obj.texture_override != 0
+                    || opts.shaders.iter().any(|id| self.tree.material_variants.contains(id))
+                {
+                    self.tree.material_variants.insert(mode);
+                }
                 self.render_models.insert(key, mode);
                 mode
             }
@@ -1826,8 +1834,14 @@ impl<'a> Converter<'a> {
                     .collect(),
             })
             .collect();
+        let variants = match coll_names {
+            [(_, names)] if h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"scen")
+                && obj.animation.is_none() && obj.physics.is_none() =>
+                crate::coll::scenery_variants(&h1_model.regions, names),
+            _ => Vec::new(),
+        };
         let (root, roles) = crate::provenance::capture(|| {
-            crate::rebuild::model(&crate::rebuild::Model {
+            crate::rebuild::model_with_variants(&crate::rebuild::Model {
                 render: mode,
                 collision: coll.map(|c| c.0),
                 animation: jmad,
@@ -1835,7 +1849,7 @@ impl<'a> Converter<'a> {
                 nodes: (count, nodes),
                 regions,
                 materials: coll.map_or_else(Vec::new, |c| self.coll_materials[&c.1].clone()),
-            })
+            }, &variants)
         });
         let root = root?;
         if obj.animation.is_none() {
@@ -1860,9 +1874,8 @@ impl<'a> Converter<'a> {
     /// from their definitions; Halo 1 supplies the object header. Its `coll` has BSP
     /// physics slots, as retail static scenery with no `phmo`; neither
     /// makes scenery solid (the engine gives scenery no Havok body), so
-    /// each placement's collision is merged into the level's
-    /// (`h1_convert::scenery_collision`; docs/games/h1/objects/objects.md, "Collision
-    /// for Havok").
+    /// permanent scenery uses structure collision instances in campaign
+    /// and joins the terrain in multiplayer (docs/games/h1/objects/rebuild.md).
     fn scenery(&mut self, tag: &Tag) -> Result<TagId> {
         let bytes = self.h1.tag_data(tag)?;
         let mut object = h1::Object::read(self.h1, bytes)?;

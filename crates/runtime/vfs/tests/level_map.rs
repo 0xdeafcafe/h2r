@@ -126,10 +126,13 @@ type Answer = std::result::Result<Option<LevelImage>, String>;
 
 /// (level, sandbox) to its answer; a pair with none is native.
 #[derive(Default)]
-struct Fake(HashMap<(String, String), Answer>);
+struct Fake {
+    answers: HashMap<(String, String), Answer>,
+    id_checks: usize,
+}
 impl Fake {
     fn answer(&self, level: &str, sandbox: &str) -> Answer {
-        self.0
+        self.answers
             .get(&(level.to_owned(), sandbox.to_owned()))
             .cloned()
             .unwrap_or(Ok(None))
@@ -137,6 +140,7 @@ impl Fake {
 }
 impl LevelBuilds for Fake {
     fn id(&mut self, level: &str, sandbox: &str) -> std::result::Result<Option<String>, String> {
+        self.id_checks += 1;
         self.answer(level, sandbox).map(|a| a.map(|i| i.id))
     }
     fn image(&mut self, level: &str, sandbox: &str) -> Answer {
@@ -178,7 +182,7 @@ impl Rig {
         self.fake
             .lock()
             .unwrap()
-            .0
+            .answers
             .insert((level.to_owned(), sandbox.to_owned()), a);
     }
     fn read(&mut self, n: usize) -> Vec<u8> {
@@ -190,6 +194,16 @@ impl Rig {
 }
 
 const PATH: &str = "maps\\level.map";
+
+#[test]
+fn level_map_only_checks_a_build_id_after_serving_the_map() {
+    let mut r = rig();
+    assert!(!r.backend.map_changed(PATH));
+    assert_eq!(r.fake.lock().unwrap().id_checks, 0);
+    r.backend.stat(PATH).unwrap();
+    assert!(!r.backend.map_changed(PATH));
+    assert_eq!(r.fake.lock().unwrap().id_checks, 1);
+}
 
 /// The native sandbox is the inner backend's file; another is its image,
 /// built for that pair.

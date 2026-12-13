@@ -1620,14 +1620,14 @@ type MapHud = (u32, Vec<u32>, Vec<(usize, Hud, Compiled)>);
 /// map and installs them (the map file through `native_map`); a monitor's
 /// HUD with the row's first place (`Templates::for_monitor`).
 #[cfg(feature = "gpu")]
-fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
+fn compile_for_map(name: &str, layout: hud_kit_core::layout::Profile) -> Result<Vec<MapHud>, String> {
     use hud_kit_core::map_file::{self, MapFile};
     let (mut map, mut files) = crate::native_map::open(name).map_err(|e| e.to_string())?;
     let multiplayer = map.header().cache_type == map::CacheType::Multiplayer;
     let registered: Vec<(usize, Arc<dyn Describe + Send + Sync>, Hud)> = read(&REGISTRY)
         .iter()
         .enumerate()
-        .map(|(i, r)| (i, Arc::clone(&r.describe), r.hud.clone()))
+        .map(|(i, r)| (i, Arc::clone(&r.describe), layout.adapt(&r.hud)))
         .collect();
     let mut out = Vec::new();
     let (mut joined, mut not_joined) = (0usize, 0usize);
@@ -1682,7 +1682,7 @@ fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
 }
 
 #[cfg(not(feature = "gpu"))]
-fn compile_for_map(_name: &str) -> Result<Vec<MapHud>, String> {
+fn compile_for_map(_name: &str, _layout: hud_kit_core::layout::Profile) -> Result<Vec<MapHud>, String> {
     Err("this build has no map reader for the HUD kit".into())
 }
 
@@ -1699,7 +1699,14 @@ fn activate(mem: &mut dyn GuestMemory, region: (u32, u32), points_region: (u32, 
     let Ok(name) = crate::health::loaded_map_name(&*mem) else {
         return;
     };
-    let compiled = match compile_for_map(name.trim()) {
+    // The swap runs first. Keep the authored registry unchanged so changing
+    // map or reloading content never applies a translation twice.
+    let mut layout = crate::hud::style_for_map(name.trim()).layout();
+    if let Ok([full, split, _]) = crate::hud_swap::read_sensor(mem) {
+        layout.sensor = full;
+        layout.split_sensor = split;
+    }
+    let compiled = match compile_for_map(name.trim(), layout) {
         Ok(c) => c,
         Err(e) => {
             logging::info!(target: "hud_kit", "{name}: {e}");

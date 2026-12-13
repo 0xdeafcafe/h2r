@@ -1,10 +1,20 @@
 # Quest apps
 
-**H2 Standalone** runs the game locally on a virtual screen. Build with
-`ship/platform/quest/build.sh --native disc/halo2.iso`, then install the APK and disc
-with `ship/platform/quest/push-game.sh --install`.
+**H2 Standalone** runs the game locally on a virtual screen. From the root,
+`just quest-install` builds, installs and launches it. `just quest-data`
+resumes a disc transfer. Use `just quest-debug` to follow game logs.
 The [standalone guide](../../../docs/apps/h2host/quest.md) covers the disc,
 controls and hardware checks. Both packages can stay installed.
+
+With Homebrew installed, `make quest-install` also gets `just` if missing.
+Setup installs missing Android tools, offers the SDK license in Terminal
+and creates a signing key if necessary. The native apps have no Java
+bytecode. SDK and signing tools use a JDK on the build Mac.
+
+For another Mac, use `just quest-viewer-kit` for streaming VR or
+`just quest-kit` for the standalone game. Copy the
+whole output folder and double-click `install.command`. Only Python and
+ADB are needed there. The installer can get both from Homebrew.
 
 ## h2 quest player
 
@@ -120,8 +130,7 @@ the game answers with 8-bit Main until a headset connects with it.
 Android SDK packages the app and signs it with `~/.android/debug.keystore`.
 
 ```sh
-ANDROID_HOME=~/Library/Android/sdk ship/platform/quest/build.sh
-adb install -r ship/platform/quest/app/build/manual/h2quest.apk
+just quest-viewer-install
 ```
 
 The native build keeps its CMake and Ninja outputs under `app/build/manual`

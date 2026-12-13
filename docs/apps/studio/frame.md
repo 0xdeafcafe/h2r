@@ -1,6 +1,8 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, or **Maps**. Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings the page forward while the map and its edits remain open.
+Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Game Types**, **Maps** or [**Device builds**](home.md#device-builds).
+
+Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -18,7 +20,7 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Workspace**, **Content**, **Rules**, **Engine**, **Live**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Workspace**, **Content**, **Rules**, **Engine**, [**Devices**](home.md#device-builds), **Live**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
@@ -29,7 +31,7 @@ The words, one each across the window and the guide:
 
 ```text
  +-------------------------------------+-------------------------------------+
- | Workspace ▾ Content ▾ Rules ▾ Engine ▾ Live ▾ Package ▾   Search ⌘K     • game ▾ |
+ | Workspace ▾ Content ▾ Rules ▾ Engine ▾ Devices Live ▾ Package ▾   Search ⌘K     • game ▾ |
  | World  Tags  Scripts  Cinematics   ascension  |  warthog   hud All scenarios |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
@@ -60,6 +62,7 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 | Item | Place |
 |---|---|
 | Menus (Workspace, Content, Rules, Engine, Live, Package, the game's session) | the global bar, and nothing else |
+| Device builds and job status | **Devices** in the global bar |
 | The two homes, **World** and **Tags** | the switch at the left of the document row; the default dock omits both tabs even when only Tags is available |
 | Open maps and documents (a tag, a script, a session, a package) | the document row, after the switch, in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
@@ -395,7 +398,8 @@ each level in the session.
 
 The central document strip keeps the level available beside open tags.
 Scripts and Cinematics use the document area. World returns to the level
-outliner.
+outliner. **Devices** stays available on Home and displays the active
+build status while you work.
 
 Opening a tag from Scenario tags or a reference brings its editor to
 the Bench. Selecting a block-out brush or plan mark in the viewport

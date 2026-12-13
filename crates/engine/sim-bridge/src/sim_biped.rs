@@ -235,10 +235,25 @@ const ONLY_IN_WORLD: u32 = 1 << 18;
 /// here, by its own collision model (as Halo 1's biped is stopped by it).
 const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16);
 
-/// `flags` for the objects a placed biped must not pass: the in-world test
-/// off and [`SOLID_TYPES`] named.
-fn solid_flags(flags: u32) -> u32 {
-    (flags & !ONLY_IN_WORLD) | SOLID_TYPES
+/// Both the ray (1697c0) and volume (16a440) search the base BSP with
+/// bit 0, its instances with bit 2 and object lists with bit 3.
+const STRUCTURE_AND_INSTANCES: u32 = 1 | 4;
+const OBJECT_LISTS: u32 = 8;
+
+/// The ground probe's in-world bit also excludes structure instances
+/// without a pathfinding reference (1689b0). A pill must still hit those
+/// surfaces, including steep rocks that have no walkable sector. Only
+/// the separate object clip adds the placed biped's solid object types.
+fn movement_flags(probe: u32, object_clip: bool) -> u32 {
+    let flags = probe & !ONLY_IN_WORLD;
+    if object_clip {
+        // The movement step already placed the pill against the level
+        // and static instances. Mixing them into this second sweep both
+        // repeats their contacts and can hide the object behind a floor hit.
+        (flags & !STRUCTURE_AND_INSTANCES) | OBJECT_LISTS | SOLID_TYPES
+    } else {
+        flags
+    }
 }
 
 /// The call at `0xdda82` uses the packet address loaded into EAX at
@@ -253,12 +268,9 @@ fn damage_send(packet: u32, object: u32, setup_ecx: u32) -> GuestCall {
 static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
 
 impl BipedCalls {
-    /// The collision query's flags: the ground probe's (`e30c0`'s second
-    /// `push`, read from the image), or, while [`BipedHost::step_solid_objects`]
-    /// holds, those with the in-world test off and the solid types named.
+    /// Derive physical step queries from the ground probe at `e30c0`.
     fn ray_flags(&self) -> u32 {
-        let flags = self.read32(RAY_FLAGS);
-        if self.solid { solid_flags(flags) } else { flags }
+        movement_flags(self.read32(RAY_FLAGS), self.solid)
     }
 
     /// The host for one entry on `object`. The table is the one the last
@@ -497,6 +509,8 @@ impl FrameHost for BipedCalls {
         self.frame_words(s.at(0x68))
     }
 }
+
+mod surface;
 
 impl BipedHost for BipedCalls {
     fn table(&self) -> &ObjectTable {
@@ -881,7 +895,7 @@ impl BipedHost for BipedCalls {
         self.solid = on;
     }
 
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, direction: [f32; 3]) -> Option<[f32; 3]> {
         // The sphere contact query `16a8e0` (a guest callout, as the light
         // link's: `entry/live_in/table.rs` has it): flags, the centre, the
         // radius, the object it ignores, none, a point out at `+10` and a
@@ -916,8 +930,7 @@ impl BipedHost for BipedCalls {
             return None;
         }
         let back = push.map(|x| -x / len * radius);
-        let hit = self.step_ray(center, back).await?;
-        Some([0, 1, 2].map(|i| center[i] + back[i] * hit.fraction))
+        surface::nearest(center, back, direction, self).await
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
@@ -1388,7 +1401,7 @@ mod ramp_gap_tests {
 
 #[cfg(test)]
 mod solid_type_tests {
-    use super::{ONLY_IN_WORLD, SOLID_TYPES, solid_flags};
+    use super::{ONLY_IN_WORLD, SOLID_TYPES, movement_flags};
 
     /// A query's type bit for an object type (`1 << (4 + type)`).
     const fn bit(object_type: u32) -> u32 {
@@ -1399,18 +1412,35 @@ mod solid_type_tests {
     fn a_placed_biped_is_stopped_by_bipeds_vehicles_scenery_crates_and_creatures() {
         for (name, ty) in [("biped", 0), ("vehicle", 1), ("scenery", 6), ("crate", 11), ("creature", 12)] {
             assert_ne!(SOLID_TYPES & bit(ty), 0, "{name} is solid");
-            assert_ne!(solid_flags(0) & bit(ty), 0, "{name} is named whatever the probe asked");
+            assert_ne!(movement_flags(0, true) & bit(ty), 0, "{name} is named whatever the probe asked");
         }
         // Weapons, equipment, projectiles and garbage are walked over.
         for ty in [2, 3, 4, 5] {
-            assert_eq!(solid_flags(0) & bit(ty), 0, "type {ty} stays out");
+            assert_eq!(movement_flags(0, true) & bit(ty), 0, "type {ty} stays out");
         }
+    }
+
+    #[test]
+    fn object_clip_excludes_level_surfaces_but_keeps_the_object_list() {
+        let solid = movement_flags(0x0084_000d, true);
+        assert_eq!(solid, 0x0080_0008 | SOLID_TYPES);
+        assert_eq!(movement_flags(0, true), 8 | SOLID_TYPES);
+        // A step that delegates placement still needs the entire level.
+        assert_eq!(movement_flags(0x0084_000d, false), 0x0080_000d);
+    }
+
+    #[test]
+    fn pill_slide_keeps_collision_only_instances_without_changing_object_types() {
+        // Probe immediate at e323e. The ray also has to see static
+        // instances that the sphere contact query does not visit.
+        assert_eq!(movement_flags(0x0084_000d, false), 0x0080_000d);
+        assert_eq!(movement_flags(bit(7) | ONLY_IN_WORLD, false), bit(7));
     }
 
     #[test]
     fn the_solid_query_drops_the_in_world_test_and_keeps_the_probes_other_bits() {
         let probe = ONLY_IN_WORLD | (1 << 19) | bit(9);
-        let solid = solid_flags(probe);
+        let solid = movement_flags(probe, true);
         assert_eq!(solid & ONLY_IN_WORLD, 0);
         assert_ne!(solid & (1 << 19), 0);
         assert_ne!(solid & bit(9), 0);

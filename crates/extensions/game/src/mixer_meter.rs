@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use agent_proto::audio::{MeterParams, MeterPlay, MeterReply, MeterRequest};
+use agent_proto::audio::{MeterParams, MeterPlay, MeterReply, MeterRequest, PcmParams, PcmReply};
 use agent_proto::{RpcError, code, method};
 use audio::meter::{self, round1};
 
@@ -238,6 +238,34 @@ impl Meter {
         }
     }
 
+    /// Nonblocking reads also work while stepping a paused game. Each
+    /// client owns its cursor, so reading never drains another recording.
+    fn pcm(&mut self, params: PcmParams) -> Result<PcmReply, RpcError> {
+        const PAGE: u64 = 4096;
+        let capture = self.arm()?;
+        let end = capture.total_frames();
+        let from = params.from.unwrap_or(end);
+        let next = from.saturating_add(PAGE).min(end);
+        let samples = capture.span(from, next).ok_or_else(|| {
+            let first = end - capture.held_frames();
+            RpcError::new(
+                code::INVALID_PARAMS,
+                format!("audio frame {from} outside retained range {first}..={end}"),
+            )
+        })?;
+        Ok(PcmReply {
+            rate: capture.rate,
+            channels: CHANNELS,
+            from,
+            next,
+            end,
+            samples: samples
+                .into_iter()
+                .map(|s| (s * 32768.0).round() as i16)
+                .collect(),
+        })
+    }
+
     /// Arms the capture and starts `request`.
     pub fn begin(&mut self, request: MeterRequest) -> Result<Pending, RpcError> {
         match request {
@@ -328,8 +356,24 @@ pub fn feed(block: &[f32]) {
     }
 }
 
-/// Registers `audio.meter`.
+/// Registers `audio.meter` and `audio.pcm`.
 pub fn add_agent_method(agent: &agent::Agent) {
+    // Capturing the mix (which may include player voices) requires control.
+    agent.add_game_method(method::AUDIO_PCM, agent::Access::Act, |params, _| {
+        let params = if params.is_null() {
+            PcmParams::default()
+        } else {
+            serde_json::from_value(params)
+                .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+        };
+        let reply = {
+            let mut meter = lock(&METER);
+            let reply = meter.pcm(params);
+            ARMED.store(meter.armed(), Ordering::Relaxed);
+            reply?
+        };
+        Ok(serde_json::to_value(reply).unwrap_or_default())
+    });
     agent.add_game_method(method::AUDIO_METER, agent::Access::Read, |params, ctx| {
         let params = if params.is_null() {
             MeterParams::default()

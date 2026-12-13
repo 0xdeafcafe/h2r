@@ -383,8 +383,9 @@ pub trait BipedHost {
 
     /// The nearest point of the level's structure and objects within
     /// `radius` of `center`, `None` when there is none. The sphere sweep of
-    /// [`step_host`] is built on it.
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+    /// [`step_host`] supplies its direction so a second approaching face
+    /// can stop a move tangent to the nearest one. A resting query passes zero.
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, _direction: [f32; 3]) -> Option<[f32; 3]> {
         let _ = (center, radius);
         None
     }
@@ -823,7 +824,7 @@ pub(crate) mod fake {
         fn step_sweeps(&self) -> bool {
             self.boxes.is_some()
         }
-        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, _direction: [f32; 3]) -> Option<[f32; 3]> {
             let mut best: Option<([f32; 3], f32)> = None;
             for (lo, hi) in self.boxes.as_deref()? {
                 let p = [0, 1, 2].map(|i| center[i].clamp(lo[i], hi[i]));

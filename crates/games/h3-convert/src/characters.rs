@@ -306,6 +306,21 @@ pub const CRATER_ACTORS: [Character<'static>; 4] = [
     ELITE_ACTOR,
 ];
 
+/// Distinct units referenced by The Storm's first three encounter areas.
+pub const STORM_ACTORS: [Character<'static>; 5] = [
+    MARINE_ACTOR,
+    FEMALE_MARINE_ACTOR,
+    JUNGLE_ACTORS[0],
+    JUNGLE_ACTORS[1],
+    JACKAL_ACTOR,
+];
+
+/// Shared by the Storm and the infantry and sniper squads in Grunt Camp.
+pub const JACKAL_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\jackal\jackal",
+    halo2_template: r"objects\characters\jackal\jackal",
+};
+
 /// The first Jungle Walk infantry and the Heavy Grunts piloting the
 /// Phantoms. Keep these dependencies separate from the crater insertion.
 pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
@@ -319,6 +334,15 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
+/// The first generator's two source units share H2 Brute behaviour.
+pub const TOWER_ACTORS: [Character<'static>; 2] = [
+    JUNGLE_ACTORS[1],
+    Character::Actor {
+        biped: r"objects\characters\brute\brute_chieftain",
+        halo2_template: r"objects\characters\brute\brute",
+    },
+];
+
 /// Workertown's Arbiter, Marine and two Flood combat forms, plus the
 /// Arbiter's parent Elite. Each source unit is read from Floodgate.
 /// Halo 2's Flood Elite supplies the Brute's biped behaviour only.
@@ -326,14 +350,56 @@ pub const WORKERTOWN_ACTORS: [Character<'static>; 5] = [
     MARINE_ACTOR,
     ARBITER_ACTOR,
     ELITE_ACTOR,
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+];
+
+const FLOOD_HUMAN_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\floodcombat_human\floodcombat_human",
+    halo2_template: r"objects\characters\floodcombat_human\floodcombat_human",
+};
+const FLOOD_BRUTE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\floodcombat_brute\floodcombat_brute",
+    halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+};
+
+/// Additional Floodgate units. Read all three from the current mission.
+pub const FLOODGATE_ACTORS: [Character<'static>; 3] = [
     Character::Actor {
-        biped: r"objects\characters\floodcombat_human\floodcombat_human",
-        halo2_template: r"objects\characters\floodcombat_human\floodcombat_human",
+        biped: r"objects\characters\floodcarrier\floodcarrier",
+        halo2_template: r"objects\characters\floodcarrier\floodcarrier",
     },
+    SUMMIT_ACTORS[2],
+    SUMMIT_ACTORS[3],
+];
+
+/// Halo's summit actors, exported from this mission's own units. The
+/// shielded promotion uses the same biped as the unshielded Elite.
+pub const SUMMIT_ACTORS: [Character<'static>; 4] = [
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
     Character::Actor {
-        biped: r"objects\characters\floodcombat_brute\floodcombat_brute",
+        biped: r"objects\characters\floodcombat_elite\floodcombat_elite",
         halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
     },
+    Character::Actor {
+        biped: r"objects\characters\flood_stalker\flood_stalker",
+        halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+    },
+];
+
+pub(crate) const MONITOR_BIPED: &str = r"objects\characters\monitor\monitor";
+const JOHNSON_BOSS_BIPED: &str = r"objects\characters\marine\marine_johnson_boss";
+
+/// Halo's control room. Johnson's parent and boss have separate biped
+/// records, even though the source bipeds share the Marine model.
+pub const CONTROL_ROOM_ACTORS: [Character<'static>; 3] = [
+    MARINE_ACTOR,
+    Character::Actor {
+        biped: JOHNSON_BOSS_BIPED,
+        halo2_template: r"objects\characters\marine\marine",
+    },
+    Character::Actor { biped: MONITOR_BIPED, halo2_template: MONITOR_BIPED },
 ];
 
 /// Additional Workertown Marine biped for the second encounter. The
@@ -524,6 +590,12 @@ pub fn hlmt_materials<R: Read + Seek>(set: &mut MapSet<R>, hlmt: H3Id) -> Result
 /// each body keeps one enclosing piece. The second value says what it
 /// built.
 pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> {
+    character_physics(c, h1, false)
+}
+
+// A floating Monitor has a single rigid shell. Keep the articulated
+// minimum for humanoids so a partially decoded model is still rejected.
+fn character_physics(c: &Collision, h1: &h1m::Model, shell: bool) -> Result<(Block, String)> {
     use h1_objects::physics::{self as cells, MAX_PIECES};
     let mut by_node: BTreeMap<usize, Vec<cells::Hull>> = BTreeMap::new();
     for g in &c.regions {
@@ -539,7 +611,11 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
             by_node.entry(at).or_default().extend(found);
         }
     }
-    if by_node.len() < 3 {
+    if shell {
+        if by_node.len() != 1 {
+            return Err(invalid(format!("expected one rigid shell, got {} solid nodes", by_node.len())));
+        }
+    } else if by_node.len() < 3 {
         return Err(invalid(format!("{} collision nodes with solid cells: too few for a ragdoll", by_node.len())));
     }
     let total: usize = by_node.values().map(Vec::len).sum();
@@ -561,14 +637,22 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
             first_child: n.first_child,
         })
         .collect();
-    let joints = h1_objects::convert::biped_ragdoll(&h1.nodes, &bodies);
+    let joints = if shell {
+        Vec::new()
+    } else {
+        h1_objects::convert::biped_ragdoll(&h1.nodes, &bodies)
+    };
     let pieces: usize = bodies.iter().map(|b| b.pieces.len()).sum();
-    let how = format!(
-        "built from the collision: {} rigid bodies, {pieces} convex pieces{}, ragdoll of {} constraints",
-        bodies.len(),
-        if total > MAX_PIECES { " (one enclosing piece a body)" } else { "" },
-        joints.len()
-    );
+    let how = if shell {
+        format!("built from the collision: one rigid shell, {pieces} convex pieces")
+    } else {
+        format!(
+            "built from the collision: {} rigid bodies, {pieces} convex pieces{}, ragdoll of {} constraints",
+            bodies.len(),
+            if total > MAX_PIECES { " (one enclosing piece a body)" } else { "" },
+            joints.len()
+        )
+    };
     let root = h1_objects::rebuild::physics_model(&bodies, &nodes, h1_objects::rebuild::BIPED_BODY, &joints)
         .map_err(|e| invalid(format!("phmo: {e}")))?;
     Ok((root, how))
@@ -837,7 +921,8 @@ pub fn convert_character<R: Read + Seek>(
             ),
         ));
     }
-    let (phmo_root, how) = biped_physics(&col, &h1).map_err(|e| invalid(format!("{what}: {e}")))?;
+    let (phmo_root, how) = character_physics(&col, &h1, character.biped() == MONITOR_BIPED)
+        .map_err(|e| invalid(format!("{what}: {e}")))?;
     losses.push((coll_key.clone(), format!("{what}: physics model {how}")));
     let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
@@ -1009,7 +1094,22 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
         }
     }
     if let Some(b) = &src.numbers {
-        losses.extend(biped_numbers(&mut r, b)?);
+        // Halo 3's Guilty team is outside H2's team table. The H2
+        // Monitor belongs to the Sentinels, whose player allegiance the
+        // source control-room script breaks before creating the boss.
+        if b.default_team == 8 && template.key.path == MONITOR_BIPED
+            && src.key.path.ends_with(MONITOR_BIPED)
+        {
+            if r.at("unit.default_team") != Some(&Val::Enum(5)) {
+                return Err(invalid("the Halo 2 Monitor must belong to the Sentinel team"));
+            }
+            let mut monitor = b.clone();
+            monitor.default_team = 5;
+            losses.extend(biped_numbers(&mut r, &monitor)?);
+            losses.push("H3 Guilty team shares the H2 Monitor's Sentinel allegiance".into());
+        } else {
+            losses.extend(biped_numbers(&mut r, b)?);
+        }
     }
     for (path, key) in &src.melee {
         put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;

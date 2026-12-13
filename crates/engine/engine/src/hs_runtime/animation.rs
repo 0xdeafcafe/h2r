@@ -17,6 +17,7 @@
 //!
 //! | Function | In | Out |
 //! |---|---|---|
+//! | `0x11a9a0` | `ecx` list, stack: graph, name, boolean | `al` |
 //! | `0x11b520` | `eax` graph, `ecx` unit, stack: name, boolean, all, loop | `al` |
 //! | `0x1101e0` | `eax` graph, stack: unit, name, loop, flag | `al` |
 //! | `0x11b710` | `eax` unit, stack: name | |
@@ -25,10 +26,12 @@ use guest_layout::entry::{Cx, GuestCall, Regs};
 use std::sync::Mutex;
 
 /// A custom animation call a builtin leaf asked the driver to run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Animation {
     /// `0x11b520`: start `name` of `graph` on `unit`.
     Start { graph: u32, unit: u32, name: u32, boolean: u8, all: u32, looped: u32 },
+    /// `0x11a9a0`: one request for the whole chain, with no relative object.
+    StartList { objects: Vec<u32>, graph: u32, name: u32, boolean: u8 },
     /// `0x11b710(unit, 0x7000101)`: stop the unit's custom animation.
     Stop { unit: u32 },
 }
@@ -331,6 +334,18 @@ pub async fn run(cx: &Cx, reserve: u32, animation: Animation) -> u32 {
     match animation {
         Animation::Start { graph, unit, name, boolean, all, looped } => {
             u32::from(run.custom(graph, unit, name, boolean, all, looped).await)
+        }
+        Animation::StartList { objects, graph, name, boolean } => {
+            for unit in objects {
+                // An earlier start can change object state. Check the salt and type at use.
+                if fault("unit list", unit, cx.read(|m| super::host::typed_body(m, unit, 3))) == 0 {
+                    continue;
+                }
+                if graph == NONE || run.custom(graph, unit, name, boolean, NONE, 0).await == 0 {
+                    return 0;
+                }
+            }
+            1
         }
         Animation::Stop { unit } => {
             run.stop(unit, STOP_NAME).await;
