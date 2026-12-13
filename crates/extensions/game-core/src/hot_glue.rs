@@ -173,11 +173,19 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         Value::Object(o) => o.clone(),
         _ => return Err("render.environment takes an object".into()),
     };
-    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "preset", "edits", "clouds", "exposure"].contains(&k.as_str())) {
-        return Err(format!("unknown field {k} (sky, bodies, preset, edits, clouds, exposure)"));
+    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "preset", "edits", "clouds", "exposure", "reset"].contains(&k.as_str())) {
+        return Err(format!("unknown field {k} (sky, bodies, preset, edits, clouds, exposure, reset)"));
     }
     if obj.contains_key("bodies") && (obj.contains_key("preset") || obj.contains_key("edits")) {
         return Err("give bodies, or preset with edits, not both: a preset is the bodies".into());
+    }
+    let reset = match obj.get("reset") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return Err("reset is true or false".into()),
+    };
+    if reset && ["sky", "bodies", "preset", "edits"].iter().any(|k| obj.contains_key(*k)) {
+        return Err("reset puts the map's saved environment back; give it alone, then set a sky".into());
     }
     let sky = match obj.get("sky") {
         None => None,
@@ -221,6 +229,29 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         let settings = sky_light::exposure::ExposureDoc::from_json(v)?;
         native_render::exposure::set_settings(settings)?;
     }
+    // The agent's sky is held for this map across its loads (a reload brings
+    // the level up under it, a preset's far items loaded with it); the saved
+    // environment file is never written.
+    let map = level_light::sky_light_package::state()["map"].as_str().map(str::to_owned);
+    if reset {
+        level_light::sky_light_package::release();
+        if let Some(map) = &map {
+            let level = level_light::sky_light_package::Level { game: Some(crate::sandbox::game_word(map)), bound: true };
+            level_light::sky_light_package::reapply(&level);
+        }
+    } else if let Some(map) = &map {
+        let held = level_light::sky_light_package::Hold {
+            map: level_light::sky_light_package::bare(map),
+            sky,
+            selection: selection.as_ref().map(|_| (pick.clone(), edits.clone())),
+            bodies: if selection.is_none() { bodies.clone() } else { None },
+        };
+        if held.sky.is_some() || held.selection.is_some() || held.bodies.is_some() {
+            level_light::sky_light_package::hold(held);
+        }
+    }
+    // A reset leaves the saved environment (`reapply`) in force; nothing else is set.
+    if !reset {
     if let Some(sky) = sky {
         native_render::day_cycle::set_sky_3d(sky == SkyChoice::Threed);
     }
@@ -234,12 +265,15 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         native_render::sky_paint::set_preset(None);
         native_render::sky_bodies::set_bodies(bodies);
     }
+    }
     if let Some(layer) = clouds {
         sky_clouds::set(layer);
     }
     let on = native_render::day_cycle::sky_3d();
     Ok(json!({
         "sky": if on { SkyChoice::Threed.name() } else { SkyChoice::Original.name() },
+        // The agent's sky is held for this map's next loads (`reset` drops it).
+        "held": level_light::sky_light_package::held_map().is_some(),
         "bodies": native_render::sky_bodies::placed().len(),
         // Those asked for, of which a body whose part the camera's sky does
         // not offer is not in force.
@@ -328,6 +362,11 @@ mod environment_tests {
         assert!(native_render::day_cycle::sky_3d());
         assert!(environment_call(&json!({"sky": "flat"})).is_err());
         assert!(environment_call(&json!({"bogus": 1})).is_err());
+        // The held sky (`reset`): given alone; with no map loaded nothing is held.
+        assert!(environment_call(&json!({"reset": true, "sky": "3d"})).is_err());
+        assert!(environment_call(&json!({"reset": 1})).is_err());
+        assert_eq!(environment_call(&json!({"reset": true})).unwrap()["held"], false);
+        assert_eq!(environment_call(&json!({"sky": "3d"})).unwrap()["held"], false, "no map, no hold");
         // A selection is checked whole before any of it is put: a bodies list
         // beside a preset, a name that is not one, an edit that changes
         // nothing, and a sky switched with them all leave the sky as it was.
