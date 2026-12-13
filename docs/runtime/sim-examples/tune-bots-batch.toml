@@ -1,0 +1,12 @@
+# The batch a Clanker tuning sweep (tune-bots.toml) plays for each
+# candidate. The sweep sets the mode (arm_swap), the seeds, and both arms'
+# tuning: arm A is the baseline, arm B the candidate. What is set here
+# under [a.tuning] applies to both arms.
+out = "results/tune-bots-batch"
+match = "tune-bots-match.toml"
+maps = ["midship", "lockout", "beavercreek", "ascension", "zanzibar"]
+seeds = [1, 2, 3, 4]
+mode = "arm_swap"
+
+[a]
+name = "base"

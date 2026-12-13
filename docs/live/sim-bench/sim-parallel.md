@@ -88,6 +88,53 @@ H2_OPT=2 h2 sim batch docs/runtime/sim-examples/aim-net-vs-code.toml --disc disc
 How to read it and the rule for which model stays are in
 [bots.md §3.4.1](../bots/bots.md#341-the-aim-net-compared-the-code-aim-stays).
 
+### Tuning Clanker parameters
+
+`h2 sim sweep` with `target = "bot"` tunes `BotParams` fields
+([sim-match-setup.md](sim-match-setup.md#bot-parameters-from-a-file)) by
+arm swaps (`sim_bench::tune`, tested; the CLI is `sim_cmd/tune.rs`). The
+bounce sweep ([sim-bounce.md](sim-bounce.md)) is the default target and
+unchanged.
+
+```sh
+H2_OPT=2 h2 sim sweep docs/runtime/sim-examples/tune-bots.toml --disc disc/halo2.iso --parallel 3 --pace unpaced --out-params tuned.toml
+```
+
+- **Axes.** Any of `reaction`, `error`, `lead`, `gain`, `fire_cone_deg`,
+  `burst_on`, `burst_off`, `grenades_per_minute`, `awareness`,
+  `aggression`, `caution`, `teamwork`, `objective_focus`,
+  `perception_ticks`, `motor_ticks`, `button_sigma_ms`, `stick_step`,
+  each with the values to try (ranges as `BotParams` checks them).
+- **Candidates.** Each is arm B of an `arm_swap` batch built from the
+  sweep's `batch` (its maps, seeds, skills and match); arm A, named `base`,
+  is the baseline: `bot_base` (default: nothing) over the batch's arm A
+  tuning. The sweep sets the mode and the seeds. `method = "coordinate"`
+  (default) plays, a round, every axis value alone over the baseline;
+  `grid` and `random` (`samples`) play one round from `bot_base`.
+- **Score** (`objective = "win_kd"`): the candidate's mean win rate less
+  0.5, plus `kd_weight` (0.1) times its K/D less the baseline's. Its lower
+  bound takes the Welch 95% half widths of both differences
+  ([`compare.rs`](../../../crates/live/sim-bench/src/compare.rs)) off:
+  the win difference's halved, the K/D's whole. With too few runs for an
+  interval a candidate has no bound and cannot win.
+- **Rejection.** A candidate whose `stuck_s` mean is over the baseline's
+  mean plus its 95% half width is rejected, however well it scores.
+- **Rounds.** After a round the best ranked candidate with a lower bound
+  over `min_lower` (0) becomes the baseline; if none is, the baseline
+  stays. Each round draws fresh seeds (`seeds_per_round`, default the
+  batch's count) from `seed` and the round number, the same for all of
+  the round's candidates. `rounds` defaults to 4.
+- **Holdout.** `holdout_maps` lists maps no round played. After the last
+  round the final baseline plays the starting one there (arm swap, fresh
+  seeds), reported in `sweep.json` and `sweep.md`; it changes nothing.
+- **Results.** `<out>/rounds/rNN/<candidate>/` has each batch,
+  `sweep.json`, `sweep.csv`, `sweep.md` the ranked rounds, and
+  `best-params.toml`, the best as a `BotParams` TOML (also copied to
+  `--out-params FILE`). Use it as a bot's `params` file or an arm's.
+  `--dry-run` writes round 1's batch files and stops.
+- `objective_ticks` (ticks in an objective activity, a mean a bot) is in
+  the comparison's metrics for any batch.
+
 ### Watching in Uplink
 
 ```sh
