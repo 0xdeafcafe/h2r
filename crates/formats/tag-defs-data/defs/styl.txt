@@ -1,0 +1,29 @@
+# Retail styl fields matched by offset and stride to the Xbox layout.
+group styl 0x5c align 4
+  0x0 u8[32] name
+  0x20 enum16 combat_status_decay_options values=latch_at_idle|latch_at_alert|latch_at_combat
+  0x22 unknown 0x2
+  0x24 enum16 attitude values=normal|timid|aggressive
+  0x26 unknown 0x2
+  0x28 enum8 engage_attitude values=default|normal|timid|aggressive
+  0x29 enum8 evasion_attitude values=default|normal|timid|aggressive
+  0x2a enum8 cover_attitude values=default|normal|timid|aggressive
+  0x2b enum8 search_attitude values=default|normal|timid|aggressive
+  0x2c enum8 presearch_attitude values=default|normal|timid|aggressive
+  0x2d enum8 retreat_attitude values=default|normal|timid|aggressive
+  0x2e enum8 charge_attitude values=default|normal|timid|aggressive
+  0x2f enum8 ready_attitude values=default|normal|timid|aggressive
+  0x30 enum8 idle_attitude values=default|normal|timid|aggressive
+  0x31 enum8 weapon_attitude values=default|normal|timid|aggressive
+  0x32 enum8 swarm_attitude values=default|normal|timid|aggressive
+  0x33 unknown 0x1
+  0x34 flags32 style_control bits=new_behaviors_default_to_on
+  0x38 flags32 behaviors_1 bits=_|root|_|_|obey|guard|follow_behavior|ready|smash_obstacle|destroy_obstacle|perch|cover_friend|blind_panic|_|engage|fight|melee_charge|melee_leaping_charge|surprise|grenade_impulse|anti_vehicle_grenade|stalk|berserk_wander_impulse|_|last_man_berserk|stuck_with_grenade_berserk|_|presearch|presearch_uncover|destroy_cover|suppressing_fire|grenade_uncover
+  0x3c flags32 behaviors_2 bits=leap_on_cover|_|search|uncover|investigate|pursuit_sync|pursuit|postsearch|coverme_investigate|_|self_preservation|cover|cover_peek|avoid|evasion_impulse|dive_impulse|danger_cover_impulse|danger_crouch_impulse|proximity_melee|proximity_self_preservation|unreachable_enemy_cover|scary_target_cover|group_emerge|_|retreat|retreat_grenade|flee|cower|low_shield_retreat|scary_target_retreat|leader_dead_retreat|peer_dead_retreat
+  0x40 flags32 behaviors_3 bits=danger_retreat|proximity_retreat|charge_when_cornered|surprise_retreat|overheated_weapon_retreat|_|ambush|coordinated_ambush|proximity_ambush|vulnerable_enemy_ambush|nowhere_to_run_ambush|_|vehicle|enter_friendly_vehicle|re_enter_flipped_vehicle|vehicle_entry_engage_impulse|vehicle_board|vehicle_fight|vehicle_charge|vehicle_ram_behavior|vehicle_cover|damage_vehicle_cover|exposed_rear_cover_impulse|player_endagered_cover_impulse|vehicle_avoid|vehicle_pickup|vehicle_player_pickup|vehicle_exit_impulse|danger_vehicle_exit_impulse|vehicle_flip|vehicle_turtle|vehicle_engage_patrol_impulse
+  0x44 flags32 behaviors_4 bits=vehicle_engage_wander_impulse|_|postcombat|post_postcombat|check_friend|shoot_corpse|postcombat_approach|_|alert|_|idle|wander_behavior|flight_wander|patrol|fall_sleep|_|bugger_ground_uncover|_|swarm_root|swarm_attack|support_attack|infect|scatter|eject_parasite|flood_self_preservation|juggernaut_flurry|_|enforcer_weapon_control|grapple|_|formation|grunt_scared_by_elite
+  0x48 flags32 behaviors_5 bits=stunned|cure_isolation|deploy_turret
+  0x4c block special_movement 0x4 align 4
+    0x0 flags32 special_movement_1 bits=jump|climb|vault|mount|hoist|wall_jump|n_a
+  0x54 block behavior_list 0x20 align 4
+    0x0 u8[32] behavior_name

@@ -1,0 +1,9 @@
+# Retail mdlg fields matched by offset and stride to the Xbox layout.
+group mdlg 0x8 align 4
+  0x0 block lines 0x10 align 4 title=name
+    0x0 string name
+    0x4 block variants 0x10 align 4 title=variant_designation
+      0x0 string variant_designation
+      0x4 tagref sound
+      0xc unknown 0x4
+    0xc string default_sound_effect

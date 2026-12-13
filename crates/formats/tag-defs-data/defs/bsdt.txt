@@ -1,0 +1,37 @@
+# Retail bsdt fields matched by offset and stride to the Xbox layout.
+# The emitter uses the same property curves as PRTM (effe.txt).
+group bsdt 0x20 align 4
+  0x0 f32 maximum_vitality
+  0x4 unknown 0x8
+  0xc tagref sound
+  0x14 block particle_effects 0x38 align 4
+    0x0 tagref particle
+    0x8 i32 location_index
+    0xc enum16 coordinate_system values=world|local|parent
+    0xe enum16 environment values=any_environment|air_only|water_only|space_only
+    0x10 enum16 disposition values=either_mode|violent_mode_only|nonviolent_mode_only
+    0x12 enum16 camera_mode values=independent_of_camera_mode|only_in_first_person|only_in_third_person|both_first_and_third
+    0x14 i16 sort_bias
+    0x16 flags16 flags bits=glow|cinematics|looping_particle|disabled_for_debugging|inherit_effect_velocity|dont_render_system|render_when_zoomed|spread_between_ticks|persistent_particle|expensive_visibility
+    0x18 f32 lod_in_distance
+    0x1c f32 lod_feather_in_delta
+    0x20 unknown 0x4
+    0x24 f32 lod_out_distance
+    0x28 f32 lod_feather_out_delta
+    0x2c unknown 0x4
+    0x30 block emitters 0xb8 align 4
+      0x0 tagref particle_physics
+      0x8 struct emission_rate property
+      0x18 struct lifespan property
+      0x28 struct launch_speed property
+      0x38 struct spin_rate property
+      0x48 struct particle_size property
+      0x58 struct particle_tint property
+      0x68 struct opacity property
+      0x78 enum32 emission_shape values=sprayer|disc|globe|implode|tube|halo|impact_contour|impact_area|debris|line
+      0x7c struct emission_radius property
+      0x8c struct emission_angle property
+      0x9c f32[3] translational_offset axes=x|y|z
+      0xa8 f32[2] relative_direction unit=degrees
+      0xb0 unknown 0x8
+  0x1c f32 particle_density

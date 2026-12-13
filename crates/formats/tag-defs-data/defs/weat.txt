@@ -1,0 +1,80 @@
+# Retail weat fields matched by offset and stride to the Xbox layout.
+group weat 0xb0 align 4
+  0x0 block particle_system 0x8c align 4
+    0x0 tagref sprites
+    0x8 f32 view_box_width
+    0xc f32 view_box_height
+    0x10 f32 view_box_depth
+    0x14 f32 exclusion_radius
+    0x18 f32 maximum_velocity
+    0x1c f32[2] mass axes=min|max
+    0x24 f32[2] size axes=min|max
+    # The Xbox schema owns the resource words and size links at +2c and +40..50.
+    0x2c rawsize raw_size_2c of=0x40
+    0x30 f32[3] initial_velocity axes=x|y|z
+    0x3c f32 bitmap_animation_speed
+    0x40 raw raw_40
+    0x44 raw raw_44
+    0x48 rawsize raw_size_48 of=0x44
+    0x4c raw raw_4c
+    0x50 block resources 0x10 align 4
+      0x0 enum8 kind values=tag_block|tag_data|vertex_buffer
+      0x1 unknown 0x3
+      0x4 raw raw_4
+      0x8 u32 resource_data_size
+      0xc u32 resource_data_offset
+    0x58 datum owner_tag
+    0x5c i16 owner_tag_section_offset
+    0x5e unknown 0xe
+    0x6c enum16 kind values=generic|snow|rain|rain_splash|bugs|sand_storm|debris|bubbles
+    0x6e unknown 0x2
+    0x70 f32[2] opacity axes=min|max
+    0x78 f32 rain_streak_scale
+    0x7c f32 rain_line_width
+    0x80 unknown 0xc
+  0x8 block background_plates 0x3a8 align 4
+    0x0 tagref first_texture
+    0x8 tagref second_texture
+    0x10 tagref third_texture
+    0x18 f32 first_plate_position
+    0x1c f32 second_plate_position
+    0x20 f32 third_plate_position
+    0x24 f32[3] first_move_speed axes=x|y|z
+    0x30 f32[3] second_move_speed axes=x|y|z
+    0x3c f32[3] third_move_speed axes=x|y|z
+    0x48 f32 first_texture_scale
+    0x4c f32 second_texture_scale
+    0x50 f32 third_texture_scale
+    0x54 f32[3] first_jitter axes=x|y|z
+    0x60 f32[3] second_jitter axes=x|y|z
+    0x6c f32[3] third_jitter axes=x|y|z
+    0x78 f32 plate_z_near
+    0x7c f32 plate_z_far
+    0x80 f32 depth_blend_z_near
+    0x84 f32 depth_blend_z_far
+    0x88 f32 first_opacity
+    0x8c f32 second_opacity
+    0x90 f32 third_opacity
+    0x94 flags32 flags bits=forward_motion|auto_position_planes
+    0x98 f32[3] first_tint_color view=rgb -- retail reference RGB floats
+    0xa4 f32[3] second_tint_color view=rgb -- retail reference RGB floats
+    0xb0 f32[3] third_tint_color view=rgb -- retail reference RGB floats
+    0xbc f32 first_mass
+    0xc0 f32 second_mass
+    0xc4 f32 third_mass
+    0xc8 unknown 0x2e0
+  0x10 f32 wind_tiling_scale
+  0x14 f32[3] primary_wind axes=heading|pitch|strength
+  0x20 f32 primary_rate_of_change
+  0x24 f32 primary_minimum_strength
+  0x28 unknown 0x14
+  0x3c f32[3] gusting_wind axes=heading|pitch|strength
+  0x48 f32 gust_directional_rate_of_change
+  0x4c f32 gust_strength_rate_of_change
+  0x50 f32 gust_cone_angle
+  0x54 unknown 0x38
+  0x8c f32 turbulence_rate_of_change
+  0x90 f32[3] turbulence_scale axes=x|y|z
+  0x9c f32 gravity_constant
+  0xa0 unknown 0xc
+  0xac f32 fade_radius
