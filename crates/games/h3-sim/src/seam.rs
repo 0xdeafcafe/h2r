@@ -61,6 +61,11 @@ impl MovementStep for Halo3Movement {
             None => h3.step_with(object, &mut motion, &bipd),
         };
         let mode = h3.get(object).map(|o| o.mode);
+        if answer == Some(Step::Ran) && mode == Some(crate::state::Mode::Ground)
+            && let Some(contacts) = &contacts
+        {
+            crate::contact::fit_floor(&mut motion, bipd.radius, contacts);
+        }
         let after = if answer == Some(Step::Ran) { motion } else { before };
         h3.set_trace(object, crate::trace::of(&before, &after, answer, mode, &crate::ground::Numbers::of(&bipd)));
         if answer == Some(Step::Ran) {

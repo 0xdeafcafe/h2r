@@ -11,7 +11,7 @@
 //! product fused where the XEX fuses it (decision 4a).
 #![allow(clippy::disallowed_methods, reason = "the XEX fuses; decision 4a")]
 
-use sim_objects::steps::{Contact, Contacts};
+use sim_objects::steps::{Contact, Contacts, Motion};
 
 /// A contact is ground only when its normal's dot with the reference is
 /// above this (`0x82022160`, `0x3f5db3d7`: cos 30°).
@@ -62,6 +62,29 @@ pub fn ground_contact(radius: f32, contacts: &Contacts) -> Option<usize> {
 /// The chosen contact's normal.
 pub fn ground_normal(radius: f32, contacts: &Contacts) -> Option<[f32; 3]> {
     ground_contact(radius, contacts).map(|i| contacts.points[i].normal)
+}
+
+/// Constrain the host's swept move to the level floor the foot probe saw.
+/// The motor presses into it every tick. A sweep that hits a nearby edge
+/// first can miss that floor, and a sweep starting inside it only stops
+/// further descent. Recover any overlap at most one ground acceleration
+/// increment per tick, so the correction cannot turn into a launch.
+///
+/// On a slope the point on the lower sphere can be above the origin even
+/// without overlap. Leave those contacts and moving platforms to the slide.
+pub(crate) fn fit_floor(m: &mut Motion, radius: f32, contacts: &Contacts) {
+    use crate::ground::{ACCELERATION, DT};
+
+    if m.fixed_velocity || m.ground_velocity != [0.0; 3] || m.ground_normal.is_none() {
+        return;
+    }
+    let Some(i) = ground_contact(radius, contacts) else { return };
+    let floor = contacts.points[i];
+    if floor.normal[2] < 1.0 - f32::EPSILON {
+        return;
+    }
+    let to_floor = (floor.height - contacts.origin_z) / DT;
+    m.velocity[2] = m.velocity[2].max(to_floor.min(ACCELERATION * DT));
 }
 
 /// A contact for a test or a host that builds one.
