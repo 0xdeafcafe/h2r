@@ -38,6 +38,12 @@ A spawn check covers the opening only.
 
 Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
 
+Use `--warehouse-route` to continue the same probe through Warehouse. The
+verifier gets the automatic switch boxes from `campaign.route` and places
+the player at their centres. It checks the active and loaded section,
+the Warehouse objective, a new checkpoint write, door calls and script
+faults. The game must initiate both structure changes itself.
+
 Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe places the player near exported trigger centres, checks objective globals and live squads, and records save calls and checkpoint state. It skips a placement when overlapping triggers have already advanced that objective.
 
 A failed first crater save leaves the route check failed while allowing the later gates to run. This tests the script gates separately from walking the route, completing combat or reverting a save.

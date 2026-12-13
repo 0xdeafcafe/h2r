@@ -510,8 +510,47 @@ pub fn scripts(m: &dyn GuestMemory) -> Result<Scenario, String> {
 pub fn route(m: &dyn GuestMemory, saves: bool) -> Result<Json, String> {
     let s = scripts(m)?;
     let boxes = trigger_volumes(m)?;
-    let reply = route_reply(&s, &boxes, saves);
+    let mut reply = route_reply(&s, &boxes, saves);
+    reply.switches = automatic_switches(m, &boxes)?;
     Ok(serde_json::to_value(reply).expect("campaign.route serialises"))
+}
+
+// Automatic changes can use multiple boxes with the same name. Preserve
+// the indices from the scenario instead of looking them up by script token.
+fn automatic_switches(
+    m: &dyn GuestMemory,
+    boxes: &[Option<VolumeBox>],
+) -> Result<Vec<wire::RouteSwitch>, String> {
+    use map::scenario_layout::cluster_switch;
+    let scenario = scenario_base(m)?;
+    let (count, base) = block(m, scenario, 0x130)?;
+    let (_, volumes) = block(m, scenario, TRIGGER_VOLUMES)?;
+    let mut out = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let at = base.wrapping_add(i * 14);
+        let read = || -> Result<_, guest_layout::MemFault> {
+            let volume = m.u16(at)?;
+            let mut centre = boxes.get(usize::from(volume)).copied().flatten().map(|b| b.centre());
+            let mut clusters = None;
+            if usize::from(volume) < boxes.len() {
+                let address = volumes.wrapping_add(u32::from(volume) * VOLUME_STRIDE);
+                let record = m.bytes(address, cluster_switch::SIZE)?;
+                if let Some(range) = cluster_switch::range(&record) {
+                    clusters = Some([range.start, range.end]);
+                    centre = None;
+                }
+            }
+            Ok(wire::RouteSwitch {
+                volume,
+                from: m.u16(at.wrapping_add(2))? as i16,
+                to: m.u16(at.wrapping_add(4))? as i16,
+                centre,
+                clusters,
+            })
+        };
+        out.push(read().map_err(|e| format!("BSP switch {i} unreadable at {:#010x}", e.addr))?);
+    }
+    Ok(out)
 }
 
 /// The reply for scripts `s` over the volume boxes `boxes`.

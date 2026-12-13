@@ -383,9 +383,18 @@ and converted Halo 1 levels (a10 .. d40) share.
 | Boxes | `scnr+0x108`, stride `0x44`. A volume parented to an object, or degenerate, has no world box: named in `left_out` |
 
 Reply: `{route: [{trigger, index, centre, script, why}], volumes,
-scripts, left_out}`, `why` `player` or `save`. `player.bot` takes the
+scripts, left_out, switches}`, `why` `player` or `save`. `player.bot` takes the
 entries as `{"trigger": index}` waypoints; `scripts/campaign-sweep` does
 just that.
+
+`switches` lists automatic BSP changes in scenario order, independently of
+script waits. Each entry reports `volume`, `from`, `to` and `centre`. The
+volume index distinguishes alternate boxes with the same name. A parented,
+unresolved or cluster-qualified volume has a null centre.
+
+For a cluster-qualified switch, `clusters` gives the first cluster and the
+exclusive upper bound. `sim.bsps` reports whether the runtime completed a
+change. Empty switch lists are omitted.
 
 ```sh
 h2 agent campaign.route

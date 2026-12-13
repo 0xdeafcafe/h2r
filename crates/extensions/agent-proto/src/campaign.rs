@@ -75,10 +75,25 @@ pub struct RouteEntry {
     pub why: String,
 }
 
+/// An automatic BSP change in scenario order, separate from script waits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteSwitch {
+    pub volume: u16,
+    pub from: i16,
+    pub to: i16,
+    /// Only free-standing, unqualified boxes have a position-only target.
+    pub centre: Option<[f32; 3]>,
+    /// Half-open range of destination clusters when the trigger requires one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clusters: Option<[u16; 2]>,
+}
+
 /// `campaign.route`'s reply.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RouteReply {
     pub route: Vec<RouteEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switches: Vec<RouteSwitch>,
     /// Trigger volumes in the scenario.
     pub volumes: u32,
     /// Scripts in the scenario.
@@ -110,6 +125,7 @@ mod tests {
     fn checkpoint_keeps_both_markers_and_a_null_slot() {
         let v = json!({
             "tick": 7, "save_level": 0, "save_tick": -1, "saving": false,
+            "check_wait": 0, "safe_checks": 0, "blocker": null, "last_save_tick": null,
             "slot": null, "valid": [false, false], "reverted_tick": -1,
             "revert_requested": false, "revert_refused": false,
         });
@@ -128,11 +144,15 @@ mod tests {
                 why: "player".into(),
             }],
             volumes: 9,
+            switches: vec![RouteSwitch {
+                volume: 3, from: 0, to: 1, centre: None, clusters: Some([2, 5]),
+            }],
             scripts: 4,
             left_out: Vec::new(),
         };
         let v = serde_json::to_value(&r).unwrap();
         assert_eq!(v["route"][0]["trigger"], "tv_bridge");
+        assert_eq!(v["switches"][0]["clusters"], json!([2, 5]));
         assert!(v.get("left_out").is_none());
         assert_eq!(serde_json::from_value::<RouteReply>(v).unwrap(), r);
     }

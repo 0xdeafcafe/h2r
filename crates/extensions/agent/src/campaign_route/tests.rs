@@ -182,6 +182,7 @@ fn guest() -> FakeGuest {
             g.put_f32(at + 4 * k as u32, *c);
         }
     };
+    g.put(VOLUMES, &[0; VOLUME_STRIDE as usize]);
     g.put_u16(VOLUMES + 4, 0xffff);
     vec(&mut g, VOLUMES + 0xc, [1.0, 0.0, 0.0]);
     vec(&mut g, VOLUMES + 0x18, [0.0, 0.0, 1.0]);
@@ -193,6 +194,28 @@ fn guest() -> FakeGuest {
     g.put(FLAGS + 4, b"f_end\0");
     vec(&mut g, FLAGS + 0x24, [5.0, 6.0, 7.0]);
     g
+}
+
+#[test]
+fn automatic_switches_keep_volume_indices_and_exclude_non_spatial_targets() {
+    let mut g = guest();
+    let links = 0x88000;
+    g.put_u32(SCENARIO + 0x130, 3)
+        .put_u32(SCENARIO + 0x134, links);
+    for (i, volume) in [0, 1, u16::MAX].into_iter().enumerate() {
+        let at = links + i as u32 * 14;
+        g.put_u16(at, volume).put_u16(at + 2, i as u16).put_u16(at + 4, 1);
+    }
+    let mut record = [0; map::scenario_layout::cluster_switch::SIZE];
+    assert!(map::scenario_layout::cluster_switch::mark(&mut record, 4..9));
+    g.put(VOLUMES + VOLUME_STRIDE, &record);
+    let boxes = trigger_volumes(&g).unwrap();
+    let rows = automatic_switches(&g, &boxes).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].centre, Some([1., 2., 3.]));
+    assert_eq!(rows[1].clusters, Some([4, 9]));
+    assert_eq!(rows[1].centre, None);
+    assert_eq!((rows[2].from, rows[2].to, rows[2].centre), (2, 1, None));
 }
 
 #[test]

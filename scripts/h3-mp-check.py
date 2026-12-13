@@ -504,6 +504,66 @@ def workertown_route(call, case, captures):
         raise ValueError("missing Workertown save requests")
 
 
+def warehouse_route(call, case, captures):
+    """Use loaded trigger shapes. Never issue a manual BSP change or save."""
+    route = call("campaign.route")
+    centres = {item["trigger"]: item["centre"] for item in route["route"]}
+    destination = captures / (case.split(":")[0] + "-warehouse-route.json")
+    evidence = dict(case=case, method="controlled placements at automatic changes and script waits",
+                    route=route, samples=[])
+
+    def sample(label):
+        state = call("sim.view", roots=["player", "at"])
+        control = next((g["value"]["number"] for g in call("hs.globals")["globals"]
+                        if g["name"] == "g_wh_obj_control"), None)
+        row = dict(trigger=label, player=state["player"].get("0"), at=state["at"],
+                   bsp=call("sim.bsps"), control=control,
+                   saves=call("hs.calls", builtin="game_save")["calls"],
+                   doors=call("hs.calls", builtin="device_set_position_immediate")["calls"],
+                   faults=call("hs.faults")["faults"], checkpoint=call("campaign.checkpoint"))
+        evidence["samples"].append(row)
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+        if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
+            raise ValueError(f"{label}: no live player or script faults during Warehouse check")
+        if control is None or row["bsp"]["count"] != 3:
+            raise ValueError(f"{label}: incomplete Warehouse route")
+        return row
+
+    def place(label, pos):
+        call("sim.state.set", player="player.0", pos=pos)
+        call("session.wait", until={"ticks": 60}, timeout_ms=90000)
+        return sample(label)
+
+    def crossing(row, start, end, volumes):
+        links = [s for s in route.get("switches", []) if (s["from"], s["to"]) == (start, end)]
+        if sorted(s["volume"] for s in links) != volumes or any(s["centre"] is None for s in links):
+            raise ValueError(f"missing automatic changes from {start} to {end}")
+        if row["bsp"]["active"] == start:
+            row = place(f"switch_{start}_{end}", links[0]["centre"])
+        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (end, end):
+            raise ValueError(f"automatic change {start} to {end} stalled")
+        return row
+
+    before = sample("workertown")
+    row = crossing(before, 0, 1, [3, 4])
+    for name in ("tv_enc_warehouse", "tv_wh_01"):
+        if name not in centres:
+            raise ValueError(f"script route lacks {name}")
+        if row["control"] < 1:
+            row = place(name, centres[name])
+    if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
+        call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+        row = sample("warehouse_settled")
+    if row["control"] < 1 or not checkpoint_written(before, row):
+        raise ValueError("no new Warehouse checkpoint confirmed")
+    if len(row["doors"]) < 4:
+        raise ValueError("Warehouse door commands incomplete")
+    row = crossing(row, 1, 2, [5, 6])
+    if len(row["doors"]) < 7:
+        raise ValueError("retirement door commands incomplete")
+    print(f"{case}  Warehouse checkpoint written, automatic switches loaded through BSP 2", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
@@ -515,6 +575,8 @@ def main():
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
+    parser.add_argument("--warehouse-route", action="store_true",
+                        help="continue Workertown through the automatic BSP switches and Warehouse save")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
@@ -527,6 +589,8 @@ def main():
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
             parser.error("--sierra-route needs --captures and explicit sandbox:halo3/010_jungle cases")
         args.campaign = True
+    if args.warehouse_route:
+        args.workertown_route = True
     if args.workertown_route:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/050_floodvoi", "halo3_050_floodvoi") for c in args.cases):
@@ -562,6 +626,8 @@ def main():
                 sierra_route(call, case, args.captures)
             if args.workertown_route:
                 workertown_route(call, case, args.captures)
+            if args.warehouse_route:
+                warehouse_route(call, case, args.captures)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)

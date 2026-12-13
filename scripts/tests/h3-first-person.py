@@ -89,6 +89,52 @@ class Movement(unittest.TestCase):
 
 
 class CampaignCheckpoint(unittest.TestCase):
+    def test_warehouse_requires_automatic_changes_and_a_distinct_written_save(self):
+        def exercise(load=True, save=True, doors=True):
+            stage = 0
+
+            def call(method, **args):
+                nonlocal stage
+                active = int(stage >= 1) + int(stage >= 4)
+                if method == "campaign.route":
+                    return dict(route=[dict(trigger="tv_enc_warehouse", centre=[2, 0, 0]),
+                                       dict(trigger="tv_wh_01", centre=[3, 0, 0])],
+                                switches=[dict(volume=i, centre=[1 + 3 * j, 0, 0],
+                                               **{"from": j, "to": j + 1})
+                                          for i, j in ((3, 0), (4, 0), (5, 1), (6, 1))])
+                if method == "sim.state.set":
+                    stage = args["pos"][0]
+                elif method == "session.wait":
+                    return {}
+                elif method == "sim.view":
+                    return dict(at={}, player={"0": dict(health=1)})
+                elif method == "hs.globals":
+                    return dict(globals=[dict(name="g_wh_obj_control", value=dict(number=int(stage >= 3)))])
+                elif method == "hs.calls":
+                    if args["builtin"] == "game_save":
+                        return dict(calls=[dict(seq=11)] if stage >= 3 else [])
+                    return dict(calls=[dict(seq=i) for i in range([0, 4, 7 if doors else 4][active])])
+                elif method == "campaign.checkpoint":
+                    return dict(slot=int(save and stage >= 3), valid=[True, True], saving=False, save_level=0)
+                elif method == "sim.bsps":
+                    return dict(count=3, active=active, loaded=active if load else 0)
+                elif method == "hs.faults":
+                    return dict(faults=[])
+                else:
+                    self.fail(method)
+
+            with patch.object(Path, "write_text"), patch("builtins.print"):
+                checks["warehouse_route"](call, "halo3:halo3/050_floodvoi", Path("."))
+            self.assertEqual(stage, 4)
+
+        exercise()
+        with self.assertRaisesRegex(ValueError, "automatic change"):
+            exercise(load=False)
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            exercise(save=False)
+        with self.assertRaisesRegex(ValueError, "retirement door"):
+            exercise(doors=False)
+
     def test_workertown_requires_new_save_and_handles_the_second_wait(self):
         def exercise(write, saves, stall):
             gate = 0
