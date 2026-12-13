@@ -136,6 +136,16 @@ ios-reload *args:
 ios-data *args:
     @scripts/device.sh ios data "$@"
 
+# Install missing Quest tools and create a signing key, without a headset or ISO
+[group('quest')]
+quest-setup:
+    @scripts/device.sh quest setup
+
+# Build a private, self-contained standalone installer for a second Mac [iso= maps=]
+[group('quest')]
+quest-kit *args:
+    @scripts/device.sh quest kit "$@"
+
 # Build H2 Standalone for Quest [iso= maps=]
 [group('quest')]
 quest *args:

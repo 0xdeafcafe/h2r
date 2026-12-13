@@ -6,6 +6,15 @@ resumes a disc transfer. Use `just quest-debug` to follow game logs.
 The [standalone guide](../../../docs/apps/h2host/quest.md) covers the disc,
 controls and hardware checks. Both packages can stay installed.
 
+With Homebrew installed, `make quest-install` also gets `just` if missing.
+Setup installs missing Android tools, offers the SDK license in Terminal
+and creates a signing key if necessary. The native apps have no Java
+bytecode. SDK and signing tools use a JDK on the build Mac.
+
+For another Mac, `just quest-kit` builds a private installer. Copy the
+whole output folder and double-click `install.command`. Only Python and
+ADB are needed there. The installer can get both from Homebrew.
+
 ## h2 quest player
 
 The native Quest app for VR head look: a floating screen in passthrough

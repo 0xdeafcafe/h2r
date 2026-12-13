@@ -17,10 +17,19 @@ checkout and disc. Keep the APK, module and disc files private.
 
 ## The build chain
 
-On a Mac with the Android SDK, install platform 34, Build Tools 34.0.0,
-NDK 27.0.12077973, CMake 3.22.1 and platform-tools. The build uses the
-Android debug keystore. Rust needs either the `aarch64-linux-android`
-standard library or the matching Rust library sources.
+On macOS the recipes reuse installed tools and install missing ones
+through Homebrew and Android's SDK manager. `make quest-install` installs
+`just` too. Run `just quest-setup` to prepare the toolchain before connecting
+a headset. Review any Android SDK license in Terminal.
+
+The build needs Android platform 34, Build Tools 34.0.0, NDK 27.0.12077973,
+CMake 3.22.1 and platform-tools. The setup script keeps the existing
+Android debug keystore or creates one. Standalone uses Rust's Android
+standard library or builds it from rust-src.
+
+Both apps use a native C/OpenXR activity. Standalone also links the Rust
+game host and generated module. The JDK runs SDK tools and the APK signer
+on the build Mac. Neither app ships Java bytecode.
 
 From the repository root, build the APK and separate pack with `just quest`.
 To build, install and launch in one step, connect an authorised Quest
@@ -56,6 +65,22 @@ and shared resources. Other levels need the full pack.
 
 Close the game before replacing its data. Use the same signing key for
 updates to keep the app's saved data.
+
+### Install from another Mac
+
+`just quest-kit` builds and verifies a private folder under
+`ship/platform/quest/app/build/Quest-Standalone.*`. Copy the complete
+folder to a Mac you trust. It includes game data from your own disc.
+Keep the folder out of version control and public downloads.
+
+Open `install.command` with the Quest attached. The installer uses ADB
+and Python 3, installing either through Homebrew when missing. It needs
+no JDK, Rust, Android build tools or checkout. The build Mac checks the
+APK signature, native libraries and disc identity before writing the receipt.
+
+The receiving Mac verifies the APK against the receipt and checks the
+module stamp against the disc before installing. The receipt detects
+corruption in transit. Only use a kit you built or trust.
 
 ### The emit target
 

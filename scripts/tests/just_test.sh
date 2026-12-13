@@ -27,6 +27,9 @@ stub "$repo/ship/platform/macos/install.sh" "macos/install.sh"
 stub "$repo/ship/platform/tvos/build.sh" "tvos/build.sh"
 stub "$repo/ship/platform/ios/build.sh" "ios/build.sh"
 stub "$work/bin/cargo" "cargo"
+# shellcheck disable=SC2016 # The fixture expands $1.
+printf 'quest_setup() { echo "setup $1"; }\n' >"$repo/ship/platform/quest/setup.sh"
+stub "$repo/ship/platform/quest/kit.sh" "quest/kit.sh"
 stub "$repo/ship/platform/quest/build.sh" "quest/build.sh"
 stub "$repo/ship/platform/quest/push-game.sh" "quest/push-game.sh"
 cat >"$work/bin/adb" <<'EOF'
@@ -147,6 +150,10 @@ FAIL_ISO=1 EXPECTED_RC=1 NOT_WANT=/Incoming/ready expect "interrupted copy canno
 EXPECTED_RC=2 expect "Data refuses wrong family" "no paired iOS device" -- ipad-data
 EXPECTED_RC=2 expect "external is Apple-only" "requires an Apple target" -- quest maps=external
 expect "Quest data only" "quest/push-game.sh" -- quest-data
+NOT_WANT="adb " expect "Portable Quest kit" "quest/kit.sh" -- quest-kit
+expect "Quest setup without a device" "setup game" -- quest-setup
+expect "Quest viewer skips Rust" "setup viewer" -- quest-viewer
+expect "Quest debug skips SDK" "setup adb" -- quest-debug
 expect "Quest builds all content" "quest/build.sh --native $disc/halo2.iso --maps all" -- quest
 expect "Quest install transfers files" "quest/push-game.sh --install" -- quest-install
 expect "Quest standalone launch" "adb SERIAL shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity" -- quest-run
