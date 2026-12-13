@@ -70,6 +70,7 @@ pub mod concepts;
 pub mod look;
 pub mod inspect;
 pub mod light_inspect;
+pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
 pub mod clouds_render;
@@ -81,6 +82,7 @@ pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
+pub mod sky_presets;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -91,6 +93,7 @@ pub mod playtest;
 pub mod playtest_sim;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod map_review;
 pub mod simulation;
 pub mod external;
 pub mod rules_edit;
@@ -139,11 +142,13 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
+pub mod agent_edit;
 pub mod chat_session;
 pub mod rush_bin;
 pub mod jobs;
 pub mod imports;
 pub mod imports_titles;
+pub mod cross_game;
 pub mod light_bake;
 pub mod lightmap_status;
 pub mod light_bake_auto;
@@ -839,6 +844,8 @@ pub struct App {
     chat_session: Option<String>,
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
     chat_outbox: Vec<String>,
+    /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
+    pub(crate) agent_edits: agent_edit::Requests,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -966,6 +973,8 @@ pub struct App {
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
     pub pairing: crate::play::pair::Bridge,
+    /// The live physics inspector (docs/apps/studio/physics-lab.md).
+    pub physics_lab: physics_lab::PhysicsLab,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -989,6 +998,7 @@ pub struct App {
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
+    pub map_review: map_review::Review,
     /// The superbounce simulation of the same panel (`app::simulation`).
     pub sim: simulation::Sim,
     /// Each document's preview target and the Preview in game ask
@@ -1149,6 +1159,7 @@ impl App {
             imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
+            map_review: Default::default(),
             sim: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
@@ -1158,6 +1169,7 @@ impl App {
             chat_socket: None,
             chat_session: None,
             chat_outbox: Vec::new(),
+            agent_edits: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             pending: None,
@@ -1222,6 +1234,7 @@ impl App {
             // (`Engine::lighting` is `None` until one is chosen); an
             // Environment change that needs Dynamic (the live sun) chooses it.
             pairing: crate::play::pair::Bridge::default(),
+            physics_lab: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
@@ -1848,7 +1861,7 @@ impl App {
             Action::OpenProblem(index) => self.open_problem(index),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
-            Action::OpenDoc(doc) => self.open_doc(doc),
+            Action::OpenDoc(doc) => self.open_tab(doc),
             Action::FocusDoc(doc) => self.focus_tab(doc),
             Action::OpenTagBeside(id) => {
                 self.open_tag_beside(id);

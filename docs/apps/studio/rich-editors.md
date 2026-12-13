@@ -228,7 +228,9 @@ are picker rows.
 `Function::evaluate` with `Tables` ports the engine's evaluator
 (`0x0013b390`, **E**), so the plot is the game's curve, not an
 approximation. `Property::evaluate` maps the result onto the header
-range. Function fields are data references named `function*` in the
+range.
+
+Function fields are data references named `function*` in the
 definitions (`effe`, `ligh`, `lens`, `prt3`, `shad`, `pmov`, `obje`);
 `view=function` marks them. Types 6 and 8 have no evaluator in the
 engine and an unknown type has no layout, so all three are shown
@@ -327,6 +329,26 @@ slots carry `applies=frame`. Gaps:
 one section whose material is the shader, with no lightmap, and draws it
 through `NativeWorld` as the viewport's Game mode does. Layer 1 writes
 the accumulation target. Layer 3 and the later layers draw the visible material.
+
+**In use.** Under the preview's shape, the tab counts the objects of the
+shown map whose model draws the shader (`fields::shader::in_use`: the
+render models with a material that is the shader, then the objects that
+draw them, the open scenario's first) with **Show on** the first. The
+shape picker lists them all with their material indices. On an object the
+preview draws only the triangles of the render model's materials whose
+shader reference is the shader, from the default variant's opaque and
+transparent draws (`native_view::preview::object_section`); the rest of
+the model is not drawn, and the camera frames the kept surfaces.
+
+Only the vertices those triangles name are kept, so a surface of a model
+past 65,536 vertices still draws. An object with no such material is a
+test shape that the shader covers whole. The tab shows the preview's
+`coverage` (`native_view::preview::Coverage`, the materials and the
+triangles painted of the total) under **In use**. The surface is lit as
+the sphere is, not by the scenario's lighting.
+
+A particle's shader is its `prt3`: the Particle tab's **In use** draws it
+in the effects that emit it ("Effects, particles, decals and sky").
 
 The picker under the preview offers a sphere (the default), a flat square,
 or an object tag's model in its rest pose. An edit re-plans the material
@@ -435,33 +457,72 @@ Game type scripts (`.rules`) have their own design, Monaco in one web view:
 The draft still goes through the compiler when saved or applied.
 
 **What the user does.** With a map open, the Map tool's **Scripts** tab
-lists the scenario's globals (name, type) and scripts (name, kind,
-return type), with a search over names and source, and counts the free
-node slots against `hs::RETAIL_NODES`. Selecting one shows its source,
-decompiled, in the Inspector, with the definitions that use it under
-**Used by**. Names in the source are links: an object name selects its
-placement in Scene, a trigger volume name selects the volume, a tag the
-scripts reference opens in Tags, and a script or global shows its
-definition. A link that goes nowhere (no object of that name, two
-volumes with one name) is drawn in the warning colour and its tooltip
+lists the scenario's scripts (name, kind, return type) and globals (name,
+type), and counts them and the free node slots against
+`hs::RETAIL_NODES`. The search matches names and source: the exact name
+first, then names that start with it, names that hold it, and last
+definitions whose source does, each with the matching line. **Up**,
+**Down** and **Enter** move through the results from the search box, and
+**All**, **Scripts** and **Globals** narrow the list
+(`app/scripts/nav.rs`). **Evaluate in game**, **Builtins**,
+**Recordings** and **Script documentation** fold away under the list.
+
+Selecting a definition shows its source, decompiled, with line numbers,
+then what it **Refers to** and what it is **Used by**. **Back** returns
+through the definitions shown. Names in the source are links: an object
+name selects its placement in Scene, a trigger volume name selects the
+volume, a tag the scripts reference opens in Tags, and a script or global
+shows its definition. A link that goes nowhere (no object of that name,
+two volumes with one name) is drawn in the warning colour and its tooltip
 says why; clicking it logs the same sentence. **Builtins** lists every
 builtin of the executable as its call form, `(name <short> <object>)`,
 with where the name comes from (below); an unnamed one is
 `(#builtin:<index> ...)`. **Script documentation** picks the listing
-builtin names may come from, with a file dialog, and says what it
-named. **Edit** puts the shown definition's source in a text box. **Save
-script** writes it into the map's tables as one undo step. **Check** reports
-what would change. **Undo compile** and **Redo compile** step through the
-compiles. A definition the map has is replaced where it is; a
-new one is added at the end of its table; no other definition's nodes
-change. The result shows under the buttons: the definitions, nodes used,
-slots reused and added, new string bytes, free nodes left, and a line
-for each problem with its line and column. **Open in VS Code** and **Open
-in Zed** write every global and script to a working copy
-(`scripts/<map>/<map>.hsc` under the data root, with the `h2hs.json`
-context `h2 hs lsp` checks it against) and open it there; each save comes
-back to the tab as the definitions that differ from the map's and the
-file's problems (`app/external.rs`;
+builtin names may come from, with a file dialog, and says what it named.
+
+**Edit** starts a draft of the definition, in an editor with the
+language service `h2 hs lsp` runs (`hs::ide`, over the context of
+`app::external::context`; `app/scripts/nav_code.rs`). The map's other
+definitions are declared ahead of the draft, so their names resolve.
+
+| In the draft | Does |
+|---|---|
+| Typing a `(` or a name, or **Ctrl+Space** | Completion list: **Up**, **Down**, **Enter** or **Tab**, **Escape** |
+| **Insert** | Searches scripts, globals, builtins and scenario names; a call goes in with its first argument selected |
+| Colours, line numbers, underlines | Semantic tokens and problems as you type |
+| Hover | What the name is, and its problems |
+| Line under the text | The signature of the call at the cursor |
+
+Long lines scroll sideways, in the draft and in the decompiled source.
+
+A draft is kept while other
+definitions are shown and across a re-read of the map: the list marks it
+with a dot, and the source panel links the other drafts with changes. The
+line under the name says whether it is a draft and which map
+**Save script** writes.
+
+**Save script** writes it into the map's tables as one
+undo step, and the draft then takes the compiler's print of it. **Check**
+(**Cmd+Return**) reports what would change. **Apply to test** saves and
+reloads the running test. Problems are rows under the text, each
+with its line and column: the language's while you type, the compiler's
+after a check of the draft as it is. A click selects the place. **Revert**
+takes the map's source and **Discard draft** drops the draft.
+
+When the
+map's version of a definition changes under a draft that has changes, the
+panel asks: **Take the map's** or **Keep mine**. **Undo compile** and
+**Redo compile** step through the compiles. A definition the map has is
+replaced where it is; a new one is added at the end of its table; no
+other definition's nodes change. A successful compile reports the
+definitions, nodes used, slots reused and added, new string bytes and
+free nodes left.
+
+**Open in ▾** **VS Code** or **Zed** writes every global and script to a
+working copy (`scripts/<map>/<map>.hsc` under the data root, with the
+`h2hs.json` context `h2 hs lsp` checks it against) and opens it there;
+each save comes back to the tab as the definitions that differ from the
+map's and the file's problems (`app/external.rs`;
 [editor-guide.md, "Scripts in VS Code and Zed"](guide/editor-guide.md#scripts-in-vs-code-and-zed)).
 **Compile working copy** compiles the definitions the file changed or
 added (the ones it holds unchanged are not recompiled, so their nodes are
@@ -498,9 +559,12 @@ global (external globals are not links). A symbol literal of an object
 name type (`object_name` to `scenery_name`) is an object link, resolved
 by its text through the scenario's object names block
 (`scenario_edit::Names::name`) to the placement block whose object type
-the name holds. A symbol of the executable's `trigger_volume` type is a
+the name holds.
+
+A symbol of the executable's `trigger_volume` type is a
 volume link, resolved by name among the trigger volumes. A symbol whose
 value is the id of a tag in the scripts' tag references is a tag link.
+
 Links are resolved against the session's scenario as it is now, so a
 removed placement shows as a link that goes nowhere. Other scenario
 names (AI, cutscene flags and camera points, starting profiles) are not
@@ -514,7 +578,9 @@ copy each time it is chosen or the map opens, never stored, logged or
 committed. An entry names a builtin only when the builtin's return type
 and parameter types, in order, are the entry's, and the pairing is
 unambiguous ([haloscript.md](../../formats/hs/haloscript.md), "Builtin names
-from a documentation listing"). Every other builtin stays
+from a documentation listing").
+
+Every other builtin stays
 `#builtin:<index>`; nothing guesses a name. The listing is chosen with
 **Choose...**, `h2-editor --hs-doc <file>` or `script.doc`. Projects
 built from leaked builds are not a source for any name.
@@ -549,7 +615,9 @@ as the evidence that the type rules match retail.
 `vm::mock` only and the game's scripts run on the retail interpreter
 ([hs_vm.md](../../formats/hs/hs_vm.md)). With a game connected the tool shows
 live threads and globals beside the source (`hs.threads`, `hs.globals`).
-A changed script has the `reload` effect. The expression box under the
+A changed script has the `reload` effect.
+
+The expression box under the
 search (**Evaluate in game**, `script.eval`) sends one expression to the
 paired game's `hs.eval`, which compiles it against the loaded map and runs
 it at a tick boundary over a snapshot of the map's globals; the last answer
@@ -632,18 +700,18 @@ So facial animation in Halo 2 is a jaw track per line of dialogue plus
 one authored overlay per character, and an editor for it is a sound
 editor with a face preview.
 
-**What the user does.** Opening a `snd!` tag shows a **Sound** tab: pitch
-ranges and permutations as a list; for the selected permutation the
-waveform, **Play**, a scrub bar, and under the waveform the mouth curve
-as a filled track on the same time axis. An **Actor** row picks whose
-face shows; a close-up of its head draws beside the track with its
-`talk` overlay driven by the curve while the sound plays or is scrubbed
-("Lipsync face", below).
-Editing the curve is drawing on the track; **From the sound** fills it
-from the sound's loudness envelope, with a gain and a smoothing number
-(**Design**: our own generator; it claims nothing about how the retail
-curves were made). A `udlg` tag shows its vocalisations as a list that
-opens each sound here.
+**What the user does.** Open a `snd!` tag and select **Wave**. Choose a
+take by pitch range and permutation. Lists longer than six rows scroll
+independently so the waveform stays within reach.
+
+The selected take shows its waveform, **Play** and a scrub bar. A mouth
+curve, when present, appears on the same time axis. **Actor** selects a
+head for preview. The face caption identifies the animation source or
+explains why the mouth cannot move.
+
+Draw directly on the mouth track or use **From the sound** to generate
+a curve from loudness with adjustable gain and smoothing. A `udlg` tag
+lists its vocalisations and opens each sound here.
 
 **The data.** `crates/formats/tags/src/sound.rs` (`SoundHeader`,
 `Gestalt::read`, `Gestalt::mouth_curve`, `Sound`) reads pitch ranges,
@@ -714,14 +782,18 @@ extra-info resource's raw pointer and size and the curve's offset in it.
 A redraw is a `RawPatch` of exactly those bytes, handed to the map's save
 as the session's sound changes (`Scenario::set_sound_changes`, merged with
 the other tools' raw patches), so a saved map differs from its source in
-the curve's bytes and the checksum only. The edits are kept until the save,
+the curve's bytes and the checksum only.
+
+The edits are kept until the save,
 shown by every read (`sound.mouth`, `sound.read`, the track, the face
 preview), and each is one step of the sound's document beside the sound's
 own writes: **Undo** in the window takes the document's newest step as
 Cmd+Z does (`doc.undo` on the sound's tab), while `undo` in the API takes
 the last redraw of the shown map; `revert` gives the file's curve back,
 also one step ([studio-flow.md](studio-flow.md), "Shared patterns"). A
-curve drawn back to the file's values is no edit. Two permutations that
+curve drawn back to the file's values is no edit.
+
+Two permutations that
 share a descriptor share its bytes, so the last drawing wins for both. A
 refusal (`check_writable`) names the cause. On the Sound window, a drag
 along the track draws (one stroke is one write), **From the sound** fills
@@ -823,9 +895,10 @@ loudest, times the gain, smoothed).
 
 #### Lipsync face
 
-Above the mouth track, the **Actor** row; beside the track and its keys
-(under them in a window under 720 pixels), a close-up of the actor's head
-whose mouth follows the curve (`ui/lipsync_face.rs`,
+Pick a dialogue take with mouth data in **Sound**. The **Actor** row
+above the mouth track selects the head whose mouth follows the curve.
+The track controls wrap within their column beside the head. Below 720
+pixels of available width the face sits under the keys (`ui/lipsync_face.rs`,
 `app/lipsync_face.rs`, `lipsync.face`).
 
 ```
@@ -847,6 +920,7 @@ glyphs ..||..|||.....|.||.....      |  mouth at    |
 | Mouth | the `talk` overlay, frame zero, at the tick's byte over 255 (the face preview above) | **E** |
 | No `talk` | a node named like `jaw` turned up to 20° about its local y axis by the weight; the picture says "schematic jaw" | **Schematic**: the game is not known to do this |
 | Neither | the face drawn unmoved, with a note | |
+| Unavailable | over the picture, in the warning colour, when the take has no mouth track or a flat one, or nothing can move the actor's mouth (`ui::lipsync_face::unavailable`); the sound window says a take with no track and an actor not picked | |
 | Curve | the one drawn this frame: a stroke on the track or a key being dragged shows before it is written | |
 | Time | the playhead while the permutation plays, else **Tick** | |
 | Model | the variant's permutations, each region at its highest detail level (`model_load::pick_sections`) | |
@@ -977,7 +1051,9 @@ read`). Selecting one shows its stream and control versions, the scripts
 that play it, the unit control state it starts from, and every event as a
 line: tick, type name, values. A stream that does not read shows the
 reason with the offset of the event that broke it; a map with an empty
-block shows `This scenario has no recordings.`. Without the executable the
+block shows `This scenario has no recordings.`.
+
+Without the executable the
 list still shows and says that the scripts that play each need it. With
 a game paired, **Play on unit** plays the recording on the first
 player's unit (`recording.play`) and the Scene viewport draws the path
@@ -1017,7 +1093,9 @@ give the result.
 unit goes depends on the simulation. The editor does not integrate
 movement itself, because a path drawn from a private approximation would
 be wrong and look right. The timeline needs no game; the path on the map
-needs one. Playing is the game's `recording.play`: it finds the recording
+needs one.
+
+Playing is the game's `recording.play`: it finds the recording
 by name in the loaded scenario's block (`scnr +0x110`) and calls the
 engine's recording player (`0x1fb360`: EAX the unit, CX the index, the
 play flags on the stack, which the evaluators of `recording_play`,
@@ -1059,7 +1137,9 @@ element bytes that differ, a stream no longer than its source's written
 over it with the size patched, and a longer stream as a
 `scenario_edit::TagGrown` at the slot's `(size, address)` pair, appended
 to the metadata on save behind **Allow growing full blocks**. The old
-streams stay as dead bytes. Nothing is written by the tag editor, which
+streams stay as dead bytes.
+
+Nothing is written by the tag editor, which
 does not own the scenario tag's bytes; the diff counts as an unsaved
 change and goes out with the placement edits. A refused diff changes
 nothing.
@@ -1118,15 +1198,45 @@ game's live refresh follow from that.
 
 | Tab | Group | Picture | Real or schematic | Rows |
 |---|---|---|---|---|
-| **Effect** | `effe` | a stage that plays the effect: dots for particles, each emitter's shape drawn, orbit and zoom; a clock with play, restart, loop and speed | schematic (below) | the events as tracks: a bar per event (its delay faint), a row per part (its type and tag; a click opens the tag), a row per particle system (a click shows its emitters); the selected event's delay, duration, skip and each part's velocity; each emitter's shape, movement, offset and nine properties as curves |
-| **Particle** | `prt3` | a strip of twelve particles from birth to death in their colour, alpha and size | schematic, from the tag's curves | the sprite parameters with bitmap thumbnails (real, decoded from the map), the shader template, the five curves over a life (colour, alpha, size, rotation, frame), the collision and death effects, the particle's own systems |
-| **Decal** | `deca` | the bitmap on grey world-unit tiles at its radius, tinted between its two colours, faded by the clock over its lifetime and decay | the bitmap is real; the fade's straight ramp is **S** | radius, lifetime, decay, both colours, type, layer, next decal; where the open level places it (`scnr` `decals`) with **Show** |
+| **Effect** | `effe` | a stage that plays the effect from its first visible burst, orbit and zoom; **Rendered** (the default) or **Schematic** (dots for particles, each emitter's shape drawn); a clock with play, restart, loop and speed; **Go to first burst** while nothing shows | Rendered: the game's particle draw, its particles placed by Studio's emitter model (below); Schematic: labelled so on the stage | the events as tracks: a bar per event (its delay faint), a row per part (its type and tag; a click opens the tag), a row per particle system (a click shows its emitters); the selected event's delay, duration, skip and each part's velocity; each emitter's shape, movement, offset and nine properties as curves |
+| **Particle** | `prt3` | **In use**: the map's effects that emit it, one picked to play it there, or **Alone**: eight particles side on from birth to death; **Rendered** or **Schematic** (twelve dots from birth to death in their colour, alpha and size, or the picked effect's dots) | Rendered: the game's particle draw (alone, a life of 1 s); Schematic: from the tag's curves | the sprite parameters with bitmap thumbnails (real, decoded from the map), the shader template, the five curves over a life (colour, alpha, size, rotation, frame), the collision and death effects, the particle's own systems |
+| **Decal** | `deca` | the bitmap on grey tiles, fitted to the view or at **True scale** (64 points a world unit), tinted between its two colours, faded by the clock over its lifetime and decay, with the tile size and scale read out; no bitmap, or one not decoded, is said instead of drawn | the bitmap is real, on a test surface without projection, blending or game light; the fade's straight ramp is **S** | radius, lifetime, decay, both colours, type, layer, next decal; where the open level places it (`scnr` `decals`) with **Show** |
 | **Sky** | `sky ` | the dome model drawn by the model preview renderer over the clear colour; a sun chart from above (each light at its yaw and pitch, in its colour, sized by power); a fog strip over distance | dome real; chart and strip schematic | the clear, fallback and indoor colours, each fog's colour, density, start and opaque distance, each light's yaw and pitch in degrees, colour, power and flare |
 | **Flare** | `lens` | the flare's bitmap at a light, its reflections along the line through the middle at their position, radius and tint | schematic (positions read as 0 at the light, 1 at its mirror: **S**) | angles in degrees, occlusion radius, fades, each reflection's position, radius, brightness and tint |
 | **Light** | `ligh` | a sphere as rings fading from its upper diffuse colour, or a cone of its field of view out to its cutoff | schematic | the four colours, brightness, radius or the cone's numbers, duration, gel bitmap, flare |
 
-The effect preview is `app::fx::preview`, not the game's particle code.
-It reads the records as the engine does (docs/formats/tags/effects.md,
+**Rendered** is the game's GPU particle draw, offscreen with no level
+(`app::fx::render`). Each `prt3` is built as the frame graph's particle
+stage builds a system (`game_render::native_particle_systems::admit`),
+from the shown map with the document's edits:
+
+| Step | The game's code |
+|---|---|
+| the tag decoded | `tags::effects::particle` |
+| the definition baked: properties, colour gradient, sprite sequences, held inputs | `native_render::particle_definition::definition`, with the engine's function tables and constants (`[0x43f17c]` 2π, `[0x4123ec]` π/2, tint scale 2) |
+| the blend and its constants (window, edge fade, tint mix, distortion bump) | `native_particle_systems::template`, `look`, `particle_material::bump_matrix` |
+| the sprite sheet, the page the draw binds, sprites on several images stacked into one | `sprite_page`, `native_render::sprite_stack`, the sheet read as `mirror_host::sheet` reads it |
+| the bitmap decoded | `native_world_glue::decode_image` |
+| the particles evaluated, laid out and blended | `ParticleCompute` (the mirror kernel), `ParticleDraw` with the template's pass |
+
+A system the game would not draw is not drawn, and the tab names it with
+the game's refusal in words (`render::refusal`: a template that is not a
+particle template, animated shader constants, an undecodable bitmap).
+Each drawn system lists its template.
+
+The particles are Studio's, not the game's: the emitter model below
+places each one and it becomes a mirror birth at its own age and lifespan
+(`render::birth`, the shape of `particle_mirror::spawn`), so the GPU
+evaluates every curve, picks the sprite and blends it as the game does,
+but where it is comes from the schematic's model. Under the picture the
+tab says what that leaves out: no movement tag, Studio's random draws,
+emitter tint and size 1, every location at the origin, unlit (no sun or
+smoke shadow), an empty stage on a dark or **Light stage** background.
+The orbit camera is the schematic's (`render::orbit_camera`), so both
+views frame the same place.
+
+**Schematic** is the diagnostic view, `app::fx::preview`, not the game's
+particle code. It reads the records as the engine does (docs/formats/tags/effects.md,
 "Emitter"): the spawn rate is particles per tick, the lifespan
 `max(value, 0.01)` seconds, the speed scales the shape's unit direction,
 the shape radius and angle feed the ten shapes of
@@ -1146,7 +1256,11 @@ tool's (`TagDoc`'s `SCENARIO_OWNED`), so the places are read, not
 written, until the Scenario session has a decals block kind.
 
 `fx.read {tag}` answers what each tab shows, and for a scenario its
-placed decals ([agent-api-methods.md](agent-api/agent-api-methods.md)).
+placed decals. `fx.render {tag, map?, effect?, time?}` writes the
+**Rendered** stage as a PNG through the same build and draw
+(`app/fx/render_picture.rs`), on the shown map with its edits or another
+map of the source, with the systems drawn, the refused and what the
+picture leaves out ([agent-api-methods.md](agent-api/agent-api-methods.md)).
 
 ### Other editors worth building
 
@@ -1180,7 +1294,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `function.sample` | `{tag, path, inputs: [x], range_input?}` | `{outputs}` from `Function::evaluate` |
 | `shader.read` | `{tag, time?}` | `{tag, template, lod, lods, bitmaps, colours, vectors, time, clock_length, animations, passes, used_by, names_known, names, read_only, refusals}`; each slot `{kind, index, path, label, value, used_by}`, each animation `{index, input, period, function_bytes, path, drives, kinds, refusal, value, no_value}` |
 | `shader.set` | `{tag, slot: {kind: bitmap\|colour\|vector, index}, value}` | the slot as `shader.read` lists it; the write, undo step and refusals are the `tag.set` it stands for |
-| `shader.preview` | `{tag, shape?: sphere\|quad\|object, object?, size?, time?, out?}` | `{png, width, height, covered, shape, time, animation: [{index, value, no_value, drives}], passes_drawn, refusals: [{layer, passes, why}], base, unresolved, notes}`; with no renderer `png` is null and the counts still answer |
+| `shader.preview` | `{tag, shape?: sphere\|quad\|object, object?, size?, time?, rig?: neutral, tile?, out?}` | `{png, width, height, covered, coverage: {materials, painted, total, test_shape} or null, rig, texels_per_wu, shape, time, animation: [{index, value, no_value, drives}], passes_drawn, refusals: [{layer, passes, why}], base, unresolved, notes}`; with no renderer `png` is null and the counts still answer |
 | `shader.code` | `{tag, pass?, implementation?}` | `{tag, pass, passes, layer, pass_in_layer, pass_tag, implementation, implementations, vertex: {classification, listing, wgsl, warnings}, pixel: {listing, wgsl, warnings}}` |
 | `script.list` | `{filter?}` | `{scripts: [{name, kind, type, nodes}], globals, free_nodes, node_limit}` |
 | `script.source` | `{name?}` | `{name, item, kind, type, source, links: [{span, kind, name, target, why?}]}` |
@@ -1232,7 +1346,9 @@ uses the built `render.dump`, `render.reload` and `render.overrides`.
 - Fields stay true. Any tag a rich view shows can be opened as fields,
   and `tag.fields` never differs from what a view wrote.
 - A preview is the game's picture or nothing. Shader previews draw only
-  through `native_render`; curves plot `Function::evaluate`; the face
+  through `native_render`, and an effect's or particle's **Rendered**
+  stage through its particle draw, with what Studio supplies named under
+  it; a **Schematic** is labelled as one; curves plot `Function::evaluate`; the face
   uses the sampled overlay. A part that cannot be drawn exactly is left
   out and named in the view's header.
 - No quiet fallbacks. An unknown function type, an unnamed builtin, an
@@ -1297,6 +1413,7 @@ the first one whose needs are met.
 | K4 | **Re-record from input**: the game's `recording.capture`, the capture flow | L | K2, K3 | a capture on the fake game encodes to a stream that walks clean; the determinism check is in "Not verified" |
 | S6 | **Xbox shader programs, write**: the vertex assembler, the combiner encoder and parser, the writes | L | S4, X2 | `assemble(disassemble(p)) == p` and `encode(decode(d)) == d` on invented programs; over-limit and untranslatable programs are refused |
 | E1 (built) | **Effects family tabs**: Effect (tracks, stage, emitters), Particle, Decal (with the level's placed decals in the viewport), Sky (dome, sun chart, fog), Flare, Light; `fx.read` | L | F1, C1, S1 | invented `effe`, `prt3`, `deca`, `sky `, `lens`, `ligh` and scenario decals read back their values and paths; the preview births a tick's rate on the shape and is the same at the same time |
+| E2 (built) | **Rendered effects and In use**: the Effect and Particle stages through the game's particle draw (`app::fx::render`), Schematic kept; the Particle tab's effects that emit it; the Shader tab's objects that draw it; `fx.render` | M | E1, S1 | Studio's particles become mirror births at their own age and life, grouped one GPU system a `prt3`; the rendered camera projects as the schematic's; refusals keep the game's names; a particle's and a shader's users are the systems and objects that name them; `fx.render` starts at the first burst, fits its camera to the births and warns of what it leaves out |
 | A5 (built) | **Facial sequences**: the engine read of the second extra-info payload, written up as a note | S | A2 | the note states the layout with addresses, or that the disc has none |
 
 X1, A1, H1, M1, N1 and X2 need nothing from each other and can run side
@@ -1331,6 +1448,10 @@ that can be read, and models that move.
 
 ## Not verified
 
+- Whether an effect's **Rendered** stage matches the game's picture of
+  the same effect: the systems' looks are the game's, the particles'
+  places Studio's. `fx.render` against `render.capture` of the effect
+  played in a level would show it.
 - Whether a retail material's preview on a sphere matches the game's
   picture of the same shader on its own mesh, pass for pass.
   `shader.preview` against `render.capture` on the owner's disc shows it.

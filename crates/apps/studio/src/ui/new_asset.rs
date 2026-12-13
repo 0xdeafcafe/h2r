@@ -18,13 +18,13 @@ use super::image_gen::picture;
 use super::map_list::MapListUi;
 use crate::app::App;
 use crate::app::map_pack::Picture;
-use crate::app::new_asset::{KINDS, NewRequest, SCALES, keep_words, scaled};
+use crate::app::new_asset::{AssetKind, KINDS, Made, NewRequest, SCALES, TargetCheck, keep_tag, keep_words, name_from, scaled};
 use crate::theme;
 use crate::viewport::Gpu;
 
 /// The tallest the preview is drawn (a texture's two tiles of it).
 const HEIGHT: f32 = 240.0;
-/// The width of the words fields, points.
+/// The widest the words fields are, points; a narrow window shrinks them.
 const FIELD: f32 = 440.0;
 /// How many picker rows are listed before the search must narrow them.
 const ROWS: usize = 12;
@@ -46,6 +46,7 @@ pub struct Pictures {
     briefs: Option<(Instant, Vec<(String, String)>)>,
     package_query: String,
     brief_query: String,
+    check: TargetCheck,
 }
 
 impl Pictures {
@@ -81,7 +82,8 @@ impl Pictures {
             ui.text_colored(theme::ERROR, "The picture file could not be read");
             return;
         };
-        let tile = if tiled { HEIGHT / 2.0 } else { HEIGHT };
+        let height = HEIGHT.min(ui.main_viewport().work_size()[1] * 0.25);
+        let tile = if tiled { height / 2.0 } else { height };
         let size = [pic.width as f32 * tile / pic.height.max(1) as f32, tile];
         let Some(tex) = self.pictures.picture(gpu, "new-asset/preview", &pic) else {
             ui.text_disabled("(no picture)");
@@ -128,6 +130,11 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     }
 }
 
+/// The fields' width in this window.
+pub(super) fn field_width(ui: &Ui) -> f32 {
+    (ui.main_viewport().work_size()[0] * 0.8).min(FIELD)
+}
+
 fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     app.codex_settings();
     app.codex.refresh_if_stale();
@@ -144,11 +151,11 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     ui.text_disabled(kind.about);
 
     theme::section(ui, "What it shows");
-    ui.set_next_item_width(FIELD);
+    ui.set_next_item_width(field_width(ui));
     ui.input_text("##new-asset-prompt", &mut app.new_asset.form.prompt)
         .hint("a rusty metal floor with hazard stripes")
         .build();
-    ui.set_next_item_width(FIELD);
+    ui.set_next_item_width(field_width(ui));
     ui.input_text("##new-asset-name", &mut app.new_asset.form.name)
         .hint("name (made from the words)")
         .build();
@@ -167,12 +174,15 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     theme::section(ui, "Keep it in");
     let packages = st.packages(app);
     package_row(ui, app, st, &packages);
+    let conflict = destination(ui, app, st, kind);
 
     ui.spacing();
     let off = codex_state(ui, app);
     let off = off.or_else(|| {
         app.new_asset.form.prompt.trim().is_empty().then_some("Say what the picture shows")
     });
+    // Not drawn when it could not be kept: a picture takes about a minute.
+    let off = off.or(conflict.then_some("Change the name or the package first"));
     // Cancel on the left, the primary on the right.
     if controls::action(ui, "Cancel", "new-asset-close") {
         ui.close_current_popup();
@@ -187,6 +197,31 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
         ui.separator();
         ui.text_disabled(app.new_asset.form.line.clone());
     }
+}
+
+/// Where Keep will write the picture the fields ask for, or why it cannot.
+/// Whether it cannot.
+fn destination(ui: &Ui, app: &mut App, st: &mut Pictures, kind: &AssetKind) -> bool {
+    let form = &app.new_asset.form;
+    if form.prompt.trim().is_empty() && form.name.trim().is_empty() {
+        return false;
+    }
+    let made = format!("{}\\{}", kind.folder, name_from(&form.prompt));
+    let checked = keep_tag(&made, &form.name).and_then(|tag| {
+        if form.package.is_empty() {
+            return Ok(None);
+        }
+        st.check.get(&app.data_root(), &form.package, Made::Bitmap, &tag).map(Some)
+    });
+    match checked {
+        Ok(Some(t)) => controls::readout(ui, &format!("Writes {} and {}", t.tag, t.file), Some(theme::FAINT)),
+        Ok(None) => {}
+        Err(why) => {
+            crate::ui::states::failed(ui, "It could not be kept there", &why);
+            return true;
+        }
+    }
+    false
 }
 
 /// Starts a picture from the fields as they are now: Make picture and Try again.
@@ -268,9 +303,9 @@ fn package_row(ui: &Ui, app: &mut App, st: &mut Pictures, packages: &[String]) {
 }
 
 /// A searchable list in a dialog: `rows` are (key, label). The key picked.
-fn pick_dialog(ui: &Ui, popup: &str, id: &str, query: &mut String, rows: &[(String, String)], current: &str) -> Option<String> {
+pub(super) fn pick_dialog(ui: &Ui, popup: &str, id: &str, query: &mut String, rows: &[(String, String)], current: &str) -> Option<String> {
     let _modal = ui.begin_modal_popup_config(popup).flags(WindowFlags::ALWAYS_AUTO_RESIZE).begin()?;
-    ui.set_next_item_width(FIELD);
+    ui.set_next_item_width(field_width(ui));
     ui.input_text(format!("##{id}-search"), query).hint("Search").build();
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut picked = None;
@@ -341,7 +376,7 @@ fn result(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>, off: Opt
             let seconds = r["seconds"].as_u64().unwrap_or(0);
             // Codex does not say how far it is: the bar fills toward a
             // minute, which is about what a picture takes.
-            ui.progress_bar((seconds as f32 / 60.0).min(0.95)).size([FIELD, 8.0]).overlay_text("").build();
+            ui.progress_bar((seconds as f32 / 60.0).min(0.95)).size([field_width(ui), 8.0]).overlay_text("").build();
             controls::readout(ui, &format!("Codex is drawing it: {seconds} s, usually about a minute"), None);
         }
         Some("failed") => {
@@ -360,25 +395,44 @@ fn result(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>, off: Opt
                 if tiled {
                     ui.text_disabled("Shown twice over each way, to see where it tiles");
                 }
-                done_row(ui, app, &r, path, off);
+                done_row(ui, app, st, &r, path, off);
             }
         }
         _ => {}
     }
 }
 
-/// Keep, Try again and Open for a picture that was made.
-fn done_row(ui: &Ui, app: &mut App, r: &serde_json::Value, path: &str, off: Option<&'static str>) {
+/// Keep, Try again and Open for a picture that was made, and what to do
+/// after Keep.
+fn done_row(ui: &Ui, app: &mut App, st: &mut Pictures, r: &serde_json::Value, path: &str, off: Option<&'static str>) {
     let package = app.new_asset.form.package.clone();
-    if let Some(tag) = r["kept"]["tag"].as_str() {
-        controls::readout(ui, &format!("Kept as {tag} in {}", r["kept"]["package"].as_str().unwrap_or("")), Some(theme::OK));
+    let kept = r["kept"]["tag"].as_str();
+    let tag = keep_tag(r["tag"].as_str().unwrap_or(""), &app.new_asset.form.name);
+    let mut keep_off = None;
+    if let Some(tag) = kept {
+        let into = r["kept"]["package"].as_str().unwrap_or("");
+        controls::readout(ui, &format!("Kept as {tag} in {into}"), Some(theme::OK));
+        controls::readout(ui, "A new tag shows in the game after a build and a load", None);
+        keep_off = Some("Already kept: make another to keep again".to_owned());
+    } else if package.is_empty() {
+        keep_off = Some("Make a package first".to_owned());
+    } else {
+        match tag.as_deref().map_err(Clone::clone).and_then(|tag| st.check.get(&app.data_root(), &package, Made::Bitmap, tag)) {
+            Ok(t) => controls::readout(ui, &format!("Keep writes {} into {package}", t.tag), None),
+            Err(why) => {
+                crate::ui::states::failed(ui, "It cannot be kept: change the name or the package", &why);
+                keep_off = Some(why);
+            }
+        }
     }
-    let keep_off = package.is_empty().then_some("Make a package first");
-    if controls::primary_action_off(ui, "Keep", "new-asset-keep", keep_off) {
-        app.new_asset.form.line = match app.new_asset_keep(None, &package, None) {
-            Ok(v) => format!("Kept {} in {package}", v["tag"].as_str().unwrap_or("it")),
+    if controls::primary_action_off(ui, "Keep", "new-asset-keep", keep_off.as_deref())
+        && let Ok(tag) = &tag
+    {
+        app.new_asset.form.line = match app.new_asset_keep(None, &package, Some(tag)) {
+            Ok(_) => String::new(),
             Err(e) => keep_words(&e),
         };
+        st.check.clear();
     }
     ui.same_line();
     if controls::action_off(ui, "Try again", "new-asset-again", off) {
@@ -388,5 +442,13 @@ fn done_row(ui: &Ui, app: &mut App, r: &serde_json::Value, path: &str, off: Opti
     ui.same_line();
     if controls::ghost(ui, "Open the picture", "new-asset-open") {
         let _ = std::process::Command::new("open").arg(path).spawn();
+    }
+    if kept.is_some()
+        && let Ok(dir) = crate::app::sound_import::package_dir(&app.data_root(), r["kept"]["package"].as_str().unwrap_or(""))
+    {
+        ui.same_line();
+        if controls::ghost(ui, "Show the package folder", "new-asset-folder") {
+            let _ = std::process::Command::new("open").arg(dir).spawn();
+        }
     }
 }

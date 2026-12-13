@@ -26,12 +26,12 @@ use crate::ui::controls;
 /// The dome picture's size, in pixels.
 const DOME: [u32; 2] = [480, 240];
 
-fn tinted(c: [f32; 3], a: f32) -> [f32; 4] {
+pub(super) fn tinted(c: [f32; 3], a: f32) -> [f32; 4] {
     let k = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
     [k(c[0]), k(c[1]), k(c[2]), a]
 }
 
-fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+pub(super) fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
@@ -81,8 +81,31 @@ fn the_read(ui: &Ui, app: &App, st: &mut FxUi, tag: TagId) -> Option<Read> {
 
 // ---- Decal -----------------------------------------------------------
 
-/// The **Decal** tab: the bitmap on a grey test surface at its size (a
-/// square a world unit a tile), tinted between its two colours and faded
+/// The points a world unit takes at true scale.
+const TRUE_SCALE: f32 = 64.0;
+
+/// The decal view's scale for a decal of `radius` world units in a view
+/// `height` high: points per world unit (fitted: the decal fills 70% of
+/// the height) and the world units a test tile spans, a power of ten that
+/// keeps tiles 16 to 160 points.
+fn decal_scale(radius: f32, height: f32, true_scale: bool) -> (f32, f32) {
+    let px = if true_scale {
+        TRUE_SCALE
+    } else {
+        height * 0.7 / (2.0 * radius.max(1e-3))
+    };
+    let mut power = 0;
+    while 10f32.powi(power) * px < 16.0 {
+        power += 1;
+    }
+    while 10f32.powi(power) * px >= 160.0 {
+        power -= 1;
+    }
+    (px, 10f32.powi(power))
+}
+
+/// The **Decal** tab: the bitmap on a grey test surface, fitted or at true
+/// scale, tinted between its two colours and faded
 /// by the clock over its lifetime and decay; the rows; and where the open
 /// level places it (`scnr` `decals`), each highlighted in the level
 /// viewport.
@@ -101,12 +124,16 @@ pub fn draw_decal(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
         .build(&mut cx.fx.tint);
     let tint = lerp3(d.colour_lower, d.colour_upper, cx.fx.tint);
     let tex = thumb(app, cx.gpu, cx.pictures, cx.fx, d.bitmap);
+    controls::toggle(ui, "True scale", "fx-decal-scale", &mut cx.fx.decal_true_scale);
+    let radius = d.radius[1].max(d.radius[0]);
+    let radius = if radius.is_finite() && radius > 0.0 { radius } else { 0.5 };
     let (c, _, _) = Canvas::take(ui, "##fx-decal", 220.0);
+    let (px, tile_wu) = decal_scale(radius, c.size[1], cx.fx.decal_true_scale);
     {
         let dl = ui.get_window_draw_list();
         let _clip = dl.push_clip_rect(c.origin, c.corner(), true);
-        // The test surface: world-unit tiles of two greys.
-        let tile = 64.0;
+        // The test surface: tiles of two greys, `tile_wu` world units.
+        let tile = tile_wu * px;
         let centre = c.at([0.5, 0.5]);
         let cols = (c.size[0] / tile).ceil() as i32 + 1;
         let rows = (c.size[1] / tile).ceil() as i32 + 1;
@@ -118,15 +145,18 @@ pub fn draw_decal(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
                 dl.add_rect([x, y], [x + tile, y + tile], [g, g, g, 1.0]).filled(true).build();
             }
         }
-        let r = d.radius[1].max(d.radius[0]);
-        let r = if r.is_finite() && r > 0.0 { r } else { 0.5 };
-        let half = (r * tile).clamp(4.0, c.size[1] * 0.48);
+        let half = (radius * px).max(1.0);
         let min = [centre[0] - half, centre[1] - half];
         let max = [centre[0] + half, centre[1] + half];
         match tex {
             Some(t) => dl.add_image(t, min, max, [0.0, 0.0], [1.0, 1.0], tinted(tint, opacity)),
             None => {
-                dl.add_rect(min, max, tinted(tint, opacity * 0.6)).filled(true).build();
+                let why = if d.bitmap == TagId::NULL {
+                    "No bitmap"
+                } else {
+                    "Bitmap not decoded from this map"
+                };
+                dl.add_text([min[0] + 6.0, centre[1]], theme::WARN, why);
             }
         }
         dl.add_rect(min, max, theme::ACCENT).build();
@@ -134,11 +164,18 @@ pub fn draw_decal(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
             [c.origin[0] + 8.0, c.origin[1] + 6.0],
             theme::TEXT,
             format!(
-                "{:.2} wu across, {:.0} % at {:.1} s (tiles are 1 wu)",
-                2.0 * r,
+                "{:.2} wu across, {:.0} % at {:.1} s  \u{b7}  tiles {tile_wu} wu, {:.0} points a wu{}",
+                2.0 * radius,
                 opacity * 100.0,
-                cx.fx.time
+                cx.fx.time,
+                px,
+                if 2.0 * half > c.size[1] { "  (larger than the view)" } else { "" }
             ),
+        );
+        dl.add_text(
+            [c.origin[0] + 8.0, c.corner()[1] - 6.0 - ui.text_line_height()],
+            theme::DIM,
+            "Bitmap and tint on a test surface: not projected, blended or lit as in the game",
         );
     }
     let _off = ui.begin_disabled_with_cond(locked);
@@ -535,4 +572,20 @@ pub fn draw_light(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
     tag_row(ui, doc, "Gel bitmap", l.bitmap, actions);
     tag_row(ui, doc, "Lens flare", l.lens_flare, actions);
     colour::draw(ui, doc, cx.panel, actions);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_decal_is_fitted_and_tiles_stay_readable() {
+        for radius in [0.01, 0.1, 1.0, 25.0] {
+            let (px, tile) = decal_scale(radius, 220.0, false);
+            assert!((2.0 * radius * px - 154.0).abs() < 0.01, "{radius}");
+            assert!((15.9..160.1).contains(&(tile * px)), "{radius}: {}", tile * px);
+            let (px, tile) = decal_scale(radius, 220.0, true);
+            assert_eq!((px, tile), (TRUE_SCALE, 1.0));
+        }
+    }
 }

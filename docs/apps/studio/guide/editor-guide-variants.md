@@ -79,16 +79,27 @@ text for the next open.
   has Helix and Neovim.
 - The text is in the code font with line numbers beside it; a line with
   a problem has a dot in its severity's colour, and the cursor's line
-  has a faint band.
+  has a faint band. Long lines scroll sideways, and the view follows the
+  cursor.
 - Under the text, a segmented control switches the pane: **Issues** (the
   script's own problems; the drawer's **Problems** is the workspace's),
   **Check** and, when the script names settings or Quick Options,
   **Settings**. The status row under it shows the cursor's line and
-  column, the problem count, the call's parameters while typing (else
-  the last reload), and the file, marked **Unsaved** while it differs.
+  column, the problem count (a press goes to the next problem), the
+  names the cursor is inside, and the call's parameters while typing
+  (else the last reload).
+- The line under the toolbar names the script, says whether it is a
+  draft, and where it goes: the file **Save** writes and the game
+  **Reload** goes to.
+- **Symbols** (**Cmd+Shift+O**) searches every name the script declares,
+  with its members indented under it; **Up**, **Down** and **Enter**, or a
+  click, go there (`app/rules_edit/outline.rs`). **Back** returns from a
+  jump: a symbol, a problem, a definition.
 - **Issues** lists every error and warning, errors first, one row
-  each: where, what, and each fix the language offers as a button. Each
-  is underlined in the text, and clicking one puts the cursor on it.
+  each: where, what, and each fix the language offers as a button (under
+  the message in a narrow window). Each is underlined in the text, and
+  clicking one puts the cursor on it and scrolls there. **F8** and
+  **Shift+F8** go to the next and previous one.
   **Cmd+.** lists the fixes at the cursor.
 - **Rename** (**F2**) renames the name at the cursor and every use of
   it; the language refuses a keyword or a name the script has already.
@@ -111,7 +122,10 @@ text for the next open.
   you were given ports to a script with `h2 variants port`.
 
 The toolbar groups the file (**New…**, **Open…**, **Save**), the text
-(**Format**, **Rename**) and where it goes (**Export ▾**, **Open in ▾**).
+(**Symbols…**, **Back**, **Format**, **Rename**) and where it goes
+(**Export ▾**, **Open in ▾**). A narrow window keeps **Format**,
+**Rename**, the exports and the outside editors under **More ▾**, and
+moves the game controls to a second line.
 **New…** opens a dialog: a search over the blank script, the built-in
 game types and the examples, grouped, with the picked one's source
 beside the list; **Create**, **Enter** or a double-click opens it.

@@ -32,7 +32,7 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
 fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
-    let src = source_of("Guardian");
+    let src = source_of("Guardian", LevelKind::Multiplayer);
     assert_eq!(src.stem, "guardian");
     let a = built(Game::Halo3, "levels\\a", 1);
     // The own key is no Halo 2 template.
@@ -65,11 +65,61 @@ fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
 }
 
 #[test]
+fn reused_sounds_select_the_right_variant_for_each_source() {
+    use h1_assets::sounds::convert::{ConvertedSound, snd};
+    use h3_assets::sounds::SoundOut;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\example");
+    let prepare = |marker: u8| {
+        let mut sound = ConvertedSound {
+            header: [0; snd::LEN],
+            playback: [0; 0x38],
+            scale: [0; 0x14],
+            ranges: Vec::new(),
+            promotion: None,
+        };
+        // Same header and path, different payload.
+        sound.playback[0] = marker;
+        let prepared = SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap();
+        let receipt = SoundReceipt {
+            output: prepared.stored_inputs(CONVERTER),
+            bytes: 0,
+            longest_ms: 0,
+            notes: Vec::new(),
+        };
+        (prepared, receipt)
+    };
+    let (first, main) = prepare(1);
+    let (second, alternate) = prepare(2);
+    let (_, absent) = prepare(3);
+    let mut variants = BTreeMap::new();
+    let guardian = source_of("guardian", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &guardian, variants: &mut variants };
+    assert_eq!(first.store(&mut sink).unwrap().outcome, Outcome::New);
+    let construct = source_of("construct", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &construct, variants: &mut variants };
+    let Outcome::Variant(hash) = second.store(&mut sink).unwrap().outcome else {
+        panic!("different sample payload should produce a variant")
+    };
+
+    variants.clear();
+    let riverworld = source_of("riverworld", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
+    assert_eq!(absent.reuse(&mut sink, &key).unwrap(), None);
+    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: None }));
+    assert!(sink.variants.is_empty());
+    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: Some(hash.clone()) }));
+    assert_eq!(sink.variants[&key], hash);
+}
+
+#[test]
 fn a_halo1_store_is_unchanged_and_refuses_halo3_keys() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
     assert_eq!(store.game(), Game::Halo1);
-    let src = source_of("a10");
+    let src = source_of("a10", LevelKind::Multiplayer);
     let b = built(Game::Halo3, "x", 1);
     let e = store.put_built(&src, CONVERTER, &b).unwrap_err();
     assert!(matches!(e, StoreError::NotOwn { game: Game::Halo1, .. }), "{e}");
@@ -82,7 +132,7 @@ fn a_halo1_store_is_unchanged_and_refuses_halo3_keys() {
 fn the_global_materials_sheet_is_stored_in_a_halo3_store() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
-    let src = source_of("guardian");
+    let src = source_of("guardian", LevelKind::Multiplayer);
     let built = h3_convert::materials::sheet_out(&[]).to_store().unwrap();
     let put = store.put_built(&src, CONVERTER, &built);
     assert!(matches!(put, Ok(Outcome::New)), "{put:?}");
@@ -163,7 +213,7 @@ fn material_indices_and_particle_bindings_come_from_loose_tags() {
     }
 }
 
-/// Guardian's assets enter a fresh Halo 3 store beside the Halo 2 exports.
+/// Guardian's assets enter a store with an older Spartan HUD beside the Halo 2 exports.
 /// A second import skips the map, and a forced one reuses its assets.
 #[test]
 #[cfg(unix)]
@@ -184,6 +234,24 @@ fn disc_guardian_imports_into_a_temp_store() {
     }
     let root = content::store::tags_root(data.path());
     linked_store(&extracted, &root);
+    // A previous conversion can own the main file. The current HUD with
+    // just the 25 m label must then be selected through the level entry,
+    // even on a forced rerun that reuses the same variant.
+    let hud = TagKey::new(FourCC(*b"nhdt"), r"halo3\ui\chud\spartan_h3_hud");
+    {
+        let mut store = Store::open_game(Game::Halo3, &root).unwrap();
+        let old = Built::new_in(
+            Game::Halo3,
+            hud.clone(),
+            &h1_objects::h1hud::nhdt(&[], &[]),
+            &[],
+            None,
+            &Refs::new(),
+            None,
+        ).unwrap();
+        store.put_built(&source_of("guardian", LevelKind::Multiplayer), 1, &old).unwrap();
+        store.commit().unwrap();
+    }
     let content = crate::repo_root().join("content");
     let req = Request {
         iso: &iso,
@@ -238,6 +306,7 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(store.level_names().len(), 1);
     assert!(!store.refused_levels().contains_key("guardian"));
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
+    let variant = store.level("guardian").unwrap().variants[&hud].clone();
     drop(store);
 
     // Again: skipped as imported; forced, every key is reused and the errors are the same.
@@ -250,6 +319,8 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(f.errors.len(), m.errors.len());
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     assert_eq!(store.keys().count(), keys);
+    let level = workspace::level_sandbox::level_ref(&root, "guardian").unwrap();
+    assert_eq!(level.variants[&hud], variant);
 }
 
 /// A temporary store over an extracted one: its top files copied, every
@@ -418,18 +489,11 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     assert_eq!(group(b"bloc"), r.crate_palette, "one bloc per crate placed");
     // Guardian places its man cannons as crates (fixed bodies, phantoms that
     // push): a crate with a shape stays a crate and carries its phantoms.
-    for name in ["man_cannon_guardian_ii", "man_cannon_guardian_iii"] {
+    for name in ["man_cannon_guardian_ii", "man_cannon_guardian_iii", "minilift", "holy_light_guardian"] {
         assert!(store.keys().any(|k| k.group == map::FourCC(*b"bloc") && k.path.ends_with(name)), "{name} is stored as a crate");
     }
-    for name in ["minilift", "holy_light_guardian", "jittery_holo_01"] {
-        assert!(
-            store.keys().any(|k| k.group == map::FourCC(*b"scen") && k.path.ends_with(name)),
-            "{name} is stored as scenery: {:?}",
-            store.keys().filter(|k| k.path.ends_with(name)).collect::<Vec<_>>()
-        );
-    }
-    // A physics model per crate's collision (a scenery's phantoms, a lift's
-    // or man cannon's push, have one too).
+    assert!(store.keys().any(|k| k.group == map::FourCC(*b"scen") && k.path.ends_with("jittery_holo_01")));
+    // A solid crate carries a physics model at the collision path.
     let has = |g: &[u8; 4], path: &str| store.keys().any(|k| k.group == map::FourCC(*g) && k.path == path);
     let crates: Vec<_> = store.keys().filter(|k| k.group == map::FourCC(*b"bloc")).collect();
     assert!(crates.iter().any(|k| has(b"phmo", &k.path)), "a crate has a physics model");
@@ -613,6 +677,133 @@ pub(crate) fn retail_listing() -> Vec<(String, Vec<u8>)> {
     .collect();
     files.extend(RETAIL_MULTIPLAYER.iter().map(|m| (format!("{m}.map"), h3_header(1))));
     files
+}
+
+#[test]
+fn explicit_campaign_source_requires_a_unique_sierra_header() {
+    use std::io::Cursor;
+    let mut maps = disc::map_kinds(Cursor::new(fixture_disc(&retail_listing()))).unwrap();
+    let source = select_source(&maps, "010_Jungle").unwrap();
+    assert_eq!(source.stem, "010_jungle");
+    assert_eq!(source.level, LevelKind::Campaign);
+    assert_eq!(select_source(&maps, "Guardian").unwrap().level, LevelKind::Multiplayer);
+    for rejected in ["100_citadel", "mainmenu", "campaign", "shared", "broken", "missing"] {
+        assert!(select_source(&maps, rejected).is_err(), "{rejected}");
+    }
+    maps.retain(|m| m.stem != source.stem);
+    assert!(select_source(&maps, &source.stem).is_err());
+    maps.push(disc::DiscMap { stem: source.stem.clone(), kind: Ok(h3_map::MapType::Multiplayer) });
+    assert!(select_source(&maps, &source.stem).is_err());
+    maps.push(disc::DiscMap { stem: source.stem.clone(), kind: Ok(h3_map::MapType::Campaign) });
+    assert!(select_source(&maps, &source.stem).unwrap_err().to_string().contains("duplicate"));
+}
+
+#[test]
+fn campaign_source_and_active_zone_packs_cannot_alias() {
+    let data = Path::new("data");
+    let source = source_pack_stem("010_jungle", true);
+    assert_eq!(source, "010_jungle-source");
+    assert_eq!(source_pack_stem("guardian", false), "guardian");
+    for n in [0, 1] {
+        assert_ne!(level_packs::texture_pack::path_for(data, &source, n),
+            level_packs::texture_pack::path_for(data, "010_jungle", n));
+        assert_ne!(level_packs::water_pack::path_for(data, &source, n),
+            level_packs::water_pack::path_for(data, "010_jungle", n));
+    }
+}
+
+#[test]
+fn campaign_receipt_requires_both_opening_packs_and_their_checksums() {
+    let receipt = CampaignReceipt {
+        source: source_of("010_jungle", LevelKind::Campaign),
+        sha: [0; 32],
+        required: vec![(0, 41), (1, 42)],
+    };
+    let mut packs = BTreeMap::from([(0, 41), (2, 42)]);
+    assert!(receipt.verify(&packs).is_err());
+    packs.insert(1, 41);
+    assert!(receipt.verify(&packs).is_err());
+    packs.insert(1, 42);
+    receipt.verify(&packs).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted ($H2_TAGS)"]
+fn disc_sierra_opening_imports_into_a_temp_store() {
+    use tags::repo::{Body, Node, TagSource, Value};
+    use workspace::level_sandbox::{build_file, level_ref};
+    use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
+
+    let iso = iso().expect("the explicit Sierra test requires a Halo 3 disc (set H3_ISO)");
+    let extracted = std::env::var_os("H2_TAGS").map(PathBuf::from)
+        .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
+    assert!(crate::h1_store_import::halo2_extracted(&extracted),
+        "the explicit Sierra test requires Halo 2 exports at {} (set H2_TAGS)", extracted.display());
+    let data = tempfile::tempdir().unwrap();
+    let root = content::store::tags_root(data.path());
+    linked_store(&extracted, &root);
+    let maps = s(&["010_jungle"]);
+    let content = crate::repo_root().join("content");
+    let req = Request { iso: &iso, data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let summary = import(&req, &mut |l| eprintln!("{l}")).unwrap();
+    let result = &summary.maps[0];
+    assert!(result.level.entered, "{:?} {:?}", result.failed, result.level.refused);
+    assert_eq!(result.level.report.as_ref().unwrap().starts, 4);
+    let mut store = Store::open_game(Game::Halo3, &root).unwrap();
+    let entry = store.level("010_jungle").unwrap();
+    assert_eq!(entry.kind, LevelKind::Campaign);
+    assert_eq!(entry.scenario.path, r"halo3\levels\solo\010_jungle\010_jungle");
+    assert_eq!(entry.sandbox, "halo3");
+    assert_eq!(entry.info.names["en"], "Sierra 117");
+    assert!(entry.info.teams.is_empty());
+    for group in [*b"sbsp", *b"ltmp"] {
+        let key = TagKey::new(FourCC(group), format!(r"{}\zone_1", entry.scenario.path));
+        assert!(store.keys().any(|k| *k == key), "missing composed {key}");
+    }
+    for (stem, index) in [("010_jungle", 0), ("010_jungle-source", 0), ("010_jungle-source", 1)] {
+        assert!(level_packs::texture_pack::path_for(data.path(), stem, index).is_file(), "{stem} {index}");
+    }
+    let chief = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), h3_convert::characters::CHIEF.biped));
+    assert!(store.keys().any(|k| *k == chief));
+    // Check the actual stored tree, including the post-conversion squad pass.
+    let scenario = entry.scenario.clone();
+    let tag = store.repo().read(&scenario).unwrap().unwrap();
+    let Body::Tree(tree) = tag.body else { panic!("expected a loose scenario") };
+    let block = |parent: &Node, offset: u32| {
+        let Some((_, Value::Block(index))) = parent.fields.iter().find(|(at, _)| *at == offset)
+            else { panic!("missing scenario block at {offset:#x}") };
+        &tree.nodes[*index as usize]
+    };
+    let scnr = &tree.nodes[0];
+    let points = block(scnr, 0x1d8);
+    assert_eq!((points.count, points.size), (1, 0x80));
+    assert_eq!(block(scnr, 0x1b8).count, 1);
+    assert_eq!(block(scnr, 0x238).count, 29);
+    let squads = block(scnr, 0x160);
+    assert_eq!((squads.count, squads.size), (3, 0x74));
+    for (i, count) in [4, 1, 4].into_iter().enumerate() {
+        assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
+    }
+    let mut set = disc::open_set(|| File::open(&iso).map(BufReader::new), "010_jungle").unwrap();
+    for name in structure::bsp_names(&mut set).unwrap().iter().take(2) {
+        for group in [*b"sbsp", *b"ltmp"] {
+            let key = structure::key(Game::Halo3.prefix(), FourCC(group), name);
+            assert!(store.keys().any(|k| *k == key), "missing {key}");
+        }
+    }
+    drop(store);
+    let dirs = checkout_dirs(&crate::repo_root()).unwrap();
+    let sandboxes = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
+    if sandboxes.get("halo1").is_some() {
+        let level = level_ref(&root, "010_jungle").unwrap();
+        let built = build_file(&root, &sandboxes, &level, "halo1").unwrap();
+        let map = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
+        for path in [scenario.path.as_str(), r"halo1\characters\cyborg\cyborg"] {
+            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "missing {path}");
+        }
+    }
+    assert!(import(&req, &mut |_| {}).unwrap().maps[0].skipped);
 }
 
 #[test]

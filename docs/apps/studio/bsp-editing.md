@@ -21,7 +21,9 @@ click in World ──► BspAction::Pick ─► hit on open mesh, or a nearer cl
 panel / bsp.mesh.op ─► ModelAction::Seal + Apply ─► GeometrySession::apply
                                      ─► follows(t)? ─► stroke_collision(t)
                                          (StructureLevel::rebuild, portals, paths)
-                                     ─► push_geometry_changes ─► live view
+                                     ─► push_geometry_changes ─► the save
+                                     ─► play/raw_sync, collision_sync ─► the
+                                         paired game, the World's picture
 Save ─► App::save_bsp ─► file / map package: Action::Save
                        └► edit target: geometry_map ─► content::patch::diff
                                          ─► put_map_patch (map-patch item)
@@ -82,7 +84,7 @@ value has a number box, and what is not in use is not drawn. Code:
 | Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
 | Collision view (three icons) | `BspAction::CollisionView` | `area.mode {collision_view}` |
 | Collision box | `ModelAction::AddCollisionBox` | `geometry.collision.add_box` |
-| Bake in Environment | opens the Environment tool | `lighting.bake` |
+| Bake in Environment | opens the Environment tool; a custom map's only ([light-bake-background.md](light-bake-background.md#which-maps-bake)) | `lighting.bake` |
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
@@ -206,6 +208,11 @@ view; without it the call reads it.
 
 ## The whole BSP
 
+**Edit geometry** in the BSP summary requires a unique match for the
+full BSP path in the open scenario (`ui/bsp_summary.rs`). The button
+explains a missing or ambiguous match. **Frame scenario** frames the
+whole level.
+
 **Edit whole BSP** (beside **Edit geometry** on a picked area) opens every
 cluster of the structure together as one editable mesh
 (`GeometrySession::open_structure`, which reads the structure's data once).
@@ -259,7 +266,12 @@ selected faces' **material** (a picker of the BSP's shaders with a
 search: picking one retextures the selection), and **Paint the texture**
 with the Textures tool's size, opacity and colour and Save for the bitmap
 painted last. The badges say **Needs rebake** (with Bake in Environment)
-and **Collision behind**.
+and **Collision behind**. One line says how far the edit has reached the
+paired game, whose picture the World is: the furthest-behind state of
+the whole BSP's own targets, with what to do while some of it waits (no
+game, View mode, a grown portal block, after reload, a conflict;
+[modeling.md](../../tools/mesh-edit/modeling.md), "In the World"). The
+single cluster's line is the Modeling panel's, under its check line.
 
 ### Retexture and paint
 

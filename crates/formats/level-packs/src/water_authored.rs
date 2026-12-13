@@ -15,6 +15,7 @@
 //! from, and the one Halo 2's water is lifted into. Nothing here draws.
 //! Studio writes the file ([`Doc::to_yaml`]) and asks the game to reload
 //! the level's world; `game_render::water_authored` is the game's side.
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use content::package::{Kind, MANIFEST_FILE, Manifest, bare_map};
@@ -109,6 +110,11 @@ impl Placed {
 pub struct Doc {
     #[serde(default)]
     pub surfaces: Vec<Placed>,
+    /// Optional material presets by surface. A placed id follows its rectangle.
+    /// A built-in id includes the BSP checksum so a replacement BSP cannot
+    /// pick up a different surface's override by index.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<String, String>,
 }
 
 impl Doc {
@@ -133,6 +139,17 @@ impl Doc {
     pub fn check(&self) -> Result<(), String> {
         if self.surfaces.len() > MAX_SURFACES {
             return Err(format!("{} surfaces: a document holds at most {MAX_SURFACES}", self.surfaces.len()));
+        }
+        for (id, style) in &self.styles {
+            let valid = if let Some(s) = id.strip_prefix("placed:") {
+                self.get(s).is_some()
+            } else if let Some((sum, index)) = id.strip_prefix("bsp:").and_then(|s| s.split_once(':')) {
+                sum.len() == 8 && sum.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    && index.parse::<u32>().is_ok_and(|i| i.to_string() == index)
+            } else { false };
+            if !valid || style.is_empty() || !style.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                return Err(format!("invalid water style {style:?} for surface {id:?}"));
+            }
         }
         for (i, s) in self.surfaces.iter().enumerate() {
             s.check()?;
@@ -188,6 +205,7 @@ impl Doc {
         let at = self.surfaces.iter().position(|s| s.id == id).ok_or_else(|| format!("no surface {id:?}"))?;
         let mut next = self.clone();
         next.surfaces.remove(at);
+        next.styles.remove(&format!("placed:{id}"));
         Ok(next)
     }
 
@@ -238,9 +256,12 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
             match read {
                 Ok(doc) => {
                     for s in doc.surfaces {
+                        // A new rectangle with a reused id owns its own appearance.
+                        out.doc.styles.remove(&format!("placed:{}", s.id));
                         out.doc.surfaces.retain(|o| o.id != s.id);
                         out.doc.surfaces.push(s);
                     }
+                    out.doc.styles.extend(doc.styles);
                     out.from.push(format!("{id}:{source}"));
                 }
                 Err(e) => out.problems.push(format!("{id}:{source}: {e}")),
@@ -333,6 +354,22 @@ mod tests {
         assert_eq!(doc.surfaces[0].id, "water-1");
         assert_eq!(Doc::parse(&doc.to_yaml().unwrap()).unwrap(), doc);
         assert_eq!(Doc::parse("").unwrap(), Doc::default());
+    }
+
+    #[test]
+    fn style_changes_preserve_the_look_and_cannot_leak_into_reused_ids() {
+        let (mut doc, id) = Doc::default().add(None, [0., 0., 2., 2.], 1., "lake").unwrap();
+        let key = format!("placed:{id}");
+        doc.styles.insert(key.clone(), "pool".into());
+        doc.styles.insert("bsp:abcdef12:0".into(), "river".into());
+        let saved = Doc::parse(&doc.to_yaml().unwrap()).unwrap();
+        assert_eq!(saved, doc);
+        assert_eq!(saved.get(&id).unwrap().look, "lake");
+        let removed = saved.remove(&id).unwrap();
+        assert!(!removed.styles.contains_key(&key));
+        assert_eq!(removed.styles["bsp:abcdef12:0"], "river");
+        assert!(Doc::parse("styles: {'placed:missing': pool}").is_err());
+        assert!(Doc::parse("styles: {'bsp:123:0': pool}").is_err());
     }
 
     #[test]

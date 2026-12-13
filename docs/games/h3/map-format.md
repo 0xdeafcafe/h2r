@@ -67,6 +67,19 @@ A level's `play` names the shared files its pages use. `disc::open_set` opens th
 | Bitmaps, geometry, sound | `Zone`, `Play`, `MapSet::read_page`, `MapSet::read_resource` |
 | The importer | `disc::list_maps`, `disc::open_set`, `disc::resource_index`, `disc::read_file` |
 
+## Font package
+
+`h3_map::font::Package::read` opens `maps/fonts/font_package.bin`. Its headers are little-endian. The first 32 KiB page holds the face directory, logical font slots and the inclusive glyph range for each data page.
+
+| Record | Layout |
+|---|---|
+| Package | `0xc0000003`, face count, 12-byte face entries from `+8`, 16 slot indices at `+0xc8`, directory bounds and page range table location at `+0x108` |
+| Face | `0xf0000005`, 32-byte name, ascent, descent and leading at `+0x24`, pair table and Latin-1 kerning indices |
+| Data page | Four `u16` fields for version 8, record count, data offset and length. Sorted entries hold `(face << 16) \| unit` and a page-relative record offset |
+| Glyph | Six 16-bit fields for advance, compressed length, width, height, x and y offsets. The inline stream uses `font::decode_pixels` to produce row-major ARGB4444 pixels. Each record aligns to eight bytes |
+
+`Package::face` resolves the `chdt` text font enum through the package slots. In the default package, IDs 0 and 8 map to slots 6 and 8, both selecting `conduit-18`. Its digit cells advance 12 pixels including the horizontal bearing, and the colon advances five. Missing characters return an error.
+
 ## Rules and limits
 
 - No game bytes in the crate or tests; tests build invented maps (`crates/games/h3-map/src/testing.rs`).

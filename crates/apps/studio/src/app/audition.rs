@@ -431,6 +431,7 @@ pub struct Audition {
     tables: Option<(String, Arc<wma::Tables>)>,
     loaded: Option<Loaded>,
     now: Option<(TagId, usize, usize)>,
+    draft: Option<(String, String, Option<usize>, bool)>,
     /// The mouth curves redrawn and not yet saved (`app::sound_mouth`).
     pub(super) mouth: super::sound_mouth::Edits,
     /// The music editor's remixes and decoded pieces (`app::music`).
@@ -769,6 +770,7 @@ impl App {
         let from = (from_ms.saturating_mul(u64::from(rate)) / 1000) as usize;
         out.play(samples, from);
         let output = out.name();
+        self.audition.draft = None;
         self.audition.now = Some((id, range, permutation));
         Ok(Started {
             frames: clip.frames(),
@@ -801,6 +803,7 @@ impl App {
             region_ms.map(|(s, e)| (frame(s), frame(e))),
         );
         let output = out.name();
+        self.audition.draft = None;
         self.audition.now = Some((id, range, permutation));
         Ok(Started {
             frames: clip.frames(),
@@ -830,6 +833,7 @@ impl App {
         let out = self.audition.output()?;
         out.play_looped(samples, from, region);
         let name = out.name();
+        self.audition.draft = None;
         self.audition.now = None;
         Ok(name)
     }
@@ -841,6 +845,7 @@ impl App {
         let rate = out.rate();
         out.play(clip.stereo(rate).into(), 0);
         let output = out.name();
+        self.audition.draft = None;
         self.audition.now = None;
         Ok(Started {
             frames: clip.frames(),
@@ -850,6 +855,41 @@ impl App {
             from_ms: 0,
             output,
         })
+    }
+
+    /// Render the current package edit list without caching its samples.
+    pub(crate) fn sound_draft_clip(&self, package: &str, source: &str, permutation: Option<usize>) -> Result<Clip, SoundError> {
+        let error = |e| match e {
+            super::assets::CopyRefusal::Params(m) | super::assets::CopyRefusal::Refused(m) => SoundError::Refused(m),
+            super::assets::CopyRefusal::Failed(m) => SoundError::Failed(m),
+        };
+        let sound = super::sound_edit::open(&self.data_root(), package, source).map_err(error)?;
+        let wave = sound.rendered(permutation, None).map_err(error)?;
+        Ok(Clip { rate: wave.rate, channels: wave.channels, pcm: wave.pcm.into() })
+    }
+
+    /// Render the current package edit list on every request, then audition it.
+    pub fn sound_play_draft(&mut self, package: &str, source: &str, permutation: Option<usize>, looping: bool) -> Result<Started, SoundError> {
+        let clip = self.sound_draft_clip(package, source, permutation)?;
+        let out = self.audition.output()?;
+        let rate = out.rate();
+        let samples: Arc<[f32]> = clip.stereo(rate).into();
+        let region = looping.then_some((0, samples.len() / 2));
+        out.play_looped(samples, 0, region);
+        let output = out.name();
+        self.audition.now = None;
+        self.audition.draft = Some((package.into(), source.into(), permutation, looping));
+        Ok(Started { frames: clip.frames(), rate: clip.rate, channels: clip.channels, duration_ms: clip.duration_ms(), from_ms: 0, output })
+    }
+
+    /// Refresh an explicitly started draft loop after an edit; stop a
+    /// one-shot or a loop that can no longer be rendered.
+    pub fn sound_draft_changed(&mut self, package: &str, source: &str) {
+        let Some((p, s, permutation, looping)) = self.audition.draft.clone() else { return; };
+        if p != package || s != source || !self.audition.is_playing() { return; }
+        if !looping || self.sound_play_draft(&p, &s, permutation, true).is_err() {
+            self.sound_stop();
+        }
     }
 
     /// Every `snd!` of the shown map, in tag order, with its class: one
@@ -878,6 +918,7 @@ impl App {
 
     /// Stop what plays; whether anything did.
     pub fn sound_stop(&mut self) -> bool {
+        self.audition.draft = None;
         match &self.audition.output {
             Some(o) if o.playing() => {
                 o.stop();

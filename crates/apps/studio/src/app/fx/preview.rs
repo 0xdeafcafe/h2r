@@ -25,7 +25,7 @@ pub const MAX_PARTICLES: usize = 4000;
 const MAX_BIRTHS_PER_TICK: f32 = 64.0;
 
 /// A particle at the preview's time.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Dot {
     pub position: [f32; 3],
     /// Its age, 0 at birth to 1 at death.
@@ -36,6 +36,15 @@ pub struct Dot {
     pub event: usize,
     pub system: usize,
     pub emitter: usize,
+    /// Its lifespan and the seconds it has lived (`age` is their ratio).
+    pub life: f32,
+    pub lived: f32,
+    /// Its emission velocity: the shape's direction times the speed. The
+    /// rendered preview's axis for the axis-facing classes.
+    pub velocity: [f32; 3],
+    /// The seconds since its event started emitting (input 4 at the
+    /// preview's time).
+    pub system_age: f32,
 }
 
 /// A deterministic draw in `[0, 1)` from a key (a stand-in for the game's
@@ -180,6 +189,10 @@ pub fn emit(
                 event: ids.0,
                 system: ids.1,
                 emitter: ids.2,
+                life,
+                lived,
+                velocity: dir.map(|x| x * speed),
+                system_age: t - start,
             });
             if out.len() >= MAX_PARTICLES {
                 return;

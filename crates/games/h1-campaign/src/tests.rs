@@ -120,3 +120,29 @@ fn hooks_take_retail_encodings() {
     assert_eq!(hook_value(&hook("ai", "other"), &t), None);
     assert_eq!(hook_value(&hook("cutscene_flag", "x"), &t), None);
 }
+
+#[test]
+fn fresh_campaign_reserves_only_gameplay_keys_before_the_source_scenario() {
+    use map::build::TagPayload;
+    use map::{CacheType, FourCC, TagId};
+
+    let name = r"levels\test\test";
+    let first = TagId(0xe174_0000);
+    let mut keys = [(first, FourCC(*b"stem"), "shader".to_owned(), 0)];
+    let make = |keys: &[(TagId, FourCC, String, u32)]| {
+        h1_convert::level::new_set(CacheType::Campaign, "test", name, keys, crate::scenario::fresh_root())
+    };
+    let set = make(&keys).unwrap();
+    assert!(set.pinned.is_none() && set.header_template.is_none());
+    assert!(set.bsps.is_empty());
+    assert!(matches!(set.tag(first).unwrap().payload, TagPayload::Empty));
+    assert_eq!(set.scenario.index(), 1);
+    assert_eq!(set.find(FourCC(*b"scnr"), name), Some(set.scenario));
+    let TagPayload::Built(root) = &set.tag(set.scenario).unwrap().payload else {
+        panic!("the new scenario needs a fresh campaign root")
+    };
+    assert_eq!(tags::bytes::u16_at(&root.bytes, 0x10), 0);
+    assert!(root.fixups.is_empty());
+    keys[0].0 = TagId(0xe174_0001);
+    assert!(make(&keys).is_err());
+}

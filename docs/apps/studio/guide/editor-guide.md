@@ -2,20 +2,12 @@
 
 Status: Built. The walkthroughs follow the controls in Studio.
 
-`h2-editor` is h2recomp's editor. With it you can:
+Start with [Find a Studio editor](editors.md) to choose a tool by task.
+The directory includes a tour of Cinematics, Motion, dialogue and lip sync,
+level geometry and physics. This guide covers setup, everyday controls,
+saving and troubleshooting.
 
-- move, add and remove the objects placed on a map (weapons, vehicles,
-  spawn points, flags and the rest) and play the result;
-- write your own game type scripts (custom Slayer, CTF and other game
-  rules) and use them in game;
-- edit the matchmaking playlists file (`multiplayer_hopper.dat`) for a
-  Live server;
-- look at h2recomp's own game screens (the Skulls page, the co-op
-  screens, the Xbox Live sign-in) in every state, press buttons on them,
-  and see what the layout checks find.
-
-This guide shows how to use it. If you want to know how it works inside,
-see [editor.md](../editor.md), [scenario-editor.md](../../../tools/scenario-edit/scenario-editor.md) and
+For implementation details, see [editor.md](../editor.md), [scenario-editor.md](../../../tools/scenario-edit/scenario-editor.md) and
 [variants.md](../../../formats/variants/variants.md).
 
 The screenshots were taken from a retail Halo 2 disc. Your window shows
@@ -56,8 +48,8 @@ full resolution so their text reads. Section 13 says how they are made.
 
 ## Document header and links
 
-1. Double-click an asset in the **Browser**, or find it with **Go to
-   anything** (Cmd/Ctrl+P). Search covers tags across the tree, package
+1. Double-click an asset in the **Browser**, or find it with the
+   **command bar** (Cmd/Ctrl+K). Search covers tags across the tree, package
    items, voices and commands. A Problems row can also take you to an
    asset or a line in a script. [Code](../../../../crates/apps/studio/src/app/commands.rs)
 2. Use Alt+Left and Alt+Right to step through document history, and
@@ -147,7 +139,8 @@ full resolution so their text reads. Section 13 says how they are made.
    **Game type script** panel, choose **New…**, then **Blank script** or a starter. To work from an
    existing packaged script, open its item from **Game types** in the
    Browser. [Code](../../../../crates/apps/studio/src/ui/game_script.rs)
-2. Edit the script and use **Check** and **Problems** to find errors.
+2. Edit the script and use **Check** and **Issues** to find errors;
+   **Symbols** goes to a name it declares.
    Click the script header's **Save** to add or update the `rules` item
    in the edit target.
    [Code](../../../../crates/apps/studio/src/app/doc_save.rs)
@@ -211,10 +204,11 @@ use `--data` with either, they already agree.
 **The Map Pack.** If you have the Halo 2 Multiplayer Map Pack disc, put it
 next to your Halo 2 disc as `mappack.iso` (or give `--mappack`) and the
 editor adds its nine maps under their own **Map Pack** heading in the Maps
-list. You can also add it by hand: **Open...** on the map pack ISO adds it
-and keeps your Halo 2 disc open. The editor knows it by what is on it, not
-its name. Its maps open, edit and save as a package like the disc's maps;
-keep the Halo 2 disc open too, because their textures and level geometry
+list. **Open...** on the Map Pack ISO also adds it and keeps your Halo 2
+disc open. Studio recognises the disc by its contents.
+
+Its maps open, edit and save as a package like the disc's maps.
+Keep the Halo 2 disc open too, because their textures and level geometry
 come from it. Press F5 (Play) as usual: the game starts from your Halo 2
 disc. If the map pack is not next to that disc, the game will not install
 it and the Log says so; your edited map still plays.

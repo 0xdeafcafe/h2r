@@ -15,19 +15,25 @@
 //! answers [`state`], which `water.state` also answers: the looks the
 //! level's own water has (what an author may name), what the last load laid
 //! and what it left out.
+mod styles;
+mod surfaces;
+
+pub(crate) use surfaces::water_maps;
 use std::sync::Mutex;
+use level_packs::texture_pack::Texture;
 
 use level_packs::water_authored::{self as authored, Appended};
 use level_packs::water_pack::{Look, Pack};
 use serde_json::{Value, json};
 
 /// What the last load of a BSP did with the package's water.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
     /// The map the load was for, bare.
     pub map: String,
     /// The looks the level's own water has, by name.
     pub looks: Vec<String>,
+    built_in: Vec<surfaces::BuiltIn>,
     /// The surfaces the packages gave.
     pub placed: usize,
     /// The surfaces laid into the level's water.
@@ -59,10 +65,10 @@ pub fn read(map: &str) -> authored::Resolved {
 /// surfaces: a level with no water of its own), `plain` making the look
 /// every level offers. Records [`state`] and logs what was left out and
 /// what did not read, once a load.
-pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> Appended {
+pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> (Appended, Vec<Texture>) {
     let found = read(map);
     let looks: Vec<String> = pack.looks.iter().map(|l| l.name.clone()).collect();
-    let done = authored::append(pack, &found.doc, plain);
+    let (done, built_in, extra) = surfaces::apply(pack, &found.doc, plain);
     for why in found.problems.iter().chain(&done.skipped) {
         logging::warn!(target: "native_world", "placed water of {map}: {why}");
     }
@@ -72,13 +78,14 @@ pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> Appended {
     *held() = Some(State {
         map: level_packs::lightmap_recipe::bare_map(map),
         looks,
+        built_in,
         placed: found.doc.surfaces.len(),
         added: done.added,
         skipped: done.skipped.clone(),
         from: found.from,
         problems: found.problems,
     });
-    done
+    (done, extra)
 }
 
 /// Records a load that has no water pack to lay into (the level's world
@@ -88,6 +95,7 @@ pub fn none(map: &str) {
     *held() = Some(State {
         map: level_packs::lightmap_recipe::bare_map(map),
         looks: Vec::new(),
+        built_in: Vec::new(),
         placed: found.doc.surfaces.len(),
         added: 0,
         skipped: Vec::new(),
@@ -99,11 +107,16 @@ pub fn none(map: &str) {
 /// What the last load did, as the methods answer it. `loaded` is false
 /// before any BSP loaded.
 pub fn state() -> Value {
-    match held().as_ref() {
+    describe(held().as_ref())
+}
+
+fn describe(current: Option<&State>) -> Value {
+    match current {
         Some(s) => json!({
             "loaded": true,
             "map": s.map,
             "looks": s.looks,
+            "built_in": s.built_in.iter().map(|row| row.json()).collect::<Vec<_>>(),
             "plain": authored::PLAIN,
             "placed": s.placed,
             "added": s.added,
@@ -111,14 +124,27 @@ pub fn state() -> Value {
             "from": s.from,
             "problems": s.problems,
         }),
-        None => json!({"loaded": false, "plain": authored::PLAIN, "looks": [], "placed": 0, "added": 0, "skipped": [], "from": [], "problems": []}),
+        None => json!({"loaded": false, "built_in": [], "plain": authored::PLAIN, "looks": [], "placed": 0, "added": 0, "skipped": [], "from": [], "problems": []}),
     }
 }
 
 /// `water.state` (docs/extensions/agent/agent-api.md, "water"): [`state`].
 pub fn state_method(params: Value) -> Result<Value, agent_proto::RpcError> {
-    no_params("water.state", &params)?;
-    Ok(state())
+    if params.is_null() || params.as_object().is_some_and(|o| o.is_empty()) {
+        return Ok(state());
+    }
+    let bad = || agent_proto::RpcError::new(agent_proto::code::INVALID_PARAMS,
+        "water.state takes a ray with origin and nonzero dir, each three finite numbers");
+    let ray = params.get("ray").filter(|_| params.as_object().is_some_and(|o| o.len() == 1)).ok_or_else(bad)?;
+    let point = |field: &str| serde_json::from_value::<[f32;3]>(ray[field].clone()).ok()
+        .filter(|v| v.iter().all(|n| n.is_finite())).ok_or_else(bad);
+    let origin = point("origin")?;
+    let dir = point("dir")?;
+    if dir == [0.;3] { return Err(bad()); }
+    let guard = held();
+    let mut out = describe(guard.as_ref());
+    out["hit"] = guard.as_ref().map_or(Value::Null, |s| surfaces::pick(&s.built_in,origin,dir));
+    Ok(out)
 }
 
 /// `water.reload`: the active BSP's world is loaded again, so the water the
@@ -164,14 +190,16 @@ mod tests {
     #[test]
     fn a_load_with_no_packages_lays_nothing_and_records_the_looks() {
         let mut pack = Pack { structure_checksum: 1, looks: vec![look("lake")], surfaces: Vec::new(), underwater: Vec::new(), ripples: None };
-        let done = lay("maps\\Coagulation.map", &mut pack, &|| look(authored::PLAIN));
+        let (done, _) = lay("maps\\Coagulation.map", &mut pack, &|| look(authored::PLAIN));
         assert_eq!(done, Appended::default());
         let s = state();
         assert_eq!((s["loaded"].clone(), s["map"].clone(), s["looks"].clone()), (json!(true), json!("coagulation"), json!(["lake"])));
     }
 
     #[test]
-    fn the_methods_take_no_params_and_are_registered() {
+    fn the_methods_validate_parameters_and_are_registered() {
+        assert!(state_method(json!({"ray":{"origin":[0,0,1],"dir":[0,0,0]}})).is_err());
+        assert!(state_method(json!({"ray":{"origin":[0,0,1],"dir":[0,0,-1]}})).is_ok());
         assert!(state_method(json!({"x": 1})).is_err());
         assert!(reload(json!({"x": 1})).is_err());
         assert_eq!(agent_proto::method::WATER_STATE, "water.state");

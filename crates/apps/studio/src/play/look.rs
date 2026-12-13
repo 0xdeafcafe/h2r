@@ -31,9 +31,6 @@ pub enum Group {
     /// `sun.*`, drawn as the Sun strip (`world.sun`), not as dials.
     Sun,
     Lightmaps,
-    Bounce,
-    /// `vol.*`, Dynamic's froxel grid: haze, shafts and lamp volumes.
-    Volumes,
     /// `sky.*`, `atmo.*` and `fog.aerial` ([`ATMOSPHERE`]): the `sky-light`
     /// item's dials.
     Atmosphere,
@@ -43,15 +40,12 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 7] =
-        [Group::Sun, Group::Lightmaps, Group::Bounce, Group::Atmosphere, Group::Volumes, Group::Clouds, Group::Other];
+    pub const ALL: [Group; 5] = [Group::Sun, Group::Lightmaps, Group::Atmosphere, Group::Clouds, Group::Other];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Sun => "sun",
             Self::Lightmaps => "lightmaps",
-            Self::Bounce => "bounce",
-            Self::Volumes => "volumes",
             Self::Atmosphere => "atmosphere",
             Self::Clouds => "clouds",
             Self::Other => "other",
@@ -62,8 +56,6 @@ impl Group {
         match self {
             Self::Sun => "Sun",
             Self::Lightmaps => "Lightmaps",
-            Self::Bounce => "Live bounce",
-            Self::Volumes => "Volumetrics",
             Self::Atmosphere => "Sky and atmosphere",
             Self::Clouds => "Clouds",
             Self::Other => "Other values",
@@ -78,9 +70,6 @@ impl Group {
         match name.split('.').next().unwrap_or_default() {
             "sun" => Self::Sun,
             "lightmap" => Self::Lightmaps,
-            // The no-bake path's dials sit with the bounce they stand in for.
-            "gi" | "nobake" => Self::Bounce,
-            "vol" => Self::Volumes,
             _ if name.starts_with(CLOUDS_PREFIX) => Self::Clouds,
             _ => Self::Other,
         }
@@ -139,18 +128,12 @@ const LIGHTMAP_VIEWS: &[(f64, &str)] = &[
     (5.0, "Ambient"),
 ];
 
-/// `gi.view`'s terms (`native_render::live_bounce::set_term`): Dynamic's
-/// live light, or one of its terms alone.
-const GI_VIEWS: &[(f64, &str)] =
-    &[(0.0, "Light"), (1.0, "Sky"), (2.0, "Bounce"), (3.0, "Lamps"), (4.0, "Fill"), (5.0, "Exposure")];
-
 /// The `*.source` params' values (`native_render::options::set_lightmap_source`,
-/// `set_shadows_source`, `set_ao_source`): the Lighting row's, or one
+/// `set_shadows_source`): the Lighting row's, or one
 /// forced over it for an A/B.
 const LIGHTMAP_SOURCES: &[(f64, &str)] = &[(0.0, "Lighting row's"), (1.0, "Retail"), (2.0, "Rebaked")];
 const SHADOWS_SOURCES: &[(f64, &str)] =
     &[(0.0, "Lighting row's"), (1.0, "Retail"), (2.0, "High"), (3.0, "Ultra"), (4.0, "Off")];
-const AO_SOURCES: &[(f64, &str)] = &[(0.0, "Lighting row's"), (1.0, "Off"), (2.0, "Contact")];
 
 /// The range a slider drags over, by parameter. The clouds' bounds are the
 /// layer's checks where it has them, else a span the levels' items sit in.
@@ -158,17 +141,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
     let field = name.strip_prefix(CLOUDS_PREFIX);
     Some(match (name, field) {
         ("lightmap.scale", _) => (0.0, 4.0),
-        ("gi.sky" | "gi.lamps" | "gi.glow" | "gi.exposure", _) => (0.0, 4.0),
-        ("gi.fill" | "gi.bounce.gain" | "gi.water", _) => (0.0, 2.0),
-        ("gi.floor", _) => (0.0, 0.2),
-        ("gi.bounces", _) => (0.0, 8.0),
-        ("gi.shoulder", _) => (0.0, 1.5),
-        ("gi.attached" | "vol.density" | "vol.sun" | "vol.planar" | "nobake.sun" | "nobake.sky", _) => (0.0, 4.0),
-        ("vol.lamps", _) => (0.0, 256.0),
-        ("vol.height", _) => (0.0, 200.0),
-        ("vol.g", _) => (-0.95, 0.95),
-        ("vol.sky", _) => (0.0, 2.0),
-        ("vol.history", _) => (0.0, 1.0),
+        ("nobake.sun" | "nobake.sky", _) => (0.0, 4.0),
         ("sky.authored" | "sky.cloud" | "sky.repaint" | "atmo.albedo" | "fog.aerial", _) => (0.0, 1.0),
         ("atmo.rayleigh" | "atmo.mie", _) => (0.0, 8.0),
         ("atmo.scale", _) => (0.001, 2.0),
@@ -221,13 +194,10 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "gi.exposure.auto" | "vol.on" | "vol.vr" | "clouds.full_res" | "moon.on"
-        | "glow.lights" | "emitted.lights" | "flashlight.spot" => return Control::Switch,
-        "gi.view" => return Control::Choice(GI_VIEWS),
+        "clouds.full_res" | "moon.on" | "glow.lights" | "emitted.lights" | "flashlight.spot" => return Control::Switch,
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
         "shadows.source" => return Control::Choice(SHADOWS_SOURCES),
-        "ao.source" => return Control::Choice(AO_SOURCES),
         _ => {}
     }
     let (mut min, mut max) = match (row["min"].as_f64(), row["max"].as_f64()) {
@@ -275,8 +245,6 @@ pub(crate) fn label_of(name: &str, group: Group) -> String {
     let rest = match group {
         Group::Clouds => name.strip_prefix(CLOUDS_PREFIX).unwrap_or(name),
         Group::Lightmaps => name.strip_prefix("lightmap.").unwrap_or(name),
-        Group::Bounce => name.strip_prefix("gi.").unwrap_or(name),
-        Group::Volumes => name.strip_prefix("vol.").unwrap_or(name),
         Group::Atmosphere => name,
         Group::Sun => name.strip_prefix("sun.").unwrap_or(name),
         Group::Other => name,
@@ -688,7 +656,7 @@ mod tests {
         list["params"].as_array_mut().unwrap().extend([
             json!({"name": "lightmap.scale", "value": 1.0, "default": 1.0, "about": "the page's multiplier", "set": false}),
             json!({"name": "lightmap.view", "value": 0.0, "default": 0.0, "about": "the term", "set": false}),
-            json!({"name": "gi.bounce", "value": 1.0, "default": 1.0, "about": "the live bounce", "set": false}),
+            json!({"name": "moon.on", "value": 1.0, "default": 1.0, "about": "the moon", "set": false}),
         ]);
         let mut e = Engine::default();
         e.params = Some(params_of(&list));
@@ -708,7 +676,7 @@ mod tests {
                 ("clouds.sun_tint.g", Group::Clouds),
                 ("lightmap.scale", Group::Lightmaps),
                 ("lightmap.view", Group::Lightmaps),
-                ("gi.bounce", Group::Bounce),
+                ("moon.on", Group::Other),
             ]
         );
         let wind = &d[3];
@@ -721,39 +689,6 @@ mod tests {
             v["groups"].as_array().unwrap().iter().map(|g| g["params"].as_array().unwrap().len()).sum();
         assert_eq!(in_groups, game.len());
         assert_eq!(v["clouds"]["map"], "05a_deltaapproach");
-    }
-
-    /// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") land in the
-    /// Live bounce group with their own controls.
-    #[test]
-    fn the_bright_dynamic_dials_have_their_controls() {
-        let row = json!({"default": 1.0});
-        assert_eq!(Group::of("gi.exposure.auto"), Group::Bounce);
-        assert_eq!(control_of("gi.exposure.auto", &row, Some(1.0)), Control::Switch);
-        assert_eq!(control_of("gi.view", &row, Some(0.0)), Control::Choice(GI_VIEWS));
-        assert_eq!(control_of("gi.sky", &row, Some(1.0)), Control::Slider { min: 0.0, max: 4.0 });
-        assert_eq!(control_of("gi.floor", &json!({"default": 0.03}), None), Control::Slider { min: 0.0, max: 0.2 });
-        assert_eq!(control_of("gi.bounces", &json!({"default": 3.0}), None), Control::Slider { min: 0.0, max: 8.0 });
-        assert_eq!(label_of("gi.bounce.gain", Group::Bounce), "Bounce gain");
-    }
-
-    /// The volumetrics dials (dynamic-live-gi.md, "Dials") land in their
-    /// own group with their own controls; `gi.attached` stays in Live bounce.
-    #[test]
-    fn the_volume_dials_have_their_group_and_controls() {
-        let row = json!({"default": 1.0});
-        assert_eq!(Group::of("vol.density"), Group::Volumes);
-        assert_eq!(Group::of("gi.attached"), Group::Bounce);
-        assert_eq!(Group::of("nobake.sun"), Group::Bounce, "the no-bake dials sit with the bounce");
-        assert!(Group::ALL.contains(&Group::Volumes));
-        assert_eq!(control_of("vol.on", &row, Some(1.0)), Control::Switch);
-        assert_eq!(control_of("vol.vr", &json!({"default": 0.0}), Some(0.0)), Control::Switch);
-        assert_eq!(control_of("vol.g", &json!({"default": 0.7}), None), Control::Slider { min: -0.95, max: 0.95 });
-        assert_eq!(control_of("vol.history", &json!({"default": 0.1}), None), Control::Slider { min: 0.0, max: 1.0 });
-        assert_eq!(control_of("vol.lamps", &row, None), Control::Slider { min: 0.0, max: 256.0 });
-        assert_eq!(control_of("vol.sky", &row, None), Control::Slider { min: 0.0, max: 2.0 });
-        assert_eq!(control_of("gi.attached", &row, None), Control::Slider { min: 0.0, max: 4.0 });
-        assert_eq!(label_of("vol.density", Group::Volumes), "Density");
     }
 
     #[test]
@@ -867,7 +802,6 @@ mod tests {
             assert_eq!(atmosphere_key(name), Some(*key));
         }
         assert_eq!(Group::of("sun.yaw"), Group::Sun);
-        assert_eq!(Group::of("gi.sky"), Group::Bounce);
         for (name, lo, hi) in [
             ("sky.authored", 0.0, 1.0),
             ("sky.cloud", 0.0, 1.0),

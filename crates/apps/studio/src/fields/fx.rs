@@ -11,9 +11,15 @@
 //! `tag_api::set_field` at the field's `+0x` path, a curve opens the
 //! panel's curve dialog on the property's function field, a colour the
 //! panel's colour dialog. So undo, save and the paired game's live
-//! refresh are the panel's. The preview is schematic
-//! (`app::fx::preview`): the tag's curves through the engine's evaluator,
-//! drawn as dots, not the game's renderer.
+//! refresh are the panel's. The preview is **Rendered** by default
+//! (`app::fx::render`): the game's GPU particle draw, each system built
+//! from its `prt3` as the game builds it, sprites, curves, blending and
+//! all, with Studio's emitter model placing the particles. **Schematic**
+//! keeps the diagnostic view (`app::fx::preview`): the tag's curves
+//! through the engine's evaluator, drawn as dots. A newly opened effect
+//! starts at its first visible burst ([`first_burst`]), since many start
+//! late. The Particle tab's **In use** draws the particle in an effect
+//! that emits it, or alone across one life.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,14 +32,17 @@ use serde_json::{Value, json};
 use super::rich::ViewCx;
 use super::{PanelState, colour, curve};
 use crate::App;
-use crate::app::fx::{self, Effect, Emitter, Particle, Prop, Read, preview};
+use crate::app::fx::{self, Effect, Emitter, Particle, Prop, Read, preview, render};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme::{self, icon};
 use crate::ui::controls;
 use crate::viewport::Gpu;
+use native_render::particle_system::Spawn;
 
 pub mod look;
+
+mod hover;
 
 /// A thumbnail's side, in points.
 const THUMB: f32 = 40.0;
@@ -49,6 +58,24 @@ pub(super) struct Key {
     tag: TagId,
     rev: u64,
     map: Option<String>,
+}
+
+/// What the effect and particle stages show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StageView {
+    /// The game's particle draw (`app::fx::render`).
+    #[default]
+    Rendered,
+    /// The curves as dots (`app::fx::preview`): a diagnostic.
+    Schematic,
+}
+
+/// The rendered stage on the GPU, the window's texture of it, and what it
+/// last drew.
+struct RenderedStage {
+    stage: render::Stage,
+    id: ExternalTextureId,
+    drawn: Option<Vec<u32>>,
 }
 
 /// The sky's dome picture on the GPU.
@@ -80,7 +107,22 @@ pub struct FxUi {
     system: Option<usize>,
     /// The decal preview's tint blend (lower to upper colour).
     pub(super) tint: f32,
+    /// The decal at 64 points a world unit, not fitted to the view.
+    pub(super) decal_true_scale: bool,
     pub(super) dome: Option<(Key, Result<Dome, String>)>,
+    /// Rendered or Schematic.
+    pub view: StageView,
+    /// The rendered stage on a light grey, not a dark one.
+    pub light_stage: bool,
+    rendered: Option<RenderedStage>,
+    /// Each particle built for the rendered stage, per document revision
+    /// and map.
+    built: HashMap<TagId, Result<Arc<render::System>, String>>,
+    built_key: Option<(u64, Option<String>)>,
+    /// The Particle tab's **In use**: the effect it is drawn in (none:
+    /// alone across one life), and the effects of the map that emit it.
+    pub in_use: Option<TagId>,
+    uses: Option<(TagId, Option<String>, Vec<render::Use>)>,
 }
 
 impl Default for FxUi {
@@ -101,7 +143,15 @@ impl Default for FxUi {
             event: None,
             system: None,
             tint: 0.5,
+            decal_true_scale: false,
             dome: None,
+            view: StageView::Rendered,
+            light_stage: false,
+            rendered: None,
+            built: HashMap::new(),
+            built_key: None,
+            in_use: None,
+            uses: None,
         }
     }
 }
@@ -120,15 +170,68 @@ impl FxUi {
             self.thumbs_map = key.map.clone();
         }
         if self.read.as_ref().is_none_or(|(k, _)| *k != key) {
-            if self.read.as_ref().is_none_or(|(k, _)| k.tag != tag) {
-                // Another tag: its own clock and selection.
-                self.time = 0.0;
+            let another = self.read.as_ref().is_none_or(|(k, _)| k.tag != tag || k.map != key.map);
+            let read = fx::read(doc, tag);
+            if another {
+                // Another tag: its own clock and selection, an effect's
+                // from where there is something to see.
+                self.time = match &read {
+                    Ok(Read::Effect(e)) => first_burst(e).unwrap_or(0.0),
+                    _ => 0.0,
+                };
                 self.event = None;
                 self.system = None;
+                self.in_use = None;
             }
-            self.read = Some((key, fx::read(doc, tag)));
+            self.read = Some((key, read));
         }
         self.read.as_ref().map(|(_, r)| r)
+    }
+
+    /// `ids` built for the rendered stage, those not yet built this
+    /// revision read from the shown map with the document's edits, the
+    /// map opened once for them all.
+    fn build(&mut self, app: &App, ids: &[TagId]) {
+        let key = (app.shown_tags().rev(), app.shown_map_name().map(str::to_owned));
+        if self.built_key.as_ref() != Some(&key) {
+            self.built.clear();
+            self.built_key = Some(key);
+        }
+        let missing: Vec<TagId> = ids.iter().copied().filter(|t| !self.built.contains_key(t)).collect();
+        if missing.is_empty() {
+            return;
+        }
+        let mut opened = app
+            .open_shown_map_edited()
+            .and_then(|map| app.shown_raw_files().map(|files| (map, files)));
+        for t in missing {
+            let built = match &mut opened {
+                Ok((map, files)) => render::build(map, files, t).map(Arc::new),
+                Err(e) => Err(format!("the map does not open: {e}")),
+            };
+            self.built.insert(t, built);
+        }
+    }
+
+    /// The systems of the shown map's effects that emit `particle`, read
+    /// once per particle and map (an effect newly pointed at it shows on
+    /// the next map load).
+    fn uses(&mut self, app: &App, particle: TagId) -> Vec<render::Use> {
+        let map = app.shown_map_name().map(str::to_owned);
+        if self.uses.as_ref().is_none_or(|(t, m, _)| *t != particle || *m != map) {
+            let doc = app.shown_tags();
+            let effects: Vec<(TagId, Effect)> = doc
+                .tags()
+                .iter()
+                .filter(|t| t.group == fx::EFFE)
+                .filter_map(|t| match fx::read(doc, t.id) {
+                    Ok(Read::Effect(e)) => Some((t.id, e)),
+                    _ => None,
+                })
+                .collect();
+            self.uses = Some((particle, map, render::uses(particle, &effects)));
+        }
+        self.uses.as_ref().map(|(_, _, u)| u.clone()).unwrap_or_default()
     }
 
     /// The particle a system draws, read from the document.
@@ -145,6 +248,18 @@ impl FxUi {
             })
             .as_ref()
     }
+}
+
+/// The first time `effect`'s preview shows a particle, within its length
+/// (at most 20 s of it).
+fn first_burst(effect: &Effect) -> Option<f32> {
+    if effect.events.iter().all(|e| e.systems.is_empty()) {
+        return None;
+    }
+    let ticks = (effect.length().min(20.0) / preview::TICK).ceil() as u32;
+    (0..=ticks)
+        .map(|i| i as f32 * preview::TICK)
+        .find(|&t| !preview::effect(effect, t).is_empty())
 }
 
 // ---- shared rows -----------------------------------------------------
@@ -423,17 +538,7 @@ fn stage(
     dots: &[preview::Dot],
 ) {
     let (c, hovered, active) = Canvas::take(ui, "##fx-stage", STAGE);
-    if active && ui.is_mouse_dragging(MouseButton::Left) {
-        let d = ui.io().mouse_delta();
-        st.yaw -= d[0] * 0.01;
-        st.pitch = (st.pitch + d[1] * 0.01).clamp(-1.4, 1.4);
-    }
-    if hovered {
-        let w = ui.io().mouse_wheel();
-        if w != 0.0 {
-            st.distance = (st.distance * (1.0 - 0.1 * w)).clamp(0.5, 200.0);
-        }
-    }
+    orbit(ui, st, hovered, active);
     let aspect = c.size[0] / c.size[1].max(1.0);
     let (yaw, pitch, distance) = (st.yaw, st.pitch, st.distance);
     // The picture's square is the height; the width is wider.
@@ -499,9 +604,190 @@ fn stage(
     }
     dl.add_text(
         [c.origin[0] + 8.0, c.origin[1] + 6.0],
-        theme::DIM,
-        format!("{} particles  {:.2} s  (schematic: no movement, drag to orbit)", dots.len(), st.time),
+        theme::WARN,
+        format!("Schematic  \u{b7}  {} particles at {:.2} s", dots.len(), st.time),
     );
+    let note = if systems.is_empty() {
+        "No particle systems: sounds, decals and lights are not drawn here"
+    } else {
+        "Curves as dots: no movement, sprites, blending or lighting. Judge the look in the game"
+    };
+    dl.add_text(
+        [c.origin[0] + 8.0, c.corner()[1] - 6.0 - ui.text_line_height()],
+        theme::DIM,
+        note,
+    );
+}
+
+/// The stage's orbit camera driven by the pointer: a drag turns and
+/// tilts, the wheel zooms.
+fn orbit(ui: &Ui, st: &mut FxUi, hovered: bool, active: bool) {
+    if active && ui.is_mouse_dragging(MouseButton::Left) {
+        let d = ui.io().mouse_delta();
+        st.yaw -= d[0] * 0.01;
+        st.pitch = (st.pitch + d[1] * 0.01).clamp(-1.4, 1.4);
+    }
+    if hovered {
+        let w = ui.io().mouse_wheel();
+        if w != 0.0 {
+            st.distance = (st.distance * (1.0 - 0.1 * w)).clamp(0.5, 200.0);
+        }
+    }
+}
+
+/// **Rendered** or **Schematic**, and the rendered stage's background.
+fn view_switch(ui: &Ui, st: &mut FxUi) {
+    let selected = match st.view {
+        StageView::Rendered => 0,
+        StageView::Schematic => 1,
+    };
+    if let Some(i) = controls::segmented(ui, &["Rendered", "Schematic"], "fx-view", selected) {
+        st.view = if i == 0 { StageView::Rendered } else { StageView::Schematic };
+    }
+    if st.view == StageView::Rendered {
+        ui.same_line();
+        controls::toggle(ui, "Light stage", "fx-light-stage", &mut st.light_stage);
+    }
+}
+
+/// The rendered stage's backgrounds (sRGB-encoded, as the picture).
+const DARK_STAGE: [f64; 3] = [0.07, 0.08, 0.1];
+const LIGHT_STAGE: [f64; 3] = [0.6, 0.62, 0.64];
+
+/// How a rendered stage is framed: the orbit camera, or a particle alone
+/// side on across one life (`n` births `spacing` apart, the clock's age
+/// marked).
+#[derive(Clone, Copy)]
+enum Framing {
+    Orbit,
+    Strip { n: usize, spacing: f32, age: f32 },
+}
+
+/// The picture's size in pixels for a canvas of `points`: twice the
+/// points (sharp on a Retina screen), in steps of 16 so a resize by a
+/// point keeps the picture, at most 4096.
+fn picture_size(points: [f32; 2]) -> [u32; 2] {
+    points.map(|p| (((p * 2.0).max(16.0) as u32).div_ceil(16) * 16).min(4096))
+}
+
+/// The **Rendered** stage: `draws` (each particle tag's births) through the
+/// game's particle draw (`app::fx::render`), what it is and is not under
+/// it, and each system the game would not draw with why.
+fn rendered(ui: &Ui, app: &App, gpu: &mut Gpu<'_>, st: &mut FxUi, draws: &[(TagId, Vec<Spawn>)], framing: Framing) {
+    render_picture(ui, app, gpu, st, draws, framing, None);
+}
+
+/// Hover and the full editor share the game particle resources and camera.
+/// The tooltip reserves pixels with a dummy so it cannot intercept input.
+fn render_picture(
+    ui: &Ui, app: &App, gpu: &mut Gpu<'_>, st: &mut FxUi, draws: &[(TagId, Vec<Spawn>)],
+    framing: Framing, hover: Option<[f32; 2]>,
+) {
+    let doc = app.shown_tags();
+    let (c, hovered, active) = if let Some(size) = hover {
+        let origin = ui.cursor_screen_pos();
+        ui.dummy(size);
+        (Canvas { origin, size }, false, false)
+    } else {
+        Canvas::take(ui, "##fx-rendered", STAGE)
+    };
+    if matches!(framing, Framing::Orbit) {
+        orbit(ui, st, hovered, active);
+    }
+    let size = picture_size(c.size);
+    if st.rendered.as_ref().is_none_or(|r| r.stage.size() != size) {
+        if let Some(old) = st.rendered.take() {
+            let _ = gpu.renderer.unregister_external_texture(old.id);
+        }
+        let stage = render::Stage::new(gpu.device, size);
+        match gpu.renderer.register_external_texture(stage.colour_view()) {
+            Ok(id) => st.rendered = Some(RenderedStage { stage, id, drawn: None }),
+            Err(e) => {
+                ui.text_colored(theme::WARN, format!("{} No picture: {e}", icon::ALERT));
+                return;
+            }
+        }
+    }
+    let tags: Vec<TagId> = draws.iter().map(|(t, _)| *t).collect();
+    st.build(app, &tags);
+    let rev = doc.rev();
+    let Some(r) = st.rendered.as_mut() else {
+        return;
+    };
+    let mut refused: Vec<(TagId, String)> = Vec::new();
+    let mut drawn: Vec<(TagId, &'static str)> = Vec::new();
+    for t in &tags {
+        match st.built.get(t) {
+            Some(Ok(system)) => match r.stage.prepare(gpu.device, gpu.queue, rev, system) {
+                Ok(()) => drawn.push((*t, system.template)),
+                Err(e) => refused.push((*t, e)),
+            },
+            Some(Err(e)) => refused.push((*t, e.clone())),
+            None => {}
+        }
+    }
+    let camera = match framing {
+        Framing::Orbit => render::orbit_camera(st.yaw, st.pitch, st.distance, size),
+        Framing::Strip { n, spacing, .. } => render::strip_camera(n, spacing, size),
+    };
+    let background = if st.light_stage { LIGHT_STAGE } else { DARK_STAGE };
+    // What the picture shows: redrawn only when it changes.
+    let mut key: Vec<u32> = vec![rev as u32, (rev >> 32) as u32, st.light_stage as u32];
+    key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
+    for (t, births) in draws {
+        key.push(t.0);
+        key.push(births.len() as u32);
+        key.extend(births.iter().take(64).flat_map(|b| [b.age.to_bits(), b.position[0].to_bits()]));
+    }
+    key.push(drawn.len() as u32);
+    if r.drawn.as_ref() != Some(&key) {
+        r.stage.draw(gpu.device, gpu.queue, &camera, background, draws);
+        r.drawn = Some(key);
+    }
+    let dl = ui.get_window_draw_list();
+    {
+        let _clip = dl.push_clip_rect(c.origin, c.corner(), true);
+        dl.add_image(r.id.texture_id(), c.origin, c.corner(), [0.0, 0.0], [1.0, 1.0], [1.0; 4]);
+        if hover.is_some() {
+            drop(_clip);
+            if let Some((_, reason)) = refused.first() {
+                let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + c.size[0]);
+                ui.text_wrapped(reason);
+            } else {
+                ui.text_disabled("GPU particles · studio motion · unlit");
+            }
+            return;
+        }
+        if let Framing::Strip { n, spacing, age } = framing {
+            // The clock's age along the strip.
+            let y = render::strip_y(age * (n.max(2) - 1) as f32, n, spacing);
+            let m = camera.view_projection();
+            let v = frame_scene::transform(&m, [0.0, y, 0.0, 1.0]);
+            if v[3] > 0.0 {
+                let x = c.at([0.5 + 0.5 * v[0] / v[3], 0.0])[0];
+                dl.add_line([x, c.origin[1]], [x, c.corner()[1]], theme::WARN).build();
+            }
+            dl.add_text([c.origin[0] + 8.0, c.corner()[1] - 6.0 - ui.text_line_height()], theme::DIM, "birth");
+            dl.add_text([c.corner()[0] - 48.0, c.corner()[1] - 6.0 - ui.text_line_height()], theme::DIM, "death");
+        }
+        let count: usize = draws.iter().map(|(_, b)| b.len()).sum();
+        let head = match framing {
+            Framing::Orbit => format!("Rendered  \u{b7}  {count} particles at {:.2} s  \u{b7}  the game's particle draw", st.time),
+            Framing::Strip { .. } => "Rendered  \u{b7}  one life of 1 s, birth to death  \u{b7}  the game's particle draw".to_owned(),
+        };
+        dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], if st.light_stage { theme::INPUT } else { theme::TEXT }, head);
+    }
+    if draws.is_empty() {
+        ui.text_disabled("No particle systems at this time: sounds, decals, lights and other parts are not drawn here");
+    }
+    for (t, template) in &drawn {
+        let short = template.rsplit('\\').next().unwrap_or(template);
+        ui.text_disabled(format!("{}  \u{b7}  {short}", doc.tag_label(t.0)));
+    }
+    for (t, why) in &refused {
+        ui.text_colored(theme::WARN, format!("{} {} not drawn: {why}", icon::ALERT, doc.tag_label(t.0)));
+    }
+    ui.text_wrapped(render::APPROXIMATIONS);
 }
 
 /// An emitter's shape as lines in its space: a sprayer's cone, a ring, a
@@ -596,7 +882,21 @@ pub fn draw_effect(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, acti
         .flat_map(|(i, (ev, w))| ev.systems.iter().map(move |s| (s, *w, i)))
         .collect();
     let dots = preview::effect(&e, st.time);
-    stage(ui, doc, st, &systems, &dots);
+    view_switch(ui, st);
+    match st.view {
+        StageView::Rendered => {
+            let draws = render::births_by_particle(&e, &dots, st.time);
+            rendered(ui, app, &mut *cx.gpu, st, &draws, Framing::Orbit);
+        }
+        StageView::Schematic => stage(ui, doc, st, &systems, &dots),
+    }
+    if dots.is_empty()
+        && let Some(t) = first_burst(&e)
+        && controls::ghost(ui, "Go to first burst", "fx-first-burst")
+    {
+        st.time = t;
+        st.playing = false;
+    }
     // The track view.
     tracks(ui, doc, &e, &timeline, st, actions);
     // The selection.
@@ -877,10 +1177,43 @@ pub fn draw_particle(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, ac
     if let Some(why) = doc.refusal(tag) {
         ui.text_colored(theme::WARN, format!("{} Read only: {why}", icon::ALERT));
     }
-    // A clock over one life.
-    clock(ui, cx.fx, 1.0);
+    // In use: an effect that emits it, or the particle alone.
+    let uses = cx.fx.uses(app, tag);
+    in_use(ui, doc, cx.fx, &uses, actions);
+    let effect = cx.fx.in_use.and_then(|id| match fx::read(doc, id) {
+        Ok(Read::Effect(e)) => Some(e),
+        _ => None,
+    });
+    // A clock over the effect, or over one life.
+    clock(ui, cx.fx, effect.as_ref().map_or(1.0, Effect::length));
     let age = cx.fx.time.clamp(0.0, 1.0);
-    life_strip(ui, &p, age);
+    view_switch(ui, cx.fx);
+    match (cx.fx.view, &effect) {
+        (StageView::Rendered, Some(e)) => {
+            let dots = preview::effect(e, cx.fx.time);
+            let draws = render::births_by_particle(e, &dots, cx.fx.time);
+            rendered(ui, app, &mut *cx.gpu, cx.fx, &draws, Framing::Orbit);
+        }
+        (StageView::Rendered, None) => {
+            let n = 8;
+            let spacing = strip_spacing(&p);
+            let draws = vec![(tag, render::strip(n, 1.0, spacing))];
+            rendered(ui, app, &mut *cx.gpu, cx.fx, &draws, Framing::Strip { n, spacing, age });
+        }
+        (StageView::Schematic, Some(e)) => {
+            let timeline = e.timeline();
+            let systems: Vec<(&fx::System, [f32; 2], usize)> = e
+                .events
+                .iter()
+                .zip(&timeline)
+                .enumerate()
+                .flat_map(|(i, (ev, w))| ev.systems.iter().map(move |s| (s, *w, i)))
+                .collect();
+            let dots = preview::effect(e, cx.fx.time);
+            stage(ui, doc, cx.fx, &systems, &dots);
+        }
+        (StageView::Schematic, None) => life_strip(ui, &p, age),
+    }
     tag_row(ui, doc, "Shader template", p.template, actions);
     if p.sequence_count > 0 {
         ui.text_disabled(format!(
@@ -929,6 +1262,71 @@ pub fn draw_particle(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, ac
     curve::draw(ui, doc, cx.panel, actions);
 }
 
+/// The **In use** row of a particle: the effects of the map whose
+/// systems emit it, each drawing it there when picked, and **Alone**.
+fn in_use(ui: &Ui, doc: &TagDoc, st: &mut FxUi, uses: &[render::Use], actions: &mut Vec<Action>) {
+    let mut effects: Vec<TagId> = Vec::new();
+    for u in uses {
+        if !effects.contains(&u.effect) {
+            effects.push(u.effect);
+        }
+    }
+    if effects.is_empty() {
+        ui.text_disabled("In use \u{b7} no effect of this map emits it: drawn alone");
+        st.in_use = None;
+        return;
+    }
+    let shown = st.in_use.filter(|e| effects.contains(e));
+    if shown != st.in_use {
+        st.in_use = shown;
+    }
+    ui.text(format!(
+        "In use \u{b7} {} {} \u{b7} {}",
+        effects.len(),
+        if effects.len() == 1 { "effect" } else { "effects" },
+        shown.map_or_else(|| "drawn alone".to_owned(), |e| format!("drawn in {}", doc.tag_label(e.0)))
+    ));
+    if let Some(e) = shown {
+        ui.same_line();
+        if controls::ghost(ui, "Open effect", "fx-in-use-open") {
+            open(actions, e);
+        }
+    }
+    let height = ui.text_line_height_with_spacing();
+    let rows = effects.len() + 1;
+    theme::bounded_list(ui, "##fx-in-use", ui.content_region_avail()[0], height, rows, 5, || {
+        if ui.selectable_config("Alone, across one life##fx-in-use-alone").selected(shown.is_none()).build() {
+            st.in_use = None;
+            st.time = 0.0;
+        }
+        for (i, e) in effects.iter().enumerate() {
+            let n = uses.iter().filter(|u| u.effect == *e).count();
+            let label = format!(
+                "{}  ({n} {})##fx-in-use-{i}",
+                doc.tag_label(e.0),
+                if n == 1 { "system" } else { "systems" }
+            );
+            if ui.selectable_config(label).selected(shown == Some(*e)).build() {
+                st.in_use = Some(*e);
+                st.time = match fx::read(doc, *e) {
+                    Ok(Read::Effect(effect)) => first_burst(&effect).unwrap_or(0.0),
+                    _ => 0.0,
+                };
+            }
+        }
+    });
+}
+
+/// How far apart a particle alone is drawn across its life: its quad is
+/// twice its size across (`particle_definition`'s corners), so a little
+/// over twice the largest size its curve reaches.
+fn strip_spacing(p: &Particle) -> f32 {
+    let biggest = (0..12)
+        .map(|i| preview::look(Some(p), &dot_at(i as f32 / 11.0)).1)
+        .fold(0.0f32, f32::max);
+    (2.2 * biggest).clamp(0.02, 50.0)
+}
+
 /// Twelve particles across a life (birth left, death right), each in its
 /// colour, alpha and size at that age, the clock's age marked.
 fn life_strip(ui: &Ui, p: &Particle, age: f32) {
@@ -960,8 +1358,30 @@ fn dot_at(age: f32) -> preview::Dot {
         position: [0.0; 3],
         age,
         random: [0.5; 4],
-        event: 0,
-        system: 0,
-        emitter: 0,
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod burst_tests {
+    use super::*;
+
+    #[test]
+    fn an_effect_with_no_particle_systems_has_no_burst() {
+        let e = Effect {
+            locations: Vec::new(),
+            loop_start_event: -1,
+            looping_sound: TagId::NULL,
+            events: Vec::new(),
+        };
+        assert_eq!(first_burst(&e), None);
+    }
+
+    #[test]
+    fn the_rendered_picture_is_twice_the_points_in_steps_of_sixteen() {
+        assert_eq!(picture_size([300.0, 240.0]), [608, 480]);
+        // A point either way keeps the picture: no new texture a resize.
+        assert_eq!(picture_size([300.4, 240.0]), picture_size([303.0, 240.0]));
+        assert_eq!(picture_size([0.0, 3000.0]), [16, 4096]);
     }
 }

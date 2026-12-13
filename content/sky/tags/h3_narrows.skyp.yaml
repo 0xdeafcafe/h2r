@@ -1,0 +1,14 @@
+# Halo 3 Narrows (`chill`; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): a snow bridge under cloud banks, with no body (the sun's ring is
+# glare, not a sky part). The art is the converted level's own `sky_strips`
+# model; part names are not read here (UNVERIFIED: no Halo 3 map is on the
+# disc this lane could read), so the preset names the sky and holds the air.
+format: 1
+family: halo3
+label: Halo 3 Narrows
+about: A snow bridge under cloud banks, no sky bodies.
+seed: 'halo3\levels\multi\chill\sky\sky'
+atmosphere:
+  eye: ground
+  mie: 1.4
+  albedo: 0.8

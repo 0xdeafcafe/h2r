@@ -19,9 +19,9 @@ fn identity(_: i16) -> Transform {
 fn lift() -> Shapes {
     Shapes {
         materials: vec![("m".into(), "g".into())],
-        material_phantoms: vec![-1],
+        material_phantoms: vec![0],
         phantom_types: vec![PhantomTerms { flags: 2, direction: (8.0, 12.5), ..Default::default() }],
-        phantoms: vec![PhantomVolume { node: 0, pieces: vec![cube([0.0, 0.0, 4.0], 0)], type_index: 0 }],
+        phantoms: vec![PhantomVolume { node: 0, pieces: vec![cube([0.0, 0.0, 4.0], 0)] }],
         ..Default::default()
     }
 }
@@ -101,21 +101,57 @@ fn a_volume_becomes_a_phantom_body_in_the_object_s_space_with_its_type_s_terms()
 }
 
 #[test]
-fn a_shape_with_no_type_takes_its_material_s_and_one_with_neither_is_named() {
+fn a_volume_without_a_material_force_is_named() {
     let mut sh = lift();
-    sh.phantoms[0].type_index = -1;
+    sh.material_phantoms[0] = -1;
     let (ph, losses) = to_phantoms(&sh, &identity);
     assert!(ph.is_none(), "no material names a type");
     assert!(losses.iter().any(|l| l.contains("1 phantom shapes name no phantom type")), "{losses:?}");
-    sh.material_phantoms = vec![0];
-    let (ph, _) = to_phantoms(&sh, &identity);
-    assert_eq!(ph.expect("by its material").bodies[0].phantom_type, 0);
+}
+
+#[test]
+fn a_compound_volume_keeps_each_materials_force() {
+    let mut sh = lift();
+    sh.material_phantoms = vec![1, 0];
+    sh.phantom_types.push(PhantomTerms { marker: "out".into(), ..Default::default() });
+    sh.phantoms[0].pieces.push(cube([0.0, 0.0, 1.0], 1));
+    sh.phantoms[0].pieces.push(cube([2.0, 0.0, 4.0], 0));
+    let (ph, losses) = to_phantoms(&sh, &identity);
+    assert!(losses.is_empty(), "{losses:?}");
+    let ph = ph.unwrap();
+    assert_eq!(ph.bodies.len(), 2);
+    assert_eq!((ph.bodies[0].phantom_type, ph.bodies[0].pieces.len()), (1, 2));
+    assert_eq!((ph.bodies[1].phantom_type, ph.bodies[1].pieces.len()), (0, 1));
+}
+
+/// Guardian stores the exit first on its big lift. Its two man cannons
+/// also have different shape orders for their initial and trigger volumes.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_lift_and_cannons_bind_forces_to_their_materials() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+    let mut map = h3_map::disc::open_map(file, "maps/guardian.map").unwrap();
+    for (name, expected) in [
+        ("holy_light_guardian", &["out", "up"][..]),
+        ("man_cannon_guardian_ii", &["out", "up", "out2", "out3"][..]),
+        ("man_cannon_guardian_iii", &["up", "out", "out2", "out3"][..]),
+    ] {
+        let id = map.tags_of_group(h3_map::FourCc::new("phmo").unwrap()).into_iter()
+            .find(|id| map.tag_name(*id).and_then(|path| path.rsplit('\\').next()) == Some(name))
+            .unwrap_or_else(|| panic!("no {name}.phmo"));
+        let tag = map.read_typed(id).unwrap();
+        let shapes = read_shapes(&tag.root, &|id| map.string_id(id).unwrap_or("").to_owned()).unwrap();
+        let ph = to_phantoms(&shapes, &identity).0.unwrap();
+        let markers: Vec<_> = ph.bodies.iter().map(|b| ph.types[b.phantom_type].marker.as_str()).collect();
+        assert_eq!(markers, expected, "{name}");
+    }
 }
 
 #[test]
 fn a_type_the_model_lacks_and_an_open_piece_are_named() {
     let mut sh = lift();
-    sh.phantoms[0].type_index = 3;
+    sh.material_phantoms[0] = 3;
     let (ph, losses) = to_phantoms(&sh, &identity);
     assert!(ph.is_none());
     assert!(losses.iter().any(|l| l.contains("a phantom type the model lacks")), "{losses:?}");

@@ -56,7 +56,7 @@ pub use mesh_edit;
 /// The level collision compiler: `Polygon` is [`level_collision`]'s solid.
 pub use collision_build;
 pub use session::{
-    AutoLod, Check, DEFAULT_LOD_RATIOS, Drawn, Error, GeometrySession, OpenInfo, Patches, Preview,
+    AutoLod, Check, DEFAULT_LOD_RATIOS, Error, GeometrySession, OpenInfo, Patches,
     RAW_ALIGN, RawAppend, RawWrite, RegionWrite, WriteClass, lod_ratio,
 };
 pub use target::{Target, TargetInfo, TargetKind, list, list_model};

@@ -94,9 +94,9 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::FIREFIGHT_STATUS,
-        "The Firefight tool on the open map: its wave drops (in zone order, each with the arrivals the squads aimed at it ask for), defend points (ff_base, a team each) and cover, its weapon and ammo crates, the home team, the classes the ground will have, the wave set, the wave table's round, the set's problems against the map, and whether it differs from its saved variant",
+        "The Firefight tool on the open map: its wave drops (in zone order, each with the arrivals the squads aimed at it ask for), defend points (ff_base, a team each) and cover, its weapon and ammo crates, the home team, the classes the ground will have, the wave set, the wave table's round, the set's problems against the map, whether it differs from its saved variant, the editor's readiness list (`checklist`: label, done, note, and whether Save waits on it), and why the open level cannot take Firefight (`blocked`, null on a multiplayer map)",
         "{}",
-        r#"{"map":"string","dirty":"boolean","home":"integer","places":"[object]","supplies":"[object]","waves":"object","problems":"[object]"}"#,
+        r#"{"map":"string","dirty":"boolean","home":"integer","places":"[object]","supplies":"[object]","waves":"object","problems":"[object]","checklist":"[{label,done,note,blocks}]","blocked":"string|null"}"#,
         "null",
     ),
     (
@@ -108,8 +108,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::FIREFIGHT_SET,
-        "Set the Firefight tool's home team (0 red, 1 blue: whose base is home), the lives (`pool_start`, `per_round_bonus`), the set's skulls (sets 2 to 4 of an endless definition; refused otherwise), the wave table's round, or the overlay in the World",
-        r#"{"home?":"integer","pool_start?":"integer","per_round_bonus?":"integer","set_skulls?":"[string]","round?":"integer","overlay?":"boolean"}"#,
+        "Set the Firefight tool's home team (0 red, 1 blue: whose base is home), the lives (`pool_start`, `per_round_bonus`), endless play (`endless`; false drops the scale and the set's skulls), how much each set grows (`scale`, 0 to 500 thousandths, endless only), the set's skulls (sets 2 to 4 of an endless definition; refused otherwise), the wave table's round, or the overlay in the World. `playtest`, after the edits, is the editor's Test my waves: the open map boots as a Forge session holding the setup as it is now, unsaved edits included, as Forge's open variant; the game's forge.waves.test then runs the set. Refused while Forge is on, while Forge's open variant has unsaved edits, or with no wave drop; answered as `playtest`, the sentence of what was booted",
+        r#"{"home?":"integer","pool_start?":"integer","per_round_bonus?":"integer","endless?":"boolean","scale?":"integer","set_skulls?":"[string]","round?":"integer","overlay?":"boolean","playtest?":"boolean"}"#,
         r#"{"home":"integer","round":"integer"}"#,
         r#"{"home":1,"pool_start":12,"round":1}"#,
     ),
@@ -122,14 +122,14 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::FIREFIGHT_ROUND,
-        "Edit a round of the wave set: `add` one like the last at the end, `remove` round `round`, or set round `round`'s `skulls`",
-        r#"{"round?":"integer","add?":"boolean","remove?":"boolean","skulls?":"[string]"}"#,
+        "Edit a round of the wave set: `add` one like the last at the end, `remove` round `round`, set round `round`'s `skulls`, or set the gap before wave `wave` of round `round` (`gap_ticks`, 30 a second, at most 9,000). A round has five waves, the fifth its boss: waves are not added or removed",
+        r#"{"round?":"integer","add?":"boolean","remove?":"boolean","skulls?":"[string]","wave?":"integer","gap_ticks?":"integer"}"#,
         r#"{"rounds":"integer"}"#,
         r#"{"round":0,"skulls":["catch","angry"]}"#,
     ),
     (
         m::FIREFIGHT_SQUAD,
-        "Edit a squad of wave `wave` of round `round` (zero-based): merge `set` (class, count {per_player, min, max}, drop edge|{prefer_zone: n}|{role: line|flank|heavy}, weapon_tier 0..3, arrival auto|foot|ship|pod) onto squad `squad`, add one like the wave's last when `squad` is left out, or `remove` it. Refused, changing nothing, when the validator refuses the set",
+        "Edit a squad of wave `wave` of round `round` (zero-based): merge `set` (class, count {per_player, min, max}, drop edge|{prefer_zone: n}|{role: line|flank|heavy}, weapon_tier 0..3, arrival auto|foot|ship|pod|phantom|pelican: ship is the faction's ship, phantom and pelican name one whatever the faction) onto squad `squad`, add one like the wave's last when `squad` is left out, or `remove` it. Refused, changing nothing, when the validator refuses the set",
         r#"{"round":"integer","wave":"integer","squad?":"integer","set?":"object","remove?":"boolean"}"#,
         r#"{"squad":"object|null"}"#,
         r#"{"round":0,"wave":0,"squad":0,"set":{"class":"grunt","arrival":"pod"}}"#,
@@ -150,9 +150,9 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::SIEGE_STATUS,
-        "The Siege tool on the open map: its sites by phase, the goal (final stand), each phase's attack and defend spawn areas, the gates and the phase they open in, each with its position, the phase timeline (the final assault last), why it cannot be saved yet, and whether it differs from its saved variant",
-        "{}",
-        r#"{"phases":"integer","sites":"[object]","goal":"object|null","attack":"[object]","defend":"[object]","gates":"[object]","timeline":"[object]","refusal":"string|null"}"#,
+        "The Siege tool on the open map: its sites by phase, the goal (final stand), each phase's attack and defend spawn areas, the gates and the phase they open in, each with its position, the phase timeline (the final assault last), why it cannot be saved yet, whether it differs from its saved variant, the editor's readiness list (`checklist`: sites, final stand, attack and defend spawns by phase, gates, saved), why the open level cannot take Siege (`blocked`, null on a multiplayer map), and the last Walk phases (`walk`: won, outcome, stale once the layout changed, a row a phase with the flag walked, each side's spawns opened and starts, gates opened, bots sent, and the script's lines; `{refused}` when the layout could not be walked). `walk` runs Walk phases first: the siege script on the fake game over the layout as it is now, one attacker on each phase's first site and then the goal. It checks the script's reading of the labels, not the map's geometry",
+        r#"{"walk?":"boolean"}"#,
+        r#"{"phases":"integer","sites":"[object]","goal":"object|null","attack":"[object]","defend":"[object]","gates":"[object]","timeline":"[object]","refusal":"string|null","checklist":"[{label,done,note,blocks}]","blocked":"string|null","walk":"object|null"}"#,
         "null",
     ),
     (
@@ -256,7 +256,7 @@ impl Provider for GameSetup {
                 need_map(app).map_err(|e| crate::app::package_doc::Refusal::Refused(e.message))?;
                 app.firefight_save(target)
             }),
-            m::SIEGE_STATUS => need_map(app).map(|()| app.siege_json()),
+            m::SIEGE_STATUS => siege_status(app, p),
             m::SIEGE_PLAN => siege_plan(app, p),
             m::SIEGE_SET => siege_set(app, p),
             m::SIEGE_SAVE => save(app, p, |app, target| app.siege_save(target)),
@@ -658,6 +658,11 @@ fn firefight_set(app: &mut App, p: &P) -> Reply {
         if let Some(h) = p.opt_u64("home")? {
             ff_edit(app, FirefightEdit::Home(u8::try_from(h).unwrap_or(u8::MAX)))?;
         }
+        let endless = if p.has("endless") { Some(p.bool("endless")?) } else { None };
+        let scale = p.opt_u64("scale")?.map(|n| u16::try_from(n).unwrap_or(u16::MAX));
+        if endless.is_some() || scale.is_some() {
+            ff_edit(app, FirefightEdit::SetRules { endless, scale })?;
+        }
         let pool = p.opt_u64("pool_start")?.map(|n| u16::try_from(n).unwrap_or(u16::MAX));
         let bonus = p.opt_u64("per_round_bonus")?.map(|n| u16::try_from(n).unwrap_or(u16::MAX));
         if pool.is_some() || bonus.is_some() {
@@ -678,8 +683,13 @@ fn firefight_set(app: &mut App, p: &P) -> Reply {
         app.game_setup.firefight = before;
         return Err(e);
     }
+    // After the edits, so the test boots them.
+    let booted = if p.bool("playtest")? { Some(app.firefight_playtest().map_err(refused)?) } else { None };
     let t = app.firefight_tool();
-    Ok(json!({"home": t.home, "round": t.round, "lives": t.waves.lives, "set_skulls": t.waves.set.skulls}))
+    Ok(json!({
+        "home": t.home, "round": t.round, "lives": t.waves.lives, "set_skulls": t.waves.set.skulls,
+        "endless": t.waves.set.endless, "scale": t.waves.set.scale, "playtest": booted,
+    }))
 }
 
 fn firefight_waves(app: &mut App, p: &P) -> Reply {
@@ -701,6 +711,10 @@ fn firefight_round(app: &mut App, p: &P) -> Reply {
     } else if p.bool("remove")? {
         let r = round.ok_or_else(|| invalid("remove names its round: round"))?;
         ff_edit(app, FirefightEdit::RemoveRound(r))?;
+    } else if let Some(wave) = p.opt_usize("wave")? {
+        let r = round.ok_or_else(|| invalid("a wave names its round: round"))?;
+        let gap = p.u64("gap_ticks")?;
+        ff_edit(app, FirefightEdit::WaveGap { round: r, wave, gap_ticks: u32::try_from(gap).unwrap_or(u32::MAX) })?;
     } else if let Some(v) = p.get("skulls") {
         let r = round.ok_or_else(|| invalid("skulls name their round: round"))?;
         ff_edit(app, FirefightEdit::RoundSkulls { round: r, skulls: skulls_of(v)? })?;
@@ -776,6 +790,16 @@ fn siege_plan(app: &mut App, p: &P) -> Reply {
         }
     }
     app.siege_plan(&recipe).map_err(refused)?;
+    Ok(app.siege_json())
+}
+
+/// `siege.status`, after **Walk phases** with `walk`: a walk the layout
+/// refuses is answered as `walk.refused`, not as an error.
+fn siege_status(app: &mut App, p: &P) -> Reply {
+    need_map(app)?;
+    if p.bool("walk")? {
+        let _ = app.siege_walk();
+    }
     Ok(app.siege_json())
 }
 

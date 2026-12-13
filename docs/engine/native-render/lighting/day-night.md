@@ -1,23 +1,20 @@
 # Day and night under Lighting Dynamic
 
 Status: Built, untested. Tests are written but not yet run; nothing is seen on screen.
-Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `fs_sky_air`, `sky_compose.rs`, `gpu.rs` (`note_light`, `sun_frame`'s light), `sun_world.rs` (`live_arm_strength`, `SunBlock::live_strength`), `shaders::psh` `xps_lm_live_strength`, `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tag_store.rs` and `level-light/src/sky_tag_store.rs` (`install`, `world_of`) with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests`, `sun_world::tests::a_darker_environment_darkens_the_live_arms_sun`, `shaders/tests/lightmap_arm.rs` (`dynamic_scales_the_fitted_sun_by_the_lights_strength`), `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests`, `world_tests`, `env_tests` and `app::world_tag::tests`.
-Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*`, `night.floor` and `ring.shine` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
+Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.*` dials, `night_light`), `sun_live.rs` (`sun.time`, the clock, `light`), `sky-light/src/night.rs` (the night's dial table and preset), `environment.rs` (`EnvDoc::night`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `sky_draw.wgsl` `fs_sky_tint`, `fs_sky_air`, `sky_compose.rs`, `gpu.rs` (`note_light`, `sun_frame`'s light), `sun_world.rs` (`live_arm_strength`, `SunBlock::live_strength`), `shaders::psh` `xps_lm_live_strength`, `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tag_store.rs` and `level-light/src/sky_tag_store.rs` (`install`, `world_of`) with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests` (`the_night_curve_is_continuous_through_dusk_and_dawn`), `sky_light::night::tests`, `sky_light::environment::tests`, `sun_world::tests::a_darker_environment_darkens_the_live_arms_sun`, `shaders/tests/lightmap_arm.rs` (`dynamic_scales_the_fitted_sun_by_the_lights_strength`), `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests`, `world_tests`, `env_tests` and `app::world_tag::tests`.
+Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*`, `night.*` and `ring.shine` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
 
 A time of day (`sun.time`, clock hours, noon 12) puts the sun where the
 map's world has it at that hour, the moon on its far side, and the sky,
 the fog and the clouds after them. With no time set (NaN, the default)
-nothing moves: the tag's sun, bit for bit. Retail keeps their
-own sky; the sun's direction and the moon follow the time under every
-Lighting value, the sky's light only under Dynamic. The 3D sky's bodies draw under every
-Lighting and with the volumes off, lit by the live sun (the clock's: one sun for the
-3D sky, whatever the Lighting or `vol.on`); the level keeps its baked light.
+the tag supplies the sun. The 3D sky follows the clock under every
+Lighting setting. Dynamic uses the same direction for cluster lighting.
 
 ```text
 sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or moon (crossfade)
                  (the map's wrld tag)         │
-                                              ├─> cascades, sun block, solve, volumes: the light
-true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky, fog, clouds
+                                              ├─> shadow maps, sun block, cluster light
+true sun ──> atmosphere: shape (sky, floor), SkyTint ──> painted sky, fog, clouds
 ```
 
 ## Map and match defaults
@@ -58,7 +55,7 @@ about z seen from above, 0 at +x, and a pitch up from the horizontal. One
 function makes it (`sky_light::sun::to_sun`, `[cos p cos y, cos p sin y,
 sin p]`; `yaw_pitch` is its inverse): retail builds the same vector from a
 sky light's `+0x0c` and `+0x10` (`0x0003eec0`, the lens flare's place), and
-the rebaked sun matches retail's pages only for this sign
+this sign agrees with the sun in the shipped pages
 ([the Coagulation note](../notes/2026-12-07-coagulation-sunlit-dark.md)).
 Delta Approach's light, yaw -50 and pitch 35 degrees, is
 (0.527, -0.628, 0.574).
@@ -70,7 +67,7 @@ Delta Approach's light, yaw -50 and pitch 35 degrees, is
 | The time of day | the world's sun at an hour | `World::sun_at(tag, hours)` |
 | Studio's daylight shading | `to_light` | `scenario_edit::render::day_ratio` (a facing term, no shadows) |
 | The sky's lens flares (`one_frame/lights.rs`: the sky lights that are the tag's sun hold the live sun's angles for `0x0003eec0`; where the world stage has noted no sun, that step notes the sky tag's through `sun_live::light`), the cloud shafts and light (every Lighting value) | `Light::to_sun` | `sun_live::noted_light`, `glamour::sun` |
-| The live sun, cascades, sun block, atmosphere, clouds, volumes | `Light::to_light` and `to_sun` | `sun_live::light`; the cascades' depth axis is the negative (`sun_world::light_axes`) |
+| The live sun, shadow maps, sun block, atmosphere, clouds | `Light::to_light` and `to_sun` | `sun_live::light`; the cascades' depth axis is the negative (`sun_world::light_axes`) |
 | The block-out kit's sun (`azimuth`, `elevation` degrees) | degrees | `scenario_edit::scene::to_sun` |
 
 Tests: `sky_light::sun`, `sun_live` (`the_live_sun_is_the_shared_conversion_and_its_clock_the_worlds_sun`),
@@ -109,27 +106,26 @@ The direct sun fades out over its disc's width (`disc_fade`, a smoothstep
 from +0.27 to -0.27 degrees) and its shadows, shafts and glare go with it.
 Once the sun is a disc below, the moon comes up from nothing over 6
 degrees (`MOON_RISE_DEGREES`): sun and moon never cast together and both
-weigh 0 where they hand over, so there is no pop. With neither casting the
-cascades are not drawn (`SunPass::sun_off`); the local lights' faces are.
+weigh 0 where they hand over, so there is no pop.
+
+With neither casting no sun
+map is drawn and the planner forgets its static map (`SunPlan::night`,
+`SunPass::sun_off`); the local lights' faces are drawn. The sun's return
+draws the static map whole. Between, the sun moves a little each frame:
+the static map is drawn again only past `sun_world::REDRAW_ANGLE_DEG`,
+over several frames behind the old map ([dynamic-lighting.md](dynamic-lighting.md),
+"The frame").
 
 **The moon.** A second directional light, the sun's opposite turned
 `moon.offset` degrees about the world's spin axis (a planet's full moon at
-0; a ring's lit planet on the spin's far side). It casts through the same
-cascades, lights the solve as its sun (`LiveBounce::plan`: its colour in
-place of `k'`) so it bounces, and is the volumes' sun, so it gives faint
-shafts. The Sun Glare stays off for it. A fixed world has no moon.
+0; a ring's lit planet on the spin's far side). It uses the same shadow maps as the sun.
+A fixed world has no moon. Sun Glare stays off for the moon.
 
-**The light's strength on the bundle arm.** The bundle arm lights with the
-bundle's fitted sun `k`, in the light's colour (`SunBlock::tinted`: the
-atmosphere's `k'/k`, or the moon's colour), times the light's strength
-(`sun_world::live_arm_strength`: its weight, the sun's disc fade or the
-moon's share of the sun, times `sun.scale`), which the sun block carries in
-`info[2].w` less 1 and the arm reads as `xps_lm_live_strength`. At the
-tag's sun and the default scale it is exactly 1, so the block is the same
-bit for bit. Without it the moon lit the world at the noon sun's strength:
-Coagulation's far cliffs, facing a low moon, stayed nearly as bright at
-night as at noon. The clouds' cover is left out of it: the arm reads the
-cloud shadow map by place.
+**Strength.** `sun_world::live_arm_strength` multiplies the light's weight
+by `sun.scale`. The weight follows the sun's disc fade or the moon's
+share of sunlight. `SunBlock::tinted` carries the light's colour.
+`day_cycle::night_light` supplies the night hemisphere and moonlight
+to [cluster lighting](dynamic-cluster-light.md).
 
 | Time on Coagulation (ring) | Strength on the arm |
 |---|---|
@@ -142,11 +138,10 @@ the moon.
 
 | Term | Under the live sun | Where |
 |---|---|---|
-| Sky light (`E_sky`, the solve) | the model at the live sun (Hillaire, "Sky light"), with the night's floor added to its even term: the open sky never falls under `night.floor` times the authored sky's luminance, tinted the moon's colour | `atmosphere::sky_shape` |
-| Volumes' sky fill | the solve's open sky (`open_sky` of the same shape); with no solve, `NO_SOLVE_SKY` (0.2) times the painted sky's mean tint (`SkyTint::mean`), so it falls to the night's floor after dark | `live_bounce.rs` `LiveSun::sky`, `volumes::grid_block` |
-| Painted sky | sky pixels times `SkyTint::at(d)`: the model's radiance at the live sun over the authored one at the zenith, at three rows (1.5, 6 and 16 degrees up) towards and away from the sun and round the sun ("Sunrise and sunset"), blended by direction; brightness whole, colour at `sky.repaint`'s share, at most 2 (the glow 3; scaled whole, keeping the hue), never under the floor. One full-screen pass ahead of the volumes' apply (`fs_sky_tint`, blend `dst * src`); none at the authored sun. Under the 3D sky the tint is the dome's share `SkyTint::dome` (1 by day): as the sun goes under, the dome's own texels at a gain through the air, the air's in-scatter added (`fs_sky_air`) and the night's floor take over ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md), "3e. The air") | `atmosphere::sky_tint`, `volumes.wgsl` |
-| Stars (3D sky, night) | the sky's `stars` part alone, its texels under the star cut (`STAR_CUT` 0.35, live as `sky.star_cut`) taken to black so only the bright points stay, at `STAR_GAIN / (1 - cut)` (a full star keeps `STAR_GAIN`) through `T_view`, scintillating (a sky with no `stars` part, Zanzibar's, keeps its dome at `DOME_GAIN` with no twinkle; `sky_bodies::stars`, `sky_compose::night_gain`): each star (keyed on its sky-direction lattice cell, the eight cells round a direction blended smoothly so no cell edge shows) varies by up to `TWINKLE_AMP` times the air's optical depth along the view (none in space, mild overhead, more at the horizon), two sines of 0.4 s and 0.6 s on the game clock, a slight colour shimmer, mean the steady brightness | `sky_compose::twinkle`, `twinkle_smooth`, `night_gain`, `star_cut`, `volumes.wgsl` `star_twinkle`, `sky_k`, `fs_sky_star_cut` (a reverse-subtract pass of `(1 - w) * cut` right before the tint, on sky pixels only, alpha kept; `volumes_gpu.rs` `SkyPass::StarCut`, `star_cut_laid`; the cut and the stars flag ride in `apply.sky_toward[1].w` and `[0].w`) |
-| The night sky's floor (3D sky) | after the air, a max with the night's floor colour (`Night::floor_colour`'s hue) at `NIGHT_FLOOR` (about 12 of 255) by the share the dome gave up: a night that shows only the air's floor (Sanctuary's) reads blue-black, a brighter sky (stars, ringshine, a lit dome) is left as it is | `sky_compose::night_floor`, `floored`, `volumes.wgsl` `fs_sky_floor`, `volumes_gpu` `SkyPass::Floor` |
+| Sky light | the model at the live sun (Hillaire, "Sky light"), with the night's floor added to its even term: the open sky never falls under `night.floor` times the authored sky's luminance, tinted the moon's colour | `atmosphere::sky_shape` |
+| Painted sky | sky pixels times `SkyTint::at(d)`: the model's radiance at the live sun over the authored one at the zenith, at three rows (1.5, 6 and 16 degrees up) towards and away from the sun and round the sun ("Sunrise and sunset"), blended by direction; brightness whole, colour at `sky.repaint`'s share, at most 2 (the glow 3; scaled whole, keeping the hue), never under the floor. One full-screen sky pass (`fs_sky_tint`, blend `dst * src`); none at the authored sun. Under the 3D sky the tint is the dome's share `SkyTint::dome` (1 by day): as the sun goes under, the dome's own texels at a gain through the air, the air's in-scatter added (`fs_sky_air`) and the night's floor take over ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md), "3e. The air") | `atmosphere::sky_tint`, `sky_draw.wgsl` |
+| Stars (3D sky, night) | the sky's `stars` part alone, its texels under the star cut (`STAR_CUT` 0.35, live as `sky.star_cut`) taken to black so only the bright points stay, at `STAR_GAIN / (1 - cut)` (a full star keeps `STAR_GAIN`) through `T_view`, scintillating (a sky with no `stars` part, Zanzibar's, keeps its dome at `DOME_GAIN` with no twinkle; `sky_bodies::stars`, `sky_compose::night_gain`): each star (keyed on its sky-direction lattice cell, the eight cells round a direction blended smoothly so no cell edge shows) varies by up to `TWINKLE_AMP` times the air's optical depth along the view (none in space, mild overhead, more at the horizon), two sines of 0.4 s and 0.6 s on the game clock, a slight colour shimmer, mean the steady brightness | `sky_compose::twinkle`, `twinkle_smooth`, `night_gain`, `star_cut`, `sky_draw.wgsl` `star_twinkle`, `sky_k`, `fs_sky_star_cut` (a reverse-subtract pass of `(1 - w) * cut` right before the tint, on sky pixels only, alpha kept; `sky_draw.rs` `SkyPass::StarCut`, `star_cut_laid`; the cut and the stars flag ride in `block.sky_toward[1].w` and `[0].w`) |
+| The night sky's floor (3D sky) | after the air, a max with the night's floor colour (`Night::floor_colour`'s hue) at `NIGHT_FLOOR` (about 12 of 255) by the share the dome gave up: a night that shows only the air's floor (Sanctuary's) reads blue-black, a brighter sky (stars, ringshine, a lit dome) is left as it is | `sky_compose::night_floor`, `floored`, `sky_draw.wgsl` `fs_sky_floor`, `sky_draw` `SkyPass::Floor` |
 | Fog colour | times the low sky's tint (`SkyTint::haze`: `at` over 16 headings at 1.5 and 6 degrees, so the glow's in-scattering towards the sun is in it); under the 3D sky it takes the model's low-sky hue at that brightness as the dome gives way, never the day's brown | `atmosphere::fog_colour`, `SkyTint::fog`, `native_fog_glue::fog_of` |
 | Aerial haze | the LUTs at the true sun; the moon lights no haze | `AtmoBlock` |
 | Clouds | the layer's sun times its light through the air at the layer's base (`cloud_sun`), from under the base after the ground's sunset, then the moon's; its ambient times the tint's mean, its sky light times the mean's luminance | `frame_graph::lit_clouds` |
@@ -155,6 +150,47 @@ At the authored sun every ratio is 1: a map's palette and brightness stay.
 A low sun warms the horizon on its side (the glow is the model's forward
 scattering, reddened by the long path); dusk falls with the model's
 twilight; night holds the floor, dark but readable.
+
+## The night look
+
+One table holds every value that makes the night, with its preset, its range and the reference it comes from (`sky_light::night::DIALS`; numbers and how to read them again: [notes/2026-12-12-halo-night-reference.md](../notes/2026-12-12-halo-night-reference.md)). The preset is Halo's own: a cool blue-teal moon, a dark but readable sky and ground, a fog that keeps its blue, the lamps and self-illumination carrying the interiors. `day_cycle::Night` is built from the table (`Night::default`, `Night::from_set`), every dial is a `render.param` of the same name (`hot_params`), and a map's saved environment holds only the dials it sets over the preset (`EnvDoc::night`).
+
+| Dial | Preset | Range | Reference |
+|---|---|---|---|
+| `moon.on` | 1 | 0 to 1 | the moon lights the night |
+| `moon.strength` | NaN | 0 to 1 | NaN is the world's own: a planet's 1/25, a ring's planet-shine 1/150. 1/25 is the geometric mean of the night over day of Halo 1 a50 (0.135), c10 (0.093), Halo 3 Floodgate (0.12) and Sierra 117's opening moon (1/650) |
+| `moon.colour` | 1 | 0 to 2 | 0 white to 1 blue-teal 0.40, 0.52, 1.0 (measured mean 0.38, 0.42, 1.0 over a50, c10 and Sierra 117's moon, green lifted towards teal) |
+| `moon.offset` | 0 | -180 to 180 | degrees past the sun's opposite |
+| `ring.shine` | 1 | 0 to 4 | the 3D sky's ring (Ringshine, below) |
+| `night.floor` | 0.03 | 0 to 0.2 | the night sky's least light over the authored sky's |
+| `night.sky.up.r` | 0.036 | 0 to 1 | sky light from above at night, luminance 0.046: a tenth of a day fallback's 0.45; the geometric mean of Halo 1 a50's zenith fill (15% of its day's), c10's (26%) and Sierra 117's moon (1.2%) is 7.9%, lifted 1.3x for silhouettes; in the moon's hue |
+| `night.sky.up.g` | 0.045 | 0 to 1 | as above |
+| `night.sky.up.b` | 0.085 | 0 to 1 | as above |
+| `night.sky.down.r` | 0.016 | 0 to 1 | the ground's bounce, 0.47 of the sky's luminance: the mean of Halo 1 a50's ambient 2 over 1 (0.32) and c10's (0.63) |
+| `night.sky.down.g` | 0.022 | 0 to 1 | as above |
+| `night.sky.down.b` | 0.034 | 0 to 1 | as above |
+| `night.fog.r` | 0.095 | 0 to 1 | fog colour at night, luminance 0.119: the mean of Halo 1 a50's fog A (0.091), c10's (0.179) and Halo 2 High Charity's (0.133); blue-normalised 0.54, 0.69, 1.0 |
+| `night.fog.g` | 0.120 | 0 to 1 | as above |
+| `night.fog.b` | 0.180 | 0 to 1 | as above |
+| `night.dusk.day` | 8 | -20 to 30 | the sun's elevation, degrees, where the evening's night begins (the golden hour) |
+| `night.dusk.night` | -8 | -30 to 20 | where it is full (two degrees past civil twilight's end at -6) |
+| `night.dawn.night` | -10 | -30 to 20 | where the morning's night begins to go: dawn starts a little later and ends sooner |
+| `night.dawn.day` | 6 | -20 to 30 | where it is gone |
+
+`sky_light::night::tests::the_preset_is_this_table` holds the table to this page.
+
+**The curve.** `Night::weight_at(elevation, rate)` is 1 minus a smoothstep between a blend's two elevations: the dusk's while the sun falls, the dawn's while it rises, mixed by how fast it climbs over its mean angular speed (`TURN_RATE`, a quarter of it) so that where the sun turns inside a blend (a polar summer's, at midnight) the two curves meet with no step. At noon it is 0 and at midnight 1 on a planet.
+
+**What Dynamic reads.** `day_cycle::night_light(hour, world)` (live dials, a noon sun 45 degrees up) and `Night::light(hour, world, tag)` (the level's own sun) give a `NightLight`:
+
+| Field | Meaning |
+|---|---|
+| `night` | the share of night, 0 to 1 |
+| `moon` | the moonlight's radiance over the sun's (colour times strength) times `night`; zero with `moon.on` 0 |
+| `sky_hemi` | `[up, down]` the night's hemisphere colours at full night, in the sky tag's fallback colour units: `mix(day, target, night)` (`NightLight::mix`) |
+| `fog_tint` | the fog's colour at full night, a target the same way |
+
+**A map's night.** A map's saved environment (`environment/<map>.json`, `sky_light::environment::EnvDoc::night`) holds `{dial: value}` for the dials it changes; the map load puts them over the preset and every other dial is the preset's again (`sky_light_package::put_start`). `render.sun`'s answer lists every dial under `night.dials`.
 
 ## Ringshine
 
@@ -168,12 +204,12 @@ authored sun, so at the authored sun each is 1.
 
 | Effect | Physics | Where |
 |---|---|---|
-| The sun's colour | transmittance from the eye along the sun (40 steps, the planet's curve): Rayleigh takes blue first, so the direct light, the solve's sun and the volumes' sun go orange then red and dim to nothing at the horizon | `sun_ratio` (`SkyShape::sun`, `SkyTint::light`) |
+| The sun's colour | transmittance from the eye along the sun (40 steps, the planet's curve): Rayleigh takes blue first, so direct sunlight goes orange then red and dims to nothing at the horizon | `sun_ratio` (`SkyShape::sun`, `SkyTint::light`) |
 | The blue hour | ozone's Chappuis band takes red and green from the twilight zenith | `model::Air::at` |
 | Glow round the sun | the model read 3 degrees over the sun (over the horizon at its heading once set), spread by the Mie phase's shape `((1-g)^2 / (1+g^2-2g cos))^1.5`, `g` 0.8: a half 10 degrees off, a sixth at 20 | `SkyTint::glow`, `glow_lobe` |
 | Twilight band | the row on the horizon towards the sun (1.5 degrees), warm and bright, falling to the 6 and 16 degree rows and the zenith | `SkyTint::toward` |
 | Earth's shadow, Belt of Venus | the same rows away from the sun: the model's sunlit points stop under the planet's shadow, so the lowest row greys and the one over it keeps the reddened back-scatter | `SkyTint::away` |
-| Haze | the fog takes the low sky's tint with the glow at its share; the volumes' sun is `k * k'/k` through the medium's phase towards the sun | `SkyTint::haze`, `volumes.rs` `grid_block` |
+| Haze | the fog takes the low sky's tint with the glow at its share | `SkyTint::haze` |
 | Clouds | the sun at the layer's base height `h` (`cloud_height_km`, true world-unit size) sets later than the ground's, `acos(R / (R + h))` under level (1.7 degrees at 3 km), and reaches it through ever lower air: red undersides lit from below, then the moon | `sun_at_height`, `cloud_light`, `lit_clouds` |
 
 ```text
@@ -194,8 +230,8 @@ in the engine names its game.
 
 | Level | Its tag sun | What follows the day |
 |---|---|---|
-| Halo 1 (Blood Gulch) | the bundle's sun (`ProgramSet::sun_direction`): the sky's light the game's bake takes, so Lightmaps Rebaked; with no bundle, the sun its sky names (the no-bake path, [dynamic-live-gi.md](dynamic-live-gi.md), "No bake") | as a Halo 2 level: cascades, solve, sky tint, fog, clouds |
-| Halo 3 (Valhalla, Guardian) | the sky's sun (`ShaderFamily::to_sun`, `h3_render::lights::sky_sun`) | the cascades and the clouds (`GpuWorld::note_light`); the painted sky, the fog and the clouds' tint from the tag's sun when no bundle solve holds an authored one (`gpu.rs` `sun_frame`); the texels and the atmosphere through the family's day words (`h3_render::day`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md), "Day and night") |
+| Halo 1 (Blood Gulch) | the sky tag | shadow maps, cluster light, sky tint, fog and clouds |
+| Halo 3 (Valhalla, Guardian) | the sky's sun (`ShaderFamily::to_sun`, `h3_render::lights::sky_sun`) | the cascades and the clouds (`GpuWorld::note_light`); the painted sky, the fog and the clouds' tint from the tag's sun (`gpu.rs` `sun_frame`); the texels and the atmosphere through the family's day words (`h3_render::day`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md), "Day and night") |
 
 The sky tint's pass (`fs_sky_tint`) runs after every sky of the view,
 Halo 1's unfogged one and Halo 3's `SkyStage` among them (all in the
@@ -225,7 +261,7 @@ hour, then held) and `time_of_day_get`
 | The sky choice | `EnvDoc::sky` (`original`, `3d`) and `EnvDoc::preset` (`"sky": {"preset": "delta_halo"}`) in the map's environment file; `day_cycle::sky_3d`; the 3D sky is an option, drawn from a `sky-preset` item of `content/sky` (`sky_light::preset`; a map with none picked takes its own sky's) ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md), "Presets") |
 | The 3D sky's bodies | the preset's ring, planet and moon, by default the level's own read from its sky model (`EnvDoc::bodies`, `sky_light::sky3d`); `sky_bodies` places them to scale and turns them with the ring's day, whose spin then carries the sun (`sky_bodies::sun_at`, `moon_at`), `fs_sky_bodies` draws them, `sky_bodies::eclipse` dims the sun behind them, only under the 3D sky |
 | A body's light | the sun reaches a body through space: white, `soft_lit(n·sun)`, then `T_view` of the body's own direction; a sphere whose art is a painted phase takes its mirrored lit half (`sky_phase`, one albedo per body at bindings 28, 31, 32), its dark side never below `sky_bodies::earthshine(n·v)`, `EARTHSHINE` (0.06 of lit) at the disc's centre falling off as `(n·v)^0.75` to nothing at the limb, so the dark half shades as a sphere and the moon still shows at new moon; the reddened terminator glow lies in a thin band on the lit side (`terminator_band`, whole from `n·sun` 0.08) and never along the night-side limb |
-| A body at night | by day each body draws at its run in the sky's own order, divided by the dome's tint; once the tint takes anything off a body (its darkest channel under 0.995, or `SkyTint::dome` under 1: `sky_compose::bodies_after_tint`) that overflows the target, so the body's stage cuts a hole (`fs_sky_hole`: colour times 1 - cover, alpha = cover), the sky parts after it keep that alpha (`survive_blend`), and the last stage adds the bodies weighted by it (`fs_sky_bodies_night`): a painted cloud after a body lies over it ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md), "The night's bodies") | `Volumes::encode_sky`, `sky_compose::night_body` |
+| A body at night | by day each body draws at its run in the sky's own order, divided by the dome's tint; once the tint takes anything off a body (its darkest channel under 0.995, or `SkyTint::dome` under 1: `sky_compose::bodies_after_tint`) that overflows the target, so the body's stage cuts a hole (`fs_sky_hole`: colour times 1 - cover, alpha = cover), the sky parts after it keep that alpha (`survive_blend`), and the last stage adds the bodies weighted by it (`fs_sky_bodies_night`): a painted cloud after a body lies over it ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md), "The night's bodies") | `SkyDraw::encode_sky`, `sky_compose::night_body` |
 | `render.clouds` `world` | the `wrld` tag in force (`tag`, `in_force`) ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)) |
 | `edit.set`, `edit.batch` on `wrld:sky\world` | a live edit of the world, in force at the next frame |
 
@@ -236,8 +272,7 @@ hour, then held) and `time_of_day_get`
 | No time, no change | with `sun.time` NaN every frame is the tag's sun, bit for bit (`light_of`'s weight is exactly 1 above the disc) |
 | Never both | the sun casts while any of its disc is up, the moon only once the sun is a disc below; both weigh 0 at the hand-over |
 | The sky is the sun's | the atmosphere, the painted sky's tint and the fog read the true sun; the moon lights no haze and gets no glare |
-| Retail | the sun's direction and the moon follow the time (their shadows and bounce do), the sky keeps the map's own; the 3D sky is live under every Lighting, with `vol.on` 0 too (`volumes_gpu::sky_stage_live`): its dome, bodies and night are the hour's, and the stage that lays its air draws the moving sun's disc (the apply pass does where there is a grid), once (`Volumes::encode_sky`) |
-| Not built | a ring's own horizon for the clouds' twilight (the planet's curve is used); refraction at the horizon; a Halo 1 placeholder-family batch's light (`h1_render`, retail's page by day and night); the moon's disc in the sky; the stars proper (the 3D sky keeps the dome's own texels at a gain, "3e. The air"); the ring's arch drawn in the sky; Halo's own fog blend (`fog.aerial`); the original sky's tint where `vol.on` is 0 (the tint pass rides the volumes' stage; the 3D sky's sky-only stage draws its own) |
+| Retail | the 3D sky takes the live sun, dome and night from the clock. The sky stage draws the disc once (`SkyDraw::encode_sky`) |
 
 ## Not verified
 
@@ -246,12 +281,11 @@ camera behind base A looking down the field, `sun.time` from 0 to 24 in
 steps of 2 (`render.sun {"time": h}` then a capture each), checked for: no
 pop at sunset or sunrise, the moon's soft shadows at 0 and 2, a warm
 horizon at 6 and 18, the sunrise and sunset sweeps of [Sunrise and sunset](#sunrise-and-sunset) (`sun.time` 5.5 to 7 and 18 to 20 in steps of 0.25: the glow and the twilight band towards the sun, the grey Earth's shadow and pink band opposite, red cloud undersides lit from below for a few minutes after the ground's sunset, the fog warming towards the sun), the sky dark but readable at night. The same sweep on
-Blood Gulch (rebaked) and on Valhalla: Valhalla's sun rising in the
+Blood Gulch and on Valhalla: Valhalla's sun rising in the
 north-east-ish morning and setting at 40 degrees north's equinox hours,
 its texels losing the baked sun as the shadows turn, its haze dimming.
 
 ## Related
 
-[dynamic-live-gi.md](dynamic-live-gi.md) (the atmosphere, the solve, the
-volumes), [dynamic-lighting.md](dynamic-lighting.md) (the live sun),
+[dynamic-live-gi.md](dynamic-live-gi.md) (sky and atmosphere), [dynamic-lighting.md](dynamic-lighting.md) (the live sun),
 [clouds.md](../post/clouds.md).

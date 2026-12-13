@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::*;
+use crate::app::new_asset::keep_words;
 use crate::codex_link::tests::{SIGNED_IN, SIGNED_OUT, fake_codex};
 use crate::imagegen::fake::FakeSource;
 use crate::imagegen::{GenError, GenRequest, Generated, ImageSource};
@@ -344,4 +345,51 @@ fn the_new_picture_window_opens_and_closes_by_method() {
     assert_eq!(refusal(api.call(&mut app, "asset.new.open", json!({"kind": "model"}))).0, code::INVALID_PARAMS);
     assert_eq!(refusal(api.call(&mut app, "asset.new.open", json!({"scale": "huge"}))).0, code::INVALID_PARAMS);
     assert_eq!(refusal(api.call(&mut app, "asset.new.open", json!({"brief": "nothere"}))).0, code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_keep_is_checked_before_it_is_tried() {
+    use crate::app::new_asset::{Made, check_target};
+
+    let t = Temp::new("asset-check");
+    let (mut api, mut app, _) = start(&t);
+    let data = app.data_root();
+    let free = check_target(&data, "mine", Made::Bitmap, "ui/icons/badge").unwrap();
+    assert_eq!((free.tag.as_str(), free.file.as_str()), (r"bitm ui\icons\badge", "bitmaps/badge.png"));
+    assert!(check_target(&data, "gone", Made::Bitmap, r"ui\icons\badge").unwrap_err().contains("no package"));
+    assert!(check_target(&data, "mine", Made::Bitmap, r"..\badge").unwrap_err().contains("tag path"));
+
+    let ask = json!({"kind": "icon", "prompt": "a round blue badge", "name": "badge", "package": "mine"});
+    let made = call(&mut api, &mut app, "asset.new", ask.clone());
+    assert!(app.imagegen.wait(made["id"].as_u64().unwrap(), WAIT));
+    assert!(call(&mut api, &mut app, "asset.new.result", json!({}))["conflict"].is_null());
+    call(&mut api, &mut app, "asset.new.keep", json!({}));
+
+    // The same tag, and another tag whose source file is the same.
+    assert!(check_target(&data, "mine", Made::Bitmap, r"ui\icons\badge").unwrap_err().contains("already"));
+    assert!(check_target(&data, "mine", Made::Bitmap, r"decals\badge").unwrap_err().contains("exists"));
+    assert!(check_target(&data, "mine", Made::Sound, r"sounds\badge").is_ok());
+
+    let again = call(&mut api, &mut app, "asset.new", ask);
+    assert!(app.imagegen.wait(again["id"].as_u64().unwrap(), WAIT));
+    let r = call(&mut api, &mut app, "asset.new.result", json!({}));
+    assert!(r["conflict"].as_str().unwrap().contains("already"), "{r}");
+}
+
+#[test]
+fn a_new_tag_is_checked_without_writing_it() {
+    use crate::app::assets::CreateAsset;
+
+    let t = Temp::new("new-tag-check");
+    let (_, mut app, _) = start(&t);
+    let group = map::FourCC(*b"ligh");
+    assert!(app.new_tag_check(None, group, "lights/lamp").is_ok());
+    assert!(app.new_tag_check(Some("mine"), group, r"lights\lamp").is_ok());
+    assert!(app.new_tag_check(Some("mine"), group, r"lights\").is_err());
+    assert!(app.new_tag_check(Some("gone"), group, r"lights\lamp").is_err());
+
+    let create = CreateAsset::Tag { group, path: r"lights\lamp".into(), maps: Default::default() };
+    assert!(app.create_asset(create, "mine").is_ok());
+    let why = keep_words(&app.new_tag_check(Some("mine"), group, r"lights\lamp").unwrap_err());
+    assert!(why.contains("already"), "{why}");
 }

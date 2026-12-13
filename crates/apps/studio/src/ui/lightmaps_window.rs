@@ -4,6 +4,8 @@
 //! BSP's lightmap with an atlas thumbnail, its size, when it was baked in the
 //! machine's time and whether it is out of date, and Bake behind a confirm.
 //! The state is the app's (`app::lightmaps_view`), shared with `lighting.view`.
+//! The BSP rows and Bake are a custom map's only (`app::light_bake::gate`):
+//! any other map shows the shading and why it is not baked.
 use dear_imgui_rs::{Key, Ui, WindowFlags};
 
 use super::controls;
@@ -57,9 +59,19 @@ pub(super) fn window(ui: &Ui, app: &mut App, pics: &mut MapListUi, gpu: &mut Gpu
 
     shading(ui, app);
     ui.spacing();
-    rows(ui, app, &map, pics, gpu);
-    ui.separator();
-    foot(ui, app, &map);
+    if let Err(why) = app.light_bake_verdict(&map) {
+        // Its shipped lighting is kept: nothing of Studio's to list or bake.
+        controls::readout(ui, &why, Some(theme::FAINT));
+        ui.separator();
+        app.lightmaps_view.confirm = false;
+        if controls::ghost(ui, "Close", "lightmaps-close") {
+            close(ui, app);
+        }
+    } else {
+        rows(ui, app, &map, pics, gpu);
+        ui.separator();
+        foot(ui, app, &map);
+    }
     if ui.is_key_pressed(Key::Escape) {
         close(ui, app);
     }
@@ -120,8 +132,6 @@ fn rows(ui: &Ui, app: &mut App, map: &str, pics: &mut MapListUi, gpu: &mut Gpu<'
             }
             if let Some(why) = stale {
                 controls::readout(ui, why, Some(theme::WARN));
-            } else if b.live_bounce {
-                controls::readout(ui, "Live bounce beside it", Some(theme::FAINT));
             }
         });
     }

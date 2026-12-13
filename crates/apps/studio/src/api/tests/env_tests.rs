@@ -524,7 +524,7 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
         [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(a, b)| unit([c[0] + a, c[1], c[2] + b])).collect()
     };
     let white = Image { width: 2, height: 2, rgba: vec![200; 16] };
-    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new() };
+    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new(), bitmap: None };
     let scene = Scene {
         textures: vec![white],
         sky: Some(SceneSky {
@@ -552,7 +552,9 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     assert_eq!(kinds, ["ring", "planet", "moon"], "{v}");
     assert_eq!(v["sky"]["bodies"][1]["source"], r"skies\coag\shaders\coag_moon", "the larger sphere is the planet");
     assert!(v["said"].as_str().unwrap().contains("coag_moon3"), "the extra sphere is left: {}", v["said"]);
-    assert!(day_cycle::sky_3d() && sky_bodies::placed().len() == 3, "in Studio's renderer at once");
+    // In Studio's renderer at once; the test's scene offers the renderer no
+    // painted part, so the bodies are asked for and none is in force.
+    assert!(day_cycle::sky_3d() && sky_bodies::wanted_placed().len() == 3, "in Studio's renderer at once");
     assert_eq!(app.pairing.engine.lighting, None, "the 3D sky draws under every Lighting: choosing it leaves the Lighting alone");
     let planet_yaw = v["sky"]["bodies"][1]["yaw"].as_f64().unwrap();
     assert!((planet_yaw.rem_euclid(360.0) - 180.0).abs() < 1.0, "where its part is painted: {planet_yaw}");
@@ -587,6 +589,178 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     sky_bodies::set_bodies(&[]);
 }
 
+/// The invented level's sky for the preset tests: an arch, a planet, a moon
+/// and a cloud card, wearing `coag_*` shaders.
+fn coag_scene() -> scenario_edit::scene::Scene {
+    use scenario_edit::scene::{Image, Mesh, Scene, SceneSky, SkyPart};
+    let unit = |v: [f32; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        v.map(|c| c / l)
+    };
+    let arch: Vec<[f32; 3]> = (0..=36)
+        .flat_map(|i| {
+            let e = (i as f32 * 5.0).to_radians();
+            [unit([0.015, e.cos(), e.sin()]), unit([-0.015, e.cos(), e.sin()])]
+        })
+        .collect();
+    let quad = |c: [f32; 3], h: f32| -> Vec<[f32; 3]> {
+        [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(a, b)| unit([c[0] + a, c[1], c[2] + b])).collect()
+    };
+    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new(), bitmap: None };
+    Scene {
+        textures: vec![Image { width: 2, height: 2, rgba: vec![200; 16] }],
+        sky: Some(SceneSky {
+            name: "coagulation".into(),
+            mesh: Mesh::default(),
+            clear: [0.0; 3],
+            parts: vec![
+                part(r"skies\coag\shaders\coag_ring", arch),
+                part(r"skies\coag\shaders\coag_moon", quad([-1.0, 0.0, 0.1], 0.15)),
+                part(r"skies\coag\shaders\coag_moon2", quad([0.0, -1.0, 0.5], 0.03)),
+                part(r"skies\coag\shaders\coag_cloudcover", quad([0.0, 0.0, 1.0], 0.9)),
+            ],
+        }),
+        ..Scene::default()
+    }
+}
+
+/// A package with two presets: `delta`, this map's own, and `moon_only`,
+/// another sky's (Earth), with art by shader name.
+fn preset_package(t: &Temp, app: &mut App) {
+    let sky = sky_package(t, app);
+    let mut manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
+    for (name, maps) in [("delta", "example"), ("moon_only", "zanzibar")] {
+        manifest.push_str(&format!("\n[[item]]\nkind = \"sky-preset\"\nsource = \"tags/{name}.skyp.yaml\"\nmaps = [\"{maps}\"]\n"));
+    }
+    std::fs::write(sky.join("package.toml"), manifest).unwrap();
+    let delta = r"format: 1
+label: Delta Halo
+seed: 'skies\coag'
+bodies:
+  - {kind: ring, art: {shader: 'skies\coag\shaders\coag_ring'}}
+  - {kind: planet, art: {shader: 'skies\coag\shaders\coag_moon'}}
+  - {kind: moon, art: {shader: 'skies\coag\shaders\coag_moon2'}}
+layers: {cloud: multiplayer}
+";
+    std::fs::write(sky.join("tags/delta.skyp.yaml"), delta).unwrap();
+    let moon = r"format: 1
+label: Earth coast
+bodies:
+  - {kind: moon, art: {shader: 'skies\coag\shaders\coag_moon2'}}
+";
+    std::fs::write(sky.join("tags/moon_only.skyp.yaml"), moon).unwrap();
+}
+
+/// The Sky section's preset picker: `env.sky` lists every preset with its
+/// family, bodies, layers and which is the level's own; a pick puts its
+/// bodies in the draft and the pick in `sky.preset`; the dials tuned over
+/// it and **Reset to preset** back; the pick saves and reads back with the
+/// map's environment. The picker's rows come from the same list.
+#[test]
+fn a_preset_pick_round_trips_and_reset_takes_the_dials_back() {
+    use native_render::{day_cycle, sky_bodies};
+    let t = Temp::new("env-sky-preset");
+    let (mut app, mut api) = ready(&t);
+    preset_package(&t, &mut app);
+    app.session.set_scene_for_tests(coag_scene());
+
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({}));
+    let list = v["sky"]["presets"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{v}");
+    let delta = list.iter().find(|p| p["name"] == "delta").unwrap();
+    assert_eq!((delta["own"].clone(), delta["family"].clone(), delta["layers"].clone()), (json!(true), json!("Halo 2"), json!(["clouds"])));
+    assert_eq!(delta["bodies"], json!(["ring", "planet", "moon"]));
+    let other = list.iter().find(|p| p["name"] == "moon_only").unwrap();
+    assert_eq!((other["own"].clone(), other["bodies"].clone()), (json!(false), json!(["moon"])));
+
+    // The dialog's rows are those, grouped and searchable.
+    crate::app::sky_presets::refresh(&mut app);
+    let rows = crate::app::sky_presets::rows_for(&app).unwrap();
+    assert_eq!(crate::app::sky_presets::current(&app).map(|e| e.name.as_str()), Some("delta"), "the level's own, until one is picked");
+    let groups = crate::app::sky_presets::grouped(&rows, "moon");
+    assert_eq!(groups.iter().map(|g| g.entries.len()).sum::<usize>(), 2);
+
+    // Pick, tune, reset.
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"preset": "delta"}));
+    assert_eq!((v["sky"]["choice"].clone(), v["sky"]["preset"].clone()), (json!("3d"), json!("delta")), "{v}");
+    let before = v["sky"]["bodies"].clone();
+    assert_eq!(before.as_array().unwrap().len(), 3);
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"body": {"index": 1, "size": 12.0, "pitch": 3.0}}));
+    assert_ne!(v["sky"]["bodies"], before, "the dials are overrides on the pick");
+    assert_eq!(v["sky"]["preset"], "delta", "tuning keeps the pick");
+    assert_eq!((v["sky"]["resolved"].clone(), v["sky"]["edits"].as_array().map(Vec::len)), (json!(true), Some(1)), "a tuned dial is an edit of the part it wears, apart from the pick: {v}");
+    crate::app::sky3d::reset_to_preset(&mut app).unwrap();
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({}));
+    assert_eq!(v["sky"]["bodies"], before, "Reset to preset: every dial back");
+    assert_eq!(v["sky"]["edits"], json!([]), "and no edit left");
+
+    // A request is checked whole before any of it is done: a bad body index
+    // after a good pick leaves the draft as it was.
+    let was = call(&mut api, &mut app, m::ENV_SKY, json!({}))["sky"].clone();
+    let bad = json!({"preset": "moon_only", "body": {"index": 9, "yaw": 1.0}});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, bad)), code::INVALID_PARAMS);
+    assert_eq!(call(&mut api, &mut app, m::ENV_SKY, json!({}))["sky"], was, "a refused request changes nothing");
+    let both = json!({"preset": "moon_only", "resurvey": true});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, both)), code::REFUSED);
+
+    // A preset that is not this level's draws only the bodies its sky holds.
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"preset": "moon_only"}));
+    assert_eq!(v["sky"]["bodies"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["sky"]["bodies"][0]["kind"], "moon");
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, json!({"preset": "nope"}))), code::REFUSED);
+
+    // Save, read again by a fresh section.
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"save": true}));
+    assert_eq!(v["sky"]["dirty"], false);
+    app.pairing.environment = Default::default();
+    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!((v["sky"]["choice"].clone(), v["sky"]["preset"].clone()), (json!("3d"), json!("moon_only")));
+    let text = std::fs::read_to_string(sky_light::environment::path(&app.data_root(), "example")).unwrap();
+    assert!(text.contains("moon_only"), "{text}");
+    day_cycle::set_sky_3d(false);
+    sky_bodies::set_bodies(&[]);
+}
+
+/// A ring the owner widened past its painted band is kept (a save and a
+/// read again leave it), a moon moved out until it is the larger sphere is
+/// refused (the renderer would swap the planet and the moon), the distance
+/// bar's range follows the radius limits, and a 3D sky with nothing to draw
+/// does not save.
+#[test]
+fn tuned_bodies_keep_their_widths_and_roles_and_an_empty_sky_does_not_save() {
+    use native_render::{day_cycle, sky_bodies};
+    let t = Temp::new("env-sky-roles");
+    let (mut app, mut api) = ready(&t);
+    app.session.set_scene_for_tests(coag_scene());
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"choice": "3d"}));
+    let kinds: Vec<&str> = v["sky"]["bodies"].as_array().unwrap().iter().map(|b| b["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["ring", "planet", "moon"], "{v}");
+
+    let wide = v["sky"]["bodies"][0]["size"].as_f64().unwrap() * 2.0;
+    call(&mut api, &mut app, m::ENV_SKY, json!({"body": {"index": 0, "size": wide}, "save": true}));
+    app.pairing.environment = Default::default();
+    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(v["sky"]["bodies"][0]["size"].as_f64().unwrap(), wide, "a deliberately widened ring is not read as stale");
+
+    let moon = &v["sky"]["bodies"][2];
+    let (lo, hi) = (moon["ranges"]["distance_km"][0].as_f64().unwrap(), moon["ranges"]["distance_km"][1].as_f64().unwrap());
+    let s = moon["size"].as_f64().unwrap().to_radians().sin();
+    // The bar is the slider's: inside the radius limits at this size, and
+    // kept off the planet's distance (a moon stays nearer than its planet).
+    assert!(lo < hi && lo * s >= 1.0 - 1e-2 && hi * s <= 1_000_000.0 + 1.0, "the bar runs inside the radius limits at this size: {lo} {hi}");
+    let planet_before = v["sky"]["bodies"][1].clone();
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, json!({"body": {"index": 2, "distance_km": 2_000_000.0}}))), code::INVALID_PARAMS);
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({}));
+    assert_eq!(v["sky"]["bodies"][2]["kind"], "moon");
+    assert_eq!(v["sky"]["bodies"][1], planet_before, "the refusal changed nothing");
+
+    // Bodies emptied under the 3D sky, with no preset to resolve at load.
+    app.pairing.environment.draft.bodies.clear();
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, json!({"save": true}))), code::REFUSED);
+    day_cycle::set_sky_3d(false);
+    sky_bodies::set_bodies(&[]);
+}
+
 /// `env.tab` shows a section of the Environment tool by id, reads it back
 /// and refuses a name it has not; Content > Sky asks for Sky.
 #[test]
@@ -595,12 +769,59 @@ fn env_tab_picks_the_section() {
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({}));
     assert_eq!(v["tab"], "sun");
-    assert_eq!(v["tabs"].as_array().unwrap().len(), 8);
+    assert_eq!(v["tabs"], json!(["sun", "sky", "clouds", "world", "bounce", "more"]));
+    assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab":"bake"}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "Sky"}));
     assert_eq!(v["tab"], "sky");
     assert_eq!(app.env_tab.want, Some("sky"));
     assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab": "nope"}))), code::INVALID_PARAMS);
-    app.env_tab.now = "fog";
+    app.env_tab.now = "world";
     app.dispatch(crate::app::Action::OpenSky);
     assert_eq!(app.env_tab.want, Some("sky"), "Content > Sky lands on the Sky section");
+}
+
+#[test]
+fn comparing_retail_keeps_the_draft_and_running_clock() {
+    let t = Temp::new("env-compare");
+    let (mut app, mut api) = ready(&t);
+    let draft = call(&mut api, &mut app, m::ENV_SET, json!({"cycle":"cycle","time":"18:30"}));
+    let at = app.pairing.environment.cycle_from;
+    assert!(at.is_some());
+    for mode in ["retail","dynamic"] {
+        let v = call(&mut api, &mut app, m::ENV_SET, json!({"compare":mode}));
+        assert_eq!(v["selected_lighting"], mode);
+        assert_eq!(v["draft"], draft["draft"]);
+        assert_eq!(app.pairing.environment.cycle_from, at);
+    }
+    let bad = json!({"compare":"retail","save":true});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, bad)), code::INVALID_PARAMS);
+    assert_eq!(app.pairing.engine.lighting_shown(), Lighting::Dynamic);
+}
+
+#[test]
+fn night_and_exposure_save_together_and_a_bad_pair_does_not_change_the_draft() {
+    let t = Temp::new("env-night-exposure");
+    let (mut app, mut api) = ready(&t);
+    let edits = json!({
+        "night": {"moon.strength": 0.25, "night.fog.b": 0.125},
+        "exposure": {"target": -3.5, "night_max": 2.0},
+        "save": true
+    });
+    let written = call(&mut api, &mut app, m::ENV_SET, edits);
+    assert_eq!(written["dirty"], false);
+    app.pairing.environment = Default::default();
+    let read = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(read["night"]["set"]["moon.strength"], 0.25);
+    assert_eq!(read["exposure"]["target"], -3.5);
+    let bad = json!({"night": null, "exposure": {"day_max": 3.0}});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, bad)), code::INVALID_PARAMS);
+    let kept = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(kept["night"], read["night"]);
+    assert_eq!(kept["exposure"], read["exposure"]);
+    let reset = call(&mut api, &mut app, m::ENV_SET, json!({
+        "night": {"moon.strength": null}, "exposure": null
+    }));
+    assert_eq!(reset["night"]["set"], json!({"night.fog.b": 0.125}));
+    assert_eq!(reset["exposure"], sky_light::exposure::ExposureDoc::default().json());
+    assert_eq!(reset["dirty"], true);
 }

@@ -1,0 +1,315 @@
+//! Sierra 117's opening AI characters as Halo 2 `char` tags.
+//! See docs/games/h3/bipeds.md, "Campaign characters".
+
+use std::collections::BTreeSet;
+use std::io::{Read, Seek};
+
+use h3_map::tag::{Struct, Value};
+use h3_map::{FourCc, H3Map, TagId};
+use map::FourCC;
+use tags::defs::{self, Defs, Record, StructDef, Target, Val};
+use tags::repo::{Body, LooseTag, Region, TagFormat, TagKey};
+
+use crate::structure::{block, int, key};
+use crate::vehicles::{H3_VARIANT, H3_VARIANTS, be32, block_bytes};
+use crate::{Result, invalid};
+
+#[cfg(test)]
+mod tests;
+
+const CHAR: FourCC = FourCC(*b"char");
+const BIPD: FourCC = FourCC(*b"bipd");
+const GENERIC: &str = r"ai\generic";
+const MARINE: &str = r"objects\characters\marine\ai\marine";
+const ELITE: &str = r"objects\characters\elite\ai\elite";
+const MAJOR: &str = r"objects\characters\elite\ai\elite_major";
+
+/// The opening's five palette keys, their ancestors and the promotion
+/// named by the Elite. The promotion points back to its parent, so this
+/// closure cannot be ordered as a tree. Check both directions on disc.
+const ROLES: &[(&str, Option<&str>, Option<&str>)] = &[
+    (GENERIC, None, None),
+    (MARINE, Some(GENERIC), None),
+    (r"objects\characters\marine\ai\marine_female", Some(MARINE), None),
+    (r"objects\characters\marine\ai\marine_sgt", Some(MARINE), None),
+    (r"objects\characters\marine\ai\marine_johnson", Some(MARINE), None),
+    (ELITE, Some(GENERIC), Some(MAJOR)),
+    (MAJOR, Some(ELITE), None),
+    (r"objects\characters\dervish\ai\dervish", Some(ELITE), None),
+];
+
+/// The complete character closure, ready for the store. This does not
+/// create actors or select any squad placement.
+#[derive(Debug)]
+pub struct Characters {
+    pub tags: Vec<LooseTag>,
+    pub losses: Vec<(TagKey, String)>,
+}
+
+/// Resolve the reference's encoded group, the index entry (including
+/// salt), and the path. A null reference stays distinct from a bad datum.
+fn reference<'a, R: Read + Seek>(
+    map: &'a H3Map<R>,
+    row: &Struct,
+    field: &str,
+    group: &str,
+) -> Result<Option<(TagId, &'a str)>> {
+    let r = row
+        .tag_ref(field)
+        .ok_or_else(|| invalid(format!("missing {field} reference")))?;
+    if r.datum.is_none() {
+        return Ok(None);
+    }
+    if Some(r.group) != FourCc::new(group) || map.tag_group(r.datum).ok() != Some(r.group) {
+        return Err(invalid(format!("{field} {:?} is not a valid {group}", r.datum)));
+    }
+    let path = map
+        .tag_name(r.datum)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| invalid(format!("unnamed {field} {:?}", r.datum)))?;
+    Ok(Some((r.datum, path)))
+}
+
+fn set(row: &mut Record, field: &str, value: Val) -> Result<()> {
+    row.set(field, value).map_err(|e| invalid(format!("char {field}: {e}")))
+}
+
+fn link(root: &mut Record, field: &str, target: Option<TagKey>) -> Result<()> {
+    let value = match target {
+        Some(k) => Val::Ref {
+            group: k.group.as_u32(),
+            target: Target::Key(k),
+        },
+        None => Val::Ref {
+            group: u32::MAX,
+            target: Target::Null,
+        },
+    };
+    set(root, field, value)
+}
+
+fn model_names<R: Read + Seek>(map: &mut H3Map<R>, unit: TagId) -> Result<Vec<u32>> {
+    let bytes = map.read_tag(unit)?;
+    let model = crate::objects::reference(&bytes, 0x34, "hlmt", "character unit")?
+        .ok_or_else(|| invalid("character unit has no model"))?;
+    if map.tag_group(model).ok() != FourCc::new("hlmt") {
+        return Err(invalid(format!("invalid character model {model:?}")));
+    }
+    let bytes = map.read_tag(model)?;
+    Ok(block_bytes(map, &bytes, H3_VARIANTS, H3_VARIANT)?
+        .iter()
+        .map(|v| be32(v, 0))
+        .collect())
+}
+
+fn variants<R: Read + Seek>(
+    map: &H3Map<R>,
+    src: &Struct,
+    model: &[u32],
+    def: &StructDef,
+    lost: &mut Vec<String>,
+) -> Result<Vec<Record>> {
+    let text = |sid| {
+        map.string_id(sid)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| invalid(format!("unknown character string ID {sid:#x}")))
+    };
+    let mut result = Vec::new();
+    for v in block(src, "variants")? {
+        let sid = int(v, "name")? as u32;
+        let name = text(sid)?;
+        let index = int(v, "variant_index")?;
+        if model.get(index as usize) != Some(&sid) {
+            return Err(invalid(format!("variant {name} does not match hlmt index {index}")));
+        }
+        let mut row = defs::default_record(def);
+        set(&mut row, "string_0", Val::text(name))?;
+        set(&mut row, "variant_index", Val::Int(index))?;
+        let voices = block(v, "voices")?;
+        if let [voice] = voices {
+            let designator = int(voice, "designator")? as u32;
+            if designator != 0 {
+                set(&mut row, "string_8", Val::text(text(designator)?))?;
+            }
+        } else if voices.len() > 1 {
+            lost.push(format!(
+                "{name}: {} voices cannot share one H2 designator",
+                voices.len()
+            ));
+        }
+        result.push(row);
+    }
+    Ok(result)
+}
+
+// Each row is rebuilt from the source, including empty blocks that inherit
+// the parent's properties. Only identically named numeric fields in the
+// two schemas correspond. In particular H3 scariness moved from +8 to +14.
+fn properties(
+    src: &Struct,
+    def: &StructDef,
+    field: &str,
+    template: Option<&Val>,
+    lost: &mut Vec<String>,
+) -> Result<Vec<Record>> {
+    let mut rows = Vec::new();
+    for (index, source) in block(src, field)?.iter().enumerate() {
+        // Keep opaque H2 bytes (notably the trailing perception words)
+        // where the exact template has this difficulty row.
+        let mut row = match template {
+            Some(Val::Block(r)) => r.get(index).cloned(),
+            _ => None,
+        }
+        .unwrap_or_else(|| defs::default_record(def));
+        for f in &def.fields {
+            if matches!(f.kind, defs::Kind::Unknown { .. } | defs::Kind::Pad { .. }) {
+                continue;
+            }
+            let name = f.name.as_str();
+            let value = match source.get(name) {
+                Some(Value::Int(n)) if name == "flags" => {
+                    // H2 names only the first four general bits. In
+                    // particular H3's hero and resurrection bits do not
+                    // establish an H2 behaviour at the same bit positions.
+                    let kept = if field == "general" { *n & 0xf } else { 0 };
+                    if *n != kept {
+                        lost.push(format!("{field} flags {:#x} have no verified H2 mapping", *n & !kept));
+                    }
+                    Val::Int(kept)
+                }
+                Some(Value::Int(n)) if name == "actor_type" && (0..=19).contains(n) => Val::Int(*n),
+                Some(Value::Float(x)) if x.is_finite() => Val::Float(*x),
+                Some(Value::Floats(xs)) if xs.iter().all(|x| x.is_finite()) => Val::floats(xs),
+                _ => return Err(invalid(format!("missing or invalid {field}.{name}"))),
+            };
+            set(&mut row, name, value)?;
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn template(k: &TagKey, tag: &LooseTag, def: &StructDef) -> Result<Record> {
+    if &tag.key != k
+        || !matches!(&tag.body, Body::Tree(t) if t.format == TagFormat::Halo2 && t.region == Region::Metadata)
+    {
+        return Err(invalid(format!(
+            "expected the exported Halo 2 template {k}, got {}",
+            tag.key
+        )));
+    }
+    defs::decode(def, tag).map_err(|e| invalid(format!("{k}: {e}")))
+}
+
+fn convert<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    src: &Struct,
+    mut root: Record,
+    parent: Option<&str>,
+    major: Option<&str>,
+    lost: &mut Vec<String>,
+) -> Result<Record> {
+    let def = Defs::builtin().group(CHAR).expect("H2 char");
+    for (field, expected) in [("parent", parent), ("major", major)] {
+        let target = reference(map, src, field, "char")?.map(|(_, name)| name);
+        if target != expected {
+            return Err(invalid(format!("{field} {target:?}, expected {expected:?}")));
+        }
+        link(&mut root, field, target.map(|path| key(prefix, CHAR, path)))?;
+    }
+    if reference(map, src, "creature", "crea")?.is_some() {
+        return Err(invalid("unexpected creature in the Sierra ally set"));
+    }
+    link(&mut root, "creature", None)?;
+    let model = match reference(map, src, "unit", "bipd")? {
+        None if parent.is_none() => {
+            link(&mut root, "unit", None)?;
+            Vec::new()
+        }
+        Some((id, name)) if parent.is_some() => {
+            let unit = key(prefix, BIPD, name);
+            if !units.contains(&unit) {
+                return Err(invalid(format!("missing converted unit {unit}")));
+            }
+            link(&mut root, "unit", Some(unit))?;
+            model_names(map, id)?
+        }
+        _ => return Err(invalid("expected a biped on all characters except ai\\generic")),
+    };
+    let (_, style) = reference(map, src, "style", "styl")?.ok_or_else(|| invalid("no source style"))?;
+    let Some(Val::Ref {
+        target: Target::Key(h2_style),
+        ..
+    }) = root.at("style")
+    else {
+        return Err(invalid("no H2 template style"));
+    };
+    if h2_style.group != FourCC(*b"styl") {
+        return Err(invalid(format!("invalid template style {h2_style}")));
+    }
+    if h2_style.path != style {
+        lost.push(format!("H3 style {style} uses the H2 template's {h2_style}"));
+    }
+    set(&mut root, "flags", Val::Int(int(src, "flags")?))?;
+    let variants = variants(map, src, &model, def.child("variants").expect("H2 variants"), lost)?;
+    set(&mut root, "variants", Val::Block(variants))?;
+    for field in ["general", "vitality", "placement", "perception", "look", "ready"] {
+        let rows = properties(src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
+        set(&mut root, field, Val::Block(rows))?;
+    }
+    for vitality in block(src, "vitality")? {
+        if let Some((_, path)) = reference(map, vitality, "resurrect_weapon", "weap")? {
+            lost.push(format!("H3 auto-resurrection weapon {path} has no H2 vitality field"));
+        }
+    }
+    lost.push("H2 template supplies AI style, locomotion and combat tables. H3 voice playback, leader settings, default grenade type, perception timing, equipment, activities and metagame data are omitted".into());
+    Ok(root)
+}
+
+/// Convert the complete Sierra opening set. `units` contains actual
+/// converted biped keys. `templates` reads unprefixed H2 tags by exact key.
+/// No partial result is returned if any required character is unavailable.
+pub fn sierra<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    if map.header().name != "010_jungle" || prefix.is_empty() {
+        return Err(invalid("Sierra characters require 010_jungle and a destination prefix"));
+    }
+    let mut output = Characters {
+        tags: Vec::new(),
+        losses: Vec::new(),
+    };
+    for &(path, parent, major) in ROLES {
+        let k = TagKey::new(CHAR, path);
+        let target = key(prefix, CHAR, path);
+        let id = map
+            .find_tag(path, FourCc::new("char").unwrap())
+            .ok_or_else(|| invalid(format!("010_jungle has no {k}")))?;
+        let source = map.read_typed(id).map_err(|e| invalid(format!("{target}: {e}")))?;
+        let def = Defs::builtin().group(CHAR).expect("H2 char");
+        let tag = templates(&k).map_err(|e| invalid(format!("{k}: {e}")))?;
+        let mut lost = Vec::new();
+        let root = convert(
+            map,
+            prefix,
+            units,
+            &source.root,
+            template(&k, &tag, def)?,
+            parent,
+            major,
+            &mut lost,
+        )
+        .map_err(|e| invalid(format!("{target}: {e}")))?;
+        output.tags.push(
+            defs::encode_as(def, target.clone(), &root, Region::Metadata, TagFormat::Halo3)
+                .map_err(|e| invalid(format!("{target}: {e}")))?,
+        );
+        output.losses.extend(lost.into_iter().map(|why| (target.clone(), why)));
+    }
+    Ok(output)
+}

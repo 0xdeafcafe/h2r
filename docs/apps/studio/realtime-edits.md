@@ -701,7 +701,10 @@ reads the new bytes and writes its own copy at the same boundary.
   game's reason) until the documents change or the user sends again. A
   geometry edit the save refuses, one whose tag the game has not loaded,
   and a grown section a play copy holds (its pointer is not known) are
-  **After reload** rows and are not sent. Shared-cache pixels go to the
+  **After reload** rows and are not sent. A tag block that grows (a
+  sculpt's portal vertices) is an **After reload** row under the tag
+  that grew it (`Patches::grown_tags`), so with several BSPs edited each
+  structure's row is its own. Shared-cache pixels go to the
   owner the image's pointer names, which the overlay serves.
 - A play copy's baseline (`RawBaseline::of_copy`) holds the geometry the
   save wrote; pixel edits are not in the copy.
@@ -794,8 +797,10 @@ What decides coverage beyond geometry, placements, collision and pixels
   `Model`, `Image`, `Shader`), drained by the world, objects, first
   person, lights and decorators glue ("The native refresh"). A shader
   refresh never admits a part the load left on the D3D path.
-- **Studio's own viewport rebuilds from geometry previews, markers and
-  the live stream**, not from tag field edits or painted pixels.
+- **Studio draws no level of its own.** The World is the paired game's
+  picture, so a geometry edit can show only once the game takes it;
+  the Modeling panel says how far each edit has got
+  ([modeling.md](../../tools/mesh-edit/modeling.md), "In the World").
 - **Studio has no embedded game view.** Play launches the game as a
   child process and pairs with it over the agent socket, as with an
   attached game ([editor.md](editor.md), "Embedded play (not built)").

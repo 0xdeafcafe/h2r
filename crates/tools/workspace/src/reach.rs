@@ -325,6 +325,36 @@ mod tests {
         assert_eq!(r.notes.len(), 1);
     }
 
+    /// A 3D sky preset's far model (`sky-light`'s `far`): Studio takes its
+    /// object tag into a map that lacks it, and the closure is the model,
+    /// its shaders and bitmaps; what the map holds already is reused.
+    #[test]
+    fn a_far_models_closure_is_its_model_shaders_and_bitmaps() {
+        let (scen, hlmt, mode, shad, bitm, held) = (
+            key(b"scen", "scenarios\\objects\\capital_ship\\capital_ship"),
+            key(b"hlmt", "scenarios\\objects\\capital_ship\\capital_ship"),
+            key(b"mode", "scenarios\\objects\\capital_ship\\capital_ship"),
+            key(b"shad", "scenarios\\objects\\capital_ship\\shaders\\hull"),
+            key(b"bitm", "scenarios\\objects\\capital_ship\\bitmaps\\hull"),
+            key(b"bitm", "globals\\default_bump"),
+        );
+        let mut src = source(vec![
+            tag(scen.clone(), &[hlmt.clone()], Vec::new()),
+            tag(hlmt.clone(), &[mode.clone()], Vec::new()),
+            tag(mode.clone(), &[shad.clone()], vec![raw(Origin::Local, 1 << 20)]),
+            tag(shad.clone(), &[bitm.clone(), held.clone()], Vec::new()),
+            tag(bitm.clone(), &[], vec![raw(Origin::Local, 2 << 20)]),
+        ]);
+        let r = reach(&mut src, &[scen], &BTreeSet::from([held])).unwrap();
+        assert!(r.ok(), "{:?}", r.blockers);
+        let added: Vec<&str> = r.added().map(|t| t.tag.as_str()).collect();
+        assert_eq!(added.len(), 5, "{added:?}");
+        for k in [&hlmt, &mode, &shad, &bitm] {
+            assert!(added.contains(&key_text(k).as_str()), "{added:?}");
+        }
+        assert_eq!((r.held_count(), r.raw_bytes()), (1, 3 << 20));
+    }
+
     #[test]
     fn a_missing_tag_a_loss_and_a_sound_block_the_write_by_name() {
         let (root, gone, lossy, sound) = (

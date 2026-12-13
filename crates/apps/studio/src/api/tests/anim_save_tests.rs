@@ -17,6 +17,39 @@ fn open(test: &str) -> (Temp, App, Api) {
     (t, app, Api::new())
 }
 
+/// Check the actual dock rectangles, including the tag header and sidebar.
+/// The invented graph has no model, so the empty view must reserve its space too.
+#[test]
+fn motion_keeps_the_canvas_and_tracks_visible_at_both_window_sizes() {
+    let (t, mut app, mut api) = open("motion-layout");
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": TAG}));
+    for [width, height] in [[1600, 1000], [1024, 700]] {
+        let out = t.path(&format!("motion-{width}.png"));
+        let params = json!({"size": [width, height], "out": out.display().to_string()});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, params) {
+            Ok(got) => got,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        let windows = got["windows"].as_array().unwrap();
+        let pane = |id: &str| -> [f32; 4] {
+            let w = windows.iter().find(|w| w["name"].as_str().is_some_and(|s| s.contains(id)))
+                .unwrap_or_else(|| panic!("missing {id} at {width}: {windows:?}"));
+            serde_json::from_value(w["rect"].clone()).unwrap()
+        };
+        let view = pane("##anim-rig-view");
+        let tracks = pane("##anim-track-dock");
+        assert!(view[2] - view[0] >= 300.0 && view[3] - view[1] >= 140.0, "{view:?}");
+        assert!(tracks[1] >= view[3] && tracks[3] <= height as f32, "{view:?} {tracks:?}");
+        assert!(tracks[3] - tracks[1] >= 95.0 && tracks[0] <= view[0] && tracks[2] >= view[2], "{tracks:?}");
+        if width == 1600 {
+            let tree = pane("##anim-rig-skeleton");
+            let pose = pane("##anim-rig-pose");
+            assert!(tree[2] <= view[0] && view[2] <= pose[0] && pose[2] <= width as f32, "{windows:?}");
+        }
+    }
+}
+
 #[test]
 fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
     let (t, mut app, mut api) = open("anim-save-update");
@@ -27,6 +60,10 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
         json!({"tag": TAG, "name": "wave", "frames": 6}),
     );
     let doc = made["doc"].as_u64().unwrap();
+    let status = |api: &mut Api, app: &mut App| {
+        call(api, app, m::ANIM_READ, json!({"doc": doc, "keys": false}))["status"].clone()
+    };
+    assert_eq!(status(&mut api, &mut app)["state"], "new");
     let params = json!({"doc": doc, "action": "wave"});
     assert_eq!(
         code_of(api.call(&mut app, m::ANIM_SAVE, params.clone())),
@@ -50,6 +87,11 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
     assert_eq!(saved["tag"], format!("tag:{TAG}"));
     assert_eq!(saved["item"], 0);
     assert!(path.ends_with(".anim.yaml"));
+    // Saved while the keys are the saved ones; an edit after says so.
+    let after_save = status(&mut api, &mut app);
+    assert_eq!(after_save["state"], "saved");
+    assert_eq!(after_save["in_package"], true);
+    assert_eq!(after_save["saved"]["source"], saved["source"]);
     call(
         &mut api,
         &mut app,
@@ -59,7 +101,9 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
             "value": [0.25, 0.0, 1.5], "interp": "smooth"
         }),
     );
+    assert_eq!(status(&mut api, &mut app)["state"], "edited_since_save");
     assert_eq!(call(&mut api, &mut app, m::ANIM_SAVE, params), saved);
+    assert_eq!(status(&mut api, &mut app)["state"], "saved");
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     assert_eq!(loaded.package.manifest.items.len(), 1);
     assert_eq!(loaded.package.manifest.items[0].kind, ItemKind::Animation);
@@ -95,6 +139,10 @@ fn anim_save_replaces_a_source_clip_and_refusals_leave_the_package_alone() {
         json!({"tag": TAG, "animation": "combat:idle"}),
     );
     let doc = read["doc"].as_u64().unwrap();
+    let state = |api: &mut Api, app: &mut App| {
+        call(api, app, m::ANIM_READ, json!({"doc": doc, "keys": false}))["status"]["state"].clone()
+    };
+    assert_eq!(state(&mut api, &mut app), "source");
     let params = json!({"doc": doc, "package": "mine"});
     let saved = call(&mut api, &mut app, m::ANIM_SAVE, params.clone());
     let dir = t.path("data/packages/mine");

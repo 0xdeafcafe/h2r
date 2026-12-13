@@ -24,7 +24,6 @@
 //! (`level_boot::set_holder`). The agent is told each change
 //! ([`agent::Agent::set_unmounted`]) so it reads the level between slices.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use agent_proto::{RpcError, code};
@@ -37,13 +36,12 @@ pub const ID: &str = "sim-mount";
 /// `sim.mount`: read or set whether the simulation runs.
 pub const METHOD: &str = "sim.mount";
 
-static MOUNTED: AtomicBool = AtomicBool::new(true);
-/// Ticks of a burst left (`cinematic.seek`, `cinematic.step`): an
-/// unmounted frame runs up to [`BURST_PER_FRAME`] of them, with the
-/// engine's own count ignored, until none are left.
-static BURST: AtomicU32 = AtomicU32::new(0);
-/// Ticks the gate has let run, in a burst or in real time.
-static RAN: AtomicU64 = AtomicU64::new(0);
+/// The one transport state the gate, `sim.mount` and the burst share.
+static TRANSPORT: Mutex<Transport> = Mutex::new(Transport::new());
+
+fn transport() -> std::sync::MutexGuard<'static, Transport> {
+    TRANSPORT.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The most ticks a burst runs in one frame: the frame loop runs them
 /// back to back, as it catches up after a slow frame.
@@ -67,13 +65,14 @@ pub fn on_next_mount(f: impl FnOnce() + Send + 'static) {
 
 /// Whether the simulation runs (the default).
 pub fn mounted() -> bool {
-    MOUNTED.load(Ordering::Relaxed)
+    transport().mounted
 }
 
 /// Mounts (`true`) or unmounts the simulation from the next frame on.
-/// Answers whether it changed.
+/// Mounting drops any burst still unspent, so the next unmount does not
+/// spend it in the editor. Answers whether it changed.
 pub fn set_mounted(on: bool) -> bool {
-    let changed = MOUNTED.swap(on, Ordering::Relaxed) != on;
+    let changed = transport().set_mounted(on);
     if changed {
         logging::info!(target: "sim_mount", "the simulation is {}", if on { "mounted" } else { "unmounted: no ticks, every frame drawn" });
         let listener = LISTENER.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -115,11 +114,110 @@ pub fn burst_take(left: u32, per_frame: u32) -> Option<(u32, u32)> {
     (n > 0).then_some((n, left - n))
 }
 
-/// Takes this frame's share of the burst.
-fn take_burst() -> Option<u32> {
-    let (n, rest) = burst_take(BURST.load(Ordering::Relaxed), BURST_PER_FRAME)?;
-    BURST.store(rest, Ordering::Relaxed);
-    Some(n)
+/// What the frame's gate decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Frame {
+    /// Mounted: the engine's count stands.
+    Real,
+    /// A burst's share runs.
+    Burst(u32),
+    /// Nothing runs: no burst is left.
+    Rest,
+    /// The burst's elapsed write failed: nothing was spent, none runs.
+    Failed(String),
+}
+
+/// The tick gate's one state. A tick is *reserved* (`left`) until a frame
+/// takes it, *pending* while that frame runs it and *completed* (`ran`)
+/// only at the next frame's gate, which the loop reaches after the ticks
+/// ran: a poll never sees a tick done that has not simulated. `generation`
+/// changes with every mount change, so a command made for an earlier
+/// transport can tell.
+#[derive(Debug)]
+pub struct Transport {
+    mounted: bool,
+    left: u32,
+    pending: u32,
+    ran: u64,
+    generation: u64,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Transport {
+    pub const fn new() -> Self {
+        Transport { mounted: true, left: 0, pending: 0, ran: 0, generation: 0 }
+    }
+
+    /// The frame before this one has run its ticks.
+    fn settle(&mut self) {
+        self.ran += u64::from(self.pending);
+        self.pending = 0;
+    }
+
+    /// Mounts or unmounts; mounting cancels the burst. Whether it changed.
+    pub fn set_mounted(&mut self, on: bool) -> bool {
+        if on {
+            self.left = 0;
+        }
+        let changed = self.mounted != on;
+        if changed {
+            self.generation += 1;
+        }
+        self.mounted = on;
+        changed
+    }
+
+    /// Drops the burst still unspent.
+    pub fn cancel(&mut self) {
+        self.left = 0;
+    }
+
+    /// Reserves `ticks` of a burst; refused while the simulation runs
+    /// (Play took the gate).
+    pub fn run(&mut self, ticks: u32) -> bool {
+        if self.mounted {
+            return false;
+        }
+        self.left = ticks;
+        true
+    }
+
+    /// The frame's turn. `write_elapsed` writes the burst's seconds as the
+    /// frame's elapsed time; it runs before any tick is spent, so a failed
+    /// write leaves the burst whole.
+    pub fn frame(&mut self, asked: u32, write_elapsed: impl FnOnce(f32) -> Result<(), String>) -> Frame {
+        self.settle();
+        if self.mounted {
+            self.pending = asked;
+            return Frame::Real;
+        }
+        let Some((n, rest)) = burst_take(self.left, BURST_PER_FRAME) else {
+            return Frame::Rest;
+        };
+        match write_elapsed(n as f32 * TICK_SECONDS) {
+            Ok(()) => {
+                self.left = rest;
+                self.pending = n;
+                Frame::Burst(n)
+            }
+            Err(why) => Frame::Failed(why),
+        }
+    }
+
+    fn gate_state(&self) -> agent::cinematic::scrub::GateState {
+        agent::cinematic::scrub::GateState {
+            held: !self.mounted,
+            left: self.left,
+            pending: self.pending,
+            ran: self.ran,
+            generation: self.generation,
+        }
+    }
 }
 
 /// The tick gate `cinematic.*` drives (`agent::cinematic::scrub::Gate`).
@@ -127,26 +225,20 @@ struct Scrubber;
 
 impl agent::cinematic::scrub::Gate for Scrubber {
     fn state(&self) -> agent::cinematic::scrub::GateState {
-        agent::cinematic::scrub::GateState {
-            held: !mounted(),
-            left: BURST.load(Ordering::Relaxed),
-            ran: RAN.load(Ordering::Relaxed),
-        }
+        transport().gate_state()
     }
 
     fn hold(&self) {
-        BURST.store(0, Ordering::Relaxed);
+        transport().cancel();
         set_mounted(false);
     }
 
     fn release(&self) {
-        BURST.store(0, Ordering::Relaxed);
         set_mounted(true);
     }
 
-    fn run(&self, ticks: u32) {
-        set_mounted(false);
-        BURST.store(ticks, Ordering::Relaxed);
+    fn run(&self, ticks: u32) -> bool {
+        transport().run(ticks)
     }
 }
 
@@ -170,34 +262,36 @@ impl Feature for SimMount {
         // its own to save.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         b.raw().before(&guest_layout::points::GAME_UPDATE_TICKS, "sim mount", |c| {
-            if mounted() {
-                RAN.fetch_add(u64::from(c.cpu.eax), Ordering::Relaxed);
-                return Ok(hooks::Flow::Continue);
-            }
-            // A burst runs its ticks whatever the engine asked, with the
-            // time they take written as the frame's elapsed.
-            if let Some(n) = take_burst() {
-                c.cpu.eax = n;
-                RAN.fetch_add(u64::from(n), Ordering::Relaxed);
-                let seconds = n as f32 * TICK_SECONDS;
-                let wrote = {
-                    let mut memory = c.ctx.memory();
-                    let m: &mut dyn GuestMemory = &mut *memory;
-                    m.write(c.cpu.ebx, &seconds.to_le_bytes())
-                };
-                if wrote.is_err() {
-                    logging::warn!(target: "sim_mount", "cannot write the burst's elapsed time at {:#x}", c.cpu.ebx);
-                }
-                return Ok(hooks::Flow::Continue);
-            }
-            if c.cpu.eax == 0 {
-                return Ok(hooks::Flow::Continue);
-            }
             let asked = c.cpu.eax;
+            let elapsed = c.cpu.ebx;
+            // A burst runs its ticks whatever the engine asked, with the
+            // time they take written as the frame's elapsed; the write
+            // comes before any tick is spent.
+            let frame = transport().frame(asked, |seconds| {
+                let mut memory = c.ctx.memory();
+                let m: &mut dyn GuestMemory = &mut *memory;
+                m.write(elapsed, &seconds.to_le_bytes())
+                    .map_err(|_| format!("cannot write the burst's elapsed time at {elapsed:#x}"))
+            });
+            // A burst's ticks simulate even when calls are queued; only a
+            // calls-only turn of a held game runs none.
+            agent::sim::calls::set_ticking(matches!(frame, Frame::Burst(_)));
+            match frame {
+                Frame::Real => return Ok(hooks::Flow::Continue),
+                Frame::Burst(n) => {
+                    c.cpu.eax = n;
+                    return Ok(hooks::Flow::Continue);
+                }
+                Frame::Failed(why) => logging::warn!(target: "sim_mount", "{why}"),
+                Frame::Rest => {}
+            }
+            if asked == 0 {
+                return Ok(hooks::Flow::Continue);
+            }
             let mut eax = asked;
             let result = {
                 let mut memory = c.ctx.memory();
-                answer_none(&mut *memory, &mut eax, c.cpu.ebx)
+                answer_none(&mut *memory, &mut eax, elapsed)
             };
             c.cpu.eax = frame_ticks(asked, false, agent::sim::calls::rest_tick_wanted());
             if let Err(why) = result {
@@ -240,6 +334,7 @@ pub fn install_method(agent: &agent::Agent) {
 mod tests {
     use super::*;
     use guest_layout::FlatMemory;
+    use std::sync::atomic::Ordering;
 
     /// Unmounted, the frame runs no tick and no time passes; mounted, the
     /// engine's count stands.
@@ -258,6 +353,89 @@ mod tests {
         let mut b = [0u8; 4];
         mem.read(0x8010, &mut b).unwrap();
         assert_eq!(f32::from_le_bytes(b), 0.0);
+    }
+
+    fn held(left: u32) -> Transport {
+        let mut t = Transport::new();
+        t.set_mounted(false);
+        assert!(t.run(left));
+        t
+    }
+
+    fn ok(_: f32) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Reserved ticks, ticks a frame took and ticks completed are three
+    /// numbers: a poll between the frame's gate and the next one sees the
+    /// burst still outstanding.
+    #[test]
+    fn a_burst_completes_only_at_the_frame_after_its_ticks() {
+        let mut t = held(90);
+        assert_eq!(t.frame(2, ok), Frame::Burst(60));
+        let s = t.gate_state();
+        assert_eq!((s.left, s.pending, s.ran), (30, 60, 0), "taken is not done");
+        assert_eq!(t.frame(2, ok), Frame::Burst(30));
+        let s = t.gate_state();
+        assert_eq!((s.left, s.pending, s.ran), (0, 30, 60));
+        // The frame after the last one settles it.
+        assert_eq!(t.frame(2, ok), Frame::Rest);
+        let s = t.gate_state();
+        assert_eq!((s.left, s.pending, s.ran), (0, 0, 90));
+    }
+
+    /// A failed elapsed write spends nothing: the burst is whole for the
+    /// next frame.
+    #[test]
+    fn a_failed_elapsed_write_spends_no_budget() {
+        let mut t = held(10);
+        assert!(matches!(t.frame(1, |_| Err("no memory".into())), Frame::Failed(_)));
+        let s = t.gate_state();
+        assert_eq!((s.left, s.pending, s.ran), (10, 0, 0));
+        assert_eq!(t.frame(1, ok), Frame::Burst(10));
+        // The seconds written are the burst's ticks.
+        let mut t = held(30);
+        let mut seen = 0.0;
+        t.frame(1, |s| {
+            seen = s;
+            Ok(())
+        });
+        assert!((seen - 1.0).abs() < 1e-6, "{seen}");
+    }
+
+    /// Play between batches: mounting drops what is left, so the next
+    /// unmount spends nothing in Edit.
+    #[test]
+    fn play_between_batches_cancels_the_burst() {
+        let mut t = held(150);
+        assert_eq!(t.frame(1, ok), Frame::Burst(60));
+        let before = t.gate_state().generation;
+        assert!(t.set_mounted(true));
+        assert!(t.gate_state().generation > before, "a mount changes the transport");
+        assert_eq!(t.gate_state().left, 0);
+        assert_eq!(t.frame(3, ok), Frame::Real);
+        assert!(t.set_mounted(false));
+        assert_eq!(t.frame(3, ok), Frame::Rest, "no 90 ticks spent in Edit");
+        // A burst asked of a running simulation is refused, not queued.
+        let mut t = Transport::new();
+        assert!(!t.run(10));
+        assert_eq!(t.gate_state().left, 0);
+    }
+
+    /// Real time counts what the loop ran, once it ran it; a held frame
+    /// with nothing to do counts nothing.
+    #[test]
+    fn real_time_and_rest_frames_count_what_ran() {
+        let mut t = Transport::new();
+        assert_eq!(t.frame(2, ok), Frame::Real);
+        assert_eq!(t.gate_state().ran, 0);
+        assert_eq!(t.frame(1, ok), Frame::Real);
+        assert_eq!(t.gate_state().ran, 2);
+        t.set_mounted(false);
+        assert_eq!(t.frame(5, ok), Frame::Rest);
+        assert_eq!(t.gate_state().ran, 3);
+        assert_eq!(t.frame(5, ok), Frame::Rest);
+        assert_eq!(t.gate_state().ran, 3, "a calls-only turn is not a tick");
     }
 
     /// A burst gives each frame its share until it is spent.

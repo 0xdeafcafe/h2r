@@ -1,7 +1,7 @@
 # The game's world with no guest
 
-Status: Partly built. The world's layer 3, our lightmap bundle with its live bounce, the no-bake path and the structure's cutout casters are one path for the game and Studio; the Halo 1 and Halo 3 looks, the shader levels past the first, the objects as scene instances and the GPU cull stay the game's alone.
-Code: `crates/engine/native-render/src/level_world.rs` (`Layer3Compiler::compile`, `sky_sun`, `Baked`, `install_light`, `GameWorld::read`, `GameWorld::upload`, `GameWorldDraw::encoded`, `sun_frame`, `encoded_world`), `crates/engine/native-render/src/cutouts.rs` (`world_cutouts`, `pass_cutout`), `crates/engine/level-light/src/relight.rs` (`level_bake`, `live_beside`). Callers: `crates/extensions/game-render/src/native_world_glue.rs` (`material_programs`, `load_ready`, `WorldPass::record`, `WorldPass::sun_frame`), `crates/tools/scenario-edit/src/native_view.rs` (`NativeLoad::read`, `NativeLoad::take_bake`, `NativeWorld::new`, `NativeWorld::from_game`, `record_phase`), `crates/tools/scenario-edit/src/session.rs` (`Session::retake_bakes`). Tests: `crates/engine/level-frame/tests/studio_game_parity.rs`; the disc test `scenario_edit::native_view::tests::disc_ascension_draws_layer_1_and_binds_its_layer_3_consumers`.
+Status: Partly built. The world's layer 3, a custom map's lightmap bundle, the no-bake path and the structure's cutout casters are one path for the game and Studio; the Halo 1 and Halo 3 looks, the shader levels past the first, the objects as scene instances and the GPU cull stay the game's alone.
+Code: `crates/engine/native-render/src/level_world.rs` (`Layer3Compiler::compile`, `sky_sun`, `Baked`, `install_light`, `GameWorld::read`, `GameWorld::upload`, `GameWorldDraw::encoded`, `sun_frame`, `encoded_world`), `crates/engine/native-render/src/cutouts.rs` (`world_cutouts`, `pass_cutout`), `crates/engine/level-light/src/relight.rs` (`level_bake`, `MapOrigin`), `crates/runtime/vfs/src/lib.rs` (`Vfs::is_custom_map`). Callers: `crates/extensions/game-render/src/native_world_glue.rs` (`material_programs`, `load_ready`, `WorldPass::record`, `WorldPass::sun_frame`), `crates/tools/scenario-edit/src/native_view.rs` (`NativeLoad::read`, `NativeLoad::take_bake`, `NativeWorld::new`, `NativeWorld::from_game`, `record_phase`), `crates/tools/scenario-edit/src/session.rs` (`Session::retake_bakes`). Tests: `crates/engine/level-frame/tests/studio_game_parity.rs`; the disc test `scenario_edit::native_view::tests::disc_ascension_draws_layer_1_and_binds_its_layer_3_consumers`.
 Switch: none.
 
 The world's layer 3 as the game builds and draws it, read from the map file
@@ -23,12 +23,11 @@ pixels.
                 │           sky_sun: the sun the level's sky names (no-bake path)
                 │           cutouts::world_cutouts: the structure's alpha-tested casters
                 v
- level_bake                 the BSP's state hash, the newest bundle of it (.h2lm),
-                │           the live bounce beside it (.h2lb) -> Baked or none
+ level_bake                 a custom BSP's state hash and newest bundle of it
+                │           (.h2lm) -> Baked; a retail BSP loads none
                 v
  GameWorld::upload          ProgramSet::with_layered, install_light:
-                │             a bundle binds (first sun, live bounce), else install_sky
-                │           RoofField published (Dynamic's sky term),
+                │             a bundle binds (first sun), else install_sky
                 │           GpuWorld::with_programs, attach_sun (cutouts only with no bundle)
                 v
  GameWorldDraw::encoded     select_unculled, animate, prepare, selection_draws_bound
@@ -38,10 +37,10 @@ pixels.
 | Piece | The game | Studio's World view |
 |---|---|---|
 | A material's program | `material_programs` calls `Layer3Compiler::compile` for each H2 material and level | `GameWorld::read` calls it at level 0 |
+| [Cluster lighting](../lighting/dynamic-cluster-light.md) | `native_cluster_glue::install` selects the game's source and publishes the records | `GameWorld::read` uses the same `level_world::clusters::read` for bounds, sky and placed lights. Upload supplies the bound sun and installs the records |
 | The sky's sun | `level_world::sky_sun` in `load_ready` | the same, in `GameWorld::read` |
-| The bake | `relight::level_bake` in `load_ready` (data root, store checkout, the rebake's hold) | `NativeLoad::take_bake` with the same roots (`session::BakeRoots`); a finished background bake calls `Session::retake_bakes` and the view uploads again |
+| The bake | `relight::level_bake` in `load_ready` (data root, store checkout) | `NativeLoad::take_bake` with the same roots (`session::BakeRoots`); a finished background bake calls `Session::retake_bakes` and the view uploads again |
 | Upload | `ProgramSet`, the families, the relight, `install_light`, `attach_sun` | `GameWorld::upload`: `ProgramSet`, `install_light`, `attach_sun`; cutout casters when no bundle binds, as the game |
-| The no-bake fade | `nobake::Fade` in `GpuWorld::sun_frame` when a world with a live bounce follows no-bake frames | the same `GpuWorld::sun_frame` |
 | The sun each frame | `WorldPass::sun_frame` (the view's lights, the casters) around `level_world::sun_frame`; its writes join the packets' | `level_world::sun_frame` with no casters or lights; `GameWorldDraw::encoded` puts its writes with the packets' the same way |
 | The pass | `encoded_world` with the GPU cull's early and late packets | `world_commands` with every selected part, no cull |
 
@@ -50,20 +49,21 @@ Studio's `NativeWorld` in the Game mode is the upload; its later layers
 glue sets them. Layer 1 draws into Studio's own accumulation target, which
 the world's texture-accumulating programs sample. The level frame
 (`level-frame`) runs the stages in the game's slots, so the graph's sun,
-clouds, volumes, shadows and post are the game's.
+clouds, shadows and post are the game's.
 
 ## Our bake
 
-One loader for both hosts: `level_light::relight::level_bake` takes the
-BSP's state hash (`lightmap_state::expected_state`), loads the newest
-bundle of it (`load_bundle`, [gpu-lightmaps.md](../lighting/gpu-lightmaps.md)),
-and the live bounce written beside it (`live_beside`,
-[live-bounce.md](../lighting/live-bounce.md)). It answers retail while a
-rebake holds the BSP. `install_light` then binds the bundle with its first
-sun and live bounce, or, with none bound, the sky groups and the sky's
-sun. The structure's cutout casters (`cutouts::world_cutouts`) go to the
-cascades only on the no-bake path; a bundle's sun is baked with solid
-casters, so the game and Studio both give solid ones with a bundle.
+`Vfs::is_custom_map` identifies a Studio map by its mounted slot, even
+when the map includes a lightmap tag. The game and Studio both pass this
+origin to `level_light::relight::level_bake`. For a custom map,
+`lightmap_state::expected_state` selects the [bundle](../lighting/gpu-lightmaps.md)
+through `load_bundle`. Shipped maps skip that lookup.
+
+`install_light` binds a bundle with its first sun, or,
+with none bound, the sky groups and the sky's sun. The structure's cutout
+casters (`cutouts::world_cutouts`) go to the cascades only on the no-bake
+path; a bundle's sun is baked with solid casters, so the game and Studio both
+give solid ones with a bundle.
 
 ## Rules and limits
 
@@ -100,7 +100,7 @@ casters, so the game and Studio both give solid ones with a bundle.
 - A bundle that does not bind, or a BSP whose lightmap pages are unread,
   draws the no-bake path and names why in `parts_refused` (`our bake is
   refused, the no-bake path draws (...)`); `view.stats` gives each BSP's
-  `bake` (`source`, `why`, `state`, `live_bounce`).
+  `bake` (`source`, `why`, `state`).
 - Studio reads layer 3 at map load only into `GameWorld`; the translated
   layer-3 set (`NativeLayers::layer3`) is read when the Shader tab or a
   scene read asks for it (`read_for_scene(.., with_layer3)`).
@@ -124,9 +124,9 @@ differs.
 | Test | What it holds |
 |---|---|
 | `studios_view_draws_the_games_picture_of_the_level` | an unlit invented floor, game and Studio within 1/1000 |
-| `a_lightmapped_floor_is_the_games_under_retail_and_our_bake` | a floor whose program has the lightmap stage: under Retail the page's colour, under Dynamic with an invented bundle the bundle's light; game and Studio within 1/1000 in both |
+| `a_lightmapped_floor_is_the_games_under_retail_and_our_bake` | a floor whose program has the lightmap stage: under Retail the page's colour, under Dynamic the same sky light with two different baked ambient colours. Game and Studio agree within 1/1000 |
 | `dynamic_follows_the_sun_with_the_cascades_shadow` | Dynamic on the no-bake path (a sky sun, no bundle) with a roof over the floor: a high sun shadows the floor under the roof, a low one from the side does not; game and Studio within 1/1000 at both |
-| `the_3d_sky_draws_its_ring_and_the_arch_hides_the_sun` | the 3D sky's ring in force (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`): the volumes pass draws it over the sky, and a sun behind the arch lights the floor less than the same sun under the original sky |
+| `the_3d_sky_draws_its_planet_and_the_planet_hides_the_sun` | the 3D sky's bodies in force (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`): the sky stage draws them over the sky, and a sun behind the planet lights the floor less than the same sun under the original sky |
 | `the_sky_models_pixels_survive_dynamic` | Studio's sky stage (`Pass::Sky`, after lights) with an invented red box sky under Dynamic: the top of the frame stays the sky's, the floor stays the floor |
 
 Not covered: an object casting a shadow, since objects are not scene
@@ -134,8 +134,8 @@ instances in Studio. The disc test checks that Ascension's world compiles
 its accumulation consumers and draws.
 
 The sun frame's writes (`SunFrame::writes`: the sun block the programs
-read, the cascades' rows, the no-bake sky gain, the sky term, the cloud
-shadow and the atmosphere) go with the world's packets' writes, ahead of
+read, the cascades' rows, the no-bake sky gain, the sky term, the cluster
+constants and the atmosphere) go with the world's packets' writes, ahead of
 the pass, in both hosts. `SunFrame::record` draws the cascades and does
 not write them: a draw that drops them leaves the block as made, with no
 sun, no shadow and one picture at every hour.

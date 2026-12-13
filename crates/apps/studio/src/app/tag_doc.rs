@@ -55,6 +55,8 @@ use tags::registry::{Kind, Layout, Registry};
 
 use super::live::{Change, Class};
 
+pub mod strings;
+
 #[cfg(test)]
 thread_local! {
     pub(crate) static TAG_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -1501,6 +1503,13 @@ impl TagDoc {
         self.sealed = true;
     }
 
+    /// The undo stack, oldest first: each step's tag (`None` for a step
+    /// over several) and number ([`Self::next_step`]). What an Agent
+    /// request's steps are told apart by (`app::agent_edit`).
+    pub fn undo_steps(&self) -> Vec<(Option<TagId>, u64)> {
+        self.undo.iter().map(|s| (s.tag, s.serial)).collect()
+    }
+
     /// Undo steps so far: a mark for [`Self::rollback`] and
     /// [`Self::squash`].
     pub fn undo_len(&self) -> usize {
@@ -1717,6 +1726,38 @@ impl TagDoc {
         self.loaded.as_ref().map_or(&[], |l| &l.new_strings)
     }
 
+    /// The map's strings and those added that match `query`, best first,
+    /// at most `limit` ([`strings::find`]): what a string ID box suggests
+    /// and `tag.choices` lists. Empty with no map open.
+    pub fn string_matches(&self, query: &str, limit: usize) -> strings::Found {
+        let Some(l) = self.loaded.as_ref() else {
+            return strings::Found::default();
+        };
+        let own = l.string_ids.iter().map(|(s, v)| (s.as_str(), *v, false));
+        let added = l.new_strings.iter().enumerate().map(|(k, s)| {
+            let v = ((l.strings.len() + k) as u32) | (s.len() as u32) << 24;
+            (s.as_str(), v, true)
+        });
+        strings::find(own.chain(added), query, limit)
+    }
+
+    /// The value `text` would take as a new string ID (after the map's own
+    /// and those added), or why it cannot be one: the map has it already,
+    /// or [`strings::new_text_problem`]. What [`Self::set_string`] checks
+    /// before it adds a string, and what the string ID box shows before
+    /// **Add**.
+    pub fn check_new_string(&self, text: &str) -> Result<u32, String> {
+        let l = self.loaded.as_ref().ok_or("no scenario is open")?;
+        if self.string_id(text).is_some() {
+            return Err(format!("the map already has {text:?}"));
+        }
+        if let Some(why) = strings::new_text_problem(text, map::build::FIXED_STRING_SLOT) {
+            return Err(why);
+        }
+        let index = l.strings.len() + l.new_strings.len();
+        map::build::string_id(index, text).map_err(|e| e.to_string())
+    }
+
     /// Set the string ID field at `address` to `text`, as one undo step.
     /// A string the map lacks is added after its own (saved with the map:
     /// `MapEditor::add_string`); undoing the step takes it back.
@@ -1729,21 +1770,7 @@ impl TagDoc {
     ) -> Result<(), String> {
         let (value, new) = match self.string_id(text) {
             Some(v) => (v, false),
-            None => {
-                if text.is_empty() || text.contains('\0') {
-                    return Err("a new string ID needs text, and no NUL".into());
-                }
-                if text.len() >= map::build::FIXED_STRING_SLOT {
-                    return Err(format!(
-                        "a string ID is under {} bytes",
-                        map::build::FIXED_STRING_SLOT
-                    ));
-                }
-                let l = self.loaded.as_ref().ok_or("no scenario is open")?;
-                let index = l.strings.len() + l.new_strings.len();
-                let v = map::build::string_id(index, text).map_err(|e| e.to_string())?;
-                (v, true)
-            }
+            None => (self.check_new_string(text)?, true),
         };
         let region = self.check(tag, address, 4)?;
         let at = (region, address);

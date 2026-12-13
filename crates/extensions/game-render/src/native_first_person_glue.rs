@@ -488,9 +488,9 @@ impl Host for Glue {
         // passes test (the arms, part of the weapon) and the accumulation
         // target layer 3 samples; the rest after. All in the view's
         // transparents slot, where the first person draws over the world.
-        let submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
+        let mut submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
         let slot = frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view };
-        let h3 = h3_draws(self, &models, &set, natives);
+        let h3 = h3_draws(self, &models, &set, natives, view);
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&models);
         let (first, later): (Vec<_>, Vec<_>) = layered.into_iter().filter(|(_, p)| !p.is_empty()).partition(|(layer, _)| *layer == 1);
@@ -508,14 +508,18 @@ impl Host for Glue {
         }
         // The Halo 3 parts after layer 3's, opaque, lit by the owner's probe
         // (docs/games/h3/materials.md, "Object lighting").
-        if !h3.is_empty() {
+        for (aux, draws) in h3 {
+            if draws.is_empty() {
+                continue;
+            }
+            // These resident parts bypass the translated layer lists. Count
+            // both depth groups so a native-only view reports a submission.
+            submitted += draws.len();
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
-                stage: Box::new(h3_render::objects::ObjectStage {
-                    objects: h3_objects,
-                    draws: h3,
-                    pass: native_render::passes::Pass::FirstPerson,
-                }),
+                stage: Box::new(h3_render::objects::ObjectStage::new(
+                    Arc::clone(&h3_objects), draws, native_render::passes::Pass::FirstPerson, aux,
+                )),
             });
         }
         for (layer, planned) in later {
@@ -1027,13 +1031,17 @@ fn h3_draws(
     models: &Models,
     set: &NativeSet,
     natives: Vec<render_bridge::native_scene_lists::FirstPersonNative>,
-) -> Vec<h3_render::objects::Draw> {
+    view: &frame_scene::View,
+) -> [(Option<frame_scene::AuxDepth>, Vec<h3_render::objects::Draw>); 2] {
+    // The look-down body stays at world depth. Arms and held models
+    // share the translated parts' projection when the toggle is present.
+    let mut out = [(None, Vec::new()), (view.aux_depth, Vec::new())];
     if natives.is_empty() {
-        return Vec::new();
+        return out;
     }
     let resident = models.h3.lock().unwrap_or_else(|e| e.into_inner());
+    let level = h3_render::objects::level();
     let mut probe: Option<([f32; 3], h3_render::probe::Probe)> = None;
-    let mut out = Vec::new();
     for native in natives {
         if !set.definitions.contains_key(&(native.model as u16)) {
             glue.want(native.model);
@@ -1043,15 +1051,17 @@ fn h3_draws(
         if resident.as_ref().and_then(|r| r.look(key)).is_none() {
             continue;
         }
-        let lit = match probe {
-            Some((at, p)) if at == native.centre => p,
-            _ => {
-                let p = h3_render::objects::probe_at(native.centre);
+        let lit = match (level.as_ref(), probe) {
+            (None, _) => h3_render::object_light::record_probe(native.lighting.as_ref()),
+            (_, Some((at, p))) if at == native.centre => p,
+            (Some(level), _) => {
+                let p = level.probes().at(native.centre);
                 probe = Some((native.centre, p));
                 p
             }
         };
-        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
+        let group = usize::from(aux_for(native.flags, view).is_some());
+        out[group].1.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
     }
     out
 }

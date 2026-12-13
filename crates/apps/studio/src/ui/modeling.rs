@@ -19,7 +19,7 @@ use crate::app::Action;
 use crate::app::Doc;
 use crate::app::modeling::{BrushSettings, ModelAction};
 
-mod physics;
+pub(super) mod physics;
 pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
@@ -72,7 +72,6 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
         return;
     }
     super::areas::picker(ui, app, "inspector", actions);
-    st.physics.draw(ui, app, actions);
     let rev = app.session.world_rev();
     if st.targets.as_ref().is_some_and(|(r, _)| *r != rev) {
         st.targets = None;
@@ -94,6 +93,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
         }
     }
     target_picker(ui, app, st, gpu, pictures, actions);
+    st.physics.draw(ui, app, actions);
 }
 
 /// Render-model sections drawn beneath a model in the level dock.
@@ -242,12 +242,30 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
             crate::ui::states::failed(ui, "The edit was refused", why);
         }
     }
+    if let Some(state) = app.modeling_in_game(t) {
+        in_game_line(ui, &state);
+    }
     if let Some(why) = app.geometry_save_refusal() {
         ui.text_wrapped(format!("Save refused: {why}"));
     }
     // The hovered collision box tool shows its box in the World.
     if let Some((lo, hi)) = preview {
         app.areas.box_preview = Some((lo, hi, now));
+    }
+}
+
+/// How far an edit has reached the paired game, whose picture the World
+/// is (`App::modeling_in_game`): green once the game took it, dim while
+/// it is on its way, amber with what to do while some of it waits.
+pub(super) fn in_game_line(ui: &Ui, state: &crate::app::modeling::InGame) {
+    let colour = match state {
+        crate::app::modeling::InGame::Taken { .. } => theme::OK,
+        crate::app::modeling::InGame::Sending { .. } => theme::DIM,
+        _ => theme::WARN,
+    };
+    controls::readout(ui, &state.line(), Some(colour));
+    if let Some(hint) = state.hint() {
+        ui.text_wrapped(hint);
     }
 }
 

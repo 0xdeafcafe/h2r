@@ -25,12 +25,12 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         variant_file,
         bots: None,
         forge: false,
+        sandbox: Default::default(),
         map_variant_file: None,
         size: None,
         hold: false,
         walkthrough: false,
         audio: false,
-        live_only: false,
         film: None,
     }
 }
@@ -194,4 +194,15 @@ fn superbounce_is_a_launch_game_type_and_starts_on_its_scripts_record() {
     assert!(args.contains(&"--editor".to_owned()), "{args:?}");
     assert!(args.ends_with(&["--game-variant".to_owned(), file.display().to_string()]), "{args:?}");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_sandbox_run_keeps_the_mode_and_skips_the_editor_override() {
+    let mut launch = launch_with(Some("/scratch/selected.h2variant".into()));
+    assert!(!launch.command().1.iter().any(|arg| arg.starts_with("game.sandbox=")));
+    launch.sandbox = Some(crate::play::setup::Sandbox::Halo3);
+    let (_, args, env) = launch.command();
+    assert!(args.windows(2).any(|w| w == ["--set", "game.sandbox=halo3"]));
+    assert!(args.windows(2).any(|w| w == ["--game-variant", "/scratch/selected.h2variant"]));
+    assert!(!env.iter().any(|(key, _)| key == "H2_MAP_DIR"));
 }

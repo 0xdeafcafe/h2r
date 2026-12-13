@@ -31,7 +31,8 @@ impl super::PlayUi {
     /// The tab's body.
     pub(super) fn vr_perf(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         self.play.vr.perf.touch(Instant::now());
-        let Some(status) = self.play.vr.perf.latest().cloned() else {
+        let current = self.play.is_paired() && self.play.vr.on();
+        let Some(status) = self.play.vr.perf.latest().filter(|_| current).cloned() else {
             ui.dummy([0.0, 6.0]);
             let line = if !self.play.is_paired() {
                 "Start a VR test to see how the headset's picture keeps up."
@@ -41,9 +42,13 @@ impl super::PlayUi {
                 "Waiting for the first numbers from the game."
             };
             controls::readout(ui, line, None);
+            if self.play.vr.perf.recording().is_some() && controls::ghost(ui, "Stop recording numbers", "vr-perf-stop") {
+                self.play.vr.perf.stop_recording();
+            }
             return;
         };
         ui.dummy([0.0, 4.0]);
+        controls::readout(ui, "Recent samples (up to 60 seconds)", Some(theme::FAINT));
         let times = self.play.vr.perf.times();
         let rates = [
             (Metric::GameFps, "Game", "fps", theme::INFO),
@@ -140,8 +145,7 @@ impl super::PlayUi {
             parts.push(format!("Memory {:.1} GB", b as f64 / (1024.0 * 1024.0 * 1024.0)));
         }
         if let Some(bps) = p.transport.sent_bytes_per_s {
-            let route = if s.lan { "LAN" } else { "USB" };
-            parts.push(format!("{route} {:.0} Mbit/s", bps * 8.0 / 1e6));
+            parts.push(format!("Sent {:.0} Mbit/s", bps * 8.0 / 1e6));
         }
         if !parts.is_empty() {
             controls::readout(ui, &parts.join("   ·   "), None);

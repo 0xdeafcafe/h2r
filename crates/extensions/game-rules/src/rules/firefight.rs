@@ -616,9 +616,7 @@ fn command(call: &Call) -> Option<Command> {
             count: narrow_u16(*count)?,
             zone: narrow_u8(*zone)?,
             weapon_tier: narrow_u8(*tier)?,
-            arrival: [Arrival::Auto, Arrival::Foot, Arrival::Ship, Arrival::Pod]
-                .into_iter()
-                .find(|a| a.number() == *arrival)?,
+            arrival: Arrival::from_number(*arrival)?,
             ship: ShipKind::from_index(*ship)?,
         },
         (id::FF_SHIP_HOVER, [Arg::Int(ship), Arg::Bool(on)]) => Command::ShipHover {

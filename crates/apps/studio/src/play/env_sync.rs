@@ -55,6 +55,19 @@ pub fn params(sky: SkyChoice, bodies: &[Body], cloud: Cloud) -> Value {
     p
 }
 
+/// The `render.environment` params for a sky that is a preset's pick and
+/// its edits: the game resolves the pick on its own level's sky with the
+/// one resolution a reload uses (the bodies are not sent).
+pub fn params_for_pick(sky: SkyChoice, preset: Option<&str>, edits: &[sky_light::selection::BodyEdit], cloud: Cloud) -> Value {
+    let mut p = params(sky, &[], cloud);
+    p.as_object_mut().map(|o| o.remove("bodies"));
+    if let Some(name) = preset {
+        p["preset"] = json!(name);
+    }
+    p["edits"] = sky_light::selection::edits_json(edits);
+    p
+}
+
 /// What a game starts with: the original sky, no bodies, its own layer.
 fn start() -> Value {
     params(SkyChoice::Original, &[], Cloud::Untouched)
@@ -67,8 +80,6 @@ pub struct Sync {
     sent: Option<(u64, Value)>,
     /// The Clouds row last sent and the pairing it went to.
     row: Option<(u64, bool)>,
-    /// The map whose saved ring has been checked against the drawn band.
-    refit_for: Option<String>,
 }
 
 /// The game's `settings.set`.
@@ -159,21 +170,20 @@ impl Play {
             (false, true, Some(layer)) => Cloud::Layer(layer),
             _ => Cloud::Untouched,
         };
-        let want = params(e.draft.sky, &e.draft.bodies, cloud);
-        let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
-        let sky = e.draft.sky;
-        let pairing = self.pairing_id;
-        // A saved ring from the card-based survey is refitted once per map.
-        if let Some(map) = app.pairing.environment.map.clone()
-            && sky == SkyChoice::Threed
-            && app.pairing.env.refit_for.as_deref() != Some(map.as_str())
-            && let Ok(said) = crate::app::sky3d::refit_stale(app)
-        {
-            app.pairing.env.refit_for = Some(map);
-            if let Some(said) = said {
-                app.info(said);
-            }
+        // A sky that is a selection (a pick, or the map's own preset, and its
+        // edits) is sent as that selection; a sky of bodies of its own as them.
+        let mut want = if e.draft.resolved && e.draft.sky == SkyChoice::Threed {
+            params_for_pick(e.draft.sky, e.draft.preset.as_deref(), &e.draft.edits, cloud)
+        } else {
+            params(e.draft.sky, &e.draft.bodies, cloud)
+        };
+        // Include an explicit default once after resetting an override.
+        let held = app.pairing.env.sent.as_ref().is_some_and(|(id, p)| *id == self.pairing_id && p.get("exposure").is_some());
+        if held || e.draft.exposure != Default::default() || e.saved.as_ref().is_some_and(|s| s.exposure != Default::default()) {
+            want["exposure"] = e.draft.exposure.json();
         }
+        let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
+        let pairing = self.pairing_id;
         if let Err(why) = app.pairing.env.step_clouds_row(&mut Queued(self), pairing, clouds_on) {
             app.error(why);
         }

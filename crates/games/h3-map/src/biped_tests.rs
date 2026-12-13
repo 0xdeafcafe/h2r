@@ -238,6 +238,9 @@ fn check_biped(b: &Biped, who: &str) {
     ok("maximum_hard_landing_velocity", b.maximum_hard_landing_velocity, 10.0);
     ok("death_hard_landing_velocity", b.death_hard_landing_velocity, 0.0);
     ok("stun_duration", b.stun_duration, 1.7);
+    ok("standing_camera_height", b.standing_camera_height, 0.62);
+    ok("crouching_camera_height", b.crouching_camera_height, 0.45);
+    ok("camera_vertical_movement_scale", b.camera_vertical_movement_scale, 0.5);
     ok("crouch_transition_velocity", b.crouch_transition_velocity, 5.0);
     ok("height_standing", b.height_standing, 0.725);
     ok("height_crouching", b.height_crouching, 0.5);

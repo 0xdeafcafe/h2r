@@ -53,6 +53,10 @@ fn name_of<R: Read + Seek>(map: &Map<R>, id: TagId) -> String {
 
 fn sky_part(sky: &Sky) -> Vec<u8> {
     let mut out = Vec::new();
+    // The custom bake takes the diffuse sky from this colour.
+    for channel in sky.fallback_rgb {
+        out.extend(channel.to_le_bytes());
+    }
     out.extend((sky.lights.len() as u32).to_le_bytes());
     for light in &sky.lights {
         for v in light.yaw_pitch {

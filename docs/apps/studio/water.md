@@ -44,6 +44,14 @@ The water panel (`water_tool::panel`) is a card at the World's top right, as tal
 
 The row is off with a reason when no level is open (`Open a level first: water is placed on it`) or the level has no name to keep its water under. Any level that is open can take water.
 
+## Styles
+
+Any one water, a placed surface or one built into the level, can be styled Original, Halo 1, Halo 2 or Halo 3 with the selector at the top of the water panel, or `water.tool {select, style}`. A style is an override in the document: the water's look is not changed, and Original is the absence of an entry. Each change is one undo step; picking the style a water already has writes nothing. Removing a placed surface removes its style.
+
+The level's own waters are the ones `water.state` lists as `built_in` (`{id, look, centre}`), kept in `app::water::Water::built_in` and listed in the panel under the placed ones. An answer whose `map` is not the open level is dropped.
+
+A built-in water can be picked and styled, not moved, resized or removed. One water is picked at a time (`selected` or `builtin_selected`). A click that hits no placed surface and draws none leaves its ray in `Water::pick_ray`, for the game to say which built-in water it meets.
+
 ## Looks
 
 A look is a water look of the level, by name, or `plain`.
@@ -62,9 +70,12 @@ A surface whose look the loaded level lacks is left out of the load and named in
 ```yaml
 surfaces:
   - {id: water-1, rect: [0.0, 0.0, 8.0, 6.0], height: 1.5, look: plain}
+styles:
+  placed:water-1: halo3
+  bsp:000000af:3: halo1
 ```
 
-`rect` is `[x0, y0, x1, y1]` in world units with `x0 < x1` and `y0 < y1`, at least 0.05 a side; `height` and the corners are within 4096 world units of the origin; a document holds at most 64 surfaces with unique ids of letters, digits, `-` and `_`. `level_packs::water_authored::Doc::parse` refuses anything else by surface, and the `water` builder (`workspace::water`) runs the same check. Every edit writes the file first, through `package_doc::put_item_file`; an edit that cannot be written is not made.
+`rect` is `[x0, y0, x1, y1]` in world units with `x0 < x1` and `y0 < y1`, at least 0.05 a side; `height` and the corners are within 4096 world units of the origin; a document holds at most 64 surfaces with unique ids of letters, digits, `-` and `_`. `level_packs::water_authored::Doc::parse` refuses anything else by surface, and the `water` builder (`workspace::water`) runs the same check. `styles` maps `placed:<id>` or a built-in water's id (`bsp:<checksum, 8 lower-case hex>:<index>`) to `halo1`, `halo2` or `halo3`. Every edit writes the file first, through `package_doc::put_item_file`; an edit that cannot be written is not made.
 
 ## In the game
 
@@ -76,8 +87,8 @@ Each edit sets Studio's reload outbox; the pump sends `water.reload` to the pair
 
 | Method | Does |
 |---|---|
-| `water.tool {on?, picker?, look?, select?}` | the tool in hand or away, the look dialog open or closed, the look new water takes, the picked surface; answers the state |
-| `water.list {}` | the surfaces, the picked one, the looks, the package and file, the reload line |
+| `water.tool {on?, picker?, look?, select?, style?}` | the tool in hand or away, the look dialog open or closed, the look new water takes, the picked water (placed or built-in), its style; answers the state |
+| `water.list {}` | the surfaces and built-in waters with their styles, the picked one and its source, the looks, the package and file, the reload line |
 | `water.add {rect, height, look?, id?}` | places a surface; the pointer's drag is this |
 | `water.set {id, rect?, height?, look?}` | moves, resizes, raises or re-looks a surface |
 | `water.remove {id}` | deletes a surface |

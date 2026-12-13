@@ -1,0 +1,23 @@
+# Alpha Halo dusk (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Halo's two dusk skies (`skydusk0`, `skydusk1`): the ring,
+# Threshold and Basis of the dusk set. Shader leaves from the coverage
+# review; the Halo 1 maps cannot be read by `h2 tags`.
+format: 1
+family: halo1
+label: Alpha Halo dusk
+about: The ring, Threshold and Basis in Halo's dusk.
+seed: 'sky\sky_a30\skydusk0\skydusk0'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring dusk'
+  - kind: planet
+    art:
+      shader: 'threshold dusk'
+  - kind: moon
+    art:
+      shader: 'basis dusk'
+    phase: painted
+atmosphere:
+  eye: ground
+world: alpha

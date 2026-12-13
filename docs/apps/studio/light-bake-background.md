@@ -1,19 +1,64 @@
 # Bake in the background: the level's lighting kept current
 
 Status: Built. Tested with a fake bake job and a fake runner; not yet run on a real level.
-Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `light_bake` bundle tests in `level_packs`.
+Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/app/light_bake/gate.rs` (`verdict`, `custom_manifest`, `App::light_bake_verdict`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `app::light_bake::gate::tests`, `light_bake` bundle tests in `level_packs`.
 Switch: none (`lighting.bake.auto {enabled: true}` opts in to baking by itself; off by default).
 
 Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
 
-The level's lighting (the Dynamic bundle and the live bounce `.h2lb` beside
-it) is kept track of as you edit and never baked by itself: once edits settle,
+## Which maps bake
+
+Studio bakes maps made with File > New map. A custom map can carry a
+lightmap tag for its chart layout. Halo 1, 2 and 3 maps, and every map built from one
+(a patch, a conversion, a download, a mode of a map), keep the lighting they
+shipped with and are never baked by Studio.
+
+The answer comes from the map's data (`app::light_bake::gate`): the package
+that serves the map under `<data>/maps`, chosen as the bake process chooses
+it (`content::Library::choose`), and its `manifest.toml` read whole. There is
+no list of games or maps and no file-name rule. Anything not known to be a
+Studio map is refused.
+
+```text
+map ──> Library::choose ──> no package: the disc's map ─────────> refused
+                        └─> manifest.toml ──> does not read ────> refused
+                                          └─> custom_manifest ──> bakes
+```
+
+| `custom_manifest` asks | Refused as |
+|---|---|
+| `[package] tool = "studio"` (File > New map writes it; a download drops it) | "was not made with Studio's File > New map" |
+| `[base] derived = true` (the package carries its whole map; the disc's is not read) | "patches a disc map" |
+| no `[[variant]]` | "is a converted map" |
+| no `[package] mode` | "is a mode of another map" |
+| no `[[forge]]` | "is a Forge map" |
+
+Every way in asks the same gate (`App::light_bake_verdict`, kept 2 s or until
+Studio writes a package):
+
+| Way in | A map that is not custom |
+|---|---|
+| `App::light_bake_start` (Bake, the Lightmaps window, `lighting.bake`, the queue, this page's scheduler) | REFUSED with the reason |
+| the `bake-lightmaps` console job (`job.start`) | REFUSED before any job or log; it needs `map` |
+| `lighting.bake {ask}`, `lighting.view {confirm}` | REFUSED; no confirm is armed |
+| Generate lightmaps (`light_queue`) | its list and `All custom maps` hold custom maps only; a queue naming any other map is REFUSED whole |
+| this page's scheduler (`light_bake_auto_tick`) | nothing scanned, dirty, asked or started; `lighting.bake.status` `phase` `not_custom` with `refused` |
+| the recipe (`App::light_recipe_write`, `lighting.recipe.set`) | REFUSED: it feeds no bake |
+| `lighting.lightmaps` and the Lightmaps window | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay |
+| the Environment tool's Bake section, BSP editing's "Needs rebake" | not shown |
+
+Bakes are offline, in a process of Studio's own. The game's own rebuild
+(`lighting.background_rebuild`) is off by default.
+
+The level's lightmap bundle (`.h2lm`) is kept track of as you edit and never baked by itself: once edits settle,
 the World shows a "Lighting out of date · Bake ✕" chip, and nothing starts
-until **Bake** is pressed (below, "Asking, not baking"). Until a bake lands the viewport shows
-Dynamic's no-bake path, the sky's sun and the sky term ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
-"No bake"); each piece that finishes reloads the paired
-game's lighting as a bake from the lens does. The Environment tool's foot
-line says where it stands, in the editor's words.
+until **Bake** is pressed (below, "Asking, not baking"). A bundle is drawn
+where Lightmaps is Rebaked
+([graphics-options.md](../../engine/native-render/post/graphics-options.md),
+"Lighting"): Retail keeps the map's own lighting and Dynamic binds no baked
+layer. Each piece that finishes reloads the paired game's lighting as a bake
+from the lens does. The Environment tool's foot line says where it stands, in
+the editor's words.
 
 | Foot line | When |
 |---|---|
@@ -112,16 +157,15 @@ the bake sees is the saved state: a scenario edit counts once it is saved
 (`App::light_bake_saved`), as the bake process loads the map with the packages
 over the disc.
 
-**Priority.** A background bake is the console job `bake-lightmaps`
-(`JobRunner::ask`). A whole BSP (a first bake, a stale bundle) runs at the
-full share: about 40 s for Coagulation's BSP 0, where the low share took over
-20 minutes. An edit's pages run with `--gpu-share low` (small submissions
-with a rest after each, about 12% of the device) and `--memory low`, under
-`nice -n 10` as the game's rebake runs.
-It never starts while a bake from the lens runs (one GPU bake at a time) and
-starts the next piece when one ends. While the [Generate lightmaps](light-lens.md#generate-lightmaps)
-queue has work the background bake pauses (`Queue::active`). Not yet read: the editor's own frame
-time as the `H2_BAKE_PRESSURE` file the share backs off by.
+**Priority.** Studio runs the `bake-lightmaps` console job through
+`JobRunner::ask`. A first bake or a stale bundle gets the full GPU share.
+For edited pages Studio passes `--gpu-share low` and `--memory low` and runs
+the process under `nice -n 10`.
+
+The background job waits for a manual bake and for the
+[Generate lightmaps queue](light-lens.md#generate-lightmaps) to finish
+(`Queue::active`). The editor does not publish its own frame times through
+`H2_BAKE_PRESSURE`.
 
 **Large levels.** A level whose whole bake is estimated over 240 s (the BSP
 count times the last whole-BSP bake, 6 s before one is timed) is

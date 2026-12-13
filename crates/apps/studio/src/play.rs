@@ -25,6 +25,7 @@ pub mod issues;
 pub mod launch;
 pub mod link;
 pub mod mode;
+pub mod setup;
 pub mod pair;
 pub mod objects;
 pub mod overlays;
@@ -43,6 +44,7 @@ pub mod stream;
 pub mod sync;
 pub mod tag_sync;
 pub mod warm;
+mod warm_copy;
 pub mod world_cut;
 mod capabilities;
 pub mod notes;
@@ -68,9 +70,11 @@ pub mod stage;
 pub mod stage_act;
 mod subject;
 mod sim_pause;
+pub mod step;
 pub mod mode_switch;
 mod light_reload;
 mod water;
+mod physics_lab;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -273,6 +277,9 @@ pub struct LinkView {
     pub(crate) lab_read_only: bool,
     pub(crate) controls: capabilities::Controls,
     pub paused: bool,
+    /// Which way a step goes now, or why it cannot (`play::step`): the
+    /// own game at rest steps without `session.pause`.
+    pub step: step::Route,
 }
 
 pub(super) fn phase_label(phase: Phase, paused: bool) -> &'static str {
@@ -350,6 +357,8 @@ pub struct Play {
     /// The own game's simulation is paused in place (`play::sim_pause`):
     /// unmounted, the picture live, the editor camera free.
     sim_paused: bool,
+    /// A step of the own game at rest (`play::step`).
+    rest_step: step::RestStep,
     /// The Spartan is being read before an unmount (`play::figure`).
     figure_wait: Option<figure::Then>,
     /// The launched game, its log, and the spawn it waits for.
@@ -368,6 +377,7 @@ pub struct Play {
     own_document: Option<String>,
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
+    rest_copy: Option<warm_copy::Pending>,
     /// When the game at rest that exited is started again (`play::exit`).
     rest_due: Option<Instant>,
     /// The Spartan's eye while the World shows it (`play::fly_out`): the
@@ -395,6 +405,8 @@ pub struct Play {
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
+    /// The game has the store's sandbox image and a different tag index.
+    sandbox_preview: bool,
     pub log_path: Option<PathBuf>,
     pending_spawn: Option<Destination>,
     places: HashMap<String, (u32, playtest::Place)>,
@@ -489,6 +501,7 @@ impl Play {
             controller: false,
             paused: false,
             sim_paused: false,
+            rest_step: step::RestStep::default(),
             figure_wait: None,
             child: None,
             child_endpoint: None,
@@ -504,6 +517,7 @@ impl Play {
             package_preview: None,
             script_preview: None,
             launched_copy: None,
+            sandbox_preview: false,
             log_path: None,
             pending_spawn: None,
             places: HashMap::new(),
@@ -521,6 +535,7 @@ impl Play {
             pause_on_return: false,
             launches: 0,
             rest_tried: None,
+            rest_copy: None,
             rest_due: None,
             spartan: None,
             spawned_at: None,
@@ -559,6 +574,11 @@ impl Play {
     }
     pub fn is_paired(&self) -> bool {
         self.conn == Conn::Connected
+    }
+    /// A link open or being retried. A `Lost` link keeps its endpoint for
+    /// the status but holds no game.
+    fn link_open(&self) -> bool {
+        self.link.is_some() || matches!(self.conn, Conn::Reconnecting { .. })
     }
     /// The game's map, from the last poll.
     pub fn map(&self) -> Option<&str> {
@@ -733,6 +753,7 @@ impl Play {
             lab_read_only: self.lab_read_only(),
             controls: self.controls(),
             paused,
+            step: self.step_route(app, 1),
         };
         if let Some(summary) = view.issue_summary() {
             view.text.push_str(" · ");
@@ -848,7 +869,7 @@ impl Play {
             return;
         }
         self.start(app, endpoint, Options::default());
-        self.edits.own_start = own && self.package_preview.is_none();
+        self.edits.own_start = own && self.package_preview.is_none() && !self.sandbox_preview;
         self.baseline = None;
         app.info(format!(
             "pairing with the game at {}",
@@ -985,6 +1006,16 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
+        self.prepare_with_copy(app, variant, package, None)
+    }
+
+    fn prepare_with_copy(
+        &mut self,
+        app: &mut App,
+        variant: Option<&str>,
+        package: Option<&launch::PackageMap>,
+        ready: Option<warm_copy::Ready>,
+    ) -> Result<launch::Launch, String> {
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
         }
@@ -995,16 +1026,37 @@ impl Play {
             .and_then(launch::source_disc)
             .or_else(|| editor_core::default_disc(None))
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
-        let (data, map_dir, level) = if let Some(package) = package {
+        let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
+        if setup.loadout != Default::default() && !setup::multiplayer(app) {
+            return Err("The level no longer supports multiplayer loadouts. Reset Play setup.".into());
+        }
+        let prepared = setup::loadout::apply(&setup.loadout, variant)?;
+        let variant = prepared.as_deref();
+        let (data, map_dir, level, store_preview) = if let Some(package) = package {
             let data = app.data_root();
             let level = package.launch_level(&disc, &data)?;
-            (data, package.dir().to_owned(), level)
+            (data, package.dir().to_owned(), level, false)
         } else {
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = launch::scratch().join("maps");
-            let level = launch::write_launch_copy(session, &disc, &data, &map_dir, variant)?;
-            (data, map_dir, level)
+            let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox, ready)?;
+            if from_store {
+                setup::check_store_edits(app)?;
+                if let Some(document) = app.session.map_name().map(look::bare) {
+                    // The store's build has no play copy: the sky takes
+                    // reach it only as the write target package's items.
+                    app.sky_takes_for_store(&document)?;
+                }
+            } else if let Some(document) = app.session.map_name().map(look::bare)
+                && let Some(said) = app.sky_takes_into(&launch::launch_copy(&map_dir, &level), &document)?
+            {
+                // The copy is exact (the package rewrite leaves it alone), so
+                // the tags a 3D sky pick copied into the map's package (its
+                // donor sky and far models) are applied to it here.
+                app.info(said);
+            }
+            (data, map_dir, level, from_store)
         };
         // A Map Pack map plays from the editor's bytes (the map override) on
         // the Halo 2 disc. `h2 play` installs the map pack itself from beside
@@ -1037,9 +1089,10 @@ impl Play {
             data,
             level,
             socket,
-            map_dir: Some(map_dir),
+            map_dir: (!store_preview).then_some(map_dir),
             editor: true,
             variant_file,
+            sandbox: package.is_none().then_some(setup.sandbox),
             bots: app
                 .pairing
                 .bots_next
@@ -1052,7 +1105,6 @@ impl Play {
             hold: std::mem::take(&mut app.pairing.hold_next),
             walkthrough: false,
             audio: app.pairing.game_audio,
-            live_only: app.pairing.live_only,
             film: None,
         })
     }
@@ -1073,7 +1125,7 @@ impl Play {
         // A game booted at rest (held) has no player to place: its launch
         // is done when the level is up, not when a Spartan reaches a spawn
         // (which a held or H3 level may never give). Play places him.
-        let spawn = if document && !l.hold { self.play_destination(app) } else { None };
+        let spawn = if document && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
         if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
@@ -1094,6 +1146,10 @@ impl Play {
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
+                self.sandbox_preview = document && l.map_dir.is_none();
+                if self.sandbox_preview {
+                    app.info("Playing a sandbox build. Choose Map native in Setup to send live map edits.");
+                }
                 self.own_document = if document { app.session.map_name().map(str::to_owned) } else { None };
                 self.own_reached = false;
                 self.own_lobby = l.bots.is_some();
@@ -1120,9 +1176,10 @@ impl Play {
                     },
                 );
                 app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Launched);
-                self.edits.own_start = document;
-                self.live_edits = document;
-                self.launch_baseline = if document {
+                let editable = document && !self.sandbox_preview;
+                self.edits.own_start = editable;
+                self.live_edits = editable;
+                self.launch_baseline = if editable {
                     let raw = raw_sync::RawBaseline::of_copy(app);
                     app.session.scenario().map(|s| (Baseline::of(s), tag_sync::TagBaseline::of(&app.tags), raw))
                 } else {
@@ -1204,6 +1261,7 @@ impl Play {
     /// (`sim.mount`; docs/apps/studio/game-view.md, "The game at rest").
     fn mount(&mut self, app: &mut App, on: bool) {
         app.pairing.held = !on;
+        self.end_step(if on { "the game was played before the step ended" } else { "the game stopped before the step ended" }, on);
         if on {
             // Play replaces the Spartan left standing.
             app.pairing.figure = None;
@@ -1251,41 +1309,13 @@ impl Play {
         }
     }
 
-    /// The Environment tool's "Live light only (no bake)" (`game.settings
-    /// {live_only}`): kept for the session and each game Studio starts, and
-    /// sent to the running game as `lighting.live_only`, live. The game
-    /// bakes its bounce light only with `lighting.background_rebuild` on,
-    /// which a launch gives it (`Launch::command`) and a running game
-    /// cannot be given without saving it: turned off while a game rests,
-    /// that game starts again with it on; turned off while one plays, the
-    /// bake waits for the game's next start.
-    pub fn set_live_only(&mut self, app: &mut App, on: bool) {
-        let was = app.pairing.live_only;
-        app.pairing.live_only = on;
-        if self.child.is_some() && self.is_paired() && self.has_method(agent_proto::rebake::LIVE_ONLY) {
-            self.call(agent_proto::rebake::LIVE_ONLY, json!({"on": on}), Purpose::Engine);
-        }
-        if on || !was || self.child.is_none() {
-            return;
-        }
-        let resting = matches!(app.pairing.play_state, PlayState::Idle | PlayState::Warm);
-        if resting {
-            app.info("Bounce light baking: the live view starts again");
-            self.release_game(app, WarmEvent::Release);
-            self.rest_tried = None;
-        } else {
-            app.info("Bounce light baking: from the next start of the game");
-        }
-    }
-
     /// Once a frame: the open map's game boots at rest in the background,
-    /// so Play drops in at once. Its picture is not shown at rest: Studio
-    /// draws the World with the same renderer.
+    /// so the World shows its picture and Play can mount it in place.
     /// Once per map: a failure stays said (with Retry) until Retry or
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
     fn drive_rest(&mut self, app: &mut App, now: Instant) {
-        if !app.pairing.live_world || self.child.is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
+        if !app.pairing.live_world || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };
@@ -1299,8 +1329,6 @@ impl Play {
             app.pairing.restarts = 0;
         }
         self.rest_tried = Some(map);
-        // Studio draws the World itself at rest; this game is only kept
-        // ready so Play drops in at once.
         app.pairing.requests.push(Request::StartAtRest);
     }
 
@@ -1397,6 +1425,7 @@ impl Play {
             // The Spartan stays in the game's world in his pose: read now
             // (unless Pause already did), the unmount follows the answer.
             app.pairing.held = true;
+            self.end_step("the game stopped before the step ended", false);
             if std::mem::take(&mut self.sim_paused) {
                 self.call(SIM_MOUNT, json!({"mounted": false}), Purpose::Control("mount"));
                 self.apply_superbounce(false);
@@ -1479,10 +1508,9 @@ impl Play {
             return;
         }
         let here = app.session.map_name();
-        let on_here = self
-            .own_game
-            .as_ref()
-            .is_some_and(|(level, _)| here.is_some_and(|map| map.eq_ignore_ascii_case(level)));
+        // The installed level name can differ from a renamed document.
+        let started = self.own_document.as_deref().or_else(|| self.own_game.as_ref().map(|(name, _)| name.as_str()));
+        let on_here = started.zip(here).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
         let rests = self.rests();
         if !app.pairing.keep_game_loaded {
             app.log_debug("the kept engine ended: the setting is off");
@@ -1513,6 +1541,7 @@ impl Play {
 
     /// End the game this editor started.
     pub fn stop_game(&mut self, app: &mut App) {
+        self.rest_copy = None;
         if let Some(mut c) = self.child.take() {
             if matches!(c.try_wait(), Ok(None)) {
                 let _ = c.kill();
@@ -1541,7 +1570,9 @@ impl Play {
     }
 
     fn child_gone(&mut self, app: &mut App) {
+        self.sandbox_preview = false;
         self.sim_paused = false;
+        self.forget_step();
         self.figure_wait = None;
         app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Gone);
         self.warm_placed = false;
@@ -1590,6 +1621,7 @@ impl Play {
 
     fn update_at(&mut self, app: &mut App, now: Instant) {
         self.expire_reload(app, now);
+        self.pump_step(app, now);
         // The level loading bumps the world revision; that is not a reason to
         // drop the launch (its pending spawn) the game is still coming up for.
         if self.waiting != Waiting::Idle
@@ -1653,6 +1685,7 @@ impl Play {
         }
         // Revalidate queued controls against the newest map, session and local unit.
         self.take_requests(app, now);
+        self.poll_rest_copy(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
@@ -1675,6 +1708,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.physics_lab_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
         self.editor_tick(app, now);
@@ -1720,6 +1754,11 @@ impl Play {
     fn take_requests(&mut self, app: &mut App, now: Instant) {
         let mut reqs = std::mem::take(&mut self.queue);
         reqs.append(&mut app.pairing.requests);
+        // A setup edit and Play can arrive in one frame. Retire the old
+        // game before a Play, Walk or Launch request can resume it.
+        if reqs.iter().any(|r| matches!(r, Request::SetupChanged(_))) {
+            reqs.sort_by_key(|r| !matches!(r, Request::SetupChanged(_)));
+        }
         for r in reqs {
             if let Some(why) = r.refusal(&self.link_view(app)) {
                 // Stop gives the World back to the map even with no game of
@@ -1765,22 +1804,9 @@ impl Play {
                         app.error(format!("Package preview: {why}"));
                     }
                 }
-                Request::StartAtRest => {
-                    // Booted held: the level's load unmounts the simulation
-                    // and the picture is the Editor camera's.
-                    app.pairing.hold_next = true;
-                    app.pairing.view.choose(camera::Mode::Editor, None);
-                    match self.start_own(app) {
-                        Ok(()) => app.pairing.start_failure = None,
-                        Err(why) => {
-                            app.pairing.hold_next = false;
-                            app.error(format!("Live view: {why}"));
-                            app.pairing.start_failure = Some(why);
-                        }
-                    }
-                }
+                Request::StartAtRest => self.begin_rest_copy(app),
                 Request::GameAudio(on) => self.set_game_audio(app, on),
-                Request::LiveOnly(on) => self.set_live_only(app, on),
+                Request::SetupChanged(document) => self.setup_changed(app, &document),
                 Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
                     let started = match &r {
@@ -1835,7 +1861,7 @@ impl Play {
                 Request::VrEditor(op) => self.editor_request(app, op),
                 Request::Pause => self.pause_request(app),
                 Request::Resume => self.resume_request(app),
-                Request::Step(ticks) => self.step(ticks),
+                Request::Step(ticks) => self.step_request(app, ticks),
                 Request::MovePlayer(request) => {
                     if let Err(why) = self.send_player_move(app, request) {
                         self.game_refusal(app, why);
@@ -1975,6 +2001,17 @@ impl Play {
             "map": self.map(),
             "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
             "paused": at.map(|a| a.paused || self.sim_paused),
+            // The game's own session pause alone (an unmounted game still
+            // services calls) and the one shared predicate for what a seek or
+            // a mode call may do (`play::mode_switch`).
+            "session_paused": at.map(|a| a.paused),
+            "stance": self.stance(app).name(),
+            "stance_why": match self.stance(app) {
+                mode_switch::Stance::Foreign(why) => Some(why),
+                _ => None,
+            },
+            "resumable": self.sim_paused && self.available(app).is_ok(),
+            "step": self.rest_step.status(),
             "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
             "matches": match self.map_match(app) {
                 MapMatch::Same => "same",
@@ -2186,6 +2223,9 @@ impl Play {
                 }
             }
             (Purpose::Teleport(ticket), result) => self.move_answer(app, ticket, result),
+            (Purpose::Control(what @ (step::SENT | step::READ | step::DROP)), result) => {
+                self.step_answer(app, what, result);
+            }
             (Purpose::Control(what), Ok(_)) => {
                 match what {
                     "pause" => self.paused = true,
@@ -2207,6 +2247,7 @@ impl Play {
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
+            (Purpose::WaterPick(world, serial, limit), result) => self.water_pick_answer(app, world, serial, limit, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
                 let line = match &result {
@@ -2227,6 +2268,7 @@ impl Play {
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
+            (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),
@@ -2560,16 +2602,46 @@ impl Play {
     /// unmounts it and the editor camera flies out of his head where he
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
+        if self.own_game() && self.sandbox_preview {
+            if let Err(why) = self.play_store(app) {
+                app.error(why);
+            }
+            return;
+        }
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
-        // A game at rest, or one frozen by Pause, runs again under the new Spartan.
+        // The whole walk is checked first (the pairing, the session's writes,
+        // the map, the local unit, a resumable session): a refusal changes
+        // neither the camera nor the mount and emits nothing.
+        let request = match self.preflight_move(app, pos, true) {
+            Ok(_) if self.paused && self.controls().resume.is_some() => {
+                Err(self.controls().resume.unwrap_or("the game cannot resume").to_owned())
+            }
+            other => other,
+        };
+        let request = match request {
+            Ok(request) => request,
+            Err(why) => {
+                self.game_refusal(app, why);
+                return;
+            }
+        };
+        // A game at rest, frozen by Pause or paused by its session runs again
+        // under the new Spartan.
         let held = std::mem::take(&mut app.pairing.held);
-        if held || std::mem::take(&mut self.sim_paused) {
+        if held || std::mem::take(&mut self.sim_paused) || self.paused {
             app.pairing.figure = None;
             self.resume();
         }
+        // Stop kept the game warm: the walk is the same transition to
+        // Playing as any other start, so Pause and the bar follow.
+        if app.pairing.play_state == PlayState::Warm {
+            app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Resumed);
+        }
         app.pairing.view.choose(camera::Mode::Player, None);
         app.frame.world.asked = crate::app::world::Source::Game;
-        self.player_here(app, pos, true);
+        if let Err(why) = self.send_player_move(app, request) {
+            self.game_refusal(app, why);
+        }
         self.apply_superbounce(app.pairing.superbounce);
     }
 
@@ -2593,6 +2665,7 @@ impl Play {
     pub fn resume(&mut self) {
         // A game at rest runs once its simulation is mounted again.
         if self.has_method(SIM_MOUNT) && self.own_game() {
+            self.end_step("the game resumed before the step ended", true);
             self.call(SIM_MOUNT, json!({"mounted": true}), Purpose::Control("mount"));
         }
         if self.controls().resume.is_some() {

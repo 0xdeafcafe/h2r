@@ -2,10 +2,15 @@
 //! and "Sun"): the day as a bar of sky with the sun on its arc, the times
 //! of day and the cloud covers as tiles, and the Sun section (the ball,
 //! the yaw and pitch dials, the strength, the sweep and the sun's
-//! elevation over the day). Every value is dragged; none is a number box.
+//! elevation over the day). The clock also accepts a time or a preset by name.
 //! The state and the store are `app::environment`'s, the cloud cover
 //! `app::clouds`'s: each control here calls the setter the viewport's
 //! time bar calls.
+mod clusters;
+
+mod exposure;
+mod night;
+
 use std::time::Instant;
 
 use dear_imgui_rs::Ui;
@@ -17,6 +22,58 @@ use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, SunAt};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
+
+/// Keep a typed time stable while a day cycle runs or a frame redraws.
+#[derive(Default)]
+pub(super) struct Clock {
+    map: Option<String>,
+    value: String,
+    editing: bool,
+}
+
+impl Clock {
+    fn draw(&mut self, ui: &Ui, app: &mut App, hour: f32, scripted: bool) {
+        let map = app.pairing.environment.map.clone();
+        if self.map != map || !self.editing {
+            self.value = env::clock(hour);
+            self.map = map;
+        }
+        let mut step = 0;
+        let entered;
+        {
+            let _off = ui.begin_disabled_with_cond(scripted);
+            ui.set_next_item_width(72.);
+            entered = ui.input_text("##day-clock", &mut self.value)
+                .enter_returns_true(true).auto_select_all(true).build();
+            self.editing = ui.is_item_active() && !entered;
+            ui.set_item_tooltip("Type 18:30, 6pm or sunset and press Return");
+            for (id, label, delta) in [("earlier", "−15m", -15), ("later", "+15m", 15)] {
+                ui.same_line();
+                if controls::ghost(ui, label, id) { step = delta; }
+            }
+        }
+        let showing = app.pairing.engine.lighting_shown();
+        let retail = showing == crate::play::engine::Lighting::Retail;
+        let label = if retail { "B  Dynamic" } else { "A  Retail" };
+        if ui.content_region_avail()[0] > 290. { ui.same_line(); }
+        if controls::action(ui, label, "env-compare") {
+            env::compare(app, !retail);
+        }
+        ui.set_item_tooltip("Compare Retail and Dynamic in this view while the draft and cycle stay active");
+        if entered || step != 0 {
+            let value = if entered { env::hour_of(&self.value) } else { Some(offset_time(hour, step)) };
+            let result = match value {
+                Some(h) => env::set_hour(app, h).err(),
+                None => Some("Enter a clock time such as 18:30 or a preset such as dusk".into()),
+            };
+            app.pairing.environment.said = result;
+        }
+    }
+}
+
+fn offset_time(hour: f32, minutes: i32) -> f32 {
+    (hour + minutes as f32 / 60.).rem_euclid(24.)
+}
 
 /// The sky bar's height and the widest it grows.
 const DAY_HEIGHT: f32 = 56.0;
@@ -48,7 +105,7 @@ fn say(app: &mut App, said: Option<String>) {
 
 /// The day: the sky bar (drag the sun along the day) and the times of
 /// day as tiles. With no map it says why and draws nothing else.
-pub(super) fn day(ui: &Ui, app: &mut App) {
+pub(super) fn day(ui: &Ui, app: &mut App, clock: &mut Clock) {
     if let Err(why) = env::ensure(app) {
         theme::empty_inline(ui, theme::icon::MAP, "No scenario open", &why, None);
         return;
@@ -63,6 +120,7 @@ pub(super) fn day(ui: &Ui, app: &mut App) {
     let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
 
     let mut said = None;
+    clock.draw(ui, app, hour, scripted);
     let picked = {
         let _off = ui.begin_disabled_with_cond(scripted);
         let mut time = (hour / 24.0).clamp(0.0, 1.0);
@@ -288,9 +346,51 @@ pub(super) fn foot(ui: &Ui, app: &mut App) {
     }
 }
 
+/// Per-map settings under World.
+pub(super) fn night_controls(ui: &Ui, app: &mut App) {
+    exposure::draw(ui, app);
+    night::draw(ui, app);
+}
+
+/// Under Sun: the shadow coverage, then cluster light
+/// (docs/apps/studio/cluster-light.md).
+pub(super) fn shadows(ui: &Ui, app: &mut App) {
+    shadow_coverage(ui, app);
+    clusters::section(ui, app);
+}
+
+fn shadow_coverage(ui: &Ui, app: &mut App) {
+    let s = &mut app.pairing.environment.shadows;
+    s.wanted = true;
+    theme::group_header(ui, "Shadow coverage");
+    let Some(c) = &s.coverage else {
+        ui.text_wrapped(s.note.as_deref().unwrap_or("Waiting for the game's shadow maps"));
+        return;
+    };
+    for (label, centre, half, texel) in [
+        ("Static", c.centre, c.half, c.texel),
+        ("Moving", c.moving_centre, c.moving_half, c.moving_texel),
+    ] {
+        ui.text(format!("{label}   {:.1} wide   {texel:.3} per texel", 2.0 * half));
+        ui.text_disabled(format!("Centre   {:.1}   {:.1}   {:.1}", centre[0], centre[1], centre[2]));
+    }
+    let [x, y, z] = c.to_light;
+    ui.text_disabled(format!("To light   {x:.2}   {y:.2}   {z:.2}"));
+    ui.text_disabled(format!("Fade   {:.1} – {:.1} world units", c.fade[0], c.fade[1]));
+    if let Some(r) = &c.redraw {
+        ui.text(format!("Redrawing   {} / {} bands", r.bands_done, r.bands));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minute_steps_cross_midnight() {
+        assert_eq!(offset_time(23.75, 15), 0.0);
+        assert_eq!(offset_time(0.0, -15), 23.75);
+    }
 
     #[test]
     fn a_tile_is_selected_only_at_its_own_value() {

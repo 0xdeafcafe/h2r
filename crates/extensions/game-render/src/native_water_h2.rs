@@ -879,19 +879,20 @@ mod tests {
             Ripple { contribution: 2.0, angle: std::f32::consts::FRAC_PI_2, velocity: 0.01, repeats: 0 },
         ];
         let h1 = H1Water { root: Some([std::f32::consts::FRAC_PI_2, 0.05, 4.0]), ripples };
-        let s = h1_slopes(&h1, [4.0, 4.0]);
+        let shader = h1_pool(h1.clone());
+        let s = h1_slopes(&h1, shader.tile);
         assert!(s.root_scroll[0].abs() < 1e-6 && (s.root_scroll[1] - 0.05).abs() < 1e-6, "{:?}", s.root_scroll);
         assert!((s.root_weight - 0.25).abs() < 1e-6, "1 over 1 + 1 + 2");
         assert_eq!(s.layers.len(), 2);
-        assert_eq!(&s.layers[0][..4], &[12.0, 12.0, 0.0, 0.0], "repeats 3");
+        assert_eq!(&s.layers[0][..4], &[12.0, 6.0, 0.0, 0.0], "repeats 3");
         assert!((s.layers[0][4] - 0.02).abs() < 1e-6 && (s.layers[0][5] - 0.05).abs() < 1e-6);
-        assert_eq!(&s.layers[1][..4], &[4.0, 4.0, 0.0, 0.0], "repeats 0 is 1");
+        assert_eq!(&s.layers[1][..4], &[4.0, 2.0, 0.0, 0.0], "repeats 0 is 1");
         assert!((s.layers[1][4]).abs() < 1e-5 && (s.layers[1][5] - 0.06).abs() < 1e-6);
         let total = s.root_weight + s.layers.iter().map(|l| l[6]).sum::<f32>();
         assert!((total - 1.0).abs() < 1e-6, "the layers average: {total}");
         // On the look: the aux's weight is the root of the amplitude, the
         // layers sit after the aux values, a fifth is none.
-        let l = look_of(&h1_pool(h1.clone()), 5);
+        let l = look_of(&shader, 5);
         assert!((l.params[q::WAVE_HEIGHT_AUX] - 0.25 * 0.25).abs() < 1e-6);
         assert_eq!(l.params[q::SLOPE_SCROLL..q::SLOPE_SCROLL + 2], s.root_scroll);
         assert_eq!(&l.params[q::LAYER..q::LAYER + 7], &s.layers[0]);
@@ -901,7 +902,7 @@ mod tests {
         let bad = H1Water { root: None, ripples: vec![Ripple { contribution: f32::NAN, angle: f32::INFINITY, velocity: 1.0, repeats: 1 }; 6] };
         let s = h1_slopes(&bad, [1.0, 1.0]);
         assert_eq!((s.layers.len(), s.root_weight, s.root_scroll), (4, 1.0, SLOPE_SCROLL), "no root keeps the pool's scroll");
-        assert!(s.layers.iter().all(|l| l[6] == 0.0 && l[4] == 0.0 && l[5] == 0.0));
+        assert!(s.layers.iter().all(|l| l[6] == 0.0 && l[4..6] == SLOPE_SCROLL), "an invalid ripple adds no scroll to the root");
     }
 
     /// A Halo 1 water reflects its cube or the probe, never a mirror: the

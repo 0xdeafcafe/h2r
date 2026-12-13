@@ -1,6 +1,6 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding the global controls (search, Workspace, Content, Engine and
-//! Package), the chain breadcrumbs and the active game at the right edge.
+//! holding Workspace, Content, Engine, Account, Package, command search
+//! and the active game at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
@@ -35,6 +35,32 @@ pub(super) struct LevelMenu<'a, 'g> {
     pub picker: &'a mut super::chain_row::LevelPicker,
     pub pictures: &'a mut super::map_list::MapListUi,
     pub gpu: &'a mut crate::viewport::Gpu<'g>,
+}
+
+/// Keep a way into the game controls when a load message would push
+/// them out of the window. The launcher takes only the spare room.
+fn bar_widths(available: f32, search: f32, game: f32, compact_game: f32) -> (f32, f32) {
+    let limit = available - search;
+    let link = if game <= limit { game } else if compact_game <= limit { compact_game } else { 0.0 };
+    let room = available - link;
+    let launcher = if room >= search + 80.0 { (room * 0.80).clamp(search + 80.0, 340.0) } else { search };
+    (launcher, link)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::bar_widths;
+
+    #[test]
+    fn the_command_launcher_yields_to_the_game_menu() {
+        assert_eq!(bar_widths(940., 60., 250., 75.), (340., 250.));
+        assert_eq!(bar_widths(312., 60., 250., 75.), (60., 250.));
+        assert_eq!(bar_widths(142., 60., 250., 75.), (60., 75.));
+        for room in 60..1000 {
+            let (launcher, link) = bar_widths(room as f32, 60., 250., 75.);
+            assert!(launcher + link <= room as f32);
+        }
+    }
 }
 
 /// Draw the global bar and its breadcrumbs.
@@ -90,7 +116,7 @@ pub(super) fn draw(
                 controls::status_menu_width(ui, label)
             };
             let spacing = ui.clone_style().item_spacing()[0];
-            let nav_width = theme::search_button_width(ui) + spacing
+            let nav_width = spacing
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
                 + controls::menu_width(ui, "Engine")
@@ -103,16 +129,17 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| controls::button_width(ui, item.label))
                 .sum();
+            let (search_w, link_w) = bar_widths(
+                width - 2.0 * EDGE - nav_width - update_width - spacing,
+                theme::search_button_width(ui), session_width, controls::status_menu_width(ui, "Game"),
+            );
             ui.set_cursor_pos([EDGE, row]);
-            if controls::search(ui, "bar-studio", "Go to anything: levels, tags, commands (Cmd+K)") {
-                command = Some(Command::Find);
-            }
-            ui.same_line();
             workspace_menu(ui, app);
             ui.same_line();
             // The Maps row opens its picker under the Content button.
             let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
             content_menu(ui, app, actions);
+            super::game_setup::modes_hub(ui, app, actions);
             if app.dialogs.take_want_if("scenarios", true) {
                 ui.open_popup(super::chain_row::MAPS_POPUP);
             }
@@ -122,15 +149,18 @@ pub(super) fn draw(
             ui.same_line();
             live_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
-            // The chain's links are on the document row (`document_tabs`):
-            // the bar holds menus only.
-            let show_link = width - session_width - update_width - nav_width > 2.0 * EDGE;
-            let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
-            controls::bar_bottom_rule(ui);
-            if !show_link {
-                ui.set_item_tooltip(controls::tooltip(&view.text));
-                return;
+            let link_start = width - EDGE - link_w;
+            // The package picker can open a dialog. Its last item then
+            // belongs to a different window, so use the measured bar span.
+            let after_menus = EDGE + nav_width;
+            let max_x = link_start - update_width - spacing - search_w;
+            let x = ((width - search_w) * 0.5).min(max_x).max(after_menus);
+            ui.set_cursor_pos([x.round(), row]);
+            if controls::search(ui, "bar-studio", "Find a tag, map or command (Cmd+K)", search_w) {
+                command = Some(Command::Find);
             }
+            controls::bar_bottom_rule(ui);
+            if link_w == 0.0 { return; }
 
             let mut restart = None;
             let mut x = link_start - update_width;
@@ -152,8 +182,9 @@ pub(super) fn draw(
             }
 
             let clicked = {
-                let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
-                let label = issue_label.as_deref().unwrap_or(&view.text);
+                let compact = link_w < session_width;
+                let _font = issue_label.as_ref().filter(|_| !compact).map(|_| ui.push_font(fonts.caption));
+                let label = if compact { "Game" } else { issue_label.as_deref().unwrap_or(&view.text) };
                 let height = controls::status_menu_height(ui, label);
                 ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
                 controls::status_menu(ui, view.tone, label, "link-pill", LINK_POPUP)
@@ -161,6 +192,7 @@ pub(super) fn draw(
             // The session menu holds the engine controls; the bench and patches are in the Engine menu.
             match &view.why {
                 Some(why) => ui.set_item_tooltip(controls::tooltip(why)),
+                None if link_w < session_width => ui.set_item_tooltip(&view.text),
                 None => ui.set_item_tooltip("The engine link: controls, aim selection and sending edits"),
             }
             play.session_menu(ui, app, &view, clicked);
@@ -177,12 +209,26 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
 
 /// What the Content menu holds, in the groups of
 /// `menu_bar::CONTENT_GROUPS`: the scenario and what belongs to it, the
-/// game setup (the game types, which work on any map so their editors open
-/// on their own), the library of strings, fonts, films and tags, and the
-/// imports. Each row runs the command `shell.menu` runs for its id.
+/// game types and modes (the Game types & modes window, then Firefight and
+/// Siege, listed whatever is open, and Forge: the modes made on a map),
+/// the rules and variants that work on any map, the library of strings,
+/// fonts, films and tags, and the imports. Each row runs the command
+/// `shell.menu` runs for its id.
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
+    use crate::app::game_setup::{MapMode, SetupAction};
+    use crate::app::level_tab::LevelTab;
     use crate::ui::content_rows::Row;
+    let mode_off = app.map_mode_blocker();
+    let front_tool = (!app.frame.home && !app.frame.repository).then(|| app.level_tab()).flatten();
+    let mode_row = |mode: MapMode, tab: LevelTab| {
+        let row = bar_row(mode.word()).current(front_tool == Some(tab));
+        match mode_off {
+            // Still on: it opens the window that says how to get a map.
+            Some(_) => MenuItem { explain: "Needs a multiplayer map: shows how to open one".into(), ..row }.row(),
+            None => row.row(),
+        }
+    };
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game setup, the library and imports: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
         let no_sky = (!app.session.is_open()).then_some("Open a level first: its sky belongs to it");
@@ -199,10 +245,14 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("sky").off(no_sky).row(),
             bar_row("water").off(no_water.as_deref()).row(),
             bar_row("lightmaps").off(no_lightmaps).row(),
-            MenuRow::group("Game setup"),
+            MenuRow::group("Game types & modes"),
+            bar_row("game-modes").current(app.game_setup.hub).row(),
+            mode_row(MapMode::Firefight, LevelTab::Firefight),
+            mode_row(MapMode::Siege, LevelTab::Siege),
+            bar_row("forge").off(no_forge).row(),
+            MenuRow::group("Rules & variants"),
             bar_row("rules-script").row(),
             bar_row("game-variants").row(),
-            bar_row("forge").off(no_forge).row(),
             bar_row("playlists").current(shown(Surface::Playlists)).row(),
             bar_row("skulls").row(),
             bar_row("campaigns").row(),
@@ -235,6 +285,9 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
         Some("forge") => actions.push(Action::OpenForge),
+        Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
+        Some("firefight") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Firefight))),
+        Some("siege") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Siege))),
         Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
             crate::app::game_setup::SetupPage::Variants,
         ))),
@@ -269,6 +322,8 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("engine-session").row(),
             bar_row("engine-rendering").row(),
             bar_row("engine-objects").row(),
+            bar_row("engine-physics").off(no_level).row(),
+            bar_row("map-review").off(no_level).row(),
             bar_row("engine-simulations").off(no_level).row(),
             bar_row("engine-benchmarking").off(no_level).row(),
             MenuRow::Rule,
@@ -285,6 +340,8 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("engine-session") => actions.push(Action::Row(Row::EngineSession)),
         Some("engine-rendering") => actions.push(Action::Row(Row::EngineRendering)),
         Some("engine-objects") => actions.push(Action::Row(Row::EngineObjects)),
+        Some("engine-physics") => actions.push(Action::Row(Row::EnginePhysics)),
+        Some("map-review") => actions.push(Action::Row(Row::MapReview)),
         Some("engine-simulations") => actions.push(Action::Row(Row::EngineSimulations)),
         Some("engine-benchmarking") => actions.push(Action::OpenEngineBench),
         Some("engine-patches") => actions.push(Action::Row(Row::EnginePatches)),

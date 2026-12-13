@@ -217,10 +217,10 @@ h2 studio doc.save '{"doc":"bitmaps"}'
 | `codex.test {}` | One 64 x 64 picture through the image source in use. Answers `{id}`; `codex.status.test` and `image.result` have the outcome. Refused with `codex.missing` or `codex.signed_out` and the fix before a job |
 | `asset.kinds {}` | The kinds (`texture`, `icon`, `decal`, `sprite`) with size, background and tag folder; `not_made` (a model); the image source; whether Codex can draw (`codex`); the local `packages` and the edit `target` |
 | `asset.new {kind, prompt, name?, package?, size?, brief?}` | Starts the picture. Answers the asset: `{id, state, kind, name, tag, package, source, ...}`. Refused with the Codex fix when Codex is missing or signed out |
-| `asset.new.result {id?}` | State; once made `path` and `size`; a failure's `error`, `why` and `fix`; `kept` |
+| `asset.new.result {id?}` | State; once made `path` and `size`; a failure's `error`, `why` and `fix`; `kept`; `conflict` (why Keep would refuse it in its package) |
 | `asset.new.open {kind?, prompt?, name?, package?, scale?, brief?}` | Shows the New picture window with those fields set (`scale` small, normal or large: half, as is or double the kind's size; `brief` a `reference.brief` sha256 or null). Answers the fields |
 | `asset.new.close {}` | Closes the window; a picture being made goes on |
-| `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
+| `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the asset's own, else the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
 
 `ai.providers` always lists `codex` (kinds `image`, cloud) with a `state` row equal to `codex.status`; `ai.generate {provider:"codex"}` makes a picture through it, at no dollar cost.
 

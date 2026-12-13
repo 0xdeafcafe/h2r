@@ -1,13 +1,13 @@
 [package]
 name = "light-bake"
-description = "The light bake's core: the BVH, the GPU ray tracer with alpha tests, live GI's transport, solve, fit and cache (docs/engine/native-render/lighting/gpu-lightmaps.md)"
+description = "The light bake's core: the BVH, the GPU ray tracer with alpha tests, offline light transport, solve and cache (docs/engine/native-render/lighting/gpu-lightmaps.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["engine/native-render/lighting/gpu-lightmaps.md", "engine/native-render/lighting/bake-cutouts.md", "engine/native-render/lighting/gpu-paths.md", "engine/native-render/lighting/live-gi.md", "engine/native-render/lighting/live-bounce.md"]
+doc = ["engine/native-render/lighting/gpu-lightmaps.md", "engine/native-render/lighting/bake-cutouts.md", "engine/native-render/lighting/gpu-paths.md", "engine/native-render/lighting/live-gi.md"]
 status = "in progress"
 
 [dependencies]

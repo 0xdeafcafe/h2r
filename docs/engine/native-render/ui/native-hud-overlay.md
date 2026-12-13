@@ -35,6 +35,11 @@ Another caller is the generic fan path (`Host::draw_quad`). The `hud_input` slot
 
 Each placement takes the UI fit the guest's draw carries at that point in the frame (`d3d::backend::UiFit`), set per HUD group by the anchor rule (`canvas_fit::anchor_fit`, [high-resolution.md](../post/high-resolution.md)); a pass placed from Rust takes the device's fit at its placement (`hud_overlay::place`). No item is placed on its own.
 
+Converted bitmap and text widgets can specify a group pivot in the high byte of the `nhdt` flags at `+0x1e` (`tags::hud_fit`). Values `0xa1` and `0xa2` on the top-left layout corner hold the top midpoint and view centre respectively. Value `0xa3` on the bottom-left corner holds the bottom midpoint.
+
+
+The walk leaves the low byte and the 4:3 offsets intact. Other combinations follow the native anchor, including the tracked reticle.
+
 A menu shader bitmap (type 9) is drawn the same way. Its draw `0x002b11c9` copies the widget's four shader inputs (`+0x74`) through `0x001392f8` to `+0x1c0` of the UI globals `[0x00510c4c]`, then calls `0x0022a664` at `0x002b12ae` with the definition's bitmap (`+0x10`), image (`+0x0a`) and shader (`+0x18`). At the shader quad, `native_hud::hud_overlay::menu_shader_quad` reads those arguments and the UI's inputs into the item's `hud_input` slot.
 
 The quad is drawn at `HUD_QUAD_SETUP` as a HUD widget's is, from its shader's Rust material (`native_hud::setup_quad`, `game::hud_native::draw` with `HudTagQuad::widget` false, placed by `hud_overlay::place_ui`), so the list's shader bitmap draws no guest setup (`0x0001bbf0`). The list's entry stays the game's draw (`ui_overlay::Item::Game`) only for this widget and for entries outside the sort window, which the game culls itself (`menu_shader_quads`).
@@ -304,12 +309,15 @@ A bitmap widget can draw one decimal digit of its first input as a sprite of its
 | `0x0100` | a digit widget |
 | `0x00ff` | its place: 0 the ones, up to 9 |
 | `0x0200` | pad: drawn as 0 when the value has nothing at this place or above |
+| `0xf000` | number of digit cells (1–10) for a centred run, or zero for independent offsets |
 
 `walk::bitmap_widget` takes the digit's sprite in place of the sequence's first: the value is `hud_input1` truncated towards zero, without its sign, and digit `d` at the place is sprite `d`. A place the value does not reach draws nothing unless the pad bit is set, so 0 draws nothing unpadded. A seam's sprite still comes first.
 
-A sequence with no sprite for the digit is the refusal `digit`, a gap logged once. Everything else is any widget's: gate, inputs, anchor, offset, registration, shader. A number is one widget per place, each at its own offset. Halo 2's own special types are below 8, so none is read as a digit.
+A sequence with no sprite for the digit is the refusal `digit`, a gap logged once. Everything else is any widget's: gate, inputs, anchor, offset, registration, shader.
 
-Users: converted Halo 1 numbers, drawn in Halo 1's slanted digits ([hud.md](../../../games/h1-runtime/hud.md), "The count"). Tests: `a_digit_widget_draws_its_places_digit_as_that_sprite` (`walk_tests.rs`) and the `tags::hud_digit` tests.
+A number uses one widget per place. Independent places have their own offsets. Centred places share an offset and move by half the highest visible place minus their own place, in sprite widths along the transformed x axis. Halo 2's own special types are below 8, so none is read as a digit.
+
+Converted Halo 3 ammo and grenade counts use centred places. Converted Halo 1 numbers use independent offsets, drawn in Halo 1's slanted digits ([hud.md](../../../games/h1-runtime/hud.md), "The count"). Tests: `a_digit_widget_draws_its_places_digit_as_that_sprite` (`walk_tests.rs`) and the `tags::hud_digit` tests.
 
 ### The definitions in Rust
 

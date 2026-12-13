@@ -324,6 +324,34 @@ impl Projected {
         selected_volume: Option<usize>,
         hover: Option<Target>,
     ) {
+        self.project::<true>(annotations, palette, camera, size, selected, selected_volume, hover);
+    }
+
+    /// Keep the same caption visibility, clusters and pointer targets when
+    /// the game already draws the geometry. Clear any old draw batches.
+    pub fn repack_targets(
+        &mut self,
+        annotations: &[Annotation],
+        palette: &Palette,
+        camera: &Camera,
+        size: [u32; 2],
+        selected: &[(BlockKind, usize)],
+        selected_volume: Option<usize>,
+        hover: Option<Target>,
+    ) {
+        self.project::<false>(annotations, palette, camera, size, selected, selected_volume, hover);
+    }
+
+    fn project<const DRAW: bool>(
+        &mut self,
+        annotations: &[Annotation],
+        palette: &Palette,
+        camera: &Camera,
+        size: [u32; 2],
+        selected: &[(BlockKind, usize)],
+        selected_volume: Option<usize>,
+        hover: Option<Target>,
+    ) {
         self.batches.fills.clear();
         self.batches.wires.clear();
         self.batches.glyphs.clear();
@@ -373,9 +401,9 @@ impl Projected {
                 }
             }
             let dot_alpha = 1.0 - ((FAR - distance) / ((FAR - NEAR) * 0.25)).clamp(0.0, 1.0);
-            if s != State::Rest {
+            if DRAW && s != State::Rest {
                 expanded.push((s, distance, a));
-            } else if dot_alpha < 1.0 {
+            } else if DRAW && dot_alpha < 1.0 {
                 a.push_rest(&mut self.batches, palette, 1.0 - dot_alpha);
                 a.push_hill(&mut self.batches, palette, State::Rest, 1.0 - dot_alpha);
             }
@@ -406,7 +434,7 @@ impl Projected {
                         first: d.target,
                     });
             } else {
-                if s == State::Rest {
+                if DRAW && s == State::Rest {
                     view.draw_dot(&mut self.batches, &d, dot_alpha, 1);
                 }
                 self.dots.push(d);
@@ -414,7 +442,9 @@ impl Projected {
         }
         for bin in bins.into_values() {
             let d = bin.representative;
-            view.draw_dot(&mut self.batches, &d, 1.0, bin.count);
+            if DRAW {
+                view.draw_dot(&mut self.batches, &d, 1.0, bin.count);
+            }
             if bin.count > 1 {
                 self.clusters.push(Cluster {
                     count: bin.count,

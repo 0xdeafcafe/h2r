@@ -9,7 +9,9 @@ Switch: `H2_DEBUG_MENU` (on), listed in [switches.md](../../runtime/switches.md)
 
 The retail game has no debug menu, so this one is ours. It is an overlay the
 host draws over the game image, like the perf watermark, in the same 8x8 font.
-It reads and changes the same registries `h2 agent` does. Every row is an
+It reads and changes the same registries `h2 agent` does.
+
+Every row is an
 agent answer, and every change is an agent call. A change made in the menu
 shows in `h2 agent`, and a change made by `h2 agent` shows in the menu.
 
@@ -213,7 +215,7 @@ its own words.
 | Game | `state.list`, `sim.session`, `session.status`, `state.save`, `state.load`, `map.reload`, `cinematic.skip`, `game.menu` | Quick save, the checkpoint (`state.save {name: "quick", replace: true}`), Quick load, the revert (confirm; greyed until a `quick` snapshot exists), Snapshots >, Restart map (confirm), Skip cutscene (`cinematic.skip`, as A skips it), Load level >, Test maps >, Lightmaps >, Quit to main menu (confirm), Game code >. A save or load that finds the machine busy fails with the agent's BUSY message, which names what is live. |
 | Game > Snapshots | `state.list`, `state.load` | each snapshot of this build, with its map, tick and size; select one twice to load it |
 | Game > Load level | `game.levels`, `game.load`, `sim.session` | the disc's campaign missions and multiplayer maps by name, under Campaign and Multiplayer headings; select one twice to load it (a mission on Normal, a map as a local Slayer game (`game.load {scenario}`)). Campaign on Easy >, on Heroic > and on Legendary > list the missions again on that difficulty (`game.load {scenario, difficulty}`). A co-op or networked session greys every row with its reason, as `game.load` refuses it. Works from the main menu too. |
-| Game > Lightmaps | `lighting.state`, `lighting.rebake`, `lighting.rebake.cancel` | the loaded map, then each loaded BSP: `current` (the bundle of its state, with its tier), `stale`, `retail (no bundle)` or `baking: retail lightmaps until done`, with why; while a rebake runs, Baking (its BSP and percent, the phase in the tooltip), Bake output (its last line) and Cancel bake; after one, Last bake (`done`, `cancelled` or `failed: <error>`); Rebake stale BSPs and Rebake every loaded BSP (confirm): `h2 lighting lightmaps` runs beside the game as a background process, the BSPs it bakes draw retail lightmaps, and the new ones swap in when it ends, with no restart ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)); greyed with why while a bake runs, when the game was not started by `h2` (the editor) or every BSP is current; By hand, the bake command. |
+| Game > Lightmaps | `lighting.state` | the loaded map, then each loaded BSP: where its lightmaps come from (retail, or for a custom map `current` or `stale`), with why |
 | Game > Test maps | `maps.test.list`, `maps.test.load` | each test map; a ready one loads (confirm), one being built or that failed is greyed with why |
 | Game > Game code | `game.code`, `game.code.restart` | Running (full speed, or the slower start on the fast tier), Full-speed build (building with minutes in and about how many left, ready, failed or not needed), the build log's last step and path, the module and its stamp, and Restart at full speed (confirm), greyed with why until the full-speed build is ready |
 | Time | `cheat.list`, `cheat.set`, `host.pause`, `host.step` | Game speed, over the speeds the cheat lists; Pause, the window's own pause (Cmd+P's): `host.pause {}` reads it, `{"on"}` sets it; Step one tick (`host.step {ticks: 1}`), greyed until paused. A headless game has no window, so both carry the method's refusal. |
@@ -271,7 +273,6 @@ Where each lives, and what it calls:
 | Wireframe and other draw modes | View > Draw mode | `render.mode` |
 | Every render pass | View > Render passes | `render.toggle`, `render.param` |
 | Frame rate and stats | Perf | `perf.overlay`, `profile.counters` |
-| Rebake lightmaps | Game > Lightmaps | `lighting.rebake` |
 
 Not offered: `ai_erase` and kill all enemies (the only delete,
 `world.object.delete`, frees an object without telling the AI that owns
@@ -317,7 +318,9 @@ or a film plays or records). The reload, its checks and refusals:
 
 All switches start off. Each enabled view contributes up to 2,048 lines to a
 genuine image, shared across its split-screen views. Range is 1–512 world
-units (default 48). Capture measures distance from local listeners, falling
+units (default 48).
+
+Capture measures distance from local listeners, falling
 back to player unit positions when available. Without either reference it
 takes a bounded sample. The overlay projects those lines with each view's
 camera. Hidden edges draw at full strength.
@@ -343,7 +346,9 @@ and collision nodes without a matching pose.
 The trace history holds the newest 512 queries from the owning simulation
 executor. Trace colours fade over 1–300 guest ticks (default 30). The traces
 row gives a reason if the query entry is unavailable or lockstep, film
-recording or film playback is active. Repeated images retain their sampled
+recording or film playback is active.
+
+Repeated images retain their sampled
 lines. See [Drawing world-space lines over the frame](../agent/agent-api-edit.md#drawing-world-space-lines-over-the-frame).
 
 ## Cheats

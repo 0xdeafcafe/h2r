@@ -6,7 +6,7 @@
 //!
 //! With a pose Studio sent (the Placed and Free cams), the picture is the
 //! World's one editing surface: `ViewportView::draw` draws every overlay
-//! over it with the pose's camera and runs every tool's input on it while
+//! over it with the displayed frame's camera and runs every tool's input on it while
 //! the game does not hold the input (docs/apps/studio/game-view.md,
 //! "Editing in the panel"). An armed Forge
 //! palette item is one of those tools; without a pose (Player, or an
@@ -19,7 +19,6 @@ use std::time::Instant;
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use input::bindings::MouseButton as PadMouse;
 use dear_imgui_wgpu::ExternalTextureId;
-#[cfg(test)]
 use scenario_edit::geometry::Camera;
 
 use crate::app::App;
@@ -39,7 +38,7 @@ struct Texture {
     serial: u64,
 }
 
-/// A surface pair opened as this panel's two textures.
+/// The three textures imported for one surface generation.
 struct SurfaceTextures {
     serial: u64,
     pair: std::sync::Arc<SurfacePair>,
@@ -61,6 +60,28 @@ pub struct GameViewUi {
 }
 
 impl GameViewUi {
+    /// Run before drawing, even with World hidden. The renderer keeps a
+    /// reference of its own to every registered GPU texture. Dropping only
+    /// the panel's handle would keep all three surfaces alive after Stop.
+    pub(super) fn retain_feed(&mut self, picture: Option<&Picture>, gpu: &mut Gpu<'_>) {
+        let serial = picture.map(Picture::serial);
+        let surface_frame = picture.and_then(Picture::frame).map(|f| f.surface.is_some());
+        if self.surface.as_ref().is_some_and(|s| Some(s.serial) != serial || surface_frame == Some(false))
+            && let Some(old) = self.surface.take()
+        {
+            for id in old.ids {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            self.uploaded = None;
+        }
+        if self.texture.as_ref().is_some_and(|t| Some(t.serial) != serial || surface_frame == Some(true))
+            && let Some(old) = self.texture.take()
+        {
+            let _ = gpu.renderer.unregister_external_texture(old.id);
+            self.uploaded = None;
+        }
+    }
+
     /// Draws the picture, or why there is none. The game's state is the
     /// bar's chip alone: no line of it above the picture.
     /// `viewport` lends the picture its tools, its gizmo and its settings.
@@ -82,6 +103,10 @@ impl GameViewUi {
             ui.text_disabled("Start a game to see its picture.");
             return;
         }
+        let cinema = super::frame::cinematics_in_front(app);
+        let info_height = if cinema { 0.0 } else {
+            ui.text_line_height_with_spacing() + super::tool_options::footer_height(app)
+        };
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.show(now);
         picture.poll(now);
@@ -103,7 +128,6 @@ impl GameViewUi {
             let frame = picture.frame().expect("uploaded frame");
             let (w, h) = (frame.width, frame.height);
             let avail = ui.content_region_avail();
-            let info_height = ui.text_line_height_with_spacing() + super::tool_options::footer_height(app);
             let room = [avail[0].max(1.0), (avail[1] - info_height).max(1.0)];
             // The game renders at the pane's pixels and fills the pane;
             // until a frame of that size arrives the old one fills it
@@ -125,7 +149,9 @@ impl GameViewUi {
             } else {
                 [0.5, 0.5]
             };
-            let camera = app.pairing.view.drawn().map(|p| p.camera(aspect));
+            let camera = app.pairing.view.drawn().map(|pose| {
+                picture_camera(pose, frame.camera, [w, h], size)
+            });
             let pointer = camera.map(|camera| Pointer::at(camera, uv, aspect))
                 .or_else(|| sampled_pointer(app, stats.tick, uv, aspect).ok());
             app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
@@ -135,7 +161,7 @@ impl GameViewUi {
                     .and_then(|p| app.session.surface_hit(&p.ray)),
             });
             let drew = !play_input(ui, app, hovered, origin, size)
-                && edit(ui, app, gpu, viewport, origin, size, hovered, stats.tick, cancel, actions);
+                && edit(ui, app, gpu, viewport, origin, size, hovered, stats.tick, camera, cancel, actions);
             if !drew {
                 viewport.hide_surface();
             }
@@ -149,7 +175,7 @@ impl GameViewUi {
             State::Open => theme::OK,
             _ => theme::WARN,
         };
-        if !self.line.is_empty() {
+        if !cinema && !self.line.is_empty() {
             ui.text_colored(colour, &self.line);
         }
     }
@@ -309,6 +335,11 @@ impl GameViewUi {
                 match id {
                     Ok(id) => ids.push(id),
                     Err(e) => {
+                        // A partially updated set must leave no IDs behind.
+                        let registered = old.as_ref().map_or(ids.as_slice(), |a| a.as_slice());
+                        for &registered_id in registered {
+                            let _ = gpu.renderer.unregister_external_texture(registered_id);
+                        }
                         picture.import_failed(format!("registering the game's surface: {e}"));
                         return None;
                     }
@@ -491,10 +522,11 @@ fn edit(
     size: [f32; 2],
     hovered: bool,
     tick: Option<u64>,
+    camera: Option<Camera>,
     cancel: bool,
     actions: &mut Vec<crate::app::Action>,
 ) -> bool {
-    let Some(pose) = app.pairing.view.drawn() else {
+    let Some(camera) = camera else {
         // The Spartan's own view: Bot superbounce spots stay on the picture.
         if let Some(eye) = crate::play::spartan_eye(app) {
             let camera = eye.camera(size[0] / size[1].max(1.0));
@@ -519,7 +551,7 @@ fn edit(
     let world = World {
         origin,
         size,
-        camera: pose.camera(size[0] / size[1].max(1.0)),
+        camera,
         // The Free cam flies, orbits and pans over the game's picture:
         // the moved eye goes to the game at the next frame
         // (`Play::drive_camera`).
@@ -528,6 +560,42 @@ fn edit(
     };
     viewport.draw(ui, app, gpu, &world, actions);
     true
+}
+
+/// Project and pick through the same frame, including the centre crop
+/// while the game is resizing. Steering still writes to the editor's
+/// independent camera. A legacy feed has only the last requested pose.
+fn picture_camera(
+    requested: crate::play::camera::Pose,
+    drawn: Option<agent_proto::picture::PictureCamera>,
+    frame: [u32; 2],
+    size: [f32; 2],
+) -> Camera {
+    use scenario_edit::geometry::{Exact, add, cross, dot, normalize};
+    let aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
+    let mut camera = requested.camera(aspect);
+    if let Some(c) = drawn {
+        let axis = cross(c.forward, c.up);
+        if c.position.into_iter().chain(c.forward).chain(c.up).all(f32::is_finite)
+            && dot(axis, axis) > 1e-10
+            && c.fov > 0.0 && c.fov < std::f32::consts::PI
+            && c.near > 0.0 && c.far.is_finite() && c.far > c.near
+        {
+            let forward = normalize(c.forward);
+            camera.target = add(c.position, forward);
+            camera.yaw = forward[1].atan2(forward[0]) + std::f32::consts::PI;
+            camera.pitch = -forward[2].clamp(-1.0, 1.0).asin();
+            camera.fov_y = c.fov;
+            camera.exact = Some(Exact {
+                eye: c.position, forward, up: c.up, near: c.near, far: c.far,
+            });
+        }
+    }
+    let [_, top, _, bottom] = crate::play::pane_size::cover(size, frame);
+    if bottom - top < 1.0 {
+        camera.fov_y = 2.0 * ((camera.fov_y * 0.5).tan() * (bottom - top)).atan();
+    }
+    camera
 }
 
 /// The left button on the picture at `uv` (0..1, x right, y down), drawn

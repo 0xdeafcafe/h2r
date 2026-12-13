@@ -27,6 +27,7 @@ mod game_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
+#[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
 mod review_tests;
 mod scope_tests;
@@ -193,6 +194,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        m::LIGHTING_BAKE | m::LIGHTING_RECIPE_SET => {
+            let map = if name == m::LIGHTING_BAKE { "example" } else { "ascension" };
+            crate::app::light_bake::gate::studio_map(&t.path("data"), map);
+            app.package_sets.changed();
+        }
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
             app.jobs.set_program(std::env::current_exe().unwrap());
@@ -765,6 +771,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             );
         }
         n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
+        #[cfg(unix)]
         n if n.starts_with("codex.") || n.starts_with("asset.new") => new_asset_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
@@ -938,6 +945,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::ANIM_DUPLICATE
         | m::ANIM_KEY
         | m::ANIM_CHECK
+        | m::ANIM_NODES
+        | m::ANIM_KEY_POSE
+        | m::ANIM_KEYS
         | m::ANIM_SAVE => {
             let map = t.path("timeline.map");
             std::fs::write(&map, super::anim::read_tests::read_map()).unwrap();
@@ -945,7 +955,15 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name == m::ANIM_SAVE {
                 import_tests::package(&t.path("data/packages/mine"), "mine");
             }
-            if matches!(name, m::ANIM_KEY | m::ANIM_CHECK | m::ANIM_SAVE) {
+            if matches!(
+                name,
+                m::ANIM_KEY
+                    | m::ANIM_CHECK
+                    | m::ANIM_NODES
+                    | m::ANIM_KEY_POSE
+                    | m::ANIM_KEYS
+                    | m::ANIM_SAVE
+            ) {
                 let opened = call(
                     api,
                     app,
@@ -1785,6 +1803,7 @@ fn every_method_in_methods_has_a_test() {
     // Each method runs its own example from the table on a fresh app:
     // built ones answer, planned ones answer NOT_YET with their lane.
     let mut ran = Vec::new();
+    let mut failures = Vec::new();
     for d in Api::new().methods() {
         let t = Temp::new("each");
         let mut app = app(&t);
@@ -2050,10 +2069,18 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
+            // The invented map has no effe to draw: the example's params
+            // pass and its tag is not found (api/fx/tests.rs checks the
+            // other refusals, app/fx/render_picture_tests.rs the picture).
+            (None, Err(e))
+                if d.name == m::FX_RENDER
+                    && e.code == code::INVALID_PARAMS
+                    && e.message.contains(r"no tag named")
+                    && e.message.contains("plasma_small") => {}
             // No bake ran in this session, so its example id names none
             // (`light_bake_tests` runs one).
             (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_STATUS | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
-            (None, Err(e)) => panic!("{} {params}: {e}", d.name),
+            (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),
             (None, Ok(v)) => {
                 assert!(
                     !v.is_null() || matches!(d.name, m::METHODS | m::MIRROR_PICK),
@@ -2093,6 +2120,7 @@ fn every_method_in_methods_has_a_test() {
         }
         ran.push(d.name);
     }
+    assert!(failures.is_empty(), "unexpected example errors:\n{}", failures.join("\n"));
     // Every method name the protocol crate has is in the table.
     let names: Vec<&str> = METHODS.iter().map(|d| d.name).collect();
     for n in &names {
@@ -2121,14 +2149,21 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let settings = call(&mut api, &mut app, m::GAME_SETTINGS, json!({
         "pause_while_editing": true, "spawn": "resume"
     }));
-    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false, "live_only":true}));
+    assert_eq!(settings["sandbox"], "native");
+    assert_eq!(settings["loadout"]["primary"], Value::Null);
+    assert!(settings["loadout_choices"]["primary"].as_array().is_some_and(|list| !list.is_empty()));
+    let mut existing = settings.clone();
+    for field in ["sandbox", "loadout", "loadout_choices"] {
+        existing.as_object_mut().unwrap().remove(field);
+    }
+    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false}));
     assert!(app.pairing.pause_while_editing);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
     assert_eq!(kept["keep_game_loaded"], false);
     assert!(!app.pairing.keep_game_loaded);
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
-    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "live_only":true, "paused":false, "figure":null}));
+    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 
@@ -7107,17 +7142,18 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first), "a camera move leaves them as they were");
 
     // The game takes them: no shapes, no per-move work, the picks stay.
+    let counts = marks.projected().counts;
+    assert!(counts.iter().sum::<usize>() > 0);
     marks.set_game_draws(true);
     marks.refresh(&app, &camera, [640, 480]);
+    assert_eq!(marks.projected().counts, counts, "picks keep the same projection");
     assert!(marks.prims().is_empty());
     camera.target = [anchor[0] + 1.0, anchor[1], anchor[2]];
     marks.refresh(&app, &camera, [640, 480]);
     assert!(marks.prims().is_empty());
     let batches = &marks.projected().batches;
-    assert!(
-        batches.glyphs.len() + batches.wires.len() + batches.fills.len() > 0,
-        "hover and pick keep their projection"
-    );
+    assert!(batches.glyphs.is_empty() && batches.wires.is_empty() && batches.fills.is_empty());
+    assert!(marks.projected().counts.iter().sum::<usize>() > 0);
     assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first));
 
     // A new selection changes how a placement draws: a new revision.

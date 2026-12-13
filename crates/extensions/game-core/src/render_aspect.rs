@@ -95,6 +95,25 @@ fn projection_factor(mem: &impl GuestMemory, output: (u32, u32)) -> f32 {
     retail_lens(mem) * canvas_fit::Lens::for_window(output).factor()
 }
 
+/// Start a game camera with its display correction pending. The final
+/// shared UI record (kind 1 in `engine::view_records::build`) also runs
+/// `At::View`, but `alternate::draw` projects it without a lens fit. Leave
+/// the game camera's decision in the sink until `render_glue::sealed`
+/// reads it at frame end, or the first-person rows get fitted twice.
+fn select_game_projection(
+    mem: &impl GuestMemory,
+    record: u32,
+    output: (u32, u32),
+    sink: &dyn UiLayoutSink,
+) -> Option<f32> {
+    if mem.u32(record).ok()? != 0 {
+        return None;
+    }
+    let factor = projection_factor(mem, output);
+    sink.set_projection_factor(factor);
+    Some(factor)
+}
+
 /// The aspect of the lens a fitted guest camera gathers through, whatever
 /// the window's shape (docs/engine/native-render/post/high-resolution.md, "Widescreen
 /// projection"): 12:5, which holds 16:9, 16:10 and the 21:9 monitors
@@ -471,10 +490,14 @@ static HUD_VIEW: Mutex<Option<Canvas>> = Mutex::new(None);
 /// `point`, in the HUD view being drawn: what the anchor hooks set for a
 /// group the guest lays out (`ANCHOR_READY`), for a widget laid out in
 /// Rust (`hud_native::draw_widget`). `None`: no fitted HUD view is open,
-/// and the device's fit stands.
-pub fn hud_group_fit(anchor: u32, point: [f32; 2]) -> Option<Option<UiFit>> {
+/// and the device's fit stands. A held group uses its authored pivot
+/// even when the widget's local offsets are measured from a corner.
+pub fn hud_group_fit(anchor: u32, point: [f32; 2], held: Option<ui_layout::Anchor>) -> Option<Option<UiFit>> {
     let view = *HUD_VIEW.lock().unwrap_or_else(|e| e.into_inner());
-    view.map(|canvas| canvas.fit(Some((anchor, point))))
+    view.map(|canvas| match held {
+        Some(pivot) => canvas.fit_at(pivot),
+        None => canvas.fit(Some((anchor, point))),
+    })
 }
 
 /// The view just drawn's own camera and the head-turned one
@@ -743,16 +766,17 @@ impl Feature for RenderAspect {
                 At::View,
                 hooks::Kind::ObserveBefore,
                 "select the GPU projection",
-                move |rt, _| {
-                    let factor = projection_factor(&*rt.memory(), size());
+                move |rt, records| {
                     projected.store(false, Ordering::Relaxed);
+                    let Some(factor) = select_game_projection(&*rt.memory(), records.base, size(), sink.as_ref()) else {
+                        return;
+                    };
                     lens.store(factor.to_bits(), Ordering::Relaxed);
                     #[cfg(feature = "desktop-runtime")]
                     if guest_lens {
                         render_bridge::water_end::ocean::set_grid_lens(factor);
                     }
                     gather.store(gather_factor(&*rt.memory()).to_bits(), Ordering::Relaxed);
-                    sink.set_projection_factor(factor);
                     #[cfg(feature = "desktop-runtime")]
                     render_bridge::scene_step::set_visibility_lens(starting_lens(factor));
                     // The view end fits this view's camera when it opens it
@@ -1258,6 +1282,41 @@ mod tests {
             .put_u16(0x1002, 2)
             .put_u32(0x1008, 3);
         close(projection_factor(&m, (1920, 1080)), 0.75);
+    }
+
+    #[test]
+    fn the_shared_ui_keeps_the_game_views_display_lens_for_first_person() {
+        struct Pending(AtomicU32);
+        impl UiLayoutSink for Pending {
+            fn set_projection_factor(&self, factor: f32) {
+                self.0.store(factor.to_bits(), Ordering::Relaxed);
+            }
+            fn set_fit(&self, _: &mut runtime::Guest, _: Option<UiFit>) {}
+        }
+
+        let mut mem = FakeGuest::new();
+        let (game, ui) = (0x1000, 0x2000);
+        mem.put_u32(game, 0).put_u32(ui, 1);
+        let sink = Pending(AtomicU32::new(0));
+        let pending = || f32::from_bits(sink.0.load(Ordering::Relaxed));
+        for output in [(1280, 720), (640, 480), (720, 1280)] {
+            let factor = select_game_projection(&mem, game, output, &sink).unwrap();
+            // A networked camera leaves the correction for the display.
+            assert_eq!(select_game_projection(&mem, ui, output, &sink), None);
+            close(pending(), projection_factor(&mem, output));
+
+            // A local camera fits its own rows. The frame's remaining
+            // display correction must keep a square square in pixels.
+            select_game_projection(&mem, game, output, &sink).unwrap();
+            let mut terms = [0.0_f32, 0.0, 0.75, 1.0, -1.0, 1.0, -1.0, 1.0].map(f32::to_bits);
+            assert!(render_bridge::lens_fit::fit_words(&mut terms, factor, gather_factor(&mem)));
+            sink.set_camera_projection_factor(factor);
+            assert_eq!(select_game_projection(&mem, ui, output, &sink), None);
+            let lens = canvas_fit::Lens::from_factor(pending());
+            let x = f32::from_bits(terms[2]) * lens.x * output.0 as f32;
+            let y = f32::from_bits(terms[3]) * lens.y * output.1 as f32;
+            close(x, y);
+        }
     }
 
     #[test]
@@ -1835,6 +1894,7 @@ mod tests {
     #[test]
     fn hud_groups_keep_their_safe_inset_size_and_crosshair_on_each_output() {
         for output in [
+            (1280, 720),
             (1600, 1200),
             (1920, 1080),
             (3440, 1440),
@@ -1851,6 +1911,12 @@ mod tests {
                 projected_points_fitted: false,
             head: None,
             };
+            // The top edge's midpoint in the 4:3 frame is (48+272,36).
+            // It stays centred when the two corners move apart.
+            let top = canvas.fit_at(ui_layout::Anchor::Top);
+            let [x, y] = physical(top, output, [320., 36.]);
+            close(x, output.0 as f32 * 0.5);
+            close(y, 36. * unit);
             for (id, point) in [
                 (0, [605., 20.]),
                 (1, [35., 20.]),

@@ -17,6 +17,12 @@ flowchart LR
   O -->|owner Keep| P2[(package item + script + params)]
 ```
 
+## Traits
+
+`asset_maker::traits::measure` reads the source dimensions, pixel format,
+mip levels and alpha. The generator receives a description of the
+measured features. Keep records the source and result in the package.
+
 ## Make one like this (`make.like`)
 
 | Step | What happens |
@@ -48,6 +54,15 @@ Contract: standard-library Python, same params give the same bytes, output `out.
 **The sandbox.** `code::run_script` starts `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
 
 **Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. Dragging a slider runs again.
+
+## The window
+
+| Part | Does |
+|---|---|
+| Make one like this | the image open in the Image editor, optional words, three candidates |
+| Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
+| Keep it in | one local package and tag path for both routes |
+| Candidates, Script output | what Keep writes (tag and source file) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)), then **Keep** |
 
 ## Who may Keep
 

@@ -16,6 +16,7 @@ fn fake(t: &Temp, frames: u64) -> (Ring, Picture) {
     for n in 1..=frames {
         game.publish(
             SlotMeta {
+                camera: None,
                 frame: n,
                 tick: Some(100 + n),
                 present: n,
@@ -107,6 +108,7 @@ fn snapshot_writes_the_frame_as_a_png() {
     );
     game.publish(
         SlotMeta {
+            camera: None,
             frame: 1,
             tick: Some(7),
             present: 1,
@@ -383,4 +385,61 @@ fn placement_moves_the_picture_and_keeps_its_one_subscription() {
     assert_eq!(s["placement"], "docked");
     assert_eq!(s["picture"]["stream"], stream);
     assert!(app.pairing.requests.is_empty());
+}
+
+#[test]
+fn a_bad_play_setup_keeps_the_current_game_and_settings() {
+    let t = Temp::new("game-setup-atomic");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let original = call(&mut api, &mut app, m::GAME_SETTINGS, json!({}));
+    for bad in [
+        json!({"sandbox":"other","game_audio":true}),
+        json!({"sandbox":"halo3","loadout":{"grenades":"invalid"}}),
+        json!({"loadout":{"unknown":"off"}}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::GAME_SETTINGS, bad)), code::INVALID_PARAMS);
+        assert_eq!(call(&mut api, &mut app, m::GAME_SETTINGS, json!({})), original);
+    }
+    assert_eq!(call(&mut api, &mut app, m::GAME_SETTINGS, json!({"sandbox":"native","loadout":null})), original);
+    assert!(app.pairing.requests.is_empty());
+}
+
+#[test]
+fn a_null_loadout_alone_restores_the_default_for_the_next_read() {
+    let t = Temp::new("game-loadout-reset");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let original = call(&mut api, &mut app, m::GAME_SETTINGS, json!({}));
+    let changed = call(
+        &mut api,
+        &mut app,
+        m::GAME_SETTINGS,
+        json!({"loadout":{"grenades":"off"}}),
+    );
+    assert_eq!(changed["loadout"]["grenades"], "off");
+
+    call(
+        &mut api,
+        &mut app,
+        m::GAME_SETTINGS,
+        json!({"loadout":null}),
+    );
+    let reset = call(&mut api, &mut app, m::GAME_SETTINGS, json!({}));
+    assert_eq!(reset, original, "null resets loadout after a nondefault value");
+    assert_eq!(app.pairing.requests.len(), 2, "setting then resetting setup notifies Play");
+}
+
+#[test]
+fn changing_setup_through_the_api_requires_an_open_level_and_stopped_play() {
+    let mut api = Api::new();
+    let mut empty = App::new();
+    let settings = json!({"loadout":{"grenades":"off"}});
+    assert_eq!(code_of(api.call(&mut empty, m::GAME_SETTINGS, settings.clone())), code::REFUSED);
+    let t = Temp::new("game-setup-playing");
+    let mut app = app(&t);
+    app.pairing.play_state = crate::play::warm::PlayState::Playing;
+    assert_eq!(code_of(api.call(&mut app, m::GAME_SETTINGS, settings)), code::REFUSED);
+    assert!(app.pairing.requests.is_empty());
+    assert_eq!(crate::play::setup::current(&app), Default::default());
 }

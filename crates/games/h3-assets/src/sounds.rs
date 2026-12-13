@@ -22,7 +22,8 @@ use h1_assets::models::{Converted, SELF_ID};
 use h1_assets::sounds::convert::{CHUNK_LEN, ConvertedSound, PermutationOut, RangeOut, snd};
 use h1_assets::sounds::looping::{Detail, Looping, SNDE_LEN, Track};
 use h1_store::key::Game;
-use h1_store::{Built, Outcome, Refs};
+use h1_store::{Built, Inputs, InputsHash, Outcome, Refs};
+use h3_map::resource::{MapSet, Play, Zone};
 use h3_map::sound::{Gestalt, Permutation, Sound, XMA2, samples};
 use h3_map::tag::{Struct, Tag, TagRef};
 use h3_map::{FourCc, H3Map, TagId};
@@ -698,6 +699,121 @@ pub fn environment(bytes: &[u8]) -> Result<Converted> {
     })
 }
 
+/// Hash the address-free conversion inputs. Resource datums are map-local:
+/// the bytes they resolve to and every chunk boundary are part of the key.
+/// `Inputs` frames variable-length parts to distinguish names and ranges.
+pub(crate) fn sound_fingerprint(s: &Sound, resource: &[u8], converter: u32) -> InputsHash {
+    let mut hash = Inputs::new(converter)
+        .source(s.name.as_bytes())
+        .source(&s.flags.to_le_bytes())
+        .source(&[s.class, s.codec.sample_rate, s.codec.encoding, s.codec.compression])
+        .source(&s.max_play_time.to_le_bytes())
+        .source(&[s.playback.is_some() as u8, s.scale.is_some() as u8])
+        .source(&h2_playback(s))
+        .source(&h2_scale(s))
+        .source(&(s.ranges.len() as u64).to_le_bytes());
+    for range in &s.ranges {
+        hash = hash.source(range.name.as_bytes()).source(&[range.required, range.parameters.is_some() as u8]);
+        if let Some(parameters) = range.parameters {
+            for parameter in parameters {
+                hash = hash.source(&parameter.to_le_bytes());
+            }
+        }
+        hash = hash.source(&(range.permutations.len() as u64).to_le_bytes());
+        for p in &range.permutations {
+            hash = hash.source(p.name.as_bytes())
+                .source(&p.skip_fraction.to_le_bytes())
+                .source(&[p.gain as u8])
+                .source(&p.sample_size.to_le_bytes())
+                .source(&(p.chunks.len() as u64).to_le_bytes());
+            for c in &p.chunks {
+                hash = hash.source(&c.offset.to_le_bytes())
+                    .source(&c.size.to_le_bytes())
+                    .source(&[c.flags])
+                    .source(&c.buffer_start.to_le_bytes())
+                    .source(&c.buffer_end.to_le_bytes());
+            }
+        }
+    }
+    hash.source(resource).finish()
+}
+
+/// A sound's description and compressed bytes, detached from the map's
+/// reader and its page cache. Only this input travels to a decode worker.
+pub struct SoundSource {
+    key: TagKey,
+    sound: Sound,
+    resource: Vec<u8>,
+}
+
+impl SoundSource {
+    /// Read one `snd!` and the sample data shared by its permutations.
+    pub fn read<R: Read + Seek>(
+        set: &mut MapSet<R>,
+        zone: &Zone,
+        play: &Play,
+        gestalt: &Gestalt,
+        id: TagId,
+    ) -> Result<Self> {
+        let name = set.main.tag_name(id).ok_or(h3_map::Error::TagNotFound)?.to_owned();
+        let key = key(SND, &name)?;
+        let tag = set.main.read_typed(id)?;
+        let sound = gestalt.sound(&set.main, &tag, &name)?;
+        let resource = samples(set, zone, play, id, &sound)
+            .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?;
+        Ok(Self { key, sound, resource })
+    }
+
+    /// Stable across maps when metadata and resolved sample data match.
+    pub fn fingerprint(&self, converter: u32) -> InputsHash {
+        sound_fingerprint(&self.sound, &self.resource, converter)
+    }
+
+    /// Decode, mix and encode, then pack the Halo 2 tag with its H1SD
+    /// payload. Neither the map nor the store is touched here.
+    pub fn convert(self) -> Result<PreparedSound> {
+        let Self { key, sound, resource } = self;
+        let out = convert(&sound, |p| Ok(sound.permutation_bytes(&resource, p)?))?;
+        out.prepare(key)
+    }
+}
+
+impl SoundOut {
+    /// Package the converted sound for a single ordered store write.
+    pub fn prepare(self, key: TagKey) -> Result<PreparedSound> {
+        let built = Built::new_in(
+            Game::Halo3,
+            key,
+            &Block::new(self.sound.header.to_vec()),
+            &[],
+            None,
+            &Refs::new(),
+            Some(&self.sound.to_payload()),
+        )?;
+        Ok(PreparedSound { built, report: self.report })
+    }
+}
+
+/// A complete sound ready to write, with no decoded PCM retained.
+pub struct PreparedSound {
+    built: Built,
+    report: SoundReport,
+}
+
+impl PreparedSound {
+    /// The output identity used by `Store::put_built`, including the
+    /// payload's digest. A memo hit can repeat its normal store decision.
+    pub fn stored_inputs(&self, converter: u32) -> InputsHash {
+        Inputs::new(converter).source(&tags::repo::format::encode(&self.built.tag)).finish()
+    }
+
+    /// Put the tag and report the sink's actual outcome, including variants.
+    pub fn store(self, sink: &mut impl Sink) -> Result<StoredSound> {
+        let outcome = sink.put(&self.built)?;
+        Ok(StoredSound { key: self.built.tag.key, outcome, report: self.report })
+    }
+}
+
 /// Converts the `snd!` `id` of `ctx.set.main` and puts it as
 /// `halo3\<path>.snd!`, its gestalt rows as the stored tag's payload.
 pub fn sound_to_store<R: Read + Seek, S: Sink>(
@@ -705,34 +821,7 @@ pub fn sound_to_store<R: Read + Seek, S: Sink>(
     gestalt: &Gestalt,
     id: TagId,
 ) -> Result<StoredSound> {
-    let name = ctx
-        .set
-        .main
-        .tag_name(id)
-        .ok_or(h3_map::Error::TagNotFound)?
-        .to_owned();
-    let key = key(SND, &name)?;
-    let tag = ctx.set.main.read_typed(id)?;
-    let s = gestalt.sound(&ctx.set.main, &tag, &name)?;
-    let resource = samples(ctx.set, ctx.zone, ctx.play, id, &s)
-        .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?;
-    let out = convert(&s, |p| Ok(s.permutation_bytes(&resource, p)?))?;
-    let root = Block::new(out.sound.header.to_vec());
-    let built = Built::new_in(
-        Game::Halo3,
-        key.clone(),
-        &root,
-        &[],
-        None,
-        &Refs::new(),
-        Some(&out.sound.to_payload()),
-    )?;
-    let outcome = ctx.sink.put(&built)?;
-    Ok(StoredSound {
-        key,
-        outcome,
-        report: out.report,
-    })
+    SoundSource::read(ctx.set, ctx.zone, ctx.play, gestalt, id)?.convert()?.store(ctx.sink)
 }
 
 /// One stored looping sound and what became of its sounds.
@@ -751,6 +840,51 @@ pub struct StoredLooping {
     pub lost: Vec<String>,
 }
 
+impl LoopSource {
+    /// Read the loop definition without decoding any of its sounds.
+    pub fn read<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Self> {
+        let name = map.tag_name(id).ok_or(h3_map::Error::TagNotFound)?.to_owned();
+        key(LSND, &name)?;
+        let tag = map.read_typed(id)?;
+        read_looping(map, &tag, &name)
+    }
+
+    /// Track references in slot order, followed by the detail sounds.
+    /// The caller skips any path it has already scheduled or attempted.
+    pub fn sound_names(&self) -> impl Iterator<Item = &String> {
+        self.tracks.iter().flat_map(|t| &t.sounds)
+            .chain(self.details.iter().map(|d| &d.sound))
+            .flatten()
+    }
+
+    /// Write a loop after its sounds. Only successful writes are kept.
+    pub fn store(&self, sink: &mut impl Sink, kept: &dyn Fn(&str) -> bool) -> Result<StoredLooping> {
+        let key = key(LSND, &self.name)?;
+        let (l, lost) = looping(self, kept);
+        let mut refs = Refs::new();
+        let mut ids = HashMap::new();
+        for n in l.sound_names() {
+            ids.insert(n.clone(), refs.id(&key_or_prefixed(SND, &n)));
+        }
+        let c = l.to_h2(&ids);
+        let built = Built::new_in(
+            Game::Halo3,
+            key.clone(),
+            &c.root,
+            &c.raw,
+            Some(SELF_ID),
+            &refs,
+            None,
+        )?;
+        Ok(StoredLooping {
+            outcome: Some(sink.put(&built)?),
+            key: Some(key),
+            lost,
+            ..StoredLooping::default()
+        })
+    }
+}
+
 /// Converts the `lsnd` `id` and every `snd!` it names, and puts them:
 /// `halo3\<path>.lsnd` naming `halo3\<sound path>.snd!`. `done` keeps each
 /// sound already tried in this import (path: stored or not), so a sound
@@ -761,29 +895,10 @@ pub fn looping_to_store<R: Read + Seek, S: Sink>(
     id: TagId,
     done: &mut HashMap<String, bool>,
 ) -> Result<StoredLooping> {
-    let name = ctx
-        .set
-        .main
-        .tag_name(id)
-        .ok_or(h3_map::Error::TagNotFound)?
-        .to_owned();
-    let key = key(LSND, &name)?;
-    let tag = ctx.set.main.read_typed(id)?;
-    let src = read_looping(&ctx.set.main, &tag, &name)?;
-    let mut out = StoredLooping::default();
-    let mut names: Vec<&String> = Vec::new();
-    for n in src
-        .tracks
-        .iter()
-        .flat_map(|t| t.sounds.iter())
-        .chain(src.details.iter().map(|d| &d.sound))
-        .flatten()
-    {
-        if !names.contains(&n) {
-            names.push(n);
-        }
-    }
-    for n in names {
+    let src = LoopSource::read(&mut ctx.set.main, id)?;
+    let mut successes = Vec::new();
+    let mut failed = Vec::new();
+    for n in src.sound_names() {
         if done.contains_key(n) {
             continue;
         }
@@ -795,33 +910,17 @@ pub fn looping_to_store<R: Read + Seek, S: Sink>(
         match sound_to_store(ctx, gestalt, snd_id) {
             Ok(s) => {
                 done.insert(n.clone(), true);
-                out.sounds.push(s);
+                successes.push(s);
             }
             Err(e) => {
                 done.insert(n.clone(), false);
-                out.failed.push((key_or_prefixed(SND, n), e.to_string()));
+                failed.push((key_or_prefixed(SND, n), e.to_string()));
             }
         }
     }
-    let (l, lost) = looping(&src, &|n| done.get(n) == Some(&true));
-    out.lost = lost;
-    let mut refs = Refs::new();
-    let mut ids = HashMap::new();
-    for n in l.sound_names() {
-        ids.insert(n.clone(), refs.id(&key_or_prefixed(SND, &n)));
-    }
-    let c = l.to_h2(&ids);
-    let built = Built::new_in(
-        Game::Halo3,
-        key.clone(),
-        &c.root,
-        &c.raw,
-        Some(SELF_ID),
-        &refs,
-        None,
-    )?;
-    out.outcome = Some(ctx.sink.put(&built)?);
-    out.key = Some(key);
+    let mut out = src.store(ctx.sink, &|n| done.get(n) == Some(&true))?;
+    out.sounds = successes;
+    out.failed = failed;
     Ok(out)
 }
 

@@ -68,6 +68,8 @@ impl Play {
     fn resume_sim(&mut self, app: &mut App) {
         self.sim_paused = false;
         app.pairing.figure = None;
+        // A step still running is dropped, so its burst ends here.
+        self.end_step("the game resumed before the step ended", true);
         self.call(SIM_MOUNT, json!({"mounted": true}), Purpose::Control("mount"));
         app.pairing.view.choose(camera::Mode::Player, None);
     }

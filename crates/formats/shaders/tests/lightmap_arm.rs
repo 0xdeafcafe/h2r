@@ -23,7 +23,7 @@ use level_packs::lightmap_bundle::{
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
-    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_REMAP_BINDING, SKY_VISIBILITY_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
+    self, ArmDot, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_REMAP_BINDING, SKY_VISIBILITY_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
     PixelUniforms, Reg, SUN_BINDINGS, TextureDim,
 };
 
@@ -55,10 +55,11 @@ fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
             let ps = psh::translate(&def(), &o);
             assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
             common::check(&ps.module());
-            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]).chain(SUN_BINDINGS[1..].iter().copied()) {
+            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]).chain(SUN_BINDINGS[1..].iter().copied()) {
                 assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
             }
             assert!(!ps.body.contains("var xps_sun_d:") && !ps.body.contains("(xps_sun_d,"), "the arm reads no direct page");
+            assert!(!ps.body.contains("xps_cloud_"), "the world has no cloud shadow bindings");
             assert!(ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2"));
             assert!(ps.body.contains("xps_sun_lit_soft(xps_frag"), "the native compile's check finds the lookup");
             assert_eq!(ps.body.contains("xps_lm_normal(t0.xyz * 2.0 - 1.0)"), arm.bump.is_some());
@@ -144,7 +145,7 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_nobake_fade(3.0, 1.5, 0.8).a[1], 1.0);
 }
 
-/// The no-bake look the arm fades out of when the live bounce arrives
+/// The no-bake term in the lightmap arm
 /// (dynamic-live-gi.md, "No bake"): under Dynamic with `a.y` above 0 the
 /// arm's light is mixed with the sky term and the live sun at the no-bake
 /// strength; Retail and Evolved never read it.
@@ -354,7 +355,8 @@ fn sun_block(live: bool) -> Vec<u8> {
     v[2] = [0.0, 0.0, 1.0, 0.0];
     v[3] = [0.0, 0.0, 0.0, if live { 1.0 } else { 0.0 }];
     v[4] = [1.0, 1.0, 0.0, 0.0];
-    v[5] = [100.0, 200.0, 300.0, 0.0];
+    // split: the shadow fades out from clip w 100 to 200; the static map is layer 0.
+    v[5] = [100.0, 200.0, 0.0, 0.0];
     v[6] = [0.0, 0.0, 1.0, 0.0];
     // info: no normal offset, no bias. cascade 0: x, y = 0, depth 0.5.
     v[10] = [1.0, 0.0, 0.0, 0.0];
@@ -461,9 +463,6 @@ fn draw_pass_view(
     );
     let sun_buf = buffer(&sun_block(live), wgpu::BufferUsages::UNIFORM);
     let arm_buf = buffer(&arm.to_bytes(), wgpu::BufferUsages::UNIFORM);
-    // No cloud shadow: a one-texel map and a block of strength 0.
-    let cloud_map = texture_sized(gpu, F::R16Float, 1, 1, &[0, 0]);
-    let cloud_buf = buffer(&[0u8; 48], wgpu::BufferUsages::UNIFORM);
     // No sky field: one cell and a block with none bound.
     let sky_tops = {
         let t = d.create_texture_with_data(
@@ -550,7 +549,6 @@ fn draw_pass_view(
     });
     let [_, block, map, cmp] = SUN_BINDINGS;
     let [la, lr, lg, lb, ls, lshade, lblock] = LIGHTMAP_ARM_BINDINGS;
-    let [cmap, cblock] = CLOUD_SHADOW_BINDINGS;
     let [smap, sblock] = SKY_VISIBILITY_BINDINGS;
     let g1 = d.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
@@ -570,8 +568,6 @@ fn draw_pass_view(
             view(ls, &sun),
             view(lshade, &shade),
             buf(lblock, &arm_buf),
-            view(cmap, &cloud_map),
-            buf(cblock, &cloud_buf),
             view(smap, &sky_tops),
             buf(sblock, &sky_buf),
             view(LIGHTMAP_REMAP_BINDING, &remap),
@@ -1221,4 +1217,85 @@ fn gpu_the_arm_reads_the_bundle_layers_through_the_chart_remap() {
     assert_eq!(draw(&gpu, &packed, block, false), plain, "the remap puts each texel back");
     packed.remap = None;
     assert_ne!(draw(&gpu, &packed, block, false), plain, "without it the halves draw swapped");
+}
+
+fn branch(explicit_lod: bool) -> PixelOptions {
+    PixelOptions { explicit_lod, dynamic_branch: true, ..options(Some(ARM)) }
+}
+
+#[test]
+fn the_branch_program_holds_both_arms_and_validates() {
+    for explicit_lod in [false, true] {
+        let ps = psh::translate(&def(), &branch(explicit_lod));
+        assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+        common::check(&ps.module());
+        assert!(ps.body.contains("if xps_dl.c.w > 0.5 {"), "the branch");
+        assert!(ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2"), "the bundle's arm stays");
+        assert!(ps.body.contains("@group(1) @binding(29) var<uniform> xps_dl"));
+        assert!(ps.body.contains("@group(1) @binding(28) var<storage, read> xps_dl_clusters"));
+        assert!(ps.body.contains("@group(1) @binding(22) var<uniform> xps_lm"), "the arm block keeps its binding");
+        assert!(ps.body.contains("var xps_tex1:"), "the page is bound for the other values");
+        assert_eq!(ps.body.contains("xps_dl_bump(dl_n, wpos, (i.t0.xy / i.t0.w)"), !explicit_lod, "the bump stage turns the normal");
+    }
+}
+
+#[test]
+fn the_dynamic_stage_lights_the_bumped_normal_only_with_a_bump_stage() {
+    let with = psh::translate(&def(), &dynamic(false));
+    assert!(with.body.contains("xps_dl_bump("));
+    let flat = psh::translate(&def(), &PixelOptions { dynamic_light: true, ..options(Some(LightmapArm { stage: 1, bump: None, dot: None })) });
+    assert!(!flat.body.contains("xps_dl_bump(dl_n"), "no bump stage, the geometric normal");
+    common::check(&flat.module());
+}
+
+// Lighting Dynamic's own lightmap stage (`PixelOptions::dynamic_light`):
+// no page, remap, layer, roof field or blocker.
+
+fn dynamic(explicit_lod: bool) -> PixelOptions {
+    PixelOptions { explicit_lod, dynamic_light: true, ..options(Some(ARM)) }
+}
+
+#[test]
+fn the_dynamic_variant_validates_in_both_entries() {
+    for explicit_lod in [false, true] {
+        let ps = psh::translate(&def(), &dynamic(explicit_lod));
+        assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+        common::check(&ps.module());
+        assert!(ps.body.contains("xps_dl_stage("));
+        assert!(ps.body.contains("xps_sun_lit(xps_frag"), "the one shadow call");
+        // Both entries declare the bump helper. Only the fragment entry
+        // may call it or take derivatives to build the geometric normal.
+        assert_eq!(ps.body.contains("let dl_g = cross(dpdx(wpos), dpdy(wpos))"), !explicit_lod);
+        assert_eq!(ps.body.contains("let dl_b = xps_dl_bump("), !explicit_lod);
+    }
+}
+
+#[test]
+fn the_dynamic_variant_binds_no_lightmap_page() {
+    let ps = psh::translate(&def(), &dynamic(false));
+    // The lightmap stage's texture (stage 1, binding 2) is not declared or
+    // read; its sampler and the bump stage's texture are.
+    assert!(!ps.body.contains("var xps_tex1:") && !ps.body.contains("xps_tex1,"), "{}", ps.body);
+    assert!(ps.body.contains("var xps_tex0:") && ps.body.contains("var xps_samp1: sampler"));
+    for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]) {
+        if psh::DYNAMIC_LIGHT_BINDINGS.contains(&binding) {
+            assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
+        } else {
+            assert!(!ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding} is a page's");
+        }
+    }
+    for name in ["xps_lm_", "xps_lightmap_", "xps_bicubic(", "xps_sky_", "xps_cloud_", "xps_sun_d"] {
+        assert!(!ps.body.contains(name), "{name}");
+    }
+    assert!(ps.body.contains("@group(1) @binding(28) var<storage, read> xps_dl_clusters"));
+    assert_eq!(psh::DYNAMIC_CLUSTER_STRIDE, 12 * 16);
+}
+
+#[test]
+fn the_dynamic_option_is_off_by_default_and_unpersisted() {
+    let off = serde_json::to_string(&options(Some(ARM))).unwrap();
+    assert!(!off.contains("dynamic_light") && !off.contains("dynamic_branch"));
+    assert!(serde_json::to_string(&dynamic(false)).unwrap().contains("dynamic_light"));
+    let retail = psh::translate(&def(), &options(Some(ARM)));
+    assert!(retail.body.contains("xps_lightmap_irradiance(") && !retail.body.contains("xps_dl_"));
 }

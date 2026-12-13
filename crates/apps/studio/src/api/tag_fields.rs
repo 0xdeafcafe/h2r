@@ -465,6 +465,7 @@ fn choices(app: &mut App, p: &P) -> Reply {
                 .collect();
             Ok(json!({ "kinds": kinds, "tags": listed, "truncated": shown < all.len() }))
         }
+        Kind::StringId => Ok(tag_api::string_choices(doc, query, limit)),
         Kind::Unknown { len } => {
             let group = doc.tag(tag).map_or(FourCC(*b"????"), |t| t.group);
             let named = tag_api::named_path(doc, tag, path)

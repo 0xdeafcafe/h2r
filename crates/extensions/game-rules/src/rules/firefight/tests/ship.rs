@@ -1,10 +1,12 @@
 //! The drop ship in the director's script (docs/formats/firefight/firefight.md, "The
 //! drop ship"): a squad arrives by ship when the zone has a path and the
-//! ship is free, and every other squad arrives on foot.
+//! ship is free, and every other squad arrives on foot. A `phantom` or
+//! `pelican` squad rides that ship whatever its faction, and the two kinds
+//! fly at once over different zones.
 
 use crate::rules::firefight::{FirefightHost, ShipSeen};
 use super::common::*;
-use ::firefight::{Arrival, Command, Def, Outcome, ShipKind};
+use ::firefight::{Arrival, Command, Def, Drop, Outcome, ShipKind, SquadSpec};
 
 /// A ship, and a path for the first of `two_zones`.
 fn ship() -> ShipSeen {
@@ -223,4 +225,146 @@ fn a_cut_pelican_sends_humans_on_foot() {
             "{ship:?}: {commands:?}"
         );
     }
+}
+
+/// `def` with every wave squad's arrival `arrival`.
+fn arriving(mut def: Def, arrival: Arrival) -> Def {
+    for wave in &mut def.rounds[0].waves {
+        for squad in &mut wave.squads {
+            squad.arrival = arrival;
+        }
+    }
+    def
+}
+
+/// The ship commands of `kind` in `commands`, and the squads it carried.
+fn of_kind(commands: &[(u32, Command)], kind: ShipKind) -> Vec<(u32, Command)> {
+    commands
+        .iter()
+        .filter(|(_, c)| match c {
+            Command::DropSquad { ship, arrival, .. } => *arrival != Arrival::Pod && *ship == kind,
+            Command::ShipHover { ship, .. }
+            | Command::ShipUnload { ship }
+            | Command::ShipLeave { ship, .. } => *ship == kind,
+            _ => false,
+        })
+        .cloned()
+        .collect()
+}
+
+/// A flight of `kind` to `zone` from tick 2 with the first slot's Elite
+/// (`slot`), as [`a_squad_arrives_by_ship_when_the_zone_has_a_path`] has it.
+fn flight(kind: ShipKind, slot: u8, class: &str, zone: u8) -> Vec<(u32, Command)> {
+    vec![
+        (2, Command::ShipHover { ship: kind, on: true }),
+        (
+            2,
+            Command::DropSquad {
+                slot,
+                class: class.into(),
+                count: 1,
+                zone,
+                weapon_tier: 0,
+                arrival: Arrival::Ship,
+                ship: kind,
+            },
+        ),
+        (242, Command::ShipUnload { ship: kind }),
+        (302, Command::ShipLeave { ship: kind, zone }),
+        (542, Command::ShipHover { ship: kind, on: false }),
+    ]
+}
+
+#[test]
+fn a_named_ship_carries_any_faction() {
+    // An Elite set to `pelican` rides the Pelican, never the Phantom its
+    // faction would take.
+    let commands = flown(arriving(small_def(1, true), Arrival::Pelican), both());
+    assert_eq!(commands, flight(ShipKind::Pelican, 0, "elite", 0));
+    // A Marine set to `phantom` rides the Phantom.
+    let commands = flown(arriving(marines(), Arrival::Phantom), both());
+    assert_eq!(commands, flight(ShipKind::Phantom, 0, "marine", 0));
+    // `ship` is still the faction's.
+    let commands = flown(arriving(marines(), Arrival::Ship), both());
+    assert_eq!(commands, flight(ShipKind::Pelican, 0, "marine", 0));
+}
+
+#[test]
+fn a_named_ship_the_kit_cannot_fly_sends_the_squad_on_foot() {
+    // No Pelican, a Pelican out of the world, a Pelican with no path: the
+    // `pelican` squad walks in on the wave's tick and the Phantom, ready
+    // with a path, is never sent in its place.
+    for ship in [
+        ShipSeen::phantom(true, vec![true, false]),
+        ShipSeen::phantom(true, vec![true, false]).with(ShipKind::Pelican, false, vec![true, false]),
+        ShipSeen::phantom(true, vec![true, false]).with(ShipKind::Pelican, true, vec![false, true]),
+    ] {
+        let commands = flown(arriving(small_def(1, true), Arrival::Pelican), ship.clone());
+        assert_eq!(commands.len(), 1, "{ship:?}: {commands:?}");
+        assert!(
+            matches!(&commands[0], (2, Command::PlaceSquad { zone: 0, .. })),
+            "{ship:?}: {commands:?}"
+        );
+    }
+}
+
+/// [`small_def`] whose first wave is two Elites: one by `first` to zone
+/// 0, one by `second` to `second_zone`.
+fn staged(first: Arrival, second: Arrival, second_zone: u8) -> Def {
+    let mut def = small_def(1, true);
+    let squad = def.rounds[0].waves[0].squads[0].clone();
+    def.rounds[0].waves[0].squads = vec![
+        SquadSpec { arrival: first, drop: Drop::PreferZone(0), ..squad.clone() },
+        SquadSpec { arrival: second, drop: Drop::PreferZone(second_zone), ..squad },
+    ];
+    def
+}
+
+/// The one-wave run of `def` over two hidden zones, each kind with a path
+/// to the zones `paths` says.
+fn staged_run(def: Def, paths: Vec<bool>) -> Vec<(u32, Command)> {
+    let mut director = FirefightHost::start(def, settings(7)).unwrap();
+    let mut world = World::new(1, vec![zone(false, 10), zone(false, 10)]);
+    world.ship = ShipSeen::phantom(true, paths.clone()).with(ShipKind::Pelican, true, paths);
+    run(&mut director, &mut world, 600, |_, _| {}, |_, _, _, _, _| {})
+        .commands
+        .into_iter()
+        .filter(|(_, command)| is_ship(command) || matches!(command, Command::PlaceSquad { .. }))
+        .collect()
+}
+
+#[test]
+fn a_phantom_and_a_pelican_fly_one_wave_at_once() {
+    // A staged wave: the Phantom to zone 0 and the Pelican to zone 1 on
+    // the same tick, each on its own clock.
+    let commands = staged_run(staged(Arrival::Phantom, Arrival::Pelican, 1), vec![true, true]);
+    assert_eq!(of_kind(&commands, ShipKind::Phantom), flight(ShipKind::Phantom, 0, "elite", 0));
+    assert_eq!(of_kind(&commands, ShipKind::Pelican), flight(ShipKind::Pelican, 1, "elite", 1));
+    assert!(!commands.iter().any(|(_, c)| matches!(c, Command::PlaceSquad { .. })));
+}
+
+#[test]
+fn two_ships_never_hold_over_one_zone() {
+    // Both squads want zone 0: the Phantom takes it and the Pelican squad
+    // walks in there on the same tick rather than wait.
+    let commands = staged_run(staged(Arrival::Phantom, Arrival::Pelican, 0), vec![true, true]);
+    assert_eq!(of_kind(&commands, ShipKind::Phantom), flight(ShipKind::Phantom, 0, "elite", 0));
+    assert!(of_kind(&commands, ShipKind::Pelican).is_empty(), "{commands:?}");
+    assert!(
+        commands.iter().any(|(t, c)| *t == 2 && matches!(c, Command::PlaceSquad { slot: 1, zone: 0, .. })),
+        "{commands:?}"
+    );
+}
+
+#[test]
+fn a_busy_named_ship_sends_the_next_squad_on_foot() {
+    // Two `phantom` squads in one wave: the second does not wait for the
+    // Phantom, and the parked Pelican is not sent for it.
+    let commands = staged_run(staged(Arrival::Phantom, Arrival::Phantom, 1), vec![true, true]);
+    assert_eq!(of_kind(&commands, ShipKind::Phantom), flight(ShipKind::Phantom, 0, "elite", 0));
+    assert!(of_kind(&commands, ShipKind::Pelican).is_empty(), "{commands:?}");
+    assert!(
+        commands.iter().any(|(t, c)| *t == 2 && matches!(c, Command::PlaceSquad { slot: 1, zone: 1, .. })),
+        "{commands:?}"
+    );
 }

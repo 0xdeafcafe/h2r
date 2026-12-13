@@ -1,23 +1,27 @@
 //! Studio's keyboard command bar (docs/apps/studio/studio-redesign.md,
 //! "Command bar"; docs/apps/studio/frame.md, "Command bar"): a floating
-//! panel with one input over results in sections, each with a dim header
-//! and its count, and a preview of the selected result at the right: by
-//! kind a tag's picture or sound, a voice, an item or a level, over a row
-//! of quick actions (`Quick`). With a tag open its fields come first
+//! panel with one input over a filter strip and the open context, then
+//! results in sections, each with a dim header and its count, and a
+//! preview of the selected result at the right: by kind a tag's picture or
+//! sound, a voice, an item or a level, over its quick actions (`Quick`,
+//! each with keys in [`keys`]). A tag row reads name, folder
+//! ([`identity`]) and type. With a tag open its fields come first
 //! (`fields::find` through `command.list`), then commands, tags and the
 //! other destinations. Local clicks and keyboard picks run on the same
 //! API instance as socket clients (`command.list`, `command.run`),
 //! including its registered providers.
 use std::collections::HashSet;
 
-use dear_imgui_rs::{DrawListMut, Key, ListClipper, MouseButton, Ui, WindowFlags, WindowHoveredFlags};
+use dear_imgui_rs::{
+    DrawListMut, InputTextCallback, Key, ListClipper, MouseButton, Ui, WindowFlags, WindowHoveredFlags,
+};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::controls::fit_text;
 use super::map_list::MapListUi;
 use super::palette_pane::{ItemInfo, VoiceInfo};
-use super::tags::preview::{Sound, Visual};
+use super::tags::preview::{self, Card, PeekKind, Sound, Visual};
 use crate::api::Api;
 use super::controls;
 use crate::app::graph::Address;
@@ -26,6 +30,10 @@ use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 use map::FourCC;
 use tags::repo::TagKey;
+
+mod identity;
+mod keys;
+use keys::{Filter, Shortcut};
 
 const POPUP: &str = "Command bar###palette";
 /// Rows the bar asks `command.list` for: the open tag's fields, and the
@@ -36,13 +44,12 @@ const LIMIT: usize = 200;
 const FIELD_CAP: usize = 8;
 /// Rows any other section shows before its `N more` row.
 const SECTION_CAP: usize = 5;
-/// Rows the list is tall; Page Up and Page Down move this far.
-const ROWS: usize = 14;
+/// Rows Page Up and Page Down move: about a list's height.
+const ROWS: usize = 15;
 /// The panel's widest and tallest, in points (capped by the viewport).
 const PANEL_W: f32 = 980.0;
 const PANEL_H: f32 = 540.0;
-/// A result row's height, and the footer's.
-const ROW_H: f32 = 30.0;
+/// Space for the footer.
 const FOOTER_H: f32 = 34.0;
 /// The list's share of the panel's width; the preview takes the rest.
 const LIST_SHARE: f32 = 0.58;
@@ -257,11 +264,14 @@ fn verdict(pressed: Pressed, in_form: bool) -> Verdict {
 #[derive(Default, Debug)]
 struct Focus {
     want: bool,
+    /// The field gets its caret at the end once active ([`keys::CaretEnd`]).
+    caret_end: bool,
 }
 
 impl Focus {
     fn ask(&mut self) {
         self.want = true;
+        self.caret_end = true;
     }
 
     /// Whether to request focus this frame.
@@ -324,16 +334,28 @@ fn kind_word(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// Whether Studio can draw a picture of a tag of `group` (the tag form's
-/// well, `tag_preview::Visual`).
-fn has_picture(group: FourCC) -> bool {
-    group.0 == *b"bitm"
-        || group.0 == *b"mode"
-        || crate::app::kinds::kind(group).preview == crate::app::kinds::Preview::ModelRender
+/// A section's row count, marked when `command.list` cut the answer at
+/// [`LIMIT`] rows and there may be more.
+fn count_text(count: usize, rows: usize) -> String {
+    if rows >= LIMIT { format!("{count}+") } else { count.to_string() }
 }
 
-fn has_sound(group: FourCC) -> bool {
-    group.0 == *b"snd!"
+/// Why a tag of another level cannot open beside the front tab.
+const NOT_SHOWN: &str = "Open its level first: a tag opens in a tab of the shown level";
+
+/// An unqualified result refers to the shown map; a qualified one must
+/// match it before resolving a tag by path in that map.
+fn shown_result(map: &str, shown: Option<&str>) -> bool {
+    map.is_empty() || shown.is_some_and(|shown| shown.eq_ignore_ascii_case(map))
+}
+
+/// What the bar is working in: the open map, then the front tab's name.
+fn context(map: Option<&str>, front: Option<&str>) -> String {
+    match (map, front) {
+        (Some(map), Some(front)) if !front.eq_ignore_ascii_case(map) => format!("{map} › {front}"),
+        (Some(name), _) | (None, Some(name)) => name.to_owned(),
+        (None, None) => "No level open".to_owned(),
+    }
 }
 
 /// What the preview pane holds for a tag beyond its name.
@@ -368,6 +390,8 @@ pub(super) struct PaletteUi {
     opening: Option<Mode>,
     mode: Mode,
     query: String,
+    /// The query changed outside the field (a filter chip): list again.
+    stale: bool,
     entries: Vec<Value>,
     items: Vec<Item>,
     expanded: HashSet<Section>,
@@ -380,7 +404,13 @@ pub(super) struct PaletteUi {
     held: (String, f32),
     info: Option<TagInfo>,
     visual: Visual,
+    stage: crate::fields::fx::FxUi,
     sound: Sound,
+    /// The hover card every tag list offers to, drawn here because the bar
+    /// draws each frame after the windows, with the GPU at hand.
+    card: Card,
+    /// The bitmap an effect or decal row's preview shows, by row id.
+    texture: Option<(String, Option<std::path::PathBuf>, Option<String>, u64, Option<TagKey>)>,
     voice: Option<VoiceInfo>,
     item: Option<ItemInfo>,
     /// The row whose slow preview has had its "Loading" frame; the read
@@ -406,6 +436,8 @@ enum Quick {
     Copy(String),
     /// Play the previewed sound, or stop it.
     Sound,
+    /// A key that was refused: the error says why.
+    Stay,
 }
 
 impl PaletteUi {
@@ -435,14 +467,27 @@ impl PaletteUi {
     }
 
     pub fn draw(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+        self.card.draw(ui, app, gpu, pictures);
+        let request = app.dialogs.take_want("command-bar");
+        let mut query = String::new();
+        if request == Some(true) {
+            let (text, destinations) = app.dialogs.command_query.take().unwrap_or_default();
+            query = text;
+            self.open(if destinations { Mode::Open } else { Mode::All });
+        } else if request == Some(false) {
+            self.opening = None;
+        }
         let opening = self.opening.take();
         if let Some(mode) = opening {
             *self = Self {
                 mode,
-                focus: Focus { want: true },
+                focus: Focus { want: true, caret_end: !query.is_empty() },
+                query,
                 // The picture cache outlives one opening.
                 visual: std::mem::take(&mut self.visual),
+                stage: std::mem::take(&mut self.stage),
                 sound: std::mem::take(&mut self.sound),
+                card: std::mem::take(&mut self.card),
                 ..Self::default()
             };
             api.begin_command_bar();
@@ -473,9 +518,15 @@ impl PaletteUi {
             )
             .begin()
         else {
+            app.dialogs.show("command-bar", false);
             api.end_command_bar();
             return;
         };
+        if request == Some(false) {
+            app.dialogs.show("command-bar", false);
+            return self.close(ui, api);
+        }
+        app.dialogs.show("command-bar", true);
         let io = ui.io();
         let pressed = Pressed {
             escape: ui.is_key_pressed_with_repeat(Key::Escape, false),
@@ -517,6 +568,7 @@ impl PaletteUi {
             }
         } else {
             self.search_field(ui, app, api, width, opening.is_some());
+            self.strip(ui, app);
             let previous = self.cursor;
             let key = |k| ui.is_key_pressed_with_repeat(k, true);
             let tab = ui.is_key_pressed_with_repeat(Key::Tab, false);
@@ -538,9 +590,18 @@ impl PaletteUi {
                 self.focus.ask();
             }
             let moved = opening.is_some() || previous != self.cursor;
+            let command = ui.io().key_super() || ui.io().key_ctrl();
+            let shift = ui.io().key_shift();
+            let shortcut = keys::KEYS
+                .into_iter()
+                .filter(|k| ui.is_key_pressed_with_repeat(*k, false))
+                .find_map(|k| keys::shortcut(command, shift, k));
             let clicked = self.body(ui, app, gpu, pictures, width, moved);
-            self.footer(ui);
-            if let Some(quick) = self.quick.take() {
+            self.footer(ui, app);
+            // A key asking for an action this row has not got falls through
+            // to Enter when it was Enter.
+            let keyed = shortcut.and_then(|s| self.keyed(app, s));
+            if let Some(quick) = keyed.or_else(|| self.quick.take()) {
                 self.run_quick(ui, app, api, quick);
             } else if enter || clicked {
                 self.activate(ui, app, api);
@@ -572,13 +633,16 @@ impl PaletteUi {
                     Mode::Open => "Open a level, project, tag or object…",
                     Mode::All => "Search fields, commands, tags…",
                 })
+                .callback(keys::CaretEnd(&mut self.focus.caret_end))
+                .callback_flags(InputTextCallback::ALWAYS)
                 .build()
         };
         self.focus.seen(ui.is_item_active());
         let h = ui.item_rect_size()[1];
         ui.get_window_draw_list()
             .add_text([x + 10.0, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
-        if opening || changed {
+        let stale = std::mem::take(&mut self.stale);
+        if opening || changed || stale {
             self.error = None;
             self.entries.clear();
             self.expanded.clear();
@@ -596,6 +660,68 @@ impl PaletteUi {
             }
             self.relayout();
             self.cursor = step(&self.items, 0, 0);
+        }
+    }
+
+    /// The filter chips (the query's prefix) and, at the right, what the
+    /// bar is working in: the open map and the front tab.
+    fn strip(&mut self, ui: &Ui, app: &App) {
+        let [x, _] = ui.cursor_screen_pos();
+        let right = x + ui.content_region_avail_width();
+        let on = Filter::of(&self.query);
+        for (i, filter) in Filter::ALL.into_iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, 4.0);
+            }
+            let label = filter.label(matches!(self.mode, Mode::Open));
+            let width = ui.calc_text_size(label)[0] + 12.0;
+            if ui
+                .selectable_config(format!("{label}###palette-filter-{i}"))
+                .size([width, ui.text_line_height()])
+                .selected(filter == on)
+                .close_popups(false)
+                .build()
+            {
+                self.query = filter.apply(&self.query);
+                self.stale = true;
+                self.focus.ask();
+            }
+        }
+        let front = app.front_doc().map(|doc| app.doc_title(doc));
+        let context = context(app.loaded_map(), front.as_deref());
+        ui.same_line_with_spacing(0.0, 12.0);
+        let [cx, cy] = ui.cursor_screen_pos();
+        let room = right - cx;
+        let shown = identity::elide_front(&context, room, |s| ui.calc_text_size(s)[0]);
+        let width = ui.calc_text_size(&shown)[0];
+        ui.get_window_draw_list().add_text([right - width, cy], theme::DIM, &shown);
+        ui.new_line();
+    }
+
+    /// The action a shortcut asks of the selected tag, if it has it.
+    fn keyed(&mut self, app: &mut App, shortcut: Shortcut) -> Option<Quick> {
+        let at = self.selected()?;
+        let entry = &self.entries[at];
+        let (map, group, path) = tag_parts(text(entry, "id"))?;
+        let key = TagKey::new(group, path);
+        let enabled = entry["enabled"].as_bool().unwrap_or(true);
+        let tag = || shown_result(map, app.shown_map_name()).then(|| crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))).flatten();
+        match shortcut {
+            Shortcut::Beside if !enabled => None,
+            Shortcut::Beside => match tag() {
+                Some(tag) => Some(Quick::Beside(tag)),
+                None => {
+                    self.error = Some(NOT_SHOWN.to_owned());
+                    Some(Quick::Stay)
+                }
+            },
+            Shortcut::Reveal => Some(Quick::Reveal(Address::tag(&key))),
+            Shortcut::Copy => Some(Quick::Copy(path.to_owned())),
+            Shortcut::Sound => {
+                let sound = matches!(preview::peek_kind(group), PeekKind::Sound { .. });
+                let ready = sound && tag().is_some_and(|tag| !self.sound.is_cold(app, tag));
+                ready.then_some(Quick::Sound)
+            }
         }
     }
 
@@ -634,8 +760,8 @@ impl PaletteUi {
     fn body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32, reveal: bool) -> bool {
         let spacing = ui.clone_style().item_spacing()[0];
         let list_w = ((width - spacing) * LIST_SHARE).floor();
-        let height = (ui.content_region_avail()[1] - FOOTER_H).max(ROW_H * 3.0);
-        let activated = self.list(ui, list_w, height, reveal);
+        let height = (ui.content_region_avail()[1] - FOOTER_H).max(theme::row_h() * 3.0);
+        let activated = self.list(ui, app.loaded_map(), list_w, height, reveal);
         ui.same_line();
         // The selection holds still before its preview is read.
         let id = self
@@ -649,8 +775,11 @@ impl PaletteUi {
             self.loading.clear();
         }
         let settled = self.held.1 >= SETTLE;
-        theme::fixed_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
-            let body = (ui.content_region_avail()[1] - ACTIONS_H).max(ROW_H * 2.0);
+        if !settled && !self.held.0.is_empty() {
+            crate::perf::keep_drawing("command preview delay");
+        }
+        theme::inset_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
+            let body = (ui.content_region_avail()[1] - ACTIONS_H).max(theme::row_h() * 2.0);
             theme::fixed_pane(ui, "##palette-preview-body", [0.0, body], || {
                 self.preview(ui, app, gpu, pictures, settled);
             });
@@ -669,46 +798,49 @@ impl PaletteUi {
         let off = (!entry["enabled"].as_bool().unwrap_or(true)).then_some("Not available right now");
         ui.separator();
         let mut quick = None;
-        let mut button = |ui: &Ui, label: &str, key: &str, off: Option<&str>, what: Quick| {
-            if controls::action_off(ui, label, &format!("palette-{key}"), off) {
-                quick = Some(what);
-            }
-            ui.same_line();
-        };
-        if let Some((_, group, path)) = tag_parts(id) {
-            let key = TagKey::new(group, path);
-            button(ui, "Open", "open", off, Quick::Open);
-            let tag = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key));
-            let beside = match tag {
-                Some(tag) => (None, Quick::Beside(tag)),
-                None => (Some("Open its level first: a tag opens in a tab of the shown level"), Quick::Open),
+        controls::action_group(ui, |row| {
+            let mut button = |label: &str, key: &str, off: Option<&str>, what: Quick| {
+                if row.action_off(label, &format!("palette-{key}"), off) {
+                    quick = Some(what);
+                }
             };
-            button(ui, "Open in new tab", "beside", beside.0, beside.1);
-            button(ui, "Reveal in Tags", "reveal", None, Quick::Reveal(Address::tag(&key)));
-            button(ui, "Copy path", "copy", None, Quick::Copy(path.to_owned()));
-            if has_sound(group) {
-                let ready = settled && tag.is_some_and(|tag| !self.sound.is_cold(app, tag));
-                let playing = app.audition.state().playing;
-                let label = if playing { "Stop sound" } else { "Play sound" };
-                button(ui, label, "sound", (!ready).then_some("The sound is not read yet"), Quick::Sound);
+            if let Some((map, group, path)) = tag_parts(id) {
+                let key = TagKey::new(group, path);
+                button("Open", "open", off, Quick::Open);
+                let tag = shown_result(map, app.shown_map_name()).then(|| crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))).flatten();
+                let beside = match tag {
+                    Some(tag) => (None, Quick::Beside(tag)),
+                    None => (Some(NOT_SHOWN), Quick::Open),
+                };
+                button("Open in new tab", "beside", beside.0, beside.1);
+                button("Reveal in Tags", "reveal", None, Quick::Reveal(Address::tag(&key)));
+                button("Copy path", "copy", None, Quick::Copy(path.to_owned()));
+                if matches!(preview::peek_kind(group), PeekKind::Sound { .. }) {
+                    let ready = settled && tag.is_some_and(|tag| !self.sound.is_cold(app, tag));
+                    let playing = app.audition.state().playing;
+                    let label = if playing { "Stop sound" } else { "Play sound" };
+                    button(label, "sound", (!ready).then_some("The sound is not read yet"), Quick::Sound);
+                }
+            } else if kind == "voice" {
+                let label = if self.voice.as_ref().is_some_and(|v| v.id() == id && v.needs_setup()) { "Set up voice" } else { "Open" };
+                button(label, "open", off, Quick::Open);
+            } else {
+                let label = match kind {
+                    "command" | "method" => "Run",
+                    "object" | "placement" => "Go to",
+                    "field" => "Go to field",
+                    "level" | "map" => "Open level",
+                    _ => "Open",
+                };
+                button(label, "open", off, Quick::Open);
             }
-        } else if kind == "voice" {
-            let label = if self.voice.as_ref().is_some_and(|v| v.id() == id && v.needs_setup()) { "Set up voice" } else { "Open" };
-            button(ui, label, "open", off, Quick::Open);
-        } else {
-            let label = match kind {
-                "command" | "method" => "Run",
-                "object" | "placement" => "Go to",
-                "field" => "Go to field",
-                "level" | "map" => "Open level",
-                _ => "Open",
-            };
-            button(ui, label, "open", off, Quick::Open);
-        }
-        if self.copied == id {
-            ui.align_text_to_frame_padding();
-            ui.text_disabled("Copied");
-        }
+            if self.copied == id {
+                row.item(ui.calc_text_size("Copied")[0], |ui| {
+                    ui.align_text_to_frame_padding();
+                    ui.text_disabled("Copied");
+                });
+            }
+        });
         quick
     }
 
@@ -731,6 +863,7 @@ impl PaletteUi {
                 }
             }
             Quick::Sound => self.sound.toggle(app),
+            Quick::Stay => {}
         }
     }
 
@@ -739,15 +872,16 @@ impl PaletteUi {
         self.reveal.take()
     }
 
-    fn list(&mut self, ui: &Ui, width: f32, height: f32, reveal: bool) -> bool {
+    fn list(&mut self, ui: &Ui, open_map: Option<&str>, width: f32, height: f32, reveal: bool) -> bool {
         let words = marks(&self.query);
+        let open_map = open_map.map(str::to_owned);
         let mut activated = false;
         theme::fixed_pane(ui, "##palette-results", [width, height], || {
             if self.items.is_empty() {
                 ui.text_disabled(if self.query.trim().is_empty() { "Type to search" } else { "No results" });
                 return;
             }
-            let mut clipper = ListClipper::new(self.items.len()).begin(ui);
+            let mut clipper = ListClipper::new(self.items.len()).items_height(theme::row_h()).begin(ui);
             if reveal {
                 clipper.include_item_by_index(self.cursor);
             }
@@ -756,10 +890,10 @@ impl PaletteUi {
                 let selected = self.cursor == i;
                 let hit = match item {
                     Item::Header { section, count } => {
-                        header(ui, &self.entries, section, count);
+                        header(ui, &self.entries, section, &count_text(count, self.entries.len()));
                         false
                     }
-                    Item::Entry(e) => entry_row(ui, &self.entries[e], i, selected, &words),
+                    Item::Entry(e) => entry_row(ui, &self.entries[e], i, selected, &words, open_map.as_deref()),
                     Item::More { hidden, .. } => more_row(ui, i, selected, hidden),
                 };
                 if hit {
@@ -777,19 +911,32 @@ impl PaletteUi {
         activated
     }
 
-    /// The key hints under the panel.
-    fn footer(&self, ui: &Ui) {
+    /// The key hints under the panel: the list's, then what the selected
+    /// row's actions answer to.
+    fn footer(&self, ui: &Ui, app: &App) {
         ui.separator();
-        theme::key_hint(ui, "Up/Down", "move");
-        ui.same_line_with_spacing(0.0, 12.0);
-        theme::key_hint(ui, "Enter", "open");
-        ui.same_line_with_spacing(0.0, 12.0);
-        theme::key_hint(ui, "Esc", "close");
-        ui.same_line_with_spacing(0.0, 12.0);
-        theme::key_hint(ui, "Tab", "section");
-        ui.same_line_with_spacing(0.0, 12.0);
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("> commands  # tags  @ objects  : places  = values  ? ask");
+        let command = keys::COMMAND;
+        let mut hints: Vec<(String, &str)> = vec![("Enter".into(), "open")];
+        let tag = self.selected().and_then(|at| tag_parts(text(&self.entries[at], "id")));
+        if let Some((_, group, _)) = tag {
+            hints.push((format!("{command}+Enter"), "new tab"));
+            hints.push((format!("{command}+Shift+E"), "reveal"));
+            hints.push((format!("{command}+Shift+C"), "copy path"));
+            if matches!(preview::peek_kind(group), PeekKind::Sound { .. }) {
+                let verb = if app.audition.state().playing { "stop" } else { "play" };
+                hints.push((format!("{command}+Y"), verb));
+            }
+        } else {
+            hints.push(("Up/Down".into(), "move"));
+        }
+        hints.push(("Tab".into(), "section"));
+        hints.push(("Esc".into(), "close"));
+        for (i, (key, what)) in hints.iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, 12.0);
+            }
+            theme::key_hint(ui, key, what);
+        }
     }
 
     /// The selected result: type, path, size and users for a tag with its
@@ -803,13 +950,21 @@ impl PaletteUi {
         let id = text(entry, "id");
         let width = ui.content_region_avail()[0];
         let kind = text(entry, "kind");
-        if let Some((_, group, path)) = tag_parts(id) {
+        if let Some((map, group, path)) = tag_parts(id) {
             let (shape, colour) = theme::type_glyph::tag(group);
             ui.text_colored(colour, shape);
             ui.same_line();
-            ui.text(type_name(group));
+            ui.text_wrapped(identity::split(path).1);
+            ui.text_disabled(format!("{} · {}", type_name(group), crate::app::kinds::group_id(group)));
             dim_wrapped(ui, path);
+            if !map.is_empty() {
+                ui.text_disabled(format!("Map  {map}"));
+            }
             if !settled {
+                return;
+            }
+            if !shown_result(map, app.shown_map_name()) {
+                ui.text_disabled("Open this level to preview its tag.");
                 return;
             }
             let key = TagKey::new(group, path);
@@ -828,24 +983,50 @@ impl PaletteUi {
                 }
             }
             ui.spacing();
-            if has_picture(group) {
+            // What the hover card shows for the group, in the bar's own well.
+            let kind = preview::peek_kind(group);
+            let picture = match kind {
+                PeekKind::Picture => Some(key.clone()),
+                PeekKind::Texture => {
+                    let source = app.source().map(|s| s.path().to_path_buf());
+                    let shown = app.shown_map_name().map(str::to_owned);
+                    let rev = app.shown_tags().rev();
+                    if self.texture.as_ref().is_none_or(|(of, old_source, old_map, old_rev, _)| of != id || *old_source != source || *old_map != shown || *old_rev != rev) {
+                        self.texture = Some((id.to_owned(), source, shown, rev, preview::texture_of(app, &key)));
+                    }
+                    self.texture.as_ref().and_then(|(_, _, _, _, bitmap)| bitmap.clone())
+                }
+                _ => None,
+            };
+            if let Some(key) = picture {
+                if kind == PeekKind::Texture {
+                    ui.text_disabled("A texture it uses, not the rendered result");
+                }
                 let height = Visual::well_height(width).min(ui.content_region_avail()[1]);
                 // A render takes a moment: the pane shows "Loading" for a
                 // frame, then reads it.
                 if self.visual.is_cold(app, &key) && self.loading != id {
                     self.loading = id.to_owned();
+                    crate::perf::keep_drawing("command preview loading");
                     Visual::loading(ui, height);
                 } else {
                     self.visual.draw_in_well(ui, app, &key, gpu, pictures, "palette-preview", height);
                 }
-            } else if has_sound(group)
+            } else if kind == PeekKind::Stage {
+                if let Some(tag) = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key)) {
+                    self.stage.hover(ui, app, tag, gpu, pictures, width);
+                } else {
+                    ui.text_wrapped("Open a scenario containing this tag to preview it.");
+                }
+            } else if let PeekKind::Sound { looping } = kind
                 && let Some(tag) = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))
             {
                 if self.sound.is_cold(app, tag) && self.loading != id {
                     self.loading = id.to_owned();
+                    crate::perf::keep_drawing("command preview loading");
                     ui.text_disabled("Loading preview\u{2026}");
                 } else {
-                    self.sound.draw(ui, app, tag, false);
+                    self.sound.draw(ui, app, tag, looping);
                 }
             }
             return;
@@ -953,11 +1134,11 @@ fn fields(entry: &Value) -> &[Value] {
 
 /// A section's header: its title (the fields' names their tag) and, at
 /// the right, its count. Not selectable.
-fn header(ui: &Ui, entries: &[Value], section: Section, count: usize) {
+fn header(ui: &Ui, entries: &[Value], section: Section, count: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail_width();
-    let h = ui.frame_height();
-    ui.dummy([w, h]);
+    let h = theme::row_h();
+    controls::list_heading_space(ui);
     if !ui.is_item_visible() {
         return;
     }
@@ -971,12 +1152,12 @@ fn header(ui: &Ui, entries: &[Value], section: Section, count: usize) {
         }
         s => s.title().to_owned(),
     };
-    let ty = y + (h - ui.text_line_height()) * 0.5;
-    let count = count.to_string();
-    let count_x = x + w - ui.calc_text_size(&count)[0] - 4.0;
+    let ty = y + ((h - ui.text_line_height()) * 0.5).round();
+    let pad = theme::space().window_padding[0];
+    let count_x = x + w - ui.calc_text_size(count)[0] - pad;
     let draw = ui.get_window_draw_list();
-    draw.add_text([x + 8.0, ty], theme::DIM, fit_text(ui, &title, (count_x - x - 12.0).max(0.0)));
-    draw.add_text([count_x, ty], theme::DIM, &count);
+    draw.add_text([x + pad, ty], theme::DIM, fit_text(ui, &title, (count_x - x - 2.0 * pad).max(0.0)));
+    draw.add_text([count_x, ty], theme::DIM, count);
     draw.add_line([x, y + h], [x + w, y + h], theme::RAISED).build();
 }
 
@@ -1021,10 +1202,19 @@ fn chip_at(ui: &Ui, draw: &DrawListMut<'_>, right: f32, y: f32, h: f32, text: &s
 
 /// One result: its type glyph in the type's colour, the label with its
 /// matches marked and, for a field, its crumbs before it and its value
-/// and kind at the right; for any other row its path or detail dim after
-/// the label, and at the right a chip with the type in words (a tag's
-/// group, a level, a project) or the command's shortcut on a key cap.
-fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String]) -> bool {
+/// and kind at the right; for a tag its folder dim after the name (cut
+/// from the front, and its map first when that is not the open one); for
+/// any other row its detail; and at the right a chip with the type in
+/// words (a tag's group, a level, a project) or the command's shortcut on
+/// a key cap.
+fn entry_row(
+    ui: &Ui,
+    entry: &Value,
+    i: usize,
+    selected: bool,
+    words: &[String],
+    open_map: Option<&str>,
+) -> bool {
     let kind = text(entry, "kind");
     let tag = tag_parts(text(entry, "id"));
     let (glyph, glyph_colour) = match (kind, &tag) {
@@ -1041,23 +1231,21 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
     };
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail_width();
-    let height = ROW_H;
-    let clicked = ui
-        .selectable_config(format!("##palette-{i}"))
-        .size([0.0, height])
-        .selected(selected)
-        .close_popups(false)
-        .allow_double_click(true)
-        .build();
+    let height = theme::row_h();
+    let clicked = controls::ListRow::new(&format!("##palette-{i}"), selected)
+        .keep_open()
+        .double_click()
+        .draw(ui);
     if !ui.is_item_visible() {
         return clicked;
     }
-    let ty = y + (height - ui.text_line_height()) * 0.5;
+    let ty = y + ((height - ui.text_line_height()) * 0.5).round();
     let enabled = entry["enabled"] != false;
     let color = if enabled { theme::TEXT } else { theme::DIM };
     let draw = ui.get_window_draw_list();
-    draw.add_text([x + 8.0, ty], glyph_colour, glyph);
-    let left = x + 30.0;
+    let pad = theme::space().window_padding[0];
+    draw.add_text([x + pad, ty], glyph_colour, glyph);
+    let left = x + pad + 20.0;
     let label = text(entry, "label");
     let label = label.lines().next().unwrap_or("");
     let span = right - left;
@@ -1095,7 +1283,7 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
         (_, Some(word)) => Some(word.to_owned()),
         _ => None,
     };
-    let mut limit = right - 8.0;
+    let mut limit = right - pad;
     if !shortcut.is_empty() {
         limit = chip_at(ui, &draw, limit, y, height, shortcut, theme::RAISED, theme::TEXT) - 8.0;
     } else if let Some(chip) = chip {
@@ -1103,28 +1291,29 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
         limit = chip_at(ui, &draw, limit, y, height, &chip, theme::INPUT, theme::DIM) - 8.0;
     }
     let cx = marked(ui, &draw, left, ty, label, words, color, (limit - left).min(span * 0.6));
+    let room = limit - cx - 12.0;
     let detail = match &tag {
-        Some((_, _, path)) => path,
-        None => text(entry, "detail").lines().next().unwrap_or(""),
+        Some((map, _, path)) => {
+            let place = identity::place(map, path, open_map);
+            identity::elide_front(&place, room.max(0.0), |s| ui.calc_text_size(s)[0])
+        }
+        None => text(entry, "detail").lines().next().unwrap_or("").to_owned(),
     };
-    marked(ui, &draw, cx + 12.0, ty, detail, words, theme::DIM, limit - cx - 12.0);
+    marked(ui, &draw, cx + 12.0, ty, &detail, words, theme::DIM, room);
     clicked
 }
 
 /// A capped section's `N more` row.
 fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let height = ROW_H;
-    let clicked = ui
-        .selectable_config(format!("##palette-more-{i}"))
-        .size([0.0, height])
-        .selected(selected)
-        .close_popups(false)
-        .build();
+    let height = theme::row_h();
+    let clicked = controls::ListRow::new(&format!("##palette-more-{i}"), selected)
+        .keep_open()
+        .draw(ui);
     if ui.is_item_visible() {
-        let ty = y + (height - ui.text_line_height()) * 0.5;
+        let ty = y + ((height - ui.text_line_height()) * 0.5).round();
         ui.get_window_draw_list()
-            .add_text([x + 30.0, ty], theme::DIM, format!("{hidden} more"));
+            .add_text([x + theme::space().window_padding[0] + 20.0, ty], theme::DIM, format!("{hidden} more"));
     }
     clicked
 }
@@ -1217,6 +1406,27 @@ fn arguments(fields: &[Value], inputs: &[String]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_context_names_the_map_and_the_front_tab() {
+        assert_eq!(context(Some("zanzibar"), Some("rifle")), "zanzibar › rifle");
+        assert_eq!(context(Some("zanzibar"), Some("Zanzibar")), "zanzibar");
+        assert_eq!(context(None, Some("Start")), "Start");
+        assert_eq!(context(None, None), "No level open");
+    }
+
+    #[test]
+    fn asking_for_focus_puts_the_caret_back_at_the_end() {
+        let mut focus = Focus::default();
+        focus.ask();
+        assert!(focus.pending() && focus.caret_end);
+    }
+
+    #[test]
+    fn a_cut_answer_counts_as_at_least_that_many() {
+        assert_eq!(count_text(5, 12), "5");
+        assert_eq!(count_text(5, LIMIT), "5+");
+    }
 
     #[test]
     fn form_preserves_string_ids_and_parses_typed_arguments() {
@@ -1336,11 +1546,11 @@ mod tests {
     }
 
     #[test]
-    fn pictures_are_offered_for_bitmaps_and_models_only() {
-        assert!(has_picture(FourCC(*b"bitm")));
-        assert!(has_picture(FourCC(*b"mode")));
-        assert!(!has_picture(FourCC(*b"zzzz")));
-        assert!(has_sound(FourCC(*b"snd!")));
+    fn qualified_results_only_resolve_in_their_own_map() {
+        assert!(shown_result("", None));
+        assert!(shown_result("Zanzibar", Some("zanzibar")));
+        assert!(!shown_result("lockout", Some("zanzibar")));
+        assert!(!shown_result("lockout", None));
     }
 
     #[test]

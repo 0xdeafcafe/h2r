@@ -372,6 +372,32 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     assert_eq!(bad.code, code::INVALID_PARAMS);
 }
 
+/// A fresh capture creates the docks and the popup in the same UI context.
+/// A queued request alone does not prove that the popup made it on screen.
+#[test]
+fn play_setup_survives_the_first_capture_of_the_world() {
+    let t = Temp::new("play-setup-capture");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for width in [1024, 1440] {
+        call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"play-setup"}));
+        let out = t.path("setup.png");
+        let params = json!({"size":[width,700], "out":out.display().to_string()});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, params) {
+            Ok(got) => got,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        assert!(app.dialog_open("play-setup"), "{got}");
+        let windows = got["windows"].as_array().unwrap();
+        let popup = windows.iter().find(|w| w["name"].as_str().is_some_and(|name| name.starts_with("##Popup")));
+        let popup = popup.unwrap_or_else(|| panic!("missing Play setup in {got}"));
+        let rect = &popup["rect"];
+        assert!(rect[0].as_f64().unwrap() >= 0.0 && rect[2].as_f64().unwrap() <= f64::from(width), "{popup}");
+        assert!(rect[1].as_f64().unwrap() >= 0.0 && rect[3].as_f64().unwrap() <= 700.0, "{popup}");
+    }
+}
+
 /// In the window `shell.capture` asks the window's next frame, which
 /// writes the picture and answers; one capture runs at a time.
 #[test]
@@ -519,7 +545,7 @@ fn shell_dialogs_open_and_close_each_dialog() {
     let mut api = Api::new();
     let listed = call(&mut api, &mut app, m::SHELL_DIALOGS, json!({}));
     let ids: Vec<&str> = listed["dialogs"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap()).collect();
-    for id in ["new-map", "new-asset", "lightmaps", "imports", "new-tag", "scenarios", "open-package"] {
+    for id in ["play-setup", "command-bar", "new-map", "new-asset", "lightmaps", "imports", "new-tag", "scenarios", "open-package"] {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
     for id in ["new-map", "new-asset", "lightmaps", "imports", "new-tag"] {
@@ -530,6 +556,16 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert_eq!(closed["open"], false, "{id}");
         assert!(!app.dialog_open(id), "{id}");
     }
+    let preset = json!({"id":"command-bar","fields":{"query":"warthog","mode":"open"}});
+    let shown = call(&mut api, &mut app, m::SHELL_DIALOG, preset);
+    assert_eq!(shown["open"], true);
+    assert_eq!(app.dialogs.command_query, Some(("warthog".into(), true)));
+    let bad = api.call(&mut app, m::SHELL_DIALOG, json!({"id":"command-bar","fields":{"mode":"run"}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    assert_eq!(app.dialogs.command_query, Some(("warthog".into(), true)));
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"command-bar","open":false}));
+    assert!(!app.dialog_open("command-bar"));
+    assert_eq!(app.dialogs.command_query, None);
     // New map opens with its fields set.
     call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "fields": {"name": "Hill", "starter": "empty"}}));
     let form = app.dialogs.new_map.clone().unwrap();

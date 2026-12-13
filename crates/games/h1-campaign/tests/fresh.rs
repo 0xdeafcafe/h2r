@@ -45,7 +45,7 @@ fn word(b: &[u8], at: usize) -> u32 {
 #[test]
 #[ignore = "reads disc/halo2.iso"]
 fn survey_base_scenario_fields() {
-    let mut base = h2_map(h1_campaign::BASE);
+    let mut base = h2_map("05a_deltaapproach");
     let t = base.scenario().unwrap().clone();
     let bytes = base.read_tag_bytes(t.id).unwrap();
     let schema = tags::schema::Schema::builtin();
@@ -95,7 +95,7 @@ fn survey_base_scenario_fields() {
 #[test]
 #[ignore = "reads disc/halo2.iso"]
 fn survey_base_scenario_elements() {
-    for name in [h1_campaign::BASE, "03a_oldmombasa", "coagulation"] {
+    for name in ["05a_deltaapproach", "03a_oldmombasa", "coagulation"] {
         let mut base = h2_map(name);
         let t = base.scenario().unwrap().clone();
         let addr = t.location.unwrap().address;

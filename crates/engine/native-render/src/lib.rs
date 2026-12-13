@@ -47,6 +47,7 @@ pub mod contrail_material;
 pub mod cull;
 pub mod cull_snapshot;
 pub mod day_cycle;
+pub mod exposure;
 #[cfg(feature = "gpu")]
 pub mod hot_params;
 #[cfg(feature = "gpu")]
@@ -68,8 +69,6 @@ pub mod clouds;
 pub mod glamour;
 #[cfg(feature = "gpu")]
 pub mod smaa;
-#[cfg(feature = "gpu")]
-pub mod contact_ao;
 #[cfg(feature = "gpu")]
 pub mod decal_gpu;
 pub mod decorators;
@@ -251,6 +250,8 @@ pub mod showcase_gpu;
 pub mod stage_images;
 pub mod sun_casters;
 pub mod sky_bodies;
+pub mod sky_far;
+pub mod sky_far_layer;
 pub mod sky_paint;
 pub mod sky_compose;
 pub mod sky_phase;
@@ -267,18 +268,14 @@ pub mod local_shadows;
 pub mod sun_world;
 #[cfg(feature = "gpu")]
 pub mod bundle_world;
+pub mod cluster_light;
 #[cfg(feature = "gpu")]
-pub mod live_bounce;
+pub mod sky_draw;
+pub mod sky_shape;
 #[cfg(feature = "gpu")]
 pub mod flare_debug;
-pub mod volumes;
-#[cfg(feature = "gpu")]
-pub mod volumes_gpu;
 #[cfg(feature = "gpu")]
 pub mod atmosphere;
-#[cfg(feature = "gpu")]
-pub mod cloud_fog;
-pub mod cloud_shadow;
 pub mod nobake;
 #[cfg(feature = "gpu")]
 pub mod sky_visibility;

@@ -141,6 +141,7 @@ fn edit(app: &mut App, p: &P, params: &Value) -> Reply {
     let wave = sound.rendered(perm, None).map_err(failed)?;
     if changed {
         sound.save().map_err(failed)?;
+        app.sound_draft_changed(p.str("package")?, p.str("source")?);
     }
     let list = sound.doc.edits_mut(perm).map_err(|e| err(code::INVALID_PARAMS, e))?.clone();
     Ok(json!({
@@ -254,6 +255,7 @@ fn permutation(app: &mut App, p: &P) -> Reply {
     }
     if sound.doc != before {
         sound.save().map_err(failed)?;
+        app.sound_draft_changed(p.str("package")?, p.str("source")?);
     }
     let mut reply = rows(&sound);
     reply["package"] = json!(p.str("package")?);

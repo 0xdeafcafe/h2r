@@ -13,7 +13,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
-use crate::app::bitmap_preview::{Shape, Subject};
+use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, role_json};
 use crate::app::pixels::{Pen, tag_text};
 
 /// Most texels a `level` read returns.
@@ -54,10 +54,10 @@ const SAVE: MethodDef = def(
 
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
-    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws; at most 64. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, or `first` (the first user, else the sphere: the default). The pick is the bench's too. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles showing the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
-    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"first|sphere|cube|plane|<user tag>","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
-    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","users":"[{tag,group,name,materials,shaders}]","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
-    r#"{"subject":"cube","yaw":0.6,"out":"$OUT/preview.png"}"#,
+    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws; at most 64. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the sphere) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. Neither is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
+    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","mode?":"mapping|shaded","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
+    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","from":"[string]","mode":"mapping|shaded","renderer":"cpu-mapping|cpu-shaded","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available:false,why}","limits":"[string]","users":"[{tag,group,name,model,materials,shaders}]","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
+    r#"{"subject":"cube","mode":"shaded","yaw":0.6,"out":"$OUT/preview.png"}"#,
 );
 
 impl Provider for Pixels {
@@ -362,13 +362,27 @@ fn save(app: &mut App, p: &P) -> Reply {
 }
 
 fn preview(app: &mut App, p: &P) -> Reply {
+    let before = app.pixels.tag.clone();
     open(app, p)?;
     let tag = app.pixels.tag.clone().unwrap_or_default();
+    if before.as_deref() != Some(tag.as_str()) {
+        // A new bitmap starts its visit as the bench's does.
+        app.bitmap_preview.recall(&tag);
+    }
     app.pixels_doc().map_err(no_doc)?;
     let users = app.bitmap_users(&tag).unwrap_or_default();
+    if let Some(m) = p.opt_str("mode")? {
+        app.bitmap_preview.mode = Mode::parse(m).ok_or_else(|| bad(format!("mode {m:?}: mapping or shaded")))?;
+    }
+    if let Some(v) = p.get("from") {
+        let one = v.as_str().map(|s| vec![tag_text_any(s)]);
+        let many = v.as_array().and_then(|a| a.iter().map(|s| s.as_str().map(tag_text_any)).collect::<Option<Vec<_>>>());
+        app.bitmap_preview.from = Some(one.or(many).ok_or_else(|| bad("from: a tag or a list of tags (group:path)"))?);
+    }
     if let Some(s) = p.opt_str("subject")? {
         app.bitmap_preview.chosen = match s {
-            "first" => None,
+            "auto" => None,
+            "first" => Some(users.first().map_or(Subject::Shape(Shape::Sphere), |u| Subject::User(u.key()))),
             _ => match Shape::parse(s) {
                 Some(shape) => Some(Subject::Shape(shape)),
                 None => {
@@ -376,7 +390,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
                     if !users.iter().any(|u| u.key() == key) {
                         let known: Vec<String> = users.iter().map(|u| u.key()).collect();
                         return Err(bad(format!(
-                            "subject {s:?}: first, sphere, cube, plane or a user of the bitmap ({})",
+                            "subject {s:?}: auto, first, sphere, cube, plane or a user of the bitmap ({})",
                             if known.is_empty() { "it has none in the shown map".to_owned() } else { known.join(", ") }
                         )));
                     }
@@ -411,6 +425,13 @@ fn preview(app: &mut App, p: &P) -> Reply {
     let mut out = json!({
         "tag": tag,
         "subject": shown.subject.json(),
+        "why": shown.why,
+        "from": app.bitmap_preview_from(),
+        "mode": shown.mode.id(),
+        "renderer": shown.mode.renderer(),
+        "slot": role_json(&shown.role, shown.usage),
+        "rendered": {"available": false, "why": RENDERED_UNAVAILABLE},
+        "limits": shown.mode.limits(),
         "users": users.iter().map(|u| u.json()).collect::<Vec<_>>(),
         "shapes": Shape::ALL.iter().map(|s| s.id()).collect::<Vec<_>>(),
         "width": pic.width,

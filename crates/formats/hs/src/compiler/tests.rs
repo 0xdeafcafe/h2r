@@ -226,6 +226,31 @@ fn several_body_expressions_are_joined_by_begin() {
 }
 
 #[test]
+fn a_fresh_scenarios_comparisons_resolve_the_right_enum_as_the_left_type() {
+    let mut x = exe();
+    let mut names = Tables::new();
+    for (name, returns, flags) in [("rank", 45, 0), ("=", 5, 2), ("<=", 5, 2), ("unrelated", 5, 2)] {
+        names.call(x.builtins.len() as u16, name, returns, &[]);
+        x.builtins.push(Builtin { returns, flags, ..Default::default() });
+    }
+    let mut catalog = x.catalog();
+    catalog.observe(&names.scenario()).unwrap();
+    let empty = Tables::new().scenario();
+    let resolve: Resolve<'_> = &|t, _, token| (t == 45 && token == b"high").then_some(2);
+    let options = Options { resolve: Some(resolve), ..Options::default() };
+    for op in ["=", "<="] {
+        let src = format!("(script static boolean test ({op} (rank) high))");
+        let out = compile(&empty, &catalog, &src, &options).unwrap();
+        let rhs = out.scenario.nodes().iter().find(|n| n.atom() && n.opcode() == 45).unwrap();
+        assert_eq!((rhs.value_type(), rhs.data()), (45, 2));
+    }
+    for body in ["(= (rank) unknown)", "(unrelated (rank) high)", "(= (rank) 2)"] {
+        let src = format!("(script static boolean test {body})");
+        assert!(compile(&empty, &catalog, &src, &options).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn literals_take_their_form_and_names_resolve_through_the_caller() {
     let (s, catalog) = setup();
     let resolve: Resolve<'_> = &|t: u16, name: &str, token: &[u8]| {

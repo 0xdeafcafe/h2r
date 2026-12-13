@@ -7,6 +7,7 @@ use level_light::bake_sched::Phase;
 use serde_json::json;
 
 use super::*;
+use crate::app::light_bake::gate;
 
 fn scan(bundles: &[(u16, Bundle)], sky: u8) -> Scan {
     Scan {
@@ -82,6 +83,7 @@ fn the_scheduler_runs_a_piece_as_a_low_priority_job_and_cleans_it() {
     let dir = temp("job");
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
+    gate::studio_map(&dir.join("data"), "ascension");
     app.loaded = Some("ascension".into());
     app.jobs.set_program(fake_h2(
         &dir,
@@ -116,6 +118,7 @@ fn pages_go_to_the_baker_as_a_page_list_of_one_bsp() {
     let dir = temp("pages");
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
+    gate::studio_map(&dir.join("data"), "ascension");
     app.loaded = Some("ascension".into());
     app.jobs.set_program(fake_h2(&dir, "echo 'lightmaps: ascension BSP 0 standard: baked in 0.1 s, 10 bytes'"));
     let piece = Piece::Pages { bsp: 0, areas: [4].into(), pages: [2, 9].into() };
@@ -154,7 +157,7 @@ fn the_status_json_says_the_state_in_words_with_no_level() {
 #[test]
 fn the_api_reports_the_background_bake_and_steers_it() {
     use studio_proto::method as m;
-    let mut app = App::new();
+    let mut app = custom_app("api");
     let mut api = crate::api::Api::new();
     let names: Vec<&str> = api.methods().iter().map(|d| d.name).collect();
     assert!(names.contains(&m::LIGHTING_BAKE_STATUS) && names.contains(&m::LIGHTING_BAKE_AUTO));
@@ -180,8 +183,22 @@ fn the_api_reports_the_background_bake_and_steers_it() {
     assert_eq!(app.light_bake_words(0).as_deref(), Some("Lighting out of date"), "off: dirty work asks");
 }
 
-fn stale_level_app() -> App {
+/// An app whose data root holds a Studio map called `ascension` (`gate`),
+/// in a folder of its own under the temp dir.
+fn custom_app(name: &str) -> App {
+    // One folder a call: tests run in parallel.
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let data = std::env::temp_dir().join(format!("h2-bake-auto-data-{name}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    gate::studio_map(&data, "ascension");
     let mut app = App::new();
+    app.set_data_root(data);
+    app
+}
+
+fn stale_level_app() -> App {
+    let mut app = custom_app("stale");
     app.loaded = Some("ascension".into());
     app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Stale)], 1), &NoAreas, 0);
     app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
@@ -261,4 +278,32 @@ fn bake_lets_the_scheduler_go_and_opt_in_bakes_by_itself() {
     app.light_bake_auto_tick(10_000);
     assert!(!app.light_bake.auto.scheduler().unwrap().held());
     assert!(!app.light_bake.auto.ask_up(30_000));
+}
+
+#[test]
+fn a_map_that_is_not_custom_is_never_scanned_asked_or_baked() {
+    let data = std::env::temp_dir().join(format!("h2-bake-auto-data-retail-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let mut app = App::new();
+    app.set_data_root(data.clone());
+    app.loaded = Some("ascension".into());
+    app.light_bake.auto.enabled = true;
+    for step in 0..10 {
+        app.light_bake_auto_tick(10_000 + step * 1_000);
+    }
+    assert!(app.light_bake.auto.scheduler().is_none(), "nothing is kept");
+    assert!(!app.light_bake.auto.ask_up(60_000), "no chip");
+    assert_eq!(app.light_bake_words(60_000), None);
+    let v = app.light_bake_auto_json(true, 60_000);
+    assert_eq!(v["phase"], "not_custom");
+    assert!(v["refused"].as_str().unwrap().contains("ascension is not a custom map"), "{v}");
+    assert!(!app.light_bake_running());
+    // A scheduler kept for a custom map is dropped when a disc map opens.
+    let mut app = stale_level_app();
+    app.light_bake_auto_tick(10_000);
+    assert!(app.light_bake.auto.scheduler().is_some());
+    app.loaded = Some("lockout".into());
+    app.light_bake_auto_tick(11_000);
+    assert!(app.light_bake.auto.scheduler().is_none() && !app.light_bake.auto.dirty());
+    let _ = std::fs::remove_dir_all(&data);
 }

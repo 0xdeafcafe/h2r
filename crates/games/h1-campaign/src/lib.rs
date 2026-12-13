@@ -1,14 +1,12 @@
 //! Halo 1 campaign levels as Halo 2 tags for the tag store
 //! (docs/games/h1/campaign/campaign.md, docs/games/h1/asset-store-levels.md).
 //!
-//! A level is converted onto a **retail Halo 2 campaign map** (the base,
-//! [`BASE`]), whose tags stand in as the Halo 2 templates the level names.
-//! On top of it:
+//! The exported Halo 2 campaign gameplay tags provide the template keys.
+//! Each level starts with a fresh tag set and owns its scenario and BSPs.
 //!
 //! - [`structure`]: every Halo 1 structure BSP (collision, MOPP, render
-//!   geometry, Halo 1's lightmap, generated AI pathfinding) in the base's
-//!   BSP slots and new `sbsp`/`ltmp` tags past them, through `h1_convert`'s
-//!   writer;
+//!   geometry, Halo 1's lightmap, generated AI pathfinding) in a new
+//!   `sbsp`/`ltmp` pair, through `h1_convert`'s writer;
 //! - [`scenario`]: the level's own scenario ([`scenario::fresh_root`]),
 //!   with Halo 1's sky, player starts, object placements, AI and scripts;
 //! - [`manifest`]: the level's scenario path.
@@ -35,31 +33,15 @@ mod roster;
 pub mod scenario;
 mod squad_roster;
 pub mod structure;
+mod store;
 
 use std::collections::HashMap;
-use std::io::{Read, Seek};
 
-use h1_map::H1Map;
-use h1_map::phase;
-use map::Map;
-use tags::repo::TagKey;
-
-use map::build::{TagPayload, TagSet};
-
-/// The retail Halo 2 level a converted campaign level is built on: Delta
-/// Halo. Its sandbox is the closest to a30's (Covenant elites, grunts and
-/// jackals against marines, outdoors on a ring), and it holds every Halo 2
-/// template `h1_objects` needs for a30's weapons, equipment and vehicles
-/// (warthog, ghost, banshee).
-pub const BASE: &str = "05a_deltaapproach";
-
-/// The base each Halo 1 campaign level is built on: [`BASE`] for all ten.
-/// 05a is the only campaign base with the pelican, phantom, wraith and
-/// Covenant turret templates next to the warthog, ghost, scorpion and
-/// banshee (docs/games/h1/campaign/campaign.md §9).
-pub fn base_for(_level: &str) -> &'static str {
-    BASE
-}
+use h1_map::{H1Map, phase};
+use h1_objects::base::Base;
+use map::FourCC;
+use map::build::TagPayload;
+use tags::repo::{TagKey, TagRepo};
 
 /// Why a conversion failed.
 #[derive(Debug, thiserror::Error)]
@@ -70,6 +52,8 @@ pub enum Error {
     Map(#[from] map::Error),
     #[error(transparent)]
     Convert(#[from] h1_convert::Error),
+    #[error(transparent)]
+    Repo(#[from] tags::repo::Error),
     #[error(transparent)]
     Models(#[from] h1_assets::models::Error),
     #[error("{0}")]
@@ -176,8 +160,6 @@ impl Default for Options<'_> {
 pub struct Report {
     /// Halo 1 level name.
     pub level: String,
-    /// The Halo 2 map it was built on.
-    pub base: String,
     /// Per converted BSP.
     pub bsps: Vec<structure::BspReport>,
     /// The scenario's layers.
@@ -193,8 +175,8 @@ impl std::fmt::Display for Report {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(
             f,
-            "{} on {}: {} looping sounds ({:#x} sample bytes)",
-            self.level, self.base, self.looping_sounds, self.looping_bytes
+            "{}: {} looping sounds ({:#x} sample bytes)",
+            self.level, self.looping_sounds, self.looping_bytes
         )?;
         for b in &self.bsps {
             writeln!(f, "  {b}")?;
@@ -207,41 +189,45 @@ impl std::fmt::Display for Report {
     }
 }
 
-/// What a conversion has made when its scenario is written.
-struct Assembled {
-    level: String,
-    set: TagSet,
-    report: Report,
-    /// The rows of each `unic` the level's text made, by its key in `set`:
-    /// its payload in the store ([`h1_convert::level::LevelSet::payloads`]).
-    payloads: HashMap<TagKey, Vec<u8>>,
+/// The level's own tags, before the store resolves the scenario's references.
+pub fn convert_set(
+    h1: &H1Map,
+    base: &Base,
+    repo: &mut TagRepo,
+    opts: &Options,
+) -> Result<h1_convert::level::LevelSet> {
+    Ok(convert_set_reported(h1, base, repo, opts)?.0)
 }
 
-/// The level's tags in a set: every BSP, the objects, the AI and the
-/// scenario, written onto the base's set. Nothing is built.
-fn assemble<R: Read + Seek>(h1: &H1Map, base: &mut Map<R>, opts: &Options) -> Result<Assembled> {
+/// [`convert_set`] with a breakdown of the scenario, scripts, AI and BSPs.
+/// `base` must use the campaign gameplay keys indexed by `repo`.
+pub fn convert_set_reported(
+    h1: &H1Map,
+    base: &Base,
+    repo: &mut TagRepo,
+    opts: &Options,
+) -> Result<(h1_convert::level::LevelSet, Report)> {
     let level = h1.header().name.to_ascii_lowercase();
-    let mut report = Report {
-        level: level.clone(),
-        base: base.header().name.clone(),
-        ..Report::default()
-    };
-    let scnr = scenario::BaseScenario::read(base)?;
+    let mut report = Report { level: level.clone(), ..Report::default() };
+    let scenario = h1.scenario().name.to_ascii_lowercase();
     let ambience = h1_convert::ambience::read_campaign(h1)?;
     let bsps = &phase::time("bsp", || structure::prepare_all(h1, base, &ambience, &mut report))?;
-    let objects_base = if opts.objects || opts.ai {
-        let b = phase::time("base shader programs", || h1_objects::base::Base::read(base))
-            .map_err(|e| invalid(format!("base: {e}")))?;
-        Some(b)
-    } else {
-        None
-    };
-    let mut set = phase::time("tag set", || TagSet::from_map(base))?;
-    let scenario_path = manifest::scenario_path(&level);
-    set.name = level.clone();
-    set.scenario_path = scenario_path.clone();
-    let slot = set.scenario.index();
-    set.slots[slot].name = Some(scenario_path.clone());
+    let mut set = h1_convert::level::new_set(
+        map::CacheType::Campaign,
+        &level,
+        &scenario,
+        &base.tags,
+        scenario::fresh_root(),
+    )?;
+    set.strings = repo.strings()?;
+    if opts.objects || opts.ai {
+        store::template(repo, &mut set, *b"char", r"ai\generic")?;
+        let ai = crate::ai::h1::H1Ai::read(h1).map_err(|e| invalid(format!("ai: {e}")))?;
+        if ai.actors.iter().any(|(_, actor)| actor.kind.0 == 13) {
+            store::template(repo, &mut set, *b"styl", roster::SENTINEL_STYLE)?;
+        }
+    }
+    let first = set.slots.len();
 
     // The level's background sounds and sound environments, which the
     // clusters and the scenario's palettes name.
@@ -257,22 +243,12 @@ fn assemble<R: Read + Seek>(h1: &H1Map, base: &mut Map<R>, opts: &Options) -> Re
     // (`scenario::indoor_fog`).
     let indoor = scenario::indoor_fog(h1)?.map(|_| 0u8);
 
-    // Every Halo 1 BSP: the base's slots first, then new sbsp/ltmp tags
-    // under Halo 1's names.
+    // Preserve source order for switch_bsp, trigger volumes and placements.
     let mut slots = Vec::new();
-    for (i, b) in bsps.iter().enumerate() {
-        let (sbsp, ltmp) = match scnr.descriptors.get(i) {
-            Some(d) => (d.sbsp, d.ltmp),
-            None => (
-                set.add_tag(map::FourCC(*b"sbsp"), &b.name, TagPayload::Empty)?,
-                set.add_tag(map::FourCC(*b"ltmp"), &b.name, TagPayload::Empty)?,
-            ),
-        };
+    for b in bsps {
+        let sbsp = set.add_tag(FourCC(*b"sbsp"), &b.name, TagPayload::Empty)?;
+        let ltmp = set.add_tag(FourCC(*b"ltmp"), &b.name, TagPayload::Empty)?;
         let section = phase::time("bsp", || b.write(&mut set, sbsp, ltmp, &sounds, indoor))?;
-        // The level's BSPs are Halo 1's, named so in every slot.
-        for id in [sbsp, ltmp] {
-            set.slots[id.index()].name = Some(b.name.clone());
-        }
         slots.push(scenario::BspSlot {
             section,
             sbsp,
@@ -283,35 +259,18 @@ fn assemble<R: Read + Seek>(h1: &H1Map, base: &mut Map<R>, opts: &Options) -> Re
         });
     }
     let pathfinding: Vec<_> = bsps.iter().map(|b| b.pathfinding.clone()).collect();
-    // The native Sentinel behaviour style has no Halo 1 tag: a level with
-    // Sentinels names Halo 2's by key (a template of the store, whichever
-    // retail map holds it). The base may lack it; it is then an empty slot
-    // of the set, which the store reads as that template.
-    if opts.objects || opts.ai {
-        let ai = crate::ai::h1::H1Ai::read(h1).map_err(|e| invalid(format!("ai: {e}")))?;
-        let styl = map::FourCC(*b"styl");
-        if ai.actors.iter().any(|(_, actor)| actor.kind.0 == 13)
-            && set.find(styl, roster::SENTINEL_STYLE).is_none()
-        {
-            set.add_group(styl, None, None);
-            set.add_tag(styl, roster::SENTINEL_STYLE, TagPayload::Empty)?;
-        }
-    }
-    let mut locales = h1_assets::text::convert::Locales::from_map(base)
-        .map_err(|e| invalid(format!("base text: {e}")))?;
-    let base_rows = locales.len();
+    let mut locales = store::locales(repo)?;
     let level_text = h1_assets::text::scenario::LevelText::install(h1, &mut set, &mut locales)
         .map_err(|e| invalid(format!("level text: {e}")))?;
     phase::time("scenario", || {
         scenario::write(
             h1,
             &mut set,
-            &scnr,
             &slots,
             &pathfinding,
             bsps,
             &sounds,
-            objects_base.as_ref(),
+            base,
             opts,
             &level_text,
             &mut report,
@@ -323,53 +282,14 @@ fn assemble<R: Read + Seek>(h1: &H1Map, base: &mut Map<R>, opts: &Options) -> Re
         .unic_payloads()
         .map(|(path, rows)| (TagKey::new(map::FourCC(*b"unic"), path), rows))
         .collect();
-    if locales.len() != base_rows {
-        locales.install_pinned(&mut set)
-            .map_err(|e| invalid(format!("installing level text: {e}")))?;
-    }
-
-    Ok(Assembled {
-        level,
-        set,
-        report,
-        payloads,
-    })
-}
-
-/// The level's own tags as a set for the tag store
-/// ([`h1_convert::level::to_loose`]): no tag memory or file bound applies,
-/// so nothing is left out for size. The Halo 1 assets are the level's own.
-pub fn convert_set<R: Read + Seek>(
-    h1: &H1Map,
-    base: &mut Map<R>,
-    opts: &Options,
-) -> Result<h1_convert::level::LevelSet> {
-    Ok(convert_set_reported(h1, base, opts)?.0)
-}
-
-/// [`convert_set`] with what the conversion wrote and left out, layer by
-/// layer: the scripts' missing builtins, globals and hooks left `none`,
-/// the AI's squads, zones and orders.
-pub fn convert_set_reported<R: Read + Seek>(
-    h1: &H1Map,
-    base: &mut Map<R>,
-    opts: &Options,
-) -> Result<(h1_convert::level::LevelSet, Report)> {
-    let a = assemble(h1, base, opts)?;
-    let from_level = h1_convert::scratch::changed(base, &a.set);
-    let scenario = h1
-        .tags()
+    // Only newly allocated keys are local. The builder places their locale
+    // and sound rows after resolving the selected gameplay globals.
+    let from_level = set.slots[first..]
         .iter()
-        .find(|t| t.group == h1_map::Group::new(b"scnr"))
-        .map(|t| t.name.to_ascii_lowercase())
-        .ok_or_else(|| invalid(format!("{}: the map holds no scenario", a.level)))?;
-    let set = h1_convert::level::LevelSet {
-        set: a.set,
-        from_level,
-        scenario,
-        payloads: a.payloads,
-    };
-    Ok((set, a.report))
+        .filter_map(|slot| Some(TagKey::new(slot.tag.as_ref()?.group, slot.name.as_deref()?)))
+        .collect();
+    let level = h1_convert::level::LevelSet { set, from_level, scenario, payloads };
+    Ok((level, report))
 }
 
 /// Whether `p` stands on one of `pf`'s sectors: inside a sector's outline

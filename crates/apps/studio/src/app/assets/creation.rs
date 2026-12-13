@@ -58,6 +58,8 @@ pub(crate) struct NewTagDraft {
     pub path: String,
     /// The search of the tag type picker.
     pub query: String,
+    /// What was last checked, and why it cannot be created.
+    pub checked: Option<(String, Option<String>)>,
 }
 
 /// Data tags that can start as a schema-backed draft. Structural tags and
@@ -163,6 +165,20 @@ impl App {
         path: &str,
         maps: Maps,
     ) -> Result<Value, CopyRefusal> {
+        let key = self.new_tag_check(Some(package), group, path)?;
+        let dir = sound_import::package_dir(&self.data_root(), package)?;
+        write_tag_item(&dir, package, &key, maps, b"fields: {}\n", true)
+    }
+
+    /// Why a new tag cannot be created, writing nothing: the type, the path,
+    /// an open map or the tag repository holding it and, once a package is
+    /// chosen, the package holding it.
+    pub(crate) fn new_tag_check(
+        &mut self,
+        package: Option<&str>,
+        group: map::FourCC,
+        path: &str,
+    ) -> Result<TagKey, CopyRefusal> {
         use CopyRefusal::{Params, Refused};
         if !tag_groups().any(|g| g == group) {
             return Err(Refused(format!("{} has no starter tag source", fourcc_text(group))));
@@ -182,8 +198,11 @@ impl App {
         if TagRepo::open(&root).is_ok_and(|repo| repo.path_of(&key, None).exists()) {
             return Err(Refused(format!("{} already exists in the tag repository", tag_id(&key))));
         }
-        let dir = sound_import::package_dir(&self.data_root(), package)?;
-        write_tag_item(&dir, package, &key, maps, b"fields: {}\n", true)
+        if let Some(package) = package {
+            let source = format!("tags/{}.{}.yaml", key.path.replace('\\', "/"), fourcc_text(key.group));
+            crate::app::new_asset::package_room(&self.data_root(), package, &key, &source)?;
+        }
+        Ok(key)
     }
 
     pub(crate) fn source_asset(&self, doc: Doc) -> Option<&SourceAsset> {

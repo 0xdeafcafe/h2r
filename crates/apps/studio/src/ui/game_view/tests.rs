@@ -335,3 +335,20 @@ fn an_armed_palette_item_placed_from_the_picture_is_the_viewports() {
     let from_picture = placed(&mut app, GizmoSurface::Picture);
     assert_eq!(from_viewport, from_picture);
 }
+
+#[test]
+fn overlay_and_pick_use_the_displayed_frame_even_when_input_is_ahead() {
+    let requested = looking_at([20.0, 0.0, 0.0]);
+    let drawn = agent_proto::picture::PictureCamera {
+        position: [1.0, 2.0, 3.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0],
+        fov: std::f32::consts::FRAC_PI_2, near: 0.1, far: 500.0,
+    };
+    let camera = picture_camera(requested, Some(drawn), [800, 800], [800.0, 400.0]);
+    assert_eq!(camera.eye(), drawn.position);
+    assert_eq!(camera.forward(), drawn.forward);
+    assert!((camera.fov_y - 2.0 * 0.5f32.atan()).abs() < 1e-5);
+    let old = picture_camera(requested, None, [800, 400], [800.0, 400.0]);
+    assert_eq!(old, requested.camera(2.0));
+    let invalid = agent_proto::picture::PictureCamera { fov: f32::NAN, ..drawn };
+    assert_eq!(picture_camera(requested, Some(invalid), [800, 400], [800.0, 400.0]), old);
+}

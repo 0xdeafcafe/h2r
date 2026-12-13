@@ -11,12 +11,12 @@ use studio_proto::code;
 use super::codex::new_error;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::new_asset::{KINDS, NOT_MADE, NewRequest, SCALES};
+use crate::app::new_asset::{KINDS, Made, NOT_MADE, NewRequest, SCALES, check_target};
 
 /// The `asset.new*` provider.
 pub struct NewAssetApi;
 
-const ASSET_SHAPE: &str = r#"{"id":"integer (the picture's job)","state":"running|done|failed","kind":"string","name":"string","tag":"string (the bitm path it takes)","package":"string|null","prompt":"string","cite":"string|null","source":"string","kept":"{package,tag}|null","path?":"string (the picture, a PNG at the kind's size)","size?":"[w,h]","generator?":"string","error?":"missing|unauthenticated|quota|no_image|failed","why?":"string","fix?":"string|null"}"#;
+const ASSET_SHAPE: &str = r#"{"id":"integer (the picture's job)","state":"running|done|failed","kind":"string","name":"string","tag":"string (the bitm path it takes)","package":"string|null","prompt":"string","cite":"string|null","source":"string","kept":"{package,tag}|null","path?":"string (the picture, a PNG at the kind's size)","size?":"[w,h]","generator?":"string","error?":"missing|unauthenticated|quota|no_image|failed","why?":"string","fix?":"string|null","conflict?":"string|null (asset.new.result: why Keep would refuse it in its package)"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -56,7 +56,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.new.keep",
-        "The owner's Keep (refused to the Chat): the made picture into a local package as a `bitmap` item for `tag` (default the asset's own, `<folder>\\<name>`), with <name>.provenance.json beside its source naming the prompt, the generator and the brief. import.bitmap's rules: one linear ARGB8888 image, no mips. `package` defaults to the edit target",
+        "The owner's Keep (refused to the Chat): the made picture into a local package as a `bitmap` item for `tag` (default the asset's own, `<folder>\\<name>`), with <name>.provenance.json beside its source naming the prompt, the generator and the brief. import.bitmap's rules: one linear ARGB8888 image, no mips. `package` defaults to the asset's own (the one asset.new.result names), else the edit target",
         r#"{"id?":"integer","package?":"string","tag?":"string (the bitm path)"}"#,
         r#"{"package":"string","tag":"string","source":"string","provenance":"string|null","cite":"string|null"}"#,
         r#"{"package":"mine"}"#,
@@ -153,13 +153,22 @@ fn new(app: &mut App, p: &P) -> Reply {
 
 fn result(app: &mut App, p: &P) -> Reply {
     let id = p.opt_u64("id")?;
-    app.new_asset_report(id).map_err(|e| {
+    let mut v = app.new_asset_report(id).map_err(|e| {
         if e.starts_with("no asset") {
             err(code::INVALID_PARAMS, e)
         } else {
             err(code::REFUSED, e)
         }
-    })
+    })?;
+    // Why Keep would refuse it where it was asked to go, before the owner tries.
+    let conflict = match (v["package"].as_str(), v["tag"].as_str()) {
+        (Some(package), Some(tag)) if v["kept"].is_null() => {
+            check_target(&app.data_root(), package, Made::Bitmap, tag).err()
+        }
+        _ => None,
+    };
+    v["conflict"] = json!(conflict);
+    Ok(v)
 }
 
 /// The window's fields as the methods answer them.
@@ -214,7 +223,15 @@ fn open(app: &mut App, p: &P) -> Reply {
 }
 
 fn keep(app: &mut App, p: &P) -> Reply {
-    let package = super::assets::package_or_target(app, p)?;
-    app.new_asset_keep(p.opt_u64("id")?, &package, p.opt_str("tag")?)
+    let id = p.opt_u64("id")?;
+    let own = match p.opt_str("package")? {
+        Some(_) => None,
+        None => app.new_asset_package(id),
+    };
+    let package = match own {
+        Some(own) => own,
+        None => super::assets::package_or_target(app, p)?,
+    };
+    app.new_asset_keep(id, &package, p.opt_str("tag")?)
         .map_err(super::import::copy_error)
 }

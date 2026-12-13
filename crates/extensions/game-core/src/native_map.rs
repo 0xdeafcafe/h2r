@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak, mpsc};
 
 use assets::{Region, ResourceFiles};
 use map::{Map, ResourceFile, TagId};
+use level_light::relight::MapOrigin;
 use native_render::load::Error;
 use vfs::{FileSource, Vfs};
 
@@ -312,12 +313,17 @@ fn mounted(sources: &Weak<MountedVfs>) -> Result<Arc<MountedVfs>, Error> {
 }
 
 pub fn open(name: &str) -> Result<(NativeMap, ResourceFiles), Error> {
+    open_with_origin(name).map(|(map, files, _)| (map, files))
+}
+
+/// Resolve the world and its lighting policy from the very same slot.
+pub fn open_with_origin(name: &str) -> Result<(NativeMap, ResourceFiles, MapOrigin), Error> {
     let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;
     let (slot, active) = sources.sources_of(name);
     open_resolved(&sources.vfs, name, slot.as_deref(), active, true)
 }
 
-/// Writes map `name` to `out` byte for byte as [`open`] reads it: the
+/// Writes custom map `name` to `out` byte for byte as [`open`] reads it: the
 /// file its slot was loaded from (else the one the VFS serves by its
 /// name), with the disc's rewrites applied (the package set's items laid
 /// over a level, a store level's image included) and the live tag writes
@@ -325,21 +331,21 @@ pub fn open(name: &str) -> Result<(NativeMap, ResourceFiles), Error> {
 /// the loaded map's checksums and light state
 /// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 /// How many bytes it wrote.
-pub fn write_served(name: &str, out: &mut dyn std::io::Write) -> Result<u64, Error> {
+pub fn write_custom_map(name: &str, out: &mut dyn std::io::Write) -> Result<u64, Error> {
     let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;
     let (slot, active) = sources.sources_of(name);
     write_resolved(&sources.vfs, name, slot.as_deref(), active, out)
 }
 
-/// [`write_served`] over `vfs`.
 fn write_resolved(
     vfs: &Mutex<Vfs>,
     name: &str,
-    slot_source: Option<&str>,
+    slot: Option<&str>,
     active: Option<ActiveSource>,
     out: &mut dyn std::io::Write,
 ) -> Result<u64, Error> {
-    let (local, _) = resolve(vfs, name, slot_source, active, true)?;
+    let (local, _, origin) = resolve(vfs, name, slot, active, true)?;
+    origin.require_custom(name)?;
     Ok(copy_source(&local, name, true, out)?)
 }
 
@@ -372,7 +378,7 @@ pub fn open_source_from_vfs(
     name: &str,
     slot_source: Option<&str>,
 ) -> Result<(NativeMap, ResourceFiles), Error> {
-    open_resolved(vfs, name, slot_source, None, false)
+    open_resolved(vfs, name, slot_source, None, false).map(|(map, files, _)| (map, files))
 }
 
 fn open_resolved(
@@ -381,9 +387,9 @@ fn open_resolved(
     slot_source: Option<&str>,
     active: Option<ActiveSource>,
     live: bool,
-) -> Result<(NativeMap, ResourceFiles), Error> {
+) -> Result<(NativeMap, ResourceFiles, MapOrigin), Error> {
     let _scope = mem_watch::scope("assets.tag_load");
-    let (local, shared) = resolve(vfs, name, slot_source, active, live)?;
+    let (local, shared, origin) = resolve(vfs, name, slot_source, active, live)?;
     let map = match &local {
         FileSource::Host(file) => {
             let reader: Box<dyn MapReader> = Box::new(BufReader::new(File::open(&file.path)?));
@@ -412,7 +418,7 @@ fn open_resolved(
     if live {
         overlay(&mut files, name, vfs::RawOverlay::global());
     }
-    Ok((map, files))
+    Ok((map, files, origin))
 }
 
 /// A live open's metadata is the file's with the live tag writes over it:
@@ -444,7 +450,7 @@ fn copy_source(local: &FileSource, name: &str, live: bool, out: &mut dyn std::io
 
 /// The file [`open_resolved`] reads `name` from, and the shared maps'
 /// ([`SHARED_MAPS`]).
-type Resolved = (FileSource, [(ResourceFile, Option<FileSource>); SHARED_MAPS.len()]);
+type Resolved = (FileSource, [(ResourceFile, Option<FileSource>); SHARED_MAPS.len()], MapOrigin);
 
 fn resolve(
     vfs: &Mutex<Vfs>,
@@ -459,7 +465,8 @@ fn resolve(
         let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
         let mut candidates = Vec::new();
         let from_active_slot = active.and_then(|a| {
-            a.generation.map(FileSource::Host).or_else(|| mounted.file_source(&a.path))
+            let custom = activated.is_some() || mounted.is_custom_map(&a.path);
+            a.generation.map(FileSource::Host).or_else(|| mounted.file_source(&a.path)).map(|file| (file, custom))
         });
         let local = if let Some(file) = from_active_slot {
             Some(file)
@@ -471,9 +478,9 @@ fn resolve(
             if file.is_none() {
                 return Err(format!("the map's file {path} is not found").into());
             }
-            file
+            file.map(|f| (f, mounted.is_custom_map(path)))
         } else if let Some(path) = mounted.content_map_path(name) {
-            mounted.file_source(&path)
+            mounted.file_source(&path).map(|f| (f, mounted.is_custom_map(&path)))
         } else {
             let dir = format!("{}\\maps", vfs::CDROM_DEVICE);
             let path = format!("{dir}\\{name}.map");
@@ -482,24 +489,24 @@ fn resolve(
             if local.is_none() {
                 candidates = crate::map_override::disc_map_paths(&mut mounted, &dir);
             }
-            local
+            local.map(|f| (f, mounted.is_custom_map(&path)))
         };
         // Raw pointers select fixed DVD paths, independent of the loaded map's
         // name and any installed content with the same name.
         let shared = SHARED_MAPS.map(|(file, path)| (file, mounted.file_source(path)));
         (local, candidates, shared)
     };
-    let local = local.or_else(|| {
+    let (local, custom) = local.or_else(|| {
         candidates.into_iter().find_map(|path| {
-            let file = {
+            let (file, candidate_custom) = {
                 let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
-                mounted.host_file(&path).map(FileSource::Host).or_else(|| mounted.file_source(&path))?
+                (mounted.host_file(&path).map(FileSource::Host).or_else(|| mounted.file_source(&path))?, mounted.is_custom_map(&path))
             };
             // The foreground uses this VFS too. Release it before opening and
             // seeking a candidate, even when every map has a different name.
             crate::map_override::source_header_name(&file)
                 .is_some_and(|n| n.eq_ignore_ascii_case(name))
-                .then_some(file)
+                .then_some((file, candidate_custom))
         })
     }).ok_or("the map's file is not found")?;
 
@@ -510,7 +517,7 @@ fn resolve(
         // stops drawing. Its native jobs may use only the activated source.
         return Err(Box::new(AwaitingActivation));
     }
-    Ok((local, shared))
+    Ok((local, shared, if custom { MapOrigin::Custom } else { MapOrigin::Shipped }))
 }
 
 /// One file's view of the raw overlay, for `assets::ResourceFiles`.
@@ -664,7 +671,12 @@ mod tests {
         let slot = format!("{}\\maps\\bakecopy.map", vfs::CDROM_DEVICE);
 
         let mut copy = Vec::new();
-        let n = write_resolved(&v, "bakecopy", Some(&slot), None, &mut copy).unwrap();
+        let refusal = write_resolved(&v, "bakecopy", Some(&slot), None, &mut copy).unwrap_err();
+        assert!(refusal.to_string().contains("cannot bake a retail map"));
+        assert!(copy.is_empty());
+        let (file, _, origin) = resolve(&v, "bakecopy", Some(&slot), None, true).unwrap();
+        assert_eq!(origin, MapOrigin::Shipped, "a tag rewrite leaves the disc map shipped");
+        let n = copy_source(&file, "bakecopy", true, &mut copy).unwrap();
         assert_eq!(n, copy.len() as u64);
         assert_eq!(copy.len(), disc_bytes.len(), "the rewrite keeps the map's length");
         let at = CHECKSUM as usize;
@@ -672,7 +684,7 @@ mod tests {
         assert_eq!(copy[..at], disc_bytes[..at]);
         assert_eq!(copy[at + 4..], disc_bytes[at + 4..]);
 
-        let (opened, _) = open_resolved(&v, "bakecopy", Some(&slot), None, true).unwrap();
+        let (opened, _, _) = open_resolved(&v, "bakecopy", Some(&slot), None, true).unwrap();
         let baked = Map::from_reader(Cursor::new(copy)).unwrap();
         assert_eq!(baked.header().checksum, opened.header().checksum, "the bake's checksum is the loader's");
         assert_eq!(baked.header().name, opened.header().name);
@@ -681,7 +693,8 @@ mod tests {
 
         // With no slot the VFS's file by the map's name, the same bytes.
         let mut by_name = Vec::new();
-        write_resolved(&v, "bakecopy", None, None, &mut by_name).unwrap();
+        let (file, _, _) = resolve(&v, "bakecopy", None, None, true).unwrap();
+        copy_source(&file, "bakecopy", true, &mut by_name).unwrap();
         assert_eq!(Map::from_reader(Cursor::new(by_name)).unwrap().header().checksum, 0x5eed_c0de);
     }
 
@@ -749,7 +762,7 @@ mod tests {
         assert!(awaiting_activation(waiting.as_ref()), "{waiting}");
         assert!(open_resolved(&vfs, "level", None, None, true).is_err());
         old.generation = Some(generation);
-        let (activated, _) = open_resolved(&vfs, "level", None, Some(old), true).unwrap();
+        let (activated, _, _) = open_resolved(&vfs, "level", None, Some(old), true).unwrap();
         assert_eq!(activated.header().name, "level");
     }
 
@@ -781,7 +794,7 @@ mod tests {
             .unwrap();
         // The name alone is the guess that failed.
         assert!(open_resolved(&vfs, name, None, None, false).is_err());
-        let (map, _) = open_resolved(&vfs, name, Some(&slot), None, false).unwrap();
+        let (map, _, _) = open_resolved(&vfs, name, Some(&slot), None, false).unwrap();
         assert_eq!(map.header().name, name);
         let missing = slot.replace("00112233aabbccdd", "ffffffffffffffff");
         let Err(e) = open_resolved(&vfs, name, Some(&missing), None, false) else {
@@ -835,10 +848,14 @@ mod tests {
         )]);
         let vfs = Mutex::new(v);
         let slot = format!("t:\\$c\\{offer}\\{name}.map");
-        let (map, _) = open_resolved(&vfs, name, Some(&slot), None, false).unwrap();
+        let (map, _, origin) = open_resolved(&vfs, name, Some(&slot), None, false).unwrap();
+        assert_eq!(origin, MapOrigin::Custom);
+        let mut copy = Vec::new();
+        write_resolved(&vfs, name, Some(&slot), None, &mut copy).unwrap();
+        assert_eq!(Map::from_reader(Cursor::new(copy)).unwrap().header().name, name);
         assert_eq!(map.header().name, name);
         let active = ActiveSource { name: name.into(), path: slot, generation: None };
-        let (map, _) = open_resolved(&vfs, name, None, Some(active), true).unwrap();
+        let (map, _, _) = open_resolved(&vfs, name, None, Some(active), true).unwrap();
         assert_eq!(map.header().name, name);
     }
 
@@ -1008,7 +1025,7 @@ mod tests {
                 path: path.into(),
                 generation: None,
             };
-            let (map, _) = open_resolved(&vfs, "level", None, Some(active), true).unwrap();
+            let (map, _, _) = open_resolved(&vfs, "level", None, Some(active), true).unwrap();
             assert_eq!(map.header().name, expected);
         }
     }

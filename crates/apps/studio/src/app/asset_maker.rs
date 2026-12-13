@@ -368,9 +368,7 @@ impl App {
             CodeState::Running(_) => return Err(refused(format!("run {id} is still running"))),
         };
         let (script, name, params, kind) = (run.script.clone(), run.name.clone(), run.params.clone(), run.described.output.clone());
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-') {
-            return Err(CopyRefusal::Params(format!("name: lowercase letters, digits, - and _, not {name:?}")));
-        }
+        check_code_name(&name).map_err(CopyRefusal::Params)?;
         let data = self.data_root();
         let dir = package_dir(&data, package)?;
         let gens = dir.join("generators");
@@ -464,6 +462,14 @@ impl App {
     }
 }
 
+/// A script's name as Keep takes it for `generators/<name>`.
+pub fn check_code_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-') {
+        return Err(format!("name: lowercase letters, digits, - and _, not {name:?}"));
+    }
+    Ok(())
+}
+
 /// Writes `bytes` next to an imported item's source as `<stem>.<suffix>`;
 /// the path written, when it could be.
 fn sidecar(imported: &Value, suffix: &str, bytes: &[u8]) -> Option<String> {
@@ -474,4 +480,17 @@ fn sidecar(imported: &Value, suffix: &str, bytes: &[u8]) -> Option<String> {
     let path = source.with_file_name(format!("{stem}.{suffix}"));
     std::fs::write(&path, bytes).ok()?;
     Some(path.display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_name_is_checked_before_run_and_keep() {
+        assert!(check_code_name("stripe_2-b").is_ok());
+        for bad in ["", "Stripe", "a b", "a/b"] {
+            assert!(check_code_name(bad).is_err(), "{bad:?}");
+        }
+    }
 }

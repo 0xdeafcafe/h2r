@@ -277,7 +277,7 @@ fn the_reduction_gives_each_cell_its_mean_luminance() {
 
 #[test]
 fn the_reduction_wgsl_validates() {
-    let source = h3_render::exposure::REDUCE_WGSL;
+    let source = h3_render::exposure::REDUCE_WGSL.as_str();
     let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)

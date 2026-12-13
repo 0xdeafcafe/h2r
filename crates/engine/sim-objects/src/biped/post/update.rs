@@ -31,7 +31,8 @@
 //! ([`crate::biped::step_host::take_stepped`]) runs none of Halo 2's
 //! motion here: the component transform `bc5e0` ran first and copied the
 //! physics component's (resting) velocity over the step's, so the step's is
-//! put back; the crouch height's velocity change, the jump update (the
+//! put back unless a phantom pushed the active component. In either case
+//! the crouch height's velocity change, the jump update (the
 //! step jumps the biped itself; Halo 2's would launch it a second time and
 //! hand Havok the launch) and the physics step do not run.
 //!
@@ -43,7 +44,7 @@ use super::input::physics_input;
 use super::{
     BipedHost, K_45DBC0, NONE, contact_update, crouch_height, crouch_step, f, jump_update, landing_update, probe,
 };
-use crate::biped::{core, part, set_part, set_unit, unit};
+use crate::biped::{core, part, set_part, set_unit, step_host, unit};
 use crate::kinds::biped::{LATCH, tail};
 use crate::{BipedPart, ObjectCore, UnitPart};
 use guest_layout::datum::layout::DATA;
@@ -120,12 +121,18 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     }
     // A registered step moved the object this tick (its move is the physics
     // step's): Halo 2's character physics below does not run.
-    let moved = crate::biped::step_host::take_stepped_at(object);
+    let moved = step_host::take_stepped_at(object);
     let stepped = moved.is_some();
     if let Some((velocity, position)) = moved {
-        core_velocity(host, object, velocity);
-        if let Some(position) = position {
-            put_back(host, object, position).await;
+        // A phantom may run after the biped's update, before the world
+        // step and the component transform (bc5e0).
+        if step_host::phantom_push(host, object) {
+            step_host::accept_phantom(host, object);
+        } else {
+            core_velocity(host, object, velocity);
+            if let Some(position) = position {
+                put_back(host, object, position).await;
+            }
         }
     }
     let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));

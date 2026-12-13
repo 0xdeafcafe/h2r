@@ -1,7 +1,7 @@
 # Studio Chat
 
 Status: Built. The Chat is Studio's one conversation: a Rush session on the user's own Claude or Codex sign-in that drives the whole app through the Chat's socket, which refuses only the owner's verdicts.
-Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
+Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/ui/console/ask.rs` (Ask Agent's box and request card), `crates/apps/studio/src/app/agent_edit.rs` (Agent requests: gate, attribution, comparison, grouping, rollback), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, `app/agent_edit_tests.rs`, the tests in `ui/console/ask.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
 The Chat shows the user's Rush session inside Studio as the real Rush view, cut down: `rush open <id> --hosted --bare` runs in its own PTY with the Console's Decline backend and painting ([studio-console.md](studio-console.md)). The bare view (Rush v0.1.0-beta.41 and later) draws a one-line strip with the session's name and state, one row per agent the session started (`ctrl+6` shows them all, a click opens one to answer it), then the conversation and its box.
@@ -14,6 +14,56 @@ Studio starts the session once, keeps its id in the workspace and binds it to th
 | Console: Shell, Chat | Switch the Console between the shell and the Chat. The tabs show only while the Chat is open. |
 | Console: New chat | Start a new Rush session and keep its id. The old session keeps running in Rush. |
 | Console: Close chat | Close the view. The session keeps running in Rush. |
+
+## Ask Agent
+
+A button that sends one bounded edit of what the owner is looking at to the Chat. The box names its subject, map, package and scope over the request. These are captured when it opens and carried in the message (`chat_session::EditContext`), so the request stays about them after the owner moves on.
+
+| Subject | Where | The message asks the session to |
+|---|---|---|
+| The tag in front (its tab, else the Tags tool's selection), when it can be edited | `ui::console::ask_about_tag` | read it, stage with `tag.set`, show `doc.diff` (and `package.diff` with an edit target), run `check.run`, stop at `review.add` |
+| The selected squad, or a selected spawn's squad | the [Encounters](encounters.md) inspector | read it with `encounters.list`, stage with `encounters.edit`, show the diff, run `encounters.check`, stop at `review.add` |
+
+A box opened on one subject does not send once another is in front (another tag, squad, map or package): it says what is in front now and offers to ask about that instead.
+
+## Agent requests
+
+Send makes an **Agent request** (`app::agent_edit`), numbered, and its message names it (`Agent request #N`). Studio holds it until the owner rolls it back or ends it, or a newer request ends it. One request is open at a time.
+
+```text
+ Send ──► Working ──review.add──► Proposed ──Roll back──► Rolled back
+             │                       │
+             └──────── End ──────────┴──► Ended (edits stay)
+```
+
+**The gate.** While a request is open, each of the Chat's calls (`api::Api::take`, [`Actor::Chat`](#scope)) passes `App::agent_gate` before it runs. A refusal is `REFUSED` with `data: {why: "agent_request", request, reason}`:
+
+| reason | Refused |
+|---|---|
+| `stale` | an edit or `review.add` once Studio has another map or package open, the subject tag is gone, or the subject squad's index holds another name (`stale_reason`, `App::agent_fresh`) |
+| `scope` | Calls outside the request, including edits to another tag or squad, removing the requested squad, history commands, document undo or redo and further edits after a proposal goes to review |
+| `save` | `doc.save`, `doc.save_as` |
+| `empty` | `review.add` before anything is staged |
+
+The request allows a specific set of inspection and check calls. The
+gate resolves numeric tag IDs as well as paths before a write. Each
+successful edit records its undo steps against the request. A proposal
+locks further changes through Chat until the request ends.
+
+A squad request names its squad by index and name. The Chat's own rename
+(`encounters.edit` `set` with `name`) carries the request to the new name
+(`App::agent_attribute`), so `review.add` still goes through; the owner's
+rename, or anything else that puts another name at that index, is stale.
+The Chat may remove the squad's starting locations, not the squad: the
+next squad would take its index.
+
+**The comparison.** The tag's fields when Send was pressed (`tag.read`'s `fields`) against its fields now, one row per field path (`parts[1].value  4 → 6`, a block's count as `2 elements → 3 elements`), at most 64. It is drawn in the Ask Agent box where it was asked (the tag header, the Encounters inspector) and summed up by the chip beside the button (`#3 Proposed · 2 changed · review 12 pending`). It warns when the owner edited the tag since Send: the rows then include those edits.
+
+**Grouping.** The Chat's `review.add` links the review to the request and makes its steps one undo step named `Agent #N: <request>` (`TagDoc::squash`), unless an edit of the owner's sits between them; then they stay separate and the card says so. One undo step does the same by hand.
+
+**The owner's buttons.** Open review shows the item in the Review panel, where Accept, Comment and Discard stay. Roll back all undoes exactly the Chat's steps of the tag, newest first; it is off while an edit of the owner's to the tag is newer than the Chat's oldest, or while the request is stale. When it finishes it discards a pending linked review with the comment "Rolled back in the window"; a partial rollback says how many steps it undid and why it stopped. End request stops the gate and keeps the edits. Nothing here accepts a review.
+
+A squad's edits are steps of the map's own undo (`encounters.edit`): they are gated and counted, not compared field by field, grouped or rolled back here. Undo them in Encounters.
 
 ## Sign-in
 
@@ -91,13 +141,20 @@ Rush session ── h2 studio / h2-editor call ──► studio-chat.sock (Liste
                                  Api::take: on OWNER_ONLY? ── yes ──► REFUSED owner_only
                                                       │ no
                                                       ▼
+                         an open Agent request refuses? ── yes ──► REFUSED agent_request
+                                                      │ no
+                                                      ▼
                                        the owner's API (review.wait parks as usual)
+                                                      │
+                                                      ▼
+                            agent_attribute: the call's steps go to the request
 ```
 
 | Part | Rule |
 |---|---|
 | Socket | `chat_session::chat_socket`: `studio-chat.sock` beside the ordinary socket (`studio.sock` gives `studio-chat.sock`), mode 0600, on the ordinary socket's queue. The window opens it with the ordinary one (`main.rs`); `--no-listen` and `--serve` open neither. |
 | Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
+| Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
 | Everything else | Runs as the owner's call: edits, builds, renders, checks, play and paid generation with each handler's own refusals and confirmations. |
 | Refused and held calls | The agent's tool call shows the `REFUSED` answer in the conversation, and the first message asks it to say each refusal and each pending review id in its reply. A `review.wait` parks until the owner's verdict in the Review panel. |
 
@@ -147,11 +204,15 @@ The id is stored as `chat` in `<data>/studio/session.json` (`App::restore_snapsh
 | **Test**. A known id opens without a start; a new or forgotten one starts under its id with the skill. | `chat_known_session_opens_without_a_start`, `chat_forgotten_or_new_session_is_started_under_its_id_with_the_skill` |
 | **Test**. The Chat socket refuses the owner's verdicts and answers the rest; no `chat.*` method is registered. | `crates/apps/studio/src/api/tests/chat_scope_tests.rs` |
 | **Test**. Closing the view runs no `stop`; the id survives a restart. | `chat_closing_the_dock_never_stops_the_session`, `chat_session_survives_a_restart` |
+| **Test**. A box opened on another subject does not send. | `a_box_opened_on_another_subject_does_not_send` (`ui/console/ask.rs`) |
+| **Test**. The gate: stale map or package, scope of a tag and of a squad, saves, an empty review. | `a_request_is_stale_once_another_map_or_package_is_open`, `a_tag_request_admits_only_its_tag`, `a_squad_request_admits_only_edits_of_its_squad`, `a_stale_request_refuses_the_chats_edit` |
+| **Test**. A Chat edit is compared, grouped at `review.add` and rolled back with its review discarded; an edit of another tag is undone; the owner's later edit holds the rollback back. | `a_chat_edit_is_compared_grouped_and_rolled_back_with_its_review`, `an_edit_of_another_tag_is_refused_before_the_write`, `the_owners_later_edit_holds_back_the_rollback` (`app/agent_edit_tests.rs`) |
+| **Test**. The Chat's own rename keeps a squad request; the owner's makes it stale; the squad is not removed. | `the_chats_own_rename_keeps_the_squad_request`, `the_owners_rename_of_the_squad_still_makes_the_request_stale`, `the_chat_cannot_remove_the_requested_squad`, `a_squad_request_may_remove_its_spawns_but_not_the_squad` (`app/agent_edit_tests.rs`) |
 | **Code**. The Rush host starts in its own process session. | Rush's `rush-host` client (`setsid` before exec) |
 
 ## Not verified
 
-The Chat in a windowed Studio: the card, a sign-in through `rush spawn` in the PTY, the view's painting and keys, resize and focus. A Studio opened from Finder finding `rush` and Rush finding its agents with a short PATH.
+An Agent request end to end with a real Chat session over the socket, and its card in a windowed Studio. The Chat in a windowed Studio: the card, a sign-in through `rush spawn` in the PTY, the view's painting and keys, resize and focus. A Studio opened from Finder finding `rush` and Rush finding its agents with a short PATH.
 
 ## Related
 

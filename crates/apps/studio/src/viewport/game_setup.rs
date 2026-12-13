@@ -120,12 +120,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
                     }
                     let arrivals: Vec<&str> = ff::arrivals_at(&t.waves, drop - 1)
                         .into_iter()
-                        .map(|a| match a {
-                            firefight::Arrival::Auto => "auto",
-                            firefight::Arrival::Foot => "foot",
-                            firefight::Arrival::Ship => "ship",
-                            firefight::Arrival::Pod => "pod",
-                        })
+                        .map(|a| a.word())
                         .collect();
                     let mut text = format!("Drop {drop}");
                     if !arrivals.is_empty() {

@@ -115,6 +115,7 @@ pub struct ShownFrame {
     pub loading: bool,
     /// The editor data that accompanies these pixels.
     pub marks: FrameMarks,
+    pub camera: Option<gfx::present_camera::Camera>,
 }
 
 struct Slot {
@@ -123,6 +124,7 @@ struct Slot {
     size: (u32, u32),
     seq: u64,
     marks: FrameMarks,
+    camera: Option<gfx::present_camera::Camera>,
 }
 
 struct State {
@@ -416,6 +418,7 @@ fn publish_with(
         let slot = st.slots[back].as_mut().expect("just written");
         slot.seq = seq;
         slot.marks = marks;
+        slot.camera = gfx::present_camera::drawn_camera();
         st.tb.publish();
         seq
     };
@@ -497,6 +500,7 @@ fn make_slot(ctx: &GfxContext, size: (u32, u32)) -> Slot {
         size,
         seq: 0,
         marks: FrameMarks::Raw,
+        camera: None,
     }
 }
 
@@ -536,6 +540,7 @@ impl FrameSource {
                     new: false,
                     loading: true,
                     marks: FrameMarks::Raw,
+                    camera: None,
                 });
             }
         }
@@ -551,6 +556,7 @@ impl FrameSource {
             new,
             loading: false,
             marks: slot.marks.clone(),
+            camera: slot.camera,
         })
     }
 
@@ -571,6 +577,7 @@ impl FrameSource {
                     new: false,
                     loading: true,
                     marks: FrameMarks::Raw,
+                    camera: None,
                 });
             }
         }
@@ -585,6 +592,7 @@ impl FrameSource {
             new: false,
             loading: false,
             marks: slot.marks.clone(),
+            camera: slot.camera,
         })
     }
 

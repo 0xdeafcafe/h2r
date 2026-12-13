@@ -258,12 +258,12 @@ package item is a `tag` item with a file derived from the list
 | Op | The file | The build |
 |---|---|---|
 | `new` with `like` (**New from this**) | `like: '<group>:<path>'`: the authored layer makes the copy over the tree | the copy is added; what it names that the map lacks is added with it |
-| `take` (**Bring into**) | `take: '<map>'`: the authored layer skips it | `project::open_stack` names it (a `taken` layer, in the build key) and checks the tree holds it; a fresh closure takes it as a root and an onto build adds it with what it reaches (`onto_retail_adding`) |
+| `take` (**Bring into**) | `take: '<map>'`: the authored layer skips it | `project::open_stack` names it (a `taken` layer, in the build key) and checks the tree holds it; a fresh closure takes it as a root and an onto build adds it with what it reaches (`onto_retail_adding`). A converted level's take adds a `donor` layer first ([Taking from a converted level](#taking-from-a-converted-level)) |
 
 The package holds the key and the donor map, never the disc's bytes: the
-tree supplies them. A donor must hold the tag as its main content (a map
-that holds only a variant of it is skipped, named), and a map that holds the
-tag already is skipped.
+tree supplies them. A Halo 2 donor must hold the tag as its main content (a
+map that holds only a variant of it is skipped, named), and a map that holds
+the tag already is skipped.
 
 Before anything is written, `workspace::reach` walks the closure over each
 map the patch applies to, stopping at a tag the map holds: the tags added,
@@ -287,6 +287,42 @@ a map that holds another value keeps it and the receipt says why. The write
 target is one package; with none chosen it is `scratch`, made on the first
 write (`App::patch_package`), and no picker asks first. Saving a variant, a
 script or a voice line still asks for a package.
+
+#### Taking from a converted level
+
+A converted Halo 1 or Halo 3 level is a donor too, named by its map name
+(`from: halo3_guardian`; `workspace::donor`). It is no manifest: its tags
+are the store's main files under `halo1\` and `halo3\`, and the level reads
+some at a variant (`LevelEntry::variants`), the main file often being
+another level's or an older converter's copy. Every reader of the take goes
+through the level's own view, so the copy taken is the one the level plays:
+
+| Who | Reads | Code |
+|---|---|---|
+| Studio's count and write | the closure over each map, then the store's named conversion errors and refusals of what it adds | `donor::reach`, `app/patch_store/bring.rs`, `app/cross_game.rs` |
+| The patch world | the levels and the tags each holds cleanly: a take from one applies, and no scope names one as a destination | `patches::World::donors`, `Converted::donors` |
+| The build | the same closure; what it adds is a `donor` layer above the tree, each tag at the level's copy, nothing else | `donor::take_layer`, `project::open_stack` |
+
+| The closure meets | Then |
+|---|---|
+| a tag the map lacks | added at the level's copy, variant or main file |
+| a tag the map holds at the level's copy | reused |
+| a `halo1\` or `halo3\` tag the map holds at another copy | blocks, named: a map holds one copy of a key |
+| a Halo 2 tag the map holds where the level reads its own variant | a note: the map keeps its Halo 2 tag |
+| a level converted for another sandbox than `halo2` | a note: the map runs Halo 2's systems, check it on a game |
+| a variant file that is not there | blocks as a tag in no layer; the main file is never read in its place |
+
+The patch is labelled with its level (`from Halo 3 guardian (disc,
+converter 61)`). Studio's count keeps the game's store revision
+(`<tags>/<game>/revision`), and a write after the store moved is refused
+(count again).
+
+The build's `taken` layer is named with the revision (`… from
+halo3_guardian@<revision>`), so converting the store again moves the build
+key, and the build walks the closure again: a blocker there stops it,
+named. Two takes that give one key at two copies are refused.
+Tests: `donor::tests`, `project_tests::a_take_from_a_converted_level_builds_the_level_copy`,
+Studio's `api::tests::bring_tests` and `app::cross_game::tests`.
 
 #### Packages: the stack, toggles, `.h2pkg`
 

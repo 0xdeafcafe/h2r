@@ -52,9 +52,12 @@ fn area_of(r: Rect) -> Area {
 /// Whether the panel has something to draw now. A panel that has not keeps
 /// its place in the dock and takes no room.
 pub(super) fn available(app: &App, panel: Panel) -> bool {
+    // A floating home was put beside the work on purpose.
+    let parked = || home_parked(app) && !app.frame.docks[panel_index(app)].is_floating(panel);
     match panel {
-        Panel::World => map_is_visible(app) || app.loaded_halo1().is_some(),
-        Panel::Library | Panel::Console | Panel::Problems | Panel::Jobs | Panel::Imports => true,
+        Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !parked(),
+        Panel::Library => !parked(),
+        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Imports => true,
         Panel::Bench => !level_panel::tools_front(app),
         _ => !repository(app) && app.level_tab().is_some(),
     }
@@ -86,6 +89,31 @@ fn rail_rest(place: Area, rail: Rect) -> Rect {
     let w = (place.w - rail.size[0] - GAP).max(1.0);
     let x = if rail.pos[0] <= place.x { place.x + rail.size[0] + GAP } else { place.x };
     Rect::new(x, place.y, w, place.h)
+}
+
+/// The document row already identifies a tag editor; the Inspector tab is
+/// redundant when it is the only ordinary label and its tool rail remains
+/// available for panel actions.
+fn redundant_inspector_label(
+    labels: &[(Panel, String)],
+    active: Panel,
+    tag_selected: bool,
+    has_rail: bool,
+) -> bool {
+    has_rail
+        && tag_selected
+        && active == Panel::Bench
+        && labels.len() == 1
+        && labels[0].0 == Panel::Bench
+}
+
+/// The document row's selected tab, using the same conditions under which
+/// `document_tabs` marks its front document as selected.
+fn tag_document_selected(app: &App) -> bool {
+    !app.frame.home
+        && app.browsing().is_none()
+        && matches!(app.front_doc(), Some(crate::app::shell::Doc::Tag(_)))
+        && (!app.frame.repository || app.frame.chain.current().is_some())
 }
 
 /// What a tab's menu asks for.
@@ -200,6 +228,10 @@ impl Studio {
     pub(super) fn dock_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, area: Rect, actions: &mut Vec<Action>) {
         let idx = panel_index(app);
         self.dock_sync(app, idx);
+        // A parked World takes no input.
+        if app.pairing.input.captured() && !app.game_window.popped() && home_parked(app) {
+            app.pairing.input.request_release();
+        }
         let avail: BTreeSet<Panel> = Panel::ALL.into_iter().filter(|p| available(app, *p)).collect();
         let placed = {
             let vis = |p: Panel| avail.contains(&p);
@@ -299,10 +331,12 @@ impl Studio {
             .filter(|p| !homes || !matches!(p, Panel::World | Panel::Library))
             .map(|p| (*p, tab_label(app, *p)))
             .collect();
+        let hide_inspector_label =
+            redundant_inspector_label(&labels, leaf.active, tag_document_selected(app), rail.is_some());
         // Where a rail or the home switch chooses, the strip holds the other
         // panels and is not there when there are none: the tool's name heads
         // the body.
-        let has_strip = (rail.is_none() && !homes) || !labels.is_empty();
+        let has_strip = ((rail.is_none() && !homes) || !labels.is_empty()) && !hide_inspector_label;
         let head_h = if !has_strip && leaf.active.tool().is_some() { RAIL_HEAD } else { 0.0 };
         let (strip, body) = if has_strip {
             place.cut_top(theme::STRIP_H)
@@ -392,7 +426,7 @@ impl Studio {
             self.rail_head(ui, &leaf.path, strip, leaf.active);
         }
         if let Some(rail) = rail
-            && let Some((picked, dragging, menu)) = self.dock_rail(ui, leaf, &tools, rail, locked)
+            && let Some((picked, dragging, menu)) = self.dock_rail(ui, leaf, &tools, rail, locked, hide_inspector_label)
         {
             if dragging {
                 dragged = Some(picked);
@@ -431,7 +465,15 @@ impl Studio {
 
     /// The rail: one icon a tool, top down, the front one lit. Answers the
     /// icon clicked or dragged, or what its menu asks for.
-    fn dock_rail(&mut self, ui: &Ui, leaf: &Leaf, tools: &[Panel], rail: Rect, locked: bool) -> Option<(Panel, bool, Option<Ask>)> {
+    fn dock_rail(
+        &mut self,
+        ui: &Ui,
+        leaf: &Leaf,
+        tools: &[Panel],
+        rail: Rect,
+        locked: bool,
+        inspector_actions: bool,
+    ) -> Option<(Panel, bool, Option<Ask>)> {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
@@ -466,6 +508,27 @@ impl Studio {
                         }
                         if ask.is_some() {
                             out = Some((*panel, false, ask));
+                        }
+                    }
+                }
+                if inspector_actions && !locked {
+                    ui.set_cursor_pos([x, 4.0 + tools.len() as f32 * (RAIL_ICON + 2.0)]);
+                    if let Some(_menu) = controls::menu(ui, "…", "dock-inspector-actions", "Inspector panel actions") {
+                        let mut ask = None;
+                        if ui.menu_item("Float") {
+                            ask = Some(Ask::Float(Panel::Bench));
+                        }
+                        if ui.menu_item("Close") {
+                            ask = Some(Ask::Close(Panel::Bench));
+                        }
+                        ui.separator();
+                        for (text, side) in [("Dock left", Side::Left), ("Dock right", Side::Right), ("Dock at the bottom", Side::Bottom)] {
+                            if ui.menu_item(text) {
+                                ask = Some(Ask::Edge(Panel::Bench, side));
+                            }
+                        }
+                        if ask.is_some() {
+                            out = Some((Panel::Bench, false, ask));
                         }
                     }
                 }
@@ -731,6 +794,18 @@ mod tests {
         let area = Area::new(0.0, 0.0, 1600.0, 900.0);
         let dock = Dock::default();
         (dock.place(area, &|_| true, &|_, _| 0.7), area)
+    }
+
+    #[test]
+    fn the_inspector_label_yields_only_to_the_selected_tag_and_keeps_its_actions_on_the_rail() {
+        let inspector = [(Panel::Bench, "Inspector".to_owned())];
+        assert!(redundant_inspector_label(&inspector, Panel::Bench, true, true));
+        assert!(!redundant_inspector_label(&inspector, Panel::Bench, false, true));
+        assert!(!redundant_inspector_label(&inspector, Panel::Outliner, true, true));
+        assert!(!redundant_inspector_label(&inspector, Panel::Bench, true, false));
+
+        let ordinary_tabs = [(Panel::Bench, "Inspector".to_owned()), (Panel::Jobs, "Jobs".to_owned())];
+        assert!(!redundant_inspector_label(&ordinary_tabs, Panel::Bench, true, true));
     }
 
     #[test]

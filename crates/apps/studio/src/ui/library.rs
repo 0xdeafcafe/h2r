@@ -2,7 +2,10 @@
 //! repository by path, the folders of its path as a file tree with the count
 //! of the tags under each, the tag's type a dim suffix. Only the rows of the
 //! open folders are drawn, through a list clipper. Searching ranks matches
-//! by name, type and path. A result can be revealed in the unfiltered tree.
+//! by name, type and path, counts them against the tags searched and moves a
+//! cursor with Up and Down. A result can be revealed in the unfiltered tree.
+//! Enter or a double-click opens the tag's editor, Alt its fields; rows offer
+//! the shared hover card (`tags::preview::offer`).
 //! The Repository (no level open) draws it as the left of three columns: a
 //! click on a tag selects it, and the middle and right columns show its
 //! fields. In the drawer a click selects, and Enter or a
@@ -22,6 +25,8 @@ use crate::app::{Action, App};
 use crate::theme;
 use crate::viewport::Gpu;
 
+pub(super) mod converted;
+
 const TYPES: [(&str, &str); 9] = [
     ("", "All types"),
     ("T", "Tag data"),
@@ -38,11 +43,16 @@ const ORIGINS: [(&str, &str); 3] = [("", "All origins"), ("disc", "Disc"), ("map
 
 enum View {
     Tree(Tree),
-    Search(Vec<Tag>),
+    Search {
+        tags: Vec<Tag>,
+        /// How many tags the words were matched against.
+        total: usize,
+    },
 }
 
 #[derive(Default)]
 pub struct LibraryUi {
+    converted: converted::Results,
     text: String,
     ty: usize,
     origin: usize,
@@ -61,7 +71,9 @@ pub struct LibraryUi {
     front_seen: Option<String>,
     /// A tag to scroll to once.
     reveal: Option<String>,
-    preview: preview::Visual,
+    /// The result cursor was last moved by the keyboard, so its row has the
+    /// hover card; a pointer movement takes it back.
+    keyboard: bool,
     /// The Art bible list shows in place of the tags.
     bible: bool,
     bible_state: super::reference::BibleUi,
@@ -70,9 +82,12 @@ pub struct LibraryUi {
 impl LibraryUi {
     /// The addresses of the tags last read.
     pub fn shown(&self) -> Vec<String> {
+        if converted::game(&self.text).is_some() {
+            return self.converted.shown();
+        }
         match &self.read {
             Some((_, Ok(View::Tree(tree)))) => tree.addresses(),
-            Some((_, Ok(View::Search(tags)))) => tags.iter().map(|t| t.address.clone()).collect(),
+            Some((_, Ok(View::Search { tags, .. }))) => tags.iter().map(|t| t.address.clone()).collect(),
             _ => Vec::new(),
         }
     }
@@ -164,7 +179,9 @@ struct Tokens {
 fn tokens(query: &str) -> Tokens {
     let mut out = Tokens::default();
     let mut words = Vec::new();
-    for word in query.split_whitespace() {
+    for word in without_h2(query) {
+        // A pasted `tag:group:path` address reads as `group:path`.
+        let word = word.strip_prefix("tag:").unwrap_or(word);
         match word.split_once(':') {
             Some((key, value)) if key.eq_ignore_ascii_case("map") => {
                 if !value.is_empty() {
@@ -181,6 +198,25 @@ fn tokens(query: &str) -> Tokens {
         }
     }
     out.text = words.join(" ");
+    out
+}
+
+/// The query's words without `halo 2` or `h2`: every tag here is Halo 2's,
+/// so the game narrows nothing. Another game's name stays, and matches none.
+fn without_h2(query: &str) -> Vec<&str> {
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let mut out = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        if words[i].eq_ignore_ascii_case("h2") {
+            i += 1;
+        } else if words[i].eq_ignore_ascii_case("halo") && words.get(i + 1) == Some(&"2") {
+            i += 2;
+        } else {
+            out.push(words[i]);
+            i += 1;
+        }
+    }
     out
 }
 
@@ -212,44 +248,78 @@ fn by_type(tags: &[Tag]) -> Vec<Tag> {
         .collect()
 }
 
-/// Exact names lead, then name prefixes, then words that appear in more
-/// specific parts of the path. Kind names (e.g. "bitmap") are searchable.
-fn ranked(tags: Vec<Tag>, query: &str) -> Vec<Tag> {
+/// Exact names lead, then exact paths and name prefixes; among equals a tag
+/// of the named type, then words in more specific parts of the path, then a
+/// tag the open level holds (`here`). Type words (`bitmap`, `vehi`) are not
+/// part of the name, and a pasted `path.vehicle` names its type.
+fn ranked(tags: Vec<Tag>, query: &str, here: impl Fn(&str) -> bool) -> Vec<Tag> {
     let query = query.trim().to_ascii_lowercase().replace('/', "\\");
-    let words: Vec<_> = query.split_whitespace().collect();
+    let mut words: Vec<&str> = query.split_whitespace().collect();
+    // Only an extension some searched tag has: a dot may be part of a name.
+    let extension_of = |tag: &Tag| crate::app::kinds::extension_known(group_code(&tag.group)).unwrap_or("");
+    let mut typed = Vec::new();
+    for word in &mut words {
+        if let Some((path, ext)) = word.rsplit_once('.')
+            && !ext.is_empty()
+            && tags.iter().any(|tag| extension_of(tag) == ext)
+        {
+            typed.push(ext);
+            *word = path;
+        }
+    }
     let mut hits: Vec<_> = tags
         .into_iter()
         .filter_map(|tag| {
             let path = tag.path.to_ascii_lowercase().replace('/', "\\");
             let name = path.rsplit('\\').next().unwrap_or(&path);
+            let code = group_code(&tag.group);
             let ty = NodeType::of_group(&tag.group).name.to_ascii_lowercase();
-            let kind = crate::app::kinds::group_word(group_code(&tag.group)).unwrap_or("").to_ascii_lowercase();
+            let kind = crate::app::kinds::group_word(code).unwrap_or("").to_ascii_lowercase();
+            let extension = extension_of(&tag);
             let group = tag.group.to_ascii_lowercase();
-            let mut weight = 0;
+            if typed.iter().any(|t| *t != extension) {
+                return None;
+            }
+            let (mut weight, mut of_type) = (0, false);
+            let mut naming = Vec::new();
             for &word in &words {
+                let is_type = word == group.trim() || word == kind || word == ty || word == extension;
+                of_type |= is_type;
+                if !is_type {
+                    naming.push(word);
+                }
                 weight += if name.starts_with(word) {
                     4
                 } else if name.contains(word) {
                     3
                 } else if path.contains(word) {
                     2
-                } else if ty.contains(word) || kind.contains(word) || group.contains(word) {
+                } else if is_type || ty.contains(word) || kind.contains(word) || group.contains(word) {
                     1
                 } else {
                     return None;
                 };
             }
-            let priority = match (name == query, path == query, name.starts_with(query.as_str())) {
+            let naming = if naming.is_empty() { words.join(" ") } else { naming.join(" ") };
+            let priority = match (name == naming, path == naming, name.starts_with(naming.as_str())) {
                 (true, ..) => 3,
                 (_, true, _) => 2,
                 (_, _, true) => 1,
                 _ => 0,
             };
-            Some(((priority, weight), tag))
+            let in_level = here(&tag.address);
+            Some(((priority, of_type, weight, in_level), tag))
         })
         .collect();
     hits.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.path.cmp(&y.path)).then_with(|| x.group.cmp(&y.group)));
     hits.into_iter().map(|(_, tag)| tag).collect()
+}
+
+/// The result cursor after Up (`-1`) or Down (`1`), held at the ends; with
+/// none yet, the first row.
+fn stepped(at: Option<usize>, delta: isize, len: usize) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(at.map_or(0, |at| at.saturating_add_signed(delta).min(last)))
 }
 
 /// Draw the Tags home's tree in the current window. `repo` is the
@@ -261,8 +331,8 @@ pub fn draw(
     st: &mut LibraryUi,
     id: &str,
     repo: bool,
-    gpu: &mut Gpu<'_>,
-    pictures: &mut MapListUi,
+    _gpu: &mut Gpu<'_>,
+    _pictures: &mut MapListUi,
     _actions: &mut Vec<Action>,
 ) {
     st.follow(app);
@@ -311,7 +381,9 @@ pub fn draw(
     if map.is_some() {
         query["world"] = json!(app.session.world_rev());
     }
-    if st.read.as_ref().is_none_or(|(q, r)| *q != query || r.is_err()) {
+    if converted::game(&st.text).is_some() {
+        st.read = None;
+    } else if st.read.as_ref().is_none_or(|(q, r)| *q != query || r.is_err()) {
         let tag_type = query["type"].as_str();
         let tags: Result<Vec<Tag>, String> = if map.is_some() {
             if let Some(error) = &app.tags.error {
@@ -351,7 +423,10 @@ pub fn draw(
         });
         let answer = tags.map(|tags| {
             match query["text"].as_str() {
-                Some(text) => View::Search(ranked(tags, text)),
+                Some(text) => {
+                    let total = tags.len();
+                    View::Search { tags: ranked(tags, text, |a| st.level_tags.contains_key(a)), total }
+                }
                 None if home.by_type => View::Tree(Tree::build(&by_type(&tags))),
                 None => View::Tree(Tree::build(&tags)),
             }
@@ -403,14 +478,19 @@ pub fn draw(
     let spacing = ui.clone_style().item_spacing()[0];
     let avail = ui.content_region_avail()[0];
     let combos = 132.0 + spacing + if map.is_none() { 116.0 + spacing } else { 0.0 };
-    let wrapped = avail < 160.0 + combos;
+    let wrapped = avail < 160.0 + combos || converted::game(&st.text).is_some();
     theme::search(
         ui,
         &format!("##library-text-{id}"),
-        "Search tags",
+        "Search tags · h1 / h3",
         &mut st.text,
         if wrapped { avail } else { avail - combos },
     );
+    if let Some(game) = converted::game(&st.text) {
+        st.converted.draw(ui, app, &st.text, game);
+        return;
+    }
+    st.converted = Default::default();
     let (type_w, origin_w) = if wrapped {
         let half = ((avail - spacing) * 0.5).max(60.0);
         (if map.is_none() { half } else { avail }, half)
@@ -431,6 +511,11 @@ pub fn draw(
             for (i, (_, label)) in ORIGINS.iter().enumerate() {
                 if ui.selectable_config(*label).selected(st.origin == i).build() {
                     st.origin = i;
+                }
+            }
+            for (label, prefix) in [("Halo 1 converted", "h1"), ("Halo 3 converted", "h3")] {
+                if ui.selectable_config(label).build() {
+                    st.text = format!("{prefix} {}", st.text);
                 }
             }
         }
@@ -509,10 +594,31 @@ pub fn draw(
             return;
         }
     };
-    if let View::Search(tags) = view {
-        let selected = st.selected.as_ref().filter(|address| tags.iter().any(|tag| tag.address == **address));
+    if let View::Search { tags, total } = view {
+        let mut cursor = st.selected.as_ref().and_then(|address| tags.iter().position(|tag| tag.address == *address));
+        let mut moved = false;
+        if ui.is_window_focused() {
+            let delta = if ui.is_key_pressed(Key::DownArrow) {
+                1
+            } else if ui.is_key_pressed(Key::UpArrow) {
+                -1
+            } else {
+                0
+            };
+            if delta != 0 {
+                cursor = stepped(cursor, delta, tags.len());
+                st.selected = cursor.map(|i| tags[i].address.clone());
+                st.keyboard = true;
+                moved = true;
+            }
+        }
+        if ui.io().mouse_delta() != [0.0, 0.0] {
+            st.keyboard = false;
+        }
+        let selected = cursor.map(|i| &tags[i].address);
         ui.align_text_to_frame_padding();
-        ui.text_disabled(format!("{} results", tags.len()));
+        let scope = map.as_ref().map_or_else(|| "tags".to_owned(), |map| format!("in {map}"));
+        ui.text_disabled(format!("{} of {} {scope}", grouped(tags.len()), grouped(*total)));
         if let Some(address) = selected {
             let width = ui.calc_text_size("Reveal in tree")[0] + 16.0;
             let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
@@ -532,7 +638,11 @@ pub fn draw(
         let dense = theme::density(ui, theme::Density::Compact);
         theme::panel_list_above(ui, &format!("##library-results-{id}"), footer, theme::row_h() + 16.0, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
-            for i in ListClipper::new(tags.len()).begin(ui).iter() {
+            let mut clipper = ListClipper::new(tags.len()).begin(ui);
+            if let (true, Some(at)) = (moved, cursor) {
+                clipper.include_item_by_index(at);
+            }
+            for i in clipper.iter() {
                 let tag = &tags[i];
                 let group = group_code(&tag.group);
                 let kind = crate::app::kinds::group_word(group).unwrap_or(&tag.group);
@@ -543,14 +653,15 @@ pub fn draw(
                     None => ("", tag.path.as_str()),
                 };
                 let _id = ui.push_id(tag.address.as_str());
-                // The name row, then the folder path as a faint caption: 16 pt.
+                let on = cursor == Some(i);
+                // The name row, then the group and folder as a faint caption: 16 pt.
                 let mut hit = theme::tree_row(
                     ui,
                     &format!("###library-result-{}", tag.address),
                     theme::TreeRow {
                         depth: 0,
                         open: None,
-                        selected: selected == Some(&tag.address),
+                        selected: on,
                         icon: Some(theme::type_glyph::tag(group)),
                         label: name,
                         note: Some(kind),
@@ -559,11 +670,18 @@ pub fn draw(
                 );
                 // A tag drags to a reference field, the viewport or a palette.
                 super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(tag.address.clone()));
-                row_peek(ui, app, &mut st.preview, &tag.address, gpu, pictures);
+                row_peek(ui, app, &tag.address);
+                if on && st.keyboard {
+                    keyboard_peek(ui, &tag.address);
+                }
+                if on && moved {
+                    ui.set_scroll_here_y(0.5);
+                }
                 let [x, y] = ui.cursor_screen_pos();
                 let width = ui.content_region_avail()[0].max(1.0);
                 hit |= ui.invisible_button(format!("##library-result-path-{}", tag.address), [width, 16.0]);
-                let caption = theme::fit(ui, folder, (width - 36.0).max(0.0));
+                row_peek(ui, app, &tag.address);
+                let caption = theme::fit(ui, &format!("{}  {folder}", tag.group), (width - 36.0).max(0.0));
                 ui.get_window_draw_list().add_text([x + 28.0, y], theme::FAINT, &caption);
                 if hit {
                     picked = Some(tag.address.clone());
@@ -574,19 +692,28 @@ pub fn draw(
             }
         });
         drop(dense);
-        if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
+        ui.text_disabled("Up/Down move \u{b7} Enter opens \u{b7} Alt+Enter opens Fields");
+        if ui.is_window_focused() && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
         if open_tag.is_some() || picked.is_some() {
             app.frame.side.clear_folder();
         }
+        let fields = ui.io().key_alt();
+        let open = |app: &mut App, address: &str| {
+            if fields {
+                open_fields(app, address, map.as_deref());
+            } else {
+                open_editor(app, address, map.as_deref());
+            }
+        };
         if let Some(address) = open_tag {
             st.selected = Some(address.clone());
-            open_fields(app, &address, map.as_deref());
+            open(app, &address);
         } else if let Some(address) = picked {
             st.selected = Some(address.clone());
-            if repo {
-                open_fields(app, &address, map.as_deref());
+            if repo || fields {
+                open(app, &address);
             }
         }
         return;
@@ -664,7 +791,7 @@ pub fn draw(
                         }
                     }
                     super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(address.clone()));
-                    row_peek(ui, app, &mut st.preview, address, gpu, pictures);
+                    row_peek(ui, app, address);
                 }
             }
         }
@@ -678,26 +805,34 @@ pub fn draw(
     if repo && let Some(path) = folder_picked {
         app.frame.side.pick_folder(&path, front.as_deref());
     }
+    let fields = ui.io().key_alt();
+    let open = |app: &mut App, address: &str| {
+        if fields {
+            open_fields(app, address, map.as_deref());
+        } else {
+            open_editor(app, address, map.as_deref());
+        }
+    };
     if let Some(address) = picked {
         st.selected = Some(address.clone());
         if repo {
             app.frame.side.clear_folder();
         }
         // On the Repository a click shows the tag in the columns at once.
-        if repo && open_tag.is_none() {
-            open_fields(app, &address, map.as_deref());
+        if (repo || fields) && open_tag.is_none() {
+            open(app, &address);
         }
     }
     ui.text_disabled(if app.session.is_open() {
-        "Click a tag to read it \u{b7} drag one onto the Scenario tab to use it in the open scenario"
+        "Click a tag to open it \u{b7} Alt-click for Fields \u{b7} drag one onto the Scenario tab to use it"
     } else {
-        "Click a tag to read it"
+        "Click a tag to open it \u{b7} Alt-click for Fields"
     });
     if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
     }
     if let Some(address) = open_tag {
-        open_fields(app, &address, map.as_deref());
+        open(app, &address);
     }
 }
 
@@ -723,7 +858,7 @@ pub(crate) fn group_code(group: &str) -> map::FourCC {
 }
 
 /// `n` with a comma between thousands (`25,009`).
-pub(super) fn grouped(n: usize) -> String {
+pub(crate) fn grouped(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
@@ -735,30 +870,53 @@ pub(super) fn grouped(n: usize) -> String {
     out
 }
 
-fn row_peek(ui: &Ui, app: &mut App, visual: &mut preview::Visual, raw: &str, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+/// The row just drawn is under the pointer: it is what Space peeks (a sound
+/// auditions instead) and it offers the hover card.
+fn row_peek(ui: &Ui, app: &mut App, raw: &str) {
     if !ui.is_item_hovered() {
         return;
     }
     let Ok(a) = Address::parse(raw) else { return };
-    app.frame.hovered = Some(a.clone());
-    if !ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::DELAY_NORMAL) {
-        return;
+    let Address::Tag { key, .. } = &a else { return };
+    preview::offer(ui, key, "");
+    if !matches!(preview::peek_kind(key.group), preview::PeekKind::Sound { .. }) {
+        app.frame.hovered = Some(a);
     }
-    if let Address::Tag { key, .. } = a
-        && let Some(_tip) = ui.begin_tooltip()
-    {
-        ui.text(&key.path);
-        visual.draw(ui, app, &key, gpu, pictures, "library-hover", 160.0);
+}
+
+fn keyboard_peek(ui: &Ui, raw: &str) {
+    if let Ok(Address::Tag { key, .. }) = Address::parse(raw) {
+        preview::offer_keyboard(ui, &key, "");
     }
 }
 
 pub(super) fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
+    open_lens(app, address, map, "fields");
+}
+
+/// The tag in its own editor (the bench's primary lens), which is the field
+/// form where its group has no other. What a click in a tag list does.
+pub(super) fn open_editor(app: &mut App, address: &str, map: Option<&str>) {
+    let Ok(parsed) = Address::parse(address) else { return };
+    open_lens(app, address, map, editor_lens(&parsed));
+}
+
+/// A scenario's primary lens is the level itself, which a tag list sits
+/// beside already, so picking its tag shows its fields.
+pub(super) fn editor_lens(address: &Address) -> &'static str {
+    match address {
+        Address::Tag { key, .. } if key.group.0 == *b"scnr" => "fields",
+        _ => "primary",
+    }
+}
+
+fn open_lens(app: &mut App, address: &str, map: Option<&str>, lens: &str) {
     let Ok(address) = Address::parse(address) else { return };
     use crate::app::frame::Scope;
     let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));
     app.frame.chain.open(crate::app::frame::Link {
         address,
-        lens: "fields".into(),
+        lens: lens.into(),
         selection: None,
         scope,
     });
@@ -842,7 +1000,46 @@ mod tests {
     fn rank_favors_name_and_finds_words_in_different_path_segments() {
         let tags = vec![bitmap("smoke/warthog/icon"), bitmap("warthog/smoke_trail"), bitmap("FX/Smoke")];
         let names = |tags: Vec<Tag>| tags.into_iter().map(|tag| tag.path).collect::<Vec<_>>();
-        assert_eq!(names(ranked(tags.clone(), "smoke")), ["FX/Smoke", "warthog/smoke_trail", "smoke/warthog/icon"]);
-        assert_eq!(names(ranked(tags, "smoke warthog bitmap")), ["warthog/smoke_trail", "smoke/warthog/icon"]);
+        let none = |_: &str| false;
+        assert_eq!(names(ranked(tags.clone(), "smoke", none)), ["FX/Smoke", "warthog/smoke_trail", "smoke/warthog/icon"]);
+        assert_eq!(names(ranked(tags, "smoke warthog bitmap", none)), ["warthog/smoke_trail", "smoke/warthog/icon"]);
+    }
+
+    #[test]
+    fn rank_reads_type_words_pasted_names_and_the_open_level() {
+        let tag = |group: &str, path: &str| Tag { path: path.into(), group: group.into(), address: format!("tag:{group}:{path}") };
+        let tags = vec![tag("mode", "a\\warthog"), tag("vehi", "a\\warthog"), tag("vehi", "b\\warthog"), tag("vehi", "b\\warthog_gun")];
+        let ids = |tags: Vec<Tag>| tags.into_iter().map(|t| t.address).collect::<Vec<_>>();
+        // The type word is not part of the name: the name stays exact, the type leads.
+        assert_eq!(ids(ranked(tags.clone(), "warthog vehi", |_| false))[..2], ["tag:vehi:a\\warthog", "tag:vehi:b\\warthog"]);
+        // A pasted `path.type` keeps that type only.
+        assert_eq!(ids(ranked(tags.clone(), "a/warthog.vehicle", |_| false)), ["tag:vehi:a\\warthog"]);
+        // Equal otherwise, the open level's tag leads.
+        assert_eq!(ids(ranked(tags, "warthog vehi", |a| a.ends_with("b\\warthog")))[0], "tag:vehi:b\\warthog");
+    }
+
+    #[test]
+    fn halo_2_narrows_nothing_and_a_pasted_address_is_a_group_and_path() {
+        assert_eq!(tokens("Halo 2 warthog").text, "warthog");
+        assert_eq!(tokens("h2 warthog").text, "warthog");
+        assert_eq!(tokens("halo 1 warthog").text, "halo 1 warthog");
+        let pasted = tokens("tag:vehi:objects\\warthog");
+        assert_eq!((pasted.group.as_deref(), pasted.text.as_str()), (Some("vehi"), "objects\\warthog"));
+    }
+
+    #[test]
+    fn the_result_cursor_holds_at_the_ends() {
+        assert_eq!(stepped(None, -1, 3), Some(0));
+        assert_eq!(stepped(Some(0), -1, 3), Some(0));
+        assert_eq!(stepped(Some(2), 1, 3), Some(2));
+        assert_eq!(stepped(Some(0), 1, 3), Some(1));
+        assert_eq!(stepped(None, 1, 0), None);
+    }
+
+    #[test]
+    fn a_tag_list_opens_the_editor_except_on_the_scenario() {
+        let lens = |a: &str| editor_lens(&Address::parse(a).unwrap());
+        assert_eq!(lens("tag:bitm:a\\b"), "primary");
+        assert_eq!(lens("tag:scnr:a\\b"), "fields");
     }
 }

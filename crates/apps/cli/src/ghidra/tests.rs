@@ -60,7 +60,9 @@ fn the_json_has_the_schema_the_script_reads() {
     assert_eq!((g.addr, g.kind), (0x004e_6948, "global"));
     // A scenery tag's layout from the definitions: size and a named enum field.
     let scen = k.tags.iter().find(|t| t.name == "tag_scen").expect("tag_scen");
-    assert_eq!(scen.size, 0xc4);
+    assert_eq!(scen.size, 0x104);
+    let extension = scen.fields.iter().find(|f| f.name == "extension_signature").expect("extension_signature");
+    assert_eq!(extension.offset, 0xc4, "the extension begins at the retail boundary");
     let f = scen.fields.iter().find(|f| f.name == "pathfinding_policy").expect("pathfinding_policy");
     assert_eq!((f.offset, f.ty.as_str(), f.size), (0xbc, "u16", 2));
     // Every struct a block or an embedded field names is defined.

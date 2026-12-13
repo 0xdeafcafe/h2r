@@ -54,6 +54,10 @@ pub mod player;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
+pub use document::rig::{
+    DocStatus, KeyedPose, NodeFilter, branch, RangeEdit, SavedMark, SkeletonRow, ValueFrom, channel_value,
+    copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks,
+};
 
 /// The renders' background, sRGB-encoded: `model.render`'s own.
 pub(crate) const BACKGROUND: [f64; 3] = [0.10, 0.11, 0.13];
@@ -144,6 +148,8 @@ pub struct PoseModel {
     pub nodes: Vec<Matrix>,
     /// The sphere the posed vertices lie in, for culling.
     pub sphere: ([f32; 3], f32),
+    /// The posed vertices' bounds, reused to fit the interactive canvas.
+    pub bounds: Option<([f32; 3], [f32; 3])>,
     /// The camera that frames the posed model.
     pub camera: Camera,
 }
@@ -479,6 +485,7 @@ impl Loaded {
                 name: user.name.clone(),
                 piece,
                 nodes,
+                bounds,
                 sphere: sphere_of(bounds),
                 camera,
             }),
@@ -587,6 +594,8 @@ pub struct Anim {
     /// The actor the lipsync face shows for a sound, by sound, where one
     /// was chosen (`app::lipsync_face`).
     pub(crate) face_actors: HashMap<TagId, TagId>,
+    /// Each document's last save, by document ([`App::anim_doc_status`]).
+    saved: HashMap<u64, SavedMark>,
 }
 
 fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {

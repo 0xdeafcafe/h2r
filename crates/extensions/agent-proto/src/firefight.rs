@@ -222,6 +222,10 @@ pub enum Arrival {
     Foot,
     Ship,
     Pod,
+    /// By the Phantom, whatever the class's faction.
+    Phantom,
+    /// By the Pelican, whatever the class's faction.
+    Pelican,
 }
 
 impl Arrival {
@@ -438,6 +442,8 @@ mod tests {
             json!({"place_squad": {"slot": 0, "class": "elite", "count": 2, "zone": 1, "weapon_tier": 0}}),
             json!({"drop_squad": {"slot": 0, "class": "elite", "count": 2, "zone": 1, "weapon_tier": 0, "ship": "pelican"}}),
             json!({"drop_squad": {"slot": 1, "class": "flood", "count": 3, "zone": 2, "weapon_tier": 0, "arrival": "pod", "ship": "phantom"}}),
+            json!({"drop_squad": {"slot": 2, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0, "arrival": "pelican", "ship": "pelican"}}),
+            json!({"drop_squad": {"slot": 3, "class": "marine", "count": 2, "zone": 0, "weapon_tier": 0, "arrival": "phantom", "ship": "phantom"}}),
             json!({"ship_hover": {"ship": "phantom", "on": true}}),
             json!({"ship_unload": {"ship": "pelican"}}),
             json!({"ship_leave": {"ship": "phantom", "zone": 1}}),

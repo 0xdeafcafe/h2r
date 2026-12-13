@@ -17,7 +17,7 @@
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
 //! | Light in space: the soft terminator, the sun's exoatmospheric light, the planet's shine on the dark side, the model against the paint at the authored hour (the noon residual) | [`soft_lit`], [`sun_through`], [`light_at`], [`gain`], [`noon_residual`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
-//! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
+//! | The shader's rows (`sky_draw.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
 //!
 //! Drawn and counted only while the map's sky is the 3D sky
 //! ([`crate::day_cycle::sky_3d`]); the original sky is never touched.
@@ -58,6 +58,10 @@ pub struct Placed {
     /// ([`Placed::turned`]); its paint and the sun it was painted under
     /// turn with it.
     pub turn: [f32; 4],
+    /// A sphere that is the sky's moon by its role (`BodyKind::Moon`), not by
+    /// its size: never the planet, whatever its radius, and a sky with a moon
+    /// and no planet has no planet. False for the ring and the planet.
+    pub moon: bool,
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -117,6 +121,7 @@ impl Placed {
                     frame: [[0.0; 3]; 2],
                     reach: mm,
                     turn: [0.0, 0.0, 1.0, 0.0],
+                    moon: false,
                 }
             }
             BodyKind::Planet | BodyKind::Moon => {
@@ -131,6 +136,7 @@ impl Placed {
                     frame: sphere_frame(b.direction()),
                     reach: mm,
                     turn: [0.0, 0.0, 1.0, 0.0],
+                    moon: b.kind == BodyKind::Moon,
                 }
             }
         }
@@ -151,7 +157,7 @@ impl Placed {
     /// [`Self::hit`] with the ring's width profile ([`ring_profile`]) given:
     /// the band is `half_width` times the profile's ratio at the hit's `phi`
     /// ([`ring_ratio`]), the same profile the visible band is cut by
-    /// (`volumes.wgsl`'s `ring_half`), so the shadow and the eclipse have the
+    /// (`sky_draw.wgsl`'s `ring_half`), so the shadow and the eclipse have the
     /// outline the eye sees. `None`: the constant band.
     pub fn hit_with(&self, o: [f32; 3], d: [f32; 3], profile: Option<&[f32]>) -> Option<f32> {
         let q = sub(o, self.centre);
@@ -259,9 +265,10 @@ pub fn spin_of(bodies: &[Placed]) -> Option<Spin> {
     bodies.iter().find(|b| b.ring).map(|r| Spin { axis: r.axis, centre: r.centre })
 }
 
-/// The planet among `bodies`: the largest sphere (by index).
+/// The planet among `bodies`: the largest sphere that is not the moon by
+/// role (by index). A ring with only a moon has no planet.
 pub fn planet_of(bodies: &[Placed]) -> Option<usize> {
-    bodies.iter().enumerate().filter(|(_, b)| !b.ring).max_by(|a, b| a.1.radius.total_cmp(&b.1.radius)).map(|(i, _)| i)
+    bodies.iter().enumerate().filter(|(_, b)| !b.ring && !b.moon).max_by(|a, b| a.1.radius.total_cmp(&b.1.radius)).map(|(i, _)| i)
 }
 
 /// The authored hour: the retail sky paints its bodies where they stand
@@ -309,7 +316,7 @@ pub fn moon_orbit_days(bodies: &[Placed]) -> Option<f32> {
     spin_of(bodies)?;
     let p = planet_of(bodies)?;
     let planet = bodies[p];
-    let moon = bodies.iter().enumerate().find(|(i, b)| !b.ring && *i != p)?.1;
+    let moon = bodies.iter().enumerate().find(|(i, b)| !b.ring && *i != p && (b.moon || !bodies.iter().any(|o| o.moon)))?.1;
     let d = sub(moon.centre, planet.centre);
     let km = |mm: f32| f64::from(mm) * 1000.0;
     let hours = sky_light::sky3d::orbit_period_hours(km(planet.radius), km(dot(d, d).sqrt()));
@@ -789,10 +796,10 @@ pub fn spins() -> bool {
 /// |---|---|---|
 /// | 0 | centre | radius |
 /// | 1 | axis | half-width (0 a sphere) |
-/// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band, 16 a moon with a painted phase (its albedo at binding 28), 32 a ring whose band has a width profile and 64 a ring worn with none ([`mark_profiles`]: set from what is worn, not what the stage draws) |
+/// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band, 16 a moon with a painted phase (its albedo at binding 28), 128 a sphere that is the moon by role (never the planet, whatever its radius), 32 a ring whose band has a width profile and 64 a ring worn with none ([`mark_profiles`]: set from what is worn, not what the stage draws) |
 /// | 3 | a sphere's view frame right now ([`Placed::view_frame`]) | a sphere's scale against its part's ([`crate::sky_paint::view_scale`]) |
 /// | 3 | a ring's band ([`crate::sky_ring::BandRows`]): the strip's phi at its left edge, the arc it spans, the arc of one tile period | the `phi` of the tile's column 0 |
-/// | 4 | a sphere's view frame up now; a ring's: [`crate::sky_ring::ACROSS`] (the strip's rows, in half-widths), 0, 0 | 0 |
+/// | 4 | a sphere's view frame up now; a ring's: [`crate::sky_ring::ACROSS`] (the strip's rows, in half-widths, with a band), the painted triangles' across scale ([`crate::sky_ring::painted_across`], 1 as measured), 0 | 0 |
 /// | 5 | the sun its paint was painted under, turned with it | the part's first triangle among the bodies' (`sky_paint::Wear::first`) |
 /// | 6 | its part's combiner tint, rgb (`sky_paint::Look::tint`) | its alpha |
 /// | 7 | the part's own right ([`Placed::frame`]); a ring's: its centre's direction | the part's triangle count (`sky_paint::Wear::count`) |
@@ -829,7 +836,8 @@ pub fn rows(
         // A body wears a part of its own kind only.
         let worn = wear.get(i).copied().flatten().filter(|w| w.part.ring == b.ring);
         let flags = if b.ring { 1.0 } else { 0.0 } + if worn.is_some() { 2.0 } else { 0.0 } + if untinted { 4.0 } else { 0.0 } + if worn.is_some_and(|w| w.band.is_some()) { 8.0 } else { 0.0 }
-            + if worn.is_some_and(|w| w.phase) { 16.0 } else { 0.0 };
+            + if worn.is_some_and(|w| w.phase) { 16.0 } else { 0.0 }
+            + if b.moon { 128.0 } else { 0.0 };
         let then = b.turn_now(noon);
         let at = HEADER_ROWS + BODY_ROWS * i;
         out[at] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
@@ -844,6 +852,10 @@ pub fn rows(
                 out[at + 3] = [band.strip_phi0, band.strip_arc, band.tile_arc, band.tile_phi0];
                 out[at + 4] = [crate::sky_ring::ACROSS, 0.0, 0.0, 0.0];
             }
+            // Row 4's y: how far the live band's across axis is carried to
+            // the painted triangles' (`sky_ring::painted_across`), so an
+            // edited width moves the art's edges with the band's.
+            out[at + 4][1] = crate::sky_ring::painted_across(p.half_width, b.half_width);
             let e = unit(p.centre);
             out[at + 7] = [e[0], e[1], e[2], w.count as f32];
             out[at + 8] = [p.axis[0], p.axis[1], p.axis[2], w.margin * p.half_width / p.radius.max(1e-9)];
@@ -913,11 +925,13 @@ pub fn sources() -> Vec<(BodyKind, Option<String>)> {
 }
 
 /// Whether a sky part's shader named `shader` (a tag path) is one of
-/// `hidden` (by the path's last segment, case aside).
+/// `hidden` (by the whole path, case and the slash's direction aside: the
+/// leaf alone is the name of several skies' different art, `moon` and
+/// `ring_afternoon` among them; `hidden` are the whole names
+/// [`resolved`] makes of the sources).
 pub fn names_part(hidden: &[String], shader: &str) -> bool {
-    let leaf = |s: &str| s.rsplit(['\\', '/']).next().unwrap_or(s).to_ascii_lowercase();
-    let l = leaf(shader);
-    hidden.iter().any(|h| leaf(h) == l)
+    let whole = crate::sky_paint::normal(shader);
+    hidden.iter().any(|h| crate::sky_paint::normal(h) == whole)
 }
 
 static STARS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -956,8 +970,52 @@ pub fn ring_profile() -> Option<std::sync::Arc<Vec<f32>>> {
     RING_PROFILE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The worn parts' key the ring's profile was last published for.
+static PROFILE_FOR: Mutex<Option<u64>> = Mutex::new(None);
+
+/// Publishes the ring's measured width profile for the parts the bodies wear
+/// now ([`crate::sky_paint::worn`]): the placement's own generation, not the
+/// GPU paint sync's, so the sun's eclipse of the first frame after a swap
+/// (`sun_live::light`, which calls this before it takes the live sun's lock)
+/// cuts by the new map's ring and not the last one's. Idempotent: it reads the
+/// parts again only when what is worn changed. Under the original sky it
+/// clears what a 3D sky left, and builds nothing.
+pub fn publish_ring_profile() {
+    let mut at = PROFILE_FOR.lock().unwrap_or_else(|e| e.into_inner());
+    if !crate::day_cycle::sky_3d() {
+        if at.take().is_some() {
+            set_ring_profile(None);
+        }
+        return;
+    }
+    let worn = crate::sky_paint::worn();
+    if *at == Some(worn.key) {
+        return;
+    }
+    *at = Some(worn.key);
+    let ring = worn.parts.iter().flatten().find(|p| p.frame.ring);
+    set_ring_profile(ring.map(|p| profile_of(p.band.as_ref().map(|band| band.table.as_slice()))));
+}
+
+/// The profile a ring part's width table makes (its ratio column), or, for
+/// a part with no band, zeros: it is worn as its triangles alone and casts
+/// no cylinder's shadow.
+pub fn profile_of(table: Option<&[[f32; 2]]>) -> Vec<f32> {
+    match table {
+        Some(table) => table.iter().map(|t| t[0]).collect(),
+        None => vec![0.0; crate::sky_ring::BINS],
+    }
+}
+
+/// Takes the published profile back (a device or a map retired its paint):
+/// the next [`publish_ring_profile`] reads the parts again.
+pub fn forget_ring_profile() {
+    *PROFILE_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    set_ring_profile(None);
+}
+
 /// The profile's half-width ratio at `phi` (radians, `0..2 pi`), between
-/// bins as `volumes.wgsl`'s `ring_row` takes it. 1 for no bins.
+/// bins as `sky_draw.wgsl`'s `ring_row` takes it. 1 for no bins.
 pub fn ring_ratio(profile: &[f32], phi: f32) -> f32 {
     let n = profile.len() as i32;
     if n == 0 {
@@ -973,7 +1031,7 @@ pub fn ring_ratio(profile: &[f32], phi: f32) -> f32 {
 /// part is *worn* (`wear` is the whole set, not the stage's own mask: the
 /// rows of a stage hide the bodies it does not draw, and the shadows it
 /// casts must not): 32 a ring with a band, 64 a ring worn with none
-/// (`volumes.wgsl`'s `ring_half`).
+/// (`sky_draw.wgsl`'s `ring_half`).
 pub fn mark_profiles(out: &mut [[f32; 4]; ROWS], bodies: &[Placed], wear: &[Option<crate::sky_paint::Wear>]) {
     for (i, b) in bodies.iter().take(MAX_BODIES).enumerate() {
         let Some(w) = wear.get(i).copied().flatten().filter(|w| b.ring && w.part.ring) else { continue };
@@ -982,16 +1040,111 @@ pub fn mark_profiles(out: &mut [[f32; 4]; ROWS], bodies: &[Placed], wear: &[Opti
     }
 }
 
+/// Takes out of `out` every body read from a painted part (`sources`, in
+/// body order: `Some` is a source part) that wears none (`wear`, the whole
+/// set's, not a stage's mask): the part's paint is not on the GPU yet or did
+/// not read. Its painted part is left out of the sky draw and the body draws
+/// nothing, so it must not also eclipse the sun's disc, shade another body or
+/// cast on the floor: its rows stand nowhere (no radius, no width), which
+/// no ray meets. A body with no source (placed by hand) is no part's and
+/// keeps its rows: it is an occluder of the light as it always was.
+pub fn inert_unworn(out: &mut [[f32; 4]; ROWS], sources: &[(BodyKind, Option<String>)], wear: &[Option<crate::sky_paint::Wear>]) {
+    for (i, (_, source)) in sources.iter().take(MAX_BODIES).enumerate() {
+        if source.is_none() || wear.get(i).copied().flatten().is_some() {
+            continue;
+        }
+        let at = HEADER_ROWS + BODY_ROWS * i;
+        if at + 1 >= ROWS {
+            break;
+        }
+        out[at] = [0.0; 4];
+        out[at + 1] = [0.0; 4];
+    }
+}
+
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
 static SOURCES: Mutex<Vec<(BodyKind, Option<String>)>> = Mutex::new(Vec::new());
 
+/// The bodies asked for (before [`resolved`] leaves out those with no part
+/// to replace), as [`set_bodies`] was given them.
+static WANTED: Mutex<Vec<Body>> = Mutex::new(Vec::new());
+
 /// Puts the map's bodies in force (the map load's saved environment,
-/// `level_light::sky_light_package`; Studio's edits).
+/// `level_light::sky_light_package`; Studio's edits). A body read from a
+/// part of the sky (its `source`) is in force only while the camera's sky
+/// offers that part with paint that reads as its body
+/// ([`crate::sky_paint::replacement`]): no body is drawn, shades, eclipses or
+/// lights from a part that was not found or whose picture did not read, and
+/// the sky keeps that original part. The set is read again when the sky's
+/// parts or the camera's sky change ([`reapply`]).
+///
+/// This is an explicit set (a map's saved bodies, Studio's edit,
+/// `render.environment`'s list): it supersedes the preset a map load left
+/// waiting for the sky's parts ([`crate::sky_paint::override_with`]), so a
+/// later part, a cached sky's return or a map's offer never writes over it.
+/// A preset's own resolution publishes through [`set_bodies_resolved`].
 pub fn set_bodies(bodies: &[Body]) {
-    let placed: Vec<Placed> = bodies.iter().take(MAX_BODIES).map(Placed::of).collect();
-    *BODIES.lock().unwrap_or_else(|e| e.into_inner()) = placed;
-    *SOURCES.lock().unwrap_or_else(|e| e.into_inner()) = bodies.iter().take(MAX_BODIES).map(|b| (b.kind, b.source.clone())).collect();
-    crate::day_cycle::touch();
+    crate::sky_paint::override_with(|| set_bodies_resolved(bodies));
+}
+
+/// [`set_bodies`] for a preset's resolution (`sky_paint`, under its
+/// publication): the preset in force stays installed.
+pub(crate) fn set_bodies_resolved(bodies: &[Body]) {
+    *WANTED.lock().unwrap_or_else(|e| e.into_inner()) = bodies.iter().take(MAX_BODIES).cloned().collect();
+    apply(true);
+}
+
+/// The bodies as [`set_bodies`] was given them, placed, before the ones with
+/// no part to replace are left out: what an editor compares its own against.
+pub fn wanted_placed() -> Vec<Placed> {
+    WANTED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(Placed::of).collect()
+}
+
+/// The bodies as [`set_bodies`] was given them, whole (art and source part
+/// included).
+pub fn wanted() -> Vec<Body> {
+    WANTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The bodies asked for read again against the camera's sky's parts (a part
+/// offered, a map begun, a sky selected): puts in force the ones that have
+/// their part, with their sources as the sky's whole part names. Changes
+/// nothing, and touches nothing, when the set is as it was.
+pub fn reapply() {
+    apply(false);
+}
+
+/// The bodies of `wanted` that [`crate::sky_paint::replacement`] finds a
+/// part for (a body with no source is its own), sources made whole.
+pub fn resolved(wanted: &[Body]) -> Vec<Body> {
+    wanted
+        .iter()
+        .filter_map(|b| match &b.source {
+            None => Some(b.clone()),
+            Some(source) => {
+                let whole = crate::sky_paint::replacement(source, b.kind)?;
+                Some(Body { source: Some(whole), ..b.clone() })
+            }
+        })
+        .collect()
+}
+
+fn apply(force: bool) {
+    let wanted = WANTED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let bodies = resolved(&wanted);
+    let placed: Vec<Placed> = bodies.iter().map(Placed::of).collect();
+    let sources: Vec<(BodyKind, Option<String>)> = bodies.iter().map(|b| (b.kind, b.source.clone())).collect();
+    let changed = {
+        let mut now = BODIES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut was = SOURCES.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = *now != placed || *was != sources;
+        *now = placed;
+        *was = sources;
+        changed
+    };
+    if force || changed {
+        crate::day_cycle::touch();
+    }
 }
 
 /// The bodies in force, placed at the authored hour.
@@ -1343,7 +1496,12 @@ mod tests {
             assert!((gain(night, l, 0.0)[k] - night[k] / l[k]).abs() < 1e-6);
         }
         let dark = [0.05; 3];
-        assert!((gain([0.5; 3], dark, 1.0)[0] - (GAIN_MAX + (1.0 - 0.05 / L_MIN))).abs() < 1e-5, "the dark painted side keeps its paint at noon, and is held to the art's own at most");
+        let residual = 1.0 - dark[0] / L_MIN;
+        assert!((gain([0.0; 3], dark, 1.0)[0] - residual).abs() < 1e-5, "the dark side keeps its residual");
+        assert_eq!(gain([0.5; 3], dark, 1.0), [GAIN_MAX; 3], "the residual and light together are capped at the art's own brightness");
+        let w = 0.5;
+        let expect = ((0.02 / L_MIN) + w * (1.0 - 0.05 / L_MIN)).min(GAIN_MAX);
+        assert!((gain([0.02; 3], dark, w)[0] - expect).abs() < 1e-5, "under the cap the residual adds the paint's share");
         // Night: a texel the noon sun lit (art 0.9) and the night sun lights
         // comes out at the noon crescent's value; one that was dark at noon
         // (art 0.1) is never brighter than the art; no channel passes 1.
@@ -1689,7 +1847,7 @@ mod tests {
         // A point on the band's middle: the arch's leg 45 degrees up, +y.
         let q = [0.0f32, 5.0, 5.0];
         let to_sun = unit(scale(dir(200.0, 30.0), -1.0));
-        let planet = Placed { ring: false, centre: sub(q, scale(to_sun, 500.0)), radius: 69.911, axis: [0.0, 0.0, 1.0], half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0] };
+        let planet = Placed { ring: false, centre: sub(q, scale(to_sun, 500.0)), radius: 69.911, axis: [0.0, 0.0, 1.0], half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0], moon: false };
         let bodies = vec![r, planet];
         let x = sub(q, scale(to_sun, 500.0 - 69.911 - 1e-3));
         let (i, _, lit) = seen(&bodies, unit(x), to_sun).expect("the planet");
@@ -1739,7 +1897,7 @@ mod tests {
         // shadow's edge through it, the shade towards +y.
         let top = [0.0, 0.0, 10.0];
         let edge = 69.911;
-        let planet = Placed { ring: false, centre: add(add(top, scale(night, 500.0)), [0.0, edge, 0.0]), radius: edge, axis: up, half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0] };
+        let planet = Placed { ring: false, centre: add(add(top, scale(night, 500.0)), [0.0, edge, 0.0]), radius: edge, axis: up, half_width: 0.0, colour: [0.6; 3], frame: [[0.0; 3]; 2], reach: 500.0, turn: [0.0, 0.0, 1.0, 0.0], moon: false };
         let bodies = [r, planet];
         let towards = |phi: f32| unit([0.0, 5.0 * phi.to_radians().sin(), 5.0 - 5.0 * phi.to_radians().cos()]);
         let (i, lit) = at(&bodies, towards(135.0), night).unwrap();
@@ -1816,6 +1974,34 @@ mod tests {
         assert_eq!(painted[sphere + 7], [0.0; 4]);
         assert_eq!(rows[sphere + 5][..3], [0.0, 0.6, 0.8], "the sun it was painted under");
         assert_eq!(rows[HEADER_ROWS + 2 * BODY_ROWS], [0.0; 4]);
+    }
+
+    /// The profile is the table's ratio column, and a band-less part's is
+    /// zeros all round.
+    #[test]
+    fn a_rings_profile_is_its_tables_ratios_or_zeros() {
+        let table = [[1.0, 0.5], [1.5, 0.0], [0.25, 1.0]];
+        assert_eq!(profile_of(Some(&table)), [1.0, 1.5, 0.25]);
+        let none = profile_of(None);
+        assert_eq!(none.len(), crate::sky_ring::BINS);
+        assert!(none.iter().all(|&r| r == 0.0));
+    }
+
+    /// A ring whose width was edited tells the shader how far to carry the
+    /// painted triangles' across axis (row 4's y), 1 as measured.
+    #[test]
+    fn an_edited_ring_width_is_carried_to_the_painted_triangles() {
+        use crate::sky_paint::{Look, Wear};
+        let part = ring();
+        let worn = Some(Wear { part, look: Look::default(), first: 0, count: 8, margin: 1.5, band: None, phase: false });
+        let as_measured = rows(&[part], 1.0, [1.0; 3], [0.0, 0.6, 0.8], &[worn], true, false);
+        assert_eq!(as_measured[HEADER_ROWS + 4][1], 1.0);
+        let wider = Placed { half_width: part.half_width * 2.0, ..part };
+        let edited = rows(&[wider], 1.0, [1.0; 3], [0.0, 0.6, 0.8], &[worn], true, false);
+        assert!((edited[HEADER_ROWS + 4][1] - 0.5).abs() < 1e-6, "{}", edited[HEADER_ROWS + 4][1]);
+        let narrower = Placed { half_width: part.half_width * 0.5, ..part };
+        let narrow = rows(&[narrower], 1.0, [1.0; 3], [0.0, 0.6, 0.8], &[worn], true, false);
+        assert!((narrow[HEADER_ROWS + 4][1] - 2.0).abs() < 1e-6);
     }
 
     /// With no clock (nothing set, or the sun placed by hand: the unset
@@ -1936,6 +2122,29 @@ mod tests {
         }
     }
 
+    /// A body's role, not its radius, says which sphere is the planet: a
+    /// ring with only a moon has no planet, and a moon whose radius rounds
+    /// level with the planet's in f32 stays the moon.
+    #[test]
+    fn the_planet_is_the_planet_by_role_not_by_radius() {
+        let planet = Body::of(BodyKind::Planet);
+        let moon = Body::of(BodyKind::Moon);
+        let both = [Placed::of(&Body::of(BodyKind::Ring)), Placed::of(&planet), Placed::of(&moon)];
+        assert!(!both[1].moon && both[2].moon && !both[0].moon);
+        assert_eq!(planet_of(&both), Some(1));
+        // A moon only: no planet, and so no orbit.
+        let lone = [both[0], both[2]];
+        assert_eq!(planet_of(&lone), None);
+        assert_eq!(moon_orbit_days(&lone), None);
+        // A moon as large as the planet (the renderer's old tie): still the moon.
+        let tied = Placed { radius: both[1].radius, ..both[2] };
+        assert_eq!(planet_of(&[both[0], tied, both[1]]), Some(2), "the planet by role, wherever it stands in the list");
+        // The GPU is told: flag 128 on the moon, none on the planet.
+        let out = rows(&both, 1.0, [0.0; 3], [0.0, 0.0, 1.0], &[], false, false);
+        let flags = |i: usize| out[HEADER_ROWS + BODY_ROWS * i + 2][3];
+        assert_eq!((flags(1), flags(2)), (0.0, 128.0));
+    }
+
     /// With no clock (the sun set by hand) the residual follows the sun: the
     /// painter's sun keeps the painted day whole, a night sun none.
     #[test]
@@ -1948,5 +2157,29 @@ mod tests {
         let mid = residual_of(None, near, then);
         assert!(mid > 0.0 && mid < 1.0, "{mid}");
         assert_eq!(residual_of(None, rotate(then, [1.0, 0.0, 0.0], 1.5 * TAG_PULL), then), 0.0);
+    }
+
+    /// A body read from a part that wears no paint casts nothing and draws
+    /// nothing (its rows stand nowhere), so the disc is not eclipsed by an
+    /// invisible body; one placed by hand, and one that wears, keep theirs.
+    #[test]
+    fn a_body_with_no_paint_to_wear_stands_nowhere() {
+        use crate::sky_paint::{Look, Wear};
+        let bodies = [Body::of(BodyKind::Planet), Body::of(BodyKind::Moon), Body::of(BodyKind::Ring)].map(|b| Placed::of(&b));
+        let wear = Wear { part: bodies[0], look: Look::default(), first: 0, count: 1, margin: 1.0, band: None, phase: false };
+        let sources = [
+            (BodyKind::Planet, Some("a\\planet".to_owned())),
+            (BodyKind::Moon, Some("a\\moon".to_owned())),
+            (BodyKind::Ring, None),
+        ];
+        let before = rows(&bodies, 0.0, [1.0; 3], [0.0, 0.0, 1.0], &[Some(wear), None, None], true, false);
+        let mut after = before;
+        inert_unworn(&mut after, &sources, &[Some(wear), None, None]);
+        let at = |i: usize| HEADER_ROWS + BODY_ROWS * i;
+        assert_eq!(after[at(0)], before[at(0)], "a body that wears its part keeps its rows");
+        assert_eq!(after[at(1)][3], 0.0, "no radius");
+        assert_eq!(after[at(1) + 1][3], 0.0, "no width");
+        assert_eq!(after[at(2)], before[at(2)], "a body with no source part is the hand's, an occluder as ever");
+        assert_eq!(after[0][3], before[0][3], "the count is the bodies in force");
     }
 }

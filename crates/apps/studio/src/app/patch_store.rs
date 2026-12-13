@@ -34,7 +34,7 @@ pub struct PatchState {
     /// The tree as a world, made once per Index and tree: every action
     /// invalidates the rows (`App::run`), and making it per call was most
     /// of a frame (each map's tag list, for every map).
-    world: Option<(PathBuf, Arc<super::graph::Index>, Arc<World>)>,
+    world: Option<(PathBuf, Arc<super::graph::Index>, Arc<super::cross_game::Converted>, Arc<World>)>,
     /// The Patches window's rows, read again when a package was written.
     rows: Option<(u64, PatchView)>,
     /// How many patches the window showed last: the panel is empty at none.
@@ -169,9 +169,14 @@ impl App {
     fn tree_world(&mut self) -> Option<Arc<World>> {
         let ix = self.index().ok()?;
         let root = self.tags_root();
-        if let Some((r, made_from, world)) = &self.patch_state.world
+        // The converted stores, kept while their files stand: a store
+        // converted again makes a new world, so a take's donor is never
+        // judged on a stale read.
+        let converted = self.converted_tags();
+        if let Some((r, made_from, conv, world)) = &self.patch_state.world
             && *r == root
             && Arc::ptr_eq(made_from, &ix)
+            && Arc::ptr_eq(conv, &converted)
         {
             return Some(Arc::clone(world));
         }
@@ -184,8 +189,8 @@ impl App {
                 (name.clone(), MapInfo { class, tags: ix.map_tags(name).unwrap_or_default() })
             })
             .collect();
-        let world = Arc::new(World { maps });
-        self.patch_state.world = Some((root, ix, Arc::clone(&world)));
+        let world = Arc::new(World { maps, donors: converted.donors() });
+        self.patch_state.world = Some((root, ix, converted, Arc::clone(&world)));
         Some(world)
     }
 
@@ -209,7 +214,7 @@ impl App {
                 (n, MapInfo { class: MapScope::Shared, tags })
             })
             .collect();
-        (Arc::new(World { maps }), false)
+        (Arc::new(World { maps, ..World::default() }), false)
     }
 
     /// Resolve `list` over the world with the tree's guard (or none).
@@ -539,6 +544,7 @@ impl App {
 }
 
 pub mod bring;
+pub mod sky_acquire;
 
 #[cfg(test)]
 pub(crate) mod tests;

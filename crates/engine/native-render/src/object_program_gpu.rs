@@ -2491,15 +2491,7 @@ impl LitObjects {
             pixel.eye[3] = 0.0;
         }
         if let Some(aux) = d.drawn_aux_depth() {
-            match aux_at_eye(aux, &view.constants[..4], view.eye_view) {
-                // The eye's rows carry the eye's own lens: no widening.
-                Some(eye) => with_aux_depth(&mut vertex, &mut pixel, &eye),
-                None => {
-                    with_aux_depth(&mut vertex, &mut pixel, aux);
-                    // This per-part matrix replaced the view upload above.
-                    gfx::guest_program::widen_projection_rows(&mut vertex.constants[..4], projection_factor);
-                }
-            }
+            with_aux_depth(&mut vertex, &mut pixel, &aux_for_display(aux, view, projection_factor));
         }
         if let Some(t) = texaccum.filter(|_| d.texaccum) {
             texaccum_dimensions(&mut vertex, &pass.implementation, pass.texaccum, t.guest_size);
@@ -2582,6 +2574,29 @@ impl LitObjects {
                 Some(Some(_)) => PipelineState::Ready,
             },
         }).collect()
+    }
+
+    /// Each of `draws`' pipeline, built now: a variant not yet compiled is
+    /// compiled on this thread (a variant a worker is on is waited for),
+    /// so no draw is left warming. For what is part of a level and cannot
+    /// wait a frame (the 3D sky's far models): the map's load calls it for
+    /// the variants it plans, and a frame's plan finds them built.
+    pub fn built_pipeline_states(
+        &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
+        draws: &[(u32, PlannedDraw)],
+    ) -> Vec<PipelineState> {
+        draws.iter().map(|(model, draw)| match self.request_draw(device, color, depth, *model, draw) {
+            None => PipelineState::Failed("model or shader variant unavailable"),
+            Some((pipeline, _)) => match pipeline.get() {
+                None => PipelineState::Failed("shader variant compilation failed"),
+                Some(_) => PipelineState::Ready,
+            },
+        }).collect()
+    }
+
+    /// Bytes the models' vertex and index buffers hold on the GPU.
+    pub fn geometry_bytes(&self) -> u64 {
+        self.models.values().flat_map(|m| m.buffers.iter()).map(|b| b.vertices.size() + b.indices.size()).sum()
     }
 
     fn request_draw(
@@ -2999,6 +3014,16 @@ pub fn aux_in_view(aux: &AuxDepth, view_rows: &[Row]) -> AuxDepth {
 /// A placed part uses this eye's projection with the sealed auxiliary depth range.
 pub fn aux_at_eye(aux: &AuxDepth, view_rows: &[Row], eye_view: bool) -> Option<AuxDepth> {
     (eye_view && aux.at_hand && view_rows.len() >= 4).then(|| aux_in_view(aux, view_rows))
+}
+
+/// The auxiliary matrix replaces the view upload. Apply the display lens
+/// to its rows once, except for a tracked hand using the eye's own lens.
+pub fn aux_for_display(aux: &AuxDepth, view: &ViewInputs, projection_factor: f32) -> AuxDepth {
+    aux_at_eye(aux, &view.constants[..4], view.eye_view).unwrap_or_else(|| {
+        let mut drawn = *aux;
+        gfx::guest_program::widen_projection_rows(&mut drawn.rows, projection_factor);
+        drawn
+    })
 }
 
 /// The depth and stencil a lit part's pipeline draws with on a

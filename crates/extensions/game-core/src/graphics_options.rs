@@ -2,7 +2,7 @@
 //! rows" and "The preset"): the Defs of the rows, the preset kept
 //! equal to what the rows below it make, and the names the renderer's
 //! options are read from (`render_glue::render_options`). The Lighting row
-//! also sets the renderer's shadows, lightmaps and ambient occlusion
+//! also sets the renderer's shadows and lightmaps
 //! (`native_render::options::RenderOptions::set_lighting`); none of them
 //! is a setting of its own.
 //!
@@ -64,17 +64,15 @@ pub static PRESET: Def = row!(
     [choice(0, "retail", "Retail"), choice(1, "enhanced", "Enhanced"), choice(2, "custom", "Custom")]
 );
 
-/// Lighting: one row for the level's light, its lamps, its shadows and
-/// contact shading (docs/engine/native-render/post/graphics-options.md,
+/// Lighting: one row for the level's light, its lamps and its shadows
+/// (docs/engine/native-render/post/graphics-options.md,
 /// "Lighting"). Retail by default until our lightmaps match retail up close.
 pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
-    "Retail is the game as it shipped: its own lightmaps, lights and shadows. Dynamic lights everything \
-     live, with no baked light: the sun with its moving shadow, the sky, the lamps and glowing \
-     surfaces, and their bounces; lights each pixel with the renderer's 16 best lights (the \
-     first-person set and the flashlight included) and shades the ground under objects: about \
-     4 to 6 ms a frame more (estimates).",
+    "Retail is the game as it shipped: its own lightmaps, lights and shadows. Dynamic lights the level \
+     live from its sky, the sun with its moving shadow and the lamps, with no baked light, for \
+     a small cost a frame.",
     "H2_LIGHTING",
     Some(lighting_env),
     [choice(0, "retail", "Retail"), choice(2, "dynamic", "Dynamic")],
@@ -309,10 +307,10 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`):
-/// Enhanced is Lighting Dynamic, Reflections Planar, Edge, 16x, Glamour,
-/// Sun Glare, Bicubic and Sharpen, with Clouds Off.
+/// Enhanced is Lighting Dynamic, Edge, 16x, Glamour, Sun Glare, Bicubic
+/// and Sharpen, with Reflections Retail and Clouds Off.
 pub const RETAIL: [i64; 9] = [0; 9];
-pub const ENHANCED: [i64; 9] = [2, 1, 1, 3, 1, 0, 1, 1, 1];
+pub const ENHANCED: [i64; 9] = [2, 0, 1, 3, 1, 0, 1, 1, 1];
 
 /// The preset's value for rows holding `values`.
 pub fn preset_of(values: [i64; 9]) -> i64 {
@@ -459,7 +457,12 @@ mod tests {
             assert_eq!(def.default, Value::Int(default), "{}", def.key);
             assert_eq!((def.scope, def.tier, def.apply), (Scope::View, Tier::User, Apply::Live), "{}", def.key);
             assert!(def.env.is_some() && def.menu.is_none(), "{}", def.key);
-            assert!(def.help.contains("ms") || def.key == PRESET.key || def.key == VR_RESOLUTION.key, "{} names its cost", def.key);
+            if def.key == LIGHTING.key {
+                // Dynamic has no measured frame time yet.
+                assert!(def.help.contains("cost a frame"), "{} names its cost", def.key);
+            } else if def.key != PRESET.key && def.key != VR_RESOLUTION.key {
+                assert!(def.help.contains("ms"), "{} names its cost", def.key);
+            }
             // The preset reads Custom: the crisp set is on with the rest at Retail.
             assert_eq!(get(&s, def), if def.key == PRESET.key { 2 } else { default });
         }
@@ -469,7 +472,7 @@ mod tests {
         );
         assert_eq!(names(&s).unwrap()[0], ("lighting", "retail"));
         // The knobs the Lighting row drives are no settings.
-        for key in ["graphics.shadows", "graphics.lightmaps", "graphics.ambient_occlusion"] {
+        for key in ["graphics.shadows", "graphics.lightmaps"] {
             assert!(crate::setting_defs::ALL.iter().all(|d| d.key != key), "{key}");
         }
     }
@@ -622,7 +625,7 @@ mod tests {
     /// The player's raised rows survive a load, a build that does not know
     /// one of them, and a save of another row; a file from before the
     /// Evolved removal runs Dynamic, and the rows the Lighting row took in
-    /// (Shadows, Lightmaps, Ambient Occlusion) are read as nothing.
+    /// (Shadows, Lightmaps, Ambient Occlusion) are read as nothing (Ambient Occlusion is gone).
     #[test]
     fn raised_rows_survive_a_build_that_does_not_know_them() {
         let dir = std::env::temp_dir().join(format!("h2-gfx-keep-{}", std::process::id()));
@@ -638,7 +641,7 @@ mod tests {
         // A removed name of Lighting, the retired rows, and a value of a later build.
         std::fs::write(
             &path,
-            "[graphics]\nlighting = \"vibey\"\nshadows = \"ultra\"\nlightmaps = \"rebaked\"\nambient_occlusion = \"contact\"\n\
+            "[graphics]\nlighting = \"vibey\"\nshadows = \"ultra\"\nlightmaps = \"rebaked\"\n\
              reflections = \"mirror\"\ntexture_filtering = \"16x\"\n",
         )
         .unwrap();
@@ -647,8 +650,8 @@ mod tests {
         assert_eq!(get(&s, &TEXTURE_FILTERING), 3);
         assert_eq!(get(&s, &REFLECTIONS), 0, "runs as Retail here");
         assert_eq!(problems.len(), 1, "only the unknown value, not the retired rows: {problems:?}");
-        assert_eq!(get(&s, &PRESET), 2);
-        // The player raises another row; nothing else in the file moves.
+        assert_eq!(get(&s, &PRESET), 1, "Dynamic with the other defaults is Enhanced");
+        // Turning Sharpen off takes the preset to Custom and preserves the other rows.
         s.set(SHARPEN.key, Value::Int(0)).unwrap();
         let t: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         let g = &t["graphics"];
@@ -728,7 +731,6 @@ mod tests {
             o.apply(field, name).unwrap();
         }
         assert_eq!(o.shadows, native_render::options::Shadows::Ultra);
-        assert_eq!(o.lightmaps, native_render::options::Lightmaps::Rebaked);
-        assert_eq!(o.ambient_occlusion, native_render::options::AmbientOcclusion::Contact);
+        assert_eq!(o.lightmaps, native_render::options::Lightmaps::Retail);
     }
 }

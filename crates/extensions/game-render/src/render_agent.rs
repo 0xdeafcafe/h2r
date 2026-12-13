@@ -614,6 +614,21 @@ fn write_sun_tiles(
     Ok(())
 }
 
+/// Fills `render.sun.coverage`: the sun shadow's coverage as of the last
+/// planned frame, `None` when there is none. Called on a connection's
+/// thread, so it reads only what the renderer published.
+pub type SunCoverageSource = fn() -> Option<agent_proto_render::SunShadowCoverage>;
+
+/// Registers `render.sun.coverage`' source (the game's renderer glue).
+pub fn set_sun_coverage_source(f: SunCoverageSource) {
+    HOSTED.set_sun_coverage_source(f);
+}
+
+/// Registers `render.cluster.*`'s source (the game's renderer glue).
+pub fn set_cluster_source(f: crate::render_cluster::ClusterSource) {
+    HOSTED.set_cluster_source(f);
+}
+
 /// The host's scene and parity sources, and the last tick that ended.
 pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
@@ -624,6 +639,8 @@ pub struct Hosted {
     effects: Mutex<Option<EffectsSource>>,
     particles: Mutex<Option<ParticlesSource>>,
     sun_tiles: Mutex<Option<SunTilesSource>>,
+    sun_coverage: Mutex<Option<SunCoverageSource>>,
+    cluster: Mutex<Option<crate::render_cluster::ClusterSource>>,
     target: Mutex<Option<TargetSource>>,
     reflection_probe: Mutex<Option<ReflectionProbeSource>>,
     parity: Mutex<Option<ParitySource>>,
@@ -652,6 +669,8 @@ impl Hosted {
             effects: Mutex::new(None),
             particles: Mutex::new(None),
             sun_tiles: Mutex::new(None),
+            sun_coverage: Mutex::new(None),
+            cluster: Mutex::new(None),
             target: Mutex::new(None),
             reflection_probe: Mutex::new(None),
             parity: Mutex::new(None),
@@ -686,6 +705,22 @@ impl Hosted {
 
     fn sun_tiles_source(&self) -> Option<SunTilesSource> {
         *self.sun_tiles.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_sun_coverage_source(&self, f: SunCoverageSource) {
+        *self.sun_coverage.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn sun_coverage_source(&self) -> Option<SunCoverageSource> {
+        *self.sun_coverage.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_cluster_source(&self, f: crate::render_cluster::ClusterSource) {
+        *self.cluster.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub(crate) fn cluster_source(&self) -> Option<crate::render_cluster::ClusterSource> {
+        *self.cluster.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn set_pick_source(&self, f: PickSource) {
@@ -846,21 +881,6 @@ fn capture_interrupted() -> RpcError {
     RpcError::new(code::INTERRUPTED, "a later render.capture or a renderer reset replaced this one")
 }
 
-/// Asks Lighting Dynamic's live bounce for its fixed point
-/// (`render.capture {gi: "converged"}`).
-fn gi_request_converged() {
-    #[cfg(feature = "gpu")]
-    native_render::live_bounce::request_converged();
-}
-
-/// Whether the live bounce has no request pending; true without a renderer.
-fn gi_converged() -> bool {
-    #[cfg(feature = "gpu")]
-    return native_render::live_bounce::converged();
-    #[cfg(not(feature = "gpu"))]
-    true
-}
-
 /// `render.capture`'s state: the frame of a tick, by tick. One per process
 /// ([`CAPTURE`]); tests make their own.
 ///
@@ -904,10 +924,6 @@ struct CaptureJob {
     probe_seq: Option<u64>,
     /// The tick and present it became.
     bound: Option<(u64, u64)>,
-    /// `gi: "converged"`: the presents still to wait for the live bounce.
-    gi_wait: Option<u32>,
-    /// The timeout's answer.
-    gi_error: Option<String>,
     scene_hash: Option<String>,
     path: PathBuf,
     source: Option<CaptureSourceJob>,
@@ -1010,9 +1026,6 @@ impl FrameCapture {
                 "game_id must be a valid Live id and can only accompany a whole-frame capture",
             ));
         }
-        if p.gi.is_some() && p.is_private() {
-            return Err(RpcError::new(code::INVALID_PARAMS, "gi captures the displayed frame and cannot be combined with lighting or options"));
-        }
         if p.is_private() {
             if p.pass.is_some() {
                 return Err(RpcError::new(code::INVALID_PARAMS, "lighting and options select a whole scene and cannot be combined with pass"));
@@ -1072,8 +1085,6 @@ impl FrameCapture {
             pass: p.pass,
             probe_seq: None,
             bound: None,
-            gi_wait: p.gi.map(|_| FrameCaptureParams::GI_WAIT_PRESENTS),
-            gi_error: None,
             scene_hash: None,
             path: dir.join(match target {
                 Some(tick) => format!("capture-{}-{seq}-tick-{tick}.png", std::process::id()),
@@ -1089,9 +1100,6 @@ impl FrameCapture {
         self.probe.cancel_capture_pass(s.job.as_ref());
         s.private.active = None;
         s.job = Some(job);
-        if p.gi.is_some() {
-            gi_request_converged();
-        }
         self.want.store(0, Ordering::Relaxed);
         self.source_armed.store(p.game_id.is_some(), Ordering::Relaxed);
         self.pending.store(true, Ordering::Relaxed);
@@ -1135,12 +1143,6 @@ impl FrameCapture {
     }
 
     fn bind(&self, n: u64, sealed: bool) {
-        self.bind_gi(n, sealed, gi_converged);
-    }
-
-    /// [`bind`](Self::bind) with the live bounce's answer to "converged?"
-    /// given, so a test can hold it.
-    fn bind_gi(&self, n: u64, sealed: bool, converged: impl Fn() -> bool) {
         if !self.pending.load(Ordering::Relaxed) {
             return;
         }
@@ -1161,23 +1163,6 @@ impl FrameCapture {
             }
             let tick = last.unwrap_or(0);
             if j.source.is_some() && drawn.is_none() {
-                return;
-            }
-            // `gi: "converged"`: this present waits while the bounce's burst
-            // is pending, up to the limit.
-            if let Some(left) = j.gi_wait
-                && !converged()
-            {
-                if left == 0 {
-                    j.gi_error = Some(format!(
-                        "gi converged: the live bounce had not converged after {} presents (is Lighting Dynamic's live mode drawing?)",
-                        FrameCaptureParams::GI_WAIT_PRESENTS
-                    ));
-                    self.pending.store(false, Ordering::Relaxed);
-                    self.source_armed.store(false, Ordering::Relaxed);
-                } else {
-                    j.gi_wait = Some(left - 1);
-                }
                 return;
             }
             j.bound = Some((tick, n));
@@ -1259,13 +1244,9 @@ impl FrameCapture {
             let Some(j) = s.job.as_ref().filter(|j| j.seq == seq) else {
                 return Some(Err(capture_interrupted()));
             };
-            if let Some(e) = &j.gi_error {
-                Err(RpcError::new(code::UNAVAILABLE, e.clone()))
-            } else {
-                match j.pass {
-                    None => self.frame_outcome(j)?,
-                    Some(pass) => self.pass_outcome(j, pass)?,
-                }
+            match j.pass {
+                None => self.frame_outcome(j)?,
+                Some(pass) => self.pass_outcome(j, pass)?,
             }
         };
         s.job = None;
@@ -1516,6 +1497,16 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         })?;
         let r = source(&p).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         reply(serde_json::to_value(r))
+    });
+    crate::render_cluster::add_methods(agent, hosted);
+    agent.add_connection_read(method::RENDER_SUN_COVERAGE, move |v| {
+        if !(v.is_null() || v.as_object().is_some_and(Map::is_empty)) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "render.sun.coverage takes no params"));
+        }
+        let source = hosted.sun_coverage_source().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "render.sun.coverage reads the native renderer's sun shadow, and nothing registered a source")
+        })?;
+        reply(serde_json::to_value(agent_proto_render::RenderSunCoverage { coverage: source() }))
     });
     agent.add_game_method(method::RENDER_SUN_TILES, Access::Read, move |v, ctx| {
         let p: agent_proto_render::RenderSunTilesParams = if v.is_null() {
@@ -1898,35 +1889,6 @@ mod frame_scene_tests {
             forward: [1.0, 0.0, 0.0],
             up: [0.0, 0.0, 1.0],
         }
-    }
-
-    #[test]
-    fn a_converged_capture_waits_for_the_bounce_then_times_out() {
-        let (_, _, c) = rigs();
-        let dir = Path::new(DIR);
-        c.tick_ended(10);
-        c.set_writer();
-        let gi = FrameCaptureParams { gi: Some(agent_proto_render::CaptureGi::Converged), ..whole(11) };
-        let seq = c.arm(&gi, dir).unwrap();
-        c.tick_ended(11);
-        c.bind_gi(40, false, || false);
-        assert_eq!(c.wanted(40), None, "the bounce is still running");
-        c.bind_gi(41, false, || true);
-        assert!(c.wanted(41).is_some(), "converged: this present is the frame");
-        c.written(41, Ok(None));
-        assert_eq!(c.finish(seq).unwrap().unwrap().present, 41);
-        // Never converging: an error naming the wait, after the limit.
-        let seq = c.arm(&FrameCaptureParams { tick: Some(12), ..gi.clone() }, dir).unwrap();
-        c.tick_ended(12);
-        for n in 50..=(50 + u64::from(FrameCaptureParams::GI_WAIT_PRESENTS)) {
-            assert_eq!(c.finish(seq), None);
-            c.bind_gi(n, false, || false);
-        }
-        let e = c.finish(seq).unwrap().unwrap_err();
-        assert!(e.message.contains("gi converged") && e.message.contains("120"), "{}", e.message);
-        // gi is for the displayed frame.
-        let private = FrameCaptureParams { lighting: Some(CaptureLighting::Dynamic), ..gi };
-        assert_eq!(c.arm(&private, dir).unwrap_err().code, code::INVALID_PARAMS);
     }
 
     #[test]
@@ -2341,6 +2303,39 @@ mod frame_scene_tests {
         assert!(path.contains("sun-tile-"), "{path}");
         assert!(std::fs::read(&path).unwrap().starts_with(b"\x89PNG"), "a PNG at {path}");
         let _ = std::fs::remove_file(&path);
+    }
+
+    fn no_sun_shadow() -> Option<agent_proto_render::SunShadowCoverage> {
+        None
+    }
+
+    fn redrawing_sun_shadow() -> Option<agent_proto_render::SunShadowCoverage> {
+        Some(agent_proto_render::SunShadowCoverage {
+            half: 128.0,
+            redraw: Some(agent_proto_render::SunShadowRedraw { bands_done: 1, bands: 4, to_light: [0.0, 0.0, 1.0] }),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn render_sun_coverage_needs_a_source_and_answers_without_a_game_tick() {
+        let r = Rig::new();
+        let call = |p: Value| -> Value {
+            r.send(method::RENDER_SUN_COVERAGE, p);
+            serde_json::from_str(&r.rx.recv_timeout(Duration::from_secs(5)).expect("an answer")).unwrap()
+        };
+        let e = call(Value::Null);
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        r.hosted.set_sun_coverage_source(no_sun_shadow);
+        let none = call(json!({}));
+        assert_eq!(none["result"].get("coverage"), Some(&Value::Null), "{none}");
+        assert_eq!(none["result"]["at"]["ticks"], 0, "{none}");
+        r.hosted.set_sun_coverage_source(redrawing_sun_shadow);
+        let some = call(Value::Null);
+        assert_eq!(some["result"]["coverage"]["half"], 128.0, "{some}");
+        assert_eq!(some["result"]["coverage"]["redraw"]["bands_done"], 1, "{some}");
+        let e = call(json!({"bogus": 1}));
+        assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{e}");
     }
 
     fn picked(_: &mut dyn guest_layout::GuestMemory, p: &RenderPickParams) -> Result<agent_proto_render::RenderPick, String> {

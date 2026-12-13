@@ -459,20 +459,21 @@ impl NativeLoad {
     /// load does (`level_light::relight::level_bake` over `checkout` and
     /// the data `root`; docs/engine/native-render/world/level-world.md,
     /// "Our bake"): the bundle of the BSP's state, else a stale one of its
-    /// structure, else none, with the live bounce beside it. Returns
+    /// structure, else none. Returns
     /// whether the bake the Game mode binds changed (a new upload is due).
     pub fn take_bake<R: Read + Seek>(
         &mut self,
         level: &mut Map<R>,
+        origin: level_light::relight::MapOrigin,
         index: usize,
         checkout: &std::path::Path,
         root: Option<&std::path::Path>,
     ) -> bool {
         let (true, Ok(index), Some(checksum)) = (self.game.is_some(), u16::try_from(index), self.checksum) else { return false };
-        let picked = level_light::relight::level_bake(level, index, checksum, checkout, root, false);
+        let picked = level_light::relight::level_bake(level, origin, index, checksum, checkout, root);
         let note = (picked.chosen.source.name().to_owned(), picked.chosen.why.clone());
         let state = |b: &Option<native_render::level_world::Baked>| {
-            b.as_ref().map(|b| (b.bundle.manifest.state_hash, b.live.as_ref().map(|l| l.state_hash)))
+            b.as_ref().map(|b| b.bundle.manifest.state_hash)
         };
         let baked = picked.into_baked();
         let changed = state(&baked) != state(&self.bake);
@@ -482,9 +483,9 @@ impl NativeLoad {
     }
 
     /// [`Self::take_bake`] for the BSP this load read, from `roots`.
-    pub fn retake_bake<R: Read + Seek>(&mut self, level: &mut Map<R>, roots: &crate::session::BakeRoots) -> bool {
+    pub fn retake_bake<R: Read + Seek>(&mut self, level: &mut Map<R>, origin: level_light::relight::MapOrigin, roots: &crate::session::BakeRoots) -> bool {
         match self.index {
-            Some(index) => self.take_bake(level, index, &roots.checkout, Some(&roots.data)),
+            Some(index) => self.take_bake(level, origin, index, &roots.checkout, Some(&roots.data)),
             None => false,
         }
     }

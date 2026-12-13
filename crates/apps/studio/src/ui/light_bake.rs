@@ -2,7 +2,10 @@
 //! "Bake" and "Recipe"): bake the level's lightmaps beside Studio (one BSP
 //! or all, at a tier), its progress and last result, and
 //! the map's lightmap recipe with a "rebake needed" mark. The state is the
-//! app's (`app::light_bake`), shared with the `lighting.*` methods.
+//! app's (`app::light_bake`), shared with the `lighting.*` methods. The
+//! Environment tool shows this section for a custom map only
+//! (`app::light_bake::gate`); with any other map it says why and draws no
+//! control.
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -21,6 +24,10 @@ const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
 /// with no map.
 pub fn draw(ui: &Ui, app: &mut App) {
     let Some(map) = app.light_bake_map(None) else { return };
+    if let Err(why) = app.light_bake_verdict(&map) {
+        controls::note(ui, &why, Some(theme::FAINT));
+        return;
+    }
     let status = app.light_bake.last().map(|r| r.job).and_then(|job| app.light_bake_status(job).ok());
     bake_row(ui, app, &map, status.as_ref());
     confirm_dialog(ui, app);

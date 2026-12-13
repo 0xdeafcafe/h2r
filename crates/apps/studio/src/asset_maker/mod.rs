@@ -15,6 +15,8 @@ use std::time::{Instant, SystemTime};
 
 use serde_json::{Map, Value, json};
 
+use crate::app::new_asset::TargetCheck;
+
 pub mod code;
 pub mod traits;
 
@@ -258,6 +260,11 @@ pub struct MakeUi {
     pub values: Map<String, Value>,
     /// The last line the window has to say.
     pub line: String,
+    /// The local packages as last listed.
+    pub packages: Option<(Instant, Vec<String>)>,
+    pub package_query: String,
+    /// What Keep would write, for the package and tag in the fields.
+    pub check: TargetCheck,
 }
 
 /// The makers' state, on the app.

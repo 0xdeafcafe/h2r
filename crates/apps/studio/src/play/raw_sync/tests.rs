@@ -380,3 +380,37 @@ fn uv_drag_sends_raw_and_undo_restores_the_layout() {
     assert_eq!(call(&mut api,&mut app,m::MESH_UV_GET,Value::Null),before);
     until(&mut play, &mut app, "the UV undo", |p, _| raw.calls("edit.batch").len()==2 && idle(p));
 }
+
+/// With two structures sculpted, each grown portal block's Reload row
+/// names the structure that grew it, not the first edited target.
+#[test]
+fn grown_portal_rows_name_their_own_bsp() {
+    use geometry_edit::level_collision::GrownBlock;
+    let block = |name, pair| GrownBlock {
+        name,
+        pair_space: None,
+        pair,
+        count: 1,
+        bytes: vec![0; 4],
+        align: 4,
+    };
+    let (first, second) = (TagId(0xe100_0004), TagId(0xe100_0104));
+    let p = geometry_edit::Patches {
+        grown: vec![block("portal vertices", 0x100), block("portal vertices", 0x200)],
+        grown_tags: vec![first, second],
+        ..geometry_edit::Patches::default()
+    };
+    let rows = grown_rows(&p);
+    let got: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|r| (r["tag"].as_str().unwrap(), r["path"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("0xe1000004", "grown:portal vertices:0x00000100"),
+            ("0xe1000104", "grown:portal vertices:0x00000200"),
+        ]
+    );
+    assert!(rows.iter().all(|r| r["effect"] == Effect::Reload.id()));
+}

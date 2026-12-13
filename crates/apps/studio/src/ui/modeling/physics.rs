@@ -3,14 +3,21 @@ use map::TagId;
 use tags::collision::{PHMO, PhysicsModel, ShapeType, shape_edit::ShapeEdit};
 
 use crate::App;
-use crate::theme::{self, Paint, ValueBar, icon};
+use crate::theme::{self, Paint, ValueBar};
 use crate::app::{Action, TagAction};
-use crate::ui::controls::{self, Mark, Thumb, ToolItem};
+use crate::ui::controls::{self, Thumb};
 
 type Revision = (u64, u64);
 
+fn matches_path(path: &str, query: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    query.split_whitespace().all(|part| path.contains(&part.to_ascii_lowercase()))
+}
+
 #[derive(Default)]
-pub(super) struct Panel {
+pub(in crate::ui) struct Panel {
+    query: String,
+    world: Option<u64>,
     tag: Option<TagId>,
     shape: usize,
     field: usize,
@@ -23,7 +30,15 @@ impl Panel {
         if !theme::fold(ui, "Physics shapes", false) {
             return;
         }
+        self.editor(ui, app, actions);
+    }
+
+    pub(in crate::ui) fn editor(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         app.sync_tags();
+        let world = app.session.world_rev();
+        if self.world != Some(world) {
+            *self = Self { world: Some(world), ..Self::default() };
+        }
         if app.browsing().is_some() {
             crate::ui::states::empty(ui, "Open the map for editing to see its physics models");
             return;
@@ -42,16 +57,33 @@ impl Panel {
             return;
         };
         let mut picked = tag.id;
-        if let Some(_combo) = theme::combo(ui, "##phmo-model", &&tag.name, 200.0) {
-            for tag in tags {
-                if ui
-                    .selectable_config(format!("{}##phmo-{}", tag.name, tag.id.0))
-                    .selected(Some(tag.id) == self.tag)
-                    .build()
-                {
-                    picked = tag.id;
-                }
+        let width = ui.content_region_avail()[0].max(50.);
+        let label = controls::fit_text(ui,tag.name.rsplit('\\').next().unwrap_or(&tag.name), (width - 42.).max(35.));
+        if controls::picker(ui, &label, "phmo-model") {
+            self.query.clear();
+            ui.open_popup("physics-models");
+        }
+        ui.text_wrapped(format!("phmo:{}",tag.name));
+        if let Some(_popup) = ui.begin_popup("physics-models") {
+            let width = (ui.io().display_size()[0] * 0.6).clamp(180., 520.);
+            if ui.is_window_appearing() {
+                ui.set_keyboard_focus_here();
             }
+            theme::search(ui, "##phmo-query", "Find a physics model by path", &mut self.query, width);
+            crate::theme::fixed_pane(ui, "physics-model-results", [width, 224.], || {
+                let mut any = false;
+                for t in tags {
+                    if !matches_path(&t.name, &self.query) { continue; }
+                    any = true;
+                    let text = controls::fit_text(ui, &t.name, ui.content_region_avail()[0]);
+                    if controls::list_row(ui, &format!("{text}###phmo-{}", t.id.0), t.id == picked) {
+                        picked = t.id;
+                        ui.close_current_popup();
+                    }
+                    ui.set_item_tooltip(format!("phmo:{}",t.name));
+                }
+                if !any { ui.text_disabled("No matching physics models"); }
+            });
         }
         if self.tag != Some(picked) {
             self.tag = Some(picked);
@@ -92,6 +124,7 @@ impl Panel {
             return;
         }
         self.shape = self.shape.min(shapes.len() - 1);
+        theme::group_header(ui, "Shape selection");
         // The shapes are tiles that draw themselves.
         let tiles: Vec<Thumb> = shapes
             .iter()
@@ -106,6 +139,7 @@ impl Panel {
             self.draft = None;
         }
         let (kind, index) = shapes[self.shape];
+        ui.text(format!("{kind:?} {index}"));
         let fields: Vec<(String, ShapeEdit)> = match kind {
             ShapeType::Sphere => {
                 let shape = model.spheres[index];
@@ -207,24 +241,32 @@ impl Panel {
             } => row_bars(ui, "phmo", "", point, None),
         }
         let changed = *edit != *source;
-        let items = [
-            ToolItem::new(Mark::Font(icon::CHECK), "phmo-apply", "Apply shape edit").off((!changed).then_some("Nothing changed")),
-            ToolItem::new(Mark::Font(icon::UNDO), "phmo-revert", "Put the tag's values back").off((!changed).then_some("Nothing changed")),
-        ];
-        let mut revert = false;
-        match controls::icon_toolbar(ui, &[items.as_slice()]) {
-            Some((_, 0)) => actions.push(Action::Tag(TagAction::SetPhysicsShape {
+        let unchanged = (!changed).then_some("Nothing changed");
+        if controls::primary_action_off(ui, "Apply shape edit", "phmo-apply", unchanged) {
+            actions.push(Action::Tag(TagAction::SetPhysicsShape {
                 tag: picked,
                 kind,
                 index,
                 edit: edit.clone(),
-            })),
-            Some((_, _)) => revert = true,
-            None => {}
+            }));
         }
-        if revert {
+        controls::same_line_if_fits(ui, "Revert");
+        if controls::action_off(ui, "Revert", "phmo-revert", unchanged) {
             self.draft = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_path;
+
+    #[test]
+    fn physics_model_search_matches_all_path_terms_case_insensitively() {
+        let path = r"objects\vehicles\warthog\warthog";
+        assert!(matches_path(path, "WARTHOG vehicles"));
+        assert!(matches_path(path, "  "));
+        assert!(!matches_path(path, "warthog weapons"));
     }
 }
 

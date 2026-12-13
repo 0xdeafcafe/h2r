@@ -192,11 +192,31 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Siege => "level-siege",
             LevelTab::Playtest => "playtest",
             LevelTab::Scripts => "scripts",
-            LevelTab::Cinematics => "cinematics",
+            LevelTab::Cinematics => "##cine-document",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
-        let viewport = rect(&h, "viewport").expect("the level stays visible while switching jobs");
-        assert!(viewport[2] <= pane[0] && pane[2] > pane[0], "{name} sits beside the map");
+        assert!(pane[2] > pane[0], "{name} has room to draw");
+        match job {
+            LevelTab::Scripts => {
+                let source = rect(&h, "bench-script").expect("the source beside the definitions");
+                assert!(rect(&h, "viewport").is_none(), "Scripts takes the whole workspace");
+                assert!(pane[2] <= source[0] && source[2] - source[0] >= 520.0, "{pane:?} {source:?}");
+            }
+            LevelTab::Cinematics => {
+                let region = |id: &str| h.scene.windows.iter()
+                    .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
+                let stage = region("##cine-stage");
+                let tracks = region("##cine-timeline");
+                assert!(region("##cine-outline")[2] <= stage[0]);
+                assert!(stage[2] <= region("##cine-inspector")[0]);
+                assert!(stage[3] <= region("##cine-transport")[1]);
+                assert!(stage[3] <= tracks[1] && (tracks[2] - pane[2]).abs() < 2.0);
+            }
+            _ => {
+                let viewport = rect(&h, "viewport").unwrap_or_else(|| panic!("{name}: missing World"));
+                assert!(viewport[2] <= pane[0], "{name} sits beside the map");
+            }
+        }
     }
 
     crate::app::bench_share::set_user(&mut app, Split::Half);
@@ -392,10 +412,14 @@ fn the_frame_screens_render_with_one_shape() {
     let share = here_share(&h, "viewport", "dock-strip-01");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // Tag data is a Form: Here and the Bench share the window 50 / 50.
+    // A tag parks the World by default. Asking for it beside the form
+    // brings it back at the form's 50 / 50 share.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
+    assert!(rect(&h, "viewport").is_none(), "the tag parks the World");
+    app.frame.world_beside = Some(true);
+    h.frames(&mut app, 3).unwrap();
     // The Bench holds the Map tags column and the tag's sheet.
     let column = rect(&h, "bench-map-tags").expect("the Scenario tags column beside the tag");
     let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
@@ -1109,7 +1133,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     let (w, hh) = (1280u32, 720u32);
     let writer = Ring::create(&ring_path, (w, hh)).unwrap();
     writer.publish(
-        SlotMeta { frame: 1, tick: Some(900), present: 1, time_us: 0, width: w, height: hh },
+        SlotMeta { camera: None, frame: 1, tick: Some(900), present: 1, time_us: 0, width: w, height: hh },
         &scene_rgba(w, hh, 0.6),
     );
     let opened = Opened {
@@ -1456,6 +1480,7 @@ fn the_vr_workspace_shots() {
     let wide = vr_render(w, hgt, [0.0, 1.62, 0.0], 0.08, -0.03, 78.0, |_, _, _, c| c);
     let still = |rgba: &[u8]| {
         crate::play::picture::Picture::still(crate::play::picture::Frame {
+            camera: None,
             width: w,
             height: hgt,
             rgba: rgba.to_vec(),

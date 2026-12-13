@@ -112,8 +112,7 @@ impl super::PlayUi {
     pub(super) fn vr_workspace(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &Fonts, pictures: &mut crate::ui::map_list::MapListUi) {
         self.vr_header(ui, app, gpu, fonts, pictures);
         let [w, h] = ui.content_region_avail();
-        let inspector = INSPECTOR_W.min((w * 0.5).max(260.0));
-        let canvas = (w - inspector - GAP).max(160.0);
+        let (canvas, inspector) = workspace_widths(w);
         theme::fixed_pane(ui, "##vr-canvas", [canvas, h], || self.vr_canvas(ui, app, gpu));
         ui.same_line_with_spacing(0.0, GAP);
         let [x, y] = ui.cursor_screen_pos();
@@ -145,9 +144,11 @@ impl super::PlayUi {
             + controls::dot_menu_width(ui, "Rec")
             + gap
             + theme::menu_button_width(ui, "Screenshot", false);
-        ui.same_line();
-        let at = (x0 + width - right).max(ui.cursor_screen_pos()[0] + 8.0);
-        ui.set_cursor_screen_pos([at, y0]);
+        let first_row_end = ui.item_rect_max()[0];
+        let wrap = first_row_end + 8.0 + right > x0 + width;
+        let bar_y = if wrap { y0 + h + 6.0 } else { y0 };
+        let at = if wrap { x0 } else { x0 + width - right };
+        ui.set_cursor_screen_pos([at, bar_y]);
         if let Some(_list) = controls::dot_menu(ui, &pill, "vr-status", tip, dot) {
             self.vr_connection(ui, app);
         }
@@ -174,7 +175,7 @@ impl super::PlayUi {
             let settings = self.play.vr.wide();
             self.play.request(R::Vr(VrOp::CaptureWide(settings)));
         }
-        let y = y0 + h + 10.0;
+        let y = bar_y + h + 10.0;
         theme::paint().add_line([x0, y], [x0 + width, y], theme::RULE).build();
         ui.set_cursor_screen_pos([x0, y + 12.0]);
         ui.dummy([0.0, 0.0]);
@@ -190,10 +191,10 @@ impl super::PlayUi {
             return ("VR off".into(), hollow(theme::DIM), "The game's headset service is off");
         };
         let p = &s.perf;
-        let connected = p.transport.route.is_some() || p.transport.client_fps.is_some();
+        let connected = p.transport.route.is_some();
         if !connected {
             let colour = if self.play.vr.error { theme::WARN } else { theme::DIM };
-            return ("No headset".into(), hollow(colour), "VR is on and waiting for a headset");
+            return ("No eye client".into(), hollow(colour), "No eye-stream client reported; tracking can be separate");
         }
         let mut words = vec!["Headset".to_owned(), route(s).to_owned()];
         if let Some(hz) = p.transport.client_display_hz.or(p.frames.display_hz) {
@@ -224,8 +225,8 @@ impl super::PlayUi {
         match &status {
             Some(s) if s.on => {
                 let p = &s.perf;
-                let connected = p.transport.route.is_some() || p.transport.client_fps.is_some();
-                row("Headset", &if connected { format!("Connected over {}", route(s)) } else { "Not connected".into() });
+                let connected = p.transport.route.is_some();
+                row("Eye stream", &if connected { format!("Connected over {}", route(s)) } else { "No eye client reported".into() });
                 if let Some(hz) = p.transport.client_display_hz.or(p.frames.display_hz) {
                     row("Display", &format!("{hz:.0} Hz"));
                 }
@@ -233,7 +234,7 @@ impl super::PlayUi {
                     let codec = p.encoding.codec.as_deref().unwrap_or("video").to_ascii_uppercase();
                     row("Picture", &format!("{codec}, {w} × {h} each eye"));
                 }
-                row("Pose", if s.pose_held { "Held" } else { "None yet" });
+                row("Pose", if s.pose_held { "Held (headset or test pose)" } else { "No pose held" });
                 row("Port", &s.port.map_or("-".into(), |p| p.to_string()));
                 row("Game process", &s.pid.to_string());
             }
@@ -242,6 +243,7 @@ impl super::PlayUi {
         if !self.play.vr.usb.is_empty() {
             row("Cable", &plain_words(&self.play.vr.usb));
         }
+        controls::readout(ui, "Eye connection and held pose are separate signals; a held pose may be a test pose.", Some(theme::FAINT));
         ui.dummy([0.0, 4.0]);
         let busy = self.play.vr.busy();
         let off = if !paired {
@@ -328,12 +330,12 @@ impl super::PlayUi {
             None => "Start a VR test to record the headset".into(),
         };
         controls::readout(ui, &line, None);
-        let off = (!paired).then_some("Start a VR test first");
+        let off = if !paired { Some("Start a VR test first") } else if self.play.vr.busy() { Some("Waiting for the game") } else if held.is_none() { Some("Wait for recording status") } else if held.is_some_and(|(_, n)| n == 0) { Some("No motion samples to save") } else { None };
         if controls::action_off(ui, "Save the last minutes", "vr-record-save", off) {
             self.play.request(R::VrEditor(EditorOp::Record(RecordOp::Save(None))));
         }
         ui.same_line();
-        if controls::action_off(ui, "Refresh", "vr-record-refresh", off) {
+        if controls::action_off(ui, "Refresh", "vr-record-refresh", (!paired).then_some("Start a VR test first")) {
             self.play.request(R::VrEditor(EditorOp::Record(RecordOp::Status)));
             self.play.request(R::Vr(VrOp::Recordings));
         }
@@ -350,18 +352,23 @@ impl super::PlayUi {
                 for f in self.play.vr.recordings.clone() {
                     let replaying = self.play.bench.playing && file.as_deref() == Some(f.name.as_str());
                     let line = format!("{}  ·  {:.0} s{}##vr-rec-{}", f.name, f.span_s, if replaying { "  ·  replaying" } else { "" }, f.name);
-                    if ui.selectable_config(line).selected(file.as_deref() == Some(f.name.as_str())).build() {
+                    if ui.selectable_config(line).selected(file.as_deref() == Some(f.name.as_str())).disabled(self.play.bench.playing).build() {
                         self.play.vr.picked = Some(f.name.clone());
-                        self.play.bench.file = Some(f.name);
+                        self.play.request(R::Bench(BenchOp::Source { mode: SourceMode::Replay, file: Some(f.name), speed: None }));
                     }
                 }
             });
         }
+        if self.play.bench.playing {
+            controls::readout(ui, "Stop replay to choose another recording.", None);
+        }
         let mut speed = self.play.bench.speed as f32;
         let bar = ValueBar { label: "", lo: 0.25, hi: 2.0, decimals: 2, unit: "x" };
+        let _speed_off = ui.begin_disabled_with_cond(!paired || self.play.bench.playing);
         if controls::value_row(ui, "vr-rec-speed", "Speed", &mut speed, bar, 80.0) {
             self.play.request(R::Bench(BenchOp::Source { mode: SourceMode::Replay, file: None, speed: Some(f64::from(speed)) }));
         }
+        drop(_speed_off);
         if self.play.bench.playing {
             if controls::action(ui, "Stop replay", "vr-rec-stop") {
                 self.play.request(R::Bench(BenchOp::Stop));
@@ -440,7 +447,9 @@ impl super::PlayUi {
         self.vr_view_follows(view);
         if let Some(size) = self.vr_source_size(app, view) {
             let w = ui.calc_text_size(&size)[0];
-            theme::paint().add_text([x0 + width - w, ty], theme::FAINT, &size);
+            if x0 + width - w > ui.item_rect_max()[0] + 12.0 {
+                theme::paint().add_text([x0 + width - w, ty], theme::FAINT, &size);
+            }
         }
         ui.set_cursor_screen_pos([x0, y0 + h + 10.0]);
         ui.dummy([0.0, 0.0]);
@@ -461,10 +470,11 @@ impl super::PlayUi {
     /// The stream is on while an eye is shown, and the body camera while
     /// the body is: switching the view switches them, once.
     fn vr_view_follows(&mut self, view: View) {
-        if SET_FOR.with(Cell::get) == Some(view) || !self.play.is_paired() {
+        if !self.play.is_paired() || (view.eyes() && !self.play.vr.on()) {
+            SET_FOR.with(|s| s.set(None));
             return;
         }
-        if view.eyes() && !self.play.vr.on() {
+        if SET_FOR.with(Cell::get) == Some(view) {
             return;
         }
         SET_FOR.with(|s| s.set(Some(view)));
@@ -483,7 +493,10 @@ impl super::PlayUi {
     /// The shown picture's size in plain words, for the corner.
     fn vr_source_size(&self, app: &App, view: View) -> Option<String> {
         if view.eyes() {
-            let shot = self.play.vr.shot.as_ref()?;
+            if !self.play.is_paired() || !self.play.vr.on() || !self.play.can_stream_eyes() {
+                return None;
+            }
+            let shot = self.play.vr.shot.as_ref().filter(|s| s.view == "eyes" || s.view == "left")?;
             let [w, h] = shot.size;
             let w = if shot.view == "eyes" { w / 2 } else { w };
             return Some(format!("{w} × {h} each eye"));
@@ -495,7 +508,10 @@ impl super::PlayUi {
     /// The texture for `view`, its part to show and its aspect.
     fn vr_texture(&mut self, app: &mut App, gpu: &mut Gpu<'_>, view: View) -> Option<(TextureId, [f32; 2], [f32; 2], f32)> {
         if view.eyes() {
-            let shot = self.play.vr.shot.as_ref()?;
+            if !self.play.is_paired() || !self.play.vr.on() || !self.play.can_stream_eyes() {
+                return None;
+            }
+            let shot = self.play.vr.shot.as_ref().filter(|s| s.view == "eyes" || s.view == "left")?;
             let tex = self.game_view.vr_shot(shot, gpu)?;
             let [w, h] = shot.size.map(|v| v.max(1) as f32);
             // A two-eye shot is the left eye then the right.
@@ -625,9 +641,10 @@ impl super::PlayUi {
         }
         let stream = self.play.editor.stream;
         let line = match view {
+            View::Headset | View::LeftEye if !self.play.can_stream_eyes() => "This game does not offer a headset preview.".into(),
             View::Headset | View::LeftEye if !self.play.vr.on() => "VR is off in this game.".into(),
-            View::Headset => format!("The left eye at the lens's centre, as the headset shows it · {:.0} frames a second here", stream.fps),
-            View::LeftEye => format!("The whole left eye, lens edges included · {:.0} frames a second here", stream.fps),
+            View::Headset => format!("Centre crop of the left eye · Studio preview target {:.0} fps", stream.fps),
+            View::LeftEye => format!("Whole left eye, lens edges included · Studio preview target {:.0} fps", stream.fps),
             View::Body => {
                 let o = self.play.bench.orbit;
                 format!(
@@ -646,7 +663,16 @@ impl super::PlayUi {
         let tab = TAB.with(Cell::get);
         let names: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
         let at = Tab::ALL.iter().position(|t| *t == tab).unwrap_or(0);
-        if let Some(i) = controls::section_tabs(ui, "vr-tab", &names, at) {
+        let required: f32 = names.iter().map(|n| ui.calc_text_size(n)[0] + 8.0).sum();
+        if ui.content_region_avail()[0] < required {
+            if let Some(_list) = controls::menu(ui, tab.label(), "vr-tab-compact", "Inspector section") {
+                for (i, name) in names.iter().enumerate() {
+                    if ui.selectable_config(format!("{name}##vr-tab-{i}")).selected(i == at).build() {
+                        TAB.with(|t| t.set(Tab::ALL[i]));
+                    }
+                }
+            }
+        } else if let Some(i) = controls::section_tabs(ui, "vr-tab", &names, at) {
             TAB.with(|t| t.set(Tab::ALL[i]));
         }
         let tab = TAB.with(Cell::get);
@@ -668,11 +694,43 @@ fn route(s: &agent_proto_vr::VrStreamStatus) -> &'static str {
     match s.perf.transport.route.as_deref().map(str::to_ascii_lowercase) {
         Some(r) if r.contains("usb") || r.contains("adb") => "USB",
         Some(r) if r.contains("lan") || r.contains("wifi") || r.contains("wi-fi") || r.contains("tcp") => "LAN",
-        _ if s.lan => "LAN",
-        _ => "USB",
+        _ => "Unknown route",
     }
 }
 
 fn wrap_deg(d: f32) -> f32 {
     (d + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// Keep the picture useful while leaving enough width for inspector rows.
+fn workspace_widths(width: f32) -> (f32, f32) {
+    let available = (width - GAP).max(0.0);
+    let inspector = INSPECTOR_W.min((available - 480.0).max(260.0)).min(available);
+    ((available - inspector).max(0.0), inspector)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_reserves_canvas_and_restores_inspector() {
+        assert_eq!(workspace_widths(1024.0), (632.0, 372.0));
+        assert_eq!(workspace_widths(800.0), (480.0, 300.0));
+        assert_eq!(workspace_widths(600.0), (320.0, 260.0));
+        assert_eq!(workspace_widths(1600.0), (1208.0, 372.0));
+    }
+
+    #[test]
+    fn unknown_route_is_not_inferred_from_listen_mode() {
+        let mut s = agent_proto_vr::VrStreamStatus::default();
+        s.lan = false;
+        assert_eq!(route(&s), "Unknown route");
+        s.lan = true;
+        assert_eq!(route(&s), "Unknown route");
+        s.perf.transport.route = Some("usb".into());
+        assert_eq!(route(&s), "USB");
+        s.perf.transport.route = Some("lan".into());
+        assert_eq!(route(&s), "LAN");
+    }
 }

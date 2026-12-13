@@ -1,6 +1,6 @@
 # Studio's flow: one way from any asset to its editors and to what it touches
 
-Status: Partly built. Voices are documents (slices FL0 and FL5, built): the Browser's **Voices** kind and the command bar list every character and the announcer, a voice opens as a document with a Setup and a Lines pane, and a sound's document has a Lines pane. The link table and `asset.links` (slice FL1) are built. The document header (slice FL2) is built: the trail across documents, the origin, Links and Open with, and an asset identity for scripts, variants, playlists and package HUDs. The command bar searches the same rows the Browser lists (slice FL3): every tag of the tree, the set's packages and their items, with no map open. Package items (FL4) open the editors of what they build. The Browser lists **Game types** and **Playlists**, and scripts and variants opened from items have `item:` tab ids. One check (slice FL6) is built: the header's **Check** counts the document's findings in Problems, `check.run {asset}` and `problems.list {asset}` answer one asset's rows, the open script's diagnostics are Problems rows that open their line, and the HUD and screen editors draw their findings with Problems' line function. One undo (slice FL8) is built: every editor's Undo and Redo buttons run `Action::UndoDoc` on their document, and the mouth curve, Modeling, Textures and Animation steps are steps of their tab. One save (FL7) uses the edit target for variants, scripts, playlists, animation clips and spoken lines. One preview (slice FL9) is built: the header and Preview menu share the target switch and **In game**, which runs `game.preview {doc?}` and brings the Game panel forward. A variant boots the own game with the open record, and a script reloads into the own game, starting it if needed. The package document (FL10) opens from the Browser or the command bar and runs package commands. New from this (FL11) creates and opens a package source tab from the Browser or the header. The Browser also imports WAV sounds and adds YAML models with their atlases, and takes a WAV, a PNG or a model YAML dropped on the window. Its **Where used** and **Show edits** views (FL13) list the link table's rows, **Open as fields** (FL15) shows a tag in the field panel, and bitmap rows draw thumbnails (FL16). Forge map variants are documents and the Forge palette is a Browser kind (FL14); a variant saves as a `map-variant` item of the edit target (FL18). Forge mode edits the open scenario as a variant (FL19). The remaining slices describe the design.
+Status: Partly built. Voices are documents (slices FL0 and FL5, built): the command bar lists every character and the announcer, a voice opens as a document with a Setup and a Lines pane, and a sound's document has a Lines pane. The link table and `asset.links` (slice FL1) are built. The document header (slice FL2) is built: the trail across documents, the origin, Links and Open with, and an asset identity for scripts, variants, playlists and package HUDs. The command bar searches the same rows the Browser lists (slice FL3): every tag of the tree, the set's packages and their items, with no map open. Package items (FL4) open the editors of what they build. The Browser lists **Game types** and **Playlists**, and scripts and variants opened from items have `item:` tab ids. One check (slice FL6) is built: the header's **Check** counts the document's findings in Problems, `check.run {asset}` and `problems.list {asset}` answer one asset's rows, the open script's diagnostics are Problems rows that open their line, and the HUD and screen editors draw their findings with Problems' line function. One undo (slice FL8) is built: every editor's Undo and Redo buttons run `Action::UndoDoc` on their document, and the mouth curve, Modeling, Textures and Animation steps are steps of their tab. One save (FL7) uses the edit target for variants, scripts, playlists, animation clips and spoken lines. One preview (slice FL9) is built: the header and Preview menu share the target switch and **In game**, which runs `game.preview {doc?}` and brings the Game panel forward. A variant boots the own game with the open record, and a script reloads into the own game, starting it if needed. The package document (FL10) opens from the Browser or the command bar and runs package commands. New from this (FL11) creates and opens a package source tab from the Browser or the header. The Browser also imports WAV sounds and adds YAML models with their atlases, and takes a WAV, a PNG or a model YAML dropped on the window. Its **Where used** and **Show edits** views (FL13) list the link table's rows, **Open as fields** (FL15) shows a tag in the field panel, and bitmap rows draw thumbnails (FL16). Forge map variants are documents and the Forge palette is a Browser kind (FL14); a variant saves as a `map-variant` item of the edit target (FL18). Forge mode edits the open scenario as a variant (FL19). The remaining slices describe the design.
 Code: `crates/apps/studio/src/app/links.rs` (`links`, `role_of`), `api/assets.rs` (`links`), `app/commands.rs` (`palette`, `palette_assets`), `app/voices.rs` (`open_voice`, `voice_status`, `voice_asset_list`, `sound_new_line`, `sound_lines`), `app/voice_batch.rs` (`axis_columns`), `app/assets.rs` (`AssetId::Voice`, `AssetId::Forge`), `app/assets/{browse,forge,thumbs,drop}.rs`, `app/forge_variants.rs`, `ui/forge_variant.rs`, `ui/browser.rs`, `api/forge_variants.rs`, `ui/palette.rs`, `ui/sound.rs` (the **Lines** pane), `ui/voices.rs`, `ui/voices/{setup,lines}.rs`, `api/shell.rs` (`shell.open {asset}`), `api/ui_screens.rs` (`ui.palette`); `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/anim/edit.rs`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit/src/lib.rs` (`AnimDoc::share_steps`). Tests: `api/tests/links_tests.rs`, `app/tests.rs` (`go_to_anything_finds_every_voice_and_every_editor`, `go_to_anything_finds_a_tag_a_package_an_item_and_a_command_with_no_map_open`, `go_to_anything_opens_a_tree_tag_by_opening_its_map_first`, `a_sound_starts_one_line_row_that_targets_it`); `api/voice_clone/tests.rs` (`the_voices_kind_lists_every_character_with_its_dataset_state`, `a_voice_with_no_dataset_opens_on_setup_and_a_built_one_on_lines`, `a_line_said_from_a_sounds_pane_is_a_row_whose_target_is_that_sound`), `ui/sound.rs` (`a_voice_in_front_leaves_the_sound_editor_undrawn`), `api/tests/links_tests.rs` (`a_voice_lists_the_dialogue_sounds_its_rules_pick`); `app/shell_tests.rs` (`a_mouth_redraw_and_a_field_edit_undo_in_the_order_made`, `a_sound_and_the_map_keep_two_stacks`, `every_undo_button_runs_undo_doc`), `api/tests/bitmaps_tests.rs` (`a_bitmaps_tab_undoes_its_own_steps_and_the_map_keeps_its_own`), `api/anim/read_tests.rs` (`a_graphs_tab_undoes_its_documents_steps_in_the_order_made`), `app/script_edit_tests.rs` (`the_tools_compile_action_reports_in_the_tab_and_undoes`); `api/tests/forge_tests.rs`, `api/tests/import_tests.rs` (`a_dropped_source_file_becomes_the_item_of_its_kind`), `app/assets/thumbs.rs`, `app/assets/drop.rs`.
 Switch: none.
 
@@ -93,6 +93,7 @@ that package. The chain row is the breadcrumb.
 The window and `package.patch.add` read the same changed fields from
 `app/edit_lines.rs`. A patch identifies its tag by group and path. A
 selected map receives the change only when it contains that tag.
+
 Undo in the open document affects the draft. To update a saved patch,
 package the field again with the same destination and map selection.
 
@@ -198,7 +199,7 @@ hover, as `ui/voices.rs`'s `action` does.
 
 Voices are assets, and making a line is part of editing a sound.
 
-- **A voice is a document.** The Browser's **Voices** kind lists each
+- **A voice is a document.** The command bar lists each
   character of `voice::dataset::CHARACTERS` and the announcer's Fish
   Audio voice (`App::voice_asset_list`, `voice:<id>` rows), each with its
   minutes of speech and whether it is fine-tuned
@@ -245,12 +246,22 @@ Code: `app/forge_variants.rs`, `app/assets/forge.rs`, `ui/forge_variant.rs`,
 
 | Kind | Rows | Opens as |
 |---|---|---|
-| **Forge variants** | the `map-variant` items of the packages that are on, then every variant of `<data>/map-variants/<map>/`, saved in the game and fetched from Live, each with its map and how many things it holds | `Doc::Forge`: the variant's things on the left, the selected thing's fields on the right. A fetched one lists and does not open |
+| **Forge variants** | the `map-variant` items of the packages that are on, then every variant of `<data>/map-variants/<map>/`, saved in the game and fetched from Live, each with its map and how many things it holds | `Doc::Forge`: a searchable list of variant placements and the selected placement's fields. A fetched one lists and does not open |
 | **Forge items** | every tag of the tree in a group Forge places, the tags the packages that are on add in those groups, and the kit's block-out set; the last two are marked **custom** | the tag's own editor; **Where used** lists the variants that place it |
 
 A thing is an entry the variant adds (`added:<op>`) or an entry of the
 base map it edits or removes (`base:<block>:<index>`). Its fields are the
 fields the variant writes for it.
+
+The Forge document identifies the map, variant, source and save state. Its
+placement search matches the row, target and full tag path; the selected
+placement remains visible when the query changes. **Add placement** opens a
+searchable palette with weapons, vehicles, scenery, blockout pieces, prefabs,
+spawns and goals. Choosing an item arms it for a surface on the variant's
+loaded map.
+
+The panel shows the play-form variant check used by Save and Export, and **Start in Forge** starts the own game. Live upload and budget
+details are folded separately.
 
 | Step | Action | API |
 |---|---|---|
@@ -331,14 +342,17 @@ the gizmo's drags are a display of the variant over the map: each is one undo
 step of the scenario's session, taken back with the variant's Undo, given back
 with its Redo and taken back when the mode ends, so the scenario is never
 changed. An entry whose tag the map's palette lacks, or whose block has no
-room, stays in the variant and is not drawn; the log says so. When the mode
-starts (or a saved variant opens) its ops are replayed in the order they were
+room, stays in the variant and is not drawn; the log says so.
+
+When the mode starts (or a saved variant opens) its ops are replayed in the order they were
 made as the same display steps (`forge_show_op`): the entries it added, the
 moves and turns of the map's own entries and of added ones, and its deletes
 (`Session::remove_entry`), so the World shows the variant as it is. A base
 entry is found by its map index (`forge_session_index`) through a record of
 each list's order (`ForgeMode.slots`) that follows the list's swap-remove: a
-delete moves the block's last entry into the slot. A `Reset` of an entry the
+delete moves the block's last entry into the slot.
+
+A `Reset` of an entry the
 display moved or turned writes the map file's values back
 (`Scenario::shipped`); of one the display deleted, appends the map file's
 bytes of it again, at the end of the list. Each is one display step. Undo,
@@ -470,10 +484,8 @@ through the method.
 
 ## Slices
 
-One lane each. S is under 800 lines with tests, M under 2,500. Every
-test is headless on invented data. Paths are under
-`crates/apps/studio/src/`. Rows are in build order; FL1, FL3 and FL8 need
-nothing unbuilt and run together.
+Paths are under `crates/apps/studio/src/`. Tests use invented data and run
+headless. S denotes under 800 lines including tests and M under 2,500.
 
 | # | Slice | Size | Needs | Files | Accepted when |
 |---|---|---|---|---|---|

@@ -20,14 +20,14 @@ map.workspace = true
 # The structure's and the clusters' Havok MOPP code.
 mopp = { path = "../../formats/mopp" }
 tags.workspace = true
+# Write the composed zone’s authored navigation in H2 pathfinding format.
+pathfind = { path = "../../formats/pathfind" }
 thiserror.workspace = true
 # The lightmap bundle a BSP's lighting is written into (lighting.rs).
 content-hash.workspace = true
 level-packs.workspace = true
 # The launch rebuild's import seam, which Halo 3 implements (rebuild.rs).
 level-light = { path = "../../engine/level-light", default-features = false }
-# Our bake of a converted level: Halo 3's side of the bake's level seam (bake.rs).
-light-bake.workspace = true
 # The scenario's atmosphere element and its fog (scenario.rs).
 h1-assets = { path = "../h1-assets" }
 # The Halo 1 model types the Halo 2 model writer takes (model.rs).
@@ -43,6 +43,10 @@ collision-build = { path = "../../tools/collision-build" }
 weapon-glyph.workspace = true
 
 [dev-dependencies]
+# Check lowered campaign expressions against the H2 compiler on invented tables.
+hs = { workspace = true, features = ["fixture"] }
+# Validate the campaign startup against the player’s Xbox executable in the disc test.
+xbe.workspace = true
 tag-defs-data.workspace = true
 # The disc tier's offline picture of Guardian through the Halo 3 family
 # (render_tests.rs).
