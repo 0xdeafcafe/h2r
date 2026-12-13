@@ -134,7 +134,10 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
     };
     let owner = ui.get_id("play-setup");
     const LIST: &str = "##play-setup-list";
-    if app.dialogs.take_want_if("play-setup", true) {
+    // New dock windows take focus as they appear, which can dismiss a
+    // popup opened earlier in the same frame. Keep the request queued
+    // until its host is settled, including in a fresh shell.capture.
+    if !ui.is_window_appearing() && app.dialogs.take_want_if("play-setup", true) {
         ui.open_popup(LIST);
     }
     let current = setup::current(app);
@@ -148,6 +151,10 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
     let screen = ui.io().display_size();
     let width = WIDTH.min(screen[0] - 16.0).max(200.0);
     controls::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
+    if ui.is_popup_open(LIST) {
+        let [x, y] = ui.cursor_screen_pos();
+        controls::next_popup_at([x, y + theme::control_h() + theme::space().item_spacing[1]], ui);
+    }
     let Some(_popup) = controls::menu(ui, &text, "play-setup", "") else {
         if DRAFT.with(|d| d.borrow().as_ref().is_some_and(|draft| draft.owner == owner)) {
             DRAFT.with(|d| *d.borrow_mut() = None);
