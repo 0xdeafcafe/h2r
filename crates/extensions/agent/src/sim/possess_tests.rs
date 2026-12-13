@@ -70,6 +70,7 @@ fn a_sample_reads_the_units_control_fields() {
 #[test]
 fn a_capture_whose_unit_is_gone_stops_and_says_why() {
     let mut s = State {
+        busy: false,
         possessed: None,
         capture: Some(Running {
             unit: 0xe001_0004,
@@ -91,6 +92,7 @@ fn a_capture_whose_unit_is_gone_stops_and_says_why() {
 #[test]
 fn a_full_capture_stops_at_the_most_it_keeps() {
     let mut s = State {
+        busy: false,
         possessed: None,
         capture: Some(Running {
             unit: 1,

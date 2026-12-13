@@ -444,6 +444,8 @@ panel calls them ([cinematics.md](../../apps/studio/cinematics.md)).
 
 | Method | Access | Params | Result |
 |---|---|---|---|
+| `unit.targets` | read | `{player?}` | `{targets: [{unit, name, team, distance, abilities}], possessed, abilities}` |
+| `unit.ability` | act | `{id, unit?}` | `{unit, id}` |
 | `unit.possess` | act | `{name or unit, player?}` | `{player, unit, own, actor?}` |
 | `unit.release` | act | `{player?}` | `{player, unit, released}` |
 | `unit.capture.start` | act | `{name?, unit?, player?}` | `{unit, first_tick}` |
@@ -467,6 +469,17 @@ possesses a cutscene's actor and records a take with them
   its index in the scenario's object names block (`scnr +0x48`), then the
   engine's object name table (`[0x4de2d0]`). `unit` is a handle, eight hex
   digits. Either must be a live biped or vehicle.
+- **Targets.** Read the nearest live AI bipeds first, including actors without
+  a scenario name. Distance is in world units. The list excludes players,
+  seated units and depleted bodies. The active unit has its own list of
+  abilities. Each entry contains an `id` and a `label`.
+- **Abilities.** Pass a current ability ID and the expected unit handle.
+  The game checks the player, actor and unit again when the command runs.
+  Camouflage and berserk read back as their opposite actions while active.
+  Movement uses local forward, left and up velocity in world units per second.
+  Flight recovers after six ticks, dodges and retreats after fifteen, and
+  charges and leaps after thirty. Unknown bipeds keep normal player controls.
+  See `crates/extensions/agent/src/sim/possess/abilities.rs`.
 - **Possess.** The engine's own handoff, `player_set_unit_index`
   (`0x14cad0`, `sim::calls::Call::Possess`), at the start of the next
   tick; the answer waits for it. From then the player's input drives the
@@ -482,7 +495,7 @@ possesses a cutscene's actor and records a take with them
   the player's own. It stops by itself (`stopped` says why) when the unit
   goes or after 18000 samples. `hs::recording_capture::encode` turns the
   samples into a recorded animation's stream.
-- **Who may ask.** Possess and release follow the host-write rule
+- **Who may ask.** Possession, abilities and release require Play and follow the host-write rule
   (`SimHandle::writable_session`) and need the agent-calls feature
   (`UNAVAILABLE` without it). A name the map lacks lists a few it has
   (`INVALID_PARAMS`); a unit that is not a biped or vehicle is

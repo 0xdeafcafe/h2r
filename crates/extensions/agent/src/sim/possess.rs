@@ -8,8 +8,8 @@
 //! the player's input drives that unit and the player's camera follows it,
 //! as it follows the player's own. The player's own unit is kept, unowned,
 //! where it stands, and `unit.release` gives it back the same way. A unit
-//! with an actor keeps it: nothing here detaches the AI, so which of the
-//! two drives the unit is the engine's (**S**: not read).
+//! with an actor keeps it. The normal actor control pass skips player-owned
+//! units (sim_ai::actors::unit_control) and resumes on release.
 //!
 //! **Name.** A unit is named by its scenario object name, as a cutscene's
 //! script names its actors: the name's index in the scenario's object
@@ -24,6 +24,8 @@
 //! ([`sample`]): the ones a recorded animation's events set, so
 //! `hs::recording_capture` encodes them as a stream the recording player
 //! plays back.
+
+pub mod abilities;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -71,6 +73,8 @@ const CALL_TICKS: u64 = 30;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Held {
+    map_epoch: u64,
+    ready: u64,
     index: u32,
     player: u32,
     unit: u32,
@@ -88,6 +92,7 @@ struct Running {
 
 #[derive(Debug, Default)]
 struct State {
+    busy: bool,
     possessed: Option<Held>,
     capture: Option<Running>,
 }
@@ -252,6 +257,10 @@ pub fn install(agent: &Agent, sim: SimHandle) {
     let shared: Shared = Arc::default();
 
     let (s, st) = (sim.clone(), shared.clone());
+    agent.add_game_method(wire::TARGETS, Access::Read, move |v, ctx| abilities::targets(&s, &st, v, ctx));
+    let (s, st) = (sim.clone(), shared.clone());
+    agent.add_game_method(wire::ABILITY, Access::Act, move |v, ctx| abilities::perform(&s, &st, v, ctx));
+    let (s, st) = (sim.clone(), shared.clone());
     agent.add_game_method(wire::POSSESS, Access::Act, move |v, ctx| possess(&s, &st, v, ctx));
     let (s, st) = (sim.clone(), shared.clone());
     agent.add_game_method(wire::RELEASE, Access::Act, move |v, ctx| release(&s, &st, v, ctx));
@@ -260,7 +269,10 @@ pub fn install(agent: &Agent, sim: SimHandle) {
     let st = shared.clone();
     agent.add_game_method(wire::CAPTURE_STOP, Access::Act, move |_, _| capture_stop(&st));
     let st = shared.clone();
-    agent.add_game_method(wire::CAPTURE_STATUS, Access::Read, move |_, _| Ok(status(&lock(&st))));
+    agent.add_game_method(wire::CAPTURE_STATUS, Access::Read, move |_, ctx| {
+        current(&st, ctx);
+        Ok(status(&lock(&st)))
+    });
     let st = shared;
     agent.add_ticker("unit.capture", move |ctx| {
         let mut s = lock(&st);
@@ -307,85 +319,128 @@ fn possessed(h: &Held) -> Possessed {
     }
 }
 
+fn refused(why: impl Into<String>) -> RpcError {
+    RpcError::new(code::INVALID_REQUEST, why)
+}
+
+// Dropping a deferred answer (timeout, map change, client cancellation)
+// must unblock the next request just like an explicit error.
+struct Busy(Shared);
+impl Drop for Busy {
+    fn drop(&mut self) { lock(&self.0).busy = false; }
+}
+fn begin(st: &Shared) -> Result<Busy,RpcError> {
+    let mut s = lock(st);
+    if s.busy { return Err(refused("A unit handoff or ability is still running")); }
+    s.busy = true;
+    Ok(Busy(st.clone()))
+}
+
+fn owns(m: &dyn GuestMemory, h: &Held) -> bool {
+    state::player_handle(m,h.index).ok() == Some(h.player)
+        && state::unit_handle(m,h.index).ok() == Some(h.unit)
+}
+
+fn current(st: &Shared, ctx: &mut GameCtx<'_>) -> Option<Held> {
+    let h = lock(st).possessed.clone()?;
+    if h.map_epoch != ctx.map_epoch || ctx.read_guest(|m| owns(m,&h)).ok() == Some(false) {
+        lock(st).possessed = None;
+        return None;
+    }
+    Some(h)
+}
+
+fn admission(sim: &SimHandle, ctx: &mut GameCtx<'_>) -> Result<calls::EditCheck, RpcError> {
+    let session = sim.writable_session(ctx)?;
+    if ctx.at.paused || calls::at_rest() { return Err(refused("Resume Play before controlling a unit")); }
+    sim.lock().edit_check(session, &json!({}), ctx)
+}
+
+fn free(m: &dyn GuestMemory, unit: u32) -> Result<abilities::Body, RpcError> {
+    let b = abilities::body(m,unit)?;
+    if b.owner.is_some() { return Err(refused("A player already controls that unit")); }
+    Ok(b)
+}
+
 fn possess(sim: &SimHandle, st: &Shared, v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     let p: PossessParams = params(v)?;
-    sim.writable_session(ctx)?;
     let index = player_index(p.player.as_deref())?;
-    let q = queue(sim)?;
-    let kept = lock(st).possessed.clone().filter(|h| h.index == index);
-    let (unit, player, own, actor) = ctx.with_guest(|m| {
-        let (unit, body) = resolve(m, p.name.as_deref(), p.unit.as_deref())?;
-        let player = state::player_handle(m, index)?;
-        // A second possession keeps the player's own unit, not the one it
-        // possesses now.
-        let own = match &kept {
-            Some(h) => h.own,
-            None => state::unit_handle(m, index)?,
-        };
-        let actor = m.u32(body + field::ACTOR).map_err(fault)?;
-        Ok((unit, player, own, (actor != u32::MAX).then_some(actor)))
-    })?;
-    if unit == own && kept.is_none() {
-        return Err(RpcError::new(code::INVALID_REQUEST, "that is the player's own unit already"));
+    let check = admission(sim, ctx)?;
+    let busy = begin(st)?;
+    let kept = current(st,ctx);
+    if kept.as_ref().is_some_and(|h| h.index != index) {
+        return Err(refused("Return the other player to their body first"));
     }
-    let ticket = calls::submit(&q, Call::Possess { player, unit }).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
-    let st = st.clone();
-    ctx.defer(
-        CALL_TICKS,
-        Box::new(move |_ctx: &mut GameCtx<'_>| {
-            let out = ticket.outcome()?;
-            Some(out.map(|_| {
-                let held = Held { index, player, unit, own, actor };
-                let answer = serde_json::to_value(possessed(&held)).expect("serialises");
-                lock(&st).possessed = Some(held);
-                answer
-            }))
-        }),
-    );
+    let (target,player,was,own) = ctx.with_guest(|m| {
+        let (unit,_) = resolve(m,p.name.as_deref(),p.unit.as_deref())?;
+        let player = state::player_handle(m,index)?;
+        let was = state::unit_handle(m,index)?;
+        let own = kept.as_ref().map_or(was,|h|h.own);
+        if was == unit { return Err(refused("That is the player's current unit")); }
+        if unit == own { return Err(refused("Use Return to player to restore your own unit")); }
+        abilities::body(m,own)?;
+        Ok((free(m, unit)?,player,was,own))
+    })?;
+    let unit = target.unit;
+    let held = Held {map_epoch:ctx.map_epoch,ready:0,index,player,unit,own,actor:target.actor};
+    let ticket = calls::queue_edit(&queue(sim)?, Call::Possess {player, unit},Box::new(move |m| {
+        check(m)?;
+        let b = free(m,unit)?;
+        if state::player_handle(m,index)? != player || state::unit_handle(m,index)? != was
+            || b.actor != target.actor || b.definition != target.definition {
+            return Err(refused("The player or selected unit changed before possession"));
+        }
+        abilities::body(m,own)?;
+        Ok(())
+    }))?;
+    ctx.defer(CALL_TICKS,Box::new(move |ctx| {
+        let out = ticket.outcome()?;
+        Some(out.and_then(|_| {
+            if ctx.map_epoch != held.map_epoch || !ctx.read_guest(|m| owns(m,&held))? {
+                return Err(refused("The game changed the player during handoff"));
+            }
+            let answer = json!(possessed(&held));
+            lock(&busy.0).possessed = Some(held.clone());
+            Ok(answer)
+        }))
+    }));
     Ok(Value::Null)
 }
 
 fn release(sim: &SimHandle, st: &Shared, v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     let p: ReleaseParams = params(v)?;
-    sim.writable_session(ctx)?;
     let index = player_index(p.player.as_deref())?;
-    let Some(held) = lock(st).possessed.clone().filter(|h| h.index == index) else {
-        return Err(RpcError::new(
-            code::INVALID_REQUEST,
-            format!("player.{index} possesses nothing (unit.possess first)"),
-        ));
-    };
-    let q = queue(sim)?;
-    if ctx.read_guest(|m| body_of(m, held.own))?.is_none() {
-        // The own unit died while it stood unowned: nothing to give back.
-        lock(st).possessed = None;
-        return Err(RpcError::new(
-            code::GONE,
-            "the player's own unit is gone: the player keeps the possessed unit",
-        ));
+    let check = admission(sim,ctx)?;
+    let busy = begin(st)?;
+    let held = current(st,ctx).filter(|h|h.index==index)
+        .ok_or_else(|| refused(format!("player.{index} possesses nothing")))?;
+    if let Err(e) = ctx.with_guest(|m| free(m, held.own)) {
+        if e.code == code::GONE {
+            lock(st).possessed = None;
+            return Err(RpcError::new(code::GONE, "The original body is gone. Control stays with the current unit."));
+        }
+        return Err(e);
     }
-    let ticket = calls::submit(&q, Call::Possess { player: held.player, unit: held.own })
-        .map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
-    let st = st.clone();
-    ctx.defer(
-        CALL_TICKS,
-        Box::new(move |_ctx: &mut GameCtx<'_>| {
-            let out = ticket.outcome()?;
-            Some(out.map(|_| {
-                lock(&st).possessed = None;
-                json!({
-                    "player": format!("player.{}", held.index),
-                    "unit": hex(held.own),
-                    "released": hex(held.unit),
-                })
-            }))
-        }),
-    );
+    let (unit,original) = (held.unit,held.own);
+    let ticket = calls::queue_edit(&queue(sim)?,Call::Possess {player: held.player, unit: original}, Box::new(move |m| {
+        check(m)?;
+        if !owns(m,&held) { return Err(refused("The player changed before release")); }
+        free(m,original)?;
+        Ok(())
+    }))?;
+    ctx.defer(CALL_TICKS,Box::new(move |_| {
+        let out=ticket.outcome()?;
+        Some(out.map(|_| {
+            lock(&busy.0).possessed=None;
+            json!({"player":format!("player.{index}"), "unit":hex(original), "released":hex(unit)})
+        }))
+    }));
     Ok(Value::Null)
 }
 
 fn capture_start(st: &Shared, v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     let p: CaptureStartParams = params(v)?;
+    current(st, ctx);
     let index = player_index(p.player.as_deref())?;
     let mut s = lock(st);
     if s.capture.as_ref().is_some_and(|r| r.stopped.is_none()) {
