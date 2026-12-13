@@ -255,6 +255,9 @@ pub struct Player {
 #[derive(Clone, Copy, Debug)]
 pub enum Character<'a> {
     Player(&'a Player),
+    /// A selectable body. Its host character already supplies the rank
+    /// and behavior, so it does not require named Sierra variants.
+    Sandbox(AiUnit),
     Actor { biped: &'a str, halo2_template: &'a str },
 }
 
@@ -262,6 +265,7 @@ impl<'a> Character<'a> {
     pub fn biped(self) -> &'a str {
         match self {
             Self::Player(p) => p.biped,
+            Self::Sandbox(unit) => unit.biped,
             Self::Actor { biped, .. } => biped,
         }
     }
@@ -269,6 +273,7 @@ impl<'a> Character<'a> {
     pub fn halo2_template(self) -> &'a str {
         match self {
             Self::Player(p) => p.halo2_template,
+            Self::Sandbox(unit) => unit.halo2_template,
             Self::Actor { halo2_template, .. } => halo2_template,
         }
     }
@@ -556,7 +561,7 @@ pub const AI_UNITS: &[AiUnit] = &[
 
 impl AiUnit {
     pub fn actor(&self) -> Character<'static> {
-        Character::Actor { biped: self.biped, halo2_template: self.halo2_template }
+        Character::Sandbox(*self)
     }
 
     const fn shared(role: &'static str, path: &'static str) -> Self {
@@ -761,7 +766,7 @@ pub fn convert_character<R: Read + Seek>(
             m.markers.iter().any(|g| g.name == name && !g.markers.is_empty()).then(|| name.to_owned())
         }),
         hud: match character {
-            Character::Actor { .. } => None,
+            Character::Actor { .. } | Character::Sandbox(_) => None,
             Character::Player(p) => match find(set, "chdt", p.hud) {
                 Ok(id) => Some(crate::arsenal::hud_key(&set.main, id, prefix)?),
                 Err(e) => {
@@ -799,7 +804,7 @@ pub fn convert_character<R: Read + Seek>(
     let (graph_tag, lost, _, _) = graph_for_model(
         set, graph, prefix, sounds.as_deref_mut(), match character {
             Character::Player(p) if p == &ELITE => Some(&m),
-            Character::Actor { biped, .. } if AI_UNITS.iter().any(|u| u.biped == biped) => Some(&m),
+            Character::Sandbox(_) => Some(&m),
             _ => None,
         },
     )?;
@@ -823,12 +828,21 @@ pub fn convert_character<R: Read + Seek>(
         None => DamageMaterials::default(),
     };
     let mut damage_losses = Vec::new();
-    let variants = if matches!(character, Character::Actor { .. }) {
-        let (variants, issues) = actor_variants::convert(&mut set.main, hlmt, &h1)?;
-        losses.extend(issues.into_iter().map(|why| (hlmt_key.clone(), why)));
-        variants
-    } else {
-        Vec::new()
+    let variants = match character {
+        Character::Player(_) => Vec::new(),
+        Character::Actor { .. } | Character::Sandbox(_) => {
+            match actor_variants::convert(&mut set.main, hlmt, &h1) {
+                Ok((variants, issues)) => {
+                    losses.extend(issues.into_iter().map(|why| (hlmt_key.clone(), why)));
+                    variants
+                }
+                Err(e @ crate::Error::Unsupported(_)) if matches!(character, Character::Sandbox(_)) => {
+                    losses.push((hlmt_key.clone(), format!("sandbox body uses the default variant: {e}")));
+                    Vec::new()
+                }
+                Err(e) => return Err(e),
+            }
+        }
     };
     let hlmt_root = hlmt_root_edited(
         &h1,
@@ -848,7 +862,7 @@ pub fn convert_character<R: Read + Seek>(
             let looks = match character {
                 Character::Player(p) => shield_looks(p),
                 Character::Actor { halo2_template: r"objects\characters\dervish\dervish" | r"objects\characters\elite\elite", .. } => Some(&ELITE_LOOKS),
-                Character::Actor { .. } => None,
+                Character::Actor { .. } | Character::Sandbox(_) => None,
             };
             if let Some(looks) = looks {
                 apply_shield_looks(r, &mut hlmt_refs, looks, info.is_some())?;

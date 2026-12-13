@@ -151,7 +151,12 @@ the AI, squad and team.
 
 The selected biped supplies the model, collision,
 ragdoll and a Halo 2 `jmad` converted from the model's Halo 3 graph.
-Hand markers use the donor's names where the model carries them.
+Hand markers use the source rig's names where the model carries them.
+
+For selectable bodies, unsupported variant features leave the default
+appearance intact. The loss report records the Brute's instance group
+or unnamed variant and the Jackal's state flags. Sierra's own actor definitions require their
+authored variants and reject incomplete conversions.
 
 `check_ai_graph` checks the node order, names and parents against the render
 model and requires an idle with animation channels in `combat` or `any`

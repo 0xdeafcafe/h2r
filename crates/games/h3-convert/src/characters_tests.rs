@@ -156,6 +156,9 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
             .unwrap_or_else(|e| panic!("{}: {e}", unit.role));
         assert_eq!(c.biped.key, TagKey::new(FourCC(*b"bipd"), format!("halo3\\{}", unit.biped)));
         assert_eq!(c.biped.hud, None);
+        if matches!(unit.role, "brute" | "jackal") {
+            assert!(c.object.losses.iter().any(|(_, reason)| reason.contains("sandbox body uses the default variant")));
+        }
         assert!(!c.object.materials.is_empty(), "{}", unit.role);
         assert!(!c.object.tags.iter().any(|t| t.key.path.contains("\\fp\\")));
         let mut template = template_tag();
