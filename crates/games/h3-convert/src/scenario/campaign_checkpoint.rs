@@ -202,14 +202,28 @@ pub(super) fn objectives(
 ) -> Result<usize> {
     for step in steps {
         if resumed.is_none_or(|w| w.expression != step.gate.expression) {
-            previous = volume_wait(nodes, previous, names, &step.name, &step.gate)?;
+            let first = (step.name.as_str(), volume_index(names, &step.name)?);
+            let second = match &step.alternative {
+                Some((name, gate)) => {
+                    if gate.expression != step.gate.expression
+                        || gate.interval != step.gate.interval
+                    {
+                        return Err(invalid("inconsistent objective wait alternatives"));
+                    }
+                    Some((name.as_str(), volume_index(names, name)?))
+                }
+                None => None,
+            };
+            let wait = player_wait(nodes, first, second, Some(step.gate.interval));
+            nodes.link(previous, wait);
+            previous = wait;
         }
         previous = objective(nodes, previous, global, slot, step.value, step.save);
     }
     Ok(previous)
 }
 
-fn objective(
+pub(super) fn objective(
     nodes: &mut Syntax,
     previous: usize,
     global: &str,

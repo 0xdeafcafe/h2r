@@ -64,7 +64,7 @@ pub(super) fn title_transition(delay: &Node<'_>, title: &Node<'_>) -> Result<Tra
     Ok(transition)
 }
 
-fn handoff(title: &Node<'_>) -> Result<Transition> {
+pub(super) fn handoff(title: &Node<'_>) -> Result<Transition> {
     if title.op != Op::Begin {
         return Err(invalid("expected a campaign title body"));
     }
@@ -126,7 +126,6 @@ pub(super) fn write_direct(
     scenario: &Struct,
 ) -> Result<()> {
     let caller = match stem {
-        "020_base" => "cin_base_insertion",
         "030_outskirts" => "sc_elev_title1",
         "040_voi" => "intro",
         "070_waste" => "ins_landing_zone",
@@ -270,6 +269,16 @@ fn emit(root: &mut Block, pitch: i16, fade: &Transition) -> Result<()> {
 }
 
 pub(super) fn visual(pitch: i16, fade: &Transition, name: &str) -> Result<(Syntax, Block, Block)> {
+    let (nodes, script, global, _) = visual_with_tail(pitch, fade, name)?;
+    Ok((nodes, script, global))
+}
+
+// An insertion can continue its mission only after the final authored sleep.
+pub(super) fn visual_with_tail(
+    pitch: i16,
+    fade: &Transition,
+    name: &str,
+) -> Result<(Syntax, Block, Block, usize)> {
     let mut nodes = Syntax::new();
     let init = nodes.push(7, 7, 9, NONE, pitch as u32);
     let mut global = Block::zeroed(0x28);
@@ -309,7 +318,7 @@ pub(super) fn visual(pitch: i16, fade: &Transition, name: &str) -> Result<(Synta
         .put_u16(0x20, 0)
         .put_u16(0x22, 4)
         .put_u32(0x24, datum(begin));
-    Ok((nodes, script, global))
+    Ok((nodes, script, global, previous))
 }
 
 pub(super) fn install(root: &mut Block, nodes: Syntax, scripts: Block, globals: Block) {

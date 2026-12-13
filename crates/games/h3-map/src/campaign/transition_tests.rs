@@ -93,15 +93,28 @@ fn disc_workertown_to_warehouse() {
         (14, 43, false)
     );
     assert_eq!((plan.dispatch.volume, plan.dispatch.interval), (44, 1));
-    assert_eq!(
-        (
-            plan.first_save.value,
-            plan.first_save.gate.volume,
-            plan.first_save.save
-        ),
-        (1, 45, true)
-    );
-    assert_eq!((plan.resume.volume, plan.resume.interval), (46, 1));
+    assert_eq!(plan.transition_global, 46);
+    assert_eq!(plan.warehouse.len(), 13);
+    for (step, n) in plan.warehouse.iter().zip(1..=13) {
+        assert_eq!(step.gate.volume, 44 + n);
+        assert_eq!(step.gate.interval, 1);
+        assert_eq!(step.value, n as i16);
+        assert_eq!(step.save, matches!(n, 1 | 3 | 5 | 7 | 9 | 11 | 12 | 13));
+        assert_eq!(step.alternative.is_some(), n == 13);
+    }
+    let exit = &plan.warehouse[12];
+    assert_eq!(exit.name, "tv_wh_13a");
+    let (name, other) = exit.alternative.as_ref().unwrap();
+    assert_eq!(name, "tv_wh_13b");
+    assert_eq!((other.volume, other.interval), (120, 1));
+    assert_eq!(other.expression, exit.gate.expression);
+    assert_eq!(plan.transition.len(), 7);
+    for (step, n) in plan.transition.iter().zip(1..=7) {
+        assert_eq!(step.gate.volume, 90 + n);
+        assert_eq!(step.gate.interval, 1);
+        assert_eq!(step.value, n as i16);
+        assert!(!step.save && step.alternative.is_none());
+    }
     assert_eq!(
         plan.doors
             .iter()
@@ -117,6 +130,17 @@ fn disc_workertown_to_warehouse() {
             (2, false, 49, 6, 1.0)
         ]
     );
+    // A second arm whose token disagrees with its volume index is invalid.
+    let body = &mut program.scripts[plan.encounter].root.args;
+    let index = body
+        .iter()
+        .position(|e| e.id == exit.gate.expression)
+        .unwrap();
+    let arg = &mut body[index].args[0].args[1].args[0];
+    let original = arg.kind;
+    arg.kind = Kind::Literal(0x0039_ffff);
+    assert!(workertown_to_warehouse(&set.main, &mission, &program).is_err());
+    program.scripts[plan.encounter].root.args[index].args[0].args[1].args[0].kind = original;
     // An insertion-only wake must never be interpreted as the continuous path.
     let gate = program.scripts[plan.startup]
         .root

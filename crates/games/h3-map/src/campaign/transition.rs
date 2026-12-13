@@ -3,7 +3,7 @@
 //! All indices are source indices until the scenario writer binds them.
 
 use super::scripts::{
-    Expr, Kind, MissionRoute, Objective, Program, Wait, ZoneAction, objectives, player_wait, wait,
+    Expr, Kind, MissionRoute, Objective, Program, Wait, ZoneAction, objectives, player_wait,
 };
 use super::{Error, FourCc, H3Map, Mission, Result, TagId, ZoneMember, fields};
 use std::io::{Read, Seek};
@@ -107,6 +107,48 @@ impl MissionRoute<'_> {
     }
 }
 
+/// Automatic changes reachable from a supported insertion. A source
+/// scenario lists destination boxes without their origin. Bind each one
+/// to the preceding encounter using the named zones from the mission,
+/// never by sorting the source zone indices. Script-only changes and
+/// boxes that the startup disables need their own command bindings.
+pub fn opening_switches<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &super::Opening,
+) -> Result<Vec<Switch>> {
+    let stem = map.header().name.as_str();
+    let goal = match stem {
+        "010_jungle" => ("set_chief_crater", "set_jungle_walk"),
+        "020_base" => ("020_06_00_cinematic", "020_00_01_encounter"),
+        "040_voi" => ("intro", "intro_faa"),
+        "050_floodvoi" => {
+            let program = Program::read(&mission.scenario.root)?;
+            let plan = workertown_to_warehouse(map, mission, &program)?;
+            if plan.switch.from != opening.zone_index || plan.switch.from_mask != 1 {
+                return Err(invalid("expected the Workertown insertion"));
+            }
+            return Ok(vec![plan.switch, plan.retirement]);
+        }
+        _ => return Ok(Vec::new()),
+    };
+    let from = zone(mission, goal.0)?;
+    let to = zone(mission, goal.1)?;
+    if from != opening.zone_index || mission.zone_members(from)? != opening.members {
+        return Err(invalid(format!("unexpected {stem} insertion")));
+    }
+    let program = Program::read(&mission.scenario.root)?;
+    let route = program.mission_route(map, mission)?;
+    let step = route.automatic_switch(mission, from, to)?;
+    if step.retained() == 0
+        || step.prepare.is_empty()
+        || step.commit.iter().any(|v| v.teleport_vehicles)
+    {
+        return Err(invalid(format!("unsupported transition to {}", goal.1)));
+    }
+    Ok(vec![step])
+}
+
 /// Continuous Workertown play through the first Warehouse save and resume.
 /// The optional Warehouse insertion is a different start, with teleports.
 /// Do not call it to advance these threads.
@@ -124,11 +166,12 @@ pub struct Warehouse {
     /// Last checkpoint request and last unsaved control change in Workertown.
     pub last_save: Objective,
     pub last_gate: Objective,
-    /// Warehouse control global and first checkpoint request.
+    /// Warehouse control global and the path through either final exit.
     pub control_global: usize,
-    pub first_save: Objective,
-    /// First wait after the Warehouse save and its AI objective transfers.
-    pub resume: Wait,
+    pub warehouse: Vec<Objective>,
+    /// Transition A runs in the same encounter thread with its own global.
+    pub transition_global: usize,
+    pub transition: Vec<Objective>,
     /// Door commands at loading and activation, in script order.
     pub doors: Vec<Door>,
     /// Source folder indices explicitly destroyed when set_trans_a begins loading.
@@ -255,20 +298,53 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
     .map_err(|_| invalid("expected the last two Workertown gates"))?;
     let control_global = control(program, "g_wh_obj_control")?;
     let wh_body = &program.scripts[encounter].root.args;
-    let mut waits = wh_body
+    // enc_warehouse continues into Transition A without a second wake.
+    // Split only at its first gate and validate both full sequences.
+    let transition_global = control(program, "g_ta_obj_control")?;
+    let split = wh_body
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.builtin("sleep_until"));
-    let (Some(_), Some((next, second))) = (waits.next(), waits.next()) else {
-        return Err(invalid("missing Warehouse continuation"));
-    };
-    let [first_save]: [Objective; 1] =
-        objectives(map, volumes, &wh_body[..next], "wh", 1..=1, control_global)?
-            .try_into()
-            .map_err(|_| invalid("expected first Warehouse gate"))?;
-    let resume = wait(map, volumes, second, "tv_wh_02")?;
-    if !last_save.save || last_gate.save || !first_save.save {
-        return Err(invalid("unexpected Warehouse checkpoint order"));
+        .filter(|(_, e)| e.builtin("sleep_until"))
+        .nth(13)
+        .ok_or_else(|| invalid("missing Transition A objectives"))?
+        .0;
+    let warehouse = objectives(
+        map,
+        volumes,
+        &wh_body[..split],
+        "wh",
+        1..=13,
+        control_global,
+    )?;
+    let transition = objectives(
+        map,
+        volumes,
+        &wh_body[split..],
+        "ta",
+        1..=7,
+        transition_global,
+    )?;
+    if !last_save.save
+        || last_gate.save
+        || warehouse
+            .iter()
+            .any(|step| step.alternative.is_some() != (step.value == 13))
+        || transition
+            .iter()
+            .any(|step| step.alternative.is_some() || step.save)
+        || !warehouse
+            .iter()
+            .filter(|s| s.save)
+            .map(|s| s.value)
+            .eq([1, 3, 5, 7, 9, 11, 12, 13])
+        || wh_body
+            .iter()
+            .flat_map(Expr::walk)
+            .filter(|e| e.checkpoint_call().is_some())
+            .count()
+            != 8
+    {
+        return Err(invalid("unexpected Warehouse checkpoint or exit order"));
     }
     let (doors, retiring_folders) =
         doors::read(mission, program, &route, main, &switch, &retirement)?;
@@ -281,8 +357,9 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
         last_save,
         last_gate,
         control_global,
-        first_save,
-        resume,
+        warehouse,
+        transition_global,
+        transition,
         doors,
         retiring_folders,
     })

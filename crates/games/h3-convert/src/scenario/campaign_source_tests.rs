@@ -131,9 +131,11 @@ fn disc_campaign_source_scenarios() {
             sound_scenery: &|_| Err("sound conversion outside this test".into()),
         };
         let c = convert(map, &mission, &opening, &level).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        if stem != "050_floodvoi" {
-            // The Workertown test runs its linked encounter and display together.
-            check_handoff(&c.root, stem, opening.script_pitch);
+        match stem {
+            "020_base" => crows_nest::check(&c.root, map, &mission, opening.script_pitch),
+            // Workertown runs its linked encounter and display together in its own test.
+            "050_floodvoi" => {}
+            _ => check_handoff(&c.root, stem, opening.script_pitch),
         }
         let scenario = &mission.scenario.root;
         assert_eq!(block(&c.root, BSPS).0 as usize, bsps.len(), "{stem}");

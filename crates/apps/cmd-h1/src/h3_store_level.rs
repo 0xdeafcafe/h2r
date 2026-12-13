@@ -527,6 +527,12 @@ impl Campaign {
             .filter(move |m| seen.insert(m.bsp_index))
     }
 
+    /// Direct openings already have their own slot zero in the source
+    /// tag library. Multi-member openings need an assembled slot zero.
+    pub fn direct_opening(&self) -> bool {
+        self.opening.members.len() == 1 && !self.onward.is_empty()
+    }
+
     pub fn composed(&self) -> bool {
         !self.onward.is_empty() || self.opening.members.len() > 1
     }
@@ -724,7 +730,7 @@ fn convert_and_enter<R: Read + Seek>(
     step.object_methods = object_methods(&objects.materials);
     if let Some(campaign) = inputs.campaign && !campaign.slots.is_empty() {
         let methods: Vec<_> = step.object_methods.iter().cloned().collect();
-        let base = u16::from(!campaign.onward.is_empty());
+        let base = u16::from(campaign.direct_opening());
         if base == 1 {
             let b = bsps.first().ok_or("missing direct opening structure")?;
             let initial = h3_convert::textures::pack(set, 0, b.checksum, &methods)
@@ -837,11 +843,16 @@ fn convert_and_enter<R: Read + Seek>(
     let mut c = match inputs.campaign {
         Some(c) if c.slots.is_empty() => scenario::campaign::convert_with_source(&set.main, &c.mission, &c.opening, &src, &level),
         Some(c) if !c.onward.is_empty() => {
-            if c.onward.len() != c.slots.len() {
+            let (initial, targets) = if c.direct_opening() {
+                (None, &c.slots[..])
+            } else {
+                (Some(&c.slots[0].geometry), &c.slots[1..])
+            };
+            if c.onward.len() != targets.len() {
                 return Err(format!("{stem}: missing transition destination"));
             }
-            let steps: Vec<_> = c.onward.iter().zip(c.slots.iter().map(|s| &s.geometry)).collect();
-            scenario::campaign::convert_overlap(&set.main, &c.mission, &c.opening, &src, &level, &steps)
+            let steps: Vec<_> = c.onward.iter().zip(targets.iter().map(|s| &s.geometry)).collect();
+            scenario::campaign::convert_overlap(&set.main, &c.mission, &c.opening, &src, &level, initial, &steps)
         }
         Some(c) => scenario::campaign::convert_slots(&set.main, &c.mission, &c.opening, &src, &level, &c.slots),
         None => scenario::convert(&src, &level),
@@ -926,12 +937,14 @@ fn convert_and_enter<R: Read + Seek>(
                 "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), AI task objectives, conditional distance reinforcements and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
         }
     }
-    if let Some(campaign) = inputs.campaign && let Some(switch) = campaign.onward.first() {
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi")
+        && let Some(switch) = campaign.onward.first()
+    {
         scenario::campaign::schedule_warehouse(
             &mut c, &set.main, &campaign.mission, &campaign.opening, &switch.members,
         ).map_err(|e| format!("Warehouse encounter: {e}"))?;
         objects.losses.push((losses_key(&path),
-            "Warehouse encounter AI and objective progression beyond tv_wh_02 are not linked".to_owned()));
+            "Warehouse encounter AI, dialogue, music, navigation prompts and progression beyond tv_ta_07 are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store

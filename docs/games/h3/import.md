@@ -233,6 +233,20 @@ h2 import halo3 --map 010_jungle
 
 A single opening BSP keeps its original tags and uses slot zero for its lightmap, texture and water packs. Floodgate also builds Warehouse in slot one with the original Workertown structure included in the join. The third slot retains structures 1, 2 and 7 when Workertown retires. Each distinct zone gets its own texture, lighting and water packs.
 
+`h3_map::campaign::transition::opening_switches` binds named, overlapping
+zones to the scenario's commit volumes. Each destination consists of its
+own joined geometry, collision, lighting and material dependencies.
+The importer reads each shared structure once and reuses its conversion
+before remapping indices for each destination.
+
+| Mission | Opening | Next active zone | Commit volume |
+|---|---|---|---|
+| Sierra 117 | `set_chief_crater` | `set_jungle_walk` | 2 |
+| Crow’s Nest | `020_06_00_cinematic` | `020_00_01_encounter` | 153 |
+| The Storm | `intro` | `intro_faa` | 38 |
+| Floodgate | `set_workertown` | `set_warehouse` | 3 or 4 |
+| Floodgate | `set_warehouse` | `set_trans_a` | 5 or 6 |
+
 A zone with multiple members requires a successful [geometry join](geometry.md#active-campaign-zones) and matching lighting before the importer can publish the level. Each source keeps its baked lighting. If live suns differ, the player’s starting BSP determines the shared sun and the importer reports the differences.
 
 `h3_store_level` exports the mission's tag library, including the source BSP and lighting pairs in scenario order. The opening combines both crater members into `halo3\levels\solo\010_jungle\010_jungle\zone_1.sbsp` and its `ltmp`. The scenario names this combined structure. The original pairs retain their own keys.

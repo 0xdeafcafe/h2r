@@ -35,7 +35,27 @@ Alternate fireteam starts share a squad. The infection wave uses the source dial
 
 A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. Volumes 3 and 4 link the opening to this second section. Volumes 5 and 6 then switch to the third section, which releases structure 0 and keeps structures 1, 2 and 7. Scripted door changes run when the destination section becomes active.
 
-The mission wakes the Warehouse thread on its own encounter trigger. The first Warehouse save follows `tv_wh_01`, with a wait at `tv_wh_02`. No insertion teleport runs during the transition.
+The mission wakes the Warehouse thread on its own encounter trigger. Warehouse sets control values 1 through 13, with either `tv_wh_13a` or `tv_wh_13b` satisfying the final wait. It requests saves at 1, 3, 5, 7, 9, 11, 12 and 13.
+
+The same thread advances Transition A through seven player-volume waits. Both loading and activation door sequences use the active Halo 2 section, in source order.
+
+Workertown cleanup runs after section 2 activates. It addresses exported placements by their source identifiers, including crates converted to scenery. Warehouse AI placement, task transfers and dialogue remain unlinked.
+
+## Crow's Nest campaign opening
+
+`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero from `mission_base` to the command centre. `h3-convert/src/scenario/campaign/crows_nest.rs` uses the four authored player flags. The mission waits for a player, clears objective state, closes the cinematic door and runs the camera handoff. The title and initial objective have independent threads.
+
+| Trigger | Halo 2 script action |
+|---|---|
+| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save |
+| Title waits finish | Request the separate `020_title1` checkpoint |
+| Player enters `command_center_intro_marines` | Wait 270 ticks and show objective slot 0 |
+| Player enters `cave_a_start_trig` | Request a save, set control to 20 and wait for `cave_a_marine_1` on the Cave A thread |
+| Section 1 is active and a player enters `highway_a_start_trig` | Request a save and set control to 30 |
+
+The Highway A thread requires the complete `020_00_01_encounter` destination and its switch row. Source volume 154 prepares the zone and volume 153 activates it. The mission checks the active section separately from the Cave A encounter.
+
+The objective slot follows the player-volume branch. Miranda's dialogue branch, localized objective text, cutscene and encounter AI are outside this conversion. `disc_campaign_source_scenarios` runs the serialized script tables in the Halo 2 VM with controlled player, volume and active-section inputs and restores a save taken in Cave A.
 
 ## Sierra 117 campaign opening
 

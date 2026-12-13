@@ -198,6 +198,26 @@ fn disc_encounters(composed: bool, ground: bool) -> hs::Scenario {
         )
         .unwrap();
         let c = convert_composed(&set.main, &mission, &opening, &src, &level, &geometry).unwrap();
+        if !ground {
+            let steps = source::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+            let [change] = steps.as_slice() else { panic!("expected Jungle Walk switch") };
+            let active = change.members.iter().map(|m| {
+                let mut c = crate::structure::convert(&mut set, m.bsp_index, prefix).unwrap();
+                c.fogged = false;
+                c
+            }).collect();
+            let target = crate::structure::zone::compose_members(
+                &mut set.main, &mission, change.to, prefix, active,
+            ).unwrap();
+            let joined = convert_overlap(
+                &set.main, &mission, &opening, &src, &level, Some(&geometry), &[(change, &target)],
+            ).unwrap();
+            let field = joined.root.fixups.iter().find(|f| f.offset == 0x130).unwrap();
+            let FixupKind::Block { count, child } = &field.kind else { panic!() };
+            assert_eq!(*count, 1);
+            assert_eq!(child.bytes[..6], [2, 0, 0, 0, 1, 0]);
+            joined.to_store().unwrap();
+        }
         output = vec![BspRef::from(&geometry.structure)];
         geometry.members.swap(0, 1);
         assert!(convert_composed(&set.main, &mission, &opening, &src, &level, &geometry).is_err());

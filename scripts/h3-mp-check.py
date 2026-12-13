@@ -504,6 +504,62 @@ def workertown_route(call, case, captures):
         raise ValueError("missing Workertown save requests")
 
 
+def crows_nest_route(call, case, captures):
+    """Verify the handoff and the conditioned Highway A checkpoint on the loaded map."""
+    route = call("campaign.route")
+    centres = {item["trigger"]: item["centre"] for item in route["route"]}
+    path = captures / (case.split(":")[0] + "-crows-nest-route.json")
+    evidence = dict(case=case, method="controlled placements using the loaded scenario", route=route, samples=[])
+
+    def sample(label):
+        state = call("sim.view", roots=["player", "at"])
+        controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
+        row = dict(trigger=label, at=state["at"], player=state["player"].get("0"),
+                   control=controls.get("base_obj_control"), insertion=controls.get("g_insertion_index"),
+                   bsp=call("sim.bsps"), saves=call("hs.calls", builtin="game_save")["calls"],
+                   shown=call("hs.calls", builtin="objectives_show_up_to")["calls"],
+                   faults=call("hs.faults")["faults"], checkpoint=call("campaign.checkpoint"))
+        evidence["samples"].append(row)
+        path.write_text(json.dumps(evidence, indent=2) + "\n")
+        if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
+            raise ValueError(f"{label}: missing player or script faults")
+        return row
+
+    def place(label, pos, ticks):
+        call("sim.state.set", player="player.0", pos=pos)
+        call("session.wait", until={"ticks": ticks}, timeout_ms=180000)
+        return sample(label)
+
+    first = sample("handoff")
+    if first["control"] != 10 or first["insertion"] != 1 or first["bsp"]["active"] != 0:
+        raise ValueError("missing Command Center handoff")
+    for name in ("command_center_intro_marines", "cave_a_start_trig", "highway_a_start_trig"):
+        if name not in centres:
+            raise ValueError(f"missing Crow's Nest wait {name}")
+    row = place("marines", centres["command_center_intro_marines"], 310)
+    if not row["shown"] or len(row["saves"]) < 2:
+        raise ValueError("missing objective or title checkpoint")
+    row = place("cave", centres["cave_a_start_trig"], 90)
+    if row["control"] != 20 or row["bsp"]["active"] != 0:
+        raise ValueError("Cave A did not hold control before the section change")
+    links = [s for s in route.get("switches", []) if (s["volume"], s["from"], s["to"]) == (153, 0, 1)]
+    if len(links) != 1 or not links[0]["centre"]:
+        raise ValueError("missing Highway A activation box")
+    row = place("activation", links[0]["centre"], 60)
+    if (row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1):
+        raise ValueError("Highway A structure did not activate")
+    if row["control"] != 30:
+        row = place("highway", centres["highway_a_start_trig"], 90)
+    if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
+        call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+        row = sample("highway_settled")
+    if row["control"] != 30 or len({c["seq"] for r in evidence["samples"] for c in r["saves"]}) < 4:
+        raise ValueError("Highway A objective or save requests incomplete")
+    if not any(checkpoint_written(a, b) for a, b in zip(evidence["samples"], evidence["samples"][1:])):
+        raise ValueError("no new Crow's Nest checkpoint confirmed")
+    print(f"{case}  Highway A control 30, BSP 1 and checkpoint confirmed", flush=True)
+
+
 def warehouse_route(call, case, captures):
     """Use loaded trigger shapes. Never issue a manual BSP change or save."""
     route = call("campaign.route")
@@ -514,9 +570,9 @@ def warehouse_route(call, case, captures):
 
     def sample(label):
         state = call("sim.view", roots=["player", "at"])
-        control = next((g["value"]["number"] for g in call("hs.globals")["globals"]
-                        if g["name"] == "g_wh_obj_control"), None)
-        row = dict(trigger=label, player=state["player"].get("0"), at=state["at"],
+        controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
+        control = controls.get("g_wh_obj_control")
+        row = dict(trigger=label, transition=controls.get("g_ta_obj_control"), player=state["player"].get("0"), at=state["at"],
                    bsp=call("sim.bsps"), control=control,
                    saves=call("hs.calls", builtin="game_save")["calls"],
                    doors=call("hs.calls", builtin="device_set_position_immediate")["calls"],
@@ -558,10 +614,37 @@ def warehouse_route(call, case, captures):
         raise ValueError("no new Warehouse checkpoint confirmed")
     if len(row["doors"]) < 4:
         raise ValueError("Warehouse door commands incomplete")
+    def advance(row, key, name, target):
+        # Shared trigger space may advance two gates on one placement.
+        if row[key] is None or name not in centres:
+            raise ValueError(f"missing objective or script wait at {name}")
+        if row[key] < target:
+            row = place(name, centres[name])
+        if row[key] < target:
+            raise ValueError(f"{name}: objective stalled at {row[key]}")
+        if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
+            call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+            row = sample(name + "_settled")
+            if row[key] < target:
+                raise ValueError(f"{name}: objective lost after save")
+        return row
+
+    for n in range(2, 14):
+        if n == 13 and "tv_wh_13b" not in centres:
+            raise ValueError("missing the alternate Warehouse exit")
+        row = advance(row, "control", f"tv_wh_{n:02}" + ("a" if n == 13 else ""), n)
+    initial_calls = {c["seq"] for c in before["saves"]}
+    requests = {c["seq"] for r in evidence["samples"] for c in r["saves"]} - initial_calls
+    if len(requests) < 8:
+        raise ValueError(f"only {len(requests)} of eight Warehouse save requests")
     row = crossing(row, 1, 2, [5, 6])
     if len(row["doors"]) < 7:
         raise ValueError("retirement door commands incomplete")
-    print(f"{case}  Warehouse checkpoint written, automatic switches loaded through BSP 2", flush=True)
+    for n in range(1, 8):
+        row = advance(row, "transition", f"tv_ta_{n:02}", n)
+        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (2, 2):
+            raise ValueError("Transition A lost its destination structure")
+    print(f"{case}  Warehouse 13, Transition A 7, automatic switches loaded through BSP 2", flush=True)
 
 
 def main():
@@ -575,6 +658,8 @@ def main():
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
+    parser.add_argument("--crows-nest-route", action="store_true",
+                        help="check the Command Center, Cave A and Highway A via controlled placements")
     parser.add_argument("--warehouse-route", action="store_true",
                         help="continue Workertown through the automatic BSP switches and Warehouse save")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
@@ -588,6 +673,11 @@ def main():
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
             parser.error("--sierra-route needs --captures and explicit sandbox:halo3/010_jungle cases")
+        args.campaign = True
+    if args.crows_nest_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/020_base", "halo3_020_base") for c in args.cases):
+            parser.error("--crows-nest-route needs --captures and explicit sandbox:halo3/020_base cases")
         args.campaign = True
     if args.warehouse_route:
         args.workertown_route = True
@@ -624,6 +714,8 @@ def main():
             z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
             if args.sierra_route:
                 sierra_route(call, case, args.captures)
+            if args.crows_nest_route:
+                crows_nest_route(call, case, args.captures)
             if args.workertown_route:
                 workertown_route(call, case, args.captures)
             if args.warehouse_route:

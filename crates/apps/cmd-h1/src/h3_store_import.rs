@@ -68,7 +68,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 171;
+pub const CONVERTER: u32 = 172;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -944,15 +944,7 @@ fn read_campaign(
         anyhow::ensure!(opening.members.first().is_some_and(|m| m.bsp_index == 0),
             "{stem}: a single opening structure must occupy slot zero");
     }
-    let onward = if stem == "050_floodvoi" {
-        let script = h3_map::campaign::scripts::Program::read(&mission.scenario.root)?;
-        let plan = h3_map::campaign::transition::workertown_to_warehouse(&set.main, &mission, &script)?;
-        anyhow::ensure!(plan.switch.from == opening.zone_index && plan.switch.from_mask == 1,
-            "Workertown must start on the retained first structure");
-        vec![plan.switch, plan.retirement]
-    } else {
-        Vec::new()
-    };
+    let onward = h3_map::campaign::transition::opening_switches(&set.main, &mission, &opening)?;
     Ok((Campaign { mission, opening, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry)))
 }
 
@@ -966,13 +958,13 @@ fn compose_opening(
     let mission = &campaign.mission;
     let opening = &campaign.opening;
     let prefix = Game::Halo3.prefix();
-    let base = usize::from(!campaign.onward.is_empty());
+    let base = usize::from(campaign.direct_opening());
     let mut uses = BTreeMap::<usize, usize>::new();
-    let zones = if campaign.onward.is_empty() {
-        vec![(opening.zone_index, &opening.members)]
-    } else {
-        campaign.onward.iter().map(|s| (s.to, &s.members)).collect()
-    };
+    let mut zones = Vec::new();
+    if base == 0 {
+        zones.push((opening.zone_index, &opening.members));
+    }
+    zones.extend(campaign.onward.iter().map(|s| (s.to, &s.members)));
     for &(_, active) in &zones {
         for m in active {
             *uses.entry(m.bsp_index).or_default() += 1;
@@ -988,7 +980,7 @@ fn compose_opening(
             c.with_context(|| format!("{stem}: BSP {n} did not convert for zone {zone}"))
         }).collect::<Result<Vec<_>>>()?;
         let composed = structure::zone::compose_slots(&mut set.main, mission, zone, prefix, source)?;
-        anyhow::ensure!(base == 0 || composed.len() == 1,
+        anyhow::ensure!(campaign.onward.is_empty() || composed.len() == 1,
             "{stem}: transition zone {zone} needs multiple collision slots");
         slots.extend(composed);
     }
@@ -1001,7 +993,7 @@ fn compose_opening(
         let zone = &mut slot.geometry;
         // Select a retained member at each continuous crossing. The
         // insertion structure can be absent after the first retirement.
-        let start = if let Some(step) = campaign.onward.get(i) {
+        let start = if let Some(step) = index.checked_sub(1).and_then(|n| campaign.onward.get(n)) {
             step.members.iter().find(|m| step.retained() & (1 << m.bsp_index) != 0)
                 .context("zone switch without shared structure")?.bsp_index
         } else {
@@ -1086,7 +1078,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
             }
             let slots = compose_opening(r.data, &source.stem, &mut set, &campaign, members)?;
             for (i, slot) in slots.iter().enumerate() {
-                let index = i + usize::from(!campaign.onward.is_empty());
+                let index = i + usize::from(campaign.direct_opening());
                 let geometry = &slot.geometry;
                 let c = &geometry.structure;
                 // Member losses are already recorded by structures(). These arise
@@ -1619,7 +1611,7 @@ fn structures(
         }
         materials.extend(h3_store_level::material_keys(&c));
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));
-        if campaign.is_some_and(|plan| !plan.onward.is_empty() && n == 0)
+        if campaign.is_some_and(|plan| plan.direct_opening() && n == 0)
             && let Err(e) = water_pack(data, &source.stem, n, &c, set, report)
         {
             report.errors.push((c.sbsp.clone(), format!("opening water pack: {e}")));

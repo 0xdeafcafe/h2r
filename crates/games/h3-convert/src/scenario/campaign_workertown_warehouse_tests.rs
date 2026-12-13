@@ -4,7 +4,6 @@
 use super::super::*;
 use hs::vm::mock::{Policy, RecordingEngine};
 use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
-use std::rc::Rc;
 
 pub(super) fn check<R: Read + Seek>(
     converted: &Converted,
@@ -114,9 +113,11 @@ pub(super) fn check<R: Read + Seek>(
     assert_eq!(c.root, linked);
 
     let scenario = fade::tests::decode(&linked);
-    let wh = scenario.globals().len() - 1;
+    let wh = scenario.globals().len() - 2;
+    let ta = wh + 1;
     assert_eq!(wh, if actors { 3 } else { 2 });
     assert_eq!(scenario.globals()[wh].name().unwrap(), "g_wh_obj_control");
+    assert_eq!(scenario.globals()[ta].name().unwrap(), "g_ta_obj_control");
     assert_eq!(scenario.script("gs_lock_doors").unwrap().kind(), 1);
     assert_eq!(scenario.script("enc_warehouse").unwrap().kind(), 1);
     assert!(scenario.script("ins_warehouse").is_err());
@@ -189,28 +190,54 @@ pub(super) fn check<R: Read + Seek>(
             }))
         }),
     );
-    let seen = Rc::new(std::cell::Cell::new(false));
-    let read = Rc::clone(&seen);
     resumed.bindings.bind(
         33,
-        Box::new(move |_, call| {
-            match call.arguments[0].short() {
-                43 => {}
-                46 => read.set(true),
+        Box::new(move |engine, call| {
+            let time = engine.game_time();
+            let active = match call.arguments[0].short() {
+                43 => true,
+                46..=56 => time >= 90 + 5 * i32::from(call.arguments[0].short() - 46),
+                // Exercise both exits independently. Requiring both, or
+                // skipping the second binding, stalls one of these runs.
+                57 => actors && time >= 150,
+                120 => !actors && time >= 150,
+                91..=97 => time >= 160 + 5 * i32::from(call.arguments[0].short() - 91),
                 volume => panic!("replayed a consumed trigger {volume}"),
-            }
-            Ok(Cell::from_bool(true))
+            };
+            Ok(Cell::from_bool(active))
         }),
     );
+    let mut values = vec![1];
+    let mut transition = vec![0];
+    let mut saved_at = Vec::new();
     for tick in 81..=300 {
         host.time = tick;
+        let before = host.counts[&588];
         assert_eq!(resumed.update(&mut host), Pass::Done);
+        let current = resumed.global(wh).unwrap().short();
+        let next = resumed.global(ta).unwrap().short();
+        if values.last() != Some(&current) {
+            values.push(current);
+        }
+        if transition.last() != Some(&next) {
+            assert_eq!(current, 13);
+            transition.push(next);
+        }
+        if host.counts[&588] != before {
+            assert_eq!(host.counts[&588], before + 1);
+            assert_eq!(next, 0);
+            saved_at.push(current);
+        }
+        if tick == 149 {
+            assert_eq!((current, next), (12, 0));
+        }
     }
-    assert!(seen.get());
     assert!(resumed.faults().is_empty(), "{:?}", resumed.faults());
     assert_eq!(resumed.global(1).unwrap().short(), 14);
-    assert_eq!(resumed.global(wh).unwrap().short(), 1);
-    assert_eq!(host.counts.get(&588), Some(&6));
+    assert_eq!(values, (1..=13).collect::<Vec<_>>());
+    assert_eq!(transition, (0..=7).collect::<Vec<_>>());
+    assert_eq!(saved_at, [3, 5, 7, 9, 11, 12, 13]);
+    assert_eq!(host.counts.get(&588), Some(&13));
     assert_eq!(host.counts.get(&552), Some(&1));
     let doors: Vec<_> = host.log.iter().filter(|call| call.index == 258).collect();
     let positions: Vec<_> = doors

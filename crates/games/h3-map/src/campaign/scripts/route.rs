@@ -3,13 +3,15 @@
 use super::super::JungleObjective;
 use super::*;
 
-/// A direct player-volume wait and the objective assignment it guards.
+/// A player-volume wait and the objective assignment it guards.
 #[derive(Debug)]
 pub struct Objective {
     /// Destination-independent volume name.
     pub name: String,
     /// Resolved source operand and polling interval.
     pub gate: Wait,
+    /// The second arm of one OR condition, sharing the same sleep and period.
+    pub alternative: Option<(String, Wait)>,
     /// Authored short assigned to this encounter's control global.
     pub value: i16,
     /// A direct game_save immediately following this assignment.
@@ -69,11 +71,25 @@ pub(in crate::campaign) fn objectives<R: Read + Seek>(
         let (i, row) = gates
             .next()
             .ok_or_else(|| invalid(format!("missing {name}")))?;
-        let gate = wait(map, volumes, row, &name)?;
+        let condition = row.arg(0)?;
+        let (name, gate, alternative) = if condition.builtin("or") {
+            let [a, b] = condition.args.as_slice() else {
+                return Err(invalid(format!("expected two paths at {name}")));
+            };
+            let left = format!("{name}a");
+            let right = format!("{name}b");
+            let first = player_wait(map, volumes, row, a, &left)?;
+            let second = player_wait(map, volumes, row, b, &right)?;
+            (left, first, Some((right, second)))
+        } else {
+            let gate = wait(map, volumes, row, &name)?;
+            (name, gate, None)
+        };
         let save = assignment(&body[i..], &name, global, expected)?;
         steps.push(Objective {
             name,
             gate,
+            alternative,
             value: expected,
             save,
         });

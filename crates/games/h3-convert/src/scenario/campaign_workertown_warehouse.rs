@@ -15,7 +15,7 @@ mod transition_doors;
 const ENTRANCE: &str = "tv_enc_warehouse";
 const WAREHOUSE: &str = "enc_warehouse";
 const WH_CONTROL: &str = "g_wh_obj_control";
-const RESUME: &str = "tv_wh_02";
+const TA_CONTROL: &str = "g_ta_obj_control";
 
 fn field(root: &Block, offset: u32) -> Result<&FixupKind> {
     let mut matches = root.fixups.iter().filter(|f| f.offset == offset);
@@ -120,7 +120,7 @@ fn destination_ready(
     Ok(retire)
 }
 
-/// Enable the first Warehouse checkpoint after the caller has built its
+/// Enable the Warehouse and Transition A objectives after the caller has built the
 /// destination and installed its switch rows. Run this after linking the
 /// optional Workertown actors. Any failure leaves the old scenario intact.
 pub fn schedule_warehouse<R: Read + Seek>(
@@ -177,29 +177,39 @@ fn append(
     {
         return Err(invalid("expected the original Workertown mission thread"));
     }
-    let global = globals.bytes.len();
-    let slot = (global / 0x28) as u32;
-    let init = nodes.push(7, 7, 9, u32::MAX, 0);
-    globals.bytes.resize(global + 0x28, 0);
-    name32(&mut globals, global, WH_CONTROL)?;
-    globals
-        .put_u16(global + 0x20, 7)
-        .put_u32(global + 0x24, fade::datum(init));
+    let slot = (globals.bytes.len() / 0x28) as u32;
+    for name in [WH_CONTROL, TA_CONTROL] {
+        let global = globals.bytes.len();
+        let init = nodes.push(7, 7, 9, u32::MAX, 0);
+        globals.bytes.resize(global + 0x28, 0);
+        name32(&mut globals, global, name)?;
+        globals
+            .put_u16(global + 0x20, 7)
+            .put_u32(global + 0x24, fade::datum(init));
+    }
 
     let script = scripts.bytes.len();
     let gate = checkpoint::volume_wait(&mut nodes, prefix.tail, &names, ENTRANCE, &plan.dispatch)?;
     fade::wake(&mut nodes, gate, WAREHOUSE, (script / 0x28) as u32);
     let (begin, head) = nodes.typed_call(0, "begin", 4);
-    let save = checkpoint::objectives(
+    let exit = checkpoint::objectives(
         &mut nodes,
         head,
-        std::slice::from_ref(&plan.first_save),
+        &plan.warehouse,
         WH_CONTROL,
         slot,
         &names,
         None,
     )?;
-    checkpoint::volume_wait(&mut nodes, save, &names, RESUME, &plan.resume)?;
+    checkpoint::objectives(
+        &mut nodes,
+        exit,
+        &plan.transition,
+        TA_CONTROL,
+        slot + 1,
+        &names,
+        None,
+    )?;
     scripts.bytes.resize(script + 0x28, 0);
     name32(&mut scripts, script, WAREHOUSE)?;
     scripts

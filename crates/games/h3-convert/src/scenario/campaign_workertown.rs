@@ -181,6 +181,7 @@ fn route(
         let step = Objective {
             name,
             gate,
+            alternative: None,
             value: ordinal,
             save,
         };

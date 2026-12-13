@@ -3,6 +3,7 @@
 use super::{Error, Mission, Opening, Result, Struct, TagId, expression, fields, value};
 use std::collections::{BTreeMap, HashSet};
 
+pub mod crows_nest;
 mod opening;
 mod progression;
 pub(super) use opening::{objectives, player_wait, wait};

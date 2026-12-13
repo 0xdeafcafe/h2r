@@ -222,7 +222,7 @@ index, tag ID and checksum.
 
 | Source | Zone |
 |---|---|
-| Active seam identifiers | Match the index and ID, then pair collision faces with opposing planes and exactly reversed vertex rings. |
+| Active seam identifiers | Match the index and ID, then pair collision faces with identical planes, opposite signs and reversed vertex rings. Corresponding vertices may differ by up to 0.0001 world units. Ambiguous pairings fail the join. |
 | Seam cluster mappings | Locate the first cluster just inside its face. Match the other side by the authored cluster centre. Each face becomes a visibility portal. |
 | Open collision cells | Clip each successive tree into the solid cells of the accumulated tree. Preserve existing open leaves and prune unreachable branches. |
 | Collision surfaces | Remove the paired interior faces and their 2D references. Rebase the surviving rings, signed planes, materials and leaf references. |

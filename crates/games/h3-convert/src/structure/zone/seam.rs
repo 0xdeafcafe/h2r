@@ -35,11 +35,15 @@ fn ring(c: &Converted, i: usize) -> Result<Vec<[f32; 3]>> {
 }
 
 fn reversed(a: &[[f32; 3]], b: &[[f32; 3]]) -> bool {
+    // The two sides can round shared vertices independently. Keep the
+    // tolerance below the cluster probe offset. The seam ID, unique
+    // reversed winding and exact opposing plane are still mandatory.
+    const VERTEX_TOLERANCE: f32 = 0.0001;
     a.len() == b.len()
         && (0..b.len()).any(|i| {
             a.iter()
                 .enumerate()
-                .all(|(j, v)| *v == b[(i + b.len() - j) % b.len()])
+                .all(|(j, v)| distance(*v, b[(i + b.len() - j) % b.len()]) <= VERTEX_TOLERANCE)
         })
 }
 
@@ -213,4 +217,24 @@ pub(super) fn read_all(roots: &[&Struct], structures: &[Converted]) -> Result<Se
         plane_base += a.collision.planes.len();
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reversed;
+
+    #[test]
+    fn seam_rounding_preserves_winding_and_rejects_a_real_gap() {
+        let a = [
+            [-71.5036, 92.240936, 4.562813],
+            [-71.50115, 92.37802, 4.848945],
+            [-71.46684, 92.65595, 4.415326],
+        ];
+        let mut b = [a[2], a[1], [-71.5036, 92.2409, 4.56281]];
+        assert!(reversed(&a, &b));
+        assert!(!reversed(&a, &a));
+        assert!(!reversed(&a, &b[..2]));
+        b[2][1] += 0.001;
+        assert!(!reversed(&a, &b));
+    }
 }

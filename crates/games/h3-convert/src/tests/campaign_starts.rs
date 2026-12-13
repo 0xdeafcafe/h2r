@@ -209,6 +209,48 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert_eq!(*rows as usize, count * (count - 1));
         scenario.to_store().unwrap();
     }
+    if matches!(stem, "020_base" | "040_voi") {
+        let changes =
+            campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+        let [change] = changes.as_slice() else {
+            panic!("missing first switch")
+        };
+        let mut active = Vec::new();
+        for member in &change.members {
+            let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+            c.fogged = false;
+            active.push(c);
+        }
+        let mut target =
+            structure::zone::compose_members(&mut set.main, &mission, change.to, prefix, active)
+                .unwrap();
+        crate::lighting::zone::convert_for_start(&mut set, &mut target, stem, prefix, 0).unwrap();
+        target.structure.to_store(&globals).unwrap();
+        let initial = (opening.members.len() > 1).then_some(&slots[0].geometry);
+        let scenario = crate::scenario::campaign::convert_overlap(
+            &set.main,
+            &mission,
+            &opening,
+            &source,
+            &level,
+            initial,
+            &[(change, &target)],
+        )
+        .unwrap();
+        let field = scenario
+            .root
+            .fixups
+            .iter()
+            .find(|f| f.offset == 0x130)
+            .unwrap();
+        let map::build::FixupKind::Block { count, child } = &field.kind else {
+            panic!()
+        };
+        assert_eq!(*count, 1);
+        let volume = if stem == "020_base" { 153 } else { 38 };
+        assert_eq!(child.bytes[..6], [volume, 0, 0, 0, 1, 0]);
+        scenario.to_store().unwrap();
+    }
     if stem == "050_floodvoi" {
         let program = campaign::scripts::Program::read(&mission.scenario.root).unwrap();
         let warehouse =
@@ -267,6 +309,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
             &opening,
             &source,
             &level,
+            None,
             &[
                 (&warehouse.switch, &destination),
                 (&warehouse.retirement, &next),

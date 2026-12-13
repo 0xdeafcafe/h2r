@@ -89,17 +89,64 @@ class Movement(unittest.TestCase):
 
 
 class CampaignCheckpoint(unittest.TestCase):
+    def test_crows_nest_needs_a_live_section_change_and_fresh_save(self):
+        def exercise(activate=True, write=True, skip=False):
+            stage = 0
+            names = ("command_center_intro_marines", "cave_a_start_trig", "highway_a_start_trig")
+
+            def call(method, **args):
+                nonlocal stage
+                if method == "campaign.route":
+                    return dict(route=[dict(trigger=name, centre=[n, 0, 0])
+                                       for n, name in zip((1, 2, 4), names)],
+                                switches=[{"volume": 153, "from": 0, "to": 1, "centre": [3, 0, 0]}])
+                if method == "sim.state.set":
+                    stage = args["pos"][0]
+                elif method == "session.wait":
+                    return {}
+                elif method == "sim.view":
+                    return dict(at={}, player={"0": dict(health=1)})
+                elif method == "hs.globals":
+                    control = 10 if stage < 2 else 30 if skip or stage == 4 else 20
+                    return dict(globals=[dict(name="base_obj_control", value=dict(number=control)),
+                                         dict(name="g_insertion_index", value=dict(number=1))])
+                elif method == "hs.calls":
+                    return dict(calls=[dict(seq=i) for i in range((1, 2, 3, 3, 4)[stage])])
+                elif method == "campaign.checkpoint":
+                    return dict(slot=int(write and stage >= 2), valid=[True, True], saving=False, save_level=0)
+                elif method == "sim.bsps":
+                    active = int(activate and stage >= 3)
+                    return dict(active=active, loaded=active)
+                elif method == "hs.faults":
+                    return dict(faults=[])
+                else:
+                    self.fail(method)
+
+            with patch.object(Path, "write_text"), patch("builtins.print"):
+                checks["crows_nest_route"](call, "halo3:halo3/020_base", Path("."))
+            self.assertEqual(stage, 4)
+
+        exercise()
+        with self.assertRaisesRegex(ValueError, "did not activate"):
+            exercise(activate=False)
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            exercise(write=False)
+        with self.assertRaisesRegex(ValueError, "Cave A"):
+            exercise(skip=True)
+
     def test_warehouse_requires_automatic_changes_and_a_distinct_written_save(self):
-        def exercise(load=True, save=True, doors=True):
+        def exercise(load=True, save=True, doors=True, stall=7, requests=8):
             stage = 0
 
             def call(method, **args):
                 nonlocal stage
-                active = int(stage >= 1) + int(stage >= 4)
+                active = int(stage >= 1) + int(stage >= 14)
                 if method == "campaign.route":
-                    return dict(route=[dict(trigger="tv_enc_warehouse", centre=[2, 0, 0]),
-                                       dict(trigger="tv_wh_01", centre=[3, 0, 0])],
-                                switches=[dict(volume=i, centre=[1 + 3 * j, 0, 0],
+                    waits = [(f"tv_wh_{n:02}", n + 2) for n in range(1, 13)]
+                    waits += [("tv_wh_13a", 15), ("tv_wh_13b", 15), ("tv_enc_warehouse", 2)]
+                    waits += [(f"tv_ta_{n:02}", n + 15) for n in range(1, 8)]
+                    return dict(route=[dict(trigger=name, centre=[pos, 0, 0]) for name, pos in waits],
+                                switches=[dict(volume=i, centre=[1 + 13 * j, 0, 0],
                                                **{"from": j, "to": j + 1})
                                           for i, j in ((3, 0), (4, 0), (5, 1), (6, 1))])
                 if method == "sim.state.set":
@@ -109,10 +156,14 @@ class CampaignCheckpoint(unittest.TestCase):
                 elif method == "sim.view":
                     return dict(at={}, player={"0": dict(health=1)})
                 elif method == "hs.globals":
-                    return dict(globals=[dict(name="g_wh_obj_control", value=dict(number=int(stage >= 3)))])
+                    wh = min(13, max(0, stage - 2))
+                    return dict(globals=[
+                        dict(name="g_wh_obj_control", value=dict(number=11 if wh == 10 else wh)),
+                        dict(name="g_ta_obj_control", value=dict(number=min(stall, max(0, stage - 15)))),
+                    ])
                 elif method == "hs.calls":
                     if args["builtin"] == "game_save":
-                        return dict(calls=[dict(seq=11)] if stage >= 3 else [])
+                        return dict(calls=[dict(seq=n) for n in (1, 3, 5, 7, 9, 11, 12, 13)[:requests] if n + 2 <= stage])
                     return dict(calls=[dict(seq=i) for i in range([0, 4, 7 if doors else 4][active])])
                 elif method == "campaign.checkpoint":
                     return dict(slot=int(save and stage >= 3), valid=[True, True], saving=False, save_level=0)
@@ -125,7 +176,7 @@ class CampaignCheckpoint(unittest.TestCase):
 
             with patch.object(Path, "write_text"), patch("builtins.print"):
                 checks["warehouse_route"](call, "halo3:halo3/050_floodvoi", Path("."))
-            self.assertEqual(stage, 4)
+            self.assertEqual(stage, 22)
 
         exercise()
         with self.assertRaisesRegex(ValueError, "automatic change"):
@@ -134,6 +185,10 @@ class CampaignCheckpoint(unittest.TestCase):
             exercise(save=False)
         with self.assertRaisesRegex(ValueError, "retirement door"):
             exercise(doors=False)
+        with self.assertRaisesRegex(ValueError, "tv_ta_05"):
+            exercise(stall=4)
+        with self.assertRaisesRegex(ValueError, "eight Warehouse"):
+            exercise(requests=7)
 
     def test_workertown_requires_new_save_and_handles_the_second_wait(self):
         def exercise(write, saves, stall):

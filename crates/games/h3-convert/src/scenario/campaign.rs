@@ -9,6 +9,7 @@ use h3_map::campaign::{Mission, Opening, ZoneMember, transition::Switch};
 
 #[path = "campaign_checkpoint.rs"]
 mod checkpoint;
+mod crows_nest;
 #[path = "campaign_fade.rs"]
 mod fade;
 #[path = "campaign_objects.rs"]
@@ -321,20 +322,22 @@ pub fn convert_slots<R: Read + Seek>(
     build(map, mission, opening, src, level, Some(&first.geometry), active, &[])
 }
 
-/// Keep the raw first BSP active until the player crosses an authored
-/// switch into a joined zone that retains the entire opening.
+/// Keep the opening active until an authored switch into a joined zone
+/// sharing at least one of its structures. A joined opening occupies a
+/// single slot, just like the direct opening of a one-member zone.
 pub fn convert_overlap<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
     opening: &Opening,
     src: &Source,
     level: &Level<'_>,
+    initial: Option<&Geometry>,
     steps: &[(&Switch, &Geometry)],
 ) -> Result<Converted> {
-    if steps.is_empty() {
-        return Err(invalid("missing transition destinations"));
+    if steps.is_empty() || initial.is_some() != (opening.members.len() > 1) {
+        return Err(invalid("missing initial structure or transition destinations"));
     }
-    build(map, mission, opening, src, level, None, &[], steps)
+    build(map, mission, opening, src, level, initial, &[], steps)
 }
 
 fn composed_bsp(mission: &Mission, opening: &Opening, level: &Level<'_>, geometry: &Geometry, slot: usize) -> Result<BspRef> {
@@ -455,7 +458,7 @@ fn build<R: Read + Seek>(
         let scripts = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
         fade::write(&mut root, opening.script_pitch, &scripts)?;
     } else {
-        if map.header().name != "050_floodvoi" {
+        if !matches!(map.header().name.as_str(), "020_base" | "050_floodvoi") {
             fade::write_direct(&mut root, opening.script_pitch, &map.header().name, s)?;
         }
         let flags = rows(s, "cutscene_flags")?;
@@ -510,6 +513,9 @@ fn build<R: Read + Seek>(
         Sections { members: &placement_members, homes: Some(&placement_homes) }
     };
     objects::write(map, s, src, level, mask, sections, &mut root, &mut refs, &mut report)?;
+    if map.header().name == "020_base" {
+        crows_nest::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    }
     Ok(Converted {
         key: level.key.clone(),
         root,

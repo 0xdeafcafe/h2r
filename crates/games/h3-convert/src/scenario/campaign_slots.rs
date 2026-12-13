@@ -144,7 +144,7 @@ pub(super) fn overlap(
     root: &mut Block,
     bsps: &mut Vec<BspRef>,
 ) -> Result<()> {
-    if opening.members.len() != 1 || bsps.len() != 1 || steps.is_empty() || steps.len() >= 16 {
+    if bsps.len() != 1 || steps.is_empty() || steps.len() >= 16 {
         return Err(invalid("invalid automatic campaign section count"));
     }
     let count = rows(&mission.scenario.root, "trigger_volumes")?.len();
