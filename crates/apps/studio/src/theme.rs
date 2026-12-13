@@ -1731,7 +1731,7 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
 /// under `label` (its words before `###` are the tooltip's, not drawn),
 /// the glyph in its own colour, and a 2 pt accent bar at the left edge
 /// while it is the one shown.
-pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): type_glyph::Glyph, size: f32, selected: bool) -> bool {
+pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), size: f32, selected: bool) -> bool {
     let (clicked, hovered, held) = press_box(ui, label, [size, size]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
