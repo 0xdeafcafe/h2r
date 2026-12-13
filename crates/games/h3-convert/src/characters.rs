@@ -1002,6 +1002,12 @@ pub fn biped_floats(b: &Biped) -> Vec<(&'static str, f32)> {
 /// Halo 3 values Halo 2 has no field for and the Halo 2 values kept.
 pub fn biped_numbers(r: &mut Record, b: &Biped) -> Result<Vec<String>> {
     let put = |r: &mut Record, path: &str, v: Val| r.set(path, v).map_err(|e| invalid(format!("bipd {path}: {e}")));
+    // The two games share team IDs through prophet. Species can change
+    // sides, so inheriting the target template's team is unsafe.
+    if b.default_team > 7 {
+        return Err(invalid(format!("unsupported bipd default team {}", b.default_team)));
+    }
+    put(r, "unit.default_team", Val::Enum(b.default_team))?;
     for (path, v) in biped_floats(b) {
         put(r, path, Val::Float(v))?;
     }

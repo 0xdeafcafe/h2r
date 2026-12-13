@@ -378,6 +378,7 @@ fn disc_sierra_linked_encounter_starts_once_and_restores_past_the_save() {
     let mut vm = Vm::new(&scenario, &catalog, &image);
     let mut host = RecordingEngine::new(Policy::Neutral);
     host.keep = 500;
+    assert_eq!(catalog.function(309).unwrap().evaluate(), 0x2a54f0);
     vm.bindings.bind(
         38,
         Box::new(|engine, _| Ok(Cell::from_short(i16::from(engine.game_time() >= 4)))),
@@ -400,6 +401,12 @@ fn disc_sierra_linked_encounter_starts_once_and_restores_past_the_save() {
         }
         assert_eq!(vm.global(2).unwrap().short(), i16::from(tick == 60));
     }
+    let alliances: Vec<_> = host.log.iter()
+        .take_while(|c| c.index != 290)
+        .filter(|c| c.index == 309)
+        .map(|c| [c.arguments[0] as u16, c.arguments[1] as u16])
+        .collect();
+    assert_eq!(alliances, [[3, 1], [1, 3], [2, 1], [1, 2], [3, 2], [2, 3]]);
     let squads: Vec<_> = host
         .log
         .iter()

@@ -258,21 +258,41 @@ fn wake(nodes: &mut Syntax, previous: usize, name: &str, script: u32) -> usize {
 // The direct start selects insertion zero. The H2 startup thread may run
 // before its first player unit exists, so retry Sierra's positive count
 // test each tick before evaluating any of the cooperative branches.
-fn player_gate(nodes: &mut Syntax) -> (usize, usize) {
+fn player_gate(nodes: &mut Syntax, source: &OpeningScripts) -> Result<(usize, usize)> {
     let (begin, first) = nodes.call(BEGIN);
+    // mission_jungle sets both directions before dispatching the insertion.
+    // H2's team literal (type 45) stores the enum in the low word.
+    let mut previous = first;
+    for pair in &source.allegiances {
+        let (call, mut tail) = nodes.typed_call(309, "ai_allegiance", 4);
+        nodes.link(previous, call);
+        for &team in pair {
+            let name = match team {
+                1 => "player",
+                2 => "human",
+                3 => "covenant",
+                _ => return Err(invalid(format!("unsupported Sierra alliance team {team}"))),
+            };
+            let token = nodes.token(name);
+            let arg = nodes.push(45, 45, 9, token, 0xffff_0000 | u32::from(team));
+            nodes.link(tail, arg);
+            tail = arg;
+        }
+        previous = call;
+    }
     let (wait, test) = nodes.typed_call(21, "sleep_until", 4);
     let (positive, args) = nodes.typed_call(15, ">", 5);
     let (count, list) = nodes.typed_call(38, "list_count", 7);
     let (players, _) = nodes.typed_call(28, "players", 31);
     let zero = nodes.push(7, 7, 9, NONE, 0);
     let period = nodes.push(7, 7, 9, NONE, 1);
-    nodes.link(first, wait);
+    nodes.link(previous, wait);
     nodes.link(test, positive);
     nodes.link(positive, period);
     nodes.link(args, count);
     nodes.link(list, players);
     nodes.link(count, zero);
-    (begin, wake(nodes, wait, "enc_chief_crater", 1))
+    Ok((begin, wake(nodes, wait, "enc_chief_crater", 1)))
 }
 
 pub(super) fn schedule(
@@ -316,7 +336,7 @@ pub(super) fn schedule(
     // The verified direct insertion fixes g_insertion_index at one. The
     // alternative insertion bypass (>= 2) is false and the wake (<= 2)
     // is enabled. The mission does not wait for the crater thread to end.
-    let (startup, previous) = player_gate(&mut nodes);
+    let (startup, previous) = player_gate(&mut nodes, source)?;
     let entrance = super::checkpoint::volume_wait(
         &mut nodes,
         previous,

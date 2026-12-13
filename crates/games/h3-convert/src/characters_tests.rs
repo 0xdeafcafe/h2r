@@ -238,6 +238,7 @@ pub(crate) fn read(mem: &mut Mem, code: &str) -> h3_map::Tag {
 /// Halo 3's alone, the extension's and the animation fields.
 pub(crate) fn h3_biped() -> Biped {
     let mut b = vec![0u8; 0x4e0 + 2 * 0x60];
+    b[0xfc..0xfe].copy_from_slice(&7u16.to_be_bytes());
     float(&mut b, 0x194, 4.5); // stunned_movement_threshold
     float(&mut b, 0x30c, 1.25); // moving_turning_speed
     word(&mut b, 0x310, 1 | 1 << 6 | 1 << 8 | 1 << 10); // biped_flags
@@ -318,6 +319,7 @@ fn a_biped_s_numbers_land_in_the_retail_fields_and_the_extension() {
     let mut r = defs::default_record(d);
     r.set("flags", Val::Flags(1 << 1 | 1 << 4)).unwrap();
     let losses = biped_numbers(&mut r, &b).unwrap();
+    assert_eq!(r.at("unit.default_team"), Some(&Val::Enum(7)));
     for (path, want) in [
         ("moving_turning_speed", 1.25),
         ("stationary_turning_threshold", 0.5),

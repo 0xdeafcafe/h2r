@@ -72,6 +72,15 @@ The opt-in test `disc_sierra_camera_release_and_fade_run_once_on_the_h2_vm` chec
 `squads::write` takes the exact set of exported tags and extends the loose scenario only when every dependency is present.
 A `bipd` or another game's character with the same name cannot fill a missing `char`.
 
+Squads with the default team inherit the source biped's `unit.default_team`.
+In Sierra, Marines belong to human (2), the Arbiter to covenant (3), and
+Grunts and Brutes to prophet (7).
+
+Before waking the crater encounter,
+the startup thread runs the directed `ai_allegiance` calls from
+`mission_jungle` in source order. These ally player (1), human and
+covenant in both directions. The enemy squads remain outside the alliance.
+
 | Halo 2 block | Source and remap |
 |---|---|
 | `+0x158` squad groups | Five groups with remapped parent indices. |

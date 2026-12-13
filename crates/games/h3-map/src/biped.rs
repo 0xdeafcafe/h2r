@@ -67,6 +67,8 @@ pub(crate) fn check_group(tag: &Tag, code: &str, what: &str) -> Result<()> {
 /// physics. Angles are radians; speeds are world units per second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Biped {
+    /// Campaign team inherited by squads without an override (`+0xfc`).
+    pub default_team: u32,
     /// `moving_turning_speed` (`+0x30c`).
     pub moving_turning_speed: f32,
     /// `biped_flags` (`+0x310`).
@@ -224,6 +226,7 @@ impl Biped {
         check_group(tag, "bipd", "biped")?;
         let f = Fields { s: &tag.root, what: "bipd" };
         Ok(Self {
+            default_team: f.u32("default_team")?,
             moving_turning_speed: f.f32("moving_turning_speed")?,
             biped_flags: f.u32("biped_flags")?,
             stationary_turning_threshold: f.f32("stationary_turning_threshold")?,
