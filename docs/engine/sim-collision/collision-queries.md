@@ -177,7 +177,8 @@ For the private sphere-contact result at `0x16a994`, the volume query
 can reject a distant object before calling `0x16a280`.
 `queries/volume_query/bounds.rs` tests the live collision sphere at body
 `+0x40` against the widened search sphere in the instruction order at
-`0x16a2cd`. Only a strict separation skips a call.
+`0x16a2cd`. Only a strict separation with the MXCSR precision flag
+already set skips a call. The filter can bypass the arithmetic that sets it.
 
 The loop still marks each visited object and follows the cluster list in order.
 A sibling at body `+0xc`, an unsupported float environment or an unreadable
