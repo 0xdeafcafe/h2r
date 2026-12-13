@@ -1597,6 +1597,7 @@ dependencies = [
  "cmd-live",
  "content",
  "host-dirs",
+ "level-store",
  "libc",
  "live-hle",
  "live-proto",

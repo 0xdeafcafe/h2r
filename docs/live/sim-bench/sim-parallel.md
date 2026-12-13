@@ -66,8 +66,11 @@ params = "tuning/aggressive.toml"
   (`halo3_guardian-halo1-s1`), and the run's match file has `sandbox` set
   ([Sandbox](sim-match-setup.md#sandbox)). Omit the axis to use the match
   file's own `sandbox`, if any, with ids as before. Maps may be disc maps
-  (`lockout`) or imported levels by the name the game opens them by
-  (`halo1_a10`, `halo3_guardian`). Build every map's nav first with
+  (`lockout`, `halo2/lockout`) or imported levels (`halo1/a10`,
+  `halo3_guardian`; a bare name two sources share is an error).
+  `maps = "all-mp"` (alone or among names) is every multiplayer map there
+  is: the disc's and the imported store's, listed once by `h2 sim batch`
+  (`level_boot::multiplayer_names`; qualified `halo1/<stem>`). Build every map's nav first with
   `h2 bots nav all --sandboxes all`; a run that finds none builds its map's
   mesh itself before booting
   ([every map, every sandbox](#every-map-every-sandbox)).
@@ -84,23 +87,38 @@ params = "tuning/aggressive.toml"
   `verdict.txt`) a verdict from the reports alone (`sim_bench::verdict`):
   a run is flagged when its report's `nav` is `missing`, when a bot's
   `stuck_ticks` pass 20% of the match's ticks, or when a bot has no
-  kills, shots or damage dealt (the report has no distance; a bot that
-  went nowhere does none of these). A run with no report is named too.
-  The verdict does not change the exit code.
+  kills, shots or damage dealt. A run with no report is named too. The
+  verdict does not change the exit code unless the batch sets
+  `acceptance = true`.
+- **Acceptance.** `acceptance = true` judges every run by
+  `verdict::judge_acceptance` as well: the expected phantom roster is in
+  the game (as many bots as the match lists), the match played to its end
+  (`game_over`, or `tick_limit` with at least 95% of `max_ticks`), the nav
+  is `loaded`, every bot's `distance` (world units travelled alive, in the
+  player report) is at least 100, the bots together have at least one kill
+  and 100 damage, and the `effective_sandbox` is the `sandbox` asked for. A
+  flagged or missing report makes `h2 sim batch` exit non-zero (after the
+  summary, naming `verdict.txt`).
 
 ### Every map, every sandbox
 
 [`all-maps-all-sandboxes.toml`](../../runtime/sim-examples/all-maps-all-sandboxes.toml)
-(with its match file `ffa-4-bots.toml`: four Clankers, free-for-all
-Slayer, two minutes) plays each disc map and imported level under each
-sandbox. Build the meshes once, then run it:
+(with its match file `ffa-4-bots.toml`: four Clankers, two minutes) plays
+every multiplayer map, the disc's and the store's (`maps = "all-mp"`), under
+each sandbox, in Slayer and in CTF, with seeds 1 to 3: maps x 4 sandboxes
+x 3 seeds x 2 game types runs, 43 x 4 x 3 x 2 = 1032 with 12 disc maps and
+31 imported levels. It sets `acceptance = true`. Build the meshes once (the
+store's levels are listed and built once, whatever the sandboxes; a level that
+will not build is counted a failed map and `h2 bots nav` exits non-zero), then
+run it:
 
 ```sh
 h2 bots nav all --sandboxes all
 h2 sim batch docs/runtime/sim-examples/all-maps-all-sandboxes.toml
 ```
 
-Read the verdict at the end of the summary.
+Read the verdict at the end of the summary; the exit code says whether every
+run was accepted.
 
 ### Arm swaps
 

@@ -1368,17 +1368,46 @@ fn a_batch_expands_maps_by_sandboxes_by_seeds() {
     assert!(bad.contains("unknown sandbox"), "{bad}");
 }
 
-/// The every-map, every-sandbox batch in docs/runtime/sim-examples stays valid.
+/// The every-map, every-sandbox batch in docs/runtime/sim-examples stays valid:
+/// every map found, 4 sandboxes, 3 seeds, Slayer and CTF.
 #[test]
 fn the_all_maps_all_sandboxes_example_expands() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/runtime/sim-examples");
-    let b = load_batch(&dir.join("all-maps-all-sandboxes.toml")).unwrap();
+    let file = dir.join("all-maps-all-sandboxes.toml");
+    // Only `h2 sim batch` can list the maps.
+    assert!(load_batch(&file).unwrap_err().contains("h2 sim batch"));
+    // 12 disc maps and 31 store levels: 43.
+    let found: Vec<String> = (0..12)
+        .map(|i| format!("disc{i}"))
+        .chain((0..31).map(|i| format!("halo{}/lvl{i}", if i % 2 == 0 { 1 } else { 3 })))
+        .collect();
+    let b = load_batch_with(&file, &|| Ok(found.clone())).unwrap();
+    assert!(b.config.acceptance);
+    assert_eq!(b.config.maps, found);
     assert_eq!(b.config.sandboxes, ["native", "halo1", "halo2", "halo3"]);
-    assert_eq!(b.runs.len(), 20 * 4);
+    assert_eq!(b.runs.len(), 43 * 4 * 3 * 2);
     let ids: std::collections::HashSet<_> = b.runs.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids.len(), b.runs.len());
-    assert!(ids.contains("halo3_guardian-halo1-s1"));
+    assert_eq!(ids.len(), b.runs.len(), "every run id is its own");
+    assert!(ids.contains("halo3_lvl1-ctf-halo1-s3"));
+    assert!(ids.contains("disc0-slayer-native-s1"));
     let r = &b.runs[0];
-    assert_eq!((r.config.bots.len(), r.config.team_play), (4, Some(false)));
+    assert_eq!(r.config.bots.len(), 4);
     assert_eq!(r.config.time_limit_s, Some(120));
+    let ctf = b.runs.iter().find(|r| r.id == "disc0-ctf-native-s1").unwrap();
+    assert_eq!(ctf.config.team_play, Some(true));
+}
+
+#[test]
+fn maps_may_be_one_string_and_all_mp_keeps_the_names_beside_it() {
+    let one: BatchConfig = toml::from_str("out = 'r'\nmatch = 'm'\nmaps = 'lockout'\n[a]\n").unwrap();
+    assert_eq!(one.maps, ["lockout"]);
+    let mut maps = vec!["zanzibar".to_string(), "ALL-MP".to_string(), "lockout".to_string()];
+    expand_maps(&mut maps, &|| Ok(vec!["lockout".into(), "halo3/guardian".into()])).unwrap();
+    assert_eq!(maps, ["zanzibar", "lockout", "halo3/guardian"]);
+    let mut plain = vec!["lockout".to_string()];
+    expand_maps(&mut plain, &|| Err("not called".into())).unwrap();
+    assert!(expand_maps(&mut vec![ALL_MP.into()], &|| Ok(vec![])).unwrap_err().contains("no multiplayer map"));
+    // A plan that was never expanded says so.
+    let e = batch("out = 'r'\nmatch = 'm.toml'\nmaps = 'all-mp'\n[a]\n", "map = 'lockout'\n[[bot]]\n[[bot]]\n").unwrap_err();
+    assert!(e.contains("was not expanded"), "{e}");
 }

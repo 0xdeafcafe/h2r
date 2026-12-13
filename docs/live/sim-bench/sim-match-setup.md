@@ -101,7 +101,7 @@ time_limit_s = 300          # 0: none
 score_limit = 25
 team_play = false
 seed = 7
-sandbox = "native"          # native halo1 halo2 halo3: the sandbox the level loads in; unset: the data's own
+sandbox = "native"          # native halo1 halo2 halo3: the sandbox the level loads in; unset: native
 max_ticks = 9000            # stop after this many game ticks (5 min at 30 Hz)
 max_wall_s = 600            # and after this long on the clock
 render_every = 0
@@ -132,16 +132,35 @@ reaction = 5
 
 #### Sandbox
 
-`sandbox` is written as `game.sandbox` into the run's `settings.toml` (its
-data directory) before the game boots, so the level loads in that sandbox
-as `--set game.sandbox=` would give it (`write_sandbox` in `sim_cmd.rs`;
-the boot reads it through `game::sandbox::boot_id_of`). Unset, the data's
-own setting stands. A batch's `sandboxes` axis sets it per run
-([parallel runs](sim-parallel.md)). `map` may name an imported level
-(`halo1_a10`, `halo3_guardian`) as well as a disc map; `h2 sim run` makes
-sure the map's nav mesh is in the run's data first
-(`bots_nav::ensure`, which takes the sandbox and checks it), and a name the
-store does not hold stops the run with the map named.
+`sandbox` is the run's own sandbox: every level opens in it, whatever the
+user's settings hold (a saved preset, saved per-axis choices, the
+environment). It is held in the process only
+(`game::sandbox::set_run_override`, called by `apply_sandbox` in
+`sim_cmd.rs`) and never written to a settings file; the boot reads it
+through `game::sandbox::boot_id`, and `game::sandbox::install` carries it
+to every axis. Unset, the run plays native, each level's own game. The
+report's `match` records both the `sandbox` asked for and the
+`effective_sandbox` in force when the match ended. A batch's `sandboxes`
+axis sets it per run ([parallel runs](sim-parallel.md)).
+
+`map` names a disc map (`lockout`, or `halo2/lockout`) or an imported level
+by any spelling (`halo1/a10`, `halo3/guardian`, or the map file's name
+`halo1_a10`); one resolver reads the name for the level boot and for the nav
+(`level_store::key::parse_map_ref`). A bare name that the disc and a store
+level share, or that two games' store levels share, is an error listing the
+qualified choices. `h2 sim run` makes sure the map's nav mesh is in the run's
+data first (`bots_nav::ensure`, which takes the sandbox and checks it), and a
+name the store does not hold stops the run with the map named.
+
+An imported multiplayer level is hosted by the installed map list's entry
+for it (`game::new_maps::hosted_level`: its list map id and
+`scenarios\multi\<map>\<map>`), which the boot's map list install records;
+`Sim::select_map` puts them on the request
+(`level_boot::with_hosted_catalogue`), so the phantom lobby accepts it. A
+level the list lacks stops the run with the map named. A batch's children link
+`bots/`, `tags/` and `campaigns/` of the shared data into their own
+(`SHARED_DATA` in `sim_cmd.rs`), so a child finds the store's levels and the
+sandbox stores their builds read.
 
 A `[rules]` table makes the match play a rules script
 ([Rules scripts](#rules-scripts)). `[rules] script = "superbounce"` plays the

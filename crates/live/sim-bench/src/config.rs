@@ -1374,6 +1374,23 @@ impl Mode {
     }
 }
 
+/// The `maps` entry that stands for every multiplayer map there is.
+pub const ALL_MP: &str = "all-mp";
+
+/// A list, or one string standing for a list of one.
+fn string_or_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Form {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Form::deserialize(d)? {
+        Form::One(s) => vec![s],
+        Form::Many(v) => v,
+    })
+}
+
 /// A batch file (docs/live/sim-bench/sim.md §7).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1386,8 +1403,10 @@ pub struct BatchConfig {
     /// The match file every run starts from, relative to the batch file.
     #[serde(rename = "match")]
     pub match_file: PathBuf,
-    /// One run per map (default: the match's).
-    #[serde(default)]
+    /// One run per map (default: the match's). `"all-mp"`, alone or in the
+    /// list, is every multiplayer map there is: the disc's and the imported
+    /// store's ([`ALL_MP`], expanded by [`load_batch_with`]).
+    #[serde(default, deserialize_with = "string_or_list")]
     pub maps: Vec<String>,
     /// One run per game type (default: the match's).
     #[serde(default)]
@@ -1399,6 +1418,11 @@ pub struct BatchConfig {
     /// Write a coverage report per child and one merged report.
     #[serde(default)]
     pub audit: bool,
+    /// Judge every run by the acceptance verdict (`crate::verdict::judge_acceptance`:
+    /// roster, end condition, nav, travel, combat, sandbox); a flagged or
+    /// missing report fails the batch (`h2 sim batch` exits non-zero).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acceptance: bool,
     /// One run per seed (default: the match's).
     #[serde(default)]
     pub seeds: Vec<u64>,
@@ -1453,7 +1477,16 @@ pub struct Batch {
 /// Reads a batch file, its match file and its arms' tuning files, and plans
 /// its runs.
 pub fn load_batch(path: &Path) -> Result<Batch, String> {
-    let config: BatchConfig = parse_file(path)?;
+    load_batch_with(path, &|| Err(format!("maps = {ALL_MP:?} lists the maps of the disc and the store: run it with `h2 sim batch`")))
+}
+
+/// [`load_batch`], with `discover` listing every multiplayer map for a
+/// `maps` entry of [`ALL_MP`] (called once, only when there is one). The
+/// list replaces the entry where it stood; a name already listed is kept
+/// once.
+pub fn load_batch_with(path: &Path, discover: &dyn Fn() -> Result<Vec<String>, String>) -> Result<Batch, String> {
+    let mut config: BatchConfig = parse_file(path)?;
+    expand_maps(&mut config.maps, discover)?;
     let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let match_path = base.join(&config.match_file);
     let base_match: MatchConfig = parse_file(&match_path)?;
@@ -1461,6 +1494,28 @@ pub fn load_batch(path: &Path) -> Result<Batch, String> {
     let read_arm = |p: &Path| BotParams::load(&base.join(p));
     let read_bot = |p: &Path| BotParams::load(&match_dir.join(p));
     plan(config, base_match, &read_arm, &read_bot, &base)
+}
+
+/// Replaces an [`ALL_MP`] entry of `maps` with `discover`'s list.
+fn expand_maps(maps: &mut Vec<String>, discover: &dyn Fn() -> Result<Vec<String>, String>) -> Result<(), String> {
+    if !maps.iter().any(|m| m.eq_ignore_ascii_case(ALL_MP)) {
+        return Ok(());
+    }
+    let found = discover()?;
+    if found.is_empty() {
+        return Err(format!("maps = {ALL_MP:?}: no multiplayer map found on the disc or in the store"));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for m in std::mem::take(maps) {
+        let list = if m.eq_ignore_ascii_case(ALL_MP) { found.clone() } else { vec![m] };
+        for name in list {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    *maps = out;
+    Ok(())
 }
 
 /// Plans a batch's runs: maps × game types × sandboxes × skills × seeds (× arms in
@@ -1556,6 +1611,11 @@ pub fn plan(
             Some(t) => file.overlay(t),
             None => file,
         });
+    }
+    if config.maps.iter().any(|m| m.eq_ignore_ascii_case(ALL_MP)) {
+        problems.push(format!(
+            "maps = {ALL_MP:?} was not expanded: only `h2 sim batch` lists the disc's and the store's maps"
+        ));
     }
     let maps = if config.maps.is_empty() {
         vec![base_match.map.clone()]
