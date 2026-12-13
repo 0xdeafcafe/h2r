@@ -88,7 +88,11 @@ pub(super) fn call(
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir().join("shell").join(format!(
             "{}_{}x{}@{}x.png",
-            super::tool_name(app.tool),
+            match components {
+                Some(crate::theme::Density::Compact) => "components-compact",
+                Some(crate::theme::Density::Comfortable) => "components-comfortable",
+                None => super::tool_name(app.tool),
+            },
             size[0],
             size[1],
             scale
