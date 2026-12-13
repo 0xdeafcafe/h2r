@@ -29,13 +29,13 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use hud_kit_core::model::Values;
 use hud_kit_core::views::superbounce::Medal;
 use hud_kit_core::views::superbounce_guide as guide_marks;
 use hud_kit_core::views::superbounce_readout::{
     self as rd, Fall, KindsRow, Launch, Miss, Next, Prime, Readout, Side, Speed, Steer, View,
 };
 use hud_kit_core::views::superbounce_segments::{self as segs, Segments};
-use hud_kit_core::model::Values;
 use hud_kit_core::world::Pose;
 use superbounce::rule::{DROP_MAX, DROP_MIN};
 use superbounce::{Spot, Vec3};
@@ -380,6 +380,7 @@ pub fn view(s: &State, o: Options, info: Option<Miss>) -> View {
         |m: Option<crate::superbounce_targets::Mark>| m.map(|m| m.distance * METRES_PER_UNIT);
     let chain = live_chain(s);
     View {
+        focus: None,
         prime: prime(s, o, chain),
         speed: speed(s).filter(|_| o.velocity),
         fall: s.second[0]
@@ -397,6 +398,67 @@ pub fn view(s: &State, o: Options, info: Option<Miss>) -> View {
         guide: s.guide.filter(|_| o.approach_guide).map(|g| g.view()),
         segments: segments(s).filter(|_| o.charge_segments),
     }
+}
+
+/// Player-relative guidance in the space above the rider. The steering
+/// arrow is the correction from the predicted landing, not the position
+/// of the seam relative to the camera.
+fn pogo_focus(s: &State, o: Options, v: &View) -> Option<rd::Focus> {
+    use rd::Focus;
+    if !o.approach_guide || launching(s) {
+        return None;
+    }
+    let primed = charged(s);
+    if s.airborne {
+        if !primed || !o.alignment {
+            return None;
+        }
+        if let Some(fall) = v.fall {
+            return Some(Focus::Steering(fall.steer));
+        }
+        if let Some(g) = s.guide
+            && let Some(at) = g.pipper()
+        {
+            if g.caught() {
+                return Some(Focus::Steering(Steer::OnSeam));
+            }
+            let dx = g.seam.point[0] - at[0];
+            let dy = g.seam.point[1] - at[1];
+            return Some(Focus::Steering(Steer::Off {
+                heading: against_aim(dx, dy, s.yaw?),
+                metres: dx.hypot(dy) * METRES_PER_UNIT,
+            }));
+        }
+        return v.air?.edge.map(Focus::Edge);
+    }
+    if !primed {
+        match s.charge.map(|c| c.phase) {
+            Some(mode::ChargePhase::Under) => return Some(Focus::Action("Release crouch")),
+            Some(mode::ChargePhase::Held) => return Some(Focus::Action("Walk out")),
+            _ => {}
+        }
+    } else if let Some(cue) = v.guide.and_then(|g| g.cue) {
+        return Some(Focus::Jump(cue));
+    }
+    let n = s.nav_target?;
+    let at = s.navpoint.unwrap_or(n.at);
+    let label = match (primed, n.kind) {
+        (false, mode::NavKind::Crouch) if n.distance < 0.3 => {
+            return Some(Focus::Action("Crouch"));
+        }
+        (false, mode::NavKind::Crouch) => "Prime",
+        (true, mode::NavKind::Strip) if at != n.at => "Run-up",
+        (true, mode::NavKind::Strip) => "Seam",
+        _ => return None,
+    };
+    let pos = s.position?;
+    let heading = mode::bearing(pos, s.yaw?, [at; 2])?;
+    let metres = (at[0] - pos[0]).hypot(at[1] - pos[1]).hypot(at[2] - pos[2]) * METRES_PER_UNIT;
+    metres.is_finite().then_some(Focus::Target {
+        label,
+        heading,
+        metres,
+    })
 }
 
 /// The charge segments for `s` (docs/tools/hud-kit/hud-kit.md, "The charge
@@ -901,7 +963,7 @@ impl Live {
         let o = crate::superbounce_options::current();
         let since = self.flash.step(s.switched, s.tick.unwrap_or(0));
         let launch = self.cheer.step(&s, self.ticks, &self.history);
-        let v = View {
+        let mut v = View {
             launch: launch.filter(|_| o.miss_info),
             kinds: kinds_row(
                 &s,
@@ -912,6 +974,14 @@ impl Live {
             ),
             ..view(&s, o, info)
         };
+        if crate::pogo_ride::local().is_some_and(|r| r.sample.trick.is_none()) {
+            v.focus = pogo_focus(&s, o, &v);
+            if matches!(v.focus, Some(rd::Focus::Edge(_)))
+                && let Some(air) = &mut v.air
+            {
+                air.edge = None;
+            }
+        }
         self.handle.publish(rd::values(&v));
         for (id, pose) in guide_poses(&s, o) {
             self.handle.world_mark(id, pose);
