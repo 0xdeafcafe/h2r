@@ -4,19 +4,28 @@
 group MGS2 0x10 align 4
   0x0 f32[2] distance_fade -- E camera-distance fade [near, far]: 0x0004f061..0x0004f115 clamp((far-d)/(far-near), 0, 1) when far > near (lighting.rs:237-241,253-260; lighting.md:154)
   0x8 block layers 0x98 align 4 -- E 0x0004f010 loops over it, stride 0x98 (lighting.rs:261-262; lighting.md:155)
-    0x0 flags32 flags -- E 0x0004f010, 0x00179880 test bits; labels not established (lighting.rs:230,265; lighting.md:156)
+    0x0 flags32 flags bits=force_linear_radius_function|force_linear_offset|force_differential_evaluation|fuzzy|not_scaled_by_event_duration|scaled_by_marker -- E 0x0004f010, 0x00179880 test bits (lighting.rs:230,265; lighting.md:156)
     0x4 tagref bitmap groups=bitm -- V class/datum (lighting.rs:231,266; lighting.md:158)
     0xc u32 sample_count -- E 0x0004f010: loop count and reciprocal of count minus one (lighting.rs:232,267; lighting.md:157)
-    0x10 data data_10 align 4
-    0x18 data data_18 align 4
-    0x20 data data_20 align 4
-    0x28 data data_28 align 4
-    0x30 data data_30 align 4
-    0x38 block block_38 0x1c align 4
-      0x0 data data_0 align 4
-      0x8 data data_8 align 4
-      0x10 unknown 0xc
-    0x40 unknown 0x20
+    0x10 data offset_function align 4 view=function -- retail reference mapping function
+    0x18 data radius_function align 4 view=function -- retail reference mapping function
+    0x20 data brightness_function align 4 view=function -- retail reference mapping function
+    0x28 data color_function align 4 view=function -- retail reference mapping function
+    0x30 data facing_function align 4 view=function -- retail reference mapping function
+    0x38 block aspect 0x1c align 4
+      0x0 data along_axis_scale_function align 4 view=function -- retail reference mapping function
+      0x8 data away_from_axis_scale_function align 4 view=function -- retail reference mapping function
+      0x10 f32 parallel_scale
+      0x14 f32 parallel_threshold_angle unit=degrees
+      0x18 f32 parallel_exponent
+    0x40 f32 radius_fraction_minimum
+    0x44 f32 deprecated_x_step_exponent
+    0x48 i32 deprecated_x_buffer_length
+    0x4c i32 x_buffer_spacing
+    0x50 i32 x_buffer_minimum_iterations
+    0x54 i32 x_buffer_maximum_iterations
+    0x58 f32 x_delta_maximum_error
+    0x5c u32 sample_table_mode reserved=1 -- V sample header before the position list, values 0 to 2
     0x60 block sample_positions 0x8 align 4
       0x0 f32[2] input -- E 0x4f402..0x4f419 interpolates the two sample coordinates by view angle
-    0x68 unknown 0x30
+    0x68 u8[48] sampling_profile reserved=1 -- V compiled layer data, also holds the converted glow profile (convert_widgets.rs)

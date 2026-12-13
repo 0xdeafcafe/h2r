@@ -38,7 +38,7 @@ pub const SKY_FIELDS: &[&str] = &[
     "lights",
     "fog_a",
     "fog_b",
-    "block_58",
+    "sky_fog",
     "clear_color",
     "fallback_color",
     "indoor_ambient_color",

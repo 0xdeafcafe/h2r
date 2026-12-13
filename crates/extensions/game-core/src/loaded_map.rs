@@ -127,7 +127,11 @@ pub fn publish_tags(vfs: &Mutex<vfs::Vfs>, m: &dyn GuestMemory) {
         crate::map_override::active_map_bytes_of(&mut v, m)
     };
     #[cfg(feature = "rules")]
-    crate::mode_hooks::rules_map_tags(source);
+    {
+        crate::mode_hooks::rules_map_tags(source);
+        let name = crate::health::loaded_map_name(m).unwrap_or_default();
+        crate::hud::bind_pogo(crate::hud::style_for_map(&name));
+    }
     #[cfg(not(feature = "rules"))]
     let _ = source;
 }

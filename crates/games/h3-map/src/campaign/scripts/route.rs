@@ -18,6 +18,10 @@ pub struct Objective {
     pub save: bool,
 }
 
+#[path = "ambush.rs"]
+mod ambush;
+pub use ambush::Ambush;
+
 #[path = "grunt_camp.rs"]
 mod camp;
 pub use camp::GruntCamp;
@@ -47,6 +51,8 @@ pub struct JungleRoute {
     pub path_b_entrance: Wait,
     /// Seven controls through the two Jackal draws.
     pub path_b: Vec<JungleObjective>,
+    /// Separate mission dispatch and the shared approach to the dam.
+    pub ambush: Ambush,
 }
 
 // Both encounter threads use the same direct diagnostic and assignment
@@ -441,6 +447,7 @@ impl OpeningScripts {
             substation,
             path_b_entrance,
             path_b,
+            ambush: ambush::read(map, volumes, self, main, i + 10)?,
         })
     }
 }

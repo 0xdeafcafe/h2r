@@ -113,3 +113,22 @@ fn a_reference_lists_every_allowed_tag_with_no_cap() {
     assert_eq!(found, ["things\\thing_4999"]);
     assert!(tags(&doc, &[demo], None, "odd").is_empty());
 }
+
+#[test]
+fn search_cursor_stays_in_results_and_never_clears_a_reference() {
+    let mut cursor = None;
+    let enter = SearchKeys { enter: true, ..Default::default() };
+    assert_eq!(enter.step(&mut cursor, 3), None);
+    let up = SearchKeys { up: true, ..Default::default() };
+    up.step(&mut cursor, 3);
+    assert_eq!(enter.step(&mut cursor, 3), Some(2));
+    let edit = SearchKeys { changed: true, ..Default::default() };
+    edit.step(&mut cursor, 2);
+    assert_eq!(enter.step(&mut cursor, 2), Some(0));
+    let down = SearchKeys { down: true, ..Default::default() };
+    down.step(&mut cursor, 2);
+    down.step(&mut cursor, 2);
+    assert_eq!(enter.step(&mut cursor, 2), Some(1));
+    assert_eq!(enter.step(&mut cursor, 0), None);
+    assert_eq!(cursor, None);
+}

@@ -198,6 +198,17 @@ fn disc_sierra_jungle_walk_squads() {
     assert_eq!(dock.starts[0].loadout.vehicle.as_ref().unwrap().index, 3);
     assert!(station.squads[9].fireteams[0].starts.iter().all(|s| s.bsp == -1));
     let mut ss = crate::campaign::scripts::Program::read(&mission.scenario.root).unwrap();
+    let wave = read_ambush(&set.main, &mission).unwrap();
+    assert!(wave.squads.iter().map(|s| s.index)
+        .eq([117, 119, 120, 121, 122, 128, 124, 125, 126, 127, 129, 130, 131, 132]));
+    assert_eq!(wave.squads[4].condition, Condition::NormalOrLower);
+    assert_eq!(wave.squads[5].condition, Condition::Always);
+    assert_eq!(wave.squads[5].fireteams[0].starts[0].place_on, 12);
+    let spawn = ss.script("ai_ba_jackal_spawn", "dormant").unwrap();
+    ss.scripts[spawn].root.args[3].args.swap(0, 2);
+    assert!(ambush::calls(&ss).is_err());
+    ss.scripts[spawn].root.args[3].args.swap(0, 2);
+    assert!(ambush::calls(&ss).is_ok());
     let draws = ss.script("ai_pb_jackal_spawn", "dormant").unwrap();
     // Reject an altered second shuffle, a stale counter or a changed limit.
     ss.scripts[draws].root.args[8].args.swap(1, 2);

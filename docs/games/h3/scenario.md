@@ -149,6 +149,16 @@ Whether the converted flocks fly in a Halo 2 build is not checked here; the floc
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
 
+For campaign placements, `scenario/campaign_objects.rs` keeps bits 0, 6 and 8.
+The report names the omitted bits from the source scenario definition, keeps their
+hex mask and identifies the destination group. A source `bloc` can appear here
+as a `scen` when its collision has no solid cell. The placement keeps its
+position, rotation and scale.
+
+A nonempty `node_orientations` block gets a separate loss with its record count.
+The `store_orientations` flag alone does not establish that rotations are present.
+Both the unsupported flags and the node data remain visible in the import errors.
+
 ### By-design differences
 
 A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or plays out. These are losses (in `losses.txt`, in `--verbose`) and not errors: not in `errors.txt`, not in the console summary (`h3_store_losses::is_by_design`, applied in `h3_store_level` and `h3_store_import::say_losses`).

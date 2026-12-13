@@ -429,7 +429,7 @@ impl Call {
             Call::SpawnObjective { .. } => "spawn_objective",
             Call::Delete(_) => "delete",
             Call::BotOrder { order, .. } => match order {
-                Some(bots::brain::Order::Go(_)) => "bot_go",
+                Some(bots::brain::Order::Go(_) | bots::brain::Order::GoUntilCleared(_)) => "bot_go",
                 Some(bots::brain::Order::Hold(..)) => "bot_hold",
                 Some(bots::brain::Order::Follow(_)) => "bot_follow",
                 Some(bots::brain::Order::Attack(_)) => "bot_attack",

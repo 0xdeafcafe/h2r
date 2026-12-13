@@ -1129,3 +1129,118 @@ fn disc_path_b_random_placements_and_checkpoint_controls() {
         }
     }
 }
+
+#[test]
+#[ignore = "reads Sierra 117 on the Halo 3 disc ($H3_ISO) and the Halo 2 executable"]
+fn disc_brute_ambush_overlapping_gates_and_transition_b() {
+    use super::super::fade;
+    use h3_map::campaign as source;
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
+    let iso = crate::tests::iso_path().expect("set H3_ISO");
+    let image = || std::fs::File::open(&iso).map(std::io::BufReader::new);
+    let entry = source::inventory(image().unwrap()).unwrap().into_iter()
+        .find(|e| e.info.map_id == 3010).unwrap();
+    let mut set = h3_map::disc::open_set(image, &entry.info.scenario).unwrap();
+    let mission = source::read_mission(&mut set.main, &entry).unwrap();
+    let map = &set.main;
+    let route = source::scripts::sierra_117_scripts(map, &mission).unwrap()
+        .jungle_route(map, &mission).unwrap();
+    let opening = source::squads::read(map, &mission).unwrap();
+    let jungle = source::squads::read_jungle_walk(map, &mission).unwrap();
+    let camp = source::squads::read_grunt_camp(map, &mission).unwrap();
+    let path = source::squads::read_path_a(map, &mission).unwrap();
+    let station = source::squads::read_substation(map, &mission).unwrap();
+    let prior = combine_grunt_camp(&combine_ground(&opening, &jungle).unwrap(), &camp).unwrap();
+    let path = combine_path_a(&prior, &path).unwrap();
+    let station = combine_substation(&path, &station).unwrap();
+    let next = source::squads::read_path_b(map, &mission).unwrap();
+    let path = combine_path_b(&station, &next).unwrap();
+    let mut wave = source::squads::read_ambush(map, &mission).unwrap();
+    assert!(combine_ambush(&station, &wave).is_err());
+    let all = combine_ambush(&path, &wave).unwrap();
+    wave.squads[0].fireteams[0].starts[0].place_on = 3;
+    assert!(combine_ambush(&path, &wave).is_err());
+    let (mut c, _) = fixture();
+    let b = write(&mut c, &all, &required(&all).unwrap()).unwrap();
+    assert!(b.has_ambush() && b.has_path_b());
+    let (count, rows) = child(&c.root, 0x160);
+    assert_eq!(count, 103);
+    assert_eq!(b.starting_location((117, 0, 0)), Some((81, 0)));
+    assert_eq!(b.starting_location((117, 0, 1)), Some((82, 1)));
+    assert_eq!(child(rows, 82 * 0x74 + 0x48).0, 2);
+    assert_eq!(b.starting_location((125, 0, 1)), Some((95, 0)));
+    let names = ["tv_enc_brute_ambush", "tv_ba_01", "tv_ba_01_02", "tv_ba_02_03_04",
+        "tv_ba_02_03_04_05", "tv_ba_03", "tv_ba_03_04_05a", "tv_ba_03_04_05b",
+        "tv_ba_03_04_05c", "tv_tb_01", "tv_tb_02", "tv_tb_03", "tv_tb_04"];
+    let mut n = fade::Syntax::new();
+    let (root, head) = n.typed_call(0, "begin", 4);
+    let mut scripts = Block::zeroed(0x28);
+    name32(&mut scripts, 0, "test_dispatch").unwrap();
+    scripts.put_u16(0x22, 4).put_u32(0x24, fade::datum(root));
+    let mut globals = Block::zeroed(0);
+    ambush::schedule(&mut n, head, &mut scripts, &mut globals, &b, &route, &names).unwrap();
+    let mut root = Block::zeroed(ROOT);
+    fade::install(&mut root, n, scripts, globals);
+    let scenario = fade::tests::decode(&root);
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    for difficulty in 0..=3 {
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 2048;
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        vm.bindings.bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+        vm.bindings.bind(33, Box::new(move |e, call| {
+            let v = call.arguments[0].short();
+            // Replay both routes. The second reaches the last four controls
+            // together through the shared 02_03_04_05 trigger.
+            let t = e.game_time();
+            let inside = if difficulty % 2 == 0 {
+                matches!((v, t), (0, _) | (1, 20..=44) | (2, 50..=74) | (5, 80..=104)
+                    | (3, 110..=134) | (8, 140..=164))
+            } else {
+                matches!((v, t), (0, _) | (2, 20..=44) | (4, 50..=164))
+            };
+            Ok(Cell::from_bool(inside || (v >= 9 && t >= 170 + 20 * i32::from(v - 9))))
+        }));
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        for tick in 0..=260 {
+            host.time = tick;
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            if matches!(tick, 2 | 67 | 193) {
+                let state = vm.export_state().encode();
+                vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+            }
+            if tick == 70 {
+                assert_eq!(vm.global(0).unwrap().short(), if difficulty % 2 == 0 { 2 } else { 5 });
+                assert_eq!(vm.global(1).unwrap().short(), 0);
+                assert_eq!(vm.global(2).unwrap().0 & 1, 1);
+            }
+        }
+        assert_eq!(vm.global(0).unwrap().short(), 5);
+        assert_eq!(vm.global(1).unwrap().short(), 4);
+        assert_eq!(vm.global(3).unwrap().short(), 0);
+        assert_eq!(host.counts.get(&588).copied(), Some(8));
+        let picks: Vec<_> = host.log.iter().filter(|c| c.index == 290)
+            .map(|c| c.arguments[0]).collect();
+        let initial: &[u32] = if difficulty < 2 {
+            &[81, 83, 90, 91]
+        } else {
+            &[82, 83, 85, 86, 88, 89, 90, 92]
+        };
+        assert!(picks.starts_with(initial), "{picks:?}");
+        let pool = &picks[initial.len()..];
+        assert_eq!(pool.len(), [2, 2, 4, 6][difficulty as usize]);
+        assert_eq!(pool.iter().collect::<BTreeSet<_>>().len(), pool.len());
+        for &id in pool {
+            assert!((93..=102).contains(&id));
+            assert!(!matches!((difficulty, id), (0 | 1, 95 | 97) | (2 | 3, 94 | 96)));
+        }
+    }
+}

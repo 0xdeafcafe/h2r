@@ -92,11 +92,11 @@ Each level keeps its own scenario, BSPs and lightmaps (`h1_store::LEVEL_OWN`, `S
 
 An official source's tag is a key's main file: a key a community map stored first, met in a disc or PC map with other inputs, takes the official tag as its main file, and the community copy becomes a variant its levels name (`Store::put`), since sandbox lookups read main files only. The disc takes the main file from Halo PC's the same way whatever the import order (a disc map met again after Halo PC's, as a retry), Halo PC's copy staying as a variant. A level's entry records its kind (`source`); the map select lists a `ce` level under Custom Maps and the official ones under Halo: CE ([map-select.md](../../extensions/game/map-select.md), "Custom Maps").
 
-The Elite first-person arms use the cyborg rig of the level being imported.
-The first fit from a new level converter version becomes the main file. The
-store archives the old main by hash. A different fit from the same
-converter gets a variant, including fits from PC and CE levels
-(`h1_store::Store::put_generated_built`).
+The Elite first-person arms fit each level's cyborg rig. The first fit from a new converter becomes the main file. The store archives the old main by hash and saves other fits from the same converter as variants, including PC and CE fits (`h1_store::Store::put_generated_built`).
+
+The Brute and Drone use original geometry on Halo 2 rigs. `Store::put_generated_halo2_biped` keeps the native movement format on their `halo1\` biped keys. Their roster rows set `keep_if_missing: true` so levels keep their own units until the bodies are installed.
+
+The Brute's bare arms and legs have no guard geometry. For those empty `honor_off` options, `h1_store_import::cast::hide_bare_guards` writes the same hidden pick as the minor's flag (null string ID and index `-1`). The region and permutation arrays keep their order for damage states.
 
 A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
 

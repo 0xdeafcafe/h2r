@@ -1,17 +1,21 @@
 //! Grunt Camp and Path A share difficulty-specific captains and ground starts.
 use super::super::fade::{Syntax, datum};
 use super::*;
-use h3_map::campaign::squads::{GRUNT_CAMP as NAMES, PATH_A, PATH_B, SUBSTATION};
+use h3_map::campaign::squads::{AMBUSH, GRUNT_CAMP as NAMES, PATH_A, PATH_B, SUBSTATION};
 
 pub(super) fn ground(s: &Squad) -> bool {
     NAMES.contains(&s.name.as_str())
         || PATH_A.contains(&s.name.as_str())
         || SUBSTATION.contains(&s.name.as_str())
         || PATH_B.contains(&s.name.as_str())
+        || AMBUSH.contains(&s.name.as_str())
 }
 
 pub(super) fn captain(s: &Squad) -> Option<(&'static str, &'static str)> {
     match s.name.as_str() {
+        "sq_ba_cov_01" => Some(("sq_ba_cov_01_heroic", "sq_ba_cov_01_grunts")),
+        "sq_ba_cov_03" => Some(("sq_ba_cov_03_heroic", "sq_ba_cov_03_grunts")),
+        "sq_ba_cov_04" => Some(("sq_ba_cov_04_heroic", "sq_ba_cov_04_grunts")),
         "sq_gc_cov_01" => Some(("sq_gc_cov_01_heroic", "sq_gc_cov_01_grunts")),
         "sq_gc_cov_03" => Some(("sq_gc_cov_03_heroic", "sq_gc_cov_03_grunts")),
         "sq_gc_cov_rein_01" => Some(("sq_gc_cov_rein_01_heroic", "sq_gc_cov_rein_01_grunts")),
@@ -56,7 +60,11 @@ pub(super) fn prefix(squads: &[Squad]) -> Result<usize> {
     if tail.len() >= path_b {
         substation::validate(&tail[station..path_b])?;
         if tail.len() > path_b {
-            path_b::validate(&tail[path_b..])?;
+            let ambush = path_b + PATH_B.len();
+            path_b::validate(tail.get(path_b..ambush).ok_or_else(|| invalid("incomplete Path B"))?)?;
+            if tail.len() > ambush {
+                ambush::validate(&tail[ambush..])?;
+            }
         }
     } else if tail.len() != NAMES.len() && tail.len() != NAMES.len() + PATH_A.len() {
         return Err(invalid("incomplete Grunt Camp bindings"));
@@ -390,7 +398,7 @@ pub(super) fn random_wave(
         n.link(args, left);
         n.link(left, zero);
         n.link(positive, body);
-        let placed = if PATH_B.contains(&row.1.name.as_str()) {
+        let placed = if PATH_B.contains(&row.1.name.as_str()) || path_b::split(row.1).is_some() {
             path_b::pick(n, head, row)
         } else {
             spawn(n, head, row)

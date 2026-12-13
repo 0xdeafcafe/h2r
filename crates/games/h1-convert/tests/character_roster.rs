@@ -22,7 +22,7 @@ fn halo1() -> Roster {
 }
 
 #[test]
-fn every_campaign_role_has_a_distinct_unit_or_keeps_its_species() {
+fn every_campaign_role_has_a_distinct_unit() {
     let source: Roster = serde_yaml_ng::from_str(include_str!(
         "../../../../content/core/sandboxes/halo2.sandbox.yaml"
     ))
@@ -31,15 +31,16 @@ fn every_campaign_role_has_a_distinct_unit_or_keeps_its_species() {
     let mut units = BTreeSet::new();
     for role in source.characters.keys() {
         let row = &target.characters[role];
-        match role.as_str() {
-            "brute" | "bugger" => assert_eq!(row.as_str(), Some("keep"), "{role}"),
-            _ => {
-                let path = row["biped"]
-                    .as_str()
-                    .unwrap_or_else(|| panic!("{role}: {row:?}"));
-                assert!(path.starts_with(h1_store::key::PREFIX), "{role}: {path}");
-                assert!(units.insert(path), "{role} reuses {path}");
-            }
+        let path = row["biped"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{role}: {row:?}"));
+        assert!(path.starts_with(h1_store::key::PREFIX), "{role}: {path}");
+        assert!(units.insert(path), "{role} reuses {path}");
+        if matches!(role.as_str(), "brute" | "bugger") {
+            assert_eq!(path, format!(r"halo1\characters\{role}\{role}"));
+            assert_eq!(row["keep_if_missing"].as_bool(), Some(true));
+        } else {
+            assert!(row.get("keep_if_missing").is_none());
         }
     }
 }
@@ -66,7 +67,7 @@ fn native_units_use_import_keys_from_the_campaign_disc() {
         }
     }
     for (role, row) in halo1().characters {
-        if row.as_str() == Some("keep") {
+        if matches!(role.as_str(), "brute" | "bugger") {
             continue;
         }
         let path = row["biped"].as_str().unwrap();

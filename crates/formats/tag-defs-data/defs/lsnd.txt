@@ -2,10 +2,8 @@
 # D from Coagulation's and Beaver Creek's eleven plus the schema; the converter writes these fields).
 group lsnd 0x2c align 4
   0x0 u32 flags -- D looping.rs: bits 0..2 shared with Halo 1 (deafening to AIs, not a loop, stops music)
-  0x4 unknown 0x4 seen=20 -- floats
-  0x8 unknown 0x4 seen=zero
-  0xc f32 distance_c -- D looping.rs: retail 0.9..15, converter writes 1
-  0x10 f32 distance_10 -- D looping.rs: retail 5..60, converter writes Halo 1's maximum distance
+  0x4 f32[2] music_time axes=min|max -- V second word zero on retail loops
+  0xc f32[2] distance_bounds axes=min|max unit=world_units -- V looping.rs: retail 0.9..15 and 5..60
   0x14 tagref continuous_damage -- D looping.rs: cdmg, null on retail campaign loops
   0x1c block tracks 0x58 align 4 -- D looping.rs H2_TRACK
     0x0 string name -- D looping.rs

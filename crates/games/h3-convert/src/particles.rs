@@ -792,7 +792,7 @@ pub fn movement_tag_of(prefix: &str, m: &Movement) -> Result<(TagKey, Block), St
         let mut stage = defs::default_record(stage_def);
         stage.set("kind", Val::Int(kind as i64)).map_err(|e| e.to_string())?;
         let words = STAGE_WORDS[kind];
-        stage.set("unknown_c", Val::Bytes([words[0].to_le_bytes(), words[1].to_le_bytes()].concat())).map_err(|e| e.to_string())?;
+        stage.set("stage_masks", Val::Bytes([words[0].to_le_bytes(), words[1].to_le_bytes()].concat())).map_err(|e| e.to_string())?;
         stage.set("parameters", Val::Block(parameters)).map_err(|e| e.to_string())?;
         stages.push(stage);
     }
@@ -817,7 +817,7 @@ pub fn system_record(spec: &SystemSpec, prt3: map::TagId, movement: Option<map::
     }
     // The spin rate, degrees a second (the property at `+0x38`).
     if spec.spin != 0.0 {
-        set("property_38.function", Val::Data(particles::constant_data(spec.spin, None)))?;
+        set("spin_rate.function", Val::Data(particles::constant_data(spec.spin, None)))?;
     }
     Ok(r)
 }

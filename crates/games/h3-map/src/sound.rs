@@ -19,7 +19,7 @@
 
 use std::io::{Read, Seek};
 
-use crate::resource::{MapSet, Play, Zone};
+use crate::resource::{MapSet, Play, ResourceEntry, Segment, Zone};
 use crate::tag::{Struct, Tag, Value};
 use crate::{Error, FourCc, H3Map, Result, TagId};
 
@@ -369,8 +369,19 @@ impl Sound {
     }
 }
 
-/// Only a blank zone entry can use another populated export of this
-/// sound. A conflicting owner or damaged segment remains a hard error.
+// The disc assigns different type indices to the same sound resource
+// type. Match its zone type GUID, never a map-local slot number.
+pub(crate) fn sample_resource(zone: &Zone, e: &ResourceEntry) -> bool {
+    const SOUND: [u8; 16] = 0xc0ba15aa_b9cb4b7b_9d98a769_d335c8bbu128.to_be_bytes();
+    !e.is_empty()
+        && zone
+            .types
+            .get(e.type_index as usize)
+            .is_some_and(|t| t.guid == SOUND)
+}
+
+/// A blank zone row or an owned sound with the all-absent play segment
+/// may use the typed disc index. Partial segments stay on the local path.
 pub fn samples<R: Read + Seek>(
     set: &mut MapSet<R>,
     zone: &Zone,
@@ -379,7 +390,26 @@ pub fn samples<R: Read + Seek>(
     sound: &Sound,
 ) -> Result<Vec<u8>> {
     let index = (sound.resource & 0xffff) as usize;
-    if zone.resources.get(index).is_some_and(|e| e.is_empty()) {
+    let absent = zone.resources.get(index).is_some_and(|e| {
+        if e.is_empty() {
+            return e.parent.is_none() && e.segment == -1;
+        }
+        e.parent == owner
+            && sample_resource(zone, e)
+            && e.flags == 2
+            && usize::try_from(e.segment)
+                .ok()
+                .and_then(|i| play.segments.get(i))
+                .is_some_and(|s| *s == Segment::parse([0xff; 16]))
+    });
+    if absent {
+        if set.main.tag_group(owner)? != FourCc::new("snd!").expect("fourcc")
+            || set.main.tag_name(owner) != Some(sound.name.as_str())
+        {
+            return Err(Error::Invalid(format!(
+                "resource {index}: wrong sound owner"
+            )));
+        }
         let why = match &set.resources {
             None => "no disc index",
             Some(resources) => match resources.sound(sound)? {
@@ -387,7 +417,10 @@ pub fn samples<R: Read + Seek>(
                 None => "no populated entry in the disc index",
             },
         };
-        return Err(Error::NoSamples(format!("{}: empty resource {index}, {why}", sound.name)));
+        return Err(Error::NoSamples(format!(
+            "{}: empty resource {index}, {why}",
+            sound.name
+        )));
     }
     resource_bytes(set, zone, play, owner, sound.resource)
 }

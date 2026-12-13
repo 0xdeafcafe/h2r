@@ -289,25 +289,47 @@ impl Function {
     /// `b`, `c`, `d`), and `white` (5 and up, no stops). `a` and `b` are
     /// the range words, `c` and `d` the two words of header `+0xc`.
     pub fn colour_stops(&self) -> (&'static str, Vec<u32>) {
+        let (mode, slots) = self.colour_slots();
+        let words = self.header_words();
+        (mode, slots.iter().map(|&i| words[i]).collect())
+    }
+
+    fn header_words(&self) -> [u32; 4] {
         let [a, b] = self.range.map(f32::to_bits);
         let c = u32::from_le_bytes(self.unknown_0c[..4].try_into().unwrap());
         let d = u32::from_le_bytes(self.unknown_0c[4..].try_into().unwrap());
+        [a, b, c, d]
+    }
+
+    fn colour_slots(&self) -> (&'static str, &'static [usize]) {
         match self.flags >> 4 {
-            0 => ("grey", vec![]),
-            1 => ("single", vec![a]),
-            2 => ("two", vec![a, d]),
-            3 => ("three", vec![a, b, d]),
-            4 => ("four", vec![a, b, c, d]),
-            _ => ("white", vec![]),
+            0 => ("grey", &[]),
+            1 => ("single", &[0]),
+            2 => ("two", &[0, 3]),
+            3 => ("three", &[0, 1, 3]),
+            4 => ("four", &[0, 1, 2, 3]),
+            _ => ("white", &[]),
         }
+    }
+
+    /// Replace one existing ARGB stop without changing the mode, unused
+    /// header words or either curve. Packed colours can have NaN bit patterns.
+    pub fn set_colour_stop(&mut self, index: usize, argb: u32) -> Result<()> {
+        let &slot = self.colour_slots().1.get(index)
+            .ok_or(Error::Invalid("colour stop outside this function's mode"))?;
+        if slot < 2 {
+            self.range[slot] = f32::from_bits(argb);
+        } else {
+            let start = (slot - 2) * 4;
+            self.unknown_0c[start..start + 4].copy_from_slice(&argb.to_le_bytes());
+        }
+        Ok(())
     }
 
     /// Packed ARGB from a shader colour property (0x0013bc00). The high
     /// nibble selects how many colours the function header supplies.
     pub fn output_colour(&self, raw: f32) -> u32 {
-        let [a, b] = self.range.map(f32::to_bits);
-        let c = u32::from_le_bytes(self.unknown_0c[..4].try_into().unwrap());
-        let d = u32::from_le_bytes(self.unknown_0c[4..].try_into().unwrap());
+        let [a, b, c, d] = self.header_words();
         let kind = self.flags >> 4;
         if self.kind == FunctionType::Constant && (!self.is_ranged() || kind <= 1) {
             return a;
@@ -1049,6 +1071,24 @@ mod tests {
         ] {
             f.flags = flags;
             assert_eq!(f.colour_stops(), want, "flags {flags:#x}");
+        }
+    }
+
+    #[test]
+    fn colour_edits_preserve_inactive_words_and_payload() {
+        for (mode, slots) in [(1, vec![0]), (2, vec![0, 3]), (3, vec![0, 1, 3]), (4, vec![0, 1, 2, 3])] {
+            let mut bytes = blob(2, mode << 4 | 1, [3, 4], [1., 2.], &[0., 1., 2., 3.]);
+            let mut f = Function::parse(&bytes).unwrap();
+            for (i, slot) in slots.iter().enumerate() {
+                let argb = 0xffff_0030 + i as u32;
+                f.set_colour_stop(i, argb).unwrap();
+                let at = 4 + 4 * slot;
+                bytes[at..at + 4].copy_from_slice(&argb.to_le_bytes());
+                assert_eq!(f.colour_stops().1[i], argb);
+                assert_eq!(f.to_bytes(), bytes);
+            }
+            assert!(f.set_colour_stop(slots.len(), 0).is_err());
+            assert_eq!(f.to_bytes(), bytes);
         }
     }
 

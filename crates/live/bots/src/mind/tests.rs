@@ -99,6 +99,30 @@ fn walking_replaces_a_route_for_a_changed_goal_off_phase() {
 }
 
 #[test]
+fn direct_orders_keep_steering_inside_the_ordinary_stopping_radius() {
+    use crate::brain::Order;
+    let map = MapData {
+        nav: floor(),
+        ..Default::default()
+    };
+    let goal = [15.0, 5.0, 0.0];
+    let p = Perception {
+        me: me([14.8, 5.0, 0.0], X),
+        tick: 1,
+        ..Default::default()
+    };
+    for nav in [Some(&map), None] {
+        for order in [Order::Go(goal), Order::GoUntilCleared(goal)] {
+            let mut mind = Mind::new(Skill::Normal, 1);
+            mind.decisions.set_order(Some(order));
+            let pad = mind.step(&p, nav);
+            assert_eq!(mind.doing, Doing::Play(Goal::Go(goal)));
+            assert_eq!(pad.left_stick.1 > 0.0, order == Order::GoUntilCleared(goal));
+        }
+    }
+}
+
+#[test]
 fn an_outside_hold_order_is_the_goal_and_plans_to_the_zone() {
     use crate::brain::Order;
     let map = MapData {

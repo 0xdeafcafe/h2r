@@ -106,10 +106,9 @@ characters:
   flood.infection:     { biped: 'halo1\characters\flood_infection\flood_infection' }
   sentinel:            { biped: 'halo1\characters\sentinel\sentinel' }
   monitor:             { biped: 'halo1\characters\monitor\monitor' }
-  # Neither species exists on the Halo 1 disc. Keep the level's own AI,
-  # including rank variants, and its matching biped and animation graph.
-  brute:               keep
-  bugger:              keep                      # Drone
+  # Original bodies built on the gameplay rigs. Partial stores can lack them.
+  brute:               { biped: 'halo1\characters\brute\brute', keep_if_missing: true }
+  bugger:              { biped: 'halo1\characters\bugger\bugger', keep_if_missing: true }
 aliases:
   # Halo 2 weapons Halo 1 lacks, sent to the nearest of its own by role.
   weapon.rifle.battle:   weapon.rifle.automatic

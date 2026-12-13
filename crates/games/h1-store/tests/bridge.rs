@@ -9,6 +9,62 @@ use tag_repo_build::lay;
 
 const SELF: TagId = TagId(0xfffe_fffe);
 
+#[test]
+fn generated_cast_preserves_native_biped_movement_without_changing_normal_imports() {
+    use tags::repo::{TagFormat, TagSource};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let disc = source(SourceKind::Disc, "a10");
+    let key = key::key(g(b"bipd"), r"characters\cast\cast").unwrap();
+    let mut built = Built::new(
+        key.clone(),
+        &Block::zeroed(0x314),
+        &[],
+        None,
+        &Refs::new(),
+        None,
+    )
+    .unwrap();
+    assert!(
+        store
+            .put_generated_halo2_biped(&disc, 1, &built.tag)
+            .is_err()
+    );
+    let Body::Tree(tree) = &mut built.tag.body else {
+        panic!("expected tree")
+    };
+    tree.format = TagFormat::Halo2;
+    assert_eq!(
+        store
+            .put_generated_halo2_biped(&disc, 1, &built.tag)
+            .unwrap(),
+        Outcome::New
+    );
+    assert_eq!(
+        store.repo().read(&key).unwrap().unwrap().format(),
+        TagFormat::Halo2
+    );
+    assert_eq!(
+        store
+            .put_generated_halo2_biped(&disc, 1, &built.tag)
+            .unwrap(),
+        Outcome::Reused { variant: None }
+    );
+    built.tag.key.group = g(b"mode");
+    assert!(
+        store
+            .put_generated_halo2_biped(&disc, 1, &built.tag)
+            .is_err()
+    );
+    built.tag.key = key::key(g(b"bipd"), r"characters\other\other").unwrap();
+    store.put_generated_built(&disc, 1, &built).unwrap();
+    assert_eq!(
+        store.repo().read(&built.tag.key).unwrap().unwrap().format(),
+        TagFormat::Halo1
+    );
+}
+
 fn g(s: &[u8; 4]) -> FourCC {
     FourCC(*s)
 }

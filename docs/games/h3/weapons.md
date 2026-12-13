@@ -83,7 +83,7 @@ A part naming a `lens`, and a `ligh`'s `lens_flare`, name the Halo 2 `lens` at t
 | Halo 3 `lens` | Halo 2 `lens` |
 |---|---|
 | `+0`, `+4` angles (radians; both 0 is "no angle test") | `falloff_angle`, `cutoff_angle` and their cosines; both 0 is written as pi, Halo 2's omni |
-| `+8` occlusion radius, `+0xc` offset direction (0, 2) | `occlusion_radius`, `kind_14` |
+| `+8` occlusion radius, `+0xc` offset direction (0, 2) | `occlusion_radius`, `occlusion_offset_direction` |
 | `+0x18`, `+0x1c` near and far fade distance | the same |
 | `+0x20` bitmap | `bitmap` |
 | reflection `+0` flags, `+4` bitmap index, `+8` rotation offset (degrees), `+0xc` radius bounds, `+0x14` brightness bounds, `+0x20` tint | the same fields; flag bits 0 to 3 only; position 0 (at the light); scales 1 |
@@ -147,7 +147,7 @@ A Halo 3 particle system (`effe` `particle_systems`, `prt3`) is converted by `pa
 | `prt3` `frames`, a sheet whose bitmap has no sprites | the first frame as the static `uv_window` |
 | `emission_shape` 0 to 9 (sprayer, disc, globe, implode, tube, halo, impact contour, impact area, debris, line) | the emitter's `emission_shape`, the same ten in the same order (`sim_effects::particle::shape`, the shape stage `0x249170`); the emitter's distance (`ending_interpolant_function`, the middle) is the `shape_input` radius: a disc and a tube are rings of it, a globe, implode and halo are a sphere of it, a line is a stretch of the y axis, impact contour and area are the effect's two basis floats (**S**: the emitter's distance is the radius, from the weapons' tube, halo and line values) |
 | emitter angles (`ending_interpolant_function_2`, `_3`, degrees; the larger maximum) | the emission cone, the emitter's `velocity_input` in degrees (the polar angle of a tube, halo, line and impact area); a globe with no angle is 180 |
-| `particle_initial_rotation_rate_..._function` (turns a second, the middle, else the maximum) | the emitter's spin rate, `property_38`, in degrees a second (times 360), and the `prt3` copy's `rotation` property the particle's phase (input 11, turns): the sprite turns as the spin adds to its phase |
+| `particle_initial_rotation_rate_..._function` (turns a second, the middle, else the maximum) | the emitter's spin rate, `spin_rate`, in degrees a second (times 360), and the `prt3` copy's `rotation` property the particle's phase (input 11, turns): the sprite turns as the spin adds to its phase |
 | emitter `particle_movement_flags` and `movements` of type 0 (physics), 1 (collider), 2 (swarm), 3 (wind) | a `pmov` of the same kinds (Halo 3's flags are `pmov`'s: physics, structure, media, scenery, vehicles, bipeds, swarm, wind), each stage with Halo 2's two words for its kind (7 0, 3 0, 0x1ff 0, 5 8) and its parameters with Halo 2's ids (kind 0 `0..2`, kind 1 `0..1`, kind 2 `0..8`, kind 3 `0..2`) as constants at their range's middle. The physics alone is `halo3\particle_physics\g<0>_d<1>_t<2>` (hundredths, `n` for minus; a value that is not a whole number of hundredths is `x` and its bits in hex, so one name is one tag); any other is `halo3\particle_movement\f<flags>_k<kind>_p<id>v<value>...` (`particles::movement`, `movement_tag_of`) |
 | emitter starting count (`ending_interpolant_function_4`), emission rate (`_6`) | count: `starting + rate x event duration`, the event given one tick at least |
 | emitter lifespan (`_7`), initial velocity, alpha | lifespan, initial speed, emitter alpha |

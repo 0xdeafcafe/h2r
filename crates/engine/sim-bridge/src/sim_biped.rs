@@ -1076,6 +1076,13 @@ impl BipedHost for BipedCalls {
                     self.damage(object, effect, Some(scale)).await;
                 }
             }
+            Request::CheckTerminalFall => {
+                // Registered movement replaces airborne_move. Its e3700
+                // call checks the final velocity and the unit's immunity.
+                if !self.network_mode_4() {
+                    self.seat_exit(object).await;
+                }
+            }
             Request::TerminalDamage => {
                 if let Some(effect) = self.falling_effect(DISTANCE_DAMAGE).filter(|_| !self.network_mode_4()) {
                     self.damage(object, effect, None).await;

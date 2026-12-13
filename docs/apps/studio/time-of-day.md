@@ -136,7 +136,7 @@ While something of the sky is picked the inspector shows its panel, with
   Cycle     [Static|Cycle|Scripted]  Wind x   ─●─────── 7.5            Strength  ───●──────
          [Save time of day]          …every cloud field                       [Reset]
  Sky tag  ascension_sky  Open tag    [Undo] [Save clouds]              + Time of day
-  model, rotation, lights, fog_a, fog_b, block_58, clear/fallback/indoor colours
+  model, rotation, lights, fog_a, fog_b, sky_fog, clear/fallback/indoor colours
 ```
 
 | Panel | Shows | Writes through |

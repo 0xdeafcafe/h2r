@@ -149,7 +149,7 @@ pub struct View {
     /// A campaign game (else a multiplayer one).
     pub campaign: bool,
     /// The seat's unit's position; `None` with no living unit.
-    pub position: Option<[f32; 3]>,
+    pub position: Option<route::Position>,
 }
 
 /// The name a seat with none plays under.
@@ -168,7 +168,7 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
     let Some(tick) = bots::guest::game_tick(m) else {
         return Ok(None);
     };
-    let read = || -> Result<Option<([u8; 6], String, usize)>, guest_layout::memory::MemFault> {
+    let read = || -> Result<Option<([u8; 6], String, usize, players::Player)>, guest_layout::memory::MemFault> {
         let Some(array) = players::array(m)? else {
             return Ok(None);
         };
@@ -181,17 +181,17 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
             }
             let machine = p.machine(m)?;
             if p.local_user(m)? == PORT as i16 && seat.is_none() {
-                seat = Some((machine, p.name(m).unwrap_or_default()));
+                seat = Some((machine, p.name(m).unwrap_or_default(), p));
             }
             machines.push(machine);
         }
-        Ok(seat.map(|(machine, name)| {
+        Ok(seat.map(|(machine, name, player)| {
             let sharing = machines.iter().filter(|x| **x == machine).count();
-            (machine, name, sharing)
+            (machine, name, sharing, player)
         }))
     };
     match read() {
-        Ok(Some((machine, name, sharing))) => {
+        Ok(Some((machine, name, sharing, player))) => {
             if sharing > 1 {
                 return Err(format!(
                     "player.0 shares its machine with {} other local player(s) (split screen)",
@@ -206,7 +206,18 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
             let map = crate::health::loaded_map_name(m)
                 .ok()
                 .filter(|n| !n.is_empty());
-            let position = crate::superbounce_verify::read_seat(m, PORT).and_then(|(r, _)| r.pos);
+            let position = agent::sim::state::unit(m, player)
+                .ok()
+                .flatten()
+                .and_then(|body| {
+                    let origin = body.position(m).ok()?;
+                    let centre = guest_layout::Object::at(body.addr).bound_center(m).ok()?;
+                    origin
+                        .iter()
+                        .chain(&centre)
+                        .all(|v| v.is_finite())
+                        .then_some(route::Position { origin, centre })
+                });
             Ok(Some(View {
                 tick,
                 machine,
@@ -348,7 +359,12 @@ impl Seat {
                 return Gamepad::default();
             }
             if cmd.goal != self.issued {
-                source.order(cmd.goal.map(Order::Go));
+                let order = if r.direct {
+                    Order::GoUntilCleared
+                } else {
+                    Order::Go
+                };
+                source.order(cmd.goal.map(order));
                 self.issued = cmd.goal;
             }
             if cmd.replan {

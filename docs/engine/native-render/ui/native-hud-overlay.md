@@ -336,15 +336,38 @@ The HUD render (`0x0013954b`) fills the player's HUD record and calls `0x001394b
 
 A word of -1 names no definition and is skipped.
 
-Before the walks, `Host::replace_weapon_panel` can draw one panel for the
-local user. When it succeeds, the weapon slots (1–4) omit top-right
-bitmap and text widgets. Screen effects, reticles and slot 0 still draw.
+A kit can use a weapon HUD already in the map. After the game fills the
+view record, `Host::weapon_hud` supplies a pair of definition datums and
+the local user's battery fraction. The walk selects the native definition
+only for a full source datum match in the held or backpack slot.
 
-The [Pogo Stick](../../../live/superbounce/pogo-stick.md) uses this path
-in `game-render/src/native_hud_glue/pogo.rs`. Its silhouette and nine
-battery cells share the HUD's corner fit, colour and fade. An optional
-trick name uses the HUD font. `game_core::hud::set_pogo` takes a charge
-of 0–9 while equipped and `None` when unequipped.
+The [Pogo Stick](../../../live/superbounce/pogo-stick.md) uses the map's
+energy HUD for its held and backpack widgets. Only a held match sets
+weapon age to one minus the battery fraction. The standard walk reads
+age for the percentage (`0x32`), fill (`0x38`) and empty state.
+
+The multiplayer sword has unlimited uses and hides its meter.
+`definitions::WeaponHud::prepare` selects its finite-energy widgets in
+the held weapon’s private copy of the view state. Other definitions
+still see the original multiplayer state.
+
+The bitmap walk carries the original definition to
+`game-render/src/hud_overlay/pogo_icon.rs`. The renderer caches the
+stick’s artwork under that definition in the current map’s overlay.
+It replaces the symbol in the charged, unlimited and empty Halo 2
+panel images and the backpack icon. Each image supplies its own opacity
+range.
+
+`game-render/src/hud_native.rs` skips the borrowed centre-anchor
+crosshair. The Superbounce readout supplies the player’s approach cue.
+
+The native text path admits the installed HUD arrows (U+E2B0–E2B7)
+and nine seven-frame gauges (U+E2C0–E2FE) alongside the medals
+(`scene_extract::ui::is_icon`). An unsupported private cell rejects
+the row before the font can draw any of its text.
+
+A converted, tinted weapon schematic uses its own colour.
+The source textures remain available for a sword in the same frame.
 
 | Rule | Why |
 |---|---|

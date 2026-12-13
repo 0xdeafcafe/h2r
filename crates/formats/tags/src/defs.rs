@@ -122,8 +122,10 @@ pub const H1_EXTENSION_SIGNATURE_FIELD: &str = "h1_extension_signature";
 impl FieldDef {
     /// A field whose type is known but whose role is not: by convention
     /// its name ends in `_<offset in hex>` (`string_1c`, `phys_ref_18`).
+    /// An explicit label disambiguates a real ordinal such as `node_index_0`
+    /// that happens to match the byte offset.
     pub fn typed_only(&self) -> bool {
-        self.name.ends_with(&format!("_{:x}", self.offset))
+        self.label.is_none() && self.name.ends_with(&format!("_{:x}", self.offset))
     }
 }
 
@@ -159,6 +161,8 @@ pub struct FieldDef {
     /// `runtime=1`: the game writes this field while it plays, so a decoded
     /// copy of the tag (docs/engine/sim-tags/tag-store.md) must not hold it.
     pub runtime: bool,
+    /// Named cache storage, preserved in the tag but read-only in editors.
+    pub reserved: bool,
     /// `beside=<field>`: the display group. Editors and dumps list this
     /// field right after the named field of the same element (in byte
     /// order among the fields beside it); the bytes stay where they are
@@ -674,7 +678,7 @@ impl Defs {
                                     bytes: 4,
                                     count: 1,
                                     ..
-                                },
+                                } | Kind::Word,
                             )
                             | (FieldView::Function, Kind::Data { .. })
                     );
@@ -687,7 +691,17 @@ impl Defs {
                     Some(v)
                 }
             };
+            let reserved = match params.get("reserved").map(String::as_str) {
+                None => false,
+                Some("1") if view.is_none() && matches!(kind,
+                    Kind::Int { .. } | Kind::Float { .. } | Kind::Word |
+                    Kind::Enum { .. } | Kind::Flags { .. }
+                ) => true,
+                Some("1") => return Err(err("reserved=1 needs a plain numeric field".into())),
+                Some(w) => return Err(err(format!("reserved={w}: write reserved=1"))),
+            };
             out.push(FieldDef {
+                reserved,
                 offset,
                 name,
                 kind,
@@ -728,7 +742,7 @@ fn view_needs(v: FieldView) -> &'static str {
     match v {
         FieldView::Rgb | FieldView::HdrRgb => "f32[3]",
         FieldView::Argb => "f32[4]",
-        FieldView::Rgb8 | FieldView::Argb8 | FieldView::Xrgb8 => "a 4-byte integer (u32)",
+        FieldView::Rgb8 | FieldView::Argb8 | FieldView::Xrgb8 => "a 4-byte integer or word",
         FieldView::Function => "a data reference",
     }
 }
@@ -1101,6 +1115,9 @@ impl StructDef {
             }
             if let Some(a) = f.applies {
                 let _ = write!(out, " applies={a}");
+            }
+            if f.reserved {
+                out.push_str(" reserved=1");
             }
             if f.runtime {
                 out.push_str(" runtime=1");

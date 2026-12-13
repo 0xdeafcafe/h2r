@@ -3,9 +3,9 @@
 //! popover"). The numbers and their rules are [`super::view_as`]; this
 //! draws them and writes the result through the panel's own edit
 //! (`Cx::write`, then a seal), so Apply is one undo step.
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{ColorPickerFlags, Ui};
 use map::FourCC;
-use tags::registry::Field;
+use tags::registry::{Field, Hint, Kind};
 
 use super::view_as::{self, Op, ViewAs};
 use super::{Cx, view_as_key};
@@ -83,7 +83,12 @@ impl Cx<'_, '_> {
             }
         }
         if open {
-            let kind = chosen.or_else(|| ViewAs::options(count).first().copied());
+            let kind = chosen.or_else(|| match f.kind {
+                Kind::Float { hint: Hint::Angle, .. } => Some(ViewAs::Degrees),
+                Kind::Float { hint: Hint::Bounds, .. } => Some(ViewAs::Bounds),
+                _ if f.axes == ["min", "max"] => Some(ViewAs::Bounds),
+                _ => ViewAs::options(count).first().copied(),
+            });
             if let Some(kind) = kind {
                 self.st.math.insert((self.tag, a), view_as::Draft::new(kind, v.to_vec()));
                 ui.open_popup(POPOVER);
@@ -98,7 +103,7 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let Some(_popup) = ui.begin_popup(POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
-        let locked = self.doc.refusal(self.tag).is_some();
+        let locked = f.reserved || self.doc.refusal(self.tag).is_some();
         let mut apply = false;
         let n = d.vals.len();
 
@@ -150,9 +155,28 @@ impl Cx<'_, '_> {
             ui.same_line_with_pos(x0 + LABELS);
             ui.text(&value);
         }
-        let origin = ui.cursor_screen_pos();
-        ui.dummy([BODY, PICTURE]);
-        draw_picture(ui, d.kind, &shown, origin, [BODY, PICTURE]);
+        if matches!(d.kind, ViewAs::Rgb | ViewAs::Rgba) {
+            // These are user-selected RGB(A) runs, with alpha last. Keep
+            // the pick in the math draft until Apply, like a typed value.
+            let mut rgba = [1.0; 4];
+            rgba[..n].copy_from_slice(&shown);
+            let flags = if d.kind == ViewAs::Rgb {
+                ColorPickerFlags::NO_ALPHA
+            } else {
+                ColorPickerFlags::ALPHA_BAR | ColorPickerFlags::ALPHA_PREVIEW_HALF
+            };
+            ui.set_next_item_width(210.0);
+            if ui.color_picker4_config("##math-colour", &mut rgba)
+                .flags(flags | ColorPickerFlags::NO_INPUTS | ColorPickerFlags::NO_SIDE_PREVIEW)
+                .build()
+            {
+                d.set_shown(&rgba[..n]);
+            }
+        } else {
+            let origin = ui.cursor_screen_pos();
+            ui.dummy([BODY, PICTURE]);
+            draw_picture(ui, d.kind, &shown, origin, [BODY, PICTURE]);
+        }
 
         // The operations.
         ui.separator();
@@ -227,7 +251,7 @@ impl Cx<'_, '_> {
 }
 
 /// The popover's picture: an arrow for a vector or quaternion, a box for
-/// bounds or a rect, a swatch for a colour, a dial for angles. Drawn in
+/// bounds or a rect, a dial for angles. Drawn in
 /// the `size` box at `at`, from values in the units on show.
 fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) {
     let dl = ui.get_window_draw_list();
@@ -238,14 +262,7 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
     let centre = [at[0] + size[0] * 0.5, at[1] + size[1] * 0.5];
     let reach = (size[0].min(size[1]) * 0.5 - pad).max(1.0);
     match kind {
-        ViewAs::Rgb | ViewAs::Rgba => {
-            let alpha = if v.len() > 3 { v[3].clamp(0.0, 1.0) } else { 1.0 };
-            let colour = [v[0].clamp(0.0, 1.0), v[1].clamp(0.0, 1.0), v[2].clamp(0.0, 1.0), alpha];
-            dl.add_rect([at[0] + pad, at[1] + pad], [end[0] - pad, end[1] - pad], colour)
-                .rounding(4.0)
-                .filled(true)
-                .build();
-        }
+        ViewAs::Rgb | ViewAs::Rgba => return, // The picker draws its own preview.
         ViewAs::Vector2 | ViewAs::Vector3 | ViewAs::Vector4 | ViewAs::Quaternion => {
             let (x, y) = if kind == ViewAs::Quaternion {
                 // Where the x axis points after the rotation.

@@ -1627,8 +1627,14 @@ impl Mind {
                 // never gets closer (the stuck machine's repath loop).
                 let there = dist_xy(me.position, to) <= near_enough.max(crate::nav::REACHED)
                     && (me.position[2] - to[2]).abs() <= near_enough.max(objective::TAKE_HEIGHT);
-                if !there {
-                    walk = self.go(me.position, to, p.tick, map, &mut pad, bodies);
+                let precise = matches!(g, Goal::Go(_))
+                    && self.decisions.order() == Some(crate::brain::Order::GoUntilCleared(to));
+                if precise || !there {
+                    walk = if precise {
+                        self.go_until::<true>(me.position, to, p.tick, map, &mut pad, bodies)
+                    } else {
+                        self.go(me.position, to, p.tick, map, &mut pad, bodies)
+                    };
                     if self.gave_up {
                         self.follower = None;
                     }

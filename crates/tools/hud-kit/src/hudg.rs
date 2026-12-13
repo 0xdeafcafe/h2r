@@ -265,8 +265,8 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>) -> Result<Hudg> {
     };
     Ok(Hudg {
         id,
-        prompt_colour: f.u32("word_a4")?,
-        help: f.flash("word_a4", "help")?,
+        prompt_colour: f.u32("help_rest_colour")?,
+        help: f.flash("help_rest_colour", "help")?,
         objective: f.flash("objective_rest_colour", "objective")?,
         time_warning: f.flash("time_warning_rest_colour", "time_warning")?,
         time_expired: f.flash("time_expired_rest_colour", "time_expired")?,
@@ -310,7 +310,7 @@ mod tests {
     fn the_definition_has_the_fields_where_the_engine_reads_them() {
         let d = def();
         let at = |n: &str| d.field(n).unwrap_or_else(|| panic!("{n}")).offset;
-        assert_eq!(at("word_a4"), 0xa4);
+        assert_eq!(at("help_rest_colour"), 0xa4);
         assert_eq!(at("help_pulse_colour"), 0xa8);
         assert_eq!(at("help_pulse_flags"), 0xb6);
         assert_eq!(at("objective_rest_colour"), 0xcc);

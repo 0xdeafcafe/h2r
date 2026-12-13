@@ -7,14 +7,14 @@ group char 0xec align 4
   0x1c tagref style groups=styl
   0x24 tagref major groups=char
   0x2c block variants 0xc align 4
-    0x0 string string_0
+    0x0 string variant_name
     0x4 i16 variant_index
-    0x6 unknown 0x2
-    0x8 string string_8
+    0x6 pad 0x2 -- V zero on Xbox
+    0x8 string variant_designator
   0x34 block general 0xc align 4
     0x0 u32 flags
     0x4 u16 actor_type
-    0x6 unknown 0x2
+    0x6 pad 0x2 -- V zero on Xbox
     0x8 f32 scariness
   0x3c block vitality 0x70 align 4
     0x0 u32 flags
@@ -45,7 +45,7 @@ group char 0xec align 4
     0x68 f32 runtime_body_recharge_velocity
     0x6c f32 runtime_shield_recharge_velocity
   0x44 block placement 0x34 align 4
-    0x0 unknown 0x4
+    0x0 pad 0x4 -- V zero on Xbox
     0x4 f32 few_upgrade_chance_easy
     0x8 f32 few_upgrade_chance_normal
     0xc f32 few_upgrade_chance_heroic
@@ -68,7 +68,10 @@ group char 0xec align 4
     0x18 f32 hearing
     0x1c f32 notice_projectile
     0x20 f32 notice_vehicle
-    0x24 unknown 0x10
+    0x24 f32 combat_perception_time
+    0x28 f32 guard_perception_time
+    0x2c f32 non_combat_perception_time
+    0x30 f32 first_acknowledge_surprise_distance
   0x54 block look 0x50 align 4
     0x0 f32[2] maximum_aiming_deviation
     0x8 f32[2] maximum_looking_deviation
@@ -83,9 +86,28 @@ group char 0xec align 4
     0x40 f32[2] combat_idle_looking
     0x48 f32[2] combat_idle_aiming
   0x5c block movement 0x24 align 4
-    0x0 unknown 0x24
+    0x0 flags32 movement_flags bits=danger_crouch_allow_movement|no_side_step|prefer_to_combat_near_friends|hop|perch|has_flying_mode|disallow_crouch
+    0x4 f32 pathfinding_radius
+    0x8 f32 destination_radius
+    0xc f32 dive_grenade_chance
+    0x10 enum16 obstacle_leap_minimum_size values=none|tiny|small|medium|large|huge|immobile
+    0x12 enum16 obstacle_leap_maximum_size values=none|tiny|small|medium|large|huge|immobile
+    0x14 enum16 obstacle_ignore_size values=none|tiny|small|medium|large|huge|immobile
+    0x16 enum16 obstacle_smashable_size values=none|tiny|small|medium|large|huge|immobile
+    0x18 pad 0x2 -- V zero on Xbox
+    0x1a enum16 jump_height values=none|down|step|crouch|stand|storey|tower|infinite
+    0x1c flags32 movement_hints bits=vault_step|vault_crouch|_|_|_|mount_step|mount_crouch|mount_stand|_|_|_|hoist_crouch|hoist_stand
+    0x20 f32 throttle_scale
   0x64 block swarm 0x28 align 4
-    0x0 unknown 0x28
+    0x0 i16 scatter_killed_count
+    0x2 pad 0x2 -- V zero on Xbox
+    0x4 f32 scatter_radius
+    0x8 f32 scatter_time
+    0xc f32[2] hound_distance axes=min|max
+    0x14 f32 perlin_offset_scale
+    0x18 f32[2] offset_period axes=min|max
+    0x20 f32 perlin_idle_movement_threshold
+    0x24 f32 perlin_combat_movement_threshold
   0x6c block ready 0x8 align 4
     0x0 f32[2] ready_time_bounds
   0x74 block engage 0x10 align 4
@@ -107,9 +129,13 @@ group char 0xec align 4
     0x2c f32 max_leap_velocity
     0x30 f32 melee_leap_ballistic
     0x34 f32 melee_delay_timer
-    0x38 tagref ref_38
+    0x38 tagref berserk_weapon
   0x84 block evasion 0x14 align 4
-    0x0 unknown 0x14
+    0x0 f32 evasion_danger_threshold
+    0x4 f32 evasion_delay_timer
+    0x8 f32 evasion_chance
+    0xc f32 evasion_proximity_threshold
+    0x10 f32 dive_retreat_chance
   0x8c block cover 0x40 align 4
     0x0 flags32 cover_flags bits=flag1
     0x4 f32[2] hide_behind_cover_time
@@ -126,8 +152,22 @@ group char 0xec align 4
     0x38 f32 unreachable_enemy_danger_threshold
     0x3c f32 scary_target_threshold
   0x94 block retreat 0x4c align 4
-    0x0 unknown 0x44
-    0x44 tagref ref_44
+    0x0 flags32 retreat_flags bits=zig_zag_when_fleeing
+    0x4 f32 shield_threshold
+    0x8 f32 scary_target_threshold
+    0xc f32 danger_threshold
+    0x10 f32 proximity_threshold
+    0x14 f32[2] forced_cower_time_bounds axes=min|max
+    0x1c f32[2] cower_timeout_bounds axes=min|max
+    0x24 f32 proximity_ambush_threshold
+    0x28 f32 awareness_ambush_threshold
+    0x2c f32 leader_dead_retreat_chance
+    0x30 f32 peer_dead_retreat_chance
+    0x34 f32 second_peer_dead_retreat_chance
+    0x38 f32 zig_zag_angle unit=degrees
+    0x3c f32 zig_zag_period
+    0x40 f32 retreat_grenade_chance
+    0x44 tagref backup_weapon
   0x9c block search 0x14 align 4
     0x0 flags32 search_flags bits=crouch_on_investigate|walk_on_pursuit
     0x4 f32[2] search_time
@@ -140,7 +180,8 @@ group char 0xec align 4
     0x18 f32 max_uncover_distance
     0x1c f32[2] min_suppressing_time
   0xac block idle 0xc align 4
-    0x0 unknown 0xc
+    0x0 pad 0x4 -- V zero on Xbox
+    0x4 f32[2] idle_pose_delay_time axes=min|max
   0xb4 block vocalize 0x8 align 4
     0x0 f32 look_comment_time
     0x4 f32 look_long_comment_time
@@ -150,7 +191,9 @@ group char 0xec align 4
     0x8 f32 abort_distance
     0xc f32 max_speed
   0xc4 block boss 0xc align 8
-    0x0 unknown 0xc
+    0x0 pad 0x4 -- V zero on Xbox
+    0x4 f32 flurry_damage_threshold
+    0x8 f32 flurry_time
   0xcc block weapons 0xcc align 4
     0x0 flags32 weapons_flags bits=bursting_inhibits_movement|must_crouch_to_shoot|use_extended_safe_to_save_range
     0x4 tagref weapon groups=weap
@@ -185,8 +228,8 @@ group char 0xec align 4
     0xac f32 heroic_accuracy_time
     0xb0 f32[2] legendary_accuracy_bounds
     0xb8 f32 legendary_accuracy_time
-    0xbc unknown 0x8
-    0xc4 tagref ref_c4
+    0xbc u8[8] firing_patterns reserved=1 -- V inactive descriptor in Xbox caches
+    0xc4 tagref weapon_melee_damage
   0xd4 block patterns 0x10 align 4
     0x0 tagref weapon groups=weap
     0x8 block patterns 0x40 align 4
@@ -204,8 +247,63 @@ group char 0xec align 4
       0x38 f32 burst_angular_velocity
       0x3c f32 maximum_error_angle
   0xdc block grenades 0x3c align 4
-    0x0 unknown 0x3c
+    0x0 flags32 grenades_flags
+    0x4 enum16 grenade_type values=human_fragmentation|covenant_plasma
+    0x6 enum16 trajectory_type values=toss|lob|bounce
+    0x8 pad 0x2 -- V zero on Xbox
+    0xa i16 minimum_enemy_count
+    0xc f32 enemy_radius
+    0x10 f32 grenade_ideal_velocity
+    0x14 f32 grenade_velocity
+    0x18 f32[2] grenade_ranges axes=min|max
+    0x20 f32 collateral_damage_radius
+    0x24 f32 grenade_chance
+    0x28 f32 grenade_throw_delay
+    0x2c f32 grenade_uncover_chance
+    0x30 f32 anti_vehicle_grenade_chance
+    0x34 i16[2] grenade_count axes=min|max
+    0x38 f32 dont_drop_grenades_chance
   0xe4 block vehicles 0xb4 align 4
-    0x0 tagref ref_0
-    0x8 tagref ref_8
-    0x10 unknown 0xa4
+    0x0 tagref unit
+    0x8 tagref style
+    0x10 flags32 vehicle_flags bits=passengers_adopt_original_squad
+    0x14 f32 ai_pathfinding_radius
+    0x18 f32 ai_destination_radius
+    0x1c f32 ai_deceleration_distance
+    0x20 f32 ai_turning_radius
+    0x24 f32 ai_inner_turning_radius
+    0x28 f32 ai_ideal_turning_radius
+    0x2c f32 ai_banshee_steering_maximum unit=degrees
+    0x30 f32 ai_maximum_steering_angle
+    0x34 f32 ai_maximum_steering_delta
+    0x38 f32 ai_oversteering_scale
+    0x3c f32[2] ai_oversteering_bounds axes=min|max unit=degrees
+    0x44 f32 ai_sideslip_distance
+    0x48 f32 ai_avoidance_distance
+    0x4c f32 ai_minimum_urgency
+    0x50 f32 ai_throttle_maximum
+    0x54 f32 ai_goal_minimum_throttle_scale
+    0x58 f32 ai_turn_minimum_throttle_scale
+    0x5c f32 ai_direction_minimum_throttle_scale
+    0x60 f32 ai_acceleration_scale
+    0x64 f32 ai_throttle_blend
+    0x68 f32 theoretical_maximum_speed
+    0x6c f32 error_scale
+    0x70 f32 ai_allowable_aim_deviation_angle unit=degrees
+    0x74 f32 ai_charge_tight_angle_distance
+    0x78 f32 ai_charge_tight_angle
+    0x7c f32 ai_charge_repeat_timeout
+    0x80 f32 ai_charge_look_ahead_time
+    0x84 f32 ai_charge_consider_distance
+    0x88 f32 ai_charge_abort_distance
+    0x8c f32 vehicle_ram_timeout
+    0x90 f32 ram_paralysis_time
+    0x94 f32 ai_cover_damage_threshold
+    0x98 f32 ai_cover_minimum_distance
+    0x9c f32 ai_cover_time
+    0xa0 f32 ai_cover_minimum_boost_distance
+    0xa4 f32 turtling_recent_damage_threshold
+    0xa8 f32 turtling_minimum_time
+    0xac f32 turtling_timeout
+    0xb0 enum16 obstacle_ignore_size values=none|tiny|small|medium|large|huge|immobile
+    0xb2 pad 0x2 -- V zero on Xbox

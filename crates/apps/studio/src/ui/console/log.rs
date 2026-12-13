@@ -245,7 +245,7 @@ impl Stream {
                     let hovered = ui.is_item_hovered();
                     self.pick.touch(ui, i);
                     let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
-                    let shown = crate::ui::controls::fit_text(ui, text, (width - TEXT_AT).max(0.0));
+                    let shown = crate::ui::controls::fit_text(ui, &short_paths(text), (width - TEXT_AT).max(0.0));
                     let dl = ui.get_window_draw_list();
                     if self.pick.has(i) {
                         dl.add_rect(origin, [origin[0] + width, origin[1] + ROW], theme::SELECT).filled(true).build();

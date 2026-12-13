@@ -220,10 +220,6 @@ fn every_contrail_converts() {
     use h1_objects::particles::{CONT_POINT_SPANS, CONT_SPANS, H1Contrail};
     use tags::defs::{self, Defs, Target, Val};
     let d = Defs::builtin().group(map::FourCC(*b"cont")).unwrap();
-    let bytes = |r: &defs::Record, p: &str| match r.at(p) {
-        Some(Val::Bytes(b)) => b.clone(),
-        x => panic!("{p}: {x:?}"),
-    };
     let (mut conts, mut attached) = (0usize, 0usize);
     for (base_name, levels) in level_sets() {
         let mut base_map = h2_map(base_name);
@@ -263,13 +259,13 @@ fn every_contrail_converts() {
                 assert!(built.raw.is_empty());
                 let r = defs::from_built(d, &built.root).unwrap_or_else(|e| panic!("{name}: {e}"));
                 for (f, at, len) in CONT_SPANS {
-                    assert_eq!(bytes(&r, f), h.root[*at..at + len], "{name} {f}");
+                    assert_eq!(r.bytes(f, *len).unwrap(), h.root[*at..at + len], "{name} {f}");
                 }
                 let Some(Val::Block(pts)) = r.at("points") else { panic!() };
                 assert_eq!(pts.len(), h.points.len(), "{name}");
                 for (x, p) in pts.iter().zip(&h.points) {
                     for (f, at, len) in CONT_POINT_SPANS {
-                        assert_eq!(bytes(x, f), p[*at..at + len], "{name} point {f}");
+                        assert_eq!(x.bytes(f, *len).unwrap(), p[*at..at + len], "{name} point {f}");
                     }
                 }
                 if h.bitmap.is_some() {
@@ -404,7 +400,7 @@ fn retail_particle_shaders_compile_from_their_stems() {
         let shaders = particle_shaders(&base).unwrap();
         for t in base.tags.iter().filter(|t| t.1 == map::FourCC(*b"prt3")) {
             let r = base.record(d, t.0).unwrap();
-            let mut pp = blk(&r, "postprocess").remove(0);
+            let pp = blk(&r, "postprocess").remove(0);
             if !blk(&pp, "animations").is_empty() || !blk(&pp, "properties").is_empty() {
                 animated += 1;
                 continue;
@@ -426,14 +422,6 @@ fn retail_particle_shaders_compile_from_their_stems() {
                 _ => None,
             });
             let mut got = particle_postprocess(s, bitmap).unwrap();
-            // The two words nothing reads.
-            for (list, field) in [("lods", "unknown_6"), ("passes", "unknown_2")] {
-                let mut e = blk(&pp, list);
-                for x in &mut e {
-                    x.set(field, Val::Bytes(vec![0, 0])).unwrap();
-                }
-                pp.set(list, Val::Block(e)).unwrap();
-            }
             if blk(&r, "parameters").len() == 1 {
                 values_checked += 1;
             } else {
@@ -758,19 +746,19 @@ fn every_effect_particle_becomes_a_particle_system() {
                         assert_eq!(s.at("location"), Some(&Val::Int(p.location.into())), "{name}");
                         let e = &blk(s, "emitters")[0];
                         let count = (f32::from(p.count[0].max(0)) + f32::from(p.count[1].max(p.count[0]).max(0))) * 0.5;
-                        assert!(close(constant(e, "property_8") * 30.0 * dm, count), "{name}: count");
+                        assert!(close(constant(e, "spawn_rate") * 30.0 * dm, count), "{name}: count");
                         let part = H1Particle::read(&m, m.tag(p.particle.unwrap()).unwrap()).unwrap();
                         let mut speed = (p.velocity[0] + p.velocity[1]) * 0.5;
                         if part.orientation != 0 && speed == 0.0 {
                             speed = AXIS_SPEED;
                         }
-                        assert!(close(constant(e, "property_28"), speed), "{name}: speed");
+                        assert!(close(constant(e, "initial_speed"), speed), "{name}: speed");
                         let life = c.particle_life(&part).unwrap();
                         assert!(close(constant(e, "lifespan"), life), "{name}: life");
                         assert_eq!(e.at("relative_direction"), Some(&Val::floats(&p.direction)), "{name}: direction");
                         assert_eq!(e.at("translational_offset"), Some(&Val::floats(&p.offset)), "{name}: offset");
                         assert!(close(constant(e, "velocity_input"), p.velocity_cone.to_degrees()), "{name}: cone");
-                        assert!(close(constant(e, "property_48"), (p.radius[0] + p.radius[1]) * 0.5), "{name}: size");
+                        assert!(close(constant(e, "particle_size"), (p.radius[0] + p.radius[1]) * 0.5), "{name}: size");
                         // Point physics: the part's `pphy` in the pmov's
                         // collision curves, at the drag radius.
                         let pt = m.tag(p.particle.unwrap()).unwrap();
@@ -977,11 +965,11 @@ fn every_pctl_part_becomes_particle_systems() {
                         assert_eq!(c.tree.tags[pid.0 as usize & 0xffff].1.group, map::FourCC(*b"prt3"));
                         assert_eq!(s.at("location"), Some(&Val::Int((*loc).into())), "{name}");
                         let em = &blk(s, "emitters")[0];
-                        assert!(close(constant(em, "property_8") * 30.0 * dm, f32::from(*n)), "{name}: count");
+                        assert!(close(constant(em, "spawn_rate") * 30.0 * dm, f32::from(*n)), "{name}: count");
                         assert!(close(constant(em, "lifespan"), mid(st.duration) + mid(st.transition)), "{name}: lifespan");
-                        assert!(close(constant(em, "property_48"), mid(st.radius()) * scale.scale), "{name}: size");
+                        assert!(close(constant(em, "particle_size"), mid(st.radius()) * scale.scale), "{name}: size");
                         assert_eq!(s.at("environment"), Some(&Val::Int((*create_in).into())), "{name}: environment");
-                        assert_eq!(constant(em, "property_28"), 0.0, "{name}: still");
+                        assert_eq!(constant(em, "initial_speed"), 0.0, "{name}: still");
                         systems += 1;
                     }
                 }

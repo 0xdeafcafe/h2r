@@ -55,6 +55,8 @@ pub struct WalkQuad {
 /// A bitmap widget laid out in Rust.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WalkWidget {
+    /// Original weapon definition when this slot borrows another HUD.
+    pub weapon_source: Option<u32>,
     /// Optional view-relative pivot, independent of the layout corner.
     pub fit: Option<canvas_fit::Anchor>,
     /// The anchor and its point: what the group's fit is taken at.
@@ -105,6 +107,7 @@ pub fn counters() -> Vec<(String, u64)> {
 /// guest's order, with the context the seam's questions are asked in.
 #[derive(Clone, Debug)]
 pub struct Walk {
+    weapon_source: Option<u32>,
     pub definition: u32,
     pub player: u32,
     pub record: u32,
@@ -126,16 +129,27 @@ impl Walk {
 /// `player` with HUD record `record` and `slot` (`hud_kit_core::walk`),
 /// the seam's gate and inputs in place of the walk's own where a feature
 /// answers. A definition or record that does not read panics.
-pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32, slot: u32) -> Walk {
+pub fn enter(
+    mem: &dyn GuestMemory,
+    definition: u32,
+    player: u32,
+    record_at: u32,
+    slot: u32,
+    weapon_hud: Option<super::definitions::WeaponHud>,
+) -> Walk {
+    let definition = weapon_hud.map_or(definition, |hud| hud.definition);
     grenades::ensure_registered();
     charge::ensure_registered();
     // The player's state is the sim's (`crate::sim_view`).
     let read = || {
         crate::sim_view::with_sim_owned(mem, |mem| {
             let blocks = hud::blocks(mem, definition)?;
-            let record = hud::record(mem, record_at)?;
+            let mut record = hud::record(mem, record_at)?;
             let session = hud::session(mem, player)?;
-            let words = walk::state_words(&record, slot, &session)?;
+            let words = match weapon_hud {
+                Some(hud) => hud.prepare(&mut record, slot, &session)?,
+                None => walk::state_words(&record, slot, &session)?,
+            };
             Some((blocks, record, session, words))
         })
     };
@@ -168,7 +182,7 @@ pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32
             shown.push((kind, address, inputs));
         }
     }
-    Walk { definition, player, record: record_at, shown, weapon, word_d: words.d }
+    Walk { definition, player, record: record_at, shown, weapon, word_d: words.d, weapon_source: weapon_hud.map(|hud| hud.source) }
 }
 
 /// A bitmap widget of a walk laid out as at its draw. `None`: it draws
@@ -177,7 +191,10 @@ pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32
 pub fn bitmap(mem: &dyn GuestMemory, fp: Fp, walk: &Walk, widget: u32, inputs: &[f32; 4]) -> Option<(WalkWidget, Vec<(u32, u32)>)> {
     let laid = crate::sim_view::with_sim_owned(mem, |mem| lay_out(mem, fp, walk.player, walk.record, widget, inputs, &walk.at(widget)));
     match laid {
-        Ok(Some(laid)) => Some(laid),
+        Ok(Some((mut widget, writes))) => {
+            widget.weapon_source = walk.weapon_source;
+            Some((widget, writes))
+        }
         Ok(None) => {
             count("empty");
             None
@@ -393,6 +410,7 @@ fn lay_out(
         quads.push(WalkQuad { writes: quad.writes, image: index, vertices });
     }
     let widget = WalkWidget {
+        weapon_source: None,
         fit: widget_fit(draw.anchor, u16::from_le_bytes([w[0x1e], w[0x1f]])),
         anchor: u32::from(draw.anchor), point: draw.point, bitmap: draw.bitmap, shader: draw.shader, colour: seam::colour(mem, at), quads,
     };

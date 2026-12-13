@@ -210,12 +210,12 @@ fn a_barrel_s_tuning_lands_at_halo_2_s_slots() {
     assert_eq!(h2_floats(&b, "rounds_per_second"), [9.0, 9.0]);
     assert_eq!(h2_float(&b, "minimum_error"), 0.01);
     assert_eq!(h2_floats(&b, "error_angle"), [0.02, 0.04]);
-    assert_eq!(le_f32(&b, "unknown_38"), 0.25);
-    assert_eq!(le_f32(&b, "unknown_48"), 0.5);
-    assert_eq!(le_f32(&b, "unknown_4c"), 2.0);
-    assert_eq!(le_f32(&b, "unknown_50"), 2.0, "the inverse of 0.5 seconds");
-    assert_eq!(le_f32(&b, "unknown_54"), 0.5, "the inverse of 2 seconds");
-    assert_eq!(le_f32(&b, "unknown_70"), 0.03);
+    assert_eq!(le_f32(&b, "error_acceleration_time"), 0.25);
+    assert_eq!(le_f32(&b, "dual_error_acceleration_time"), 0.5);
+    assert_eq!(le_f32(&b, "dual_error_deceleration_time"), 2.0);
+    assert_eq!(le_f32(&b, "runtime_dual_error_acceleration_rate"), 2.0, "the inverse of 0.5 seconds");
+    assert_eq!(le_f32(&b, "runtime_dual_error_deceleration_rate"), 0.5, "the inverse of 2 seconds");
+    assert_eq!(le_f32(&b, "dual_minimum_error"), 0.03);
     assert_eq!(h2_float(&b, "rate_of_fire_acceleration_rate"), 1000.0, "no time is 1000 per second");
     assert_eq!(h2_float(&b, "error_acceleration_rate"), 4.0);
 }
@@ -466,8 +466,8 @@ fn put_writes_in_the_kind_the_field_holds() {
     assert_eq!(b.at("shots_per_fire"), Some(&Val::List(vec![Val::Int(1), Val::Int(3)])));
     put(&mut b, "distribution_function", Num::Int(1)).unwrap();
     assert_eq!(b.at("distribution_function"), Some(&Val::Enum(1)));
-    put(&mut b, "unknown_74", Num::Float(0.5)).unwrap();
-    assert_eq!(le_f32(&b, "unknown_74"), 0.5);
+    put(&mut b, "dual_error_angle_min", Num::Float(0.5)).unwrap();
+    assert_eq!(le_f32(&b, "dual_error_angle_min"), 0.5);
     assert!(put(&mut b, "minimum_error", Num::Int(1)).is_err(), "an integer is not a float");
     assert!(put(&mut b, "no_such_field", Num::Int(1)).is_err());
 }
