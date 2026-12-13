@@ -10,6 +10,7 @@
 //! | `0x0100` | a digit widget ([`DIGIT`]) |
 //! | `0x00ff` | its place: 0 the ones, 1 the tens, up to [`MAX_PLACE`] |
 //! | `0x0200` | drawn when the value has nothing at this place or above ([`PAD`]: a leading zero) |
+//! | `0xf000` | cell count for centred digits, zero for individually placed digits |
 //!
 //! Halo 2's own special types are below 8; none has bit `0x0100`.
 
@@ -26,14 +27,32 @@ pub const fn special(place: u8, pad: bool) -> u16 {
     DIGIT | place as u16 | if pad { PAD } else { 0 }
 }
 
+/// A place in a variable-length, centred number. Always draw its ones.
+pub const fn centred(place: u8, cells: u8) -> u16 {
+    assert!(place < cells && cells <= MAX_PLACE + 1);
+    special(place, place == 0) | ((cells as u16) << 12)
+}
+
+/// Horizontal offset in digit cells. The visible places share one anchor.
+pub fn centre_shift(special: u16, value: f32) -> f32 {
+    let cells = (special >> 12) as u8;
+    if cells == 0 || !value.is_finite() {
+        return 0.0;
+    }
+    let Some((place, _)) = parse(special) else { return 0.0 };
+    let highest = (value.trunc() as i64).unsigned_abs().max(1).ilog10() as u8;
+    f32::from(highest.min(cells - 1)) * 0.5 - f32::from(place)
+}
+
 /// The place and the leading-zero bit a special type names, `None` when it
 /// is not a digit widget's.
 pub fn parse(special: u16) -> Option<(u8, bool)> {
-    if special & DIGIT == 0 || special & !(DIGIT | PAD | 0x00ff) != 0 {
+    if special & DIGIT == 0 || special & !(DIGIT | PAD | 0x00ff | 0xf000) != 0 {
         return None;
     }
     let place = (special & 0x00ff) as u8;
-    (place <= MAX_PLACE).then_some((place, special & PAD != 0))
+    let cells = (special >> 12) as u8;
+    (place <= MAX_PLACE && (cells == 0 || (place < cells && cells <= MAX_PLACE + 1))).then_some((place, special & PAD != 0))
 }
 
 /// The digit at `place` of `value`, truncated towards zero and taken
@@ -67,6 +86,21 @@ mod tests {
         }
         assert_eq!(parse(DIGIT | 10), None, "past the ninth place");
         assert_eq!(parse(DIGIT | 0x0400), None, "an unknown bit");
+    }
+
+    #[test]
+    fn centred_digits_move_together_and_preserve_unrelated_widgets() {
+        let shifts = |v| [0, 1, 2].map(|place| centre_shift(centred(place, 4), v));
+        assert_eq!(shifts(0.0)[0], 0.0);
+        assert_eq!(parse(centred(0, 4)), Some((0, true)));
+        assert_eq!(parse(centred(1, 4)), Some((1, false)));
+        assert_eq!(shifts(64.0)[..2], [0.5, -0.5]);
+        assert_eq!(shifts(107.0), [1.0, 0.0, -1.0]);
+        assert_eq!(centre_shift(centred(1, 2), 107.0), -0.5);
+        assert_eq!(centre_shift(special(1, true), 107.0), 0.0);
+        assert_eq!(centre_shift(0x5001, 107.0), 0.0);
+        assert_eq!(parse(0x1101), None);
+        assert_eq!(parse(0xf100), None);
     }
 
     #[test]

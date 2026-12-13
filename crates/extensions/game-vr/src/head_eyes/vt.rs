@@ -14,6 +14,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::hevc_units::{self, Colour, Key, Value};
@@ -52,6 +53,8 @@ const NUMBER_I64: i32 = 4;
 const NUMBER_I32: i32 = 3;
 /// `kCVAttachmentMode_ShouldPropagate`.
 const PROPAGATE: u32 = 1;
+/// `kVTEncodeInfo_FrameDropped`.
+const FRAME_DROPPED: u32 = 1 << 1;
 
 type OutputCallback = extern "C" fn(*mut c_void, *mut c_void, OSStatus, u32, CMSampleBufferRef);
 
@@ -110,6 +113,13 @@ unsafe extern "C" {
     fn CMSampleBufferGetDataBuffer(sample: CMSampleBufferRef) -> CFTypeRef;
     fn CMSampleBufferGetSampleAttachmentsArray(sample: CMSampleBufferRef, create: u8) -> CFTypeRef;
     fn CMBlockBufferGetDataLength(buffer: CFTypeRef) -> usize;
+    fn CMBlockBufferGetDataPointer(
+        buffer: CFTypeRef,
+        offset: usize,
+        length_at_offset: *mut usize,
+        total_length: *mut usize,
+        data: *mut *mut u8,
+    ) -> OSStatus;
     fn CMBlockBufferCopyDataBytes(buffer: CFTypeRef, offset: usize, length: usize, dest: *mut c_void) -> OSStatus;
     fn CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
         description: CFTypeRef,
@@ -173,13 +183,15 @@ unsafe extern "C" {
 /// Where a session's units go: the Annex-B access unit, and the LTR
 /// token VideoToolbox asks to have acknowledged when the unit is a
 /// long-term reference (`kVTSampleAttachmentKey_RequireLTRAcknowledgementToken`).
-pub type Sink = Box<dyn Fn(Vec<u8>, Option<i64>) + Send + Sync>;
+/// A dropped sample delivers None so the matching pose retires in order.
+pub type Sink = Box<dyn Fn(Option<Vec<u8>>, Option<i64>) + Send + Sync>;
 
-/// What the output callback needs: where the units go, and the first
-/// failure it saw.
+/// What the output callback needs: where the units go, the first failure
+/// it saw, and whether the encoder dropped the frame just submitted.
 struct Ctx {
     sink: Sink,
     failed: Mutex<Option<String>>,
+    dropped: AtomicBool,
 }
 
 impl Ctx {
@@ -190,19 +202,22 @@ impl Ctx {
 
 /// VideoToolbox's output callback, on its own thread: frame the sample
 /// and give it to the sink.
-extern "C" fn output(refcon: *mut c_void, _frame: *mut c_void, status: OSStatus, _flags: u32, sample: CMSampleBufferRef) {
+extern "C" fn output(refcon: *mut c_void, _frame: *mut c_void, status: OSStatus, flags: u32, sample: CMSampleBufferRef) {
     // SAFETY: `refcon` is the `Ctx` `Session::new` leaked and frees only
     // after the session is invalidated, which waits out this callback.
     let ctx = unsafe { &*(refcon as *const Ctx) };
-    if status != 0 || sample.is_null() {
-        // A dropped frame has a null sample and no error; a failed one has a status.
-        if status != 0 {
-            ctx.fail(format!("a frame failed with OSStatus {status}"));
-        }
+    if status != 0 {
+        ctx.fail(format!("a frame failed with OSStatus {status}"));
+        return;
+    }
+    // Retire exactly one input even when no compressed bytes follow.
+    if flags & FRAME_DROPPED != 0 || sample.is_null() {
+        ctx.dropped.store(true, Ordering::Release);
+        (ctx.sink)(None, None);
         return;
     }
     match unsafe { unit_of(sample) } {
-        Ok(unit) => (ctx.sink)(unit, unsafe { ltr_token_of(sample) }),
+        Ok(unit) => (ctx.sink)(Some(unit), unsafe { ltr_token_of(sample) }),
         Err(why) => ctx.fail(why),
     }
 }
@@ -233,11 +248,6 @@ unsafe fn unit_of(sample: CMSampleBufferRef) -> Result<Vec<u8>, String> {
         let block = CMSampleBufferGetDataBuffer(sample);
         if block.is_null() {
             return Err("a sample with no data".to_owned());
-        }
-        let mut bytes = vec![0u8; CMBlockBufferGetDataLength(block)];
-        let status = CMBlockBufferCopyDataBytes(block, 0, bytes.len(), bytes.as_mut_ptr().cast());
-        if status != 0 {
-            return Err(format!("copying a sample's bytes: OSStatus {status}"));
         }
         // A sample without the NotSync attachment is a sync (key) one.
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, 0);
@@ -280,7 +290,32 @@ unsafe fn unit_of(sample: CMSampleBufferRef) -> Result<Vec<u8>, String> {
                 &mut nal_length,
             );
         }
-        hevc_units::annexb_unit(&bytes, nal_length.clamp(1, 4) as usize, &sets, key)
+        with_bytes(block, |bytes| hevc_units::annexb_unit(bytes, nal_length.clamp(1, 4) as usize, &sets, key))?
+    }
+}
+
+/// `read` over a block buffer's bytes: in place when they are one run of
+/// memory, else from a copy.
+///
+/// # Safety
+/// `block` is a live `CMBlockBuffer` nothing writes while `read` runs.
+unsafe fn with_bytes<T>(block: CFTypeRef, read: impl FnOnce(&[u8]) -> T) -> Result<T, String> {
+    unsafe {
+        let length = CMBlockBufferGetDataLength(block);
+        let (mut run, mut data) = (0usize, ptr::null_mut::<u8>());
+        if length > 0
+            && CMBlockBufferGetDataPointer(block, 0, &mut run, ptr::null_mut(), &mut data) == 0
+            && !data.is_null()
+            && run >= length
+        {
+            return Ok(read(std::slice::from_raw_parts(data, length)));
+        }
+        let mut bytes = vec![0u8; length];
+        let status = CMBlockBufferCopyDataBytes(block, 0, length, bytes.as_mut_ptr().cast());
+        if status != 0 {
+            return Err(format!("copying a sample's bytes: OSStatus {status}"));
+        }
+        Ok(read(&bytes))
     }
 }
 
@@ -352,6 +387,26 @@ pub fn live_sessions() -> usize {
     LIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Rate control budgets bits on the input timeline. At half refresh a
+/// fixed 72 fps timeline only advances half a second per second. Follow
+/// actual submissions, bounding the credit from a loading pause to two
+/// refresh periods so a resume cannot buy a multi-second burst.
+#[derive(Default)]
+struct EncodeClock {
+    previous: Option<std::time::Instant>,
+    us: i64,
+}
+
+impl EncodeClock {
+    fn next(&mut self, now: std::time::Instant) -> CMTime {
+        const LIMIT_US: u128 = 2_000_000 / hevc_units::FRAME_RATE as u128;
+        if let Some(last) = self.previous.replace(now) {
+            self.us += now.saturating_duration_since(last).as_micros().clamp(1, LIMIT_US) as i64;
+        }
+        CMTime { value: self.us, timescale: 1_000_000, flags: VALID, epoch: 0 }
+    }
+}
+
 /// One live compression session for one picture size and bitrate.
 pub struct Session {
     raw: CFTypeRef,
@@ -364,7 +419,7 @@ pub struct Session {
     /// The encoder epoch whose units this session's output is stamped
     /// with (set by the maker; a session of an older epoch is replaced).
     pub epoch: u64,
-    frame: i64,
+    clock: EncodeClock,
     /// The pool handle given out to the readback, withdrawn on drop.
     lent: Option<Arc<Lender>>,
     /// The session took `EnableLTR`: a refresh is a P frame from an
@@ -374,6 +429,8 @@ pub struct Session {
     refresh: bool,
     /// LTR tokens the headset decoded, handed to the encoder with the next frame.
     acked: Vec<i64>,
+    /// A dropped frame was to be a key: the next one is.
+    rekey: bool,
 }
 
 impl Session {
@@ -386,7 +443,7 @@ impl Session {
         ten_bit: bool,
         sink: Sink,
     ) -> Result<Session, String> {
-        let ctx = Box::into_raw(Box::new(Ctx { sink, failed: Mutex::new(None) }));
+        let ctx = Box::into_raw(Box::new(Ctx { sink, failed: Mutex::new(None), dropped: AtomicBool::new(false) }));
         // SAFETY: plain framework calls; every object made here is
         // released on both the error and the success paths.
         unsafe {
@@ -433,11 +490,12 @@ impl Session {
                 mbps,
                 ten_bit,
                 epoch: 0,
-                frame: 0,
+                clock: EncodeClock::default(),
                 lent: None,
                 ltr: false,
                 refresh: false,
                 acked: Vec::new(),
+                rekey: false,
             };
             let mut delay_status = None;
             for (key, value, essential) in hevc_units::properties(mbps, ten_bit) {
@@ -521,6 +579,10 @@ impl Session {
     /// LTR tokens whose frames the headset decoded.
     pub fn acknowledge(&mut self, tokens: impl IntoIterator<Item = i64>) {
         self.acked.extend(tokens);
+    }
+
+    pub fn refresh_pending(&self) -> bool {
+        self.refresh
     }
 
     /// The first failure the output callback or an encode call saw.
@@ -638,19 +700,23 @@ impl Session {
             ] {
                 CVBufferSetAttachment(buffer, key, value, PROPAGATE);
             }
-            let pts = CMTime { value: self.frame, timescale: hevc_units::FRAME_RATE, flags: VALID, epoch: 0 };
-            self.frame += 1;
+            let pts = self.clock.next(std::time::Instant::now());
             let mut flags = 0u32;
             // A key, or the LTR options (tokens the headset decoded, a
             // refresh) made for this frame alone.
             let mut made: Vec<CFTypeRef> = Vec::new();
+            // What this frame takes with it, given back if it is dropped.
+            let force_key = std::mem::take(&mut self.rekey) || force_key;
+            let mut tokens: Vec<i64> = Vec::new();
+            let mut refreshing = false;
             let options = if force_key {
                 self.refresh = false;
                 self.force_key
             } else if self.ltr && (self.refresh || !self.acked.is_empty()) {
                 let mut entries: Vec<(CFTypeRef, CFTypeRef)> = Vec::new();
                 if !self.acked.is_empty() {
-                    let numbers: Vec<CFTypeRef> = self.acked.drain(..).map(|t| number(t, NUMBER_I64)).collect();
+                    tokens = std::mem::take(&mut self.acked);
+                    let numbers: Vec<CFTypeRef> = tokens.iter().map(|&t| number(t, NUMBER_I64)).collect();
                     let array = CFArrayCreate(
                         ptr::null(),
                         numbers.as_ptr(),
@@ -661,7 +727,8 @@ impl Session {
                     made.push(array);
                     entries.push((kVTEncodeFrameOptionKey_AcknowledgedLTRTokens, array));
                 }
-                if std::mem::take(&mut self.refresh) {
+                refreshing = std::mem::take(&mut self.refresh);
+                if refreshing {
                     entries.push((kVTEncodeFrameOptionKey_ForceLTRRefresh, kCFBooleanTrue));
                 }
                 let dict = dictionary(&entries);
@@ -670,6 +737,7 @@ impl Session {
             } else {
                 ptr::null()
             };
+            (*self.ctx).dropped.store(false, Ordering::Release);
             let status = VTCompressionSessionEncodeFrame(self.raw, buffer, pts, INVALID_TIME, options, ptr::null_mut(), &mut flags);
             for object in made {
                 release(object);
@@ -680,13 +748,19 @@ impl Session {
             // Emit the frame now, not when the next one arrives: whatever
             // the encoder's delay setting, this frame's output is out
             // (the callback has run) when the call returns. A failure only
-            // means the frame may come later.
+            // means the frame may come later. Never flush from another
+            // thread: that stops the encoder's output after a few seconds.
             let status = VTCompressionSessionCompleteFrames(self.raw, pts);
             if status != 0 {
                 static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
                 if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     eprintln!("head eyes: CompleteFrames failed (OSStatus {status}); frames may leave the encoder late");
                 }
+            }
+            if (*self.ctx).dropped.swap(false, Ordering::AcqRel) {
+                self.rekey = force_key;
+                self.refresh |= refreshing;
+                self.acked.splice(0..0, tokens);
             }
             Ok(())
         }
@@ -808,6 +882,156 @@ impl Drop for Picture {
 }
 
 #[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[link(name = "CoreMedia", kind = "framework")]
+    unsafe extern "C" {
+        fn CMBlockBufferCreateWithMemoryBlock(
+            allocator: CFTypeRef,
+            memory: *mut c_void,
+            block_length: usize,
+            block_allocator: CFTypeRef,
+            custom_source: *const c_void,
+            offset: usize,
+            length: usize,
+            flags: u32,
+            out: *mut CFTypeRef,
+        ) -> OSStatus;
+        fn CMBlockBufferCreateEmpty(allocator: CFTypeRef, capacity: u32, flags: u32, out: *mut CFTypeRef) -> OSStatus;
+        fn CMBlockBufferAppendBufferReference(
+            buffer: CFTypeRef,
+            target: CFTypeRef,
+            offset: usize,
+            length: usize,
+            flags: u32,
+        ) -> OSStatus;
+        fn CMBlockBufferReplaceDataBytes(source: *const c_void, dest: CFTypeRef, offset: usize, length: usize) -> OSStatus;
+    }
+
+    /// A block buffer of its own memory holding `bytes`.
+    fn block(bytes: &[u8]) -> CFTypeRef {
+        let mut out: CFTypeRef = ptr::null();
+        // SAFETY: CoreMedia allocates the block now (flag 1), of the size written.
+        unsafe {
+            let status = CMBlockBufferCreateWithMemoryBlock(
+                ptr::null(),
+                ptr::null_mut(),
+                bytes.len(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                bytes.len(),
+                1,
+                &mut out,
+            );
+            assert_eq!(status, 0);
+            assert_eq!(CMBlockBufferReplaceDataBytes(bytes.as_ptr().cast(), out, 0, bytes.len()), 0);
+        }
+        out
+    }
+
+    #[test]
+    fn a_samples_bytes_read_the_same_in_one_run_or_two() {
+        // SAFETY: every buffer is live until released at the end.
+        unsafe {
+            let whole = block(&[1, 2, 3, 4, 5]);
+            let (head, tail) = (block(&[1, 2]), block(&[3, 4, 5]));
+            let mut split: CFTypeRef = ptr::null();
+            assert_eq!(CMBlockBufferCreateEmpty(ptr::null(), 2, 0, &mut split), 0);
+            assert_eq!(CMBlockBufferAppendBufferReference(split, head, 0, 2, 0), 0);
+            assert_eq!(CMBlockBufferAppendBufferReference(split, tail, 0, 3, 0), 0);
+            let (mut run, mut data) = (0usize, ptr::null_mut::<u8>());
+            assert_eq!(CMBlockBufferGetDataPointer(split, 0, &mut run, ptr::null_mut(), &mut data), 0);
+            assert_eq!(run, 2, "the split buffer is read by copy");
+            for buffer in [whole, split] {
+                assert_eq!(with_bytes(buffer, <[u8]>::to_vec).unwrap(), [1, 2, 3, 4, 5]);
+            }
+            for buffer in [split, head, tail, whole] {
+                release(buffer);
+            }
+        }
+    }
+
+    #[test]
+    fn the_clock_tracks_submissions_without_banking_a_pause() {
+        use std::time::{Instant, Duration};
+        let mut clock = EncodeClock::default();
+        let t = Instant::now();
+        assert_eq!(clock.next(t).value, 0);
+        assert_eq!(clock.next(t + Duration::from_millis(25)).value, 25_000);
+        assert_eq!(clock.next(t + Duration::from_secs(4)).value, 52_777);
+        assert_eq!(clock.next(t + Duration::from_secs(4)).value, 52_778);
+    }
+
+    #[test]
+    #[ignore = "requires a hardware HEVC Main10 encoder"]
+    fn main10_emits_every_picture_from_both_input_paths() {
+        use super::super::{Codec, has_slice, picture_kind};
+
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let sink = output.clone();
+        let mut session = Session::new(
+            (3840, 2048), 150, true,
+            Box::new(move |unit, _| sink.lock().unwrap().push(unit)),
+        ).unwrap();
+        let pool = session.lend().unwrap();
+        let mut frame = vec![0; 3840 * 2048 * 3];
+        // Neutral P010 with a growing bright stripe. At 3840 pixels the
+        // packed stride is also the aligned GPU readback stride.
+        for byte in frame.iter_mut().skip(1).step_by(2) {
+            *byte = 128;
+        }
+        let key = |n: usize| matches!(n, 0 | 5 | 8);
+        for n in 0..12 {
+            for byte in frame[n * 512..(n + 1) * 512].iter_mut().skip(1).step_by(2) {
+                *byte = 210;
+            }
+            if n % 2 == 0 {
+                let picture = pool.borrow().unwrap();
+                picture.fill(&frame).unwrap();
+                session.encode_picture(picture, key(n)).unwrap();
+            } else {
+                session.encode(&frame, key(n)).unwrap();
+            }
+        }
+        let pictures = output.lock().unwrap();
+        assert_eq!(pictures.len(), 12);
+        for (n, unit) in pictures.iter().enumerate() {
+            let bytes = unit.as_ref().expect("unexpected frame drop");
+            assert!(has_slice(bytes, Codec::Hevc));
+            if key(n) {
+                assert!(picture_kind(bytes, Codec::Hevc).1, "missing IDR at {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dropped_frame_retires_its_record_without_a_picture() {
+        let units = Arc::new(AtomicUsize::new(0));
+        let seen = units.clone();
+        let ctx = Ctx {
+            sink: Box::new(move |unit, _| {
+                seen.fetch_add(usize::from(unit.is_none()), Ordering::Relaxed);
+            }),
+            failed: Mutex::new(None),
+            dropped: AtomicBool::new(false),
+        };
+        let refcon = (&raw const ctx).cast_mut().cast::<c_void>();
+        for flags in [0, FRAME_DROPPED] {
+            output(refcon, ptr::null_mut(), 0, flags, ptr::null());
+            assert!(ctx.dropped.swap(false, Ordering::Relaxed));
+        }
+        assert!(ctx.failed.lock().unwrap().is_none());
+        output(refcon, ptr::null_mut(), -1, 0, ptr::null());
+        assert!(!ctx.dropped.load(Ordering::Relaxed), "a failed frame is not a dropped one");
+        assert!(ctx.failed.lock().unwrap().is_some());
+        assert_eq!(units.load(Ordering::Relaxed), 2);
+    }
+}
+
+#[cfg(test)]
 mod bench {
     use super::Session;
     use std::sync::Arc;
@@ -820,7 +1044,7 @@ mod bench {
     fn run(size: (u32, u32), n: u32) -> f64 {
         let units = Arc::new(AtomicU64::new(0));
         let seen = units.clone();
-        let mut s = Session::new(size, 150, false, Box::new(move |_, _| { seen.fetch_add(1, Ordering::Relaxed); })).expect("session");
+        let mut s = Session::new(size, 150, false, Box::new(move |unit, _| { if unit.is_some() { seen.fetch_add(1, Ordering::Relaxed); } })).expect("session");
         let (w, h) = (size.0 as usize, size.1 as usize);
         let mut nv12 = vec![0u8; w * h * 3 / 2];
         let mut total = 0.0;

@@ -1,0 +1,15 @@
+# Halo 1 snow (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Assault on the Control Room's and Two Betrayals' `snowy sky`:
+# an atmosphere record with no model, so no body and no card (the review
+# keeps snow as fog). The preset holds only the air.
+format: 1
+family: halo1
+label: Halo 1 snow
+about: Snow fog with no sky model.
+seed: 'levels\b40\b40 snowy sky'
+atmosphere:
+  eye: ground
+  rayleigh: 1.0
+  mie: 3.0
+  albedo: 0.85
+world: alpha

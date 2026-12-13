@@ -32,6 +32,11 @@ These choices apply to interactive Play and Playtest launches. Recorded
 matches and the simulation panel keep their own match inputs.
 See [the agent interface](agent-api/agent-api-pairing.md) for `game.settings`.
 
+With World or Playtest visible, `shell.dialog {id:"play-setup"}` queues
+the popup. The host panel takes focus first and then opens the form
+beside Setup. Use `shell.capture` with the default settling frames to
+inspect the form without starting Play.
+
 ## How it works
 
 ### What a run is
@@ -167,7 +172,9 @@ A polygon is the bots' mesh polygon of the trace's index, so those layers
 draw only once the mesh has loaded (showing a playtest layer loads it).
 A measure refused for too few events draws nothing and `view.layers`
 gives its text in `refused`. A result marked stale keeps its marks at
-40% strength. The **Playtests and Simulations** panel (a tab of the bottom dock) lists
+40% strength.
+
+The **Playtests and Simulations** panel lists
 the run, its flags, each refusal, the spawn rows, the distance histogram
 per weapon and a summary of flow, items and stuck, with a switch for each
 layer. A layer's marks are the bins of the measure, not the game's
@@ -335,10 +342,11 @@ control a run could ask for, so there is no 4x or fastest setting.
 ### How an edit gets in
 
 A sim match plays one build from its first tick, so an edit never goes
-into a running match. A save makes a new build key; the shown result is
-marked stale and keeps its layers, dimmed. With **Playtest on save** on,
-a `probe` starts after the save's build, and a newer save cancels it. A
-hot edit to the own game ([game-view.md](game-view.md)) changes no
+into a running match. A save changes the build key, marks the result stale
+and dims its layers. With **Playtest on save** on,
+a `probe` starts after the save's build, and a newer save cancels it.
+
+A live edit to Studio’s game ([game-view.md](game-view.md)) changes no
 result until it is saved. The static checks follow every edit, saved or
 not.
 
@@ -510,8 +518,8 @@ child's world stream as it takes a paired game's.
 | PT8 | Fresh maps: the readiness list, the mesh on a hand-made level, the stage as the test | `studio/src/app/playtest_static.rs`, the bots' mesh builder, `content-kit` (its `stage` module) (a playable bay) | the stage's ramps and ledges give the links the layout expects | a probe plays on the stage |
 
 PT1, PT2 and PT3 need nothing. PT4 needs PT2 and the workspace's W2.
-PT5 needs PT3. PT6 needs PT4 and PT5. PT7 needs PT4. PT8 needs PT1 and
-the stage's S2.
+PT5 needs PT3, PT6 needs PT4 and PT5, and PT7 needs PT4. PT8 needs PT1
+and the stage's S2.
 
 ## Related
 

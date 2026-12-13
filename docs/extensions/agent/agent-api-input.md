@@ -310,7 +310,7 @@ h2 agent recording.play '{"recording": "arrive", "mode": "hover"}'
 | `cinematic.seek` | act | `{name?, tick?, from?}` | `{name?, tick, target?, left, running, held}` |
 | `cinematic.pause` | act | `{on?}` | the same |
 | `cinematic.step` | act | `{ticks?}` | the same |
-| `cinematic.restore` | act | none | `{stopped: [name], was_scrubbing}` |
+| `cinematic.restore` | act | `{loaded?}` | `{stopped: [name], was_scrubbing}` |
 
 ```sh
 h2 agent cinematic.list
@@ -327,6 +327,15 @@ called by the sim provider; wire types in
 `crates/extensions/agent-proto/src/cinematic.rs`). Studio's Cinematics
 panel calls them ([cinematics.md](../../apps/studio/cinematics.md)).
 
+- **Scrub.** `cinematic.seek {name, tick, from?}` holds the simulation and
+  runs the ticks in bursts (up to 60 a frame). `tick` and `running` count
+  ticks the loop has finished, not ticks a frame took. `from` > 0 goes on
+  from a checkpoint the caller loaded and needs a held game; a seek from 0
+  whose script will not play leaves the game as it was. `cinematic.step` is
+  refused while a burst runs or when the game runs. Mounting the game
+  cancels the burst. `cinematic.restore {loaded: true}` ends the scrub
+  after the caller's `state.load` and stops no script; without it the
+  scrubbed script's thread alone ends.
 - **What a cutscene is.** A script of the loaded map whose own source
   takes the camera or frames a cinematic (`hs::cinematic`). `events` is
   its timeline: each call with the tick its literal sleeps place it at.

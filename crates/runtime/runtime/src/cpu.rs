@@ -4,8 +4,8 @@
 //! their guest bits on both Macs. TOP lives in status bits 11..13; `st` stores
 //! physical x87 registers (and therefore also the MMX aliases).
 
-/// 2: the ExecCtx preempt-word prefix generated loops read (preempt.rs).
-pub const ABI_VERSION: u32 = 2;
+/// Version 3 uses the 80 MiB fast-memory dirty bitmap and plane stride.
+pub const ABI_VERSION: u32 = 3;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

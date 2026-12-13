@@ -1153,10 +1153,10 @@ fn hlmt_damage_information_is_named() {
     }
 }
 
-/// `hlmt`'s damage extension, `0xfc..0x104`.
+/// `hlmt`'s damage extension, `0xfc..0x108`.
 #[test]
 fn the_hlmt_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"hlmt", 0xfc, 0x104, ("animation_group", Val::Int(7)), ("h3_damage_flags", Val::Flags(0x5)));
+    check_h3_extension(b"hlmt", 0xfc, 0x108, ("animation_group", Val::Int(7)), ("h3_damage_flags", Val::Flags(0x5)));
 }
 
 /// `matg`'s Halo 3 extension, `0x284..0x304`.

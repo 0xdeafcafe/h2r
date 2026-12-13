@@ -56,7 +56,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.new.keep",
-        "The owner's Keep (refused to the Chat): the made picture into a local package as a `bitmap` item for `tag` (default the asset's own, `<folder>\\<name>`), with <name>.provenance.json beside its source naming the prompt, the generator and the brief. import.bitmap's rules: one linear ARGB8888 image, no mips. `package` defaults to the edit target",
+        "The owner's Keep (refused to the Chat): the made picture into a local package as a `bitmap` item for `tag` (default the asset's own, `<folder>\\<name>`), with <name>.provenance.json beside its source naming the prompt, the generator and the brief. import.bitmap's rules: one linear ARGB8888 image, no mips. `package` defaults to the asset's own (the one asset.new.result names), else the edit target",
         r#"{"id?":"integer","package?":"string","tag?":"string (the bitm path)"}"#,
         r#"{"package":"string","tag":"string","source":"string","provenance":"string|null","cite":"string|null"}"#,
         r#"{"package":"mine"}"#,
@@ -223,7 +223,15 @@ fn open(app: &mut App, p: &P) -> Reply {
 }
 
 fn keep(app: &mut App, p: &P) -> Reply {
-    let package = super::assets::package_or_target(app, p)?;
-    app.new_asset_keep(p.opt_u64("id")?, &package, p.opt_str("tag")?)
+    let id = p.opt_u64("id")?;
+    let own = match p.opt_str("package")? {
+        Some(_) => None,
+        None => app.new_asset_package(id),
+    };
+    let package = match own {
+        Some(own) => own,
+        None => super::assets::package_or_target(app, p)?,
+    };
+    app.new_asset_keep(id, &package, p.opt_str("tag")?)
         .map_err(super::import::copy_error)
 }

@@ -24,6 +24,10 @@ use crate::{Error, Result, TagId};
 /// `more_flags` bit: the image's pixels are one of an interleaved texture's.
 pub const MORE_INTERLEAVED: u8 = 0x40;
 
+/// `more_flags` bit: each linear row starts on a 32-block boundary
+/// (`xbox360_pitch_memory_spacing`). The last row can end at its last pixel.
+pub const MORE_PITCH: u8 = 0x02;
+
 /// `more_flags` bit: the pixels are a tiled surface.
 pub const MORE_TILED: u8 = 0x08;
 
@@ -707,9 +711,8 @@ pub(crate) fn span_slice(page: &[u8], at: usize) -> Result<&[u8]> {
 
 impl Image {
     /// Whether the pixels are a tiled surface: `more_flags` bit 3
-    /// (`xbox360_tiled_texture`). An image without it is plain rows in a
-    /// resource of exactly its size (`docs/games/h3/bitmaps.md`, "Tiled and
-    /// plain images").
+    /// (`xbox360_tiled_texture`). An image without it has linear rows,
+    /// possibly with pitch padding (`docs/games/h3/bitmaps.md`, "Untiling").
     pub fn is_tiled(&self) -> bool {
         self.more_flags & MORE_TILED != 0
     }
@@ -747,9 +750,30 @@ impl Image {
             Kind::D3 => Err(Error::Unsupported("volume bitmap".into())),
             Kind::D2 if !self.is_tiled() => {
                 let chain = high.or(low).ok_or_else(|| invalid("no pixel data"))?;
-                let blocks = self.width.div_ceil(shape.block) as usize * self.height.div_ceil(shape.block) as usize;
-                let size = blocks * bytes;
-                let mut data = chain.get(..size).ok_or(Error::Bounds { what: "bitmap level", offset: 0, size: size as u64, limit: chain.len() as u64 })?.to_vec();
+                let row = self.width.div_ceil(shape.block) as usize * bytes;
+                let rows = self.height.div_ceil(shape.block) as usize;
+                if row == 0 || rows == 0 {
+                    return Err(invalid("empty linear bitmap"));
+                }
+                // Xenos pitch is in blocks, including for DXT. In the shield
+                // meter a row uses 78 blocks but the next begins 96 later.
+                let pitch = if self.more_flags & MORE_PITCH != 0 {
+                    row.next_multiple_of(xenos::TILE as usize * bytes)
+                } else {
+                    row
+                };
+                let size = (rows - 1).checked_mul(pitch).and_then(|n| n.checked_add(row))
+                    .ok_or_else(|| invalid("linear image size overflow"))?;
+                let src = chain.get(..size).ok_or(Error::Bounds {
+                    what: "bitmap level",
+                    offset: 0,
+                    size: size as u64,
+                    limit: chain.len() as u64,
+                })?;
+                let mut data = Vec::with_capacity(rows * row);
+                for line in src.chunks(pitch) {
+                    data.extend_from_slice(&line[..row]);
+                }
                 native_order(self.format, &mut data);
                 Ok(vec![Level { level: 0, face: 0, width: self.width, height: self.height, format: self.format, data }])
             }

@@ -18,12 +18,7 @@ pub fn openness(word: u32) -> f32 {
     (word >> 24) as f32 / 255.0
 }
 
-/// The share of the open sky a point with none in view still takes (the
-/// underside of an overhang, a ledge's shade): the sky reaches it round the
-/// rock and by the rock's own bounce, which the gathers lose where a surfel's
-/// cell sits under the surface (dead surfels) and the sky senders are
-/// left out. Retail's shade there is lit rock. A **Guess**; `live_bounce.wgsl`
-/// carries the same number (`SKY_OCCLUDED`).
+/// Estimated indirect sky contribution in the shade of an overhang.
 pub const SKY_OCCLUDED: f32 = 0.25;
 
 /// A sky word's openness for the sky term: [`openness`] held at

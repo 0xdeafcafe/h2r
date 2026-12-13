@@ -544,6 +544,7 @@ impl App {
 }
 
 pub mod bring;
+pub mod sky_acquire;
 
 #[cfg(test)]
 pub(crate) mod tests;

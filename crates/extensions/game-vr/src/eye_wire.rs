@@ -12,6 +12,7 @@
 //! Pure: no sockets, no encoder. The connection is
 //! `head_pose_server::eye_wire_serve`.
 
+#[cfg(test)]
 use crate::render_record::{Codec, RenderRecord};
 
 /// The protocol's name and version, as the HTTP upgrade token.
@@ -256,6 +257,9 @@ pub fn parse_frame(p: &[u8]) -> Option<Frame> {
 /// [`SLICE_MAX`], a NAL longer than that cut at the limit. At least one
 /// slice, so an empty unit still ends its frame.
 pub fn slice_ranges(au: &[u8]) -> Vec<std::ops::Range<usize>> {
+    if au.len() <= SLICE_MAX {
+        return std::iter::once(0..au.len()).collect();
+    }
     let mut out = Vec::new();
     let nal_starts: Vec<usize> = crate::render_record::nals(au).iter().map(|n| n.0).collect();
     let mut start = 0;
@@ -282,23 +286,23 @@ pub fn slice_ranges(au: &[u8]) -> Vec<std::ops::Range<usize>> {
     out
 }
 
-/// One `SLICE` message: `seq`'s slice `index`, which starts `offset`
-/// bytes into the access unit.
-pub fn slice(seq: u64, index: u16, offset: u32, bytes: &[u8]) -> Vec<u8> {
-    let mut out = message(Kind::Slice, SLICE_FIXED + bytes.len());
-    out.extend_from_slice(&seq.to_le_bytes());
-    out.extend_from_slice(&index.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&offset.to_le_bytes());
-    out.extend_from_slice(bytes);
+/// Prefixes for scatter/gather writes. Only these bytes need to be made
+/// per slice. The video and tile data stay in their original buffers.
+pub fn slice_header(seq: u64, index: u16, offset: u32, len: usize) -> [u8; HEADER_LEN + SLICE_FIXED] {
+    let mut out = [0; HEADER_LEN + SLICE_FIXED];
+    out[0] = Kind::Slice as u8;
+    out[4..8].copy_from_slice(&((SLICE_FIXED + len) as u32).to_le_bytes());
+    out[8..16].copy_from_slice(&seq.to_le_bytes());
+    out[16..18].copy_from_slice(&index.to_le_bytes());
+    out[20..24].copy_from_slice(&offset.to_le_bytes());
     out
 }
 
-/// `HUD`: the HUD layer's tile payload for frame `seq` (record.h's layout).
-pub fn hud(seq: u64, payload: &[u8]) -> Vec<u8> {
-    let mut out = message(Kind::Hud, 8 + payload.len());
-    out.extend_from_slice(&seq.to_le_bytes());
-    out.extend_from_slice(payload);
+pub fn hud_header(seq: u64, len: usize) -> [u8; HEADER_LEN + 8] {
+    let mut out = [0; HEADER_LEN + 8];
+    out[0] = Kind::Hud as u8;
+    out[4..8].copy_from_slice(&((8 + len) as u32).to_le_bytes());
+    out[8..].copy_from_slice(&seq.to_le_bytes());
     out
 }
 
@@ -419,9 +423,9 @@ pub fn encode_from_app(m: &FromApp) -> Vec<u8> {
 
 /// A stamped immersive unit taken apart for the wire: the bitstream with
 /// the render record's and the HUD's SEI NALs cut out, the record, and the
-/// HUD payload. The ring's units carry both SEIs (the `/eyes` path and
-/// `questsim` read them there); the wire carries them in `FRAME` and `HUD`.
-pub fn take_apart(au: &[u8], codec: Codec) -> (Vec<u8>, Option<RenderRecord>, Option<Vec<u8>>) {
+/// HUD payload. Used to check the legacy elementary stream against the wire.
+#[cfg(test)]
+pub(crate) fn take_apart(au: &[u8], codec: Codec) -> (Vec<u8>, Option<RenderRecord>, Option<Vec<u8>>) {
     let record = crate::render_record::parse_sei(au, codec);
     let hud = crate::head_eyes::hud_tiles::parse_sei(au, codec);
     if record.is_none() && hud.is_none() {
@@ -533,7 +537,7 @@ mod tests {
         );
         assert_eq!(parse_frame(&frame(&f)[HEADER_LEN..]), Some(f));
         assert_eq!(
-            hex(&slice(7, 0, 0, &[0, 0, 0, 1, 0x26])),
+            hex(&[&slice_header(7, 0, 0, 5)[..], &[0, 0, 0, 1, 0x26]].concat()),
             "0300000015000000070000000000000000000000000000000000000126"
         );
         assert_eq!(hex(&ping(3, 0x10)), "050000001000000003000000000000001000000000000000");

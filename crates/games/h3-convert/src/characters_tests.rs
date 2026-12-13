@@ -134,6 +134,36 @@ fn disc_spartan_converts_with_its_collision_and_physics() {
     eprintln!("{:#?}", s.object.losses);
 }
 
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_sierra_player_uses_the_campaign_body_and_hands() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
+    ).unwrap();
+    let numbers = spartan_numbers(&mut set).unwrap();
+    let s = convert_player(&mut set, "halo3\\", &disc_halo2_globals(), &CHIEF).unwrap();
+    assert_eq!(s.biped.numbers.as_ref().unwrap().standing_camera_height, numbers.standing_camera_height);
+    for path in [CHIEF.biped, CHIEF.fp_hands, CHIEF.fp_body] {
+        let model = TagKey::new(FourCC(*b"mode"), format!("halo3\\{path}"));
+        assert!(s.object.tags.iter().any(|t| t.key == model), "{model}");
+    }
+    assert!(s.object.tags.iter().all(|t| !t.key.path.contains("mp_masterchief")));
+    // A fresh campaign store has no multiplayer player export to supply
+    // the second slot. Require every graph from both source folders.
+    for folder in [FIRST_PERSON_GRAPHS, ELITE_FIRST_PERSON_GRAPHS] {
+        let mut count = 0;
+        for id in set.main.tags_of_group(h3_map::FourCc::new("jmad").unwrap()) {
+            let Some(path) = set.main.tag_name(id).filter(|n| n.starts_with(folder)) else { continue };
+            let key = first_person_graph("halo3\\", path);
+            assert!(s.object.tags.iter().any(|t| t.key == key), "missing {key}");
+            count += 1;
+        }
+        assert!(count > 0, "missing source graphs in {folder}");
+    }
+    assert!(s.biped.hud.is_some());
+}
+
 /// The multiplayer Elite converts on Guardian by the same chain as the
 /// Spartan, from its own tags: its biped, hands and body models, collision,
 /// physics and graphs; its weapons' first-person graphs are the Arbiter's
@@ -208,6 +238,7 @@ pub(crate) fn read(mem: &mut Mem, code: &str) -> h3_map::Tag {
 /// Halo 3's alone, the extension's and the animation fields.
 pub(crate) fn h3_biped() -> Biped {
     let mut b = vec![0u8; 0x4e0 + 2 * 0x60];
+    b[0xfc..0xfe].copy_from_slice(&7u16.to_be_bytes());
     float(&mut b, 0x194, 4.5); // stunned_movement_threshold
     float(&mut b, 0x30c, 1.25); // moving_turning_speed
     word(&mut b, 0x310, 1 | 1 << 6 | 1 << 8 | 1 << 10); // biped_flags
@@ -219,7 +250,15 @@ pub(crate) fn h3_biped() -> Biped {
     float(&mut b, 0x328, 3.8);
     float(&mut b, 0x32c, 10.0);
     float(&mut b, 0x334, 1.7);
+    float(&mut b, 0x338, 0.63);
+    float(&mut b, 0x33c, 0.41);
     float(&mut b, 0x340, 0.25);
+    float(&mut b, 0x344, 0.26);
+    float(&mut b, 0x348, 1.57);
+    float(&mut b, 0x34c, 0.75);
+    float(&mut b, 0x350, 0.53);
+    float(&mut b, 0x354, 0.5);
+    float(&mut b, 0x358, 0.13);
     float(&mut b, 0x36c, 0.875);
     float(&mut b, 0x370, 5.0);
     word(&mut b, 0x38c, 1 | 1 << 2 | 1 << 7); // biped_flags_2
@@ -280,6 +319,7 @@ fn a_biped_s_numbers_land_in_the_retail_fields_and_the_extension() {
     let mut r = defs::default_record(d);
     r.set("flags", Val::Flags(1 << 1 | 1 << 4)).unwrap();
     let losses = biped_numbers(&mut r, &b).unwrap();
+    assert_eq!(r.at("unit.default_team"), Some(&Val::Enum(7)));
     for (path, want) in [
         ("moving_turning_speed", 1.25),
         ("stationary_turning_threshold", 0.5),
@@ -318,6 +358,28 @@ fn a_biped_s_numbers_land_in_the_retail_fields_and_the_extension() {
     assert_eq!(r.at("h3_flags_2"), Some(&Val::Flags(1)), "bit 7 is the extension's bit 0");
     assert_eq!(r.at("flying_flags"), Some(&Val::Flags(1)));
     assert!(losses.iter().any(|l| l == "biped_flags with no Halo 2 bit: random_speed_increase"), "{losses:?}");
+}
+
+/// The retail Elite template's vertical scale is 0.75. The two games'
+/// multiplayer eye heights coincide, so use distinct heights as well.
+#[test]
+fn the_camera_comes_from_the_source_biped() {
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let template = template_tag();
+    let mut r = defs::decode(d, &template).unwrap();
+    r.set("standing_camera_height", Val::Float(0.62)).unwrap();
+    r.set("crouching_camera_height", Val::Float(0.45)).unwrap();
+    r.set("camera_vertical_movement_scale", Val::Float(0.75)).unwrap();
+    let template = defs::encode(d, template.key, &r, Region::Metadata).unwrap();
+    let mut src = source();
+    src.numbers = Some(h3_biped());
+    let (tag, _) = spartan_biped(&template, &src).unwrap();
+    let root = &tag.tree().unwrap().nodes[0].bytes;
+    let camera: [f32; 9] = std::array::from_fn(|i| {
+        let at = 0x218 + 4 * i;
+        f32::from_le_bytes(root[at..at + 4].try_into().unwrap())
+    });
+    assert_eq!(camera, [0.63, 0.41, 0.25, 0.26, 1.57, 0.75, 0.53, 0.5, 0.13]);
 }
 
 /// The written `bipd` is in Halo 3's format (the `bipd·h3` marker), reads
@@ -548,6 +610,9 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
             ("maximum_hard_landing_velocity", 10.0),
             ("death_hard_landing_velocity", 0.0),
             ("stun_duration", 1.7),
+            ("standing_camera_height", 0.62),
+            ("crouching_camera_height", 0.45),
+            ("camera_vertical_movement_scale", 0.5),
             ("crouch_transition_velocity", 5.0),
             ("height_standing", 0.725),
             ("height_crouching", 0.5),
@@ -564,6 +629,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
         let hlmt = c.object.tags.iter().find(|t| &t.key.group.0 == b"hlmt").unwrap().to_store().unwrap();
         assert_eq!(hlmt.tag.tree().unwrap().format, TagFormat::Halo3, "{who}: hlmt·h3");
         let h = defs::decode(hd, &hlmt.tag).unwrap();
+        assert_eq!(h.at("lod_distances"), Some(&Val::floats(&[0.0, 0.0, 0.0, 0.0, 10.0])));
         let Some(Val::Block(b)) = h.at("new_damage_info") else { panic!("{who}: no damage information") };
         assert_eq!(b.len(), 1, "{who}");
         for (path, want) in [
@@ -587,6 +653,9 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     let out = sheet.tags.iter().find(|t| &t.key.group.0 == b"matg").unwrap().to_store().unwrap();
     assert_eq!(out.tag.tree().unwrap().format, TagFormat::Halo3, "matg·h3");
     let m = defs::decode(Defs::builtin().group(FourCC(*b"matg")).unwrap(), &out.tag).unwrap();
+    let Some(Val::Block(info)) = m.at("block_130") else { panic!("player information") };
+    assert_eq!(info[0].at("first_person_idle_time"), Some(&Val::floats(&[15.0, 45.0])));
+    near(float_at(&info[0], "first_person_skip_fraction"), 0.75, "skip idle pose");
     near(float_at(&m, "h3_stun_movement_penalty"), 0.8, "stun movement penalty");
     near(float_at(&m, "h3_stun_jumping_penalty"), 1.0, "jumping penalty"); // retail, as h3_map's biped_tests read it
     near(float_at(&m, "h3_airborne_acceleration"), 1.05, "airborne acceleration");
@@ -624,6 +693,9 @@ pub(crate) fn matg_globals() -> Globals {
     float(&mut b, pi + 0x3c, 1.0);
     float(&mut b, pi + 0x40, 0.5);
     float(&mut b, pi + 0x44, 3.0);
+    float(&mut b, pi + 0x48, 12.5);
+    float(&mut b, pi + 0x4c, 37.0);
+    float(&mut b, pi + 0x50, 0.625);
     float(&mut b, pc + 0x20, 4.0);
     float(&mut b, pc + 0x24, 0.8);
     float(&mut b, pc + 0x28, 2.0);
@@ -742,4 +814,27 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
     apply_shield_looks(&mut bare, &mut refs, &ELITE_LOOKS, false).unwrap();
     let want = tag(&mut refs, b"shad", "objects\\characters\\elite\\shaders\\active_camo");
     assert_eq!(bare.at("shad_ref_94"), Some(&want));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
+    ).unwrap();
+    let globals = disc_halo2_globals();
+    for unit in CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS) {
+        let name = unit.biped();
+        let s = convert_character(&mut set, "halo3\\", &globals, unit, None, None)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(s.biped.key.path, format!("halo3\\{name}"));
+        assert!(s.biped.hud.is_none());
+        assert!(s.object.tags.iter().any(|t| t.key == s.biped.hlmt));
+        assert!(s.object.tags.iter().any(|t| t.key == s.biped.mode));
+        for g in [b"jmad", b"coll", b"phmo"] {
+            assert!(s.object.tags.iter().any(|t| &t.key.group.0 == g), "{name}: {}", FourCC(*g));
+        }
+        assert!(s.object.tags.iter().all(|t| !t.key.path.contains("\\fp\\") && !t.key.path.contains("\\fp_body\\")));
+    }
 }

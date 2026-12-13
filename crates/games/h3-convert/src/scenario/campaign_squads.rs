@@ -1,0 +1,488 @@
+//! Sierra's script-selected squads. Squad definitions and placement calls. See
+//! docs/games/h3/scenario.md for the remaining encounters and AI work.
+use super::*;
+use h3_map::campaign::squads::{Allies, Fireteam, Palette, Squad, Start};
+
+const GROUPS: u32 = 0x158;
+const SQUADS: u32 = 0x160;
+const CHARACTERS: u32 = 0x178;
+const VEHICLES: u32 = 0x78;
+const VEHI: FourCC = FourCC(*b"vehi");
+const WEAPONS: u32 = 0x98;
+const CHAR: FourCC = FourCC(*b"char");
+const WEAP: FourCC = FourCC(*b"weap");
+
+#[path = "campaign_squads_jungle.rs"]
+mod jungle;
+pub(super) use jungle::append_jungle_walk;
+pub use jungle::{combine, combine_ground};
+
+/// Original script operands to H2 block indices. The selected source rows
+/// retain the placement predicates, objectives, activities and roll that
+/// have no direct field in the H2 squad and starting location pair.
+#[derive(Debug)]
+pub struct Bindings<'a> {
+    /// In script order. No ai_place call is issued by this writer.
+    pub placements: Vec<(i16, &'a Squad)>,
+    /// Source group index to target group index.
+    pub groups: BTreeMap<usize, i16>,
+    /// Source squad index to first target squad index. For split fireteams
+    /// use [Self::starting_location] to resolve individual starts.
+    pub squads: BTreeMap<usize, i16>,
+    /// Source (squad, fireteam, start) to location within its target squad.
+    pub starts: BTreeMap<(usize, usize, usize), i16>,
+}
+
+/// Append the three consecutive statements from `enc_chief_crater` to
+/// its existing begin. Only the statement roots belong on the outer chain.
+pub(super) fn append_placements(
+    nodes: &mut super::fade::Syntax,
+    mut previous: usize,
+    bindings: &Bindings<'_>,
+) -> Result<usize> {
+    use h3_map::campaign::squads::Condition::{Always, AtMostPlayers, Solo};
+
+    // The reader verifies the source predicates. Check the correspondence
+    // again at link time, before modifying the caller's syntax or strings.
+    let expected = [
+        ("sq_johnson_marines", Always),
+        ("sq_arbiter", Solo),
+        ("sq_marines", AtMostPlayers(2)),
+    ];
+    let mut targets = BTreeSet::new();
+    let mut expressions = BTreeSet::new();
+    if !matches!(bindings.placements.len(), 3 | 5 | 7) {
+        return Err(invalid("incomplete Sierra ally placement branch"));
+    }
+    for (&(target, squad), (name, condition)) in bindings.placements.iter().zip(expected) {
+        if squad.name != name
+            || squad.condition != condition
+            || squad.expression.is_none()
+            || !expressions.insert(squad.expression)
+            || bindings.squads.get(&squad.index) != Some(&target)
+            || target < 0
+            || target as usize >= bindings.squads.len()
+            || !targets.insert(target)
+        {
+            return Err(invalid(format!(
+                "invalid Sierra placement binding for {name}"
+            )));
+        }
+    }
+
+    const VOID: u16 = 4;
+    const BOOLEAN: u16 = 5;
+    const LONG: u16 = 8;
+    const OBJECT_LIST: u16 = 31;
+    for &(target, squad) in &bindings.placements[..expected.len()] {
+        let branch = match squad.condition {
+            Always => None,
+            // Rejected by the exact predicate check before link.
+            h3_map::campaign::squads::Condition::HeroicOrHigher => {
+                return Err(invalid("difficulty predicate in Chief’s Crater"));
+            }
+            Solo => {
+                let (statement, head) = nodes.typed_call(2, "if", VOID);
+                let (test, not) = nodes.typed_call(25, "not", BOOLEAN);
+                let (coop, _) = nodes.typed_call(569, "game_is_cooperative", BOOLEAN);
+                nodes.link(head, test);
+                nodes.link(not, coop);
+                Some((statement, test))
+            }
+            AtMostPlayers(limit) => {
+                let (statement, head) = nodes.typed_call(2, "if", VOID);
+                let (test, compare) = nodes.typed_call(18, "<=", BOOLEAN);
+                // H2 has no game_coop_player_count. Sierra's own player_count
+                // counts (players), so link this after the insertion has
+                // created the player units. Widen H2's short result to long
+                // to match both H3 comparison operands.
+                let (count, list) = nodes.typed_call(38, "list_count", LONG);
+                let (players, _) = nodes.typed_call(28, "players", OBJECT_LIST);
+                let bound = nodes.push(LONG, LONG, 9, u32::MAX, limit);
+                nodes.link(head, test);
+                nodes.link(compare, count);
+                nodes.link(list, players);
+                nodes.link(count, bound);
+                Some((statement, test))
+            }
+        };
+
+        let place = place(nodes, target, &squad.name);
+        let statement = if let Some((statement, test)) = branch {
+            nodes.link(test, place);
+            statement
+        } else {
+            place
+        };
+        nodes.link(previous, statement);
+        previous = statement;
+    }
+    Ok(previous)
+}
+
+// Xbox H2 ai_place(ai), descriptor 290. A squad atom contains the
+// destination index, without H3's 0x20000000 operand prefix.
+fn place(nodes: &mut super::fade::Syntax, target: i16, name: &str) -> usize {
+    let (place, head) = nodes.typed_call(290, "ai_place", 4);
+    let name = nodes.token(name);
+    let argument = nodes.push(19, 19, 9, name, target as u32);
+    nodes.link(head, argument);
+    place
+}
+
+type SourceSlot = (FourCC, usize);
+
+fn dependencies(allies: &Allies) -> Result<BTreeMap<SourceSlot, TagKey>> {
+    let mut seen = BTreeMap::new();
+    for (squad, team) in allies
+        .squads
+        .iter()
+        .flat_map(|s| s.fireteams.iter().map(move |t| (s, t)))
+    {
+        for load in std::iter::once(&team.loadout).chain(team.starts.iter().map(|s| &s.loadout)) {
+            if load.equipment.is_some()
+                || (load.vehicle.is_some() && !jungle::phantom(squad))
+                || load.grenades != 0
+            {
+                return Err(invalid(
+                    "unsupported Sierra squad equipment, vehicle or grenade type",
+                ));
+            }
+            for (group, entry) in [
+                (CHAR, &load.character),
+                (VEHI, &load.vehicle),
+                (WEAP, &load.primary),
+                (WEAP, &load.secondary),
+            ] {
+                let Some(p) = entry else { continue };
+                if p.id.is_none()
+                    || p.path.is_empty()
+                    || seen
+                        .insert((group, p.index), p)
+                        .is_some_and(|prev| prev != p)
+                {
+                    return Err(invalid(format!(
+                        "invalid or conflicting {group:?} palette entry {}",
+                        p.index
+                    )));
+                }
+            }
+        }
+    }
+    Ok(seen
+        .into_iter()
+        .map(|(slot, p)| {
+            (
+                slot,
+                crate::structure::key(Game::Halo3.prefix(), slot.0, &p.path),
+            )
+        })
+        .collect())
+}
+
+/// Exact loose tags to export for this encounter, including the AI
+/// characters themselves. A unit tag cannot satisfy a character reference.
+pub fn required(allies: &Allies) -> Result<BTreeSet<TagKey>> {
+    Ok(dependencies(allies)?.into_values().collect())
+}
+
+fn index(i: usize) -> Result<i16> {
+    i16::try_from(i).map_err(|_| invalid("Sierra squad block index overflow"))
+}
+
+// Object placements already index the weapon palette. Reuse those entries
+// and extend the existing block in place, leaving its original slots intact.
+fn extend(
+    root: &mut Block,
+    refs: &mut Refs,
+    at: u32,
+    stride: usize,
+    group: FourCC,
+    keys: &BTreeMap<SourceSlot, TagKey>,
+    slots: &mut BTreeMap<SourceSlot, i16>,
+) -> Result<()> {
+    let mut positions = BTreeMap::new();
+    let mut output = Block::zeroed(0);
+    let mut count = 0;
+    if let Some(i) = root.fixups.iter().position(|f| f.offset == at) {
+        let FixupKind::Block { count: n, child } = root.fixups.remove(i).kind else {
+            return Err(invalid("invalid scenario palette fixup"));
+        };
+        if child.bytes.len() != n as usize * stride || child.fixups.len() != n as usize {
+            return Err(invalid(format!("invalid {group:?} palette size")));
+        }
+        for f in &child.fixups {
+            let FixupKind::TagRef(id) = &f.kind else {
+                return Err(invalid("expected scenario palette tag reference"));
+            };
+            let key = refs
+                .key(*id)
+                .filter(|k| k.group == group)
+                .ok_or_else(|| invalid("wrong scenario palette tag group"))?;
+            let off = f.offset as usize;
+            if off >= child.bytes.len() || off % stride != 0 {
+                return Err(invalid("invalid palette reference offset"));
+            }
+            positions.insert(key.clone(), index(off / stride)?);
+        }
+        output = child;
+        count = n;
+    }
+    for (&source, key) in keys.iter().filter(|(_, k)| k.group == group) {
+        let i = if let Some(&i) = positions.get(key) {
+            i
+        } else {
+            let i = index(count as usize)?;
+            let offset = output.bytes.len();
+            output.bytes.resize(offset + stride, 0);
+            output.tag_ref(offset as u32, refs.id(key));
+            positions.insert(key.clone(), i);
+            count += 1;
+            i
+        };
+        slots.insert(source, i);
+    }
+    if count > 0 {
+        root.block(at, count, output);
+    }
+    Ok(())
+}
+
+fn location(
+    team: &Fireteam,
+    s: &Start,
+    slots: &BTreeMap<SourceSlot, i16>,
+    jungle: bool,
+) -> Result<(Block, i16)> {
+    // The encounter validator checks every Jungle Walk script, difficulty
+    // mask and seat against the source branch before any rows are written.
+    if s.bsp != i16::from(jungle)
+        || s.reference_frame != -1
+        || (!jungle && (s.place_on != 0 || s.script != -1 || s.seat != 0))
+        || s.flags & !4 != 0
+        || !s.position.iter().chain(&s.facing).all(|v| v.is_finite())
+    {
+        return Err(invalid(format!(
+            "unsupported Sierra squad start {}",
+            s.name
+        )));
+    }
+    // H2 represents a fireteam default by writing the resolved value
+    // on each of its starts. -1 must never inherit a different team's gear.
+    let slot = |group, p: Option<&Palette>| match p {
+        Some(p) => slots
+            .get(&(group, p.index))
+            .copied()
+            .ok_or_else(|| invalid(format!("unresolved squad tag {}", p.path))),
+        None => Ok(-1),
+    };
+    let a = &team.loadout;
+    let b = &s.loadout;
+    let character = slot(CHAR, b.character.as_ref().or(a.character.as_ref()))?;
+    if character < 0 {
+        return Err(invalid(format!(
+            "Sierra squad start {} has no character",
+            s.name
+        )));
+    }
+    let mut row = Block::zeroed(0x64);
+    put3(&mut row, 4, s.position);
+    row.put_u16(0x10, u16::MAX)
+        .put_f32(0x14, s.facing[0])
+        .put_f32(0x18, s.facing[1])
+        .put_u32(0x1c, s.flags)
+        .put_u16(0x20, character as u16)
+        .put_u16(
+            0x22,
+            slot(WEAP, b.primary.as_ref().or(a.primary.as_ref()))? as u16,
+        )
+        .put_u16(
+            0x24,
+            slot(WEAP, b.secondary.as_ref().or(a.secondary.as_ref()))? as u16,
+        )
+        .put_u16(
+            0x28,
+            slot(VEHI, b.vehicle.as_ref().or(a.vehicle.as_ref()))? as u16,
+        )
+        .put_u16(0x2a, s.seat as u16)
+        .put_u16(0x3c, u16::MAX)
+        .put_u16(0x60, u16::MAX);
+    for (off, value) in [
+        (0, &s.name),
+        (0x30, &s.actor_variant),
+        (0x34, &b.vehicle_variant),
+    ] {
+        if !value.is_empty() {
+            row.string_id(off, value);
+        }
+    }
+    Ok((row, character))
+}
+
+/// Add the encounter to a converted Sierra opening once the caller has
+/// exported its direct dependencies. A failure leaves the scenario intact.
+pub fn write<'a>(
+    scenario: &mut Converted,
+    allies: &'a Allies,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    let expected = crate::structure::key(
+        Game::Halo3.prefix(),
+        FourCC(*b"scnr"),
+        r"levels\solo\010_jungle\010_jungle",
+    );
+    if scenario.key != expected
+        || scenario.root.bytes.len() != ROOT
+        || scenario.root.bytes[SCENARIO_TYPE..SCENARIO_TYPE + 2] != [0, 0]
+        || allies.squads.is_empty()
+        || scenario
+            .root
+            .fixups
+            .iter()
+            .any(|f| matches!(f.offset, GROUPS | SQUADS))
+    {
+        return Err(invalid("expected a Sierra campaign opening without squads"));
+    }
+    let has_jungle = allies.squads.len() > 3;
+    if has_jungle {
+        jungle::validate(&allies.squads)?;
+    }
+    let keys = dependencies(allies)?;
+    let missing: Vec<_> = keys
+        .values()
+        .filter(|k| !written.contains(*k))
+        .map(ToString::to_string)
+        .collect();
+    if !missing.is_empty() {
+        return Err(invalid(format!(
+            "missing converted Sierra squad dependencies: {}",
+            missing.join(", ")
+        )));
+    }
+    let mut root = scenario.root.clone();
+    let mut refs = scenario.refs.clone();
+    let mut slots = BTreeMap::new();
+    extend(&mut root, &mut refs, CHARACTERS, 8, CHAR, &keys, &mut slots)?;
+    extend(&mut root, &mut refs, WEAPONS, 0x28, WEAP, &keys, &mut slots)?;
+    if keys.values().any(|k| k.group == VEHI) {
+        extend(
+            &mut root, &mut refs, VEHICLES, 0x28, VEHI, &keys, &mut slots,
+        )?;
+    }
+    let mut groups = BTreeMap::new();
+    for (i, g) in allies.groups.iter().enumerate() {
+        if groups.insert(g.index, index(i)?).is_some() || g.objective != -1 {
+            return Err(invalid(format!("duplicate or ordered group {}", g.name)));
+        }
+    }
+    let parent = |id: i16| {
+        if id == -1 {
+            Ok(-1)
+        } else {
+            groups
+                .get(&(id as usize))
+                .copied()
+                .ok_or_else(|| invalid(format!("missing squad group {id}")))
+        }
+    };
+    let mut group_rows = Vec::new();
+    for g in &allies.groups {
+        let mut row = Block::zeroed(0x24);
+        name32(&mut row, 0, &g.name)?;
+        row.put_u16(0x20, parent(g.parent)? as u16)
+            .put_u16(0x22, u16::MAX);
+        group_rows.push(row);
+    }
+    let mut squads = BTreeMap::new();
+    let mut starts = BTreeMap::new();
+    let mut placements = Vec::new();
+    let mut squad_rows = Vec::new();
+    for (ordinal, s) in allies.squads.iter().enumerate() {
+        let jungle = ordinal >= 3;
+        let i = index(squad_rows.len())?;
+        if squads.insert(s.index, i).is_some()
+            || (!jungle && s.flags != 0)
+            || s.team != 0
+            || s.fireteams.is_empty()
+        {
+            return Err(invalid(format!("invalid Sierra squad {}", s.name)));
+        }
+        for (name, teams, mask) in jungle::rows(s, jungle) {
+            let mut locations = Vec::new();
+            let mut common_character = None;
+            let upgrade = teams[0].major_upgrade;
+            for team in teams {
+                let before = locations.len();
+                if team.place_on != 0
+                    || team.count <= 0
+                    || team.major_upgrade != upgrade
+                    || (!jungle && upgrade != 0)
+                    || team.script != -1
+                {
+                    return Err(invalid(format!(
+                        "cannot flatten {} fireteam {}",
+                        s.name, team.index
+                    )));
+                }
+                for start in &team.starts {
+                    if mask != 0 && start.place_on != mask {
+                        continue;
+                    }
+                    if starts
+                        .insert((s.index, team.index, start.index), index(locations.len())?)
+                        .is_some()
+                    {
+                        return Err(invalid(format!(
+                            "duplicate starting location in {}",
+                            s.name
+                        )));
+                    }
+                    let (row, character) = location(team, start, &slots, jungle)?;
+                    common_character = Some(match common_character {
+                        Some(prior) if prior != character => -1,
+                        _ => character,
+                    });
+                    locations.push(row);
+                }
+                if locations.len() - before != team.count as usize {
+                    return Err(invalid(format!(
+                        "cannot flatten {} fireteam {}",
+                        s.name, team.index
+                    )));
+                }
+            }
+            let count = index(locations.len())? as u16;
+            let mut row = Block::zeroed(0x74);
+            name32(&mut row, 0, name)?;
+            row.put_u32(0x20, s.flags)
+                .put_u16(0x26, parent(s.parent)? as u16)
+                .put_u16(0x2c, count)
+                .put_u16(0x2e, count)
+                .put_u16(0x30, upgrade as u16)
+                // Squad-level consumers read +0x36 without visiting starts.
+                // Only a single effective character can describe this row.
+                .put_u16(0x36, common_character.unwrap_or(-1) as u16);
+            // Resolve gear on each start. An H3 objective is not an H2 order.
+            for off in [0x34, 0x38, 0x3c, 0x3e, 0x42, 0x70] {
+                row.put_u16(off, u16::MAX);
+            }
+            put_block(&mut row, 0x48, 0x64, locations);
+            squad_rows.push(row);
+        }
+        placements.push((i, s));
+    }
+    put_block(&mut root, GROUPS, 0x24, group_rows);
+    put_block(&mut root, SQUADS, 0x74, squad_rows);
+    scenario.root = root;
+    scenario.refs = refs;
+    Ok(Bindings {
+        groups,
+        squads,
+        starts,
+        placements,
+    })
+}
+
+#[cfg(test)]
+#[path = "campaign_squads_tests.rs"]
+mod tests;

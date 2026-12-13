@@ -18,13 +18,13 @@
 //! guest-side code is the same for `h2 run --headless` and tests.
 
 pub mod audio_out;
-#[cfg(any(target_vendor = "apple", windows))]
+#[cfg(any(target_vendor = "apple", windows, target_os = "android"))]
 pub mod embedded;
 pub mod forge_overlay;
 pub mod fps;
 pub mod frame;
 pub mod input_pump;
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub mod keymap;
 pub mod lifecycle;
 pub mod mailbox;
@@ -37,7 +37,7 @@ pub mod redraw_stats;
 pub mod tile;
 pub mod scale;
 mod picture;
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 mod shell;
 #[cfg(target_os = "linux")]
 mod steam_keyboard;
@@ -250,7 +250,7 @@ impl Closer {
 
     /// Connects the shell: `life` is the guest's lifecycle, `wake` asks the
     /// event loop to close.
-    #[cfg_attr(any(target_os = "tvos", target_os = "ios"), allow(dead_code))]
+    #[cfg_attr(any(target_os = "tvos", target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(crate) fn attach(&self, life: Lifecycle, wake: Wake) {
         let mut s = self.state();
         if s.requested {
@@ -587,6 +587,7 @@ fn gamepad_backend() -> Option<Box<dyn input::HostBackend>> {
     all(feature = "gamepads", not(target_vendor = "apple"))
 )))]
 fn gamepad_backend() -> Option<Box<dyn input::HostBackend>> {
+    #[cfg(not(target_os = "android"))]
     eprintln!("app: built without the `gamepads` feature; keyboard only");
     None
 }
@@ -594,9 +595,9 @@ fn gamepad_backend() -> Option<Box<dyn input::HostBackend>> {
 /// Opens the window and runs `guest` on a worker thread until the window
 /// closes. Must be called on the main thread (macOS UI rule; winit returns
 /// an error otherwise). Returns after the window has closed and the guest
-/// thread has stopped or timed out. Not on tvOS, where the app owns the
-/// window: see [`embedded::Embedded`].
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+/// thread has stopped or timed out. The mobile and TV apps use
+/// [`embedded::Embedded`] to host their own windows.
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub fn run<F>(config: AppConfig, guest: F) -> anyhow::Result<ExitReport>
 where
     F: FnOnce(GuestHost) -> anyhow::Result<()> + Send + 'static,

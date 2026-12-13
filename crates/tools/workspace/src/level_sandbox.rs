@@ -4,13 +4,13 @@
 //! [`assemble_sandbox`] is [`crate::level::assemble`] for a (level, sandbox)
 //! pair. A level of the store is either a retail Halo 2 map (its manifest and
 //! exported tags) or a level entry under `<store>/<game>/levels/`.
-//! Every multiplayer image starts with a fresh tag set, including Halo 2
+//! Every campaign and multiplayer image starts with a fresh tag set, including Halo 2
 //! levels under their native sandbox.
 //!
 //! ```text
 //! scenario + globals + implicit resources -> SandboxSource -> tag closure
 //!   -> from_source -> sound gestalt, locale tables and sky scale
-//!   -> TagSet::build -> multiplayer package items
+//!   -> TagSet::build -> map package items
 //!   -> split -> <images>/<LevelId>.{img,extents,entry}
 //! ```
 //!
@@ -70,7 +70,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 14;
+pub const SANDBOX_BUILD_VERSION: u32 = 17;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -152,7 +152,6 @@ pub struct LevelRef {
     pub game: Option<level_store::key::Game>,
     /// Keys read from a variant file instead of the main one.
     pub variants: BTreeMap<TagKey, String>,
-    header: Option<Vec<u8>>,
     low_detail: Option<Vec<u8>>,
     index_word_14: u32,
 }
@@ -169,7 +168,6 @@ pub(crate) fn level_of_stem(stem: &str, cache_type: CacheType) -> LevelRef {
         halo1: None,
         game: None,
         variants: BTreeMap::new(),
-        header: None,
         low_detail: None,
         index_word_14: 0,
     }
@@ -210,7 +208,6 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             halo1: None,
             game: None,
             variants,
-            header: (m.cache_type() != CacheType::Multiplayer).then(|| repo.header(&stem).ok()).flatten(),
             low_detail,
             index_word_14: m.index_word_14,
             scenario,
@@ -244,7 +241,6 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
         halo1: Some(entry.sandbox.clone()),
         game: Some(game),
         variants,
-        header: None,
         low_detail: None,
         index_word_14: 0,
         stem,
@@ -314,6 +310,7 @@ fn halo2_id(set: &Resolved) -> Option<String> {
 /// resolved the same way; the id returned is the mix's, or the one sandbox
 /// every axis names. A campaign level takes [`Mix::for_campaign`].
 pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<String, String> {
+    let set = set.for_cache(level.cache_type);
     let native = || match &level.halo1 {
         Some(id) => Ok(id.clone()),
         None => halo2_id(set)
@@ -386,6 +383,9 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
     for s in &set.sandboxes {
         h.update(format!("{s:?}").as_bytes());
         for (row, key) in s.named() {
+            if !set.uses_row(s, &row) {
+                continue;
+            }
             let tag = repo
                 .read(&key)
                 .map_err(|e| format!("{}: {row}: {key}: {e}", s.file))?
@@ -412,6 +412,7 @@ pub fn built_inputs(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltInputs, String> {
+    let set = set.for_cache(level.cache_type);
     let mut repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
     let mix = Mix::parse(target).map_err(|e| format!("level {}: {e}", level.stem))?;
     let revision = revision_of(store, level, &set.games_of(&mix));
@@ -518,7 +519,7 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 }
 
 /// The file size a built image of `level` may reach, where it is not the
-/// cache type's (`map::writer::cache_size_limit`): a Halo 1 campaign level is
+/// cache type's (`map::writer::cache_size_limit`): a store campaign level is
 /// served from the native campaign slots (slots 4 and 5, grown to
 /// `NATIVE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
 /// header validator reads for it), so that is its limit. Retail's campaign
@@ -532,7 +533,7 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// `NATIVE_MULTIPLAYER_FILE_LIMIT`).
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     match (level.cache_type, level.game) {
-        (CacheType::Campaign, Some(level_store::key::Game::Halo1)) => {
+        (CacheType::Campaign, Some(_)) => {
             Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
         }
         (CacheType::Multiplayer, _) => {
@@ -542,11 +543,12 @@ pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     }
 }
 
-/// Resolve shared tags independently, with the same per-mode selection
-/// as the importer. Scenario, BSP and lighting keys stay local to a level.
-pub(super) fn foreign_variants(
+/// Resolve shared tags per mode, including extra assets a sandbox brings
+/// into a level of its own game. Explicit level choices always win.
+pub(super) fn sandbox_variants(
     store: &Path,
     game: level_store::key::Game,
+    level_game: Option<level_store::key::Game>,
     mode: CacheType,
     own: &BTreeMap<TagKey, String>,
 ) -> Result<BTreeMap<TagKey, String>, String> {
@@ -554,7 +556,7 @@ pub(super) fn foreign_variants(
         CacheType::Campaign => level_store::LevelKind::Campaign,
         _ => level_store::LevelKind::Multiplayer,
     };
-    let mut copies = level_store::index::exported_copies(game, store, kind)
+    let mut copies = level_store::index::sandbox_copies(game, store, kind, level_game)
         .map_err(|e| format!("{} tag index: {e}", game.dir()))?;
     copies.retain(|k, _| game.owns(k) && !own.contains_key(k));
     Ok(copies)
@@ -568,6 +570,7 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
+    let set = set.for_cache(level.cache_type);
     let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
     let mut repo = if level.game.is_some() {
         TagRepo::open(store)
@@ -581,7 +584,7 @@ pub fn build_file(
         scenario: level.scenario.clone(),
         globals: level.globals.clone(),
         strings,
-        header_template: level.header.clone(),
+        header_template: None,
         low_detail: level.low_detail.clone(),
         index_word_14: level.index_word_14,
     };
@@ -600,16 +603,15 @@ pub fn build_file(
         }
     }
     let mut variants = level.variants.clone();
+    let base_count = variants.len();
     let games = set.games_of(&Mix::parse(target).map_err(|e| fail(&e))?);
-    let mut foreign = 0;
-    for game in games.into_iter().filter(|g| level.game != Some(*g)) {
-        for (k, v) in foreign_variants(store, game, level.cache_type, &variants).map_err(|e| fail(&e))? {
-            variants.insert(k, v);
-            foreign += 1;
-        }
+    for game in games {
+        let extra = sandbox_variants(store, game, level.game, level.cache_type, &variants)
+            .map_err(|e| fail(&e))?;
+        variants.extend(extra);
     }
     let mut view;
-    let inner: &mut dyn TagSource = if level.halo1.is_some() || foreign > 0 {
+    let inner: &mut dyn TagSource = if level.halo1.is_some() || variants.len() > base_count {
         view = level_store::View::new(&mut repo, &variants);
         &mut view
     } else {
@@ -836,9 +838,9 @@ fn settle<S: TagSource>(
 
 // ---- assembling ----
 
-/// Whether `level` is a retail Halo 2 map of the store (a skeleton; a
-/// Halo 1 level of the same stem does not change it) asked for in its own game: [`NATIVE`], or the sandbox with
-/// no prefix.
+/// Whether the store can serve a retail Halo 2 cache directly for its own
+/// sandbox. Campaign and multiplayer levels always build from their scenarios,
+/// including when the requested sandbox is [`NATIVE`].
 fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Result<bool, String> {
     // A retail level of the name wins over a Halo 1 level of the same stem
     // (Halo 2's `beavercreek`): the map the game names is the retail one.
@@ -847,7 +849,12 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
         return Ok(false);
     }
     let repo = TagRepo::open(store).map_err(|e| err(&stem, e))?;
-    if repo.has_manifest(&stem) && repo.manifest(&stem).map_err(|e| err(&stem, e))?.cache_type() == CacheType::Multiplayer {
+    if repo.has_manifest(&stem)
+        && matches!(
+            repo.manifest(&stem).map_err(|e| err(&stem, e))?.cache_type(),
+            CacheType::Campaign | CacheType::Multiplayer
+        )
+    {
         return Ok(false);
     }
     // A mix is Halo 2's own only when every axis is.
@@ -937,7 +944,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
 }
 
 fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assembled, String> {
-    // Resource caches and native campaign still use the file backend.
+    // Only resource caches and files without a level manifest use the file backend.
     if retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
         let l = crate::level::assemble(req.store, req.images, req.packages, req.level)?;
         let id = l.id;
@@ -961,7 +968,7 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
     }
     let level = level_ref(req.store, req.level)?;
     let target = target_of(req.sandbox, &level, req.sandboxes)?;
-    let sandboxes = with_target(req.sandboxes, &target)?;
+    let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
     let inputs = built_inputs(req.store, req.sandboxes, &level, &target)?;
     let revision = inputs.revision.clone();
     let id = built_id(&level, inputs, req.packages);
@@ -1016,7 +1023,7 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
     }
     let mut built = build_file(req.store, req.sandboxes, &level, &target)?;
     let mut entry = entry_of(sandbox)?;
-    if level.cache_type == CacheType::Multiplayer {
+    if matches!(level.cache_type, CacheType::Campaign | CacheType::Multiplayer) {
         let items = apply_map_items(&mut built, &level, req.packages, strict)
             .map_err(|e| err(&level.stem, e))?;
         entry.map_items = Some(items);
@@ -1106,7 +1113,7 @@ pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
 /// | The name | Served |
 /// |---|---|
 /// | no level of the store | the inner backend's file (`Ok(None)`) |
-/// | a native retail campaign, resource cache or legacy file without a manifest | the inner backend's file |
+/// | a resource cache or legacy file without a manifest | the inner backend's file |
 /// | any other pair | [`assemble_sandbox`]'s image |
 pub struct SandboxLevels {
     store: PathBuf,
@@ -1212,7 +1219,7 @@ impl SandboxLevels {
         {
             return Ok(Some(stem));
         }
-        // Multiplayer always takes the scenario build path.
+        // Campaign and multiplayer always take the scenario build path.
         if retail_native(&self.store, &self.sandboxes, &stem, sandbox)? {
             return Ok(None);
         }

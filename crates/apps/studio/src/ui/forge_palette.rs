@@ -4,7 +4,7 @@ use dear_imgui_rs::{Key, ListClipper, Ui};
 use forge_doc::TagKey;
 use std::path::PathBuf;
 
-use super::{forge_thumbnails::Thumbnails, map_list::MapListUi};
+use super::{forge_thumbnails::{THUMB, Thumbnails}, map_list::MapListUi};
 use crate::app::{
     Action, App, Doc,
     forge_palette::{Library, categories, tag_block},
@@ -135,29 +135,17 @@ impl Palette {
             &mut self.query,
             width,
         );
-        let mut used = 0.0f32;
-        for (key, label) in std::iter::once(("", "All")).chain(categories()) {
-            let w = controls::filter_chip_width(ui, None, label);
-            if used > 0.0 {
-                if used + 4.0 + w <= width {
-                    ui.same_line();
-                    used += 4.0;
-                } else {
-                    used = 0.0;
+        controls::action_group(ui, |group| {
+            for (key, label) in std::iter::once(("", "All")).chain(categories()) {
+                let w = controls::filter_chip_width(ui, None, label);
+                if group.item(w, |ui| {
+                    controls::filter_chip(ui, None, label, &format!("forge-palette-{label}"), self.category == key)
+                }) {
+                    self.category = key.into();
+                    changed = true;
                 }
             }
-            if controls::filter_chip(
-                ui,
-                None,
-                label,
-                &format!("forge-palette-{label}"),
-                self.category == key,
-            ) {
-                self.category = key.into();
-                changed = true;
-            }
-            used += w;
-        }
+        });
         let context = (
             app.tags_root(),
             asset.clone(),
@@ -192,55 +180,47 @@ impl Palette {
             crate::ui::states::empty(ui, "Nothing in the palette matches");
         }
         // Dense rows: the 24 px picture and one line of the name.
-        let row_height = 28.0;
-        crate::theme::bounded_list(
-            ui,
-            "##forge-choices",
-            width,
-            row_height,
-            rows.len(),
-            9,
-            || {
-                let clip = ListClipper::new(rows.len())
-                    .items_height(row_height)
-                    .begin(ui);
-                for i in clip.iter() {
-                    let row = &library.rows[rows[i]];
-                    self.thumbnails.draw(ui, app, row, gpu, pictures);
-                    let label = format!(
-                        "{}##{}",
-                        row["label"].as_str().unwrap_or(""),
-                        row["asset"].as_str().unwrap_or("")
-                    );
-                    if row["group"] == "ctrl" {
-                        ui.text_disabled(format!(
-                            "{} (controls have no placement block)",
-                            row["name"].as_str().unwrap_or("Control")
-                        ));
-                        ui.dummy([
-                            0.,
-                            (row_height
-                                - ui.text_line_height_with_spacing()
-                                - ui.clone_style().item_spacing()[1])
-                                .max(0.),
-                        ]);
-                        continue;
-                    }
-                    if ui
-                        .selectable_config(label)
-                        .size([0.0, row_height - ui.clone_style().item_spacing()[1]])
-                        .build()
-                    {
-                        app.forge_variants.armed = Some((asset.clone(), row.clone()));
-                    }
-                    if ui.is_item_hovered()
-                        && let Some(path) = row["path"].as_str()
-                    {
-                        ui.set_item_tooltip(path);
-                    }
+        let row_height = theme::row_h().max(THUMB + theme::space().item_spacing[1]);
+        crate::theme::bounded_list(ui, "##forge-choices", width, row_height, rows.len(), 9, || {
+            let clip = ListClipper::new(rows.len()).items_height(row_height).begin(ui);
+            for i in clip.iter() {
+                let row = &library.rows[rows[i]];
+                let picture = self.thumbnails.texture(ui, app, row, gpu, pictures);
+                let name = row["label"].as_str().unwrap_or("");
+                let blocked = row["group"] == "ctrl";
+                let selected = app.forge_variants.armed.as_ref().is_some_and(|(a, r)| a == &asset && r == row);
+                let id = format!("{name}##{}", row["asset"].as_str().unwrap_or(""));
+                let _disabled = ui.begin_disabled_with_cond(blocked);
+                let picked = {
+                    // Keep the full accessible label while painting it beside the thumbnail.
+                    let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.; 4]);
+                    controls::ListRow::new(&id, selected).height(row_height).draw(ui)
+                };
+                if picked {
+                    app.forge_variants.armed = Some((asset.clone(), row.clone()));
                 }
-            },
-        );
+                if ui.is_item_visible() {
+                    let [x, y] = ui.item_rect_min();
+                    let top = y + ((row_height - THUMB) * 0.5).round();
+                    let left = x + THUMB + theme::space().item_inner_spacing[0];
+                    let width = (ui.item_rect_max()[0] - left).max(0.0);
+                    let draw = ui.get_window_draw_list();
+                    if let Some(texture) = picture {
+                        draw.add_image(texture, [x, top], [x + THUMB, top + THUMB], [0.; 2], [1.; 2], theme::IMAGE);
+                    }
+                    let ty = y + ((row_height - ui.text_line_height()) * 0.5).round();
+                    draw.add_text([left, ty], if blocked { theme::FAINT } else { theme::TEXT }, controls::fit_text(ui, name, width));
+                }
+                if !ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                    continue;
+                }
+                if blocked {
+                    ui.set_item_tooltip(format!("{name} (controls have no placement block)"));
+                } else {
+                    ui.set_item_tooltip(row["path"].as_str().unwrap_or(name));
+                }
+            }
+        });
         if controls::ghost(ui, "Refresh palette", "forge-palette-refresh") {
             self.library = None;
         }

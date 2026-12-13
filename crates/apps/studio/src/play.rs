@@ -273,6 +273,8 @@ pub struct LinkView {
     /// The game this editor started: its level, socket and mode.
     pub own: Option<OwnGame>,
     pub paired: bool,
+    pub(crate) over_lab: bool,
+    pub(crate) lab_read_only: bool,
     pub(crate) controls: capabilities::Controls,
     pub paused: bool,
     /// Which way a step goes now, or why it cannot (`play::step`): the
@@ -747,6 +749,8 @@ impl Play {
             can_stop: self.child.is_some() || self.own_game(),
             own: self.own_view(),
             paired,
+            over_lab: self.over_lab(),
+            lab_read_only: self.lab_read_only(),
             controls: self.controls(),
             paused,
             step: self.step_route(app, 1),
@@ -903,6 +907,8 @@ impl Play {
         self.spawn_deadline = None;
         self.play_world = app.session.world_rev();
         self.pairing_id += 1;
+        // Keep a game's measurements and USB state out of the next session.
+        self.vr.new_session();
         self.link = Some(Link::open(endpoint, options));
         self.retry = None;
         self.conn = Conn::Connecting;
@@ -1037,6 +1043,18 @@ impl Play {
             let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox, ready)?;
             if from_store {
                 setup::check_store_edits(app)?;
+                if let Some(document) = app.session.map_name().map(look::bare) {
+                    // The store's build has no play copy: the sky takes
+                    // reach it only as the write target package's items.
+                    app.sky_takes_for_store(&document)?;
+                }
+            } else if let Some(document) = app.session.map_name().map(look::bare)
+                && let Some(said) = app.sky_takes_into(&launch::launch_copy(&map_dir, &level), &document)?
+            {
+                // The copy is exact (the package rewrite leaves it alone), so
+                // the tags a 3D sky pick copied into the map's package (its
+                // donor sky and far models) are applied to it here.
+                app.info(said);
             }
             (data, map_dir, level, from_store)
         };
@@ -1897,6 +1915,8 @@ impl Play {
 
     fn reconnectable(&self) -> bool {
         self.retry.as_ref().is_some_and(|ep| {
+            // A new lab session could select a different player or reuse a job id.
+            if matches!(ep, Endpoint::Lab { .. }) { return false; }
             (self.pair_source == pair::Source::Named && self.conn != Conn::Connecting)
                 || Some(ep) == self.child_endpoint.as_ref()
                 || self.finder.games.iter().any(|g| &g.endpoint() == ep)
@@ -1981,6 +2001,16 @@ impl Play {
             "map": self.map(),
             "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
             "paused": at.map(|a| a.paused || self.sim_paused),
+            // The game's own session pause alone (an unmounted game still
+            // services calls) and the one shared predicate for what a seek or
+            // a mode call may do (`play::mode_switch`).
+            "session_paused": at.map(|a| a.paused),
+            "stance": self.stance(app).name(),
+            "stance_why": match self.stance(app) {
+                mode_switch::Stance::Foreign(why) => Some(why),
+                _ => None,
+            },
+            "resumable": self.sim_paused && self.available(app).is_ok(),
             "step": self.rest_step.status(),
             "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
             "matches": match self.map_match(app) {
@@ -2102,7 +2132,7 @@ impl Play {
                         backoff: auto::Backoff::new(Instant::now()),
                         why,
                     };
-                } else if self.conn == Conn::Connecting {
+                } else if self.conn == Conn::Connecting || matches!(self.retry, Some(Endpoint::Lab { .. })) {
                     app.error(format!("game link: {why}"));
                     app.pairing.resolver.end();
                     self.conn = Conn::Lost(why);
@@ -2579,15 +2609,39 @@ impl Play {
             return;
         }
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
-        // A game at rest, or one frozen by Pause, runs again under the new Spartan.
+        // The whole walk is checked first (the pairing, the session's writes,
+        // the map, the local unit, a resumable session): a refusal changes
+        // neither the camera nor the mount and emits nothing.
+        let request = match self.preflight_move(app, pos, true) {
+            Ok(_) if self.paused && self.controls().resume.is_some() => {
+                Err(self.controls().resume.unwrap_or("the game cannot resume").to_owned())
+            }
+            other => other,
+        };
+        let request = match request {
+            Ok(request) => request,
+            Err(why) => {
+                self.game_refusal(app, why);
+                return;
+            }
+        };
+        // A game at rest, frozen by Pause or paused by its session runs again
+        // under the new Spartan.
         let held = std::mem::take(&mut app.pairing.held);
-        if held || std::mem::take(&mut self.sim_paused) {
+        if held || std::mem::take(&mut self.sim_paused) || self.paused {
             app.pairing.figure = None;
             self.resume();
         }
+        // Stop kept the game warm: the walk is the same transition to
+        // Playing as any other start, so Pause and the bar follow.
+        if app.pairing.play_state == PlayState::Warm {
+            app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Resumed);
+        }
         app.pairing.view.choose(camera::Mode::Player, None);
         app.frame.world.asked = crate::app::world::Source::Game;
-        self.player_here(app, pos, true);
+        if let Err(why) = self.send_player_move(app, request) {
+            self.game_refusal(app, why);
+        }
         self.apply_superbounce(app.pairing.superbounce);
     }
 

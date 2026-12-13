@@ -6,8 +6,8 @@
 //! |---|---|
 //! | `NotInStore` | the disc's (or the override's) file, in Halo 2's sandbox whatever was asked |
 //! | `NotALevel` | the file: only campaign and multiplayer levels are built |
-//! | `Own` | the file: a retail Halo 2 level in Halo 2's own sandbox |
-//! | `Built { native: true }` | the image of the level in its own game's sandbox |
+//! | `Own` | the file: a retail Halo 2 campaign level in Halo 2's own sandbox |
+//! | `Built { native: true }` | the image of the level in its own game's sandbox (every multiplayer level is built) |
 //! | `Built { native: false }` | the image built from the store under another game's sandbox |
 //!
 //! The answer is [`SandboxLevels::built_stem`]'s and [`target_of`]'s, the
@@ -23,7 +23,8 @@ pub enum Serves {
     /// A level of the store the backend does not build (`mainmenu`,
     /// `shared`): served as its file.
     NotALevel,
-    /// A retail Halo 2 level asked for in Halo 2's own sandbox: its file.
+    /// A retail Halo 2 level, not a multiplayer one, asked for in Halo 2's
+    /// own sandbox: its file.
     Own,
     /// The image built for `target`. `native` when `target` is the level's
     /// own game's sandbox (what [`NATIVE`] resolves to).

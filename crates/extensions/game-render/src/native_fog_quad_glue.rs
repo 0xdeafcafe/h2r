@@ -73,14 +73,27 @@ fn live_ramp(ramp: &Arc<DecalBitmap>) -> Arc<DecalBitmap> {
         native_render::sky_compose::note(|s| (s.fog_other_in, s.fog_other_drawn) = (Some(seen), Some(seen)));
         return Arc::clone(ramp);
     };
-    // The dome's share in 64ths, so a dusk's views are few.
-    let step = (tint.dome.clamp(0.0, 1.0) * 64.0).round();
-    let tint = native_render::atmosphere::SkyTint { dome: step / 64.0, ..tint };
+    // The dome's share, the hue and the haze in 64ths, so a dusk's views are
+    // few and the bytes made are the bytes the key names.
+    let tint = quantized(&tint);
     // The texels also take the model's low-sky hue and the haze (`screen_fog`),
     // so the view made for them is keyed by those too, not the dome's step alone.
     let live = ramp.changed(ramp_salt(&tint), |texels| tint.screen_fog_texels(texels));
     native_render::sky_compose::note(|s| (s.fog_other_in, s.fog_other_drawn) = (Some(seen), Some(live.strongest())));
     Arc::new(live)
+}
+
+/// `tint` with the values the ramp's texels depend on rounded to the 64ths
+/// [`ramp_salt`] keys by, so the transform and the key see the same values:
+/// two raw hues in one bucket make one view with one set of bytes.
+fn quantized(tint: &native_render::atmosphere::SkyTint) -> native_render::atmosphere::SkyTint {
+    let q = |v: f32| (v.clamp(-4.0, 4.0) * 64.0).round() / 64.0;
+    native_render::atmosphere::SkyTint {
+        dome: (tint.dome.clamp(0.0, 1.0) * 64.0).round() / 64.0,
+        hue: tint.hue.map(q),
+        haze: tint.haze.map(q),
+        ..*tint
+    }
 }
 
 /// What the fog ramp's transformed texels depend on, as the key of the GPU
@@ -115,6 +128,9 @@ mod ramp_tests {
         assert_ne!(ramp_salt(&dusk), ramp_salt(&hazier), "another haze");
         let drift = SkyTint { hue: [1.401, 0.8, 0.5], ..dusk };
         assert_eq!(ramp_salt(&dusk), ramp_salt(&drift), "a drift under a 64th makes no new view");
+        // The same key means the same bytes: the transform sees the rounded values.
+        assert_eq!(quantized(&dusk).hue, quantized(&drift).hue, "one bucket, one set of applied values");
+        assert_eq!(ramp_salt(&quantized(&dusk)), ramp_salt(&dusk), "rounding what the key rounds changes no key");
         let other_step = SkyTint { dome: 0.6, ..dusk };
         assert_ne!(ramp_salt(&dusk), ramp_salt(&other_step));
     }

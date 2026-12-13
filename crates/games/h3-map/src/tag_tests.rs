@@ -13,16 +13,16 @@ fn fourcc(s: &str) -> FourCc {
 /// HUD, weapons, equipment, projectiles, damage effects, animation graphs,
 /// vehicles and effects, the water material, Valhalla's foliage materials
 /// and decal systems, the custom shaders (`rmcs`), the globals' materials, the
-/// bipeds' layouts (`bipd`, `hlmt`, the globals' player blocks) and the devices
+/// biped and AI layouts (`bipd`, `hlmt`, `char`, the globals' player blocks) and the devices
 /// (`mach`, `ctrl`).
-const GROUPS: [&str; 55] = [
+const GROUPS: [&str; 56] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "mach", "ctrl", "prt3", "lswd", "mffn", "crea", "flck", "beam", "cntl", "efsc", "drdf", "lens", "trak",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "char", "mach", "ctrl", "prt3", "lswd", "mffn", "crea", "flck", "beam", "cntl", "efsc", "drdf", "lens", "trak",
 ];
 
 /// Groups Guardian has no tag of.
-const NOT_ON_GUARDIAN: [&str; 10] = ["rmfl", "rmw ", "ssce", "rmcs", "mach", "ctrl", "lswd", "mffn", "drdf", "trak"];
+const NOT_ON_GUARDIAN: [&str; 11] = ["char", "rmfl", "rmw ", "ssce", "rmcs", "mach", "ctrl", "lswd", "mffn", "drdf", "trak"];
 
 struct Mem {
     base: u32,

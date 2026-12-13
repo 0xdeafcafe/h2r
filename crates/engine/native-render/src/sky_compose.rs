@@ -132,31 +132,49 @@ pub fn night_solid(alpha: f32, w: f32) -> f32 {
 pub const SOLID_LOW: f32 = 0.02;
 pub const SOLID_FULL: f32 = 0.35;
 
-/// The aerial perspective's share on a sky pixel (`fs_apply`): the 3D sky's
-/// own air has already been laid over it (`fs_sky_air`, the night's share
-/// `1 - w`), so the grid's aerial slice (the furthest, over the sky) takes
-/// only the dome's share `w`; whole where the sky laid no air.
-pub fn sky_aerial_share(share: f32, w: f32, air_laid: bool) -> f32 {
-    if air_laid { share * w.clamp(0.0, 1.0) } else { share }
-}
-
 /// A shared triangle edge is blended once. Retail's triangles are accepted
 /// with a tolerance at their edges (so no crack opens), and a ray on the edge
-/// between two of a part's triangles lands in both: the second hit within
-/// [`EDGE_BAND`] (the least barycentric weight) after another such hit is
-/// the same edge again and is not blended. `hits` are each accepted
-/// triangle's `(u, v)` weights in order; the result says which are blended.
-/// The shader's `paint_art`.
-pub fn edge_blends(hits: &[(f32, f32)]) -> Vec<bool> {
-    let mut on_edge = false;
+/// between two of a part's triangles lands in both: a hit within
+/// [`EDGE_BAND`] (the least barycentric weight) of an edge, in a triangle
+/// that [`shares_edge`] with the last triangle blended at an edge, is the same
+/// edge again and is not blended. Two triangles that merely overlap at a
+/// pixel are two layers and both blend. `hits` are each accepted triangle's
+/// `(u, v)` weights in order with its index; `shares(a, b)` says whether
+/// triangles `a` and `b` share an edge. The result says which are blended.
+/// The shader's `paint_art` and the ring's unroll (`sky_ring::paint_at`) are
+/// this rule per primitive.
+pub fn edge_blends_with(hits: &[((f32, f32), usize)], shares: impl Fn(usize, usize) -> bool) -> Vec<bool> {
+    let mut last_edge: Option<usize> = None;
     hits.iter()
-        .map(|&(u, v)| {
+        .map(|&((u, v), id)| {
             let edge = u.min(v).min(1.0 - u - v) < EDGE_BAND;
-            let blend = !(edge && on_edge);
-            on_edge |= edge;
+            let blend = !(edge && last_edge.is_some_and(|last| shares(last, id)));
+            if edge && blend {
+                last_edge = Some(id);
+            }
             blend
         })
         .collect()
+}
+
+/// [`edge_blends_with`] for hits that all share their edges (a part whose
+/// triangles are one fan or quad).
+pub fn edge_blends(hits: &[(f32, f32)]) -> Vec<bool> {
+    let hits: Vec<_> = hits.iter().enumerate().map(|(i, &h)| (h, i)).collect();
+    edge_blends_with(&hits, |_, _| true)
+}
+
+/// Whether triangles `a` and `b` (corners as the sky model has them) share an
+/// edge: two corners the same to a millionth of their distance (the part's
+/// vertices are copied from one buffer, so a shared corner is exact; the
+/// tolerance is for a part built from two). The shader's `paint_shares_edge`.
+pub fn shares_edge(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> bool {
+    let same = |p: &[f32; 3], q: &[f32; 3]| {
+        let d: f32 = (0..3).map(|k| (p[k] - q[k]) * (p[k] - q[k])).sum();
+        let n: f32 = p.iter().map(|x| x * x).sum();
+        d <= 1e-10 * (1.0 + n)
+    };
+    a.iter().map(|p| b.iter().filter(|&q| same(p, q)).count()).sum::<usize>() >= 2
 }
 
 /// How close to an edge (a barycentric weight) a hit is the edge's.
@@ -367,11 +385,45 @@ pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites)
     Some(wgpu::BlendState { color: colour, alpha })
 }
 
+/// [`survive_blend`] for a draw's whole state: a part that writes colour but
+/// not alpha (an RGB-only cloud) takes the same visibility as one that
+/// writes both, so a 50% cloud over a body halves it with or without alpha
+/// writes. The write mask gains the alpha channel for it; a draw that writes
+/// no colour is left as it was.
+pub fn survive_state(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites) -> (Option<wgpu::BlendState>, wgpu::ColorWrites) {
+    if !writes.intersects(wgpu::ColorWrites::COLOR) {
+        return (blend, writes);
+    }
+    let writes = writes | wgpu::ColorWrites::ALPHA;
+    (survive_blend(blend, writes), writes)
+}
+
+static NIGHT_PLANNED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Notes the decision the sky's planning took ([`night_sky_now`]): the
+/// sky's parts were given the night's alpha or they were not. The encoding
+/// of the same frame reads it ([`night_planned`]) so the two never disagree
+/// over a lighting that moved between them.
+pub fn note_night_planned(night: bool) {
+    NIGHT_PLANNED.store(if night { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The last planning's decision ([`note_night_planned`]); `None` before any.
+pub fn night_planned() -> Option<bool> {
+    match NIGHT_PLANNED.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        n => Some(n == 2),
+    }
+}
+
 /// The darkest channel of the painted dome's multiplier anywhere in the sky
-/// (`SkyTint`'s zenith and both horizon rows): what the sky's tint can take
-/// off a body laid before it.
+/// (`SkyTint`'s zenith, both horizon rows and the glow round the sun, which
+/// `sky_draw.wgsl`'s `sky_tint` mixes in by its lobe): what the sky's tint can
+/// take off a body laid before it. The shader's luminance-and-hue transform
+/// of the mixed colour is a blend of its luminance and its channels, so no
+/// channel it gives is under the darkest of these.
 pub fn tint_floor(t: &crate::atmosphere::SkyTint) -> f32 {
-    let rows = std::iter::once(t.zenith).chain(t.toward).chain(t.away);
+    let rows = std::iter::once(t.zenith).chain(t.toward).chain(t.away).chain(std::iter::once(t.glow));
     rows.flatten().fold(f32::INFINITY, f32_min)
 }
 
@@ -396,7 +448,7 @@ pub fn bodies_after_tint(t: &crate::atmosphere::SkyTint) -> bool {
 
 /// Whether the sky's parts draw under the night's alpha ([`survive_blend`]):
 /// the 3D sky with bodies and a tint that takes anything off them
-/// ([`bodies_after_tint`], the condition `Volumes::encode_sky` takes for its
+/// ([`bodies_after_tint`], the condition `SkyDraw::encode_sky` takes for its
 /// after-the-tint path: a cut sky, the last stage laying the bodies).
 pub fn night_sky_now() -> bool {
     crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && crate::atmosphere::noted_tint().is_some_and(|t| bodies_after_tint(&t))
@@ -623,6 +675,11 @@ mod tests {
         assert!(!bodies_after_tint(&SkyTint::NONE), "the authored hour keeps the retail order");
         assert!(!bodies_after_tint(&SkyTint { zenith: [0.9999; 3], ..SkyTint::NONE }));
         assert!(bodies_after_tint(&SkyTint { dome: 0.5, ..SkyTint::NONE }), "the dome giving way");
+        // A dim glow at bright rows: a bright patch through the sun's lobe
+        // would clip if the bound ignored it.
+        let dim_glow = SkyTint { glow: [0.02, 0.5, 0.5], ..SkyTint::NONE };
+        assert!(tint_floor(&dim_glow) < 0.05, "{}", tint_floor(&dim_glow));
+        assert!(bodies_after_tint(&dim_glow), "the glow is in the bound");
         // Sweep the darkest channel through the old 6% boundary region and up.
         for k in [1.5f32, 1.0, 0.995, 0.99, 0.9, 0.5, 0.2, 0.08, 0.03, 0.0] {
             let tint = SkyTint { toward: [[1.0; 3], [k, 1.0, 1.0], [1.0; 3]], ..SkyTint::NONE };
@@ -691,20 +748,156 @@ mod tests {
         assert!(half > 0.5 && half < 1.0, "between: {half}");
     }
 
-    /// Under Dynamic the sky's own air is laid once: the grid's aerial slice
-    /// takes only the dome's share on a sky pixel, so a body is not
-    /// attenuated by the air twice (T 0.6 would multiply it by 0.8 again at the
-    /// default share of 0.5).
+    /// The sky's air is laid once and the compose is linear in the dome's
+    /// share: a pixel at any share is the mix of the two complete endpoints
+    /// (the day's painted pixel and the night's, air included), each body
+    /// term as lit by day and through the air at night. No grid aerial slice
+    /// acts on the sky (the froxel pass is gone), so no second attenuation
+    /// stands over the first at twilight.
     #[test]
-    fn the_air_is_applied_once_to_the_sky_under_dynamic() {
-        let (share, t) = (0.5f32, 0.6f32);
-        let aerial = |w: f32, laid: bool| 1.0 + (t - 1.0) * sky_aerial_share(share, w, laid);
-        assert!((aerial(0.0, false) - 0.8).abs() < 1e-6, "the old path: 0.8 on top of the sky pass's T");
-        assert_eq!(aerial(0.0, true), 1.0, "at night the sky pass's air is the only air");
-        assert_eq!(aerial(1.0, true), aerial(1.0, false), "by day the grid's slice as before");
-        let mid = aerial(0.5, true);
-        assert!(mid > 0.8 && mid < 1.0, "{mid}");
-        assert_eq!(sky_aerial_share(share, 0.3, false), share, "no sky air laid: whole");
+    fn twilight_is_the_mix_of_the_two_complete_endpoints() {
+        let t = tables();
+        let (z, tint) = (0.3f32, [0.55, 0.7, 0.9]);
+        let tv = t_view(&t, z);
+        let (inscatter, floor) = ([0.02, 0.03, 0.06], [0.01, 0.012, 0.02]);
+        let (paint, lit, cover) = ([0.4, 0.5, 0.6], [0.9, 0.8, 0.7], 0.5f32);
+        let at = |w: f32, ring: bool| {
+            let through = body_through(tv, z, ring, w);
+            let body = (std::array::from_fn(|c| lit[c] * cover * through[c]), cover);
+            pixel(paint, body, dome_k(tint, tv, w, false, 0.0), air_add(inscatter, floor, w))
+        };
+        for ring in [false, true] {
+            let (day, night) = (at(1.0, ring), at(0.0, ring));
+            let through = body_through(tv, z, ring, 1.0);
+            for c in 0..3 {
+                let want_day = lit[c] * cover * through[c] + (1.0 - cover) * paint[c] * tint[c];
+                assert!((day[c] - want_day).abs() < 1e-6, "day: the painted dome times the tint and the body as lit");
+            }
+            for w in [0.1f32, 0.25, 0.5, 0.75, 0.9] {
+                let mid = at(w, ring);
+                for c in 0..3 {
+                    let want = w * day[c] + (1.0 - w) * night[c];
+                    assert!((mid[c] - want).abs() < 1e-5, "ring {ring} w {w} channel {c}: {} against {want}", mid[c]);
+                }
+            }
+        }
+    }
+
+    /// The tint's lower bound holds in every direction, the glow's lobe and
+    /// the luminance-and-hue transform included, so a body left to the
+    /// divided path (a bound at or over [`TINT_WHOLE`]) is never clipped
+    /// anywhere on the sky, and a bright patch swept through the sun's lobe
+    /// and over the dusk threshold takes the composed-after path before any
+    /// pixel could clip it.
+    #[test]
+    fn no_direction_takes_a_tint_under_the_bound_that_decides_the_path() {
+        use crate::atmosphere::SkyTint;
+        let sun = [0.6f32, 0.0, 0.8];
+        for dusk in [0.0f32, 0.3, 0.7, 0.95, 1.0] {
+            let low = |k: f32| 1.0 - dusk * (1.0 - k);
+            for repaint in [0.0f32, 0.5, 1.0] {
+                for glow in [[1.0, 1.0, 1.0], [0.05, 0.9, 0.9], [2.5, 1.4, 0.6]] {
+                    let tint = SkyTint {
+                        zenith: [low(0.8), low(0.5), low(0.3)],
+                        toward: [[low(0.02), low(0.3), low(0.9)], [low(0.2), low(0.5), low(1.0)], [1.0, low(0.9), low(0.8)]],
+                        away: [[low(0.9), low(0.9), low(0.9)], [low(0.3), low(0.4), low(0.8)], [1.0; 3]],
+                        glow: glow.map(|g| 1.0 + (g - 1.0) * dusk),
+                        to_sun: sun,
+                        repaint,
+                        ..SkyTint::NONE
+                    };
+                    let floor = tint_floor(&tint);
+                    for az in 0..48 {
+                        for el in -4..=18 {
+                            let (a, e) = (az as f32 * 7.5f32.to_radians(), (el as f32 * 5.0).to_radians());
+                            let v = tint.at([e.cos() * a.cos(), e.cos() * a.sin(), e.sin()]);
+                            assert!(v.iter().all(|&c| c >= floor - 1e-4), "dusk {dusk} repaint {repaint}: {v:?} under {floor}");
+                        }
+                    }
+                    // Right at the sun, in the lobe's core.
+                    let v = tint.at(sun);
+                    assert!(v.iter().all(|&c| c >= floor - 1e-4), "{v:?} under {floor}");
+                    if !bodies_after_tint(&tint) {
+                        assert!(floor >= TINT_WHOLE, "the divided path only where the bound is whole");
+                    }
+                }
+            }
+        }
+    }
+
+    fn alpha_blend() -> Option<wgpu::BlendState> {
+        use wgpu::BlendFactor as F;
+        let c = wgpu::BlendComponent { src_factor: F::SrcAlpha, dst_factor: F::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add };
+        Some(wgpu::BlendState { color: c, alpha: c })
+    }
+
+    /// A cloud that writes colour alone takes the visibility an alpha
+    /// writing one does: the same alpha blend, so a 50% cloud halves a body
+    /// either way, an opaque one hides it, and a part that writes no colour
+    /// is left alone.
+    #[test]
+    fn a_colour_only_cloud_takes_the_bodies_visibility_too() {
+        use wgpu::ColorWrites as W;
+        let (with_alpha, w_all) = survive_state(alpha_blend(), W::ALL);
+        let (colour_only, w_rgb) = survive_state(alpha_blend(), W::COLOR);
+        assert_eq!(with_alpha, colour_only, "the same visibility blend");
+        assert_eq!(w_all, W::ALL);
+        assert_eq!(w_rgb, W::ALL, "alpha is written for it");
+        let a = colour_only.expect("a blend").alpha;
+        assert_eq!((a.src_factor, a.dst_factor), (wgpu::BlendFactor::Zero, wgpu::BlendFactor::OneMinusSrcAlpha));
+        // A replace takes the visibility to nothing, additive and multiply
+        // leave it, and a depth-only draw is not touched.
+        let (replace, _) = survive_state(None, W::COLOR);
+        assert_eq!(replace.expect("a blend").alpha.dst_factor, wgpu::BlendFactor::Zero);
+        let add = Some(wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::REPLACE,
+        });
+        assert_eq!(survive_state(add, W::COLOR).0.expect("a blend").alpha.dst_factor, wgpu::BlendFactor::One);
+        assert_eq!(survive_state(alpha_blend(), W::empty()), (alpha_blend(), W::empty()));
+        assert_eq!(survive_state(alpha_blend(), W::ALPHA), (alpha_blend(), W::ALPHA), "alpha alone is no colour");
+        // The model: a body of 1 under a 50% cloud with the cloud's colour
+        // 0.2 lands at half, with or without alpha writes (the one blend),
+        // and under an opaque cloud at nothing.
+        let (dst, alpha) = hole(0.6, 0.0, 1.0, true);
+        let (dst, alpha) = cloud_over(dst, alpha, 0.2, 0.5);
+        assert!((night_body(dst, alpha, 1.0) - (0.2 * 0.5 + 0.5)).abs() < 1e-6);
+        let (dst, alpha) = hole(0.6, 0.0, 1.0, true);
+        let (dst, alpha) = cloud_over(dst, alpha, 0.2, 1.0);
+        assert!((night_body(dst, alpha, 1.0) - 0.2).abs() < 1e-6, "an opaque cloud: the cloud alone");
+    }
+
+    /// Two bodies that do not overlap, a cloud between their stages: the
+    /// earlier is behind it, the later in front, in either order of their
+    /// stages, and a cloud that is not over a body leaves the other's pixel
+    /// as the stage made it.
+    #[test]
+    fn a_cloud_between_two_bodies_stages_hides_the_earlier_and_not_the_later() {
+        // Body A's pixel: its stage (hole), then the cloud, then B's stage
+        // (which does not cover this pixel).
+        let (dst, alpha) = hole(0.5, 0.0, 1.0, true);
+        let (dst, alpha) = cloud_over(dst, alpha, 0.1, 1.0);
+        let (dst, alpha) = hole(dst, alpha, 0.0, false);
+        assert_eq!(night_body(dst, alpha, 1.0), 0.1, "A is behind the opaque cloud");
+        // B's pixel: A's stage covers nothing here, the cloud, then B's stage.
+        let (dst, alpha) = hole(0.5, 0.0, 0.0, true);
+        let (dst, alpha) = cloud_over(dst, alpha, 0.1, 1.0);
+        let (dst, alpha) = hole(dst, alpha, 1.0, false);
+        assert!((night_body(dst, alpha, 1.0) - 1.0).abs() < 1e-6, "B is in front of it");
+        // A half cloud between: A's pixel is the cloud's half and A's half.
+        let (dst, alpha) = hole(0.5, 0.0, 1.0, true);
+        let (dst, alpha) = cloud_over(dst, alpha, 0.1, 0.5);
+        let (dst, alpha) = hole(dst, alpha, 0.0, false);
+        assert!((night_body(dst, alpha, 1.0) - (0.1 * 0.5 + 0.5)).abs() < 1e-6);
+    }
+
+    /// The night decision planning took is the one encoding reads.
+    #[test]
+    fn the_night_decision_is_frozen_with_the_plan() {
+        note_night_planned(true);
+        assert_eq!(night_planned(), Some(true));
+        note_night_planned(false);
+        assert_eq!(night_planned(), Some(false));
     }
 
     /// A shared triangle edge is blended once: a 50% texel on a quad's
@@ -724,6 +917,24 @@ mod tests {
         assert_eq!(edge_blends(&[(0.3, 0.3), (0.5, 0.0)]), [true, true]);
         // A vertex (two edges at once) is still the one edge.
         assert_eq!(edge_blends(&[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]), [true, false, false]);
+    }
+
+    /// Only triangles that share an edge are one edge: two layers that
+    /// merely overlap on an edge at a pixel both blend.
+    #[test]
+    fn two_unrelated_layers_on_an_edge_both_blend() {
+        let quad = ([[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]], [[1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]]);
+        let other = [[5.0, 5.0, 1.0], [6.0, 5.0, 1.0], [5.0, 6.0, 1.0]];
+        assert!(shares_edge(&quad.0, &quad.1), "the diagonal's two triangles");
+        assert!(!shares_edge(&quad.0, &other));
+        let tris = [quad.0, quad.1, other];
+        let shares = |a: usize, b: usize| shares_edge(&tris[a], &tris[b]);
+        // The diagonal twice, then an unrelated layer also on its own edge.
+        let hits = [((0.4, 0.6 - 1e-5), 0), ((0.6, 0.0), 1), ((0.0, 0.5), 2)];
+        assert_eq!(edge_blends_with(&hits, shares), [true, false, true]);
+        // One corner alone is no shared edge.
+        let corner = [[0.0, 0.0, 1.0], [9.0, 9.0, 1.0], [8.0, 7.0, 1.0]];
+        assert!(!shares_edge(&quad.0, &corner));
     }
 
     /// The day's share goes from whole to none as the zenith's brightness

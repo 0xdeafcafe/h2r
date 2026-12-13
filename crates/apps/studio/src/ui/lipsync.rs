@@ -69,6 +69,7 @@ pub fn keys(
     tick_w: f32,
     decoded: bool,
 ) -> Option<Vec<u8>> {
+    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     let l = app.lipsync_read(id, range, permutation, None).ok()?;
     let ticks = l.curve.len();
     if ticks == 0 {
@@ -154,6 +155,7 @@ pub fn keys(
             .filled(true)
             .build();
     }
+    drop(dl);
     if let Some(keys) = write {
         match app.lipsync_set(id, range, permutation, &keys) {
             Ok(_) => st.problem = None,
@@ -167,7 +169,7 @@ pub fn keys(
         .find(|r| r.said.is_some())
         .map(|r| r.id);
     crate::ui::controls::toggle(ui, "Phonemes", "lipsync-phonemes", &mut st.phonemes);
-    ui.same_line();
+    super::sound::track_same_line(ui, origin[0] + width, "Auto from audio");
     let options = AutoOptions { gain: 1.0, smoothing: 0.3, phonemes: st.phonemes };
     let mut source = None;
     let off = ui.begin_disabled_with_cond(!decoded);
@@ -176,12 +178,12 @@ pub fn keys(
     }
     drop(off);
     if let Some(row) = line {
-        ui.same_line();
+        super::sound::track_same_line(ui, origin[0] + width, "Auto from the new line");
         if ui.button("Auto from the new line##lipsync-line") {
             source = Some(AutoSource::Line(row));
         }
     }
-    ui.same_line();
+    super::sound::track_same_line(ui, origin[0] + width, "Auto from a file…");
     if ui.button("Auto from a file…##lipsync-file")
         && let Some(path) = rfd::FileDialog::new()
             .set_title("Draw the mouth from a WAV or FLAC file")

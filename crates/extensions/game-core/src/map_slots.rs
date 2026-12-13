@@ -850,6 +850,14 @@ mod tests {
 
         for (i, sandbox) in sandboxes.iter().enumerate().skip(1) {
             active.set(sandbox);
+            if i == 1 {
+                // A reader opens the new build before OPTIONS_QUEUE. The
+                // slot still holds the previous build under the same path.
+                let mut vfs = v.lock().unwrap();
+                let h = vfs.open(&file, vfs::OpenOptions::default()).unwrap().handle;
+                vfs.close(h).unwrap();
+                assert_eq!(copies[&3], build(1));
+            }
             // The queue's hook, as the feature runs it.
             let candidates = queued_candidates(&m);
             let stale: Vec<_> = candidates

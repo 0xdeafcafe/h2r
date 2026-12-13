@@ -5,8 +5,9 @@
 //! SUN_WGSL`, driven here by a test shader with the game's vertex rows).
 //!
 //! A 64-pixel top-down view 30 units above the ground, 16 units across:
-//! pixel `(i, j)` is centred at `x = -8 + (i + 0.5) / 4`,
-//! `y = 8 - (j + 0.5) / 4`. The sun is towards +x, 45 degrees up, so a
+//! the view rows account for the half-pixel centre, so pixel `(i, j)`
+//! reconstructs `x = -8 + i / 4`, `y = 8 - j / 4` for the shadow lookup.
+//! The sun is towards +x, 45 degrees up, so a
 //! shadow falls towards -x one unit for each unit of height.
 
 use gfx::GfxContext;
@@ -178,20 +179,34 @@ fn received(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[Su
 fn render(
     ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool, share: Option<f32>, scale: f32,
 ) -> Vec<u8> {
-    render_geometry(ctx, ground, &world.world(ctx), casters, live, share, scale)
+    render_geometry(ctx, ground, &world.world(ctx), casters, live, share, scale, maps())
+}
+
+/// Fit over the ground the view looks at, 30 units below the eye.
+fn maps() -> [sun_world::Cascade; sun_world::MAPS] {
+    sun_world::fit(&at_ground(&camera()), SUN, 100.0)
+}
+
+/// Compare the two depth passes at the same world units per texel. In
+/// play the static map covers a wider area, so its normal offset and
+/// bilinear footprint both span more ground than the moving map's.
+fn static_at_caster_resolution(ctx: &GfxContext, ground: &Geometry, world: &Geometry, share: Option<f32>) -> Vec<u8> {
+    let mut maps = maps();
+    let radius = maps[1].texel * sun_world::EDGE as f32 * 0.5;
+    maps[0] = sun_world::fit_sphere(at_ground(&camera()).position, radius, SUN, 100.0, sun_world::EDGE, maps[0].end);
+    render_geometry(ctx, ground, &world.world(ctx), &[], true, share, 1.0, maps)
 }
 
 /// [`render`] with the static world as the cascades hold it.
 fn render_geometry(
     ctx: &GfxContext, ground: &Geometry, world: &SunGeometry, casters: &[SunMesh], live: bool, share: Option<f32>, scale: f32,
+    maps: [sun_world::Cascade; sun_world::MAPS],
 ) -> Vec<u8> {
     let cam = camera();
     let view = ViewInputs::from_camera(&cam, (SIZE, SIZE));
     let shared = SunShared::new(&ctx.device, &ctx.queue);
     let depth = SunDepth::new(&ctx.device);
-    // The maps are fitted over the ground the view looks at, not over the
-    // eye 30 units above it.
-    let plan = sun_world::SunPlan::whole(sun_world::fit(&at_ground(&cam), SUN, 100.0));
+    let plan = sun_world::SunPlan::whole(maps);
     let block = if live { SunBlock::new(&view, &cam, &plan.maps, SUN).unwrap().static_layer(plan.layer).scaled(scale) } else { SunBlock::off() };
     ctx.queue.write_buffer(&shared.block, 0, bytemuck::bytes_of(&block));
     for (buffer, offset, bytes) in depth.writes(&plan) {
@@ -328,7 +343,7 @@ fn render_geometry(
 /// The lit fraction at world `(x, y)` of the ground, from a frame of
 /// [`lit_fraction`].
 fn at(frame: &[u8], x: f32, y: f32) -> u8 {
-    let (i, j) = (((x + 8.0) * 4.0 - 0.5).round() as u32, ((8.0 - y) * 4.0 - 0.5).round() as u32);
+    let (i, j) = (((x + 8.0) * 4.0).round() as u32, ((8.0 - y) * 4.0).round() as u32);
     frame[(j * SIZE + i) as usize]
 }
 
@@ -338,6 +353,17 @@ fn lit(v: u8) -> bool {
 
 fn shadowed(v: u8) -> bool {
     v < 5
+}
+
+/// At x = -4.5 the static map's 1.5-texel normal offset moves the
+/// lookup into the filtered edge. At 45 degrees the wall ends at texel
+/// round(5 / sqrt(2) / 0.25) = 14. The two bilinear taps along that
+/// axis span a linear ramp from texel 13 to 15.
+fn static_edge_lit() -> f32 {
+    let texel = maps()[0].texel;
+    let edge = (5.0 * SUN[0] / texel).round();
+    let sample = (4.5 / texel + 1.5) * SUN[0];
+    (sample - (edge - 1.0)) * 0.5
 }
 
 /// A 4 by 4 by 3 block under a 45-degree sun from +x shades the ground from
@@ -355,7 +381,9 @@ fn a_wall_in_the_static_world_shades_the_ground_behind_it() {
     let frame = lit_fraction(&ctx, &Geometry::ground(), &world, &[], true);
     // Behind the wall, away from the sun: shadow.
     assert!(shadowed(at(&frame, -3.0, 0.0)), "{}", at(&frame, -3.0, 0.0));
-    assert!(shadowed(at(&frame, -4.5, 1.0)), "{}", at(&frame, -4.5, 1.0));
+    assert!(shadowed(at(&frame, -4.0, 1.0)), "{}", at(&frame, -4.0, 1.0));
+    let edge = at(&frame, -4.5, 1.0);
+    assert!(edge.abs_diff((255.0 * static_edge_lit()).round() as u8) <= 2, "filtered edge: {edge}");
     // Past the shadow's tail, beside it, and on the sun's side: lit.
     assert!(lit(at(&frame, -6.5, 0.0)), "{}", at(&frame, -6.5, 0.0));
     assert!(lit(at(&frame, -3.0, 3.5)), "{}", at(&frame, -3.0, 3.5));
@@ -397,7 +425,7 @@ fn a_caster_mesh_shades_the_ground_as_the_static_wall_does() {
     both.p.extend(wall.p.iter().copied());
     both.n.extend(wall.n.iter().copied());
     both.i.extend(wall.i.iter().map(|i| i + 4));
-    let in_world = lit_fraction(&ctx, &ground, &both, &[], true);
+    let in_world = static_at_caster_resolution(&ctx, &ground, &both, None);
     let differing = frame.iter().zip(&in_world).filter(|(a, b)| a.abs_diff(**b) > 2).count();
     assert_eq!(differing, 0, "a caster and the same geometry in the world shade differently");
 }
@@ -443,7 +471,10 @@ fn an_object_fragment_in_shadow_keeps_only_its_ambient_share() {
     let frame = received(&ctx, &ground, &world, &[], true, 0.6);
     let shadow = at(&frame, -3.0, 0.0);
     assert!(shadow.abs_diff(102) <= 3, "1 - 0.6 of 255 behind the wall, got {shadow}");
-    assert!(at(&frame, -4.5, 1.0).abs_diff(102) <= 3, "{}", at(&frame, -4.5, 1.0));
+    assert!(at(&frame, -4.0, 1.0).abs_diff(102) <= 3, "{}", at(&frame, -4.0, 1.0));
+    let edge = at(&frame, -4.5, 1.0);
+    let expected = 255.0 * (0.4 + 0.6 * static_edge_lit());
+    assert!(edge.abs_diff(expected.round() as u8) <= 3, "filtered edge: {edge}");
     for (x, y) in [(-6.5, 0.0), (-3.0, 3.5), (4.0, 0.0)] {
         assert!(lit(at(&frame, x, y)), "({x}, {y}) is in the sun: {}", at(&frame, x, y));
     }
@@ -487,7 +518,7 @@ fn an_object_takes_no_shadow_with_the_sun_off_and_the_casters_shade_it() {
     let off = received(&ctx, &ground, &both, &[], false, 1.0);
     assert!(off.iter().all(|&v| lit(v)), "the block's flag off draws retail's colour");
     let cast = received(&ctx, &ground, &ground, &[wall.mesh(&ctx)], true, 0.6);
-    let in_world = received(&ctx, &ground, &both, &[], true, 0.6);
+    let in_world = static_at_caster_resolution(&ctx, &ground, &both, Some(0.6));
     let differing = cast.iter().zip(&in_world).filter(|(a, b)| a.abs_diff(**b) > 2).count();
     assert_eq!(differing, 0, "a caster and the same geometry in the world shade an object differently");
 }
@@ -552,7 +583,7 @@ fn a_cutout_casters_hole_lets_the_light_through_in_the_cascades() {
             native_render::sun_tiles_gpu::cut_group(&ctx.device, &cutout),
         )]),
     };
-    check(&render_geometry(&ctx, &ground, &world, &[], true, None, 1.0), "the static world");
+    check(&render_geometry(&ctx, &ground, &world, &[], true, None, 1.0, maps()), "the static world");
 }
 
 /// Each depth layer, read back: the two static layers, then the moving

@@ -206,13 +206,21 @@ pub fn pass_cutout_in<R: std::io::Read + std::io::Seek>(
             AlphaSource::Empty => return Ok(Some(Cutout::empty())),
         };
         // The combiners may not carry the texel's alpha to the test as it
-        // is (an inverted alpha): the image is then mapped through the
-        // pass's outcome for each alpha, tested as 255 > 127.
-        match table.filter(|t| (0..=255u8).any(|a| t[usize::from(a)] != compare.passes(a, state.alpha_ref))) {
-            Some(t) => {
-                remap = Some(t);
-                (AlphaCompare::Greater, 127, at)
-            }
+        // is (an inverted alpha). Only the debug views' layer-3 pass reads
+        // that: the sun's shadow pass keeps the direct test, so the casters
+        // upload what they always did. A step in the outcome (the usual
+        // inversion) becomes the equivalent comparison on the raw alpha,
+        // so the sampler filters the real alpha first; any other shape
+        // maps the image through the outcome (tested as 255 > 127).
+        let differs = |t: &[bool; 256]| (0..=255u8).any(|a| t[usize::from(a)] != compare.passes(a, state.alpha_ref));
+        match table.filter(|t| matches!(which, CutoutPass::Layer3) && differs(t)) {
+            Some(t) => match step_test(&t) {
+                Some((c, r)) => (c, r, at),
+                None => {
+                    remap = Some(t);
+                    (AlphaCompare::Greater, 127, at)
+                }
+            },
             None => (compare, state.alpha_ref, at),
         }
     } else if let Some(at) = (0..imp.textures.len())
@@ -253,6 +261,20 @@ pub fn pass_cutout_in<R: std::io::Read + std::io::Seek>(
         compare,
         reference,
     }))
+}
+
+/// The comparison on the raw alpha that gives `table` (whether the pass
+/// passes for each alpha), when the outcome changes at most once along
+/// the alpha: `None` for any other shape.
+pub fn step_test(table: &[bool; 256]) -> Option<(AlphaCompare, u8)> {
+    let flips = (1..256).filter(|&a| table[a] != table[a - 1]).collect::<Vec<_>>();
+    match (table[0], flips.as_slice()) {
+        (true, []) => Some((AlphaCompare::Always, 0)),
+        (false, []) => Some((AlphaCompare::Never, 0)),
+        (true, &[k]) => Some((AlphaCompare::Less, k as u8)),
+        (false, &[k]) => Some((AlphaCompare::GreaterEqual, k as u8)),
+        _ => None,
+    }
 }
 
 /// The stage whose texel alpha `imp`'s render-state alpha test reads
@@ -306,5 +328,39 @@ mod other_game_tests {
         assert!(other_game_shader(&lib, rmsh));
         assert!(!other_game_shader(&lib, shad));
         assert!(!other_game_shader(&lib, none), "a missing tag is not another game's");
+    }
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::*;
+
+    fn table(f: impl Fn(u8) -> bool) -> [bool; 256] {
+        std::array::from_fn(|a| f(a as u8))
+    }
+
+    /// An inverted test (Less 255 on the inverted alpha) is the comparison
+    /// on the raw alpha, so a filtered 191 sample still decides as 191.
+    #[test]
+    fn an_inverting_pass_is_a_comparison_on_the_raw_alpha() {
+        let t = table(|a| a > 127);
+        let (c, r) = step_test(&t).unwrap();
+        assert_eq!((c, r), (AlphaCompare::GreaterEqual, 128));
+        let t = table(|a| a < 64);
+        assert_eq!(step_test(&t), Some((AlphaCompare::Less, 64)));
+        for a in 0..=255u8 {
+            let (c, r) = step_test(&t).unwrap();
+            assert_eq!(c.passes(a, r), t[usize::from(a)]);
+        }
+        // Filter first: the 75% blend of 0 and 255 is 191, which an
+        // inverted-then-filtered binary image would have turned to 64.
+        assert!(!AlphaCompare::Less.passes(191, 64));
+    }
+
+    #[test]
+    fn constant_and_nonmonotone_tables() {
+        assert_eq!(step_test(&table(|_| true)).unwrap().0, AlphaCompare::Always);
+        assert_eq!(step_test(&table(|_| false)).unwrap().0, AlphaCompare::Never);
+        assert_eq!(step_test(&table(|a| (64..128).contains(&a))), None);
     }
 }

@@ -27,7 +27,7 @@ impl std::fmt::Debug for Overlay {
 /// (`boot::forge_controls::bindings::BINDINGS`), by the key that sends each.
 /// A key the session does not take (Escape with nothing to cancel) reaches
 /// the game.
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub(crate) fn key(code: winit::keyboard::KeyCode, command: bool, shift: bool) -> Option<Key> {
     use winit::keyboard::KeyCode as K;
     if command {
@@ -61,7 +61,7 @@ pub(crate) fn key(code: winit::keyboard::KeyCode, command: bool, shift: bool) ->
     })
 }
 
-#[cfg(all(test, not(any(target_os = "tvos", target_os = "ios"))))]
+#[cfg(all(test, not(any(target_os = "tvos", target_os = "ios", target_os = "android"))))]
 mod tests {
     use super::*;
     use winit::keyboard::KeyCode;

@@ -38,7 +38,11 @@ model over that row, or after the rows
 
 The game frame calls `native_first_person::frame_prepare` for each view.
 The pose gather selects the camera unit and composes the weapon and arm
-matrices. The first person's effects (`frame_effects`) run after the
+matrices. Before the world's gather, `prefetch` queues each distinct missing
+model in pose order through `Host::want`. It skips requests already in flight
+or awaiting a frame swap.
+
+The first person's effects (`frame_effects`) run after the
 main view's gather has published the visibility struct (`one_frame::MAIN_STEPS`):
 each system's update `0x00174420` reads that struct's cluster bits, region
 rows and windows, and its block is the physics heap's between frames, so
@@ -51,8 +55,11 @@ panics with the shader and its layer mask.
 host's `hidden_reason` for the local seat before opening a view. The
 Forge editing camera keeps the seat's HUD and omits the posed arms,
 weapon and look-down body. The gather still identifies the first-person
-owner for the world pass. A visible view requests
-missing models through `Host::want` and leaves the view empty that frame.
+owner for the world pass.
+
+A visible view requests missing models through `Host::want`. At the
+first missing node map it leaves the view empty for that frame. The
+host checks for a failed or lost answer. Loading models never holds a frame.
 
 The load compiles every drawn part of each section, a transparent one
 (kind 4) too, so the layer-15 items of a part with no layer 3 find their

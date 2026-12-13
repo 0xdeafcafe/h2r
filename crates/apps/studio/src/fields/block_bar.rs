@@ -254,11 +254,11 @@ impl Cx<'_, '_> {
         if ui.is_item_hovered() {
             let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
             let chunk = if picked > 1 {
-                "\nCopy, Cut and Delete act on the picked elements."
+                " · Copy, Cut and Delete affect all picked elements"
             } else {
                 ""
             };
-            ui.set_item_tooltip(format!("{words}\n{path}\nThe fields below change this element only.{chunk}"));
+            ui.set_item_tooltip(format!("{words} · {path} · Fields edit this element only{chunk}"));
         }
     }
 

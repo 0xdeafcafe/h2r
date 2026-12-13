@@ -80,10 +80,11 @@ The checks compare the decoded render geometry with each shape's independent col
 
 ## Collision
 
-`collision::decode` reads a BSP's eight blocks and checks it against `h1_convert::collision::check_bounds`. Planes, 2D references, 2D nodes, edges and vertices keep their fields; a count or index Halo 2's narrower field cannot hold is an error. Three layouts differ:
+`collision::decode` reads a BSP's eight blocks and checks it against `h1_convert::collision::check_bounds`. Planes, 2D references, 2D nodes and edges keep their fields. The converter rejects counts and indices that exceed Halo 2's limits.
 
 | Block | Halo 3 | Halo 2 |
 |---|---|---|
+| vertex, 16 | position, incident edge `u16` at `+0xc`, separate word at `+0xe` | position, edge widened to `u32` at `+0xc` |
 | 3D node, 8 | big-endian `u64`: plane 0-15, back 16-39, front 40-63 | same, little-endian |
 | leaf, 8 → 4 | flags `u8` (bit 0 only), zero byte, count `u16`, first `u32` | flags `u8`, count `u8`, first `u16`; first's bits 16-22 in flags bits 1-7 (up to 2^23 - 1); empty -1 becomes `0xffff` |
 | surface, 12 → 8 | plane, edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, unread byte | plane, edge, flags, breakable `u8`, material `u16` |
@@ -208,6 +209,65 @@ Halo 2's main view draws the clusters its portal flood reaches from the camera's
 | at most 512 portals (`h1_convert::clusters::MAX_PORTALS`) | the flood's crossed set |
 
 An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. It gets six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
+
+### Active campaign zones
+
+Halo 2's renderer and collision walk each read one active structure.
+`structure::zone::compose` takes both converted BSPs of a two-member
+zone in scenario order. It checks their keys and counts against the
+mission and gives the joined `sbsp` and `ltmp` their own zone path.
+The checksum includes both BSP indices, tag IDs and source checksums.
+
+| Source | Zone |
+|---|---|
+| Active seam identifiers | Match the index and ID, then pair collision faces with opposing planes and exactly reversed vertex rings. |
+| Seam cluster mappings | Locate the first cluster just inside its face. Match the other side by the authored cluster centre. Each face becomes a visibility portal. |
+| Open collision cells | Keep the first BSP's open leaves. Clip the second tree into each solid cell of the first, pruning unreachable branches. |
+| Collision surfaces | Remove the paired interior faces and their 2D references. Rebase the surviving rings, signed planes, materials and leaf references. |
+| Render sections | Both sets of original clusters precede the two sets of spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
+| Instance collision | Include collidable placements from the adjoining member when their sphere bounds overlap a cluster's box. |
+
+`Geometry::members` maps each source to its cluster, placement and
+material ranges and each original face to its surviving index, if any.
+The lighting pass uses the original member indices and checksums. The
+normal structure writer builds MOPPs from the joined geometry. This
+step does not switch zones at runtime.
+
+Composition rejects an unmatched or ambiguous seam, a 2D search tree
+mixing a seam with a solid face, breakable surfaces, incompatible
+atmosphere tables and counts outside Halo 2's limits.
+`disc_sierra_chief_crater_joins_both_sides` checks the opening zone's
+source geometry, ground under the player start and collision across each
+shared face against the two source trees.
+
+### Campaign navigation
+
+`structure::zone::navigation` reads each active member’s authored graph
+from Halo 3 `sbsp+0xf0`. The composed structure writes one Halo 2
+[`PathfindingData`](../../formats/tags/pathfinding.md) at `sbsp+0xc4`
+through `pathfind::build::element`. Standalone source structures and
+multiplayer exports leave this field empty. The composer accepts a pair
+without navigation only when both input graphs are absent.
+
+| Source records | Zone indices |
+|---|---|
+| Sectors and links | Keep the source rings. Rebase each side’s sector and successor, preserving the absent side. |
+| Surface refs and 2D nodes | Keep one ref per surviving collision surface. Rebase node and sector targets separately, preserving the high bit and null values. |
+| Compiled hints | Rebase intersection links (kind 0), jump vertices and landing sectors (1), hoist sectors, endpoints and directions (5), and their chains. |
+| Seam hints (9) | Require matching seam identifiers, slot tables, reversed endpoints and an unused side on each edge. Both rings share the joined link and vertex indices. |
+| Geometry identity | Check both source checksums, surface and placement counts. Write the combined structure checksum. |
+
+`Converted::left_out` counts unjoined navigation seam ends and unsupported
+object projections. A mismatched or already occupied edge keeps its own
+sector adjacency. Halo 3’s instance projections can name noncontiguous
+sectors through additional 2D trees. Halo 2’s object records require
+sector ranges.
+
+The static graph retains those sectors, with each
+placement’s object reference set to none. This leaves actor lookup on
+instance surfaces and in-game traversal of hints unverified. The
+converter rejects other hint kinds and nonempty door, giant and jump
+seam tables.
 
 ## Interfaces
 

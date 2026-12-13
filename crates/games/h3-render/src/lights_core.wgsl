@@ -8,7 +8,7 @@
 struct H3Light {
     // xyz the position; w c18.w, added to the squared distance.
     position: vec4<f32>,
-    // xyz the unit axis; w c19.w, added to the cone term.
+    // xyz the outward unit axis (-c19.xyz); w c19.w, added to the cone term.
     forward: vec4<f32>,
     // rgb the colour; w c20.w, the cone exponent.
     colour: vec4<f32>,
@@ -49,7 +49,7 @@ fn h3_light(l: H3Light, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     if (reach <= 0.0) {
         return vec3<f32>(0.0);
     }
-    let c = max(dot(dir, l.forward.xyz) * l.falloff.y + l.falloff.w, 0.0);
+    let c = max(dot(-dir, l.forward.xyz) * l.falloff.y + l.falloff.w, 0.0);
     var cone = l.forward.w;
     if (c > 0.0) {
         cone = cone + exp2(l.colour.w * log2(c));

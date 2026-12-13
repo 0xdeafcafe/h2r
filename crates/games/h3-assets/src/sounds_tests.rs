@@ -74,6 +74,42 @@ fn pcm(channels: u16, rate: u32, frames: usize) -> xma::Pcm {
 }
 
 #[test]
+fn sound_reuse_follows_resolved_samples_and_metadata_across_maps() {
+    use crate::sounds::sound_fingerprint;
+
+    let mut original = sound(1, 1, 1);
+    original.ranges[0].permutations[0].chunks.push(Chunk {
+        offset: 0,
+        size: 2,
+        flags: 0,
+        buffer_start: 0,
+        buffer_end: 64,
+    });
+    let digest = |s: &Sound| sound_fingerprint(s, &[1, 2, 3, 4], 17);
+    let expected = digest(&original);
+    original.resource = 42;
+    assert_eq!(digest(&original), expected, "same samples in another zone slot");
+    assert_ne!(sound_fingerprint(&original, &[1, 9, 3, 4], 17), expected);
+    assert_ne!(sound_fingerprint(&original, &[1, 2, 3, 4], 18), expected);
+
+    let changed = |edit: fn(&mut Sound)| {
+        let mut other = original.clone();
+        edit(&mut other);
+        assert_ne!(digest(&other), expected, "{other:?}");
+    };
+    changed(|s| s.name.push('x'));
+    changed(|s| s.flags ^= 1);
+    changed(|s| s.class += 1);
+    changed(|s| s.codec.sample_rate += 1);
+    changed(|s| s.playback.as_mut().unwrap().distance[1] += 1.0);
+    changed(|s| s.scale = Some(Default::default()));
+    changed(|s| s.ranges[0].parameters.as_mut().unwrap()[0] += 1);
+    changed(|s| s.ranges[0].permutations[0].gain += 1);
+    changed(|s| s.ranges[0].permutations[0].chunks[0].offset += 1);
+    changed(|s| s.ranges[0].permutations[0].chunks[0].buffer_end += 1);
+}
+
+#[test]
 fn a_class_halo_2_numbers_the_same_is_kept_and_one_it_lacks_is_named() {
     assert_eq!(h2_class(33).unwrap(), 33, "ambient_nature");
     assert_eq!(h2_class(50).unwrap(), 50, "game_event");
@@ -220,6 +256,60 @@ fn guardian_like() -> LoopSource {
             },
         ],
     }
+}
+
+#[test]
+fn a_worker_prepares_the_payload_and_the_writer_reports_its_variant() {
+    use crate::store::{Sink, key};
+    use h1_store::{Built, Outcome};
+
+    struct VariantSink {
+        expected: Vec<u8>,
+        calls: usize,
+    }
+    impl Sink for VariantSink {
+        fn put(&mut self, built: &Built) -> crate::Result<Outcome> {
+            self.calls += 1;
+            assert_eq!(built.raws.len(), 1);
+            assert_eq!(built.raws[0], self.expected);
+            Ok(Outcome::Reused { variant: Some("123456789abc".into()) })
+        }
+    }
+
+    let sound = sound(1, 1, 1);
+    let converted = from_pcm(&sound, vec![vec![pcm(2, 44_100, 127)]]).unwrap();
+    let expected = converted.sound.to_payload();
+    let report = converted.report.clone();
+    let key = key(FourCC(*b"snd!"), &sound.name).unwrap();
+    let worker_key = key.clone();
+    let prepared = std::thread::spawn(move || converted.prepare(worker_key).unwrap()).join().unwrap();
+    let mut sink = VariantSink { expected, calls: 0 };
+    let stored = prepared.store(&mut sink).unwrap();
+    assert_eq!(sink.calls, 1);
+    assert_eq!(stored.key, key);
+    assert_eq!(stored.report, report);
+    assert_eq!(stored.outcome, Outcome::Reused { variant: Some("123456789abc".into()) });
+}
+
+#[test]
+fn a_planned_loop_uses_only_its_successfully_written_children() {
+    use crate::store::MemorySink;
+    use tags::repo::{Body, Value};
+
+    let src = guardian_like();
+    let paths: Vec<_> = src.sound_names().map(|n| n.rsplit('\\').next().unwrap()).collect();
+    assert_eq!(paths, ["front", "rear", "quad_details", "broken"]);
+    let mut sink = MemorySink::default();
+    let stored = src.store(&mut sink, &|name| name.ends_with("front") || name.ends_with("quad_details")).unwrap();
+    assert!(stored.lost.iter().any(|s| s.contains("rear")));
+    assert!(stored.lost.iter().any(|s| s.contains("broken")));
+    assert!(stored.sounds.is_empty() && stored.failed.is_empty());
+    assert_eq!(sink.tags.len(), 1, "no repeat sound writes while writing the loop");
+    let Body::Tree(tree) = &sink.tags[0].tag.body else { panic!("a looping sound is a tree") };
+    let paths: Vec<_> = tree.nodes.iter().flat_map(|n| &n.fields).filter_map(|(_, value)| {
+        if let Value::Ref(k) = value { Some(k.path.as_str()) } else { None }
+    }).collect();
+    assert_eq!(paths, [r"halo3\sound\levels\x\front", r"halo3\sound\levels\x\quad_details"]);
 }
 
 #[test]

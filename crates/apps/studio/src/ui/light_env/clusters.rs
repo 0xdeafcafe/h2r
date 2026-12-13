@@ -161,7 +161,7 @@ fn record(ui: &Ui, c: &mut Clusters, k: &RenderCluster) -> Result<(), String> {
     painted |= controls::swatch(ui, "env-cluster-low", &mut low, "The ground half's ambient colour");
     drop(grey);
     ui.same_line();
-    ui.text_disabled(format!("built {} / {}", rgb(k.upper), rgb(k.ground)));
+    ui.text_disabled(format!("built {} / {}", colour_text(k.upper), colour_text(k.ground)));
     // Touching a colour turns the override on.
     if painted || (toggled && on) {
         c.edit(i, |e| e.hemi = Some([up, low]))?;
@@ -175,7 +175,7 @@ fn record(ui: &Ui, c: &mut Clusters, k: &RenderCluster) -> Result<(), String> {
     let grey = ui.begin_disabled_with_cond(off);
     let moved = controls::value_bar(ui, "env-cluster-bounce", &mut bounce, 150.0, bar);
     drop(grey);
-    ui.set_item_tooltip(format!("A scale on the bounce light (built {}); 1 is as built", rgb(k.bounce)));
+    ui.set_item_tooltip(format!("A scale on the bounce light (built {}); 1 is as built", colour_text(k.bounce)));
     tag(ui, state_of(c, i, |e| e.bounce.map(f32::to_bits)));
     if cur.bounce.is_some() {
         ui.same_line();
@@ -281,7 +281,7 @@ fn file_row(ui: &Ui, c: &mut Clusters, root: &std::path::Path) -> Option<String>
     out
 }
 
-fn rgb([r, g, b]: [f32; 3]) -> String {
+fn colour_text([r, g, b]: [f32; 3]) -> String {
     format!("{r:.2} {g:.2} {b:.2}")
 }
 

@@ -166,6 +166,16 @@ static QUEUED: AtomicBool = AtomicBool::new(false);
 /// itself is not run ([`run_batch`]).
 static AT_REST: AtomicBool = AtomicBool::new(false);
 
+/// The frame runs a burst of real ticks (`game_core::sim_mount`): queued
+/// calls then answer a tick that simulates, not the calls-only turn of a
+/// held game, so the burst's count is the ticks that ran.
+static TICKING: AtomicBool = AtomicBool::new(false);
+
+/// The frame's turn runs ticks (`true`) or not.
+pub fn set_ticking(on: bool) {
+    TICKING.store(on, Ordering::SeqCst);
+}
+
 /// The simulation is unmounted (`true`) or mounted again.
 pub fn set_at_rest(on: bool) {
     AT_REST.store(on, Ordering::SeqCst);
@@ -2310,8 +2320,9 @@ async fn run_batch(
     }
     reentry.store(true, Ordering::SeqCst);
     let _reentry = TickReentry(reentry);
-    // An unmounted simulation was given this turn for the calls alone.
-    if !AT_REST.load(Ordering::SeqCst) {
+    // An unmounted simulation was given this turn for the calls alone,
+    // unless a burst's frame runs its ticks.
+    if !AT_REST.load(Ordering::SeqCst) || TICKING.load(Ordering::SeqCst) {
         cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await?;
     }
     Ok(Ret::new(0, 0))

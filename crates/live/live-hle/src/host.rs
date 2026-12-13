@@ -1,8 +1,8 @@
 //! Small Unix socket adapter. Xbox constants and guest pointers never reach C.
 //! Keep platform layout/unsafe code here; the rest of the HLE uses owned values.
 #![allow(unsafe_code)]
-#[cfg(not(any(target_vendor = "apple", target_os = "linux")))]
-compile_error!("Live host sockets currently support Apple platforms and Linux");
+#[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
+compile_error!("Live host sockets currently support Apple platforms, Android and Linux");
 
 use std::{
     ffi::{c_int, c_ulong, c_void},
@@ -18,7 +18,7 @@ struct Address {
     len: u8,
     #[cfg(target_vendor = "apple")]
     family: u8,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     family: u16,
     port: u16,
     ip: [u8; 4],
@@ -76,25 +76,25 @@ unsafe extern "C" {
 }
 #[cfg(target_vendor = "apple")]
 type PollCount = u32;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 type PollCount = usize;
 #[cfg(target_vendor = "apple")]
 const SOL_SOCKET: i32 = 0xffff;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const SOL_SOCKET: i32 = 1;
 #[cfg(target_vendor = "apple")]
 const IP_TOS: i32 = 3;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const IP_TOS: i32 = 1;
 #[cfg(target_vendor = "apple")]
 const FIONBIO: c_ulong = 0x8004667e;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const FIONBIO: c_ulong = 0x5421;
 #[cfg(target_vendor = "apple")]
 const FIONREAD: c_ulong = 0x4004667f;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const FIONREAD: c_ulong = 0x541b;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const SEND_FLAGS: i32 = 0x4000; // MSG_NOSIGNAL
 #[cfg(target_vendor = "apple")]
 const SEND_FLAGS: i32 = 0;
@@ -384,7 +384,7 @@ struct Timeval {
     seconds: std::ffi::c_long,
     #[cfg(target_vendor = "apple")]
     micros: i32,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     micros: std::ffi::c_long,
 }
 impl Socket {
@@ -413,7 +413,7 @@ impl Socket {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
 mod tests {
     use super::*;
 

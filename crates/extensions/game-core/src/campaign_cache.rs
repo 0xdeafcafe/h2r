@@ -52,7 +52,7 @@ const MULTIPLAYER: Row = Row {
 pub fn reload_limits(
     memory: &Guest,
     name: &str,
-    extended_campaign: bool,
+    extended_campaign: Option<&[String]>,
 ) -> std::result::Result<(map::CacheType, u32), String> {
     let slot = memory.u32(crate::map_slots::CURRENT).map_err(|e| e.to_string())?;
     match slot {
@@ -66,7 +66,7 @@ pub fn reload_limits(
         }
         4 | 5 => {
             let capacity = memory.u32(CAMPAIGN_ROW + 8).map_err(|e| e.to_string())?;
-            let limit = if extended_campaign && is_h1_level(name.as_bytes()) {
+            let limit = if extended_campaign.is_some_and(|names| converted_name(name.as_bytes(), names)) {
                 NATIVE_CAMPAIGN_FILE_LIMIT
             } else {
                 RETAIL
@@ -77,7 +77,7 @@ pub fn reload_limits(
     }
 }
 
-/// The store's Halo 1 campaign levels and loose maps can be loaded during
+/// The store's campaign levels and loose maps can be loaded during
 /// a session. Reserve enough room for the largest at boot, rounded up to a
 /// MiB. A store level's image is built on open, for the sandbox in force,
 /// so its size is not known here: with any in the store the slots get the
@@ -121,7 +121,13 @@ fn is_h1_level(name: &[u8]) -> bool {
         .any(|n| n.as_bytes().eq_ignore_ascii_case(name))
 }
 
-struct CampaignLimit;
+// The header holds the unqualified stem, even when the opened file was
+// game-qualified. Loose converted disc levels can also exist without a store.
+fn converted_name(name: &[u8], installed: &[String]) -> bool {
+    is_h1_level(name) || installed.iter().any(|n| name.eq_ignore_ascii_case(n.as_bytes()))
+}
+
+struct CampaignLimit(Vec<String>);
 
 /// Every multiplayer map: slot 3 at [`NATIVE_MULTIPLAYER_FILE_LIMIT`]
 /// (or [`NATIVE_STORE_MULTIPLAYER_FILE_LIMIT`] when the store holds a
@@ -140,12 +146,14 @@ fn converted_limit(
     memory: &Guest,
     kind: u32,
     header: u32,
+    installed: &[String],
 ) -> Result<Option<u32>, runtime::GuestFault> {
     if kind != 0 {
         return Ok(None);
     }
-    let name = memory.read::<4>(header.wrapping_add(0x198))?;
-    if name[3] == 0 && is_h1_level(&name[..3]) {
+    let name = memory.read::<32>(header.wrapping_add(0x198))?;
+    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+    if converted_name(&name[..end], installed) {
         return Ok(Some(memory.u32(CAMPAIGN_ROW + 8)?));
     }
     Ok(None)
@@ -161,17 +169,18 @@ impl hooks::Feature for CampaignLimit {
     }
 
     fn build(&self, b: &mut Builder) -> std::result::Result<(), BuildError> {
+        let installed = self.0.clone();
         b.raw().before(
             &guest_layout::points::CACHE_TYPE_LIMIT,
             "converted campaign size",
-            |c| {
+            move |c| {
                 // ESI is the header at 0x1228b8. Only interpret it at that call.
                 let limit = {
                     let mem = c.ctx.runtime().memory();
                     if mem.u32(c.cpu.esp)? != VALIDATOR_RETURN {
                         return Ok(Flow::Continue);
                     }
-                    converted_limit(&mem, c.cpu.ecx, c.cpu.esi)?
+                    converted_limit(&mem, c.cpu.ecx, c.cpu.esi, &installed)?
                 };
                 if let Some(size) = limit {
                     c.cpu.eax = size;
@@ -281,7 +290,7 @@ pub fn configure(
     features: &mut hooks::Registry,
     rt: &runtime::Runtime,
     cfg: &mut vfs::Config,
-    store_campaign: bool,
+    store_campaign: &[String],
     store_multiplayer: bool,
     overrides: Option<&Path>,
 ) -> Result<()> {
@@ -293,8 +302,8 @@ pub fn configure(
         menu = NATIVE_MAINMENU_FILE_LIMIT;
     }
     let mut campaign = RETAIL;
-    let size = slot_size(store_campaign, overrides);
-    if size > RETAIL && features.add(&CampaignLimit).map_err(anyhow::Error::msg)? {
+    let size = slot_size(!store_campaign.is_empty(), overrides);
+    if size > RETAIL && features.add(&CampaignLimit(store_campaign.to_vec())).map_err(anyhow::Error::msg)? {
         resize_slots(&mut rt.memory(), size)?;
         campaign = size;
     }
@@ -385,26 +394,26 @@ mod tests {
         m.set_u32(MULTIPLAYER_ROW + 8, RETAIL_MULTIPLAYER_FILE_LIMIT).unwrap();
         m.set_u32(crate::map_slots::CURRENT, 3).unwrap();
         assert_eq!(
-            reload_limits(&m, "a30", true).unwrap(),
+            reload_limits(&m, "a30", Some(&[])).unwrap(),
             (map::CacheType::Multiplayer, RETAIL_MULTIPLAYER_FILE_LIMIT)
         );
         // Slot 3 at the boot's capacity: any multiplayer map, any name.
         m.set_u32(MULTIPLAYER_ROW + 8, NATIVE_MULTIPLAYER_FILE_LIMIT).unwrap();
         for (name, extended) in [("sidewinder", false), ("zanzibar", true)] {
             assert_eq!(
-                reload_limits(&m, name, extended).unwrap(),
+                reload_limits(&m, name, extended.then_some(&[])).unwrap(),
                 (map::CacheType::Multiplayer, NATIVE_MULTIPLAYER_FILE_LIMIT)
             );
         }
         m.set_u32(crate::map_slots::CURRENT, 4).unwrap();
         assert_eq!(
-            reload_limits(&m, "a30", true).unwrap(),
+            reload_limits(&m, "a30", Some(&[])).unwrap(),
             (map::CacheType::Campaign, RETAIL + (1 << 20))
         );
-        assert_eq!(reload_limits(&m, "a30", false).unwrap().1, RETAIL);
-        assert_eq!(reload_limits(&m, "other", true).unwrap().1, RETAIL);
+        assert_eq!(reload_limits(&m, "a30", None).unwrap().1, RETAIL);
+        assert_eq!(reload_limits(&m, "other", Some(&[])).unwrap().1, RETAIL);
         m.set_u32(crate::map_slots::CURRENT, 0).unwrap();
-        assert!(reload_limits(&m, "a30", true).is_err());
+        assert!(reload_limits(&m, "a30", Some(&[])).is_err());
     }
 
     #[test]
@@ -424,12 +433,17 @@ mod tests {
         m.map_zeroed(header, PAGE_SIZE, Permissions::RW).unwrap();
         m.write(header + 0x198, *b"a30\0").unwrap();
         assert_eq!(
-            converted_limit(&m, 0, header).unwrap(),
+            converted_limit(&m, 0, header, &[]).unwrap(),
             Some(NATIVE_CAMPAIGN_FILE_LIMIT)
         );
-        assert_eq!(converted_limit(&m, 1, header).unwrap(), None);
+        assert_eq!(converted_limit(&m, 1, header, &[]).unwrap(), None);
+        let installed = [String::from("010_jungle")];
+        m.write(header + 0x198, *b"010_JUNGLE\0").unwrap();
+        assert_eq!(converted_limit(&m, 0, header, &installed).unwrap(), Some(NATIVE_CAMPAIGN_FILE_LIMIT));
+        assert_eq!(converted_limit(&m, 0, header, &[]).unwrap(), None);
+        assert_eq!(converted_limit(&m, 1, header, &installed).unwrap(), None);
         m.write(header + 0x198, *b"05a_").unwrap();
-        assert_eq!(converted_limit(&m, 0, header).unwrap(), None);
+        assert_eq!(converted_limit(&m, 0, header, &[]).unwrap(), None);
     }
 
     /// The retail table's rows, at their addresses, in a read-only page.

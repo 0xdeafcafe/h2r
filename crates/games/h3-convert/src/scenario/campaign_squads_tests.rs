@@ -1,0 +1,622 @@
+use super::*;
+use h3_map::TagId;
+use h3_map::campaign::squads::{Condition, Group, Loadout};
+
+fn child(b: &Block, offset: u32) -> (u32, &Block) {
+    b.fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            FixupKind::Block { count, child } if f.offset == offset => Some((*count, child)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn half(b: &Block, off: usize) -> i16 {
+    i16::from_le_bytes(b.bytes[off..off + 2].try_into().unwrap())
+}
+
+fn entry(index: usize, path: &str) -> Palette {
+    Palette {
+        index,
+        id: TagId::new(index as u16, 2),
+        path: path.into(),
+    }
+}
+
+fn fixture() -> (Converted, Allies) {
+    let empty = Loadout {
+        character: None,
+        primary: None,
+        secondary: None,
+        equipment: None,
+        vehicle: None,
+        grenades: 0,
+        vehicle_variant: String::new(),
+    };
+    let start = Start {
+        index: 0,
+        name: "johnson".into(),
+        name_sid: 1687,
+        place_on: 0,
+        flags: 4,
+        position: [1.5, -2.5, 3.0],
+        facing: [0.25, -0.5],
+        roll: 0.1,
+        bsp: 0,
+        reference_frame: -1,
+        seat: 0,
+        loadout: empty.clone(),
+        actor_variant: "sg1".into(),
+        script: -1,
+        activity_name: String::new(),
+        activity: 0,
+        activity_variant: 0,
+    };
+    let johnson = Fireteam {
+        index: 0,
+        place_on: 0,
+        count: 1,
+        major_upgrade: 0,
+        loadout: Loadout {
+            character: Some(entry(8, "johnson")),
+            primary: Some(entry(10, "rifle")),
+            ..empty
+        },
+        script: -1,
+        activity_name: "stand".into(),
+        activity: 0,
+        starts: vec![start],
+    };
+    let mut marines = johnson.clone();
+    marines.index = 1;
+    marines.loadout.character = Some(entry(0, "marine"));
+    marines.starts[0].name = "marine".into();
+    marines.starts[0].loadout.primary = Some(entry(3, "pistol"));
+    marines.starts[0].loadout.secondary = Some(entry(10, "rifle"));
+    let allies = Allies {
+        groups: vec![Group {
+            index: 4,
+            name: "allies".into(),
+            parent: -1,
+            objective: -1,
+        }],
+        squads: vec![Squad {
+            index: 1,
+            name: "squad".into(),
+            condition: Condition::Solo,
+            expression: TagId::new(17, 2),
+            flags: 0,
+            team: 0,
+            parent: 4,
+            zone: 0,
+            trigger: 0,
+            objective: 0,
+            task: -1,
+            fireteams: vec![johnson, marines],
+        }],
+    };
+    let mut refs = Refs::new();
+    let mut root = fresh_root();
+    let key = |g, p: &str| crate::structure::key(Game::Halo3.prefix(), g, p);
+    let mut existing = Block::zeroed(0x28);
+    existing.tag_ref(0, refs.id(&key(WEAP, "rifle")));
+    root.block(WEAPONS, 1, existing);
+    (
+        Converted {
+            root,
+            refs,
+            key: key(FourCC(*b"scnr"), r"levels\solo\010_jungle\010_jungle"),
+            report: Report::default(),
+        },
+        allies,
+    )
+}
+
+#[test]
+fn remaps_sparse_slots_and_keeps_script_placement() {
+    let (mut c, a) = fixture();
+    let written = required(&a).unwrap();
+    let b = write(&mut c, &a, &written).unwrap();
+    assert_eq!(b.groups[&4], 0);
+    assert_eq!(b.squads[&1], 0);
+    assert_eq!(b.starts[&(1, 1, 0)], 1);
+    assert_eq!(b.placements[0].1.condition, Condition::Solo);
+    assert_eq!(child(&c.root, WEAPONS).0, 2);
+    assert_eq!(child(&c.root, CHARACTERS).0, 2);
+    let (_, s) = child(&c.root, SQUADS);
+    assert_eq!((half(s, 0x2c), half(s, 0x2e)), (2, 2));
+    assert_eq!(half(s, 0x26), 0);
+    for off in [0x34, 0x36, 0x38, 0x3c, 0x3e, 0x42, 0x70] {
+        assert_eq!(half(s, off), -1)
+    }
+    let (n, p) = child(s, 0x48);
+    assert_eq!(n, 2);
+    assert_eq!((half(p, 0x20), half(p, 0x22), half(p, 0x24)), (1, 0, -1));
+    assert_eq!((half(p, 0x84), half(p, 0x86), half(p, 0x88)), (0, 1, 0));
+    assert_eq!(&p.bytes[0x18..0x1c], &(-0.5_f32).to_le_bytes());
+    assert_eq!(half(p, 0x60), -1);
+    assert!(
+        p.fixups
+            .iter()
+            .any(|f| f.offset == 0x30 && f.kind == FixupKind::StringId("sg1".into()))
+    );
+    assert!(write(&mut c, &a, &written).is_err());
+}
+
+#[test]
+fn squad_character_uses_resolved_starts_including_overrides() {
+    let (mut c, mut a) = fixture();
+    let team = &mut a.squads[0].fireteams[0];
+    team.starts[0].loadout.character = Some(entry(0, "marine"));
+    write(&mut c, &a, &required(&a).unwrap()).unwrap();
+    let (_, squads) = child(&c.root, SQUADS);
+    let (_, locations) = child(squads, 0x48);
+    assert_eq!(half(squads, 0x36), 0);
+    assert_eq!(half(locations, 0x20), 0);
+    assert_eq!(half(locations, 0x64 + 0x20), 0);
+}
+
+#[test]
+fn no_unit_or_other_game_substitution_and_no_partial_writes() {
+    let (mut c, mut a) = fixture();
+    let before = c.root.clone();
+    let mut written = required(&a).unwrap();
+    let johnson = crate::structure::key(Game::Halo3.prefix(), CHAR, "johnson");
+    assert!(written.remove(&johnson));
+    written.insert(TagKey::new(FourCC(*b"bipd"), &johnson.path));
+    written.insert(TagKey::new(CHAR, "johnson"));
+    assert!(
+        write(&mut c, &a, &written)
+            .unwrap_err()
+            .to_string()
+            .contains("johnson")
+    );
+    assert_eq!(c.root, before);
+    written.insert(johnson);
+    a.squads[0].fireteams[1].count = 0;
+    assert!(write(&mut c, &a, &written).is_err());
+    assert_eq!(c.root, before);
+    a.squads[0].fireteams[1].count = 1;
+    a.squads[0].fireteams[1].loadout.character = Some(entry(8, "marine"));
+    assert!(required(&a).is_err());
+}
+
+fn opening_squads() -> [Squad; 3] {
+    let (_, fixture) = fixture();
+    [
+        (1, "sq_johnson_marines", Condition::Always),
+        (0, "sq_arbiter", Condition::Solo),
+        (2, "sq_marines", Condition::AtMostPlayers(2)),
+    ]
+    .map(|(index, name, condition)| Squad {
+        index,
+        name: name.into(),
+        condition,
+        expression: TagId::new(index as u16, 2),
+        ..fixture.squads[0].clone()
+    })
+}
+
+fn placement_bindings(squads: &[Squad; 3]) -> Bindings<'_> {
+    // Deliberately use a third order, distinct from the source table and
+    // the order of calls. Only the destination indices belong in H2 atoms.
+    Bindings {
+        placements: vec![(2, &squads[0]), (0, &squads[1]), (1, &squads[2])],
+        squads: BTreeMap::from([(1, 2), (0, 0), (2, 1)]),
+        starts: BTreeMap::new(),
+        groups: BTreeMap::new(),
+    }
+}
+
+#[test]
+fn rejects_changed_conditions_and_unresolved_squads_before_linking() {
+    let mut nodes = super::super::fade::Syntax::new();
+    let (_, head) = nodes.typed_call(0, "begin", 4);
+    let original = (nodes.0.clone(), nodes.1.clone());
+    let mut source = opening_squads();
+    let mut bad = placement_bindings(&source);
+    bad.squads.remove(&0);
+    assert!(append_placements(&mut nodes, head, &bad).is_err());
+    let mut bad = placement_bindings(&source);
+    bad.placements.pop();
+    assert!(append_placements(&mut nodes, head, &bad).is_err());
+    source[2].condition = Condition::AtMostPlayers(3);
+    assert!(append_placements(&mut nodes, head, &placement_bindings(&source)).is_err());
+    assert_eq!((nodes.0, nodes.1), original);
+}
+
+// The fixture supplies a caller. Only the three sibling statements and
+// their operands come from append_placements.
+fn linked_branch() -> hs::Scenario {
+    let source = opening_squads();
+    let mut nodes = super::super::fade::Syntax::new();
+    let (root, head) = nodes.typed_call(0, "begin", 4);
+    let last = append_placements(&mut nodes, head, &placement_bindings(&source)).unwrap();
+    decode_branch(nodes, root, last)
+}
+
+fn decode_branch(nodes: super::super::fade::Syntax, root: usize, last: usize) -> hs::Scenario {
+    let mut bytes = Block::zeroed(ROOT + 0x28);
+    name32(&mut bytes, ROOT, "encounter").unwrap();
+    let root_id = ((half(&nodes.0, root * 20) as u16 as u32) << 16) | root as u32;
+    bytes.put_u16(ROOT + 0x22, 4).put_u32(ROOT + 0x24, root_id);
+    bytes.put_u32(0x1b8, 1).put_u32(0x1bc, ROOT as u32);
+    let address = bytes.bytes.len() as u32;
+    bytes
+        .put_u32(0x238, (nodes.0.bytes.len() / 20) as u32)
+        .put_u32(0x23c, address);
+    bytes.bytes.extend_from_slice(&nodes.0.bytes);
+    let address = bytes.bytes.len() as u32;
+    bytes
+        .put_u32(0x1b0, nodes.1.len() as u32)
+        .put_u32(0x1b4, address);
+    bytes.bytes.extend_from_slice(&nodes.1);
+    let hs = hs::Scenario::decode(&bytes.bytes, 0).unwrap();
+    assert_eq!(hs.nodes()[last].opcode(), 2);
+    assert_eq!(hs.nodes()[last].next(), hs::Datum::NULL);
+    hs
+}
+
+#[test]
+fn typed_sierra_squad_atoms_use_h2_indices_and_names() {
+    let scenario = linked_branch();
+    let atoms: Vec<_> = scenario
+        .nodes()
+        .iter()
+        .filter(|n| n.atom() && n.value_type() == 19)
+        .map(|n| {
+            assert_eq!((n.opcode(), n.flags(), n.next()), (19, 9, hs::Datum::NULL));
+            (scenario.string(n.string_offset()).unwrap(), n.data())
+        })
+        .collect();
+    assert_eq!(
+        atoms,
+        [
+            ("sq_johnson_marines", 2),
+            ("sq_arbiter", 0),
+            ("sq_marines", 1)
+        ]
+    );
+    let names = scenario.builtin_names().unwrap();
+    for (opcode, name) in [
+        (2, "if"),
+        (18, "<="),
+        (25, "not"),
+        (28, "players"),
+        (38, "list_count"),
+        (290, "ai_place"),
+        (569, "game_is_cooperative"),
+    ] {
+        assert_eq!(names[&opcode], name);
+    }
+    let bound = scenario
+        .nodes()
+        .iter()
+        .find(|n| n.atom() && n.opcode() == 8)
+        .unwrap();
+    assert_eq!((bound.value_type(), bound.data()), (8, 2));
+    assert_eq!(
+        scenario.reachable(scenario.roots()).unwrap().len(),
+        scenario.nodes().len()
+    );
+}
+
+#[test]
+#[ignore = "verifies Sierra's branches on the owner's Xbox Halo 2 executable"]
+fn disc_sierra_ally_placements_follow_solo_and_coop_counts() {
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage};
+
+    let scenario = linked_branch();
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    for (op, evaluator) in [
+        (2, 0x207ef0),
+        (18, 0x208570),
+        (25, 0x2a0c40),
+        (28, 0x2a0d10),
+        (38, 0x2a1060),
+        (290, 0x2a4fd0),
+        (569, 0x2a9a30),
+    ] {
+        assert_eq!(catalog.function(op).unwrap().evaluate(), evaluator);
+    }
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    for (count, coop, expected) in [
+        (1, false, vec![2, 0, 1]),
+        (1, true, vec![2, 1]),
+        (2, true, vec![2, 1]),
+        (3, true, vec![2]),
+        (4, true, vec![2]),
+    ] {
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        vm.bindings
+            .bind(569, Box::new(move |_, _| Ok(Cell::from_bool(coop))));
+        vm.bindings.bind(28, Box::new(|_, _| Ok(Cell(42))));
+        vm.bindings.bind(
+            38,
+            Box::new(move |_, call| {
+                assert_eq!(call.arguments, &[Cell(42)]);
+                Ok(Cell::from_short(count))
+            }),
+        );
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 8;
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+        let placed: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| c.index == 290)
+            .map(|c| c.arguments[0])
+            .collect();
+        assert_eq!(placed, expected, "{count} players, cooperative={coop}");
+    }
+}
+
+fn jungle_fixture() -> (Allies, Allies) {
+    let (_, mut opening) = fixture();
+    opening.squads = opening_squads().into();
+    let mut groups = opening.groups.clone();
+    for index in [7, 10] {
+        groups.push(Group {
+            index,
+            parent: 4,
+            name: format!("group_{index}"),
+            objective: -1,
+        });
+    }
+    let mut squads = vec![];
+    let templates: &[(usize, &str, u32, &[&[i16]])] = &[
+        (8, "sq_jw_phantom_01", 32, &[&[378]]),
+        (12, "sq_jw_phantom_05", 38, &[&[382]]),
+        (13, "sq_jw_u_cov_01", 0, &[&[-1, -1], &[-1, 126, 127, -1]]),
+        (14, "sq_jw_u_grunts_01", 0, &[&[121, 122, 125]]),
+    ];
+    for &(index, name, flags, scripts) in templates {
+        let phantom = index < 13;
+        let mut squad = Squad {
+            index,
+            name: name.into(),
+            flags,
+            parent: if phantom { 7 } else { 10 },
+            zone: 1,
+            objective: 3,
+            expression: TagId::new(index as u16, 2),
+            condition: if index == 14 {
+                Condition::HeroicOrHigher
+            } else {
+                Condition::Always
+            },
+            fireteams: vec![],
+            ..opening.squads[0].clone()
+        };
+        for (i, &scripts) in scripts.iter().enumerate() {
+            let brute = index == 13 && i == 0;
+            let mut team = opening.squads[0].fireteams[0].clone();
+            team.index = i;
+            team.activity_name.clear();
+            team.major_upgrade = if brute { 4 } else { 0 };
+            team.count = if brute { 1 } else { scripts.len() as i16 };
+            team.loadout.character = Some(if brute {
+                entry(11, "brute")
+            } else {
+                entry(4, "grunt")
+            });
+            team.loadout.vehicle = phantom.then(|| entry(0, "phantom"));
+            team.loadout.primary = (!phantom).then(|| entry(4, "low"));
+            let base = team.starts.pop().unwrap();
+            for (j, &script) in scripts.iter().enumerate() {
+                let mut start = Start {
+                    index: j,
+                    bsp: 1,
+                    seat: if index == 8 { 3 } else { 0 },
+                    place_on: if brute { [3, 12][j] } else { 0 },
+                    script,
+                    ..base.clone()
+                };
+                if brute && j == 1 {
+                    start.loadout.primary = Some(entry(5, "high"));
+                }
+                team.starts.push(start);
+            }
+            squad.fireteams.push(team);
+        }
+        squads.push(squad);
+    }
+    (opening, Allies { groups, squads })
+}
+
+#[test]
+fn jungle_walk_resolves_palettes_and_keeps_one_brute_per_difficulty() {
+    let (opening, jungle) = jungle_fixture();
+    let all = combine(&opening, &jungle).unwrap();
+    let keys = required(&all).unwrap();
+    assert!(keys.iter().any(|k| k.group == VEHI));
+    let (mut c, _) = fixture();
+    let b = write(&mut c, &all, &keys).unwrap();
+    assert_eq!(b.groups.len(), 3, "shared parent appears once");
+    assert_eq!(b.starting_location((13, 0, 0)), Some((5, 0)));
+    assert_eq!(b.starting_location((13, 0, 1)), Some((6, 0)));
+    assert_eq!(b.starting_location((13, 1, 3)), Some((7, 3)));
+    assert_eq!(b.starting_location((14, 0, 2)), Some((8, 2)));
+    assert_eq!(child(&c.root, VEHICLES).0, 1);
+    let (count, squads) = child(&c.root, SQUADS);
+    assert_eq!(count, 9);
+    let starts = |i: u32| child(squads, 0x74 * i + 0x48);
+    assert_eq!(half(starts(3).1, 0x28), 0);
+    assert_eq!(half(starts(3).1, 0x2a), 3);
+    assert_eq!(half(starts(4).1, 0x2a), 0);
+    assert_eq!(half(starts(4).1, 0x60), -1, "no foreign command script");
+    assert_eq!([5, 6, 7, 8].map(|i| starts(i).0), [1, 1, 4, 3]);
+    assert_ne!(half(starts(5).1, 0x22), half(starts(6).1, 0x22));
+    assert_eq!([5, 6, 7].map(|i| half(squads, i * 0x74 + 0x30)), [4, 4, 0]);
+    assert!(!b.jungle_walk_losses().is_empty());
+
+    let ground = combine_ground(&opening, &jungle).unwrap();
+    let ground_keys = required(&ground).unwrap();
+    assert!(ground_keys.iter().all(|k| k.group != VEHI));
+    let (mut c, _) = fixture();
+    let before = c.root.clone();
+    assert!(write(&mut c, &all, &ground_keys).is_err());
+    assert_eq!(c.root, before);
+    let b = write(&mut c, &ground, &ground_keys).unwrap();
+    assert!(b.has_jungle_walk());
+    assert_eq!(b.starting_location((13, 0, 1)), Some((4, 0)));
+    let (count, squads) = child(&c.root, SQUADS);
+    assert_eq!(count, 7);
+    let [low, high, common, bonus] = [3, 4, 5, 6].map(|i| {
+        let character = half(squads, i * 0x74 + 0x36);
+        let (n, starts) = child(squads, i as u32 * 0x74 + 0x48);
+        assert!(character >= 0);
+        for index in 0..n as usize {
+            assert_eq!(half(starts, index * 0x64 + 0x20), character);
+        }
+        character
+    });
+    assert_eq!(low, high);
+    assert_eq!(common, bonus);
+    assert_ne!(low, common);
+    assert!(
+        b.jungle_walk_losses()
+            .iter()
+            .any(|s| s.contains("omitted sq_jw_phantom"))
+    );
+}
+
+#[test]
+fn jungle_walk_refuses_changed_masks_scripts_and_call_order() {
+    let (opening, jungle) = jungle_fixture();
+    let mut bad = jungle.clone();
+    bad.squads[2].fireteams[0].starts[1].place_on = 3;
+    assert!(combine(&opening, &bad).is_err());
+    let mut bad = jungle.clone();
+    bad.squads[0].fireteams[0].starts[0].script = 99;
+    assert!(combine_ground(&opening, &bad).is_err());
+    let mut bad = jungle.clone();
+    bad.squads.swap(2, 3);
+    assert!(combine(&opening, &bad).is_err());
+    let mut all = combine_ground(&opening, &jungle).unwrap();
+    all.squads[4].condition = Condition::Always;
+    let (mut c, _) = fixture();
+    let before = c.root.clone();
+    assert!(write(&mut c, &all, &required(&all).unwrap()).is_err());
+    assert_eq!(before, c.root);
+}
+
+fn jungle_branch(b: &Bindings<'_>) -> hs::Scenario {
+    let mut nodes = super::super::fade::Syntax::new();
+    let (root, head) = nodes.typed_call(0, "begin", 4);
+    let last = append_jungle_walk(&mut nodes, head, b).unwrap();
+    decode_branch(nodes, root, last)
+}
+
+#[test]
+fn jungle_walk_uses_xbox_enum_operands_and_separate_placement_runs() {
+    let (opening, jungle) = jungle_fixture();
+    let all = combine(&opening, &jungle).unwrap();
+    let (mut c, _) = fixture();
+    let b = write(&mut c, &all, &required(&all).unwrap()).unwrap();
+    let mut nodes = super::super::fade::Syntax::new();
+    let (root, head) = nodes.typed_call(0, "begin", 4);
+    let last = append_placements(&mut nodes, head, &b).unwrap();
+    let first = decode_branch(nodes, root, last);
+    assert_eq!(
+        first
+            .nodes()
+            .iter()
+            .filter(|n| n.atom() && n.opcode() == 19)
+            .count(),
+        3
+    );
+    let second = jungle_branch(&b);
+    let names = second.builtin_names().unwrap();
+    assert_eq!(names[&468], "game_difficulty_get");
+    assert_eq!(names[&17], ">=");
+    assert_eq!(names[&290], "ai_place");
+    let heroic: Vec<_> = second
+        .nodes()
+        .iter()
+        .filter(|n| n.atom() && n.opcode() == 44)
+        .map(|n| {
+            (
+                n.value_type(),
+                n.data(),
+                second.string(n.string_offset()).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(heroic, [(44, 2, "heroic"); 2]);
+    assert_eq!(
+        second.reachable(second.roots()).unwrap().len(),
+        second.nodes().len()
+    );
+}
+
+#[test]
+#[ignore = "requires the original Sierra 117 scenario and Xbox Halo 2 executable"]
+fn disc_sierra_jungle_walk_places_exclusive_brutes_and_heroic_reinforcements() {
+    use h3_map::campaign as source;
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage};
+
+    let path = crate::tests::iso_path().expect("set H3_ISO to the Halo 3 disc");
+    let image = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let entry = source::inventory(image().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3010)
+        .unwrap();
+    let mut set = h3_map::disc::open_set(image, &entry.info.scenario).unwrap();
+    let mission = source::read_mission(&mut set.main, &entry).unwrap();
+    let opening = source::squads::read(&set.main, &mission).unwrap();
+    let jungle = source::squads::read_jungle_walk(&set.main, &mission).unwrap();
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    for (all, base) in [
+        (combine_ground(&opening, &jungle).unwrap(), 3_u32),
+        (combine(&opening, &jungle).unwrap(), 5),
+    ] {
+        // These tests check the scenario records and bytecode, without
+        // claiming the referenced assets have been exported.
+        let (mut c, _) = fixture();
+        let b = write(&mut c, &all, &required(&all).unwrap()).unwrap();
+        let scenario = jungle_branch(&b);
+        let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+        catalog.observe(&scenario).unwrap();
+        assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+        assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+        for (op, evaluator) in [(17, 0x208570), (468, 0x2a8d30), (290, 0x2a4fd0)] {
+            assert_eq!(catalog.function(op).unwrap().evaluate(), evaluator);
+        }
+        let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+        for difficulty in 0..=3 {
+            let mut vm = Vm::new(&scenario, &catalog, &image);
+            vm.bindings
+                .bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+            let mut host = RecordingEngine::new(Policy::Neutral);
+            host.keep = 8;
+            assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            let placed: Vec<_> = host
+                .log
+                .iter()
+                .filter(|c| c.index == 290)
+                .map(|c| c.arguments[0])
+                .collect();
+            let mut expected: Vec<_> = (3..base).collect();
+            expected.extend([base + u32::from(difficulty >= 2), base + 2]);
+            if difficulty >= 2 {
+                expected.push(base + 3);
+            }
+            assert_eq!(placed, expected, "difficulty={difficulty}, base={base}");
+        }
+    }
+}

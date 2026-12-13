@@ -27,6 +27,29 @@ Every value is a labelled row with its number beside the bar, a switch, a segmen
 | Settings | a Pause menu button, then the rows of Settings > Video, grouped Picture, Comfort, Input (VR) and Video (the flat picture's) | segments for a few choices, a menu for many, a row for a range (sent when let go) | `settings.list {screen: "video"}`, `settings.set {key, value}` |
 | ● Rec | the game's ring of headset motion, and its saved recordings (read when the list opens; seven rows, then it scrolls) | **Save the last minutes**, a recording, speed, Replay and Stop | `vr.record.status`, `vr.record.save`, `vr.recordings`, `vr.replay`, `vr.replay.stop` |
 
+## Quest apps on USB
+
+Open the status menu and choose **Check Quest apps** to inspect the headset
+on this computer's USB port, even with no game running. Studio keeps the
+last result and its age until another check or a new game connection.
+Lab sessions hide this local check. Streaming and pairing work independently.
+
+| Row | What Studio checks |
+|---|---|
+| Viewer | The streaming app `com.h2recomp.quest` |
+| Standalone | The on-device game `com.h2recomp.quest.game` |
+| Game files | A non-empty `disc/default.xbe`, `disc/maps/mainmenu.map` and `libh2game.so.stamp` in the standalone app's files |
+| Last launch | The most recent standalone attempt and time to its first game image, when reported |
+
+The launch report can outlive the running process. A first game image
+confirms the local renderer submitted a frame. It cannot tell whether the
+headset displayed it or whether a level loaded.
+
+**Copy command** copies the missing installation step for the repository
+root. Studio leaves the headset unchanged. The [standalone app](../h2host/quest.md)
+checks the pack against its APK on launch. File presence alone cannot
+confirm a matching build or a successful boot.
+
 ## Settings
 
 The rows are the game's own registry (`settings::Def`, `crates/extensions/game-core/src/setting_defs.rs`), the one Settings > Video lists. `settings.list` takes a `screen` and answers that screen's rows in the menu's order, each with its `screen` and `order`. The tab shows every row of that screen, in groups (`play::vr_editor::SettingGroup::of`): keys under `vr.` or named `*.vr_*` go to Picture, Comfort or Input, the rest (field of view, lighting, shadows) to Video.
@@ -60,6 +83,19 @@ The game keeps the headset's last samples in a ring while a headset posts. **Sav
 In **● Rec**, choosing a recording selects it as the bench motion source; the same selection appears on **Body**. Selection and speed are held while a replay is running; stop it to change them. Saving is available after the game reports samples.
 
 **Replay** feeds a file through the game's pose path at the chosen speed; the headset, body and hold views follow it, and **Stop** reads the hand ray's aim error ([agent-api-input.md](../../extensions/agent/agent-api-input.md#recording-and-replay-the-owners-headset-motion-through-the-real-game-code)).
+
+## Saved Performance records
+
+The Performance view's **Record** writes one `{"t_ms", "status"}` line a sample to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` (`src/play/vr_perf.rs`). `vr.editor.perf` reads them back with no game and no window:
+
+| Call | Answer |
+|---|---|
+| `vr.editor.perf {}` | `{dir, recordings: [{file, bytes}], truncated}`, newest first, 500 at most |
+| `vr.editor.perf {file}` | `{file, partial_last_line, view, summary}` |
+
+`view` has the shape of `game.vr {op: "perf"}` and covers the whole record: `window_s` is the record's length, and `latest`, `latency` and `bottleneck` are its last sample. `summary` is the Copy button's text.
+
+`file` is a bare name from the list (ASCII letters, digits, `-`, `_`, `.`, ending `.jsonl`, not starting with `.`); a path is `INVALID_PARAMS`. A link or folder, a file over 64 MiB or 14,400 samples, a line that is not a sample, or a `t_ms` that goes backwards is `FAILED` with the line named. A cut-off last line with no newline is left out and sets `partial_last_line`.
 
 ## For agents
 

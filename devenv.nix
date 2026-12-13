@@ -8,7 +8,7 @@
 let
   llvm = pkgs.llvmPackages;
 
-  steamRuntimeSdk = import ./build-support/nix/steamrt-sysroot.nix {
+  steamRuntimeSdk = import ./build/nix/steamrt-sysroot.nix {
     inherit pkgs;
     name = "steamrt4-sdk-sysroot";
     archiveUrl = "https://repo.steampowered.com/steamrt4/images/4.0.20260805.254769/com.valvesoftware.SteamRuntime.Sdk-amd64,i386-steamrt4-sysroot.tar.gz";
@@ -16,7 +16,7 @@ let
     sdk = true;
   };
 
-  steamRuntimePlatform = import ./build-support/nix/steamrt-sysroot.nix {
+  steamRuntimePlatform = import ./build/nix/steamrt-sysroot.nix {
     inherit pkgs;
     name = "steamrt4-platform-sysroot";
     archiveUrl = "https://repo.steampowered.com/steamrt4/images/4.0.20260805.254769/com.valvesoftware.SteamRuntime.Platform-amd64,i386-steamrt4-sysroot.tar.gz";

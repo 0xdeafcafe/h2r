@@ -33,6 +33,9 @@
 //! groups). The decals are not the scenario's to write: the structure
 //! step projects them into each BSP ([`crate::decals`]).
 
+/// Sierra 117's two-structure campaign insertion.
+pub mod campaign;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
@@ -2071,11 +2074,23 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         put_block(&mut root, l.offset, l.stride as usize, list);
     }
 
-    if level.bsps.is_empty() {
-        return Err(invalid(format!("{}: the scenario names no structure BSP", src.path)));
+    write_world(&mut root, &mut refs, &src.path, level.bsps, level.fog.as_ref())?;
+    report.unmapped = misses.into_vec();
+    Ok(Converted {
+        key: level.key.clone(),
+        root,
+        refs,
+        report,
+    })
+}
+
+/// Descriptors, cluster data, ambient palettes and atmosphere shared by both modes.
+fn write_world(root: &mut Block, refs: &mut Refs, path: &str, bsps: &[BspRef], authored: Option<&Fog>) -> Result<()> {
+    if bsps.is_empty() {
+        return Err(invalid(format!("{}: the scenario names no structure BSP", path)));
     }
     let mut desc = Vec::new();
-    for (k, b) in level.bsps.iter().enumerate() {
+    for (k, b) in bsps.iter().enumerate() {
         let mut e = Block::zeroed(BSP);
         for (at, field) in [(0, BspField::FileOffset), (4, BspField::Size), (8, BspField::Address)] {
             e.fixup(at, FixupKind::Bsp { section: k, field });
@@ -2083,16 +2098,16 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         e.tag_ref(0x10, refs.id(&b.sbsp)).tag_ref(0x18, refs.id(&b.ltmp));
         desc.push(e);
     }
-    put_block(&mut root, BSPS, BSP, desc);
-    put_block(&mut root, CLUSTER_DATA, CLUSTER_DATUM, level.bsps.iter().map(cluster_datum).collect());
+    put_block(root, BSPS, BSP, desc);
+    put_block(root, CLUSTER_DATA, CLUSTER_DATUM, bsps.iter().map(cluster_datum).collect());
     // The ambient sound palettes (`+0x250`, `+0x258`): the first BSP's,
     // which the structure holds too. Halo 2 has one pair per scenario.
-    let first = &level.bsps[0].acoustics;
-    for (k, b) in level.bsps.iter().enumerate().skip(1) {
+    let first = &bsps[0].acoustics;
+    for (k, b) in bsps.iter().enumerate().skip(1) {
         if b.acoustics.backgrounds != first.backgrounds || b.acoustics.environments != first.environments {
             return Err(invalid(format!(
                 "{}: structure BSP {k}'s acoustics palette is not the first's; Halo 2 has one per scenario",
-                src.path
+                path
             )));
         }
     }
@@ -2102,8 +2117,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             root.block(at, n, block);
         }
     }
-    let points = level
-        .bsps
+    let points = bsps
         .iter()
         .map(|_| {
             let mut e = Block::zeroed(BSP_POINT);
@@ -2111,10 +2125,10 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             e
         })
         .collect();
-    put_block(&mut root, BSP_POINTS, BSP_POINT, points);
+    put_block(root, BSP_POINTS, BSP_POINT, points);
 
-    let stem = src.path.rsplit('\\').next().unwrap_or(&src.path).to_ascii_lowercase();
-    let fog = level.fog.as_ref().map(|f| {
+    let stem = path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
+    let fog = authored.map(|f| {
         let mut fog = Block::new(h1_assets::sky::atmosphere::element(f));
         fog.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_authored_fog"));
         fog
@@ -2124,7 +2138,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     // an element that draws no Halo 2 fog, marked by its fade distance
     // ([`h3_tags::shader::CAMERA_ELEMENT_FADE`]) so the game draws the
     // level under Halo 3's atmosphere. Halo 2 indexes the block unchecked.
-    let slots = if level.fog.is_none() { level.bsps.iter().map(|b| b.camera_slots).max().unwrap_or(0) } else { 0 };
+    let slots = if authored.is_none() { bsps.iter().map(|b| b.camera_slots).max().unwrap_or(0) } else { 0 };
     let camera: Vec<Block> = (0..slots)
         .map(|k| {
             let mut e = h1_assets::sky::atmosphere::element(&Fog { color: [0.0; 3], max_density: 0.0, start_distance: 0.0, opaque_distance: 0.0 });
@@ -2136,15 +2150,9 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         })
         .collect();
     let fog: Vec<Block> = fog.into_iter().chain(camera).collect();
-    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, fog);
+    put_block(root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, fog);
 
-    report.unmapped = misses.into_vec();
-    Ok(Converted {
-        key: level.key.clone(),
-        root,
-        refs,
-        report,
-    })
+    Ok(())
 }
 
 #[cfg(test)]

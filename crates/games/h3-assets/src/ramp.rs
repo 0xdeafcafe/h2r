@@ -23,6 +23,9 @@ use h3_map::bitmap::{Bitmap, Format, Image, Kind, Level, Sequence};
 use crate::bitmaps::convert_with;
 use crate::{Error, Result};
 
+mod conduit;
+pub use conduit::{DigitSheet, digits};
+
 /// The Halo 2 shader a ramp is for, which decides how it carries the
 /// meter's shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +34,7 @@ pub enum Shader {
     /// on the filled side, green ([`legacy_split`]).
     Legacy,
     /// The legacy meter shader for a meter that shows nothing while empty
-    /// (the scoreboard's score bars: Halo 3 draws them only with a score):
+    /// (the bomb arming meter):
     /// the whole shape is the green, the alpha 0 ([`legacy_split`]'s
     /// unfilled share is none).
     LegacyFilledOnly,

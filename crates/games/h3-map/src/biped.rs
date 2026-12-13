@@ -67,6 +67,8 @@ pub(crate) fn check_group(tag: &Tag, code: &str, what: &str) -> Result<()> {
 /// physics. Angles are radians; speeds are world units per second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Biped {
+    /// Campaign team inherited by squads without an override (`+0xfc`).
+    pub default_team: u32,
     /// `moving_turning_speed` (`+0x30c`).
     pub moving_turning_speed: f32,
     /// `biped_flags` (`+0x310`).
@@ -89,8 +91,19 @@ pub struct Biped {
     pub death_hard_landing_velocity: f32,
     /// `stun_duration` (`+0x334`).
     pub stun_duration: f32,
+    /// Eye heights above the biped origin in world units (`+0x338..+0x33c`).
+    pub standing_camera_height: f32,
+    pub crouching_camera_height: f32,
     /// `crouch_transition_time` (`+0x340`).
     pub crouch_transition_time: f32,
+    /// Pitch range in radians (`+0x344..+0x348`).
+    pub camera_interpolation_start: f32,
+    pub camera_interpolation_end: f32,
+    /// Camera movement scales and exclusion distance (`+0x34c..+0x358`).
+    pub camera_forward_movement_scale: f32,
+    pub camera_side_movement_scale: f32,
+    pub camera_vertical_movement_scale: f32,
+    pub camera_exclusion_distance: f32,
     /// `crouch_transition_velocity` (`+0x370`).
     pub crouch_transition_velocity: f32,
     /// `stunned_movement_threshold`, a `unit` field (`+0x194`).
@@ -213,6 +226,7 @@ impl Biped {
         check_group(tag, "bipd", "biped")?;
         let f = Fields { s: &tag.root, what: "bipd" };
         Ok(Self {
+            default_team: f.u32("default_team")?,
             moving_turning_speed: f.f32("moving_turning_speed")?,
             biped_flags: f.u32("biped_flags")?,
             stationary_turning_threshold: f.f32("stationary_turning_threshold")?,
@@ -224,7 +238,15 @@ impl Biped {
             maximum_hard_landing_velocity: f.f32("maximum_hard_landing_velocity")?,
             death_hard_landing_velocity: f.f32("death_hard_landing_velocity")?,
             stun_duration: f.f32("stun_duration")?,
+            standing_camera_height: f.f32("standing_camera_height")?,
+            crouching_camera_height: f.f32("crouching_camera_height")?,
             crouch_transition_time: f.f32("crouch_transition_time")?,
+            camera_interpolation_start: f.f32("camera_interpolation_start")?,
+            camera_interpolation_end: f.f32("camera_interpolation_end")?,
+            camera_forward_movement_scale: f.f32("camera_forward_movement_scale")?,
+            camera_side_movement_scale: f.f32("camera_side_movement_scale")?,
+            camera_vertical_movement_scale: f.f32("camera_vertical_movement_scale")?,
+            camera_exclusion_distance: f.f32("camera_exclusion_distance")?,
             crouch_transition_velocity: f.f32("crouch_transition_velocity")?,
             stunned_movement_threshold: f.f32("stunned_movement_threshold")?,
             biped_flags_2: f.u32("biped_flags_2")?,
@@ -504,6 +526,10 @@ pub struct PlayerInformation {
     pub minimum_stun_time: f32,
     /// `maximum_stun_time` (`+0x44`).
     pub maximum_stun_time: f32,
+    /// Seconds idle before the first-person graph may play a pose.
+    pub first_person_idle_time: (f32, f32),
+    /// Probability of skipping an eligible idle pose.
+    pub first_person_skip_fraction: f32,
 }
 
 /// The `matg` `player_control` block (`+0x104`, `0x88`): the full-speed ramp.
@@ -602,6 +628,8 @@ impl Globals {
             stun_jumping_penalty: p.f32("stun_jumping_penalty")?,
             minimum_stun_time: p.f32("minimum_stun_time")?,
             maximum_stun_time: p.f32("maximum_stun_time")?,
+            first_person_idle_time: p.range("first_person_idle_time")?,
+            first_person_skip_fraction: p.f32("first_person_skip_fraction")?,
         };
 
         let c = first(&root, "player_control")?;

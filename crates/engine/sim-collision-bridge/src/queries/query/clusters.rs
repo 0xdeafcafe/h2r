@@ -49,6 +49,7 @@ impl Marks {
             self.object_epoch = Some(m.u32(layout::VISIT_GENERATION)?.wrapping_add(1));
         }
         let mut seen_objects = HashSet::new();
+        let mut extra_instances = std::collections::BTreeSet::new();
         for &leaf in leaves {
             let m = Read(&*g, (0, 0));
             let cluster = location(&m, structure, index, leaf)?.cluster as i32 as u32;
@@ -76,7 +77,10 @@ impl Marks {
                     filter: ray.filter(),
                     limit: record.word(4),
                 };
-                let e = instance::predict_with_marks(cpu, g, world, q, epoch, &self.instances)?;
+                let e = instance::predict(
+                    cpu, g, world, q, epoch, &self.instances, Some(&mut extra_instances),
+                    |g, key| Ok(Read(g, (0, 0)).u32(INSTANCE_MARKS + 4 * key)? == epoch),
+                )?;
                 env.absorb(e.mxcsr, e.x87);
                 for (addr, _) in e.marks {
                     self.instances

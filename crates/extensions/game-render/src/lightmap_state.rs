@@ -9,13 +9,11 @@
 //! loader picks a bundle by it (`relight::level_bake`), and [`loaded`]
 //! records what it took: `lighting.state` reads the record.
 //!
-//! The game's process never bakes, whatever the tier or the Lightmaps row:
-//! this module holds no bake. A BSP with no bundle or a stale one draws
-//! what the loader chose, and [`loaded`] logs once the command that bakes
-//! it ([`bake_command`]). `lighting.rebake` ([`rebake`]) runs that command
-//! as a child process beside the game (`rebake_job`) and [`reload`]s the
-//! active BSP's world when it ends; any other finished bundle is drawn at
-//! the BSP's next load or a `lighting.reload`.
+//! The game's process never bakes, whatever the tier or the Lightmaps row,
+//! and a retail map is never rebaked: it draws the lightmaps it ships. A
+//! custom BSP with no bundle or a stale one draws what
+//! the loader chose; a bundle Studio bakes is drawn at the BSP's next load
+//! or a `lighting.reload`.
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -64,15 +62,8 @@ impl BspLighting {
             "recipe": self.recipe.as_ref().and_then(|r| serde_json::to_value(r).ok()),
             "installed": self.installed.as_ref().map(Result::is_ok),
             "refused": self.installed.as_ref().and_then(|r| r.as_ref().err()),
-            "bake_command": (self.source != Source::Bundle).then(|| bake_command(&self.map, self.bsp)),
         })
     }
-}
-
-/// The command that bakes `map`'s BSP `bsp` with the game closed
-/// (`h2 lighting lightmaps`; `h2 lab bake --map <map>` runs it on the lab Mac).
-pub(crate) fn bake_command(map: &str, bsp: u16) -> String {
-    format!("h2 lighting lightmaps {} --bsp {bsp}", recipe::bare_map(map))
 }
 
 /// The loaded BSPs' record.
@@ -114,11 +105,9 @@ impl Ledger {
     /// draws of lightmapped parts by the light their lightmap stage drew.
     pub(crate) fn json_with(&self, drawn: &[(native_render::bundle_world::LightmapSource, u64)]) -> Value {
         let drawn: serde_json::Map<String, Value> = drawn.iter().map(|(s, n)| (s.name().to_owned(), json!(n))).collect();
-        let offered = agent_proto::rebake::offered();
         json!({
             "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>(),
             "drawn": drawn,
-            "rebake": rebake_json(agent_proto::rebake::env().is_some(), offered, crate::rebake_job::state()),
         })
     }
 
@@ -127,30 +116,6 @@ impl Ledger {
         self.json_with(&[])
     }
 
-    /// What `lighting.rebake` hands `h2 play`: the loaded map, and the BSPs
-    /// `p` asks for (by default the ones not drawing a bundle of their
-    /// state). An error says why there is nothing to bake.
-    pub(crate) fn plan(&self, p: &agent_proto::rebake::RebakeParams) -> Result<agent_proto::rebake::Handoff, String> {
-        let map = self
-            .bsps
-            .keys()
-            .next()
-            .map(|(m, _)| recipe::bare_map(m))
-            .ok_or("no BSP is loaded: start a level first")?;
-        let bsps: Vec<u16> = match p.bsp {
-            Some(b) => vec![b],
-            None => self
-                .bsps
-                .values()
-                .filter(|e| p.all || e.source != Source::Bundle)
-                .map(|e| e.bsp)
-                .collect(),
-        };
-        if bsps.is_empty() {
-            return Err("every loaded BSP draws the bundle of its state; all: true bakes them again".into());
-        }
-        Ok(agent_proto::rebake::Handoff { map, bsps, difficulty: p.difficulty.clone() })
-    }
 }
 
 static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
@@ -161,9 +126,7 @@ fn with<T>(f: impl FnOnce(&mut Ledger) -> T) -> T {
 }
 
 /// Records what the loader took for `map`'s BSP `bsp` and logs it once when
-/// it changes. A BSP with no bundle or a stale one also logs the command
-/// that bakes it; the game's process never bakes. A rebake waiting on the
-/// BSP's world reload is done (`rebake_job::loaded`).
+/// it changes. The game's process never bakes.
 pub(crate) fn loaded(
     map: &str,
     bsp: u16,
@@ -190,24 +153,12 @@ pub(crate) fn loaded(
             "{map} BSP {bsp}: lightmaps from the bundle of its state ({})",
             entry.tier.as_deref().unwrap_or("?")
         ),
-        Source::Stale => format!(
-            "{map} BSP {bsp}: lightmaps from a stale bundle ({}); bake it with `{}` or lighting.rebake",
-            entry.why,
-            bake_command(map, bsp)
-        ),
-        Source::Retail if entry.why == crate::rebake_job::BAKING_WHY => {
-            format!("{map} BSP {bsp}: retail lightmaps while its rebake runs")
-        }
-        Source::Retail => format!(
-            "{map} BSP {bsp}: retail lightmaps ({}); bake it with `{}` or lighting.rebake",
-            entry.why,
-            bake_command(map, bsp)
-        ),
+        Source::Stale => format!("{map} BSP {bsp}: lightmaps from a stale bundle ({})", entry.why),
+        Source::Retail => format!("{map} BSP {bsp}: retail lightmaps ({})", entry.why),
     };
     if with(|l| l.record(entry)) {
         logging::info!(target: "native_world", "{line}");
     }
-    crate::rebake_job::loaded(map, bsp);
 }
 
 /// Records whether the bundle `map`'s BSP `bsp` took is bound to its
@@ -222,39 +173,9 @@ pub(crate) fn installed(map: &str, bsp: u16, result: Result<(), String>) {
 pub fn state() -> Value {
     let drawn = native_render::bundle_world::DRAWN.drawn();
     let mut v = with(|l| l.json_with(&drawn));
-    mark_baking(&mut v, crate::rebake_job::holds_retail);
     // The rebuild at launch (`auto_rebake`, gpu-lightmaps.md "Rebuild at launch").
     v["rebuild"] = crate::auto_rebake::state();
     v
-}
-
-/// `lighting.state`'s `rebake`: whether a bake can run beside the game
-/// (`ok`, with this start's `BakeEnv`), whether the restart fallback can
-/// (`restart`), and the bake's state (`rebake_job::Job::json`).
-fn rebake_json(env: bool, offered: bool, job: Value) -> Value {
-    use agent_proto::rebake::{NO_ENV, NOT_OFFERED};
-    let mut v = json!({
-        "ok": env,
-        "why": (!env).then_some(NO_ENV),
-        "restart": { "ok": offered, "why": (!offered).then_some(NOT_OFFERED) },
-    });
-    if let (Some(v), Value::Object(job)) = (v.as_object_mut(), job) {
-        v.extend(job);
-    }
-    v
-}
-
-/// Marks each BSP the running rebake holds on retail lightmaps with
-/// `baking: true` and the reason, whether or not its world has reloaded.
-fn mark_baking(v: &mut Value, holds: impl Fn(&str, u16) -> bool) {
-    let Some(bsps) = v["bsps"].as_array_mut() else { return };
-    for b in bsps {
-        let (Some(map), Some(bsp)) = (b["map"].as_str(), b["bsp"].as_u64()) else { continue };
-        if holds(map, bsp as u16) {
-            b["baking"] = json!(true);
-            b["why"] = json!(crate::rebake_job::BAKING_WHY);
-        }
-    }
 }
 
 /// The BSP the world draws: the one loaded last.
@@ -271,63 +192,7 @@ pub(crate) fn reload_active() {
     render_bridge::native_map_work::reload_bsp_swap();
 }
 
-/// `lighting.rebake` (docs/engine/native-render/lighting/gpu-lightmaps.md,
-/// "Rebake from the game"): plans the bake and starts it beside the game
-/// (`rebake_job`): `h2 lighting lightmaps` in a background child process,
-/// the BSPs it bakes on retail lightmaps until it ends, then the new
-/// bundle swapped in by a world reload. With `restart: true`, the
-/// fallback: the plan is handed to `h2 play` (`agent_proto::rebake`) and
-/// the window closes as `host.quit` does; `h2 play` bakes with the game
-/// gone and starts it again on the same level.
-pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
-    use agent_proto::rebake::{self as handoff, RebakeParams, RebakeReply};
-    use agent_proto::{RpcError, code};
-    let p: RebakeParams = if params.is_null() {
-        RebakeParams::default()
-    } else {
-        serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
-    };
-    let plan = with(|l| l.plan(&p)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
-    if !p.restart {
-        let Some(env) = handoff::env() else {
-            return Err(RpcError::new(
-                code::UNAVAILABLE,
-                format!("{}: {}", handoff::NO_ENV, plan.commands().join("; ")),
-            ));
-        };
-        let hooks = crate::rebake_job::Hooks { active, reload: reload_active };
-        crate::rebake_job::start(plan.clone(), env, hooks).map_err(|e| RpcError::new(code::BUSY, e))?;
-        let reply = RebakeReply { closing: false, started: true, commands: plan.commands(), map: plan.map, bsps: plan.bsps };
-        return serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()));
-    }
-    if !handoff::offered() {
-        return Err(RpcError::new(
-            code::UNAVAILABLE,
-            format!("{}: {}", handoff::NOT_OFFERED, plan.commands().join("; ")),
-        ));
-    }
-    handoff::request(plan.clone());
-    if let Err(e) = agent_proto::host_quit::hub().quit() {
-        handoff::cancel();
-        return Err(e);
-    }
-    logging::info!(target: "native_world", "rebake: closing the game for {}", plan.commands().join("; "));
-    let reply = RebakeReply { closing: true, started: false, commands: plan.commands(), map: plan.map, bsps: plan.bsps };
-    serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))
-}
-
-/// `lighting.rebake.cancel` (no params): stops the running bake; its BSPs
-/// go back to what they drew before. The answer is `lighting.state`'s
-/// `rebake` with `cancelling: true`; it refuses when no bake runs.
-pub fn rebake_cancel(params: Value) -> Result<Value, agent_proto::RpcError> {
-    use agent_proto::{RpcError, code};
-    if !params.is_null() && !params.as_object().is_some_and(|o| o.is_empty()) {
-        return Err(RpcError::new(code::INVALID_PARAMS, "lighting.rebake.cancel takes no params"));
-    }
-    crate::rebake_job::cancel().map_err(|e| RpcError::new(code::UNAVAILABLE, e))
-}
-
-/// `lighting.rebuild`'s params: `pause` stops the rebuild's bake under way
+/// `lighting.rebuild`'s params: `pause` stops the rebuild's import under way
 /// (`true`) or carries on (`false`); none reads the state.
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -473,8 +338,8 @@ mod tests {
     }
 
     /// A BSP whose bundle is of an older layout draws retail and is named
-    /// once: the same refusal again is no change, so the log line (which
-    /// carries the bake command) is not repeated.
+    /// once: the same refusal again is no change, so the log line is not
+    /// repeated.
     #[test]
     fn an_outdated_bundle_is_named_once() {
         let mut l = Ledger::default();
@@ -484,26 +349,7 @@ mod tests {
         assert!(!l.record(e), "the same refusal on the next load is no change");
         let v = l.json();
         assert_eq!(v["bsps"][0]["source"], "retail");
-        assert_eq!(v["bsps"][0]["bake_command"], "h2 lighting lightmaps invented --bsp 0");
         assert!(v["bsps"][0]["why"].as_str().unwrap().contains("bake it again"));
-    }
-
-    #[test]
-    fn a_rebake_plans_the_stale_bsps_or_every_one_or_says_why_not() {
-        use agent_proto::rebake::RebakeParams;
-        let mut l = Ledger::default();
-        assert!(l.plan(&RebakeParams::default()).unwrap_err().contains("no BSP"));
-        l.record(entry("maps\\ascension.map", 0, Source::Bundle, Some("final")));
-        assert!(l.plan(&RebakeParams::default()).unwrap_err().contains("all: true"));
-        l.record(entry("maps\\ascension.map", 1, Source::Stale, Some("standard")));
-        l.record(entry("maps\\ascension.map", 2, Source::Retail, None));
-        let plan = l.plan(&RebakeParams::default()).unwrap();
-        assert_eq!((plan.map.as_str(), plan.bsps.as_slice()), ("ascension", &[1, 2][..]));
-        let all = l.plan(&RebakeParams { all: true, ..RebakeParams::default() }).unwrap();
-        assert_eq!(all.bsps, [0, 1, 2]);
-        let one = l.plan(&RebakeParams { bsp: Some(0), difficulty: Some("heroic".into()), ..RebakeParams::default() }).unwrap();
-        assert_eq!((one.bsps, one.difficulty.as_deref()), (vec![0], Some("heroic")));
-        assert_eq!(l.json()["rebake"]["ok"].is_boolean(), true);
     }
 
     /// A taken bundle the world refused to bind reads `installed: false`
@@ -546,7 +392,8 @@ mod tests {
             "lighting.reload is registered"
         );
         let doc = include_str!("../../../../docs/extensions/agent/agent-api.md");
-        assert!(doc.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
+        let index = include_str!("../../../../docs/extensions/agent/agent-api-methods.md");
+        assert!(index.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
         assert!(doc.contains("`lighting.reload` (act, `{bsp?, bsps?, pages?}`)"), "lighting.reload is described");
     }
 
@@ -578,49 +425,20 @@ mod tests {
         assert_eq!(l.active, Some(("ascension".to_owned(), 2)));
     }
 
-    /// `lighting.state`'s `rebake`: in-game bake, restart fallback and the
-    /// job's fields side by side; a held BSP says it is baking.
+    /// The game-side module has no queue, baker or thread, and the state
+    /// carries no rebake: a retail map draws the lightmaps it ships.
     #[test]
-    fn the_state_says_the_rebake_and_which_bsps_bake_on_retail() {
-        let v = rebake_json(false, true, json!({"state": "running", "percent": 40}));
-        assert_eq!(v["ok"], false);
-        assert_eq!(v["why"], agent_proto::rebake::NO_ENV);
-        assert_eq!(v["restart"]["ok"], true);
-        assert_eq!((&v["state"], &v["percent"]), (&json!("running"), &json!(40)));
-        let v = rebake_json(true, false, json!({"state": "idle"}));
-        assert_eq!((&v["ok"], &v["why"]), (&json!(true), &Value::Null));
-        assert!(v["restart"]["why"].as_str().unwrap().contains("h2 play"));
-
-        let mut l = Ledger::default();
-        l.record(entry("ascension", 0, Source::Bundle, Some("final")));
-        l.record(entry("ascension", 1, Source::Bundle, Some("final")));
-        let mut v = l.json();
-        mark_baking(&mut v, |m, b| m == "ascension" && b == 1);
-        assert_eq!(v["bsps"][0]["baking"], Value::Null);
-        assert_eq!(v["bsps"][1]["baking"], true);
-        assert_eq!(v["bsps"][1]["why"], crate::rebake_job::BAKING_WHY);
-    }
-
-    /// The game-side module has no queue, baker or thread: a stale or retail
-    /// BSP is recorded with the command that bakes it with the game closed,
-    /// and nothing else happens.
-    #[test]
-    fn the_game_never_bakes_a_stale_or_retail_bsp_it_names_the_command() {
+    fn the_game_never_bakes_and_the_state_has_no_rebake() {
         let mut l = Ledger::default();
         l.record(entry("maps\\ascension.map", 0, Source::Retail, None));
-        l.record(entry("maps\\ascension.map", 1, Source::Stale, Some("standard")));
-        l.record(entry("maps\\ascension.map", 2, Source::Bundle, Some("final")));
+        l.record(entry("maps\\ascension.map", 1, Source::Bundle, Some("final")));
         let v = l.json();
-        let bsps = v["bsps"].as_array().unwrap();
-        assert_eq!(bsps[0]["bake_command"], "h2 lighting lightmaps ascension --bsp 0");
-        assert_eq!(bsps[1]["bake_command"], "h2 lighting lightmaps ascension --bsp 1");
-        assert_eq!(bsps[2]["bake_command"], Value::Null);
         assert!(v.get("queue").is_none(), "no queue is reported: there is none");
-        // The Rebaked row changes what is drawn, never whether a bake runs:
-        // `loaded` takes no row, and the module installs no baker.
+        assert!(v.get("rebake").is_none(), "no rebake is offered");
+        assert!(v["bsps"][0].get("bake_command").is_none());
         let source = include_str!("lightmap_state.rs");
         let code = source.split("#[cfg(test)]").next().unwrap();
-        for banned in ["background::spawn", "set_baker", "bake_for_game", "lightmaps_rebaked"] {
+        for banned in ["background::spawn", "set_baker", "bake_for_game", "lightmaps_rebaked", "rebake_job"] {
             assert!(!code.contains(banned), "{banned} in the game-side lightmap state");
         }
     }

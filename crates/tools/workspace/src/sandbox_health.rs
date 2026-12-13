@@ -4,14 +4,14 @@
 //!
 //! The widget is the one `h1_objects::health_hud::health_widget` writes into a
 //! converted Halo 1 player's HUD, here as a record edit: a copy of the shield
-//! meter's widget (special type 5) on HUD input 17 (the body's vitality), no
+//! meter's widget on HUD input 17 (the body's vitality), no
 //! special type, no effects, sequence 0 of the energy sword's meter strip in
-//! every screen mode, registered at the top left and placed
+//! every screen mode, aligned with the shield and placed
 //! [`h1_convert::health_hud::GAP`] pixels above the shield meter. The numbers
 //! are `h1_convert::health_hud`'s.
 
 use h1_convert::health_hud::{
-    INPUT_BODY, SPECIAL_SHIELD_METER, STRIP_BITMAP, STRIP_SHADER, offsets,
+    INPUT_BODY, INPUT_SHIELD, SPECIAL_SHIELD_METER, STRIP_BITMAP, STRIP_SHADER, offsets,
 };
 use map::FourCC;
 use tags::defs::{Record, Target, Val};
@@ -74,8 +74,12 @@ fn health_widget(shield: &Record, bitmap: &TagKey, shader: &TagKey) -> Result<Re
     for f in SEQUENCES {
         set(&mut w, f, Val::Int(0))?;
     }
-    for f in REGISTRATIONS {
-        set(&mut w, f, Val::List(vec![Val::Float(0.0), Val::Float(0.0)]))?;
+    // The special shield starts at the top left. A regular meter uses
+    // its own registration (top centre for the converted Halo 3 shield).
+    if int(shield, "special") == i64::from(SPECIAL_SHIELD_METER) {
+        for f in REGISTRATIONS {
+            set(&mut w, f, Val::List(vec![Val::Float(0.0), Val::Float(0.0)]))?;
+        }
     }
     set(&mut w, "effects", Val::Block(Vec::new()))?;
     let mut at = [(0, 0); 3];
@@ -106,6 +110,15 @@ pub fn add_health(nhdt: &mut Record, bitmap: &TagKey, shader: &TagKey) -> Result
     let shield = widgets
         .iter()
         .find(|w| int(w, "special") == i64::from(SPECIAL_SHIELD_METER))
+        .or_else(|| {
+            // Converted HUDs can draw the shield as an ordinary meter.
+            // Shield-driven flashes and masks aren't meter placements.
+            widgets.iter().find(|w| {
+                int(w, "special") == 0
+                    && int(w, "input_1") == i64::from(INPUT_SHIELD)
+                    && key_of(w, "shader").as_ref() == Some(shader)
+            })
+        })
         .ok_or("the HUD has no shield meter")?;
     let w = health_widget(shield, bitmap, shader)?;
     widgets.push(w);

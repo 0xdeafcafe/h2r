@@ -1,0 +1,13 @@
+# Halo 3 Sandtrap (`shrine`; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): a sandstorm and a low horizon, with no independent planet part
+# and no body. The art is the converted level's `sky_strips` model;
+# UNVERIFIED: no Halo 3 map is on the disc this lane could read.
+format: 1
+family: halo3
+label: Halo 3 Sandtrap
+about: A sandstorm over a low horizon, no sky bodies.
+seed: 'halo3\levels\multi\shrine\sky\sky'
+atmosphere:
+  eye: ground
+  mie: 3.0
+  albedo: 0.5

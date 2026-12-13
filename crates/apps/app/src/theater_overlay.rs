@@ -1,7 +1,7 @@
 //! Host-rendered Theater pages and clean screenshots of the published game
 //! frame. The shell calls these after the guest blit.
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -79,13 +79,13 @@ impl std::fmt::Debug for Overlay {
     }
 }
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 mod desktop;
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub(crate) use desktop::{Renderer, key};
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub(crate) fn screenshot(
     ctx: &gfx::GfxContext,
     frame: Option<&crate::ShownFrame>,
@@ -107,7 +107,7 @@ pub(crate) fn screenshot(
 /// A screenshot of `frame` at exactly `path` (`host.screenshot`,
 /// [`agent_proto::host_shot`]; the theater's [`screenshot`] names its
 /// own). The frame's size.
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub(crate) fn screenshot_to(
     ctx: &gfx::GfxContext,
     frame: &crate::ShownFrame,
@@ -123,14 +123,14 @@ pub(crate) fn screenshot_to(
 /// The frame's RGBA pixels as RGB. The window is opaque, but the frame's
 /// alpha holds whatever the last pass wrote there; kept in the PNG, a
 /// viewer blends the picture over white.
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub(crate) fn opaque_rgb(rgba: &[u8]) -> Vec<u8> {
     rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect()
 }
 
 /// The frame's pixels as an opaque PNG at `path`; a half-written file is
 /// removed.
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 fn write(
     ctx: &gfx::GfxContext,
     frame: &crate::ShownFrame,

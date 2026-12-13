@@ -357,6 +357,7 @@ impl Host for Glue {
         // The view's Halo 3 parts the extract left for the family's pass,
         // taken first so a skipped view leaves none to the next.
         let natives = render_bridge::native_scene_lists::take_first_person_natives();
+        render_bridge::native_first_person::note_family("halo3", &natives, view.aux_depth.is_some());
         let Some(set) = self.native(mem, false) else {
             skipped(Skipped::StaleSet);
             return 0;
@@ -491,9 +492,9 @@ impl Host for Glue {
         // passes test (the arms, part of the weapon) and the accumulation
         // target layer 3 samples; the rest after. All in the view's
         // transparents slot, where the first person draws over the world.
-        let submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
+        let mut submitted = draws.len() + layered.iter().map(|(_, planned)| planned.len()).sum::<usize>();
         let slot = frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view };
-        let h3 = h3_draws(self, &models, &set, natives);
+        let h3 = h3_draws(self, &models, &set, natives, view);
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&models);
         let (first, later): (Vec<_>, Vec<_>) = layered.into_iter().filter(|(_, p)| !p.is_empty()).partition(|(layer, _)| *layer == 1);
@@ -511,14 +512,18 @@ impl Host for Glue {
         }
         // The Halo 3 parts after layer 3's, opaque, lit by the owner's probe
         // (docs/games/h3/materials.md, "Object lighting").
-        if !h3.is_empty() {
+        for (aux, draws) in h3 {
+            if draws.is_empty() {
+                continue;
+            }
+            // These resident parts bypass the translated layer lists. Count
+            // both depth groups so a native-only view reports a submission.
+            submitted += draws.len();
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
-                stage: Box::new(h3_render::objects::ObjectStage {
-                    objects: h3_objects,
-                    draws: h3,
-                    pass: native_render::passes::Pass::FirstPerson,
-                }),
+                stage: Box::new(h3_render::objects::ObjectStage::new(
+                    Arc::clone(&h3_objects), draws, native_render::passes::Pass::FirstPerson, aux,
+                )),
             });
         }
         for (layer, planned) in later {
@@ -1021,7 +1026,7 @@ fn count_refusal(why: &str) {
 
 /// The Halo 3 family's draws of the view's native parts (`natives`):
 /// each whose model has loaded and whose part is resident in the
-/// family's pass, lit by the probe at its owner's centre and tinted by its
+/// family's pass, lit by the probe intersecting its owner's bounds and tinted by its
 /// record owner's change colours. A model not
 /// loaded yet is asked for (it may have no other part, so no instance
 /// asks for it) and draws nothing this frame.
@@ -1030,32 +1035,44 @@ fn h3_draws(
     models: &Models,
     set: &NativeSet,
     natives: Vec<render_bridge::native_scene_lists::FirstPersonNative>,
-) -> Vec<h3_render::objects::Draw> {
+    view: &frame_scene::View,
+) -> [(Option<frame_scene::AuxDepth>, Vec<h3_render::objects::Draw>); 2] {
+    // The look-down body stays at world depth. Arms and held models
+    // share the translated parts' projection when the toggle is present.
+    let mut out = [(None, Vec::new()), (view.aux_depth, Vec::new())];
     if natives.is_empty() {
-        return Vec::new();
+        return out;
     }
+    use render_bridge::native_first_person::{Admission, note_admissions};
+    let mut admissions = Vec::with_capacity(natives.len());
     let resident = models.h3.lock().unwrap_or_else(|e| e.into_inner());
-    let mut probe: Option<([f32; 3], h3_render::probe::Probe)> = None;
-    let mut out = Vec::new();
+    let level = h3_render::objects::level();
+    let mut probe: Option<([f32; 3], f32, h3_render::probe::Probe)> = None;
     for native in natives {
         if !set.definitions.contains_key(&(native.model as u16)) {
             glue.want(native.model);
+            admissions.push(Admission::MissingModel);
             continue;
         }
         let key = (native.model, native.section, native.part);
         if resident.as_ref().and_then(|r| r.look(key)).is_none() {
+            admissions.push(Admission::MissingPart);
             continue;
         }
-        let lit = match probe {
-            Some((at, p)) if at == native.centre => p,
-            _ => {
-                let p = h3_render::objects::probe_at(native.centre);
-                probe = Some((native.centre, p));
+        let lit = match (level.as_ref(), probe) {
+            (None, _) => h3_render::object_light::record_probe(native.lighting.as_ref()),
+            (_, Some((at, radius, p))) if at == native.centre && radius == native.radius => p,
+            (Some(level), _) => {
+                let p = level.probes().at_sphere(native.centre, native.radius);
+                probe = Some((native.centre, native.radius, p));
                 p
             }
         };
-        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
+        let group = usize::from(aux_for(native.flags, view).is_some());
+        out[group].1.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
+        admissions.push(Admission::Submitted);
     }
+    note_admissions("halo3", &admissions);
     out
 }
 

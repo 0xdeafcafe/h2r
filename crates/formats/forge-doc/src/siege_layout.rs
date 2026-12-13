@@ -308,7 +308,7 @@ pub fn document(map: &str, plan: &Plan, description: &str) -> Value {
     for &(i, n) in &plan.sites {
         ops.push((flags, i, "siege_site", Some(n)));
     }
-    ops.push((flags, plan.goal, "siege_goal", None));
+    ops.push((flags, plan.goal, "siege_goal", Some(plan.phases)));
     for &(i, n) in &plan.attack {
         ops.push((starts, i, "siege_attack", Some(n)));
     }
@@ -375,7 +375,7 @@ pub fn scenario(plan: &Plan) -> Value {
     for &(i, n) in &plan.sites {
         map.push(json!({"label": "siege_site", "object": SCENARIO_FLAG + i, "number": n, "class": "flag"}));
     }
-    map.push(json!({"label": "siege_goal", "object": SCENARIO_FLAG + plan.goal, "class": "flag"}));
+    map.push(json!({"label": "siege_goal", "object": SCENARIO_FLAG + plan.goal, "number": plan.phases, "class": "flag"}));
     for (text, list) in [("siege_attack", &plan.attack), ("siege_defend", &plan.defend)] {
         for &(i, n) in list {
             map.push(json!({"label": text, "object": SCENARIO_START + i, "number": n, "class": "spawn"}));
@@ -579,7 +579,8 @@ mod tests {
         let find = |block: BlockKind, i: u32| {
             labels.active.iter().find(|l| l.block == block && l.index == i).map(|l| l.label.clone())
         };
-        assert_eq!(find(BlockKind::NetgameFlags, 1).unwrap().text, "siege_goal");
+        let goal = find(BlockKind::NetgameFlags, 1).unwrap();
+        assert_eq!((goal.text.as_str(), goal.number), ("siege_goal", Some(plan.phases)));
         assert_eq!(find(BlockKind::NetgameFlags, 6).unwrap().number, Some(1));
         assert_eq!(find(BlockKind::Crates, 2).unwrap().text, "siege_barrier");
         assert_eq!(find(BlockKind::StartingLocations, 0).unwrap().text, "siege_attack");

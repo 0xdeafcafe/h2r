@@ -517,76 +517,28 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 ## 7. Light
 
-A lens of the level, because a level's light is level-local: its sun, fog, placed
-lights, lightmap and clouds. The lightmap's bake is the GPU lightmap design
-([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md));
-this bench starts it, shows before and after, and files the result. A `sky `, `fog `,
-`fpch`, `ligh` or `ltmp` opened from the repository shows that one source on the same
-body, with no level's rows.
-
-```text
-+----------------------------------------------------------------------------------------------------------+
-| HERE example v                                                      WRITES TO my-light                   |
-+------------------------+--------------------------------------------------------+------------------------+
-| WORLD  (o) Game        | [L] LEVEL  example    level-local                      | SOURCES                |
-| view [pick...]: lit,   | EDITS GO TO [my-light v]    This level only            |   sun (sky light 0)    |
-| lightmap only, direct  | World  Playtest  [Light]  Scripts  Live  Patches       |   sky lights 2         |
-| only, texel density,   | SUN                        SKY AND CLOUDS              |   fog, 3 patches       |
-| light count, cascades  |   azimuth   210  (dial)      the dome, the sun's disc  | v placed lights 6      |
-|                        |   elevation  40  (dial)      clouds (o) sky layers     |     lamp #0            |
-| the picked light has   |   colour [swatch]  x 1.2            ( ) volumetric     |     lamp #1            |
-| the gizmo              | FOG                                 coverage 0.4       |   lightmap bsp 0, 1    |
-| ---------------------- |   colour [swatch]  from 20          wind 2.0, 0.5      |   clouds               |
-| IN THE GAME            |   density [curve]                                      | ---------------------- |
-| lights 6  shadowed 2   | LIGHTMAP  out of date: the sun moved                   | SELECTED lamp #0       |
-|                        |   [Bake]  bsp 0   quality [pick...]   1.2 M texels     | tag    [L] ligh >      |
-|                        |   before | after       14 s      6 pages               | colour [swatch]        |
-|                        | COST   lights 0.8 ms   shadows 1.1 ms   clouds 0.9 ms  | cone   40 to 55        |
-|                        |                                                        | shadow on              |
-+------------------------+--------------------------------------------------------+------------------------+
-```
-
-| Edits | Tags and fields | Written as | Reaches the game |
-|---|---|---|---|
-| The sun and sky lights | `sky ` lights: direction, colour, intensity | `set` | Field: the Draft on the next frame (`ui::sky::apply`). The baked lightmap does not follow; **S**: the live sun of [dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md) does |
-| Fog | the sky's fog, `fog `, `fpch` | `set` | Field |
-| A placed light | the level's light fixtures, each a `ligh` | `block`, `set`; level-local | live, as a placement |
-| A light's look | `ligh`: shape, colour, intensity, falloff, gel, shadow flags, functions | `set` | next spawn |
-| The lightmap | `ltmp` pages, per-vertex buckets, probes ([lighting.md](../../formats/tags/lighting.md)) | a bake recipe in the package (sources, quality, the inputs' hash); the pages are baked on each machine and cached | Raw at the same page sizes, else reload |
-| Cloud layers | the sky model's cloud shaders: scroll and tint | `set` on the `shad` | Field |
-| Volumetric clouds | the layer's fields, as the game lists them (`render.param` `clouds.*`) | the map's `clds` tag, by tag edit ([clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag") | Host, `render.param` |
-| Weather | `weat` | read: its layout is not reviewed | |
-
-The loop: a source moved marks the lightmap `out of date` and names the source. **Bake**
-is a job; its result is a Review item with captures from the level's saved cameras, and
-Accept writes the recipe. Here's views are the game's own (`render.toggle` `light.*`,
-`render.lights.mask`), and the cost row is `render.stats` and `profile.gpu`.
-
-Built: the level's **Environment** tool, the game's sun, lightmap, live bounce and
-cloud values as live dials with **Save to scenario…** for the clouds
-([light-lens.md](light-lens.md)).
-
-| AI tool | Does | Through |
+| Task | Where | Effect |
 |---|---|---|
-| Mood | sun direction, colours and fog from a picture the user gives, as pending sets | `ai.ask` with the picture; `tag.set` |
-| Placement | "light the corridor from the left, warm": placed lights, drawn as ghosts in the World | Chat: `scenario.add`, pending |
-| Denoise | the bake's own, local | the bake job |
-| Sky art | cloud layer textures | `image.generate` |
+| Set the time and sun | [Environment](light-lens.md) | Preview the light in the World or the paired game |
+| Edit cloud cover and layers | [Sky and clouds](light-lens.md#clouds-and-the-world-as-tags) | Save the map’s `clds` and `wrld` tags |
+| Inspect a fixture | [Per-light inspector](light-lens.md#per-light-inspector) | Inspect the selected light and its source |
+| Check the lightmaps | [Lightmaps](light-lens.md#lightmaps) | See each BSP’s bundle and edits awaiting a bake |
+| Bake a custom map | [Bake](light-lens.md#bake) | Run the offline job, then send `lighting.reload` to the paired game |
 
-| API | Methods |
+Studio keeps the [recipe](light-lens.md#recipe) with the package. The
+[GPU baker](../../engine/native-render/lighting/gpu-lightmaps.md) writes
+the pages under the local data root. A lightmap tag can supply a custom
+level’s charts. Maps from a shipped game keep their own lighting.
+
+The [background scheduler](light-bake-background.md) marks the affected
+pages when a source moves. The manual job and queue take priority.
+
+| API | Use |
 |---|---|
-| Have | `view.lighting`, `view.layers`, `tag.set`, `scenario.add`, `scenario.set`, `world.move`, `clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`, `light.sets`, `light.view`, `light.inspect`, `env.get`, `env.set`; `h2 lighting` (`--all`, `split`, `bake`); the game's `sim.lights`, `render.lights.mask`, `render.toggle`, `render.param` (with `clouds.*`), `render.clouds`, `render.stats`, `profile.gpu`, `render.capture` |
-| Add to Studio | `light.sources`, `light.sun.set`, `light.view`, `light.bake`, `light.bake.status`, `light.bake.accept` |
-| Add to the game | `lightmap.swap {bsp, pages}`: a bake's pages without a reload |
-
-| Slice | What | Proof |
-|---|---|---|
-| G1 | Light is a lens of the level: the sources, the sun's dials and the fog over the `sky ` document; `ui/sky.rs` and the viewport’s shading modes move here | an invented level: its sources; a dial moved is one `set` patch and moves the Draft's sun |
-| G2 | Placed lights: pick, gizmo, the `ligh` fields, `sim.lights` in the Live rows | a moved fixture is one level-local patch. On a game: `sim.lights` has it |
-| G3 | Here's views from the game | each view is one set of `render.toggle` values, reset on leaving |
-| G4 | Bake: the job, before and after, the recipe, `out of date` | the lightmap page's own proofs; here, a moved source changes the recipe's hash and Accept writes one patch |
-| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Environment tool's dials and Save to scenario | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
-| G6 | Mood and placement | fake provider: pending until Accept |
+| `light.params`, `light.set`, `light.view` | Inspect and adjust the live view |
+| `clouds.params`, `clouds.set`, `clouds.save` | Work with the map’s clouds |
+| `lighting.lightmaps`, `lighting.bake.auto` | Read the bundle and background status |
+| `lighting.bake`, `lighting.bake.queue`, `lighting.bake.result` | Start and follow a custom bake |
 
 ## Build order
 
@@ -596,7 +548,7 @@ cloud values as live dials with **Save to scenario…** for the clouds
 | 1 | Screen | most of it is built; the gap is four methods | `ui.reload`, `ui.open` |
 | 2 | HUD | the tool is built; H1 and H2 are re-homing | `hud.kit.reload` |
 | 3 | Effect | the one kind with no preview at all | `effect.play` |
-| 4 | Light | G1 to G3 need nothing; G4 and G5 follow the two lanes | the GPU lightmap page, the cloud experiment |
+| 4 | Light | Environment, lightmaps and background jobs | the GPU lightmap page, the cloud experiment |
 | 5 | Motion | Animate is built; Grip serves the VR work, so M4 can go first | nothing |
 | 6 | Lip sync | small, and Cutscene's dialogue track needs it | Motion's face, voice cloning |
 | 7 | Cutscene | uses Motion, Lip sync and Light; C1 and C2 (Plan) need none of them and can start at once | the Scripts compiler for C5 |

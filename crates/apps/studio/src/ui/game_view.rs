@@ -103,7 +103,10 @@ impl GameViewUi {
             ui.text_disabled("Start a game to see its picture.");
             return;
         }
-        let info_height = ui.text_line_height_with_spacing() + super::tool_options::footer_height(app);
+        let cinema = super::frame::cinematics_in_front(app);
+        let info_height = if cinema { 0.0 } else {
+            ui.text_line_height_with_spacing() + super::tool_options::footer_height(app)
+        };
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.show(now);
         picture.poll(now);
@@ -172,7 +175,7 @@ impl GameViewUi {
             State::Open => theme::OK,
             _ => theme::WARN,
         };
-        if !self.line.is_empty() {
+        if !cinema && !self.line.is_empty() {
             ui.text_colored(colour, &self.line);
         }
     }

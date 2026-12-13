@@ -67,6 +67,7 @@ tag_defs_data::install_for_tests!();
 pub mod acoustics;
 pub mod ambient;
 pub mod animation;
+pub mod campaign_scripts;
 pub mod characters;
 pub mod arsenal;
 pub mod atmosphere;

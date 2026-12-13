@@ -172,6 +172,9 @@ fn matg_memory() -> Mem {
     float(&mut b, pi + 0x3c, 1.0);
     float(&mut b, pi + 0x40, 0.5);
     float(&mut b, pi + 0x44, 3.0);
+    float(&mut b, pi + 0x48, 12.5);
+    float(&mut b, pi + 0x4c, 37.0);
+    float(&mut b, pi + 0x50, 0.625);
     float(&mut b, pc + 0x20, 4.0);
     float(&mut b, pc + 0x24, 0.8);
     float(&mut b, pc + 0x28, 2.0);
@@ -201,6 +204,8 @@ fn globals_read_the_player_blocks() {
     assert!(near(p.run_acceleration, 9.6) && near(p.airborne_acceleration, 1.05));
     assert!(near(p.stun_movement_penalty, 0.8) && near(p.stun_turning_penalty, 0.7) && near(p.stun_jumping_penalty, 1.0));
     assert!(near(p.minimum_stun_time, 0.5) && near(p.maximum_stun_time, 3.0));
+    assert_eq!(p.first_person_idle_time, (12.5, 37.0));
+    assert_eq!(p.first_person_skip_fraction, 0.625);
     let c = &g.player_control;
     assert!(near(c.seconds_to_start, 4.0) && near(c.seconds_to_full_speed, 0.8));
     assert!(near(c.decay_rate, 2.0) && near(c.full_speed_multiplier, 1.0));
@@ -238,6 +243,9 @@ fn check_biped(b: &Biped, who: &str) {
     ok("maximum_hard_landing_velocity", b.maximum_hard_landing_velocity, 10.0);
     ok("death_hard_landing_velocity", b.death_hard_landing_velocity, 0.0);
     ok("stun_duration", b.stun_duration, 1.7);
+    ok("standing_camera_height", b.standing_camera_height, 0.62);
+    ok("crouching_camera_height", b.crouching_camera_height, 0.45);
+    ok("camera_vertical_movement_scale", b.camera_vertical_movement_scale, 0.5);
     ok("crouch_transition_velocity", b.crouch_transition_velocity, 5.0);
     ok("height_standing", b.height_standing, 0.725);
     ok("height_crouching", b.height_crouching, 0.5);

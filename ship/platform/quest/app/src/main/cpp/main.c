@@ -4,6 +4,13 @@
 #include "h2quest.h"
 #include "ui.h"
 
+#ifdef H2QUEST_GAME
+#include "quest_game.h"
+// Android can destroy the activity while the XR thread drains the guest.
+// Keep its JNI reference alive and never call finish on a dead activity.
+static pthread_mutex_t lifecycle = PTHREAD_MUTEX_INITIALIZER;
+static bool closing;
+#endif
 #include <android/input.h>
 #include <android/looper.h>
 #include <android/native_activity.h>
@@ -19,28 +26,64 @@ void stream_stop(void);
 
 static void *render_thread(void *unused) {
     (void)unused;
+#ifdef H2QUEST_GAME
+    JNIEnv *env = NULL;
+    if ((*g.vm)->AttachCurrentThread(g.vm, &env, NULL) != 0) {
+        LOGE("no JVM for the local game");
+        __atomic_store_n(&g.thread_started, 0, __ATOMIC_SEQ_CST);
+        return NULL;
+    }
+    quest_init(g.vm, g.context);
+#else
     audio_start();
+#endif
     int r = xr_run();
     LOGI("render thread done: %d", r);
+#ifdef H2QUEST_GAME
+    game_close();
+    quest_release();
+#else
     ui_on_exit();
-    codec_stop();
+    // Join the reader before deleting a decoder it may still be feeding.
     stream_stop();
+    codec_stop();
     audio_stop();
+#endif
     xr_teardown();
+#ifdef H2QUEST_GAME
+    pthread_mutex_lock(&lifecycle);
+    closing = true;
+    if (g.activity) ANativeActivity_finish(g.activity);
+    (*env)->DeleteGlobalRef(env, g.context);
+    g.context = NULL;
+    (*g.vm)->DetachCurrentThread(g.vm);
+    pthread_mutex_unlock(&lifecycle);
+#endif
     __atomic_store_n(&g.thread_started, 0, __ATOMIC_SEQ_CST);
     return NULL;
 }
 
 static void start_thread(struct ANativeActivity *activity) {
+    (void)activity;
+#ifdef H2QUEST_GAME
+    // The local guest survives a pause, including a headset taken off.
+    if (closing || __atomic_load_n(&g.thread_started, __ATOMIC_SEQ_CST)) return;
+#else
     // A previous thread may still be winding down (it clears the flag
     // on its way out); wait for it rather than stack two sessions.
     for (int i = 0; i < 20 && g.thread_started; i++)
         usleep(100000);
     if (g.thread_started)
         return;
-    g.thread_started = 1;
+#endif
+    __atomic_store_n(&g.thread_started, 1, __ATOMIC_SEQ_CST);
     g.quit = 0;
-    pthread_create(&g.thread, NULL, render_thread, NULL);
+    if (pthread_create(&g.thread, NULL, render_thread, NULL) != 0) {
+        __atomic_store_n(&g.thread_started, 0, __ATOMIC_SEQ_CST);
+        LOGE("cannot start render thread");
+        ANativeActivity_finish(activity);
+        return;
+    }
     pthread_detach(g.thread);
 }
 
@@ -54,22 +97,40 @@ static void stop_thread(void) {
 static void on_start(ANativeActivity *activity) { (void)activity; }
 static void on_resume(ANativeActivity *activity) {
     g.resumed = 1;
+#ifdef H2QUEST_GAME
+    pthread_mutex_lock(&lifecycle);
+#endif
     start_thread(activity);
+#ifdef H2QUEST_GAME
+    pthread_mutex_unlock(&lifecycle);
+#endif
 }
 static void on_pause(ANativeActivity *activity) {
     (void)activity;
     g.resumed = 0;
+#ifndef H2QUEST_GAME
     stop_thread();
+#endif
 }
 static void on_stop(ANativeActivity *activity) { (void)activity; }
 static void on_destroy(ANativeActivity *activity) {
     stop_thread();
+#ifdef H2QUEST_GAME
+    pthread_mutex_lock(&lifecycle);
+    g.activity = NULL;
+    if (g.context && !__atomic_load_n(&g.thread_started, __ATOMIC_SEQ_CST)) {
+        (*activity->env)->DeleteGlobalRef(activity->env, g.context);
+        g.context = NULL;
+    }
+    pthread_mutex_unlock(&lifecycle);
+#else
     if (g.context) {
         JNIEnv *env = NULL;
         if ((*g.vm)->AttachCurrentThread(g.vm, &env, NULL) == 0)
             (*env)->DeleteGlobalRef(env, g.context);
         g.context = NULL;
     }
+#endif
 }
 static void on_window_focus_changed(ANativeActivity *activity, int focused) {
     (void)activity;
@@ -109,6 +170,15 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity,
                                         void *saved_state, size_t saved_len) {
     (void)saved_state;
     (void)saved_len;
+#ifdef H2QUEST_GAME
+    if (__atomic_load_n(&g.thread_started, __ATOMIC_SEQ_CST)) {
+        LOGW("previous guest is still shutting down");
+        ANativeActivity_finish(activity);
+        return;
+    }
+    closing = false;
+    game_paths(activity->env, activity);
+#endif
     memset(&g, 0, sizeof(g));
     g.vm = activity->vm;
     g.activity = activity;

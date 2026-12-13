@@ -29,11 +29,6 @@ pub struct Game {
     pub sandbox_refusal: Option<String>,
     /// `render.flycam`'s free camera.
     pub flycam: bool,
-    /// `lighting.state`'s `rebake.ok`: the game can bake beside itself.
-    pub rebake_offered: bool,
-    /// `lighting.state`'s `rebake.state`: `running` (BSP 1 at 40%) or
-    /// `failed`; `None` idle.
-    pub rebake: Option<&'static str>,
 }
 
 impl Default for Game {
@@ -53,8 +48,6 @@ impl Default for Game {
             sandbox_reload: true,
             sandbox_refusal: None,
             flycam: false,
-            rebake_offered: true,
-            rebake: None,
         }
     }
 }
@@ -229,34 +222,12 @@ impl Game {
             }
             "cinematic.skip" => Ok(json!({"skipped": true})),
             // game_render::lightmap_state::state.
-            "lighting.state" => {
-                let running = self.rebake == Some("running");
-                let percent = if running { 40 } else { 0 };
-                let phase = if running { "transport traced; baking the pages" } else { "failed; the game keeps the lightmaps it had" };
-                let mut bsp1 = json!({"map": "ascension", "bsp": 1, "source": "stale", "why": "the recipe changed",
-                                      "tier": "standard", "bake_command": "h2 lighting lightmaps ascension --bsp 1"});
-                if running {
-                    bsp1["baking"] = json!(true);
-                    bsp1["why"] = json!("baking: retail lightmaps until done");
-                }
-                Ok(json!({
-                    "bsps": [
-                        {"map": "ascension", "bsp": 0, "source": "bundle", "why": "", "tier": "final"},
-                        bsp1,
-                    ],
-                    "rebake": {"ok": self.rebake_offered,
-                               "why": (!self.rebake_offered).then_some("this game was not started by h2 play, h2 run or h2 serve"),
-                               "state": self.rebake.unwrap_or("idle"), "running": running,
-                               "bsp": running.then_some(1), "percent": percent, "phase": phase,
-                               "log_tail": ["lightmaps: ascension BSP 1: baking at standard",
-                                            "ascension BSP 1: transport 3.0 s, fit 1.0 s, cached in d"],
-                               "error": (self.rebake == Some("failed")).then_some("BSP 1: out of GPU memory"),
-                               "note": running.then_some("baking: retail lightmaps until done")},
-                }))
-            }
-            "lighting.rebake" => Ok(json!({"closing": false, "started": true, "map": "ascension", "bsps": [1],
-                                           "commands": ["h2 lighting lightmaps ascension --bsp 1"]})),
-            "lighting.rebake.cancel" => Ok(json!({"state": "running", "cancelling": true})),
+            "lighting.state" => Ok(json!({
+                "bsps": [
+                    {"map": "ascension", "bsp": 0, "source": "bundle", "why": "", "tier": "final"},
+                    {"map": "ascension", "bsp": 1, "source": "stale", "why": "the recipe changed", "tier": "standard"},
+                ],
+            })),
             "host.step" => {
                 if !self.paused {
                     return Err("not paused: host.pause {\"on\": true} first".into());

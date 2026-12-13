@@ -1,4 +1,4 @@
-//! The zstd frame a `.h2lm` bundle and a `.h2lb` live bounce are written in
+//! The zstd frame a `.h2lm` bundle is written in
 //! (docs/engine/native-render/lighting/gpu-lightmaps.md, "On disk"): the
 //! format's own bytes, compressed whole. A reader takes a file in a frame
 //! or bare, by its first four bytes, so a file written bare still reads.
@@ -6,8 +6,7 @@ use std::io::{self, Read};
 
 /// The first four bytes of a zstd frame.
 pub const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
-/// zstd's level: `.h2lm` shrinks 2.5 to 5 times and `.h2lb` about 1.6, at
-/// well under a second a BSP.
+/// Compression level for the whole bundle.
 const LEVEL: i32 = 3;
 
 /// `raw` in a zstd frame.

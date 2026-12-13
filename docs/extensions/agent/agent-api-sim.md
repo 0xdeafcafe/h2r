@@ -386,6 +386,40 @@ h2 agent campaign.route
 h2 agent campaign.route '{"saves":false}'
 ```
 
+### `campaign.checkpoint`
+
+`campaign.checkpoint {}` reads the running campaign at a tick boundary.
+The [checkpoint reader](../../../crates/extensions/agent/src/campaign_route/checkpoint.rs)
+returns `UNAVAILABLE` outside campaign ticks, for unreadable state or for an
+invalid slot number. Extra parameters are rejected.
+
+| Field | Meaning |
+|---|---|
+| `tick` | Signed script clock. A revert can move it backwards. |
+| `save_level` | Outstanding request level. 0 idle, 1 regular, 2 no timeout, 3 immediate, 4 cinematic. |
+| `save_tick` | Script tick recorded when a request was accepted. This value can remain after the request clears. |
+| `check_wait`, `safe_checks` | Ticks until the next save check and the consecutive passes so far. A regular request needs three. |
+| `blocker` | Raw blocking datum, or `null` for the engine's none sentinel. Some checks report no object. The value can outlive a check. |
+| `last_save_tick` | Tick stamped by the save policy, or `null` without an available stamp. Slot completion is checked separately. |
+| `saving` | Main loop's save-in-flight flag. |
+| `slot` | Selected write slot, 0 or 1, or `null` before the first save. |
+| `valid` | Two boolean completion markers in slot order. A failed write can leave only the older slot valid. |
+| `revert_requested` | The main loop has a request to revert now. |
+| `revert_refused` | Current refusal flag for a failed slot restore. |
+| `reverted_tick` | Raw tick stamp that `game_reverted` compares to the script clock. |
+
+Read before and after a checkpoint trigger in the same map activation.
+Correlate [`hs.calls`](agent-api-input.md#hscalls) with a change of slot,
+`valid[slot]` true, `save_level` zero and `saving` false. A script request
+alone can time out.
+
+After a gameplay revert, check the changed
+`reverted_tick` and the restored objectives with `hs.globals`. The flags
+are instantaneous and two saves can return to the same slot between reads.
+Only an actual restore exercises the read path. The
+[in-session slots](../../runtime/checkpoints.md) give no assurance of
+save-and-quit persistence.
+
 ### Saved places: `player.mark` and `player.recall`
 
 `player.mark {slot?, player?}` keeps a player's position and aim under a

@@ -421,13 +421,14 @@ fn sun_through(ndl: f32) -> vec3f {
     return vec3f(1.0, 1.0 - 0.35 * rim, 1.0 - 0.6 * rim);
 }
 
-// The planet: the largest sphere, 99 with none.
+// The planet: the largest sphere that is not the moon by role (flag 128), 99
+// with none: the roles, not the radii, say which is which.
 fn planet_index() -> u32 {
     var best = 99u;
     var radius = 0.0;
     for (var j = 0u; j < body_count(); j++) {
         let r = body_row(j, 0u).w;
-        if !body_ring(j) && r > radius {
+        if !body_ring(j) && (body_flags(j) & 128u) == 0u && r > radius {
             radius = r;
             best = j;
         }
@@ -642,21 +643,49 @@ struct BodyLayer {
 // and blend (one, one minus source alpha), so the part draws exactly as the
 // retail sky drew it and ends where its triangles end. Premultiplied; 0
 // outside the part's reach.
+// Whether triangles a and b of the paint share an edge: two corners the same
+// to a millionth of their distance (sky_compose::shares_edge).
+fn paint_shares_edge(a: u32, b: u32) -> bool {
+    var same = 0u;
+    for (var m = 0u; m < 3u; m++) {
+        let pa = paint_tris[4u * a + m].xyz;
+        for (var n = 0u; n < 3u; n++) {
+            let dq = pa - paint_tris[4u * b + n].xyz;
+            if dot(dq, dq) <= 1e-10 * (1.0 + dot(pa, pa)) {
+                same++;
+            }
+        }
+    }
+    return same >= 2u;
+}
+
 fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
-    let ray = paint_ray(i, d);
+    var dm = d;
+    var dm_x = d_x;
+    var dm_y = d_y;
+    if body_ring(i) {
+        // The painted triangles are laid at the width the part was measured
+        // at: an edited ring carries them across with its band's edges.
+        dm = ring_across(i, d);
+        dm_x = ring_across(i, d_x);
+        dm_y = ring_across(i, d_y);
+    }
+    let ray = paint_ray(i, dm);
     if ray.w < 0.0 || !paint_reach(i, ray.xyz) {
         return vec4f(0.0);
     }
-    let ray_x = paint_ray(i, d_x);
-    let ray_y = paint_ray(i, d_y);
+    let ray_x = paint_ray(i, dm_x);
+    let ray_y = paint_ray(i, dm_y);
     let first = u32(body_row(i, 5u).w + 0.5);
     let count = u32(body_row(i, 7u).w + 0.5);
     let tint = body_row(i, 6u);
     var art = vec4f(0.0);
     // A ray on the edge two of the part's triangles share is accepted by both
     // (their tolerance): the second is the same edge, not another layer
-    // (sky_compose::edge_blends).
-    var on_edge = false;
+    // (sky_compose::edge_blends_with). A triangle that shares no edge with
+    // the last one blended on an edge is a layer of its own.
+    var has_edge = false;
+    var last_edge = 0u;
     for (var j = 0u; j < count; j++) {
         let k = first + j;
         let w = paint_weights(k, ray.xyz);
@@ -664,10 +693,13 @@ fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
             continue;
         }
         let edge = min(min(w.x, w.y), 1.0 - w.x - w.y) < EDGE_BAND;
-        if edge && on_edge {
+        if edge && has_edge && paint_shares_edge(last_edge, k) {
             continue;
         }
-        on_edge = on_edge || edge;
+        if edge {
+            has_edge = true;
+            last_edge = k;
+        }
         let st = paint_st(k, w.xy);
         var st_x = st;
         var st_y = st;
@@ -689,6 +721,26 @@ fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
     return art;
 }
 
+
+// The direction of the painted triangles' point for the live band's point
+// along d (sky_ring::across_scaled): its distance across the band's middle
+// carried by row 4's y (sky_ring::painted_across, the part's width over the
+// body's), the angle about the axis kept. d itself where the ring is not
+// met or the width is as measured.
+fn ring_across(i: u32, d: vec3f) -> vec3f {
+    let k = body_row(i, 4u).y;
+    if k <= 0.0 || abs(k - 1.0) < 1e-6 {
+        return d;
+    }
+    let s = body_surface(i, d);
+    if !s.ok {
+        return d;
+    }
+    let a = body_row(i, 1u).xyz;
+    let x = d * s.t;
+    let z = dot(x - body_row(i, 0u).xyz, a);
+    return normalize(x - a * (z * (1.0 - k)));
+}
 
 // Ring i's band coordinates of point x from the eye (sky_ring::coords): phi,
 // the angle about the axis from the eye, 0..2 pi (pi overhead), and z, the
@@ -743,7 +795,11 @@ fn ring_art(i: u32, c: vec2f, c_x: vec2f, c_y: vec2f, hw: f32) -> vec3f {
     let b = textureSampleGrad(ring_tile, paint_smp, vec2f(tx + 0.6618, y), vec2f(dx, y_x), vec2f(dy, y_y)).rgb;
     var colour = mix(a, b, ring_mask(c.x, strip.z));
     if q > 0.0 {
-        let sx = (c.x - strip.x) / strip.y;
+        // Past the strip's ends (the handoff beyond the painted span,
+        // sky_ring::table_of) the end columns, which hold the art's end
+        // colour; clamped off the edge texels so the repeating sampler does
+        // not blend them with the far end.
+        let sx = clamp((c.x - strip.x) / strip.y, 0.002, 0.998);
         let s = textureSampleGrad(ring_strip, paint_smp, vec2f(sx, y), vec2f((c_x.x - c.x) / strip.y, y_x), vec2f((c_y.x - c.x) / strip.y, y_y)).rgb;
         colour = mix(colour, s, q);
     }
@@ -786,10 +842,14 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
         // The retail triangles end where the band does: they are laid across
         // the band's own width (not scaled with an edited one), and past the
         // profile they would be a second edge.
-        art = art * cover;
+        // The art over the band's opaque fill first, the edge's coverage
+        // applied once to the two (sky_ring::edge_composite): opaque art at
+        // half coverage is half, not three quarters.
         if cover > 0.0 {
             let band = ring_art(i, c, c_x, c_y, hw);
-            art = vec4f(art.rgb + (1.0 - art.a) * cover * band, art.a + (1.0 - art.a) * cover);
+            art = (art + (1.0 - art.a) * vec4f(band, 1.0)) * cover;
+        } else {
+            art = vec4f(0.0);
         }
     }
     // A moon painted with a phase: its albedo, whole, lit live.

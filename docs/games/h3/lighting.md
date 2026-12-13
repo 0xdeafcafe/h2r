@@ -70,6 +70,20 @@ o5..o7 = red, green, blue of L00, L1-1, L10, L11      o8.xyz = dominant
 
 In the bundle each instance's elements are one stream (`Stream`, `StreamData::Halo3`), its texels laid out as a page texel is (coefficient `k` in `sh<k>`, the dominant in `w` of `sh0..sh2`), and a chart naming the stream. The streams lie end to end in one atlas, 1024 texels wide (`lightmap_bundle::stream_atlas`). A vertex's lightmap coordinates hold its atlas texel over 32767 (`atlas_coordinates`), exact in a structure section's normalised 16-bit lightmap stream (`0x1f`). The family's vertex stage loads the four SH layers at that texel and interpolates them across the triangle, as retail interpolates `o5..o8`; the pixel stage evaluates them as a page texel.
 
+## A two-BSP campaign zone
+
+`crates/games/h3-convert/src/lighting/zone.rs` links the two source bundles to the composed structure before the importer writes its materials and water. It selects each lighting row by scenario BSP index. Both imports must match their source structure checksums and agree on the map, exposure, exposure weights and sky sun.
+
+| Reference in the second BSP | Offset in the zone |
+|---|---|
+| Cluster chart | First BSP's source cluster count, excluding spill sections |
+| Instance chart | First BSP's placement count, including unlit placements |
+| Page chart, shader key, mesh or water page | First BSP's page count |
+| Stream chart | First BSP's stream count |
+| Vertex-lit mesh or decal coordinate | First BSP's stream texel count, with row wrap in the shared atlas |
+
+The linker checks each spill section against its parent cluster and updates each referenced vertex once. Page UVs stay local to the page. The zone bundle occupies output BSP 0 and carries the composed structure checksum. Its state hash covers that checksum, both source hashes in member order, the page and stream sizes and the remapped charts.
+
 ## The bundle
 
 | Halo 3 | Bundle ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "The layout") |
@@ -88,11 +102,11 @@ The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-
 
 The launch rebuild runs it for a level whose import is missing or outdated: `h3_convert::rebuild::Halo3Import` is Halo 3's `level_light::auto_rebake::ImportSource` ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Rebuild at launch"). A level's import is current when each `lightmaps/<stem>-bsp<N>` directory holds an import of basis `halo3` that reads and none is of an older layout (`rebuild::import_state`); the levels are those of the store's `halo3/levels/`. The Halo 3 disc is found as `h2 import halo3` finds it (`disc/halo3.iso` of the checkout).
 
-The game takes the newest bundle of basis `halo3` and tier `import` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum as the level's own (`halo3_bundles` in `native_world_glue.rs`, `lightmap_bundle::of_structure`). An import and our bake never supersede each other (`Manifest::is_import`).
+The game takes the newest bundle of basis `halo3` and tier `import` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum as the level's own (`halo3_import` in `native_world_glue.rs`, `lightmap_bundle::of_structure`). The renderer ignores non-import bundles (`Manifest::is_import`).
 
 ## No rebake
 
-Halo 3 levels are never baked again: Retail draws the import's bundle as it is, under every Lighting value. Our light bake is Studio's offline tool for custom maps, which have no retail lightmap.
+Halo 3 levels draw the imported pages under every Lighting value. Studio’s offline baker accepts [custom map sources](../../engine/native-render/lighting/gpu-lightmaps.md#who-bakes) only.
 
 ## Draw to chart
 

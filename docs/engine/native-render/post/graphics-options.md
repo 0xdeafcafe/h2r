@@ -13,7 +13,7 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Row | Values (default first: see "Decisions" 1) | Store key | Variable | Replaces | What it draws | GPU ms, M3 at 4x (needs measuring) | State |
 |---|---|---|---|---|---|---:|---|
 | Graphics (preset) | Retail, Enhanced, Custom | `graphics.preset` | `H2_GRAPHICS` | nothing | sets the rows below; Custom when one differs from both presets | 0 | Built |
-| Lighting | Retail, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (the row's lock) | the level's light, its lamps, the shadows together, as the table in "Lighting" sets them. Retail: the game as it shipped. Dynamic: our lightmaps' sun under the cascades and every other light solved live with no baked ambient, Ultra shadows, Contact | Dynamic +4 to 6 | Retail Built; Dynamic Partly built (the sun on the world, casters and receivers, local lights, and the live indirect of Bright Dynamic; the atmosphere and volumetrics are Design) |
+| Lighting | Retail, Dynamic | `graphics.lighting` | `H2_LIGHTING` | the row's lock | Retail uses the game's lighting. Dynamic shades the world from the sky, sun and local lights with moving shadows | unmeasured | Built |
 | Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube; in a campaign, objects' (visors, glass) read a live probe of the world before it | Planar +1 to 3 on ocean views; Full +1 to 2.5 more, and the probe's 0.6 to 1.2 in a campaign | Built |
 | Anti-Aliasing | Off, Edge (the player setting starts Edge) | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Built |
 | Texture Filtering | Retail, 4x, 8x, 16x (the player setting starts 16x) | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches, on the world and on objects | +0.3 to 1.0 | Built |
@@ -64,33 +64,33 @@ The game view's ops are retail's layers in order (`render_bridge::one_frame`, [v
 
 ### The options reach the frame
 
-`native_render::options::RenderOptions` is a small `Copy` value holding one field per row (`ROW_FIELDS`), `Lighting` included, and one per knob the Lighting row drives (`LIGHTING_KNOBS`: `shadows`, `lightmaps`, `ambient_occlusion`). It replaces the `lighting: Lighting` that `Renderer` reads once at launch and passes to `frame_graph::walk`. The render thread reads the store's values at each display frame's start, so a change lands between frames and never inside one. `FrameReport` and the agent API name the options a frame was drawn with.
+`native_render::options::RenderOptions` holds a field per row (`ROW_FIELDS`) and two more for Lighting (`LIGHTING_KNOBS` holds `shadows` and `lightmaps`). The render thread reads the store at the start of each display frame. `FrameReport` and the agent API report the options used for that frame.
 
 - `render.capture` takes `options: {lighting, shadows, ...}` beside `lighting`; a missing field is the setting's value, and a knob named beside `lighting` overrides what the row set. Two captures of one tick go to `render.compare`.
 - `render.frame` reports each inserted stage with its draws and, from slice 2, its GPU time.
 - The scene does not know the options: `scene-extract` extracts every candidate light and caster whatever they are ([vibey-lighting.md](../lighting/vibey-lighting.md), "The scene does not know the mode").
-- The overlay does not know them either: the fade (`0x00040890`), the letterbox bars and the HUD are overlay-slot draws after Edge's smoothing, and no row adds a stage to that slot or reads the viewport. A row adds light, shade or detail inside the game view; it never changes a fade, the viewport or the exposure of what the guest drew. `frame_graph::contact::tests::the_fade_the_bars_and_the_exposure_are_the_same_under_every_row` draws one frame with a fade and two bars at Retail and with every row at its richest and asserts the fade's pixels and the bar rows equal and the foot never brighter. A shot's size is the window's (`render: WxH; drawable` in the log), so two A/B runs compare only at one window size.
+- The fade (`0x00040890`), letterbox bars and HUD draw in the overlay slot after Edge smoothing. Dynamic's adaptive exposure applies to the scene before the overlay. Compare shots at the same window size.
 
 ### Lighting
 
-One row sets four things the renderer reads (`RenderOptions::set_lighting`; `options::tests::the_lighting_row_sets_its_knobs`):
+The row sets three fields in `RenderOptions::set_lighting`. The test `options::tests::the_lighting_row_sets_its_knobs` checks each combination.
 
-| Lighting | Lightmaps | Ambient | Lights (`RenderOptions::lighting`) | Shadows |
+| Lighting | Lightmaps | World | Lights | Shadows |
 |---|---|---|---|---|
 | Retail (default) | Retail: the map's own | the map's | Retail: the game's ranked lights | Retail |
-| Dynamic | Retail (no baked layer is bound) | the live sky term, no baked ambient ([dynamic-live-gi.md](../lighting/dynamic-live-gi.md)) | `Lighting::Dynamic`: the guest's lights, and the glow lights | Ultra |
+| Dynamic | Retail | analytic [cluster lighting](../lighting/dynamic-cluster-light.md) | Dynamic | Ultra |
 
-Retail is the default until our lightmaps match retail up close. A BSP with no bundle draws the map's lightmap under every value. The relight review values of `H2_LIGHTING` set the lights alone. Ultra draws as High: the renderer's own shadowed cones are removed, and local lights are shadowed by `local_shadows.rs` under Dynamic.
+Retail draws the map's lightmaps. Dynamic shades the world without sampling the baked pages. The relight review values of `H2_LIGHTING` set the lights alone.
 
-Retail draws no light the game did not make: no glow lights, and the lightmaps-only placed lights stay in the lightmap under every value (under Rebaked they are in our bake). Only Dynamic add the glow lights ([glow-lights.md](../lighting/glow-lights.md)).
+Only Dynamic adds [glow lights](../lighting/glow-lights.md).
 
 | Lights | Technique | Code |
 |---|---|---|
 | Retail | the guest's ranking (`light_gather::visible::from_handles`), layers 12 and 13 per light ([native-lights.md](../lighting/native-lights.md), "The light pass in the one frame") | built |
-| Dynamic | the sun subtracted offline from each lightmap and added back under a kept 1024 static map and a 512 map of the moving casters ([dynamic-lighting.md](../lighting/dynamic-lighting.md)); the indirect term solved live: sky, emitters, bounces, exposure ([dynamic-live-gi.md](../lighting/dynamic-live-gi.md)) | the offline split partly built; the live indirect built (Bright Dynamic) |
+| Dynamic | Sky, cluster lights, sun and local shadows with [adaptive exposure](../lighting/adaptive-exposure.md) | [Dynamic](../lighting/dynamic-live-gi.md) |
 | Glow (Dynamic) | each visible glowing object (a self-illuminated material: power-ups, teleporters, grav lifts, glowing scenery) casts one unshadowed sphere light of its glow's colour, at most 8 a view plus 4 fading, through the material's own layer-12 passes ([glow-lights.md](../lighting/glow-lights.md)) | built; a stage of Dynamic frames alone (`Stage::glow_light`); `glow.lights` switches it for an A/B |
 
-Lightmaps Rebaked draws our own lightmap bundle under every Lighting value that picks it, its sun shaded by the cascades under Dynamic ([gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"). Both sets of texture groups are resident, so the switch is a binding (`options::lightmaps_rebaked`, `program::ProgramSet::lit_batch_binding`).
+Studio can compare a custom map's [offline bake](../lighting/gpu-lightmaps.md) with its own lightmaps using the Rebaked knob. Shipped maps keep their lighting. Converted levels can carry imported pages.
 
 ### Internal knobs
 
@@ -103,7 +103,7 @@ The knobs the Lighting row drives stay fields of `RenderOptions` with all their 
 
 `render.capture`'s top-level `lighting` names the lights alone (`retail`, `dynamic`, the relight values; `evolved` and `vibey` read as `dynamic`); `options.lighting` names the row, which brings its knobs.
 
-The renderer draws no lights of its own: the frame has the guest's lights and Dynamic's live solve. `light_choice::choose` ranks candidates for the lights Dynamic shades.
+`light_choice::choose` ranks candidates for the lights Dynamic shades.
 
 Retail data used: the light datum array and definitions, the materials' layer-12 and 13 passes, the sky's light direction, the lightmap pages. Dynamic changes the layer-3 lightmap fetch.
 
@@ -118,7 +118,7 @@ The shadow map kind stays retail's: depth maps compared per receiver ([vibey-lig
 | Off | as Retail | none: the object-shadow stage is not planned | Retail |
 | Ultra | as High | as Retail | Sharp |
 
-Cascaded sun maps over the world are not a Shadows value: the level's sun shadow is baked into the lightmap, and a live one only replaces it when the lightmap's sun is split out, which is Lighting's Dynamic. With Dynamic on, the cascades and the sun tiles share one atlas (vibey-lighting.md, "How it works", the one atlas row).
+Dynamic's [sun shadow](../lighting/sun-soft-shadows.md) uses a cached 1024² map for static geometry and a separate 512² map for moving casters. The Shadows knob controls the object and local shadows in the table.
 
 High changes two things in the one frame and nothing the guest draws. `Targets::set_shadow_floor` (`frame_graph/targets.rs`) makes target 9 and the slot that aliases it at least `shadow_scale` times the guest's size (with no floor, Retail and Off, `entry_size` keeps the guest's 512 at any render scale), and every map's viewport and freeze follow the target's size (`native_lights_glue/host/shadow.rs`, `frozen_size`). Each layer-11 receiver whose pass compares a depth map is compiled twice by the light worker (`materials.rs`): with retail's filter, and with `PixelOptions::sharp_shadow` (`shadow_look::compile_receiver`'s `sharp`), and in Dynamic a third time with `PixelOptions::local_shadow` (`Compiled::local`, [dynamic-lighting.md](../lighting/dynamic-lighting.md) slice 6), the local lights' lookup in place of the compare. `ExternalAttachments::sharp_shadows` picks which a frame draws (`Compiled::edge`), so one sealed frame draws either, and `render.capture {options: {shadows}}` differs from Retail only near shadow edges and at 1x in the map's resolution. A map is drawn into the target's own region and frozen per light, in the guest's order, not into a shared atlas; the sun's atlas and the local lights share one only with Dynamic. Under Ultra the flashlight's map is larger than the others (above).
 
@@ -299,7 +299,7 @@ Graphics is a row of its own at the page's top. Choosing Retail or Enhanced writ
 
 Enhanced is Lighting Dynamic drawn sharply; Full and Clouds are the user's own choices ("Decisions" 1). The player gets the crisp set unasked: the Glamour, Anti-Aliasing (Edge), Texture Filtering (16x), Sun Glare, Lightmap Filtering (Bicubic) and Sharpen settings start On (`graphics_options`, `setting_defs::tests::every_graphics_row_defaults_to_retail`), every other row, Lighting too, at Retail (or Off), so a fresh install reads Custom; each is its own row so the player can compare, and a row only turns off. The Retail preset writes every row Retail or Off (`graphics_options::RETAIL`), and the page offers all three preset values. `RenderOptions::default` stays retail everywhere: a host with no settings draws the game as it shipped.
 
-Enhanced's added cost, summed from the rows' estimates, is 5.2 to 8.4 ms before Dynamic's 4 to 6 replaces the 2.5 to 3 it was first summed with a display frame at 4x on a base M3 (Dynamic 4 to 6, Planar 1 to 3 on ocean views, Edge 0.5, 16x 0.3 to 1.0, Glamour and its set 0.9): needs measuring. Each row's cost is the same: needs measuring.
+The cost of Enhanced depends on the scene. Dynamic's frame time needs measuring with the other Enhanced rows enabled.
 
 ## Interfaces
 
@@ -355,9 +355,9 @@ One lane each, in order. Each lane writes code and tests; the coordinator runs t
 | 7 (built) | **Reflections: Planar.** The mirrored opaque replay into target `0x15` at render scale with the oblique near plane | 1 | `frame_graph::mirror` tests: the clip row is 0 on the plane, positive above and negative below; GPU test through `walk` (`planar` in `world_layers_gpu/frame_graph.rs`): Retail records the reflection's own stages alone, Planar records the view's opaque stages that mirror again, after the clear and before the sky, with the mirror's words, the oblique range and target `0x15`'s size, and no stage of another view or slot; `shaders` test: the oblique range keeps the program's z | live: an ocean view's Planar capture differs from Retail only inside the ocean's pixels |
 | 8 (built) | **Reflections: Full.** The colour and depth copy before layer 8; the SSR bit in `shaders::psh` for cube fetches; the layer-8 compile sets the bit (`program::march_scope`, whatever the row says, so a change of row needs no reload) and the layer's draws bind group 2: the frame's copies at Full, a view that finds nothing otherwise; the page offers Full | 7 | golden WGSL for a layer-8 program with and without the bit (`shaders/tests/ssr.rs`, `golden/ssr_retail.wgsl`, `ssr_full.wgsl`); GPU test in the same file: a box in front of an invented mirror material shows in it, with the box off screen the cube shows, and Retail ignores the screen; `frame_graph::reflections` tests (the copy's place, the basis and projection); GPU test through `walk` (`reflections_full` in `world_layers_gpu/frame_graph.rs`): Full copies before layer 8 and the other rows do not | live: GPU ms of `reflection_copy` and `reflection_march` at 4x |
 | 9 (built) | **Anti-Aliasing: Edge.** SMAA 1x passes before the HUD | 1 | GPU test: a slanted invented edge has intermediate values after the pass, a flat field is unchanged, the HUD's pixels are unchanged | lab: GPU ms at 4x |
-| 11 (built) | **Defaults.** Every row Retail (Decisions 1); the preset's Enhanced column, with every cost marked "needs measuring" until slice 2's note holds the retail frame's per-stage times | 2 to 10 | `setting_defs::tests::every_graphics_row_defaults_to_retail`; the page offers Enhanced and Contact | the owner's pick is the default |
+| 11 (built) | **Defaults.** A fresh install reads Custom | 2 to 10 | `graphics_options::tests::every_row_defaults_to_its_player_value_and_is_render_only` | the player's choice persists |
 
-Lighting's Dynamic follows its own slices ([dynamic-lighting.md](../lighting/dynamic-lighting.md), "Slices"; [live-gi.md](../lighting/live-gi.md), "Slices") and joins the row when its slice 3 draws; its value is not offered before.
+The [Dynamic lighting guide](../lighting/dynamic-live-gi.md) describes the world shader, shadows and exposure.
 
 ## Decisions
 
@@ -367,7 +367,7 @@ Lighting's Dynamic follows its own slices ([dynamic-lighting.md](../lighting/dyn
 | 2 | Preset or per-row | a Graphics preset row (Retail, Enhanced, Custom) above the rows, every row reachable |
 | 3 | Where the rows live | a Graphics page opened from a Video row |
 | 4 | Reflection misses | the material's own cube map; under Full in a campaign, an object's pass reads the live probe first ("The probe") |
-| 5 | Lighting, Shadows, Lightmaps and Ambient Occlusion as rows | one Lighting row, Retail, Dynamic, sets all four ("Lighting");  Reflections stays its own row |
+| 5 | Separate Lighting, Shadows and Lightmaps rows | Lighting sets all three. Reflections has its own row |
 | 6 | A row that does not fit the frame | always offered; its help text names the cost |
 
 ## Evidence
@@ -377,7 +377,6 @@ Labels as [dynamic-lighting.md](../lighting/dynamic-lighting.md), "Evidence labe
 | Fact | Label | Source |
 |---|---|---|
 | Four local tiles 0.4 ms; sharp marks 0.4 ms; sun tiles and receivers 1.0 ms | **Estimate** | [vibey-lighting.md](../lighting/vibey-lighting.md), "Budget"; [notes/vibey-lighting.md](../notes/vibey-lighting.md), "budget arithmetic" |
-| Sun cascades 2 to 3.5 ms; screen-space occlusion 1 to 1.5 ms at half resolution (needs measuring: Contact is built) | **Estimate** | [dynamic-lighting.md](../lighting/dynamic-lighting.md), "Approaches" |
 | A texture tap at 0.09 ms per million on a base M3 | **Estimate** | [notes/live-gi-technique.md](../notes/live-gi-technique.md) |
 | SSR: about 1.5 M env-mapped pixels at 4x, 16 depth taps and one colour tap each, so 1 to 2.5 ms | **Guess** | the tap price above; the env-mapped share of a frame is not counted |
 | SMAA 1x: about 12 taps a pixel over 4.92 M pixels, 0.5 ms | **Guess** | the tap price above |
@@ -393,8 +392,6 @@ Labels as [dynamic-lighting.md](../lighting/dynamic-lighting.md), "Evidence labe
 - That every layer-8 pass fetches its reflection through a cube stage the translator can recognise, and which water shaders' reflections are layer 8.
 - The share of a frame's pixels with a layer-8 pass, which sets Full's cost.
 - That the oblique clip leaves every opaque program's W-buffer depth correct in the mirror, and that every opaque world pass inherits the device's cull (one that sets its own cull keeps its winding in the mirror).
-- That Contact's mask from object spheres is tight enough on vehicles and does not halo bipeds, and that the layer 5 stages of structure and objects are pushed in layer order, so none draws after the occlusion (one pushed after layer 8's would keep its light undarkened).
-- That the depth's projection matches `RenderCamera::projection` at a display frame's widened lens (the occlusion's foot is not offset from the object's).
 - Every cost above, and the retail frame's GPU time at 4x on the native renderer.
 
 ## Related

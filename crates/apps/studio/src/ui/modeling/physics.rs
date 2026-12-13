@@ -70,13 +70,13 @@ impl Panel {
                 ui.set_keyboard_focus_here();
             }
             theme::search(ui, "##phmo-query", "Find a physics model by path", &mut self.query, width);
-            ui.child_window("physics-model-results").size([width, 224.]).build(ui, || {
+            crate::theme::fixed_pane(ui, "physics-model-results", [width, 224.], || {
                 let mut any = false;
                 for t in tags {
                     if !matches_path(&t.name, &self.query) { continue; }
                     any = true;
-                    let text = controls::fit_text(ui, &t.name, width - 20.);
-                    if ui.selectable_config(format!("{text}###phmo-{}",t.id.0)).selected(t.id == picked).build() {
+                    let text = controls::fit_text(ui, &t.name, ui.content_region_avail()[0]);
+                    if controls::list_row(ui, &format!("{text}###phmo-{}", t.id.0), t.id == picked) {
                         picked = t.id;
                         ui.close_current_popup();
                     }

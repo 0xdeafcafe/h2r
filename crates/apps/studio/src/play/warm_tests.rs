@@ -685,3 +685,104 @@ fn spartan_to_camera_walks_again() {
     assert!(!play.sim_paused());
     assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
 }
+
+/// Stop, then P, P, P: Walk finishes through the same transition to
+/// Playing as any start (the bar and P follow it), the second P pauses in
+/// place, the third resumes the same Spartan. No relaunch, one move.
+#[test]
+fn stop_then_p_p_p_walks_pauses_and_resumes() {
+    let (_t, game, mut app, mut play) = playing("mode-stop-p");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    let pid = play.child.as_ref().unwrap().id();
+    play.live_edits = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
+    assert!(app.pairing.held);
+    assert_eq!(play.rest(&app), super::mode_switch::Rest::Unmounted);
+
+    // P 1: Walk from the kept game.
+    play.request(Request::Mode { play: true, here: false });
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert_eq!(app.pairing.play_state, PlayState::Playing, "the walk is a transition to Playing");
+    assert!(!app.pairing.held);
+    assert_eq!(play.mode_name(&app), "play");
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    assert!(play.can_pause_sim(&app), "the bar and P can pause him");
+
+    // P 2: pause in place.
+    play.request(Request::Mode { play: false, here: false });
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert_eq!(play.mode_name(&app), "edit");
+
+    // P 3: the same Spartan resumes, nothing moves him.
+    play.request(Request::Mode { play: true, here: false });
+    until(&mut play, &mut app, "mounted", |_, _| !game.agent.is_unmounted());
+    assert_eq!(play.mode_name(&app), "play");
+    assert_eq!(game.calls("sim.state.set").len(), 1, "one move in all");
+    assert_eq!(play.child.as_ref().map(|c| c.id()), Some(pid), "no launch, the same game");
+}
+
+/// A walk that cannot be done (View mode here) is refused whole: no mount,
+/// no move, no view change, the kept game stays where it was.
+#[test]
+fn a_refused_walk_emits_nothing_and_changes_nothing() {
+    let (_t, game, mut app, mut play) = playing("mode-refused");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.live_edits = false;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    let mounts = game.calls(SIM_MOUNT).len();
+    let view = app.pairing.view.mode();
+    play.request(Request::Mode { play: true, here: false });
+    for _ in 0..5 {
+        play.update(&mut app);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(game.calls(SIM_MOUNT).len(), mounts, "no mount call");
+    assert!(game.calls("sim.state.set").is_empty(), "no move");
+    assert!(game.calls(method::RESUME).is_empty(), "no resume");
+    assert_eq!(app.pairing.view.mode(), view);
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
+    assert!(app.pairing.held && game.agent.is_unmounted());
+}
+
+/// A real session pause on a mounted game resumes through the game's own
+/// resume: no walk, no move.
+#[test]
+fn play_over_a_session_pause_resumes_it_and_moves_nothing() {
+    let (_t, game, mut app, mut play) = playing("mode-session-pause");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.live_edits = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.pause();
+    until(&mut play, &mut app, "the session paused", |p, _| p.paused);
+    assert_eq!(play.rest(&app), super::mode_switch::Rest::SessionPaused);
+    assert_eq!(play.mode_switch(&app, true, false), super::mode_switch::Switch::ResumeSession);
+    assert!(matches!(play.stance(&app), super::mode_switch::Stance::SessionPaused));
+    play.request(Request::Mode { play: true, here: false });
+    // The game's own resume ran: its session is no longer paused.
+    until(&mut play, &mut app, "resumed", |p, _| !p.paused && !game.agent.is_paused());
+    assert!(game.calls("sim.state.set").is_empty(), "he was not moved");
+}
+
+/// The one predicate: owned, current, ready and writable come first, then
+/// what the simulation is doing; a session pause is not the Edit state.
+#[test]
+fn the_stance_separates_edit_from_a_session_pause_and_a_foreign_game() {
+    use super::mode_switch::{Rest, Stance, rest_of, stance};
+    assert_eq!(rest_of(PlayState::Playing, true, false, false), Rest::Unmounted, "a held start");
+    assert_eq!(rest_of(PlayState::Playing, false, true, false), Rest::Unmounted, "paused in place");
+    assert_eq!(rest_of(PlayState::Warm, true, false, false), Rest::Unmounted, "stopped");
+    assert_eq!(rest_of(PlayState::Playing, false, false, true), Rest::SessionPaused);
+    assert_eq!(rest_of(PlayState::Playing, false, false, false), Rest::Playing);
+    assert_eq!(stance(Ok(()), Rest::Unmounted, false), Stance::Edit);
+    assert_eq!(stance(Ok(()), Rest::Unmounted, true), Stance::SessionPaused);
+    assert_eq!(stance(Ok(()), Rest::SessionPaused, true), Stance::SessionPaused);
+    assert_eq!(stance(Ok(()), Rest::Playing, false), Stance::Playing);
+    assert_eq!(stance(Err("not paired"), Rest::Unmounted, false), Stance::Foreign("not paired"));
+    assert!(matches!(stance(Ok(()), Rest::Gone, false), Stance::Foreign(_)));
+}

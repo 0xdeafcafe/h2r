@@ -119,38 +119,6 @@ pub(super) fn keys_caption(keys: usize) -> String {
     }
 }
 
-/// Which row each of `widths` (a button and its spacing) lands on when
-/// they wrap at `avail` points: a row takes buttons while they fit, and
-/// always at least one.
-pub(super) fn wrap_rows(widths: &[f32], avail: f32) -> Vec<usize> {
-    let mut row = 0;
-    let mut used = 0.0;
-    widths
-        .iter()
-        .map(|&w| {
-            if used > 0.0 && used + w > avail {
-                row += 1;
-                used = 0.0;
-            }
-            used += w;
-            row
-        })
-        .collect()
-}
-
-/// A raised or primary button's width with the spacing after it
-/// (`theme::button`).
-fn raised_width(ui: &Ui, text: &str) -> f32 {
-    ui.calc_text_size(text)[0]
-        + 2.0 * theme::space().raised_button_pad
-        + ui.clone_style().item_spacing()[0]
-}
-
-/// A ghost button's width (`theme::button`).
-fn ghost_width(ui: &Ui, text: &str) -> f32 {
-    ui.calc_text_size(text)[0] + 2.0 * theme::space().bar_control_pad
-}
-
 impl Inspector {
     /// The pose tool `scope` at the head: key the values shown.
     pub fn key_scope(&mut self, doc: &mut AnimDoc, node: usize, scope: Scope, cx: &Context) {
@@ -286,12 +254,11 @@ impl Inspector {
         }
         ui.set_item_tooltip(format!("Follow {} in the view and timeline", kind.name()));
         let verb = if here { "Remove" } else { "Key" };
-        let diamond = if here { "\u{25c6}" } else { "\u{25c7}" };
         let source = from_caption(from);
-        let verb_w = ghost_width(ui, verb);
-        let diamond_w = ui.calc_text_size(diamond)[0];
+        let verb_w = controls::action_width(ui, verb, theme::ButtonKind::Ghost);
+        let diamond_w = 10.0;
         let source_w = ui.calc_text_size(source)[0];
-        let label_w = ghost_width(ui, label);
+        let label_w = controls::action_width(ui, label, theme::ButtonKind::Ghost);
         let cluster = diamond_w + 4.0 + verb_w;
         let with_source = label_w + gap + source_w + gap + cluster <= avail;
         let start = if with_source {
@@ -304,7 +271,19 @@ impl Inspector {
             ui.text_colored(theme::FAINT, source);
             ui.same_line_with_spacing(0.0, gap);
         }
-        ui.text_colored(if here { theme::ACCENT } else { theme::FAINT }, diamond);
+        let [left, top] = ui.cursor_screen_pos();
+        let x = left + diamond_w * 0.5;
+        let y = top + ui.text_line_height() * 0.5;
+        ui.dummy([diamond_w, ui.text_line_height()]);
+        let points = [[x, y - 4.], [x + 4., y], [x, y + 4.], [x - 4., y]];
+        let dl = ui.get_window_draw_list();
+        let [a, b, c, d] = points;
+        if here {
+            dl.add_quad_filled(a, b, c, d, theme::ACCENT);
+        } else {
+            dl.add_quad(a, b, c, d, theme::FAINT, 1.0, Default::default());
+        }
+        drop(dl);
         if !with_source {
             ui.set_item_tooltip(format!("Value from {source}"));
         } else if here {
@@ -385,7 +364,6 @@ impl Inspector {
     /// More (copy, paste, clear), wrapping to the column.
     fn tools(&mut self, ui: &Ui, doc: &mut AnimDoc, node: usize, cx: &Context) {
         theme::group_header(ui, "Key");
-        let avail = ui.content_region_avail()[0] + ui.clone_style().item_spacing()[0];
         let verbs = [
             (
                 Scope::Node,
@@ -406,32 +384,25 @@ impl Inspector {
                 "Key every node at this frame",
             ),
         ];
-        let mut widths: Vec<f32> = verbs.iter().map(|v| raised_width(ui, v.1)).collect();
-        widths.push(controls::menu_width(ui, "More"));
-        let rows = wrap_rows(&widths, avail);
-        for (i, (scope, text, id, tip)) in verbs.into_iter().enumerate() {
-            if i > 0 && rows[i] == rows[i - 1] {
-                ui.same_line();
+        let menu = controls::action_group(ui, |row| {
+            for (scope, text, id, tip) in verbs {
+                let clicked = if scope == Scope::Node {
+                    row.primary_action_off(text, id, None)
+                } else {
+                    row.action_off(text, id, None)
+                };
+                ui.set_item_tooltip(tip);
+                if clicked {
+                    self.key_scope(doc, node, scope, cx);
+                }
             }
-            let clicked = if scope == Scope::Node {
-                controls::primary_action_off(ui, text, id, None)
-            } else {
-                controls::action(ui, text, id)
-            };
-            ui.set_item_tooltip(tip);
-            if clicked {
-                self.key_scope(doc, node, scope, cx);
-            }
-        }
-        if rows[3] == rows[2] {
-            ui.same_line();
-        }
+            row.item(theme::menu_button_width(ui, "More", false), |_| {
+                controls::menu(ui, "More", "anim-pose-more", "Copy, paste and clear")
+            })
+        });
+        let Some(_list) = menu else { return };
         let can_paste = self.clipboard.as_ref().is_some_and(|(_, v)| !v.is_empty());
         let keyed = Kind::ALL.iter().any(|&k| !doc.keys(node, k).is_empty());
-        let Some(_list) = controls::menu(ui, "More", "anim-pose-more", "Copy, paste and clear")
-        else {
-            return;
-        };
         if ui.selectable("Copy pose") {
             let all: Vec<usize> = (0..doc.nodes().len()).collect();
             let copied = copy_pose(doc, cx.frame, &all);
@@ -522,19 +493,6 @@ mod tests {
             assert_eq!(axis_names(kind).len(), shown.len(), "{kind:?}");
             assert!(!channel_label(kind).is_empty());
         }
-    }
-
-    #[test]
-    fn tools_wrap_to_the_column_one_button_at_least() {
-        assert_eq!(wrap_rows(&[80.0, 90.0, 80.0, 60.0], 400.0), [0, 0, 0, 0]);
-        assert_eq!(wrap_rows(&[80.0, 90.0, 80.0, 60.0], 275.0), [0, 0, 0, 1]);
-        assert_eq!(wrap_rows(&[80.0, 90.0, 80.0, 60.0], 180.0), [0, 0, 1, 1]);
-        assert_eq!(
-            wrap_rows(&[300.0, 50.0], 100.0),
-            [0, 1],
-            "a wide button still takes a row"
-        );
-        assert!(wrap_rows(&[], 100.0).is_empty());
     }
 
     #[test]

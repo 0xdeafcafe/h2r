@@ -38,3 +38,5 @@ pub mod h3_store_info;
 pub mod h3_store_level;
 #[cfg(feature = "desktop")]
 pub mod h3_store_losses;
+#[cfg(feature = "desktop")]
+mod import_workers;

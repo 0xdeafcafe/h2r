@@ -151,42 +151,40 @@ fn list(ui: &Ui, app: &mut App) {
     controls::note(ui, &format!("{shown} of {} bodies{more}", lab.total), None);
     let subject = lab.subject();
     let mut chose = None;
-    ui.child_window("##physics-bodies")
-        .size([0.0, ROWS * ui.text_line_height_with_spacing()])
-        .build(ui, || {
-            for b in &lab.bodies {
-                let on = subject.is_some_and(|s| {
-                    s.entity.as_ref() == Some(&b.entity)
-                        || s.entity.is_none() && s.object.is_some() && s.object == b.object
+    crate::theme::fixed_pane(ui, "##physics-bodies", [0.0, ROWS * crate::theme::row_h()], || {
+        for b in &lab.bodies {
+            let on = subject.is_some_and(|s| {
+                s.entity.as_ref() == Some(&b.entity)
+                    || s.entity.is_none() && s.object.is_some() && s.object == b.object
+            });
+            let name = b
+                .object
+                .clone()
+                .unwrap_or_else(|| format!("body {}", b.entity));
+            let row = format!(
+                "{name}  {}  {:.2} wu/s##physics-body-{}",
+                b.state,
+                length(b.velocity),
+                b.entity
+            );
+            if controls::list_row(ui, &row, on) {
+                chose = Some(Subject {
+                    object: b.object.clone(),
+                    entity: Some(b.entity.clone()),
                 });
-                let name = b
-                    .object
-                    .clone()
-                    .unwrap_or_else(|| format!("body {}", b.entity));
-                let row = format!(
-                    "{name}  {}  {:.2} wu/s##physics-body-{}",
-                    b.state,
-                    length(b.velocity),
-                    b.entity
-                );
-                if ui.selectable_config(row).selected(on).build() {
-                    chose = Some(Subject {
-                        object: b.object.clone(),
-                        entity: Some(b.entity.clone()),
-                    });
-                }
             }
-            for t in &lab.transients {
-                let on = subject.is_some_and(|s| s.object.as_ref() == Some(&t.id));
-                let speed = t
-                    .velocity
-                    .map_or_else(String::new, |v| format!("  {:.2} wu/s", length(v)));
-                let row = format!("{}{speed}##physics-shot-{}", t.id, t.id);
-                if ui.selectable_config(row).selected(on).build() {
-                    chose = Some(Subject::object(&t.id));
-                }
+        }
+        for t in &lab.transients {
+            let on = subject.is_some_and(|s| s.object.as_ref() == Some(&t.id));
+            let speed = t
+                .velocity
+                .map_or_else(String::new, |v| format!("  {:.2} wu/s", length(v)));
+            let row = format!("{}{speed}##physics-shot-{}", t.id, t.id);
+            if controls::list_row(ui, &row, on) {
+                chose = Some(Subject::object(&t.id));
             }
-        });
+        }
+    });
     if chose.is_some() {
         app.physics_lab.select(chose);
     }
@@ -252,13 +250,11 @@ fn followed(ui: &Ui, app: &mut App) {
     } else {
         controls::note(ui, "No sample yet", None);
     }
-    ui.child_window("##physics-events")
-        .size([0.0, ROWS * ui.text_line_height_with_spacing()])
-        .build(ui, || {
-            for e in lab.events().iter().rev() {
-                controls::note(ui, &format!("{}  {}", e.tick, e.text), None);
-            }
-        });
+    crate::theme::fixed_pane(ui, "##physics-events", [0.0, ROWS * ui.text_line_height_with_spacing()], || {
+        for e in lab.events().iter().rev() {
+            controls::note(ui, &format!("{}  {}", e.tick, e.text), None);
+        }
+    });
     if stop {
         app.physics_lab.select(None);
     } else if clear {

@@ -178,7 +178,7 @@ impl<'s> Source<'s> {
             }
             visit(groot, l.address, rel.memory(), &mut |s, e, _| {
                 for (&o, f) in &s.fields {
-                    let d = match f {
+                    let d = match f.resolve(e) {
                         Field::TagRef => crate::bytes::u32_at(e, o as usize + 4),
                         Field::TagId => crate::bytes::u32_at(e, o as usize),
                         _ => continue,

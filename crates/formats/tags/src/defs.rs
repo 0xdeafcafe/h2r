@@ -193,9 +193,8 @@ pub enum Kind {
     /// with flag bits).
     Word,
     /// 4 bytes: a script syntax node's data word. Plain bits (a call's
-    /// first child datum, an atom's value), or for an atom of a tag type
-    /// the salted datum of the tag it names (docs/formats/hs/haloscript.md,
-    /// "Syntax node wire record"): a builder relocates that one.
+    /// first child datum, an atom's value), a tag datum or a string ID
+    /// (docs/formats/hs/haloscript.md, "Syntax node wire record").
     NodeData,
     /// 12 bytes: a scenario BSP descriptor.
     Bsp,
@@ -1308,14 +1307,8 @@ impl StructDef {
                     Kind::StringId => Field::StringId,
                     Kind::Raw => Field::Raw,
                     Kind::RawSize { of } => Field::RawSize(*of),
-                    // A packed quaternion stays four editable i16s.
-                    // Both halves are plain words for relocation, even
-                    // when the bits resemble an aligned cache pointer.
-                    Kind::Int { bytes: 2, signed: true, count: 4 } if f.name == "rotation" => {
-                        out.insert(at + 4, Field::Word);
-                        Field::Word
-                    }
                     Kind::Word => Field::Word,
+                    Kind::NodeData => Field::NodeData,
                     Kind::Bsp => Field::Bsp,
                     _ => continue,
                 };
@@ -1324,6 +1317,9 @@ impl StructDef {
             Ok(())
         }
         walk(self, 0, &mut out.fields)?;
+        if let Ok(group) = self.name.as_bytes().try_into() {
+            crate::schema::infer::mark_inline_words(FourCC(group), &mut out);
+        }
         Ok(out)
     }
 }
@@ -1427,6 +1423,7 @@ fn agree_into(d: &crate::schema::Struct, s: &crate::schema::Struct, path: &str, 
                 Field::RawSize(_) => "rawsize",
                 Field::Bsp => "bsp",
                 Field::Word => "word",
+                Field::NodeData => "nodedata",
             };
             a.extra.push(format!("{path}+{o:#x} {kind}"));
         }

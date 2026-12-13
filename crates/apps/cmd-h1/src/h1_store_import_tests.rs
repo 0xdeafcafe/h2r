@@ -125,6 +125,71 @@ fn ce_folder(stem: &str) -> tempfile::TempDir {
 }
 
 #[test]
+fn disc_prefetch_hashes_the_compressed_bytes_and_preserves_plan_order() {
+    use h1_map::testing::{compress, disc_image};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("halo1.iso");
+    let maps = ["alpha", "bravo", "gamma"].map(|stem| {
+        let mut file = build(&Opts::default()).file;
+        file[0x20..0x25].copy_from_slice(stem.as_bytes());
+        compress(&file)
+    });
+    let image = disc_image(h1_map::disc::HALO1_TITLE_ID, &[
+        ("alpha.map", maps[0].clone()),
+        ("bravo.map", maps[1].clone()),
+        ("gamma.map", maps[2].clone()),
+    ]);
+    std::fs::write(&path, image).unwrap();
+    let mut iso = Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+    let disc = Disc::open(&mut iso).unwrap();
+    let mut original = DiscSource { path, iso, disc };
+    let index = DiscIndex::from(&original);
+    let sources = ["gamma", "alpha", "bravo"].map(|stem| source(stem, SourceKind::Disc));
+    let mut seen = Vec::new();
+    prefetch(sources.iter().collect(), Some(&index), &[], &Arc::default(), |(s, opened)| {
+        let opened = opened?;
+        // Shared asset extraction can seek the original reader while
+        // workers read other entries from their own handles.
+        let entry = original.disc.map(&s.stem).unwrap();
+        let bytes = original.iso.read(entry)?;
+        let expected: [u8; 32] = Sha256::digest(&bytes).into();
+        assert_eq!(opened.sha, expected);
+        assert_eq!(opened.h1.header().name, s.stem);
+        seen.push(opened.name);
+        Ok(())
+    }).unwrap();
+    assert_eq!(seen, ["gamma.map", "alpha.map", "bravo.map"]);
+}
+
+#[test]
+fn a_bad_prefetched_source_is_reported_in_place_and_does_not_block_cache_hits() {
+    let ce = ce_folder("alpha");
+    let mut file = std::fs::read(ce.path().join("alpha.map")).unwrap();
+    // Discovery sees a valid header. Opening the map finds a short body.
+    std::fs::write(ce.path().join("broken.map"), &file[..h1_map::HEADER_LEN]).unwrap();
+    file[0x20..0x24].copy_from_slice(b"zulu");
+    std::fs::write(ce.path().join("zulu.map"), file).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    let request = request(data.path(), &dirs, &none);
+    for rerun in [false, true] {
+        let summary = import(&request, &mut |_| {}).unwrap();
+        let order: Vec<_> = summary.sources.iter().map(|s| s.stem.as_str()).collect();
+        assert_eq!(order, ["alpha", "broken", "zulu"]);
+        let LevelResult::Refused(why) = &summary.sources[1].result else { panic!("short map accepted") };
+        assert!(why[0].contains("broken.map"), "{why:?}");
+        for i in [0, 2] {
+            assert_eq!(matches!(summary.sources[i].result, LevelResult::Skipped(_)), rerun);
+        }
+        let store = Store::open(content::store::tags_root(data.path())).unwrap();
+        let names: Vec<_> = store.sources().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["alpha.map", "zulu.map"]);
+    }
+}
+
+#[test]
 fn the_default_ce_folders_are_h1pc_then_h1pcce_beside_the_halo_2_disc() {
     let d = tempfile::tempdir().unwrap();
     let iso = d.path().join("halo2.iso");
@@ -682,9 +747,9 @@ fn bloodgulch_builds_its_level_from_exported_tags() {
     let root = PathBuf::from(std::env::var_os("H2_TAGS").expect("set H2_TAGS"));
     let mut iso = Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
     let disc = Disc::open(&mut iso).unwrap();
-    let mut disc = DiscSource { path, iso, disc };
+    let disc = DiscIndex { path, disc };
     let opened = open_source(
-        Some(&mut disc),
+        Some(&disc),
         &source("bloodgulch", SourceKind::Disc),
         &[],
         &Arc::default(),

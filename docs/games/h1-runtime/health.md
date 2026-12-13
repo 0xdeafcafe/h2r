@@ -22,8 +22,8 @@ Labels: **confirmed** is read from the retail XBE with `h2 disasm` and
 asserted by `health_xbe.rs` (ignored; needs `H2_XBE`); **likely** is strong
 evidence without every path read; **D** is read from `shared.map`, not kept.
 The converted player shows Halo 1's own HUD by default ([hud.md](hud.md));
-the strip below is in the Halo 2 HUD that a `health: halo1`, `hud: halo2`
-sandbox draws.
+the strip below supplies body health for `health: halo1` with either
+`hud: halo2` or `hud: halo3`.
 
 ## What the game does
 
@@ -146,15 +146,21 @@ overlay. The sandbox's `health` decides, not the biped:
 - A Halo 1 level's stored player `nhdt` (`<name>_h1_health`, from
   `h1_objects::health_hud`, which still writes it for the converted cyborg)
   already has the widget: a `halo1` build leaves it, any other build removes it.
-- That `nhdt` gains one bitmap widget after the others, made from the shield
-  meter's (same state flags, anchor, flags) with input 0 set to **17** (body),
+- A HUD that draws body health on input 17 keeps its own meter. Otherwise
+  the build looks for the special type 5 shield first, then an ordinary
+  `ammo_meter` on input 16 (the converted Halo 3 shield). A shield-driven
+  mask alone gives no meter placement and the build reports an error.
+- The build appends one bitmap widget made from the shield meter's
+  (same state flags, anchor, flags) with the first input set to **17** (body),
   special type 0 (the shield code of `0x22aff1` doesn't run), no effects,
-  registered at its top left, drawing the energy sword's battery strip
+  drawing the energy sword's battery strip
   (`disintegrator_meter` sequence 0, shader `ammo_meter`, template
   `widget_legacy_meter`: fills where the bitmap's blue is below `hud_input1`,
   so from the left as the body goes 0..1; fixed colours).
-- It sits on the shield meter's left edge, its bottom `GAP` = 2 HUD pixels
-  above the shield meter's top, in every mode: offsets (-1, -108) fullscreen,
+- In every mode the strip's bottom sits `GAP` = 2 HUD pixels above the
+  shield meter's top. The converted Halo 3 HUD keeps the meter's top-centre
+  registration, centring the strip over the shield. In Halo 2 the strip
+  aligns with the meter's left edge at offsets (-1, -108) fullscreen,
   (-1, -86) split. At 640 x 480 fullscreen the strip is x 47..138, y 336..343
   and the visible shield meter x 47..129, y 346..370 (bitmap x 47..174,
   y 346..377): no overlap, and 9 pixels longer than the shield band to the right.

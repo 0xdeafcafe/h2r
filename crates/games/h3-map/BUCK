@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:flate2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/font:font",
         "//crates/formats/xenos-ucode:xenos-ucode",
         "//crates/formats/xiso:xiso",
         "//crates/tools/level-sources:level-sources",
@@ -60,6 +61,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:flate2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/font:font",
         "//crates/formats/xenos-ucode:xenos-ucode",
         "//crates/formats/xiso:xiso",
         "//crates/tools/level-sources:level-sources",

@@ -77,6 +77,18 @@ impl GuestWorker {
         self.exit.as_ref()
     }
 
+    /// The Quest render thread owns the Android window and the JNI context.
+    /// It can outlive the activity, but cannot tear either down under a
+    /// detached guest. Joining here never blocks the Android main thread.
+    #[cfg(target_os = "android")]
+    pub(crate) fn stop_and_join(&mut self) -> GuestExit {
+        self.life.request_stop();
+        if let Some(join) = self.join.take() {
+            self.exit = Some(join.join().unwrap_or_else(|p| GuestExit::Panicked(panic_message(&*p))));
+        }
+        self.exit.clone().unwrap_or(GuestExit::NotStarted)
+    }
+
     /// Asks the guest to stop and waits up to `timeout` for the thread.
     /// A guest that does not return in time is reported as `StillRunning`
     /// and left to end with the process.

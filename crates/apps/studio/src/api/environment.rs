@@ -47,7 +47,7 @@ const SKY: MethodDef = def(
     m::ENV_SKY,
     "The map's sky, the Environment tool's Sky section (docs/apps/studio/light-lens.md, \"Original sky or 3D sky\"): `choice` original|3d (the 3D sky is the level's existing skybox rebuilt as 3D bodies: the sun sets behind them and they are lit by the live sun; the original sky is untouched and a map switches back at any time; the first 3D choice on a map reads the bodies from the level's sky model, its ring, one planet and one moon where it paints them), `body` (`{index, yaw?, pitch?, size?, radius_km?, distance_km?, tilt?, colour?}`: a sphere's centre yaw and pitch at the authored hour, angular radius `size`, true radius `radius_km`, distance in km (follows from the two; setting it alone sets `radius_km` at the same `size`) and band lean `tilt`; the ring's spin axis yaw and lean `tilt`, band width overhead `size` and radius `distance_km`; degrees), `preset` (a sky preset by name, from the content/sky package: the 3D sky with the preset's bodies resolved on this level, kept with the pick as the dials to tune and saved as `\"sky\": {\"preset\"}`; a preset that is not this level's own draws only the bodies whose art its sky holds), `seed` (`{name, label?, write?}`: the preset this level's sky reads as, answered as `seeded` yaml, `said` and the file written when `write` is true), `resurvey` (true: read the bodies from the level's sky again, over the edited ones) and `save` (last: the map's environment through the store, as env.set's `save`). No params reads it. Studio's viewport draws the change at once; each change is one Cmd+Z step. Answers `sky` (`choice`, `bodies` each with its `index`, `kind` ring|planet|moon, fields, `source` (the sky model's shader it was read from) and `ranges`, `dirty`, `drawn`), `survey` (what the level's sky reads as now: `bodies`, `said`, or `error`), `said` and `saved_to`. REFUSED with no level open and for 3d on a level whose sky has no ring, planet or moon; INVALID_PARAMS for a field out of range or a body that is not there",
     r#"{"choice?":"original|3d","preset?":"string","seed?":"{name,label?,write?}","body?":"{index,yaw?,pitch?,size?,radius_km?,distance_km?,tilt?,colour?}","resurvey?":"boolean","save?":"boolean"}"#,
-    r#"{"sky":"{choice,preset,presets:[{name,label,own,bodies}],bodies:[{index,kind,yaw,pitch,size,radius_km,distance_km,tilt,colour,source,ranges}],dirty,drawn}","survey":"{bodies,said}|{error}","seeded":"{name,yaml,said,written}|null","said":"string|null","saved_to":"string|null"}"#,
+    r#"{"sky":"{choice,preset,presets:[{name,label,about,seed,family,own,bodies,layers,picked}],bodies:[{index,kind,yaw,pitch,size,radius_km,distance_km,tilt,colour,source,ranges}],dirty,drawn}","survey":"{bodies,said}|{error}","seeded":"{name,yaml,said,written}|null","said":"string|null","saved_to":"string|null"}"#,
     r#"{"choice":"3d","body":{"index":1,"pitch":4.0}}"#,
 );
 
@@ -303,26 +303,49 @@ fn sky(app: &mut App, p: &P) -> Reply {
         None => None,
         Some(t) => Some(SkyChoice::parse(t).ok_or_else(|| err(code::INVALID_PARAMS, format!("choice is original or 3d, not {t:?}")))?),
     };
-    let mut said = None;
-    if p.bool("resurvey")? {
-        said = Some(sky3d::resurvey(app).map_err(refused)?);
+    let resurvey = p.bool("resurvey")?;
+    let preset = p.opt_str("preset")?;
+    let body = p.get("body");
+    let save = p.bool("save")?;
+    let seed = match p.get("seed") {
+        None => None,
+        Some(s) => {
+            let name = s.get("name").and_then(Value::as_str).ok_or_else(|| err(code::INVALID_PARAMS, "seed.name is the preset's file name (lower case letters, digits and _)"))?;
+            let label = s.get("label").and_then(Value::as_str).unwrap_or(name);
+            let write = s.get("write").and_then(Value::as_bool).unwrap_or(false);
+            let replace = s.get("replace").and_then(Value::as_bool).unwrap_or(false);
+            Some((name, label, write, replace))
+        }
+    };
+    // The whole request is checked before any of it is done: the draft it
+    // would leave (every pick resolved, every body index and value checked,
+    // the save validated). The seed is the first thing written and checks
+    // itself whole before it writes. A refusal
+    // leaves the draft, the renderer and the files as they were.
+    let req = sky3d::Request { choice, resurvey, preset, body: None, save: false };
+    sky3d::predict(app, &req).map_err(refused)?;
+    if body.is_some() {
+        sky3d::predict(app, &sky3d::Request { body, ..req.clone() }).map_err(|why| err(code::INVALID_PARAMS, why))?;
     }
-    if let Some(c) = choice {
-        said = Some(sky3d::choose(app, c).map_err(refused)?);
-    }
-    if let Some(name) = p.opt_str("preset")? {
-        said = Some(sky3d::choose_preset(app, name).map_err(refused)?);
+    if save {
+        sky3d::predict(app, &sky3d::Request { body, save, ..req }).map_err(refused)?;
     }
     let mut seeded = Value::Null;
-    if let Some(s) = p.get("seed") {
-        let name = s.get("name").and_then(Value::as_str).ok_or_else(|| err(code::INVALID_PARAMS, "seed.name is the preset's file name (lower case letters, digits and _)"))?;
-        let label = s.get("label").and_then(Value::as_str).unwrap_or(name);
-        let write = s.get("write").and_then(Value::as_bool).unwrap_or(false);
-        let (yaml, notes, path) = sky3d::seed_preset(app, name, label, write).map_err(refused)?;
-        seeded = json!({"name": name, "yaml": yaml, "said": notes, "written": path});
+    if let Some((name, label, write, replace)) = seed {
+        let s = sky3d::seed_preset(app, name, label, write, replace).map_err(refused)?;
+        seeded = json!({"name": name, "yaml": s.yaml, "said": s.said, "written": s.written, "replaced": s.replaced});
     }
-    if let Some(b) = p.get("body") {
-        let index = b.get("index").and_then(Value::as_u64).ok_or_else(|| err(code::INVALID_PARAMS, "body.index is the body's place in sky.bodies"))?;
+    let mut said = None;
+    if resurvey {
+        said = Some(sky3d::resurvey(app).map_err(refused)?);
+    }
+    if let Some(name) = preset {
+        said = Some(sky3d::choose_preset(app, name).map_err(refused)?);
+    } else if let Some(c) = choice {
+        said = Some(sky3d::choose(app, c).map_err(refused)?);
+    }
+    if let Some(b) = body {
+        let index = b.get("index").and_then(Value::as_u64).unwrap_or(0);
         sky3d::set_body(app, index as usize, b).map_err(|why| err(code::INVALID_PARAMS, why))?;
     }
     let saved_to = if p.bool("save")? { Some(env::save(app).map_err(refused)?) } else { None };

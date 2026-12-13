@@ -383,9 +383,34 @@ pub const ENGINE_DATA: &[(FourCC, &[u32], u32)] = &[
     (FourCC(*b"nhdt"), &[0x10], 0x18),
 ];
 
+/// Packed numeric fields whose aligned values can land inside the metadata
+/// window. Keep their typed editor definitions, and cover just the words
+/// containing them in both inferred and definition-derived layouts.
+pub(crate) fn mark_inline_words(group: FourCC, root: &mut Struct) {
+    let (path, offsets, stride): (&[u32], &[u32], u32) = match &group.0 {
+        b"jmad" => (&[0xb4], &[0, 4], 0x18),    // both pairs of quaternion components
+        b"spas" => (&[0x1c, 0], &[0xb0], 0x132), // bytes 0xaa..0xae of the pixel shader
+        b"stem" => (&[0x58, 0], &[0], 0xa),      // LOD range and low half of layer mask
+        _ => return,
+    };
+    let mut element = root;
+    for at in path {
+        let Some(Field::Block(child)) = element.fields.get_mut(at) else { return };
+        element = child;
+    }
+    if element.size == stride {
+        for &offset in offsets {
+            element.fields.insert(offset, Field::Word);
+        }
+    }
+}
+
 /// Applies [`ENGINE_DATA`] to a schema: the word is no field (copied as
 /// bytes), and no size is paired with it.
 pub fn apply_engine_data(schema: &mut Schema) {
+    for (&group, root) in &mut schema.groups {
+        mark_inline_words(group, root);
+    }
     fn at<'a>(s: &'a mut Struct, path: &[u32]) -> Option<&'a mut Struct> {
         match path.split_first() {
             None => Some(s),
@@ -394,15 +419,6 @@ pub fn apply_engine_data(schema: &mut Schema) {
                 _ => None,
             },
         }
-    }
-    // animation_static_pose (0x1dd8f0) reads four packed i16s here.
-    // A pair can look like an aligned cache address, so inference
-    // based on unaligned samples alone misses these plain words.
-    if let Some(pose) = schema.groups.get_mut(&FourCC(*b"jmad"))
-        .and_then(|root| at(root, &[crate::anim::hdr::STATIC_POSES as u32]))
-    {
-        pose.fields.insert(0, Field::Word);
-        pose.fields.insert(4, Field::Word);
     }
     // The entire 0x44-byte gear is inline numeric data. H2 evaluates two
     // six-float torque curves at 0xf1540, reads the ratio at 0xf152c and
@@ -533,17 +549,14 @@ pub fn apply_engine_strides(schema: &mut Schema) {
         };
         if let Some(Field::Block(child)) = root.fields.get_mut(&offset) {
             child.size = size;
-            if group == FourCC(*b"scnr") && matches!(offset, 0x50 | 0x238) {
-                // These records contain inline placement data or script
-                // node data, with no relocations. The inferred short
-                // scenery records can pick up parts of positions as words.
-                child.fields.clear();
-            }
             for &r in refs {
                 child.fields.insert(r, Field::TagRef);
             }
         }
     }
+    // Preserve scenery's pathfinding array and variant, the stripped
+    // resource handles, typed script literals and inline level text.
+    apply_scenario_blocks(schema, &[0x50, 0x218, 0x238, 0x398]);
 }
 
 /// Scenario AI blocks whose nested element sizes inference gets wrong:
@@ -570,6 +583,10 @@ pub const ENGINE_AI_BLOCKS: &[u32] = &[0x160, 0x168];
 
 /// Applies [`ENGINE_AI_BLOCKS`] to a schema.
 pub(super) fn apply_engine_ai_blocks(schema: &mut Schema) {
+    apply_scenario_blocks(schema, ENGINE_AI_BLOCKS);
+}
+
+fn apply_scenario_blocks(schema: &mut Schema, offsets: &[u32]) {
     let scnr = crate::defs::Defs::builtin()
         .group(FourCC(*b"scnr"))
         .expect("scnr has a definition")
@@ -578,7 +595,7 @@ pub(super) fn apply_engine_ai_blocks(schema: &mut Schema) {
     let Some(root) = schema.groups.get_mut(&FourCC(*b"scnr")) else {
         return;
     };
-    for &offset in ENGINE_AI_BLOCKS {
+    for &offset in offsets {
         root.fields.insert(offset, scnr.fields[&offset].clone());
     }
 }

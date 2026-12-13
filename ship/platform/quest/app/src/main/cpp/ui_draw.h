@@ -13,13 +13,11 @@
 /// Its size in the head's space, metres.
 #define UI_STATS_M_W 0.32f
 
-#define UI_NO_KNOCK UINT64_MAX
-
 /// What the screens say about the link, as the app knows it.
 struct ui_status {
-    bool connected;      // a /eyes connection is live
-    bool have_picture;
-    uint64_t knock_age_ms; // since the game was last asked to switch, UI_NO_KNOCK for never
+    enum ui_card_kind card;
+    enum ui_knock knock;
+    unsigned age_s; // time waiting for a picture or since the last knock
     const char *last_close; // why the last connection ended, "" none
     const char *app_error;  // the game's refusal of the last menu request, "" none
 };
@@ -28,7 +26,7 @@ struct ui_status {
 void ui_draw_menu(struct ui_canvas *c, const struct ui_menu *m, const struct ui_status *s,
                   bool cursor, float u, float v);
 /// The card shown while there is no picture.
-void ui_draw_card(struct ui_canvas *c, enum ui_card_kind kind, const struct ui_status *s);
+void ui_draw_card(struct ui_canvas *c, const struct ui_status *s);
 /// The stats overlay.
 void ui_draw_stats(struct ui_canvas *c, const struct ui_stats *s);
 

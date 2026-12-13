@@ -145,7 +145,7 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_nobake_fade(3.0, 1.5, 0.8).a[1], 1.0);
 }
 
-/// The no-bake look the arm fades out of when the live bounce arrives
+/// The no-bake term in the lightmap arm
 /// (dynamic-live-gi.md, "No bake"): under Dynamic with `a.y` above 0 the
 /// arm's light is mixed with the sky term and the live sun at the no-bake
 /// strength; Retail and Evolved never read it.

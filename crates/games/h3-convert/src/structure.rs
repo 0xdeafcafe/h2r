@@ -24,6 +24,8 @@
 //! the material keys) are references to tags of the store, not Halo 2
 //! templates.
 
+pub mod zone;
+
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
@@ -366,6 +368,8 @@ pub struct Converted {
     pub camera_slots: usize,
     /// Why part of the camera table is not read, when it is not.
     pub camera_lost: Option<String>,
+    /// Authored navigation in the active campaign zone's index space.
+    pub pathfinding: Option<tags::pathfinding::PathfindingData>,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -1030,6 +1034,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         cluster_slots,
         camera_slots: if camera_table.len() > 1 { camera_table.len() } else { 0 },
         camera_lost,
+        pathfinding: None,
     })
 }
 
@@ -1258,6 +1263,16 @@ impl Converted {
         };
         crate::acoustics::put_structure_palettes(&mut root, self.acoustics.palettes(|k| refs.id(k)));
         self.write_instances(&mut root, sbsp)?;
+        if let Some(pf) = &self.pathfinding {
+            if pf.checksum != self.checksum || pf.instance_refs.len() != self.placements.len() {
+                return Err(invalid("navigation checksum or placement count does not match BSP"));
+            }
+            if let Some(error) = pf.validate(Some(self.collision.surfaces.len())).first() {
+                return Err(invalid(format!("navigation: {error}")));
+            }
+            let element = pathfind::build::element(pf).map_err(invalid)?;
+            root.block(tags::pathfinding::SBSP_PATHFINDING_FIELD as u32, 1, element);
+        }
         let light = match set.tag(ltmp).map(|t| &t.payload) {
             Some(TagPayload::Built(b)) => b.clone(),
             _ => return Err(invalid("the structure writer left no ltmp")),

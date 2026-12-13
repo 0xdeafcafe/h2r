@@ -15,6 +15,8 @@ use super::proto::{self, BuildSpec, RunReq, SimReq};
 use super::transfer::Artifacts;
 use super::{HELP, buildtime, default_socket, discovery, forensics, lan, simbench, transfer, watch};
 
+mod studio;
+
 /// The flags every client command takes (see `remote`).
 pub(crate) const CONNECT: &[Row] = &[
     ("--host <NAME|IP[:PORT]|local>", "the lab host: a Bonjour name, an address, or this Mac (default: $H2_LAB_HOST)"),
@@ -288,6 +290,20 @@ pub(crate) static HELP_RUNS: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
+pub(crate) static HELP_STUDIO: Help = Help {
+    name: "h2 lab studio",
+    usage: &["h2 lab studio <ID|player> [--pid <N>] [--act]"],
+    summary: "Relay agent API requests from stdin to one game on the host, one session, responses on stdout.",
+    commands: &[],
+    options: &[
+        ("--pid <N>", "with `player`, which of several games"),
+        ("--act", "allow calls that may change the game, not only reads"),
+    ],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab studio --host mac player", "h2 lab studio --host mac 0003 --act"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
 pub(crate) static HELP_LOGS: Help = Help {
     name: "h2 lab logs",
     usage: &["h2 lab logs <ID|current> [--follow]"],
@@ -498,6 +514,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         }
         "run" => run_cmd(&r, args),
         "agent" => agent_cmd(&r, args),
+        "studio" => studio::run(&r, args),
         "games" => {
             no_more(&args)?;
             let v = r.connect()?.call(json!({"cmd": "games"}))?;
@@ -983,47 +1000,9 @@ fn buildtime_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     finished_ok(&v)
 }
 
-/// `h2 lab bake`: lightmap bakes on the host into its own data root
-/// (`super::bake`). With `--wait`, fetches the run and prints its
-/// `bake.tsv`.
-fn bake_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
-    let mut src = Source::default();
-    let mut rest = Vec::new();
-    let mut it = args.into_iter();
-    while let Some(a) = it.next() {
-        if !src.take(&a, &mut it)? {
-            rest.push(a);
-        }
-    }
-    let super::bake::Parsed { mut req, wait, to } = super::bake::parse_args(rest)?;
-    // Refuse what the host would before syncing anything.
-    proto::validate_bake(&super::proto::BakeReq {
-        build: BuildSpec {
-            rev: Some("x".into()),
-            ..req.build.clone()
-        },
-        ..req.clone()
-    })?;
-    src.apply(r, &mut req.build)?;
-    proto::validate_bake(&req)?;
-    let mut c = r.connect()?;
-    let mut body = serde_json::to_value(&req)?;
-    body["cmd"] = "bake".into();
-    let v = c.call(body)?;
-    let id = v["id"].as_str().context("no id in the answer")?.to_string();
-    if !wait {
-        return print(&v);
-    }
-    eprintln!("lab: bake job {id} started");
-    let v = c.call(json!({"cmd": "wait", "id": id}))?;
-    let dest = fetch(r, &id, to)?;
-    print(&v)?;
-    match std::fs::read_to_string(dest.join(super::bake::TSV)) {
-        Ok(text) => print!("{text}"),
-        Err(e) => eprintln!("lab: no {} in {}: {e}", super::bake::TSV, dest.display()),
-    }
-    println!("{}", dest.display());
-    finished_ok(&v)
+/// Baking is an offline Studio job for custom maps.
+fn bake_cmd(_r: &Remote, _args: Vec<String>) -> Result<()> {
+    anyhow::bail!("Use Studio to bake custom maps. Retail maps use their shipped lightmaps.")
 }
 
 fn parse_build_args(args: Vec<String>) -> Result<(BuildSpec, Source, Vec<String>, bool)> {
@@ -1800,7 +1779,7 @@ mod tests {
         // --abbrev-ref and --porcelain are arguments to git.
         // The other flags are the play flags a run passes on after `--`; proto.rs checks them.
         cli_help::assert_help_documented!(
-            [super::HELP_RUN, super::HELP_AGENT, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
+            [super::HELP_RUN, super::HELP_AGENT, super::HELP_STUDIO, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
             &[
             "--abbrev-ref",
             "--porcelain",

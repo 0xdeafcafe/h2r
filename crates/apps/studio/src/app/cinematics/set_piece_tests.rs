@@ -179,3 +179,25 @@ fn an_added_shot_goes_before_the_next_and_after_the_last() {
     assert!(add_shot(INTRO, &p, 0, "two words", 20, 0).is_err());
     assert!(add_shot(INTRO, &p, 7, "cam_a", 20, 0).is_err());
 }
+
+/// A branch that only sleeps still makes what follows a lower bound, and a
+/// call inside the first uncertain branch is inferred too; an empty branch
+/// leaves the clock certain.
+#[test]
+fn a_branch_makes_what_it_holds_and_what_follows_inferred() {
+    let sleeps = "(script static void s\n  (begin\n    (camera_set cam_a 0)\n    (sleep 30)\n    \
+        (if (some_test) (sleep 10))\n    (camera_set cam_b 0)\n    (sleep 20)))\n";
+    let p = read(sleeps, "s", &|_| false).unwrap();
+    assert_eq!(p.open, 1);
+    assert_eq!(p.shots.iter().map(|s| s.open).collect::<Vec<_>>(), [false, true]);
+
+    let holds = "(script static void s\n  (begin\n    (camera_set cam_a 0)\n    (sleep 30)\n    \
+        (if (some_test) (begin (camera_set cam_b 0) (sleep 20)))\n    (camera_set cam_c 0)\n    (sleep 5)))\n";
+    let p = read(holds, "s", &|_| false).unwrap();
+    assert_eq!(p.shots.iter().map(|s| s.open).collect::<Vec<_>>(), [false, true, true]);
+
+    let empty = "(script static void s\n  (begin\n    (camera_set cam_a 0)\n    (sleep 30)\n    \
+        (if (some_test) (begin))\n    (camera_set cam_b 0)\n    (sleep 20)))\n";
+    let p = read(empty, "s", &|_| false).unwrap();
+    assert_eq!((p.open, p.shots.iter().any(|s| s.open)), (0, false));
+}

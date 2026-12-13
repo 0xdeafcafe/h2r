@@ -424,7 +424,8 @@ impl PhysicsLab {
             self.note = Some(format!("the game does not offer {BODIES}"));
         }
         if offered(WORLD_QUERY) {
-            let params = json!({"kind": ["projectile"], "fields": ["id", "tag_name", "pos", "velocity"], "limit": TRANSIENT_LIMIT});
+            // The query always includes id and kind. Only optional fields belong here.
+            let params = json!({"kind": ["projectile"], "fields": ["tag_name", "pos", "velocity"], "limit": TRANSIENT_LIMIT});
             asks.push((WORLD_QUERY, params));
         }
         if asks.is_empty() {
@@ -635,7 +636,7 @@ impl PhysicsLab {
             if let (Some(a), Some(b)) = (&last.state, &sample.state)
                 && a != b
             {
-                self.push_event(tick, "state", format!("body {a} → {b}"));
+                self.push_event(tick, "state", format!("body {a} -> {b}"));
             }
             if let (Some(a), Some(b)) = (&last.contacts, &sample.contacts) {
                 let names = |rows: &[ContactRow]| -> BTreeMap<String, ()> {
@@ -940,9 +941,13 @@ mod tests {
                 BODIES => Ok(
                     json!({"total": 9, "bodies": if object.is_some() { vec![body("crate.00000001", 3.0, state)] } else { vec![] }}),
                 ),
-                _ => Ok(
-                    json!({"objects": shots.iter().map(|s| json!({"id": s})).collect::<Vec<_>>(), "more": false}),
-                ),
+                WORLD_QUERY => {
+                    for field in params["fields"].as_array().unwrap() {
+                        assert!(agent_proto::OBJECT_FIELDS.contains(&field.as_str().unwrap()));
+                    }
+                    Ok(json!({"objects": shots.iter().map(|s| json!({"id": s})).collect::<Vec<_>>(), "more": false}))
+                }
+                _ => panic!("unexpected physics request {method}"),
             };
             lab.answer(id, method, result);
         }
