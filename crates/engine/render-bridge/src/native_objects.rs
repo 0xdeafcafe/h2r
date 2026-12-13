@@ -48,6 +48,8 @@ pub struct NativeSet {
     /// parents and its skin, what the VR own body folds away and keeps
     /// clear of the eye (`native_render::hand_pose::body::BodyRig`).
     pub body_rigs: HashMap<u32, std::sync::Arc<native_render::hand_pose::body::BodyRig>>,
+    /// Each arms model's left finger bones, by node, for the middle-finger pose.
+    pub arm_fingers: HashMap<u32, Vec<Option<native_render::hand_pose::FingerBone>>>,
     /// The first-person item's section geometry from that same mount.
     pub section_parts: engine::render::light_gather::first_person_items::MountedParts,
 }

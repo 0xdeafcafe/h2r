@@ -24,6 +24,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [x87-native.md](recompiler/emit/x87-native.md): the guarded native binary64 x87 path, on by default (`H2_X87_NATIVE=0` disables it): range proof, status bits, fallbacks
 - [x87-transcendentals.md](recompiler/x87/x87-transcendentals.md): the guarded 128-bit first pass for FYL2X, F2XM1 and the trig ops, and the table-driven FYL2X and F2XM1: guards and rules
 - [sse-native.md](recompiler/emit/sse-native.md): guarded native SSE arithmetic, on by default (`H2_SSE_NATIVE=0` disables it): eligibility and range proof
+- [fp-unread-flags.md](recompiler/emit/fp-unread-flags.md): the whole-image census of floating-point exception flags no live code reads, and the native SSE and x87 forms that skip them (`H2_FP_DEAD_FLAGS=0` keeps them)
 - [simd.md](recompiler/simd/simd.md): bit-exact SSE1 reference semantics (`crates/recompiler/simd`), its C twin and how it is tested
 - [oracle.md](recompiler/oracle/oracle.md): independent x86 instruction oracle on Unicorn (`crates/recompiler/oracle`)
 - [sse-oracle.md](recompiler/sse-oracle/sse-oracle.md): SSE/MMX results measured on Rosetta 2 (`crates/recompiler/sse-oracle`)

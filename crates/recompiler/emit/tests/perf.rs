@@ -1803,7 +1803,7 @@ fn flat_span_matches_checked_stores_aliases_and_fault_order() {
     let owners = emit::plan(vec![f.clone()]);
     let o = &owners[0];
     let text = emit::c::function(&o.func, &emit::c::OwnerShape {
-        selectors: &o.selectors, loops: &o.loops, accounting: false, block_clock: false, functions: None,
+        selectors: &o.selectors, loops: &o.loops, accounting: false, block_clock: false, fp: Default::default(), functions: None,
     });
     assert!(text.contains("H2_SPAN_ST(sp_"), "{text}");
     let (lib, dispatch) = compile_module_defines(

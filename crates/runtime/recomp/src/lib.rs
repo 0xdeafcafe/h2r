@@ -310,6 +310,32 @@ pub fn analyze_cached(x: &xbe::Xbe, cache: Option<&Path>) -> Result<(analyze::An
     Ok((analysis, hit))
 }
 
+/// The code generation choices for emitting this image: `H2_ACCESS_COUNT`
+/// and `H2_FP_DEAD_FLAGS` from the environment, then which native fast
+/// paths may skip exception flags no live code reads, from the image's
+/// census (`emit::Codegen::for_image`, docs/recompiler/emit/fp-unread-flags.md).
+/// The stamp needs no more than [`build_stamp`] records: the census is a
+/// pure function of the image and the generator sources.
+pub fn image_codegen(x: &xbe::Xbe, a: &analyze::Analysis) -> Result<emit::Codegen> {
+    let codegen = emit::Codegen::from_env().map_err(anyhow::Error::msg)?;
+    if !codegen.fp_dead_flags {
+        return Ok(codegen);
+    }
+    let t = std::time::Instant::now();
+    let facts = analyze::fpfacts::fp_facts(x, a)?;
+    let codegen = codegen.for_image(&facts);
+    let form = |unread: bool, kept: usize| {
+        if unread { "unread, fast path skips them".to_owned() } else { format!("kept ({kept} observers)") }
+    };
+    eprintln!(
+        "fp flags: {:.1}s, MXCSR {}, x87 PE/C1 {} (h2 fpstats lists them)",
+        t.elapsed().as_secs_f64(),
+        form(codegen.fp.sse, facts.mxcsr.len()),
+        form(codegen.fp.x87, facts.x87.len()),
+    );
+    Ok(codegen)
+}
+
 fn discover_cached(x: &xbe::Xbe, cache: Option<&Path>) -> Result<(analyze::Analysis, bool)> {
     if let Some(cache) = cache
         && let Ok(bytes) = std::fs::read(cache)
@@ -415,7 +441,7 @@ fn build_selected(
     if let (Some(p), Some(table)) = (&prune, &table) {
         eprintln!("{}", p.summary(table));
     }
-    let codegen = emit::Codegen::from_env().map_err(anyhow::Error::msg)?;
+    let codegen = image_codegen(&x, &a)?;
     let w = if let Some(coverage) = coverage {
         let native = coverage.owners(&owners)?;
         eprintln!(

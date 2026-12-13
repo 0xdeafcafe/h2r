@@ -45,7 +45,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         "\"origin\":{\"yaw\":%.6f,\"p\":[%.5f,%.5f,%.5f]},"
         "\"hands\":[%s,%s],\"pointers\":[%s,%s],"
         "\"pad\":{\"b\":%u,\"edge\":%u,\"lx\":%.4f,\"ly\":%.4f,\"rx\":%.4f,\"ry\":%.4f,"
-        "\"lt\":%.4f,\"rt\":%.4f,\"lg\":%.4f,\"rg\":%.4f}}",
+        "\"lt\":%.4f,\"rt\":%.4f,\"lg\":%.4f,\"rg\":%.4f,\"touch\":%u}}",
         i->head_q[0], i->head_q[1], i->head_q[2], i->head_q[3],
         i->head_p[0], i->head_p[1], i->head_p[2],
         i->eye_q[0][0], i->eye_q[0][1], i->eye_q[0][2], i->eye_q[0][3],
@@ -58,7 +58,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         (long long)i->time, (unsigned long long)i->id, i->epoch,
         i->origin_yaw, i->origin_p[0], i->origin_p[1], i->origin_p[2],
         l, r, ptr[0], ptr[1],
-        p->b, p->edge, p->lx, p->ly, p->rx, p->ry, p->lt, p->rt, p->lg, p->rg);
+        p->b, p->edge, p->lx, p->ly, p->rx, p->ry, p->lt, p->rt, p->lg, p->rg, p->touch);
     if (n <= 0 || (size_t)n >= cap) return -1;
     if (i->motion_count > H2_MOTION_MAX) return -1;
     if (i->motion_count) {
@@ -205,6 +205,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     out->lt = in->lt; out->rt = in->rt; out->lg = in->lg; out->rg = in->rg;
     if (st->left_grip_spent)
         out->lg = 0; // the chord's grip is not also the left trigger
+    out->touch = (in->ltt ? PAD_TOUCH_LTRIGGER : 0) | (in->lth ? PAD_TOUCH_LTHUMB : 0) |
+                 (in->rtt ? PAD_TOUCH_RTRIGGER : 0) | (in->rth ? PAD_TOUCH_RTHUMB : 0);
     return recentre;
 }
 

@@ -1116,7 +1116,7 @@ persistent connection (`ship/platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
  "pointers":[{"pos":[u,v],"down":false,"pressed":false},
              {"pos":null,"down":false,"pressed":false}],
  "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,
-        "lt":f,"rt":f,"lg":f,"rg":f}}
+        "lt":f,"rt":f,"lg":f,"rg":f,"touch":<bits>}}
 ```
 
 Metres, quaternions x y z w, fov angles in radians (left and down
@@ -1200,7 +1200,7 @@ clock with the head (`hand-aim-design.md` section 5):
 
 ```json
  "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]}, "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
- "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,"lt":f,"rt":f,"lg":f,"rg":f}
+ "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,"lt":f,"rt":f,"lg":f,"rg":f,"touch":<bits>}
 ```
 
 Both are optional (an older headset posts neither). `hands[0]` is the left
@@ -1419,6 +1419,19 @@ the shield is a region and damage section of the Jackal's model, not a weapon.
 | Drop | left Y (`Scene::drop`, the glue's edge): `Out::drop` gives the item and the hand's place; `Authority::expire` frees the hand |
 | Clear | death and a vehicle release the hold; a level clears the items and the salvage ledger; an item the sim no longer lists ends the hold; `State` is serde for the snapshot |
 
+The draw (render side, `native_render::hand_pose::shield` and the first
+person's extract, `render-bridge` `setup/viewmodels.rs`). The shield is the
+left weapon slot's item, so its model row is the dual-wield left gun's row:
+the same stage, no new pipeline.
+
+| Draw rule | Where |
+|---|---|
+| Feed | the sim lane registers `shield::set_feed(fn() -> ShieldState)`; `ShieldState` is `held`, `charge` (0..1), `down`, `hit_tick`, and `tick` (the tick it is of). Without a feed nothing is held |
+| Placement | a held shield is placed by `hand_pose::current_shield_grip`: the left controller with the item's mirrored grip, whatever its authored `left_gun`; with a lost hand it keeps the right gun's transform, as a left gun does. One extract makes the rows, so both eyes draw the one pose |
+| Hidden when down | `held && down` skips the left weapon's parts (`ShieldState::draw` is `None`) |
+| Charge | the energy shader's object function names (`functions::names`) are given `ShieldDraw::parameter` (`functions::drive`): the charge, raised towards 1 by the flash. Which function name the shader reads is the tag's; every name it asks reads the one value |
+| Hit flash | `FLASH_TICKS` (6) from `hit_tick`, linear from 1 to 0 |
+
 Static read of the Jackal model's damage info (`objects\characters\jackal\jackal.hlmt`,
 05a repository copy; `shield_hand::Section`). `hlmt +0x60` is one element
 (0xf8 bytes); its section block is at `+0xbc` (count) with 0x38-byte
@@ -1451,8 +1464,7 @@ Open before the glue can make an item (each needs the owner or a probe):
 Not done: the glue (reading deaths, making the item from
 `objects\weapons\melee\jackal_shield\jackal_shield`, the left-slot equip, the
 left Y edge, the shot hook that calls `block`, the `hand_authority::lend`
-registration), the shield draw at the left hand from the Jackal model's shield
-permutation, the hit flash and controller pulse, and the feature switch. The
+registration), the sim feed registration, the controller pulse, and the feature switch; the draw takes the left slot's item row, so a shield that is a region of the Jackal's model (not a weapon) needs its own row. The
 glue waits on the values above.
 
 Tests: `shield_hand::tests` (salvage once and with its charge, unread values,
@@ -1460,7 +1472,7 @@ take and keep after the grip, the refusals by name, far and walled off,
 block and pass by zone and by wrist turn, depletion with overflow and the
 recharge delays, drop and pickup keeping the depletion, tracking loss,
 a vanished item and death, determinism and the snapshot),
-`input_hands::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
+`shield::tests` (hidden when down, charge drives the parameter, the flash lasts its ticks), `functions::tests` (`a_driven_shield_reads_the_charge...`), `input_hands::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
 
 ### Hands at rest
 
@@ -1747,6 +1759,61 @@ collar; `the_first_person_arms_root_at_the_bodys_shoulder_sockets`: at
 its body socket and no arm vertex comes within `near_eye`), and
 `arms::tests::the_arms_root_at_the_bodys_shoulder_sockets_and_a_far_hand_leads`.
 
+### The middle finger
+
+The free left hand flips off the Covenant, and they react.
+
+Code: `crates/extensions/game-vr/src/middle_finger.rs` (the detector, the
+reaction choice, the glue), `crates/engine/native-render/src/hand_pose/fingers.rs`
+(the finger pose), `ship/platform/quest/app/src/main/cpp/{xr,pose}.c` (the touch
+bits). Numbers: `middle_finger` in the tuning item. Switch: `middle-finger`
+(on; `H2_FEATURES=-middle-finger` turns the gesture, the pose and the
+reaction off).
+
+Tests: `middle_finger::tests`, `hand_pose::fingers::tests`,
+`input_hands::headset::tests::the_capacitive_touch_reaches_the_bits_the_host_decodes`,
+`ship/platform/quest/test/pad_test.c`.
+
+```text
+left Touch controller --post--> Headset pad {lg, lt, lx, ly, b, touch}
+  -> hand_aim_glue tick -> middle_finger::drive -> Detector
+        grip released + index on the trigger + thumb on a control, held hold_s
+        and the left hand free
+  -> hand_pose::set_middle_finger(held) -> finger weight (blend_in_s / blend_out_s)
+        -> fingers::blend on the left hand's finger bones (render only)
+  -> Started, in a solo campaign -> select(range, view, species)
+        -> next tick: ai_berserk (0x275b20) per actor, then the tick
+```
+
+| Piece | Rule |
+|---|---|
+| Fingers | the grip at or under `grip_max` (0.35: the grip sits under the middle finger); the index finger on the left trigger (`touch::LEFT_TRIGGER`, or the trigger pulled to `trigger_min`); the thumb on the stick, the thumb rest, X or Y (`touch::LEFT_THUMB`, or X or Y held, or the stick pushed to `stick_min`). A headset app that sends no touch bits still works through the analog and buttons |
+| Hold | the three together for `hold_s` (0.25 s) starts it; releasing any, or the left hand becoming busy, ends it that step; the hold starts over |
+| Free hand | the left controller is posted and usable, the player is a biped on foot, the unit holds no left weapon (no dual wield, slot `+0x213`), no two-hand support is engaged on the right gun (`gun_aim::held().orientation`), and the hand authority owns neither hand's interaction |
+| Pose | while held the left hand's finger bones blend to frame 30 of the SMG's `first_person:dual:sprint:var0` over `blend_in_s` (0.12 s) and back over `blend_out_s` (0.15 s); only the 15 `l_*_low`, `_mid`, `_tip` bones change, each taking the pose's local rotation under its blended parent and keeping its own bone length. Shown only with the free hand at the controller (not on a gun, not dual wielded) |
+| Reaction | living Grunts and Elites of another team than the player's within `range_wu` (20 world units, 61 m) of the camera and `view_deg` (50) of where the head faces (`select`): an Elite is sent to charge, a Grunt to panic. Both go through retail's `ai_berserk(ai, true)` (the guest function `0x275b20` the HaloScript builtin calls, `ai` naming one actor, `engine::hs_runtime::ai`). A berserking actor is scary to the Grunts around it (`matg` `berserking_actor_scariness`), which is what retail's own scare check turns into a Grunt's panic. There is no line-of-sight test and no revert: the actor stays berserk as a script's call would leave it |
+| Solo only | the reaction is made only in a solo campaign (`SessionKind::Local`, the campaign, no Live rule refusing): it writes actors' state through a guest call, so co-op, lockstep, networked sessions and films never make it. The pose is the renderer's alone and shows in any session |
+
+The pose is the cut sprint animation of the SMG. The single-wield SMG graph
+(`any:any:any`) has no `sprint` overlay; its dual-wield set
+(`any:dual:any`) binds `sprint` to `first_person:dual:sprint:var0`.
+
+That clip is type 2 (a replacement overlay), 45 frames, codec 4, with 37
+rotation channels and one translation. Frames 25 to 44 hold the pose: the `l_middle_*` bones at 12,
+20 and 14 degrees from rest while the index, ring and pinky `_low` bones sit
+at 76 to 78 degrees and their `_mid` bones at 80, the thumb at 73 and 57.
+The battle rifle, needler, plasma rifle, shotgun, sniper rifle and rocket
+launcher graphs each have a `sprint` overlay too; they were not read.
+Reproduce: `bash -c 'H2_ISO=disc/halo2.iso python3 -I scripts/fp-rig/sprint_pose.py ascension "smg\smg" first_person:dual:sprint:var0 30'`.
+
+The headset app posts `pad.touch` (bit 0 the left index on its trigger, 1 the
+left thumb on a control, 2 and 3 the right's) beside the analog values
+(`input_hands::headset::touch`; `pose.c` writes `"touch":N`). It binds
+`trigger/touch`, `thumbstick/touch`, `thumbrest/touch` and the face buttons'
+`touch` on each Touch profile, so the APK must be reinstalled for the touch
+bits to arrive; until it is, the gesture runs on the analog trigger and the
+buttons. A recorded pose (`vr_record`) carries no touch bits.
+
 ### Editing the grip live
 
 The stock grip is a `vr-grip` item of the `content/vr` package, one YAML a
@@ -1801,6 +1868,7 @@ runs unchanged.
 | `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
 | `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input_hands::hand_aim`, `input_hands::gun_aim` |
 | `rest` | hands at rest: the dwell, the still, leave and raise thresholds, the waist line | `input_hands::hand_rest` |
+| `middle_finger` | [the middle finger](#the-middle-finger): the hold, the finger thresholds, the blend times, the reaction's range and view | `game_vr::middle_finger`, `native_render::hand_pose` |
 | `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input_hands::hand_snap` |
 | `limits` | how far the gun and grip may go from the head | `input_hands::hand_limits` |
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |

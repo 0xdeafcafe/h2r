@@ -1039,6 +1039,45 @@ fn the_block_clock_needs_accounting_and_one_clock_per_dispatch() {
     assert!(rt.block_clock(), "edit_dispatch keeps the flag in step");
 }
 
+/// Modules that skip unread FP exception flags are known, and one dispatch
+/// never mixes them with modules that keep the flags.
+#[test]
+fn unread_fp_flag_forms_are_known_and_never_mixed() {
+    use runtime::generated::{
+        FEATURE_ACCOUNTING as ACC, FEATURE_SSE_FLAGS_UNREAD as SSE, FEATURE_X87_FLAGS_UNREAD as X87, FEATURES,
+    };
+    assert_eq!(FEATURES & (SSE | X87), SSE | X87);
+    let register = |d: &mut Dispatch, addr: u32, features: u32| {
+        let rows = [entry(addr, 0, good_probe), ZERO_ENTRY];
+        let resumes = [ZERO_RESUME];
+        let module = H2GenModule {
+            abi_version: runtime::cpu::ABI_VERSION,
+            entry_count: 1,
+            resume_count: 0,
+            features,
+            entries: rows.as_ptr(),
+            resumes: resumes.as_ptr(),
+        };
+        // SAFETY: each table holds count + 1 rows; the handler follows ABI v1.
+        unsafe { d.register_generated_module(&module, good_probe) }
+    };
+    let mut d = Dispatch::default();
+    assert!(register(&mut d, 0x1000, ACC | SSE | X87).is_ok());
+    assert!(register(&mut d, 0x2000, ACC | SSE | X87).is_ok(), "the same forms again");
+    for other in [ACC, ACC | SSE, ACC | X87] {
+        assert_eq!(
+            register(&mut d, 0x3000, other),
+            Err(RegistrationError::MixedFpFlags { module: other, registered: ACC | SSE | X87 })
+        );
+    }
+    let mut d = Dispatch::default();
+    assert!(register(&mut d, 0x1000, ACC).is_ok());
+    assert_eq!(
+        register(&mut d, 0x2000, ACC | SSE),
+        Err(RegistrationError::MixedFpFlags { module: ACC | SSE, registered: ACC })
+    );
+}
+
 /// Under the block clock a Rust handler costs `HLE_COST`, however much
 /// guest memory it touches; under the access clock it costs nothing.
 #[test]

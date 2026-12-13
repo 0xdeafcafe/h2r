@@ -87,6 +87,7 @@ static GLuint g_framebuffer;
 static XrActionSet g_actions;
 // Controllers: [0] left, [1] right wherever an action has a subaction path.
 static XrPath g_hand_path[2];
+static XrAction g_trigger_touch, g_thumb_touch;
 static XrAction g_grip_pose, g_aim_pose, g_trigger_v, g_squeeze_v, g_stick_v,
     g_stick_click, g_btn_a, g_btn_b, g_btn_x, g_btn_y, g_btn_menu, g_haptic;
 static XrSpace g_grip_space[2], g_aim_space[2];
@@ -490,6 +491,8 @@ static int make_actions(void) {
         make_action(&g_squeeze_v, "squeeze", XR_ACTION_TYPE_FLOAT_INPUT, true) ||
         make_action(&g_stick_v, "thumbstick", XR_ACTION_TYPE_VECTOR2F_INPUT, true) ||
         make_action(&g_stick_click, "thumbstick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, true) ||
+        make_action(&g_trigger_touch, "trigger_touch", XR_ACTION_TYPE_BOOLEAN_INPUT, true) ||
+        make_action(&g_thumb_touch, "thumb_touch", XR_ACTION_TYPE_BOOLEAN_INPUT, true) ||
         make_action(&g_btn_a, "a", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
         make_action(&g_btn_b, "b", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
         make_action(&g_btn_x, "x", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
@@ -526,7 +529,16 @@ static int make_actions(void) {
             BIND(g_stick_v, "/user/hand/%s/input/thumbstick", side[h]);
             BIND(g_stick_click, "/user/hand/%s/input/thumbstick/click", side[h]);
             BIND(g_haptic, "/user/hand/%s/output/haptic", side[h]);
+            // Capacitive touch: the middle-finger gesture reads a finger on
+            // the trigger and the thumb on the stick or thumb rest.
+            BIND(g_trigger_touch, "/user/hand/%s/input/trigger/touch", side[h]);
+            BIND(g_thumb_touch, "/user/hand/%s/input/thumbstick/touch", side[h]);
+            BIND(g_thumb_touch, "/user/hand/%s/input/thumbrest/touch", side[h]);
         }
+        BIND(g_thumb_touch, "/user/hand/left/input/x/touch");
+        BIND(g_thumb_touch, "/user/hand/left/input/y/touch");
+        BIND(g_thumb_touch, "/user/hand/right/input/a/touch");
+        BIND(g_thumb_touch, "/user/hand/right/input/b/touch");
         BIND(g_btn_a, "/user/hand/right/input/a/click");
         BIND(g_btn_b, "/user/hand/right/input/b/click");
         BIND(g_btn_x, "/user/hand/left/input/x/click");
@@ -663,6 +675,10 @@ static bool read_pad(int64_t now, struct h2_pad *out) {
     in.rt = float_of(g_trigger_v, R);
     in.lg = float_of(g_squeeze_v, L);
     in.rg = float_of(g_squeeze_v, R);
+    in.ltt = bool_of(g_trigger_touch, L);
+    in.rtt = bool_of(g_trigger_touch, R);
+    in.lth = bool_of(g_thumb_touch, L);
+    in.rth = bool_of(g_thumb_touch, R);
     for (int h = 0; h < 2; h++) {
         XrActionStateVector2f st = {.type = XR_TYPE_ACTION_STATE_VECTOR2F};
         float x = 0, y = 0;
@@ -852,6 +868,7 @@ void xr_teardown(void) {
     g_hud_gen = 1;
 #endif
     g_actions = XR_NULL_HANDLE;
+    g_trigger_touch = g_thumb_touch = XR_NULL_HANDLE;
     g_grip_pose = g_aim_pose = g_trigger_v = g_squeeze_v = g_stick_v =
         g_stick_click = g_btn_a = g_btn_b = g_btn_x = g_btn_y = g_btn_menu =
         g_haptic = XR_NULL_HANDLE;
