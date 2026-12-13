@@ -41,6 +41,8 @@ use cmd_dev::mem_cmd;
 #[cfg(feature = "desktop")]
 use cmd_drive::bots_nav;
 #[cfg(feature = "desktop")]
+mod bots_nav_store;
+#[cfg(feature = "desktop")]
 use cmd_drive::bots_test_cmd;
 #[cfg(feature = "desktop")]
 use cmd_drive::coop_probe_cmd;
@@ -301,7 +303,7 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         if matches!(args.first().map(String::as_str), Some("test" | "verdict")) {
             return bots_test_cmd::run(args);
         }
-        return bots_nav::run(args);
+        return bots_nav::run(args, bots_nav_store::source);
     }
     if cmd == "play" {
         return play_cmd::run(args.collect());

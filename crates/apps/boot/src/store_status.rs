@@ -91,6 +91,37 @@ fn serve_levels(
     })
 }
 
+/// Open an imported level for the foreground nav worker using the sim's
+/// package selection, saved sandbox and level index. The worker retains
+/// the image through the loader's ordinary VFS source.
+pub fn nav_source(data: &Path, map: &str, stem: &str) -> anyhow::Result<Box<dyn bots::autonav::Source>> {
+    use anyhow::Context;
+    use std::sync::{Arc, Mutex};
+
+    let switches = hooks::Switches::from_env().map_err(anyhow::Error::msg)?;
+    let set = crate::packages::read_set(data, &|feature| switches.feature(feature, true));
+    let levels = level_serve(data, &set)
+        .with_context(|| format!("cannot serve {map} from the tag store in {}", data.display()))?;
+    let active = vfs::level_map::ActiveSandbox::default();
+    active.set(&crate::sandbox::boot_id_of(&crate::setting_defs::load(data, &[]).0));
+    // Mount only level images. There is deliberately no disc file behind
+    // this path that could supply collision if the store build fails.
+    let backend = vfs::level_map::LevelMapBackend::new(
+        vfs::MemoryBackend::new("levels", 0, 0),
+        levels.root,
+        levels.builds,
+        active,
+    );
+    let mut vfs = vfs::Vfs::new();
+    vfs.mount(vfs::CDROM_DEVICE, backend)?;
+    let path = format!("{}\\maps\\{map}.map", vfs::CDROM_DEVICE);
+    // The path is qualified, but the worker and bot_glue both read the
+    // cache name from the rebuilt header. The fingerprint distinguishes
+    // same-name maps from different sources in that cache.
+    crate::bots_nav_auto::vfs_source(&Arc::new(Mutex::new(vfs)), stem, &path)
+        .with_context(|| format!("opening rebuilt level {map} for bot navigation"))
+}
+
 /// The Halo 2 map file of the store level `level` (a map name or a stem,
 /// `halo3_guardian`, `halo3/guardian`) as the game would load it: the same
 /// image [`level_serve`]'s backend gives for the level's own game
