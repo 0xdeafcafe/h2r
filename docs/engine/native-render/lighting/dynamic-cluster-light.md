@@ -53,6 +53,8 @@ ambient   = mix(shut sky, open sky, openness)
           + LIGHT_FILL * (sum of the record's light colours) * (1 - openness)
 ```
 
+The shut sky leans to the sky light's hue (`level_world::clusters::authored_sky`): the light a bake bounces into rooms, purple on Midship and warm on Old Mombasa. A sky with a black fallback colour (Midship, in space) takes that hue for its upper hemisphere too.
+
 A canyon floor or a courtyard sees about half the sky and is lit as open.
 A shut room's ambient is a dim share of the sky plus a fill in its own
 lights' colour. A cluster with no drawn triangle falls back to the sky
