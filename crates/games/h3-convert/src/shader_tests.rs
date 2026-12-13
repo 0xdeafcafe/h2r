@@ -214,6 +214,10 @@ fn a_stored_self_illumination_names_its_maps_and_values() {
     assert_eq!(simple.bitmaps.last().map(String::as_str), Some("a\\glow"));
     let detail = stored(Family::Standard, &picks(&[("self_illumination", "illum_detail")]), &params, Chart::None);
     assert!(detail.shader.self_illum.as_ref().is_some_and(|s| s.detail && s.maps[1].is_some()));
+    let beam = halogram_picks(&[("self_illumination", "illum_detail")]);
+    assert_eq!(family_for(RMHG, &beam), Ok(Family::Halogram));
+    let light = stored(Family::Halogram, &beam, &params, Chart::None);
+    assert_eq!(light.shader.self_illum, detail.shader.self_illum);
     // The bitmaps follow map_keys, the self-illumination's last.
     let keys: Vec<u64> = detail.shader.map_keys().collect();
     assert_eq!(keys, detail.bitmaps.iter().map(|p| h3_tags::shader::map_key(p)).collect::<Vec<_>>());
@@ -419,6 +423,38 @@ fn a_stored_terrain_names_its_blend_map_and_each_layer() {
     let diffuse = stored(Family::Terrain, &terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE]), &params, Chart::None);
     assert_eq!(diffuse.shader.layers.len(), 4);
     assert_eq!(diffuse.shader.layers[3].diffuse_coefficient, 1.0, "a diffuse_only material lights at 1");
+}
+
+#[test]
+#[ignore = "reads the Halo 3 campaign disc ($H3_ISO)"]
+fn disc_cortana_light_beams_use_additive_detail() {
+    use h3_tags::shader::{BlendMode, map_key};
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "110_hc",
+    ).unwrap();
+    let mut pages = h3_map::bitmap::Pages::default();
+    for name in ["god_rays", "god_rays_blue", "cov_center_console"] {
+        let path = format!(r"objects\levels\solo\110_hc\shaders\{name}");
+        let id = find(&set.main, &path).unwrap();
+        assert_eq!(native_of(&mut set.main, id), Ok((Family::Halogram, BlendMode::ADDITIVE)), "{path}");
+        let rm = read(&mut set.main, id).unwrap();
+        let output = stored(Family::Halogram, &rm.picks, &rm.params, Chart::None);
+        let shader = Halo3Shader::parse(&output.shader.to_bytes()).unwrap();
+        let glow = shader.self_illum.unwrap();
+        assert!(glow.detail && glow.maps.iter().all(Option::is_some), "{path}");
+        if name != "cov_center_console" {
+            assert_eq!(glow.maps, [
+                Some(map_key(r"levels\solo\010_jungle\bitmaps\fx\god_rays")),
+                Some(map_key(r"levels\shared\bitmaps\nature\effects\light_beam_detail")),
+            ]);
+        }
+        for key in glow.maps.into_iter().flatten() {
+            let image = output.bitmaps.iter().find(|p| map_key(p) == key).unwrap();
+            crate::textures::texture(&mut set, &mut pages, image)
+                .unwrap_or_else(|e| panic!("{path}: {image}: {e}"));
+        }
+    }
 }
 
 fn halogram_picks(over: &[(&str, &str)]) -> Picks {

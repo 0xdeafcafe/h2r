@@ -16,7 +16,7 @@ const TITLE: &str = "cinematic_fade_to_title";
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Transition {
-    before: Vec<i16>,
+    pub(super) before: Vec<i16>,
     between: [i16; 2],
     colour: [u32; 3],
     duration: i16,
@@ -126,8 +126,6 @@ pub(super) fn write_direct(
     scenario: &Struct,
 ) -> Result<()> {
     let caller = match stem {
-        "030_outskirts" => "sc_elev_title1",
-        "040_voi" => "intro",
         "070_waste" => "ins_landing_zone",
         "100_citadel" => "beach_pelican_setup",
         "110_hc" => "ins_intro_halls",
@@ -355,6 +353,7 @@ pub(super) fn player_gate(nodes: &mut Syntax, allegiances: &[[u16; 2]]) -> Resul
                 1 => "player",
                 2 => "human",
                 3 => "covenant",
+                7 => "prophet",
                 _ => {
                     return Err(invalid(format!(
                         "unsupported campaign alliance team {team}"

@@ -389,6 +389,26 @@ fn locate_follows_the_datum_to_the_segment() {
 }
 
 #[test]
+fn empty_pixel_segments_allow_index_lookup_only_for_the_complete_sentinel() {
+    let (bm, zone, mut play, tag) = located();
+    play.segments.fill(Segment::parse([0xff; 16]));
+    // High-resolution, plain and interleaved images all lack local bytes.
+    for image in 0..3 {
+        assert!(matches!(bm.locate(&zone, &play, tag, image), Err(Error::NoData(_))));
+    }
+    assert!(matches!(bm.locate(&zone, &play, TagId::new(8, 1), 0), Err(Error::Invalid(_))));
+    // A page without its offset is malformed. A real low span with its
+    // high span missing is also an error for this split image.
+    let mut raw = [0xff; 16];
+    raw[..2].copy_from_slice(&2i16.to_be_bytes());
+    play.segments[0] = Segment::parse(raw);
+    assert!(matches!(bm.locate(&zone, &play, tag, 0), Err(Error::Invalid(_))));
+    raw[4..8].copy_from_slice(&0i32.to_be_bytes());
+    play.segments[0] = Segment::parse(raw);
+    assert!(matches!(bm.locate(&zone, &play, tag, 0), Err(Error::Invalid(_))));
+}
+
+#[test]
 fn locate_places_interleaved_texture_1_half_tiles_past_texture_0() {
     let (bm, zone, play, tag) = located();
     // The digits pair: texture 0 at the start, texture 1 half a 32 x 32 DXT1
@@ -1123,6 +1143,10 @@ fn disc_the_bitmap_index_resolves_blank_rows() {
         ("cyberdyne", r"levels\shared\decals\stains\bitmaps\ustdamage_old_oil", true),
         ("shrine", r"levels\multi\shrine\bitmaps\sand_mound_decal_dif", false),
         ("shrine", r"rasterizer\invalid", false),
+        // Campaign zone rows with empty play segments. The disc has a
+        // matching image for the vehicle, but none for the particle.
+        ("020_base", r"objects\vehicles\lod\bitmaps\lod_pelican_hull", true),
+        ("110_hc", r"fx\particles\dripping\_bitmaps\bubble_drip", false),
     ] {
         let Some(mut set) = disc_indexed_set(stem) else { return };
         let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
@@ -1137,6 +1161,27 @@ fn disc_the_bitmap_index_resolves_blank_rows() {
         } else {
             assert!(matches!(read, Err(Error::NoData(_))), "{stem} {name}: {read:?}");
         }
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_packed_axis_reads_campaign_ctx1_tails() {
+    let group = crate::FourCc::new("bitm").unwrap();
+    for (stem, name, first_packed) in [
+        ("020_base", r"objects\gear\human\residential\bitmaps\officemetal_bump", 5),
+        ("040_voi", r"levels\solo\040_voi\bitmaps\concrete\lb_concrete_subwall_big_tile_bump", 5),
+        ("050_floodvoi", r"objects\gear\human\industrial\bitmaps\box_wooden_small_metal_bits_bump", 3),
+    ] {
+        let Some(mut set) = disc_set(stem) else { return };
+        let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+        let id = set.main.find_tag(name, group).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        let levels = read_levels(&mut set, &play, &zone, &mut Pages::default(), &bm, id, 0).unwrap();
+        assert_eq!(levels.last().unwrap().level, first_packed + 2, "{stem} {name}");
+        let tail = &levels[first_packed as usize];
+        assert_eq!((tail.format, tail.width), (Format::Ctx1, 16));
+        assert!(tail.data.windows(2).any(|w| w[0] != w[1]), "{stem} {name}");
     }
 }
 

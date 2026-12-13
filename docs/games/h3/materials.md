@@ -413,7 +413,7 @@ colour = mode 5 ? colour * alpha : colour                                       
 
 ## The halogram family
 
-Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default` or `constant_color` (the glow reads no albedo but `from_diffuse`'s), `self_illumination` `simple`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
+Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default` or `constant_color` (the glow reads no albedo but `from_diffuse`'s), `self_illumination` `simple`, `illum_detail`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
 
 ```text
 t     = |N.V|^edge_fade_power                                                        16, 17 to 19 (log, mulsc, exp)
@@ -430,6 +430,7 @@ The options past `simple`, each traced from a retail halogram's static_per_pixel
 
 | Option | Maps | Draws |
 |---|---|---|
+| `self_illumination=illum_detail` | `self_illum_map`, `self_illum_detail_map` | The standard two-map glow with the halogram’s edge fade and blend mode. Cortana uses it for the additive shafts of light and the central console. |
 | `self_illumination=plasma` | as the standard family's | the same glow, then the edge fade (`powerup_plasma`, `sentinel_aggressor_shield`) |
 | `self_illumination=from_diffuse` | `base_map`, `detail_map` | the albedo entry point's colour times the colour, intensity and the edge fade (`island_water_edges`, a sky) |
 | `self_illumination=scope_blur` | `self_illum_map` | "Self-illumination options" |

@@ -20,7 +20,6 @@ fn check_handoff(root: &Block, stem: &str, pitch: i16) {
     // These expectations come from the named helper each retail insertion
     // calls. The writer reads the arguments from the source expression tree.
     let (helper, release, duration, waits): (_, _, _, &[u32]) = match stem {
-        "030_outskirts" => ("cinematic_fade_to_title_slow", 0, 150, &[1, 1, 15]),
         "100_citadel" => ("cinematic_fade_to_gameplay", 0, 15, &[1, 1, 15, 10]),
         _ => ("cinematic_fade_to_title", 15, 15, &[15, 1, 1, 15]),
     };
@@ -133,6 +132,8 @@ fn disc_campaign_source_scenarios() {
         let c = convert(map, &mission, &opening, &level).unwrap_or_else(|e| panic!("{stem}: {e}"));
         match stem {
             "020_base" => crows_nest::check(&c.root, map, &mission, opening.script_pitch),
+            "030_outskirts" => tsavo::check(&c.root, map, &mission, opening.script_pitch),
+            "040_voi" => storm::check(&c.root, map, &mission, opening.script_pitch),
             // Workertown runs its linked encounter and display together in its own test.
             "050_floodvoi" => {}
             _ => check_handoff(&c.root, stem, opening.script_pitch),

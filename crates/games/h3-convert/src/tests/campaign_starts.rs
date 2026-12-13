@@ -209,32 +209,35 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert_eq!(*rows as usize, count * (count - 1));
         scenario.to_store().unwrap();
     }
-    if matches!(stem, "020_base" | "040_voi") {
+    if matches!(stem, "020_base" | "040_voi" | "070_waste") {
         let changes =
             campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
-        let [change] = changes.as_slice() else {
-            panic!("missing first switch")
-        };
-        let mut active = Vec::new();
-        for member in &change.members {
-            let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
-            c.fogged = false;
-            active.push(c);
-        }
-        let mut target =
-            structure::zone::compose_members(&mut set.main, &mission, change.to, prefix, active)
+        let mut targets = Vec::new();
+        for change in &changes {
+            let mut active = Vec::new();
+            for member in &change.members {
+                let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+                c.fogged = false;
+                active.push(c);
+            }
+            let start = change.retained().trailing_zeros() as usize;
+            let mut target = structure::zone::compose_members(
+                &mut set.main,
+                &mission,
+                change.to,
+                prefix,
+                active,
+            )
+            .unwrap();
+            crate::lighting::zone::convert_for_start(&mut set, &mut target, stem, prefix, start)
                 .unwrap();
-        crate::lighting::zone::convert_for_start(&mut set, &mut target, stem, prefix, 0).unwrap();
-        target.structure.to_store(&globals).unwrap();
+            target.structure.to_store(&globals).unwrap();
+            targets.push(target);
+        }
         let initial = (opening.members.len() > 1).then_some(&slots[0].geometry);
+        let steps: Vec<_> = changes.iter().zip(&targets).collect();
         let scenario = crate::scenario::campaign::convert_overlap(
-            &set.main,
-            &mission,
-            &opening,
-            &source,
-            &level,
-            initial,
-            &[(change, &target)],
+            &set.main, &mission, &opening, &source, &level, initial, &steps,
         )
         .unwrap();
         let field = scenario
@@ -246,9 +249,16 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         let map::build::FixupKind::Block { count, child } = &field.kind else {
             panic!()
         };
-        assert_eq!(*count, 1);
-        let volume = if stem == "020_base" { 153 } else { 38 };
-        assert_eq!(child.bytes[..6], [volume, 0, 0, 0, 1, 0]);
+        let expected: &[(u8, u8)] = match stem {
+            "020_base" => &[(153, 0), (155, 1), (207, 1)],
+            "040_voi" => &[(38, 0)],
+            "070_waste" => &[(1, 0)],
+            _ => unreachable!(),
+        };
+        assert_eq!(*count as usize, expected.len());
+        for (row, &(volume, from)) in child.bytes.chunks_exact(14).zip(expected) {
+            assert_eq!(row[..6], [volume, 0, from, 0, from + 1, 0]);
+        }
         scenario.to_store().unwrap();
     }
     if stem == "050_floodvoi" {
@@ -303,6 +313,18 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
             destination.structure.checksum
         );
         destination.structure.to_store(&globals).unwrap();
+        let lake = &warehouse.lakebed.switch;
+        let mut active = Vec::new();
+        for member in &lake.members {
+            let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+            c.fogged = false;
+            active.push(c);
+        }
+        let mut lakebed =
+            structure::zone::compose_members(&mut set.main, &mission, lake.to, prefix, active)
+                .unwrap();
+        crate::lighting::zone::convert_for_start(&mut set, &mut lakebed, stem, prefix, 2).unwrap();
+        lakebed.structure.to_store(&globals).unwrap();
         let mut scenario = crate::scenario::campaign::convert_overlap(
             &set.main,
             &mission,
@@ -313,6 +335,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
             &[
                 (&warehouse.switch, &destination),
                 (&warehouse.retirement, &next),
+                (lake, &lakebed),
             ],
         )
         .unwrap();
@@ -325,9 +348,9 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         let map::build::FixupKind::Block { count, child } = &switches.kind else {
             panic!()
         };
-        assert_eq!(*count, 4);
-        for (row, volume) in child.bytes.chunks_exact(14).zip(3u8..=6) {
-            let from = u8::from(volume >= 5);
+        assert_eq!(*count, 6);
+        for (row, volume) in child.bytes.chunks_exact(14).zip(3u8..=8) {
+            let from = (volume - 3) / 2;
             assert_eq!(row[..6], [volume, 0, from, 0, from + 1, 0]);
         }
         crate::scenario::campaign::schedule_warehouse(

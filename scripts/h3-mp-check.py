@@ -560,7 +560,7 @@ def crows_nest_route(call, case, captures):
     print(f"{case}  Highway A control 30, BSP 1 and checkpoint confirmed", flush=True)
 
 
-def warehouse_route(call, case, captures):
+def warehouse_route(call, case, captures, opening_doors=()):
     """Use loaded trigger shapes. Never issue a manual BSP change or save."""
     route = call("campaign.route")
     centres = {item["trigger"]: item["centre"] for item in route["route"]}
@@ -568,11 +568,14 @@ def warehouse_route(call, case, captures):
     evidence = dict(case=case, method="controlled placements at automatic changes and script waits",
                     route=route, samples=[])
 
+    evidence["opening_doors"] = opening_doors
+
     def sample(label):
         state = call("sim.view", roots=["player", "at"])
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
         control = controls.get("g_wh_obj_control")
-        row = dict(trigger=label, transition=controls.get("g_ta_obj_control"), player=state["player"].get("0"), at=state["at"],
+        row = dict(trigger=label, transition=controls.get("g_ta_obj_control"),
+                   lakebed=controls.get("g_lb_obj_control"), player=state["player"].get("0"), at=state["at"],
                    bsp=call("sim.bsps"), control=control,
                    saves=call("hs.calls", builtin="game_save")["calls"],
                    doors=call("hs.calls", builtin="device_set_position_immediate")["calls"],
@@ -581,7 +584,7 @@ def warehouse_route(call, case, captures):
         destination.write_text(json.dumps(evidence, indent=2) + "\n")
         if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
             raise ValueError(f"{label}: no live player or script faults during Warehouse check")
-        if control is None or row["bsp"]["count"] != 3:
+        if control is None or row["lakebed"] is None or row["bsp"]["count"] != 4:
             raise ValueError(f"{label}: incomplete Warehouse route")
         return row
 
@@ -612,7 +615,15 @@ def warehouse_route(call, case, captures):
         row = sample("warehouse_settled")
     if row["control"] < 1 or not checkpoint_written(before, row):
         raise ValueError("no new Warehouse checkpoint confirmed")
-    if len(row["doors"]) < 4:
+    # The trace ring is bounded and earlier phases can expire between
+    # placements. Use sequence IDs to count each recorded command once.
+    def calls(key, script):
+        records = [c for sample in evidence["samples"] for c in sample[key]]
+        if key == "doors":
+            records.extend(opening_doors)
+        return {c["seq"]: c for c in records if c.get("script") == script}
+
+    if len(calls("doors", "gs_lock_doors")) < 4:
         raise ValueError("Warehouse door commands incomplete")
     def advance(row, key, name, target):
         # Shared trigger space may advance two gates on one placement.
@@ -634,17 +645,47 @@ def warehouse_route(call, case, captures):
             raise ValueError("missing the alternate Warehouse exit")
         row = advance(row, "control", f"tv_wh_{n:02}" + ("a" if n == 13 else ""), n)
     initial_calls = {c["seq"] for c in before["saves"]}
-    requests = {c["seq"] for r in evidence["samples"] for c in r["saves"]} - initial_calls
+    requests = set(calls("saves", "enc_warehouse")) - initial_calls
     if len(requests) < 8:
         raise ValueError(f"only {len(requests)} of eight Warehouse save requests")
     row = crossing(row, 1, 2, [5, 6])
-    if len(row["doors"]) < 7:
+    if len(calls("doors", "gs_lock_doors")) < 7:
         raise ValueError("retirement door commands incomplete")
+    before_lake = row
+    previous = 2
     for n in range(1, 8):
         row = advance(row, "transition", f"tv_ta_{n:02}", n)
-        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (2, 2):
+        # The second commit box overlaps TA5 through TA7. The encounter
+        # wake and the automatic section switch are independent.
+        active = row["bsp"]["active"]
+        if active not in (2, 3) or row["bsp"]["loaded"] != active or active < previous:
             raise ValueError("Transition A lost its destination structure")
-    print(f"{case}  Warehouse 13, Transition A 7, automatic switches loaded through BSP 2", flush=True)
+        previous = active
+    row = crossing(row, 2, 3, [7, 8])
+    doors = calls("doors", "gs_lock_doors")
+    if len(doors) < 12:
+        raise ValueError("Lakebed B door commands incomplete")
+    for seq, value in zip(sorted(doors)[-5:], (0, 0, 1, 0.85, 0)):
+        args = doors[seq].get("args", [])
+        if (len(args) != 2 or str(args[0]).lower() in ("none", "0xffffffff", "-1")
+                or not math.isclose(float(args[1]), value, abs_tol=1e-5)):
+            raise ValueError(f"Lakebed B door command {seq} has invalid operands {args}")
+    if "tv_enc_lakebed_b" not in centres:
+        raise ValueError("missing Lakebed B encounter trigger")
+    if not calls("saves", "enc_lakebed_b"):
+        row = place("tv_enc_lakebed_b", centres["tv_enc_lakebed_b"])
+    if not calls("saves", "enc_lakebed_b"):
+        raise ValueError("missing Lakebed B entry save")
+    for n in range(1, 11):
+        row = advance(row, "lakebed", f"tv_lb_{n:02}", n)
+        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (3, 3):
+            raise ValueError("Lakebed B lost its destination structure")
+    if len(calls("saves", "enc_lakebed_b")) != 7:
+        raise ValueError("expected seven Lakebed B save requests")
+    if not any(checkpoint_written(before_lake, r) for r in evidence["samples"]
+               if any(c.get("script") == "enc_lakebed_b" for c in r["saves"])):
+        raise ValueError("no new Lakebed B checkpoint confirmed")
+    print(f"{case}  Warehouse 13, Transition A 7, Lakebed B 10, automatic switches through BSP 3", flush=True)
 
 
 def main():
@@ -661,7 +702,7 @@ def main():
     parser.add_argument("--crows-nest-route", action="store_true",
                         help="check the Command Center, Cave A and Highway A via controlled placements")
     parser.add_argument("--warehouse-route", action="store_true",
-                        help="continue Workertown through the automatic BSP switches and Warehouse save")
+                        help="continue Workertown through Warehouse and Lakebed B via automatic BSP changes")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
@@ -716,10 +757,12 @@ def main():
                 sierra_route(call, case, args.captures)
             if args.crows_nest_route:
                 crows_nest_route(call, case, args.captures)
+            if args.warehouse_route:
+                opening_doors = call("hs.calls", builtin="device_set_position_immediate")["calls"]
             if args.workertown_route:
                 workertown_route(call, case, args.captures)
             if args.warehouse_route:
-                warehouse_route(call, case, args.captures)
+                warehouse_route(call, case, args.captures, opening_doors)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)

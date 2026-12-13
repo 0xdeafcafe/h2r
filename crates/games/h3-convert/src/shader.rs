@@ -122,7 +122,7 @@ pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_ble
 /// "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
     ("albedo", &["default", "constant_color"]),
-    ("self_illumination", &["simple", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
+    ("self_illumination", &["simple", "illum_detail", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("warp", &["none", "from_texture"]),
     ("overlay", &["none", "additive_detail", "multiply_and_additive_detail", "multiply"]),

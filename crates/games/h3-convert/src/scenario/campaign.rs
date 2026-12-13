@@ -14,6 +14,9 @@ mod crows_nest;
 mod fade;
 #[path = "campaign_objects.rs"]
 mod objects;
+mod opening_threads;
+mod storm;
+mod tsavo;
 #[path = "campaign_squads.rs"]
 pub mod squads;
 #[path = "campaign_workertown.rs"]
@@ -458,7 +461,7 @@ fn build<R: Read + Seek>(
         let scripts = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
         fade::write(&mut root, opening.script_pitch, &scripts)?;
     } else {
-        if !matches!(map.header().name.as_str(), "020_base" | "050_floodvoi") {
+        if !matches!(map.header().name.as_str(), "020_base" | "030_outskirts" | "040_voi" | "050_floodvoi") {
             fade::write_direct(&mut root, opening.script_pitch, &map.header().name, s)?;
         }
         let flags = rows(s, "cutscene_flags")?;
@@ -515,6 +518,10 @@ fn build<R: Read + Seek>(
     objects::write(map, s, src, level, mask, sections, &mut root, &mut refs, &mut report)?;
     if map.header().name == "020_base" {
         crows_nest::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    } else if map.header().name == "030_outskirts" {
+        tsavo::write(&mut root, map, mission, opening.script_pitch)?;
+    } else if map.header().name == "040_voi" {
+        storm::write(&mut root, map, mission, opening.script_pitch, steps)?;
     }
     Ok(Converted {
         key: level.key.clone(),

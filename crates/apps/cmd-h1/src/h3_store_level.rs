@@ -944,7 +944,7 @@ fn convert_and_enter<R: Read + Seek>(
             &mut c, &set.main, &campaign.mission, &campaign.opening, &switch.members,
         ).map_err(|e| format!("Warehouse encounter: {e}"))?;
         objects.losses.push((losses_key(&path),
-            "Warehouse encounter AI, dialogue, music, navigation prompts and progression beyond tv_ta_07 are not linked".to_owned()));
+            "Warehouse and Lakebed B AI, dialogue, music, insertion unlocks, navigation prompts and progression beyond tv_lb_10 are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store

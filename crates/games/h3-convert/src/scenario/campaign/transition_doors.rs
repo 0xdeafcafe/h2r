@@ -4,6 +4,7 @@
 
 use super::{Block, FixupKind, Mission, Result, Warehouse, block, fade, invalid, name32};
 use crate::scenario::{BLOCKS, MACHINE_PLACEMENT, UNIQUE_ID_HIGH, object_type, placement};
+use h3_map::campaign::transition::LockPhase;
 use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block as layout};
 
 const LOCK: &str = "gs_lock_doors";
@@ -71,10 +72,10 @@ fn gate(nodes: &mut fade::Syntax, previous: usize, zone: usize, interval: i16) -
 fn cleanup(
     root: &mut Block,
     mission: &Mission,
-    plan: &Warehouse,
+    phase: &LockPhase,
     nodes: &mut fade::Syntax,
     mut previous: usize,
-) -> Result<()> {
+) -> Result<usize> {
     let mut names = block(root, OBJECT_NAMES, NAME)?.clone();
     // A source crate without its own collision may be emitted as scenery.
     // Index the actual installed blocks by source ID, never by source type.
@@ -104,7 +105,7 @@ fn cleanup(
             }
         }
     }
-    for (kind, index) in plan.retiring_placements(mission)? {
+    for (kind, index) in phase.retiring_placements(mission)? {
         let id = placement_id(mission, kind, index)?;
         let Some((ty, i, row)) = installed.remove(&id) else {
             // No target was installed, e.g. a source biped without an H2
@@ -119,7 +120,7 @@ fn cleanup(
             }
             name = (at / NAME) as u16;
             names.bytes.resize(at + NAME, 0);
-            name32(&mut names, at, &format!("wt_retire_{kind}_{index}"))?;
+            name32(&mut names, at, &format!("retire_{kind}_{index}"))?;
             names
                 .put_u16(at + 0x20, ty.into())
                 .put_u16(at + 0x22, i as u16);
@@ -134,67 +135,59 @@ fn cleanup(
     }
     root.fixups.retain(|f| f.offset != OBJECT_NAMES);
     root.block(OBJECT_NAMES, (names.bytes.len() / NAME) as u32, names);
-    Ok(())
+    Ok(previous)
 }
 
 pub(super) fn append(
     root: &mut Block,
     mission: &Mission,
     plan: &Warehouse,
-    retire: bool,
+    last: usize,
     nodes: &mut fade::Syntax,
     scripts: &mut Block,
     previous: usize,
 ) -> Result<usize> {
-    let names = block(root, OBJECT_NAMES, NAME)?;
-    let machines = block(root, layout(BlockKind::Machines).offset, MACHINE_PLACEMENT)?;
     let (begin, mut tail) = nodes.typed_call(0, "begin", 4);
-    let mut phase = None;
-    for d in &plan.doors {
-        if d.zone == plan.retirement.to && !retire {
-            continue;
+    for phase in plan.locks.iter().filter(|p| p.zone <= last) {
+        tail = gate(nodes, tail, phase.zone, phase.interval);
+        let names = block(root, OBJECT_NAMES, NAME)?;
+        let machines = block(root, layout(BlockKind::Machines).offset, MACHINE_PLACEMENT)?;
+        // Loading commands may close a door on the outgoing side.
+        // Once fully active, the target zone must itself own that door.
+        let mut valid = mission.zones[phase.zone].mask;
+        if !phase.fully_active && phase.zone > 0 {
+            valid |= mission.zones[phase.zone - 1].mask;
         }
-        let mask = mission.zones[d.zone].mask;
-        // A door that spans two source members keeps one H2 placement.
-        // The last command may close an object on the retiring side.
-        let valid = if d.zone == plan.retirement.to {
-            mask | plan.retirement.from_mask
-        } else {
-            mask
-        };
-        let id = placement_id(mission, "machines", d.machine)?;
-        let mut rows = machines
-            .bytes
-            .chunks_exact(MACHINE_PLACEMENT)
-            .enumerate()
-            .filter(|(_, r)| unique(r) == id);
-        let bad = || invalid(format!("missing or inconsistent Floodgate door {}", d.name));
-        let (i, machine) = rows.next().ok_or_else(bad)?;
-        if rows.next().is_some()
-            || d.mask & valid == 0
-            || machine[placement::TYPE] != object_type::MACHINE
-            || usize::from(word(machine, placement::NAME)) != d.object_name
-            || binding(names, d.object_name, object_type::MACHINE, i)? != d.name
-        {
-            return Err(bad());
+        for d in &phase.doors {
+            let id = placement_id(mission, "machines", d.machine)?;
+            let mut rows = machines
+                .bytes
+                .chunks_exact(MACHINE_PLACEMENT)
+                .enumerate()
+                .filter(|(_, r)| unique(r) == id);
+            let bad = || invalid(format!("missing or inconsistent Floodgate door {}", d.name));
+            let (i, machine) = rows.next().ok_or_else(bad)?;
+            if rows.next().is_some()
+                || d.mask & valid == 0
+                || machine[placement::TYPE] != object_type::MACHINE
+                || usize::from(word(machine, placement::NAME)) != d.object_name
+                || binding(names, d.object_name, object_type::MACHINE, i)? != d.name
+            {
+                return Err(bad());
+            }
+            let (call, args) = nodes.typed_call(258, "device_set_position_immediate", 4);
+            let token = nodes.token(&d.name);
+            // The VM resolves device_name -> device against the live placement.
+            let device = nodes.push(60, 54, 9, token, d.object_name as u32);
+            let position = nodes.push(6, 6, 9, u32::MAX, d.position.to_bits());
+            nodes.link(tail, call);
+            nodes.link(args, device);
+            nodes.link(device, position);
+            tail = call;
         }
-        let next = (d.zone, d.fully_active, d.interval);
-        if phase != Some(next) {
-            tail = gate(nodes, tail, d.zone, d.interval);
-            phase = Some(next);
+        if !phase.retiring_folders.is_empty() {
+            tail = cleanup(root, mission, phase, nodes, tail)?;
         }
-        let (call, args) = nodes.typed_call(258, "device_set_position_immediate", 4);
-        let token = nodes.token(&d.name);
-        // The VM resolves device_name -> device against the live placement.
-        let device = nodes.push(60, 54, 9, token, d.object_name as u32);
-        let position = nodes.push(6, 6, 9, u32::MAX, d.position.to_bits());
-        nodes.link(tail, call);
-        nodes.link(args, device);
-        nodes.link(device, position);
-        tail = call;
-    }
-    if retire {
-        cleanup(root, mission, plan, nodes, tail)?;
     }
     let at = scripts.bytes.len();
     scripts.bytes.resize(at + 0x28, 0);

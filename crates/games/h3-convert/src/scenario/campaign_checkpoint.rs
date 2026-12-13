@@ -104,7 +104,7 @@ fn read<'a>(lowered: &Lowered<'a>) -> Result<Checkpoint<'a>> {
 
 // H2 Xbox descriptors. The wait reevaluates (players) on each poll.
 // Trigger indices come from the destination block's unique names.
-fn volume_test(nodes: &mut Syntax, (name, index): (&str, u16)) -> usize {
+pub(super) fn volume_test(nodes: &mut Syntax, (name, index): (&str, u16)) -> usize {
     let (test, args) = nodes.typed_call(33, "volume_test_objects", 5);
     let name = nodes.token(name);
     let volume = nodes.push(13, 13, 9, name, u32::from(index));

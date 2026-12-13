@@ -1,7 +1,5 @@
-//! Extend the continuous mission thread once the destination geometry and
-//! the two automatic switches have been installed. The insertion script is
-//! deliberately absent: its fades, profile changes and teleports are for a
-//! fresh start at Warehouse, not this crossing.
+//! Extend continuous play through the installed destination sections.
+//! Only fresh starts use insertion fades, profiles and teleports.
 use super::super::{BSP, BSPS, FixupKind, FourCC, Game};
 use super::*;
 use h3_map::campaign::{
@@ -16,6 +14,8 @@ const ENTRANCE: &str = "tv_enc_warehouse";
 const WAREHOUSE: &str = "enc_warehouse";
 const WH_CONTROL: &str = "g_wh_obj_control";
 const TA_CONTROL: &str = "g_ta_obj_control";
+const LAKEBED: &str = "enc_lakebed_b";
+const LB_CONTROL: &str = "g_lb_obj_control";
 
 fn field(root: &Block, offset: u32) -> Result<&FixupKind> {
     let mut matches = root.fixups.iter().filter(|f| f.offset == offset);
@@ -41,7 +41,7 @@ fn destination_ready(
     plan: &Warehouse,
     opening: &Opening,
     destination: &[ZoneMember],
-) -> Result<bool> {
+) -> Result<usize> {
     let expected = crate::structure::key(
         Game::Halo3.prefix(),
         FourCC(*b"scnr"),
@@ -53,7 +53,9 @@ fn destination_ready(
             plan.switch.to,
             plan.retirement.from,
             plan.retirement.to,
-        ) != (0, 1, 1, 2)
+            plan.lakebed.switch.from,
+            plan.lakebed.switch.to,
+        ) != (0, 1, 1, 2, 2, 3)
         || opening.zone_index != plan.switch.from
         || destination != plan.switch.members.as_slice()
     {
@@ -71,13 +73,17 @@ fn destination_ready(
             .ok_or_else(|| invalid("invalid Warehouse BSP tag reference"))
     };
     let current = key(0x10, FourCC(*b"sbsp"))?;
-    let retire = descriptors.bytes.len() >= BSP * 3;
+    let count = descriptors.bytes.len() / BSP;
+    if !(2..=4).contains(&count) {
+        return Err(invalid("unsupported Floodgate section count"));
+    }
+    let last = count - 1;
     // The campaign writer keeps the original volume indices and may
     // append other triggers. Each pair of shapes shares one source name.
     let switches = block(&converted.root, 0x130, 0xe)?;
-    for step in [&plan.switch, &plan.retirement]
+    for step in [&plan.switch, &plan.retirement, &plan.lakebed.switch]
         .into_iter()
-        .take(if retire { 2 } else { 1 })
+        .take(last)
     {
         let at = step.to * BSP;
         let geometry = key(at + 0x10, FourCC(*b"sbsp"))?;
@@ -104,25 +110,21 @@ fn destination_ready(
             }
         }
     }
-    // The source disables the Warehouse prepare and commit volumes on
-    // retirement. H2 has no prepare rows. Commit rows require BSP 0 and
-    // cannot fire again once the mission permanently leaves Workertown.
-    if retire
-        && switches
-            .bytes
-            .chunks_exact(0xe)
-            .any(|row| row[4..6] == [0, 0])
-    {
-        return Err(invalid(
-            "reverse switch would reactivate retired Workertown",
-        ));
+    // H2 has no prepare rows. Each commit row is qualified by the
+    // previous section and cannot reactivate after the source disable.
+    if switches.bytes.chunks_exact(0xe).any(|row| {
+        let from = u16::from_le_bytes([row[2], row[3]]);
+        let to = u16::from_le_bytes([row[4], row[5]]);
+        from.checked_add(1) != Some(to) || usize::from(to) > last
+    }) {
+        return Err(invalid("unexpected or reverse Floodgate section switch"));
     }
-    Ok(retire)
+    Ok(last)
 }
 
-/// Enable the Warehouse and Transition A objectives after the caller has built the
-/// destination and installed its switch rows. Run this after linking the
-/// optional Workertown actors. Any failure leaves the old scenario intact.
+/// Enable the encounter threads after installing the automatic switch
+/// rows and any Workertown actors. A short route omits later sections.
+/// Any failure leaves the original scenario intact.
 pub fn schedule_warehouse<R: Read + Seek>(
     converted: &mut Converted,
     map: &H3Map<R>,
@@ -132,7 +134,7 @@ pub fn schedule_warehouse<R: Read + Seek>(
 ) -> Result<()> {
     let source = Program::read(&mission.scenario.root)?;
     let plan = workertown_to_warehouse(map, mission, &source)?;
-    let retire = destination_ready(converted, &plan, opening, destination)?;
+    let last = destination_ready(converted, &plan, opening, destination)?;
     if mission.zone_members(opening.zone_index)? != opening.members {
         return Err(invalid("incomplete Workertown opening"));
     }
@@ -143,7 +145,7 @@ pub fn schedule_warehouse<R: Read + Seek>(
         opening.script_pitch,
         &plan,
         mission,
-        retire,
+        last,
     )?;
     converted.root = root;
     Ok(())
@@ -155,7 +157,7 @@ fn append(
     pitch: i16,
     plan: &Warehouse,
     mission: &Mission,
-    retire: bool,
+    last: usize,
 ) -> Result<()> {
     let names = trigger_names(root)?;
     let prefix = startup(program, pitch, &names)?;
@@ -178,7 +180,11 @@ fn append(
         return Err(invalid("expected the original Workertown mission thread"));
     }
     let slot = (globals.bytes.len() / 0x28) as u32;
-    for name in [WH_CONTROL, TA_CONTROL] {
+    let lakebed = last >= plan.lakebed.switch.to;
+    for name in [WH_CONTROL, TA_CONTROL]
+        .into_iter()
+        .chain(lakebed.then_some(LB_CONTROL))
+    {
         let global = globals.bytes.len();
         let init = nodes.push(7, 7, 9, u32::MAX, 0);
         globals.bytes.resize(global + 0x28, 0);
@@ -190,7 +196,7 @@ fn append(
 
     let script = scripts.bytes.len();
     let gate = checkpoint::volume_wait(&mut nodes, prefix.tail, &names, ENTRANCE, &plan.dispatch)?;
-    fade::wake(&mut nodes, gate, WAREHOUSE, (script / 0x28) as u32);
+    let warehouse_wake = fade::wake(&mut nodes, gate, WAREHOUSE, (script / 0x28) as u32);
     let (begin, head) = nodes.typed_call(0, "begin", 4);
     let exit = checkpoint::objectives(
         &mut nodes,
@@ -216,11 +222,42 @@ fn append(
         .put_u16(script + 0x20, 1)
         .put_u16(script + 0x22, 4)
         .put_u32(script + 0x24, fade::datum(begin));
+    if lakebed {
+        // Follow the mission's earlier wake, independently of the
+        // Warehouse thread's final Transition A waits.
+        let script = scripts.bytes.len();
+        let entrance = checkpoint::volume_wait(
+            &mut nodes,
+            warehouse_wake,
+            &names,
+            "tv_enc_lakebed_b",
+            &plan.lakebed.dispatch,
+        )?;
+        fade::wake(&mut nodes, entrance, LAKEBED, (script / 0x28) as u32);
+        let (begin, head) = nodes.typed_call(0, "begin", 4);
+        let (entry, _) = nodes.typed_call(588, "game_save", 4);
+        nodes.link(head, entry);
+        checkpoint::objectives(
+            &mut nodes,
+            entry,
+            &plan.lakebed.objectives,
+            LB_CONTROL,
+            slot + 2,
+            &names,
+            None,
+        )?;
+        scripts.bytes.resize(script + 0x28, 0);
+        name32(&mut scripts, script, LAKEBED)?;
+        scripts
+            .put_u16(script + 0x20, 1)
+            .put_u16(script + 0x22, 4)
+            .put_u32(script + 0x24, fade::datum(begin));
+    }
     let wake = transition_doors::append(
         root,
         mission,
         plan,
-        retire,
+        last,
         &mut nodes,
         &mut scripts,
         prefix.tail,

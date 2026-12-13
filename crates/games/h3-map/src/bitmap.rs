@@ -464,6 +464,12 @@ impl Bitmap {
         }
         let segment = usize::try_from(entry.segment).map_err(|_| invalid("resource has no segment"))?;
         let segment = play.segments.get(segment).ok_or_else(|| invalid(format!("segment {segment} of {}", play.segments.len())))?;
+        // A populated zone row can still point to an empty play segment.
+        // Only the all-absent sentinel permits a lookup in the source index.
+        // Keep partial spans on the normal validation path.
+        if (segment.primary_page, segment.secondary_page, segment.primary_offset, segment.secondary_offset) == (-1, -1, -1, -1) {
+            return Err(Error::NoData(format!("resource {} has an empty pixel segment", datum.index())));
+        }
         // The image's own resource starts at its segment: `low_offset` is the
         // image's place in the bitmap's whole data before it was split into
         // one resource per image (docs/games/h3/bitmaps.md, "Where the pixels

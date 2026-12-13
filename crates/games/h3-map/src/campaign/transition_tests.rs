@@ -66,8 +66,41 @@ fn disc_workertown_to_warehouse() {
     );
     assert_eq!(entries(&plan.retirement.prepare), [(18, 21)]);
     assert_eq!(entries(&plan.retirement.commit), [(2, 5), (3, 6)]);
-    assert_eq!(plan.retiring_folders, [26, 14, 11]);
-    let retired = plan.retiring_placements(&mission).unwrap();
+    let lake = &plan.lakebed;
+    assert_eq!(
+        (lake.switch.from, lake.switch.to, lake.switch.to_mask),
+        (2, 3, 0x1c)
+    );
+    assert_eq!(lake.switch.retained(), 4);
+    assert_eq!(entries(&lake.switch.prepare), [(19, 22), (20, 23)]);
+    assert_eq!(entries(&lake.switch.commit), [(4, 7), (5, 8)]);
+    assert_eq!((lake.encounter, lake.control_global), (269, 47));
+    assert_eq!((lake.dispatch.volume, lake.dispatch.interval), (58, 1));
+    assert_eq!(lake.objectives.len(), 10);
+    for (step, n) in lake.objectives.iter().zip(1..=10) {
+        assert_eq!((step.gate.volume, step.gate.interval), (58 + n, 1));
+        assert!(step.alternative.is_none());
+        assert_eq!(step.value, n as i16);
+        assert_eq!(step.save, matches!(n, 1 | 3 | 5 | 7 | 9 | 10));
+    }
+    assert_eq!(plan.locks.len(), 8);
+    for (i, phase) in plan.locks.iter().enumerate() {
+        assert_eq!(
+            (phase.zone, phase.fully_active, phase.interval),
+            (i / 2, i % 2 == 1, 1)
+        );
+        if !matches!(i, 4 | 6) {
+            assert!(phase.retiring_folders.is_empty());
+        }
+    }
+    assert_eq!(plan.locks[6].retiring_folders, [25, 15, 12]);
+    let warehouse = plan.locks[6].retiring_placements(&mission).unwrap();
+    assert_eq!(warehouse.len(), 134);
+    for (range, kind) in [(0..14, "bipeds"), (14..64, "scenery"), (64..134, "crates")] {
+        assert!(warehouse[range].iter().all(|(block, _)| *block == kind));
+    }
+    assert_eq!(plan.locks[4].retiring_folders, [26, 14, 11]);
+    let retired = plan.locks[4].retiring_placements(&mission).unwrap();
     assert_eq!(retired.len(), 138);
     for (range, kind) in [(0..11, "bipeds"), (11..39, "scenery"), (39..138, "crates")] {
         assert!(retired[range].iter().all(|(block, _)| *block == kind));
@@ -116,9 +149,15 @@ fn disc_workertown_to_warehouse() {
         assert!(!step.save && step.alternative.is_none());
     }
     assert_eq!(
-        plan.doors
+        plan.locks
             .iter()
-            .map(|d| (d.zone, d.fully_active, d.machine, d.mask, d.position))
+            .flat_map(|p| p.doors.iter().map(move |d| (
+                p.zone,
+                p.fully_active,
+                d.machine,
+                d.mask,
+                d.position
+            )))
             .collect::<Vec<_>>(),
         [
             (0, false, 1, 3, 0.75),
@@ -127,9 +166,23 @@ fn disc_workertown_to_warehouse() {
             (1, true, 46, 12, 0.0),
             (2, false, 1, 3, 0.0),
             (2, false, 46, 12, 0.0),
-            (2, false, 49, 6, 1.0)
+            (2, false, 49, 6, 1.0),
+            (3, false, 46, 12, 0.0),
+            (3, false, 49, 6, 0.0),
+            (3, true, 46, 12, 1.0),
+            (3, true, 27, 24, 0.85),
+            (3, true, 31, 48, 0.0)
         ]
     );
+    // An entry save after the first objective is not the original entry save.
+    let body = &mut program.scripts[lake.encounter].root.args;
+    let entry = body.iter().position(|e| e.id == lake.entry_save).unwrap();
+    body.swap(entry, entry + 1);
+    assert!(workertown_to_warehouse(&set.main, &mission, &program).is_err());
+    program.scripts[lake.encounter]
+        .root
+        .args
+        .swap(entry, entry + 1);
     // A second arm whose token disagrees with its volume index is invalid.
     let body = &mut program.scripts[plan.encounter].root.args;
     let index = body

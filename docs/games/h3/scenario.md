@@ -39,7 +39,13 @@ The mission wakes the Warehouse thread on its own encounter trigger. Warehouse s
 
 The same thread advances Transition A through seven player-volume waits. Both loading and activation door sequences use the active Halo 2 section, in source order.
 
-Workertown cleanup runs after section 2 activates. It addresses exported placements by their source identifiers, including crates converted to scenery. Warehouse AI placement, task transfers and dialogue remain unlinked.
+Lakebed B retains structure 2 and adds structures 3 and 4. Volumes 7 and 8 activate section 3. The second box overlaps the final Transition A gates. The mission independently wakes `enc_lakebed_b` at `tv_enc_lakebed_b`, which overlaps `tv_ta_06` and `tv_ta_07`.
+
+Lakebed B requests a save on entry, then advances `g_lb_obj_control` from 1 to 10. Objectives 1, 3, 5, 7, 9 and 10 each request another save. The VM test restores at the entry checkpoint while the final Transition A gate and the first Lakebed B gate are both pending.
+
+The lock thread retires Workertown placements on entering section 2 and Warehouse placements on entering section 3. It resolves source identifiers even for crates converted to scenery. At Lakebed B the two closing commands precede Warehouse cleanup. The three activation commands follow it.
+
+Warehouse and Lakebed B AI placement, task transfers, dialogue, music, navigation prompts and the Lakebed B insertion point remain unlinked. Continuous progression ends at `tv_lb_10`.
 
 ## Crow's Nest campaign opening
 
@@ -56,6 +62,38 @@ Workertown cleanup runs after section 2 activates. It addresses exported placeme
 The Highway A thread requires the complete `020_00_01_encounter` destination and its switch row. Source volume 154 prepares the zone and volume 153 activates it. The mission checks the active section separately from the Cave A encounter.
 
 The objective slot follows the player-volume branch. Miranda's dialogue branch, localized objective text, cutscene and encounter AI are outside this conversion. `disc_campaign_source_scenarios` runs the serialized script tables in the Halo 2 VM with controlled player, volume and active-section inputs and restores a save taken in Cave A.
+
+## Tsavo Highway campaign opening
+
+The direct start keeps the four player positions in the damaged elevator. The mission waits for a player before it starts the elevator encounter. The title runs independently, releases movement after the slow fade and requests its own save.
+
+| Player route | Halo 2 script action |
+|---|---|
+| `tv_elev_oc1` | Advance elevator control and request a save |
+| `tv_elev_oc2` | Wake the cavern thread independently of the elevator thread |
+| `tv_elev_oc3` | Follow the on-foot lineup delays. If the entrance is closed, wait for everyone to leave `tv_elev_nokill` before pressing the button |
+| `tv_cav_oc1` and `tv_cav_oc5` | Advance cavern control and request a save at each gate |
+| `tv_cav_oc4` | Set the cavern exit position immediately to 0.63 |
+| `tv_cav_oc7` | Cut power to the entrance and shut it |
+| `tv_cav_oc8` | Set cavern control to 8 |
+
+The direct route skips the cinematic input lock, explosion, dialogue and AI vehicle boarding. The mounted shortcut and the next encounter remain unlinked. `disc_campaign_source_scenarios` checks the manual and scripted door paths, the player exclusion volume and a VM restore inside the cavern.
+
+## The Storm campaign opening
+
+`h3-map/src/campaign/scripts/storm.rs` reads the first insertion in `mission_voi`. `h3-convert/src/scenario/campaign/storm.rs` starts the players on foot at their pre-boarding positions. The mission waits for a player, sets `g_insertion_index` to 1 and starts `intro` at wave 1.
+
+| Source condition | Halo 2 script action |
+|---|---|
+| Camera handoff finishes | Wake `040_title1` and check all four player slots for vehicle occupants |
+| All players are on foot | Request a save, then wait for the active section to reach 1 before requesting the next save |
+| Title waits finish | Request the separate title save, even if a player is still in a vehicle |
+| Section 1 is active | Wake `factory_a_start` independently of the intro saves |
+| A player enters `vol_tank_room_a_start` | Set wave 2 and wait for `factory_a_entry` to open |
+
+Source volume 130 prepares `intro_faa` and volume 38 commits it. The section waits and factory thread require the linked destination and its switch row. The starting section alone retains the on-foot and title saves.
+
+The convoy command scripts wake `intro_move_hud` after unloading. The on-foot start omits the convoy, its first HUD prompt and the later combat saves. `disc_campaign_source_scenarios` exercises the separate threads and restores the Halo 2 VM while a co-op player is aboard.
 
 ## Sierra 117 campaign opening
 

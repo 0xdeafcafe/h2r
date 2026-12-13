@@ -200,22 +200,26 @@ fn disc_encounters(composed: bool, ground: bool) -> hs::Scenario {
         let c = convert_composed(&set.main, &mission, &opening, &src, &level, &geometry).unwrap();
         if !ground {
             let steps = source::transition::opening_switches(&set.main, &mission, &opening).unwrap();
-            let [change] = steps.as_slice() else { panic!("expected Jungle Walk switch") };
-            let active = change.members.iter().map(|m| {
-                let mut c = crate::structure::convert(&mut set, m.bsp_index, prefix).unwrap();
-                c.fogged = false;
-                c
+            let targets: Vec<_> = steps.iter().map(|change| {
+                let active = change.members.iter().map(|m| {
+                    let mut c = crate::structure::convert(&mut set, m.bsp_index, prefix).unwrap();
+                    c.fogged = false;
+                    c
+                }).collect();
+                crate::structure::zone::compose_members(
+                    &mut set.main, &mission, change.to, prefix, active,
+                ).unwrap()
             }).collect();
-            let target = crate::structure::zone::compose_members(
-                &mut set.main, &mission, change.to, prefix, active,
-            ).unwrap();
+            let destinations: Vec<_> = steps.iter().zip(&targets).collect();
             let joined = convert_overlap(
-                &set.main, &mission, &opening, &src, &level, Some(&geometry), &[(change, &target)],
+                &set.main, &mission, &opening, &src, &level, Some(&geometry), &destinations,
             ).unwrap();
             let field = joined.root.fixups.iter().find(|f| f.offset == 0x130).unwrap();
             let FixupKind::Block { count, child } = &field.kind else { panic!() };
-            assert_eq!(*count, 1);
-            assert_eq!(child.bytes[..6], [2, 0, 0, 0, 1, 0]);
+            assert_eq!(*count, 3);
+            for (i, volume) in [2, 4, 7].into_iter().enumerate() {
+                assert_eq!(child.bytes[14 * i..14 * i + 6], [volume, 0, i as u8, 0, i as u8 + 1, 0]);
+            }
             joined.to_store().unwrap();
         }
         output = vec![BspRef::from(&geometry.structure)];
