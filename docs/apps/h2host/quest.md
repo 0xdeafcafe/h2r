@@ -18,7 +18,10 @@ checkout and disc. Keep the APK, module and disc files private.
 ## The build chain
 
 On macOS the recipes reuse installed tools and install missing ones
-through Homebrew and Android's SDK manager. `make quest-install` installs
+through Homebrew and Android's SDK manager. Setup restores missing
+icons and game assets from Git LFS.
+
+`make quest-install` installs
 `just` too. Run `just quest-setup` to prepare the toolchain before connecting
 a headset. Review any Android SDK license in Terminal.
 
@@ -67,6 +70,9 @@ Close the game before replacing its data. Use the same signing key for
 updates to keep the app's saved data.
 
 ### Install from another Mac
+
+`just quest-viewer-kit` prepares a small signed viewer for streaming VR,
+with no disc files. Copy the entire folder and open `install.command`.
 
 `just quest-kit` builds and verifies a private folder under
 `ship/platform/quest/app/build/Quest-Standalone.*`. Copy the complete

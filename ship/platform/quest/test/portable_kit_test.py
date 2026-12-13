@@ -170,6 +170,20 @@ elif args[0] == 'install' and os.environ.get('REFUSE'):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(log, [])
 
+        viewer = self.kit / "h2quest.apk"
+        viewer.write_bytes(b"test viewer")
+        receipt = self.kit / "h2quest.apk.sha256"
+        receipt.write_bytes(verify.checksum(viewer))
+        result, log = run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"install -r {viewer}", log)
+        self.assertEqual(log[-1], "shell am start -W -n com.h2recomp.quest/android.app.NativeActivity")
+        self.assertFalse(any(line.startswith("push ") for line in log))
+        viewer.write_bytes(b"corrupted")
+        result, log = run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(log, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,26 @@
 # files or a second copy of the generated native game library.
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = --viewer ]; then
+  src=${2:-"$root/app/build/manual"}
+  out=${3:-"$root/app/build"}
+  mkdir -p "$out"
+  umask 077
+  kit=$(mktemp -d "$out/Quest-Viewer.XXXXXXXX")
+  cp "$root"/{install.command,setup.sh} "$src/h2quest.apk" "$kit/"
+  cd "$kit"
+  sdk=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}
+  "$sdk/build-tools/34.0.0/apksigner" verify h2quest.apk
+  "$sdk/build-tools/34.0.0/aapt2" dump badging h2quest.apk | grep "^package: name='com.h2recomp.quest'" >/dev/null
+  if unzip -Z1 h2quest.apk | grep -Ei '\.(dex|class|jar)$' >/dev/null; then
+    echo "Unexpected Android bytecode in native viewer" >&2
+    exit 1
+  fi
+  shasum -a 256 h2quest.apk > h2quest.apk.sha256
+  echo "Copy the whole viewer folder to the other Mac and open install.command:"
+  echo "$kit"
+  exit 0
+fi
 src=${1:-"$root/app/build/native"}
 out=${2:-"$root/app/build"}
 mkdir -p "$out"

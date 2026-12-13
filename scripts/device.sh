@@ -28,7 +28,7 @@ case "$action" in
     [ "$target" = quest ] || h2_die "setup requires Quest"
     h2_args "" "$@" ;;
   build|install|kit)
-    if [ "$action" = kit ] && [ "$target" != quest ]; then h2_die "kit requires standalone Quest"; fi
+    if [ "$action" = kit ] && [[ "$target" != quest* ]]; then h2_die "kit requires Quest"; fi
     allowed=
     if [ "$action" = install ]; then allowed=$selector; fi
     case "$target" in
@@ -114,6 +114,7 @@ if [[ "$target" == quest* ]]; then
       "$dir/push-game.sh" --install
     else
       "$dir/build.sh"
+      if [ "$action" = kit ]; then exec "$dir/kit.sh" --viewer; fi
       [ "$action" = install ] || exit 0
       adb install -r "$dir/app/build/manual/h2quest.apk"
     fi
