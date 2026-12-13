@@ -17,20 +17,29 @@ pub fn filename(key: &str) -> String {
     format!("cp-{}.bin", &hash[..32])
 }
 
-// 0x18fc44 supplies the slot's file id. 0x216800 resolves it to a
-// 64-byte save record; its first 20 bytes are the profile directory.
-fn profile_directory(m: &dyn GuestMemory) -> Option<(String, String)> {
+/// 0x18fada and 0x18fb0d return the sole signed-in slot and its file ID.
+/// Bit 21 marks a built-in profile (also set on the no-file sentinel).
+pub(crate) fn solo_file(m: &dyn GuestMemory) -> Option<(u32, u32)> {
     let mut slots = (0..LOCAL_PLAYERS)
         .filter(|i| m.u32(SLOTS + i * SLOT_STRIDE).unwrap_or(0) & SLOT_SIGNED_IN != 0);
     let slot = slots.next()?;
     if slots.next().is_some() {
         return None;
     }
-    let profile = crate::skulls::slot_name(&crate::layout_glue::ReadGm(m), slot)?;
     let id = m.u32(SLOTS + slot * SLOT_STRIDE + 0x1f8).ok()?;
-    if id == u32::MAX || id & (1 << 21) != 0 {
+    Some((slot, id))
+}
+
+pub(crate) const BUILTIN: u32 = 1 << 21;
+
+// 0x216800 resolves the ID to a 64-byte save record. Its first 20 bytes
+// are the profile directory.
+fn profile_directory(m: &dyn GuestMemory) -> Option<(String, String)> {
+    let (slot, id) = solo_file(m)?;
+    if id & BUILTIN != 0 {
         return None;
     }
+    let profile = crate::skulls::slot_name(&crate::layout_glue::ReadGm(m), slot)?;
     let cache = m.u32(0x0051_ea14).ok()?;
     let record = if cache != 0 {
         let bank = cache.checked_add(0xbef8 + ((id >> 4) & 15) * 0x40004)?;
@@ -151,13 +160,12 @@ fn save_dir(s: &State, m: &dyn GuestMemory) -> Option<(String, std::path::PathBu
 /// id must exist, and bit 1 of the profile's flags (+0x18 + 4) must be set.
 /// A file alone can outlive the profile's checkpoint.
 pub(crate) fn has_checkpoint(m: &dyn GuestMemory) -> bool {
-    let mut slots = (0..LOCAL_PLAYERS)
-        .map(|i| SLOTS + i * SLOT_STRIDE)
-        .filter(|&at| m.u32(at).unwrap_or(0) & SLOT_SIGNED_IN != 0);
-    let Some(at) = slots.next() else { return false };
-    slots.next().is_none()
-        && m.u32(at + 0x1f8).is_ok_and(|id| id != u32::MAX)
-        && m.u32(at + 0x1c).is_ok_and(|flags| flags & 2 != 0)
+    let Some((slot, id)) = solo_file(m) else {
+        return false;
+    };
+    id & BUILTIN == 0
+        && m.u32(SLOTS + slot * SLOT_STRIDE + 0x1c)
+            .is_ok_and(|flags| flags & 2 != 0)
 }
 
 /// Read only the saved launch options. Let the native reader validate

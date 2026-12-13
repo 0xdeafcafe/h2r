@@ -648,7 +648,7 @@ pub fn campaign_picker_sample() -> crate::campaign_menu::PickerRows {
     state.progress.finished("Chief", "halo1", 2, 0x1003);
     state.selection.set_seen(crate::campaigns::Seen {
         profiles: vec!["Chief".into()],
-        pictures: Default::default(),
+        ..Default::default()
     });
     let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
     crate::campaign_menu::PickerRows::new(Arc::new(state), Some(store))

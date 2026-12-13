@@ -2,22 +2,78 @@
 //! whereas mission unlocks on the next screen combine signed-in profiles.
 use super::{MAX_ROWS, OPTIONS_LOADER, PICTURE, Picker, State, card_picture, served};
 use crate::campaigns::SavedRun;
+use crate::campaigns::legacy_checkpoint::{BUILTIN, solo_file};
+use crate::layout_glue::ReadGm;
 use crate::list_class::{ListClass, LiveText, Rows};
 use crate::ui::Chosen;
 use crate::ui_kit::spec::{Describe, Press, RowSpec, ScreenSpec};
 use crate::ui_kit::text_fit;
+use guest_layout::GuestMemory;
+use guest_layout::entry::{Cx, EntryError, GuestCall};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 
 pub const SCREEN: &str = "campaign-home";
+pub(super) const CREATE_PROFILE: u32 = 0x0014_8c3e;
+
+pub(super) fn refresh(state: &State, m: &dyn GuestMemory) {
+    super::options::refresh_saves(state, m);
+    let gm = ReadGm(m);
+    // Match the native campaign action at 0x2b16ad. A built-in profile
+    // has no checkpoint directory (0x2160b0), regardless of free space.
+    let needs_profile = solo_file(m).is_some_and(|(_, file)| file & BUILTIN != 0);
+    state.selection.set_seen(crate::campaigns::Seen {
+        // A built-in and a saved player can share the same display name.
+        profiles: if needs_profile {
+            Vec::new()
+        } else {
+            crate::skulls::profiles_or_default(&gm).0
+        },
+        needs_profile,
+        pictures: crate::campaigns::first_pictures(&gm),
+    });
+}
+
+async fn new_profile(cx: Cx, state: &State) -> Result<(), EntryError> {
+    let chain = cx.arg(0)?;
+    let Some(mask) = cx.read(|m| crate::list_class::player_mask(m, chain))? else {
+        return Ok(());
+    };
+    let Some((slot, file)) = cx.read(solo_file) else {
+        return Ok(());
+    };
+    if mask != 1 << slot {
+        return Ok(());
+    }
+    if file & BUILTIN != 0 {
+        // Retail's mode 3 lets the player name and sign in a new
+        // profile, or cancel. Neither outcome starts a mission.
+        cx.call(GuestCall::new(CREATE_PROFILE).args([slot, 3]))
+            .await?;
+        return Ok(());
+    }
+    if cx
+        .read(|m| crate::skulls::slot_name(&ReadGm(m), slot))
+        .is_none()
+    {
+        return Ok(());
+    }
+    // The keyboard closed and New Campaign was pressed again. Only now
+    // use the newly signed-in player's name, progress and saves.
+    cx.read(|m| refresh(state, m));
+    crate::list_class::open(&cx, chain, super::SCREEN).await
+}
+
 const IDS: crate::ui_kit::ids::Family = crate::ui_kit::ids::family("campaign home");
 const TITLE: u32 = IDS.id(0);
 const NEW: u32 = IDS.id(1);
 pub(super) const COOP: u32 = IDS.id(2);
 const NEW_INFO: u32 = IDS.id(3);
 const COOP_INFO: u32 = IDS.id(4);
+const PROFILE_INFO: u32 = IDS.id(5);
+const PROFILE_TEXT: &str = "Create a profile to save checkpoints. Then choose New Campaign again.";
 const NEW_TEXT: &str =
     "Choose a campaign and a starting mission. Review your settings before you start.";
 const COOP_TEXT: &str = "Choose a campaign, then sign in a second player to play together.";
@@ -52,6 +108,7 @@ pub(super) fn strings(
         (NEW, "New Campaign"),
         (COOP, "Co-op"),
         (NEW_INFO, NEW_TEXT),
+        (PROFILE_INFO, PROFILE_TEXT),
         (COOP_INFO, COOP_TEXT),
     ]);
     for (i, (_, name)) in picker.rows.iter().take(MAX_ROWS).enumerate() {
@@ -74,6 +131,7 @@ pub struct Home {
 pub(super) enum Entry {
     Resume(usize, SavedRun),
     New,
+    CreateProfile,
     Coop,
 }
 
@@ -87,7 +145,12 @@ pub(super) fn entries(state: &State, picker: &Picker) -> Vec<Entry> {
             }
         }
     }
-    entries.extend([Entry::New, Entry::Coop]);
+    entries.push(if seen.needs_profile {
+        Entry::CreateProfile
+    } else {
+        Entry::New
+    });
+    entries.push(Entry::Coop);
     entries
 }
 
@@ -100,6 +163,7 @@ impl Home {
         }
     }
     pub fn class(self: Arc<Self>) -> ListClass {
+        let state = Arc::clone(&self.state);
         crate::skulls_menu::level_select_list(
             ListClass::with_rows("campaign-home-screen", SCREEN, self),
             super::stats::LIST,
@@ -108,6 +172,11 @@ impl Home {
         .picture(PICTURE)
         .panel(super::stats::panel(SCREEN))
         .footer(crate::skulls_menu::REVIEW_FOOTER_ID)
+        .action(Arc::new(move |cx, _| {
+            let state = Arc::clone(&state);
+            Box::pin(async move { new_profile(cx, &state).await })
+        }))
+        .action_buttons(&[])
     }
     fn entry(&self, row: i16) -> Option<Entry> {
         entries(&self.state, &self.picker)
@@ -121,17 +190,18 @@ impl Entry {
         match self {
             Self::Resume(i, _) => (label(*i), detail(*i)),
             Self::New => (NEW, NEW_INFO),
+            Self::CreateProfile => (NEW, PROFILE_INFO),
             Self::Coop => (COOP, COOP_INFO),
         }
     }
     pub(super) fn picture(&self, state: &State, picker: &Picker) -> Option<u32> {
         let id = match self {
             Self::Resume(i, _) => picker.rows[*i].0,
-            Self::New => picker.rows.first()?.0,
+            Self::New | Self::CreateProfile => picker.rows.first()?.0,
             Self::Coop => super::RETAIL_CAMPAIGN,
         };
         card_picture(state, id).or_else(|| match self {
-            Self::New => card_picture(state, super::RETAIL_CAMPAIGN),
+            Self::New | Self::CreateProfile => card_picture(state, super::RETAIL_CAMPAIGN),
             _ => None,
         })
     }
@@ -179,7 +249,7 @@ impl Rows for Home {
     fn focused_panel(&self, row: i16) -> Option<Vec<String>> {
         Some(match self.entry(row)? {
             Entry::Resume(_, run) => super::stats::saved(&run),
-            Entry::New => vec![
+            Entry::New | Entry::CreateProfile => vec![
                 "Campaigns".into(),
                 self.picker.rows.len().min(MAX_ROWS).to_string(),
                 "Players".into(),
@@ -216,6 +286,7 @@ impl Rows for Home {
                 let (id, name) = &self.picker.rows[i];
                 super::select(&self.state, *id, name, OPTIONS_LOADER)
             }
+            Entry::CreateProfile => Chosen::Act,
             Entry::New | Entry::Coop => Chosen::Open(super::SCREEN),
         }
     }
@@ -225,19 +296,30 @@ impl Describe for Home {
     fn spec(&self) -> ScreenSpec {
         let mut s = super::list_spec(SCREEN, "Campaign", TITLE);
         for entry in entries(&self.state, &self.picker) {
-            let (name, text, dest) = match &entry {
+            let (name, text, press) = match &entry {
                 Entry::Resume(i, run) => (
                     resume_name(&self.picker.rows[*i].1),
                     super::stats::saved_caption(run),
-                    "Campaign Options",
+                    Press::Open("Campaign Options".into()),
                 ),
-                Entry::New => ("New Campaign".into(), NEW_TEXT.into(), super::SCREEN),
-                Entry::Coop => ("Co-op".into(), COOP_TEXT.into(), super::SCREEN),
+                Entry::CreateProfile => {
+                    ("New Campaign".into(), PROFILE_TEXT.into(), Press::Keyboard)
+                }
+                Entry::New => (
+                    "New Campaign".into(),
+                    NEW_TEXT.into(),
+                    Press::Open(super::SCREEN.into()),
+                ),
+                Entry::Coop => (
+                    "Co-op".into(),
+                    COOP_TEXT.into(),
+                    Press::Open(super::SCREEN.into()),
+                ),
             };
             let (label, info) = entry.ids();
             s.rows.push(
                 RowSpec::action(&name)
-                    .press(Press::Open(dest.into()))
+                    .press(press)
                     .describe(&text)
                     .ids(&[label, info]),
             );
@@ -249,6 +331,86 @@ impl Describe for Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::skulls::{SLOT_NAME, SLOT_SIGNED_IN, SLOT_STRIDE, SLOTS};
+    use guest_layout::entry::{EntryFuture, Regs, Ret, testing};
+    use guest_layout::testing::FakeGuest;
+
+    fn signed_in(file: u32) -> FakeGuest {
+        let slot = SLOTS + 2 * SLOT_STRIDE;
+        let mut m = FakeGuest::new();
+        m.map(SLOTS, SLOT_STRIDE * 4)
+            .put_u32(slot, SLOT_SIGNED_IN)
+            .put_u32(slot + 0x1f8, file)
+            .put(slot + SLOT_NAME, b"D\0e\0f\0a\0u\0l\0t\0\0\0");
+        m
+    }
+
+    #[test]
+    fn built_in_profile_never_borrows_a_saved_defaults_resume() {
+        let state = Arc::new(super::super::tests::state());
+        let home = Home::new(state.clone());
+        state
+            .progress
+            .launched("Default", "halo1", &state.built[0].levels[2], 1, false);
+        let prior = state.saved_run("Default", 2).unwrap();
+        for file in [BUILTIN, BUILTIN | 4, u32::MAX] {
+            refresh(&state, &signed_in(file));
+            assert_eq!(home.count(), 2);
+            assert_eq!(home.description(0), Some(PROFILE_INFO));
+            assert_eq!(home.spec().rows[0].press, Press::Keyboard);
+            assert_eq!(home.press(0), Chosen::Act);
+            assert_eq!(home.entry(1), Some(Entry::Coop));
+        }
+        refresh(&state, &signed_in(0));
+        assert_eq!(home.entry(0), Some(Entry::Resume(0, prior)));
+        assert_eq!(home.press(1), Chosen::Open(super::super::SCREEN));
+    }
+
+    #[test]
+    fn profile_keyboard_belongs_to_the_signed_in_player_and_cancel_is_retriable() {
+        let state = Arc::new(super::super::tests::state());
+        let mut guest = signed_in(BUILTIN);
+        refresh(&state, &guest);
+        let action = {
+            let state = state.clone();
+            move |cx| -> EntryFuture {
+                let state = state.clone();
+                Box::pin(async move {
+                    new_profile(cx, &state).await?;
+                    Ok(Ret::new(0, 8))
+                })
+            }
+        };
+        let regs = Regs {
+            esp: 0x1000,
+            ..Default::default()
+        };
+        guest.put_u32(0x1004, 0x2000).put_u32(0x2000, 0x3000);
+        for player in [1, 2, 2] {
+            guest.put_u32(0x3004, player);
+            let run = testing::run(&action, guest, regs, |_, _| Regs::default());
+            assert_eq!(run.result, Ok(Ret::new(0, 8)));
+            if player == 2 {
+                assert_eq!(run.calls, [GuestCall::new(0x148c3e).args([2, 3])]);
+            } else {
+                assert!(run.calls.is_empty());
+            }
+            guest = run.guest;
+            assert!(state.selection.seen().needs_profile);
+        }
+        guest.put_u32(SLOTS, SLOT_SIGNED_IN);
+        let run = testing::run(&action, guest, regs, |_, _| Regs::default());
+        assert!(run.calls.is_empty(), "co-op never creates a solo profile");
+        let mut guest = run.guest;
+        guest
+            .put_u32(SLOTS, 0)
+            .put_u32(SLOTS + 2 * SLOT_STRIDE + 0x1f8, 0);
+        let run = testing::run(&action, guest, regs, |_, _| Regs::default());
+        assert_eq!(run.result, Ok(Ret::new(0, 8)));
+        assert!(run.calls.iter().all(|c| c.target != CREATE_PROFILE));
+        assert!(!state.selection.seen().needs_profile);
+        assert_eq!(state.selection.seen().profiles, ["Default"]);
+    }
 
     #[test]
     fn halo3_has_its_own_campaign_facts_and_compact_resume() {
@@ -371,7 +533,10 @@ mod tests {
         }
         let detail = home.spec().rows[0].description.clone().unwrap();
         assert!(home.live_text().redraw);
-        assert_eq!(home.text(home.description(0).unwrap()), Some(detail.clone()));
+        assert_eq!(
+            home.text(home.description(0).unwrap()),
+            Some(detail.clone())
+        );
         assert!(!home.live_text().redraw);
         assert!(!detail.contains('\n'));
         assert!(detail.contains("Saved checkpoint."));

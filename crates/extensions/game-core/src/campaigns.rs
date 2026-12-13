@@ -578,6 +578,8 @@ pub struct OptionsRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
     pub profiles: Vec<String>,
+    /// The solo profile needs a save file before it can select a mission.
+    pub needs_profile: bool,
     pub pictures: BTreeMap<u32, u32>,
 }
 

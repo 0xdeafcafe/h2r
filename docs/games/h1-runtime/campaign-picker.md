@@ -187,6 +187,17 @@ New Campaign shows progress and leaves sandbox choices to Mission Setup.
 New Campaign and Co-op open a vertical list of installed campaigns. Campaigns
 whose `order` is below 20 precede Halo 2. The rest follow it.
 
+With the built-in Default profile, New Campaign first opens the game's
+profile keyboard. B cancels without creating a save. After naming a profile,
+choose New Campaign again to open the game list under that profile. Co-op
+keeps its own sign-in flow.
+
+`campaign_menu::home` checks bit 21 of the signed-in slot's file ID, as
+the solo action does at `0x2b16ad`. A built-in profile has no checkpoint
+directory (`0x2160b0`) and cannot borrow Resume rows from a saved player with
+the same name. The keyboard (`0x148c3e`, mode 3) handles creation and sign-in.
+Saved profiles keep the level selector's storage check at `0x2c50bc`.
+
 A selection
 refreshes the level array with `0x19c6d0([0x4ee4e8], campaign_id)`.
 New Campaign cancels a pending restore and opens Select Level directly

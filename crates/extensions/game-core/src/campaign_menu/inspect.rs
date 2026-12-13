@@ -84,7 +84,7 @@ fn inspect_menu(
             .iter()
             .map(|entry| match entry {
                 Entry::Resume(i, _) => format!("resume.{}", key(games.rows[*i].0)),
-                Entry::New => "new_campaign".into(),
+                Entry::New | Entry::CreateProfile => "new_campaign".into(),
                 Entry::Coop => "co_op".into(),
             })
             .collect()

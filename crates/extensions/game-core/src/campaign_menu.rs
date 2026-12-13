@@ -41,6 +41,7 @@ use crate::ui::{Chosen, GuestArg};
 
 pub const GUEST_CALLS: &[u32] = &[
     CAMPAIGN_LEVEL_LIST.base,
+    home::CREATE_PROFILE,
     guest_layout::points::LEVEL_SELECT_CHOSEN.base,
     guest_layout::points::OPEN_SCREEN.base,
 ];
@@ -589,11 +590,7 @@ impl hooks::Feature for Campaigns {
                     // is up.
                     let rt = Arc::clone(c.ctx.runtime());
                     let mem = rt.memory();
-                    options::refresh_saves(&s, &*mem);
-                    s.selection.set_seen(campaigns::Seen {
-                        profiles: crate::skulls::profiles_or_default(&*mem).0,
-                        pictures: campaigns::first_pictures(&*mem),
-                    });
+                    home::refresh(&s, &*mem);
                 }
                 if loader != 0 && set_stack(c, 1, 5) && set_stack(c, 3, loader) {
                     logging::info!(target: "campaigns", "opening the game picker");
@@ -705,6 +702,7 @@ pub mod tests {
         st.selection.set_seen(campaigns::Seen {
             profiles: vec!["Chief".into()],
             pictures: [(1, 0xe6dd_04bb), (2, 0xe7a0_0010)].into(),
+            ..Default::default()
         });
         assert_eq!(rows.picture(0), Some(u32::MAX), "skip generic level art");
         assert_eq!(rows.picture(1), Some(0xe6dd_04bb), "retail level fallback");
