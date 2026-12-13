@@ -735,8 +735,8 @@ impl Image {
     ///
     /// - A 2D image gives every level [`crate::xenos::plan_levels`] places;
     ///   the smallest levels of the mip tail are left out.
-    /// - A cube map or array gives its base level only, one [`Level`] per face
-    ///   or slice: the layout of its smaller levels is not settled.
+    /// - An interleaved cube gives six faces per authored level, in level
+    ///   then face order. Other cube maps and arrays give the base only.
     /// - A volume is [`Error::Unsupported`].
     pub fn levels(&self, low: Option<&[u8]>, high: Option<&[u8]>) -> Result<Vec<Level>> {
         let shape = self.format.shape();
@@ -795,6 +795,24 @@ impl Image {
                     let chain = low.ok_or_else(|| invalid("no required pixel data"))?;
                     for p in &plan {
                         out.push(one(chain, p, 0)?);
+                    }
+                }
+                Ok(out)
+            }
+            Kind::Cube if self.is_interleaved() => {
+                // The two page offsets have already been shifted separately
+                // by locate_interleaved. Each allocation restarts at byte 0.
+                let mut out = Vec::new();
+                if let Some(base) = high {
+                    for (face, p) in allocation_plans(self, 0, 0)?.iter().enumerate() {
+                        out.push(one(base, p, face as u32)?);
+                    }
+                }
+                let first = u32::from(high.is_some());
+                if first <= self.mip_count {
+                    let chain = low.ok_or_else(|| invalid("missing interleaved cube levels"))?;
+                    for (i, p) in allocation_plans(self, self.mip_count, first)?.iter().enumerate() {
+                        out.push(one(chain, p, (i % 6) as u32)?);
                     }
                 }
                 Ok(out)

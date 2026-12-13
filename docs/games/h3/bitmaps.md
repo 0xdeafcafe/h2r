@@ -20,7 +20,8 @@ flowchart LR
 | Segment | the row's segment index into `play`'s segments | `Segment::required`, `Segment::optional` |
 | Plain image | whole chain at the required page and offset | `Image::levels` |
 | High resolution (`high_size > 0`) | level 0 at the optional page; levels 1+ at the required | `Image::levels` |
-| Cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
+| Interleaved cube | all authored levels, six padded faces per level | `Image::levels`, `allocation_plans` |
+| Other cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
 | Empty row or segment | `Bitmap::locate` returns `Error::NoData`. The exporter checks the [source bitmap index](#empty-resource-rows) for a matching image. | `Bitmap::locate`, `read_levels` |
 | Interleaved (`more_flags & 0x40`) | two images share one resource; see [Interleaved textures](#interleaved-textures) | `Bitmap::locate_interleaved` |
 
@@ -185,7 +186,7 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 Rolled up in [import.md](import.md), "What's left".
 
 - The half-tile rule for interleaved pairs of other sizes and formats than the five above: the rule fits them, no pair outside them was decoded by eye.
-- Cube mips and 2D mip tail from level four: not read.
+- The reader omits non-interleaved cube mips and the 2D mip tail from level four.
 - Channel order of `abgrfp16`.
 - Halo 2 renderers' use of a Halo 3 normal map as A8R8G8B8 and luminance-only maps as Y8.
 - `water_ripples`: what in retail binds it (no shader or water look of The Pit or Sandtrap names it).

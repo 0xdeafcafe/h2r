@@ -206,6 +206,8 @@ For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping a
 
 `world::split_reflections` selects the nearest two valid probes at each opaque part’s bounding-box centre. It splits batches where the pair changes, preserving draw order and lightmap pages. The pixel blends the two cube samples by distance to the probe positions.
 
+The shader requests mip `4 × max(0.01, 1.01 − 0.005 × power) × env_roughness_scale`. The two dam probes have 128, 64 and 32 pixel faces. The dam's power of 10 and scale of 1 request mip 3.84, which clamps to the 32 pixel faces at level 2. `world::cube_texture` exposes exactly the [imported mip levels](lighting.md#reflection-probes).
+
 This selection approximates the retail probe selector. A missing probe set leaves the analytical and area terms intact. The terrain reflection and object Cook–Torrance paths keep their own uniforms.
 
 | What the family leaves out | Drawn instead |

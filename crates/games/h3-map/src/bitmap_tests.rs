@@ -538,8 +538,8 @@ fn an_interleaved_cube_pair_reads_each_texture_s_faces() {
 }
 
 /// Tiles `img`'s cube levels `first..` into `alloc`, `shift` bytes on, as
-/// [`allocation_plans`] lays them; returns the base level's six faces'
-/// blocks in the usual order (empty when `first` is past it).
+/// [`allocation_plans`] lays them; returns all six faces of each level
+/// in the usual order.
 fn tile_cube(alloc: &mut [u8], img: &Image, first: u32, shift: usize, seed: usize) -> Vec<Vec<u8>> {
     let shape = img.format.shape();
     let mut faces = Vec::new();
@@ -549,9 +549,7 @@ fn tile_cube(alloc: &mut [u8], img: &Image, first: u32, shift: usize, seed: usiz
         let mut stored = rows.clone();
         native_order(img.format, &mut stored);
         xenos::tile(alloc, p.offset + shift, p.at, bw, p.pitch, shape.bytes, &stored);
-        if p.level == 0 {
-            faces.push(rows);
-        }
+        faces.push(rows);
     }
     faces
 }
@@ -572,10 +570,13 @@ fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
         let mut opt = vec![0xcd; 6 * 0x4000];
         let lead_faces = if optional {
             // The optional data holds the base level alone: its six faces.
-            tile_cube(&mut req, &lead, 1, 0, 0);
+            let tail = tile_cube(&mut req, &lead, 1, 0, 0);
             let mut base = lead.clone();
             base.mip_count = 0;
-            tile_cube(&mut opt, &base, 0, 0, 20)
+            let mut all = tile_cube(&mut opt, &base, 0, 0, 20);
+            all.extend(tail);
+            assert!(lead.levels(None, Some(&opt)).is_err(), "missing lower levels");
+            all
         } else {
             tile_cube(&mut req, &lead, 0, 0, 20)
         };
@@ -602,10 +603,12 @@ fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
         let lead_levels = lead.levels(Some(&req[..]), optional.then_some(&opt[..])).unwrap();
         let small_levels = small.levels(Some(&req[want..]), None).unwrap();
         for (levels, faces, size, who) in [(lead_levels, lead_faces, lead_size, "lead"), (small_levels, small_faces, 32, "smaller")] {
-            assert_eq!(levels.len(), 6, "{what}: {who}");
-            for (face, l) in levels.iter().enumerate() {
-                assert_eq!((l.level, l.face, l.width, l.height), (0, face as u32, size, size), "{what}: {who}");
-                assert_eq!(l.data, faces[face], "{what}: {who} face {face}");
+            assert_eq!(levels.len(), faces.len(), "{what}: {who}");
+            for (i, l) in levels.iter().enumerate() {
+                let (mip, face) = ((i / 6) as u32, (i % 6) as u32);
+                let side = size >> mip;
+                assert_eq!((l.level, l.face, l.width, l.height), (mip, face, side, side), "{what}: {who}");
+                assert_eq!(l.data, faces[i], "{what}: {who} mip {mip} face {face}");
             }
         }
     }
@@ -908,7 +911,7 @@ fn disc_cyberdyne_and_shrine_empty_rows_are_the_unloaded_bitmaps() {
 
 /// The interleaved cube maps of Cyberdyne (128 x 128 DXT5, levels 1 and 2
 /// in the required data, the base in the optional) and Shrine (32 x 32, no
-/// mips): every image gives six faces, none reads the 0xcd padding between
+/// mips): every mip gives six faces, none reads the 0xcd padding between
 /// a pair's textures, and no two images are the same.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
@@ -939,9 +942,11 @@ fn disc_interleaved_cube_maps_read_their_faces() {
         for (i, img) in bm.images.iter().enumerate() {
             assert!(img.kind == Kind::Cube && img.is_interleaved(), "{stem} image {i}");
             let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i).unwrap();
-            assert_eq!(levels.len(), 6, "{stem} image {i}");
-            for l in &levels {
-                assert_eq!((l.level, l.width, l.height), (0, img.width, img.height));
+            assert_eq!(levels.len(), 6 * (1 + img.mip_count as usize), "{stem} image {i}");
+            for (j, l) in levels.iter().enumerate() {
+                let (mip, face) = ((j / 6) as u32, (j % 6) as u32);
+                assert_eq!((l.level, l.face), (mip, face));
+                assert_eq!((l.width, l.height), (img.width >> mip, img.height >> mip));
                 assert!(l.data.chunks_exact(16).all(|b| b != [0xcd; 16]), "{stem} image {i} face {} reads padding", l.face);
             }
             let all: Vec<u8> = levels.iter().flat_map(|l| l.data.iter().copied()).collect();

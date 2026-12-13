@@ -652,15 +652,21 @@ fn the_scoreboards_rows_are_fed_as_halo_2s_and_stacked_at_the_bottom_right() {
         score.place = Some(place("parent", [1.0, 1.0], [-140.0, 4.0], [1.0, 1.0]));
         collection(name, "undefined_use_parent", Some(place(anchor, [0.0; 2], [0.0; 2], [1.0; 2])), vec![meter, score])
     };
-    let plan = plan_scoreboard(&Chud {
+    let mut plan = plan_scoreboard(&Chud {
         collections: vec![row("friendly_area", "s_b_friendly", "friendly_score"), row("enemy_area", "s_b_enemy", "enemy_score")],
     });
     assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    // No matching ramp leaves the source text placement intact.
+    let original = plan.clone();
+    align_score_rows(&mut plan, |_| None);
+    assert_eq!(plan, original);
+    align_score_rows(&mut plan, |_| Some(31));
     let got: Vec<_> = plan.pieces.iter().map(|p| (p.role, p.anchor, p.offset, p.state)).collect();
     let up = -(SCOREBOARD_SPACING * SCALE).round() as i16;
-    // The scores use bottom-right origins. Their ink ends at y = 2 and -13.
-    let text = (-83, -15);
-    let above = (-83, -30);
+    // A 31-row bar occupies 18 HUD pixels. The digits' ink is centred
+    // nine pixels above each bottom edge, with the source x unchanged.
+    let text = (-83, -20);
+    let above = (-83, -35);
     assert_eq!(
         got,
         [
@@ -673,6 +679,12 @@ fn the_scoreboards_rows_are_fed_as_halo_2s_and_stacked_at_the_bottom_right() {
     );
     assert!(plan.pieces[0].role.meter() && !plan.pieces[0].role.text());
     assert!(plan.pieces[1].role.text() && plan.pieces[1].bitmap.is_none());
+    // Pair by role, independent of draw order or sharing a bitmap.
+    plan.pieces[2].scale[1] = 2.0;
+    plan.pieces.reverse();
+    align_score_rows(&mut plan, |_| Some(31));
+    assert_eq!(plan.pieces[0].offset, (-83, up - 31 - 11));
+    assert_eq!(plan.pieces[2].offset, text);
     // Halo 2's retail words: the rows show in every multiplayer game (D
     // 0x30), the other only with another row to show (D 0x100, hidden on
     // D 0x200), each hidden on A 0x400.
@@ -712,7 +724,7 @@ fn scoreboard_widgets_halo_2_has_none_for_are_named_losses() {
 fn disc_guardians_scoreboard_plans_halo_2s_rows_in_halo_3s_art() {
     let Some(mut m) = guardian() else { return };
     let id = m.find_tag("ui\\chud\\scoreboard", h3_map::FourCc::new("chdt").unwrap()).unwrap();
-    let plan = plan_scoreboard(&read(&mut m, id).unwrap());
+    let mut plan = plan_scoreboard(&read(&mut m, id).unwrap());
     let mut names: Vec<_> = plan
         .pieces
         .iter()
@@ -730,6 +742,14 @@ fn disc_guardians_scoreboard_plans_halo_2s_rows_in_halo_3s_art() {
     );
     let meter = plan.pieces.iter().find(|p| p.name == "friendly_score" && p.role.meter()).unwrap();
     assert_eq!((meter.anchor, meter.offset, meter.registration), (Anchor::BottomRight, (0, 0), [1.0, 1.0]));
+    let bitmap = h3_map::bitmap::Bitmap::read(&m.read_typed(meter.bitmap.unwrap()).unwrap()).unwrap();
+    let (w, h) = sprite_size(&bitmap, meter.sequence).unwrap();
+    assert_eq!((w, h), (144, 31));
+    align_score_rows(&mut plan, |_| Some(h));
+    for (role, y) in [(&retail::PLAYER_SCORE_TEXT, -20), (&retail::OTHER_PLAYER_SCORE_TEXT, -35)] {
+        let number = plan.pieces.iter().find(|p| p.role == Role::Retail(role)).unwrap();
+        assert_eq!((number.offset, number.justify), ((-83, y), 2));
+    }
     assert!(plan.losses.iter().any(|l| l.contains("who_am_i")), "{:?}", plan.losses);
     let (out, skipped) = nhdt(&m, &plan, "ui\\chud\\scoreboard", "halo3\\", &Shaders::default(), |_, k| Some(k.clone())).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
