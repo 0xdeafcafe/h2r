@@ -659,7 +659,7 @@ mod tests {
         m.frame([0.0, 0.0, 640.0, 480.0], true, true, true, true);
         m.frame([0.0, 0.0, 640.0, 64.0], true, true, true, false);
         let scissor = ClipRect { x: 0, y: 0, width: 636, height: 480 };
-        m.quad([40.0, 66.0, 640.0, 68.0], scissor, Role::Frame { left: true, right: true, top: false, bottom: false }, false);
+        m.quad([40.0, 66.0, 640.0, 68.0], scissor, Role::Frame { left: false, right: true, top: false, bottom: false }, false);
         m.content([60.0, 90.0, 580.0, 400.0]);
         for r in 0..rows {
             let y = 100.0 + r as f32 * 24.0;
@@ -671,7 +671,7 @@ mod tests {
         m.text([420.0, 440.0, 500.0, 456.0]);
         m.content([520.0, 436.0, 630.0, 470.0]);
         m.text([540.0, 444.0, 600.0, 460.0]);
-        m.frame([0.0, 420.0, 469.0, 480.0], true, true, false, true);
+        m.frame([0.0, 420.0, 469.0, 480.0], true, false, false, true);
         m.quad([624.0, 466.0, 636.0, 476.0], ClipRect::full([640, 480]), Role::Mark { right: 4.0, bottom: 4.0 }, false);
         m
     }

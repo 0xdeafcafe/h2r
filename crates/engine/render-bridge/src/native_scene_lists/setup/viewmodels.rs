@@ -542,9 +542,9 @@ fn extract(
                         .ok_or(Refusal::Lighting(LightingRefusal::LightingRead { lighting: record_lighting, owner: handle }))?,
                 );
                 if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
-                    super::functions::give(m, scene.tags, of, lighting);
+                    let wanted = super::functions::give(m, scene.tags, of, lighting);
                     if let (Kind::LeftWeapon, Some(draw)) = (kind, shield) {
-                        super::functions::drive(m, scene.tags, of, lighting, draw.parameter());
+                        super::functions::drive(&wanted, lighting, draw.parameter());
                     }
                 }
                 if let Some(own) = own {

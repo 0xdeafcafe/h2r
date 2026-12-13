@@ -1739,8 +1739,9 @@ mod tests {
         // floor is not blocked by what the pill started in.
         let moved = block_on(slide(&mut f, &pill, [-0.1, 0.0, 0.0]));
         assert!(moved.pill.bottom[0] < -0.1, "{:?}", moved.pill.bottom);
-        // A pill clear of everything is left where it is.
-        let clear = Pill::upright([0.0, 0.0, 0.5], 1.5, RADIUS);
+        // A pill clear of everything is left where it is (away from the
+        // wall, which a pill at x 0 still overlaps by 0.05).
+        let clear = Pill::upright([-1.0, 0.0, 0.5], 1.5, RADIUS);
         assert_eq!(block_on(depenetrate(&mut f, &clear)), clear);
     }
 

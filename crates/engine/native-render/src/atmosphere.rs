@@ -1787,10 +1787,14 @@ mod tests {
         assert!(dome(-4.0) >= 0.89, "the sky is still the day's at -4: {}", dome(-4.0));
         assert!(dome(-10.0) <= dome(-4.0) && dome(-10.0) >= 0.1 - 1e-3);
         assert_eq!(dome(-18.0), 0.0);
-        // The zenith at -4 is a lit blue sky, not black.
+        // The zenith at -4 is a lit blue sky, not black. `zenith` is the
+        // multiplier on the painted dome, so its hue is judged on a dome
+        // painted as the model's own noon zenith.
         let z = sky_tint(&t, at(-4.0), authored, 1.0, [0.0; 3]).zenith;
         assert!(lum(z) > 0.05, "{z:?}");
-        assert!(z[2] > z[0], "and blue: {z:?}");
+        let noon = t.radiance([0.0, 0.0, 1.0], authored);
+        let shown: [f32; 3] = std::array::from_fn(|c| z[c] * noon[c]);
+        assert!(shown[2] > shown[0], "and blue: {shown:?} ({z:?} on {noon:?})");
     }
 
     /// The ozone's Chappuis band takes red and green out of the twilight's

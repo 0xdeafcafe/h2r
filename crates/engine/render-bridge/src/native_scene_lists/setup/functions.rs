@@ -161,31 +161,26 @@ pub(super) fn published_value(records: &ObjectRecords, object: u32, name: u32) -
 /// tags. A lighting whose callback is not `0x000be8b0` keeps none, as does
 /// one whose shaders name none. The first person's arms and weapon take
 /// theirs here too (`viewmodels::extract`): their parts' shaders animate by
-/// the same names.
-pub(super) fn give(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &mut frame_scene::Lighting) {
-    if lighting.word(4) != CALLBACK {
-        return;
-    }
+/// the same names. Returns the names, which the Jackal shield's draw
+/// drives ([`drive`]).
+pub(super) fn give(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &mut frame_scene::Lighting) -> Vec<u32> {
     let mut wanted = Vec::new();
     for &shader in shaders {
         names(m, tags, shader, &mut wanted);
     }
-    if wanted.is_empty() {
-        return;
+    if lighting.word(4) == CALLBACK && !wanted.is_empty() {
+        lighting.functions = evaluate(m, lighting.word(0), &wanted);
     }
-    lighting.functions = evaluate(m, lighting.word(0), &wanted);
+    wanted
 }
 
-/// Sets every name the properties of `shaders` read to `parameter`: the
-/// Jackal shield's energy shader reads its charge (raised by a hit flash)
-/// as its object function, so the shield's draw states it instead of the
-/// evaluator's answer. The zero name keeps its value.
-pub(super) fn drive(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &mut frame_scene::Lighting, parameter: f32) {
-    let mut wanted = Vec::new();
-    for &shader in shaders {
-        names(m, tags, shader, &mut wanted);
-    }
-    lighting.functions = driven(&lighting.functions, &wanted, parameter);
+/// Sets every name in `wanted` (the names the shield's shaders read, as
+/// [`give`] returns them) to `parameter`: the Jackal shield's energy
+/// shader reads its charge (raised by a hit flash) as its object function,
+/// so the shield's draw states it instead of the evaluator's answer. The
+/// zero name keeps its value.
+pub(super) fn drive(wanted: &[u32], lighting: &mut frame_scene::Lighting, parameter: f32) {
+    lighting.functions = driven(&lighting.functions, wanted, parameter);
 }
 
 fn driven(old: &FunctionValues, wanted: &[u32], parameter: f32) -> FunctionValues {
