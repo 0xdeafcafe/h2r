@@ -282,7 +282,7 @@ pub unsafe fn start_in(
 /// analysis has to be redone. Call after setting the runtime paths.
 fn check_bundle(layout: &Layout) -> Result<Vec<u8>> {
     // The stamp names the registered entries.
-    boot::register_image_entries();
+    device_pack::register_image_entries();
     let xbe = layout.read_xbe()?;
     if !boot::dylib_current(&xbe, &layout.module) {
         if layout.external_games.is_some() {

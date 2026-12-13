@@ -103,8 +103,8 @@ build_host() {
 }
 
 echo "build.sh: $maps maps, game module and boot cache"
-build_host -p h2host --example pack
-"$host_target/release/examples/pack" "$iso" "$stage" --platform xbox --maps "$maps" $pack_args
+build_host -p device-pack
+"$host_target/release/device-pack" "$iso" "$stage" --platform xbox --maps "$maps" $pack_args
 [ -f "$stage/h2game.dll" ] || { echo "build.sh: no h2game.dll yet; run without --no-module once" >&2; exit 1; }
 cp "$stage/h2game.dll" "$out/symbols/h2game.dll"
 

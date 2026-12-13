@@ -30,10 +30,10 @@ fi
 dir=$2
 shift 2
 case "$*" in
-    '--release -p h2host --example pack')
+    '--release -p device-pack')
         [[ "$dir" == "$PWD/target" && -z "$RUSTC_BOOTSTRAP" ]]
-        mkdir -p "$dir/release/examples"
-        cp /usr/bin/true "$dir/release/examples/pack" ;;
+        mkdir -p "$dir/release"
+        cp /usr/bin/true "$dir/release/device-pack" ;;
     '--target aarch64-linux-android --release -p quest-host')
         [[ "$dir" == "$PWD/target/quest-cross" ]]
         mkdir -p "$dir/$2/release"

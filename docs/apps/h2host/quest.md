@@ -122,8 +122,8 @@ Open `check.command` in the standalone folder to read the same status as
 
 ### The emit target
 
-The Mac packer (`crates/apps/h2host/examples/pack.rs`, `--platform quest`)
-uses `boot::build` with the Android target. `emit::compile::Arch::Arm64Android`
+The Mac packer (`crates/apps/device-pack/src/main.rs`, `--platform quest`)
+uses `recomp::build` with the Android target. `emit::compile::Arch::Arm64Android`
 selects NDK clang and the API 32 sysroot. The module is an arm64 ELF shared
 library with a 16 KiB maximum page size. Its default optimisation level is
 2 on both the builder and the device. See [switches](../../runtime/switches.md)

@@ -65,8 +65,8 @@ RUSTC_BOOTSTRAP=1 scripts/agent-build cargo build --locked -Zbuild-std=std,panic
 cp "$cross_target/$triple/release/libh2host.a" "$out/libh2host.a"
 
 echo "Packing $maps maps and the game module"
-scripts/agent-build cargo build --locked --release --target-dir "$host_target" -p h2host --example pack
-"$host_target/release/examples/pack" "$iso" "$out" --platform "$platform" --maps "$maps" $pack_args
+scripts/agent-build cargo build --locked --release --target-dir "$host_target" -p device-pack
+"$host_target/release/device-pack" "$iso" "$out" --platform "$platform" --maps "$maps" $pack_args
 
 "$here/../pack-content.sh" "$root" "$host_target" "$out/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
 

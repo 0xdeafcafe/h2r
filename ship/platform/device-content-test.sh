@@ -2,6 +2,14 @@
 # Exercise the platform import routes with synthetic discs and a fake host.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+# Neither host tool should make a Mac build the desktop game or fast tier.
+for helper in device-pack map-pack; do
+  graph=$(python3 "$here/../../scripts/crate-graph.py" closure "$helper" --default)
+  if printf '%s\n' "$graph" | grep -E '[[:space:]](app|boot|cli|game|h2host|native-render|clif)([[:space:]]|$)'; then
+    echo "Unexpected game dependency in $helper" >&2
+    exit 1
+  fi
+done
 scratch=$(mktemp -d "${TMPDIR:?}/device-content.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 repo="$scratch/example repo"
@@ -19,6 +27,16 @@ set -eu
 [ "$1 $2 $3 $4" = 'cargo build --locked --release' ]
 echo "$*" >> "$LOG"
 BUILD
+cat > "$host/release/device-mappack" <<'MAPPACK'
+#!/bin/sh
+set -eu
+[ "$1" = "$DISCS/Map Pack.iso" ] && [ "$2" = "$H2_DATA" ] && [ "$2" != "$PLAYER" ] || exit 3
+cd "$2"
+mkdir -p "disk/Partition1/TDATA/4D530064/\$c/offer"
+echo map > "disk/Partition1/TDATA/4D530064/\$c/offer/example.map"
+touch disk/save
+MAPPACK
+chmod +x "$host/release/device-mappack"
 cat > "$host/release/h2" <<'IMPORT'
 #!/bin/sh
 set -eu
@@ -28,12 +46,6 @@ echo "$*" >> "$LOG"
 cd "$H2_DATA"
 touch settings.toml
 case "$1 $2" in
-  'import-mappack '*)
-    [ "$2" = "$DISCS/Map Pack.iso" ] && [ "$3" = --disc ] && [ "$4" = "$H2_DISC" ] &&
-      [ "$5" = --data ] && [ "$6" = "$H2_DATA" ] && [ "$7 $8" = '--no-update --disk-only' ] || exit 3
-    mkdir -p "disk/Partition1/TDATA/4D530064/\$c/offer"
-    echo map > "disk/Partition1/TDATA/4D530064/\$c/offer/example.map"
-    touch disk/save ;;
   'tags extract')
     [ "$3" = "$H2_DISC" ] && [ "$4 $5" = '--no-h2x --out' ] && [ "$6" = "$H2_DATA/tags" ] || exit 4
     mkdir -p tags/tags tags/raw tags/maps
@@ -94,7 +106,10 @@ done
 pack '' '' "$h3"
 grep -Eq '^v1 [0-9a-f]{32} halo3$' "$seed/device-imports"
 [ ! -e "$seed/tags/halo1" ] && [ ! -e "$seed/disk" ] && [ ! -e "$seed/h1" ] || exit 1
+: > "$LOG"
 pack "$mp" '' ''
+grep -q -- '-p map-pack --bin device-mappack' "$LOG"
+if grep -Eq -- '-p cli|h2-tools' "$LOG"; then exit 1; fi
 [ ! -e "$seed/tags" ] && [ ! -e "$seed/device-imports" ] || exit 1
 pack '' '' ''
 [ ! -e "$seed" ]

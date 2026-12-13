@@ -25,9 +25,9 @@ host="$cross_target/$triple/release/libquest_host.so"
   # The device computes the stamp with the Android defaults (O2).
   unset H2_OPT
   echo "== Quest packer"
-  scripts/agent-build cargo build --locked --target-dir "$repo/target" --release -p h2host --example pack
+  scripts/agent-build cargo build --locked --target-dir "$repo/target" --release -p device-pack
   echo "== game module and $maps disc files"
-  target/release/examples/pack "$iso" "$pack" --platform quest --maps "$maps"
+  target/release/device-pack "$iso" "$pack" --platform quest --maps "$maps"
   "$repo/ship/platform/pack-content.sh" "$repo" "$repo/target" "$pack/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
   echo "== Quest runtime"
   export CC_aarch64_linux_android="$bin/aarch64-linux-android32-clang"
