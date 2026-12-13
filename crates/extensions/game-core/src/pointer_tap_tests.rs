@@ -259,6 +259,25 @@ fn the_wheel_is_one_step_then_rests() {
 }
 
 #[test]
+fn pointer_clicks_reach_the_pad_as_pressure_without_clobbering_other_input() {
+    let (m, _) = fixture();
+    for (primary, button) in [(true, AnalogButton::A), (false, AnalogButton::B)] {
+        let mut r = rig(FULL);
+        r.feed(PointerInput {
+            primary_edge: primary.then_some(true),
+            secondary_edge: (!primary).then_some(true),
+            ..on(320.0, 160.0)
+        });
+        let mut pad = Gamepad { buttons: Buttons::START, ..Gamepad::default() };
+        pad.analog[AnalogButton::LeftTrigger.index()] = 42;
+        let mut expected = pad;
+        expected.analog[button.index()] = 255;
+        apply_pulse(&mut pad, r.read(&m));
+        assert_eq!(Gamepad::from_bytes(&pad.to_bytes()), expected);
+    }
+}
+
+#[test]
 fn a_click_holds_a_only_when_the_focus_is_on_the_widget() {
     let (mut m, _) = fixture();
     let mut r = rig(FULL);
@@ -270,9 +289,11 @@ fn a_click_holds_a_only_when_the_focus_is_on_the_widget() {
     }
     focus(&mut m, row_at(1));
     // The hand keeps moving slightly while the menu's focus catches up.
+    r.now.store(CLICK_MS - 1, Ordering::Relaxed);
     r.feed(on(319.0, 241.0));
     seen.push(r.pulse(&m));
     focus(&mut m, row_at(2));
+    r.now.store(2 * (CLICK_MS - 1), Ordering::Relaxed);
     assert!(seen.iter().all(|b| b & A == 0), "{seen:?}");
     // The focus is on it: A is held two reads, then released.
     assert_eq!([r.read(&m), r.read(&m), r.read(&m)], [A, A, 0]);
@@ -301,6 +322,21 @@ fn a_secondary_press_is_b() {
     let mut r = rig(FULL);
     r.feed(PointerInput { secondary_edge: Some(true), ..Default::default() });
     assert_eq!([r.read(&m), r.read(&m), r.read(&m)], [B, B, 0]);
+}
+
+#[test]
+fn closing_on_the_first_read_delivers_once_and_releases_the_button() {
+    let (mut m, _) = fixture();
+    let mut r = rig(FULL);
+    let shared = Arc::new(TapShared::default());
+    r.tap = r.tap.with_shared(shared.clone());
+    r.feed(PointerInput { primary_edge: Some(true), ..on(320.0, 160.0) });
+    assert_eq!(r.read(&m), A);
+    channel(&mut m, 5, 0, 0, 0);
+    assert_eq!(r.read(&m), 0);
+    focus(&mut m, row_at(0));
+    assert_eq!(r.read(&m), 0);
+    assert_eq!(shared.delivered(), 1);
 }
 
 #[test]

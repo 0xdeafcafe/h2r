@@ -1342,13 +1342,11 @@ pub const BLOCK_GRIDS: [u16; 7] = forge_shapes::units::GRIDS;
 /// The index of the default block-out grid in [`BLOCK_GRIDS`].
 pub const DEFAULT_GRID_INDEX: usize = 4;
 
-fn snap_text(v: f32, unit: &str) -> String {
+fn movement_snap_text(v: f32) -> String {
     if v == 0.0 {
         "Off".into()
-    } else if unit.is_empty() {
-        format!("{v}")
     } else {
-        format!("{v} {unit}")
+        format!("{v}")
     }
 }
 
@@ -1392,15 +1390,12 @@ pub fn settings_with(
         .map(|d| match d.prop {
             Prop::RotationSnap => {
                 let i = rotation_snap.min(ANGLE_STEPS.len() - 1);
-                let values: Vec<String> = ANGLE_STEPS
-                    .iter()
-                    .map(|v| snap_text(*v, "degrees"))
-                    .collect();
+                let values: Vec<String> = ANGLE_STEPS.iter().copied().map(degrees).collect();
                 text_value_row(d.label, d.description, d.prop, &values, i)
             }
             Prop::MovementSnap => {
                 let i = movement_snap.min(MOVE_STEPS.len() - 1);
-                let values: Vec<String> = MOVE_STEPS.iter().map(|v| snap_text(*v, "")).collect();
+                let values: Vec<String> = MOVE_STEPS.iter().copied().map(movement_snap_text).collect();
                 text_value_row(d.label, d.description, d.prop, &values, i)
             }
             Prop::Axes => {

@@ -441,8 +441,8 @@ Hover and click use the same focus and selection handlers as the pad.
 
 A mouse or a VR hand drives the retail menus through the pad. The pointer
 tap (`crates/extensions/game-core/src/pointer_tap.rs`) sits on controller 0's
-`XInputGetState`, hit-tests the guest's widget tree and adds d-pad, A and B
-bits, so each screen's own handlers run unchanged. It reads the pointer
+`XInputGetState` and hit-tests the guest's widget tree. It sets digital
+d-pad bits and writes A and B to the pad's pressure array. It reads the pointer
 (`input::pointer`: a frame position, a moved flag, button edges, wheel
 notches) and publishes `menu_up`, true while a screen takes the pad.
 
@@ -460,7 +460,7 @@ pointer -> hit(frame pos) -> widget under it
 | Input | Pad |
 |---|---|
 | Hover, pointer moved | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
-| Primary press | The same walk, then A held two reads once the focused widget is, or is inside, the hovered one. Dropped after 500 ms. |
+| Primary press | Walk to the hovered widget, allowing 500 ms per step, then hold A for two reads. A screen change ends the pulse immediately. |
 | Secondary press | B. |
 | Wheel notch | One up or down step; the hover walk stops until the pointer moves. |
 

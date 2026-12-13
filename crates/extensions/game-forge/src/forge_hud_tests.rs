@@ -288,7 +288,7 @@ fn the_marks_reach_the_values() {
     assert!(values.0.iter().all(|(_, v)| !v.shown));
 }
 
-fn prompt_text(p: &Published, keyboard: bool) -> String {
+fn strip_text(p: &Published, keyboard: bool) -> String {
     shortcuts(p, keyboard)
         .into_iter()
         .map(|(key, label)| format!("{key}  {label}"))
@@ -300,39 +300,39 @@ fn prompt_text(p: &Published, keyboard: bool) -> String {
 fn the_strip_describes_live_actions_instead_of_the_underlying_tool() {
     let mut p = published(view(Tool::Objects, Hand::Aimed, "Beacon"));
     assert_eq!(
-        prompt_text(&p, true),
+        strip_text(&p, true),
         "LMB  Grab     F  Actions     C  Duplicate"
     );
     assert_eq!(
-        prompt_text(&p, false),
+        strip_text(&p, false),
         "A  Grab     X  Actions     RT+X  Duplicate"
     );
     p.view.hand = Hand::Holding;
     assert_eq!(
-        prompt_text(&p, true),
+        strip_text(&p, true),
         "LMB  Drop     RMB  Rotate     Esc  Cancel"
     );
     p.view.hand = Hand::Placing;
     assert_eq!(
-        prompt_text(&p, false),
+        strip_text(&p, false),
         "A  Place     RT  Rotate     B  Cancel"
     );
     p.resizing = true;
-    assert_eq!(prompt_text(&p, false), "A  Apply     X  Size     B  Cancel");
+    assert_eq!(strip_text(&p, false), "A  Apply     X  Size     B  Cancel");
     assert_eq!(
-        prompt_text(&p, true),
+        strip_text(&p, true),
         "LMB  Apply     F  Size     Esc  Cancel"
     );
     p.resizing = false;
     p.area = Some(AreaMode::Radius);
-    assert_eq!(prompt_text(&p, false), "A  Save     Y  Shape     B  Cancel");
+    assert_eq!(strip_text(&p, false), "A  Save     Y  Shape     B  Cancel");
     p.area = Some(AreaMode::Path);
     assert_eq!(
-        prompt_text(&p, true),
+        strip_text(&p, true),
         "LMB  Point     Enter  Close     Esc  Cancel"
     );
     assert_eq!(
-        prompt_text(&p, false),
+        strip_text(&p, false),
         "A  Point     Start  Close     B  Cancel"
     );
 }
@@ -340,20 +340,20 @@ fn the_strip_describes_live_actions_instead_of_the_underlying_tool() {
 #[test]
 fn links_and_nav_offer_the_action_that_can_run() {
     let mut p = published(view(Tool::Links, Hand::Aimed, "Sender"));
-    assert_eq!(prompt_text(&p, false), "A  Start link     X  Options");
+    assert_eq!(strip_text(&p, false), "A  Start link     X  Options");
     p.view.hand = Hand::Linking;
     p.view.target.clear();
-    assert_eq!(prompt_text(&p, true), "Esc  Cancel");
+    assert_eq!(strip_text(&p, true), "Esc  Cancel");
     assert!(detail(&p).is_some());
     p.view.target = "Receiver".into();
-    assert_eq!(prompt_text(&p, true), "LMB  Link     Esc  Cancel");
+    assert_eq!(strip_text(&p, true), "LMB  Link     Esc  Cancel");
     assert_eq!(detail(&p), None);
     p.view = view(Tool::Nav, Hand::Idle, "");
     assert_eq!(
-        prompt_text(&p, false),
+        strip_text(&p, false),
         "A  Generate nav     D-pad Right  Tools"
     );
-    assert_eq!(prompt_text(&p, true), "LMB  Generate nav     T  Tools");
+    assert_eq!(strip_text(&p, true), "LMB  Generate nav     T  Tools");
 }
 
 #[test]

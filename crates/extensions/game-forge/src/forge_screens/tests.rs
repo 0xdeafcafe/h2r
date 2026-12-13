@@ -12,6 +12,13 @@ use menu::Tab;
 use pages::SheetPage;
 use sheet::{Act, Group, Prop, Tool};
 
+#[test]
+fn snap_labels_use_the_same_units_as_heading() {
+    let page = sheet::settings(0, 0, false);
+    assert_eq!(page.rows[0].value.as_deref(), Some("1 degree"));
+    assert_eq!(page.rows[1].value.as_deref(), Some("Off"));
+}
+
 /// Each screen's presses from a named state: the effects, then the
 /// focused row.
 #[test]
