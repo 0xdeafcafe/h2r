@@ -4726,6 +4726,7 @@ dependencies = [
  "cloud-saves",
  "input",
  "kernel",
+ "level-store",
  "live-hle",
  "live-proto",
  "settings",

@@ -1,5 +1,5 @@
 //! Which maps an app bundle carries (`maps=demo|all|external`, docs/apps/cli/building.md),
-//! and the hard-disk seed that brings the Multiplayer Map Pack along.
+//! and the data seed for the Multiplayer Map Pack and imported levels.
 //!
 //! * `demo` is [`crate::layout::DISC_FILES`]: the menu, the shared maps, The
 //!   Heretic and Zanzibar, about 1 GB.
@@ -18,6 +18,8 @@
 //! rides in `bootcache/` because that folder is already in both Xcode
 //! projects; `Layout::prepare` copies only the top level's files into the
 //! boot cache, so the seed directory never lands there.
+
+pub(crate) mod imports;
 
 use std::collections::BTreeSet;
 use std::io::{self, Read, Seek};
@@ -181,15 +183,20 @@ pub(crate) fn copy_atomic(
 /// `std::fs::copy` clones, so a seeded map pack takes no extra space until
 /// one side changes.
 pub fn seed(from: &Path, to: &Path) -> io::Result<usize> {
-    transfer(from, to, false)
+    transfer(from, to, false, |_, _| Ok(true))
 }
 
 /// Publish newly transferred Files offers on the same volume by rename.
 pub(crate) fn move_offers(from: &Path, to: &Path) -> io::Result<usize> {
-    transfer(from, to, true)
+    transfer(from, to, true, |_, _| Ok(true))
 }
 
-fn transfer(from: &Path, to: &Path, by_rename: bool) -> io::Result<usize> {
+fn transfer(
+    from: &Path,
+    to: &Path,
+    by_rename: bool,
+    include: impl Fn(&Path, bool) -> io::Result<bool>,
+) -> io::Result<usize> {
     match std::fs::symlink_metadata(from) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
         Ok(m) if m.is_symlink() => return Ok(0),
@@ -211,6 +218,9 @@ fn transfer(from: &Path, to: &Path, by_rename: bool) -> io::Result<usize> {
             let e = e?;
             let kind = e.file_type()?;
             let rel = rel.join(e.file_name());
+            if !(kind.is_dir() || kind.is_file()) || !include(&rel, kind.is_dir())? {
+                continue;
+            }
             if kind.is_dir() {
                 stack.push(rel);
             } else if kind.is_file() {

@@ -66,13 +66,31 @@ if "$adb" shell pidof "$package" >/dev/null && "$adb" shell test -f "$files/$sta
     exit 1
 fi
 
-# A partial update must not boot. Move the previous stamp out of the
-# launch path and publish the new one only after both transfers succeed.
-# Keep the last launch report separate from the new installation. The
-# player's saves live in h2data and the writable cache in h2boot-cache.
-"$adb" shell "mkdir -p $files && if [ -f $files/$stamp ]; then mv -f $files/$stamp $files/$stamp.pending; fi"
-"$adb" push --sync "$pack/disc" "$pack/bootcache" "$files/"
-python3 "$root/verify_transfer.py" "$adb" "$files" "$pack"
+# Keep the stamp out of the launch path while updating the disc. Stage
+# the entire generated bootcache independently: adb --sync overlays folders,
+# so a smaller selection would otherwise inherit old imported levels.
+incoming=.h2-pack-$(python3 -I -c 'import uuid; print(uuid.uuid4().hex)')
+stage=$files/$incoming
+"$adb" shell "mkdir -p $files && mkdir $stage && if [ -f $files/$stamp ]; then mv -f $files/$stamp $files/$stamp.pending; fi"
+trap '"$adb" shell "rm -rf $stage" || true' EXIT
+"$adb" push --sync "$pack/disc" "$files/"
+"$adb" push "$pack/bootcache" "$stage/"
+python3 -I "$root/verify_transfer.py" "$adb" "$files" "$pack" "$incoming"
 "$adb" push "$pack/$stamp" "$files/$stamp.pending"
-"$adb" shell "if [ -f $files/quest-launch.txt ]; then mv -f $files/quest-launch.txt $files/quest-launch.previous || exit 1; fi; mv -f $files/$stamp.pending $files/$stamp"
+# The old cache stays intact until verification succeeds. Restore it on a
+# failed publish. Never move files/h2data (player saves) or h2boot-cache.
+# A lost connection during publication leaves the backup on the device.
+trap - EXIT
+"$adb" shell "set -e; cd $files
+if [ -f quest-launch.txt ]; then mv -f quest-launch.txt quest-launch.previous; fi
+if [ -d bootcache ]; then mv bootcache $incoming/previous; fi
+if mv $incoming/bootcache bootcache; then
+  if mv -f $stamp.pending $stamp; then
+    rm -rf $incoming
+    exit 0
+  fi
+  mv bootcache $incoming/bootcache
+fi
+if [ -d $incoming/previous ]; then mv $incoming/previous bootcache; fi
+exit 1"
 echo "Quest game files installed in $files"

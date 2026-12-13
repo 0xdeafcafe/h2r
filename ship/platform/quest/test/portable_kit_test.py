@@ -151,7 +151,7 @@ elif args[0] == 'install' and os.environ.get('REFUSE'):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(log.count("-d get-serialno"), 1)
         self.assertIn(f"install -r {self.apk}", log)
-        self.assertIn("libh2game.so.stamp.pending", log[-2])
+        self.assertIn("mv -f libh2game.so.stamp.pending libh2game.so.stamp", "\n".join(log))
         self.assertEqual(log[-1], "shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity")
 
         result, log = run(ANDROID_SERIAL="fixture-quest", REFUSE="1")

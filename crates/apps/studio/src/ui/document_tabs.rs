@@ -1,5 +1,5 @@
 //! The one tab strip below the global bar: the workspace switch (World,
-//! Tags, Scripts, Cinematics) in a recessed well at its left, the open
+//! Tags, Scripts, Cinematics, Devices) in a recessed well at its left, the open
 //! scenario's name, a rule, then the open documents in shell.tabs order
 //! (docs/apps/studio/studio-redesign.md, "The document strip").
 //! The level menu is on the global bar (`bar::draw`).
@@ -9,10 +9,11 @@ mod words;
 
 use dear_imgui_rs::{MouseButton, StyleColor, StyleVar, Ui, WindowFlags};
 
-use super::{controls, frame};
+use super::{controls, frame, workspace::WorkspaceUi};
 use crate::app::interact::Payload;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App, Doc};
+use crate::device_build::State;
 use crate::theme;
 use crate::theme::type_glyph::Glyph;
 use crate::ui::interact;
@@ -36,6 +37,8 @@ const NOTE_MAX: f32 = 150.0;
 /// Where a switch goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Go {
+    Home,
+    Devices,
     World,
     Tags,
     Scripts,
@@ -52,12 +55,22 @@ struct Switch {
     tip: String,
 }
 
-/// Draw the workspace switch and the documents. An empty Home has no strip.
-pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) -> f32 {
-    app.frame.hovered = None;
-    if app.frame.home && app.tabs().is_empty() {
-        return 0.0;
+/// The job stays visible after switching back to the editor. In a tight
+/// strip only the tinted icon remains, with the full status on hover.
+fn device_status(state: State) -> (Option<&'static str>, [f32; 4]) {
+    match state {
+        State::Idle => (None, theme::DIM),
+        State::Running => (Some("Running"), theme::ACCENT),
+        State::Cancelling => (Some("Stopping"), theme::WARN),
+        State::Succeeded => (Some("Done"), theme::OK),
+        State::Failed => (Some("Failed"), theme::ERROR),
+        State::Cancelled => (Some("Cancelled"), theme::DIM),
     }
+}
+
+/// Draw the workspace switch and the documents, including Devices on an empty Home.
+pub(super) fn draw(ui: &Ui, app: &mut App, workspace: &mut WorkspaceUi, top: f32, actions: &mut Vec<Action>) -> f32 {
+    app.frame.hovered = None;
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let height = theme::control_h();
@@ -142,14 +155,25 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 tip: format!("World: {name}, what it places and the tags it holds\nMiddle-click to close \u{b7} right-click for more"),
             });
         }
-        switches.push(Switch {
-            go: Go::Tags,
-            word: TAGS_HOME,
-            id: "home-tags".to_owned(),
-            glyph: theme::type_glyph::tags_home(),
-            on: in_tags && app.frame.chain.current().is_none(),
-            tip: "Tags: every tag across the maps and packages, with filters and previews (Content > Tags)".to_owned(),
-        });
+        if app.frame.home && docs.is_empty() && !app.frame.repository {
+            switches.push(Switch {
+                go: Go::Home,
+                word: "Home",
+                id: "document-home".to_owned(),
+                glyph: (theme::icon::FOLDER, theme::DIM),
+                on: !app.frame.devices,
+                tip: "Home: open maps, tags, packages and game types".to_owned(),
+            });
+        } else {
+            switches.push(Switch {
+                go: Go::Tags,
+                word: TAGS_HOME,
+                id: "home-tags".to_owned(),
+                glyph: theme::type_glyph::tags_home(),
+                on: in_tags && app.frame.chain.current().is_none(),
+                tip: "Tags: every tag across the maps and packages, with filters and previews (Content > Tags)".to_owned(),
+            });
+        }
         if level_tools {
             switches.push(Switch {
                 go: Go::Scripts,
@@ -168,7 +192,22 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 tip: "Cinematics: this scenario\u{2019}s shots, camera and timeline".to_owned(),
             });
         }
-        let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
+        let (badge, tint) = device_status(app.device_build.state);
+        let tip = if let Some(status) = badge {
+            format!("Devices: {status} · {}\nOpen the device log", app.device_build.command)
+        } else {
+            "Devices: build, install and debug apps for Apple devices, Quest and Xbox".to_owned()
+        };
+        switches.push(Switch {
+            go: Go::Devices,
+            word: "Devices",
+            id: "document-devices".to_owned(),
+            glyph: (theme::icon::PACKAGE, tint),
+            on: app.frame.home && app.frame.devices,
+            tip,
+        });
+        let chip = |s: &Switch| if s.go == Go::Devices { badge } else { None };
+        let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), chip(s))).collect();
         let icon: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, "", Some(s.glyph), None)).collect();
         let current = switches.iter().position(|s| s.on);
         let note_text = map_name.as_deref().filter(|_| !app.frame.home).map(|name| controls::fit_text(ui, name, NOTE_MAX));
@@ -207,7 +246,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
             }
             let word = if plan.words.shows(i, current) { s.word } else { "" };
-            if controls::document_tab_marked(ui, word, &s.id, s.on, Some(s.glyph), None, false) {
+            let badge = if word.is_empty() { None } else { chip(s) };
+            if controls::document_tab_marked(ui, word, &s.id, s.on, Some(s.glyph), badge, false) {
                 go = Some(s.go);
             }
             let tip = if word.is_empty() { s.tip.clone() } else { s.tip.split_once(": ").map_or(s.tip.clone(), |(_, rest)| capitalised(rest)) };
@@ -340,6 +380,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             app.pin_doc(doc);
         }
         match go {
+            Some(Go::Home) => {
+                app.frame.devices = false;
+                workspace.home();
+            }
+            Some(Go::Devices) => workspace.device_builds(app),
             Some(Go::World) => {
                 if matches!(app.level_tab(), Some(LevelTab::Cinematics | LevelTab::Scripts)) {
                     app.choose_level_tab(LevelTab::Outliner);
@@ -370,6 +415,16 @@ fn capitalised(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_build_badge_distinguishes_live_and_finished_jobs() {
+        assert!(device_status(State::Idle).0.is_none());
+        assert_eq!(device_status(State::Running).0, Some("Running"));
+        assert_eq!(device_status(State::Cancelling).0, Some("Stopping"));
+        assert_eq!(device_status(State::Succeeded), (Some("Done"), theme::OK));
+        assert_eq!(device_status(State::Failed), (Some("Failed"), theme::ERROR));
+        assert_eq!(device_status(State::Cancelled).0, Some("Cancelled"));
+    }
 
     #[test]
     fn a_worded_switch_drops_its_word_from_the_tooltip() {

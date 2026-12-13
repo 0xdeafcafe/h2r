@@ -1,76 +1,33 @@
-// Standalone screen placement, shared by loading cards and the local game.
-// Keep the same LOCAL anchor across guest frame and focus changes.
+// Rust owns placement and controller policy in quest-host/src/screen.rs.
+// This handle belongs to the OpenXR session, including launch and retries.
 #ifndef H2QUEST_GAME_SCREEN_H
 #define H2QUEST_GAME_SCREEN_H
 
 #include "pose.h"
-#include "xrmath.h"
+#include <openxr/openxr.h>
 
-#include <math.h>
-
-struct game_screen {
-    float position[3], orientation[4];
-    bool placed, pending;
-    bool adjusting, stick_used;
-    int size_step;
-    uint32_t retry_buttons;
+struct quest_screen;
+struct quest_placement {
+    XrPosef pose;
+    float game_width, card_width;
 };
 
-// The Menu hold is a single pulse. Remember it if the headset temporarily
-// has no pose. Keep displaying the old anchor until a valid pose arrives.
-static inline bool game_screen_place(struct game_screen *screen, bool recenter,
-                                     const float *position, const float *orientation) {
-    screen->pending |= recenter;
-    if (screen->placed && !screen->pending) return true;
-    if (!position || !orientation) return screen->placed;
-    for (int i = 0; i < 3; ++i)
-        if (!isfinite(position[i])) return screen->placed;
-    float norm = 0;
-    for (int i = 0; i < 4; ++i) norm += orientation[i] * orientation[i];
-    if (!(norm > 0.99f && norm < 1.01f)) return screen->placed;
-    xm_screen_ahead(position, orientation, 2.4f, screen->position, screen->orientation);
-    screen->placed = true;
-    screen->pending = false;
-    return true;
-}
+enum quest_stage { QUEST_LOADING, QUEST_ACTIVE, QUEST_FAILED, QUEST_RETRYABLE };
+enum quest_action { QUEST_HIDDEN, QUEST_WAIT, QUEST_RUN, QUEST_RETRY, QUEST_QUIT };
 
-// A Menu hold recentres once, then the right stick changes the angular
-// size in steps. Wait for the stick to spring back after release so the
-// same movement cannot also move the guest camera. Holding Menu with the
-// left grip still goes through as Back.
-static inline void game_screen_input(struct game_screen *screen, bool menu,
-                                     bool recenter, struct h2_pad *pad) {
-    // A held Retry must not also confirm the first menu item.
-    screen->retry_buttons &= pad->b;
-    pad->edge &= ~screen->retry_buttons;
-    pad->b &= ~screen->retry_buttons;
-    if (!menu) screen->adjusting = false;
-    if (recenter) screen->adjusting = true;
-    if (fabsf(pad->ry) < 0.35f && fabsf(pad->rx) < 0.35f)
-        screen->stick_used = false;
-    if (screen->adjusting && !screen->stick_used &&
-        fabsf(pad->ry) >= 0.7f && fabsf(pad->ry) > fabsf(pad->rx)) {
-        if (pad->ry > 0 && screen->size_step < 2) ++screen->size_step;
-        if (pad->ry < 0 && screen->size_step > -2) --screen->size_step;
-        screen->stick_used = true;
-    }
-    if (menu || screen->stick_used) pad->rx = pad->ry = 0;
-}
+_Static_assert(sizeof(struct h2_pad) == 44 && offsetof(struct h2_pad, touch) == 40,
+               "quest-host Pad layout");
+_Static_assert(sizeof(XrPosef) == 28 && offsetof(XrPosef, position) == 16 &&
+               sizeof(struct quest_placement) == 36, "quest-host Placement layout");
+_Static_assert(sizeof(enum quest_stage) == 4 && sizeof(enum quest_action) == 4,
+               "quest-host action and stage are 32-bit");
 
-// At 2.4 m, five sizes span roughly 56 to 82 degrees horizontally.
-// The same scale applies to the whole layer, keeping the content uncropped.
-static inline float game_screen_width(const struct game_screen *screen) {
-    return 3.36f + 0.40f * screen->size_step;
-}
-
-// A player holding just one controller can retry a transfer, or leave
-// the failure screen. Closing takes precedence if both buttons are down.
-enum game_card_action { GAME_WAIT, GAME_RETRY, GAME_QUIT };
-static inline enum game_card_action game_card_input(bool focused, bool retry, uint32_t edge) {
-    if (!focused) return GAME_WAIT;
-    if (edge & (PAD_B | PAD_Y)) return GAME_QUIT;
-    if (retry && (edge & (PAD_A | PAD_X))) return GAME_RETRY;
-    return GAME_WAIT;
-}
+struct quest_screen *quest_screen_new(void);
+// head may be NULL. pad is filtered in place. QUEST_HIDDEN means no anchor yet.
+enum quest_action quest_screen_step(struct quest_screen *screen, const XrPosef *head,
+                                    bool menu, bool recenter, bool focused,
+                                    enum quest_stage stage, struct h2_pad *pad,
+                                    struct quest_placement *placement);
+void quest_screen_free(struct quest_screen *screen);
 
 #endif

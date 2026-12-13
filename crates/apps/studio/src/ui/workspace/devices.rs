@@ -1,11 +1,15 @@
-//! File → Device builds, also available from Home. The job belongs to App
+//! The Devices workspace. The job belongs to App
 //! so changing pages never interrupts the build or loses its output.
+mod art;
+mod signing;
+mod targets;
+
 use std::path::PathBuf;
 
 use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
 use crate::app::{App, panel_state::Loading};
-use crate::device_build::{self, Action, DeviceBuild, Options, State, Target};
+use crate::device_build::{self, Action, Options, State, Target};
 use crate::theme::{self, Fonts};
 use crate::ui::{console, controls, states, toast};
 
@@ -17,13 +21,14 @@ const PLATFORMS: [Target; 5] = [
     Target::Xbox,
 ];
 const LABELS: [&str; 5] = ["iPhone & iPad", "Apple TV", "Quest", "Quest viewer", "Xbox"];
-const ACTIONS: [Action; 6] = [
+const ACTIONS: [Action; 7] = [
     Action::Build,
     Action::Install,
     Action::Run,
     Action::Debug,
     Action::Data,
     Action::Reload,
+    Action::Setup,
 ];
 
 #[derive(Default)]
@@ -36,6 +41,9 @@ pub(super) struct Panel {
     external: bool,
     iso: String,
     mappack: String,
+    halo1: String,
+    halo3: String,
+    signing: signing::Signing,
     screen: String,
     checkout: Option<Result<PathBuf, String>>,
     error: Option<String>,
@@ -44,6 +52,15 @@ pub(super) struct Panel {
 impl Panel {
     pub(super) fn open(&mut self) {
         self.checkout = Some(device_build::checkout());
+        self.error = None;
+    }
+
+    pub(super) fn select(&mut self, target: Target) {
+        self.platform = PLATFORMS
+            .iter()
+            .position(|&t| t == target)
+            .expect("target has a card");
+        self.action = 0;
         self.error = None;
     }
 
@@ -62,6 +79,10 @@ impl Panel {
             device: self.devices[self.device_slot()].clone(),
             iso: self.iso.clone(),
             mappack: self.mappack.clone(),
+            halo1: self.halo1.clone(),
+            halo3: self.halo3.clone(),
+            team: self.signing.team(PLATFORMS[self.platform]),
+            signing_dir: self.signing.xbox_folder.clone(),
             screen: self.screen.clone(),
             external: self.external
                 && PLATFORMS[self.platform].apple()
@@ -70,10 +91,53 @@ impl Panel {
     }
 
     pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
-        let job = &mut app.device_build;
-        if !job.busy() {
-            self.form(ui, job, fonts, dialogs);
+        let busy = app.device_build.busy();
+        let width = ui.content_region_avail()[0];
+        {
+            let _disabled = ui.begin_disabled_with_cond(busy);
+            let selected = if busy {
+                PLATFORMS
+                    .iter()
+                    .position(|t| *t == app.device_build.target)
+                    .unwrap_or(self.platform)
+            } else {
+                self.platform
+            };
+            if let Some(index) = targets::picker(ui, fonts, selected) {
+                self.platform = index;
+                self.error = None;
+            }
         }
+        ui.dummy([0., 1.]);
+        if busy {
+            self.output(ui, app, fonts);
+            return;
+        }
+
+        let wide = width >= 770.;
+        let height = ui.content_region_avail()[1].max(310.);
+        if wide {
+            let left = (width * 0.59).floor();
+            ui.child_window("##device-settings")
+                .size([left, height])
+                .build(ui, || self.form(ui, dialogs));
+            ui.same_line_with_spacing(0., 14.);
+            let _pad = ui.push_style_var(StyleVar::WindowPadding([18., 15.]));
+            let _round = ui.push_style_var(StyleVar::ChildRounding(8.));
+            let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+            ui.child_window("##device-review")
+                .size([0., height])
+                .child_flags(dear_imgui_rs::ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+                .build(ui, || self.review(ui, app, fonts));
+        } else {
+            self.form(ui, dialogs);
+            ui.separator();
+            self.review(ui, app, fonts);
+        }
+    }
+
+    fn output(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
+        let job = &mut app.device_build;
         if let Some(why) = &self.error {
             states::failed(ui, "Device command failed", why);
         }
@@ -165,28 +229,19 @@ impl Panel {
         }
     }
 
-    fn form(&mut self, ui: &Ui, job: &mut DeviceBuild, fonts: &Fonts, dialogs: bool) {
-        if let Some(Ok(path)) = &self.checkout {
-            let path = path.to_string_lossy();
-            let short = controls::fit_text(ui, &path, ui.content_region_avail()[0]);
-            controls::readout(ui, &short, None);
-            if short.as_str() != &*path {
-                ui.set_item_tooltip(&*path);
-            }
-        }
-        if let Some(pick) = choice(ui, &LABELS, "device-target", self.platform) {
-            self.platform = pick;
-            self.error = None;
-        }
+    fn form(&mut self, ui: &Ui, dialogs: bool) {
         let target = PLATFORMS[self.platform];
         let apple = target.apple();
         // Keep the action itself stable as tabs appear and disappear.
         // The fifth visible tab is Data on Quest and Reload on Xbox.
-        let tasks = ["Build", "Install", "Run", "Debug", "Data", "Reload"];
+        let tasks = [
+            "Build", "Install", "Run", "Debug", "Data", "Reload", "Setup",
+        ];
         let visible = ACTIONS
             .iter()
             .enumerate()
             .filter_map(|(i, action)| match action {
+                Action::Setup if !target.supports_setup() => None,
                 Action::Data if !target.supports_data() => None,
                 Action::Reload if !target.supports_reload() => None,
                 _ => Some(i),
@@ -200,6 +255,22 @@ impl Panel {
             self.error = None;
         }
         let action = ACTIONS[self.action];
+        if action == Action::Setup {
+            theme::group_header(ui, "Developer tools");
+            controls::note(
+                ui,
+                if apple {
+                    "Check Xcode, install the platform components and prepare Rust. Apple may ask you to sign in or accept the license in Xcode."
+                } else {
+                    "Set up ADB, Android SDK tools and the signing key. Android may ask you to accept SDK terms."
+                },
+                None,
+            );
+            return;
+        }
+        if target.takes_iso(action) {
+            theme::group_header(ui, "Game content");
+        }
         if apple && matches!(action, Action::Build | Action::Install) {
             let separate = if target == Target::Ios {
                 "ISO in Files"
@@ -243,7 +314,7 @@ impl Panel {
             if target.takes_iso(action)
                 && path_input(
                     ui,
-                    "Disc",
+                    "Halo 2",
                     "device-iso",
                     "Halo 2 ISO · default disc/halo2.iso",
                     &mut self.iso,
@@ -253,19 +324,46 @@ impl Panel {
             {
                 self.error = None;
             }
-            if (apple || target == Target::Xbox)
+            if target.takes_iso(action)
                 && !external
                 && path_input(
                     ui,
                     "Map Pack",
                     "device-mappack",
-                    "Map Pack ISO · default disc/mappack.iso",
+                    "Map Pack ISO · auto-detect or enter off",
                     &mut self.mappack,
                     dialogs,
                     disc_dialog,
                 )
             {
                 self.error = None;
+            }
+            if target.takes_iso(action) && !external {
+                for (title, id, hint, path) in [
+                    (
+                        "Halo 1",
+                        "device-halo1",
+                        "Optional · Halo 1 Xbox ISO",
+                        &mut self.halo1,
+                    ),
+                    (
+                        "Halo 3",
+                        "device-halo3",
+                        "Optional · Halo 3 multiplayer ISO",
+                        &mut self.halo3,
+                    ),
+                ] {
+                    if path_input(ui, title, id, hint, path, dialogs, disc_dialog) {
+                        self.error = None;
+                    }
+                }
+                if !self.halo1.is_empty() || !self.halo3.is_empty() {
+                    controls::note(
+                        ui,
+                        "These levels import into the Halo 2 engine. Conversion can take time and several GB.",
+                        None,
+                    );
+                }
             }
         }
         if action == Action::Reload {
@@ -295,7 +393,7 @@ impl Panel {
         }
         if action != Action::Build {
             let slot = self.device_slot();
-            ui.text("Device");
+            theme::group_header(ui, "Destination");
             ui.set_next_item_width(ui.content_region_avail()[0]);
             let hint = match target {
                 Target::Ios | Target::Tvos => "Paired name or UDID · leave blank for one device",
@@ -312,7 +410,55 @@ impl Panel {
                 self.error = None;
             }
         }
+        if matches!(action, Action::Build | Action::Install) {
+            self.signing.show(
+                ui,
+                target,
+                action,
+                dialogs,
+                self.checkout.as_ref().and_then(|p| p.as_ref().ok()),
+            );
+        }
+    }
+
+    fn review(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
+        let action = ACTIONS[self.action];
+        let target = PLATFORMS[self.platform];
+        let apple = target.apple();
+        let options = self.options();
+        {
+            let _font = ui.push_font(fonts.title);
+            ui.text(LABELS[self.platform]);
+        }
+        if matches!(action, Action::Build | Action::Install) {
+            let path = product(target);
+            let artifact = path.file_name().unwrap_or_default().to_string_lossy();
+            controls::readout(ui, &artifact, Some(theme::ACCENT));
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(path.display().to_string());
+            }
+            if target.takes_iso(action) {
+                let mut content = vec!["Halo 2"];
+                if options.external {
+                    content[0] = "Disc supplied separately";
+                } else {
+                    if !matches!(options.mappack.trim(), "" | "off" | "false" | "no" | "0") {
+                        content.push("Map Pack");
+                    }
+                    if !options.halo1.trim().is_empty() {
+                        content.push("Halo 1");
+                    }
+                    if !options.halo3.trim().is_empty() {
+                        content.push("Halo 3 MP");
+                    }
+                }
+                controls::note(ui, &content.join("  ·  "), None);
+            }
+        }
         let label = match action {
+            Action::Setup if apple => "Set up Xcode tools",
+            Action::Setup => "Set up Android tools",
+            Action::Build if apple && !options.team.is_empty() => "Build signed app",
             Action::Build if apple => "Build unsigned app",
             Action::Build if target == Target::Xbox => "Build signed MSIX",
             Action::Build => "Build APK",
@@ -323,7 +469,7 @@ impl Panel {
                 match target {
                     Target::Ios | Target::Tvos => controls::note(
                         ui,
-                        "Set DEVELOPMENT_TEAM in ship/platform/apple/Local.xcconfig to sign the app.",
+                        "Xcode signs for the selected device and installs the app.",
                         None,
                     ),
                     Target::Xbox => controls::note(
@@ -350,11 +496,13 @@ impl Panel {
                 "Read device logs"
             }
         };
-        let options = self.options();
         let command = options.preview(action);
         let reason = match &self.checkout {
             Some(Err(why)) => Some(why.as_str()),
-            _ => command.as_ref().err().map(String::as_str),
+            _ => self
+                .signing
+                .problem(target, action)
+                .or_else(|| command.as_ref().err().map(String::as_str)),
         };
         if let Some(why) = reason {
             if action == Action::Reload
@@ -366,12 +514,8 @@ impl Panel {
                 states::failed(ui, "Device command unavailable", why);
             }
         }
-        if let Ok(command) = &command {
-            let _font = ui.push_font(fonts.code);
-            ui.text_wrapped(command);
-        }
         if controls::primary_action_off(ui, label, "device-start", reason) && reason.is_none() {
-            self.error = job.start(options, action).err();
+            self.error = app.device_build.start(options, action).err();
         }
         if let Ok(command) = command {
             controls::same_line_if_fits(ui, "Copy command");
@@ -379,7 +523,19 @@ impl Panel {
                 console::copy_text(ui, &command);
                 toast::push("Copied command");
             }
+            theme::group_header(ui, "Command");
+            let _font = ui.push_font(fonts.code);
+            ui.text_wrapped(command);
         }
+        if let Some(Ok(path)) = &self.checkout {
+            let path = path.to_string_lossy();
+            let short = controls::fit_text(ui, &path, ui.content_region_avail()[0]);
+            controls::readout(ui, &short, None);
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(&*path);
+            }
+        }
+        self.output(ui, app, fonts);
     }
 }
 
@@ -467,7 +623,7 @@ mod tests {
         for (platform, expected) in [
             "just ios-install device=tablet iso=game.iso mappack=extra.iso",
             "just tvos-install device=tv iso=game.iso mappack=extra.iso",
-            "just quest-install device=usb iso=game.iso",
+            "just quest-install device=usb iso=game.iso mappack=extra.iso",
             "just quest-viewer-install device=usb",
             "just xbox-install ip=192.168.1.23 iso=game.iso mappack=extra.iso",
         ]
@@ -538,6 +694,8 @@ mod tests {
         h.step(&mut app, &click("Device builds###home-devices"))
             .unwrap();
         assert!(h.scene.find("##device-iso").is_ok());
+        assert!(h.scene.find("##device-halo1").is_ok());
+        assert!(h.scene.find("##device-halo3").is_ok());
         assert!(h.scene.find("##device-mappack").is_ok());
         assert!(h.scene.find("##device-destination").is_err());
         assert!(
@@ -549,6 +707,7 @@ mod tests {
             .unwrap();
         assert!(h.scene.find("##device-iso").is_ok());
         assert!(h.scene.find("##device-mappack").is_err());
+        assert!(h.scene.find("##device-halo1").is_err());
         h.step(&mut app, &click("Data###device-task-4")).unwrap();
         assert!(h.scene.find("##device-mappack").is_ok());
         assert!(h.scene.find("##device-destination").is_ok());
@@ -563,6 +722,7 @@ mod tests {
         );
         h.step(&mut app, &click("Xbox###device-target-4")).unwrap();
         assert!(h.scene.find("Data###device-task-4").is_err());
+        assert!(h.scene.find("##device-xbox-keys").is_ok());
         assert!(h.scene.find("##device-mappack").is_ok());
         assert!(
             h.controls

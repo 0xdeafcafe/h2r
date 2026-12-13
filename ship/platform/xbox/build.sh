@@ -3,13 +3,13 @@
 # (docs/apps/uwp-host/xbox.md):
 #
 #   ship/platform/xbox/build.sh /abs/path/to/disc/halo2.iso [--no-module]
-#       [--maps demo|all] [--mappack /abs/path/to/mappack.iso]
+#       [--maps demo|all] [--mappack ISO] [--halo1 ISO] [--halo3 ISO]
 #
 #   build/package/           the package's contents: h2uwp.exe, h2game.dll
 #                            (+ .stamp), disc/, bootcache/, AppxManifest.xml, Assets/
 #   build/package/bootcache/h2data/
-#                            with --maps all and --mappack: the map pack as
-#                            nine 1.0 content packages (h2 import-mappack),
+#                            with --maps all: the selected Map Pack offers,
+#                            Halo 1 levels and Halo 3 multiplayer levels,
 #                            copied into LocalState\h2data at the first launch
 #   build/h2recomp.msix      the signed package
 #   build/h2recomp.cer       its certificate (the console must trust it;
@@ -42,34 +42,13 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
-usage="usage: build.sh /abs/path/to/halo2.iso [--no-module] [--maps demo|all] [--mappack ISO]"
+usage="usage: build.sh /abs/path/to/halo2.iso [--no-module] [--maps demo|all] [--mappack ISO] [--halo1 ISO] [--halo3 ISO]"
 iso=${1:?$usage}
 shift
-pack_args=
-maps=all
-mappack=
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --no-module) pack_args=--no-module ;;
-    --maps)
-      maps=${2:?build.sh: --maps needs demo or all}
-      shift ;;
-    --mappack)
-      mappack=${2:?build.sh: --mappack needs a path}
-      shift ;;
-    *) echo "build.sh: unknown argument $1" >&2; exit 2 ;;
-  esac
-  shift
-done
-case "$maps" in
-  demo | all) ;;
-  *) echo "build.sh: --maps must be demo or all, not $maps" >&2; exit 2 ;;
-esac
-if [ -n "$mappack" ]; then
-  [ "$maps" = all ] || { echo "build.sh: --mappack needs --maps all" >&2; exit 2; }
-  [ -f "$mappack" ] || { echo "build.sh: no map pack disc at $mappack" >&2; exit 2; }
-fi
-[ "${H2_XBOX_BUILD_DRY_RUN:-}" = 1 ] && { echo "build.sh: maps=$maps mappack=${mappack:-none} pack_args=${pack_args:-none}"; exit 0; }
+# shellcheck source=ship/platform/device-content.sh
+. "$here/../device-content.sh"
+device_build_args xbox "$@"
+[ "${H2_XBOX_BUILD_DRY_RUN:-}" = 1 ] && { echo "build.sh: maps=$maps mappack=${mappack:-none} pack_args=${pack_args:-none}${halo1:+ halo1=$halo1}${halo3:+ halo3=$halo3}"; exit 0; }
 [ -f "$iso" ] || { echo "build.sh: missing disc at $iso" >&2; exit 2; }
 export CARGO_INCREMENTAL=0 H2_TIER=clang
 export H2_OBJ_CACHE="${H2_OBJ_CACHE:-$HOME/Library/Caches/h2recomp/obj}"
@@ -79,6 +58,14 @@ out=${H2_XBOX_OUT:-$here/build}
 stage=$out/package
 keys=${H2_XBOX_KEYS:-${RUSH_KEEP:+$RUSH_KEEP/xbox-signing}}
 keys=${keys:-$HOME/Library/Application Support/h2recomp/xbox-signing}
+# shellcheck source=ship/platform/xbox/signing.sh
+. "$here/signing.sh"
+case "$keys" in
+  /*) ;;
+  *) echo "Xbox signing needs an absolute folder path" >&2; exit 2 ;;
+esac
+(umask 077 && mkdir -p "$keys")
+xbox_check_signing_dir "$keys"
 makemsix=${H2_MAKEMSIX:-$(command -v makemsix || echo "${TMPDIR%/}/msix-tools/bin/makemsix")}
 [ -x "$makemsix" ] || { echo "build.sh: no makemsix (set H2_MAKEMSIX; docs/apps/uwp-host/xbox.md)" >&2; exit 1; }
 command -v osslsigncode >/dev/null || { echo "build.sh: no osslsigncode (brew install osslsigncode)" >&2; exit 1; }
@@ -121,25 +108,7 @@ build_host -p h2host --example pack
 [ -f "$stage/h2game.dll" ] || { echo "build.sh: no h2game.dll yet; run without --no-module once" >&2; exit 1; }
 cp "$stage/h2game.dll" "$out/symbols/h2game.dll"
 
-# The map pack lives on the hard disk, not the disc: the same import as
-# `h2 play` does on the Mac, into the package's seed, which the app copies
-# into LocalState\h2data at launch (h2host::maps, Layout::install_content).
-seed=$stage/bootcache/h2data
-if [ -n "$mappack" ]; then
-  echo "build.sh: map pack packages from $mappack"
-  build_host -p cli --bin h2
-  # Publish only the imported disk. Leave the previous seed intact on failure.
-  import=$(mktemp -d "${TMPDIR:?}/h2-xbox-mappack.XXXXXXXX")
-  trap 'rm -rf "$import"' EXIT
-  "$host_target/release/h2" import-mappack "$mappack" --disc "$iso" \
-    --data "$import" --no-update --disk-only
-  [ -d "$import/disk/Partition1/TDATA/4D530064/\$c" ] || { echo 'build.sh: map pack has no offers' >&2; exit 1; }
-  rm -rf "$seed"
-  mkdir -p "$seed"
-  mv "$import/disk" "$seed/"
-else
-  rm -rf "$seed"
-fi
+"$here/../pack-content.sh" "$root" "$host_target" "$stage/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
 
 echo "build.sh: manifest $version"
 build_host -p uwp-host --example package --example apicheck
@@ -152,9 +121,10 @@ echo "build.sh: app-container API check"
   { echo "build.sh: imports outside OneCoreUAP (above) may not exist on the console, and then the app cannot start; H2_XBOX_API_CHECK=warn to package anyway" >&2
     [ "${H2_XBOX_API_CHECK:-fail}" = warn ] || exit 1; }
 
+# Recheck after the potentially long cross-build.
+xbox_check_signing_dir "$keys"
 if [ ! -f "$keys/h2recomp.pfx" ]; then
-  echo "build.sh: making the signing certificate in $keys ($publisher)"
-  mkdir -p "$keys"
+  echo "build.sh: making the signing certificate ($publisher)"
   chmod 700 "$keys"
   printf '[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=v3\n[dn]\nCN=%s\n[v3]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=codeSigning\nsubjectKeyIdentifier=hash\n' \
     "${publisher#CN=}" >"$keys/cert.cnf"

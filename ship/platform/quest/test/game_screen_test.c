@@ -1,104 +1,95 @@
-// cc -std=c11 -Wall -Wextra -Werror -I app/src/main/cpp test/game_screen_test.c app/src/main/cpp/{xrmath,pose}.c -lm -o "$TMPDIR/game_screen" && "$TMPDIR/game_screen"
+// From ship/platform/quest, link the real Rust policy to the C pad sampler:
+// rustc --edition=2024 --crate-type=staticlib ../../../crates/apps/quest-host/src/lib.rs -o "$TMPDIR/libscreen.a"
+// cc -std=c11 -Wall -Wextra -Werror -I app/src/main/cpp -I third_party/openxr/include test/game_screen_test.c app/src/main/cpp/{xrmath,pose}.c "$TMPDIR/libscreen.a" -lm -o "$TMPDIR/game_screen" && "$TMPDIR/game_screen"
 #include "game_screen.h"
+#include "xrmath.h"
 
 #include <assert.h>
+#include <math.h>
+#include <string.h>
 
-static void stable_anchor(void) {
-    struct game_screen s = {0};
-    float pos[] = {0, 1.65f, 0}, q[] = {0, 0, 0, 1};
-    assert(!game_screen_place(&s, false, NULL, NULL));
-    assert(!game_screen_place(&s, false, pos, (float[]){0, 0, 0, 0}));
-    assert(game_screen_place(&s, false, pos, q));
-    assert(s.position[0] == 0 && s.position[1] == pos[1] && s.position[2] == -2.4f);
-
-    // Sitting down and turning to the side do not drag an existing screen.
-    pos[1] = 1.1f;
-    q[1] = q[3] = sqrtf(0.5f);
-    assert(game_screen_place(&s, false, pos, q));
-    assert(s.position[1] == 1.65f && s.position[2] == -2.4f);
-    assert(game_screen_place(&s, true, NULL, NULL));
-    assert(game_screen_place(&s, false, (float[]){NAN, 0, 0}, q));
-    assert(s.pending && s.position[2] == -2.4f);
-    assert(game_screen_place(&s, false, pos, q));
-    assert(!s.pending && fabsf(s.position[0] + 2.4f) < 0.0001f);
-    assert(s.position[1] == pos[1] && fabsf(s.position[2]) < 0.0001f);
-    assert(s.orientation[0] == 0 && s.orientation[2] == 0);
-    pos[1] = 1.7f;
-    assert(game_screen_place(&s, false, pos, q));
-    assert(s.position[1] == 1.1f);
+// The viewer and standalone app must place an upright screen at the same
+// heading for the same LOCAL pose, including the straight-up fallback.
+static void placement(struct quest_screen *screen) {
+    struct h2_pad pad = {0};
+    struct quest_placement out = {0};
+    assert(quest_screen_step(screen, NULL, false, false, true, QUEST_LOADING,
+                             &pad, &out) == QUEST_HIDDEN);
+    XrPosef heads[] = {
+        {{0, 0, 0, 1}, {0, 1.65f, 0}},
+        {{0.5f, 0.5f, -0.5f, 0.5f}, {1, 2, 3}},
+        {{0.3f, -0.2f, 0.1f, sqrtf(0.86f)}, {-3, 1, 4}},
+    };
+    for (size_t i = 0; i < sizeof heads / sizeof heads[0]; ++i) {
+        const XrPosef *head = &heads[i];
+        assert(quest_screen_step(screen, head, true, true, true, QUEST_LOADING,
+                                 &pad, &out) == QUEST_WAIT);
+        float pos[3], rot[4], actual_pos[3], actual_rot[4], p[3], q[4];
+        memcpy(p, &head->position, sizeof p);
+        memcpy(q, &head->orientation, sizeof q);
+        memcpy(actual_pos, &out.pose.position, sizeof actual_pos);
+        memcpy(actual_rot, &out.pose.orientation, sizeof actual_rot);
+        xm_screen_ahead(p, q, 2.4f, pos, rot);
+        for (int j = 0; j < 3; ++j) assert(fabsf(pos[j] - actual_pos[j]) < 0.0001f);
+        for (int j = 0; j < 4; ++j) assert(fabsf(rot[j] - actual_rot[j]) < 0.0001f);
+    }
 }
 
-static struct h2_pad sample(struct game_screen *s, struct pad_state *state,
-                            struct pad_in input, int64_t time) {
+struct sample {
+    int64_t t;
+    struct pad_state state;
+    struct quest_placement out;
     struct h2_pad pad;
-    bool recenter = pad_step(state, &input, time, &pad);
-    game_screen_input(s, state->menu && !state->chord, recenter, &pad);
-    return pad;
+};
+
+static void step(struct quest_screen *screen, struct sample *sample, struct pad_in in) {
+    bool recenter = pad_step(&sample->state, &in, sample->t++, &sample->pad);
+    bool menu = sample->state.menu && !sample->state.chord;
+    assert(quest_screen_step(screen, NULL, menu, recenter, true, QUEST_ACTIVE,
+                             &sample->pad, &sample->out) == QUEST_RUN);
 }
 
-static void touch_controls(void) {
-    struct game_screen s = {0};
-    struct pad_state state = {0};
-    int64_t t = 0;
+static void controls(struct quest_screen *screen) {
+    struct sample sample = {0};
     struct pad_in in = {.ry = 0.85f, .lx = -0.7f, .rth = true};
-    assert(sample(&s, &state, in, t++).ry == in.ry);
+    step(screen, &sample, in);
+    assert(sample.pad.ry == in.ry);
     in.menu = true;
-    assert(sample(&s, &state, in, t++).ry == 0);
+    step(screen, &sample, in);
+    assert(sample.pad.ry == 0);
     in.menu = false;
-    assert(sample(&s, &state, in, t++).edge & PAD_START);
-    assert(game_screen_width(&s) == 3.36f);
+    step(screen, &sample, in);
+    assert(sample.pad.edge & PAD_START);
+    assert(sample.out.game_width == 3.36f);
     in.menu = true;
-    sample(&s, &state, in, t);
-    t += PAD_RECENTRE_HOLD_NS;
-    struct h2_pad pad = sample(&s, &state, in, t++);
-    assert(s.size_step == 1 && pad.ry == 0 && pad.lx == in.lx && !pad.edge);
-    assert(pad.touch == PAD_TOUCH_RTHUMB);
-    for (int i = 0; i < 10; ++i) {
-        assert(sample(&s, &state, in, t++).ry == 0);
-        assert(s.size_step == 1);
-    }
-    in.ry = 0.5f;
-    sample(&s, &state, in, t++);
-    in.ry = 1;
-    sample(&s, &state, in, t++);
-    assert(s.size_step == 1); // hysteresis requires a return to centre
-    for (int sign = 1; sign >= -1; sign -= 2) {
-        for (int i = 0; i < 8; ++i) {
-            in.ry = 0;
-            sample(&s, &state, in, t++);
-            in.ry = (float)sign;
-            sample(&s, &state, in, t++);
-        }
-        assert(s.size_step == sign * 2);
-        assert(fabsf(game_screen_width(&s) - (sign > 0 ? 4.16f : 2.56f)) < 0.0001f);
-    }
+    step(screen, &sample, in);
+    sample.t += PAD_RECENTRE_HOLD_NS;
+    step(screen, &sample, in);
+    assert(fabsf(sample.out.game_width - 3.76f) < 0.0001f && sample.pad.ry == 0);
+    assert(sample.pad.touch == PAD_TOUCH_RTHUMB && sample.pad.lx == in.lx);
     in.menu = false;
-    pad = sample(&s, &state, in, t++);
-    assert(!pad.edge && !pad.b && pad.ry == 0); // no Start and no camera jump
-    in.ry = 0.1f;
-    sample(&s, &state, in, t++);
+    step(screen, &sample, in);
+    assert(!sample.pad.edge && !sample.pad.b && sample.pad.ry == 0);
+    in.ry = 0;
+    step(screen, &sample, in);
     in.ry = -0.75f;
     in.lg = 1;
     in.menu = true;
-    pad = sample(&s, &state, in, t++);
-    assert((pad.b & PAD_BACK) && pad.ry == in.ry && !s.adjusting);
-
-    s.retry_buttons = PAD_X;
-    pad = sample(&s, &state, (struct pad_in){.x = true, .b = true}, t++);
-    assert(pad.b == PAD_B && pad.edge == PAD_B);
-    sample(&s, &state, (struct pad_in){0}, t++);
-    pad = sample(&s, &state, (struct pad_in){.x = true}, t++);
-    assert(pad.b == PAD_X && pad.edge == PAD_X);
+    step(screen, &sample, in);
+    assert((sample.pad.b & PAD_BACK) && sample.pad.ry == in.ry);
+    struct quest_placement out = {0};
+    struct h2_pad pad = {.b = PAD_X, .edge = PAD_X};
+    assert(quest_screen_step(screen, NULL, false, false, true, QUEST_RETRYABLE,
+                             &pad, &out) == QUEST_RETRY);
+    pad.edge = PAD_B;
+    assert(quest_screen_step(screen, NULL, false, false, true, QUEST_FAILED,
+                             &pad, &out) == QUEST_QUIT);
 }
 
 int main(void) {
-    _Static_assert(sizeof(struct h2_pad) == 44, "quest-host Pad including touch");
-    stable_anchor();
-    touch_controls();
-    assert(game_card_input(true, true, PAD_A) == GAME_RETRY);
-    assert(game_card_input(true, true, PAD_X) == GAME_RETRY);
-    assert(game_card_input(true, false, PAD_X) == GAME_WAIT);
-    assert(game_card_input(true, false, PAD_B) == GAME_QUIT);
-    assert(game_card_input(true, true, PAD_Y | PAD_A) == GAME_QUIT);
-    assert(game_card_input(false, true, PAD_Y) == GAME_WAIT);
+    struct quest_screen *screen = quest_screen_new();
+    placement(screen);
+    controls(screen);
+    quest_screen_free(screen);
+    quest_screen_free(NULL);
 }

@@ -20,6 +20,7 @@ boot.workspace = true
 vfs.workspace = true
 xiso.workspace = true
 kernel.workspace = true
+level-store.workspace = true
 settings = { path = "../../formats/settings" }
 # The host clock the touch log is stamped with (input::touch).
 timeline = { path = "../../runtime/timeline" }

@@ -75,6 +75,8 @@ pub struct Fonts {
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
     /// line is the glyph's em box, so a glyph centres in its row.
     pub icons: FontId,
+    /// Three platform marks, kept out of the general UI icon range.
+    pub device_marks: FontId,
     /// JetBrains Mono at [`CODE_SIZE`], for code in the script editor and
     /// the log.
     pub code: FontId,
@@ -196,6 +198,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
     let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE)]);
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
+    let device_marks = atlas.add_font(&[source(include_bytes!("../assets/fonts/device-marks.ttf"), 18.)]);
     let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
     let mut terminal = vec![source(MONO, TERMINAL_SIZE)];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
@@ -212,6 +215,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
         caption,
         title,
         hero,
+        device_marks,
         icons,
         code,
     }

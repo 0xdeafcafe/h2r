@@ -307,6 +307,11 @@ impl super::PlayUi {
             }
             ui.dummy([0.0, 4.0]);
         }
+        if controls::action(ui, "Quest builds", "vr-quest-builds") {
+            app.device_build.open_target = Some(crate::device_build::Target::Quest);
+            ui.close_current_popup();
+        }
+        ui.set_item_tooltip("Open Devices to build or install Quest apps from this computer");
         self.lab_pairing(ui, app);
     }
 

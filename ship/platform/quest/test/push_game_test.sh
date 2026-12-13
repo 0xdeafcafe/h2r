@@ -19,6 +19,15 @@ echo image > "$pack/disc/default.xbe"
 echo menu > "$pack/disc/maps/mainmenu.map"
 echo 'image target aarch64-linux-android32' > "$pack/libh2game.so.stamp"
 export PATH="$scratch:$PATH" ADB_LOG="$scratch/log"
+files=/sdcard/Android/data/com.h2recomp.quest.game/files
+stamp=libh2game.so.stamp
+export MOCK_FILES="$scratch/remote" DEVICE_PATH="$files"
+mkdir -p "$MOCK_FILES/bootcache/h2data" "$MOCK_FILES/h2data" "$MOCK_FILES/h2boot-cache"
+echo old > "$MOCK_FILES/bootcache/h2data/stale"
+echo save > "$MOCK_FILES/h2data/player"
+echo cache > "$MOCK_FILES/h2boot-cache/private"
+mkdir -p "$pack/bootcache/h2data/game-variants"
+echo content > "$pack/bootcache/h2data/game-variants/Halo 1 Team Race.h2variant"
 cat > "$scratch/adb" <<'ADB'
 #!/bin/sh
 set -eu
@@ -30,20 +39,33 @@ case "$1 $2" in
     "shell pm") [ "${FAIL:-}" != missing ] && echo package:/data/app/base.apk ;;
     "shell pidof") [ "${FAIL:-}" = running ] || [ "${FAIL:-}" = first ] ;;
     "shell test") [ "${FAIL:-}" = running ] ;;
-    "shell mkdir"*) exit 0 ;;
-    "shell cd "*)
-        cd "$APK_DIR/game pack"
-        [ "${FAIL:-}" != checksum ] || exit 1
-        shasum -a 256 disc/default.xbe
-        if [ "${FAIL:-}" = corrupted ] || { [ "${FAIL:-}" = repair ] && [ ! -f "$APK_DIR/retried" ]; }; then
-            echo 'bad  disc/maps/mainmenu.map'
-        else
-            shasum -a 256 disc/maps/mainmenu.map
-        fi ;;
-    "push "*/disc/maps/mainmenu.map) touch "$APK_DIR/retried" ;;
-    "push --sync") [ "$#" = 5 ] && [ -d "$3" ] && [ -d "$4" ] && [ "${FAIL:-}" != transfer ] ;;
-    "push "*) [ "$#" = 3 ] && [ -f "$2" ] && [ "${FAIL:-}" != stamp ] ;;
-    "shell if "*) exit 0 ;;
+    "shell mkdir"*|"shell rm"*|"shell set"*|"shell cd "*)
+        if [ "${FAIL:-}" = checksum ] && [ "${2%% *}" = cd ]; then exit 1; fi
+        # Run the actual remote directory switch and rollback on a fixture.
+        command=$(printf '%s' "$2" | sed "s|$DEVICE_PATH|$MOCK_FILES|g")
+        if [ "${FAIL:-}" = publish ] && [ "${2%% *}" = set ]; then
+            command=$(printf '%s' "$command" | sed 's/if mv -f libh2game.so.stamp.pending/if false/')
+        fi
+        sh -c "$command" ;;
+    "push --sync")
+        [ "$#" = 4 ] && [ "$4" = "$DEVICE_PATH/" ] || exit 1
+        [ "${FAIL:-}" != transfer ] || exit 1
+        mkdir -p "$MOCK_FILES/disc"
+        cp -R "$3/." "$MOCK_FILES/disc/"
+        case "${FAIL:-}" in
+            corrupted|repair) echo bad > "$MOCK_FILES/disc/maps/mainmenu.map" ;;
+        esac ;;
+    "push "*)
+        [ "${3#"$DEVICE_PATH"/}" != "$3" ] || exit 1
+        to=$MOCK_FILES/${3#"$DEVICE_PATH"/}
+        case "$2" in
+            */bootcache)
+                cp -R "$2" "$to"
+                if [ "${FAIL:-}" = extra ]; then echo bad > "${to}bootcache/unexpected"; fi ;;
+            */disc/maps/mainmenu.map) if [ "${FAIL:-}" != corrupted ]; then cp "$2" "$to"; fi ;;
+            */libh2game.so.stamp) [ "${FAIL:-}" != stamp ] && cp "$2" "$to" ;;
+            *) exit 1 ;;
+        esac ;;
     *) exit 1 ;;
 esac
 ADB
@@ -58,29 +80,35 @@ done
 : > "$ADB_LOG"
 "$push" --install "$pack" >/dev/null
 grep -Fqx "install -r $scratch/h2quest-game.apk" "$ADB_LOG"
-grep -Fqx "push --sync $pack/disc $pack/bootcache /sdcard/Android/data/com.h2recomp.quest.game/files/" "$ADB_LOG"
+grep -Fqx "push --sync $pack/disc $files/" "$ADB_LOG"
+[ ! -e "$MOCK_FILES/bootcache/h2data/stale" ]
+[ -s "$MOCK_FILES/bootcache/h2data/game-variants/Halo 1 Team Race.h2variant" ]
+mv "$pack/bootcache/h2data" "$scratch/previous"
 FAIL=repair "$push" "$pack" > /dev/null
 grep -Fqx "push $pack/disc/maps/mainmenu.map /sdcard/Android/data/com.h2recomp.quest.game/files/disc/maps/mainmenu.map" "$ADB_LOG"
-for fail in missing running transfer stamp checksum corrupted; do
+[ ! -e "$MOCK_FILES/bootcache/h2data" ]
+echo retained > "$MOCK_FILES/bootcache/retained"
+for fail in missing running transfer stamp checksum corrupted extra publish; do
     : > "$ADB_LOG"
     if FAIL=$fail "$push" "$pack" > /dev/null 2>&1; then
         echo "Unexpected success for $fail" >&2
         exit 1
     fi
-    if grep -q '^shell if ' "$ADB_LOG"; then exit 1; fi
+    [ -s "$MOCK_FILES/bootcache/retained" ]
     case "$fail" in
         missing|running) if grep -q '^push ' "$ADB_LOG"; then exit 1; fi ;;
     esac
 done
 : > "$ADB_LOG"
 FAIL=first "$push" "$pack" >/dev/null
-files=/sdcard/Android/data/com.h2recomp.quest.game/files
-stamp=libh2game.so.stamp
-grep -Fqx "push --sync $pack/disc $pack/bootcache $files/" "$ADB_LOG"
+grep -Fqx "push --sync $pack/disc $files/" "$ADB_LOG"
+grep -Fq "push $pack/bootcache $files/.h2-pack-" "$ADB_LOG"
 grep -Fqx "push $pack/$stamp $files/$stamp.pending" "$ADB_LOG"
-tail -1 "$ADB_LOG" | grep -Fq "mv -f $files/quest-launch.txt $files/quest-launch.previous"
-tail -1 "$ADB_LOG" | grep -Fq "mv -f $files/$stamp.pending $files/$stamp"
-[ "$(grep -c '^push ' "$ADB_LOG")" = 2 ]
+cmp "$pack/$stamp" "$MOCK_FILES/$stamp"
+[ "$(cat "$MOCK_FILES/h2data/player")" = save ]
+[ "$(cat "$MOCK_FILES/h2boot-cache/private")" = cache ]
+[ ! -e "$MOCK_FILES/bootcache/retained" ]
+[ "$(grep -c '^push ' "$ADB_LOG")" = 3 ]
 : > "$ADB_LOG"
 echo 'image target x86_64-unknown-linux-gnu' > "$pack/$stamp"
 if "$push" "$pack" >/dev/null 2>&1; then exit 1; fi

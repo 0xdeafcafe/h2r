@@ -66,6 +66,16 @@ The default build packs all maps. Append `--maps demo` after the ISO for
 a smaller development pack containing the menu, The Heretic, Zanzibar
 and shared resources. Other levels need the full pack.
 
+On full builds the optional `halo1=`, `halo3=` and `mappack=` inputs
+select additional discs. The [Devices tab](../studio/home.md#device-builds)
+offers the same choices. Halo 3 supplies multiplayer levels.
+
+`ship/platform/pack-content.sh` stages the selected games in a fresh
+`bootcache/h2data`. The `device-imports` marker names the games and a
+transfer ID. At launch the host validates the level records, copies the
+permitted assets and rebuilds the level index. Existing saves and player
+variants stay in place. Omitting a game leaves prior installed data intact.
+
 Close the game before replacing its data. Use the same signing key for
 updates to keep the app's saved data.
 
@@ -134,7 +144,7 @@ the extension.
 ## The frame
 
 ```text
-Touch actions -> quest_frame -> Headset -> guest input
+Touch -> quest_screen_step -> quest_frame -> Headset -> guest input
                                              |
                                  local simulation and draw
                                              |
@@ -153,12 +163,16 @@ and its window before destroying the swapchain.
 ## What is shared with the streamed path
 
 Both apps use `main.c`, `xr.c`, Touch action bindings, `pose.c` button
-packing, screen placement, the card drawing helpers and the game's
+packing, the card drawing helpers and the game's
 `input_hands::headset` pad mapping. The local app has no eye-wire client,
 video decoder, host knock or network audio buffer. Its game audio goes to
 the local output device.
 
 ## Input, audio and data
+
+The Rust module `crates/apps/quest-host/src/screen.rs` owns placement,
+resize and card controls. `test/game_screen_test.c` links that policy to
+the C Touch sampler and compares placement with the viewer.
 
 The standalone game, menus and cutscenes share one room anchor. The screen
 is 3.36 m wide at 2.4 m by default. A recenter requested during tracking

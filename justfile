@@ -76,12 +76,17 @@ mac-install *args:
     h2_iso
     ship/platform/macos/install.sh "$iso"
 
-# Build Apple TV [iso= mappack= maps= module=]
+# Prepare Xcode and Rust for Apple TV
+[group('apple')]
+tvos-setup:
+    @scripts/device.sh tvos setup
+
+# Build Apple TV [iso= mappack= halo1= halo3= maps= module= team=]
 [group('apple')]
 tvos *args:
     @scripts/device.sh tvos build "$@"
 
-# Build, install and launch Apple TV [device=] [iso= mappack= maps= module=]
+# Build, install and launch Apple TV [device=] [iso= mappack= halo1= halo3= maps= module= team=]
 [group('apple')]
 tvos-install *args:
     @scripts/device.sh tvos install "$@"
@@ -101,17 +106,22 @@ tvos-debug *args:
 tvos-reload *args:
     @scripts/device.sh tvos reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
 [group('apple')]
 tvos-data *args:
     @scripts/device.sh tvos data "$@"
 
-# Build iPhone and iPad [iso= mappack= maps= module=]
+# Prepare Xcode and Rust for iPhone and iPad
+[group('apple')]
+ios-setup:
+    @scripts/device.sh ios setup
+
+# Build iPhone and iPad [iso= mappack= halo1= halo3= maps= module= team=]
 [group('apple')]
 ios *args:
     @scripts/device.sh ios build "$@"
 
-# Build, install and launch iPhone and iPad [device=] [iso= mappack= maps= module=]
+# Build, install and launch iPhone and iPad [device=] [iso= mappack= halo1= halo3= maps= module= team=]
 [group('apple')]
 ios-install *args:
     @scripts/device.sh ios install "$@"
@@ -131,7 +141,7 @@ ios-debug *args:
 ios-reload *args:
     @scripts/device.sh ios reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
 [group('apple')]
 ios-data *args:
     @scripts/device.sh ios data "$@"
@@ -141,17 +151,22 @@ ios-data *args:
 quest-setup:
     @scripts/device.sh quest setup
 
-# Build a private, self-contained standalone installer for a second Mac [iso= maps=]
+# Prepare viewer tools and a signing key without installing Rust
+[group('quest')]
+quest-viewer-setup:
+    @scripts/device.sh quest-viewer setup
+
+# Build a private, self-contained standalone installer for a second Mac [iso= mappack= halo1= halo3= maps=]
 [group('quest')]
 quest-kit *args:
     @scripts/device.sh quest kit "$@"
 
-# Build H2 Standalone for Quest [iso= maps=]
+# Build H2 Standalone for Quest [iso= mappack= halo1= halo3= maps=]
 [group('quest')]
 quest *args:
     @scripts/device.sh quest build "$@"
 
-# Build, install and launch H2 Standalone for Quest [device=] [iso= maps=]
+# Build, install and launch H2 Standalone for Quest [device=] [iso= mappack= halo1= halo3= maps=]
 [group('quest')]
 quest-install *args:
     @scripts/device.sh quest install "$@"
@@ -197,6 +212,7 @@ quest-viewer-debug *args:
     @scripts/device.sh quest-viewer debug "$@"
 
 alias ipad := ios
+alias ipad-setup := ios-setup
 [group('apple')]
 ipad-install *args:
     @scripts/device.sh ipad install "$@"
@@ -214,12 +230,13 @@ ipad-debug *args:
 ipad-reload *args:
     @scripts/device.sh ipad reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
 [group('apple')]
 ipad-data *args:
     @scripts/device.sh ipad data "$@"
 
 alias iphone := ios
+alias iphone-setup := ios-setup
 [group('apple')]
 iphone-install *args:
     @scripts/device.sh iphone install "$@"
@@ -237,7 +254,7 @@ iphone-debug *args:
 iphone-reload *args:
     @scripts/device.sh iphone reload "$@"
 
-# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+# Stage a disc and optional map pack for the external build [device= iso= mappack= halo1= halo3=]
 [group('apple')]
 iphone-data *args:
     @scripts/device.sh iphone data "$@"
@@ -260,12 +277,12 @@ windows-dll *args:
       cargo h2 build "$iso" --out "$out"
     echo "windows-dll: h2game.dll and its stamp are in $out"
 
-# Build the Xbox app's signed package (ship/platform/xbox/build.sh) [maps=demo|all module=build|skip iso= mappack=]
+# Build the Xbox app's signed package (ship/platform/xbox/build.sh) [maps=demo|all module=build|skip iso= mappack= halo1= halo3= keys=]
 [group('xbox')]
 xbox *args:
     @scripts/device.sh xbox build "$@"
 
-# Build, install and launch on a Dev Mode console [ip= iso= mappack= maps= module=]
+# Build, install and launch on a Dev Mode console [ip= iso= mappack= halo1= halo3= maps= module= keys=]
 [group('xbox')]
 xbox-install *args:
     @scripts/device.sh xbox install "$@"

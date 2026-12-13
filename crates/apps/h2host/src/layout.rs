@@ -304,14 +304,15 @@ impl Layout {
             boot::dylib_current(&xbe, &self.module),
             "This ISO does not match the installed game build."
         );
-        // Move only offer files. No large copies on UIKit, and an interrupted
-        // rename sequence resumes from the remaining files on the next start.
+        // Move only offers here. The guest worker reads imported levels
+        // from this transfer only once the installed ISO has passed checks.
+        // The sender replaces Incoming as a unit before each transfer.
         crate::maps::move_offers(
             &offers(&incoming.join(crate::maps::SEED_DIR))?,
             &offers(&games.join(crate::maps::SEED_DIR))?,
         )?;
         std::fs::rename(&iso, &self.disc)?;
-        std::fs::remove_file(marker)?;
+        std::fs::rename(marker, incoming.join("accepted"))?;
         Ok(())
     }
 
@@ -399,10 +400,9 @@ impl Layout {
         Ok(copied)
     }
 
-    /// Install bundled offers before mounting the hard disk. This runs on
-    /// the guest worker so a fresh install or a tvOS cache purge never waits
-    /// for a large map copy on UIKit's main thread. Never import user data,
-    /// settings or a Mac's tag store from a seed.
+    /// Install title offers and explicitly marked, converted game data
+    /// before mounting the hard disk. The guest worker handles large copies
+    /// so the UIKit main thread never scans a tag repository.
     pub fn install_content(&self) -> std::io::Result<usize> {
         let source = self.bundled_cache.join(crate::maps::SEED_DIR);
         let dest = offers(&self.data)?;
@@ -410,6 +410,16 @@ impl Layout {
         if let Some(games) = &self.external_games {
             let external = offers(&games.join(crate::maps::SEED_DIR))?;
             copied += crate::maps::seed(&external, &dest)?;
+            let incoming = games.join("Incoming");
+            if !games.is_symlink()
+                && !incoming.is_symlink()
+                && !incoming.join("ready").try_exists()?
+                && std::fs::symlink_metadata(incoming.join("accepted")).is_ok_and(|m| m.is_file())
+            {
+                copied += crate::maps::imports::install(&incoming.join(crate::maps::SEED_DIR), &self.data)?;
+            }
+        } else {
+            copied += crate::maps::imports::install(&source, &self.data)?;
         }
         Ok(copied)
     }
@@ -644,6 +654,7 @@ mod tests {
         fs::create_dir_all(incoming.join(offer).parent().unwrap()).unwrap();
         fs::write(incoming.join(offer), b"offer").unwrap();
         fs::write(incoming.join("h2data/settings.toml"), b"ignored").unwrap();
+        crate::maps::imports::tests::fixture(&incoming.join("h2data"), "halo1");
         let iso = test_iso(xbe);
         fs::write(&staged, &iso).unwrap();
         l.prepare_import().unwrap();
@@ -661,13 +672,17 @@ mod tests {
         l.prepare_import().unwrap();
         assert_eq!(fs::read(&l.disc).unwrap(), b"previous");
         assert!(!games.join(offer).exists());
+        assert_eq!(l.install_content().unwrap(), 0, "failed disc did not activate levels");
         fs::write(&staged, &iso).unwrap();
         l.prepare_import().unwrap();
         assert!(!staged.exists() && !marker.exists());
         assert_eq!(fs::read(games.join(offer)).unwrap(), b"offer");
         assert!(!games.join("h2data/settings.toml").exists());
         assert!(!docs.join(offer).exists());
-        assert_eq!(l.install_content().unwrap(), 1);
+        assert!(!l.data.join("tags").exists(), "no level copy on UIKit");
+        assert!(l.install_content().unwrap() > 1);
+        assert!(l.data.join("tags/halo1/levels/test.toml").is_file());
+        assert!(!l.data.join("settings.toml").exists());
         assert_eq!(fs::read(docs.join(offer)).unwrap(), b"offer");
         assert_eq!(l.read_xbe().unwrap(), xbe);
         fs::write(&l.disc, &iso[..iso.len() - 1]).unwrap();

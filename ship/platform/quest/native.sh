@@ -3,13 +3,9 @@
 set -e -o pipefail
 repo="${ROOT:h:h:h}"
 iso="${1:-$repo/disc/halo2.iso}"
-maps=all
 if (( $# )); then shift; fi
-if [[ "$1" == --maps && $# == 2 ]]; then maps="$2"; shift 2; fi
-if (( $# )) || [[ "$maps" != all && "$maps" != demo ]]; then
-  echo "usage: build.sh --native [halo2.iso [--maps all|demo]]" >&2
-  exit 2
-fi
+source "$ROOT/../device-content.sh"
+device_build_args quest "$@"
 [[ -f "$iso" ]] || { echo "Provide your Halo 2 ISO after --native (missing $iso)" >&2; exit 2; }
 iso="${iso:A}"
 triple=aarch64-linux-android
@@ -28,6 +24,7 @@ host="$repo/target/$triple/release/libquest_host.so"
   scripts/agent-build cargo build --locked --release -p h2host --example pack
   echo "== game module and $maps disc files"
   target/release/examples/pack "$iso" "$pack" --platform quest --maps "$maps"
+  "$repo/ship/platform/pack-content.sh" "$repo" "$repo/target" "$pack/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
   echo "== Quest runtime"
   export CC_aarch64_linux_android="$bin/aarch64-linux-android32-clang"
   export CXX_aarch64_linux_android="$bin/aarch64-linux-android32-clang++"

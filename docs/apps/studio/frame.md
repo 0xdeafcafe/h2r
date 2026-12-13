@@ -32,7 +32,7 @@ The words, one each across the window and the guide:
 ```text
  +-------------------------------------+-------------------------------------+
  | Workspace ▾ Content ▾ Engine ▾ Account ▾ Package ▾   Search ⌘K     • game ▾ |
- | World  Tags  Scripts  Cinematics   ascension  |  warthog   hud All scenarios |
+ | World  Tags  Scripts  Cinematics  Devices  ascension  |  warthog   hud All scenarios |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
@@ -122,7 +122,7 @@ closes it, a tool's row also picks the tool.
 
 | Part | Rule |
 |---|---|
-| Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts** and **Cinematics** ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
+| Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts**, **Cinematics** and [**Devices**](home.md#device-builds) ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
 | The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
 | Width | The main divider follows the window until a drag pins it: a quarter of the room between 340 and 420 points for the tools in front, the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
 | Drawer | The row's tabs open and close Console, Problems, Jobs and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
@@ -397,7 +397,8 @@ each level in the session.
 
 The central document strip keeps the level available beside open tags.
 Scripts and Cinematics use the document area. World returns to the level
-outliner.
+outliner. **Devices** stays available on Home and displays the active
+build status while you work.
 
 Opening a tag from Scenario tags or a reference brings its editor to
 the Bench. Selecting a block-out brush or plan mark in the viewport

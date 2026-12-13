@@ -2,6 +2,7 @@
 
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -14,16 +15,20 @@ def digest(path):
     return value.hexdigest()
 
 
-def verify(adb, directory, pack):
+def verify(adb, directory, pack, incoming):
+    if not re.fullmatch(r"\.h2-pack-[a-f0-9]{32}", incoming):
+        raise SystemExit("Invalid Quest staging name")
     # The command has only fixed paths. Never use a name read from the device
     # as a path on the Mac or as an argument to a remote shell.
-    query = rf"cd {directory} && find disc bootcache -type f -exec sha256sum {{}} \;"
+    # Imported stores contain many small tag files. Batch hashes instead of
+    # starting an Android process per file. NUL delimiters preserve spaces.
+    query = f"cd {directory} && find disc {incoming}/bootcache -type f -print0 | xargs -0 -n 128 sha256sum"
     print("Checking the disc and boot cache on the headset…", flush=True)
     remote = subprocess.Popen([adb, "shell", query], stdout=subprocess.PIPE, text=True)
     with remote:
         expected = {
-            file.relative_to(pack).as_posix(): digest(file)
-            for name in ("disc", "bootcache")
+            f"{prefix}{file.relative_to(pack).as_posix()}": digest(file)
+            for name, prefix in (("disc", ""), ("bootcache", f"{incoming}/"))
             for file in (pack / name).rglob("*")
             if file.is_file()
         }
@@ -37,6 +42,9 @@ def verify(adb, directory, pack):
             if len(fields) == 2:
                 actual[fields[1]] = fields[0]
         missing = [path for path, sha in expected.items() if actual.get(path) != sha]
+        unexpected = [path for path in actual if path.startswith(f"{incoming}/") and path not in expected]
+        if unexpected:
+            raise SystemExit("Unexpected file in staged Quest boot cache. Run push-game.sh again.")
         if not missing:
             print(f"Verified {len(expected)} game files on Quest.")
             return
@@ -46,9 +54,9 @@ def verify(adb, directory, pack):
         # the affected files, unconditionally, and check again before publish.
         for path in missing:
             print(f"Recopying {path}", flush=True)
-            subprocess.run([adb, "push", pack / path, f"{directory}/{path}"], check=True)
+            subprocess.run([adb, "push", pack / path.removeprefix(f"{incoming}/"), f"{directory}/{path}"], check=True)
         output = subprocess.check_output([adb, "shell", query], text=True)
 
 
 if __name__ == "__main__":
-    verify(sys.argv[1], sys.argv[2], Path(sys.argv[3]))
+    verify(sys.argv[1], sys.argv[2], Path(sys.argv[3]), sys.argv[4])

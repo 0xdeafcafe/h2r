@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/just.sh
+case "$1" in ios|iphone|ipad|tvos) . ship/platform/apple/setup.sh ;; esac
 target=$1
 action=$2
 shift 2
@@ -12,6 +13,10 @@ ip=${H2_XBOX:-}
 maps=all
 module=build
 family=
+team=
+keys=
+halo1=
+halo3=
 case "$target" in
   ios|iphone|ipad)
     if [ "$target" != ios ]; then family=$target; fi
@@ -25,19 +30,40 @@ esac
 
 case "$action" in
   setup)
-    [ "$target" = quest ] || h2_die "setup requires Quest"
+    [ "$target" != xbox ] || h2_die "setup requires Apple or Quest"
     h2_args "" "$@" ;;
   build|install|kit)
     if [ "$action" = kit ] && [[ "$target" != quest* ]]; then h2_die "kit requires Quest"; fi
     allowed=
     if [ "$action" = install ]; then allowed=$selector; fi
     case "$target" in
-      ios|tvos|xbox) allowed="$allowed iso mappack maps module" ;;
-      quest) allowed="$allowed iso maps" ;;
+      ios|tvos) allowed="$allowed iso mappack halo1 halo3 maps module team" ;;
+      xbox) allowed="$allowed iso mappack halo1 halo3 maps module keys" ;;
+      quest) allowed="$allowed iso mappack halo1 halo3 maps" ;;
     esac
     h2_args "$allowed" "$@"
+    if [ -n "$team" ]; then
+      [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || h2_die "team must be a 10-character Apple team ID (A-Z, 0-9)"
+    fi
+    if [ -n "$keys" ]; then
+      [[ "$keys" = /* && -d "$keys" ]] || h2_die "keys must be an absolute path to a signing folder"
+      . ship/platform/xbox/signing.sh
+      xbox_check_signing_dir "$keys"
+      export H2_XBOX_KEYS="$keys"
+    fi
     if [ "$target" != quest-viewer ]; then
       h2_build_args
+      if [ "$maps" != all ]; then
+        for arg in "$@"; do
+          case "$arg" in halo1=*|halo3=*|mappack=*) h2_die "extra discs require maps=all" ;; esac
+        done
+        mappack=
+      else
+        h2_mappack
+        if [ -n "$mappack" ]; then build_args+=(--mappack "$mappack"); fi
+        if [ -n "$halo1" ]; then build_args+=(--halo1 "$halo1"); fi
+        if [ -n "$halo3" ]; then build_args+=(--halo3 "$halo3"); fi
+      fi
       h2_iso
     fi ;;
   reload)
@@ -55,11 +81,17 @@ case "$action" in
   data)
     case "$target" in
       quest) h2_args "device" "$@" ;;
-      ios|tvos) h2_args "device iso mappack" "$@"; h2_iso; h2_mappack ;;
+      ios|tvos) h2_args "device iso mappack halo1 halo3" "$@"; h2_iso; h2_mappack ;;
       *) h2_die "data requires an Apple or standalone Quest target" ;;
     esac ;;
   *) h2_die "unknown device action $action" ;;
 esac
+
+for disc in "$halo1" "$halo3"; do
+  if [ -n "$disc" ]; then
+    [[ "$disc" = /* && -f "$disc" ]] || h2_die "halo1 and halo3 require absolute paths to ISO files"
+  fi
+done
 
 if [ "$target" = xbox ]; then
   if [ "$action" != build ]; then
@@ -71,9 +103,8 @@ if [ "$target" = xbox ]; then
     run) exec ship/platform/xbox/xbox.sh launch ;;
     debug) exec ship/platform/xbox/xbox.sh debug ;;
   esac
-  if [ "$maps" = all ]; then h2_mappack; else mappack=; fi
   h2_size_warning xbox
-  ship/platform/xbox/build.sh "$iso" "${build_args[@]}" ${mappack:+--mappack "$mappack"}
+  ship/platform/xbox/build.sh "$iso" "${build_args[@]}"
   [ "$action" = install ] || exit 0
   exec ship/platform/xbox/deploy.sh
 fi
@@ -83,9 +114,9 @@ if [[ "$target" == quest* ]]; then
   # shellcheck source=ship/platform/quest/setup.sh
   . "$dir/setup.sh"
   case "$action" in
-    setup) quest_setup game; echo "Quest tools ready"; exit 0 ;;
-    build|install|kit)
-      if [ "$target" = quest ]; then quest_setup game; else quest_setup viewer; fi ;;
+    setup|build|install|kit)
+      if [ "$target" = quest ]; then quest_setup game; else quest_setup viewer; fi
+      if [ "$action" = setup ]; then echo "Quest tools ready"; exit 0; fi ;;
     *) quest_setup adb ;;
   esac
   if [ "$action" != build ] && [ "$action" != kit ]; then
@@ -108,7 +139,7 @@ if [[ "$target" == quest* ]]; then
   fi
   if [ "$action" != run ]; then
     if [ "$target" = quest ]; then
-      "$dir/build.sh" --native "$iso" --maps "$maps"
+      "$dir/build.sh" --native "$iso" "${build_args[@]}"
       if [ "$action" = kit ]; then exec "$dir/kit.sh"; fi
       [ "$action" = install ] || exit 0
       "$dir/push-game.sh" --install
@@ -123,6 +154,8 @@ if [[ "$target" == quest* ]]; then
 fi
 
 dir=ship/platform/$target
+if [ "$action" = setup ]; then apple_setup "$target"; exit 0; fi
+apple_select_xcode "$target"
 if [ "$action" != build ]; then h2_device "$platform" "$family"; fi
 if [ "$action" = reload ]; then
   id=$(h2_bundle_id "$dir" "$bundle")
@@ -139,7 +172,7 @@ if [ "$action" = reload ]; then
 fi
 if [ "$action" = data ]; then
   id=$(h2_bundle_id "$dir" "$bundle")
-  exec ship/platform/apple/data.sh "$target" "$device" "$id" "$iso" "$mappack"
+  exec ship/platform/apple/data.sh "$target" "$device" "$id" "$iso" "$mappack" "$halo1" "$halo3"
 fi
 if [ "$action" = debug ] || [ "$action" = run ]; then
   id=$(h2_bundle_id "$dir" "$bundle")
@@ -148,24 +181,26 @@ if [ "$action" = debug ] || [ "$action" = run ]; then
   fi
   exec xcrun devicectl device process launch --device "$device" "$id"
 fi
-if [ "$maps" = all ]; then h2_mappack; else mappack=; fi
 h2_size_warning "$target"
 if [ "$action" = install ]; then
-  if ! grep -Eq '^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*[A-Z0-9]+' "$dir/Local.xcconfig" 2>/dev/null &&
+  if [ -z "$team" ] && ! grep -Eq '^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*[A-Z0-9]+' "$dir/Local.xcconfig" 2>/dev/null &&
      ! grep -Eq '^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*[A-Z0-9]+' ship/platform/apple/Local.xcconfig 2>/dev/null; then
-    h2_die "set DEVELOPMENT_TEAM = YOUR_TEAM_ID in ship/platform/apple/Local.xcconfig for signing"
+    h2_die "pass team=YOUR_TEAM_ID or set DEVELOPMENT_TEAM = YOUR_TEAM_ID in ship/platform/apple/Local.xcconfig for signing"
   fi
   signing=(-destination "id=$device" -allowProvisioningUpdates)
+elif [ -n "$team" ]; then
+  signing=(-destination "generic/platform=$platform" -allowProvisioningUpdates)
 else
   signing=(-destination "generic/platform=$platform" CODE_SIGNING_ALLOWED=NO)
 fi
-"$dir/build.sh" "$iso" "${build_args[@]}" ${mappack:+--mappack "$mappack"}
+if [ -n "$team" ]; then signing+=("DEVELOPMENT_TEAM=$team"); fi
+"$dir/build.sh" "$iso" "${build_args[@]}"
 cd "$dir"
 app=DerivedData/Build/Products/Release-$sdk/$product.app
 # Xcode's incremental directory copy can leave assets from a larger build.
 # Only reset generated resources inside this target, before signing.
 if [ "$maps" != all ]; then rm -rf "$app/disc"; fi
-if [ -z "$mappack" ]; then rm -rf "$app/bootcache/h2data"; fi
+rm -rf "$app/bootcache/h2data"
 xcodebuild -quiet -project "$product.xcodeproj" -scheme "$product" -configuration Release \
   "${signing[@]}" -derivedDataPath DerivedData build
 [ -x "$app/$product" ] && [ -s "$app/Frameworks/h2game.framework/h2game" ] ||

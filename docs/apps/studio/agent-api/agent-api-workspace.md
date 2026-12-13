@@ -103,15 +103,24 @@ working directory, then in the tree that built the editor.
 
 | Request | Result |
 |---|---|
+| `{"op":"open","target":"quest"}` | Queues the target with Build selected and returns `{"opened":"quest"}`. Requires a Studio window to display. Starts nothing. |
 | `{"op":"preview","target":"tvos","action":"install","device":"Living Room"}` | The exact `command` and `checkout`. Starts nothing. |
 | `{"op":"start","target":"ios","action":"build"}` | Starts one local job and returns its status. A second concurrent start is refused. |
 | `{"op":"status"}` | The current or last job with its output. |
 | `{"op":"cancel","id":1}` | Stops that job's process group. A stale ID or a finished job is refused. |
 
-Preview and start take the same arguments. Targets are `ios` (iPhone and
+Targets are `ios` (iPhone and
 iPad), `tvos`, `quest` (standalone), `quest-viewer` (streaming) and `xbox`.
-Build creates an unsigned Apple app, a signed Quest APK or a signed Xbox
-package. Install builds, signs, deploys and launches.
+Build creates an Apple app (unsigned unless `team` is supplied), a signed
+Quest APK or a signed Xbox package. Install builds, signs, deploys and
+launches. Without `team`, an Apple install uses `Local.xcconfig`.
+
+Only the local user can start Setup from the panel or terminal. The API
+can preview it. Quest builds and installs also prepare missing tools
+automatically.
+
+Xbox builds use the locally configured signing folder.
+The API accepts neither a key folder nor credentials.
 
 Run launches an installed app. Debug launches an installed Apple app with
 its console, follows a running Quest app's log or reads Xbox diagnostics.
@@ -119,10 +128,12 @@ Cancel ends the local command. It cannot undo an installation.
 
 | Argument | Applies to |
 |---|---|
-| `action` | `build`, `install`, `run`, `debug`, `data` (Apple and standalone Quest) or `reload` (Apple and Xbox) |
-| `device` | Optional for all actions except build. Apple name or UDID, ADB serial or Xbox address. Omit for a single eligible device or the configured Xbox. |
+| `action` | `setup` (preview only for Apple and Quest), `build`, `install`, `run`, `debug`, `data` (Apple and standalone Quest) or `reload` (Apple and Xbox) |
+| `device` | Optional for all actions except build and setup. Apple name or UDID, ADB serial or Xbox address. Omit for a single eligible device or the configured Xbox. |
 | `iso` | Halo 2 ISO for build or install except the streaming viewer, or for Apple data transfer. Omit to use the root recipe's disc settings. |
-| `mappack` | Optional Multiplayer Map Pack ISO or `off` for Xbox and bundled Apple builds and installs, or Apple data transfers. |
+| `mappack` | Optional Multiplayer Map Pack ISO or `off` for standalone Quest, Xbox and bundled Apple builds and installs, or Apple data transfers. |
+| `halo1`, `halo3` | Optional absolute ISO paths. Same targets and actions as `mappack`. Omitted games are excluded. |
+| `team` | Optional 10-character uppercase Apple team ID for signed builds and installs. Overrides local configuration for this job only. |
 | `external` | Apple build or install only. Set to `true` to package the app separately from the maps. Defaults to `false`. |
 | `screen` | Required for reload only. One screen YAML path, absolute or relative to the checkout. |
 
@@ -130,7 +141,7 @@ For a smaller Apple app, start `{"op":"start","target":"ios","action":"install",
 The build still needs the Halo 2 ISO to compile the game.
 
 After install, start `{"op":"start","target":"ios","action":"data"}` on the same device.
-This transfers disc content and the optional map pack without executable
+This transfers disc content and any selected extra discs without executable
 code. Use `tvos` for Apple TV.
 
 On standalone Quest, `{"op":"start","target":"quest","action":"data"}`

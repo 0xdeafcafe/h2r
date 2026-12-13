@@ -262,7 +262,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("text").row(),
             bar_row("fonts").row(),
             bar_row("films").current(!app.frame.home && films_shown(app)).row(),
-            bar_row("games").current(app.frame.home).row(),
+            bar_row("games").current(app.frame.home && !app.frame.devices).row(),
             MenuRow::group("Imports"),
             bar_row("imports").row(),
         ]

@@ -191,10 +191,34 @@ away by itself. The edge detection and the text-to-edit mapping are
 
 ## Building
 
-You need Xcode with the iOS SDK, the pinned Rust toolchain with its `rust-src`
-component (Homebrew's `rust` ships it, but no prebuilt iOS `std`), and the disc
-image. `build.sh` builds `std` from source with `-Zbuild-std` and
-`RUSTC_BOOTSTRAP=1`, as for tvOS.
+From the repository root, prepare the Mac for either iPhone or iPad.
+Setup needs no disc, signing team or paired device.
+
+```sh
+just ios-setup
+```
+
+The Apple recipes use Xcode 16 or newer. `ship/platform/apple/setup.sh`
+checks the selected Xcode, then Xcode apps in `/Applications` and
+`~/Applications`. It prefers a copy with the device SDK. Set
+`DEVELOPER_DIR` to an Xcode app or its `Contents/Developer` directory to
+[select a specific copy](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings)
+for the command. The Mac's global developer selection stays unchanged.
+
+If full Xcode is missing, Setup opens its
+[App Store page](https://apps.apple.com/app/id497799835). Install Xcode
+and open it to review the license and any administrator prompts, then
+repeat Setup. For a missing SDK, Setup requests iOS through
+`xcodebuild -downloadPlatform iOS`, which may include a simulator runtime.
+If the device SDK remains unavailable, install iOS Platform Support in
+[Xcode Settings → Components](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
+
+Setup checks Rust against `rust-toolchain.toml`. It uses rustup to add
+`rust-src` for a rustup-managed compiler. On a Mac without Rust it can
+install Rust via rustup or Homebrew. The build uses `-Zbuild-std` and
+`RUSTC_BOOTSTRAP=1` to compile the device standard library from source.
+
+With the disc image available, build the app.
 
 ```sh
 just ios

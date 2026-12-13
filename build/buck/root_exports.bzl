@@ -766,6 +766,7 @@ def root_exports():
             "ship/platform/quest/app/src/main/cpp/eye_wire.c",
             "ship/platform/quest/app/src/main/cpp/eye_wire.h",
             "ship/platform/quest/app/src/main/cpp/game_card.h",
+            "ship/platform/quest/app/src/main/cpp/game_screen.h",
             "ship/platform/quest/app/src/main/cpp/gl.c",
             "ship/platform/quest/app/src/main/cpp/h2quest.h",
             "ship/platform/quest/app/src/main/cpp/hud_layer.h",

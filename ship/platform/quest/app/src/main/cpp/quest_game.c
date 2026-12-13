@@ -2,7 +2,6 @@
 // its ANativeWindow directly, without a CPU readback or a video encoder.
 #include "quest_game.h"
 #include "game_card.h"
-#include "game_screen.h"
 
 #define XR_USE_PLATFORM_ANDROID 1
 #define XR_USE_GRAPHICS_API_OPENGL_ES 1
@@ -24,8 +23,9 @@ static struct {
     XrSwapchain screen;
     struct surface card;
     XrCompositionLayerQuad layer;
-    struct game_screen anchor;
-    bool focused, ready, dirty, retry, loading_shown;
+    struct quest_screen *controls;
+    enum quest_stage stage;
+    bool focused, ready, dirty;
     char error[256];
     JNIEnv *env;
 } game;
@@ -57,7 +57,7 @@ static void failed(const char *reason, bool retry) {
     LOGE("standalone: %s", game.error);
     game.ready = false;
     game.dirty = true;
-    game.retry = retry;
+    game.stage = retry ? QUEST_RETRYABLE : QUEST_FAILED;
 }
 
 int game_open(XrInstance instance, XrSession session, JNIEnv *env) {
@@ -65,6 +65,7 @@ int game_open(XrInstance instance, XrSession session, JNIEnv *env) {
     game.dirty = true;
     if (surface_make(&game.card, session, CARD_W, CARD_H) != 0)
         return -1;
+    game.controls = quest_screen_new();
     PFN_xrCreateSwapchainAndroidSurfaceKHR create = NULL;
     xrGetInstanceProcAddr(instance, "xrCreateSwapchainAndroidSurfaceKHR",
                           (PFN_xrVoidFunction *)&create);
@@ -121,6 +122,7 @@ void game_focus(bool focused) {
 
 void game_close(void) {
     if (game.host) quest_stop(game.host);
+    quest_screen_free(game.controls);
     if (game.window) ANativeWindow_release(game.window);
     if (game.screen) xrDestroySwapchain(game.screen);
     surface_free(&game.card);
@@ -130,22 +132,19 @@ void game_close(void) {
 const XrCompositionLayerBaseHeader *game_layer(
     XrSpace local, const XrPosef *head, bool recenter, bool menu_held,
     const struct h2_pad *pad, uint16_t motors[2]) {
-    const float *position = head ? (float[]){head->position.x, head->position.y, head->position.z} : NULL;
-    const float *orientation = head ? (float[]){head->orientation.x, head->orientation.y,
-                                               head->orientation.z, head->orientation.w} : NULL;
+    struct quest_placement placement = {0};
     struct h2_pad input = *pad;
-    game_screen_input(&game.anchor, menu_held && game.focused, recenter, &input);
-    if (!game_screen_place(&game.anchor, recenter, position, orientation)) return NULL;
-    if (game.error[0]) {
-        enum game_card_action action = game_card_input(game.focused, game.retry, input.edge);
-        if (action == GAME_QUIT) g.quit = 1;
-        if (action == GAME_RETRY) {
-            game.anchor.retry_buttons = input.b & (PAD_A | PAD_X);
-            game.error[0] = 0;
-            game.loading_shown = false;
-            game.dirty = true;
-        }
-    } else if (game.focused && game.loading_shown) {
+    switch (quest_screen_step(game.controls, head, menu_held, recenter, game.focused,
+                              game.stage, &input, &placement)) {
+    case QUEST_HIDDEN: return NULL;
+    case QUEST_WAIT: break;
+    case QUEST_QUIT: g.quit = 1; break;
+    case QUEST_RETRY:
+        game.error[0] = 0;
+        game.stage = QUEST_LOADING;
+        game.dirty = true;
+        break;
+    case QUEST_RUN:
         if (!game.host) start();
         if (game.host) {
             int status = quest_frame(game.host, &input, motors, game.error);
@@ -153,24 +152,21 @@ const XrCompositionLayerBaseHeader *game_layer(
             else if (status < 0) failed(game.error, false);
             else game.ready = status > 0;
         }
+        break;
     }
     if (!game.ready && game.dirty) {
-        game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error, game.retry);
+        game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error,
+                  game.stage == QUEST_RETRYABLE);
         ++game.card.gen;
         if (!surface_submit(&game.card)) return NULL;
-        game.loading_shown = !game.error[0];
+        if (game.stage == QUEST_LOADING) game.stage = QUEST_ACTIVE;
         game.dirty = false;
     }
-    const float *p = game.anchor.position, *q = game.anchor.orientation;
-    float width = game_screen_width(&game.anchor);
-    float height = width * ((float)HEIGHT / WIDTH);
-    if (!game.ready) {
-        width *= 2.4f / 3.36f;
-        height = width * ((float)CARD_H / CARD_W);
-    }
+    float width = game.ready ? placement.game_width : placement.card_width;
+    float height = width * (game.ready ? (float)HEIGHT / WIDTH : (float)CARD_H / CARD_W);
     game.layer = (XrCompositionLayerQuad){
         .type = XR_TYPE_COMPOSITION_LAYER_QUAD, .space = local,
-        .eyeVisibility = XR_EYE_VISIBILITY_BOTH, .pose = {{q[0], q[1], q[2], q[3]}, {p[0], p[1], p[2]}},
+        .eyeVisibility = XR_EYE_VISIBILITY_BOTH, .pose = placement.pose,
         .size = {width, height},
         .subImage = {
             .swapchain = game.ready ? game.screen : game.card.sc,

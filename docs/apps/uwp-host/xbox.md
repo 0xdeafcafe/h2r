@@ -240,6 +240,12 @@ use. Its subject is `CN=h2recomp-dev`, which is the manifest's `Publisher`;
 the two must match exactly. It keeps the certificate in `H2_XBOX_KEYS`,
 default `$RUSH_KEEP/xbox-signing`, else
 `~/Library/Application Support/h2recomp/xbox-signing`. Never commit it.
+
+In Studio, open **Devices → Xbox**, choose Build or Install and select
+**Key folder** to override that location for this job. An existing
+development identity has `h2recomp.pfx`, `h2recomp.cer` and `cert.pem`.
+An empty folder outside a Git checkout creates a fresh identity. Keep
+the same signing folder for updates.
 osslsigncode signs with the package's block-map hash (SHA-256).
 
 **CI.** [The Xbox workflow](../../../.github/workflows/xbox.yml) runs on

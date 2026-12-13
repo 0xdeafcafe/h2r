@@ -618,7 +618,14 @@ impl Studio {
             gpu,
         };
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions, level);
-        let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions);
+        // A document, map or tool took focus from the full-page workspace.
+        if !app.frame.home {
+            app.frame.devices = false;
+        }
+        if let Some(target) = app.device_build.open_target.take() {
+            self.workspace.open_target(app, target);
+        }
+        let tabs_height = document_tabs::draw(ui, app, &mut self.workspace, bar::height(), &mut actions);
         if !app.frame.home {
             chain_row::peek_card(ui, app);
         }

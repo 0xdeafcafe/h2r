@@ -10,21 +10,33 @@ while the map and its edits stay open.
 
 ## Device builds
 
-Choose **Home → Device builds** or **File → Device builds**. Studio shows
+The pinned **Devices** tab opens alongside the workspace tabs. You can
+also use **Home → Device builds**, **File → Device builds** or **Quest
+builds** in VR status. **Return to editor** keeps the active document and
+its unsaved edits.
+
+Select a device card and an action. Studio shows
 the local checkout and previews the [root command](../cli/building.md).
 **Copy command** copies it for a terminal. Only the main action button
-starts the job.
+starts the job. On macOS Studio uses Homebrew to install `just` if needed.
 
 | Target | Content | Device |
 |---|---|---|
 | iPhone & iPad | All maps from the Halo 2 disc and the Multiplayer Map Pack when present | Paired name or UDID |
 | Apple TV | Same as iPhone & iPad | Paired name or UDID |
-| Quest | Standalone game with the full disc on a virtual screen | ADB serial |
+| Quest | Local game on a room-anchored screen | ADB serial |
 | Quest viewer | Stereo stream from the Mac, no game disc on the headset | ADB serial |
 | [Xbox](../uwp-host/xbox.md) | Full disc and the Map Pack when present | Console IP address or `H2_XBOX` |
 
 Browse for disc images or type their paths. Blank fields use the root
-recipe defaults, including `disc/halo2.iso` and optional `disc/mappack.iso`.
+recipe defaults for Halo 2 and the Map Pack, including `disc/halo2.iso`
+and optional `disc/mappack.iso`. Enter `off` to omit the Map Pack.
+
+**Halo 1** and **Halo 3** take optional, absolute ISO paths. The device
+packer imports Halo 1 levels and Halo 3 multiplayer maps for the Halo 2
+engine. Conversion and installation need space for the generated store
+and a second copy on the device. For a separate Apple ISO, choose the
+extra discs under **Data**.
 
 With one matching paired Apple device or one USB headset, leave **Device**
 blank. To target an iPad when an iPhone is also connected, enter the iPad's
@@ -33,12 +45,22 @@ For Xbox, set up Device Portal in Developer Mode.
 
 | Action | Result |
 |---|---|
-| Build | Creates an unsigned Apple app, a Quest APK or a signed Xbox MSIX. No device needed. |
-| Install | Builds, signs, installs and launches. Set `DEVELOPMENT_TEAM` in `ship/platform/apple/Local.xcconfig` for Apple. Allow USB debugging on Quest. |
+| Setup | Checks Xcode or Android tooling and installs missing components. Follow any sign-in, license or first-launch prompts locally. |
+| Build | Creates an Apple app, a Quest APK or a signed Xbox MSIX. No device needed. |
+| Install | Builds, signs, installs and launches. Choose an Apple team or use the project team. Allow USB debugging on Quest. |
 | Run | Launches the installed app without rebuilding. |
 | Debug | Launches the installed Apple app with its console. On Quest, open the app first to follow its logs. Xbox reads the package, startup report and available runtime diagnostics. |
 | Data | Transfers Apple disc images or the standalone Quest pack. The installed app stays in place. |
 | Reload | Sends a UI screen to a running Apple or Xbox development build. The change appears the next time the screen opens. |
+
+**Apple signing.** Choose an Apple Development identity’s team, use the
+Xcode project team for installation, or enter a team ID. **Refresh**
+reads the public signing metadata again. A build without a selected
+team is unsigned. Xcode handles provisioning for signed builds.
+
+**Xbox signing.** Use the default signing location or pick an empty
+directory outside Git to generate a development certificate. Select the
+same folder for updates. Studio never needs the private key text.
 
 Apple builds default to **Bundled**. For a smaller app, choose **ISO in
 Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use
@@ -59,7 +81,7 @@ Choose **Reload screen**, then reopen that screen in the game. Xbox
 requires a running [agent](../uwp-host/xbox.md#remote-control) with
 `agent-on` enabled on a trusted network.
 
-The job keeps running when you return to the editor. Reopen the page to
+The Devices badge shows job status while you edit. Reopen the page to
 see the elapsed time, **Cancel** a job or **Copy log** with its command
 and last 200 lines. **Reveal build** shows the local output after a successful
 Build or Install.

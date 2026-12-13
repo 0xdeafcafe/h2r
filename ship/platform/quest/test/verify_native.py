@@ -16,7 +16,10 @@ OUT = ROOT / "app/build/native"
 LIBS = {
     "libh2quest.so": {"ANativeActivity_onCreate"},
     "libopenxr_loader.so": {"xrGetInstanceProcAddr", "xrInitializeLoaderKHR"},
-    "libquest_host.so": {"quest_init", "quest_release", "quest_start", "quest_frame", "quest_pause", "quest_stop"},
+    "libquest_host.so": {
+        "quest_init", "quest_release", "quest_start", "quest_frame", "quest_pause", "quest_stop",
+        "quest_screen_new", "quest_screen_step", "quest_screen_free",
+    },
     "libh2game.so": {"h2gen_module", "h2gen_module_abi_version", "h2boot_install_v3", "h2x87bridge_install"},
 }
 

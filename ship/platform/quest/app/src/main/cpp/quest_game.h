@@ -3,10 +3,9 @@
 #define QUEST_GAME_H
 
 #include "h2quest.h"
-#include <openxr/openxr.h>
+#include "game_screen.h"
 
 struct game;
-_Static_assert(sizeof(struct h2_pad) == 44, "quest-host Pad layout");
 void quest_init(JavaVM *vm, jobject context);
 void quest_release(void);
 struct game *quest_start(void *window, uint32_t width, uint32_t height,
