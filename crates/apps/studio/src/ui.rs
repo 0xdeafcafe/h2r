@@ -2406,7 +2406,7 @@ fn ground_outliner(
     let mut place = None;
     let building = state == crate::app::ground::GroundState::Building;
     let d = ui.begin_disabled_with_cond(building);
-    if ui.button(format!("{} Build AI ground##build-ground", icon::FLAG)) {
+    if theme::ButtonKind::Secondary.draw(ui, format!("{} Build AI ground##build-ground", icon::FLAG)) {
         actions.push(Action::BuildGround);
     }
     d.end();

@@ -755,6 +755,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_world_distinguishes_another_map_from_a_separate_window() {
+        use crate::play::testing::{Temp, fake};
+        use agent_proto::{Endpoint, sim::SessionKind};
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let temp = Temp::new("other-map");
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        let game = fake::Game::start("other-map", "zanzibar", SessionKind::Local);
+        let play = &mut h.studio.play.play;
+        play.pair(&mut app, Endpoint::Unix(game.path.clone()));
+        fake::until(play, &mut app, "the other map", |p, _| p.map() == Some("zanzibar"));
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("###world-open-game-map").is_ok());
+        assert!(h.scene.find("###enable-live-world").is_err());
+        assert_eq!(app.loaded_map(), Some("example"), "no automatic document switch");
+        app.game_window.opened();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("###world-snap-back").is_ok());
+        assert!(h.scene.find("###world-open-game-map").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_game_link_shows_in_every_tool() {
         use crate::ToolKind;
         use crate::play::Play;

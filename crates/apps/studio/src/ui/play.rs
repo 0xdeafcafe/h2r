@@ -28,7 +28,7 @@ use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
-use crate::theme::{self, icon};
+use crate::theme::{self, ButtonKind, icon};
 use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
@@ -281,11 +281,11 @@ impl PlayUi {
         }
 
         match &view.state {
-            LinkState::Connecting | LinkState::Reconnecting { .. } if ui.button("Cancel") => {
+            LinkState::Connecting | LinkState::Reconnecting { .. } if ButtonKind::Ghost.draw(ui, "Cancel") => {
                 self.play.request(Request::Unpair);
                 ui.close_current_popup();
             }
-            LinkState::OtherMap { game, .. } if ui.button(format!("Open {game}")) => {
+            LinkState::OtherMap { game, .. } if ButtonKind::Secondary.draw(ui, format!("Open {game}")) => {
                 self.play.open_game_map(app);
                 ui.close_current_popup();
             }
@@ -300,7 +300,7 @@ impl PlayUi {
             {
                 ui.tooltip_text(tip);
             }
-            if note.kind == play::notes::NoteKind::Timeout && ui.small_button("Retry") {
+            if note.kind == play::notes::NoteKind::Timeout && ButtonKind::Secondary.draw(ui, "Retry") {
                 self.play.retry_presence();
             }
         }
@@ -636,7 +636,7 @@ impl PlayUi {
             return;
         };
         let mode = app.pairing.modes.get(&document);
-        if ui.button(format!("{}##start mode", mode.label())) {
+        if ButtonKind::Secondary.draw(ui, format!("{}##start mode", mode.label())) {
             ui.open_popup(MODE_POPUP);
         }
         ui.set_item_tooltip("Choose rules or a variant file");
@@ -665,7 +665,7 @@ impl PlayUi {
             .build();
         let path = self.mode_file.trim();
         let disabled = ui.begin_disabled_with_cond(path.is_empty());
-        if ui.button("Use file") {
+        if ButtonKind::Primary.draw(ui, "Use file") {
             chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
                 Mode::Script(path.to_owned())
             } else {
@@ -739,7 +739,7 @@ impl PlayUi {
         ui.separator();
         ui.text("Grip");
         if !self.play.grip.is_open() {
-            if ui.button("Open the shotgun grip") {
+            if ButtonKind::Secondary.draw(ui, "Open the shotgun grip") {
                 self.play.request(Request::Grip(play::pair::GripOp::Open(None)));
             }
             return;
@@ -764,14 +764,14 @@ impl PlayUi {
         }
         {
             let _disabled = ui.begin_disabled_with_cond(!self.play.grip.can_undo());
-            if ui.button("Undo##grip") {
+            if ButtonKind::Secondary.draw(ui, "Undo##grip") {
                 self.play.grip_undo(app);
             }
         }
         ui.same_line();
         {
             let _disabled = ui.begin_disabled_with_cond(!self.play.grip.dirty());
-            if ui.button("Save##grip") {
+            if ButtonKind::Primary.draw(ui, "Save##grip") {
                 self.play.request(Request::Grip(play::pair::GripOp::Save));
             }
         }
@@ -785,14 +785,15 @@ impl PlayUi {
 
     fn player(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if view.paired {
-            if ui.button(format!("{} Go to player", icon::CROSSHAIR)) {
-                self.play.go_to_player(app);
-            }
-            ui.same_line();
-            if ui.button(format!("{} Teleport player here", icon::MOVE)) {
-                self.play.teleport_to_camera(app);
-            }
-            ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
+            super::controls::action_group(ui, |row| {
+                if row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary) {
+                    self.play.go_to_player(app);
+                }
+                if row.button(&format!("{} Teleport player here", icon::MOVE), ButtonKind::Secondary) {
+                    self.play.teleport_to_camera(app);
+                }
+                ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
+            });
         }
         if let Some(_combo) = theme::combo(ui, "Spawn", &self.play.spawn_choice(app).label(), 180.0) {
             for spawn in Spawn::ALL {
@@ -843,33 +844,59 @@ impl PlayUi {
         }
         let Some(level) = app.session.map_name() else { return };
         let link = self.play.displayed_link(app);
+        let card = |glyph: &str, title: &str, hint: &str, cmd: Option<EmptyAction<'_>>| {
+            let back = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x, y]);
+            let clicked = empty_view(ui, [w, h], glyph, title, hint, cmd);
+            ui.set_cursor_screen_pos(back);
+            clicked
+        };
         let failed = app.pairing.start_failure.is_some();
+        if !failed && link.paired && app.game_window.popped() {
+            let cmd = EmptyAction { label: "Snap back", id: "world-snap-back", off: None };
+            if card(icon::EYE, "Live World is in another window", "Bring the picture back into this pane.", Some(cmd))
+                && let Err(why) = app.game_window.request(crate::app::game_window::Placement::Docked)
+            {
+                app.error(why);
+            }
+            return;
+        }
+        if !failed && self.play.game_load().is_none() && let LinkState::OtherMap { game, .. } = &link.state {
+            // Follow the same path as Open in the session menu. Opening
+            // the paired level in Studio leaves the running game alone.
+            let cmd = EmptyAction { label: "Open in Studio", id: "world-open-game-map", off: None };
+            let title = format!("Live view of {game}");
+            if card(icon::MAP, &title, "Open the running game's level to see its picture and edit it.", Some(cmd)) {
+                self.play.open_game_map(app);
+            }
+            return;
+        }
         let idle = !app.pairing.live_world && app.pairing.play_state == play::warm::PlayState::Idle
             && !link.paired && !link.can_stop && !self.play.restarting();
         if !failed && !idle {
             let text = if app.pairing.exited.is_some() {
                 render_wait_line(app, self.play.restarting(), level)
+            } else if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) {
+                link.text.clone()
             } else {
                 play::STARTING.to_owned()
             };
-            toasts::loading(ui, [x, y, w, h], &text);
+            let label = theme::fit(ui, &text, (w - ui.text_line_height() - 36.0).max(1.0));
+            toasts::loading(ui, [x, y, w, h], &label);
             return;
         }
         let (glyph, title, hint, label, id) = if let Some(why) = app.pairing.start_failure.as_deref() {
             (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
         } else {
-            (theme::icon::MAP, "Live World is off", "Preview this level while the simulation stays paused.", "Enable Live World", "enable-live-world")
+            (theme::icon::MAP, "Live World is off", "Preview this level without running the simulation.", "Enable Live World", "enable-live-world")
         };
         let off = Request::StartOwn.refusal(&link)
             .or_else(|| app.pairing.resolver.may_replace_map().err())
             .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
-        let back = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y]);
-        if empty_view(ui, [w, h], glyph, title, hint, Some(EmptyAction { label, id, off })) {
+        if card(glyph, title, hint, Some(EmptyAction { label, id, off })) {
             app.pairing.live_world = true;
             self.play.retry_rest(app);
         }
-        ui.set_cursor_screen_pos(back);
     }
 
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
@@ -1015,19 +1042,18 @@ impl PlayUi {
                 for c in &app.pairing.journal {
                     ui.text(format!("{}  {}  {}", c["tag"], c["path"], c["holds"]));
                 }
-                if ui.button("Adopt game baseline") {
-                    action = Some(Apply::Adopt);
-                }
-                ui.same_line();
-                if ui.button("Revert game journal") {
-                    action = Some(Apply::Revert);
-                }
+                super::controls::action_group(ui, |row| {
+                    if row.button("Adopt game baseline", ButtonKind::Secondary) {
+                        action = Some(Apply::Adopt);
+                    }
+                    if row.button("Revert game journal", ButtonKind::Danger) {
+                        action = Some(Apply::Revert);
+                    }
+                });
             }
             if let Some(scope) = app.pairing.peer_confirmation {
-                if ui.button(format!(
-                    "Confirm edits visible only on this host ({} other machines)",
-                    scope.peers - 1
-                )) {
+                ui.text_wrapped(format!("Only this host will see the edits. Other machines connected: {}", scope.peers - 1));
+                if ButtonKind::Primary.draw(ui, "Confirm host-only edits") {
                     action = Some(Apply::Confirm(scope));
                 }
             }
@@ -1042,17 +1068,16 @@ impl PlayUi {
                 if let Some(why) = self.play.edits_blocked(app) {
                     states::stale_line(ui, &format!("Not sent yet: {why}"));
                 }
-                if ui.button("Send") {
-                    action = Some(Apply::Send);
-                }
-                if has_reload {
-                    ui.same_line();
-                    if ui.button("Reload map") {
+                super::controls::action_group(ui, |row| {
+                    if row.button("Send", ButtonKind::Primary) {
+                        action = Some(Apply::Send);
+                    }
+                    if has_reload && row.button("Reload map", ButtonKind::Secondary) {
                         action = Some(Apply::Reload);
                     }
-                }
+                });
             }
-            if (self.play.can_respawn() || self.play.can_respawn_definitions(app)) && ui.button("Respawn now") {
+            if (self.play.can_respawn() || self.play.can_respawn_definitions(app)) && ButtonKind::Secondary.draw(ui, "Respawn now") {
                 action = Some(Apply::Respawn);
             }
             if let Some(why) = move_refusal {
@@ -1077,13 +1102,14 @@ impl PlayUi {
                     && let Some(at) = r["at"].as_u64()
                 {
                     let _id = ui.push_id(at as usize);
-                    if ui.button("Take the game's value") {
-                        action = Some(Apply::Take(at as u32));
-                    }
-                    ui.same_line();
-                    if ui.button("Overwrite") {
-                        action = Some(Apply::Overwrite(at as u32));
-                    }
+                    super::controls::action_group(ui, |row| {
+                        if row.button("Take the game's value", ButtonKind::Secondary) {
+                            action = Some(Apply::Take(at as u32));
+                        }
+                        if row.button("Overwrite", ButtonKind::Danger) {
+                            action = Some(Apply::Overwrite(at as u32));
+                        }
+                    });
                 }
             }
             if app.pairing.pending.is_empty()

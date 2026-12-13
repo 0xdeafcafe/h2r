@@ -557,9 +557,8 @@ first status with phase `gameplay` or `cinematic` and mode `campaign` or
 frame only once that frame's present count is higher
 (`PlayUi::show_engine_picture`). A load, the main menu, a lobby or a
 reload Studio asked for (`reload_copy`) starts the wait over; so does
-every new pairing. While it waits, the canvas draws Studio's own frame
-with a pill at its bottom left, a spinner and `Preparing the live view of <level>…`
-(`PlayUi::world_loading`, `toasts::loading`).
+every new pairing. While it waits, the canvas shows a spinner and the launch or connection
+status at the bottom left (`PlayUi::world_note`, `toasts::loading`).
 
 ### The game at rest
 

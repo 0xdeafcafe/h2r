@@ -248,16 +248,16 @@ collision alone) is an icon switch beside the badge
 Studio is a map editor. The engine it runs for the World is **the live
 view**, never a game, a test or a launch it was not asked for. Code:
 `play::preparing`, `Play::link_view`, `PlayUi::preview_header`,
-`PlayUi::world_loading`, `App::panel_state` (`Panel::Game`).
+`PlayUi::world_note`, `App::panel_state` (`Panel::Game`).
 
 | Moment | What Studio shows |
 |---|---|
 | The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line, a thin progress line over the World's own frame; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A dim line that says what failed in the editor's words (`<level> did not open in the live view: …`, `The live view closed before it showed <level> (…)`) and one primary **Start again**. Nothing starts again on its own |
+| It failed | A centred explanation with **Restart** in the empty World |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
-| The live view on another level | `Live view of <map>` |
-| Off | `No live view` |
+| The live view on another level | `Live view of <map>` with **Open in Studio** |
+| Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
 | An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
 | The engine did not answer | One line, `The engine didn't answer`, with **Retry**. Repeated timeouts stay one line; no method name, code or duration |
 | Rows and lines | A row whose reason is a missing capability is hidden, not greyed; a greyed row keeps a short plain reason. The menu's lines are one per kind, the newest wins (`play::notes::Notes`) |
