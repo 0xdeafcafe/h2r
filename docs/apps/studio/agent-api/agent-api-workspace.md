@@ -514,7 +514,9 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 counts, with the checks run and skipped. The footer counts errors and
 warnings. **Notes** shows informational rows in the drawer. Hover over
 the skipped count to read why those checks could not run. The API always
-returns all severities. Rows identify their source,
+returns all severities.
+
+Rows identify their source,
 severity and target, and may identify an asset, field or tool to open.
 Code: `api/problems.rs`, `app/problems.rs`.
 
