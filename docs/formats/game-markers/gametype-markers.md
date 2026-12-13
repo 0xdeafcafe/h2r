@@ -252,7 +252,9 @@ its labels ([game-types-without-carriers.md](../rules/game-types-without-carrier
 **A hill is one flag or its corners.** A hill made in Forge or Studio is
 one netgame flag of the hill's type (so its label is `hill_corner` and
 its number the hill's) with an area. A retail hill keeps its corner
-flags and has no area op. A map does not mix the two for one hill: an
+flags and has no area op. Studio groups the built-in corners by flag
+type, as the rules host does. Different raw identifiers within one type
+still belong to the same ring. A map does not mix the two for one hill: an
 area on a flag whose label and number three or more flags share is
 refused by the validator (`a hill with corners takes no area`). The
 validator reads explicit labels and the base map's built-in flag types
