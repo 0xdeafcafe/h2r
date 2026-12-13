@@ -410,10 +410,17 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert_eq!(tower.devices, [138, 170, 140, 127, 129, 130, 150]);
         assert_eq!(tower.tests, [4, 39, 115, 96, 98]);
         assert_eq!(tower.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [33, 34]);
-        let written = squads::required(&tower.actors).unwrap();
+        let flight = campaign::transition::read_hornets(&set.main, &mission, &program).unwrap();
+        assert_eq!(flight.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [171, 172, 245, 246, 94]);
+        let mut written = squads::required(&tower.actors).unwrap();
+        written.extend(squads::required(&flight.actors).unwrap());
         let schedule = |c: &mut crate::scenario::Converted, tags: &_| {
             schedule_tower(c, &set.main, &mission, &opening, &changes, &slots, tags)
         };
+        let mut missing = written.clone();
+        missing.retain(|key| key.group != map::FourCC(*b"vehi"));
+        assert_eq!(missing.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &missing).is_err());
         let missing = written.iter().skip(1).cloned().collect();
         assert!(schedule(&mut scenario, &missing).is_err());
         let mut wrong = scenario.clone();
@@ -423,7 +430,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert!(schedule(&mut wrong, &written).is_err());
         schedule(&mut scenario, &written).unwrap();
         assert!(schedule(&mut scenario, &written).is_err());
-        crate::scenario::campaign::check_tower(&scenario.root, upper, back);
+        crate::scenario::campaign::check_tower(&scenario.root, upper, back, arrival);
         scenario.to_store().unwrap();
         // The cinematic insertion has the same mask as the beach, but
         // has no script return and is not the flight origin.

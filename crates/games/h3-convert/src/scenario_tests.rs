@@ -67,7 +67,7 @@ fn items(o: &Object) -> std::result::Result<TagKey, String> {
 const THING: &str = "objects\\halograms\\thing\\thing";
 
 /// The Halo 2 object a converted Halo 3 object is: the halogram, a man
-/// cannon, a lift and the battery crate convert (a control as a machine),
+/// cannon, a lift and the battery crate convert,
 /// every other object does not.
 fn objects(o: &Object) -> std::result::Result<TagKey, String> {
     if o.path == THING
@@ -76,8 +76,7 @@ fn objects(o: &Object) -> std::result::Result<TagKey, String> {
         || o.path == BATTERY
         || (o.group == "crea" && o.path.contains("bird"))
     {
-        let group = if o.group == "ctrl" { "mach" } else { o.group.as_str() };
-        Ok(Object { group: group.into(), path: o.path.clone() }.key("halo3\\"))
+        Ok(o.key("halo3\\"))
     } else {
         Err(format!("{}: not converted in this test", o.name()))
     }

@@ -17,6 +17,11 @@ mod grunt;
 pub use grunt::{combine_grunt_camp, combine_path_a};
 pub(super) use grunt::{append_grunt_camp, append_grunt_jackals, append_grunt_reinforcements, append_path_a, append_path_a_upper};
 
+#[path = "campaign_squads_substation.rs"]
+mod substation;
+pub use substation::combine_substation;
+pub(super) use substation::schedule_substation;
+
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
 pub(super) use jungle::{append_jungle_walk, heroic};
@@ -180,7 +185,11 @@ fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, Tag
             .enumerate()
         {
             if load.equipment.is_some()
-                || (load.vehicle.is_some() && !storm && !jungle::phantom(squad))
+                || (load.vehicle.is_some() && !storm && !jungle::phantom(squad)
+                    && !(i == 0 && h3_map::campaign::transition::AIRCRAFT.contains(&squad.name.as_str())
+                        && load.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet"))
+                    && !(substation::dock(squad) && team.index == 2 && i == 1
+                        && load.vehicle.as_ref().is_some_and(|v| v.index == 3)))
                 || (load.grenades != 0
                     && !((storm || squad.name.starts_with("ziggurat_finale_"))
                         && matches!(load.grenades, 1 | 2)
@@ -315,13 +324,15 @@ fn location(
     // Xbox rows use world coordinates and have no source BSP field.
     let storm = encounter == Encounter::Storm;
     let valid_bsp = if encounter == Encounter::SierraGround {
-        matches!(s.bsp, 3 | 4) && s.seat == 0 && s.script == -1
+        matches!(s.bsp, -1 | 3..=6) && s.seat == 0 && s.script == -1
     } else if storm {
         (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
     } else if encounter == Encounter::Summit {
         matches!(s.bsp, 2 | 5) && s.script == -1
     } else if encounter == Encounter::Tower {
-        s.bsp == 4 && s.script == -1
+        s.script == -1 && ((s.bsp == 4 && s.seat == 0)
+            || (s.bsp == 0 && matches!(s.seat, 0 | 3 | 6)
+                && team.loadout.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet")))
     } else if warehouse {
         matches!(s.bsp, -1 | 1..=5)
     } else {
@@ -329,7 +340,7 @@ fn location(
     };
     if !valid_bsp
         || s.reference_frame != -1
-        || (!jungle && encounter != Encounter::SierraGround && (s.place_on != 0 || (!storm && s.seat != 0)))
+        || (!jungle && encounter != Encounter::SierraGround && (s.place_on != 0 || (!storm && encounter != Encounter::Tower && s.seat != 0)))
         || (encounter == Encounter::Crater && s.script != -1)
         || !s.movement_distance.is_finite()
         || s.movement_distance < 0.0
@@ -633,12 +644,20 @@ fn write_rows<'a>(
                     )));
                 }
                 for start in &team.starts {
-                    if mask != 0 && start.place_on & mask == 0 {
+                    if encounter == Encounter::SierraGround && !matches!(start.bsp, 3 | 4)
+                        && !h3_map::campaign::squads::SUBSTATION.contains(&s.name.as_str())
+                    {
+                        return Err(invalid("start outside the Sierra ground encounter"));
+                    }
+                    // The dock's third fireteam chooses two Marines. Only
+                    // its Heroic pool includes the turret start.
+                    let dock_common = substation::dock(s) && team.index == 2 && start.place_on == 0;
+                    if mask != 0 && !dock_common && start.place_on & mask == 0 {
                         continue;
                     }
                     // The reinforcement captain's all-mode start belongs to
                     // both pools. Keep the first binding as the canonical one.
-                    let shared = encounter == Encounter::SierraGround && start.place_on == 15 && mask == 12;
+                    let shared = encounter == Encounter::SierraGround && (dock_common || start.place_on == 15) && mask == 12;
                     if !shared && starts
                         .insert((s.index, team.index, start.index), index(locations.len())?)
                         .is_some()

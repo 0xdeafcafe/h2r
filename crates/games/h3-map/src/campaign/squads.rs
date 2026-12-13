@@ -15,6 +15,10 @@ pub use grunt::{GRUNT_CAMP, read_grunt_camp};
 mod path_a;
 pub use path_a::{PATH_A, read_path_a};
 
+#[path = "squads_substation.rs"]
+mod substation;
+pub use substation::{SUBSTATION, read_substation};
+
 #[path = "squads_storm.rs"]
 mod storm;
 #[path = "squads_storm_convoy.rs"]
@@ -34,6 +38,16 @@ pub use workertown::{
     CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
     read_floodgate_wave, read_lakebed_pure, read_warehouse_room, read_workertown, read_workertown_waves,
 };
+
+/// A validated world-space command target.
+pub struct CommandPoint {
+    /// Name within its point set.
+    pub name: String,
+    /// World coordinates.
+    pub position: [f32; 3],
+    /// Yaw and pitch.
+    pub facing: [f32; 2],
+}
 
 /// The source condition enclosing one ai_place call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,7 +397,7 @@ struct Reader<'a, R> {
     map: &'a H3Map<R>,
     scenario: &'a Struct,
     members: &'a [super::ZoneMember],
-    floodgate_world_starts: bool,
+    allow_world_starts: bool,
 }
 
 impl<R: Read + Seek> Reader<'_, R> {
@@ -481,7 +495,10 @@ impl<R: Read + Seek> Reader<'_, R> {
         let camp = self.map.header().name == "010_jungle"
             && self.members.iter().map(|m| m.bsp_index).eq([2, 3, 4])
             && grunt::patrol(row)?;
-        if !camp && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
+        let station = self.map.header().name == "010_jungle"
+            && self.members.iter().map(|m| m.bsp_index).eq([4, 5, 6, 10, 12])
+            && substation::patrol(row)?;
+        if !camp && !station && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
             return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)
@@ -493,9 +510,9 @@ impl<R: Read + Seek> Reader<'_, R> {
         let roll = f.f32("roll")?;
         let movement_distance = f.f32("initial_movement_distance")?;
         let swarm_count = number(row, "swarm_count")?;
-        // Room A's swarm and Lakebed A's first stalker lack a BSP hint.
-        // Both readers check the precise squad, BSP and swarm size after decoding.
-        let world_start = self.floodgate_world_starts && bsp == -1;
+        // Floodgate and the Substation rear Jackals have starts without a BSP hint.
+        // The encounter readers check the precise squad and BSP after decoding.
+        let world_start = self.allow_world_starts && bsp == -1;
         if !world_start && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
             return Err(invalid(format!(
                 "start {index} lies outside its encounter in BSP {bsp}"
@@ -714,18 +731,18 @@ pub(super) fn read_calls<R: Read + Seek>(
     read_zone_calls(map, mission, &opening.members, calls, false)
 }
 
-fn read_zone_calls<R: Read + Seek>(
+pub(super) fn read_zone_calls<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
     members: &[super::ZoneMember],
     calls: Vec<(usize, Condition, TagId)>,
-    floodgate_world_starts: bool,
+    allow_world_starts: bool,
 ) -> Result<Allies> {
     let reader = Reader {
         map,
         scenario: &mission.scenario.root,
         members,
-        floodgate_world_starts,
+        allow_world_starts,
     };
     let squads = calls
         .into_iter()

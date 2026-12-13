@@ -7,7 +7,7 @@
 //! | Halo 3 | Halo 2 | Written |
 //! |---|---|---|
 //! | `scen` | `scen` | object type 6, bounding sphere, `hlmt`, the render model as its one predicted resource |
-//! | `mach`, `ctrl` | `mach` (a control is placed as a machine) | object type 7, the same header; device and machine fields at their defaults, machine type platform (no behaviour of its own) |
+//! | `mach`, `ctrl` | `mach`, `ctrl` | object type 7 or 8, device fields, machine or control fields and the Halo 3 extension |
 //! | `bloc` | `bloc` | object type 11, the same header; the `hlmt` names a `phmo` built from the collision ([`crate_physics`]) |
 //! | `hlmt` (`+0x00` render model, `+0x10` collision model, `+0x20` animation, `+0x30` physics model) | `hlmt` | render and collision model, nodes from the render model, regions mapped to the collision regions by name, one material per collision material |
 //! | `mode` | `mode` | [`crate::model`] |
@@ -33,7 +33,7 @@
 //! materials have no Halo 2 global material, and the render model's losses
 //! are each in [`Object::losses`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1_store::key::Game;
@@ -123,7 +123,7 @@ pub const CRATE_COLLISION_LEFT_OUT: &str =
 pub const CRATE_NO_COLLISION: &str = "no collision: its model names neither a collision model nor a physics model";
 
 /// The Halo 2 group a Halo 3 object of group `source` becomes: `scen` as
-/// itself, `mach` and `ctrl` as a machine, `bloc` as a crate when its
+/// itself, `mach` and `ctrl` as themselves, `bloc` as a crate when its
 /// model has a shape to collide with (`collision`: a collision model, or a
 /// physics model whose solid shapes become one,
 /// [`crate::physics_shapes`]) and as scenery when not (visible, not solid,
@@ -131,7 +131,8 @@ pub const CRATE_NO_COLLISION: &str = "no collision: its model names neither a co
 pub fn halo2_group(source: &[u8; 4], collision: bool) -> Option<&'static [u8; 4]> {
     match source {
         b"scen" => Some(b"scen"),
-        b"mach" | b"ctrl" => Some(b"mach"),
+        b"mach" => Some(b"mach"),
+        b"ctrl" => Some(b"ctrl"),
         b"bloc" if collision => Some(b"bloc"),
         b"bloc" => Some(b"scen"),
         b"crea" => Some(b"crea"),
@@ -1194,8 +1195,54 @@ pub fn convert_object_with<R: Read + Seek>(
     id: H3Id,
     prefix: &str,
     halo2: &[String],
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+) -> Result<Object> {
+    convert_level_object(set, id, prefix, halo2, sounds, particles, &mut ModelLayouts::default())
+}
+
+/// One level's object export, in placement-first order. The first layout
+/// keeps the source path. A different layout gets a key of its own before
+/// the parent allocates its reference. Identical layouts still go through
+/// the store's ordinary byte check, including repeated uses of a variant.
+#[derive(Default)]
+pub struct ModelLayouts {
+    first: BTreeMap<TagKey, &'static str>,
+}
+
+impl ModelLayouts {
+    fn assign(&mut self, key: &mut TagKey, layout: &'static str) {
+        if *self.first.entry(key.clone()).or_insert(layout) != layout {
+            key.path.push_str(layout);
+        }
+    }
+
+    fn bind(&mut self, model: &mut TagKey, collision: Option<&mut TagKey>, scenery: bool, physics: bool) {
+        // Several object classes can share one source model. BSP physics
+        // belongs to scenery's collision. A crate names a separate phmo.
+        let slots = scenery && collision.is_some();
+        if let Some(key) = collision {
+            self.assign(key, if slots { "@bsp" } else { "@solid" });
+        }
+        let layout = match (slots, physics) {
+            (true, false) => "@bsp",
+            (false, true) => "@body",
+            (false, false) => "@static",
+            (true, true) => "@bsp_body",
+        };
+        self.assign(model, layout);
+    }
+}
+
+/// [`convert_object_with`] sharing model layouts across the whole object library.
+pub fn convert_level_object<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
     mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
+    layouts: &mut ModelLayouts,
 ) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
@@ -1203,12 +1250,6 @@ pub fn convert_object_with<R: Read + Seek>(
         return Err(Error::Unsupported(format!("{what}: a {} object", source.group)));
     }
     let mut losses = Vec::new();
-    if &source.group.0 == b"ctrl" {
-        losses.push((
-            source.clone(),
-            "the inert machine stand-in written beside the `ctrl` is not placed: the scenario places the `ctrl` (docs/engine/sim-objects/devices.md, slice 5)".into(),
-        ));
-    }
     let bytes = set.main.read_tag(id)?;
     let h = Header::read(&bytes, &what)?;
     let creature = if &source.group.0 == b"crea" {
@@ -1264,7 +1305,7 @@ pub fn convert_object_with<R: Read + Seek>(
         return Ok(Object { key: source, tags: vec![tag], materials: BTreeSet::new(), losses });
     }
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
-    let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
+    let mut hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
     let header = set.main.read_tag(hlmt_id)?;
     let refs3 = ModelRefs::read(&header, &hlmt_key.to_string())?;
     let has_damage = header.len() >= hlmt::NEW_DAMAGE_INFO + 4 && be32(&header, hlmt::NEW_DAMAGE_INFO) != 0;
@@ -1363,7 +1404,7 @@ pub fn convert_object_with<R: Read + Seek>(
     };
     // The collision model; with none, the physics model's solid shapes
     // ([`crate::physics_shapes`]).
-    let coll = match (refs3.collision, refs3.physics) {
+    let mut coll = match (refs3.collision, refs3.physics) {
         (None, Some(p)) => {
             crate::physics_shapes::collision_from_physics(set, p, prefix, halo2, &m.nodes, &what, &mut losses)?
         }
@@ -1424,6 +1465,7 @@ pub fn convert_object_with<R: Read + Seek>(
         (b"scen", true) if &source.group.0 == b"scen" => b"bloc",
         _ => group,
     };
+    layouts.bind(&mut hlmt_key, coll.as_mut().map(|c| &mut c.0), group == b"scen", physics.is_some());
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));
     // A campaign shield can belong to scenery or a crate as well as a
@@ -1477,17 +1519,12 @@ pub fn convert_object_with<R: Read + Seek>(
     let mut obj_refs = Refs::new();
     let hlmt_ref = obj_refs.id(&hlmt_key);
     let mode_ref = obj_refs.id(&mode_key);
-    // A machine is written with its Halo 3 device data; a control is placed
-    // as an inert machine and its own `ctrl` tag is written beside it.
-    let slots = |refs: &mut Refs| -> Vec<(devices::Reference, FourCC, TagId)> {
-        device_slots.iter().map(|(r, g, k)| (*r, *g, refs.id(k))).collect()
-    };
     let root = match &device {
-        Some(d @ devices::Source::Machine(_)) => {
-            let slots = slots(&mut obj_refs);
+        Some(d) => {
+            let slots: Vec<_> = device_slots.iter().map(|(r, g, k)| (*r, *g, obj_refs.id(k))).collect();
             device_root_water(group, &h, hlmt_ref, mode_ref, d, &slots, water.as_ref())?
         }
-        _ => match &water {
+        None => match &water {
             Some(w) => {
                 let mut r = object_record(group, &h, hlmt_ref, mode_ref)?;
                 crate::object_water::write_area(&mut r, w)?;
@@ -1518,13 +1555,6 @@ pub fn convert_object_with<R: Read + Seek>(
         None => root,
     };
     tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs: obj_refs });
-    if let Some(d @ devices::Source::Control(_)) = &device {
-        let mut refs = Refs::new();
-        let (hlmt_ref, mode_ref) = (refs.id(&hlmt_key), refs.id(&mode_key));
-        let slots = slots(&mut refs);
-        let root = device_root_with(b"ctrl", &h, hlmt_ref, mode_ref, d, &slots)?;
-        tags.push(Out { key: TagKey::new(FourCC(*b"ctrl"), source.path.clone()), root, raw: Vec::new(), refs });
-    }
     tags.extend(device_tags);
     tags.push(Out { key: hlmt_key, root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
     if let Some((coll_key, col, _)) = &coll {

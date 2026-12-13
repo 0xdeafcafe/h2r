@@ -14,6 +14,8 @@ use map::build::FixupKind;
 use std::collections::BTreeSet;
 use tags::repo::TagKey;
 
+mod hornets;
+
 const CONTROL: &str = "lock_a_elevator_control";
 const OBJECTIVE: &str = "locka02_start";
 const ENTRY: &str = "locka_start";
@@ -23,6 +25,7 @@ const FLAG_SLOT: u32 = 2;
 
 pub(super) struct Link<'a> {
     plan: Tower<'a>,
+    aircraft: hornets::Link<'a>,
     route: Route,
     enemies: [(i16, String); 2],
     group: (u32, String),
@@ -241,10 +244,14 @@ pub fn schedule_tower<R: Read + Seek>(
     let mut out = dst.clone();
     bind_devices(&out.root, &plan)?;
     let route = bind_route(mission, switches, slots, &mut out.root)?;
-    let rows = squads::write_tower(&mut out, &plan.actors, written)?;
+    let flight = h3_map::campaign::transition::read_hornets(map, mission, &program)?;
+    let actors = squads::merge(&plan.actors, &flight.actors)?;
+    let rows = squads::write_tower(&mut out, &actors, written)?;
+    let aircraft = hornets::bind(&mut out, flight, &rows, slots)?;
     let enemies = rows
         .placements
         .iter()
+        .take(plan.actors.squads.len())
         .map(|(i, s)| (*i, s.name.clone()))
         .collect::<Vec<_>>()
         .try_into()
@@ -263,13 +270,14 @@ pub fn schedule_tower<R: Read + Seek>(
         .clone();
     let link = Link {
         plan,
+        aircraft,
         route,
         enemies,
         group: (0x4000_0000 | index as u32, name),
     };
     super::link(&mut out.root, map, mission, opening, &program, Some(&link))?;
     out.report.unmapped.push(Unmapped{key:out.key.clone(),count:1,dropped:false,
-        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads, Hornet crews, driver tests and flight commands are not linked".into()});
+        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads, escort Pelican, other air forces, pilot task conditions and Cell C remain unlinked. H2 retains aircraft yaw and pitch without roll".into()});
     *dst = out;
     Ok(())
 }
@@ -531,12 +539,15 @@ impl Link<'_> {
         objective.action(4, "set", &[global, yes]);
         objective.wake(NEXT, 7);
         objective.wake(RETURN, 8);
+        objective.wake(hornets::FLIGHT, 10);
         objective.save();
         objective.volume((p.tests[3], TESTS[3]), 30);
         objective.volume((p.tests[4], TESTS[4]), 5);
         objective.active(route.beach.clone());
         objective.device(p, 6, 258, "device_set_position_immediate", 0.);
         objective.device(p, 6, 254, "device_set_power", 0.);
+        objective.delay(1);
+        objective.wake(hornets::SPAWN, 9);
         let clear = objective.root;
 
         let mut next = Thread::new(n);
@@ -557,12 +568,13 @@ impl Link<'_> {
                 (NEXT, 1, show),
                 (RETURN, 1, back.root),
             ],
-        )
+        )?;
+        self.aircraft.append(n, scripts)
     }
 }
 
 #[cfg(test)]
-pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
+pub(crate) fn check_tower(root: &Block, upper: usize, back: usize, arrival: usize) {
     use hs::vm::mock::{Policy, RecordingEngine};
     use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
     let switches = table(root, 0x130, 14).unwrap();
@@ -579,12 +591,40 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
     assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
     assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
     let image = VmImage::from_xbe(&exe, &catalog).unwrap();
-    for present in [false, true] {
+    for (present, players, seated) in [
+        (false, 1, false),
+        (true, 1, false),
+        (true, 1, true),
+        (true, 2, true),
+        (true, 3, true),
+        (true, 4, true),
+    ] {
         let mut host = RecordingEngine::new(Policy::Neutral);
-        host.keep = 4096;
+        host.keep = 8192;
         let mut vm = Vm::new(&scenario, &catalog, &image);
         vm.bindings
-            .bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+            .bind(38, Box::new(move |_, _| Ok(Cell::from_short(players))));
+        vm.bindings
+            .bind(569, Box::new(move |_, _| Ok(Cell::from_bool(players > 1))));
+        // Give each vehicle the identity of its starting location. Only
+        // the last eligible player craft has a driver in this trace.
+        vm.bindings.bind(340, Box::new(|_, c| Ok(c.arguments[0])));
+        vm.bindings.bind(
+            223,
+            Box::new(move |e, c| {
+                let driver = 0xc000_0000 | ((players as u32 + 1) << 16);
+                Ok(Cell::from_bool(
+                    seated && e.game_time() >= 500 && c.arguments[0].0 == driver,
+                ))
+            }),
+        );
+        vm.bindings.bind(
+            34,
+            Box::new(|e, c| {
+                assert_eq!(c.arguments[0].short(), 75);
+                Ok(Cell::from_bool(e.game_time() >= 620))
+            }),
+        );
         vm.bindings.bind(
             510,
             Box::new(move |e, _| {
@@ -594,7 +634,8 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
                     60..=149 => 4,
                     150..=329 => upper,
                     330..=399 => 4,
-                    _ => back,
+                    400..=639 => back,
+                    _ => arrival,
                 };
                 Ok(Cell::from_short(slot as i16))
             }),
@@ -606,7 +647,9 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
                 let entered = match call.arguments[0].short() {
                     1 => (40..80).contains(&time) || time >= 310,
                     4 => time >= 61,
+                    15 => time >= 430,
                     39 => time >= 120,
+                    75 => time >= 570,
                     115 => true,
                     171 => time >= 130,
                     96 => time >= 315,
@@ -640,9 +683,38 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
             }),
         );
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-        for tick in 0..=470 {
+        let mut pilots = Vec::new();
+        let mut finished = [None; 2];
+        for tick in 0..=740 {
             host.time = tick;
             assert_eq!(vm.update(&mut host), Pass::Done);
+            // The recording host has no AI scheduler. Run the two
+            // dispatched commands in real VM command threads.
+            if tick == 420 && present {
+                assert!(
+                    host.log
+                        .iter()
+                        .filter(|c| c.index == 365)
+                        .map(|c| c.arguments[1])
+                        .take(2)
+                        .eq([12, 13])
+                );
+                for command in [12, 13] {
+                    pilots.push(
+                        vm.create_command_thread(&mut host, command)
+                            .unwrap()
+                            .unwrap(),
+                    );
+                }
+            }
+            for (i, &slot) in pilots.iter().enumerate() {
+                if finished[i].is_none() {
+                    let _ = vm.run_command_thread(&mut host, slot);
+                    if vm.command_status(slot) == 0 {
+                        finished[i] = Some(tick);
+                    }
+                }
+            }
             assert!(vm.faults().is_empty(), "{:?}", vm.faults());
             if tick == 220 {
                 assert!(!vm.global(FLAG_SLOT as usize).unwrap().boolean());
@@ -658,7 +730,73 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
             .map(|e| e.arguments[0] as usize)
             .collect();
         assert_eq!(host.counts.get(&74), Some(&1));
-        assert_eq!(host.counts.get(&290), Some(&2));
+        let operands = |op: u16, i: usize| {
+            host.log
+                .iter()
+                .filter(|c| c.index == op)
+                .map(|c| c.arguments[i])
+                .collect::<Vec<_>>()
+        };
+        let mut placements = vec![0, 1];
+        let mut commands = Vec::new();
+        if present {
+            placements.extend([2, 3]);
+            commands.extend([12, 13]);
+            if players == 1 {
+                placements.push(6);
+                commands.push(14);
+            } else {
+                placements.extend(4..(2 + players as u32));
+            }
+            if seated {
+                commands.push(15);
+            }
+            assert_eq!(operands(383, 0), [0x10000, 0x10002]);
+            assert_eq!(operands(379, 0), [0x10001, 0x10003]);
+            assert_eq!(operands(398, 1), [0x20000, 0x20000]);
+            assert_eq!(host.counts.get(&233), Some(&2));
+            assert!(
+                host.log
+                    .iter()
+                    .filter(|c| c.index == 233)
+                    .all(|c| c.tick >= 460)
+            );
+            if seated && players <= 2 {
+                assert_eq!(finished[1].unwrap() - finished[0].unwrap(), 30);
+            } else {
+                // The pilots wait on the first pair only, even though
+                // the main thread accepts co-op craft three and four.
+                assert_eq!(finished, [None; 2]);
+            }
+        }
+        assert_eq!(operands(290, 0), placements);
+        assert_eq!(operands(365, 1), commands);
+        let board = host
+            .log
+            .iter()
+            .filter(|c| c.index == 343)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            board.len(),
+            if !seated {
+                0
+            } else if players == 1 {
+                4
+            } else {
+                2
+            }
+        );
+        assert!(
+            board
+                .iter()
+                .all(|c| c.tick >= if players == 1 { 590 } else { 620 }
+                    && c.arguments[0] == c.arguments[1]
+                    && c.arguments[2] == 0x10000)
+        );
+        assert_eq!(
+            host.log.iter().any(|c| c.index == 588 && c.tick >= 640),
+            seated && players == 1
+        );
         assert_eq!(vm.global(FLAG_SLOT as usize).unwrap().boolean(), present);
         if present {
             assert_eq!(changes, [4, upper, 4, back]);

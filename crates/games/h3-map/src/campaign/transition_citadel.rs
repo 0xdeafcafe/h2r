@@ -4,7 +4,7 @@ use super::*;
 use crate::campaign::Opening;
 
 #[path = "transition_citadel_flight.rs"]
-mod flight;
+pub(super) mod flight;
 
 fn lock_dispatch(program: &Program, main: usize, zone: usize) -> Result<()> {
     let lock = program.script("locka_start", "dormant")?;
@@ -252,6 +252,30 @@ mod tests {
             let original = replace(&mut program, bad);
             assert!(
                 read(&set.main, &mission, &opening, &program).is_err(),
+                "{script} {path:?}"
+            );
+            replace(&mut program, original);
+        }
+        let load = program.script("cell_b_hornet_loadup", "dormant").unwrap();
+        flight::read_hornets(&set.main, &mission, &program).unwrap();
+        for (script, path, bad) in [
+            (spawn, &[4, 0, 1][..], Kind::Literal(0x01ff_ffff)),
+            (pilot, &[9, 0], Kind::Literal(60 << 16)),
+            (pilot, &[8, 0, 1, 0, 0], Kind::Literal(0x805e_0000)),
+            (load, &[5, 1, 0, 0], Kind::Literal(15 << 16)),
+            (load, &[11, 1, 0], Kind::Literal(0x80ab_0000)),
+            (flight, &[29, 0], Kind::Literal(0x2000_00ab)),
+        ] {
+            let replace = |p: &mut Program, value| {
+                let mut e = &mut p.scripts[script].root;
+                for &i in path {
+                    e = &mut e.args[i];
+                }
+                std::mem::replace(&mut e.kind, value)
+            };
+            let original = replace(&mut program, bad);
+            assert!(
+                flight::read_hornets(&set.main, &mission, &program).is_err(),
                 "{script} {path:?}"
             );
             replace(&mut program, original);

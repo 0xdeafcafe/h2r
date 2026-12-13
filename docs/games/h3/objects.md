@@ -1,6 +1,6 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
-Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (on their `ctrl`), device groups, crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts push through their physics model's phantoms ([Man cannons and lifts](#man-cannons-and-lifts)). Device behaviour and the motion of Halo 3 crate rigid bodies are left out by name. Disc tier not run in full.
+Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (on their `ctrl`), device groups, crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts push through their physics model's phantoms ([Man cannons and lifts](#man-cannons-and-lifts)). Control presses use Halo 2 device groups. Disc tier not run in full.
 Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `h3-convert/src/ambient.rs` (`losses`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
@@ -17,7 +17,7 @@ flowchart LR
   scnr[Halo 3 scnr: scenery, machines, controls, crates, skies] --> step[h3_store_level::object_step]
   step --> obj[objects::convert_object]
   step --> sky[objects::convert_sky]
-  obj --> chain[scen, mach or bloc, hlmt, coll, mode, jmad; a crate's phmo]
+  obj --> chain[scen, mach, ctrl or bloc, hlmt, coll, mode, jmad; a crate's phmo]
   sky --> skytag[sky and its strips mode]
   chain --> store[store: halo3 keys]
   skytag --> store
@@ -28,8 +28,8 @@ flowchart LR
 | Halo 3 | Halo 2 | Written |
 |---|---|---|
 | `scen` | `scen` | type 6, bounding sphere, the `hlmt`, render model as its one predicted resource (kind 2, index -1) |
-| `mach` | `mach` | type 7, same header, the device layer and machine fields at Halo 2's bytes, Halo 3's device flags and flag bits 3 to 5 kept, in Halo 3's format with the extension ([devices.md](../../engine/sim-objects/devices.md), `h3_convert::devices`); sounds and effects are named losses |
-| `ctrl` | `mach` and `ctrl` | the `ctrl` (type 8, the device layer, control fields, the extension) is what the scenario places; an inert machine stand-in (platform, `mach +0x11c` = 1) is written beside it and not placed |
+| `mach` | `mach` | type 7, same header, the device layer and machine fields at Halo 2's bytes, Halo 3's device flags and flag bits 3 to 5 kept, in Halo 3's format with the extension ([devices.md](../../engine/sim-objects/devices.md), `h3_convert::devices`); sounds and effects use the corresponding device slots |
+| `ctrl` | `ctrl` | type 8, the device layer, control fields and the extension. The control palette names this tag directly |
 | `bloc` with a collision or physics model | `bloc` | type 11; `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
 | `bloc` with neither | `scen` | render model only |
 | `hlmt` | `hlmt` | render and collision model, a crate's physics at `+0x20`, nodes from the render model, regions matched to collision regions by name (physics region and permutation 0), one material per collision material at `+0x58` |
@@ -40,7 +40,15 @@ flowchart LR
 | `jmad` | `jmad` | the graph as a vehicle's (`characters::graph_out`, [animation.md](animation.md)); the `hlmt` names it at `+0x10` |
 | `skies` block's `scen` | `sky ` at its path | render model as strips at `<mode path>_strips`, scale 1, camera translation scale 0, authored fallback colour |
 
-Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once; a differing second conversion is a named loss and the first stays.
+Each tag goes under `halo3\<Halo 3 path>`. The first object keeps the source key. `objects::ModelLayouts` splits shared models when the destination objects require different physics.
+
+The KOTH hill and CTF respawn zone share the `mp_area_emitter` render model. The hill needs a crate body. The respawn zone needs a physics slot per collision BSP.
+
+A second collision layout gets `@bsp` with slots or `@solid` without them. A second model layout gets `@bsp`, `@body`, `@bsp_body` or `@static` according to its slots and physics reference. The object and model name these keys directly.
+
+Identical exports share a tag. Different bytes at the same key and layout remain a reported loss.
+
+On Last Resort, `house_gate_control.ctrl`, `house_gate.mach` and `zan_barricade.mach` use position group 0, `gate`. Its initial value is zero and it can change only once. The big wheel has its own position group.
 
 ### Render models
 
@@ -320,7 +328,6 @@ An effect with no part Halo 2 plays (Guardian's two are light volumes alone) lea
 | Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; by design (the solid shapes collide and carry the body); with each shape left out, rounded sphere ends (62-point polyhedra within 7% of the radius, by design: Halo 2's collision holds planes) and the convex radius of a polyhedron whose hull does not build |
 | A physics model whose solid shapes do not convert, or that holds no shape at all | `no collision: its physics model's shapes do not convert: ...` (each shape left out named) or `holds no shape, solid or push volume`, on the `phmo`; a crate is placed as scenery. A model of phantoms alone names nothing |
-| A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
 | Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |

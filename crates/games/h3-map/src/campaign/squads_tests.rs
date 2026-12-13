@@ -177,6 +177,24 @@ fn disc_sierra_jungle_walk_squads() {
         .unwrap();
     let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
     let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let station = read_substation(&set.main, &mission).unwrap();
+    assert!(station.squads.iter().map(|s| s.index)
+        .eq([55,70,71,72,63,64,65,66,67,68,73,74,93]));
+    assert!(station.squads.iter().filter(|s| s.condition == Condition::HeroicOrHigher)
+        .map(|s| s.index).eq([63,64,65,66,67,93]));
+    let dock = &station.squads[0].fireteams[2];
+    assert_eq!(dock.count, 2);
+    assert_eq!(dock.starts[0].loadout.vehicle.as_ref().unwrap().index, 3);
+    assert!(station.squads[9].fireteams[0].starts.iter().all(|s| s.bsp == -1));
+    let mut ss = crate::campaign::scripts::Program::read(&mission.scenario.root).unwrap();
+    let slot = ss.script("ai_ss_cov_reins", "dormant").unwrap();
+    ss.scripts[slot].root.args[1].args[0].args[1].args[0].args[0].kind = Kind::Literal(0xa000_000c);
+    assert!(substation::calls(&ss).is_err());
+    ss.scripts[slot].root.args[1].args[0].args[1].args[0].args[0].kind = Kind::Literal(0xa01b_000c);
+    assert!(substation::calls(&ss).is_ok());
+    let slot = ss.script("ai_ss_initial_cov", "dormant").unwrap();
+    ss.scripts[slot].root.args[4].args[1].kind = Kind::Literal(0x00ff_ffff);
+    assert!(substation::calls(&ss).is_err());
     let path = read_path_a(&set.main, &mission).unwrap();
     assert!(path.squads.iter().map(|s| s.index).eq([45, 47, 49, 50, 44, 46, 51, 48]));
     assert!(path.squads.iter().filter(|s| s.condition == Condition::HeroicOrHigher)
@@ -370,7 +388,7 @@ fn disc_sierra_opening_allies() {
         map: &set.main,
         scenario: &mission.scenario.root,
         members: &opening.members,
-        floodgate_world_starts: false,
+        allow_world_starts: false,
     };
     let mut row = reader.scenario.block("squads").unwrap()[1]
         .block("fire_teams")

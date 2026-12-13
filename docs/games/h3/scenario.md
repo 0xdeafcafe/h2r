@@ -40,7 +40,7 @@ The [campaign converter](campaign.md) builds a type-0 scenario from the selected
 | crate `territory_static` | flag type 10 | identifier = spawn order |
 | crate `koth_hill_static` | flag type 11 + hill (0 to 7), one per corner | box 4 corners; round hill 8 on its radius |
 | weapon, equipment, vehicle | netgame equipment `+0x120` | game-type slots from mode bits (`item_slots`), respawn and abandon time, pose, the item's collection |
-| scenery, crates outside `objects\multi\`; machines, controls | scenery `+0x50`, crates `+0x328`, machines `+0xa8`, with palettes | the converted object ([objects.md](objects.md), "Placements") |
+| scenery, crates outside `objects\multi\`; machines, controls | scenery `+0x50`, crates `+0x328`, machines `+0xa8`, controls `+0xb8`, with palettes | the converted object ([objects.md](objects.md), "Placements") |
 | each structure BSP's `environment_objects` (`scenario::read_environment_objects`, `h3_store_level::environment_objects`) | scenery, crates, machines or controls, by the palette definition's group | as the scenario's own; the quaternion becomes yaw, pitch and roll (`scenario::euler_of`); any other group (a weapon, a vehicle) is a named loss |
 | sound scenery | sound scenery `+0xd8`, palette `+0xe0` | the converted `ssce`; volume, height, distance and cone bounds by Halo 3's override rule ([sound.md](sound.md), "Sound scenery") |
 | `skies` | skies `+0x08` | the converted `sky ` ([objects.md](objects.md), "The sky") |

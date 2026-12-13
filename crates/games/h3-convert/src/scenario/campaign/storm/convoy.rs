@@ -3,11 +3,10 @@
 //! from that list and dispatch commands to the actual driver, never the
 //! starting location (the three placements create empty vehicles).
 use super::*;
-use crate::scenario::{FixupKind, FourCC, Game, put_block, put3};
+use crate::scenario::{FourCC, Game, put_block};
 use h3_map::campaign::squads::convoy::*;
 
 const MAPPINGS: u32 = 0x228;
-const SCRIPT_DATA: u32 = 0x1d8;
 const FIRST: u32 = 9;
 const WATCHERS: [&str; 3] = ["gauss_nav_intro", "troop_01_arrival", "troop_02_arrival"];
 const FACTORY_NAV: &str = "gauss_nav_factory_a";
@@ -15,25 +14,6 @@ const FACTORY_SLOT: u32 = FIRST + COMMANDS.len() as u32 + 3;
 
 pub(super) fn keys() -> [TagKey; 3] {
     UNITS.map(|path| crate::structure::key(Game::Halo3.prefix(), FourCC(*b"vehi"), path))
-}
-
-fn set(name: &str, slot: u16, points: Vec<Block>) -> Result<Block> {
-    let mut s = Block::zeroed(0x30);
-    name32(&mut s, 0, name)?;
-    s.put_u16(0x28, slot).put_u16(0x2a, u16::MAX);
-    put_block(&mut s, 0x20, 0x3c, points);
-    Ok(s)
-}
-
-fn row(p: &Point) -> Result<Block> {
-    let mut b = Block::zeroed(0x3c);
-    name32(&mut b, 0, &p.name)?;
-    put3(&mut b, 0x20, p.position);
-    b.put_u16(0x2c, u16::MAX)
-        .put_u32(0x30, u32::MAX)
-        .put_f32(0x34, p.facing[0])
-        .put_f32(0x38, p.facing[1]);
-    Ok(b)
 }
 
 pub(super) fn install(c: &mut Converted, plan: &Plan, written: &BTreeSet<TagKey>) -> Result<()> {
@@ -55,46 +35,10 @@ pub(super) fn install(c: &mut Converted, plan: &Plan, written: &BTreeSet<TagKey>
         })
         .collect();
     put_block(&mut c.root, MAPPINGS, 8, rows);
-    let bad = || invalid("unexpected Storm insertion point sets");
-    let Some(FixupKind::Block {
-        count: 1,
-        child: data,
-    }) = c
-        .root
-        .fixups
-        .iter_mut()
-        .find(|f| f.offset == SCRIPT_DATA)
-        .map(|f| &mut f.kind)
-    else {
-        return Err(bad());
-    };
-    let Some(FixupKind::Block {
-        count,
-        child: starts,
-    }) = data
-        .fixups
-        .iter_mut()
-        .find(|f| f.offset == 0)
-        .map(|f| &mut f.kind)
-    else {
-        return Err(bad());
-    };
-    if *count != 1 || starts.bytes.len() != 0x30 {
-        return Err(bad());
-    }
-    // Preserve set zero (the players' insertion poses). The two route sets
-    // belong to the first section in which the points are reachable.
-    let mut sets = vec![starts.clone()];
-    for (i, pool) in plan.points.iter().enumerate() {
-        let mut points = pool.iter().map(row).collect::<Result<Vec<_>>>()?;
-        if i == 0 {
-            points.push(row(&plan.goal)?);
-        }
-        sets.push(set(SETS[i], i as u16, points)?);
-    }
-    *starts = crate::scenario::array(sets, 0x30);
-    *count = 3;
-    Ok(())
+    super::super::points::append(&mut c.root, [
+        (SETS[0], 0, plan.points[0].iter().chain([&plan.goal]).collect()),
+        (SETS[1], 1, plan.points[1].iter().collect()),
+    ])
 }
 
 fn actor(n: &mut Syntax, name: &str, id: u32) -> usize {

@@ -334,8 +334,9 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
-/// The first generator's two source units share H2 Brute behaviour.
-pub const TOWER_ACTORS: [Character<'static>; 2] = [
+/// The first generator's defenders and the beach Hornet crews.
+pub const TOWER_ACTORS: [Character<'static>; 3] = [
+    MARINE_ACTOR,
     JUNGLE_ACTORS[1],
     Character::Actor {
         biped: r"objects\characters\brute\brute_chieftain",

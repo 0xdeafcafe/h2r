@@ -363,11 +363,13 @@ The waterfront branch originates in the same beach slots as the first departure.
 
 `transition_citadel_flight.rs` validates the separate encounter conditions. After `g_tower1`, the mission wakes `cellb_start`. The tower thread waits for the beach to become fully active before waking `spawn_air_forces`.
 
-The two pilots approach on `vol_cell_b_start`, fly to their beach points and unload. The two extra co-op craft have no pilots. A player must occupy `hornet_d` on one of those four craft before the flight thread advances to `vol_cell_b_objectives` and waits for zone 5. The mission independently dispatches `cellc_start` on zone 5 activation.
+The Hornet scripts in `h3-convert/src/scenario/campaign/covenant/tower/hornets.rs` use the original squad starts and the driver mask from the mission. Both pilots wait for `vol_cell_b_start`, fly to the beach, reserve their driver seats and unload. Solo play adds the escort. The third and fourth players each add a pilotless aircraft.
 
-The converter omits ground-floor and departure squads, AI orders, scripted poses, dialogue and the generator cinematic. Physical lift movement and rider attachment need a game check.
+A player must occupy `hornet_d` on one of the four pickup craft. The flight thread waits for `vol_cell_b_objectives`, releases the escort and waits for a waterfront slot. A solo game requests a save there. In co-op the pilots wait for all players to enter the objective volume before reboarding, and the waterfront thread releases seats on either craft left at the pickup.
 
-Hornet spawning, transport seats and flight scripts remain unlinked. The geometry change alone cannot start the Hornet encounter.
+The pilot role inherits from the Marine and retains its source model variant. Halo 2 supplies Marine behaviour and stores yaw and pitch for aircraft starts. Storm and The Covenant share the command point writer in `campaign/points.rs`.
+
+The converter omits ground-floor and departure squads, pilot task conditions, Pelican escort, other air forces, respawns, dialogue and cinematics. The independent `cellc_start` dispatch and the next air encounter remain unlinked. Physical lift movement, flight, boarding and transfer need a game check.
 
 The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
 
@@ -386,7 +388,13 @@ Objective 6 accepts any of three approaches. Objective 7 accepts either ledge. T
 
 Path A waits for the encounter trigger and saves at entry. Its nine player volumes advance the checkpointed control in order. The first three advances save the game, with the upper wave following the third save. The two waves share eight source squads and 26 starting positions.
 
-The sleeper’s perception commands, the Brute slam scene, tactical orders, later encounters and the Pelican extraction remain unlinked.
+Substation wakes independently on `tv_enc_substation`. Its ten triggers from `tv_ss_01` to `tv_ss_10` update the saved control. Entry and every trigger except the third request a checkpoint. The eighth save precedes the Heroic and Legendary sniper on the Path B ridge.
+
+`campaign_squads_substation.rs` links the dock Marines and two Covenant threads. The initial wave staggers three squads five ticks apart in two groups. It adds the five Jackal squads on Heroic and Legendary, with one or two snipers in the first squad. The first trigger releases the initial protection flags.
+
+Before the airlift, the objective has an exclusive Phantom task and an unrestricted infantry root. The latter includes the live Covenant ground squads and nested Jackals. The first ground reinforcements wait for control 2, then for at most six infantry or control 4.
+
+The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
 
 Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
 The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.

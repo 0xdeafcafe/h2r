@@ -907,7 +907,26 @@ fn convert_and_enter<R: Read + Seek>(
                             let linked = h3_map::campaign::squads::read_path_a(&set.main, &campaign.mission)
                                 .map_err(|e| e.to_string())
                                 .and_then(|actors| squads::combine_path_a(&all, &actors).map_err(|e| e.to_string()))
-                                .and_then(|joined| schedule(&joined));
+                                .and_then(|joined| {
+                                    if campaign.onward.iter().any(|s| s.to == 6 && s.to_mask == 0x1470) {
+                                        let station = h3_map::campaign::squads::read_substation(&set.main, &campaign.mission)
+                                            .map_err(|e| e.to_string())
+                                            .and_then(|actors| squads::combine_substation(&joined, &actors).map_err(|e| e.to_string()))
+                                            .and_then(|actors| schedule(&actors));
+                                        match station {
+                                            Ok(pair) => {
+                                                objects.losses.push((losses_key(&path),
+                                                    "Substation flights, airlift-dependent waves, patrols, target preferences, grenade permission, crates and chapter presentation remain unlinked".into()));
+                                                return Ok(pair);
+                                            }
+                                            Err(why) => {
+                                                step.objects_failed += 1;
+                                                objects.losses.push((losses_key(&path), format!("Substation squads not scheduled: {why}")));
+                                            }
+                                        }
+                                    }
+                                    schedule(&joined)
+                                });
                             match linked {
                                 Ok(pair) => {
                                     objects.losses.push((losses_key(&path),
@@ -1771,6 +1790,7 @@ fn object_step<R: Read + Seek>(
     let jobs = wanted.into_iter().map(|o| (o, false, true))
         .chain(skies.into_iter().map(|o| (o, true, true)))
         .chain(library.into_iter().map(|o| (o, false, false)));
+    let mut layouts = h3_convert::objects::ModelLayouts::default();
     for (o, sky, placed) in jobs {
         let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
         let done = match id {
@@ -1780,7 +1800,9 @@ fn object_step<R: Read + Seek>(
                     h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
                 } else {
                     let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
-                    h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, Some(&mut store_sound), inputs.particles)
+                    h3_convert::objects::convert_level_object(
+                        set, id, prefix, inputs.globals, Some(&mut store_sound), inputs.particles, &mut layouts,
+                    )
                 }
             }))
             .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
