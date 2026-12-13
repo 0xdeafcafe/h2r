@@ -47,7 +47,7 @@ impl Studio {
             // The level's Environment tool: time of day, sun, sky, atmosphere,
             // clouds, bake (docs/apps/studio/light-lens.md).
             LightLens => app.surface().is_map(),
-            NewMap | NewAsset | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
+            NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
             | SnapAngles | SlideGround | PauseEditing | GameAudio => true,
         }
     }
@@ -83,6 +83,7 @@ impl Studio {
             OpenFolder => Some(icon::FOLDER),
             OpenSource | OpenPlaylist | ImportPng => Some(icon::FOLDER_OPEN),
             OpenPackage => Some(icon::PACKAGE_OPEN),
+            DeviceBuilds => Some(icon::PACKAGE),
             ExportPng | ExportHud => Some(icon::SAVE),
             Move => Some(icon::MOVE),
             Rotate => Some(icon::ROTATE),
@@ -110,6 +111,10 @@ impl Studio {
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
             OpenPackage => self.show_open_package = true,
+            DeviceBuilds => {
+                self.workspace.device_builds();
+                actions.push(Action::ShowHome);
+            }
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
             ImportPng | ExportPng => {
                 textures::file_command(app, self.dialogs, item == ImportPng, actions)

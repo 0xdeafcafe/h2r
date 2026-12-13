@@ -1199,6 +1199,7 @@ impl Studio {
                 actions.extend(save);
             }
             self.window_menu_item(ui, app, OpenPackage, actions);
+            self.window_menu_item(ui, app, DeviceBuilds, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Quit, None, false, actions);
         }

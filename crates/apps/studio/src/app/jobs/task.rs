@@ -6,6 +6,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
     thread,
+    time::{Duration, Instant},
 };
 
 use serde_json::Value;
@@ -78,18 +79,23 @@ impl Job for StudioJob {
 
 type Message = io::Result<(&'static str, String)>;
 
-pub(super) struct ChildJob {
+pub(crate) struct ChildJob {
     child: Child,
+    label: &'static str,
     rx: Receiver<Message>,
     reaped: bool,
+    stopped: Option<Instant>,
 }
 
 impl ChildJob {
     pub fn spawn(program: &Path, args: &[String], data: &Path) -> Result<Self, String> {
         let mut cmd = Command::new(program);
-        cmd.args(args)
-            .env("H2_DATA", data)
-            .stdin(Stdio::null())
+        cmd.args(args).env("H2_DATA", data);
+        Self::spawn_command(cmd, "h2")
+    }
+
+    pub(crate) fn spawn_command(mut cmd: Command, label: &'static str) -> Result<Self, String> {
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(unix)]
@@ -100,14 +106,16 @@ impl ChildJob {
         }
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("{}: {e}", program.display()))?;
+            .map_err(|e| format!("{}: {e}", cmd.get_program().to_string_lossy()))?;
         let (tx, rx) = mpsc::sync_channel(256);
         let out = child.stdout.take().unwrap();
         let err = child.stderr.take().unwrap();
         let job = Self {
             child,
+            label,
             rx,
             reaped: false,
+            stopped: None,
         };
         reader(out, "stdout", tx.clone())?;
         reader(err, "stderr", tx)?;
@@ -138,7 +146,9 @@ impl ChildJob {
     /// channel. Their EOF and the exit status are consumed on later ticks.
     pub fn signal(&mut self) -> Result<(), String> {
         if !self.reaped {
-            self.kill_group().map_err(|e| format!("stopping h2: {e}"))?;
+            self.kill_group()
+                .map_err(|e| format!("stopping {}: {e}", self.label))?;
+            self.stopped.get_or_insert_with(Instant::now);
         }
         Ok(())
     }
@@ -182,14 +192,17 @@ fn reader(
         .map_err(|e| format!("starting {stream} reader: {e}"))
 }
 
-impl Job for ChildJob {
-    fn poll(&mut self, _app: &mut App, log: &mut Log) -> Result<Option<()>, String> {
+impl ChildJob {
+    pub(crate) fn drain(
+        &mut self,
+        mut line: impl FnMut(&'static str, String),
+    ) -> Result<Option<()>, String> {
         // Bound the amount of work fed to a single editor frame.
         let mut drained = false;
         for _ in 0..256 {
             match self.rx.try_recv() {
-                Ok(Ok((stream, text))) => log.line(stream, text),
-                Ok(Err(e)) => return Err(format!("reading h2 output: {e}")),
+                Ok(Ok((stream, text))) => line(stream, text),
+                Ok(Err(e)) => return Err(format!("reading {} output: {e}", self.label)),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     drained = true;
@@ -197,13 +210,20 @@ impl Job for ChildJob {
                 }
             }
         }
-        if !drained {
+        // A detached tool (for example the ADB server) can keep a pipe
+        // open after the process group has been stopped. Allow time for
+        // buffered output, but never block cancellation on its EOF.
+        if !drained
+            && !self
+                .stopped
+                .is_some_and(|at| at.elapsed() >= Duration::from_secs(2))
+        {
             return Ok(None);
         }
         let Some(status) = self
             .child
             .try_wait()
-            .map_err(|e| format!("waiting for h2: {e}"))?
+            .map_err(|e| format!("waiting for {}: {e}", self.label))?
         else {
             return Ok(None);
         };
@@ -211,8 +231,14 @@ impl Job for ChildJob {
         if status.success() {
             Ok(Some(()))
         } else {
-            Err(format!("h2 exited with {status}"))
+            Err(format!("{} exited with {status}", self.label))
         }
+    }
+}
+
+impl Job for ChildJob {
+    fn poll(&mut self, _app: &mut App, log: &mut Log) -> Result<Option<()>, String> {
+        self.drain(|stream, text| log.line(stream, text))
     }
 
     fn stop(&mut self) -> Result<(), String> {

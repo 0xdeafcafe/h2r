@@ -164,3 +164,284 @@ fn a_queued_studio_job_can_be_stopped_before_its_first_tick() {
             .any(|row| row["stream"] == "stdout")
     );
 }
+
+#[test]
+fn device_build_preview_selects_only_fixed_recipes_without_launching() {
+    let mut app = App::new();
+    let temp = Temp::new("device-preview");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    for target in ["ios", "tvos", "quest", "quest-viewer", "xbox"] {
+        for action in ["build", "install", "run", "debug"] {
+            let params = json!({"op":"preview","target":target,"action":action});
+            let reply = call(&mut api, &mut app, method, params);
+            let recipe = match action {
+                "build" => format!("just {target}"),
+                _ => format!("just {target}-{action}"),
+            };
+            assert_eq!(reply["command"], recipe);
+            assert!(
+                Path::new(reply["checkout"].as_str().unwrap())
+                    .join("justfile")
+                    .is_file()
+            );
+        }
+    }
+    let device = call(
+        &mut api,
+        &mut app,
+        method,
+        json!({
+            "op":"preview","target":"ios","action":"install","device":"Ana's iPhone",
+            "iso":"My Discs/h2.iso","mappack":"off"
+        }),
+    );
+    assert_eq!(
+        device["command"],
+        r"just ios-install 'device=Ana'\''s iPhone' 'iso=My Discs/h2.iso' mappack=off"
+    );
+    for params in [
+        json!({}),
+        json!({"op":"preview","target":"ios"}),
+        json!({"op":"start","target":"ios","action":"shell"}),
+        json!({"op":"start","target":"other","action":"install"}),
+        json!({"op":"start","target":"quest-viewer","action":"build","iso":"disc.iso"}),
+        json!({"op":"preview","target":"ios","action":"run","iso":"disc.iso"}),
+        json!({"op":"preview","target":"quest","action":"debug","device":"hello\nthere"}),
+        json!({"op":"preview","target":"tvos","action":"install","device":"--help"}),
+        json!({"op":"preview","target":"xbox","action":"build","device":"192.0.2.1"}),
+        json!({"op":"preview","target":"xbox","action":"install","ip":"192.0.2.1"}),
+        json!({"op":"preview","target":"xbox","action":"data"}),
+        json!({"op":"preview","target":"quest-viewer","action":"data"}),
+        json!({"op":"preview","target":"quest","action":"data","iso":"disc.iso"}),
+        json!({"op":"preview","target":"quest","action":"data","mappack":"off"}),
+        json!({"op":"preview","target":"ios","action":"data","external":true}),
+        json!({"op":"preview","target":"xbox","action":"build","external":true}),
+        json!({"op":"preview","target":"ios","action":"install","external":"true"}),
+        json!({"op":"preview","target":"tvos","action":"build","external":true,"mappack":"off"}),
+        json!({"op":"preview","target":"quest","action":"reload","screen":"kit.example.yaml"}),
+        json!({"op":"preview","target":"quest-viewer","action":"reload","screen":"kit.example.yaml"}),
+        json!({"op":"preview","target":"ios","action":"reload"}),
+        json!({"op":"preview","target":"tvos","action":"reload","screen":"bad.yml"}),
+        json!({"op":"preview","target":"tvos","action":"reload","screen":"a..b.yaml"}),
+        json!({"op":"preview","target":"tvos","action":"reload","screen":"kit.example.yaml","iso":"disc.iso"}),
+        json!({"op":"preview","target":"ios","action":"reload","screen":"kit.example.yaml","mappack":"off"}),
+        json!({"op":"preview","target":"xbox","action":"run","screen":"kit.example.yaml"}),
+        json!({"op":"status","action":"install"}),
+        json!({"op":"start","command":"echo untrusted"}),
+        json!({"op":"cancel"}),
+    ] {
+        assert_eq!(
+            code_of(api.call(&mut app, method, params)),
+            code::INVALID_PARAMS
+        );
+    }
+    let status = call(&mut api, &mut app, method, json!({"op":"status"}));
+    assert_eq!(status["state"], "idle");
+    assert_eq!(status["id"], 0);
+    assert_eq!(status["log"], json!([]));
+}
+
+#[test]
+fn device_build_separates_apple_content_and_limits_xbox_deployment() {
+    let mut app = App::new();
+    let temp = Temp::new("device-console");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    let quest = call(
+        &mut api,
+        &mut app,
+        method,
+        json!({
+            "op":"preview", "target":"quest", "action":"data", "device":"usb"
+        }),
+    );
+    assert_eq!(quest["command"], "just quest-data device=usb");
+    for target in ["ios", "tvos"] {
+        for (params, suffix) in [
+            (
+                json!({"op":"preview","target":target,"action":"build","iso":"disc.iso","external":true}),
+                " iso=disc.iso maps=external",
+            ),
+            (
+                json!({"op":"preview","target":target,"action":"install","device":"TV","iso":"disc.iso","external":true}),
+                "-install device=TV iso=disc.iso maps=external",
+            ),
+            (
+                json!({"op":"preview","target":target,"action":"data","device":"TV","iso":"disc.iso","mappack":"pack.iso"}),
+                "-data device=TV iso=disc.iso mappack=pack.iso",
+            ),
+        ] {
+            let result = call(&mut api, &mut app, method, params);
+            assert_eq!(result["command"], format!("just {target}{suffix}"));
+        }
+    }
+    // Exercise the real refusal path without changing process-wide variables
+    // or ever addressing the developer's console.
+    let configured = std::env::var("H2_XBOX").unwrap_or_default();
+    let other = if configured == "192.0.2.1" {
+        "192.0.2.2"
+    } else {
+        "192.0.2.1"
+    };
+    for action in ["build", "install", "run", "debug", "reload"] {
+        let mut params = json!({"op":"preview","target":"xbox","action":action});
+        let mut command = String::from("just xbox");
+        if action != "build" {
+            params["device"] = json!(other);
+            command.push_str(&format!("-{action} ip={other}"));
+        }
+        if matches!(action, "build" | "install") {
+            params["iso"] = json!("disc.iso");
+            params["mappack"] = json!("off");
+            command.push_str(" iso=disc.iso mappack=off");
+        }
+        if action == "reload" {
+            params["screen"] = json!("content/ui/screens/kit.example.yaml");
+            command.push_str(" screen=content/ui/screens/kit.example.yaml");
+        }
+        let result = call(&mut api, &mut app, method, params.clone());
+        assert_eq!(result["command"], command);
+        if action != "build" {
+            params["op"] = json!("start");
+            let error = api.call(&mut app, method, params).unwrap_err();
+            assert_eq!(error.code, code::REFUSED);
+            assert!(error.message.contains("H2_XBOX"));
+        }
+    }
+    assert_eq!(app.device_build.id, 0);
+}
+
+#[test]
+fn device_build_reload_accepts_one_local_screen_only_for_apple_and_xbox() {
+    let mut app = App::new();
+    let temp = Temp::new("device-reload");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    for target in ["ios", "tvos"] {
+        let preview = call(
+            &mut api,
+            &mut app,
+            method,
+            json!({
+                "op":"preview", "target":target, "action":"reload", "device":"Living Room",
+                "screen":"content/ui/screens/kit.example.yaml"
+            }),
+        );
+        assert_eq!(
+            preview["command"],
+            format!(
+                "just {target}-reload 'device=Living Room' screen=content/ui/screens/kit.example.yaml"
+            )
+        );
+    }
+    for screen in [
+        "content/ui/design.yaml",
+        "content/ui/screens/../design.yaml",
+        "other.yaml",
+    ] {
+        let error = api
+            .call(
+                &mut app,
+                method,
+                json!({
+                    "op":"start", "target":"ios", "action":"reload", "screen":screen
+                }),
+            )
+            .unwrap_err();
+        assert_eq!(error.code, code::REFUSED);
+        assert!(error.message.contains("content/ui/screens"));
+    }
+    assert_eq!(app.device_build.id, 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn device_build_streams_bounded_output_and_only_cancels_the_current_job() {
+    use std::time::{Duration, Instant};
+    let temp = Temp::new("device-build");
+    let mut app = App::new();
+    app.device_build.program = Some(program(
+        &temp,
+        r#"
+        case "$1" in
+          quest-debug) echo 'following'; exec sleep 30 ;;
+          tvos-install) printf '%s\n' "$# $2" ;;
+          ios-reload) printf '%s\n' "$@" ;;
+          ios) i=0; while [ "$i" -lt 240 ]; do echo "line $i"; i=$((i+1)); done; exit 7 ;;
+          *) exit 1 ;;
+        esac
+    "#,
+    ));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    let finish = |api: &mut Api, app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.device_build.busy() {
+            app.poll_jobs();
+            assert!(Instant::now() < deadline, "job never finished");
+            std::thread::yield_now();
+        }
+        call(api, app, method, json!({"op":"status"}))
+    };
+    let first = call(
+        &mut api,
+        &mut app,
+        method,
+        json!({
+            "op":"start","target":"tvos","action":"install","device":"TV $(echo anything)"
+        }),
+    );
+    assert_eq!(first["state"], "running");
+    let done = finish(&mut api, &mut app);
+    assert_eq!(done["state"], "succeeded");
+    assert_eq!(done["log"], json!(["2 device=TV $(echo anything)"]));
+    let reload = call(
+        &mut api,
+        &mut app,
+        method,
+        json!({
+            "op":"start","target":"ios","action":"reload","device":"My iPad",
+            "screen":"content/ui/screens/kit.example.yaml"
+        }),
+    );
+    assert_eq!(reload["action"], "reload");
+    let done = finish(&mut api, &mut app);
+    assert_eq!(done["state"], "succeeded");
+    assert_eq!(
+        done["log"],
+        json!([
+            "ios-reload",
+            "device=My iPad",
+            "screen=content/ui/screens/kit.example.yaml"
+        ])
+    );
+    let start = json!({"op":"start","target":"quest","action":"debug"});
+    let next = call(&mut api, &mut app, method, start.clone());
+    assert_ne!(next["id"], first["id"]);
+    assert_eq!(code_of(api.call(&mut app, method, start)), code::REFUSED);
+    let cancel = |job: &Value| json!({"op":"cancel","id":job["id"]});
+    assert_eq!(
+        code_of(api.call(&mut app, method, cancel(&first))),
+        code::REFUSED
+    );
+    let stopping = call(&mut api, &mut app, method, cancel(&next));
+    assert_eq!(stopping["state"], "cancelling");
+    assert_eq!(finish(&mut api, &mut app)["state"], "cancelled");
+
+    call(
+        &mut api,
+        &mut app,
+        method,
+        json!({"op":"start","target":"ios","action":"build"}),
+    );
+    let failed = finish(&mut api, &mut app);
+    assert_eq!(failed["state"], "failed");
+    let log = failed["log"].as_array().unwrap();
+    assert_eq!(log.len(), 200);
+    assert_eq!(log[198], "line 239");
+    assert!(log[199].as_str().unwrap().contains("exited"));
+}

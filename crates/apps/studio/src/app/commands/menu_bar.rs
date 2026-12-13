@@ -30,6 +30,7 @@ menu_items! {
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
     OpenPackage => ("open-package", "File", "Open package...", ""),
+    DeviceBuilds => ("device-builds", "File", "Device builds", ""),
     ExportHud => ("export-hud", "File", "Export map with HUD edits...", ""),
     ImportPng => ("import-png", "File", "Import PNG...", ""),
     ExportPng => ("export-png", "File", "Export PNG...", ""),

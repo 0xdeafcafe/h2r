@@ -1,5 +1,7 @@
 //! Studio Home and the tag repository's first-run setup
 //! (docs/tools/workspace/tag-workspace.md, "First start").
+mod devices;
+
 use std::path::PathBuf;
 
 use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
@@ -15,6 +17,7 @@ enum Page {
     Home,
     Extract,
     Maps,
+    Devices,
 }
 
 /// A destination for the shell to open.
@@ -33,6 +36,7 @@ pub(super) enum HomeExit {
 #[derive(Default)]
 pub struct WorkspaceUi {
     page: Page,
+    devices: devices::Panel,
     /// The disc path typed or picked.
     disc: String,
     /// The disc's maps and bytes, as last read for the path shown.
@@ -46,6 +50,11 @@ pub struct WorkspaceUi {
 }
 
 impl WorkspaceUi {
+    pub(super) fn device_builds(&mut self) {
+        self.page = Page::Devices;
+        self.devices.open();
+    }
+
     pub(super) fn home(&mut self) {
         self.page = Page::Home;
         self.opening_map = None;
@@ -88,6 +97,7 @@ pub(super) fn first_start(
             Page::Home => "Home",
             Page::Extract => "Set up Tags",
             Page::Maps => "Maps",
+            Page::Devices => "Device builds",
         };
         {
             let _font = ui.push_font(fonts.title);
@@ -105,6 +115,10 @@ pub(super) fn first_start(
             Page::Home => destinations(ui, app, st, fonts, can_resume),
             Page::Extract => extract(ui, app, st, dialogs),
             Page::Maps => maps(ui, app, st, dialogs, actions),
+            Page::Devices => {
+                st.devices.draw(ui, app, fonts, dialogs);
+                None
+            }
         };
     });
     exit
@@ -152,6 +166,18 @@ fn destinations(
         "Browse maps or start a new map.",
     ) {
         st.page = Page::Maps;
+    }
+    if destination(
+        ui,
+        fonts,
+        "Device builds###home-devices",
+        if app.device_build.busy() {
+            "A device job is running. View its output or cancel it."
+        } else {
+            "Build, install and debug on iPhone, iPad, Apple TV, Quest or Xbox."
+        },
+    ) {
+        st.device_builds();
     }
     if can_resume && controls::action(ui, "Return to editor", "workspace-resume") {
         return Some(HomeExit::Editor);
