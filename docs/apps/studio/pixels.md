@@ -26,6 +26,11 @@ A stroke reaches a paired game on the next frame through the path every bitmap e
 
 ## Save
 
+Studio keeps each unsaved bitmap in memory while you work on another.
+Reopening its tag in Pixels or with `pixels.import` restores its layers,
+active layer, dimensions and history. Studio resolves live bitmap handles
+against the open map when you switch back.
+
 A PNG imported as a new image has unsaved changes until its first save.
 Saving preserves undo and redo. Undoing or redoing to the saved state
 clears the unsaved mark. Editing a different branch keeps the mark until

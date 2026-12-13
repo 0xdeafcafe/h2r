@@ -109,6 +109,7 @@ impl Channels {
 /// The bench's own state: the pictures on the GPU and how the image shows.
 #[derive(Default)]
 pub struct PixelsUi {
+    viewed: Option<String>,
     pictures: MapListUi,
     channels: Channels,
     /// The image's picture and what it was made from: revision, mip and
@@ -149,10 +150,14 @@ fn shown(rgba: &[u8], channels: Channels) -> Vec<u8> {
 /// The Pixels bench of `tag` (`bitm:<path>`).
 pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &str) {
     let want = tag_text(tag);
-    if app.pixels.tag.as_deref() != Some(want.as_str()) {
-        if let Err(e) = app.pixels_open(&want, None) {
-            app.pixels.status = e;
-        }
+    if app.pixels.tag.as_deref() != Some(want.as_str())
+        && let Err(e) = app.pixels_open(&want, None)
+    {
+        states::failed(ui, "Could not open the bitmap", &e);
+        return;
+    }
+    if st.viewed.as_deref() != Some(want.as_str()) {
+        st.viewed = Some(want.clone());
         app.bitmap_preview.recall(&want);
         st.manual_zoom = false;
         st.find.clear();
