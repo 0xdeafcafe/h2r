@@ -43,6 +43,8 @@ pub struct Motion {
     /// aim, as the control record holds them.
     pub throttle: [f32; 3],
     pub desired_facing: [f32; 3],
+    /// The control requests a body turn even inside the ordinary idle facing cone.
+    pub precise_facing: bool,
     pub desired_aim: [f32; 3],
     /// The unit's aim (`UnitPart::aim`): where the unit update has turned
     /// it toward the desired aim, which the animation's aim reads.
@@ -191,6 +193,7 @@ impl Default for Motion {
             forward: [1.0, 0.0, 0.0],
             throttle: [0.0; 3],
             desired_facing: [1.0, 0.0, 0.0],
+            precise_facing: false,
             desired_aim: [1.0, 0.0, 0.0],
             aim: [1.0, 0.0, 0.0],
             ground_normal: None,
