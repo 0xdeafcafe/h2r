@@ -133,19 +133,19 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         let sep = " \u{b7} ";
         let total: f32 = parts.iter().map(|(t, _)| ui.calc_text_size(t)[0]).sum::<f32>()
             + parts.len().saturating_sub(1) as f32 * ui.calc_text_size(sep)[0];
-        if !parts.is_empty() && ui.cursor_screen_pos()[0] + ui.content_region_avail()[0] - ui.item_rect_max()[0] > total + 16.0 {
-            ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - total);
+        if !parts.is_empty() {
+            let available = ui.content_region_avail()[0];
+            if ui.cursor_screen_pos()[0] + available - ui.item_rect_max()[0] > total + 16.0 {
+                ui.same_line_with_pos(ui.cursor_pos()[0] + available - total);
+            }
             for (n, (text, tone)) in parts.iter().enumerate() {
-                if n > 0 {
+                if n > 0 && total <= available {
                     ui.same_line_with_spacing(0.0, 0.0);
                     ui.text_disabled(sep);
                     ui.same_line_with_spacing(0.0, 0.0);
                 }
                 ui.align_text_to_frame_padding();
                 ui.text_colored(*tone, text);
-                if n + 1 < parts.len() {
-                    ui.same_line_with_spacing(0.0, 0.0);
-                }
             }
         }
     }

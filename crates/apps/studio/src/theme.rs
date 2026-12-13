@@ -3199,6 +3199,10 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
 
 /// An icon tile of a tile menu (`ui::controls::rich_tiles`): its size.
 pub(crate) const MENU_TILE_W: f32 = 104.0;
+/// Section accents in the app bar. Selection and error colours keep their own roles.
+pub(crate) const RIBBON_INKS: [[f32; 4]; 4] = [
+    ACCENT, rgb(130, 208, 199), rgb(195, 173, 235), rgb(228, 191, 153),
+];
 pub(crate) const MENU_TILE_H: f32 = 76.0;
 pub(crate) const MENU_TILE_GAP: f32 = 6.0;
 

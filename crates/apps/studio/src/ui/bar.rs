@@ -9,7 +9,7 @@ use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::controls::{self, MenuItem, MenuRow};
 use super::play::{LINK_POPUP, PlayUi};
-use crate::app::commands::menu_bar::bar_item;
+use crate::app::commands::menu_bar::{bar_item, CONTENT_GROUPS, ENGINE_GROUPS, RULES_GROUPS};
 use crate::app::dock::{Panel, Preset};
 use crate::app::{Action, App};
 use crate::device_build::State;
@@ -34,6 +34,7 @@ pub(super) const fn height() -> f32 {
 /// What the Maps picker draws its cards with: its search and group, the
 /// levels' pictures and the GPU they load on.
 pub(super) struct LevelMenu<'a, 'g> {
+    pub open_menu: Option<&'static str>,
     pub picker: &'a mut super::chain_row::LevelPicker,
     pub pictures: &'a mut super::map_list::MapListUi,
     pub gpu: &'a mut crate::viewport::Gpu<'g>,
@@ -169,6 +170,9 @@ pub(super) fn draw(
                 nav_room - device_width, search_min, session_width, compact_game,
             );
             ui.set_cursor_pos([EDGE, row]);
+            if let Some(id) = level.open_menu {
+                ui.open_popup(id);
+            }
             workspace_menu(ui, app);
             ui.same_line();
             // The Maps row opens its picker under the Content button.
@@ -254,58 +258,49 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
     MenuItem::new(id, format!("bar-{id}"), item.icon, item.title, item.explain)
 }
 
-/// A short flyout on wide windows, a scrolling list when space is tight.
-/// Measure the actual rows so captions at larger font sizes stay inside.
+/// The title on a tile stays short. Its hint carries the full command.
+fn tile(id: &'static str) -> MenuItem<&'static str> {
+    let mut item = match id {
+        "new-map" => MenuItem::new(id, "bar-new-map", icon::MAP_PLUS, "New map", "Build a map from a starter"),
+        "new-asset" => MenuItem::new(id, "bar-new-asset", icon::IMAGE, "New picture", "Create a texture, icon, decal or sprite"),
+        _ => bar_row(id),
+    };
+    item.title = match id {
+        "films" => "Captures",
+        "engine-simulations" => "Playtests",
+        "engine-benchmarking" => "Timing",
+        "game-modes" => "Browse rules",
+        "game-variants" => "Variants",
+        "imports" => "Imports",
+        _ => return item,
+    }.to_owned();
+    item
+}
+
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
     use crate::app::game_setup::SetupAction;
     use crate::ui::content_rows::Row;
-    let mut picked = None;
-    let room = ui.io().display_size()[0] - ui.cursor_screen_pos()[0] - theme::POPUP_PADDING[0] * 2.0 - 16.0;
-    if let Some(_menu) = controls::menu(ui, "Content", "bar-content", "Scenarios, assets and imports") {
-        let no_level = (!app.session.is_open()).then_some("Open a scenario first");
-        let no_water = app.water_off();
-        let scenario = [
-            MenuRow::group("Scenario"),
-            bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
-            MenuItem::new("new-map", "bar-new-map", icon::PLUS, "New map...", "Build a map from a starter").row(),
-            bar_row("map-tags").off(no_level).row(),
-            bar_row("sky").off(no_level).row(),
-            bar_row("water").off(no_water.as_deref()).row(),
-            bar_row("lightmaps").off(no_level).row(),
-            bar_row("forge").off(no_level).row(),
-        ];
-        let library = [
-            MenuRow::group("Library"),
-            MenuItem::new("new-asset", "bar-new-asset", icon::IMAGE, "New picture...", "Create a texture, icon, decal or sprite").row(),
-            bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
-            bar_row("text").row(),
-            bar_row("fonts").row(),
-            bar_row("films").current(!app.frame.home && films_shown(app)).row(),
-            MenuRow::group("Sources"),
-            bar_row("games").current(app.frame.home && !app.frame.devices).row(),
-            bar_row("imports").row(),
-        ];
-        let across = controls::rich_width(ui, &scenario) + controls::rich_width(ui, &library)
-            + ui.clone_style().item_spacing()[0] <= room;
-        ui.group(|| picked = controls::rich_rows(ui, &scenario, false));
-        if across {
-            ui.same_line();
+    let picked = controls::ribbon(ui, "Content", "bar-content", "Scenarios, assets and imports", CONTENT_GROUPS, |id| {
+        let item = tile(id);
+        match id {
+            "maps" => item.current(app.session.is_open() && !app.frame.home && !app.frame.repository),
+            "map-tags" | "sky" | "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
+            "water" => item.off(app.water_off().as_deref()),
+            "tags" => item.current(app.frame.repository && !app.frame.home),
+            "films" => item.current(!app.frame.home && films_shown(app)),
+            "games" => item.current(app.frame.home && !app.frame.devices),
+            _ => item,
         }
-        ui.group(|| picked = controls::rich_rows(ui, &library, false).or(picked));
-    }
+    });
     ui.same_line();
-    let rules = controls::rich_menu(ui, "Rules", "bar-rules", "Rule scripts, variants and playlists", || {
-        vec![
-            MenuRow::group("Scripts"),
-            bar_row("game-modes").current(app.game_setup.hub).row(),
-            bar_row("rules-script").row(),
-            MenuRow::group("Settings and rotation"),
-            bar_row("game-variants").row(),
-            bar_row("playlists").current(!app.frame.home && app.surface() == Surface::Playlists).row(),
-            bar_row("skulls").row(),
-            bar_row("campaigns").row(),
-        ]
+    let rules = controls::ribbon(ui, "Rules", "bar-rules", "Rule scripts, variants and playlists", RULES_GROUPS, |id| {
+        let item = tile(id);
+        match id {
+            "game-modes" => item.current(app.game_setup.hub),
+            "playlists" => item.current(!app.frame.home && app.surface() == Surface::Playlists),
+            _ => item,
+        }
     });
     let picked = picked.or(rules);
     match picked {
@@ -352,22 +347,9 @@ fn films_shown(app: &App) -> bool {
 /// What the Engine menu holds: the game's own parts and the views of the
 /// running game.
 fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let picked = controls::rich_menu(ui, "Engine", "bar-engine", "VR, UI, HUD, rendering, simulations and benchmarking: the game's own parts", || {
-        let no_level = (!app.session.is_open()).then_some("Open a level first: it is tested in one");
-        vec![
-            bar_row("engine-vr").row(),
-            bar_row("engine-ui").row(),
-            bar_row("engine-hud").row(),
-            bar_row("engine-session").row(),
-            bar_row("engine-rendering").row(),
-            bar_row("engine-objects").row(),
-            bar_row("engine-physics").off(no_level).row(),
-            bar_row("map-review").off(no_level).row(),
-            bar_row("engine-simulations").off(no_level).row(),
-            bar_row("engine-benchmarking").off(no_level).row(),
-            MenuRow::Rule,
-            bar_row("engine-patches").off(no_level).row(),
-        ]
+    let picked = controls::ribbon(ui, "Engine", "bar-engine", "Interface, live game and testing tools", ENGINE_GROUPS, |id| {
+        let needs_level = matches!(id, "engine-physics" | "map-review" | "engine-simulations" | "engine-benchmarking" | "engine-patches");
+        tile(id).off((needs_level && !app.session.is_open()).then_some("Open a scenario first"))
     });
     use crate::ui::content_rows::Row;
     match picked {
@@ -423,6 +405,7 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.set_next_item_width(220.0);
             ui.input_text("##bar-live-code", &mut app.live_account.code_draft)
                 .hint("Sign-in code")
+                .password(true)
                 .build();
             if controls::action_off(ui, "Sign in", "bar-live-sign-in", busy) {
                 actions.push(Action::Live(crate::app::live_account::LiveAction::SignIn {

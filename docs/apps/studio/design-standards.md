@@ -316,9 +316,18 @@ Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
+Content, Rules and Engine use the same command ribbon
+(`ui/controls/ribbon.rs`). The groups in `app/commands/menu_bar.rs` supply
+both the tile order and the groups in `shell.menus`. Each group has
+a heading and a distinct icon tint.
+
+Each tile names its action.
+Hover shows the description or the requirement for a disabled action.
+When width runs short, groups lose a column and then wrap as units.
+
 ### Menu bars
 
-The menus of the global bar (Workspace, Content, Engine, the Package menu
+The menus of the global bar (Workspace, Content, Rules, Engine, Live, the Package menu
 named for the write target, and the status pill) and of the World toolbar
 (More, Camera, View and the others beside them) act as one menu bar, as on
 macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);

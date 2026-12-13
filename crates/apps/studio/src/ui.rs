@@ -210,6 +210,8 @@ pub struct Studio {
     /// A shell.panel destination: the window to focus, with the frames
     /// left to ask.
     want_panel: Option<(String, u8)>,
+    /// One request from the private context of a serve capture.
+    pub(crate) want_menu: Option<&'static str>,
     /// A drawer tab asked for from outside the frame (a state's fix).
     show_drawer: Option<crate::app::frame::Drawer>,
     /// The dock's drag and what it last saw (`ui::frame::docking`).
@@ -418,6 +420,7 @@ impl Studio {
             show_open_package: false,
             palette: Default::default(),
             want_panel: None,
+            want_menu: None,
             show_drawer: None,
             dock_ui: Default::default(),
             hint: None,
@@ -616,6 +619,7 @@ impl Studio {
         }
         let bar_span = span("ui.bar");
         let level = bar::LevelMenu {
+            open_menu: self.want_menu.take(),
             picker: &mut self.level_picker,
             pictures: &mut self.map_list,
             gpu,

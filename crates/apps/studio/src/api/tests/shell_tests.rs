@@ -666,3 +666,28 @@ fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
         assert_eq!(app.scope(), scope);
     }
 }
+
+#[test]
+fn shell_capture_opens_a_ribbon_in_the_capture_only() {
+    let t = Temp::new("ribbon");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"unknown"}));
+    assert_eq!(code_of(invalid), code::INVALID_PARAMS);
+    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"content","chat":100}));
+    assert_eq!(code_of(mixed), code::INVALID_PARAMS);
+    for name in ["content", "engine", "rules", "closed"] {
+        let mut args = json!({"size":[900,640],"out":t.path("ribbon.png")});
+        if name != "closed" {
+            args["menu"] = json!(name);
+        }
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, args) {
+            Ok(v) => v,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        let popup = got["windows"].as_array().unwrap().iter()
+            .any(|w| w["name"].as_str().unwrap().starts_with("##Popup"));
+        assert_eq!(popup, name != "closed", "{name}: {}", got["windows"]);
+    }
+}

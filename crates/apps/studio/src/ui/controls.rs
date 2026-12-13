@@ -19,6 +19,8 @@ mod list;
 pub use list::*;
 mod form;
 pub use form::*;
+mod ribbon;
+pub use ribbon::ribbon;
 mod menu_bar;
 pub use menu_bar::Bar;
 mod visual;
@@ -463,7 +465,7 @@ pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
 pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, None, || false)
+    dropdown(ui, text, id, tip, None, || false, || {})
 }
 
 /// A menu that can also open when a drag crosses its button. The caller
@@ -471,15 +473,15 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
 pub(super) fn drop_menu<'ui>(
     ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
 ) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, None, drag_over)
+    dropdown(ui, text, id, tip, None, drag_over, || {})
 }
 
 /// A labelled property's editable value fills its inspector column.
 pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false)
+    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool) -> Option<PopupToken<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
@@ -495,6 +497,9 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     }
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
+    if ui.is_popup_open(&list) {
+        prepare();
+    }
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.

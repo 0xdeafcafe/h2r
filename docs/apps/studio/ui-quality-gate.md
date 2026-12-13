@@ -67,7 +67,7 @@ fails until it is removed.
 
 ## Capture through the API
 
-`shell.capture {size?, scale?, frames?, out?}` draws the open state through
+`shell.capture {size?, scale?, frames?, out?, menu?}` draws the open state through
 the same `Headless` the gate uses, writes the PNG and answers the windows
 drawn and the findings ([agent-api.md](agent-api/agent-api.md)). Under
 `h2-editor --serve` it draws as the gate does. In the window a second Dear
@@ -78,6 +78,10 @@ PNG (answer `{path, size, source: "window", scope, tool}`, no findings). The
 serve capture draws with the
 serve loop's game link (`Api::lend`), so the menu and status match the real
 link, and it never starts a game of its own (`PlayUi::auto_start` is off).
+
+For a command ribbon, pass `menu` as `content`, `rules` or `engine` to the
+serve capture. The menu opens in the offscreen context for that picture
+only. The window refuses this option. Choose either `menu` or `chat`.
 
 ## Not verified
 
