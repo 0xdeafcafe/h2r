@@ -13,6 +13,8 @@ use crate::collision::{self, STRIDES};
 use crate::geometry::*;
 use crate::structure::{self, Placement, pack_normal};
 
+mod campaign_starts;
+
 fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
 }
