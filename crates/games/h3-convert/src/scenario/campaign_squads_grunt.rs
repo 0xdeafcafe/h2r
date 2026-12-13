@@ -1,10 +1,10 @@
-//! Grunt Camp ground squads and their two independently woken spawn runs.
+//! Grunt Camp and Path A share difficulty-specific captains and ground starts.
 use super::super::fade::{Syntax, datum};
 use super::*;
-use h3_map::campaign::squads::GRUNT_CAMP as NAMES;
+use h3_map::campaign::squads::{GRUNT_CAMP as NAMES, PATH_A};
 
-pub(super) fn camp(s: &Squad) -> bool {
-    NAMES.contains(&s.name.as_str())
+pub(super) fn ground(s: &Squad) -> bool {
+    NAMES.contains(&s.name.as_str()) || PATH_A.contains(&s.name.as_str())
 }
 
 pub(super) fn captain(s: &Squad) -> Option<(&'static str, &'static str)> {
@@ -12,6 +12,8 @@ pub(super) fn captain(s: &Squad) -> Option<(&'static str, &'static str)> {
         "sq_gc_cov_01" => Some(("sq_gc_cov_01_heroic", "sq_gc_cov_01_grunts")),
         "sq_gc_cov_03" => Some(("sq_gc_cov_03_heroic", "sq_gc_cov_03_grunts")),
         "sq_gc_cov_rein_01" => Some(("sq_gc_cov_rein_01_heroic", "sq_gc_cov_rein_01_grunts")),
+        "sq_pa_cov_01" => Some(("sq_pa_cov_01_heroic", "sq_pa_cov_01_grunts")),
+        "sq_pa_cov_02" => Some(("sq_pa_cov_02_heroic", "sq_pa_cov_02_grunts")),
         _ => None,
     }
 }
@@ -29,11 +31,11 @@ pub(super) fn rows(s: &Squad) -> Vec<(&str, &[Fireteam], u16)> {
 }
 
 pub(super) fn prefix(squads: &[Squad]) -> Result<usize> {
-    let Some(first) = squads.iter().position(camp) else {
+    let Some(first) = squads.iter().position(ground) else {
         return Ok(squads.len());
     };
     let tail = &squads[first..];
-    if tail.len() != NAMES.len() {
+    if tail.len() != NAMES.len() && tail.len() != NAMES.len() + PATH_A.len() {
         return Err(invalid("incomplete Grunt Camp bindings"));
     }
     for (i, (s, name)) in tail.iter().zip(NAMES).enumerate() {
@@ -57,6 +59,22 @@ pub(super) fn prefix(squads: &[Squad]) -> Result<usize> {
             return Err(invalid(format!("invalid Grunt Camp binding for {name}")));
         }
     }
+    for (i, (s, name)) in tail[NAMES.len()..].iter().zip(PATH_A).enumerate() {
+        let condition = if matches!(i, 1..=3 | 7) {
+            Condition::HeroicOrHigher
+        } else {
+            Condition::Always
+        };
+        if s.name != name
+            || s.condition != condition
+            || s.expression.is_none()
+            || s.objective != if i == 4 { 9 } else { 10 }
+            || s.parent != [24, 24, 25, 25, 22, 24, 25, 24][i]
+            || s.fireteams.len() != if captain(s).is_some() { 2 } else { 1 }
+        {
+            return Err(invalid(format!("invalid Path A binding for {name}")));
+        }
+    }
     Ok(first)
 }
 
@@ -64,9 +82,22 @@ pub(super) fn prefix(squads: &[Squad]) -> Result<usize> {
 pub fn combine_grunt_camp(opening: &Allies, camp: &Allies) -> Result<Allies> {
     jungle::validate(&opening.squads)?;
     let all = merge(opening, camp)?;
-    if prefix(&all.squads)? != opening.squads.len() || camp.squads.is_empty() {
+    if prefix(&all.squads)? != opening.squads.len() || camp.squads.len() != NAMES.len() {
         return Err(invalid("missing Grunt Camp squads"));
     }
+    dependencies(&all)?;
+    Ok(all)
+}
+
+/// Attach the two Path A waves to the preceding Sierra ground encounters.
+pub fn combine_path_a(camp: &Allies, path: &Allies) -> Result<Allies> {
+    let first = prefix(&camp.squads)?;
+    jungle::validate(&camp.squads[..first])?;
+    if camp.squads.len() != first + NAMES.len() || path.squads.len() != PATH_A.len() {
+        return Err(invalid("Path A requires a complete Grunt Camp"));
+    }
+    let all = merge(camp, path)?;
+    prefix(&all.squads)?;
     dependencies(&all)?;
     Ok(all)
 }
@@ -75,23 +106,39 @@ impl Bindings<'_> {
     pub(super) fn jungle_len(&self) -> usize {
         self.placements
             .iter()
-            .position(|(_, s)| camp(s))
+            .position(|(_, s)| ground(s))
             .unwrap_or(self.placements.len())
     }
 
     /// Whether the entire camp subtree has been installed.
     pub fn has_grunt_camp(&self) -> bool {
-        self.placements.len() - self.jungle_len() == NAMES.len()
+        self.placements.len() - self.jungle_len() == NAMES.len() || self.has_path_a()
+    }
+
+    /// Whether both Path A waves are installed after the camp.
+    pub fn has_path_a(&self) -> bool {
+        self.placements.len() - self.jungle_len() == NAMES.len() + PATH_A.len()
     }
 
     fn camp_rows(&self) -> Result<&[(i16, &Squad)]> {
-        let rows = &self.placements[self.jungle_len()..];
-        if rows.len() != NAMES.len()
-            || !rows.iter().zip(NAMES).all(|((target, s), name)| {
-                s.name == name && self.squads.get(&s.index) == Some(target)
-            })
+        self.wave(self.jungle_len(), &NAMES)
+    }
+
+    fn path_rows(&self) -> Result<&[(i16, &Squad)]> {
+        self.wave(self.jungle_len() + NAMES.len(), &PATH_A)
+    }
+
+    fn wave(&self, first: usize, names: &[&str]) -> Result<&[(i16, &Squad)]> {
+        let rows = self
+            .placements
+            .get(first..first + names.len())
+            .ok_or_else(|| invalid("incomplete Sierra placement map"))?;
+        if !rows
+            .iter()
+            .zip(names)
+            .all(|((target, s), &name)| s.name == name && self.squads.get(&s.index) == Some(target))
         {
-            return Err(invalid("incomplete Grunt Camp placement map"));
+            return Err(invalid("invalid Sierra placement map"));
         }
         Ok(rows)
     }
@@ -125,13 +172,44 @@ pub(in super::super) fn append_grunt_camp(
     for &row in &rows[..4] {
         tail = spawn(n, tail, row)
     }
+    Ok(bonus(n, tail, &rows[4..6]))
+}
+
+fn bonus(n: &mut Syntax, prev: usize, rows: &[(i16, &Squad)]) -> usize {
     let (branch, test) = heroic(n);
-    let (begin, head) = n.typed_call(0, "begin", 4);
-    n.link(tail, branch);
+    let (begin, mut tail) = n.typed_call(0, "begin", 4);
+    n.link(prev, branch);
     n.link(test, begin);
-    let prev = spawn(n, head, rows[4]);
-    spawn(n, prev, rows[5]);
-    Ok(branch)
+    for &row in rows {
+        tail = spawn(n, tail, row);
+    }
+    branch
+}
+
+// The additional Grunts and the pair of snipers use distinct Heroic
+// predicates. The Marine is placed on every difficulty before sleep 1.
+pub(in super::super) fn append_path_a(
+    n: &mut Syntax,
+    prev: usize,
+    b: &Bindings<'_>,
+) -> Result<usize> {
+    let rows = b.path_rows()?;
+    let tail = spawn(n, prev, rows[0]);
+    let tail = bonus(n, tail, &rows[1..2]);
+    let tail = bonus(n, tail, &rows[2..4]);
+    Ok(spawn(n, tail, rows[4]))
+}
+
+// The caller owns the volume wait, objective assignment and save.
+pub(in super::super) fn append_path_a_upper(
+    n: &mut Syntax,
+    prev: usize,
+    b: &Bindings<'_>,
+) -> Result<usize> {
+    let rows = b.path_rows()?;
+    let tail = spawn(n, prev, rows[5]);
+    let tail = spawn(n, tail, rows[6]);
+    Ok(bonus(n, tail, &rows[7..]))
 }
 
 fn at_most(

@@ -23,73 +23,7 @@ pub struct Floodship {
     pub after_fade: [i16; 4],
 }
 
-fn sleep(e: &Expr) -> Result<i16> {
-    if e.builtin("sleep")
-        && let [ticks] = e.args.as_slice()
-        && let Some(n) = ticks.short()
-        && n > 0
-    {
-        return Ok(n);
-    }
-    Err(invalid(format!(
-        "expected positive Floodship sleep at {:?}",
-        e.id
-    )))
-}
-
-fn black(e: &Expr) -> Result<i16> {
-    if e.builtin("fade_out")
-        && let [r, g, b, ticks] = e.args.as_slice()
-        && [r, g, b]
-            .iter()
-            .all(|x| x.ty == "real" && x.kind == Kind::Literal(0))
-        && let Some(ticks) = ticks.short()
-    {
-        return Ok(ticks);
-    }
-    Err(invalid("expected Floodship fade to black"))
-}
-
-fn flag(e: &Expr, name: &str, expected: bool) -> bool {
-    e.builtin(name)
-        && matches!(e.args.as_slice(), [x] if x.ty == "boolean"
-            && matches!(x.kind, Kind::Literal(v) if v >> 24 == u32::from(expected)))
-}
-
-fn body<'a>(p: &'a Program, e: &Expr, name: &str) -> Result<&'a [Expr]> {
-    let slot = p.script(name, "static")?;
-    if e.kind != Kind::Call(slot) || !e.args.is_empty() {
-        return Err(invalid(format!("missing direct call to {name}")));
-    }
-    Ok(&p.scripts[slot].root.args)
-}
-
-fn exit(program: &Program, end: &Expr) -> Result<()> {
-    let bad = || invalid("unexpected Floodgate end_mission");
-    let [branch, won] = body(program, end, "end_mission")? else {
-        return Err(bad());
-    };
-    let [playtest, _, retail] = branch.args.as_slice() else {
-        return Err(bad());
-    };
-    let [fade, stop, release] = retail.args.as_slice() else {
-        return Err(bad());
-    };
-    if !branch.builtin("if")
-        || !matches!(playtest.kind, Kind::External(_))
-        || !playtest.named("global_playtest_mode")
-        || !retail.builtin("begin")
-        || black(fade)? != 0
-        || !stop.builtin("cinematic_stop")
-        || !stop.args.is_empty()
-        || !flag(release, "camera_control", false)
-        || !won.builtin("game_won")
-        || !won.args.is_empty()
-    {
-        return Err(bad());
-    }
-    Ok(())
-}
+use super::ending::{body, exit, sleep};
 
 fn device<R: Read + Seek>(
     map: &H3Map<R>,
@@ -125,7 +59,10 @@ fn device<R: Read + Seek>(
         return Err(bad());
     }
     let root = fields(&mission.scenario.root);
-    let row = root.block("device_groups")?.get(index as usize).ok_or_else(bad)?;
+    let row = root
+        .block("device_groups")?
+        .get(index as usize)
+        .ok_or_else(bad)?;
     if row.text("name").as_deref() != Some("dg_cortana")
         || row.float("initial_value") != Some(0.0)
         || row.int("flags") != Some(1)
@@ -143,7 +80,10 @@ fn device<R: Read + Seek>(
     let at = usize::try_from(fields(name).int("placement_index")?).map_err(|_| bad())?;
     let c = fields(root.block("controls")?.get(at).ok_or_else(bad)?);
     let palette = usize::try_from(c.int("palette_index")?).map_err(|_| bad())?;
-    let target = root.block("control_palette")?.get(palette).ok_or_else(bad)?;
+    let target = root
+        .block("control_palette")?
+        .get(palette)
+        .ok_or_else(bad)?;
     let tag = crate::campaign::reference(map, target, "control", "ctrl")?;
     let bsp = u32::try_from(c.int("origin_bsp_index")?).map_err(|_| bad())?;
     let mask = 1u32.checked_shl(bsp).ok_or_else(bad)?;
@@ -157,7 +97,9 @@ fn device<R: Read + Seek>(
         || c.int("can_attach_to_bsp_flags")? != i64::from(mask)
         || switch.to_mask & mask == 0
         || map.tag_name(tag)
-            != Some(r"objects\device_machines\controls\invisible_switch\050_floodvoi_invisible_switch")
+            != Some(
+                r"objects\device_machines\controls\invisible_switch\050_floodvoi_invisible_switch",
+            )
     {
         return Err(bad());
     }
@@ -189,7 +131,8 @@ pub(super) fn read<R: Read + Seek>(
             && matches!(e.args.as_slice(), [lhs, rhs] if lhs.kind == Kind::Global(slot) && rhs.short() == Some(1))
     };
     let bad = || invalid("unexpected Floodship encounter");
-    let [wake, first, effects @ .., last, save] = program.scripts[encounter].root.args.as_slice() else {
+    let [wake, first, effects @ .., last, save] = program.scripts[encounter].root.args.as_slice()
+    else {
         return Err(bad());
     };
     let names = [
@@ -255,45 +198,7 @@ pub(super) fn read<R: Read + Seek>(
     let [disabled] = body(program, disable, "gs_disable_zone_volumes")? else {
         return Err(bad());
     };
-    let [
-        _,
-        _,
-        _,
-        _,
-        _,
-        _,
-        _,
-        _,
-        lead,
-        _,
-        _,
-        pre,
-        black_out,
-        hold,
-        _,
-        _,
-        _,
-        _,
-        start,
-        camera,
-        input,
-        movement,
-        settle,
-        _,
-    ] = body(program, fade, "cinematic_fade_to_black")?
-    else {
-        return Err(bad());
-    };
-    let fade_ticks = black(black_out)?;
-    if fade_ticks <= 0
-        || sleep(hold)? != fade_ticks
-        || !start.builtin("cinematic_start")
-        || !flag(camera, "camera_control", true)
-        || !flag(input, "player_enable_input", false)
-        || !flag(movement, "player_disable_movement", false)
-    {
-        return Err(bad());
-    }
+    let [lead, pre, fade_ticks, settle] = super::ending::fade(program, fade)?;
     exit(program, end)?;
     Ok(Floodship {
         switch,
@@ -301,8 +206,8 @@ pub(super) fn read<R: Read + Seek>(
         group,
         control,
         objective: 1,
-        before_fade: [sleep(disabled)?, sleep(lead)?, sleep(pre)?],
+        before_fade: [sleep(disabled)?, lead, pre],
         fade_ticks,
-        after_fade: [sleep(hold)?, sleep(settle)?, sleep(pause)?, sleep(resume)?],
+        after_fade: [fade_ticks, settle, sleep(pause)?, sleep(resume)?],
     })
 }

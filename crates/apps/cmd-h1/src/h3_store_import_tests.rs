@@ -741,7 +741,7 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
     use tags::geometry::TagView;
 
     let ai = ScenarioAi::read_map(map).unwrap();
-    assert_eq!(ai.squads.len(), 26, "{sandbox}");
+    assert_eq!(ai.squads.len(), 38, "{sandbox}");
     let metadata = tags::object::Metadata::read(map).unwrap();
     let view = TagView::new(&metadata.bytes, metadata.base);
     let word = |b: &[u8], off: usize| u32::from_le_bytes(b[off..off + 4].try_into().unwrap());
@@ -753,6 +753,9 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
         (7, "brute_captain_no_grenade", 1, "captain"),
         (16, "jackal", 0, "minor"),
         (22, "jackal_sniper", 2, "sniper"),
+        (26, "brute_captain_no_grenade", 1, "captain"),
+        (30, "jackal_sniper", 2, "sniper"),
+        (36, "jackal", 0, "minor"),
     ] {
         let squad = &ai.squads[i];
         assert!(squad.character >= 0, "{sandbox}: {} lacks a character", squad.name);
@@ -811,12 +814,19 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     assert_eq!(entry.sandbox, "halo3");
     assert_eq!(entry.info.names["en"], "Sierra 117");
     assert!(entry.info.teams.is_empty());
-    for group in [*b"sbsp", *b"ltmp"] {
-        let key = TagKey::new(FourCC(group), format!(r"{}\zone_1", entry.scenario.path));
-        assert!(store.keys().any(|k| *k == key), "missing composed {key}");
+    // The continuous route skips source zone 8. Texture packs use dense
+    // runtime slots while the structure keys retain the disc zone number.
+    for (slot, zone) in [1, 2, 3, 4, 5, 6, 7, 9, 10].into_iter().enumerate() {
+        for group in [*b"sbsp", *b"ltmp"] {
+            let key = TagKey::new(FourCC(group), format!(r"{}\zone_{zone}", entry.scenario.path));
+            assert!(store.keys().any(|k| *k == key), "missing composed {key}");
+        }
+        let pack = level_packs::texture_pack::path_for(data.path(), "010_jungle", slot as u16);
+        assert!(pack.is_file(), "zone {zone} missing {}", pack.display());
     }
-    for (stem, index) in [("010_jungle", 0), ("010_jungle-source", 0), ("010_jungle-source", 1)] {
-        assert!(level_packs::texture_pack::path_for(data.path(), stem, index).is_file(), "{stem} {index}");
+    for index in [0, 1] {
+        let pack = level_packs::texture_pack::path_for(data.path(), "010_jungle-source", index);
+        assert!(pack.is_file(), "missing {}", pack.display());
     }
     let chief = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), h3_convert::characters::CHIEF.biped));
     assert!(store.keys().any(|k| *k == chief));
@@ -830,18 +840,21 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
         &tree.nodes[*index as usize]
     };
     let scnr = &tree.nodes[0];
+    assert_eq!(block(scnr, 0x210).count, 9);
+    assert_eq!(block(scnr, 0x130).count, 10);
     let points = block(scnr, 0x1d8);
     assert_eq!((points.count, points.size), (1, 0x80));
-    assert_eq!(block(scnr, 0x1b8).count, 7);
-    assert_eq!(block(scnr, 0x1c0).count, 6);
+    assert_eq!(block(scnr, 0x1b8).count, 8);
+    assert_eq!(block(scnr, 0x1c0).count, 7);
     assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    // Crater, Jungle Walk, and all three Grunt Camp placement threads.
-    assert_eq!((squads.count, squads.size), (26, 0x74));
+    // Crater, Jungle Walk, Grunt Camp and both Path A waves.
+    assert_eq!((squads.count, squads.size), (38, 0x74));
     for (i, count) in [
         4, 1, 4, 1, 1, 4, 3,
         1, 1, 4, 8, 4, 4, 1, 1, 4, 2,
         1, 2, 4, 4, 2, 1, 1, 3, 3,
+        1, 1, 3, 4, 2, 2, 1, 1, 1, 4, 2, 4,
     ].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }

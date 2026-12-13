@@ -177,6 +177,26 @@ fn disc_sierra_jungle_walk_squads() {
         .unwrap();
     let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
     let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let path = read_path_a(&set.main, &mission).unwrap();
+    assert!(path.squads.iter().map(|s| s.index).eq([45, 47, 49, 50, 44, 46, 51, 48]));
+    assert!(path.squads.iter().filter(|s| s.condition == Condition::HeroicOrHigher)
+        .map(|s| s.index).eq([47, 49, 50, 48]));
+    let teams = path.squads.iter().flat_map(|s| &s.fireteams);
+    assert!(teams.map(|t| (t.count, t.starts.len())).eq([
+        (1,2), (3,3), (3,4), (1,2), (1,2), (1,1), (1,2), (3,4), (2,2), (3,4),
+    ]));
+    let marine = &path.squads[4].fireteams[0];
+    assert_eq!(marine.activity_name, "kneel");
+    assert_eq!(marine.starts[0].name, "slam");
+    assert!(marine.loadout.primary.is_none());
+    let mut pa = crate::campaign::scripts::Program::read(&mission.scenario.root).unwrap();
+    let slot = pa.script("enc_path_a", "dormant").unwrap();
+    pa.scripts[slot].root.args[31].args[0].kind = Kind::Global(113);
+    assert!(path_a::calls(&pa).is_err());
+    pa.scripts[slot].root.args[31].args[0].kind = Kind::Global(114);
+    assert!(path_a::calls(&pa).is_ok());
+    pa.scripts[slot].root.args[16].args[0].args[1].kind = Kind::Literal(0x0001_ffff);
+    assert!(path_a::calls(&pa).is_err());
     let camp = read_grunt_camp(&set.main, &mission).unwrap();
     assert!(camp.squads.iter().map(|s| s.index)
         .eq([25,30,31,32,27,35,28,33,40,36,37,38,39]));

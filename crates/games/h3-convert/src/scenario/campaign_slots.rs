@@ -282,7 +282,7 @@ pub(super) fn entry_slot(group: &[ActiveSlot], retained: &[bool], volume: &Struc
     landing(&at_gate, &full)
 }
 
-/// Bind each change to the previous zone's complete slot range. A
+/// Bind each change to its declared source zone's complete slot range. A
 /// non-partitioned geometry supplied directly uses a single slot.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn overlap(
@@ -304,18 +304,21 @@ pub(super) fn overlap(
     }
     let volumes = rows(&mission.scenario.root, "trigger_volumes")?;
     let count = volumes.len();
-    let mut from = opening.zone_index;
-    let mut previous = 0..bsps.len();
-    let mut destinations = std::collections::BTreeSet::from([from]);
+    // Allocation order differs from activation order when a mission
+    // returns to an earlier zone before taking another branch.
+    let mut origins = std::collections::BTreeMap::from([(
+        opening.zone_index, (0..bsps.len(), original, initial),
+    )]);
     for (index, &(switch, target)) in steps.iter().enumerate() {
         let group = partitions.get(index).copied().unwrap_or_default();
         let base = bsps.len();
         let width = group.len().max(1);
+        let (previous, origin, source) = origins.get(&switch.from).cloned()
+            .ok_or_else(|| invalid("unbound campaign transition origin"))?;
         if base + width > 16
-            || switch.from != from
-            || switch.from_mask != mission.zones[from].mask
+            || switch.from_mask != mission.zones[switch.from].mask
             || switch.retained() == 0
-            || !destinations.insert(switch.to)
+            || origins.contains_key(&switch.to)
             || mission.zone_members(switch.to)? != switch.members
             || switch.to_mask != mission.zones[switch.to].mask
             || !target.members.iter().map(|m| &m.source).eq(&switch.members)
@@ -343,11 +346,6 @@ pub(super) fn overlap(
             .vehicle_member()
             .map_err(|e| invalid(e.to_string()))?;
         let shared = if let Some(bsp) = vehicle {
-            let origin = if index == 0 {
-                original
-            } else {
-                Some(steps[index - 1].1)
-            };
             let member = origin
                 .and_then(|g| g.members.iter().find(|m| m.source.bsp_index == bsp))
                 .ok_or_else(|| invalid("missing vehicle transfer origin"))?;
@@ -369,11 +367,6 @@ pub(super) fn overlap(
         // originating partition only when the actual collision agrees.
         let unchanged = switch.from_mask == switch.to_mask && width > 1;
         if unchanged {
-            let source = if index == 0 {
-                initial
-            } else {
-                partitions[index - 1]
-            };
             if source.len() != group.len()
                 || source.iter().zip(group).any(|(a, b)| {
                     let left = &a.geometry.structure;
@@ -433,8 +426,7 @@ pub(super) fn overlap(
             }
             bsps.push(BspRef::from(structure));
         }
-        previous = base..bsps.len();
-        from = switch.to;
+        origins.insert(switch.to, (base..bsps.len(), Some(target), group));
     }
     Ok(())
 }

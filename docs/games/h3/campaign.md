@@ -268,7 +268,22 @@ The main route requests 51 saves through the escape door. Per-pylon effects, deb
 
 `disc_campaign_source_scenarios` checks both routes through the gates, a missing or charged shield, early return volume entry, pylon activation on three difficulties and restoring the Halo 2 VM during the rescue and the overload. `disc_cortana` checks the composed structures and switch destinations.
 
-The direct gameplay handoff omits cinematic playback, dialogue and their durations. Localised text, AI, music, scripted object folders and door choreography remain unlinked. Bridge Return still needs its conditional zone switch. No mission completion fires here.
+The rescue enables both return zones after the players reach their staging flags. A dormant script waits for volume 13 before switching to Bridge Return. Pelican Hill Return uses automatic rows at volume 15 with origins restricted to Bridge Return.
+
+The mission dispatches the escape encounters in order. Hall C Return follows Reactor Return directly. The other three dispatches also require `reactor_blown`. Their waits run independently of the individual encounter threads.
+
+| Encounter | Player volume | Scripted progression |
+|---|---|---|
+| Hall C Return | 78 | Wait one tick, then save at 45, 44 and 43 while advancing `g_hcr_obj_control` |
+| Bridge Return | 79 | Save on entry and at 177, 80, 81 and 82. Remove the screen and create the blockage. A separate thread opens the escape door at counter 3 and cuts power at position 1. |
+| Halls A and B Return | 83 | Request the entry save |
+| Pelican Hill Return | 85 | Request the entry save and wake `110_hc_mission_won` before the encounter’s AI wait |
+
+The complete route requests 61 saves. The two Halls A and B saves that depend on an AI count or a hallway volume remain unlinked. They do not guard the next dispatch.
+
+Extraction requires the original Pelican machine `ptest5` and a player in `vol_inside_pelican` (93), polled every five ticks. The approach volumes do not satisfy the wait. Boarding finishes objective 2 and runs the fade, actor cleanup and non-playtest `end_mission` shared with Floodgate.
+
+The handoff omits film playback, dialogue and their durations. Localised text, music, AI waves, scripted object folders, route markers, bridge panel effects and return door closures remain unlinked. The final fade and five-tick wait precede `cinematic_stop`, camera release and `game_won`.
 
 ## Halo campaign opening
 
@@ -323,7 +338,7 @@ After two resets and the third hit, the activation handoff restores `post_spark_
 | `cinematic_fade_to_gameplay` | Release camera, input and movement, then request a normal save |
 | `beach_pelican_setup` | Wait 20 ticks, run the four authored random unload delays, wait 30 ticks and request an immediate save |
 
-The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower and back. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
+The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach and on to the waterfront. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
 
 | Source change | Commit volumes | Halo 2 destination |
 |---|---|---|
@@ -332,6 +347,7 @@ The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach throu
 | `set_cell_a_int` → `set_cell_a_int02` | 171 | Retain both tower structures on the lift. |
 | `set_cell_a_int02` → `set_cell_a_int` | 1 | After the generator switch, descend to the same lower tower slot. |
 | `set_cell_a_int` → `set_beach` | 170 | Return to the beach slot that owns BSP 2. |
+| `set_beach` → `set_waterfront` | 172 | Retain BSPs 0 and 1, release BSP 2 and load BSP 5. The crossing lies in BSP 1. |
 
 Volume 170 touches both collision homes. For equal structure masks, `campaign_slots.rs` preserves the current partition only after comparing the full and resident members, seam crossings, collision trees and leaf assignments. Each beach zone has its own internal switches.
 
@@ -343,9 +359,17 @@ The upper encounter places the two squads assigned to `lock_a02_cov_obj`. They s
 
 The linker replaces the two automatic tower changes with one-shot scripted transfers. This keeps the return disabled until activation and prevents re-entry after the beach transfer. The entrance door closes after the departure volumes and the beach arrival.
 
-The converter omits ground-floor and departure squads, AI orders, scripted poses, dialogue, the generator cinematic and the flight to the waterfront. Physical lift movement and rider attachment need a game check.
+The waterfront branch originates in the same beach slots as the first departure. Volume 69 prepares the change with the vehicle flag. Volume 172 commits it without that flag. Both boxes retain their source shapes without a vehicle transfer qualifier.
 
-The transport seats and flight scripts remain unlinked. The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
+`transition_citadel_flight.rs` validates the separate encounter conditions. After `g_tower1`, the mission wakes `cellb_start`. The tower thread waits for the beach to become fully active before waking `spawn_air_forces`.
+
+The two pilots approach on `vol_cell_b_start`, fly to their beach points and unload. The two extra co-op craft have no pilots. A player must occupy `hornet_d` on one of those four craft before the flight thread advances to `vol_cell_b_objectives` and waits for zone 5. The mission independently dispatches `cellc_start` on zone 5 activation.
+
+The converter omits ground-floor and departure squads, AI orders, scripted poses, dialogue and the generator cinematic. Physical lift movement and rider attachment need a game check.
+
+Hornet spawning, transport seats and flight scripts remain unlinked. The geometry change alone cannot start the Hornet encounter.
+
+The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
 
 The separate HUD prompt waits for a player in `vol_patha_choppers` or both a live Path A Pelican and a mounted player. The localised HUD message and the later generators remain outside the opening.
 
@@ -359,7 +383,10 @@ The encounter saves at entry and after each objective. Its first gate accepts a 
 Each fork checks the volumes again after waking. If both are clear, the first fork takes control 2 and the second takes 5.
 
 Objective 6 accepts any of three approaches. Objective 7 accepts either ledge. The control value and the Jackal counter live in checkpointed script globals.
-The sleeper’s perception commands, later encounter scripts and the Pelican extraction remain unlinked.
+
+Path A waits for the encounter trigger and saves at entry. Its nine player volumes advance the checkpointed control in order. The first three advances save the game, with the upper wave following the third save. The two waves share eight source squads and 26 starting positions.
+
+The sleeper’s perception commands, the Brute slam scene, tactical orders, later encounters and the Pelican extraction remain unlinked.
 
 Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
 The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.

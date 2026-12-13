@@ -100,13 +100,25 @@ pub(super) fn bind(root: &mut Block, refs: &mut Refs, src: &Reactor) -> Result<(
     Ok(())
 }
 
-fn object(n: &mut Syntax, prev: usize, (name, i): (&str, usize), op: u16, ty: u16) -> usize {
+pub(super) fn object(
+    n: &mut Syntax,
+    prev: usize,
+    (name, i): (&str, usize),
+    op: u16,
+    ty: u16,
+) -> usize {
     let token = n.token(name);
     let arg = n.push(op, ty, 9, token, i as u32);
     n.link(prev, arg);
     arg
 }
-fn device(n: &mut Syntax, tail: usize, who: (&str, usize), op: u16, value: f32) -> usize {
+pub(super) fn device(
+    n: &mut Syntax,
+    tail: usize,
+    who: (&str, usize),
+    op: u16,
+    value: f32,
+) -> usize {
     let (cmd, head) = call(
         n,
         tail,
@@ -121,7 +133,7 @@ fn device(n: &mut Syntax, tail: usize, who: (&str, usize), op: u16, value: f32) 
     literal(n, target, 6, value.to_bits());
     cmd
 }
-fn position(n: &mut Syntax, head: usize, who: (&str, usize)) -> usize {
+pub(super) fn position(n: &mut Syntax, head: usize, who: (&str, usize)) -> usize {
     let (test, args) = n.typed_call(13, "=", 5);
     let (read, target) = n.typed_call(257, "device_get_position", 6);
     n.link(head, test);

@@ -268,11 +268,10 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         scenario.to_store().unwrap();
     }
     if stem == "100_citadel" {
-        let changes =
+        let mut changes =
             campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
-        assert_eq!(changes.len(), 3);
+        assert_eq!(changes.len(), 4);
         let triggers = root.block("trigger_volumes").unwrap();
-        let mut first = 0;
         for (i, change) in changes.iter().enumerate() {
             let shared = change.retained().trailing_zeros() as usize;
             let mut input = Vec::new();
@@ -303,8 +302,13 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
                 zone.structure.to_store(&globals).unwrap();
             }
             for entry in &change.commit {
-                let at = slots[first..].iter().enumerate().find_map(|(j, before)| {
-                    let after = &target[if i == 0 { j } else { 0 }];
+                let origins = slots.iter().filter(|s| s.zone == change.from);
+                let at = origins.enumerate().find_map(|(j, before)| {
+                    let after = match change.to {
+                        2 => &target[j],
+                        5 => target.iter().find(|s| s.full[1])?,
+                        _ => &target[0],
+                    };
                     change.members.iter().find_map(|m| {
                         let bsp = m.bsp_index;
                         if change.retained() & (1 << bsp) == 0 {
@@ -324,7 +328,6 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
                     entry.volume
                 );
             }
-            first = slots.len();
             slots.extend(target);
         }
         let mut scenario = crate::scenario::campaign::convert_route(
@@ -340,7 +343,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         let map::build::FixupKind::Block { count: rows, child } = &field.kind else {
             panic!("missing Covenant switches");
         };
-        assert!(*rows >= 11);
+        assert!(*rows >= 13);
         let actual: Vec<_> = child
             .bytes
             .chunks_exact(14)
@@ -364,7 +367,29 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
             panic!("missing upper tower entry")
         };
         assert_eq!(slots[upper].zone, 4);
-        let mut internal: Vec<_> = actual[7..]
+        let (172, 2, arrival) = actual[7] else {
+            panic!("missing flight from beach");
+        };
+        assert_eq!(actual[8], (172, 3, arrival));
+        assert_eq!(slots[arrival].zone, 5);
+        assert!(slots[arrival].full[1]);
+        let air = (2..4).find(|&i| slots[i].full[1]).unwrap();
+        assert!(crossing_point(&triggers[172], &slots[air].geometry, &slots[arrival].geometry, 1).is_some());
+        assert!(!actual.iter().any(|&(id, _, _)| id == 69));
+        use map::scenario_layout::cluster_switch;
+        let field = scenario.root.fixups.iter().find(|f| f.offset == 0x108).unwrap();
+        let map::build::FixupKind::Block { child, .. } = &field.kind else { panic!() };
+        for id in [69, 172] {
+            let v = child.bytes.chunks_exact(cluster_switch::SIZE).nth(id).unwrap();
+            assert_eq!(cluster_switch::range(v), None);
+            for (j, name) in ["forward", "up", "position", "extents"].iter().enumerate() {
+                for (axis, &value) in triggers[id].floats(name).unwrap().iter().enumerate() {
+                    let offset = 12 + j * 12 + axis * 4;
+                    assert_eq!(v[offset..offset + 4], value.to_le_bytes());
+                }
+            }
+        }
+        let mut internal: Vec<_> = actual[9..]
             .iter()
             .filter(|&&(_, from, _)| from < 5)
             .map(|&(id, from, to)| {
@@ -391,10 +416,22 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         };
         let missing = written.iter().skip(1).cloned().collect();
         assert!(schedule(&mut scenario, &missing).is_err());
+        let mut wrong = scenario.clone();
+        let field = wrong.root.fixups.iter_mut().find(|f| f.offset == 0x130).unwrap();
+        let map::build::FixupKind::Block { child, .. } = &mut field.kind else { panic!() };
+        child.bytes[7 * 14 + 2] = upper as u8;
+        assert!(schedule(&mut wrong, &written).is_err());
         schedule(&mut scenario, &written).unwrap();
         assert!(schedule(&mut scenario, &written).is_err());
         crate::scenario::campaign::check_tower(&scenario.root, upper, back);
         scenario.to_store().unwrap();
+        // The cinematic insertion has the same mask as the beach, but
+        // has no script return and is not the flight origin.
+        changes[3].from = 1;
+        assert!(crate::scenario::campaign::convert_route(
+            &set.main, &mission, &opening, &source, &level, &slots, &changes,
+        ).is_err());
+        changes[3].from = 2;
         // An identical membership mask alone cannot justify reuse of the
         // local slot number if one collision tree has different leaves.
         slots[2].geometry.structure.leaf_clusters[0] ^= 1;

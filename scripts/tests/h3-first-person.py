@@ -40,6 +40,16 @@ class Movement(unittest.TestCase):
 
         return dict(model="halo3", initial=row(-1), ticks=[row(i) for i in range(80)])
 
+    def test_ledge_capture_covers_the_whole_input_sequence(self):
+        run = checks["last_resort_ledges"]
+        call = Mock()
+        with patch.dict(run.__globals__, check_ledge=Mock(return_value=(2, 1))):
+            run(call, None)
+        moves = [c.kwargs for c in call.call_args_list if c.args[0] == "probe.move"]
+        self.assertEqual([m["ticks"] for m in moves], [40, 104, 104, 104, 104])
+        for move in moves:
+            self.assertEqual(sum(s["ticks"] for s in move["steps"]), move["ticks"])
+
     def test_ledge_needs_a_blocked_walk_and_sustained_landing(self):
         name, start, yaw, target = checks["LEDGES"][0]
         def trial(jump):

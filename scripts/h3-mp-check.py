@@ -259,11 +259,12 @@ def last_resort_ledges(call, captures):
             step = "jump" if jumping else "walk"
             call("sim.state.set", player="player.0", pos=[*start[:2], start[2] + 0.025],
                  exact=True, yaw=yaw, pitch=0)
-            report = call("probe.move", player=0, ticks=90, steps=[
+            steps = [
                 {"ticks": 20}, {"ticks": 6, "left": [0, 1]},
                 {"ticks": 2, "left": [0, 1], "buttons": ["a"] if jumping else []},
                 {"ticks": 38, "left": [0, 1]}, {"ticks": 38},
-            ])
+            ]
+            report = call("probe.move", player=0, ticks=sum(s["ticks"] for s in steps), steps=steps)
             if captures:
                 path = captures / f"last-resort-{name}-{step}"
                 path.with_suffix(".json").write_text(json.dumps(report) + "\n")

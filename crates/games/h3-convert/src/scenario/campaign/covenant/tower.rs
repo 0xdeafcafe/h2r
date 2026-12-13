@@ -89,7 +89,7 @@ fn bind_route(
     slots: &[ActiveSlot],
     root: &mut Block,
 ) -> Result<Route> {
-    let [beach, lower, upper] = switches else {
+    let [beach, lower, upper, flight] = switches else {
         return Err(invalid_route());
     };
     if (
@@ -98,11 +98,14 @@ fn bind_route(
         || !matches!(beach.commit.as_slice(),[a,b] if a.volume==170 && b.volume==213)
         || !matches!(lower.commit.as_slice(),[a] if a.volume==1)
         || !matches!(upper.commit.as_slice(),[a] if a.volume==171)
+        || (flight.from, flight.to, flight.retained()) != (2, 5, 3)
+        || !matches!(flight.commit.as_slice(),[a] if a.volume==172 && !a.teleport_vehicles)
     {
         return Err(invalid_route());
     }
     let mut groups = slots.chunk_by(|a, b| a.zone == b.zone);
-    let (Some(start), Some(outside), Some(inside), Some(top), None) = (
+    let (Some(start), Some(outside), Some(inside), Some(top), Some(water), None) = (
+        groups.next(),
         groups.next(),
         groups.next(),
         groups.next(),
@@ -112,6 +115,7 @@ fn bind_route(
         return Err(invalid_route());
     };
     if [start[0].zone, outside[0].zone, inside[0].zone, top[0].zone] != [1, 2, 3, 4]
+        || water[0].zone != flight.to
         || inside.len() != 1
         || slots.len() > 16
         || table(root, super::super::BSPS, super::super::BSP)?.len()
@@ -147,6 +151,28 @@ fn bind_route(
     };
     let back = base + landing(outside, beach, lower.retained(), 170)?;
     let upper_id = lower_id + 1 + landing(top, upper, upper.retained(), 171)?;
+    // Trigger 172 is a normal commit in the retained airspace. Neither
+    // preparation 69 nor the independently woken flight thread commits.
+    let entry = landing(water, flight, flight.retained(), 172)?;
+    let destination = slots.len() - water.len() + entry;
+    let mut onward: BTreeSet<_> = (base..lower_id).map(|i| (172, i, destination)).collect();
+    let origin = outside
+        .iter()
+        .find(|s| s.full.get(1) == Some(&true))
+        .ok_or_else(invalid_route)?;
+    let resident = &water[entry];
+    for i in [0, 1] {
+        let a = origin.geometry.members.get(i).ok_or_else(invalid_route)?;
+        let b = resident.geometry.members.get(i).ok_or_else(invalid_route)?;
+        if a.source.bsp_index != i
+            || b.source.bsp_index != i
+            || a.checksum != b.checksum
+            || a.clusters.len() != b.clusters.len()
+            || resident.full.get(1) != Some(&true)
+        {
+            return Err(invalid_route());
+        }
+    }
     // Keep every within-zone partition row. Both tower boundaries become
     // one-shot HS waits so neither reopens on the descent or beach return.
     let mut expected: BTreeSet<_> = (base..lower_id).map(|i| (1, i, lower_id)).collect();
@@ -159,6 +185,9 @@ fn bind_route(
             word(row, 2) as usize,
             word(row, 4) as usize,
         );
+        if key.0 == 172 && !onward.remove(&key) {
+            return Err(invalid_route());
+        }
         if matches!(key.0, 1 | 171) {
             if !expected.remove(&key) {
                 return Err(invalid_route());
@@ -167,7 +196,7 @@ fn bind_route(
             keep.extend_from_slice(row)
         }
     }
-    if !expected.is_empty() {
+    if !expected.is_empty() || !onward.is_empty() {
         return Err(invalid_route());
     }
     let Some(FixupKind::Block { count, child }) = root
@@ -240,7 +269,7 @@ pub fn schedule_tower<R: Read + Seek>(
     };
     super::link(&mut out.root, map, mission, opening, &program, Some(&link))?;
     out.report.unmapped.push(Unmapped{key:out.key.clone(),count:1,dropped:false,
-        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads are not linked".into()});
+        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads, Hornet crews, driver tests and flight commands are not linked".into()});
     *dst = out;
     Ok(())
 }
@@ -405,7 +434,10 @@ impl<'a> Thread<'a> {
         self.action(op, name, &[d, arg]);
     }
     fn marker(&mut self, name: &str) -> usize {
-        let arg = atom(self.n, 11, 11, name, 0);
+        // The panel attaches at the model origin. Its empty marker is
+        // still a string_id symbol and requires a valid HS spelling.
+        let token = self.n.token(name);
+        let arg = self.n.push(11, 11, 9, token, 0);
         if !name.is_empty() {
             self.n.0.string_id((arg * 20 + 16) as u32, name);
         }
@@ -640,4 +672,17 @@ pub(crate) fn check_tower(root: &Block, upper: usize, back: usize) {
             assert!(!host.counts.contains_key(&265));
         }
     }
+}
+
+#[test]
+fn lift_origin_has_an_empty_marker_token_and_no_string_id_relocation() {
+    let mut nodes = Syntax::new();
+    let marker = Thread::new(&mut nodes).marker("");
+    let at = marker * 20;
+    let word = |offset: usize| {
+        u32::from_le_bytes(nodes.0.bytes[at + offset..at + offset + 4].try_into().unwrap())
+    };
+    assert_eq!(nodes.1.get(word(12) as usize), Some(&0));
+    assert_eq!(word(16), 0);
+    assert!(nodes.0.fixups.is_empty());
 }

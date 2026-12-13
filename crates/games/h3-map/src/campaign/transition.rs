@@ -12,6 +12,8 @@ use std::io::{Read, Seek};
 mod citadel;
 #[path = "transition_doors.rs"]
 mod doors;
+#[path = "transition_ending.rs"]
+pub(in crate::campaign) mod ending;
 #[path = "transition_factory.rs"]
 mod factory;
 #[path = "transition_floodship.rs"]
@@ -40,7 +42,7 @@ pub struct EntryVolume {
 
 /// A directed, automatic transition between two sets of resident BSPs.
 /// Neither preparing the second set nor a script wake releases the first.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Switch {
     /// Currently active zone and its exact BSP mask.
     pub from: usize,

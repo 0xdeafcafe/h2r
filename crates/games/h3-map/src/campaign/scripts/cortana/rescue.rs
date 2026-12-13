@@ -4,6 +4,7 @@ use super::*;
 use crate::campaign::scripts::insertion::{poll, sleep};
 use crate::campaign::{fields, reference};
 
+pub mod escape;
 pub mod reactor;
 
 pub const SCRIPTS: [&str; 4] = [
@@ -30,6 +31,7 @@ pub struct Rescue {
     pub delay: i16,
     pub enter: Wait,
     pub reactor: reactor::Reactor,
+    pub escape: Option<escape::Escape>,
 }
 
 pub fn flag_name(group: usize, player: usize) -> String {
@@ -249,6 +251,7 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> R
         flags,
         interval,
         delay: sleep(&body[3])?,
+        escape: None,
         reactor: reactor::read(map, mission, p, reactor, pylon)?,
         enter,
     })

@@ -322,3 +322,24 @@ pub(super) fn volume_wait(
     nodes.link(previous, sleep);
     Ok(sleep)
 }
+
+/// Path A sets its control before saving. The script inserts the upper
+/// squads between the third checkpoint and the next volume wait.
+pub(super) fn path_a(
+    n: &mut Syntax, mut tail: usize, names: &[&str], steps: &[JungleObjective], slot: u32,
+    bindings: &super::squads::Bindings<'_>,
+) -> Result<()> {
+    for step in steps {
+        let [(name, _)] = step.volumes.as_slice() else {
+            return Err(invalid("expected one Path A trigger"));
+        };
+        let index = volume_index(names, name)?;
+        let wait = player_wait(n, (name, index), None, step.interval);
+        n.link(tail, wait);
+        tail = objective(n, wait, "g_pa_obj_control", slot, step.value, step.save);
+        if step.value == 3 {
+            tail = super::squads::append_path_a_upper(n, tail, bindings)?;
+        }
+    }
+    Ok(())
+}

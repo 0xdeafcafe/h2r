@@ -11,6 +11,10 @@ use std::io::{Read, Seek};
 mod grunt;
 pub use grunt::{GRUNT_CAMP, read_grunt_camp};
 
+#[path = "squads_path_a.rs"]
+mod path_a;
+pub use path_a::{PATH_A, read_path_a};
+
 #[path = "squads_storm.rs"]
 mod storm;
 #[path = "squads_storm_convoy.rs"]
@@ -202,6 +206,15 @@ fn builtin(e: &Expr, name: &str, ty: &str, arity: usize) -> bool {
         && e.args.len() == arity
 }
 
+fn heroic(test: &Expr) -> bool {
+    builtin(test, ">=", "boolean", 2)
+        && builtin(&test.args[0], "game_difficulty_get", "game_difficulty", 0)
+        && test.args[1].ty == "game_difficulty"
+        && test.args[1].name.as_deref() == Some("heroic")
+        && test.args[1].kind == Kind::Literal(0x0002_ffff)
+        && test.args[1].args.is_empty()
+}
+
 fn placement(statement: &Expr) -> Result<(Condition, &Expr)> {
     let (condition, call) = if builtin(statement, "if", "void", 2) {
         let test = &statement.args[0];
@@ -215,12 +228,7 @@ fn placement(statement: &Expr) -> Result<(Condition, &Expr)> {
             && let Kind::Literal(max) = test.args[1].kind
         {
             Condition::AtMostPlayers(max)
-        } else if builtin(test, ">=", "boolean", 2)
-            && builtin(&test.args[0], "game_difficulty_get", "game_difficulty", 0)
-            && test.args[1].ty == "game_difficulty"
-            && test.args[1].name.as_deref() == Some("heroic")
-            && test.args[1].kind == Kind::Literal(0x0002_ffff)
-            && test.args[1].args.is_empty()
+        } else if heroic(test)
         {
             Condition::HeroicOrHigher
         } else {

@@ -3,6 +3,9 @@
 use super::*;
 use crate::campaign::Opening;
 
+#[path = "transition_citadel_flight.rs"]
+mod flight;
+
 fn lock_dispatch(program: &Program, main: usize, zone: usize) -> Result<()> {
     let lock = program.script("locka_start", "dormant")?;
     let mut gates =
@@ -142,12 +145,16 @@ pub(super) fn read<R: Read + Seek>(
     if ascent.to_mask != 0x318 || ascent.retained() != 0x18 {
         return Err(invalid("unexpected first tower lift geometry"));
     }
-    check(&ascent.prepare, &[("begin_zone_set:set_cell_a_int02", false)])?;
+    check(
+        &ascent.prepare,
+        &[("begin_zone_set:set_cell_a_int02", false)],
+    )?;
     check(&ascent.commit, &[("zone_set:set_cell_a_int02", false)])?;
     // The return uses the existing arrival slots. A repeated target here
     // would allocate a second set of devices and bypass the objective.
-    super::super::squads::tower::read(map, mission, program)?;
-    Ok(vec![to_beach, to_tower, ascent])
+    let generator = super::super::squads::tower::read(map, mission, program)?;
+    let flight = flight::waterfront(map, mission, program, &route, generator.flag)?;
+    Ok(vec![to_beach, to_tower, ascent, flight])
 }
 
 #[cfg(test)]
@@ -167,8 +174,8 @@ mod tests {
         let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
         let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
         let changes = opening_switches(&set.main, &mission, &opening).unwrap();
-        let [beach, tower, upper] = changes.as_slice() else {
-            panic!("expected three outbound changes")
+        let [beach, tower, upper, flight] = changes.as_slice() else {
+            panic!("expected the first tower and waterfront")
         };
         let rows = |v: &[EntryVolume]| {
             v.iter()
@@ -193,6 +200,22 @@ mod tests {
         assert_eq!(rows(&upper.commit), [(10, 171, false)]);
         assert!(beach.vehicle_member().unwrap().is_none());
         assert!(tower.vehicle_member().unwrap().is_none());
+        assert_eq!((flight.from, flight.to), (2, 5));
+        assert_eq!(
+            (flight.retained(), flight.removed(), flight.added()),
+            (3, 4, 32)
+        );
+        assert_eq!(rows(&flight.prepare), [(7, 69, true)]);
+        assert_eq!(rows(&flight.commit), [(11, 172, false)]);
+        assert_eq!(flight.vehicle_member().unwrap(), None);
+        assert_eq!(
+            flight
+                .members
+                .iter()
+                .map(|m| m.bsp_index)
+                .collect::<Vec<_>>(),
+            [0, 1, 5]
+        );
 
         let mut program = Program::read(&mission.scenario.root).unwrap();
         let top = program.script("locka02_start", "dormant").unwrap();
@@ -203,6 +226,36 @@ mod tests {
             program.scripts[top].root.args[statement].args[index].kind = original;
         }
         let main = program.script("mission_citadel", "startup").unwrap();
+        let flight = program.script("cellb_start", "dormant").unwrap();
+        let spawn = program.script("spawn_air_forces", "dormant").unwrap();
+        let pilot = program
+            .script("cell_b_hornet01a_init_cs", "command_script")
+            .unwrap();
+        // Reject a different generator, alternate driver, passenger seat,
+        // extra co-op craft at two players, or fabricated landing point.
+        for (script, path, bad) in [
+            (main, &[59, 0, 0][..], Kind::Literal(1)),
+            (flight, &[0, 0, 0, 0, 0], Kind::Literal(0x805e_0000)),
+            (flight, &[0, 0, 2, 1], Kind::Literal(0)),
+            (flight, &[30, 0, 1], Kind::Literal(4)),
+            (spawn, &[35, 0, 1], Kind::Literal(2)),
+            (pilot, &[4, 0], Kind::Literal(27)),
+            (pilot, &[6, 1], Kind::Literal(0x1_0028)),
+        ] {
+            let replace = |p: &mut Program, value| {
+                let mut e = &mut p.scripts[script].root;
+                for &i in path {
+                    e = &mut e.args[i];
+                }
+                std::mem::replace(&mut e.kind, value)
+            };
+            let original = replace(&mut program, bad);
+            assert!(
+                read(&set.main, &mission, &opening, &program).is_err(),
+                "{script} {path:?}"
+            );
+            replace(&mut program, original);
+        }
         let disable = program.scripts[main]
             .root
             .args

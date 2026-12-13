@@ -448,7 +448,7 @@ pub(super) fn schedule(
         let arrive = super::checkpoint::volume_wait(
             &mut nodes, walking, names, "tv_enc_grunt_camp", &route.camp.entrance,
         )?;
-        wake(&mut nodes, arrive, "enc_grunt_camp", 4);
+        let entered = wake(&mut nodes, arrive, "enc_grunt_camp", 4);
         let (camp, head) = nodes.call(BEGIN);
         let (save, _) = nodes.typed_call(588, "game_save", 4);
         nodes.link(head, save);
@@ -474,6 +474,31 @@ pub(super) fn schedule(
             let at = slot * 0x28;
             name32(&mut scripts, at, name)?;
             scripts.put_u16(at + 0x20, 1).put_u16(at + 0x22, 4).put_u32(at + 0x24, datum(entry));
+        }
+        if bindings.has_path_a() {
+            let at = globals.bytes.len();
+            let slot = (at / 0x28) as u32;
+            globals.bytes.resize(at + 0x28, 0);
+            let init = nodes.push(7, 7, 9, NONE, 0);
+            name32(&mut globals, at, "g_pa_obj_control")?;
+            globals.put_u16(at + 0x20, 7).put_u32(at + 0x24, datum(init));
+            let arrive = super::checkpoint::volume_wait(
+                &mut nodes, entered, names, "tv_enc_path_a", &route.path_entrance,
+            )?;
+            wake(&mut nodes, arrive, "enc_path_a", 7);
+            let (path, head) = nodes.call(BEGIN);
+            let (save, _) = nodes.typed_call(588, "game_save", 4);
+            nodes.link(head, save);
+            let placed = super::squads::append_path_a(&mut nodes, save, bindings)?;
+            let (delay, args) = nodes.typed_call(19, "sleep", 4);
+            let tick = nodes.push(7, 7, 9, NONE, 1);
+            nodes.link(placed, delay);
+            nodes.link(args, tick);
+            super::checkpoint::path_a(&mut nodes, delay, names, &route.path_a, slot, bindings)?;
+            let at = scripts.bytes.len();
+            scripts.bytes.resize(at + 0x28, 0);
+            name32(&mut scripts, at, "enc_path_a")?;
+            scripts.put_u16(at + 0x20, 1).put_u16(at + 0x22, 4).put_u32(at + 0x24, datum(path));
         }
     }
     Ok((nodes, scripts, globals))

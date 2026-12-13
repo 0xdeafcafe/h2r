@@ -19,13 +19,13 @@ pub struct Reactor {
     pub delay: i16,
 }
 
-fn named(e: &Expr, (name, index): (&str, usize)) -> bool {
+pub(super) fn named(e: &Expr, (name, index): (&str, usize)) -> bool {
     e.named(name) && e.kind == Kind::Literal(((index as u32) << 16) | 0xffff)
 }
-fn real(e: &Expr, f: f32) -> bool {
+pub(super) fn real(e: &Expr, f: f32) -> bool {
     e.ty == "real" && e.kind == Kind::Literal(f.to_bits())
 }
-fn query(e: &Expr, test: &str, get: &str, target: (&str, usize), value: f32) -> bool {
+pub(super) fn query(e: &Expr, test: &str, get: &str, target: (&str, usize), value: f32) -> bool {
     e.builtin(test)
         && matches!(e.args.as_slice(),[read,v] if read.builtin(get)&&matches!(read.args.as_slice(),[obj] if named(obj,target))&&real(v,value))
 }

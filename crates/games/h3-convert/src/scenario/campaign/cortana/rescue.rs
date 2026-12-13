@@ -10,6 +10,7 @@ use fade::Syntax;
 use h3_map::campaign::scripts::cortana::rescue::*;
 use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block};
 
+mod extraction;
 mod overload;
 
 /// Require auto-spawning placements with the correct reverse binding.
@@ -64,6 +65,9 @@ pub(super) fn bind(root: &mut Block, refs: &mut h1_store::Refs, plan: &Rescue) -
                 return Err(invalid("mismatched Cortana transfer flag"));
             }
         }
+    }
+    if plan.escape.is_some() {
+        extraction::bind(root)?;
     }
     overload::bind(root, refs, &plan.reactor)
 }
@@ -236,7 +240,7 @@ pub(super) fn append(
     n.link(args, rescued);
     n.link(rescued, volume);
     literal(n, and, 7, src.enter.interval as u32);
-    fade::wake(n, wait, SCRIPTS[3], first + 3);
+    let mission = fade::wake(n, wait, SCRIPTS[3], first + 3);
     let (back, head) = n.typed_call(0, "begin", 4);
     let mut tail = save(n, head);
     for _ in 0..2 {
@@ -246,6 +250,7 @@ pub(super) fn append(
     let (power, head) = call(n, tail, 254, "device_set_power");
     let arg = target(n, head, PYLON, src.pylon);
     literal(n, arg, 6, 1f32.to_bits());
+    let blown = (globals.bytes.len() / 0x28) as u32;
     let escape = overload::emit(n, globals, power, src, first + 4)?;
     definitions.extend(
         SCRIPTS
@@ -269,6 +274,12 @@ pub(super) fn append(
         let (_, head) = call(n, wait, 508, "switch_bsp");
         literal(n, head, 7, u32::from(slot));
         definitions.push((RETURN_SCRIPT, 1, thread));
+    }
+    if let Some(plan) = &src.escape {
+        if return_slot.is_none() {
+            return Err(invalid("Cortana escape without return geometry"));
+        }
+        extraction::append(n, globals, definitions, mission, plan, names, blown)?;
     }
     Ok(armed)
 }

@@ -35,6 +35,10 @@ pub struct JungleRoute {
     pub after_placements: Vec<JungleObjective>,
     /// Grunt Camp starts from the mission thread independently of Jungle Walk.
     pub camp: GruntCamp,
+    /// Mission-thread dispatch immediately after the Grunt Camp wake.
+    pub path_entrance: Wait,
+    /// Path A objectives, including the upper encounter after gate three.
+    pub path_a: Vec<JungleObjective>,
 }
 
 // Both encounter threads use the same direct diagnostic and assignment
@@ -227,6 +231,54 @@ fn upper_jungle<'a>(
     Ok(steps)
 }
 
+// Path A uses the default polling interval. The assignment comes before
+// the diagnostic, opposite to the order in Chief's Crater.
+fn path_steps<R: Read + Seek>(
+    map: &H3Map<R>, volumes: &[Struct], body: &[Expr], p: &Program,
+) -> Result<Vec<JungleObjective>> {
+    let global = p.globals.iter().position(|g|
+        g.name == "g_pa_obj_control" && g.root.short() == Some(0)
+    ).ok_or_else(|| invalid("missing Path A control"))?;
+    let saves = body.iter().enumerate().filter_map(|(i, e)|
+        (e.builtin("game_save") && e.args.is_empty()).then_some(i));
+    if body.len() != 59 || !saves.eq([2, 25, 29, 33])
+        || !body[19].builtin("sleep") || body[19].arg(0)?.short() != Some(1)
+        || !body[34].builtin("data_mine_set_mission_segment")
+        || !body[34].arg(0)?.named("010_41_path_a_upper")
+    {
+        return Err(invalid("unexpected Path A entry or checkpoint order"));
+    }
+    let mut gates = Vec::new();
+    for (i, at) in [22, 26, 30, 40, 44, 47, 50, 53, 56].into_iter().enumerate() {
+        let value = i as i16 + 1;
+        let name = format!("tv_pa_{value:02}");
+        let bad = || invalid(format!("invalid Path A gate {name}"));
+        let wait = &body[at];
+        let test = wait.arg(0)?;
+        let target = test.arg(0)?;
+        let Kind::Literal(word) = target.kind else { return Err(bad()) };
+        let index = (word >> 16) as usize;
+        let set = &body[at + 1];
+        let debug = &body[at + 2];
+        if !wait.builtin("sleep_until") || wait.args.len() != 1
+            || !test.builtin("volume_test_players") || test.args.len() != 1
+            || target.ty != "trigger_volume" || !target.named(&name)
+            || map.string_id(fields(volumes.get(index).ok_or_else(bad)?).u32("name")?) != Some(name.as_str())
+            || !set.builtin("set") || set.args.len() != 2
+            || set.arg(0)?.kind != Kind::Global(global) || set.arg(1)?.short() != Some(value)
+            || !debug.builtin("if") || !debug.arg(0)?.named("debug")
+            || !debug.arg(1)?.builtin("print")
+        {
+            return Err(bad());
+        }
+        gates.push(JungleObjective {
+            expression: wait.id, volumes: vec![(name, index)], interval: None, value,
+            save: body.get(at + 3).is_some_and(|e| e.builtin("game_save")),
+        });
+    }
+    Ok(gates)
+}
+
 // The initial insertion is one. Later encounters are enabled only after
 // their player-volume alternative, on the same startup thread.
 fn insertion_gate<R: Read + Seek>(
@@ -280,6 +332,11 @@ impl OpeningScripts {
             map, volumes, main, self.insertion_global, i, next, 2, "tv_enc_jungle_walk",
         )?;
         let camp = camp::read(map, volumes, self, main, i + 2)?;
+        let path = p.script("enc_path_a", "dormant")?;
+        let path_entrance = insertion_gate(
+            map, volumes, main, self.insertion_global, i + 4, path, 4, "tv_enc_path_a",
+        )?;
+        let path_a = path_steps(map, volumes, &p.scripts[path].root.args, p)?;
         let body = &p.scripts[next].root.args;
         let stop = position(body, "first Jungle Walk placement", |e| {
             e.builtin("ai_place")
@@ -308,6 +365,8 @@ impl OpeningScripts {
             jungle,
             after_placements,
             camp,
+            path_entrance,
+            path_a,
         })
     }
 }

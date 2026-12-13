@@ -1,6 +1,7 @@
 //! The mission thread wakes the ship encounter, which in turn arms the
 //! control waiter before requesting its save. All three run independently.
 use super::*;
+use crate::scenario::campaign::ending::{self, call};
 use crate::scenario::campaign::opening_threads::{append_scripts, delay, require_object, word, zero_shorts};
 use crate::scenario::{
     CONTROL_PALETTE, CONTROL_PALETTE_STRIDE, CONTROL_PLACEMENT, CONTROLS, DEVICE_GROUP, DEVICE_GROUPS,
@@ -57,27 +58,6 @@ fn bind(root: &Block, source: &Floodship) -> Result<()> {
     Ok(())
 }
 
-fn call(n: &mut fade::Syntax, tail: usize, op: u16, name: &str, args: &[(u16, u32)]) -> usize {
-    let (call, mut head) = n.typed_call(op, name, 4);
-    n.link(tail, call);
-    for &(ty, value) in args {
-        let next = n.push(ty, ty, 9, u32::MAX, value);
-        n.link(head, next);
-        head = next;
-    }
-    call
-}
-
-fn fade_out(n: &mut fade::Syntax, tail: usize, ticks: i16) -> usize {
-    call(
-        n,
-        tail,
-        553,
-        "fade_out",
-        &[(6, 0), (6, 0), (6, 0), (7, ticks as u32)],
-    )
-}
-
 fn ending(n: &mut fade::Syntax, source: &Floodship) -> usize {
     let (begin, head) = n.typed_call(0, "begin", 4);
     let (wait, args) = n.typed_call(21, "sleep_until", 4);
@@ -96,23 +76,13 @@ fn ending(n: &mut fade::Syntax, source: &Floodship) -> usize {
     for ticks in source.before_fade {
         tail = delay(n, tail, ticks);
     }
-    tail = fade_out(n, tail, source.fade_ticks);
     let [hold, settle, pause, resume] = source.after_fade;
-    tail = delay(n, tail, hold);
-    tail = call(n, tail, 554, "cinematic_start", &[]);
-    tail = call(n, tail, 449, "camera_control", &[(5, 1)]);
-    tail = call(n, tail, 474, "player_enable_input", &[(5, 0)]);
-    tail = call(n, tail, 475, "player_disable_movement", &[(5, 0)]);
-    tail = delay(n, tail, settle);
-    tail = call(n, tail, 298, "ai_erase_all", &[]);
+    tail = ending::black(n, tail, source.fade_ticks, hold, settle);
     tail = delay(n, tail, pause);
     // No H3 film is installed. Take the non-playtest end_mission path
     // after the source cleanup delay, without synthesizing a film duration.
     tail = delay(n, tail, resume);
-    tail = fade_out(n, tail, 0);
-    tail = call(n, tail, 555, "cinematic_stop", &[]);
-    tail = call(n, tail, 449, "camera_control", &[(5, 0)]);
-    call(n, tail, 566, "game_won", &[]);
+    ending::finish(n, tail);
     begin
 }
 

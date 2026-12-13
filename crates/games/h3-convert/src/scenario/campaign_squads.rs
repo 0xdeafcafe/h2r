@@ -14,8 +14,8 @@ const WEAP: FourCC = FourCC(*b"weap");
 
 #[path = "campaign_squads_grunt.rs"]
 mod grunt;
-pub use grunt::combine_grunt_camp;
-pub(super) use grunt::{append_grunt_camp, append_grunt_jackals, append_grunt_reinforcements};
+pub use grunt::{combine_grunt_camp, combine_path_a};
+pub(super) use grunt::{append_grunt_camp, append_grunt_jackals, append_grunt_reinforcements, append_path_a, append_path_a_upper};
 
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
@@ -294,7 +294,7 @@ pub(super) fn extend(
 enum Encounter {
     Crater,
     JungleWalk,
-    GruntCamp,
+    SierraGround,
     Storm,
     Workertown,
     Summit,
@@ -314,7 +314,7 @@ fn location(
     // Floodgate readers check each start against its own encounter.
     // Xbox rows use world coordinates and have no source BSP field.
     let storm = encounter == Encounter::Storm;
-    let valid_bsp = if encounter == Encounter::GruntCamp {
+    let valid_bsp = if encounter == Encounter::SierraGround {
         matches!(s.bsp, 3 | 4) && s.seat == 0 && s.script == -1
     } else if storm {
         (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
@@ -329,7 +329,7 @@ fn location(
     };
     if !valid_bsp
         || s.reference_frame != -1
-        || (!jungle && encounter != Encounter::GruntCamp && (s.place_on != 0 || (!storm && s.seat != 0)))
+        || (!jungle && encounter != Encounter::SierraGround && (s.place_on != 0 || (!storm && s.seat != 0)))
         || (encounter == Encounter::Crater && s.script != -1)
         || !s.movement_distance.is_finite()
         || s.movement_distance < 0.0
@@ -517,7 +517,7 @@ fn write_rows<'a>(
         Encounter::Workertown => r"levels\solo\050_floodvoi\050_floodvoi",
         Encounter::Summit => r"levels\solo\120_halo\120_halo",
         Encounter::Tower => r"levels\solo\100_citadel\100_citadel",
-        Encounter::JungleWalk | Encounter::GruntCamp => return Err(invalid("Jungle Walk requires the crater opening")),
+        Encounter::JungleWalk | Encounter::SierraGround => return Err(invalid("Jungle Walk requires the crater opening")),
     };
     let expected = crate::structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), path);
     if scenario.key != expected
@@ -590,7 +590,7 @@ fn write_rows<'a>(
     let mut squad_rows = Vec::new();
     for (ordinal, s) in allies.squads.iter().enumerate() {
         let encounter = if opening == Encounter::Crater && ordinal >= 3 {
-            if grunt::camp(s) { Encounter::GruntCamp } else { Encounter::JungleWalk }
+            if grunt::ground(s) { Encounter::SierraGround } else { Encounter::JungleWalk }
         } else {
             opening
         };
@@ -606,7 +606,7 @@ fn write_rows<'a>(
         let names;
         // The lake captain and the four-of-six Grunt pool each have
         // a quota. One H2 squad would allow five Grunts and no captain.
-        let rows = if encounter == Encounter::GruntCamp {
+        let rows = if encounter == Encounter::SierraGround {
             grunt::rows(s)
         } else if split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
@@ -638,7 +638,7 @@ fn write_rows<'a>(
                     }
                     // The reinforcement captain's all-mode start belongs to
                     // both pools. Keep the first binding as the canonical one.
-                    let shared = encounter == Encounter::GruntCamp && start.place_on == 15 && mask == 12;
+                    let shared = encounter == Encounter::SierraGround && start.place_on == 15 && mask == 12;
                     if !shared && starts
                         .insert((s.index, team.index, start.index), index(locations.len())?)
                         .is_some()
@@ -667,7 +667,7 @@ fn write_rows<'a>(
                 let requested = team.count as usize;
                 desired += requested;
                 if available < requested
-                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::GruntCamp)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::SierraGround)
                         && available != requested)
                 {
                     return Err(invalid(format!(

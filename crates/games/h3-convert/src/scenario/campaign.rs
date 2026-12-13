@@ -18,6 +18,7 @@ pub use covenant::schedule_tower;
 #[cfg(test)]
 pub(crate) use covenant::{check_covenant_slots, check_tower};
 mod crows_nest;
+mod ending;
 #[path = "campaign_fade.rs"]
 mod fade;
 #[path = "campaign_objects.rs"]
@@ -497,6 +498,14 @@ fn build<R: Read + Seek>(
     let mut changes = slots::Changes::default();
     changes.partition(rows(s, "trigger_volumes")?.len(), active, homes.as_deref().unwrap_or_default(), 0)?;
     if !steps.is_empty() {
+        // A second departure from an earlier zone is valid only after
+        // the source reader proves the return path and its script guards.
+        if steps.windows(2).any(|w| w[0].0.to != w[1].0.from) {
+            let expected = h3_map::campaign::transition::opening_switches(map, mission, opening)?;
+            if !steps.iter().map(|(s, _)| *s).eq(&expected) {
+                return Err(invalid("unexpected campaign branch or return origin"));
+            }
+        }
         slots::overlap(
             mission,
             opening,

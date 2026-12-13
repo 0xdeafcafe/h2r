@@ -764,3 +764,102 @@ fn disc_grunt_camp_placements_and_task_groups() {
         assert_eq!(actual,expected);
     }
 }
+
+#[test]
+#[ignore = "reads Sierra 117 from H3_ISO and the Halo 2 executable"]
+fn disc_path_a_retains_both_waves_across_resume() {
+    use super::super::fade;
+    use h3_map::campaign as source;
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
+
+    let path = crate::tests::iso_path().expect("set H3_ISO to the Halo 3 disc");
+    let image = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let entry = source::inventory(image().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3010)
+        .unwrap();
+    let mut set = h3_map::disc::open_set(image, &entry.info.scenario).unwrap();
+    let mission = source::read_mission(&mut set.main, &entry).unwrap();
+    let opening = source::squads::read(&set.main, &mission).unwrap();
+    let jungle = source::squads::read_jungle_walk(&set.main, &mission).unwrap();
+    let camp = source::squads::read_grunt_camp(&set.main, &mission).unwrap();
+    let path_a = source::squads::read_path_a(&set.main, &mission).unwrap();
+    let ground = combine_ground(&opening, &jungle).unwrap();
+    assert!(combine_path_a(&ground, &path_a).is_err());
+    let prior = combine_grunt_camp(&ground, &camp).unwrap();
+    let all = combine_path_a(&prior, &path_a).unwrap();
+    assert_eq!(required(&all).unwrap(), required(&prior).unwrap());
+    let mut broken = path_a.clone();
+    broken.squads[2].condition = Condition::Always;
+    assert!(combine_path_a(&prior, &broken).is_err());
+    let (mut c, _) = fixture();
+    let b = write(&mut c, &all, &required(&prior).unwrap()).unwrap();
+    assert!(b.has_grunt_camp() && b.has_path_a());
+    assert_eq!(b.starting_location((45, 0, 1)), Some((27, 0)));
+    assert_eq!(b.starting_location((46, 1, 3)), Some((35, 3)));
+    assert_eq!(b.starting_location((44, 0, 0)), Some((32, 0)));
+    let (count, rows) = child(&c.root, 0x160);
+    assert_eq!(count, 38);
+    let (_, marine) = child(rows, 32 * 0x74 + 0x48);
+    assert_eq!(half(marine, 0x22), -1);
+    assert_eq!(half(marine, 0x24), -1);
+    assert_eq!(half(rows, 35 * 0x74 + 0x2c), 3);
+    assert_eq!(child(rows, 35 * 0x74 + 0x48).0, 4);
+
+    // Test placement fragments on either side of a saved sleep. The
+    // route scheduler owns the intervening volume waits and checkpoints.
+    let mut n = fade::Syntax::new();
+    let (begin, head) = n.typed_call(0, "begin", 4);
+    let tail = append_path_a(&mut n, head, &b).unwrap();
+    let (sleep, args) = n.typed_call(19, "sleep", 4);
+    let delay = n.push(7, 7, 9, u32::MAX, 1);
+    n.link(tail, sleep);
+    n.link(args, delay);
+    let last = append_path_a_upper(&mut n, sleep, &b).unwrap();
+    let scenario = decode_branch(n, begin, last);
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    for difficulty in 0..=3 {
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 256;
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        vm.bindings
+            .bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+        let saved = vm.export_state().encode();
+        vm = Vm::new(&scenario, &catalog, &image);
+        vm.import_state(VmState::decode(&saved).unwrap()).unwrap();
+        vm.bindings
+            .bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+        for tick in 1..=2 {
+            host.time = tick;
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+        }
+        let placed = host
+            .log
+            .iter()
+            .filter(|c| c.index == 290)
+            .map(|c| (c.tick, c.arguments[0]));
+        let (first, upper) = if difficulty >= 2 {
+            (&[27, 28, 29, 30, 31, 32][..], &[34, 35, 36, 37][..])
+        } else {
+            (&[26, 28, 32][..], &[33, 35, 36][..])
+        };
+        assert!(
+            placed.eq(first
+                .iter()
+                .map(|&i| (0, i))
+                .chain(upper.iter().map(|&i| (1, i))))
+        );
+    }
+}

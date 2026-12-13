@@ -28,7 +28,7 @@ pub struct JungleObjective {
     pub volumes: Vec<(String, usize)>,
     /// Explicit polling interval, or None when the source omits it.
     pub interval: Option<i16>,
-    /// Authored short assigned to g_jw_obj_control.
+    /// Authored short assigned to this encounter’s objective control.
     pub value: i16,
     /// Whether a direct game_save follows the assignment.
     pub save: bool,

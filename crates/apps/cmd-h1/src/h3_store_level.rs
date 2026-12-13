@@ -892,12 +892,42 @@ fn convert_and_enter<R: Read + Seek>(
                             .map_err(|e| e.to_string())?;
                         let all = squads::combine_grunt_camp(&joined, &actors).map_err(|e| e.to_string())?;
                         encounter_characters(store, source, set, &mut objects, variants, step, Encounter::GruntCamp)?;
-                        let mut candidate = c.clone();
                         let written = objects.written.keys().cloned().collect();
-                        let bindings = squads::write(&mut candidate, &all, &written).map_err(|e| e.to_string())?;
-                        scenario::campaign::schedule_crater(&mut candidate, &set.main, &campaign.mission, &bindings)
-                            .map_err(|e| e.to_string())?;
-                        for &why in bindings.jungle_walk_losses() {
+                        let schedule = |actors: &h3_map::campaign::squads::Allies| -> Result<_, String> {
+                            let mut candidate = c.clone();
+                            let bindings = squads::write(&mut candidate, actors, &written).map_err(|e| e.to_string())?;
+                            scenario::campaign::schedule_crater(&mut candidate, &set.main, &campaign.mission, &bindings)
+                                .map_err(|e| e.to_string())?;
+                            Ok((candidate, bindings.jungle_walk_losses()))
+                        };
+                        // Both Path A waves reuse the Crater and camp palettes.
+                        // Retry the shorter schedule from the pristine scenario
+                        // if any later source call, binding or link fails.
+                        let next = if campaign.onward.iter().any(|s| s.to == 5 && s.to_mask == 0x1038) {
+                            let linked = h3_map::campaign::squads::read_path_a(&set.main, &campaign.mission)
+                                .map_err(|e| e.to_string())
+                                .and_then(|actors| squads::combine_path_a(&all, &actors).map_err(|e| e.to_string()))
+                                .and_then(|joined| schedule(&joined));
+                            match linked {
+                                Ok(pair) => {
+                                    objects.losses.push((losses_key(&path),
+                                        "Path A Brute slam, Marine pose and perception changes, target preferences and tactical orders remain unlinked".into()));
+                                    Some(pair)
+                                }
+                                Err(why) => {
+                                    step.objects_failed += 1;
+                                    objects.losses.push((losses_key(&path), format!("Path A squads not scheduled: {why}")));
+                                    None
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        let (candidate, losses) = match next {
+                            Some(pair) => pair,
+                            None => schedule(&all)?,
+                        };
+                        for &why in losses {
                             objects.losses.push((losses_key(&path), why.to_owned()));
                         }
                         objects.losses.push((losses_key(&path),

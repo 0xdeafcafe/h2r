@@ -5,7 +5,7 @@ use super::opening_threads::{
 };
 use super::{Block, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, trigger_names};
 use crate::campaign_scripts::lower_body;
-use h3_map::campaign::scripts::cortana::rescue::{Rescue, read as read_rescue};
+use h3_map::campaign::scripts::cortana::rescue::{Rescue, escape, read as read_rescue};
 use h3_map::campaign::scripts::{Program, cortana::*};
 use std::io::{Read, Seek};
 
@@ -29,7 +29,10 @@ pub(super) fn write<R: Read + Seek>(
         return Err(super::invalid("missing Cortana bridge slot"));
     }
     let handoff = if onward.last().is_some_and(|e| e.name == "enc_inner_sanctum") {
-        let rescue = read_rescue(map, mission, &program)?;
+        let mut rescue = read_rescue(map, mission, &program)?;
+        if steps.len() == 6 {
+            rescue.escape = Some(escape::read(map, mission, &program)?);
+        }
         rescue::bind(root, refs, &rescue)?;
         Some(rescue)
     } else {
@@ -209,7 +212,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
         62
     );
     let mut complete = root.clone();
-    let rescue = read_rescue(map, mission, &program).unwrap();
+    let mut rescue = read_rescue(map, mission, &program).unwrap();
     assert_eq!(
         (rescue.prison, rescue.control, rescue.pylon),
         (141, 228, 229)
@@ -223,6 +226,38 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     assert!(rescue::bind(&mut root.clone(), &mut h1_store::Refs::new(), &rescue).is_err());
     assert_eq!(rescue.reactor.delay, 210);
     assert_eq!(rescue.reactor.names, 235);
+    let mut partial = complete.clone();
+    link(
+        &mut partial,
+        &program,
+        pitch,
+        &plan,
+        true,
+        &onward,
+        Some((&rescue, Some(9))),
+    )
+    .unwrap();
+    let partial = fade::tests::decode(&partial);
+    assert!(partial.script(escape::WIN).is_err());
+    assert!(
+        !partial
+            .builtin_names()
+            .unwrap()
+            .values()
+            .any(|name| name == "game_won")
+    );
+    let exit = escape::read(map, mission, &program).unwrap();
+    assert!(exit.dispatch.iter().map(|w| w.volume).eq([78, 79, 83, 85]));
+    assert!(exit.gates[0].iter().map(|o| o.gate.volume).eq([45, 44, 43]));
+    assert!(
+        exit.gates[1]
+            .iter()
+            .map(|o| o.gate.volume)
+            .eq([177, 80, 81, 82])
+    );
+    assert_eq!((exit.board.volume, exit.board.interval), (93, 5));
+    assert_eq!((exit.fade, exit.resume), ([10, 5, 30, 1], 5));
+    rescue.escape = Some(exit);
     link(
         &mut complete,
         &program,
@@ -233,7 +268,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
         Some((&rescue, Some(9))),
     )
     .unwrap();
-    assert_eq!(fade::tests::decode(&complete).scripts().len(), 19);
+    assert_eq!(fade::tests::decode(&complete).scripts().len(), 25);
     for (alternate, difficulty) in [(false, 1), (true, 2), (true, 3)] {
         verify(&complete, pitch, true, alternate, difficulty, &bytes);
     }
@@ -252,6 +287,29 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     switches.swap(1, 2);
     assert!(outbound(map, mission, &program, &switches).is_err());
     switches.swap(1, 2);
+    let won = program
+        .scripts
+        .iter()
+        .position(|s| s.name == escape::WIN)
+        .unwrap();
+    let target = &mut program.scripts[won].root.args[0].args[0].args[0].args[0];
+    let inside = target.kind;
+    target.kind = h3_map::campaign::scripts::Kind::Literal(0x005cffff);
+    assert!(escape::read(map, mission, &program).is_err());
+    program.scripts[won].root.args[0].args[0].args[0].args[0].kind = inside;
+    let startup = program
+        .scripts
+        .iter()
+        .position(|s| s.name == THREADS[0])
+        .unwrap();
+    let check = program.scripts[startup].root.args[37].args[0].args[0]
+        .args
+        .remove(0);
+    assert!(escape::read(map, mission, &program).is_err());
+    program.scripts[startup].root.args[37].args[0].args[0]
+        .args
+        .insert(0, check);
+    assert!(escape::read(map, mission, &program).is_ok());
     let before = program
         .scripts
         .iter()
@@ -326,7 +384,7 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
     assert_eq!(
         scenario.scripts().len(),
         if onward {
-            19
+            25
         } else if linked {
             6
         } else {
@@ -334,7 +392,16 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
         }
     );
     assert_eq!(scenario.script("enc_reactor_return").is_ok(), onward);
-    assert!(scenario.script("enc_bridge_return").is_err());
+    assert_eq!(scenario.script("enc_bridge_return").is_ok(), onward);
+    assert_eq!(scenario.script(escape::WIN).is_ok(), onward);
+    assert_eq!(
+        scenario
+            .builtin_names()
+            .unwrap()
+            .values()
+            .any(|s| s.as_str() == "game_won"),
+        onward
+    );
     assert_eq!(scenario.script(THREADS[0]).unwrap().kind(), 0);
     assert_eq!(scenario.script(THREADS[5]).is_ok(), linked);
     assert!(
@@ -342,7 +409,7 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
             .builtin_names()
             .unwrap()
             .values()
-            .any(|s| matches!(s.as_str(), "structure_bsp_index" | "game_won" | "ai_place"))
+            .any(|s| matches!(s.as_str(), "structure_bsp_index" | "ai_place"))
     );
     let exe = xbe::Xbe::parse(bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
@@ -435,7 +502,10 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
                     v @ 38..=40 if onward => tick >= 455 + i32::from(v - 38) * 15,
                     167 if onward => tick >= 500,
                     42 if onward => tick >= 512,
-                    v @ 43..=47 if onward => tick >= 526 + i32::from(v - 43) * 10,
+                    v @ 43..=47 if onward => {
+                        (tick >= 526 + i32::from(v - 43) * 10 && tick < 700)
+                            || (v <= 45 && tick >= 1695 + i32::from(45 - v) * 15)
+                    }
                     168 if onward => tick >= 581,
                     48 if onward => tick >= 600,
                     v @ 49..=51 if onward => tick >= 610 + i32::from(v - 49) * 10,
@@ -453,6 +523,15 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
                     173 if onward => tick >= 820,
                     13 if onward => tick < 840 || tick >= 1630,
                     70 if onward => (811..851).contains(&tick) || tick >= 1030,
+                    78 if onward => tick >= 1100,
+                    // The first pulse is before reactor_blown. An early
+                    // Pelican crossing cannot arm or satisfy extraction.
+                    79 if onward => (1120..1290).contains(&tick) || tick >= 1740,
+                    177 if onward => tick >= 1750,
+                    v @ 80..=82 if onward => tick >= 1765 + i32::from(v - 80) * 25,
+                    83 if onward => tick >= 1830,
+                    85 if onward => tick >= 1850,
+                    93 if onward => tick < 1800 || tick >= 1950,
                     v => panic!("unexpected Cortana volume {v}"),
                 }))
             }),
@@ -460,7 +539,7 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
     };
     bind(&mut vm);
     assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-    for tick in 0..=if onward { 1690 } else { 400 } {
+    for tick in 0..=if onward { 2040 } else { 400 } {
         host.time = tick;
         assert_eq!(vm.update(&mut host), Pass::Done);
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
@@ -575,6 +654,40 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
                 assert_eq!(host.counts.get(&588), Some(&50));
                 assert!(!host.counts.contains_key(&256));
             }
+            1780 if onward => {
+                assert_eq!(vm.global(14).unwrap().short(), 3);
+                assert_eq!(vm.global(15).unwrap().short(), 2);
+                assert_eq!(host.counts.get(&256), Some(&1));
+            }
+            1900 if onward => {
+                assert_eq!(vm.global(15).unwrap().short(), 4);
+                assert_eq!(host.counts.get(&256), Some(&2));
+                assert_eq!(host.counts.get(&254), Some(&6));
+                assert_eq!(host.counts.get(&588), Some(&61));
+                assert_eq!(host.counts.get(&752), Some(&2));
+                assert!(!host.counts.contains_key(&566));
+                let state = vm.export_state().encode();
+                vm = Vm::new(&scenario, &catalog, &image);
+                vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+                bind(&mut vm);
+            }
+            1949 if onward => assert!(!host.counts.contains_key(&566)),
+            1970 if onward => {
+                assert_eq!(host.counts.get(&752), Some(&3));
+                assert!(!host.counts.contains_key(&566));
+            }
+            2030 if onward => {
+                assert_eq!(host.counts.get(&566), Some(&1));
+                let end = host
+                    .log
+                    .iter()
+                    .filter(|e| matches!(e.index, 752 | 298 | 555 | 449 | 566))
+                    .map(|e| e.index)
+                    .rev()
+                    .take(6)
+                    .collect::<Vec<_>>();
+                assert_eq!(end, [566, 449, 555, 298, 449, 752]);
+            }
             1680 if onward => {
                 assert_eq!(host.counts.get(&508), Some(&1));
                 assert_eq!(
@@ -604,7 +717,7 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
     assert_eq!(
         host.counts.get(&588).copied(),
         Some(if onward {
-            51
+            61
         } else if linked {
             14
         } else {
@@ -620,7 +733,8 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
     for op in [750, 751, 474, 475, 555, 449, 552] {
         let calls = match op {
             750 => 1,
-            474 if onward => 3,
+            474 | 449 if onward => 4,
+            475 | 555 if onward => 3,
             _ if onward => 2,
             _ => 1,
         };
