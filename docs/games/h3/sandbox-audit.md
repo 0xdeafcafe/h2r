@@ -12,6 +12,10 @@ Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` wi
 
 Use `python3 -I scripts/h3-mp-check.py --first-person --captures DIR SOCKET halo3:halo3/guardian` for a standing first-person check. It requires complete Halo 3 arm and held-model draws, and checks each transform axis within 1% of unit length. The check reads the active level’s `matg` through `edit.get` and verifies a 15–45 second idle range and a 75% skip chance.
 
+Use free-for-all Slayer for the multiplayer check. It compares the primary
+colour of every arm part with the live player's palette entry, allowing one
+byte of rounding per channel. Held models and campaign use their own colours.
+
 The PNG and JSON preserve the spawn view and pre-interpolation transforms even on failure. Check the image separately for grip alignment, projection and lighting.
 
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height. The capture includes the 80-tick trajectory.
@@ -28,7 +32,18 @@ The `arm_colours` record comes from `player.appearance`. Compare its configured 
 
 For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. It does not exercise mission progression.
 
-Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe asks the engine to place the player near each exported trigger centre, checks objective globals and live squads, and records save calls and checkpoint state. A failed first crater save leaves the route check failed while allowing the later gates to run. This tests the script gates separately from walking the route, completing combat or reverting a save.
+Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe places the player near exported trigger centres, checks objective globals and live squads, and records save calls and checkpoint state. It skips a placement when overlapping triggers have already advanced that objective.
+
+A failed first crater save leaves the route check failed while allowing the later gates to run. This tests the script gates separately from walking the route, completing combat or reverting a save.
+
+The route checks the six directed alliances at startup through `hs.calls`.
+It checks the live actors' teams through `world.ai` at spawn and Jungle
+Walk 03. The scenario's default squad team alone cannot verify allegiance.
+
+At the Jungle Walk 03 trigger, the probe traces two world units down
+through the structure, then includes instances. Both rays must hit.
+The combined query may hit an instance sooner but must never pass
+through the floor found by the structure query.
 
 For a visual regression, check `halo3:halo3/guardian` and `halo3:halo2/zanzibar` first. Inspect the shield, counts, motion tracker, first-person textures and level geometry before running the full set. A passing movement check says nothing about those pixels.
 
