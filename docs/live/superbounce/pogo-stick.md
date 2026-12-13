@@ -173,7 +173,9 @@ which is why the piston waits in.
 The upper-right Pogo icon has nine battery cells. The battery belongs to
 the equipped stick and its rider. Each confirmed bounce lights one cell
 before selecting the trick (`pogo::trick_for`). A Monster adds two and
-plays its own Front Flip. The battery carries across separate runs, even
+plays its own Front Flip.
+
+The battery carries across separate runs, even
 when the medal chain ends. Putting the stick away or replacing the rider
 or stick clears it. A preview, ordinary jump or miss earns nothing.
 
@@ -205,10 +207,12 @@ eases back into the landing stance.
 
 ### Impact and lean
 
-On a confirmed launch, `pogo_impact.rs` draws a pressure ring at the
-landing and sparks around the rising foot for eight ticks. The marks
-use amber for UNSC, violet for Covenant and cyan for Forerunner.
-The foot position is estimated from the mounted pose and tuck.
+On a confirmed launch, `pogo_impact.rs` supplies the contact under the
+rider at touchdown and the posed piston at render time. The native
+particle stage (`game-render/src/native_particle_systems/pogo.rs`) uses
+the equipped stick’s style for the contact flash and trailing particles.
+The floor stays fixed while the foot rises. The native picture feed and
+Studio see the effect with the rendered world.
 
 The rider's `Sample` carries two more numbers, both from the tick reads,
 so they are the same on every machine.
@@ -276,6 +280,9 @@ another host camera (Forge's monitor, Theater, the agent's spawn view).
 `pogo_pose::pose` is a pure function from a biped's skeleton, its world
 node rows, the stick's two rows and a rider's `Sample` to posed rows for
 both. On foot, the carrying arm tucks the shaft under the shoulder.
+The carry solver uses the right-hand knuckles to place the palm on the
+grip and bends the finger bones around it where the skeleton has them.
+
 The legs, torso and free arm keep the game's running animation.
 The mount blends from this carry into the riding pose.
 
@@ -362,10 +369,6 @@ at once.
 - **Split screen** has no chase camera; the pose is still drawn.
 - **Not in a snapshot.** After a state load or a Theater seek a rider
   starts from the next tick: a trick in flight is dropped.
-- **Impact effects in captures.** The game window draws the ring and sparks
-  over the finished image. `render.picture.open` reads the image before
-  those marks. Use `pogo.state` for the flare strength and `render.marks`
-  for the window's projected anchors.
 - **The Elite** is posed with the Spartan's keys through the bone
   aliases; a skeleton they do not fit stays in the game's carry pose.
 - **The chase camera's wall test** runs up to seven line-of-sight tests a

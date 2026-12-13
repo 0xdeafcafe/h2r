@@ -109,6 +109,10 @@ fn pose_rider(m: &mut dyn GuestMemory, r: &Ridden, sk: &Skeleton, keys: &Keys) -
         let _ = m.write(stick, &bytes_of(&stick_rows));
         return false;
     }
+    if r.local {
+        let foot = posed.stick[1].point(std::array::from_fn(|i| RIG.foot[i] - RIG.piston[i]));
+        crate::superbounce_mode::impact::posed(r, foot);
+    }
     true
 }
 
@@ -144,6 +148,7 @@ fn pose_all(pool: &mut dyn GuestMemory, guest: &dyn GuestMemory, ridden: &[Ridde
 /// Pose once for every view, including agent and Theater cameras.
 pub fn install_hooks(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
     b.render_poses("pogo: pose the riders", |guest, pool| {
+        crate::superbounce_mode::impact::begin_frame();
         let ridden = crate::pogo_ride::ridden();
         if !ridden.is_empty()
             && let Ok(keys) = crate::pogo_pose::keys()

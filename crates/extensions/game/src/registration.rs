@@ -98,6 +98,7 @@ pub fn register_mode_hooks() {
     game_rules::register_mode_hooks();
     // The Superbounce mode and its verifier (`crate::superbounce_mode::install`).
     mh::set_superbounce(mh::Superbounce {
+        pogo_impact: crate::superbounce_mode::pogo_impact,
         collect_awards: crate::superbounce_mode::collect_awards,
         take_awards: crate::superbounce_mode::take_awards,
         keep_waypoint_inset: |mem| {
