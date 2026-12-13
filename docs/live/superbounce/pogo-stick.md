@@ -353,12 +353,12 @@ at once.
 - **Split screen** has no chase camera; the pose is still drawn.
 - **Not in a snapshot.** After a state load or a Theater seek a rider
   starts from the next tick: a trick in flight is dropped.
-- **The flare** at the foot on a bounce is in the rider's `Sample` and in
-  `pogo.state`, and nothing draws it.
+- **Impact effects in captures.** The game window draws the ring and sparks
+  over the finished image. `render.picture.open` reads the image before
+  those marks. Use `pogo.state` for the flare strength and `render.marks`
+  for the window's projected anchors.
 - **The Elite** is posed with the Spartan's keys through the bone
   aliases; a skeleton they do not fit stays in the game's carry pose.
-- **A model the D3D path draws** is posed too: both paths read the body's
-  rows.
 - **The chase camera's wall test** runs up to seven line-of-sight tests a
   tick, only while a local player holds a stick.
 
