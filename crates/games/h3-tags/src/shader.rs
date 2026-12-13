@@ -44,6 +44,7 @@
 //! | `0x390` | the detail bump map ([`DetailBump`], flag bit 0): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
 //! | `0x550` | a terrain's environment map ([`TerrainEnv`], extras bit 2): the cube's key (`u64`), `env_tint_color` (3 `f32`), then each layer's `environment_specular_contribution`, `fresnel_curve_steepness` and `specular_tint` (5 `f32` each, 4 layers) |
+//! | `0x550` | a standard material's [`CookTorrance`] (extras bit 7, mutually exclusive with bit 2): three four-float rows |
 //! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
 //! | `0x5c0` | the halogram's overlay (extras bit 4, [`Overlay`]): `u32` kind, `overlay_tint` (4 `f32`), `overlay_intensity` (`f32`), then the multiply, overlay and detail maps' keys (3 x `u64`) and transforms (3 x 4 `f32`) |
 //! | `0x620` | the halogram's warp (extras bit 5, [`Warp`]): the map's transform (4 `f32`), its key (`u64`), `warp_amount_x`, `warp_amount_y` (2 `f32`), 8 zero bytes |
@@ -112,6 +113,9 @@ const COLOUR_FNS: usize = 0x3d0;
 const COLOUR_FN_SIZE: usize = 0x80;
 /// A terrain's environment map.
 const TERRAIN_ENV: usize = 0x550;
+// Standard and terrain are different material families. Their parameters
+// share the same slot so the root length and camera table stay fixed.
+const COOK: usize = TERRAIN_ENV;
 /// A foliage material's `animation_amplitude_horizontal` (extras bit 3).
 const SWAY: usize = 0x5b8;
 /// A halogram's overlay (extras bit 4).
@@ -658,6 +662,41 @@ pub struct Parallax {
     pub interpolated: bool,
 }
 
+/// A standard material's constant Cook–Torrance parameters. The specular
+/// mask is the diffuse alpha. Texture-driven parameters need another path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CookTorrance {
+    /// Strength of the masked reflection.
+    pub coefficient: f32,
+    /// RMS microfacet slope.
+    pub roughness: f32,
+    /// Area light contribution.
+    pub area: f32,
+    /// Dominant light contribution.
+    pub analytical: f32,
+    /// RGB specular tint.
+    pub tint: [f32; 3],
+    /// Fraction of albedo in the normal-incidence reflectance.
+    pub albedo_blend: f32,
+    /// Normal-incidence reflectance before the albedo blend.
+    pub fresnel: [f32; 3],
+    /// Authored environment contribution, zero for no cube.
+    pub environment: f32,
+}
+
+impl CookTorrance {
+    /// Rows common to the tag and the shader uniform.
+    pub fn rows(self) -> [[f32; 4]; 3] {
+        let [r, g, b] = self.tint;
+        let [x, y, z] = self.fresnel;
+        [
+            [self.coefficient, self.roughness, self.area, self.analytical],
+            [r, g, b, self.albedo_blend],
+            [x, y, z, self.environment],
+        ]
+    }
+}
+
 /// A terrain's `environment_map` (`per_pixel` or `dynamic`): the cube, and
 /// what the family reflects it by (docs/games/h3/materials.md, "The terrain
 /// family").
@@ -866,6 +905,8 @@ pub struct Halo3Shader {
     pub parallax: Option<Parallax>,
     /// A terrain's environment map.
     pub env: Option<TerrainEnv>,
+    /// Constant-parameter Cook–Torrance reflection on standard materials.
+    pub cook: Option<CookTorrance>,
     /// A foliage material's wind sway: its `animation_amplitude_horizontal`
     /// (world units); the vertex stage moves each vertex by it
     /// (docs/games/h3/materials.md, "Foliage").
@@ -913,6 +954,7 @@ impl Default for Halo3Shader {
             detail_bump: None,
             parallax: None,
             env: None,
+            cook: None,
             sway: None,
             colour_fns: [None; 3],
             overlay: None,
@@ -947,7 +989,7 @@ impl Halo3Shader {
     }
 
     /// Reads a root of [`ROOT`] bytes; `None` for a short root, an unknown
-    /// family or no drawn layer.
+    /// family, conflicting family parameters or no drawn layer.
     pub fn parse(b: &[u8]) -> Option<Self> {
         if b.len() < ROOT {
             return None;
@@ -973,6 +1015,9 @@ impl Halo3Shader {
         }
         let glow = Glow::from_raw(u32::from_le_bytes(b[GLOW..GLOW + 4].try_into().ok()?))?;
         let extras = u32::from_le_bytes(b[EXTRAS..EXTRAS + 4].try_into().ok()?);
+        if extras & 128 != 0 && (family != Family::Standard || extras & 4 != 0) {
+            return None;
+        }
         Some(Self {
             family,
             page: u32::try_from(page).ok(),
@@ -1035,6 +1080,13 @@ impl Halo3Shader {
                 map: key_at(b, TERRAIN_ENV),
                 tint: std::array::from_fn(|k| f32_at(b, TERRAIN_ENV + 8 + 4 * k)),
                 layers: std::array::from_fn(|l| std::array::from_fn(|k| f32_at(b, TERRAIN_ENV + 0x14 + 0x14 * l + 4 * k))),
+            }),
+            cook: (extras & 128 != 0).then(|| {
+                let [coefficient, roughness, area, analytical] = vec4_at(b, COOK);
+                let [r, g, b0, albedo_blend] = vec4_at(b, COOK + 16);
+                let [x, y, z, environment] = vec4_at(b, COOK + 32);
+                CookTorrance { coefficient, roughness, area, analytical, tint: [r, g, b0],
+                    albedo_blend, fresnel: [x, y, z], environment }
             }),
             sway: (extras & 8 != 0).then(|| f32_at(b, SWAY)),
             colour_fns: std::array::from_fn(|k| ColourFn::get(&b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)])),
@@ -1207,6 +1259,12 @@ impl Halo3Shader {
             floats(&mut b, TERRAIN_ENV + 8, &e.tint);
             for (l, row) in e.layers.iter().enumerate() {
                 floats(&mut b, TERRAIN_ENV + 0x14 + 0x14 * l, row);
+            }
+        }
+        if let Some(cook) = self.cook.filter(|_| self.family == Family::Standard && self.env.is_none()) {
+            extras |= 128;
+            for (i, row) in cook.rows().iter().enumerate() {
+                floats(&mut b, COOK + 16 * i, row);
             }
         }
         if let Some(a) = self.sway {
@@ -1661,6 +1719,23 @@ mod tests {
     }
 
     #[test]
+    fn cook_torrance_roundtrips_without_aliasing_the_terrain_cube() {
+        let cook = CookTorrance {
+            coefficient: 0.25, roughness: 0.3, area: 0.4, analytical: 1.0,
+            tint: [0.25, 0.75, 0.5], albedo_blend: 0.75, fresnel: [0.1, 0.2, 0.4], environment: 0.5,
+        };
+        let s = Halo3Shader { cook: Some(cook), ..Default::default() };
+        let mut bytes = s.to_bytes();
+        let back = Halo3Shader::parse(&bytes).unwrap();
+        assert_eq!(back.cook, Some(cook));
+        assert_eq!(back.env, None);
+        assert_eq!(back.map_keys().count(), 0);
+        bytes[EXTRAS] |= 4;
+        assert!(Halo3Shader::parse(&bytes).is_none());
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().cook, None);
+    }
+
+    #[test]
     fn a_terrains_environment_map_reads_back() {
         let env = TerrainEnv {
             map: Some(map_key("levels\\solo\\120_halo\\bitmaps\\cubemap")),
@@ -1670,6 +1745,7 @@ mod tests {
         let s = Halo3Shader { family: Family::Terrain, env: Some(env), ..Default::default() };
         let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
         assert_eq!(back.env, Some(env));
+        assert_eq!(back.cook, None);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [env.map.unwrap()]);
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().env, None);
     }

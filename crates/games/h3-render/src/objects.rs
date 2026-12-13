@@ -866,6 +866,9 @@ pub fn object_uniform(
 ) -> [f32; world::BATCH_FLOATS] {
     let mut u = world::batch_uniform(shader, true, curves, bumps);
     u[5] = 3.0;
+    if let Some(cook) = shader.cook {
+        u[world::COOK..].copy_from_slice(cook.rows().as_flattened());
+    }
     world::put_change_colours(&mut u, colours);
     u
 }

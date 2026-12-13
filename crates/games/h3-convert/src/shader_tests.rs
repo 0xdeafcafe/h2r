@@ -1,5 +1,5 @@
 //! The family switch, the chart keys and the stored material: invented
-//! picks and values only.
+//! picks and values, plus a disc check of the first-person material constants.
 
 use super::*;
 use h3_tags::shader::Layer;
@@ -69,6 +69,73 @@ fn a_chart_key_names_its_page_and_splits_back() {
     assert_eq!(Chart::split("a\\b@page12"), Some(("a\\b", Chart::Page(12))));
     assert_eq!(Chart::split("a\\b"), None);
     assert_eq!(Chart::split("a\\b@pagex"), None);
+}
+
+#[test]
+fn cook_torrance_only_uses_supported_constant_object_materials() {
+    let mut params = Params {
+        floats: vec![
+            ("use_material_texture".into(), [0.0; 4]),
+            ("specular_coefficient".into(), [0.2; 4]),
+            ("roughness".into(), [0.35; 4]),
+            ("area_specular_contribution".into(), [0.4; 4]),
+            ("analytical_specular_contribution".into(), [0.5; 4]),
+            ("specular_tint".into(), [0.1, 0.25, 0.75, 1.0]),
+            ("albedo_blend".into(), [0.75; 4]),
+            ("fresnel_color".into(), [0.5, 0.1, 0.3, 1.0]),
+        ],
+        ..Default::default()
+    };
+    let cook = ("material_model", "cook_torrance");
+    let p = picks(&[cook]);
+    let shader = stored(Family::Standard, &p, &params, Chart::None).shader;
+    assert_eq!(shader.cook.unwrap().rows(), [
+        [0.2, 0.35, 0.4, 0.5], [0.1, 0.25, 0.75, 0.75], [0.5, 0.1, 0.3, 0.0],
+    ]);
+    assert!(stored(Family::Standard, &p, &params, Chart::Page(0)).shader.cook.is_none());
+    assert!(stored(Family::Halogram, &p, &params, Chart::None).shader.cook.is_none());
+    assert!(params.cook(&picks(&[])).is_none());
+    assert!(params.cook(&picks(&[cook, ("specular_mask", "none")])).is_none());
+    assert!(params.cook(&picks(&[cook, ("blend_mode", "additive")])).is_none());
+    params.floats[0].1 = [1.0; 4];
+    assert!(params.cook(&p).is_none());
+    params.floats[0].1 = [0.0; 4];
+    params.floats[2].1 = [f32::NAN; 4];
+    assert!(params.cook(&p).is_none());
+    params.floats.remove(2);
+    assert!(params.cook(&p).is_none());
+}
+
+#[test]
+#[ignore = "reads the owner's Halo 3 disc"]
+fn disc_cook_torrance_arm_materials() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("no Halo 3 disc");
+        return;
+    };
+    for (stem, prefix, metal, environment) in [
+        ("010_jungle", r"objects\characters\masterchief\fp\shaders\efp_arms", [0.25, 0.2, 0.4, 1.0], 0.25),
+        ("guardian", r"objects\characters\masterchief\shaders\efp_mp_arms", [0.5, 0.25, 0.2, 1.0], 0.5),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        for (part, strengths, blend, env) in [
+            ("metal", metal, 0.75, environment),
+            ("rubber", [0.25, 0.35, 0.5, 0.5], 0.0, 0.0),
+        ] {
+            let name = format!("{prefix}_{part}");
+            let id = find(&set.main, &name).unwrap();
+            let m = read(&mut set.main, id).unwrap();
+            let family = family(&m.picks).unwrap();
+            let s = stored(family, &m.picks, &m.params, Chart::None).shader;
+            let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+            let cook = back.cook.unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(cook.rows()[0], strengths, "{name}");
+            assert_eq!(cook.albedo_blend, blend, "{name}");
+            assert_eq!(cook.environment, env, "{name}");
+            assert_eq!(cook.tint[..], m.params.float("specular_tint").unwrap()[..3]);
+            assert_eq!(cook.fresnel[..], m.params.float("fresnel_color").unwrap()[..3]);
+        }
+    }
 }
 
 #[test]

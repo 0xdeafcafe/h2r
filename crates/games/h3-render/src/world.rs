@@ -223,8 +223,10 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
     Some((width, height, level))
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 49 vectors,
-/// the animated parameters at ANIM, the atmosphere none ([`put_atmosphere`] gives a level's).
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`) holds [`BATCH_FLOATS`]
+/// floats with animated parameters at ANIM. [`put_atmosphere`] fills the
+/// level's atmosphere and [`crate::objects::object_uniform`] fills the
+/// reflection parameters for object materials.
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
 /// self-illumination maps take layer 1's base and detail slots (the
@@ -744,7 +746,10 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 284;
+pub const BATCH_FLOATS: usize = COOK + 12;
+
+/// Three rows of static_sh reflection parameters, set by object draws only.
+pub(crate) const COOK: usize = SCROLL + 24;
 
 /// Where the block's `scroll` starts (`standard.wgsl`'s `scroll`): six
 /// vectors (from, to, period, 0), the translation x and y of a waterfall's

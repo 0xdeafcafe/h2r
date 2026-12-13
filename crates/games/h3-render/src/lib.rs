@@ -18,6 +18,8 @@
 pub mod bundles;
 pub mod camera_atmosphere;
 pub mod colour_fns;
+#[cfg(test)]
+mod cook_torrance_tests;
 pub mod day;
 pub mod draw_slots;
 pub mod exposure;
@@ -29,10 +31,12 @@ pub mod reference;
 pub mod water;
 pub mod world;
 
-/// The standard family: base times detail times `albedo_color`, lit by the
-/// SH lightmap's diffuse light ([`reference::shade`]), with the atmosphere
-/// routine ([`ATMOSPHERE`]) its vertex stage runs.
-pub const STANDARD: &str = concat!(include_str!("atmosphere.wgsl"), "\n", include_str!("standard.wgsl"));
+/// The standard family combines SH diffuse light ([`reference::shade`])
+/// with supported object reflections ([`reference::cook_torrance`]).
+/// Its vertex stage runs the atmosphere routine ([`ATMOSPHERE`]).
+pub const STANDARD: &str = concat!(
+    include_str!("atmosphere.wgsl"), "\n", include_str!("cook_torrance.wgsl"), "\n", include_str!("standard.wgsl")
+);
 
 /// Halo 3's atmosphere (`atmosphere.wgsl`): its constants and `h3_scatter`,
 /// shared by the family's vertex stages and the water.

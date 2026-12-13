@@ -135,6 +135,8 @@ struct Batch {
     // second map) and `waterfall_layer2` (the third map). A period of 0 is
     // still. The clock is `h3_camera.z`.
     scroll: array<vec4<f32>, 6>,
+    // Object static_sh only. A zero coefficient leaves the diffuse path alone.
+    cook: H3Cook,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -818,6 +820,9 @@ fn fs_main(v: V) -> Out {
     let albedo_alpha = select(select(own_alpha, detailed.a, option > 4.5 && option < 8.5), waterfall_alpha, option > 11.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit + env_add;
+    if (batch.cook.strength.x > 0.0) {
+        lit += h3_cook(batch.cook, albedo, albedo_alpha, n, normalize(v.normal), to_eye, v.sh0, v.sh1, v.sh2, v.sh3);
+    }
     if (batch.illum.z > 6.5 && batch.illum.z < 7.5) {
         // The meter is unlit (material_model=none): its glow alone.
         lit = emit;

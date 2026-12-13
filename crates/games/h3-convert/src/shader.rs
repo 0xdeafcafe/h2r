@@ -190,7 +190,8 @@ pub fn approximations_of(group: FourCc, picks: &[(String, String)]) -> Vec<&'sta
 
 /// What [`Family::Standard`] does not draw of the materials it covers.
 pub const STANDARD_LOSSES: &[&str] = &[
-    "specular (two_lobe_phong analytical and area specular, specular_mask)",
+    "specular (two_lobe_phong, textured cook_torrance, masks other than diffuse alpha)",
+    "constant object cook_torrance area tables (drawn from the residual probe)",
     "environment_mapping (dynamic and per_pixel cube maps)",
     "simple (dynamic) lights",
 ];
@@ -443,6 +444,34 @@ impl Params {
     pub fn float(&self, name: &str) -> Option<[f32; 4]> {
         self.floats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
+
+    // static_sh, the constant material branch. The textured branch takes
+    // its strengths and slope from material_texture instead of these slots.
+    fn cook(&self, picks: &[(String, String)]) -> Option<h3_tags::shader::CookTorrance> {
+        let has = |name: &str, option: &str| picks.iter().any(|(k, v)| k == name && v == option);
+        let scalar = |name| self.float(name).map(|v| v[0]);
+        let rgb = |name| self.float(name).map(|[r, g, b, _]| [r, g, b]);
+        if !has("material_model", "cook_torrance")
+            || !has("specular_mask", "specular_mask_from_diffuse")
+            || !has("blend_mode", "opaque")
+            || scalar("use_material_texture")? != 0.0
+            || scalar("analytical_anti_shadow_control").unwrap_or(0.0) != 0.0
+        {
+            return None;
+        }
+        let c = h3_tags::shader::CookTorrance {
+            coefficient: scalar("specular_coefficient")?,
+            roughness: scalar("roughness")?,
+            area: scalar("area_specular_contribution")?,
+            analytical: scalar("analytical_specular_contribution")?,
+            tint: rgb("specular_tint")?,
+            albedo_blend: scalar("albedo_blend")?,
+            fresnel: rgb("fresnel_color")?,
+            environment: scalar("environment_map_specular_contribution").unwrap_or(0.0),
+        };
+        (c.rows().into_iter().flatten().all(|x| x.is_finite() && x >= 0.0)
+            && c.roughness > 0.0 && c.albedo_blend <= 1.0).then_some(c)
+    }
 }
 
 /// What a stored material holds and the bitmaps it names: the blend map
@@ -509,6 +538,9 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
         // The halogram reads the standard family's albedo and
         // self-illumination parameters by the same names.
         Family::Standard | Family::Halogram => {
+            if family == Family::Standard && chart == Chart::None {
+                shader.cook = params.cook(picks);
+            }
             let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && (o == "standard" || o == "detail"));
             if let Some(c) = params.float("albedo_color") {
                 shader.albedo_color = c;

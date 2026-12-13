@@ -1,12 +1,19 @@
 # Halo 3 materials: Guardian's four families, and what a port needs
 
-Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. Two native families draw, `rmsh` standard (albedo, SH diffuse and dynamic lights' diffuse; no specular or environment maps) and the `rmhg` halogram; a material whose blend mode blends (glass, the halogram) draws in the sorted transparent pass with retail's blend state ("Blend modes"). It writes the frame through final_composite's tone curve ("To the screen"); bloom is not drawn. The self-illumination options `plasma`, `3_channel_self_illum` and `multilayer_additive` and the `rmcs` custom shader draw natively ("Self-illumination options", "The custom shader"). Every other option set and family, and most materials, draw the placeholder.
-Code: `crates/games/h3-map/src/material.rs` (`census`), `h3-map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3-map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/games/h3-convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/games/h3-tags/src/shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/games/h3-render/src/` (`standard.wgsl`, `world.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_import`), `native_layers_glue/h3.rs` (the transparent parts in the sorted list). Tests: `h3-map/src/shader_tests.rs`, `h3-convert/src/{shader_tests,render_tests}.rs`, `formats/tags-material/src/shader_tests.rs` (`stored_bytes_are_the_root_of_the_named_group`), `h3-render/tests/h3_world.rs`, `game-render/src/native_layers_glue/h3.rs`; disc tier `cargo xtask test --disc -p h3-map -p h3-convert`.
-Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md); the blend states and the blended pixel shaders: [notes/2026-12-06-blend-evidence.md](notes/2026-12-06-blend-evidence.md); foliage and the counter's map frames: [notes/2026-12-06-interleaved-foliage-counter-evidence.md](notes/2026-12-06-interleaved-foliage-counter-evidence.md).
+Status: Partly built (slice 11 of [import.md](import.md)). The importer
+reads shader tags and disassembles [Xenos microcode](../../formats/xenos-ucode/xenos-ucode.md).
+The standard family draws world and object materials with SH diffuse and
+dynamic lights' diffuse. Opaque objects with supported constant
+Cook–Torrance parameters also receive [probe highlights](#object-lighting).
 
-Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family draws, `rmsh` standard (albedo, SH diffuse and dynamic lights' diffuse; no specular or environment maps), on the world BSP and on object models (scenery, weapons, the Spartan and the first person), the objects lit by an SH probe ("Object lighting"). It writes the frame through final_composite's tone curve ("To the screen"); bloom is not drawn. The self-illumination options `plasma`, `3_channel_self_illum` and `multilayer_additive` and the `rmcs` custom shader draw natively ("Self-illumination options", "The custom shader"). Every other option set and family, and most materials, draw the placeholder.
-Code: `crates/games/h3-map/src/material.rs` (`census`), `h3-map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3-map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/games/h3-convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/games/h3-tags/src/shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/games/h3-render/src/` (`standard.wgsl`, `object.wgsl`, `world.rs`, `objects.rs`, `probe.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_import`), `native_objects_glue.rs` (`h3_look`, `h3_parts`), `native_first_person_{load,glue}.rs`, `crates/engine/render-bridge/src/native_scene_lists/setup/viewmodels.rs` (`take_first_person_natives`). Tests: `h3-map/src/shader_tests.rs`, `h3-convert/src/{shader_tests,render_tests,model_tests}.rs`, `cmd-h1/src/h3_store_level_tests.rs` (`object_methods`), `native-render/src/h3/{objects,probe,reference}.rs`, `formats/tags-material/src/shader_tests.rs` (`stored_bytes_are_the_root_of_the_named_group`), `h3-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3-map -p h3-convert`.
-Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md).
+The transparent pass sorts blended parts such as glass and halograms.
+The renderer supports the `plasma`, `3_channel_self_illum` and
+`multilayer_additive` self-illumination options and the `rmcs` custom
+shader. It applies final_composite's tone curve without bloom.
+Unsupported option sets draw the placeholder.
+
+Code: `crates/games/h3-map/src/material.rs` (`census`), `h3-map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3-map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/games/h3-convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/games/h3-tags/src/shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/games/h3-render/src/` (`standard.wgsl`, `cook_torrance.wgsl`, `object.wgsl`, `world.rs`, `objects.rs`, `probe.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_import`), `native_objects_glue.rs` (`h3_look`, `h3_parts`), `native_first_person_{load,glue}.rs`, `crates/engine/render-bridge/src/native_scene_lists/setup/viewmodels.rs` (`take_first_person_natives`), `native_layers_glue/h3.rs` (the transparent parts in the sorted list). Tests: `h3-map/src/shader_tests.rs`, `h3-convert/src/{shader_tests,render_tests,model_tests}.rs`, `cmd-h1/src/h3_store_level_tests.rs` (`object_methods`), `h3-render/src/cook_torrance_tests.rs`, `formats/tags-material/src/shader_tests.rs` (`stored_bytes_are_the_root_of_the_named_group`), `h3-render/tests/h3_world.rs`, `game-render/src/native_layers_glue/h3.rs`; disc tier `cargo xtask test --disc -p h3-map -p h3-convert`.
+Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md); the blend states and the blended pixel shaders: [notes/2026-12-06-blend-evidence.md](notes/2026-12-06-blend-evidence.md); foliage and the counter's map frames: [notes/2026-12-06-interleaved-foliage-counter-evidence.md](notes/2026-12-06-interleaved-foliage-counter-evidence.md).
 
 A material (`rmsh`, `rmtr`, `rmd `, `rmhg`) picks one option per category of its `render_method_definition` and names the `render_method_template` compiled for that pick, which names a pixel and a vertex shader tag of Xenos microcode per entry point. The ports read that microcode as spec, family by family. The native `shader` family fuses the albedo and lighting arms into one forward pass per option set: the albedo arm's colour and normal feed the lighting arm, Halo 3's exposure applies, the result goes to Halo 2's LDR frame.
 
@@ -69,7 +76,39 @@ The irradiance (`h3::reference::probe_irradiance`, `h3_probe_irradiance`):
 
 `E(n) = 0.886227 L00 + 1.023328 (−n.x L11 − n.y L1-1 + n.z L10) + 0.3125 P2(n · d) I`, with `P2(c) = (3c² − 1) / 2`.
 
-Left out: the render setup's scale `max(1, floor / Σ lum)` (the floor at object `+0x200` is not carried), the `static_prt_*` entry points' PRT (no PRT stream is carried), the specular, and retail's other rays, object hits and temporal cache ([dynamic-lighting.md](dynamic-lighting.md), "Object probes"). The view's dynamic lights and, under Lighting Dynamic, the live sun light objects as they light the level ([dynamic-lighting.md](dynamic-lighting.md)).
+For opaque standard objects with `material_model=cook_torrance` and
+`specular_mask_from_diffuse`, `Params::cook` reads the constant branch
+(`use_material_texture=0`, no analytical anti-shadow adjustment).
+`h3_tags::shader::CookTorrance` stores three rows at root `0x550`, marked
+by bit 7 of `extras`. Terrain uses this space for its cube parameters.
+Only `objects::object_uniform` sets the three rows on a draw.
+
+The `static_sh` shader of `efp_arms_rubber` mixes `fresnel_color` with
+linear albedo by `albedo_blend` (instructions 94–96). The analytical
+term uses the dominant light, the bump normal and the eye vector. It
+evaluates dielectric Fresnel, a Beckmann distribution with slope at
+least 0.05 and Cook–Torrance visibility. The geometric normal limits
+the highlight (97–138).
+
+Diffuse alpha, `specular_coefficient` and
+`specular_tint` scale the sum of the separately weighted analytical and
+area terms before fog and exposure (257–269).
+
+The area term is an approximation (**S**). `cook_torrance.wgsl` and
+`reference::cook_torrance` remove the dominant light from bands 0 and 1,
+sample the residual along the reflection and attenuate band 1 by
+`max(0, (1 − roughness²) / (1 + roughness²))`. Band 2 consists entirely
+of the dominant light.
+
+The retail area lookup tables, textured material
+branch and object environment cube are absent. The tag retains the cube
+contribution for materials that specify it.
+
+The renderer also omits the render setup's scale `max(1, floor / Σ lum)`
+(the floor at object `+0x200`), the `static_prt_*` entry points' PRT
+stream and retail's other rays, object hits and temporal cache.
+[Dynamic lights](dynamic-lighting.md) and the live sun still add diffuse
+light to objects.
 
 ### Halo 2 and Halo 1 objects
 
@@ -146,7 +185,8 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 
 | What the family leaves out | Drawn instead |
 |---|---|
-| Specular (two-lobe Phong analytical and area, mask) | nothing |
+| Two-lobe Phong, textured Cook–Torrance and other specular masks | nothing |
+| Constant object Cook–Torrance area tables | [Residual probe approximation](#object-lighting) |
 | Environment maps (dynamic, per-pixel) | nothing |
 | Simple (dynamic) lights' gel and specular | the diffuse arm alone ([dynamic-lighting.md](dynamic-lighting.md)) |
 
