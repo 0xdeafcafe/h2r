@@ -139,7 +139,9 @@ rest.
 The value is a skipped call (unit), none or -1 for a handle, 0 or false
 for a count or flag; the state is left as it was. A decline that would leave
 state half-written rolls back or does not start (the Havok journals apply
-their writes only on success). It never calls the lifted code. `H2_GAPS=panic`
+their writes only on success). It never calls the lifted code.
+
+`H2_GAPS=panic`
 (set by `cargo xtask test`) makes every gap a panic. Memory faults, broken
 invariants and asserts stay panics. Declines with no carry-on value (a
 collision entry or an anim segment the kernel will not answer) stay stops.
@@ -211,9 +213,10 @@ registered in every run by `crates/extensions/game/src/registration.rs`),
   reads the slot, and the first observer after it restores that slot's
   copy. A revert to a slot no save was seen for (one written by an
   earlier process) clears the records, with a `sim-ext:` line when there
-  were any. A full restore at `0x124380` reads a save
-  file that has no records beside it, so the observer after it clears
-  them, with a line when there were any.
+  were any. A whole game loaded from a file at `0x124380` has no extension
+  records. The observer at `0x199540` clears live records and both slot
+  copies only after a complete arena read. A rejected header or short
+  read leaves the records in place.
 - **Snapshots and films.** `sim_world::ext::store::ExtStore` is the
   world's `kind::EXT` store: its section holds the live records and both
   slot copies, and is empty when all three are. `World::save`,
