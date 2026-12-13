@@ -1545,6 +1545,20 @@ impl Describe for Apart {
     }
 }
 
+#[test]
+fn party_score_and_superbounce_records_can_share_a_row_only_in_separate_states() {
+    let row = |id| Element::text(id, Font::Hud, Justify::Start, "AB", bl(10, -150));
+    let mut c = case(vec![row("a"), row("b")], &[("b", Value::hidden())]);
+    c.states.push(("other", shown(&c.hud, &[("a", Value::hidden())])));
+    let separate = findings(&c);
+    c.states.push(("both", shown(&c.hud, &[])));
+    let together = findings(&c);
+    for check in [Check::Fit, Check::Own] {
+        assert!(separate.of(check).next().is_none(), "{:?}", separate.findings);
+        assert!(together.of(check).next().is_some(), "missed {check:?}");
+    }
+}
+
 /// Two HUDs with a text in one place overlap across HUDs: the `own`
 /// check says so. Two that declare each other (`Describe::never_with`)
 /// are not compared; a HUD that declares another the other does not

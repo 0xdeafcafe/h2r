@@ -402,6 +402,11 @@ Superbounce records and clock states. `superbounce-all` is the combined
 guide preview. The map artwork and exact sensor centre require a paired
 game for visual confirmation.
 
+Within one HUD, the fit and overlap checks compare fields visible in
+the same state. This lets a Superbounce record occupy the Party score
+row. The checker still tests each field against the frame and compares
+separate HUDs across states unless they exclude one another.
+
 ## The preview and the checks
 
 See [HUD kit: preview, checks and the superbounce HUD](hud-kit-preview-superbounce.md#the-preview-and-the-checks).
