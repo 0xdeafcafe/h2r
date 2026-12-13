@@ -210,14 +210,19 @@ pub(in super::super) fn heroic(nodes: &mut super::super::fade::Syntax) -> (usize
     // Xbox H2 descriptors 17 (>=) and 468 (game_difficulty_get, not
     // game_difficulty_get_real). Both operands use enum type 44.
     let (statement, head) = nodes.typed_call(2, "if", 4);
+    let test = heroic_test(nodes);
+    nodes.link(head, test);
+    (statement, test)
+}
+
+pub(in super::super) fn heroic_test(nodes: &mut super::super::fade::Syntax) -> usize {
     let (test, compare) = nodes.typed_call(17, ">=", 5);
     let (difficulty, _) = nodes.typed_call(468, "game_difficulty_get", 44);
     let token = nodes.token("heroic");
     let bound = nodes.push(44, 44, 9, token, 2);
-    nodes.link(head, test);
     nodes.link(compare, difficulty);
     nodes.link(difficulty, bound);
-    (statement, test)
+    test
 }
 
 /// Append precisely the Jungle Walk placement run after the caller's gate.

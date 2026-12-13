@@ -871,7 +871,7 @@ fn convert_and_enter<R: Read + Seek>(
                 step.objects_failed += 1;
                 objects.losses.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
             } else {
-                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits Phantoms, transported squads, allied migration, reinforcements and the Hunter encounter".into()));
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits the passenger Phantom’s turret and departure, the BFG carrier, allied migration, reinforcements and the Hunter encounter".into()));
             }
             Ok(candidate)
         })();

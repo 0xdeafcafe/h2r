@@ -13,6 +13,8 @@ pub use ark::{BOWL_SNIPERS, read_ark_bowl};
 
 #[path = "squads_ark_second.rs"]
 mod ark_second;
+#[path = "squads_ark_transport.rs"]
+pub mod ark_transport;
 pub use ark_second::{BOWL_BLINDNESS, BOWL_COMBAT, BOWL_PACK, BOWL_STAND, read_ark_second};
 
 #[path = "squads_grunt.rs"]

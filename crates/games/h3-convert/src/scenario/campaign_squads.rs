@@ -1,7 +1,7 @@
 //! Script-selected campaign squads. Squad definitions and placement calls. See
 //! docs/games/h3/scenario.md for the remaining encounters and AI work.
 use super::*;
-use h3_map::campaign::squads::{Allies, Condition, Fireteam, Palette, Squad, Start, Workertown};
+use h3_map::campaign::squads::{ark_transport, Allies, Condition, Fireteam, Palette, Squad, Start, Workertown};
 
 const GROUPS: u32 = 0x158;
 const SQUADS: u32 = 0x160;
@@ -28,7 +28,7 @@ pub use path_b::combine_path_b;
 
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
-pub(super) use jungle::{append_jungle_walk, heroic};
+pub(super) use jungle::{append_jungle_walk, heroic, heroic_test};
 pub use jungle::{combine, combine_ground};
 
 /// Original script operands to H2 block indices. The selected source rows
@@ -190,6 +190,8 @@ fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, Tag
         {
             if load.equipment.is_some()
                 || (load.vehicle.is_some() && !storm && !jungle::phantom(squad)
+                    && !(i == 0 && squad.name == ark_transport::SQUADS[0]
+                        && load.vehicle.as_ref().is_some_and(|v| v.path == ark_transport::UNIT))
                     && !(i == 0 && h3_map::campaign::transition::AIRCRAFT.contains(&squad.name.as_str())
                         && load.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet"))
                     && !(i == 0 && h3_map::campaign::squads::cell_c::battery(&squad.name, team))
@@ -331,6 +333,8 @@ fn location(
     let storm = encounter == Encounter::Storm;
     let interior = encounter == Encounter::Tower && matches!(s.bsp, 6 | 7);
     let battery = encounter == Encounter::Tower && s.bsp == 5 && team.loadout.vehicle.is_some();
+    let carrier = encounter == Encounter::Bowl && team.loadout.vehicle.as_ref()
+        .is_some_and(|v| v.path == ark_transport::UNIT);
     let valid_bsp = if encounter == Encounter::SierraGround {
         matches!(s.bsp, -1 | 3..=6) && s.seat == 0 && s.script == -1
     } else if storm {
@@ -361,7 +365,7 @@ fn location(
         || (encounter != Encounter::Workertown
             && ((!interior && s.movement_distance != 0.0) || s.swarm_count != 0))
         || (s.movement_mode != 0 && !(interior && s.bsp == 7 && s.movement_mode == 2))
-        || s.flags & !(if storm || battery { 4 | 16 } else { 4 }) != 0
+        || s.flags & !(if storm || battery { 4 | 16 } else if carrier { 32 } else { 4 }) != 0
         || !s.position.iter().chain(&s.facing).all(|v| v.is_finite())
     {
         return Err(invalid(format!(
@@ -647,8 +651,9 @@ fn write_rows<'a>(
         // a quota. One H2 squad would allow five Grunts and no captain.
         let rows = if encounter == Encounter::SierraGround {
             grunt::rows(s)
-        } else if (encounter == Encounter::Bowl && matches!(s.name.as_str(),
-            h3_map::campaign::squads::BOWL_SNIPERS | h3_map::campaign::squads::BOWL_PACK))
+        } else if (encounter == Encounter::Bowl && (matches!(s.name.as_str(),
+            h3_map::campaign::squads::BOWL_SNIPERS | h3_map::campaign::squads::BOWL_PACK)
+            || s.name == ark_transport::SQUADS[2]))
             || split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
@@ -662,10 +667,11 @@ fn write_rows<'a>(
             let upgrade = teams[0].major_upgrade;
             for team in teams {
                 let before = locations.len();
-                // The second sniper is an independent row guarded by the
-                // encounter script. The shared writer never stores H3 script IDs.
-                let high = encounter == Encounter::Bowl && team.index == 1
-                    && s.name == h3_map::campaign::squads::BOWL_SNIPERS && team.place_on == 12;
+                // The second sniper and first rear passenger fireteams
+                // each have a separate Heroic placement guard.
+                let high = encounter == Encounter::Bowl && team.place_on == 12
+                    && ((team.index == 1 && s.name == h3_map::campaign::squads::BOWL_SNIPERS)
+                        || (team.index == 0 && s.name == ark_transport::SQUADS[2]));
                 if (team.place_on != 0 && !high && !(encounter == Encounter::Summit && team.place_on == 15))
                     || team.count <= 0
                     || team.major_upgrade != upgrade

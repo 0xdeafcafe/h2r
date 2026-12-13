@@ -508,7 +508,9 @@ pub fn storm<R: Read + Seek>(
     export(map, prefix, units, templates, "040_voi", &roles)
 }
 
-/// The Ark's six starting character types and their parents and promotions.
+const PHANTOM_PILOT: &str = r"objects\characters\brute\ai\brute_phantom";
+
+/// The Ark's infantry, transport pilot and their parents and promotions.
 pub fn ark_bowl<R: Read + Seek>(
     map: &mut H3Map<R>,
     prefix: &str,
@@ -520,6 +522,7 @@ pub fn ark_bowl<R: Read + Seek>(
         (JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)),
         (JACKAL_MAJOR, Some(JACKAL), None),
         (JACKAL_SNIPER, Some(JACKAL), None),
+        (PHANTOM_PILOT, Some(BRUTE), None),
     ]);
     export(map, prefix, units, templates, "070_waste", &roles)
 }
@@ -603,7 +606,7 @@ fn export<R: Read + Seek>(
             MARINE_PILOT => MARINE,
             BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
             CHIEFTAIN | CHIEF_WEAPON => CAPTAIN,
-            BRUTE_STALKER => BRUTE,
+            BRUTE_STALKER | PHANTOM_PILOT => BRUTE,
             DRONE_MAJOR => DRONE,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
             _ => path,

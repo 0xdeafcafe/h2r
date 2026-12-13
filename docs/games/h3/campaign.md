@@ -240,11 +240,11 @@ The three cave volumes advance `s_b2_progression` through 10, 20 and 25. Middle 
 
 `h3-map/src/campaign/squads_ark_second.rs` binds Bowl 2's direct infantry orders. The encounter places three snipers at the cave save. Three ticks later, separate Halo 2 squads place four Grunts from nine starts and the Captain from his single start. Two Jackals follow one tick later.
 
-The pack starts combat when either fireteam reaches active status, both fireteams are empty or the player reaches control 40. After another tick the encounter protects the named sniper platform `b2_bfg` and blinds the Jackals. A separate thread resets the action tests and restores sight on combat, control 26, primary input or grenade input.
+One tick after the cave save, `cs_b2_phantom` boards three Grunts and a Captain in front, two Brutes from three starts in back and two more Brutes on Heroic or Legendary. The pilot waits for control 20 or reduced passenger strength, then checks control 25 and player sight of the pilot within 30 degrees every 30 ticks for up to 300 ticks. Rear passengers unload first and front passengers follow 15 ticks later.
 
-The next population gate needs passengers from the Phantom. The aircraft, passenger scripts, reinforcements, allied migration, Hunters, music and onward dispatch remain unlinked.
+At tick five the encounter protects `b2_bfg` and blinds the Jackals and passengers until combat, control 26, primary input or grenade input. Either pack fireteam reaching active status, both fireteams dying or control 40 starts combat. `h3-map/src/campaign/squads_ark_transport.rs` checks the entire `gr_cov_b2_initial` group before linking the ten-tick poll for seven or fewer survivors, then a second wait for six or fewer or both named Captains dead. Control 27 satisfies either wait and completing both sets `b_b2_elites_charge`.
 
-The players start on foot. Pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
+Missing transport dependencies leave the direct infantry active and omit both population waits. The passenger Phantom's turret and departure, BFG carrier, reinforcements, allied migration, Hunters, music and onward dispatch remain unlinked. The players start on foot. Pelican pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
 
 `disc_campaign_source_scenarios` runs the timeout path and tests each arrival signal separately. It rewinds the serialised Halo 2 VM to the chapter save request and compares the remaining route on every tick.
 

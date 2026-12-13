@@ -1,8 +1,10 @@
 //! Lower each Bowl's independent dispatch, progress and checkpoint threads.
+mod transport;
 use super::super::squads;
 use super::super::{invalid, opening_threads::zero_shorts};
 use super::*;
 use h3_map::campaign::squads::{BOWL_BLINDNESS, BOWL_COMBAT, BOWL_PACK};
+use transport::Transport;
 
 fn compare(
     n: &mut Syntax,
@@ -192,8 +194,17 @@ pub(super) fn append(
         (second_player, 1, route2),
     ];
     if let Some(rows) = second_rows {
-        let blind = second_ground(n, globals, run, rows, slot + 1, script + 4)?;
+        let transport = actors.map(Transport::bind).transpose()?.flatten();
+        let combat = (globals.bytes.len() / 0x28) as u32;
+        let blind = second_ground(n, globals, run, rows, slot + 1, script + 4, transport)?;
         definitions.push((BOWL_BLINDNESS, 1, blind));
+        if let Some(ship) = transport {
+            definitions.push((
+                h3_map::campaign::squads::ark_transport::COMMAND,
+                5,
+                ship.command(n, slot + 1, combat),
+            ));
+        }
     }
     append_scripts(scripts, definitions)
 }
@@ -293,26 +304,35 @@ fn second_ground(
     rows: &[(i16, &h3_map::campaign::squads::Squad)],
     progress: u32,
     blind_script: u32,
+    ship: Option<Transport>,
 ) -> Result<usize> {
-    let &[snipers, (pack, squad), jackals] = rows else {
+    let &[snipers, (pack, squad), jackals, ref extra @ ..] = rows else {
         return Err(invalid("incomplete Bowl 2 ground placements"));
     };
-    if squad.name != BOWL_PACK || jackals.1.name != "cov_b2_jackals" || jackals.0 != pack + 2 {
+    if extra.len() != if ship.is_some() { 3 } else { 0 }
+        || squad.name != BOWL_PACK
+        || jackals.1.name != "cov_b2_jackals"
+        || jackals.0 != pack + 2
+    {
         return Err(invalid("invalid Bowl 2 fireteam bindings"));
     }
     let tail = squads::append_selected(n, run, &[snipers])?;
-    // Two aircraft orders intervene. Preserve all three sleeps. Their
-    // pilots and passengers need vehicle command scripts of their own.
-    let mut tail = tail;
-    for _ in 0..3 {
-        tail = delay(n, tail, 1);
+    let mut tail = delay(n, tail, 1);
+    if let Some(ship) = ship {
+        tail = ship.dispatch(n, tail, blind_script + 1);
     }
+    // The separate BFG carrier has a one-tick pause on either side.
+    let tail = delay(n, tail, 1);
+    let tail = delay(n, tail, 1);
     let tail = squads::append_selected(n, tail, &[(pack, squad)])?;
     let captain_name = squads::floodgate_name(squad, 1);
     let captain = squads::place_count(n, pack + 1, &captain_name, None);
     n.link(tail, captain);
     let tail = delay(n, captain, 1);
-    let tail = squads::append_selected(n, tail, &[jackals])?;
+    let mut tail = squads::append_selected(n, tail, &[jackals])?;
+    if let Some(ship) = ship {
+        tail = ship.blind_pilot(n, tail, true);
+    }
     let pause = delay(n, tail, 1);
     let (stand, index) = h3_map::campaign::squads::BOWL_STAND;
     let (protect, args) = n.typed_call(85, "object_cannot_die", 4);
@@ -341,19 +361,16 @@ fn second_ground(
     n.link(empty, top);
     let ready = poll(n, wake, any, None);
     let combat = (globals.bytes.len() / 0x28) as u32;
-    mark(n, globals, ready, BOWL_COMBAT)?;
-    // Subsequent counts include the aircraft's passengers. Do not
-    // evaluate those waits against an incomplete population.
+    let started = mark(n, globals, ready, BOWL_COMBAT)?;
+    if let Some(ship) = ship {
+        ship.population(n, globals, started, progress, pack)?;
+    }
     let (thread, head) = n.typed_call(0, "begin", 4);
-    let blind = |n: &mut Syntax, tail: usize, state: bool| {
-        let (call, args) = n.typed_call(303, "ai_set_blind", 4);
-        let token = n.token(&jackals.1.name);
-        let ai = n.push(19, 19, 9, token, jackals.0 as u32);
-        let yes = n.push(5, 5, 9, u32::MAX, u32::from(state));
-        n.link(tail, call);
-        n.link(args, ai);
-        n.link(ai, yes);
-        call
+    let blind = |n: &mut Syntax, mut tail: usize, state: bool| {
+        if let Some(ship) = ship {
+            tail = ship.blind_riders(n, tail, state);
+        }
+        transport::blind(n, tail, &jackals.1.name, jackals.0 as u32, state)
     };
     let start = blind(n, head, true);
     let (reset, _) = n.typed_call(479, "player_action_test_reset", 4);
