@@ -1362,3 +1362,187 @@ fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
     }
     assert!(!recovered.is_empty(), "Guardian has blank sound rows with populated exports elsewhere");
 }
+
+/// Narrows has both recoverable blank rows and absent takes whose
+/// metadata resembles other sounds. Keep both halves of that boundary.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_narrows_blank_sounds_require_their_own_takes() {
+    use crate::sound::{Gestalt, samples};
+    let mut set = disc_indexed_set("chill").expect("set H3_ISO");
+    let zone = set.main.zone().unwrap();
+    let play = set.main.play().unwrap();
+    let gestalt = Gestalt::read(&mut set.main).unwrap();
+    let mut local = 0;
+    let mut recovered = 0;
+    let mut bytes = 0;
+    let mut missing = std::collections::BTreeSet::new();
+    let mut comparisons = std::collections::BTreeMap::new();
+    for id in set.main.tags_of_group(crate::FourCc::new("snd!").unwrap()) {
+        let name = set.main.tag_name(id).unwrap().to_owned();
+        let tag = set.main.read_typed(id).unwrap();
+        let sound = gestalt.sound(&set.main, &tag, &name).unwrap();
+        let index = (sound.resource & 0xffff) as usize;
+        if matches!(index, 1580 | 1581 | 2458 | 3153) {
+            comparisons.insert(index, sound.clone());
+        }
+        let row = &zone.resources[index];
+        if !row.is_empty() {
+            local += 1;
+            continue;
+        }
+        assert!(row.parent.is_none() && row.segment == -1, "{name}");
+        match samples(&mut set, &zone, &play, id, &sound) {
+            Ok(data) => {
+                for take in sound.ranges.iter().flat_map(|r| &r.permutations) {
+                    assert!(
+                        !sound.permutation_bytes(&data, take).unwrap().is_empty(),
+                        "{name}"
+                    );
+                }
+                bytes += data.len();
+                recovered += 1;
+            }
+            Err(Error::NoSamples(why)) => {
+                assert_eq!(
+                    why,
+                    format!("{name}: empty resource {index}, no populated entry in the disc index")
+                );
+                assert!(missing.insert(index));
+            }
+            Err(e) => panic!("{name}: {e}"),
+        }
+    }
+    assert_eq!(
+        (local, recovered, bytes, missing.len()),
+        (2041, 87, 11_749_376, 48)
+    );
+    // Flag melee variants 2 and 3 have the same codec, packet lengths
+    // and sample counts, but their named takes are different.
+    let (second, third) = (&comparisons[&1580], &comparisons[&1581]);
+    assert_eq!(second.codec, third.codec);
+    assert!(missing.contains(&1581) && !missing.contains(&1580));
+    assert_eq!(second.ranges[0].permutations.len(), 3);
+    assert_eq!(third.ranges[0].permutations.len(), 3);
+    for (a, b) in second.ranges[0]
+        .permutations
+        .iter()
+        .zip(&third.ranges[0].permutations)
+    {
+        assert_eq!((a.sample_size, &a.chunks), (b.sample_size, &b.chunks));
+        assert_ne!(a.name, b.name);
+    }
+    // The Wraith driver entries do share take names. The Chief's data
+    // is present elsewhere on the disc and has different sample counts.
+    let (chief, elite) = (&comparisons[&2458], &comparisons[&3153]);
+    assert!(missing.contains(&3153) && !missing.contains(&2458));
+    assert_eq!(chief.ranges[0].permutations.len(), 3);
+    assert_eq!(elite.ranges[0].permutations.len(), 3);
+    for (a, b) in chief.ranges[0]
+        .permutations
+        .iter()
+        .zip(&elite.ranges[0].permutations)
+    {
+        assert_eq!(a.name, b.name);
+        assert_ne!(a.sample_size, b.sample_size);
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_campaign_empty_sound_segments_require_exact_indexed_samples() {
+    use crate::sound::{Gestalt, resource_bytes, samples};
+    let snd = crate::FourCc::new("snd!").unwrap();
+    let empty = Segment::parse([0xff; 16]);
+    for (stem, expected, missing) in [
+        ("020_base", 3, 6),
+        ("030_outskirts", 21, 3),
+        ("040_voi", 1, 3),
+        ("050_floodvoi", 188, 0),
+        ("070_waste", 16, 0),
+        ("100_citadel", 2, 0),
+        ("110_hc", 1, 2),
+        ("120_halo", 37, 2),
+    ] {
+        let mut set = disc_indexed_set(stem).expect("set H3_ISO");
+        let mut zone = set.main.zone().unwrap();
+        let mut play = set.main.play().unwrap();
+        let gestalt = Gestalt::read(&mut set.main).unwrap();
+        let mut counts = (0, 0);
+        let mut checked_door = false;
+        for i in 0..zone.resources.len() {
+            let e = zone.resources[i];
+            let id = e.parent;
+            if e.is_empty()
+                || e.segment < 0
+                || play.segments[e.segment as usize] != empty
+                || set.main.tag_group(id).ok() != Some(snd)
+            {
+                continue;
+            }
+            let name = set.main.tag_name(id).unwrap().to_owned();
+            let tag = set.main.read_typed(id).unwrap();
+            let sound = gestalt.sound(&set.main, &tag, &name).unwrap();
+            assert_eq!(sound.resource & 0xffff, i as u32);
+            let bytes = match samples(&mut set, &zone, &play, id, &sound) {
+                Ok(bytes) => bytes,
+                Err(Error::NoSamples(e)) if e.contains("no populated entry") => {
+                    counts.1 += 1;
+                    continue;
+                }
+                Err(e) => panic!("{stem} {name}: {e}"),
+            };
+            counts.0 += 1;
+            for p in sound.ranges.iter().flat_map(|r| &r.permutations) {
+                assert!(
+                    !sound.permutation_bytes(&bytes, p).unwrap().is_empty(),
+                    "{name}"
+                );
+            }
+            if stem == "020_base"
+                && name == r"sound\device_machines\doors_lifts\dam_jail_close\dam_jail_close"
+            {
+                // Compare the exported bytes against a direct read without
+                // an index. Production resolution never selects a level.
+                let mut direct = disc_set("010_jungle").unwrap();
+                let owner = direct.main.find_tag(&name, snd).unwrap();
+                let z = direct.main.zone().unwrap();
+                let p = direct.main.play().unwrap();
+                let g = Gestalt::read(&mut direct.main).unwrap();
+                let tag = direct.main.read_typed(owner).unwrap();
+                let source = g.sound(&direct.main, &tag, &name).unwrap();
+                checked_door = true;
+                assert_eq!(bytes.len(), 36_864);
+                assert_eq!(
+                    bytes,
+                    resource_bytes(&mut direct, &z, &p, owner, source.resource).unwrap()
+                );
+
+                // A conflicting owner, invalid type or partial segment is
+                // never an invitation to bypass local resource validation.
+                zone.resources[i].parent = crate::TagId(u32::MAX);
+                assert!(matches!(
+                    samples(&mut set, &zone, &play, id, &sound),
+                    Err(Error::Invalid(_))
+                ));
+                zone.resources[i] = e;
+                zone.resources[i].type_index = 0xfe;
+                assert!(matches!(
+                    samples(&mut set, &zone, &play, id, &sound),
+                    Err(Error::Invalid(_))
+                ));
+                zone.resources[i] = e;
+                let mut raw = empty.raw;
+                raw[15] = 0;
+                play.segments[e.segment as usize] = Segment::parse(raw);
+                assert!(matches!(
+                    samples(&mut set, &zone, &play, id, &sound),
+                    Err(Error::Invalid(_))
+                ));
+                play.segments[e.segment as usize] = empty;
+            }
+        }
+        assert_eq!(counts, (expected, missing), "{stem}");
+        assert_eq!(checked_door, stem == "020_base");
+    }
+}

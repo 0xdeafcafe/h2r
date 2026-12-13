@@ -339,6 +339,12 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
+/// Shared by The Covenant and the two Hunters dropped in The Ark.
+pub const HUNTER_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\hunter\hunter",
+    halo2_template: r"objects\characters\hunter\hunter",
+};
+
 /// The Covenant's tower defenders and post-crash combat forms.
 pub const TOWER_ACTORS: [Character<'static>; 10] = [
     FLOODGATE_ACTORS[0],
@@ -346,10 +352,7 @@ pub const TOWER_ACTORS: [Character<'static>; 10] = [
     FLOOD_BRUTE_ACTOR,
     SUMMIT_ACTORS[2],
     ELITE_ACTOR,
-    Character::Actor {
-        biped: r"objects\characters\hunter\hunter",
-        halo2_template: r"objects\characters\hunter\hunter",
-    },
+    HUNTER_ACTOR,
     Character::Actor {
         biped: r"objects\characters\bugger\bugger",
         halo2_template: r"objects\characters\bugger\bugger",
@@ -412,13 +415,15 @@ const JOHNSON_BOSS_BIPED: &str = r"objects\characters\marine\marine_johnson_boss
 
 /// Halo's control room. Johnson's parent and boss have separate biped
 /// records, even though the source bipeds share the Marine model.
-pub const CONTROL_ROOM_ACTORS: [Character<'static>; 3] = [
+pub const CONTROL_ROOM_ACTORS: [Character<'static>; 5] = [
     MARINE_ACTOR,
     Character::Actor {
         biped: JOHNSON_BOSS_BIPED,
         halo2_template: r"objects\characters\marine\marine",
     },
     Character::Actor { biped: MONITOR_BIPED, halo2_template: MONITOR_BIPED },
+    ELITE_ACTOR,
+    ARBITER_ACTOR,
 ];
 
 /// Additional Workertown Marine biped for the second encounter. The
@@ -1006,7 +1011,7 @@ pub fn convert_character<R: Read + Seek>(
             if !variants.is_empty() {
                 r.set("variants", Val::Block(variants.clone())).map_err(|e| invalid(format!("{hlmt_key} variants: {e}")))?;
             }
-            crate::objects::unit_shadow_lod(r, &source_hlmt, &hlmt_key)?;
+            crate::objects::shadow_lod(r, &source_hlmt, &hlmt_key)?;
             if let Some(i) = &info {
                 damage_losses = damage_information(r, i, &section_names, &damage_materials, &|sid| set.main.string_id(sid).unwrap_or("").to_owned())?;
             }

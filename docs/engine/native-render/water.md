@@ -41,6 +41,8 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 The importer reads only the constants selected by each water option. Painted foam uses the global shape map's blue channel and both foam textures with their own transforms and scroll. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
 
+Sierra 117's `water_river_010` and `water_river_060` use separate shape maps. Each binds `wave_foam` for both foam samples with independent transforms. The disc test `disc_sierra_river_surfaces_round_trip_with_their_painted_maps` in `crates/games/h3-convert/src/water_tests.rs` checks the five river BSPs, reads the three texture resources and compares the stored geometry with the converted surfaces.
+
 For `waveshape=bump` the importer keeps the two wrapping normal maps, their transforms and their independent scrolls. Both wave slots hold `Layout::Flat` maps, which selects `Look::paired_normals`.
 
 The base scroll occupies the unused slope range (`NORMAL_SCROLL`), and the detail scroll uses `SLOPE_SCROLL`. Inactive array animations have no effect. The damping distance comes from the template or the method's fixed `wave_visual_damping_distance` value. Missing damping or either missing normal refuses the look.

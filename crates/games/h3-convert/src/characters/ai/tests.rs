@@ -144,8 +144,11 @@ fn disc_ark_bowl_characters() {
     assert!(ark_bowl(&mut map, prefix, &units, &mut style_template).is_err());
     units.insert(key(prefix, BIPD, crate::characters::JACKAL_ACTOR.biped()));
     let output = ark_bowl(&mut map, prefix, &units, &mut style_template).unwrap();
-    assert_eq!(output.tags.len(), 14);
-    for path in [GRUNT, HEAVY, BRUTE, CAPTAIN, JACKAL, JACKAL_SNIPER] {
+    assert_eq!(output.tags.len(), 15);
+    units.insert(key(prefix, BIPD, crate::characters::HUNTER_ACTOR.biped()));
+    let output = ark_bowl(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(output.tags.len(), 16);
+    for path in [GRUNT, HEAVY, BRUTE, CAPTAIN, JACKAL, JACKAL_SNIPER, PHANTOM_PILOT, HUNTER] {
         assert!(output.tags.iter().any(|t| t.key == key(prefix, CHAR, path)));
     }
 }
@@ -326,9 +329,10 @@ fn disc_control_room_characters() {
         .into_iter().map(|actor| key(prefix, BIPD, actor.biped())).collect();
     let output = control_room(&mut map, prefix, &units, &mut |k| {
         assert_ne!(k.path, JOHNSON_BOSS);
+        assert_ne!(k.path, MONITOR_COMBAT);
         style_template(k)
     }).unwrap();
-    assert_eq!(output.tags.len(), 5);
+    assert_eq!(output.tags.len(), 9);
     let get = |path| {
         let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
         defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
@@ -342,6 +346,12 @@ fn disc_control_room_characters() {
         Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, crate::characters::JOHNSON_BOSS_BIPED)));
     assert!(matches!(johnson.at("vitality"), Some(Val::Block(rows)) if rows.is_empty()));
     assert_eq!(get(JOHNSON).at("vitality[0].body"), Some(&Val::Float(200.0)));
+    let combat = get(MONITOR_COMBAT);
+    assert_eq!(combat.at("variants[0].string_0"), Some(&Val::text("monitor_combat")));
+    assert_eq!(combat.at("variants[0].variant_index"), Some(&Val::Int(1)));
+    assert!(matches!(combat.at("parent"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, MONITOR)));
+    assert_eq!(get(DERVISH).at("variants[0].string_0"), Some(&Val::text("default_arb")));
     let monitor = get(MONITOR);
     assert_eq!(monitor.at("general[0].actor_type"), Some(&Val::Int(12)));
     assert_eq!(monitor.at("vitality[0].body"), Some(&Val::Float(2000.0)));

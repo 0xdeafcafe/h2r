@@ -48,19 +48,33 @@ Use `--captures DIR` to record the first-person load state, camera pose, player 
 
 The `arm_colours` record comes from `player.appearance`. Compare its configured and live primary and secondary colours before evaluating the lighting on the arms. A missing live look is recorded as `null`.
 
+Campaign checks set both the base and campaign sandboxes to the requested
+game. They reset all six campaign overrides to Follow Sandbox so a prior
+mixed case cannot change which map the verifier builds.
+
 For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. The command centre in Crow’s Nest starts unarmed, as both slots in the opening profile are empty.
 
 A spawn check covers the opening only.
 
 Use `--crows-nest-route --captures DIR SOCKET halo3:halo3/020_base` to
 check the command centre, delayed initial objective, Cave A and Highway A.
-The probe places the player in the loaded trigger boxes. It requires
+The 60-tick opening probe walks for five ticks to stay clear of Cave A
+until it samples the command centre. The probe then places the player
+in the loaded trigger boxes. It requires
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.
 
 Use `--tsavo-route --captures DIR SOCKET halo3:halo3/030_outskirts` for Tsavo Highway. The probe checks the elevator controls, save request and scripted entrance button. It requires eight cavern controls and a new checkpoint at both the first and fifth cavern gates. The title save alone cannot satisfy these checks.
 
 The seventh cavern gate enters the first Highway switch box. The probe follows the automatic changes through `de`, including both intervening cluster switches. Each placement checks the floor against the source height, the live floor on arrival, player contact and script faults. The route JSON and frames cover on-foot placements.
+
+If `PLAYER_PLACE_NEAR` refuses sector 2104 at `tv_cav_oc7`, the probe records
+the floor, player, loaded and active BSPs and script faults in the route JSON.
+It can try sectors 1629 and 694 while the same living player remains grounded
+at the last sample, the original BSP stays active and scripts have no faults.
+All three points lie in the seventh gate and commit volume 1, outside the eighth
+gate. Each successful placement must meet the same automatic transfer,
+objective and floor checks.
 
 Continuous driving, combat and onward progression are separate checks.
 
@@ -99,8 +113,10 @@ point. The AI sector can still be empty until a navigation query runs.
 
 On the Halo 3 sandbox the Jungle Walk 03 sample resolves the live Brute’s
 `world.ai` character through `edit.tags`. Both difficulty branches require
-one Captain Major from the source encounter. The character table and
-actor data stay in the route capture even if the rank check fails.
+one Captain Major from the source encounter. The probe reads the same
+unit through `object.markers` and checks armor, body and helmet against
+the source model’s permutations (1, 0, 1). It saves the character table,
+actor data and model readings before checking each result.
 
 At the Jungle Walk 03 trigger, the probe traces two world units down
 through the structure, then includes instances. Both rays must hit.

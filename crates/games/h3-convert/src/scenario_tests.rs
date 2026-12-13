@@ -154,6 +154,10 @@ fn fog() -> Fog {
 }
 
 fn convert_test() -> Converted {
+    convert_fixture(&source())
+}
+
+fn convert_fixture(src: &Source) -> Converted {
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
@@ -164,7 +168,7 @@ fn convert_test() -> Converted {
         skies: &skies,
         sound_scenery: &sound_scenery,
     };
-    convert(&source(), &level).unwrap()
+    convert(src, &level).unwrap()
 }
 
 /// A level whose content authors no Halo 2 fog writes no atmosphere
@@ -261,6 +265,29 @@ fn starts_come_from_the_starting_location_respawn_points_and_initial_spawns() {
     // Slayer's initial spawn: blue, Slayer (2), first spawn only (1).
     assert_eq!((u16_at(s(2), 0x10), u16_at(s(2), 0x14), u16_at(s(2), 0x1c)), (1, 2, 1));
     assert_eq!(&s(2)[0x24..0x34], &[0; 0x10], "unused fields start empty");
+}
+
+/// High Ground's 0x3fd respawn excludes Slayer. A second row carries
+/// the rest of the supported modes, without adding a second chance
+/// for any game type or changing an initial spawn into a respawn.
+#[test]
+fn respawn_mode_masks_keep_high_ground_out_of_slayer() {
+    let mut src = source();
+    src.placements[0].mp.as_mut().unwrap().modes = 0x3fd;
+    let c = convert_fixture(&src);
+    let (n, starts) = child(&c.root, layout_of(BlockKind::StartingLocations).offset);
+    assert_eq!(n, 4);
+    let s = |k: usize| &starts.bytes[k * 0x34..(k + 1) * 0x34];
+    let slots = |k| [0x14, 0x16, 0x18, 0x1a].map(|off| u16_at(s(k), off));
+    assert_eq!(slots(1), [1, 3, 4, 7]);
+    assert_eq!(slots(2), [8, 9, 16, 17]);
+    assert_eq!(&s(1)[..0x14], &s(2)[..0x14]);
+    assert_eq!(&s(2)[0x1c..0x24], &[0; 8]);
+    assert_eq!(slots(3), [2; 4]);
+    assert_eq!(u16_at(s(3), 0x1c), 1);
+    assert_eq!(respawn_modes(1 << 3), [[4, 0, 0, 0]]);
+    assert_eq!(respawn_modes(0x3ff), [[12; 4]]);
+    assert!(respawn_modes(1 << 9).is_empty());
 }
 
 /// Halo 3's eight teams keep their colour in Halo 2's order and neutral

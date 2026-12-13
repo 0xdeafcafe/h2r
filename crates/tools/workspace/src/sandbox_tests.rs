@@ -938,6 +938,13 @@ fn fills_of(steps: &[crate::facets::Step], facet: &str) -> std::collections::BTr
 }
 
 #[test]
+fn sandbox_weapon_hud_role_must_alias_the_named_weapon() {
+    let text = H2.replace("hud_role: weapon.smg", "hud_role: weapon.pistol");
+    let err = Sandbox::parse("halo2.sandbox.yaml", &text).unwrap_err();
+    assert!(err.to_string().contains("hud_role"), "{err}");
+}
+
+#[test]
 fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
     use crate::facets::Rung;
     let mut r = shipped3();
@@ -963,6 +970,16 @@ fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
     let carbine = k("weap", r"objects\weapons\rifle\covenant_carbine\covenant_carbine");
     let c = steps.iter().find(|s| s.facet == "weapon.hud" && s.object == carbine).unwrap();
     assert_eq!((c.rung, c.donor.clone()), (Rung::Alias, Some(k("weap", r"halo1\weapons\pistol\pistol"))));
+    assert_eq!(r.role_of(&smg).unwrap().role, "weapon.rifle.automatic");
+    // Narrows mix. Both tags share the automatic starting role, but
+    // the HUD provides a direct panel for each.
+    let steps = ladder_of(&mut r, &mix("halo3", "halo2", "halo1", "halo1"));
+    let m = fills_of(&steps, "weapon.hud");
+    assert_eq!(m.get(&smg), Some(&k("weap", r"halo3\objects\weapons\rifle\smg\smg")));
+    assert_eq!(m.get(&br), Some(&k("weap", r"halo3\objects\weapons\rifle\battle_rifle\battle_rifle")));
+    let steps = ladder_of(&mut r, &mix("halo3", "halo1", "halo1", "halo1"));
+    let m = fills_of(&steps, "weapon.hud");
+    assert_eq!(m.get(&ar), Some(&k("weap", r"halo3\objects\weapons\rifle\assault_rifle\assault_rifle")));
     // Halo 3's turrets under Halo 2's HUD: Halo 2 says `none` for the role,
     // so they keep their own.
     let steps = ladder_of(&mut r, &mix("halo2", "halo3", "halo2", "halo2"));
@@ -1025,6 +1042,13 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
                                 weapons_map.entry(x.clone()).or_insert_with(|| d.key.clone());
                             }
                         }
+                    }
+                }
+                // This pair has dedicated panels in addition to the shared starting role.
+                if w.id == "halo2" && h.id == "halo3" {
+                    for item in ["smg", "battle_rifle"] {
+                        let path = format!(r"objects\weapons\rifle\{item}\{item}");
+                        weapons_map.insert(k("weap", &path), k("weap", &format!(r"halo3\{path}")));
                     }
                 }
                 assert_eq!(fills_of(&steps, "weapon.hud"), weapons_map, "{}: weapon.hud", m.id());

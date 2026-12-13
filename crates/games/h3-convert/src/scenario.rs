@@ -83,8 +83,8 @@ pub const FRESH_NULL_REFS: [(u32, [u8; 4]); 4] = [
 ];
 
 /// Starting location fields of the public layout (`tag-defs-data/defs/scnr.txt`,
-/// C): no engine reader of them was found, so they say what the start is
-/// for, not what the game does with it.
+/// C). The rules host checks the mode and phase before the engine
+/// chooses among the eligible positions (docs/formats/rules/rules-engine-host.md).
 mod start {
     pub const TEAM: usize = 0x10;
     pub const BSP: usize = 0x12;
@@ -1247,18 +1247,50 @@ enum Becomes {
 /// A Halo 3 mode word in a path (`ctf`, `koth`) as the starting location's
 /// `type_n` value (the public layout's enum, C).
 fn start_mode(word: &str) -> Option<u16> {
-    Some(match word {
-        "ctf" => 1,
-        "slayer" => 2,
-        "oddball" => 3,
-        "koth" => 4,
-        "juggernaut" => 7,
-        "territories" => 8,
-        "assault" => 9,
-        "vip" => 16,
-        "infection" => 17,
-        _ => return None,
-    })
+    START_MODES.iter().find_map(|&(name, code)| (name == word).then_some(code))
+}
+
+// In game_engine_flags bit order. These are starting-location types,
+// not equipment matcher codes (King is 4 here). Target training has
+// no corresponding starting-location type.
+const START_MODES: [(&str, u16); 9] = [
+    ("ctf", 1),
+    ("slayer", 2),
+    ("oddball", 3),
+    ("koth", 4),
+    ("juggernaut", 7),
+    ("territories", 8),
+    ("assault", 9),
+    ("vip", 16),
+    ("infection", 17),
+];
+
+/// Each location has four alternative mode slots. For a wider mask
+/// emit disjoint groups at the same transform, so a mode gets the
+/// authored start exactly once. Unused slots are zero ("none").
+fn respawn_modes(mask: u16) -> Vec<[u16; 4]> {
+    if mask == 0 || mask & 0x1ff == 0x1ff {
+        return vec![[start::ALL_GAMES; 4]];
+    }
+    let mut rows = Vec::new();
+    let mut row = [0; 4];
+    let mut used = 0;
+    for (bit, &(_, code)) in START_MODES.iter().enumerate() {
+        if mask & (1 << bit) == 0 {
+            continue;
+        }
+        row[used] = code;
+        used += 1;
+        if used == row.len() {
+            rows.push(row);
+            row = [0; 4];
+            used = 0;
+        }
+    }
+    if used != 0 {
+        rows.push(row);
+    }
+    rows
 }
 
 /// What an `objects\multi\box_*` or `wall_*` crate is: an invisible volume
@@ -1762,15 +1794,15 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         TagKey::new(FourCC(*b"scnr"), format!("{prefix}{}\\{block}", src.path.to_ascii_lowercase()))
     };
 
-    let start_of = |position: [f32; 3], facing: f32, team: u16, bsp: i16, mode: Option<u16>| {
+    let start_of = |position: [f32; 3], facing: f32, team: u16, bsp: i16, modes: [u16; 4], phase: u16| {
         let mut b = Block::zeroed(layout_of(BlockKind::StartingLocations).stride as usize);
         put3(&mut b, 0, position);
         b.put_f32(0x0c, facing)
             .put_u16(start::TEAM, team)
             .put_u16(start::BSP, bsp.max(0) as u16);
-        for k in 0..4 {
-            b.put_u16(start::GAME_TYPES + 2 * k, mode.unwrap_or(start::ALL_GAMES));
-            b.put_u16(start::SPAWN_TYPES + 2 * k, if mode.is_some() { start::INITIAL_ONLY } else { 0 });
+        for (k, mode) in modes.into_iter().enumerate() {
+            b.put_u16(start::GAME_TYPES + 2 * k, mode);
+            b.put_u16(start::SPAWN_TYPES + 2 * k, phase);
         }
         b
     };
@@ -1787,7 +1819,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     let mut starts: Vec<Block> = src
         .starts
         .iter()
-        .map(|s| start_of(s.position, s.facing, NEUTRAL, s.bsp, None))
+        .map(|s| start_of(s.position, s.facing, NEUTRAL, s.bsp, [start::ALL_GAMES; 4], 0))
         .collect();
     let mut flags: Vec<Block> = Vec::new();
     let mut items: Vec<Block> = Vec::new();
@@ -1892,7 +1924,18 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         let facing = p.rotation[0];
         match how {
             Becomes::Start(mode) => {
-                starts.push(start_of(p.position, facing, team, p.bsp, mode));
+                if let Some(mode) = mode {
+                    starts.push(start_of(p.position, facing, team, p.bsp, [mode; 4], start::INITIAL_ONLY));
+                } else {
+                    let rows = respawn_modes(mp.modes);
+                    if rows.is_empty() {
+                        misses.add(key, format!("respawn mode mask {:#x} has no starting location type", mp.modes), true);
+                        continue;
+                    }
+                    for modes in rows {
+                        starts.push(start_of(p.position, facing, team, p.bsp, modes, 0));
+                    }
+                }
                 report.start_teams.insert(team);
                 for why in lost_fields(mp, false) {
                     misses.add(key.clone(), why, false);

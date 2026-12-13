@@ -60,6 +60,8 @@ pub const SELF_ID: TagId = h1_assets::models::SELF_ID;
 /// Object header offsets every Halo 3 object group shares (`defs/scen.txt`).
 pub mod header {
     pub const OBJECT_TYPE: usize = 0x00;
+    pub const FLAGS: usize = 0x02;
+    pub const LIGHTMAP_SHADOW_MODE: usize = 0x18;
     pub const BOUNDING_RADIUS: usize = 0x04;
     pub const BOUNDING_OFFSET: usize = 0x08;
     /// The `hlmt` reference: group at `+0x34`, datum at `+0x40`.
@@ -236,6 +238,8 @@ pub fn reference(bytes: &[u8], at: usize, group: &str, what: &str) -> Result<Opt
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Header {
     pub object_type: u16,
+    /// Explicit shadow caster with the source's does_not_cast_shadow flag clear.
+    pub always_cast_shadow: bool,
     pub bounding_radius: f32,
     pub bounding_offset: [f32; 3],
     pub model: Option<H3Id>,
@@ -249,6 +253,8 @@ impl Header {
         }
         Ok(Self {
             object_type: be16(bytes, header::OBJECT_TYPE),
+            always_cast_shadow: be16(bytes, header::LIGHTMAP_SHADOW_MODE) == 2
+                && be16(bytes, header::FLAGS) & 1 == 0,
             bounding_radius: bef32(bytes, header::BOUNDING_RADIUS),
             bounding_offset: [0, 4, 8].map(|k| bef32(bytes, header::BOUNDING_OFFSET + k)),
             model: reference(bytes, header::MODEL, "hlmt", what)?,
@@ -510,11 +516,11 @@ fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
     r.set(path, v).map_err(|e| invalid(e.to_string()))
 }
 
-/// Halo 3 gives each unit model one lighting detail distance. Use it
+/// Halo 3 gives each model one lighting detail distance. Use it
 /// for Halo 2's last detail range, where the object shadow starts to
 /// fade (scene_extract::layout::nearby_casters::detail_byte). The single
 /// converted mesh has no lower LODs, so 4 - lod_count selects slot 4.
-pub(crate) fn unit_shadow_lod(model: &mut Record, source: &[u8], key: &TagKey) -> Result<()> {
+pub(crate) fn shadow_lod(model: &mut Record, source: &[u8], key: &TagKey) -> Result<()> {
     if source.len() < hlmt::REDUCE_TO_L1 + 4 {
         return Err(invalid(format!("{key}: truncated hlmt reduce_to_l1")));
     }
@@ -900,6 +906,11 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
         g => return Err(invalid(format!("no Halo 2 object root for {}", FourCC(*g)))),
     };
     set(&mut r, &format!("{obje}.object_type"), Val::Enum(ty))?;
+    // nearby_casters admits only units under the default policy. A prop
+    // with lightmap_shadow_mode = always needs Halo 2 policy 2 at +0x18.
+    if h.always_cast_shadow && mode != TagId::NULL {
+        set(&mut r, &format!("{obje}.baked_shadow_mode"), Val::Enum(2))?;
+    }
     set(&mut r, &format!("{obje}.bounding_radius"), Val::Float(h.bounding_radius))?;
     set(&mut r, &format!("{obje}.bounding_offset"), Val::floats(&h.bounding_offset))?;
     set(&mut r, &format!("{obje}.model"), Val::tag(FourCC(*b"hlmt"), hlmt))?;
@@ -1508,6 +1519,9 @@ pub fn convert_level_object<R: Read + Seek>(
         graph_id,
         &[],
         &mut |model| {
+            // The distance belongs to the model, which different object
+            // tags can share even when their shadow policies differ.
+            shadow_lod(model, &header, &hlmt_key)?;
             if let Some(info) = &shield {
                 let string = |id| set.main.string_id(id).unwrap_or("").to_owned();
                 let names: Vec<_> = info.sections.iter().map(|s| string(s.name)).collect();

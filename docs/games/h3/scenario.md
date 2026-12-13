@@ -48,6 +48,10 @@ The [campaign converter](campaign.md) builds a type-0 scenario from the selected
 
 Starts, flags and items start as zeroed records of the size in `map::scenario_layout`. The converter writes the scenario's positions, directions and teams. Each item's collection determines its equipment class at `+0x14`.
 
+A generic respawn with a zero mode mask admits all games. A restricted mask becomes groups of up to four starting-location types at the same position, with each mode in exactly one group. For example, High Ground’s mask 0x3fd excludes Slayer. Target training has no corresponding type, so the converter reports a target-training-only location as dropped.
+
+The [rules host](../../formats/rules/rules-engine-host.md) checks each initial spawn’s game type and phase on a standard mode pick. A Slayer start and an Oddball start at nearly the same position remain separate records.
+
 Guardian's red CTF flag spawn is a team 0 crate with palette `objects\multi\ctf\ctf_flag_spawn_point`; it becomes a type 0, team 0 netgame flag at its position and yaw.
 
 Teams: Halo 3 numbers its teams red, blue, green, orange, purple, yellow, brown, pink and neutral (8); Halo 2's starting locations and netgame flags take red, blue, yellow, green, purple, orange, brown, pink and neutral (8). `scenario::h2_team` keeps each team's colour (green 2 to 3, orange 3 to 5, yellow 5 to 2; the rest the same number), so a free-for-all level's eight initial spawns, a territory's teams 2 and 3 and the like are kept. Only a number past 8 is a named error. The order is the repo's Halo 2 team order ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "Colours"); it has not been read off a retail scenario.
@@ -151,6 +155,16 @@ Whether the converted flocks fly in a Halo 2 build is not checked here; the floc
 ### Unmapped entries
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
+
+For campaign placements, `scenario/campaign_objects.rs` keeps bits 0, 6 and 8.
+The report names the omitted bits from the source scenario definition, keeps their
+hex mask and identifies the destination group. A source `bloc` can appear here
+as a `scen` when its collision has no solid cell. The placement keeps its
+position, rotation and scale.
+
+A nonempty `node_orientations` block gets a separate loss with its record count.
+The `store_orientations` flag alone does not establish that rotations are present.
+Both the unsupported flags and the node data remain visible in the import errors.
 
 ### By-design differences
 

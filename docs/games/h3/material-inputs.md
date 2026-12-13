@@ -103,7 +103,11 @@ intensity     = value                                 h3_intensity (else self_il
 
 `t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv.
 
-The converter also reads a time-driven map translation with a scalar kind 2 transition, shape 0 and unit interval. The light beams in `110_hc` use this form to scroll the detail texture once every 100 seconds. Other transition shapes and periodic scalar functions stay at their first values. For animated colours see "Colour functions".
+The converter also reads a time-driven map translation with a scalar kind 2 transition, shape 0 and unit interval. The light beams in `110_hc` use this form to scroll the detail texture once every 100 seconds.
+
+A time-driven map translation can also use a scalar sawtooth (kind 3, wave 6). With unit frequency, zero phase and an output range of 0 to 1, the wave follows the same looping ramp. On Narrows, the two noise maps of `cit_beam` and `cit_beamb` scroll in opposite directions along V. The first moves from 1 to 0 over two seconds and the second from 0 to 1 over one second.
+
+Other transition shapes and scalar waves stay at their first values. For animated colours see "Colour functions".
 
 ### Colour functions
 
