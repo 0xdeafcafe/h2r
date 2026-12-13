@@ -385,10 +385,10 @@ h2 lab sim --host laptop --branch perf-work --wait --repeat 3 \
 
 | Flag | Becomes |
 |---|---|
-| `<file>` | a match file (`h2 sim run`) or a batch file (`h2 sim batch`; a file with a `match` key is a batch) |
-| `--repeat N` | runs of each arm, 1 to 100 (default 1) |
-| `--arm NAME=VALUE` | one arm: its runs get `H2_FEATURES=VALUE` (`--arm base=` leaves the variable as it is). Up to 8 arms; with none, one arm named `default`. `NAME` is a plain path component |
-| `--parallel N` | matches at once in a batch (default 1, since these are benchmarks; refused for a match file) |
+| `<file>` | a match file (`h2 sim run`), a batch file (`h2 sim batch`; a file with a `match` key is a batch) or a sweep file (`h2 sim sweep`; a file with a `batch` key and no `match` key, or with a `target`, is a sweep) |
+| `--repeat N` | runs of each arm, 1 to 100 (default 1; a sweep runs once, so more is refused) |
+| `--arm NAME=VALUE` | one arm: its runs get `H2_FEATURES=VALUE` (`--arm base=` leaves the variable as it is). Up to 8 arms (a sweep takes one); with none, one arm named `default`. `NAME` is a plain path component |
+| `--parallel N` | matches at once in a batch or sweep (default 1, since these are benchmarks; refused for a match file) |
 | `--env KEY=VALUE` | run environment from the same allowlist as `lab run`, set before the arm's `H2_FEATURES` |
 | `--branch`, `--rev`, `--current`, `--no-sync`, `--feature`, `--build-env` | the build, as for [a run](lab.md#builds-go-by-branch). `H2_OPT` must be the build's, and is, because the run uses the image it was built with |
 | `--name TEXT`, `--note TEXT`, `--mem-limit SIZE` | label (default `sim <file stem>`), note and footprint cap, as for a run |
@@ -398,13 +398,14 @@ h2 lab sim --host laptop --branch perf-work --wait --repeat 3 \
 The client sends the file and every file it names (a batch's match file
 and arm tunings, each bot's `params`) in the request, at most 64 files and
 2 MiB, under their paths relative to their common directory so the
-references keep resolving. A batch's `out` must be a relative path without
+references keep resolving. A batch's or sweep's `out` must be a relative path without
 `..`: its results land in the job's directory. The host checks the same
 before it runs. A missing tuning file, a bad `--repeat` or an unknown
 variable is refused on the driving Mac before anything syncs.
 
 The bots' data goes with the files. For every map the file names (a
-match's `map`, a batch's `maps`, else its match's `map`) the client
+match's `map`, a batch's `maps`, else its match's `map`; a sweep's batch's,
+plus the sweep's `holdout_maps`) the client
 uploads `bots/<map>.<bsp>.bots` and `.vis` from the data root, up to 64
 files and 60 MiB (`bots::cache::file_name`, `bots::vis::file_name`,
 `simbench::bot_data`). A map whose `<map>.0.bots` is missing is refused
@@ -425,6 +426,32 @@ every entry of the host's data root linked in except `bots/`,
 and the driver's uploaded meshes and grids as its `bots/`. It is removed
 when the job ends. A request without bot data (an older client) runs on
 the host's own data root, whose `bots/` must then hold each map's nav mesh.
+
+### Sweeps
+
+A sweep file (`h2 sim sweep`, `target = "bot"` for Clanker tuning or the
+default bounce target) runs as one step, `runs/<id>/sim/default-r1/`, so a
+multi-hour tuning sweep such as
+[`tune-bots.toml`](../../runtime/sim-examples/tune-bots.toml) runs on the
+host. The client uploads the sweep file, the batch it names, that batch's
+match file and every tuning or `params` file (`simbench::load_files`, the
+same file and size limits). The host runs `h2 sim sweep <file> --out <image>
+--data <job data> --parallel N`, with `--out-params <run dir>/best-params.toml`
+for a bot sweep (`simbench::sweep_is_bot`; a bounce sweep writes none).
+`--repeat` above 1 and more than one `--arm` are refused
+(`proto::validate_sim`): the sweep plays its own arms.
+
+The sweep's `out` is under the step's `in/`
+(`runs/<id>/sim/default-r1/in/<out>/`): `sweep.json`, `sweep.md`,
+`sweep.csv`, each candidate's reports and `compare.txt` under
+`rounds/r<N>/<id>/`, and `best-params.toml`. `--wait` fetches the whole run
+directory, so the sweep's out directory and `best-params.toml` come back. The
+summary (`simbench::sweep_summary`) replaces the hash comparison, which would
+compare unlike matches: one line per round with its winner and score, or "no
+candidate beat the baseline", then the best candidate, the holdout and the
+best params. `sweep.json` is written when the sweep ends, so a sweep
+stopped part way has only its per-candidate files and an error in the
+summary.
 
 ### Run order and files
 

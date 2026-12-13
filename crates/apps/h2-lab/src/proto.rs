@@ -328,9 +328,12 @@ pub struct SimReq {
     /// Human-readable job label. Never used as a path.
     pub name: String,
     /// The entry file's key in `files`: a match file, or a batch file when
-    /// `batch`.
+    /// `batch`, or a sweep file when `sweep`.
     pub file: String,
     pub batch: bool,
+    /// The entry file is a sweep file: `h2 sim sweep` of it, once (one arm,
+    /// one repeat). Not with `batch`.
+    pub sweep: bool,
     /// The entry file and the tuning files it names, by path relative to
     /// their common directory.
     pub files: BTreeMap<String, String>,
@@ -1239,8 +1242,16 @@ pub fn validate_sim(s: &SimReq) -> Result<()> {
         "--repeat is 1 to {SIM_REPEAT_MAX}"
     );
     if let Some(p) = s.parallel {
-        ensure!(s.batch, "--parallel applies to a batch file");
+        ensure!(s.batch || s.sweep, "--parallel applies to a batch or sweep file");
         ensure!((1..=64).contains(&p), "--parallel is 1 to 64");
+    }
+    if s.sweep {
+        ensure!(!s.batch, "a sim job is a batch or a sweep, not both");
+        ensure!(
+            s.arms.len() == 1,
+            "a sweep takes one arm (it plays its own arms); --arm twice is refused"
+        );
+        ensure!(s.repeat == 1, "a sweep runs once; --repeat is refused");
     }
     for (k, v) in &s.env {
         ensure!(
@@ -2321,6 +2332,33 @@ mod tests {
         s.data.insert("bots/a.0.bots".into(), "00".repeat(SIM_DATA_MAX + 1));
         let e = validate_sim(&s).unwrap_err().to_string();
         assert!(e.contains("sim data over 60 MiB"), "{e}");
+    }
+
+    #[test]
+    fn a_sweep_takes_one_arm_no_repeat_and_allows_parallel() {
+        use serde_json::json;
+        let sweep = |v: &mut serde_json::Value| {
+            v["sweep"] = json!(true);
+            v["arms"] = json!([{"name": "default"}]);
+            v["repeat"] = json!(1);
+        };
+        let Request::Sim(s) = sim_with(|v| {
+            sweep(v);
+            v["parallel"] = json!(3);
+        })
+        .unwrap() else {
+            panic!()
+        };
+        assert!(s.sweep && !s.batch && s.parallel == Some(3));
+        assert!(sim_error(|v| { sweep(v); v["repeat"] = json!(2); }).contains("--repeat"));
+        assert!(sim_error(|v| {
+            sweep(v);
+            v["arms"] = json!([{"name": "a"}, {"name": "b"}]);
+        })
+        .contains("one arm"));
+        assert!(sim_error(|v| { sweep(v); v["batch"] = json!(true); }).contains("not both"));
+        // A match still refuses --parallel.
+        assert!(sim_error(|v| v["parallel"] = json!(2)).contains("--parallel"));
     }
 
     fn bake_with(edit: impl FnOnce(&mut serde_json::Value)) -> Result<Request> {
