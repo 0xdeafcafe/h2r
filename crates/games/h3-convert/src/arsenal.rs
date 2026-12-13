@@ -137,12 +137,24 @@ pub fn collection_key(prefix: &str, item: &TagKey) -> TagKey {
 pub fn vehicle_collection(prefix: &str, item: &TagKey) -> Result<Out> {
     let leaf = item.path.rsplit('\\').next().unwrap_or(&item.path);
     let key = TagKey::new(FourCC(*b"vehc"), format!("{prefix}multiplayer\\vehicles\\{leaf}"));
-    let d = def(b"vehc");
+    single_entry(key, item)
+}
+
+/// A multiplayer placement that needs the original weapon's role until
+/// sandbox selection. Keep it separate from Halo 2's shared collections.
+pub fn weapon_collection(prefix: &str, item: &TagKey) -> Result<Out> {
+    let leaf = item.path.rsplit('\\').next().unwrap_or(&item.path);
+    let key = TagKey::new(FourCC(*b"itmc"), format!("{prefix}multiplayer\\single_weapons\\{leaf}"));
+    single_entry(key, item)
+}
+
+fn single_entry(key: TagKey, item: &TagKey) -> Result<Out> {
+    let d = def(&key.group.0);
     let mut r = defs::default_record(d);
     let mut refs = Refs::new();
     let mut e = defs::default_record(child(d, "entries"));
     set(&mut e, "weight", Val::Float(1.0))?;
-    set(&mut e, "object", Val::tag(FourCC(*b"vehi"), refs.id(item)))?;
+    set(&mut e, "object", Val::tag(item.group, refs.id(item)))?;
     set(&mut r, "entries", Val::Block(vec![e]))?;
     let root = built(d, &r)?;
     Ok(Out { key, root, raw: Vec::new(), refs })
@@ -2435,21 +2447,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
-    /// The one-entry collection `at` that holds the equipment `item`: what a
-    /// level's placement of a deployable names (docs/games/h3/scenario.md).
-    fn collection(&mut self, at: &TagKey, item: &TagKey) -> Result<()> {
-        let d = def(b"itmc");
-        let mut r = defs::default_record(d);
-        let mut refs = Refs::new();
-        let mut e = defs::default_record(child(d, "entries"));
-        set(&mut e, "weight", Val::Float(1.0))?;
-        set(&mut e, "object", Val::tag(FourCC(*b"eqip"), refs.id(item)))?;
-        set(&mut r, "entries", Val::Block(vec![e]))?;
-        let root = built(d, &r)?;
-        self.push(Out { key: at.clone(), root, raw: Vec::new(), refs });
-        Ok(())
-    }
-
     /// The object `id` a deployable spawns, converted as a level's object of its group is
     /// ([`crate::objects::convert_object_with`]), its tags joining the item's chain: its key.
     fn cover(&mut self, id: H3Id) -> Result<TagKey> {
@@ -2595,7 +2592,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         if let Some(at) = collection {
-            self.collection(&at, &key)?;
+            self.push(single_entry(at, &key)?);
         }
         Ok(key)
     }
