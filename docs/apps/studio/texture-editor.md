@@ -44,7 +44,7 @@ between them, wrapping when the window is narrow:
 | View | RGB, R, G, B, A, checker, in one well | the channel view (`bitmap_edit::View`) |
 | Tile, grid, mip | the 3 x 3 tile toggle, the grid toggle, the **Mip** bar (only when the image has mips) and a **Read only** badge above mip 0 | as [the canvas](#the-canvas) says |
 | Zoom | out, actual size, fit the window, in | zoom from 0.25 to 64; Cmd or Ctrl and the wheel too |
-| Document | Undo, Redo, Revert | the bitmap's document: one step per stroke, fill, adjustment, move, paste, cut, import, reshape or sprite edit; Revert drops every edit |
+| Document | Undo, Redo, Revert | the bitmap's document: one step per stroke, fill, adjustment, move, paste, cut, import, reshape or sprite edit. Revert asks for confirmation by bitmap name and clears paint and shape history. The reloaded bitmap stays selected. |
 
 Above the strip, the bitmap's name, its kind and format, and where there
 is more than one: an **Image** bar, the cube faces as segments, a

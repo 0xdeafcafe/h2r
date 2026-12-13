@@ -486,3 +486,32 @@ fn grown_portal_rows_name_their_own_bsp() {
     );
     assert!(rows.iter().all(|r| r["effect"] == Effect::Reload.id()));
 }
+
+#[test]
+fn bitmap_revert_restores_live_bytes() {
+    let (_t, _game, raw, mut app, mut play, mut api) = paired("raw-bitmap-revert");
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    call(&mut api, &mut app, m::BITMAP_PAINT, json!({
+        "bitmap": "floor", "points": [[0.5, 0.5]],
+        "color": [1, 2, 3, 255], "size": 1, "hardness": 1
+    }));
+    until(&mut play, &mut app, "painted tiles", |p, _| {
+        raw.calls("edit.batch").len() == 1 && idle(p)
+    });
+    app.dispatch(Action::Bitmap(BitmapAction::Revert(fixture::id(7))));
+    until(&mut play, &mut app, "restored tiles", |p, _| {
+        raw.calls("edit.batch").len() == 2 && idle(p)
+    });
+    let batches = raw.calls("edit.batch");
+    let forward = batches[0]["raw"].as_array().unwrap();
+    let restore = batches[1]["raw"].as_array().unwrap();
+    assert!(!forward.is_empty());
+    assert_eq!(forward.len(), restore.len());
+    for (edit, undo) in forward.iter().zip(restore) {
+        assert_eq!(edit["owner"], undo["owner"]);
+        assert_eq!(edit["offset"], undo["offset"]);
+        assert_eq!(edit["was"], undo["bytes"]);
+        assert_eq!(edit["bytes"], undo["was"]);
+    }
+    assert!(play.edits.raw.base.is_empty());
+}
