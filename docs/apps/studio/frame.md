@@ -34,7 +34,7 @@ The words, one each across the window and the guide:
  | Workspace ▾ Content ▾ Rules ▾ Engine ▾ Devices Live ▾ Package ▾   Search ⌘K     • game ▾ |
  | World  Tags  Scripts  Cinematics   ascension  |  warthog   hud All scenarios |
  +-------------------------------------+-------------------------------------+
- | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
+ | Setup ▾    More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
  |          Scenario viewport          | Level size · BSPs · faces           |
  |                                     | Scripts · cinematics                |
@@ -299,8 +299,10 @@ as its cards need, up to 80 % of the window, then scrolls.
 The scenario viewport frames the open map and takes the full height of its pane.
 The initial split gives it 75 percent of the editing width.
 
-Select, Move, Rotate and Add placement share its toolbar. The menus at its
-right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
+Select, Move and Rotate stay together on the toolbar. As space shrinks,
+Find placements and BSPs move into **More**, then the three tools switch
+to icons. If the icons no longer fit, all three move into **More**.
+The menus at the right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 `ui/layers.rs`):
 
 | Menu | Holds |

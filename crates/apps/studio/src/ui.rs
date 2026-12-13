@@ -148,8 +148,6 @@ use layout::Keys;
 const UNSAVED: &str = "Unsaved changes###unsaved";
 const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
-/// The viewport pane width under which its strip is one row.
-const NARROW_STRIP: f32 = 420.0;
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -1773,17 +1771,14 @@ impl Studio {
                 let strip_menus = controls::Bar::begin();
                 let world_size = ui.content_region_avail();
                 let map_visible = map_is_visible(app);
-                if map_visible {
-                    ui.align_text_to_frame_padding();
-                    controls::readout(ui, "World", Some(theme::TEXT));
-                    if app.session.map_name().is_some() {
-                        ui.same_line();
-                    }
-                }
+                let has_run = app.session.map_name().is_some();
                 self.play.preview_header(ui, app, world_size);
-                // Under 420 pt the strip is one row: the run action, icon
-                // tools and More, which holds the pickers.
-                let narrow = r.size[0] < NARROW_STRIP;
+                // The document tab already names the World. Use the space
+                // left by this map's actual run commands, including Setup.
+                let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
+                let end = if has_run { ui.item_rect_max()[0] } else { ui.cursor_screen_pos()[0] };
+                let picker = toolbar::picker_budget(ui, right - end);
+                let narrow = picker.is_none();
                 if narrow {
                     // What More asked for last frame: its lists open here.
                     let asked = std::mem::take(&mut self.more_asked);
@@ -1802,16 +1797,18 @@ impl Studio {
                         areas::bsp_list(ui, app, &mut self.viewport, actions);
                     }
                 }
-                if (app.session.is_open() || app.loaded_halo1().is_some()) && !narrow {
-                    // A rule after the title and test action, then the pickers.
-                    controls::strip_rule(ui);
+                let maps = app.session.is_open() || app.loaded_halo1().is_some();
+                if let Some(label_width) = picker.filter(|_| maps) {
+                    if has_run {
+                        controls::strip_rule(ui);
+                    }
                     if controls::picker(ui, "Find placements", "find-placements")
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
                         ui.open_popup("viewport-placements");
                     }
                     self.placement_popup(ui, app, actions, r);
-                    areas::bsp_picker(ui, app, &mut self.viewport, actions);
+                    areas::bsp_picker(ui, app, &mut self.viewport, actions, label_width);
                 }
                 let viewport = &mut self.viewport;
                 let play = &mut self.play;
@@ -1832,10 +1829,16 @@ impl Studio {
                         !engine_picture || app.pairing.view.drawn().is_some(),
                     );
                     let _off = ui.begin_disabled_with_cond(!can_edit);
-                    // More always fits first. The remaining width determines which
-                    // menus and editing tools also fit beside the World title.
-                    controls::same_line_with_room(ui, controls::menu_width(ui, "More") + theme::STRIP_INSET_X);
-                    self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - theme::STRIP_INSET_X, narrow);
+                    // A very small manual split may need a second line.
+                    // Keep its inset and the transform group intact.
+                    if has_run || (maps && !narrow) {
+                        if ui.item_rect_max()[0] + controls::menu_width(ui, "More") <= right {
+                            ui.same_line();
+                        } else {
+                            ui.set_cursor_pos([theme::STRIP_INSET_X, ui.cursor_pos()[1]]);
+                        }
+                    }
+                    self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, right, narrow);
                     if !app.blockout.on {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }

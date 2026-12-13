@@ -907,6 +907,28 @@ mod tests {
     }
 
     #[test]
+    fn laptop_world_keeps_one_transform_row_and_a_reachable_overflow() {
+        let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };
+        let source = crate::app::map_cards_tests::Temp::new("laptop-world");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        app.pairing.live_world = false;
+        h.frames(&mut app, 4).unwrap();
+        let row = ["###launch-level", "###area-objects", "###toolbar-transform-0",
+            "###toolbar-transform-1", "###toolbar-more"].map(|id| h.scene.find(id).unwrap().0);
+        for pair in row.windows(2) {
+            assert!(pair[0][2] <= pair[1][0] && (pair[0][1] - pair[1][1]).abs() < 2.0, "{row:?}");
+        }
+        assert!(h.scene.find("###enable-live-world").is_ok());
+        assert!(h.scene.find("###find-placements").is_err());
+        h.step(&mut app, &Step::Click("###toolbar-more".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("###more-find").is_ok());
+    }
+
+    #[test]
     fn the_toolbar_has_labelled_tools_and_snap_steps_in_one_popover() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("toolbar");
