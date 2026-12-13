@@ -856,11 +856,11 @@ doing ([pogo-stick.md](../../live/superbounce/pogo-stick.md);
 | `map` | the loaded map's name; absent without one |
 | `weapons` | the three sticks' weapon tags in the loaded map, in the order `unsc`, `covenant`, `forerunner`; empty when the map does not carry the kit (the `pogo` feature off, or the map refused), and then no stick is given |
 | `riders` | Stick holders, local first. Each has `player` (slot), `local`, `unit` and `weapon` (object handles), `style`, `phase` (`carried`, `mount`, `ride`, `compress`, `spring`, `dismount`) and `posed` (carry or riding pose requested) |
-| Rider `charge` | Lit Pogo battery cells (0–9). A confirmed launch adds one, a Monster adds two. The pack empties on landing after a Flair or on unequip. Independent of the crouch meter in `superbounce.state` |
+| Rider `charge` | Pogo charge level (0–9). The weapon HUD reads this as a fraction of nine. A confirmed launch adds one, a Monster adds two. The pack empties on landing after a Flair or on unequip. Independent of the crouch meter in `superbounce.state` |
 | Rider pose | `mounted` (hands to stick), `compress` (piston travel), `flare` (fades from 1 on a bounce) and `tuck` (legs out to knees tucked) range from 0 to 1. `squash` is positive on impact and negative on rebound. `lean` runs from −1 (foot forward on descent) to 1 (nose forward on ascent) |
 | Rider `trick` | Absent between tricks. Gives `id`, `name` and `progress` from 0 to 1 |
-| `camera` | `on` means a local player holds a stick. `drawn` describes the last frame and stays false headless, in split screen or under another host camera. `fallback_frames` counts frames using the body's eye and aim |
-| Camera motion | `room` and `share` give available and eased fractions of the normal boom. `reach` is the eased trick multiplier (1–1.45), limited by clearance when drawn. `dip` is the landing kick down in world units (0–0.09) |
+| `camera` | `on` means a local player holds a stick. `drawn` describes the last frame and stays false headless, in split screen, under another host camera or without clearance. `fallback_frames` counts frames using the body's eye and aim |
+| Camera motion | `room` gives clearance up to one normal boom. `share` gives the eased fraction of the requested reach. `reach` is the eased trick multiplier (1–1.45), limited by clearance when drawn. `dip` is the landing kick down in world units (0–0.09) |
 | `tricks` | IDs accepted by `pogo.test` include `no_hander`, `can_can`, `bar_spin`, `superman`, `backflip`, `double_backflip`, `front_flip`, `heel_clicker`, `three_sixty` and `flair` |
 
 `pogo.test {"trick": "<id>"}` (access: act) shows a trick from its start

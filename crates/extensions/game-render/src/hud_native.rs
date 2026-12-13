@@ -555,7 +555,7 @@ pub fn draw_widget(
     if let Some(fit) = group {
         crate::hud_overlay::set_ui_fit(fit);
     }
-    let drawn = crate::hud_overlay::place_hud(mem, all);
+    let drawn = crate::hud_overlay::place_widget(mem, all, widget.weapon_source);
     if group.is_some() {
         crate::hud_overlay::set_ui_fit(enclosing);
     }

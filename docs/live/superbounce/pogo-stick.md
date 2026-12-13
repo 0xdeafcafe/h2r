@@ -59,8 +59,12 @@ such as the checkout's `content/pogo`; a project build's `pogo` kit
 
 The three looks share one physics model and one empty weapon HUD
 (`kit::install_shared_at`, added by the first `model` item), so a map gains
-17 tags. The weapon is inert: no
-triggers, barrels, magazines, melee damage or zoom.
+17 tags.
+
+The shared HUD identifies the stick in the local view record.
+The game draws the map’s standard energy HUD for that slot.
+
+The stick has no triggers, barrels, magazines, melee damage or zoom.
 It is held as a weapon class both player animation graphs already have an
 `idle` for, because a unit refuses a weapon whose class its graph lacks
 ([objects.md](../../games/h1/objects/objects.md)): the magnum's, `pistol` and `hp`
@@ -170,10 +174,23 @@ A player who puts the stick away, or dies, has no rider. The chain files
 a bounce when its launch window closes, three ticks after the touchdown,
 which is why the piston waits in.
 
-The upper-right Pogo icon has nine battery cells. The battery belongs to
-the equipped stick and its rider. Each confirmed bounce lights one cell
-before selecting the trick (`pogo::trick_for`). A Monster adds two and
-plays its own Front Flip.
+The stick uses the map’s weapon panel, reticle, battery meter and
+backpack widget. Halo 2 supplies the finite-energy sword layout.
+Converted HUDs use the map’s energy weapon definitions when available
+(`game-core/src/hud.rs`).
+
+The Pogo silhouette comes from the UNSC stick mesh. All three styles
+share the same grips, pegs and foot. The weapon glyph tool bakes
+`content/pogo/hud-mask.txt` via the workspace example `pogo_icon`.
+The [native overlay](../../engine/native-render/ui/native-hud-overlay.md)
+substitutes the symbol only for the stick.
+
+The battery has nine charge levels above empty. Each confirmed bounce
+adds one level before selecting the trick (`pogo::trick_for`). A Monster
+adds two and plays its own Front Flip.
+
+The meter shows the fraction of the nine levels earned. One level reads
+11 on the Halo 2 HUD.
 
 The battery carries across separate runs, even
 when the medal chain ends. Putting the stick away or replacing the rider
@@ -183,7 +200,7 @@ A full battery stays lit through a Flair and empties at touchdown, before
 the next launch. The lower-left charge ring tracks the current prime
 independently. The battery changes presentation only.
 
-| Lit cells | Trick |
+| Charge level | Trick |
 |---|---|
 | 1 | No-Hander |
 | 2 | Can-Can |
@@ -229,7 +246,7 @@ so they are the same on every machine.
 
 ### The camera
 
-While the first local player holds a stick, the world is drawn from a
+With a local stick and clearance behind the rider, the game uses a
 chase camera (`pogo_camera.rs`): the player's own first-person camera,
 read from the view the game built, moved back along the aim by `BOOM`
 (1.85 units) and up by `RISE` (0.13). The renderer gets a private copy of the
@@ -267,13 +284,17 @@ and aim of the last tick instead (`pogo_camera::body_eye`) and the frame
 is counted in `pogo.state` (`camera.fallback_frames`), so a degenerate
 first-person view is never what is drawn.
 
-Each tick `pogo_camera::on_tick` finds how much of the longest boom
-(`MAX_REACH`) the level leaves room for (`pull_in`: line-of-sight tests
-against the collision the superbounce scan read, a halving search when it
-is blocked). Each frame the boom eases toward it (`Boom`): in at once,
-back out at `EASE_OUT` a second. A trick's extra reach stops at the same
-room. The camera stands down in split screen and under
-another host camera (Forge's monitor, Theater, the agent's spawn view).
+Each frame `pogo_camera::resolve` uses the player’s current eye, aim
+and lens. The scan supplies structure and placed-instance collision.
+`pogo_camera_collision.rs` checks the camera centre, the near-plane
+corners and edges, and the path from the last view during interpolation.
+The probes extend past both ends to catch contact at the lens.
+
+The boom retracts immediately and eases out at `EASE_OUT` per second.
+If there is too little room, or the scan has no collision yet, the game
+keeps its player view. The chase camera also yields in split screen and
+under another host camera (Forge’s monitor, Theater, the agent’s spawn
+view).
 
 ### The pose
 
@@ -371,8 +392,8 @@ at once.
   starts from the next tick: a trick in flight is dropped.
 - **The Elite** is posed with the Spartan's keys through the bone
   aliases; a skeleton they do not fit stays in the game's carry pose.
-- **The chase camera's wall test** runs up to seven line-of-sight tests a
-  tick, only while a local player holds a stick.
+- **Camera clearance** uses the scan’s static collision. Moving objects
+  and geometry without collision are outside that scan.
 
 ## Evidence
 
@@ -408,7 +429,9 @@ route and the row override, are in
 - **Test.** The camera: the `tests` module of `pogo_camera.rs` (the
   record matches a host camera's for the pose, the body's eye when the
   view is not a camera, the first-person draw left out only under the
-  chase camera, the trick's reach and the landing's knock).
+  chase camera, the trick’s reach and the landing’s knock). Collision
+  tests cover tight walls, the near plane at ceilings and ledges, and
+  the interpolated path between two clear orbit positions.
 - **V**, not yet run: `every_multiplayer_map_holds_the_class` (with the
   first-person graphs' idle) and
   `every_multiplayer_map_has_the_room` in `content-kit` (`#[ignore]`, read
@@ -416,18 +439,14 @@ route and the row override, are in
 
 ## Not verified
 
-- A rewritten multiplayer map loads, and peers accept each other's.
-- The unit accepts the stick at spawn, and Y swaps to and from it, with
-  the borrowed first-person block (the stick shows the class weapon's
-  arms in first person with `-pogo-view`).
-- The chase view is not black: `pogo.state`'s `camera.drawn` true and
-  `camera.fallback_frames` 0 while the stick is held.
+- Peers accept each other’s rewritten maps.
+- With `-pogo-view`, the borrowed first-person block shows the class
+  weapon’s arms when the player switches to the stick.
 - The hook fires on both secondary calls in the recompiled image.
 - A guest and a film's playback make the same pick as the host.
 - The stick dropped on death, and picked up.
 - The carry pose with the chosen weapon class, and the stick's lighting.
-- The chase view draws the player's own body and the HUD, and where the
-  reticle sits against the aim.
+- Reticle alignment with the aim at all chase distances.
 - The real Spartan's and Elite's bone names resolve through the aliases.
 - The riding pose on every biped and stick style.
   The squash, lean, pull-back and knock amounts are untuned, and the
