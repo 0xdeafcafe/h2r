@@ -46,7 +46,7 @@ impl Skeleton {
         }
     }
 
-    /// The search, filter and tree in `height` points, laid out for a
+    /// The search, filter and tree in the available height, laid out for a
     /// narrow column (about 200 pt) beside the view: the search across the
     /// column, the filter tabs with their counts where they fit, compact
     /// rows whose indent stops before the labels are squeezed out, and a
@@ -58,7 +58,6 @@ impl Skeleton {
         doc: &AnimDoc,
         rows: &[SkeletonRow],
         selected: usize,
-        height: f32,
     ) -> Option<usize> {
         let width = ui.content_region_avail()[0];
         theme::search(
@@ -91,7 +90,7 @@ impl Skeleton {
         let mut picked = None;
         let spacing = ui.clone_style().item_spacing()[1];
         let footer = theme::control_h() + spacing;
-        let list_h = (height - ui.cursor_pos()[1] - footer).max(theme::row_h() * 3.0);
+        let list_h = (ui.content_region_avail()[1] - footer).max(theme::row_h() * 3.0);
         crate::theme::fixed_pane(ui, "##anim-skeleton", [0.0, list_h], || {
             let _compact = theme::density(ui, Density::Compact);
             if rows.is_empty() {

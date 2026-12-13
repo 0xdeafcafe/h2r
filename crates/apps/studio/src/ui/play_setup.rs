@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 
 use super::controls;
 use crate::app::App;
@@ -28,8 +28,6 @@ const SEARCH_OVER: usize = 8;
 const ROWS: usize = 10;
 /// The popup's width, less on a narrower screen.
 const WIDTH: f32 = 320.0;
-/// Where the loadout's buttons start, past their labels.
-const LABEL_W: f32 = 84.0;
 
 /// Stable id and display name of each choice, per field of [`FIELDS`].
 type Choices = [Vec<(String, String)>; 3];
@@ -172,7 +170,6 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
     }
     app.dialogs.show("play-setup", true);
     let _dense = theme::density(ui, theme::Density::Compact);
-    let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
     let held = DRAFT.with(|d| d.borrow_mut().take()).filter(|d| d.owner == owner);
     let mut draft = match held {
         Some(d) if !ui.is_window_appearing() => {
@@ -219,20 +216,7 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
 
 /// A list row, 22 points high, that leaves the popup open.
 fn row(ui: &Ui, label: &str, selected: bool) -> bool {
-    ui.selectable_config(label)
-        .selected(selected)
-        .close_popups(false)
-        .size([0.0, theme::ROW_H_COMPACT])
-        .build()
-}
-
-/// A button after the last one, or below it where the popup is too narrow.
-fn beside(ui: &Ui, text: &str) {
-    let width = ui.calc_text_size(text)[0] + 2.0 * theme::space().raised_button_pad;
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] + width <= right {
-        ui.same_line();
-    }
+    controls::ListRow::new(label, selected).keep_open().draw(ui)
 }
 
 /// The staged setup. False closes the popup.
@@ -250,16 +234,21 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     }
     if draft.multiplayer {
         theme::section(ui, "Starting loadout");
+        let column = controls::field_column(ui, &FIELDS.map(|(_, label)| (label, "")));
         for (i, (field, label)) in FIELDS.iter().enumerate() {
-            ui.align_text_to_frame_padding();
-            ui.text(label);
-            ui.same_line_with_pos(LABEL_W);
-            let room = (ui.content_region_avail()[0] - 36.0).max(40.0);
-            let shown = controls::fit_text(ui, name(&choices[i], value(&draft.staged, i).as_deref()), room);
-            if controls::picker(ui, &shown, &format!("play-setup-{field}")) {
-                draft.picking = Some(i);
-                draft.query.clear();
-            }
+            controls::field_row(ui, label, "", column, |width| {
+                let full = name(&choices[i], value(&draft.staged, i).as_deref());
+                let shown = controls::fit_text(ui, full, (width - 36.0).max(40.0));
+                let tip = (shown != full).then(|| full.to_owned());
+                let clicked = controls::picker(ui, &shown, &format!("play-setup-{field}"));
+                if let Some(tip) = tip {
+                    ui.set_item_tooltip(tip);
+                }
+                if clicked {
+                    draft.picking = Some(i);
+                    draft.query.clear();
+                }
+            });
         }
         controls::note(ui, "Scripted game modes can override the loadout.", Some(theme::FAINT));
     }
@@ -275,25 +264,25 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     }
     let unchanged = (draft.staged == draft.saved).then_some("Nothing changed");
     let mut keep = true;
-    if controls::primary_action_off(ui, "Apply", "play-setup-apply", unchanged) {
-        if same_map(&draft.map, app.session.map_name()) {
-            match setup::set(app, draft.staged.clone()) {
-                Ok(()) => keep = false,
-                Err(why) => draft.error = Some(why),
+    controls::action_group(ui, |row| {
+        if row.primary_action_off("Apply", "play-setup-apply", unchanged) {
+            if same_map(&draft.map, app.session.map_name()) {
+                match setup::set(app, draft.staged.clone()) {
+                    Ok(()) => keep = false,
+                    Err(why) => draft.error = Some(why),
+                }
+            } else {
+                keep = false;
             }
-        } else {
+        }
+        if row.action_off("Cancel", "play-setup-cancel", None) {
             keep = false;
         }
-    }
-    beside(ui, "Cancel");
-    if controls::action(ui, "Cancel", "play-setup-cancel") {
-        keep = false;
-    }
-    beside(ui, "Defaults");
-    if controls::action(ui, "Defaults", "play-setup-defaults") {
-        draft.staged = Setup::default();
-        draft.error = None;
-    }
+        if row.action_off("Defaults", "play-setup-defaults", None) {
+            draft.staged = Setup::default();
+            draft.error = None;
+        }
+    });
     keep
 }
 
@@ -316,7 +305,7 @@ fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) 
     if found.is_empty() {
         controls::readout(ui, "Nothing matches", Some(theme::FAINT));
     } else {
-        let line = theme::ROW_H_COMPACT + ui.clone_style().item_spacing()[1];
+        let line = theme::row_h();
         let list = format!("##play-choices-{field}");
         theme::bounded_list(ui, &list, ui.content_region_avail()[0], line, found.len(), ROWS, || {
             for (id, label) in found {

@@ -165,9 +165,9 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
     ui.separator();
     let avail = ui.content_region_avail();
     let left = (avail[0] * 0.38).clamp(220.0, 360.0);
-    crate::theme::fixed_pane(ui, "history-refs", [left, 0.0], || refs(ui, app, status, &drafts, st, actions));
+    crate::theme::inset_pane(ui, "history-refs", [left, 0.0], || refs(ui, app, status, &drafts, st, actions));
     ui.same_line();
-    crate::theme::fixed_pane(ui, "history-changes", [0.0, 0.0], || changes(ui, app, status, st, actions));
+    crate::theme::inset_pane(ui, "history-changes", [0.0, 0.0], || changes(ui, app, status, st, actions));
     restore_dialog(ui, status, &drafts, st, actions);
 }
 
@@ -199,11 +199,7 @@ fn refs(
     for b in &h.branches {
         let picked = st.pick.as_ref() == Some(&Pick::Branch(b.name.clone()));
         let mark = if b.current { "*" } else { " " };
-        if ui
-            .selectable_config(format!("{mark} {}  {}##hb-{}", b.name, b.short, b.name))
-            .selected(picked)
-            .build()
-        {
+        if controls::list_row(ui, &format!("{mark} {}  {}##hb-{}", b.name, b.short, b.name), picked) {
             st.pick = Some(Pick::Branch(b.name.clone()));
         }
         ui.set_item_tooltip(format!("{}  {}", b.subject, b.date.get(..10).unwrap_or(&b.date)));
@@ -220,11 +216,7 @@ fn refs(
         } else {
             format!("  [{}]", c.branches.join(", "))
         };
-        if ui
-            .selectable_config(format!("{}  {}{refs}##hc-{}", c.short, c.subject, c.id))
-            .selected(picked)
-            .build()
-        {
+        if controls::list_row(ui, &format!("{}  {}{refs}##hc-{}", c.short, c.subject, c.id), picked) {
             st.pick = Some(Pick::Commit(c.id.clone()));
         }
         ui.set_item_tooltip(format!("{}  {}  {}", c.id, c.author, c.date));
@@ -319,11 +311,7 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
             Some(from) => format!("{from} -> {}", e.path),
             None => e.path.clone(),
         };
-        if ui
-            .selectable_config(format!("{label}##path"))
-            .selected(shown(true) || shown(false))
-            .build()
-        {
+        if controls::list_row(ui, &format!("{label}##path"), shown(true) || shown(false)) {
             command(
                 actions,
                 m::HISTORY_DIFF,
