@@ -22,6 +22,10 @@ mod substation;
 pub use substation::combine_substation;
 pub(super) use substation::schedule_substation;
 
+#[path = "campaign_squads_path_b.rs"]
+mod path_b;
+pub use path_b::combine_path_b;
+
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
 pub(super) use jungle::{append_jungle_walk, heroic};
@@ -332,12 +336,16 @@ fn location(
     } else if storm {
         (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
     } else if encounter == Encounter::Summit {
-        matches!(s.bsp, 2 | 5) && s.script == -1
+        matches!(s.bsp, 2 | 3 | 5) && s.script == -1
     } else if encounter == Encounter::Tower {
         s.script == -1 && ((matches!(s.bsp, 4..=7) && s.seat == 0)
             || (battery && matches!(s.seat, 2 | 3))
             || (s.bsp == 0 && matches!(s.seat, 0 | 3 | 6)
                 && team.loadout.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet")))
+    } else if encounter == Encounter::Bowl {
+        // The Bowl 2 sniper starts have no BSP hint. The encounter reader
+        // checks the exact squad and requires world-space coordinates.
+        matches!(s.bsp, -1 | 0)
     } else if warehouse {
         matches!(s.bsp, -1 | 1..=5)
     } else {
@@ -639,7 +647,8 @@ fn write_rows<'a>(
         // a quota. One H2 squad would allow five Grunts and no captain.
         let rows = if encounter == Encounter::SierraGround {
             grunt::rows(s)
-        } else if (encounter == Encounter::Bowl && s.name == h3_map::campaign::squads::BOWL_SNIPERS)
+        } else if (encounter == Encounter::Bowl && matches!(s.name.as_str(),
+            h3_map::campaign::squads::BOWL_SNIPERS | h3_map::campaign::squads::BOWL_PACK))
             || split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
@@ -671,6 +680,7 @@ fn write_rows<'a>(
                 for start in &team.starts {
                     if encounter == Encounter::SierraGround && !matches!(start.bsp, 3 | 4)
                         && !h3_map::campaign::squads::SUBSTATION.contains(&s.name.as_str())
+                        && !h3_map::campaign::squads::PATH_B.contains(&s.name.as_str())
                     {
                         return Err(invalid("start outside the Sierra ground encounter"));
                     }

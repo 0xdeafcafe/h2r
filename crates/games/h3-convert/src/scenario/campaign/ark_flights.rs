@@ -185,7 +185,7 @@ fn place<R: Read + Seek>(
 
 /// Prepare a linked scenario and its additional cinematic graph together.
 /// Only publish this candidate after the caller has stored the graph.
-/// If Bowl 1 cannot be linked, the third return value explains its omission.
+/// The third return value reports the first encounter that could not be linked.
 /// The two flights still provide real arrival flags in that case.
 pub fn schedule_ark_flights<R: Read + Seek>(
     c: &Converted,
@@ -202,13 +202,27 @@ pub fn schedule_ark_flights<R: Read + Seek>(
     // The common writer stages rows and dependencies before committing
     // either. A missing character must leave the flight scripts intact.
     let actors = h3_map::campaign::squads::read_ark_bowl(&set.main, mission, opening, &p);
-    let rows = match &actors {
-        Ok(actors) => squads::write_bowl(&mut candidate, actors, written),
-        Err(why) => Err(invalid(why.to_string())),
-    };
-    let (bowl, loss) = match rows {
+    let combined = actors.as_ref().map_err(|why| invalid(why.to_string())).and_then(|initial| {
+        // The three world-space snipers stand above the bare BSP. Bind
+        // the named structure before accepting any of the ground orders.
+        let (name, index) = h3_map::campaign::squads::BOWL_STAND;
+        require_object(&candidate.root, index, name, object_type::CRATE)
+            .or_else(|_| require_object(&candidate.root, index, name, object_type::SCENERY))?;
+        let ground = h3_map::campaign::squads::read_ark_second(&set.main, mission, opening, &p)?;
+        squads::merge(initial, &ground)
+    });
+    // The writer commits the staged tag tree only on success. A rejected
+    // second encounter must leave the first encounter installable.
+    let (bowl, loss) = match combined.as_ref().map_err(|why| invalid(why.to_string()))
+        .and_then(|both| squads::write_bowl(&mut candidate, both, written))
+    {
         Ok(rows) => (Some(rows), None),
-        Err(why) => (None, Some(why.to_string())),
+        Err(second) => match actors.as_ref().map_err(|why| invalid(why.to_string()))
+            .and_then(|initial| squads::write_bowl(&mut candidate, initial, written))
+        {
+            Ok(rows) => (Some(rows), Some(format!("Bowl 2 infantry: {second}"))),
+            Err(first) => (None, Some(format!("Bowl 1: {first}"))),
+        },
     };
     let bindings = Bindings {
         bowl,
@@ -438,7 +452,29 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
     assert_eq!(actors.squads[5].fireteams[1].place_on, 12);
     let keys = squads::required(&actors).unwrap();
     assert_eq!((keys.len(), keys.iter().filter(|k| k.group == FourCC(*b"char")).count()), (10, 6));
+    let read_ground = |program: &Program| {
+        h3_map::campaign::squads::read_ark_second(&set.main, mission, opening, program)
+    };
+    let ground = read_ground(&p).unwrap();
+    assert_eq!(ground.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [245, 104, 211]);
+    assert!(squads::required(&ground).unwrap().is_subset(&keys));
     written.extend(keys);
+    // A changed aircraft delay, awareness input, or pack test must not
+    // silently change the timing or control flow of the ground orders.
+    let mut changed = Program::read(&mission.scenario.root).unwrap();
+    for (script, call, path) in [(607, 12, &[][..]), (605, 4, &[0, 3][..]), (607, 30, &[0, 1, 0][..])] {
+        let mut e = &mut changed.scripts[script].root.args[call];
+        for &i in path { e = &mut e.args[i]; }
+        let prior = e.name.take();
+        assert!(read_ground(&changed).is_err());
+        let mut e = &mut changed.scripts[script].root.args[call];
+        for &i in path { e = &mut e.args[i]; }
+        e.name = prior;
+    }
+    assert!(read_ground(&changed).is_ok());
+    changed.scripts[607].root.args[25].args[0].kind =
+        h3_map::campaign::scripts::Kind::Literal(0x001e_ffff);
+    assert!(read_ground(&changed).is_err());
     // Reject changed survivor timeouts and a misplaced live-count group,
     // even if the original operand name has been left in the string table.
     use h3_map::campaign::scripts::Kind as SourceKind;
@@ -456,14 +492,25 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
     assert_eq!(loss, None);
     let FixupKind::Block { child: squads, count } = &candidate.root.fixups.iter()
         .find(|f| f.offset == 0x160).unwrap().kind else { panic!() };
-    assert_eq!(*count, 8);
-    for (i, (desired, starts)) in [(5,5),(3,5),(2,2),(2,2),(2,2),(1,1),(1,1),(2,2)].into_iter().enumerate() {
+    assert_eq!(*count, 12);
+    for (i, (desired, starts)) in [
+        (5,5),(3,5),(2,2),(2,2),(2,2),(1,1),(1,1),(2,2),
+        (3,3),(4,9),(1,1),(2,2),
+    ].into_iter().enumerate() {
         let at = i * 0x74;
         let half = |n: usize| u16::from_le_bytes(squads.bytes[at + n..at + n + 2].try_into().unwrap());
         assert_eq!((half(0x2c), half(0x2e)), (desired, desired));
         let FixupKind::Block { count, child } = &squads.fixups.iter()
             .find(|f| f.offset as usize == at + 0x48).unwrap().kind else { panic!() };
         assert_eq!(*count, starts);
+        if i >= 8 {
+            let (source, team) = [(0, 0), (1, 0), (1, 1), (2, 0)][i - 8];
+            let team = &ground.squads[source].fireteams[team];
+            for (row, point) in child.bytes.chunks_exact(0x64).zip(&team.starts) {
+                assert_eq!(&row[4..16], &point.position.map(f32::to_le_bytes).concat());
+                assert_eq!(u16::from_le_bytes([row[0x20], row[0x21]]), half(0x36));
+            }
+        }
         for row in child.bytes.chunks_exact(0x64) {
             assert_ne!(&row[0x20..0x22], &[255,255]);
             assert_ne!(&row[0x22..0x24], &[255,255]);
@@ -511,7 +558,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             .collect::<BTreeSet<_>>()
     );
     let scenario = fade::tests::decode(&candidate.root);
-    assert_eq!(scenario.scripts().len(), 14);
+    assert_eq!(scenario.scripts().len(), 15);
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
@@ -541,11 +588,27 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 let tick = e.game_time();
                 Ok(Cell::from_short(match c.arguments[0].0 {
                     0 => 5, // cov_b1_ini
+                    // Grunts can all be dead while the Captain is still alive.
+                    9 if difficulty == 2 => 0,
+                    10 if difficulty == 2 && tick >= 1180 => 0,
+                    9 => 4,
+                    10 => 1,
                     0x4000_0002 if tick < 2800 => 2,
                     0x4000_0002 if tick < 3000 || difficulty == 3 => 1,
                     0x4000_0002 => 0,
                     other => panic!("unexpected Ark living-count operand {other:#x}"),
                 }))
+            }));
+            if difficulty == 0 {
+                vm.bindings.bind(352, Box::new(move |e, c| {
+                    Ok(Cell::from_short(if c.arguments[0].0 == 10 && e.game_time() >= 1140 { 3 } else { 1 }))
+                }));
+            }
+            vm.bindings.bind(481, Box::new(move |e, _| {
+                Ok(Cell::from_bool(difficulty == 1 && e.game_time() >= 1140))
+            }));
+            vm.bindings.bind(482, Box::new(move |e, _| {
+                Ok(Cell::from_bool(difficulty == 2 && e.game_time() >= 1150))
             }));
             if mode == 0 {
                 vm.bindings.bind(203, Box::new(|_, _| Ok(Cell::from_bool(false))));
@@ -600,7 +663,19 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                     assert!(!vm.global(8).unwrap().boolean(), "premature clearance at {tick}");
                 }
             }
-            if tick == 610 || mid || tick == 2900 {
+            if mode == 3 {
+                if tick == 1130 {
+                    assert_eq!(host.counts.get(&303), Some(&1));
+                    assert!(!vm.global(9).unwrap().boolean());
+                }
+                if tick == 1175 {
+                    assert_eq!(vm.global(9).unwrap().boolean(), difficulty == 0);
+                }
+                if tick == 1225 {
+                    assert_eq!(vm.global(9).unwrap().boolean(), matches!(difficulty, 0 | 2));
+                }
+            }
+            if tick == 610 || mid || tick == 1130 || tick == 2900 {
                 if tick == 610 {
                     assert_eq!(vm.global(3).unwrap().boolean(), mode == 3);
                     assert!(!vm.global(4).unwrap().boolean());
@@ -619,6 +694,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         // Only advancing playback reaches the mission's cave dispatches.
         assert_eq!(vm.global(6).unwrap().short(), if mode == 3 { 40 } else { 0 });
         assert_eq!(vm.global(8).unwrap().boolean(), mode == 3);
+        assert_eq!(vm.global(9).unwrap().boolean(), mode == 3);
         assert_eq!(vm.global(5).unwrap().short(), if mode == 3 { 40 } else { 0 });
         if mode == 3 {
             assert_eq!(host.counts.get(&588), Some(&3));
@@ -626,15 +702,33 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 .map(|c| c.tick).collect::<Vec<_>>();
             assert_eq!(cave_save.len(), 1);
             assert!(cave_save[0] <= 1102);
-            let active = host.log.iter().filter(|c| c.index == 352)
-                .take(8).map(|c| c.arguments[0]).collect::<Vec<_>>();
-            assert_eq!(active, [0, 3, 4, 5, 6, 2, 1, 7]);
+            if difficulty != 0 {
+                let active = host.log.iter().filter(|c| c.index == 352)
+                    .take(8).map(|c| c.arguments[0]).collect::<Vec<_>>();
+                assert_eq!(active, [0, 3, 4, 5, 6, 2, 1, 7]);
+            }
+            let blind: Vec<_> = host.log.iter().filter(|c| c.index == 303).collect();
+            assert_eq!(blind.len(), 2);
+            assert_eq!(blind[0].arguments, [11, 1]);
+            assert_eq!(blind[1].arguments, [11, 0]);
+            assert_eq!(host.counts.get(&479), Some(&1));
+            let protect: Vec<_> = host.log.iter().filter(|c| c.index == 85).collect();
+            assert_eq!(protect.len(), 1);
+            assert_eq!(protect[0].tick, cave_save[0] + 5);
+            assert_ne!(protect[0].arguments[0], u32::MAX);
+            assert_eq!(protect[0].arguments[1], 1);
+            // Active Captain, primary input, grenade input, middle via the ramp.
+            let window = [(1140,1175), (1140,1141), (1150,1151), (1250,1262)][difficulty as usize];
+            assert!((window.0..=window.1).contains(&blind[1].tick));
             assert!(restored_between_orders);
             let mut expected = vec![0, 1, 2, 3, 4, 5];
             if difficulty >= 2 { expected.push(6); }
             expected.push(7);
-            let orders: Vec<_> = host.log.iter().filter(|c| c.index == 290).collect();
+            let all: Vec<_> = host.log.iter().filter(|c| c.index == 290).collect();
+            let (orders, ground) = all.split_at(expected.len());
             assert_eq!(orders.iter().map(|c| c.arguments[0]).collect::<Vec<_>>(), expected);
+            assert_eq!(ground.iter().map(|c| (c.arguments[0], c.tick - cave_save[0]))
+                .collect::<Vec<_>>(), [(8,0),(9,3),(10,3),(11,4)]);
             // The chapter and Bowl 1 run independently. A fast arrival
             // can reach the cave before the title thread requests its save.
             // Identify these two checkpoints by their own next commands.

@@ -772,7 +772,7 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
     use tags::geometry::TagView;
 
     let ai = ScenarioAi::read_map(map).unwrap();
-    assert_eq!(ai.squads.len(), 63, "{sandbox}");
+    assert_eq!(ai.squads.len(), 81, "{sandbox}");
     let metadata = tags::object::Metadata::read(map).unwrap();
     let view = TagView::new(&metadata.bytes, metadata.base);
     let word = |b: &[u8], off: usize| u32::from_le_bytes(b[off..off + 4].try_into().unwrap());
@@ -791,6 +791,10 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
         (50, "jackal_sniper", 2, "sniper"),
         (55, "jackal", 0, "minor"),
         (62, "jackal_sniper", 2, "sniper"),
+        (63, "jackal_sniper", 2, "sniper"),
+        (68, "jackal_sniper", 2, "sniper"),
+        (78, "jackal_sniper", 2, "sniper"),
+        (80, "jackal_sniper", 2, "sniper"),
     ] {
         let squad = &ai.squads[i];
         assert!(squad.character >= 0, "{sandbox}: {} lacks a character", squad.name);
@@ -883,12 +887,12 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
         .filter(|(_, reason)| reason.contains("not scheduled"))
         .collect();
     assert!(schedule_failures.is_empty(), "incomplete Sierra encounters: {schedule_failures:?}");
-    assert_eq!(block(scnr, 0x1b8).count, 11);
-    assert_eq!(block(scnr, 0x1c0).count, 8);
+    assert_eq!(block(scnr, 0x1b8).count, 13);
+    assert_eq!(block(scnr, 0x1c0).count, 11);
     assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    // Crater through Substation, including the Path B ridge sniper.
-    assert_eq!((squads.count, squads.size), (63, 0x74));
+    // Crater through Path B, including the three split sniper starts.
+    assert_eq!((squads.count, squads.size), (81, 0x74));
     for (i, count) in [
         4, 1, 4, 1, 1, 4, 3,
         1, 1, 4, 8, 4, 4, 1, 1, 4, 2,
@@ -896,6 +900,7 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
         1, 1, 3, 4, 2, 2, 1, 1, 1, 4, 2, 4,
         2, 2, 3, 1, 1, 6, 1, 1, 6, 1, 1, 6,
         3, 3, 1, 1, 1, 2, 1, 1, 6, 1, 1, 6, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     ].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }

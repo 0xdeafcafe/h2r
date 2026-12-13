@@ -75,6 +75,8 @@ impl Bindings<'_> {
                 (2, _) => 1,
                 _ => return None,
             }
+        } else if path_b::split(squad).is_some() {
+            i16::try_from(key.2).ok()?
         } else if split_floodgate(squad) {
             i16::try_from(key.1).ok()?
         } else if squad.name == COV || grunt::captain(squad).is_some() {

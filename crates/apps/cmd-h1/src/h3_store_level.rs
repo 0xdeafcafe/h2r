@@ -869,9 +869,9 @@ fn convert_and_enter<R: Read + Seek>(
             objects.written.insert(graph.key, bytes);
             if let Some(why) = bowl_loss {
                 step.objects_failed += 1;
-                objects.losses.push((losses_key(&path), format!("Ark Bowl 1 placements not scheduled: {why}")));
+                objects.losses.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
             } else {
-                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked".into()));
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits Phantoms, transported squads, allied migration, reinforcements and the Hunter encounter".into()));
             }
             Ok(candidate)
         })();
@@ -924,7 +924,26 @@ fn convert_and_enter<R: Read + Seek>(
                                         let station = h3_map::campaign::squads::read_substation(&set.main, &campaign.mission)
                                             .map_err(|e| e.to_string())
                                             .and_then(|actors| squads::combine_substation(&joined, &actors).map_err(|e| e.to_string()))
-                                            .and_then(|actors| schedule(&actors));
+                                            .and_then(|station| {
+                                                if campaign.onward.iter().any(|s| s.to == 7 && s.to_mask == 0x5e0) {
+                                                    let path_b = h3_map::campaign::squads::read_path_b(&set.main, &campaign.mission)
+                                                        .map_err(|e| e.to_string())
+                                                        .and_then(|actors| squads::combine_path_b(&station, &actors).map_err(|e| e.to_string()))
+                                                        .and_then(|actors| schedule(&actors));
+                                                    match path_b {
+                                                        Ok(pair) => {
+                                                            objects.losses.push((losses_key(&path),
+                                                                "Path B AI objective changes, dialogue, navigation and music remain unlinked".into()));
+                                                            return Ok(pair);
+                                                        }
+                                                        Err(why) => {
+                                                            step.objects_failed += 1;
+                                                            objects.losses.push((losses_key(&path), format!("Path B squads not scheduled: {why}")));
+                                                        }
+                                                    }
+                                                }
+                                                schedule(&station)
+                                            });
                                         match station {
                                             Ok(pair) => {
                                                 objects.losses.push((losses_key(&path),

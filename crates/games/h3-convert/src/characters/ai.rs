@@ -43,6 +43,7 @@ const PURE_BASE: &str = r"objects\characters\flood_pureforms\ai\flood_pureform";
 const STALKER: &str = r"objects\characters\flood_stalker\ai\flood_pureform_stalker";
 const JOHNSON: &str = r"objects\characters\marine\ai\marine_johnson";
 const JOHNSON_BOSS: &str = r"objects\characters\marine\ai\marine_johnson_boss";
+const MONITOR_COMBAT: &str = r"objects\characters\monitor\ai\monitor_combat";
 const MONITOR: &str = r"objects\characters\monitor\ai\monitor";
 const GRUNT: &str = r"objects\characters\grunt\ai\grunt";
 const GRUNT_MAJOR: &str = r"objects\characters\grunt\ai\grunt_major";
@@ -109,6 +110,10 @@ const CONTROL_ROOM_ROLES: &[Role] = &[
     (JOHNSON, Some(MARINE), None),
     (JOHNSON_BOSS, Some(JOHNSON), None),
     (MONITOR, Some(GENERIC), None),
+    (MONITOR_COMBAT, Some(MONITOR), None),
+    (ELITE, Some(GENERIC), Some(MAJOR)),
+    (MAJOR, Some(ELITE), None),
+    (DERVISH, Some(ELITE), None),
 ];
 
 const SUMMIT_ROLES: &[Role] = &[
@@ -475,7 +480,7 @@ pub fn lakebed<R: Read + Seek>(
     export(map, prefix, units, templates, "050_floodvoi", SUMMIT_ROLES)
 }
 
-/// Export the two control-room characters and their three ancestors.
+/// Export the control room, escape cast and their local role dependencies.
 pub fn control_room<R: Read + Seek>(
     map: &mut H3Map<R>,
     prefix: &str,
@@ -594,6 +599,7 @@ fn export<R: Read + Seek>(
         let base = match path {
             FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
             JOHNSON_BOSS => JOHNSON,
+            MONITOR_COMBAT => MONITOR,
             MARINE_PILOT => MARINE,
             BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
             CHIEFTAIN | CHIEF_WEAPON => CAPTAIN,

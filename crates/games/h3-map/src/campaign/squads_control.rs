@@ -3,6 +3,9 @@
 use super::*;
 use crate::campaign::scripts::Program;
 
+#[path = "squads_escape.rs"]
+mod escape;
+
 const ACTORS: [(usize, usize, &str); 2] = [
     (7, 260, "monitor_boss_squad"),
     (21, 259, "johnson_boss_squad"),
@@ -10,7 +13,7 @@ const ACTORS: [(usize, usize, &str); 2] = [
 
 /// Bindings used by the control room and the post-activation handoff.
 pub struct ControlRoom {
-    /// The two scene actors in placement order.
+    /// The two scene actors, solo Arbiter and the mission dispatch count operand.
     pub actors: Allies,
     /// Both tag paths actually tested by the readied predicates.
     pub equipment: [String; 2],
@@ -283,7 +286,7 @@ impl ControlRoom {
             }
             calls.push((s, Condition::Always, e.id));
         }
-        let actors = read_zone_calls(map, mission, &mission.zone_members(2)?, calls, false)?;
+        let mut actors = read_zone_calls(map, mission, &mission.zone_members(2)?, calls, false)?;
         for (s, (_, _, name)) in actors.squads.iter().zip(ACTORS) {
             let [team] = s.fireteams.as_slice() else {
                 return Err(bad());
@@ -302,6 +305,7 @@ impl ControlRoom {
                 return Err(bad());
             }
         }
+        escape::append(map, mission, p, &mut actors)?;
         Ok(Self {
             actors,
             equipment,
