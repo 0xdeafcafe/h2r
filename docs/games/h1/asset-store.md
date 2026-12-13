@@ -343,7 +343,7 @@ The VFS checks build ids only for maps it has served. For each sandbox tag and `
 deletes images whose recorded store revision is not current.
 
 Campaign images built from scenarios use [slots 4 and 5](../../runtime/cache-slots.md#converted-campaign-slots), including Halo 2 under any sandbox.
-Both the initial build and package pass (`onto::build_sandbox_items`) use `level_sandbox::file_size_limit`, bounded by `map::writer::NATIVE_CAMPAIGN_FILE_LIMIT` (`0x2080_0000`).
+Both the initial build and package pass (`onto::build_sandbox_items`) use `level_sandbox::file_size_limit`, bounded by `map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT` (`0x2800_0000`).
 
 Store multiplayer images use [slot 3](../../runtime/cache-slots.md#native-multiplayer-slot) and `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` (`0x2080_0000`).
 A level over its limit fails with `map exceeds the engine's cache size limit`. The independent tag memory check applies to every build.

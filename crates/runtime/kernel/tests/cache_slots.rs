@@ -1082,13 +1082,13 @@ fn campaign_cold_warm_cache_slots() {
         );
     }
     // The boot's larger slots (game-core campaign_cache.rs): slot 3 at
-    // 200 MiB for every multiplayer map, slots 4-5 up to 520 MiB. The
+    // 200 MiB for every multiplayer map, slots 4-5 up to 640 MiB. The
     // selector takes the row's capacity word, so a map at the new capacity
     // selects its slot, one byte over still selects none, and the main
     // menu keeps retail's.
     for (row, kind, retail, native, slots) in [
         (MULTIPLAYER_ROW, 1, 0x0500_0000u32, 0x0c80_0000u32, &[3][..]),
-        (CAMPAIGN_ROW, 0, 0x1180_0000, 0x2080_0000, &[4, 5][..]),
+        (CAMPAIGN_ROW, 0, 0x1180_0000, 640 << 20, &[4, 5][..]),
     ] {
         set_capacity(&h, row, native);
         for size in [retail + 1, native] {
@@ -1106,6 +1106,20 @@ fn campaign_cold_warm_cache_slots() {
             "main menu keeps retail's capacity"
         );
         set_capacity(&h, row, retail);
+    }
+    // Without the store hook, the unmodified guest keeps the retail
+    // validator's independent 520 MiB ceiling intact. Type 4 has the
+    // largest per-type bound and exercises the exact boundary.
+    let mut header = [0u8; 0x800];
+    header[..4].copy_from_slice(b"daeh");
+    header[4..8].copy_from_slice(&8u32.to_le_bytes());
+    header[0x140..0x142].copy_from_slice(&4u16.to_le_bytes());
+    header[0x198..0x19c].copy_from_slice(b"map\0");
+    header[0x7fc..].copy_from_slice(b"toof");
+    for (size, expected) in [(520u32 << 20, 1), ((520 << 20) + 1, 0)] {
+        header[8..12].copy_from_slice(&size.to_le_bytes());
+        h.bytes(HEADER, &header);
+        assert_eq!(run(&mut h, 0x122870, &[], |cpu| cpu.esi = HEADER) & 0xff, expected);
     }
     for (current, chosen) in [(4, 5), (5, 4)] {
         h.set(CURRENT, current);

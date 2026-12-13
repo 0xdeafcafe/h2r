@@ -328,9 +328,8 @@ fn attempt(
 /// rebuilt to, where it is not the cache type's: a converted Halo 1
 /// campaign level is read from the native campaign slots, which the header
 /// validator answers for by that name (`game::campaign_cache`), so its limit
-/// is `NATIVE_CAMPAIGN_FILE_LIMIT`. The same answer as
-/// `level_sandbox::file_size_limit`, from the image instead of the level's
-/// entry.
+/// is `NATIVE_CAMPAIGN_FILE_LIMIT`. A loose image has no store entry.
+/// Only `level_sandbox::file_size_limit` uses the higher store limit.
 pub(crate) fn served_file_limit(cache_type: CacheType, name: &str) -> Option<u64> {
     (cache_type == CacheType::Campaign
         && game::health::HALO1_LEVELS.iter().any(|l| l.eq_ignore_ascii_case(name)))
