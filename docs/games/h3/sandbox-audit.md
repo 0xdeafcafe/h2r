@@ -10,15 +10,19 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` with disposable settings. It loads all 11 Halo 3 multiplayer scenarios plus Blood Gulch and Lockout in all three sandboxes.
 
+Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height. The capture includes the 80-tick trajectory.
+
 Use `python3 -I scripts/h3-mp-check.py --launchers SOCKET` to load only Guardian in each sandbox. After walking, the probe places the player in each man cannon and the main lift for 90 ticks with no input. It checks upward travel and the direction of each cannon, saving the traces with `--captures DIR`.
 
 For a shared map name, qualify the source game separately from the sandbox. For example, `halo3:halo2/zanzibar` checks Halo 2’s Zanzibar with Halo 3 gameplay.
 
-Each case verifies the loaded scenario tag against the requested game and map. It also checks the Slayer script, live player, starting weapon and movement model.
+Each case verifies the loaded scenario tag against the requested game and map. It also checks the Slayer script, live player, biped tag, starting weapon and movement model. The capture records eye height relative to the player.
 
 Use `--captures DIR` to capture the first-person load state, camera pose, player and frame before moving. If models or pipelines are still loading, the script takes a second reading after 180 ticks. It saves the frame and both readings only when the movement model, spawn stability and horizontal travel pass.
 
 For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. It does not exercise mission progression.
+
+Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe moves the player to the exported trigger centres, checks the objective globals and live squads, and records save calls and checkpoint state. At the first crater gate it requires a new, completed checkpoint slot. This tests the script gates separately from walking the route, completing combat or reverting a save.
 
 For a visual regression, check `halo3:halo3/guardian` and `halo3:halo2/zanzibar` first. Inspect the shield, counts, motion tracker, first-person textures and level geometry before running the full set. A passing movement check says nothing about those pixels.
 

@@ -113,7 +113,21 @@ def capture(call, case, path):
     return info
 
 
-def run(call, case, captures=None, campaign=False):
+def check_jump(report, sandbox):
+    rows = report["ticks"]
+    if report["model"] != sandbox or len(rows) != 80:
+        raise ValueError("wrong movement model or incomplete jump trace")
+    z = report["initial"]["position"][2]
+    heights = [r["position"][2] - z for r in rows]
+    if not all(map(math.isfinite, heights)):
+        raise ValueError("non-finite jump trajectory")
+    rise = max(heights)
+    if rise < 0.5 or abs(heights[-1]) > 0.1 or rows[-1]["airborne"]:
+        raise ValueError(f"standing jump rose {rise:.3f}, finished {heights[-1]:.3f} above spawn")
+    return rise
+
+
+def run(call, case, captures=None, campaign=False, jump=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
@@ -143,19 +157,33 @@ def run(call, case, captures=None, campaign=False):
     if not player.get("ammo"):
         raise ValueError("no starting weapon at spawn")
     info = capture(call, case, path) if captures else None
-    if campaign:
+    if info:
+        unit = info["unit"]
+    else:
         units = call("sim.objects", kinds=["bipd"])["objects"]
         unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
-        if not unit:
-            raise ValueError("no campaign player biped")
-        bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
-        biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
-        source = (biped or "").lower().partition("\\")[0]
-        actual = source if source in ("halo1", "halo3") else "halo2"
-        if not biped or actual != sandbox:
-            raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    if not unit:
+        raise ValueError("no player biped")
+    bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
+    biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
+    source = (biped or "").lower().partition("\\")[0]
+    actual = source if source in ("halo1", "halo3") else "halo2"
+    if not biped or actual != sandbox:
+        raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    if info:
+        info["player_biped"] = biped
+        info["mode"] = kind
+        if not campaign:
+            info["rules"] = rules["script"]
+        info["eye_height"] = info["camera"]["eye"][2] - info["player"]["pos"][2]
+    if jump:
+        trace = call("probe.move", player=0, ticks=80,
+                     steps=[{"ticks": 5}, {"buttons": ["a"], "ticks": 2}, {"ticks": 73}])
+        rise = check_jump(trace, sandbox)
         if info:
-            info["player_biped"] = biped
+            info["jump"] = trace
+            info["jump_rise"] = rise
+        print(f"{case}\tjump_rise={rise:.3f}", flush=True)
     report = call("probe.move", player=0, ticks=60,
                   steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
     result = check_walk(report, sandbox)
@@ -169,15 +197,84 @@ def run(call, case, captures=None, campaign=False):
     return result
 
 
+def sierra_route(call, case, captures):
+    """Exercise the exported script gates without claiming a traversal."""
+    route = call("campaign.route")
+    centres = {r["trigger"]: r["centre"] for r in route["route"]}
+    name = case.split(":")[0] + "-sierra"
+    evidence = dict(case=case, method="controlled trigger teleports", route=route, samples=[])
+    destination = captures / f"{name}-route.json"
+
+    def sample(trigger):
+        state = call("sim.view", roots=["player", "at"])
+        objectives = {g["name"]: g["value"]["number"] for g in call("hs.globals")["globals"]
+                      if g["name"] in ("g_cc_obj_control", "g_jw_obj_control")}
+        actors = {s["name"]: s["actors"] for s in call("sim.ai.squads")["squads"]}
+        row = dict(trigger=trigger, at=state["at"], player=state["player"].get("0"),
+                   objectives=objectives, actors=actors,
+                   saves=call("hs.calls", builtin="game_save")["calls"],
+                   placements=call("hs.calls", builtin="ai_place")["calls"],
+                   checkpoint=call("campaign.checkpoint"))
+        evidence["samples"].append(row)
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+        if not row["player"] or row["player"].get("health", 0) <= 0:
+            raise ValueError(f"{trigger}: player died during route probe")
+        return row
+
+    start = sample("start")
+    for squad in ("sq_johnson_marines", "sq_arbiter", "sq_marines"):
+        if not start["actors"].get(squad):
+            raise ValueError(f"no living actors in {squad} at spawn")
+    gates = [(f"tv_cc_{n:02}", "g_cc_obj_control", n) for n in range(1, 12)]
+    gates.append(("tv_enc_jungle_walk", None, 0))
+    gates.extend(("tv_jw_06a" if n == 6 else f"tv_jw_{n:02}", "g_jw_obj_control", n)
+                 for n in range(1, 9))
+    for trigger, control, expected in gates:
+        if trigger not in centres:
+            raise ValueError(f"script route lacks {trigger}")
+        call("sim.state.set", player="player.0", pos=centres[trigger], exact=True)
+        # The source wait at 05 has a 30-tick polling period.
+        settle = {"tv_cc_01": 150, "tv_jw_05": 32}.get(trigger, 5)
+        call("session.wait", until={"ticks": settle}, timeout_ms=30000)
+        row = sample(trigger)
+        if trigger == "tv_cc_01":
+            cp = row["checkpoint"]
+            slot = cp["slot"]
+            if (not row["saves"] or slot is None or slot == start["checkpoint"]["slot"]
+                    or not cp["valid"][slot] or cp["saving"] or cp["save_level"] != 0):
+                raise ValueError(f"{trigger}: first checkpoint write unconfirmed: {cp}")
+        if control and row["objectives"].get(control, -1) < expected:
+            raise ValueError(f"{trigger}: {control} did not reach {expected}")
+        if trigger == "tv_jw_03":
+            actors = row["actors"]
+            if not actors.get("sq_jw_u_cov_01_grunts") or not any(
+                    actors.get(key) for key in ("sq_jw_u_cov_01", "sq_jw_u_cov_01_heroic")):
+                raise ValueError(f"{trigger}: expected live Brute and Grunt squads")
+            frame = call("render.capture")
+            shutil.copyfile(frame["path"], captures / f"{name}-encounter.png")
+        print(f"{case}\t{trigger}\tactors={sum(row['actors'].values())}\t"
+              f"save_requests={len(row['saves'])}", flush=True)
+    if len(row["saves"]) < 6:
+        raise ValueError("missing scripted saves across crater and Jungle Walk")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
-    parser.add_argument("--campaign", action="store_true", help="check campaign mode and player biped instead of Slayer")
+    parser.add_argument("--jump", action="store_true", help="measure standing jump height and landing at spawn")
+    parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
+    parser.add_argument("--sierra-route", action="store_true",
+                        help="probe Sierra's scripted gates via controlled teleports, saving the observations")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
+    if args.sierra_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
+            parser.error("--sierra-route needs --captures and explicit sandbox:halo3/010_jungle cases")
+        args.campaign = True
     if args.campaign and not args.cases:
         parser.error("--campaign requires an explicit sandbox:level")
     if args.launchers:
@@ -198,7 +295,9 @@ def main():
     failed = 0
     for case in args.cases or CASES:
         try:
-            z, distance = run(call, case, args.captures, args.campaign)
+            z, distance = run(call, case, args.captures, args.campaign, args.jump)
+            if args.sierra_route:
+                sierra_route(call, case, args.captures)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)
