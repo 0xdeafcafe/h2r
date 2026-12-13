@@ -16,7 +16,7 @@
 //!   compresses the piston. The chain files its verdict when the launch
 //!   window closes, so the piston stays in for up to [`VERDICT_TICKS`].
 //! - **Bounce.** The verdict springs the piston out with a flare at the
-//!   foot and picks the trick of the flight by the chain's count
+//!   foot and picks the trick of the flight by the stick's charge
 //!   ([`trick_for`]).
 //! - **Impact.** A touchdown's fall speed ([`impact_of`]) squashes the
 //!   rider, and the bounce throws them up into a stretch that rings out
@@ -197,18 +197,17 @@ impl Trick {
     }
 }
 
-/// The trick of the flight after a bounce at chain count `chain`: one a
-/// count up to nine, the ninth's (the Flair) for every count over it, and
-/// the Front Flip for a Monster Bounce whatever the count. `None` for no
-/// bounce.
-pub fn trick_for(chain: u32, monster: bool) -> Option<Trick> {
-    if chain == 0 {
+/// A full pack pays for a Flair. Monsters have their own signature trick.
+pub const CAPACITY: u8 = 9;
+
+pub fn trick_for(charge: u32, monster: bool) -> Option<Trick> {
+    if charge == 0 {
         return None;
     }
     if monster {
         return Some(Trick::FrontFlip);
     }
-    Some(match chain {
+    Some(match charge {
         1 => Trick::NoHander,
         2 => Trick::CanCan,
         3 => Trick::BarSpin,
@@ -379,6 +378,10 @@ struct Forced {
 /// One player's rider.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rider {
+    /// The same rider can build a pack across separate jumps.
+    charge: u8,
+    /// A full pack stays lit through the Flair and pays out at touchdown.
+    spent: bool,
     phase: Phase,
     /// Ticks in the phase.
     ticks: u32,
@@ -417,6 +420,8 @@ fn toward(value: f32, goal: f32, step: f32) -> f32 {
 impl Rider {
     pub const fn new() -> Rider {
         Rider {
+            charge: 0,
+            spent: false,
             phase: Phase::Carried,
             ticks: 0,
             air: 0,
@@ -432,6 +437,10 @@ impl Rider {
             flight: None,
             forced: None,
         }
+    }
+
+    pub fn charge(&self) -> u8 {
+        self.charge
     }
 
     pub fn phase(&self) -> Phase {
@@ -474,15 +483,23 @@ impl Rider {
         self.ticks += 1;
         let mut cue = None;
 
+        // A rebound can be filed without an intervening grounded sample.
+        if self.spent && (landed.is_some() || t.bounce.is_some() || (!t.airborne && self.phase != Phase::Spring)) {
+            self.charge = 0;
+            self.spent = false;
+        }
         if let Some(b) = t.bounce.filter(|b| b.chain > 0) {
             // The verdict: whatever the phase, a bounce is a bounce.
             self.enter(Phase::Spring);
             self.flare = 1.0;
             self.impact = self.impact.max(chain_snap(b.chain));
             self.rebound = Some(0);
-            self.flight = trick_for(b.chain, b.monster).and_then(|trick| {
+            let gain = if b.monster { 2 } else { 1 };
+            self.charge = (self.charge + gain).min(CAPACITY);
+            self.flight = trick_for(self.charge.into(), b.monster).and_then(|trick| {
                 trick_seconds(trick, vz).map(|seconds| Flight { trick, seconds })
             });
+            self.spent = self.flight.is_some_and(|f| f.trick == Trick::Flair);
             cue = Some(Cue::Spring);
         } else {
             match self.phase {
@@ -615,6 +632,7 @@ impl Rider {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Riders {
     slots: [Rider; SLOTS],
+    held: [Option<(u32, u32)>; SLOTS],
 }
 
 impl Default for Riders {
@@ -627,6 +645,16 @@ impl Riders {
     pub const fn new() -> Riders {
         Riders {
             slots: [Rider::new(); SLOTS],
+            held: [None; SLOTS],
+        }
+    }
+
+    /// Detect respawns and swaps even when both adjacent ticks have a stick.
+    pub fn equip(&mut self, slot: u8, held: Option<(u32, u32)>) {
+        let i = usize::from(slot);
+        if i < SLOTS && self.held[i] != held {
+            self.held[i] = held;
+            self.slots[i] = Rider::new();
         }
     }
 
@@ -647,6 +675,7 @@ impl Riders {
         for (i, r) in self.slots.iter_mut().enumerate() {
             if !seen.contains(&(i as u8)) {
                 *r = Rider::new();
+                self.held[i] = None;
             }
         }
     }

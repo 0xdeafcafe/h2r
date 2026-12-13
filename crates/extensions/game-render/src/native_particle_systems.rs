@@ -510,16 +510,23 @@ impl render_bridge::native_particle_walk::Host for Systems {
     }
 }
 
+mod pogo;
+
 static SYSTEMS: OnceLock<Arc<Systems>> = OnceLock::new();
 
 /// Resolves the sprite batches from one seal into that frame's particle set.
 pub(crate) fn seal(batches: Vec<Batch>, generation: u64) -> Option<Arc<Set>> {
-    let Some(host) = SYSTEMS.get() else {
-        return particle_set::publish(None);
-    };
-    if batches.is_empty() {
-        return particle_set::publish(None);
+    let mut systems = retail(batches, generation);
+    if let Some(hit) = game_core::mode_hooks::pogo_impact() {
+        pogo::append(&mut systems, hit);
     }
+    particle_set::publish(Some(Set { systems }))
+}
+
+fn retail(batches: Vec<Batch>, generation: u64) -> Vec<System> {
+    let Some(host) = SYSTEMS.get().filter(|_| !batches.is_empty()) else {
+        return Vec::new();
+    };
     let parts = host.parts.lock().unwrap_or_else(|e| e.into_inner());
     let mut unbuilt = 0;
     let mut systems = Vec::with_capacity(batches.len());
@@ -540,7 +547,7 @@ pub(crate) fn seal(batches: Vec<Batch>, generation: u64) -> Option<Arc<Set>> {
     }
     drop(parts);
     render_bridge::native_layers::count(15, "particle_walk_unbuilt", unbuilt);
-    particle_set::publish(Some(Set { systems }))
+    systems
 }
 
 /// Installs the walk's host (with the native particle path's,

@@ -364,6 +364,12 @@ pub trait Host: Send + Sync {
         None
     }
 
+    /// A third-person view still uses the player's HUD. Keep the unit
+    /// and its attachments in the world pass instead of posing arms.
+    fn show_world_body(&self, _player: u8) -> bool {
+        false
+    }
+
     /// The model set drawn natively now; starts the load on a first call.
     fn native(&self, mem: &mut dyn GuestMemory, prepare_draw: bool) -> Option<Arc<NativeSet>>;
     /// The current map's set as it stands, without starting or advancing
@@ -640,16 +646,37 @@ fn count(out: &Outcome) {
 // (0x165f16). The function writes model data only.
 const POSE_GATHER: u32 = 0x0003_d2c0;
 
+const GATHERED_UNIT: u32 = 0x004c_1bd0;
+const GATHERED_COUNT: u32 = GATHERED_UNIT + 4;
+
+fn prepare_world_body(m: &mut dyn GuestMemory, show: impl FnOnce(u8) -> bool)
+    -> Result<bool, guest_layout::memory::MemFault>
+{
+    let user = m.u32(engine::render_loop::occlusion::guest::VIEW_PLAYER)?;
+    if user >= 4 || !show(user as u8) {
+        return Ok(false);
+    }
+    // The previous view can still own this table. An owner hides its
+    // whole attachment tree even when the later arms pass is skipped.
+    m.set_u32(GATHERED_UNIT, u32::MAX)?;
+    m.set_u32(GATHERED_COUNT, 0)?;
+    Ok(true)
+}
+
 pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(host) = &host
+        && cx.write(|m| prepare_world_body(m, |user| host.show_world_body(user)))?
+    {
+        *GATES.lock().unwrap_or_else(|e| e.into_inner()).entry("third_person".into()).or_default() += 1;
+        return Ok(());
+    }
     cx.call(guest_layout::entry::GuestCall::new(POSE_GATHER)).await?;
     if cx.read(|m| m.u32(0x004c_1bd4))? == 0 {
         let why = cx.read(gather_gate);
         *GATES.lock().unwrap_or_else(|e| e.into_inner()).entry(why).or_default() += 1;
-    } else {
-        let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(host) = host {
-            cx.write(|m| prefetch(&*host, m));
-        }
+    } else if let Some(host) = host {
+        cx.write(|m| prefetch(&*host, m));
     }
     Ok(())
 }
@@ -704,7 +731,6 @@ fn gather_gate(m: &dyn GuestMemory) -> String {
 
 fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const OBSERVER: u32 = 0x0051_0c6c;
-    const GATHERED_UNIT: u32 = 0x004c_1bd0;
     const VIEW_WORD: u32 = 0x004b_72c0;
     const USER: u32 = 0x004b_9ed8;
     const CAMERAS: u32 = 0x004e_8c44;
@@ -1018,6 +1044,21 @@ mod gate_tests {
         g.put_u32(0x004e_034c, 0x0063_0000).put_u32(0x0063_0000 + 0x138, 4);
         g.put_u32(0x004e_6948, 0x0063_0800).put_u32(0x0063_0800 + 8, 2);
         g
+    }
+
+    #[test]
+    fn chase_releases_the_body_and_attachments_but_preserves_the_hud_user() {
+        let mut g = guest(7, 7);
+        g.map(GATHERED_UNIT, 8).put_u32(GATHERED_UNIT, 7).put_u32(GATHERED_COUNT, 2);
+        assert!(!prepare_world_body(&mut g, |_| false).unwrap());
+        assert_eq!(g.u32(GATHERED_UNIT).unwrap(), 7);
+        assert_eq!(g.u32(GATHERED_COUNT).unwrap(), 2);
+        assert!(prepare_world_body(&mut g, |user| user == 0).unwrap());
+        assert_eq!(g.u32(USER).unwrap(), 0);
+        assert_eq!(g.u32(GATHERED_UNIT).unwrap(), u32::MAX);
+        assert_eq!(g.u32(GATHERED_COUNT).unwrap(), 0);
+        g.put_u32(USER, u32::MAX);
+        assert!(!prepare_world_body(&mut g, |_| panic!("playerless view")).unwrap());
     }
 
     #[test]

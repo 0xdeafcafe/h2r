@@ -109,6 +109,10 @@ fn pose_rider(m: &mut dyn GuestMemory, r: &Ridden, sk: &Skeleton, keys: &Keys) -
         let _ = m.write(stick, &bytes_of(&stick_rows));
         return false;
     }
+    if r.local {
+        let foot = posed.stick[1].point(std::array::from_fn(|i| RIG.foot[i] - RIG.piston[i]));
+        crate::superbounce_mode::impact::posed(r, foot);
+    }
     true
 }
 
@@ -144,6 +148,7 @@ fn pose_all(pool: &mut dyn GuestMemory, guest: &dyn GuestMemory, ridden: &[Ridde
 /// Pose once for every view, including agent and Theater cameras.
 pub fn install_hooks(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
     b.render_poses("pogo: pose the riders", |guest, pool| {
+        crate::superbounce_mode::impact::begin_frame();
         let ridden = crate::pogo_ride::ridden();
         if !ridden.is_empty()
             && let Ok(keys) = crate::pogo_pose::keys()
@@ -228,6 +233,7 @@ mod tests {
             local: true,
             unit: w.biped,
             weapon: w.stick,
+            charge: 0,
             sample: sample(mounted, 0.5, 1.0, None),
         }
     }
@@ -320,6 +326,8 @@ mod tests {
 
     #[test]
     fn a_carried_stick_poses_both_objects_with_the_piston_out() {
+        use crate::pogo_pose::{RIGHT, attach, mirror};
+
         let sk = spartan();
         let mut w = world(&sk);
         let before = bodies(&w.m);
@@ -332,7 +340,20 @@ mod tests {
         assert_ne!(after[..split], before[..split]);
         assert_ne!(after[split..], before[split..]);
         let (_, rows) = read(&w.m, w.stick, objects::WEAPON).unwrap();
-        assert!(rows[0].up[2].abs() < 0.3);
+        // The shaft slopes back at 60 degrees from vertical. Check
+        // contact on the two objects as read back from the frame copy.
+        assert!((rows[0].up[2] - 0.5).abs() < 1e-5);
+        let (_, biped) = read(&w.m, w.biped, objects::BIPED).unwrap();
+        let hand = sk.roles().unwrap().arms[RIGHT].end;
+        let palm = attach(
+            &biped[hand],
+            &sk.bones()[hand].rest,
+            mirror(keys().mounted.palm, RIGHT),
+        );
+        let grip = rows[0].point(RIG.grip_r);
+        for (a, b) in palm.into_iter().zip(grip) {
+            assert!((a - b).abs() < 1e-5);
+        }
         assert_eq!(rows[1], crate::pogo_pose::piston_row(&rows[0], &RIG, 0.0));
     }
 

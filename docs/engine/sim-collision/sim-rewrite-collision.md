@@ -424,7 +424,10 @@ family.
 The segment–sphere kernel in `sim_collision::queries::sphere` answers the
 `0x0011e5e0` call in J through the adapter in
 `sim_collision_bridge::queries::sphere`. The adapter answers every caller (J, E and
-the volume query) and returns to the word at ESP.
+the volume query) and returns to the word at ESP. A contiguous physical
+span for the 12 spill bytes and that word proves they are disjoint.
+Split mappings use the full per-span overlap check. Access traps retain
+the ordered reads and writes.
 
 #### The BSP result record R (entry C and D) (E)
 

@@ -26,6 +26,8 @@
 //! ([`Fpu`]). Every flag consumer is a `jcc` evaluated from its operands,
 //! and every exit's last flag producer is the epilogue's `add esp, 14h`.
 use sim_collision::bsp::{LEAF, Leaf};
+use crate::clusters::volume_walk;
+use crate::preflight::CollisionMemory;
 use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
 use crate::queries::regs::{self, addr, addss, lo, load, low8, movaps, mulr, mulss, set_lo, subss};
 use crate::replay::{Fpu, above, below, unary_op};
@@ -82,6 +84,28 @@ pub struct Batch {
 }
 
 impl Batch {
+    /// Consume a matched reference and its plane walk without leaving this
+    /// batch. A front-child recursion, trapped access or oversized batch
+    /// still yields at a genuine call. The guest stack owns the plane frame.
+    pub fn advance_native(&mut self, c: &mut CpuAbi, g: &mut impl CollisionMemory, mut pc: u32) -> Result {
+        let mut walks = 0;
+        loop {
+            let in_walk = pc == WALK || volume_walk::NATIVE_SITES.contains(&pc);
+            let t = if in_walk {
+                volume_walk::advance(c, g, pc)?
+            } else {
+                self.advance(c, g, pc)?
+            };
+            match (t.kind, t.target_pc) {
+                (abi::CALL, WALK) if !in_walk && walks < 128 && !g.trapped() => walks += 1,
+                (abi::RETURN, AFTER_WALK) if in_walk => {}
+                _ => return Ok(t),
+            }
+            pc = t.target_pc;
+            c.eip = pc;
+        }
+    }
+
     /// Run the same segments as [`run`] without a runner continuation
     /// per node. Hand a long traversal back to the runner at a real call
     /// boundary, so even a malformed cycle cannot monopolise dispatch.
@@ -114,7 +138,7 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         AFTER_ONE => exit(c, g),
         AFTER_WALK => {
             if next(c, g)? {
-                return refs(c, g);
+                return refs(c, g, c.eax);
             }
             exit(c, g)
         }
@@ -283,7 +307,7 @@ fn leaf_refs(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     if c.ebx as i32 >= c.edx as i32 {
         return exit(c, g);
     }
-    refs(c, g)
+    refs(c, g, count)
 }
 
 /// `0x1de1f4`: the next reference; false past the leaf's last.
@@ -299,7 +323,45 @@ fn next(c: &mut CpuAbi, g: &impl Memory) -> Fault<bool> {
 
 /// `0x1de080`: the references from EBX on; the first whose plane word is
 /// recorded is walked.
-fn refs(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+fn refs(c: &mut CpuAbi, g: &mut impl Memory, count: u32) -> Result {
+    // Nothing writes guest memory until matched() or exit(). Snapshot
+    // exactly the recorded planes for this scan, never across a callback.
+    // A trap, an invalid span or a nonstandard count keeps scalar ordering.
+    if g.physical_read(c.esi, 0x1c).is_none() {
+        return refs_scalar(c, g);
+    }
+    let bsp = g.u32(c.esi)?;
+    let refs = g.u32(w(bsp, 0x1c))?;
+    let n = g.u32(w(c.esi, 0x18))?;
+    let mut planes = [0u8; 0x200];
+    let len = (n as usize).saturating_mul(4);
+    let start = w(c.esi, 0x1c);
+    if len > planes.len()
+        || (n != 0 && (g.physical_read(start, len).is_none()
+            || g.read_bytes(start, &mut planes[..len], 1).is_err()))
+    {
+        return refs_scalar(c, g);
+    }
+    c.edi = bsp;
+    if n != 0 {
+        while c.ebx < c.edx {
+            c.ebp = w(refs, c.ebx << 2);
+            c.eax = movsx16(g.u16(c.ebp)?);
+            let word = c.eax.to_le_bytes();
+            if planes[..len].chunks_exact(4).any(|p| p == word) {
+                return matched(c, g);
+            }
+            c.ebx += 1;
+        }
+        c.ecx = n;
+    }
+    // Last unsuccessful next(): EDX is still first + count, EAX the
+    // leaf's byte count. With no recorded planes ECX stays untouched.
+    c.eax = count;
+    exit(c, g)
+}
+
+fn refs_scalar(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     loop {
         c.edi = g.u32(c.esi)?;
         c.eax = g.u32(w(c.edi, 0x1c))?;

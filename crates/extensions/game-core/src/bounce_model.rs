@@ -42,6 +42,8 @@ use landing::{
 
 /// Player slots the game has.
 pub const SLOTS: usize = 16;
+/// Metres in a world unit (10 feet).
+pub const METRES_PER_UNIT: f32 = 3.048;
 /// From this tick after a bounce's touchdown (the touchdown's own is 0),
 /// a tick with the airborne bit clear ends the chain: a soft landing at
 /// the top of the flight is no touchdown. The two ticks before it are the
@@ -245,6 +247,22 @@ struct Armed {
     through: Through,
 }
 
+/// One player's best measured bounces this game. Speeds and distances
+/// stay in world units until the HUD formats them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bests {
+    pub longest_chain: u32,
+    pub fastest_launch: f32,
+    pub highest_climb: f32,
+}
+
+/// Start sampling at contact, before we know whether the launch counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Flight {
+    launch_z: f32,
+    climb: f32,
+}
+
 /// One player's chain.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chain {
@@ -255,6 +273,10 @@ pub struct Chain {
     prev: Option<Prev>,
     /// A touchdown whose launch is being read.
     pending: Option<Pending>,
+    flight: Flight,
+    /// Only judged launches count here, even after a medal preview.
+    measured_chain: u32,
+    bests: Bests,
     /// A fall through a strip's floor, awarding a Bounced when the unit
     /// goes.
     armed: Option<Armed>,
@@ -263,6 +285,10 @@ pub struct Chain {
 }
 
 impl Chain {
+    pub fn bests(&self) -> Bests {
+        self.bests
+    }
+
     /// The count of the chain, the last one if it has ended.
     pub fn count(&self) -> u32 {
         self.count
@@ -287,12 +313,14 @@ impl Chain {
     /// Ends the chain (the count stays, for the record).
     pub fn end(&mut self) {
         self.live = false;
+        self.measured_chain = 0;
     }
 
     /// Files a bounce at count `chain` as a real one would: the chain is
     /// live at that count (`superbounce.medal_test`).
     pub fn force(&mut self, chain: u32) {
         self.count = chain;
+        self.measured_chain = 0;
         self.live = chain > 0;
         self.since = 0;
     }
@@ -313,6 +341,10 @@ impl Chain {
             return None;
         };
         self.count = if self.live { self.count + 1 } else { 1 };
+        self.measured_chain += 1;
+        self.bests.longest_chain = self.bests.longest_chain.max(self.measured_chain);
+        self.bests.fastest_launch = self.bests.fastest_launch.max(p.launch);
+        self.bests.highest_climb = self.bests.highest_climb.max(self.flight.climb);
         self.live = true;
         self.since = LAUNCH_TICKS;
         let spot = j.spot.map(|i| spot_id(&spots[i]));
@@ -364,6 +396,7 @@ impl Chain {
             .iter()
             .any(|p| matches!(p, Physics::Launch { .. }));
         if (was || launched) && !self.live {
+            self.measured_chain = 0;
             self.seen.push(Physics::Grounded);
         }
         event
@@ -427,6 +460,7 @@ impl Chain {
         let sunk = self.armed.is_some_and(|a| a.through.under(p.position));
         let mut event = None;
         if let Some(pending) = self.pending.as_mut() {
+            self.flight.climb = self.flight.climb.max(now.position[2] - self.flight.launch_z);
             if !pending.see(now.vz) {
                 return None;
             }
@@ -440,6 +474,12 @@ impl Chain {
                 up: now.vz,
             });
             if self.live || p.word.is_some_and(primed) {
+                // Pending.at is the *previous*, still falling origin used
+                // to identify the seam. Measure from the contact itself.
+                self.flight = Flight {
+                    launch_z: now.position[2],
+                    climb: 0.0,
+                };
                 self.pending = Some(Pending::new(p.word, p.position, p.vz, 0, now.vz));
             } else {
                 self.live = false;
@@ -450,6 +490,10 @@ impl Chain {
         }
         if self.live && self.since >= CLEAR_FROM && !t.airborne {
             self.live = false;
+        }
+        if self.live && self.measured_chain > 0 {
+            let climb = now.position[2] - self.flight.launch_z;
+            self.bests.highest_climb = self.bests.highest_climb.max(climb);
         }
         event
     }

@@ -56,9 +56,18 @@ The abstract descriptors are object `0x004678e8`, unit `0x004679b0`, item
 `0x00467c08` and device `0x00468248`, with body sizes `0x12c`, `0x348`, `0x16c`
 and `0x1cc`. These sizes describe the runtime object bodies.
 
-The placement columns tell a level viewer where each type's placements sit in
-`scnr`. Placement records are not decoded here. The disc has no `lifi` tags, so
-`lifi` has no reviewed layout.
+The placement columns locate each type's placements in `scnr`. The disc has
+no `lifi` tags, so `lifi` has no reviewed layout.
+
+**Unit placements (E).** The biped and vehicle callbacks at `0x000dc4a0`
+and `0x000ee910` pass the last eight bytes of each placement to
+`0x000c42e0`. The fields in `tag-defs-data/defs/scnr.txt` belong to the
+placement and survive a sandbox swap of the unit.
+
+| Offset | Field | Effect |
+|---|---|---|
+| `+0x4c` | `body_vitality_percentage` (f32) | Positive values replace object `+0xec` verbatim. Zero leaves the default vitality intact. |
+| `+0x50` | `unit_flags` (u32) | Bit 0 starts the unit dead (`0x000c4328`), clearing body and shield vitality. Bit 1 starts a vehicle closed (`0x000ee924`). Bit 2 disallows player entry (`0x000c4311`). |
 
 The decoder's layer chain (for example `bipd` -> `unit` -> `obje`) is checked
 against each map's group table, giving 9,010 of 9,010 matches. Every tag's

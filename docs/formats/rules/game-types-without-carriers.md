@@ -264,8 +264,11 @@ and by each guest's decode alike.
 A game using the host-owned object cannot reach the retail kill or
 objective scoring slots, and none is hooked. Retail's score plate shows
 the score and the clock, as on a retail record; the base HUD shows them
-under the script's `points` label in a Party game alone. The
-engine-globals entity uses the shared Slayer body on each client.
+under the script's `points` label in a Party game alone.
+
+In Superbounce the extra rows show the viewer’s longest chain, fastest launch and highest
+climb above a launch point. They persist through respawns in that game.
+The clock sits above the records in a timed match. The engine-globals entity uses the shared Slayer body on each client.
 
 **Old records on the script index.** At each multiplayer start, on every
 machine, a `before` of `GAME_ACTIVATE` (`rules/record.rs`) moves the

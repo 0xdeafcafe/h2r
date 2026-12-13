@@ -586,6 +586,7 @@ fn per_shot(
                 for o in s
                     .elements
                     .iter()
+                    .filter(|o| d.shown && o.shown)
                     .filter(|o| o.id != d.id && !over(d.id, o.id) && !over(o.id, d.id))
                 {
                     if let Some(x) = claims(o).iter().find_map(|c| c.intersect(&res)) {
@@ -729,6 +730,11 @@ fn per_shot(
                     ids.clone(),
                     format!("{} and {} share {} pixels", a.id, b.id, x.overlap(y)),
                 ));
+            }
+            // Reserves include hidden text so its own frame fit can be
+            // checked. Only simultaneous fields compete within a state.
+            if !a.shown || !b.shown {
+                continue;
             }
             let hit = claims(a)
                 .iter()

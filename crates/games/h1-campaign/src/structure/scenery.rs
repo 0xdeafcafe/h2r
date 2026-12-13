@@ -2,7 +2,7 @@
 //! discs. Its contact geometry is a collision-only structure instance, so
 //! repeated objects share one BSP without using terrain surface indices.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use h1_convert::instances::{Definition, Instances, Placement};
@@ -15,11 +15,61 @@ use tags::collision::Bsp;
 use crate::scenario::{h1, h1_block};
 use crate::{Result, invalid};
 
-// A named target can be deleted or moved even when present at start.
+/// A named prop may be moved or deleted. Admit only names used exclusively
+/// as the fixed parent of objects_attach, e.g. the crashed pod on a30.
+/// A child at the same call, a second use in another call or a global
+/// initializer must never acquire permanent contacts.
+pub(super) fn attachment_parents(h1: &H1Map) -> HashSet<i16> {
+    use crate::scripts::{Tables, catalog::types::FUNCTION_NAME};
+
+    let Ok(t) = Tables::read(h1) else {
+        // A conversion without script tables cannot prove immobility.
+        return HashSet::new();
+    };
+    let mut parents = HashSet::new();
+    for n in t
+        .nodes
+        .iter()
+        .filter(|n| n.live() && n.atom() && n.value_type() == FUNCTION_NAME)
+    {
+        match t.string(n.string_offset()) {
+            // Substring operations can affect an object without naming it.
+            Ok(
+                "object_destroy_containing"
+                | "object_create_containing"
+                | "object_create_anew_containing",
+            ) => return HashSet::new(),
+            Ok("objects_attach") if t.node(n.next()).is_ok() => {
+                parents.insert(n.next().slot());
+            }
+            _ => {}
+        }
+    }
+    let mut names = HashMap::new();
+    for (slot, n) in t.nodes.iter().enumerate() {
+        // CE literal types object_name through scenery_name. The result type
+        // can be coerced to object, so use the literal type and name index.
+        if n.live()
+            && n.atom()
+            && !n.global()
+            && n.value_type() != FUNCTION_NAME
+            && (43..=48).contains(&n.opcode())
+        {
+            let parent = parents.contains(&slot);
+            *names.entry(n.data() as i16).or_insert(true) &= parent;
+        }
+    }
+    names
+        .into_iter()
+        .filter_map(|(id, fixed)| (fixed && id >= 0).then_some(id))
+        .collect()
+}
+
 // +4 also contains the placement conditions. +6 is the desired permutation.
 // A requested non-default permutation needs its own placement policy.
-fn permanent_placement(row: &[u8], bounds: [f32; 6]) -> Option<Pose> {
-    if i16_at(row, 2) != -1 || i16_at(row, 4) != 0 || i16_at(row, 6) != 0 {
+fn permanent_placement(row: &[u8], bounds: [f32; 6], parents: &HashSet<i16>) -> Option<Pose> {
+    let name = i16_at(row, 2);
+    if (name != -1 && !parents.contains(&name)) || i16_at(row, 4) != 0 || i16_at(row, 6) != 0 {
         return None;
     }
     let position = std::array::from_fn(|i| f32_at(row, 8 + 4 * i));
@@ -146,6 +196,7 @@ fn placement(index: i16, centre: [f32; 3], radius: f32, pose: Pose) -> Placement
 pub(super) fn instances(
     h1: &H1Map,
     bounds: [f32; 6],
+    parents: &HashSet<i16>,
     globals: &[String],
     palette: &mut Vec<(Option<String>, u16)>,
 ) -> Result<(Instances<Bsp>, HashMap<usize, String>)> {
@@ -158,7 +209,7 @@ pub(super) fn instances(
         placements: Vec::new(),
     };
     for (i, row) in h1_block(h1, h1::SCENERY)?.into_iter().enumerate() {
-        let Some(pose) = permanent_placement(row, bounds) else {
+        let Some(pose) = permanent_placement(row, bounds, parents) else {
             continue;
         };
         let Some(entry) = h1_convert::placements::placement_entry(
@@ -237,16 +288,20 @@ mod tests {
     #[test]
     fn named_conditional_scripted_and_outside_rows_do_not_leave_contacts() {
         let bounds = [0., 2., -1., 1., -1., 1.];
+        let parents = HashSet::from([57]);
         let mut row = [0; h1::SCENERY.1];
+        row[2..4].copy_from_slice(&57_i16.to_le_bytes());
+        assert!(permanent_placement(&row, bounds, &parents).is_some());
+        assert!(permanent_placement(&row, bounds, &HashSet::new()).is_none());
         row[2..4].copy_from_slice(&(-1_i16).to_le_bytes());
-        assert!(permanent_placement(&row, bounds).is_some());
+        assert!(permanent_placement(&row, bounds, &parents).is_some());
         for (at, word) in [(2, 0_i16), (4, 1), (4, 4), (6, 1)] {
             let mut conditional = row;
             conditional[at..at + 2].copy_from_slice(&word.to_le_bytes());
-            assert!(permanent_placement(&conditional, bounds).is_none());
+            assert!(permanent_placement(&conditional, bounds, &parents).is_none());
         }
         row[8..12].copy_from_slice(&3_f32.to_le_bytes());
-        assert!(permanent_placement(&row, bounds).is_none());
+        assert!(permanent_placement(&row, bounds, &parents).is_none());
     }
 
     #[test]

@@ -87,6 +87,28 @@ fn object_sphere_replays_the_scalar_ports_cpu_and_memory() {
 }
 
 #[test]
+fn object_sphere_preserves_split_stack_spills_and_return_word() {
+    let world = CollisionWorld::new(&EPOCH);
+    for physical in [0x20c, 0x300] {
+        let make = || {
+            let (mut g, mut cpu) = fixture([2.0, 0.0, 0.0], [0.0; 3], DELTA, [-3.0, 0.0, 0.0]);
+            g.map(UNMAPPED, FRAME_BYTES, 0x200, Permissions::RW).unwrap();
+            cpu.esp = UNMAPPED + FRAME_BYTES;
+            g.map(cpu.esp, 8, physical, Permissions::RW).unwrap();
+            g.set_u32(cpu.esp, AFTER_OBJECT_SPHERE).unwrap();
+            g.set_u32(cpu.esp + 4, 1.0f32.to_bits()).unwrap();
+            (g, cpu)
+        };
+        let (mut guest, mut cpu) = make();
+        let (mut oracle, mut expected) = make();
+        let transfer = geometry_test(&mut expected, &mut oracle).unwrap();
+        assert_eq!(object_sphere_pretest(&mut cpu, &mut guest, &world).unwrap(), Some(transfer));
+        assert_eq!(cpu, expected);
+        assert_eq!(bytes(&guest), bytes(&oracle));
+    }
+}
+
+#[test]
 fn object_sphere_declines_before_changing_cpu_or_memory() {
     let world = CollisionWorld::new(&EPOCH);
     for case in [1, 2, 4] {

@@ -99,7 +99,7 @@ weapon as scenery.)
 | `+0x00` | Halo BSP shape: vtable (`0x00456194` written at load), `+0x06` u16 `0x81` in the tag (`0x80` written), `+0x08` zero, `+0x0c` the BSP (element `+4`, written at load) | E `0x00246c60` |
 | `+0x10` | f32×3 (+pad) centre of the BSP's bounding box | E: the shape's `getAabb` (`0x001ef040`, vtable `+0x18`) passes `+0x20` and `+0x10`; V: the box of the BSP's vertices |
 | `+0x20` | f32×3 (+pad) half extents | E, V as above |
-| `+0x30` | u32 a tag datum (retail: a tool-time datum, the same for every slot of a tag; not read by anything found) | D |
+| `+0x30` | u32 polygon material owner. A `coll` datum selects its material table. `0xffffffff` selects the active structure for instanced geometry. | E `0x001ee4d0`, `0x001ee500`, `0x001ee410` |
 | `+0x40` | 16-byte wrapper (vtable `0x00455540`) pointing at `+0x50`; `+0x46` u16 `0x80` in the tag | E `0x00246c60` |
 | `+0x50` | MOPP tree shape (vtable `0x00455f58`): `+0x5c` = the slot's shape, `+0x60` = the code (copied from `+0x68`); `+0x56` u16 `0x81` in the tag | E `0x00246c60` |
 | `+0x64` | byte block `{count, address}`: a MOPP code object as in [mopp.md](../mopp/mopp.md), the count its size rounded to 16 | E (`+0x68` read before the rest is written), V (every retail slot's block parses and validates) |
@@ -109,12 +109,18 @@ exactly `0..surface_count`, each once (V). The shape's child count is the
 BSP's surface count (`0x001ee470` reads BSP `+0x28`, one less when the
 last surface has flag `0x10`). The engine fills in every pointer and
 vtable at load (`0x002122b0` → `0x00246c60`, which skips a BSP with no
-surfaces); the tag's own bytes that matter are the box and the code.
+surfaces); the box, material owner and code come from the slot.
 `tags::collision::BspPhysics` decodes them; `h1_objects::coll` writes them
 for converted Halo 1 objects. A structure BSP's instanced geometry
 definition carries one slot at `+0xb0` (the engine's `[definition + 0xb4]`
 collection, tree at `+0x40`); `h1_convert::bsp_physics::slot` writes both
 ([geometry.md](../../games/h3/geometry.md), "Instance physics").
+
+The polygon builder copies the owner to `+0x1c`. For structure contacts,
+`0x001ee410` looks up the polygon's material row in the active
+`sbsp` table at `+0x10`, reading the global material at row offset `+8`.
+Any other owner selects a `coll` table at `+0x5c` and row offset `+0x10`.
+Passing the `sbsp` datum there treats the portal count as a pointer.
 
 ### `hlmt` region bytes
 
@@ -497,7 +503,7 @@ differs); rings have at most 8 vertices. Halo 1's data meets all of it
 
 - `coll`: the BSP leading word (V: on every retail object it is a node
   index in range, e.g. `0, 2, 3` on a five-node weapon; not proven
-  against the engine), the BSP physics slot's `+0x30` datum,
+  against the engine),
   `flags` of pathfinding spheres and leaves/surfaces beyond the bits the engine
   tests, and the engine's use of regions, nodes and pathfinding spheres.
 - `phmo`: what the engine does with each phantom-type term; node edge word `+0` and its strings;

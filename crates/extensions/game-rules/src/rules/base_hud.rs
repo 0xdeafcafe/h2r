@@ -1,9 +1,7 @@
 //! The base HUD's feed (docs/formats/rules/game-types-without-carriers.md, "The
-//! display"): in a Party game, alone of the games on the script index,
-//! nothing else draws the score or the clock, so the HUD kit's `base` HUD
-//! (`hud_kit_core::views::objective::base`) shows them for each local
-//! player: the score under the script's `points` label, with the score
-//! limit when the record has one, and the time left when it is timed.
+//! display"): the HUD kit's `base` HUD shows a Party game's score under
+//! the script's `points` label and the time left when timed. Superbounce
+//! shows each viewer's personal records above the native score plate.
 //!
 //! [`state`] is a pure function of what the feed reads, so a test shows it
 //! without a game. The feed reads the record's limits, the viewer's player
@@ -11,7 +9,7 @@
 //! each tick; the label is the running script's header (`rules::feature::points_label`).
 //! A machine that runs no script (a guest in a Live game) has no header to
 //! read and says [`DEFAULT_LABEL`]. Every other game, and a viewer with no
-//! player, hides both lines ([`shows`]): the seven retail types have
+//! player, hides all rows ([`shows`]): the seven retail types have
 //! retail's own score plate, bottom right, and Firefight and Siege a block
 //! of the kit's above it with a clock of their own. The objective HUDs'
 //! feed is the script HUD feed's (`rules::world::hud`), not this one.
@@ -20,10 +18,11 @@ use std::sync::Arc;
 
 use ::rules::types::Type;
 use guest_layout::GuestMemory;
-use hud_kit_core::model::{Value, Values};
+use hud_kit_core::model::Values;
 use hud_kit_core::views::objective::{Base, base};
 
 use super::guest::{self, NO_TIME_LIMIT};
+use crate::bounce_model::{Bests, METRES_PER_UNIT};
 use crate::hud_kit::{self, Handle};
 
 /// The feed's feature id in the plan.
@@ -37,24 +36,19 @@ pub const DEFAULT_LABEL: &str = "Score";
 /// for none) at `rate` ticks a second. A part-second left counts as the
 /// whole second, as a countdown does.
 pub fn state(points: &str, score: i32, limit: i32, ticks_left: i32, rate: i32) -> base::State {
-    let rate = rate.max(1);
     base::State {
         points: points.to_owned(),
         score,
         limit: (limit > 0).then_some(limit),
-        time_left: (ticks_left != NO_TIME_LIMIT)
-            .then(|| (ticks_left.max(0) as u32).div_ceil(rate as u32)),
+        time_left: time_left(ticks_left, rate),
     }
 }
 
-/// Both lines hidden: a game the base HUD does not [`shows`] in, or a
-/// viewer with no player.
-pub fn hidden() -> Values {
-    let mut v = Values::default();
-    v.set(base::SCORE, Value::hidden());
-    v.set(base::TIME, Value::hidden());
-    v
+fn time_left(ticks_left: i32, rate: i32) -> Option<u32> {
+    (ticks_left != NO_TIME_LIMIT).then(|| (ticks_left.max(0) as u32).div_ceil(rate.max(1) as u32))
 }
+
+pub use base::hidden;
 
 /// The viewer's score: the team's in a team game, else the player's.
 fn score_of(m: &dyn GuestMemory, slot: u8) -> i32 {
@@ -105,26 +99,58 @@ pub fn shows(m: &dyn GuestMemory) -> bool {
 }
 
 /// The values for the viewer at roster slot `slot` (None: no player), as
-/// the game now stands: both lines hidden unless the base HUD [`shows`].
-pub fn values(m: &dyn GuestMemory, label: Option<&str>, slot: Option<u8>) -> Values {
+/// the game now stands: all rows hidden unless the base HUD [`shows`].
+pub fn values(
+    m: &dyn GuestMemory,
+    label: Option<&str>,
+    slot: Option<u8>,
+    bests: fn(u8) -> Bests,
+) -> Values {
     slot.filter(|_| shows(m))
-        .map_or_else(hidden, |slot| fed(m, label, slot))
+        .map_or_else(hidden, |slot| fed(m, label, slot, is_superbounce(m).then_some(bests)))
+}
+
+/// Match copies by script identity, independent of variant names and options.
+/// Bounce Practice also requires hud.superbounce and keeps its Party score.
+fn is_superbounce(m: &dyn GuestMemory) -> bool {
+    let Some(block) = guest::block(m).ok().flatten() else {
+        return false;
+    };
+    let script = variants::ext::Ext::in_effect(&block).script;
+    script.mode == variants::ext::Mode::Rules
+        && crate::community_variants::listed_named("Superbounce")
+            .is_some_and(|entry| entry.ext().script.prefix == script.prefix)
+}
+
+fn personal_bests(b: Bests, seconds: Option<u32>) -> Values {
+    base::bests(
+        b.longest_chain,
+        b.fastest_launch * METRES_PER_UNIT,
+        b.highest_climb * METRES_PER_UNIT,
+        seconds,
+    )
 }
 
 /// The values for the viewer at roster slot `slot`, the base HUD shown.
-fn fed(m: &dyn GuestMemory, label: Option<&str>, slot: u8) -> Values {
+fn fed(m: &dyn GuestMemory, label: Option<&str>, slot: u8, bests: Option<fn(u8) -> Bests>) -> Values {
+    let ticks = guest::round_time_left(m).unwrap_or(NO_TIME_LIMIT);
+    let rate = ::rules::caps::TICKS_PER_SECOND;
+    if let Some(read) = bests {
+        return personal_bests(read(slot), time_left(ticks, rate));
+    }
     let s = state(
         label.unwrap_or(DEFAULT_LABEL),
         score_of(m, slot),
         guest::variant(m, "score_limit").unwrap_or(0),
-        guest::round_time_left(m).unwrap_or(NO_TIME_LIMIT),
-        ::rules::caps::TICKS_PER_SECOND,
+        ticks,
+        rate,
     );
     base::values(&s)
 }
 
 struct FeedFeature {
     handle: Handle,
+    bests: fn(u8) -> Bests,
 }
 
 impl hooks::Feature for FeedFeature {
@@ -138,6 +164,7 @@ impl hooks::Feature for FeedFeature {
         // Rebuilt from guest memory each tick.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let handle = self.handle;
+        let read_bests = self.bests;
         b.frame().on_tick("rules base hud: values", move |o| {
             let mem = o.guest();
             let m: &dyn GuestMemory = &*mem;
@@ -145,10 +172,11 @@ impl hooks::Feature for FeedFeature {
             // The game's, read once a tick: whether the HUD shows and what
             // a point is called.
             let shown = shows(m);
-            let label = shown.then(super::feature::points_label).flatten();
+            let bests = (shown && is_superbounce(m)).then_some(read_bests);
+            let label = (shown && bests.is_none()).then(super::feature::points_label).flatten();
             for (user, slot) in slots.iter().enumerate() {
                 let values = match slot.filter(|_| shown) {
-                    Some(slot) => fed(m, label.as_deref(), slot),
+                    Some(slot) => fed(m, label.as_deref(), slot, bests),
                     None => hidden(),
                 };
                 if user == 0 {
@@ -163,11 +191,11 @@ impl hooks::Feature for FeedFeature {
 }
 
 /// Registers the base HUD with the HUD kit, hidden, and adds its feed.
-pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<()> {
+pub fn install(registry: &mut hooks::Registry, bests: fn(u8) -> Bests) -> anyhow::Result<()> {
     let handle = hud_kit::register(Arc::new(Base));
     handle.publish(hidden());
     registry
-        .add(&FeedFeature { handle })
+        .add(&FeedFeature { handle, bests })
         .map(|_| ())
         .map_err(|e| anyhow::anyhow!("{FEED}: {e}"))
 }
@@ -178,6 +206,20 @@ mod tests {
 
     fn text(v: &Values, id: &str) -> Option<String> {
         v.get(id).filter(|v| v.shown).map(|v| v.text.clone())
+    }
+
+    #[test]
+    fn personal_bests_replace_points_in_metres_and_keep_the_clock() {
+        let v = personal_bests(
+            Bests { longest_chain: 8, fastest_launch: 12.0, highest_climb: 2.0 },
+            Some(61),
+        );
+        assert_eq!(text(&v, base::SCORE), None);
+        assert_eq!(text(&v, base::TIME), None);
+        assert_eq!(text(&v, base::CHAIN).as_deref(), Some("Longest chain x8"));
+        assert_eq!(text(&v, base::LAUNCH).as_deref(), Some("Fastest launch 36.6 m/s"));
+        assert_eq!(text(&v, base::CLIMB).as_deref(), Some("Highest climb 6.1 m"));
+        assert_eq!(text(&v, base::BOUNCE_TIME).as_deref(), Some("Time left 1:01"));
     }
 
     #[test]

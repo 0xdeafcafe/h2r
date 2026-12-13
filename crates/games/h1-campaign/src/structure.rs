@@ -139,9 +139,10 @@ pub fn prepare_all(
     report: &mut Report,
 ) -> Result<Vec<Prepared>> {
     let refs = h1.structure_bsps()?;
+    let parents = scenery::attachment_parents(h1);
     let mut out = Vec::new();
     for (i, r) in refs.iter().enumerate() {
-        let p = prepare(h1, r, i, base, ambience)?;
+        let p = prepare(h1, r, i, base, ambience, &parents)?;
         report.bsps.push(BspReport {
             index: i,
             clusters: p.sections.len().max(1),
@@ -173,6 +174,7 @@ fn prepare(
     index: usize,
     base: &Base,
     ambience: &h1_convert::ambience::Ambience,
+    parents: &std::collections::HashSet<i16>,
 ) -> Result<Prepared> {
     let src = h1.structure_bsp(r)?;
     let [col] = src
@@ -238,7 +240,9 @@ fn prepare(
     let skyless = h1_convert::clusters::skyless(&src)?;
     let lightmap = h1_convert::clusters::lightmap_bitmap(h1, &src, &laid.pages)?
         .map(|(name, _, bitmap)| (name, bitmap));
-    let (instances, scenery_variants) = scenery::instances(h1, src.world_bounds(), &base.materials, &mut textures.collision)?;
+    let (instances, scenery_variants) = scenery::instances(
+        h1, src.world_bounds(), parents, &base.materials, &mut textures.collision,
+    )?;
     let collision_materials = textures.collision.len();
     let mopp = instances.level_mopp(&collision)?;
     let checksum = fnv(&sections);
@@ -355,7 +359,7 @@ impl Prepared {
             return Err(invalid("the converted sbsp should be built"));
         };
         let clusters = scenery::clusters(&self.instances.placements, self.sections.iter().map(Section::bounds))?;
-        self.instances.write_instances(root, sbsp, &clusters)?;
+        self.instances.write_instances(root, TagId::NULL, &clusters)?;
         root.fixups.retain(|f| f.offset != PATHFINDING);
         root.block(PATHFINDING, 1, element);
         Ok(section)

@@ -98,6 +98,7 @@ pub fn register_mode_hooks() {
     game_rules::register_mode_hooks();
     // The Superbounce mode and its verifier (`crate::superbounce_mode::install`).
     mh::set_superbounce(mh::Superbounce {
+        pogo_impact: crate::superbounce_mode::pogo_impact,
         collect_awards: crate::superbounce_mode::collect_awards,
         take_awards: crate::superbounce_mode::take_awards,
         keep_waypoint_inset: |mem| {
@@ -794,7 +795,8 @@ pub fn register_core_film(
     // (docs/formats/rules/game-types-without-carriers.md, "The display"); hidden
     // in every other game, each of which has a score plate of its own.
     #[cfg(feature = "rules")]
-    crate::rules::base_hud::install(features).context("installing the base HUD")?;
+    crate::rules::base_hud::install(features, crate::superbounce_mode::personal_bests)
+        .context("installing the base HUD")?;
     // The announcer speaks the HUD's medal lines (medal_announcer.rs,
     // docs/platform/audio/audio.md, "Our medals' announcer lines"); boot gives it
     // the mixer once the audio is up.

@@ -119,6 +119,10 @@ pub mod base {
     pub const NAME: &str = "base";
     pub const SCORE: &str = "base.score";
     pub const TIME: &str = "base.time";
+    pub const CHAIN: &str = "base.chain";
+    pub const LAUNCH: &str = "base.launch";
+    pub const CLIMB: &str = "base.climb";
+    pub const BOUNCE_TIME: &str = "base.bounce-time";
 
     /// A player's score and the round's clock.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,14 +140,42 @@ pub mod base {
         crate::data::builtin(NAME)
     }
 
-    pub fn values(s: &State) -> Values {
+    pub fn hidden() -> Values {
         let mut v = Values::default();
+        for id in [SCORE, TIME, CHAIN, LAUNCH, CLIMB, BOUNCE_TIME] {
+            v.set(id, Value::hidden());
+        }
+        v
+    }
+
+    fn timer(time_left: Option<u32>) -> Value {
+        row(time_left.map(|t| format!("Time left {}", clock(t))))
+    }
+
+    pub fn values(s: &State) -> Values {
+        let mut v = hidden();
         let score = match s.limit {
             Some(l) => format!("{} {} of {l}", s.points, s.score),
             None => format!("{} {}", s.points, s.score),
         };
         v.set(SCORE, Value::text(score));
-        v.set(TIME, row(s.time_left.map(|t| format!("Time left {}", clock(t)))));
+        v.set(TIME, timer(s.time_left));
+        v
+    }
+
+    /// Personal records for one Superbounce player, in metres and m/s.
+    pub fn bests(chain: u32, launch: f32, climb: f32, time_left: Option<u32>) -> Values {
+        let mut v = hidden();
+        if chain == 0 {
+            v.set(CHAIN, Value::text("Longest chain -"));
+            v.set(LAUNCH, Value::text("Fastest launch -"));
+            v.set(CLIMB, Value::text("Highest climb -"));
+        } else {
+            v.set(CHAIN, Value::text(format!("Longest chain x{chain}")));
+            v.set(LAUNCH, Value::text(format!("Fastest launch {launch:.1} m/s")));
+            v.set(CLIMB, Value::text(format!("Highest climb {climb:.1} m")));
+        }
+        v.set(BOUNCE_TIME, timer(time_left));
         v
     }
 
@@ -763,6 +795,10 @@ impl Describe for Base {
         base::views()
             .into_iter()
             .map(|(n, s)| (n, base::values(&s)))
+            .chain([
+                ("superbounce-start", base::bests(0, 0.0, 0.0, None)),
+                ("superbounce", base::bests(7, 41.2, 23.5, Some(754))),
+            ])
             .collect()
     }
 
@@ -874,6 +910,10 @@ mod tests {
         let score = row(base::SCORE);
         assert_eq!(score + LINE, NAME_TOP);
         assert_eq!(row(base::TIME) + LINE, score);
+        assert_eq!(row(base::CLIMB), score);
+        assert_eq!(row(base::LAUNCH) + LINE, row(base::CLIMB));
+        assert_eq!(row(base::CHAIN) + LINE, row(base::LAUNCH));
+        assert_eq!(row(base::BOUNCE_TIME) + LINE, row(base::CHAIN));
     }
 
     #[test]
@@ -899,6 +939,10 @@ mod tests {
         assert_eq!(text(&Base, "kills", base::TIME).as_deref(), Some("Time left 12:34"));
         assert_eq!(text(&Base, "captures", base::TIME), None);
         assert_eq!(text(&Base, "unlimited", base::SCORE).as_deref(), Some("Points 340"));
+        assert_eq!(text(&Base, "unlimited", base::CHAIN), None);
+        assert_eq!(text(&Base, "superbounce-start", base::SCORE), None);
+        assert_eq!(text(&Base, "superbounce-start", base::LAUNCH).as_deref(), Some("Fastest launch -"));
+        assert_eq!(text(&Base, "superbounce", base::CLIMB).as_deref(), Some("Highest climb 23.5 m"));
         assert_eq!(text(&Ctf, "you-carry", ctf::ENEMY).as_deref(), Some("Enemy flag: Carried by you"));
         assert_eq!(text(&Ctf, "ours-taken", ctf::OWN).as_deref(), Some("Your flag: Taken"));
         assert_eq!(text(&Ctf, "captured", ctf::MARK), None);

@@ -22,6 +22,7 @@ pub fn rider_reply(r: &Ridden) -> wire::Rider {
         local: r.local,
         unit: r.unit,
         weapon: r.weapon,
+        charge: r.charge,
         style: s.style.id().into(),
         phase: s.phase.id().into(),
         mounted: f64::from(s.mounted),
@@ -110,6 +111,7 @@ mod tests {
     fn ridden(trick: Option<(Trick, f32)>) -> Ridden {
         Ridden {
             slot: 3,
+            charge: 5,
             local: true,
             unit: 0xe001_0007,
             weapon: 0xe002_0009,
@@ -133,6 +135,7 @@ mod tests {
         assert_eq!((r.player, r.local), (3, true));
         assert_eq!((r.unit, r.weapon), (0xe001_0007, 0xe002_0009));
         assert_eq!(r.style, "forerunner");
+        assert_eq!(r.charge, 5);
         assert_eq!(r.phase, "ride");
         assert_eq!(
             (r.mounted, r.compress, r.flare, r.tuck),

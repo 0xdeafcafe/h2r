@@ -1252,7 +1252,7 @@ impl Converted {
             _ => return Err(invalid("the structure writer left no sbsp")),
         };
         crate::acoustics::put_structure_palettes(&mut root, self.acoustics.palettes(|k| refs.id(k)));
-        self.write_instances(&mut root, sbsp)?;
+        self.write_instances(&mut root)?;
         if let Some(pf) = &self.pathfinding {
             if pf.checksum != self.checksum || pf.instance_refs.len() != self.placements.len() {
                 return Err(invalid("navigation checksum or placement count does not match BSP"));
@@ -1296,7 +1296,7 @@ impl Converted {
     }
 
     /// Instanced collision, BSP physics slots and per-cluster MOPPs.
-    pub fn write_instances(&self, root: &mut Block, own: TagId) -> Result<()> {
-        Ok(self.physics_instances().write_instances(root, own, &self.cluster_placements)?)
+    pub fn write_instances(&self, root: &mut Block) -> Result<()> {
+        Ok(self.physics_instances().write_instances(root, TagId::NULL, &self.cluster_placements)?)
     }
 }

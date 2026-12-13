@@ -115,10 +115,14 @@ pub struct Glue {
 
 impl Host for Glue {
     fn hidden_reason(&self, player: u8) -> Option<&'static str> {
-        if crate::spectator_view::CHASE_DRAWN.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.show_world_body(player) {
             return Some("chase_camera");
         }
         crate::forge_view::editing(player).then_some("forge_monitor")
+    }
+
+    fn show_world_body(&self, _player: u8) -> bool {
+        crate::spectator_view::CHASE_DRAWN.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn retire_map(&self) {

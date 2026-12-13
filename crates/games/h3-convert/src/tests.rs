@@ -1148,13 +1148,13 @@ fn a_query_resolves_an_instance_through_the_written_sbsp() {
     // Above the moved floor, a segment that stops short of it misses.
     assert!(trace_written(&c, &w, [9.5, 20.5, 3.0], [9.5, 20.5, 2.5]).is_none());
     // The definition's BSP physics slot: a Havok shape over its BSP, its
-    // box the BSP's, its datum the sbsp's own.
+    // box the BSP's, its null owner selecting structure materials.
     let defs = child(&w.root, 0x138);
     let slot = child(defs, structure::DEFINITION_PHYSICS);
     assert_eq!(slot.bytes.len(), tags::collision::BSP_PHYSICS_SIZE);
     assert_eq!(u16::from_le_bytes([slot.bytes[6], slot.bytes[7]]), 0x81);
     assert_eq!((f32_at(&slot.bytes, 0x10), f32_at(&slot.bytes, 0x20)), (0.5, 0.5));
-    assert!(slot.fixups.iter().any(|f| f.offset == 0x30 && f.kind == FixupKind::TagId(w.sbsp)));
+    assert!(slot.fixups.iter().any(|f| f.offset == 0x30 && f.kind == FixupKind::TagId(map::TagId::NULL)));
     let count = defs.fixups.iter().find_map(|f| match &f.kind {
         FixupKind::Block { count, .. } if f.offset as usize == structure::DEFINITION_PHYSICS => Some(*count),
         _ => None,

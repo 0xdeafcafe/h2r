@@ -177,7 +177,7 @@ mod tests;
 
 pub(crate) use history::history_command;
 pub(crate) use siege::map_of as siege_map_of;
-pub(crate) use hud_kit::{draft as kit_draft, kit_file, read_json as kit_read};
+pub(crate) use hud_kit::{draft as kit_draft, kit_file, list as kit_list, read_json as kit_read};
 
 /// The Diff of a bench's stage (`bench.compare`): the difference picture of
 /// two PNGs, written to `out`, and the counts.

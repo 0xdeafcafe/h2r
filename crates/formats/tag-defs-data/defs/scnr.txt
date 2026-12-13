@@ -44,7 +44,9 @@ group scnr 0x3e0 align 4
     0x0 struct placement scnr_object_placement
     0x24 unknown 0x10
     0x34 string variant -- the vehicles' variant name at the same offset; workspace/src/sandbox_source.rs
-    0x38 unknown 0x1c
+    0x38 unknown 0x14
+    0x4c f32 body_vitality_percentage -- E 0x000dc4a8 passes this tail to 0x000c42e0
+    0x50 flags32 unit_flags bits=dead|_|not_enterable_by_player -- E 0x000c4328 and 0x000c4311
   0x68 block bipeds_palette 0x28 align 4 -- tags/src/object/mod.rs (OBJECT_TYPES, bipd)
     0x0 tagref object groups=bipd
     0x8 unknown 0x20
@@ -52,7 +54,9 @@ group scnr 0x3e0 align 4
     0x0 struct placement scnr_object_placement
     0x24 unknown 0x10
     0x34 string variant -- the variant name a placed vehicle takes; workspace/src/sandbox_source.rs
-    0x38 unknown 0x1c
+    0x38 unknown 0x14
+    0x4c f32 body_vitality_percentage -- E 0x000ee91a passes this tail to 0x000c42e0
+    0x50 flags32 unit_flags bits=dead|closed|not_enterable_by_player -- E 0x000c4328, 0x000ee924 and 0x000c4311
   0x78 block vehicles_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=vehi -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20

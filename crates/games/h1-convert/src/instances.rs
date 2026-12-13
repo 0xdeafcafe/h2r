@@ -105,11 +105,13 @@ impl<T: Borrow<Bsp>> Instances<T> {
 
     /// Adds the instanced geometry definitions (each with its BSP physics
     /// slot), placements and each cluster's instance MOPP to the written
-    /// `sbsp` root; `own` is the `sbsp`'s own tag datum.
+    /// `sbsp` root. A null material owner selects the structure palette.
+    /// A non-null owner must be a collision model, never the structure tag
+    /// (0x1ee410 reads the model's material table at +0x5c).
     pub fn write_instances(
         &self,
         root: &mut Block,
-        own: TagId,
+        material_owner: TagId,
         cluster_placements: &[Vec<u16>],
     ) -> Result<()> {
         if self.placements.is_empty() {
@@ -128,7 +130,7 @@ impl<T: Borrow<Bsp>> Instances<T> {
             // The BSP physics slot, one per definition as a `coll`
             // permutation has one per BSP: the engine's instance shape is
             // the slot (`[definition + 0xb4]`, its MOPP wrapper at `+0x40`).
-            let (slot, _) = crate::bsp_physics::slot(shape, own);
+            let (slot, _) = crate::bsp_physics::slot(shape, material_owner);
             defs.block((at + DEFINITION_PHYSICS) as u32, 1, slot.aligned(16));
             for (a, v) in d.centre.iter().enumerate() {
                 defs.put_f32(at + 0x58 + 4 * a, *v);

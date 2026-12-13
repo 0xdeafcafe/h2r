@@ -386,6 +386,27 @@ See [HUD kit: how it works](hud-kit-how-it-works.md#direction-arrows).
 
 See [HUD kit: how it works](hud-kit-how-it-works.md#the-firefight-hud).
 
+### Layout profiles
+
+`content/modes/hud-layouts.yaml` gives each HUD style a motion sensor,
+weapon corner and score offset in HUD pixels. `hud_kit_core::layout`
+translates added fields as a group before compilation. Authored positions,
+relative spacing, hidden split modes, channels, grenade row origins and
+centre anchors survive the translation. The game reads back the active
+sensor table after the map swap. Studio places its sample motion sensor, shield and charge ring together
+at the selected profile’s reference centre.
+
+Studio’s HUD editor lists **Extra HUD fields**. Select a package HUD and
+a named state, then switch layouts to check the offsets. `base` has
+Superbounce records and clock states. `superbounce-all` is the combined
+guide preview. The map artwork and exact sensor centre require a paired
+game for visual confirmation.
+
+Within one HUD, the fit and overlap checks compare fields visible in
+the same state. This lets a Superbounce record occupy the Party score
+row. The checker still tests each field against the frame and compares
+separate HUDs across states unless they exclude one another.
+
 ## The preview and the checks
 
 See [HUD kit: preview, checks and the superbounce HUD](hud-kit-preview-superbounce.md#the-preview-and-the-checks).
