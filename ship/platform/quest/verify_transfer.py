@@ -3,6 +3,7 @@
 import hashlib
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -15,9 +16,33 @@ def digest(path):
     return value.hexdigest()
 
 
+def prepare(adb, directory, pack, incoming):
+    # Some Quest builds let the USB shell create directories in Android/data
+    # while the sync service's secure_mkdirs fails there. Make every parent
+    # before either push, including empty directories and imported tag trees.
+    parents = []
+    for name, prefix in (("disc", ""), ("bootcache", f"{incoming}/")):
+        root = pack / name
+        if not root.is_dir():
+            raise SystemExit(f"Missing Quest {name} directory")
+        parents.append(prefix + name)
+        for path in root.rglob("*"):
+            if path.is_symlink():
+                raise SystemExit(f"Unexpected link in Quest pack: {path}")
+            if path.is_dir():
+                parents.append(prefix + path.relative_to(pack).as_posix())
+    base = f"cd {shlex.quote(directory)} && mkdir -p"
+    command = base
+    for parent in parents:
+        arg = " " + shlex.quote(parent)
+        if len((command + arg).encode()) > 8192:
+            subprocess.run([adb, "shell", command], check=True)
+            command = base
+        command += arg
+    subprocess.run([adb, "shell", command], check=True)
+
+
 def verify(adb, directory, pack, incoming):
-    if not re.fullmatch(r"\.h2-pack-[a-f0-9]{32}", incoming):
-        raise SystemExit("Invalid Quest staging name")
     # The command has only fixed paths. Never use a name read from the device
     # as a path on the Mac or as an argument to a remote shell.
     # Imported stores contain many small tag files. Batch hashes instead of
@@ -59,4 +84,7 @@ def verify(adb, directory, pack, incoming):
 
 
 if __name__ == "__main__":
-    verify(sys.argv[1], sys.argv[2], Path(sys.argv[3]), sys.argv[4])
+    if not re.fullmatch(r"\.h2-pack-[a-f0-9]{32}", sys.argv[4]):
+        raise SystemExit("Invalid Quest staging name")
+    action = {"prepare": prepare, "verify": verify}[sys.argv[5] if len(sys.argv) > 5 else "verify"]
+    action(sys.argv[1], sys.argv[2], Path(sys.argv[3]), sys.argv[4])

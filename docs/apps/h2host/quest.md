@@ -53,6 +53,11 @@ To check the package without a headset, run
 `python3 ship/platform/quest/test/verify_native.py`. To resume an
 interrupted data transfer, close the game and run `just quest-data`.
 
+The installer creates the disc and staged boot cache directories with
+`adb shell` before copying files. This avoids the Quest sync service's
+`remote secure_mkdirs failed` error on nested paths. After a successful
+APK install, `just quest-data` followed by `just quest-run` needs no rebuild.
+
 The installer compares SHA-256 hashes for each disc and boot cache file
 on the Mac and headset. It recopies mismatches once and checks again.
 A failed check leaves the game locked until a successful transfer.

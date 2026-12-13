@@ -14,7 +14,7 @@ sys.exit(int(os.environ.get("FAIL") == "verify"))' > "$scratch/test/verify_nativ
 export APK_DIR="$scratch"
 unset ANDROID_SERIAL
 pack="$scratch/game pack"
-mkdir -p "$pack/disc/maps" "$pack/bootcache"
+mkdir -p "$pack/disc/maps" "$pack/bootcache" "$pack/disc/fonts/Owner's type; 1"
 echo image > "$pack/disc/default.xbe"
 echo menu > "$pack/disc/maps/mainmenu.map"
 echo 'image target aarch64-linux-android32' > "$pack/libh2game.so.stamp"
@@ -40,7 +40,9 @@ case "$1 $2" in
     "shell pidof") [ "${FAIL:-}" = running ] || [ "${FAIL:-}" = first ] ;;
     "shell test") [ "${FAIL:-}" = running ] ;;
     "shell mkdir"*|"shell rm"*|"shell set"*|"shell cd "*)
-        if [ "${FAIL:-}" = checksum ] && [ "${2%% *}" = cd ]; then exit 1; fi
+        case "${FAIL:-}:$2" in
+            checksum:*"find disc"*|mkdir:*"mkdir -p disc"*) exit 1 ;;
+        esac
         # Run the actual remote directory switch and rollback on a fixture.
         command=$(printf '%s' "$2" | sed "s|$DEVICE_PATH|$MOCK_FILES|g")
         if [ "${FAIL:-}" = publish ] && [ "${2%% *}" = set ]; then
@@ -50,7 +52,8 @@ case "$1 $2" in
     "push --sync")
         [ "$#" = 4 ] && [ "$4" = "$DEVICE_PATH/" ] || exit 1
         [ "${FAIL:-}" != transfer ] || exit 1
-        mkdir -p "$MOCK_FILES/disc"
+        [ -d "$MOCK_FILES/disc/maps" ] && [ -d "$MOCK_FILES/disc/fonts/Owner's type; 1" ] ||
+            { echo "remote secure_mkdirs failed: Operation not permitted" >&2; exit 1; }
         cp -R "$3/." "$MOCK_FILES/disc/"
         case "${FAIL:-}" in
             corrupted|repair) echo bad > "$MOCK_FILES/disc/maps/mainmenu.map" ;;
@@ -60,7 +63,9 @@ case "$1 $2" in
         to=$MOCK_FILES/${3#"$DEVICE_PATH"/}
         case "$2" in
             */bootcache)
-                cp -R "$2" "$to"
+                [ -d "${to}bootcache" ] || exit 1
+                if [ -d "$2/h2data" ]; then [ -d "${to}bootcache/h2data/game-variants" ] || exit 1; fi
+                cp -R "$2/." "${to}bootcache/"
                 if [ "${FAIL:-}" = extra ]; then echo bad > "${to}bootcache/unexpected"; fi ;;
             */disc/maps/mainmenu.map) if [ "${FAIL:-}" != corrupted ]; then cp "$2" "$to"; fi ;;
             */libh2game.so.stamp) [ "${FAIL:-}" != stamp ] && cp "$2" "$to" ;;
@@ -88,7 +93,7 @@ FAIL=repair "$push" "$pack" > /dev/null
 grep -Fqx "push $pack/disc/maps/mainmenu.map /sdcard/Android/data/com.h2recomp.quest.game/files/disc/maps/mainmenu.map" "$ADB_LOG"
 [ ! -e "$MOCK_FILES/bootcache/h2data" ]
 echo retained > "$MOCK_FILES/bootcache/retained"
-for fail in missing running transfer stamp checksum corrupted extra publish; do
+for fail in missing running mkdir transfer stamp checksum corrupted extra publish; do
     : > "$ADB_LOG"
     if FAIL=$fail "$push" "$pack" > /dev/null 2>&1; then
         echo "Unexpected success for $fail" >&2
@@ -96,7 +101,7 @@ for fail in missing running transfer stamp checksum corrupted extra publish; do
     fi
     [ -s "$MOCK_FILES/bootcache/retained" ]
     case "$fail" in
-        missing|running) if grep -q '^push ' "$ADB_LOG"; then exit 1; fi ;;
+        missing|running|mkdir) if grep -q '^push ' "$ADB_LOG"; then exit 1; fi ;;
     esac
 done
 : > "$ADB_LOG"
