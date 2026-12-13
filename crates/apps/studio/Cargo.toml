@@ -24,7 +24,7 @@ default = ["native", "decline"]
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
     "dear-imgui-rs/test-engine",
-    "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
+    "dep:resvg", "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
     "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
@@ -53,6 +53,7 @@ web = [
 ]
 
 [dependencies]
+resvg = { version = "0.45.1", default-features = false, optional = true }
 # Terminal Decline v0.4.0, pinned together with its vte fork in the workspace root.
 term-core = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
 mem-watch = { workspace = true, features = ["gpu"], optional = true }

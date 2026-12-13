@@ -4,7 +4,7 @@ Status: Built (headless and API; the window's painting in a windowed Studio is n
 
 ```mermaid
 flowchart LR
-  E[File > New picture..., command bar, Account > Codex] --> K[pick a kind]
+  E[Content > New picture..., File, command bar] --> K[pick a kind]
   K --> P[say what it shows]
   P --> Z[size, art brief, package]
   Z -->|Make picture| G[image job at the size, Codex by default]
@@ -24,6 +24,15 @@ A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says s
 
 ## The window
 
+Choose **Codex** for image generation or **Claude · vector** for a drawing
+from text. Claude Code reads the prompt on stdin in print mode with tools
+disabled. Studio validates the SVG shapes and renders them locally at the
+chosen dimensions (`imagegen/claude.rs`). Edits and reference pictures
+require a provider that accepts images.
+
+The choice applies to this picture. It leaves other image jobs and the
+Live account alone. Each result retains the provider that made it.
+
 | Part | Does |
 |---|---|
 | What to make | Texture, Icon, Decal or Sprite, with a line on what it is for |
@@ -32,7 +41,7 @@ A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says s
 | Art brief | none, or one `reference.brief` cut (a searchable picker of the briefs on this machine and the checked-in ones); it opens the prompt and its stamp goes in the provenance |
 | Keep it in | the local package, a searchable picker when there is more than one |
 | Destination | under the package, the tag and source file Keep writes, checked before the picture is made: a package that adds the tag already, or holds a file of that name, turns Make picture off with the reason |
-| Make picture | starts the image job; while it runs a bar fills toward a minute with the seconds beside it |
+| Make picture | starts the image job and shows the provider and elapsed seconds |
 | The picture | a texture is shown twice over each way, so a seam shows; **Keep**, **Try again** (a new picture from the words as edited) and **Open the picture**. A failure is said in words with its fix. Keep takes the name in the name field, so a name in use is changed there without drawing again. Once kept: the tag, the package, that a build and a load show it, and **Show the package folder** |
 
 The window is a centred dialog that sizes to its content; on a small window the fields and the preview shrink. `asset.new.open` shows it (with fields filled), `asset.new.close` closes it; a picture being made goes on.

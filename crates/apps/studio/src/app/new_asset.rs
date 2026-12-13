@@ -104,6 +104,7 @@ pub fn kind_ids() -> String {
 
 /// What is asked of [`App::new_asset_start`].
 pub struct NewRequest {
+    pub source: Option<String>,
     pub kind: String,
     /// The user's words.
     pub prompt: String,
@@ -253,6 +254,8 @@ pub fn keep_tag(made: &str, name: &str) -> Result<String, String> {
 /// The window's fields.
 #[derive(Clone, Debug, Default)]
 pub struct Form {
+    pub source: Option<String>,
+    pub settings: bool,
     pub open: bool,
     pub kind: usize,
     pub prompt: String,
@@ -292,7 +295,7 @@ pub fn keep_words(e: &CopyRefusal) -> String {
 pub struct NewAsset {
     pub form: Form,
     pub made: Vec<Pending>,
-    /// What the Account menu's last Codex action said (or why it failed).
+    /// What the New picture dialog's last Codex action said (or why it failed).
     pub codex_note: Option<Result<String, String>>,
 }
 
@@ -337,9 +340,9 @@ fn clean_name(name: &str) -> Result<String, String> {
 /// What to do about a picture the source could not make.
 pub fn fix_for(error: &str) -> Option<&'static str> {
     match error {
-        "missing" => Some("Install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then choose Account > Codex > Sign in."),
-        "unauthenticated" => Some("Choose Account > Codex > Sign in (it opens your browser), or run `codex login` and sign in with ChatGPT."),
-        "quota" => Some("The ChatGPT allowance is used up: try again after it resets, or sign in to another account (Account > Codex > Sign out, then Sign in)."),
+        "missing" => Some("Install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then choose Content > New picture > Codex > Sign in."),
+        "unauthenticated" => Some("Choose Content > New picture > Codex > Sign in (it opens your browser), or run `codex login` and sign in with ChatGPT."),
+        "quota" => Some("The ChatGPT allowance is used up: try again after it resets, or sign in to another account (Content > New picture > Codex > Sign out, then Sign in)."),
         "no_image" => Some("Codex answered without a picture: try again, or say more plainly what the picture shows."),
         _ => None,
     }
@@ -371,7 +374,14 @@ impl App {
         };
         // Codex has to be there and signed in: say so before a job that
         // would only fail, with the fix.
-        if self.imagegen.source_name() == "codex" {
+        let source: Option<std::sync::Arc<dyn crate::imagegen::ImageSource>> = match req.source.as_deref() {
+            None => None,
+            Some(id) if id == self.imagegen.source_name() => None,
+            Some("claude") => Some(std::sync::Arc::new(crate::imagegen::claude::ClaudeCli::default())),
+            Some("codex") => Some(std::sync::Arc::new(crate::codex_link::Linked(self.codex.clone()))),
+            Some(id) => return Err(NewError::Params(format!("unknown picture source {id:?}, choose codex or claude"))),
+        };
+        if source.as_ref().map_or(self.imagegen.source_name(), |s| s.name()) == "codex" {
             let st = self.codex.status(Some(STALE));
             if let Some(e) = LinkError::from_status(&st) {
                 return Err(NewError::Codex(e));
@@ -384,6 +394,7 @@ impl App {
             words = format!("{text}\n\n{words}");
         }
         words = format!("{words}\n\nThe picture: {}", req.prompt.trim());
+        let cite = req.brief.as_ref().map(|(_, stamp)| format!("brief {} (index {})", stamp.sha256, stamp.index_revision));
         let input = GenInput {
             prompt: words,
             references: Vec::new(),
@@ -393,12 +404,8 @@ impl App {
             out: None,
             from: None,
         };
-        let cite = req.brief.as_ref().map(|(_, stamp)| format!("brief {} (index {})", stamp.sha256, stamp.index_revision));
-        let id = match req.brief {
-            Some((_, stamp)) => self.image_generate_briefed(input, stamp),
-            None => self.image_generate(input),
-        }
-        .map_err(NewError::Refused)?;
+        let id = self.start_image(input, None, false, req.brief.map(|(_, stamp)| stamp), source)
+            .map_err(NewError::Refused)?;
         let package = req
             .package
             .map(|p| p.trim().to_owned())
@@ -446,7 +453,7 @@ impl App {
             "package": made.package,
             "prompt": made.prompt,
             "cite": made.cite,
-            "source": self.imagegen.source_name(),
+            "source": job.generator,
             "kept": made.kept,
         });
         if let Some(o) = job.outcome() {
@@ -460,7 +467,7 @@ impl App {
         if let Some(e) = job.error() {
             v["error"] = json!(e.kind());
             v["why"] = json!(e.message());
-            v["fix"] = json!(fix_for(e.kind()));
+            v["fix"] = json!((job.generator == "codex").then(|| fix_for(e.kind())).flatten());
         }
         Ok(v)
     }

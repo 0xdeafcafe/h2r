@@ -1,6 +1,5 @@
-//! The New picture window (docs/apps/studio/new-asset.md): File > New
-//! picture..., the command bar's "New picture..." and the Account menu's
-//! button open it. Pick what to make, say what it shows, choose a size, an
+//! The New picture window (docs/apps/studio/new-asset.md): Content > New
+//! picture..., File and the command bar open it. Pick what to make, say what it shows, choose a size, an
 //! art brief and the package, press **Make picture**; the picture is
 //! previewed (a texture tiled twice over, to see its seams), **Keep** puts
 //! it in a package and **Try again** makes another from the words as edited.
@@ -11,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dear_imgui_rs::{Key, Ui, WindowFlags};
+use dear_imgui_rs::{Key, Ui};
 
 use super::controls;
 use super::image_gen::picture;
@@ -104,42 +103,50 @@ impl Pictures {
 }
 
 pub fn window(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
-    let open = app.new_asset.form.open;
-    if !open && !ui.is_popup_open(POPUP) {
-        return;
-    }
-    if open && !ui.is_popup_open(POPUP) {
-        ui.open_popup(POPUP);
-    }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(POPUP)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
-        return;
-    };
-    if !open {
-        ui.close_current_popup();
-        return;
-    }
-    app.imagegen.poll();
-    body(ui, app, st, gpu);
-    if ui.is_key_pressed(Key::Escape) {
-        ui.close_current_popup();
-        app.new_asset.form.open = false;
-    }
+    let mut open = app.new_asset.form.open;
+    controls::dialog(ui, POPUP, &mut open, [492.0, 560.0], [620.0, 820.0], || {
+        app.imagegen.poll();
+        body(ui, app, st, gpu);
+        !app.new_asset.form.open
+    });
+    app.new_asset.form.open = open;
 }
 
 /// The fields' width in this window.
 pub(super) fn field_width(ui: &Ui) -> f32 {
-    (ui.main_viewport().work_size()[0] * 0.8).min(FIELD)
+    controls::dialog_width(ui, FIELD)
 }
 
 fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
-    app.codex_settings();
-    app.codex.refresh_if_stale();
-    ui.text("New picture");
-    ui.text_disabled("Say what it shows and Codex draws it; Keep puts it in a package");
+    let default = app.imagegen.source_name();
+    let mut options = vec![("codex", "Codex"), ("claude", "Claude · vector")];
+    if !matches!(default, "codex" | "claude") {
+        options.push((default, default));
+    }
+    let active = app.new_asset.form.source.as_deref().unwrap_or(default);
+    let at = options.iter().position(|o| o.0 == active).unwrap_or(0);
+    let labels: Vec<_> = options.iter().map(|o| o.1).collect();
+    if let Some(i) = controls::segmented(ui, &labels, "picture-source", at) {
+        app.new_asset.form.source = Some(options[i].0.into());
+    }
+    let provider = app.new_asset.form.source.as_deref().unwrap_or(default);
+    let mut unavailable = None;
+    if provider == "codex" {
+        app.codex_settings();
+        app.codex.refresh_if_stale();
+        let ready = app.codex.status_cached().is_some_and(|(s, _)| s.ready());
+        if !ready {
+            unavailable = Some("Check the Codex sign-in first");
+        }
+        if ready && controls::ghost(ui, "Codex settings", "picture-settings") {
+            app.new_asset.form.settings ^= true;
+        }
+        if !ready || app.new_asset.form.settings {
+            super::codex_menu::section(ui, app);
+        }
+    } else if provider == "claude" {
+        ui.text_wrapped("Claude draws vector shapes. Studio renders them to PNG.");
+    }
 
     theme::section(ui, "What to make");
     let labels: Vec<&str> = KINDS.iter().map(|k| k.label).collect();
@@ -177,7 +184,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     let conflict = destination(ui, app, st, kind);
 
     ui.spacing();
-    let off = codex_state(ui, app);
+    let off = unavailable.or_else(|| app.imagegen.busy().then_some("Wait for the current picture"));
     let off = off.or_else(|| {
         app.new_asset.form.prompt.trim().is_empty().then_some("Say what the picture shows")
     });
@@ -185,8 +192,8 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     let off = off.or(conflict.then_some("Change the name or the package first"));
     // Cancel on the left, the primary on the right.
     if controls::action(ui, "Cancel", "new-asset-close") {
-        ui.close_current_popup();
         app.new_asset.form.open = false;
+        return;
     }
     ui.same_line();
     if controls::primary_action_off(ui, "Make picture", "new-asset-go", off) {
@@ -240,6 +247,7 @@ fn make(app: &mut App) {
     };
     let form = &app.new_asset.form;
     let req = NewRequest {
+        source: form.source.clone(),
         kind: kind.id.to_owned(),
         prompt: form.prompt.clone(),
         name: Some(form.name.clone()).filter(|n| !n.trim().is_empty()),
@@ -304,7 +312,8 @@ fn package_row(ui: &Ui, app: &mut App, st: &mut Pictures, packages: &[String]) {
 
 /// A searchable list in a dialog: `rows` are (key, label). The key picked.
 pub(super) fn pick_dialog(ui: &Ui, popup: &str, id: &str, query: &mut String, rows: &[(String, String)], current: &str) -> Option<String> {
-    let _modal = ui.begin_modal_popup_config(popup).flags(WindowFlags::ALWAYS_AUTO_RESIZE).begin()?;
+    let mut open = true;
+    let _modal = controls::auto_dialog(ui, popup, Some(&mut open))?;
     ui.set_next_item_width(field_width(ui));
     ui.input_text(format!("##{id}-search"), query).hint("Search").build();
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -331,36 +340,10 @@ pub(super) fn pick_dialog(ui: &Ui, popup: &str, id: &str, query: &mut String, ro
     if hidden > 0 {
         controls::readout(ui, &format!("{hidden} more: type to narrow the list"), Some(theme::FAINT));
     }
-    if picked.is_some() || controls::ghost(ui, "Close", &format!("{id}-close")) || ui.is_key_pressed(Key::Escape) {
+    if picked.is_some() || ui.is_key_pressed(Key::Escape) {
         ui.close_current_popup();
     }
     picked
-}
-
-/// What Codex needs before it can draw, as the window says it. `Some` is the
-/// reason Make picture is off.
-fn codex_state(ui: &Ui, app: &mut App) -> Option<&'static str> {
-    if app.imagegen.source_name() != "codex" {
-        ui.text_disabled(format!("Made with the {} image source", app.imagegen.source_name()));
-        return None;
-    }
-    let Some((st, _)) = app.codex.status_cached() else {
-        ui.text_disabled("Asking Codex...");
-        return None;
-    };
-    if let Some(fix) = st.fix() {
-        let what = if st.installed { "Codex is signed out" } else { "Codex is not installed" };
-        crate::ui::states::failed(ui, what, fix);
-        if st.installed && !app.codex.signing_in() && controls::action_off(ui, "Sign in to Codex", "new-asset-sign-in", None) {
-            app.new_asset.codex_note = Some(match app.codex.sign_in() {
-                Ok(line) => Ok(line),
-                Err(e) => Err(e.message),
-            });
-        }
-        return Some(if st.installed { "Sign in to Codex first" } else { "Install Codex first" });
-    }
-    ui.text_disabled("Made with Codex (your ChatGPT account)");
-    None
 }
 
 /// The newest picture: working with a bar, its preview with Keep and Try
@@ -374,10 +357,8 @@ fn result(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>, off: Opt
     match r["state"].as_str() {
         Some("running") => {
             let seconds = r["seconds"].as_u64().unwrap_or(0);
-            // Codex does not say how far it is: the bar fills toward a
-            // minute, which is about what a picture takes.
-            ui.progress_bar((seconds as f32 / 60.0).min(0.95)).size([field_width(ui), 8.0]).overlay_text("").build();
-            controls::readout(ui, &format!("Codex is drawing it: {seconds} s, usually about a minute"), None);
+            let source = r["source"].as_str().unwrap_or("Studio");
+            controls::readout(ui, &format!("Drawing with {source} · {seconds} s"), None);
         }
         Some("failed") => {
             crate::ui::states::failed(ui, "The picture was not made", r["why"].as_str().unwrap_or(""));
