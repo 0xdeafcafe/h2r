@@ -107,6 +107,13 @@ impl Group for PhmoGroup {
     const FOURCC: [u8; 4] = [0x70, 0x68, 0x6d, 0x6f];
 }
 
+/// The `phys` group.
+#[derive(Clone, Copy, Debug)]
+pub struct PhysGroup;
+impl Group for PhysGroup {
+    const FOURCC: [u8; 4] = [0x70, 0x68, 0x79, 0x73];
+}
+
 /// The `proj` group.
 #[derive(Clone, Copy, Debug)]
 pub struct ProjGroup;
@@ -121,6 +128,13 @@ impl Group for ShadGroup {
     const FOURCC: [u8; 4] = [0x73, 0x68, 0x61, 0x64];
 }
 
+/// The `slit` group.
+#[derive(Clone, Copy, Debug)]
+pub struct SlitGroup;
+impl Group for SlitGroup {
+    const FOURCC: [u8; 4] = [0x73, 0x6c, 0x69, 0x74];
+}
+
 /// The `snd!` group.
 #[derive(Clone, Copy, Debug)]
 pub struct SndX21Group;
@@ -133,6 +147,13 @@ impl Group for SndX21Group {
 pub struct StemGroup;
 impl Group for StemGroup {
     const FOURCC: [u8; 4] = [0x73, 0x74, 0x65, 0x6d];
+}
+
+/// The `udlg` group.
+#[derive(Clone, Copy, Debug)]
+pub struct UdlgGroup;
+impl Group for UdlgGroup {
+    const FOURCC: [u8; 4] = [0x75, 0x64, 0x6c, 0x67];
 }
 
 /// The `vehi` group.
@@ -525,6 +546,12 @@ pub struct BipdDeadSphereShapes {
     pub user_data: u32,
     /// `+0x2c`
     pub radius: f32,
+    /// `+0x34`
+    pub transform_size: i16,
+    /// `+0x36`
+    pub transform_count: i16,
+    /// `+0x3c`
+    pub transform_user_data: u32,
     /// `+0x40`
     pub rotation_i: [f32; 3],
     /// `+0x4c`
@@ -564,6 +591,9 @@ impl Decode for BipdDeadSphereShapes {
             count: i16_at(&b, 0x26),
             user_data: u32_at(&b, 0x28),
             radius: f32_at(&b, 0x2c),
+            transform_size: i16_at(&b, 0x34),
+            transform_count: i16_at(&b, 0x36),
+            transform_user_data: u32_at(&b, 0x3c),
             rotation_i: std::array::from_fn(|k| f32_at(&b, 0x40 + 4 * k)),
             w_rotation_i: f32_at(&b, 0x4c),
             rotation_j: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
@@ -675,6 +705,12 @@ pub struct BipdSphereShapes {
     pub user_data: u32,
     /// `+0x2c`
     pub radius: f32,
+    /// `+0x34`
+    pub transform_size: i16,
+    /// `+0x36`
+    pub transform_count: i16,
+    /// `+0x3c`
+    pub transform_user_data: u32,
     /// `+0x40`
     pub rotation_i: [f32; 3],
     /// `+0x4c`
@@ -714,6 +750,9 @@ impl Decode for BipdSphereShapes {
             count: i16_at(&b, 0x26),
             user_data: u32_at(&b, 0x28),
             radius: f32_at(&b, 0x2c),
+            transform_size: i16_at(&b, 0x34),
+            transform_count: i16_at(&b, 0x36),
+            transform_user_data: u32_at(&b, 0x3c),
             rotation_i: std::array::from_fn(|k| f32_at(&b, 0x40 + 4 * k)),
             w_rotation_i: f32_at(&b, 0x4c),
             rotation_j: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
@@ -881,14 +920,22 @@ pub struct Hlmt {
     pub animation_group: u32,
     /// `+0x14`
     pub animation: TagRef<AnyGroup>,
+    /// `+0x18`
+    pub physics: TagRef<PhysGroup>,
     /// `+0x20`
     pub physics_model: TagRef<PhmoGroup>,
+    /// `+0x28`
+    pub disappear_distance: f32,
+    /// `+0x2c`
+    pub begin_fade_distance: f32,
     /// `+0x34`
     pub lod_distances: [f32; 5],
     /// `+0x4c`
     pub lod_count: u16,
     /// `+0x50`
     pub variants: Vec<HlmtVariants>,
+    /// `+0x58`
+    pub materials: Vec<HlmtMaterials>,
     /// `+0x60`
     pub new_damage_info: Vec<HlmtNewDamageInfo>,
     /// `+0x68`
@@ -899,16 +946,42 @@ pub struct Hlmt {
     pub nodes: Vec<HlmtNodes>,
     /// `+0x80`
     pub h1_dialogue_flags: u32,
+    /// `+0x84`
+    pub model_object_data: Vec<HlmtModelObjectData>,
+    /// `+0x8c`
+    pub default_dialogue: TagRef<UdlgGroup>,
+    /// `+0x94`
+    pub active_camo_shader: TagRef<ShadGroup>,
     /// `+0x9c`
     pub h1_dialogue_regions: Vec<HlmtH1DialogueRegions>,
+    /// `+0xa4`
+    pub render_only_node_flags_1: u32,
+    /// `+0xa8`
+    pub render_only_node_flags_2: u32,
+    /// `+0xac`
+    pub render_only_node_flags_3: u32,
+    /// `+0xc4`
+    pub render_only_section_flags_1: u32,
+    /// `+0xc8`
+    pub render_only_section_flags_2: u32,
+    /// `+0xcc`
+    pub render_only_section_flags_3: u32,
+    /// `+0xf0`
+    pub hologram_shader: TagRef<ShadGroup>,
+    /// `+0xf8`
+    pub hologram_control_function: StringId,
     /// `+0xfc`
     pub extension_signature: u32,
     /// `+0x100`
     pub h3_damage_flags: u32,
+    /// `+0x104`
+    pub h3_collision_damage_reporting_type: u8,
+    /// `+0x105`
+    pub h3_response_damage_reporting_type: u8,
 }
 
 impl Decode for Hlmt {
-    const SIZE: u32 = 0x104;
+    const SIZE: u32 = 0x108;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
@@ -918,18 +991,35 @@ impl Decode for Hlmt {
             collision_model: TagRef::new(u32_at(&b, 0xc)),
             animation_group: u32_at(&b, 0x10),
             animation: TagRef::new(u32_at(&b, 0x14)),
+            physics: TagRef::new(u32_at(&b, 0x1c)),
             physics_model: TagRef::new(u32_at(&b, 0x24)),
+            disappear_distance: f32_at(&b, 0x28),
+            begin_fade_distance: f32_at(&b, 0x2c),
             lod_distances: std::array::from_fn(|k| f32_at(&b, 0x34 + 4 * k)),
             lod_count: u16_at(&b, 0x4c),
             variants: block::<HlmtVariants>(r, &b, 0x50)?,
+            materials: block::<HlmtMaterials>(r, &b, 0x58)?,
             new_damage_info: block::<HlmtNewDamageInfo>(r, &b, 0x60)?,
             targets: block::<HlmtTargets>(r, &b, 0x68)?,
             regions: block::<HlmtRegions>(r, &b, 0x70)?,
             nodes: block::<HlmtNodes>(r, &b, 0x78)?,
             h1_dialogue_flags: u32_at(&b, 0x80),
+            model_object_data: block::<HlmtModelObjectData>(r, &b, 0x84)?,
+            default_dialogue: TagRef::new(u32_at(&b, 0x90)),
+            active_camo_shader: TagRef::new(u32_at(&b, 0x98)),
             h1_dialogue_regions: block::<HlmtH1DialogueRegions>(r, &b, 0x9c)?,
+            render_only_node_flags_1: u32_at(&b, 0xa4),
+            render_only_node_flags_2: u32_at(&b, 0xa8),
+            render_only_node_flags_3: u32_at(&b, 0xac),
+            render_only_section_flags_1: u32_at(&b, 0xc4),
+            render_only_section_flags_2: u32_at(&b, 0xc8),
+            render_only_section_flags_3: u32_at(&b, 0xcc),
+            hologram_shader: TagRef::new(u32_at(&b, 0xf4)),
+            hologram_control_function: StringId(u32_at(&b, 0xf8)),
             extension_signature: u32_at(&b, 0xfc),
             h3_damage_flags: u32_at(&b, 0x100),
+            h3_collision_damage_reporting_type: u8_at(&b, 0x104),
+            h3_response_damage_reporting_type: u8_at(&b, 0x105),
         })
     }
 }
@@ -955,6 +1045,63 @@ impl Decode for HlmtH1DialogueRegions {
         Ok(Self {
             threshold: f32_at(&b, 0x0),
             flags: u32_at(&b, 0x4),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtMaterials {
+    /// `+0x0`
+    pub material_name: StringId,
+    /// `+0x4`
+    pub material_type: u16,
+    /// `+0x6`
+    pub damage_section: i16,
+    /// `+0x8`
+    pub collision_global_material_index: i16,
+    /// `+0xa`
+    pub damage_global_material_index: i16,
+    /// `+0xc`
+    pub global_material_name: StringId,
+    /// `+0x10`
+    pub global_material_index: i16,
+}
+
+impl Decode for HlmtMaterials {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            material_name: StringId(u32_at(&b, 0x0)),
+            material_type: u16_at(&b, 0x4),
+            damage_section: i16_at(&b, 0x6),
+            collision_global_material_index: i16_at(&b, 0x8),
+            damage_global_material_index: i16_at(&b, 0xa),
+            global_material_name: StringId(u32_at(&b, 0xc)),
+            global_material_index: i16_at(&b, 0x10),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtModelObjectData {
+    /// `+0x0`
+    pub kind: u16,
+    /// `+0x10`
+    pub radius: f32,
+}
+
+impl Decode for HlmtModelObjectData {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            kind: u16_at(&b, 0x0),
+            radius: f32_at(&b, 0x10),
         })
     }
 }
@@ -1372,6 +1519,10 @@ pub struct HlmtTargets {
     pub radius: f32,
     /// `+0x8`
     pub cone_angle: f32,
+    /// `+0xc`
+    pub damage_section_index: i16,
+    /// `+0xe`
+    pub variant_index: i16,
     /// `+0x10`
     pub weight: f32,
     /// `+0x14`
@@ -1390,6 +1541,8 @@ impl Decode for HlmtTargets {
             marker: StringId(u32_at(&b, 0x0)),
             radius: f32_at(&b, 0x4),
             cone_angle: f32_at(&b, 0x8),
+            damage_section_index: i16_at(&b, 0xc),
+            variant_index: i16_at(&b, 0xe),
             weight: f32_at(&b, 0x10),
             flags: u32_at(&b, 0x14),
             lock_on_distance: f32_at(&b, 0x18),
@@ -1409,6 +1562,10 @@ pub struct HlmtVariants {
     pub objects: Vec<HlmtVariantsObjects>,
     /// `+0x24`
     pub h1_voice_selector: u32,
+    /// `+0x2c`
+    pub dialogue_sound_effect: StringId,
+    /// `+0x30`
+    pub dialogue: TagRef<UdlgGroup>,
 }
 
 impl Decode for HlmtVariants {
@@ -1423,12 +1580,18 @@ impl Decode for HlmtVariants {
             regions: block::<HlmtVariantsRegions>(r, &b, 0x14)?,
             objects: block::<HlmtVariantsObjects>(r, &b, 0x1c)?,
             h1_voice_selector: u32_at(&b, 0x24),
+            dialogue_sound_effect: StringId(u32_at(&b, 0x2c)),
+            dialogue: TagRef::new(u32_at(&b, 0x34)),
         })
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HlmtVariantsObjects {
+    /// `+0x0`
+    pub parent_marker: StringId,
+    /// `+0x4`
+    pub child_marker: StringId,
     /// `+0x8`
     pub object: TagRef<AnyGroup>,
 }
@@ -1440,6 +1603,8 @@ impl Decode for HlmtVariantsObjects {
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
+            parent_marker: StringId(u32_at(&b, 0x0)),
+            child_marker: StringId(u32_at(&b, 0x4)),
             object: TagRef::new(u32_at(&b, 0xc)),
         })
     }
@@ -1451,8 +1616,12 @@ pub struct HlmtVariantsRegions {
     pub region: StringId,
     /// `+0x4`
     pub model_region: u8,
+    /// `+0x6`
+    pub parent_variant_index: i16,
     /// `+0x8`
     pub permutations: Vec<HlmtVariantsRegionsPermutations>,
+    /// `+0x10`
+    pub sort_order: u16,
 }
 
 impl Decode for HlmtVariantsRegions {
@@ -1464,7 +1633,9 @@ impl Decode for HlmtVariantsRegions {
         Ok(Self {
             region: StringId(u32_at(&b, 0x0)),
             model_region: u8_at(&b, 0x4),
+            parent_variant_index: i16_at(&b, 0x6),
             permutations: block::<HlmtVariantsRegionsPermutations>(r, &b, 0x8)?,
+            sort_order: u16_at(&b, 0x10),
         })
     }
 }
@@ -1473,8 +1644,12 @@ impl Decode for HlmtVariantsRegions {
 pub struct HlmtVariantsRegionsPermutations {
     /// `+0x0`
     pub permutation: StringId,
+    /// `+0x5`
+    pub flags: u8,
     /// `+0x8`
     pub probability: f32,
+    /// `+0xc`
+    pub states: Vec<HlmtVariantsRegionsPermutationsStates>,
 }
 
 impl Decode for HlmtVariantsRegionsPermutations {
@@ -1485,7 +1660,42 @@ impl Decode for HlmtVariantsRegionsPermutations {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
             permutation: StringId(u32_at(&b, 0x0)),
+            flags: u8_at(&b, 0x5),
             probability: f32_at(&b, 0x8),
+            states: block::<HlmtVariantsRegionsPermutationsStates>(r, &b, 0xc)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HlmtVariantsRegionsPermutationsStates {
+    /// `+0x0`
+    pub permutation_name: StringId,
+    /// `+0x5`
+    pub property_flags: u8,
+    /// `+0x6`
+    pub state: u16,
+    /// `+0x8`
+    pub looping_effect: TagRef<AnyGroup>,
+    /// `+0x10`
+    pub looping_effect_marker_name: StringId,
+    /// `+0x14`
+    pub initial_probability: f32,
+}
+
+impl Decode for HlmtVariantsRegionsPermutationsStates {
+    const SIZE: u32 = 0x18;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            permutation_name: StringId(u32_at(&b, 0x0)),
+            property_flags: u8_at(&b, 0x5),
+            state: u16_at(&b, 0x6),
+            looping_effect: TagRef::new(u32_at(&b, 0xc)),
+            looping_effect_marker_name: StringId(u32_at(&b, 0x10)),
+            initial_probability: f32_at(&b, 0x14),
         })
     }
 }
@@ -1819,12 +2029,16 @@ pub struct Mode {
     pub name: StringId,
     /// `+0x4`
     pub flags: u16,
+    /// `+0x8`
+    pub model_checksum: i32,
     /// `+0x14`
     pub compression: Vec<ModeCompression>,
     /// `+0x1c`
     pub regions: Vec<ModeRegions>,
     /// `+0x24`
     pub sections: Vec<ModeSections>,
+    /// `+0x2c`
+    pub invalid_section_pair_bits: Vec<ModeInvalidSectionPairBits>,
     /// `+0x34`
     pub section_groups: Vec<ModeSectionGroups>,
     /// `+0x3c`
@@ -1835,6 +2049,12 @@ pub struct Mode {
     pub marker_groups: Vec<ModeMarkerGroups>,
     /// `+0x60`
     pub materials: Vec<ModeMaterials>,
+    /// `+0x70`
+    pub dont_draw_over_camera_cosine_angle: f32,
+    /// `+0x74`
+    pub prt_info: Vec<ModePrtInfo>,
+    /// `+0x7c`
+    pub section_render_leaves: Vec<ModeSectionRenderLeaves>,
 }
 
 impl Decode for Mode {
@@ -1846,14 +2066,19 @@ impl Decode for Mode {
         Ok(Self {
             name: StringId(u32_at(&b, 0x0)),
             flags: u16_at(&b, 0x4),
+            model_checksum: i32_at(&b, 0x8),
             compression: block::<ModeCompression>(r, &b, 0x14)?,
             regions: block::<ModeRegions>(r, &b, 0x1c)?,
             sections: block::<ModeSections>(r, &b, 0x24)?,
+            invalid_section_pair_bits: block::<ModeInvalidSectionPairBits>(r, &b, 0x2c)?,
             section_groups: block::<ModeSectionGroups>(r, &b, 0x34)?,
             lod_section_groups: std::array::from_fn(|k| u8_at(&b, 0x3c + 1 * k)),
             nodes: block::<ModeNodes>(r, &b, 0x48)?,
             marker_groups: block::<ModeMarkerGroups>(r, &b, 0x58)?,
             materials: block::<ModeMaterials>(r, &b, 0x60)?,
+            dont_draw_over_camera_cosine_angle: f32_at(&b, 0x70),
+            prt_info: block::<ModePrtInfo>(r, &b, 0x74)?,
+            section_render_leaves: block::<ModeSectionRenderLeaves>(r, &b, 0x7c)?,
         })
     }
 }
@@ -1882,6 +2107,24 @@ impl Decode for ModeCompression {
             position_bounds: std::array::from_fn(|k| f32_at(&b, 0x0 + 4 * k)),
             texcoord_bounds: std::array::from_fn(|k| f32_at(&b, 0x18 + 4 * k)),
             texcoord2_bounds: std::array::from_fn(|k| f32_at(&b, 0x28 + 4 * k)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeInvalidSectionPairBits {
+    /// `+0x0`
+    pub bits: i32,
+}
+
+impl Decode for ModeInvalidSectionPairBits {
+    const SIZE: u32 = 0x4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            bits: i32_at(&b, 0x0),
         })
     }
 }
@@ -1939,8 +2182,12 @@ impl Decode for ModeMarkerGroupsMarkers {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModeMaterials {
+    /// `+0x0`
+    pub old_shader: TagRef<AnyGroup>,
     /// `+0x8`
     pub shader: TagRef<ShadGroup>,
+    /// `+0x10`
+    pub properties: Vec<ModeMaterialsProperties>,
 }
 
 impl Decode for ModeMaterials {
@@ -1950,7 +2197,33 @@ impl Decode for ModeMaterials {
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
+            old_shader: TagRef::new(u32_at(&b, 0x4)),
             shader: TagRef::new(u32_at(&b, 0xc)),
+            properties: block::<ModeMaterialsProperties>(r, &b, 0x10)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeMaterialsProperties {
+    /// `+0x0`
+    pub kind: u16,
+    /// `+0x2`
+    pub integer_value: i16,
+    /// `+0x4`
+    pub real_value: f32,
+}
+
+impl Decode for ModeMaterialsProperties {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            kind: u16_at(&b, 0x0),
+            integer_value: i16_at(&b, 0x2),
+            real_value: f32_at(&b, 0x4),
         })
     }
 }
@@ -2007,9 +2280,155 @@ impl Decode for ModeNodes {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ModePrtInfo {
+    /// `+0x0`
+    pub sh_order: u16,
+    /// `+0x2`
+    pub number_of_clusters: u16,
+    /// `+0x4`
+    pub pca_vectors_per_cluster: u16,
+    /// `+0x6`
+    pub number_of_rays: u16,
+    /// `+0x8`
+    pub number_of_bounces: u16,
+    /// `+0xa`
+    pub material_index_for_sbsfc_scattering: u16,
+    /// `+0xc`
+    pub length_scale: f32,
+    /// `+0x10`
+    pub number_of_lods_in_model: u16,
+    /// `+0x14`
+    pub lod_info: Vec<ModePrtInfoLodInfo>,
+    /// `+0x1c`
+    pub cluster_basis: Vec<ModePrtInfoClusterBasis>,
+    /// `+0x3c`
+    pub section_struct_size: u32,
+    /// `+0x40`
+    pub resource_area_size: u32,
+    /// `+0x44`
+    pub resources: Vec<ModePrtInfoResources>,
+    /// `+0x4c`
+    pub owner: TagRef<AnyGroup>,
+    /// `+0x50`
+    pub runtime_block_offset: i16,
+    /// `+0x52`
+    pub runtime_loaded: u8,
+    /// `+0x54`
+    pub runtime_cache_handle: u32,
+}
+
+impl Decode for ModePrtInfo {
+    const SIZE: u32 = 0x58;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            sh_order: u16_at(&b, 0x0),
+            number_of_clusters: u16_at(&b, 0x2),
+            pca_vectors_per_cluster: u16_at(&b, 0x4),
+            number_of_rays: u16_at(&b, 0x6),
+            number_of_bounces: u16_at(&b, 0x8),
+            material_index_for_sbsfc_scattering: u16_at(&b, 0xa),
+            length_scale: f32_at(&b, 0xc),
+            number_of_lods_in_model: u16_at(&b, 0x10),
+            lod_info: block::<ModePrtInfoLodInfo>(r, &b, 0x14)?,
+            cluster_basis: block::<ModePrtInfoClusterBasis>(r, &b, 0x1c)?,
+            section_struct_size: u32_at(&b, 0x3c),
+            resource_area_size: u32_at(&b, 0x40),
+            resources: block::<ModePrtInfoResources>(r, &b, 0x44)?,
+            owner: TagRef::new(u32_at(&b, 0x4c)),
+            runtime_block_offset: i16_at(&b, 0x50),
+            runtime_loaded: u8_at(&b, 0x52),
+            runtime_cache_handle: u32_at(&b, 0x54),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModePrtInfoClusterBasis {
+    /// `+0x0`
+    pub basis_data: f32,
+}
+
+impl Decode for ModePrtInfoClusterBasis {
+    const SIZE: u32 = 0x4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            basis_data: f32_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModePrtInfoLodInfo {
+    /// `+0x0`
+    pub cluster_offset: u32,
+    /// `+0x4`
+    pub section_info: Vec<ModePrtInfoLodInfoSectionInfo>,
+}
+
+impl Decode for ModePrtInfoLodInfo {
+    const SIZE: u32 = 0xc;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            cluster_offset: u32_at(&b, 0x0),
+            section_info: block::<ModePrtInfoLodInfoSectionInfo>(r, &b, 0x4)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModePrtInfoLodInfoSectionInfo {
+    /// `+0x0`
+    pub section_index: i32,
+    /// `+0x4`
+    pub pca_data_offset: u32,
+}
+
+impl Decode for ModePrtInfoLodInfoSectionInfo {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            section_index: i32_at(&b, 0x0),
+            pca_data_offset: u32_at(&b, 0x4),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModePrtInfoResources {
+    /// `+0x0`
+    pub resource: BlockResource,
+}
+
+impl Decode for ModePrtInfoResources {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            resource: BlockResource::decode(r, at + 0x0)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ModeRegions {
     /// `+0x0`
     pub name: StringId,
+    /// `+0x4`
+    pub old_node_map_offset: i16,
     /// `+0x8`
     pub permutations: Vec<ModeRegionsPermutations>,
 }
@@ -2022,6 +2441,7 @@ impl Decode for ModeRegions {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
             name: StringId(u32_at(&b, 0x0)),
+            old_node_map_offset: i16_at(&b, 0x4),
             permutations: block::<ModeRegionsPermutations>(r, &b, 0x8)?,
         })
     }
@@ -2065,6 +2485,8 @@ impl Decode for ModeRegionsPermutations {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModeSectionGroups {
+    /// `+0x0`
+    pub detail_levels: u16,
     /// `+0x4`
     pub compound_nodes: Vec<ModeSectionGroupsCompoundNodes>,
 }
@@ -2076,6 +2498,7 @@ impl Decode for ModeSectionGroups {
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
+            detail_levels: u16_at(&b, 0x0),
             compound_nodes: block::<ModeSectionGroupsCompoundNodes>(r, &b, 0x4)?,
         })
     }
@@ -2083,6 +2506,12 @@ impl Decode for ModeSectionGroups {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModeSectionGroupsCompoundNodes {
+    /// `+0x4`
+    pub node_weight_0: f32,
+    /// `+0x8`
+    pub node_weight_1: f32,
+    /// `+0xc`
+    pub node_weight_2: f32,
 }
 
 impl Decode for ModeSectionGroupsCompoundNodes {
@@ -2092,6 +2521,96 @@ impl Decode for ModeSectionGroupsCompoundNodes {
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
+            node_weight_0: f32_at(&b, 0x4),
+            node_weight_1: f32_at(&b, 0x8),
+            node_weight_2: f32_at(&b, 0xc),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSectionRenderLeaves {
+    /// `+0x0`
+    pub node_render_leaves: Vec<ModeSectionRenderLeavesNodeRenderLeaves>,
+}
+
+impl Decode for ModeSectionRenderLeaves {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            node_render_leaves: block::<ModeSectionRenderLeavesNodeRenderLeaves>(r, &b, 0x0)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSectionRenderLeavesNodeRenderLeaves {
+    /// `+0x0`
+    pub collision_leaves: Vec<ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves>,
+    /// `+0x8`
+    pub surface_references: Vec<ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences>,
+}
+
+impl Decode for ModeSectionRenderLeavesNodeRenderLeaves {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            collision_leaves: block::<ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves>(r, &b, 0x0)?,
+            surface_references: block::<ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences>(r, &b, 0x8)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves {
+    /// `+0x0`
+    pub cluster: i16,
+    /// `+0x2`
+    pub surface_reference_count: i16,
+    /// `+0x4`
+    pub first_surface_reference_index: i32,
+}
+
+impl Decode for ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            cluster: i16_at(&b, 0x0),
+            surface_reference_count: i16_at(&b, 0x2),
+            first_surface_reference_index: i32_at(&b, 0x4),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences {
+    /// `+0x0`
+    pub strip_index: i16,
+    /// `+0x2`
+    pub lightmap_triangle_index: i16,
+    /// `+0x4`
+    pub bsp_node_index: i32,
+}
+
+impl Decode for ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            strip_index: i16_at(&b, 0x0),
+            lightmap_triangle_index: i16_at(&b, 0x2),
+            bsp_node_index: i32_at(&b, 0x4),
         })
     }
 }
@@ -2104,10 +2623,40 @@ pub struct ModeSections {
     pub triangle_count: u16,
     /// `+0x8`
     pub part_count: u16,
+    /// `+0xa`
+    pub shadow_casting_triangle_count: u16,
+    /// `+0xc`
+    pub shadow_casting_part_count: u16,
+    /// `+0xe`
+    pub opaque_point_count: u16,
+    /// `+0x10`
+    pub opaque_vertex_count: u16,
+    /// `+0x12`
+    pub opaque_part_count: u16,
+    /// `+0x14`
+    pub opaque_maximum_nodes_vertex: u8,
+    /// `+0x15`
+    pub transparent_maximum_nodes_vertex: u8,
+    /// `+0x16`
+    pub shadow_casting_rigid_triangle_count: u16,
     /// `+0x18`
     pub geometry_classification: u16,
     /// `+0x1a`
     pub compression_flags: u16,
+    /// `+0x24`
+    pub hardware_node_count: u8,
+    /// `+0x25`
+    pub node_map_size: u8,
+    /// `+0x26`
+    pub software_plane_count: u16,
+    /// `+0x28`
+    pub total_subpart_count: u16,
+    /// `+0x2a`
+    pub section_lighting_flags: u16,
+    /// `+0x2c`
+    pub rigid_node_index: i16,
+    /// `+0x2e`
+    pub flags: u16,
     /// `+0x30`
     pub runtime_section_count: u32,
     /// `+0x34`
@@ -2138,8 +2687,23 @@ impl Decode for ModeSections {
             vertex_count: u16_at(&b, 0x4),
             triangle_count: u16_at(&b, 0x6),
             part_count: u16_at(&b, 0x8),
+            shadow_casting_triangle_count: u16_at(&b, 0xa),
+            shadow_casting_part_count: u16_at(&b, 0xc),
+            opaque_point_count: u16_at(&b, 0xe),
+            opaque_vertex_count: u16_at(&b, 0x10),
+            opaque_part_count: u16_at(&b, 0x12),
+            opaque_maximum_nodes_vertex: u8_at(&b, 0x14),
+            transparent_maximum_nodes_vertex: u8_at(&b, 0x15),
+            shadow_casting_rigid_triangle_count: u16_at(&b, 0x16),
             geometry_classification: u16_at(&b, 0x18),
             compression_flags: u16_at(&b, 0x1a),
+            hardware_node_count: u8_at(&b, 0x24),
+            node_map_size: u8_at(&b, 0x25),
+            software_plane_count: u16_at(&b, 0x26),
+            total_subpart_count: u16_at(&b, 0x28),
+            section_lighting_flags: u16_at(&b, 0x2a),
+            rigid_node_index: i16_at(&b, 0x2c),
+            flags: u16_at(&b, 0x2e),
             runtime_section_count: u32_at(&b, 0x30),
             runtime_section_data: u32_at(&b, 0x34),
             section_struct_size: u32_at(&b, 0x40),
@@ -2778,6 +3342,8 @@ pub struct Shad {
     pub postprocess: Vec<ShadPostprocess>,
     /// `+0x2c`
     pub bitmap_images: Vec<ShadBitmapImages>,
+    /// `+0x34`
+    pub light_response: TagRef<SlitGroup>,
     /// `+0x3c`: Selects the level-of-detail bias for this shader.
     pub lod_bias_select: u16,
     /// `+0x3e`
@@ -2803,6 +3369,7 @@ impl Decode for Shad {
             shader_flags: u16_at(&b, 0x16),
             postprocess: block::<ShadPostprocess>(r, &b, 0x20)?,
             bitmap_images: block::<ShadBitmapImages>(r, &b, 0x2c)?,
+            light_response: TagRef::new(u32_at(&b, 0x38)),
             lod_bias_select: u16_at(&b, 0x3c),
             int_input_4: u16_at(&b, 0x3e),
             int_input_5: u16_at(&b, 0x40),
@@ -2850,10 +3417,22 @@ pub struct ShadParameters {
     pub self_illum_color: [f32; 3],
     /// `+0x1c`: Gives the lightmap emission strength.
     pub lightmap_emission: f32,
+    /// `+0x20`: Scales the requested lightmap resolution.
+    pub lightmap_resolution_scale: f32,
+    /// `+0x24`: Holds the half-life setting for the lightmap.
+    pub lightmap_half_life: f32,
+    /// `+0x28`: Scales the diffuse contribution to the lightmap.
+    pub lightmap_diffuse_scale: f32,
+    /// `+0x2c`
+    pub alpha_test_map: TagRef<BitmGroup>,
     /// `+0x34`
     pub specular_map: TagRef<BitmGroup>,
     /// `+0x3c`
     pub specular_color: [f32; 3],
+    /// `+0x48`
+    pub lightmap_transparent_alpha: f32,
+    /// `+0x4c`: Sets the foliage scale used for lightmapping.
+    pub lightmap_foliage_scale: f32,
 }
 
 impl Decode for ShadParameters {
@@ -2867,8 +3446,14 @@ impl Decode for ShadParameters {
             self_illum_map: TagRef::new(u32_at(&b, 0xc)),
             self_illum_color: std::array::from_fn(|k| f32_at(&b, 0x10 + 4 * k)),
             lightmap_emission: f32_at(&b, 0x1c),
+            lightmap_resolution_scale: f32_at(&b, 0x20),
+            lightmap_half_life: f32_at(&b, 0x24),
+            lightmap_diffuse_scale: f32_at(&b, 0x28),
+            alpha_test_map: TagRef::new(u32_at(&b, 0x30)),
             specular_map: TagRef::new(u32_at(&b, 0x38)),
             specular_color: std::array::from_fn(|k| f32_at(&b, 0x3c + 4 * k)),
+            lightmap_transparent_alpha: f32_at(&b, 0x48),
+            lightmap_foliage_scale: f32_at(&b, 0x4c),
         })
     }
 }
@@ -3069,6 +3654,8 @@ impl Decode for ShadPostprocessLods {
 pub struct ShadPostprocessParameterBitmaps {
     /// `+0x0`
     pub bitmap_index: i16,
+    /// `+0x2`: Indexes the animation parameter for this bitmap property.
+    pub animated_parameter_index: i16,
 }
 
 impl Decode for ShadPostprocessParameterBitmaps {
@@ -3079,6 +3666,7 @@ impl Decode for ShadPostprocessParameterBitmaps {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
             bitmap_index: i16_at(&b, 0x0),
+            animated_parameter_index: i16_at(&b, 0x2),
         })
     }
 }
@@ -4088,6 +4676,12 @@ pub struct VehiPhantomShapes {
     pub z0: f32,
     /// `+0x5c`
     pub z1: f32,
+    /// `+0x64`
+    pub child_size: i16,
+    /// `+0x66`
+    pub child_count: i16,
+    /// `+0x68`
+    pub child_user_data: u32,
     /// `+0x6c`
     pub number_of_spheres: u32,
     /// `+0x70`
@@ -4156,6 +4750,9 @@ impl Decode for VehiPhantomShapes {
             y1: f32_at(&b, 0x54),
             z0: f32_at(&b, 0x58),
             z1: f32_at(&b, 0x5c),
+            child_size: i16_at(&b, 0x64),
+            child_count: i16_at(&b, 0x66),
+            child_user_data: u32_at(&b, 0x68),
             number_of_spheres: u32_at(&b, 0x6c),
             sphere_0: std::array::from_fn(|k| f32_at(&b, 0x70 + 4 * k)),
             w_sphere_0: f32_at(&b, 0x7c),
@@ -4420,6 +5017,10 @@ pub struct Weap {
     pub autoaim_angle: f32,
     /// `+0x20c`
     pub autoaim_range: f32,
+    /// `+0x210`
+    pub aim_magnetism_angle: f32,
+    /// `+0x214`
+    pub aim_magnetism_range: f32,
     /// `+0x218`
     pub deviation_angle: f32,
     /// `+0x22c`
@@ -4588,6 +5189,8 @@ impl Decode for Weap {
             magnification_range: std::array::from_fn(|k| f32_at(&b, 0x200 + 4 * k)),
             autoaim_angle: f32_at(&b, 0x208),
             autoaim_range: f32_at(&b, 0x20c),
+            aim_magnetism_angle: f32_at(&b, 0x210),
+            aim_magnetism_range: f32_at(&b, 0x214),
             deviation_angle: f32_at(&b, 0x218),
             movement_penalized: u16_at(&b, 0x22c),
             forward_movement_penalty: f32_at(&b, 0x230),
@@ -4689,8 +5292,16 @@ pub struct WeapBarrels {
     pub prediction_type: i16,
     /// `+0x36`
     pub firing_noise: i16,
+    /// `+0x38`
+    pub error_acceleration_time: f32,
+    /// `+0x3c`
+    pub error_deceleration_time: f32,
     /// `+0x40`
     pub damage_error: [f32; 2],
+    /// `+0x48`
+    pub dual_error_acceleration_time: f32,
+    /// `+0x4c`
+    pub dual_error_deceleration_time: f32,
     /// `+0x58`
     pub minimum_error: f32,
     /// `+0x5c`
@@ -4703,6 +5314,12 @@ pub struct WeapBarrels {
     pub projectiles_per_shot: i16,
     /// `+0x6c`
     pub distribution_angle: f32,
+    /// `+0x70`
+    pub dual_minimum_error: f32,
+    /// `+0x74`
+    pub dual_error_angle_min: f32,
+    /// `+0x78`
+    pub dual_error_angle_max: f32,
     /// `+0x7c`
     pub first_person_offset: [f32; 3],
     /// `+0x88`
@@ -4772,13 +5389,20 @@ impl Decode for WeapBarrels {
             optional_barrel_marker_name: StringId(u32_at(&b, 0x30)),
             prediction_type: i16_at(&b, 0x34),
             firing_noise: i16_at(&b, 0x36),
+            error_acceleration_time: f32_at(&b, 0x38),
+            error_deceleration_time: f32_at(&b, 0x3c),
             damage_error: std::array::from_fn(|k| f32_at(&b, 0x40 + 4 * k)),
+            dual_error_acceleration_time: f32_at(&b, 0x48),
+            dual_error_deceleration_time: f32_at(&b, 0x4c),
             minimum_error: f32_at(&b, 0x58),
             error_angle: std::array::from_fn(|k| f32_at(&b, 0x5c + 4 * k)),
             dual_wield_damage_scale: f32_at(&b, 0x64),
             distribution_function: u16_at(&b, 0x68),
             projectiles_per_shot: i16_at(&b, 0x6a),
             distribution_angle: f32_at(&b, 0x6c),
+            dual_minimum_error: f32_at(&b, 0x70),
+            dual_error_angle_min: f32_at(&b, 0x74),
+            dual_error_angle_max: f32_at(&b, 0x78),
             first_person_offset: std::array::from_fn(|k| f32_at(&b, 0x7c + 4 * k)),
             damage_effect_reporting_type: u8_at(&b, 0x88),
             projectile: TagRef::new(u32_at(&b, 0x90)),
