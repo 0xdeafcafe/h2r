@@ -79,6 +79,7 @@ fn campaign_level_scripts_and_ai_resolve() {
         s.target.builtins.iter().map(|(n, b)| (b.index, n.as_str())).collect();
     let mut h1iso = iso("H1_ISO", "halo1.iso");
     let d = h1_map::disc::Disc::open(&mut h1iso).unwrap();
+    let mut gaps = Vec::new();
     for level in &levels {
         let e = d.map(level).unwrap().clone();
         let h1 = h1_map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap()))
@@ -112,21 +113,20 @@ fn campaign_level_scripts_and_ai_resolve() {
         assert!(scripts.unindexed.is_empty(), "{level}: {:?}", scripts.unindexed);
         assert_eq!(scripts.references, scripts.references_resolved, "{level}");
         assert!(ai.squads > 0 && ai.zones > 0 && ai.squad_groups >= ai.zones, "{level}");
-        let mut gaps = Vec::new();
         let mut by_kind = std::collections::BTreeMap::<&str, usize>::new();
         for (&index, &n) in &scripts.builtin_calls {
             match runs(index, &h2c, &image) {
                 Some(k) => *by_kind.entry(k).or_default() += 1,
                 None => gaps.push(format!(
-                    "{} ({index}, {:#010x}) x{n}",
+                    "{level}: {} ({index}, {:#010x}) x{n}",
                     h2_names.get(&index).copied().unwrap_or("unnamed"),
                     h2c.function(index).map(|f| f.evaluate()).unwrap_or(0)
                 )),
             }
         }
         println!("{level}: {} Halo 2 builtins called, by runtime: {by_kind:?}", scripts.builtin_calls.len());
-        assert!(gaps.is_empty(), "{level}: builtins the runtime has no body for: {gaps:#?}");
     }
+    assert!(gaps.is_empty(), "builtins the runtime has no body for: {gaps:#?}");
 }
 
 /// The converted scenario, as the store holds it (`h1_convert::level::to_loose`
@@ -208,6 +208,17 @@ fn check_lifepod_collision(scenario: &tags::repo::LooseTag, valley: &tags::repo:
     let (Body::Tree(s), Body::Tree(b)) = (&scenario.body, &valley.body) else {
         panic!("expected scenario and BSP trees");
     };
+    let starts = child(s, &s.nodes[0], 0x100);
+    assert_eq!((starts.count, starts.size), (2, 0x34));
+    // Both players must start beyond the low rear edge of the hull.
+    for (row, expected) in starts.bytes.chunks_exact(0x34).zip([
+        [31.25, -100.90, 58.63, 1.65455],
+        [31.11, -99.98, 58.58, 1.69299],
+    ]) {
+        for (i, value) in expected.into_iter().enumerate() {
+            assert!((f32_at(row, 4 * i) - value).abs() < 0.01, "a30 hatch start field {i}");
+        }
+    }
     let scenery = child(s, &s.nodes[0], 0x50);
     let places = child(b, &b.nodes[0], 0x140);
     let defs = child(b, &b.nodes[0], 0x138);

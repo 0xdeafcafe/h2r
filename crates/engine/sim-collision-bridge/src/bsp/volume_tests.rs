@@ -314,3 +314,77 @@ fn a_long_edge_ring_yields_and_resumes_at_the_segment_test() {
     assert_eq!(g.u32(RESULT + 0x404).unwrap(), 129);
     assert_eq!(g.u32(RESULT + 0x808).unwrap(), 1);
 }
+
+#[test]
+fn projection_reuses_disjoint_inputs_but_rereads_a_stack_alias() {
+    use crate::glue::Memory;
+    use runtime::GuestFault;
+    use std::cell::Cell;
+
+    struct Counted {
+        guest: Guest,
+        plain: bool,
+        center: u32,
+        inputs: Cell<usize>,
+    }
+
+    impl Memory for Counted {
+        fn physical_read(&self, address: u32, len: usize) -> Option<u32> {
+            if !self.plain {
+                return None;
+            }
+            self.guest.physical_read(address, len)
+        }
+
+        fn read_bytes(&self, address: u32, out: &mut [u8], alignment: u32) -> Result<(), GuestFault> {
+            if address.wrapping_sub(PLANES) < 12 || address.wrapping_sub(self.center) < 12 {
+                self.inputs.set(self.inputs.get() + 1);
+            }
+            self.guest.read_bytes(address, out, alignment)
+        }
+
+        fn write_bytes(&mut self, address: u32, bytes: &[u8], alignment: u32) -> Result<(), GuestFault> {
+            self.guest.write_bytes(address, bytes, alignment)
+        }
+    }
+
+    for alias in [false, true] {
+        let run = |plain| {
+            const CONTEXT: u32 = BSP + 0x9000;
+            let mut g = guest(FIRST);
+            let center = if alias {
+                // The first x87 spill at frame+0x10 overwrites the centre's
+                // x through another virtual mapping before its second use.
+                g.map(0x100_0000, 0x1000, STACK - 0x1000, Permissions::RW).unwrap();
+                0x100_1000 - 0x14
+            } else {
+                CENTRE
+            };
+            g.set_u32(center, 0.25f32.to_bits()).unwrap();
+            g.set_u32(center + 4, 0.5f32.to_bits()).unwrap();
+            g.set_u32(center + 8, 0.75f32.to_bits()).unwrap();
+            g.set_u32(CONTEXT, BSP).unwrap();
+            g.set_u32(CONTEXT + 0xc, center).unwrap();
+            g.set_u32(CONTEXT + 0x14, RESULT).unwrap();
+            g.set_u32(CONTEXT + 0x18, 1).unwrap();
+            g.set_u32(CONTEXT + 0x1c, 0).unwrap();
+            g.set_u32(STACK, EXIT).unwrap();
+            g.set_u32(STACK + 4, CONTEXT).unwrap();
+            g.set_u32(STACK + 8, 0xff80_0000).unwrap();
+            let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+            c.x87.control = 0x027f;
+            c.x87.tag = 0xffff;
+            let mut mem = Counted { guest: g, plain, center, inputs: Cell::new(0) };
+            let call = volume_tree::run(&mut c, &mut mem, volume_tree::ENTRY).unwrap();
+            assert_eq!(call.target_pc, volume_tree::WALK);
+            let frame = mem.guest.read::<80>(STACK - 64).unwrap();
+            let projection = mem.guest.read::<12>(CONTEXT + 0x21c).unwrap();
+            ((c, frame, projection), mem.inputs.get())
+        };
+        let (expected, scalar) = run(false);
+        let (actual, optimized) = run(true);
+        assert_eq!(actual, expected);
+        assert_eq!(scalar, 16);
+        assert_eq!(optimized, if alias { scalar } else { 7 });
+    }
+}

@@ -101,6 +101,7 @@ fn extended(mem: &dyn GuestMemory, tag: u32) -> Result<bool, MemFault> {
 struct Saved {
     address: u32,
     original: Vec<u8>,
+    colours: [(u32, [u8; 16]); 2],
 }
 
 thread_local! {
@@ -243,6 +244,14 @@ fn substitute_sticks(text: &mut [u8], layout: u16) {
     }
 }
 
+// 0x13edbc loads stack argument 3 into EAX for 0x13ec70 (face).
+// 0x13edd6 copies EDI to 0x4e73c4 (shadow). The countdown and message
+// callers reuse the same two locals in opposite roles.
+fn setup_ink(mem: &dyn GuestMemory, sp: u32, edi: u32) -> Option<(u32, u32)> {
+    let face = mem.u32(sp.wrapping_add(16)).ok()?;
+    (face != 0).then_some((face, edi))
+}
+
 // Halo 2 draws a second copy of each glyph one pixel down and right.
 // Keep both script lines' shadows black. The objective already has its
 // own ink and fade from 0x24d13e, while help takes the mission's flash.
@@ -297,7 +306,12 @@ fn stage(
     }
     let address = screen + TEXT;
     let help_colour = help.then(|| flash::help_colour(mem, tag, hud)).transpose()?;
-    mission_ink(mem, primary, shadow, help_colour)?;
+    let mut colours = [(primary, [0; 16]), (shadow, [0; 16])];
+    for (at, bytes) in &mut colours {
+        if *at != 0 {
+            mem.read(*at, bytes)?;
+        }
+    }
     let original = mem.bytes(address, WORKSPACE_SIZE)?;
     let mut workspace = original.clone();
     workspace[..2].fill(0);
@@ -305,9 +319,10 @@ fn stage(
     let scratch = scratch + user * (TEXT_CAPACITY as u32 * 2);
     mem.write(scratch, &text)?;
     mem.set_u8(frame - HAS_TEXT_LOCAL, 1)?;
+    mission_ink(mem, primary, shadow, help_colour)?;
     mem.write(address, &workspace)?;
     DRAW_TEXT.set(scratch);
-    Ok(Some(Saved { address, original }))
+    Ok(Some(Saved { address, original, colours }))
 }
 
 /// The feature's id, for the features that order their hooks around it.
@@ -334,11 +349,13 @@ pub fn install(registry: &mut hooks::Registry) -> Result<(), BuildError> {
                 .before(&HUD_TEXT_SETUP, "supply the selected mission text", move |c| {
                     let sp = c.cpu.esp;
                     let bp = c.cpu.ebp;
-                    let primary = c.cpu.edi;
+                    let edi = c.cpu.edi;
                     let mut mem = c.ctx.memory();
                     if mem.u32(sp).ok() == Some(FROM_SETUP) {
                         DRAW_TEXT.set(0);
-                        let shadow = mem.u32(sp + 16).unwrap_or(0);
+                        let Some((primary, shadow)) = setup_ink(&*mem, sp, edi) else {
+                            return Ok(hooks::Flow::Continue);
+                        };
                         SAVED.with(|saved| {
                             *saved.borrow_mut() =
                                 stage(&mut *mem, bp, primary, shadow, scratch).ok().flatten();
@@ -358,6 +375,12 @@ pub fn install(registry: &mut hooks::Registry) -> Result<(), BuildError> {
                             SAVED.with(|saved| {
                                 if let Some(saved) = saved.borrow_mut().take() {
                                     let _ = mem.write_bytes(saved.address, &saved.original, 1);
+                                    // Setup has copied both colours into the text globals.
+                                    for (at, bytes) in saved.colours {
+                                        if at != 0 {
+                                            let _ = mem.write_bytes(at, &bytes, 1);
+                                        }
+                                    }
                                 }
                             });
                             let text = DRAW_TEXT.get();
@@ -482,6 +505,23 @@ mod tests {
 
         mem.set_u16(message + 0x20, 4).unwrap();
         assert_eq!(message_text(&mem, tag, message, &[], TEXT_CAPACITY).unwrap(), None);
+    }
+
+    #[test]
+    fn help_flash_uses_the_stack_for_the_face_and_edi_for_the_shadow() {
+        let mut mem = FlatMemory::new(0x1000, 0x100);
+        let (sp, bp) = (0x1000, 0x1100);
+        let face = bp - 0x34;
+        let shadow = bp - 0x60;
+        mem.set_u32(sp + 16, face).unwrap();
+        let (primary, shade) = setup_ink(&mem, sp, shadow).unwrap();
+        let ink = [0.75, 0.25, 0.5, 1.0];
+        mission_ink(&mut mem, primary, shade, Some(ink)).unwrap();
+        assert_eq!(mem.bytes(face, 16).unwrap(), ink.map(f32::to_le_bytes).concat());
+        assert_eq!(mem.f32(shadow).unwrap(), ink[0]);
+        assert_eq!(mem.bytes(shadow + 4, 12).unwrap(), [0; 12]);
+        mem.set_u32(sp + 16, shadow).unwrap();
+        assert_eq!(setup_ink(&mem, sp, face), Some((shadow, face)));
     }
 
     #[test]

@@ -190,6 +190,11 @@ scalar scan. The runner handles front-child recursion in the 2D walk,
 3D recursion beyond 128 local calls or frames, and calls beyond 128
 local plane walks or segment tests in a batch.
 
+For a matched reference, `volume_tree::matched` keeps the plane normal,
+centre and x87 spill values in locals when their physical inputs are
+disjoint from the stack scratch space. It still writes the guest frame.
+Aliased inputs, traps and uncertain mappings retain the scalar reads.
+
 `clusters/volume_walk/surface.rs` handles `0x1de2c0` inside the walk.
 It checks the breakable mask and follows each oriented edge ring in
 order. It lists vertices within the radius, then edges intersecting the

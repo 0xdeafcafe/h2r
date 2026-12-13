@@ -92,6 +92,15 @@ fn find_flock(m: &mut dyn GuestMemory, name: u32) -> Result<u32, MemFault> {
 }
 
 impl CampaignHost for GuestHost<'_> {
+    fn animate_list(&mut self, objects: Vec<u32>, graph: u32, name: u32, boolean: u8) -> HostResult<bool> {
+        use super::super::animation::{Animation, request};
+        if objects.is_empty() {
+            return Ok(true);
+        }
+        request(Animation::StartList { objects, graph, name, boolean });
+        // The driver resumes with the result of the entire list.
+        Ok(true)
+    }
     /// `[[0x004e8c20] + 0xc + 4 * user]`.
     fn local_players(&mut self) -> HostResult<[u32; 4]> {
         self.at(|m| {
