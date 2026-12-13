@@ -33,11 +33,11 @@ pub(super) fn bind(
     }
     for (i, &id) in plan.objects.iter().enumerate() {
         let kind = if matches!(i, 3 | 5..=7) {
-            object_type::SCENERY
+            BlockKind::Scenery
         } else {
-            object_type::MACHINE
+            BlockKind::Machines
         };
-        require_object(root, id, NAMES[i], kind)?;
+        check_placement(root, id, NAMES[i], kind, matches!(i, 5..=7))?;
     }
     let stride = OBJECT_NAME_STRIDE as usize;
     let names = table(root, OBJECT_NAMES, stride)?;
@@ -49,9 +49,9 @@ pub(super) fn bind(
             .enumerate()
             .filter(|(_, n)| n.starts_with(name.as_bytes()) && n[name.len()] == 0);
         let (Some((id, _)), None) = (hits.next(), hits.next()) else {
-            return Err(invalid("unbound crash debris"));
+            return Err(invalid(format!("missing or ambiguous crash debris {name}")));
         };
-        require_object(root, id, &name, object_type::SCENERY)?;
+        check_placement(root, id, &name, BlockKind::Scenery, true)?;
         debris.push((id, name));
     }
     let handoff = fade::handoff(&lower_body(plan.handoff, &[]))?;

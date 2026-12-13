@@ -259,6 +259,22 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         };
         assert_eq!(*rows as usize, count * (count - 1));
         if stem == "100_citadel" {
+            let no_hogs = crate::scenario::Level {
+                key: level.key.clone(),
+                fog: None,
+                items: &|o| {
+                    if o.name() == "warthog" {
+                        Err("missing vehicle conversion".into())
+                    } else {
+                        (level.items)(o)
+                    }
+                },
+                ..level
+            };
+            let error = crate::scenario::campaign::convert_slots(
+                &set.main, &mission, &opening, &source, &no_hogs, &slots,
+            ).unwrap_err();
+            assert!(error.to_string().contains("beach_hog01"), "{error}");
             crate::scenario::campaign::check_covenant_slots(
                 &scenario.root,
                 &opening,
@@ -447,10 +463,46 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         };
         let mut missing = written.clone();
         missing.retain(|key| !key.path.ends_with(r"\hornet\hornet"));
+        // The object writer preserves unresolved names with both indices
+        // set to -1. A failed late link must leave the beach scripts intact.
+        use map::scenario_layout::{OBJECT_NAMES, OBJECT_NAME_STRIDE};
+        for name in [
+            "beach_hog01", "beach_hog02", "cov_capital_ship", "tower3_glass",
+            "crater_shield", "high_charity", "flood_chunks_132",
+        ] {
+            let mut missing = scenario.clone();
+            let field = missing.root.fixups.iter_mut().find(|f| f.offset == OBJECT_NAMES).unwrap();
+            let map::build::FixupKind::Block { child, .. } = &mut field.kind else { panic!() };
+            let row = child.bytes.chunks_exact_mut(OBJECT_NAME_STRIDE as usize)
+                .find(|r| r.starts_with(name.as_bytes()) && r[name.len()] == 0).unwrap();
+            if name.starts_with("flood_chunks_") {
+                // The anonymous source placement gets no synthetic name
+                // at all when its scenery could not be exported.
+                row[..32].fill(0);
+            } else {
+                row[0x20..0x24].fill(0xff);
+            }
+            let original = missing.root.clone();
+            let error = schedule(&mut missing, &written).unwrap_err();
+            assert!(error.to_string().contains(name), "{name} failed with {error}");
+            assert!(missing.root == original, "partial link after losing {name}");
+        }
+        // A valid slot for a different object of the same type is still
+        // the wrong binding. Check the back-reference, not just the kind.
+        let mut wrong = scenario.clone();
+        let field = wrong.root.fixups.iter_mut().find(|f| f.offset == OBJECT_NAMES).unwrap();
+        let map::build::FixupKind::Block { child, .. } = &mut field.kind else { panic!() };
+        let stride = OBJECT_NAME_STRIDE as usize;
+        let slot = 99 * stride + 0x22;
+        child.bytes.copy_within(slot..slot + 2, 96 * stride + 0x22);
+        let error = schedule(&mut wrong, &written).unwrap_err();
+        assert!(error.to_string().contains("high_charity"), "{error}");
+        let opening_root = scenario.root.clone();
         let mut no_carrier = written.clone();
         no_carrier.retain(|key| !key.path.ends_with(r"\ai\flood_carrier"));
         assert_eq!(no_carrier.len() + 1, written.len());
         assert!(schedule(&mut scenario, &no_carrier).is_err());
+        assert!(scenario.root == opening_root, "missing carrier changed the opening");
         let mut no_swarm = written.clone();
         no_swarm.retain(|key| !key.path.ends_with(r"\ai\flood_infection"));
         assert_eq!(no_swarm.len() + 1, written.len());

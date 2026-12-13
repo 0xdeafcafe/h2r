@@ -234,6 +234,25 @@ The players start on foot. Pilot actors, passengers, seat transfers, shunts, the
 
 `disc_campaign_source_scenarios` runs the timeout path and tests each arrival signal separately. It rewinds the serialised Halo 2 VM to the chapter save request and compares the remaining route on every tick.
 
+### Verify Bowl 1 on Normal
+
+Use a settings-enabled game with a fresh campaign. The first command loads The Ark directly. The second operates the Cortana switch on Floodgate and continues into the same Ark check after the game changes maps.
+
+```sh
+python3 -I scripts/h3-mp-check.py --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/070_waste
+python3 -I scripts/h3-mp-check.py --floodgate-exit --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/050_floodvoi
+```
+
+The check reads both flight starts, live playback at the landing markers, arrival flags and the completed chapter save. It places player zero over ten navigation sectors and traces the active floor at each one.
+
+The first cave visit precedes landing-zone control 20. The first Bowl 1 save and seven placement calls must follow control 30. The check requires 17 distinct live defenders, a newly completed checkpoint and the six player controls through 40.
+
+Only the player moves by API request. The scripts own each trigger test, assignment, spawn and save.
+
+The sandbox-prefixed `ark-bowl.json` records the samples, calls and completion status. Captures show the chapter, defenders and rear.
+
+This checks the player route and opening placements. Clearing combat and reaching Bowl 2 require separate evidence. Run `python3 -I scripts/tests/h3-ark-bowl.py` for the isolated verifier fixtures.
+
 ## Cortana campaign opening
 
 The insertion uses the four Intro Halls flags and clears objectives before the fade. After the fade, the title, objective and Intro Halls encounter run independently. The title releases movement and requests a save. The objective script reveals slot 0 after 270 ticks.
@@ -347,6 +366,8 @@ After two resets and the third hit, the activation handoff restores `post_spark_
 | `intro_start` | Wake objective slot 0 and the camera handoff, then create the linked capital ship scenery and two named Warthogs |
 | `cinematic_fade_to_gameplay` | Release camera, input and movement, then request a normal save |
 | `beach_pelican_setup` | Wait 20 ticks, run the four authored random unload delays, wait 30 ticks and request an immediate save |
+
+The ship and both Warthogs must resolve to distinct placements. The linker checks each name, object type, placement back-reference and creation flags, including the third tower crash objects and all six debris placements. An unresolved scripted object fails assembly with its name. The tower linker replaces the beach scripts only after all dependencies bind.
 
 The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach, across the waterfront and into the third tower. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
 

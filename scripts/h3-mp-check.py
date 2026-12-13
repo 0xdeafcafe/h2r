@@ -1313,6 +1313,198 @@ def floodgate_exit(call, case, captures):
     print(f"{case}  Cortana switch activated, game_won and The Ark loaded with {sandbox}", flush=True)
 
 
+# Source navigation sector centres. The landing-zone middle overlaps cave 0,
+# so enter the cave separately first to exercise the wait on LZ progress 30.
+# Trigger index, expected LZ and Bowl controls, position, rebuilt zone_0 floor.
+ARK_GATES = (
+    (136, 10, 0, (119.091, 362.639, 17.245), 17.0948),
+    (139, 10, 10, (109.716, 362.337, 17.296), 17.1262),
+    (137, 20, 10, (104.379, 367.746, 17.290), 17.1402),
+    (274, 30, 10, (91.449, 372.079, 16.681), 16.5031),
+    (275, 40, 10, (85.800, 371.801, 17.482), 17.3242),
+    (138, 40, 20, (75.629, 361.606, 17.759), 17.6089),
+    (140, 40, 30, (74.397, 347.327, 19.192), 19.0425),
+    (273, 40, 32, (64.068, 350.898, 19.565), 19.4399),
+    (215, 40, 35, (67.658, 364.258, 18.198), 18.0478),
+    (141, 40, 40, (59.557, 355.374, 18.117), 17.9670),
+)
+
+# game.load defaults to Normal. The second sniper is Heroic and Legendary only.
+ARK_ROWS = (
+    ("cov_b1_ini", 5, 5), ("cov_b1_ini_grunts_0", 5, 3),
+    ("cov_b1_ini_brutes_0", 2, 2), ("cov_b1_ini_jackals_0", 2, 2),
+    ("cov_b1_ini_jackals_1", 2, 2), ("cov_b1_ini_jackals_2", 1, 1),
+    ("cov_b1_ini_jackals_2_ft1", 1, 0), ("cov_b1_watchtower", 2, 2),
+)
+
+
+def ark_flights(events):
+    """Require independent successful bindings and live playback at touchdown."""
+    units = set()
+    for i, delay in enumerate((570, 690)):
+        script = f"cs_lz_pelican_{i}_landing"
+        calls = [c for c in events if c["script"] == script]
+        starts = [c for c in calls if c["index"] == 203]
+        if len(starts) != 1 or starts[0]["result"] != {"type": "boolean", "value": True}:
+            raise ValueError(f"{script}: missing successful relative animation")
+        start = starts[0]
+        unit = start["args"][0]
+        if unit in units or unit in ("none", "0xffffffff"):
+            raise ValueError(f"{script}: missing distinct aircraft")
+        units.add(unit)
+        playing = {c["tick"] for c in calls if c["index"] == 207 and c["args"] == [unit]
+                   and c["result"] == {"type": "boolean", "value": True}}
+        if not any(c["index"] == 199 and c["args"] == [unit] and c["tick"] in playing
+                   and c["tick"] - start["tick"] >= delay and (c["result"] or {}).get("value", 0) > 0
+                   for c in calls):
+            raise ValueError(f"{script}: missing live touchdown frame")
+
+
+def ark_actors(sample, orders):
+    """Compare script operands, live squad totals and distinct AI units."""
+    ai = sample["ai"]
+    if not (ai["globals"] and ai["globals"]["on"] and ai["globals"]["initialised"]):
+        raise ValueError("Bowl 1 AI is inactive")
+    squads = {s["name"]: s for s in sample["squads"]}
+    expected = []
+    units = set()
+    for name, starts, count in ARK_ROWS:
+        s = squads.get(name)
+        if not s or (s["starts"], s["actors"]) != (starts, count):
+            raise ValueError(f"{name}: expected {count} actors from {starts} starts, got {s}")
+        if count:
+            expected.append(s["index"])
+        live = [a["unit"] for a in ai["actors"] if a["squad"] == s["index"] and a["unit"]]
+        if len(live) != count or len(set(live) - units) != count:
+            raise ValueError(f"{name}: missing or repeated live AI unit")
+        units.update(live)
+    if ([int(c["args"][0], 0) for c in orders] != expected
+            or any(c["script"] != "bowl_1" or c["index"] != 290 for c in orders)
+            or any(b["tick"] - a["tick"] != 1 for a, b in zip(orders, orders[1:]))):
+        raise ValueError("wrong Bowl 1 placement sequence or spacing")
+
+
+def ark_bowl(call, case, captures):
+    """Read a fresh Ark opening, moving only player zero between safe floors."""
+    prefix = case.split(":")[0] + "-ark-"
+    destination = captures / (prefix + "bowl.json")
+    at = call("session.status")["at"]
+    if at["mode"] != "campaign" or at["phase"] != "gameplay":
+        raise ValueError("expected live Ark campaign")
+    scenario = check_scenario(call, "halo3/070_waste", at["map"])
+    events = []
+    samples = []
+    evidence = dict(case=case, scenario=scenario, method="controlled player placements",
+                    events=events, samples=samples, complete=False)
+    cursor = 0
+
+    def save():
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+
+    def sample(label, controls):
+        nonlocal cursor
+        player = call("sim.view", roots=["player"])["player"].get("0")
+        state = {g["name"]: g["value"] for g in call("hs.globals")["globals"]}
+        page = call("hs.calls", since=cursor, limit=4096)
+        if [c["seq"] for c in page["calls"]] != list(range(cursor, page["next"])) or page["next"] < cursor:
+            raise ValueError(f"{label}: lost Ark call history")
+        cursor = page["next"]
+        # Keep every successful volume hit, including an unexpected rear bypass.
+        events.extend(c for c in page["calls"] if c["index"] in (199, 203, 290, 291, 588, 751)
+                      or c["index"] in (33, 207) and (c["result"] or {}).get("value") is True)
+        row = dict(label=label, player=player, state=state, faults=call("hs.faults")["faults"],
+                   checkpoint=call("campaign.checkpoint"), saves=[c for c in events if c["index"] == 588])
+        samples.append(row)
+        save()
+        if (not player or player["health"] <= 0 or row["faults"] or row["checkpoint"]["revert_requested"]
+                or samples[0]["player"]["unit"] != player["unit"]
+                or len(samples) > 1 and samples[-2]["checkpoint"]["tick"] > row["checkpoint"]["tick"]):
+            raise ValueError(f"{label}: lost player, script fault or revert")
+        values = tuple(state.get(k, {}).get("number") for k in
+                       ("g_insertion_index", "s_lz_progression", "s_b1_progression"))
+        if values != (1, *controls):
+            raise ValueError(f"{label}: unexpected Ark controls {values}")
+        return row
+
+    def wait(ticks):
+        call("session.wait", until={"ticks": ticks}, timeout_ms=400000)
+
+    def checkpoint(start, row, script, controls):
+        if not checkpoint_written(start, row):
+            wait(215)
+            row = sample(script + "-settled", controls)
+        if (not checkpoint_written(start, row) or len(row["saves"]) != len(start["saves"]) + 1
+                or row["saves"][-1]["script"] != script):
+            raise ValueError(f"{script}: missing fresh completed checkpoint")
+        return row
+
+    def frame(label):
+        shutil.copyfile(call("render.capture")["path"], captures / (prefix + label + ".png"))
+
+    def floor(pos, expected):
+        start = [pos[0], pos[1], pos[2] + 0.5]
+        hit = call("collision.trace", start=start, delta=[0, 0, -1], flags=1)
+        if (not hit["hit_type"] or not 0 <= hit["fraction"] <= 1
+                or not math.isclose(start[2] - hit["fraction"], expected, abs_tol=0.025)):
+            raise ValueError(f"{pos}: unexpected active collision floor")
+        return start[2] - hit["fraction"]
+
+    try:
+        start = sample("insertion", (0, 0))
+        flags = [f"b_lz_pelican_{i}_arrived" for i in range(2)]
+        if start["saves"] or any(start["state"].get(k, {}).get("boolean") is not False for k in flags):
+            raise ValueError("expected fresh Ark flights before the chapter save")
+        # Drain before the per-tick cave poll can evict the intro bindings.
+        wait(350)
+        sample("approach", (0, 0))
+        wait(500)
+        chapter = checkpoint(start, sample("arrival", (0, 0)), "070_chapter_installation", (0, 0))
+        ark_flights(events)
+        if any(chapter["state"][k].get("boolean") is not True for k in flags):
+            raise ValueError("both arrival flags required")
+        shown = [c for c in events if c["index"] == 751]
+        if (len(shown) != 1 or shown[0]["script"] != "070_chapter_installation"
+                or shown[0]["args"] != ["0"] or shown[0]["seq"] <= chapter["saves"][0]["seq"]):
+            raise ValueError("missing Ark objective zero after chapter save")
+        frame("chapter")
+        for volume, lz, bowl, pos, height in ARK_GATES:
+            before = floor(pos, height)
+            since = cursor
+            call("sim.state.set", player="player.0", pos=list(pos), exact=True)
+            wait(45 if volume in (139, 274) else 20)
+            row = sample(str(volume), (lz, bowl))
+            row.update(target=pos, before=before, after=floor(pos, height))
+            player = row["player"]
+            if (player["physics"]["airborne"] or abs(row["after"] - before) > 0.01
+                    or not math.dist(player["pos"], [*pos[:2], row["after"]]) <= 0.35):
+                raise ValueError(f"{volume}: player did not land on verified floor")
+            script = "lz_player_progression" if volume in (136, 137, 274, 275) else "b1_player_progression"
+            hits = [c for c in events if c["seq"] >= since and c["index"] == 33 and c["script"] == script]
+            if [int(c["args"][0], 0) for c in hits] != [volume]:
+                raise ValueError(f"{volume}: missing or unexpected positive volume test")
+            orders = [c for c in events if c["index"] in (290, 291)]
+            if lz < 30:
+                row["squads"] = call("sim.ai.squads")["squads"]
+                if any(s["actors"] for s in row["squads"] if s["name"].startswith("cov_b1_")):
+                    raise ValueError("live Bowl 1 actors before LZ control 30")
+                if orders or row["saves"] != chapter["saves"]:
+                    raise ValueError("Bowl 1 started before LZ control 30")
+            elif volume == 274:
+                row.update(ai=call("world.ai"), squads=call("sim.ai.squads")["squads"])
+                ark_actors(row, orders)
+                frame("defenders")
+                written = checkpoint(chapter, row, "bowl_1", (lz, bowl))
+                if not hits[0]["seq"] < written["saves"][-1]["seq"] < orders[0]["seq"]:
+                    raise ValueError("incorrect Bowl 1 trigger, save and placement order")
+            elif len(orders) != 7 or len(row["saves"]) != 2:
+                raise ValueError("unexpected extra Bowl 1 save or placement")
+        frame("rear")
+        evidence["complete"] = True
+    finally:
+        save()
+    print(f"{case}  Ark flights, two checkpoints, 17 Normal defenders and Bowl 1 rear", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
@@ -1339,6 +1531,8 @@ def main():
                         help="check Tsavo Highway controls, cavern saves and automatic changes through de")
     parser.add_argument("--covenant-route", action="store_true",
                         help="check the beach and first tower changes on The Covenant")
+    parser.add_argument("--ark-bowl", action="store_true",
+                        help="verify Normal Ark flights and Bowl 1 directly or after --floodgate-exit")
     parser.add_argument("--floodgate-exit", action="store_true",
                         help="continue the Warehouse route, press the Cortana control and check The Ark loads")
     parser.add_argument("--warehouse-route", action="store_true",
@@ -1373,6 +1567,12 @@ def main():
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/100_citadel", "halo3_100_citadel") for c in args.cases):
             parser.error("--covenant-route needs --captures and explicit sandbox:halo3/100_citadel cases")
+        args.campaign = True
+    if args.ark_bowl:
+        stem = "050_floodvoi" if args.floodgate_exit else "070_waste"
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in (f"halo3/{stem}", f"halo3_{stem}") for c in args.cases):
+            parser.error(f"--ark-bowl needs --captures and explicit sandbox:halo3/{stem} cases")
         args.campaign = True
     if args.floodgate_exit:
         args.warehouse_route = True
@@ -1438,6 +1638,8 @@ def main():
                 warehouse_route(call, case, args.captures, opening_doors)
             if args.floodgate_exit:
                 floodgate_exit(call, case, args.captures)
+            if args.ark_bowl:
+                ark_bowl(call, case, args.captures)
             if args.ledges:
                 last_resort_ledges(call, args.captures)
             if args.gate:

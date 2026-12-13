@@ -898,7 +898,10 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
 #[test]
 #[ignore = "reads the Halo 3 and Halo 2 discs"]
 fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
-    actor_models("010_jungle", CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS));
+    actor_models(
+        "010_jungle",
+        CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS).chain([JACKAL_ACTOR]),
+    );
 }
 
 #[test]
