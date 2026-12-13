@@ -338,6 +338,12 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
+/// Shared by The Covenant and the two Hunters dropped in The Ark.
+pub const HUNTER_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\hunter\hunter",
+    halo2_template: r"objects\characters\hunter\hunter",
+};
+
 /// The Covenant's tower defenders and post-crash combat forms.
 pub const TOWER_ACTORS: [Character<'static>; 10] = [
     FLOODGATE_ACTORS[0],
@@ -345,10 +351,7 @@ pub const TOWER_ACTORS: [Character<'static>; 10] = [
     FLOOD_BRUTE_ACTOR,
     SUMMIT_ACTORS[2],
     ELITE_ACTOR,
-    Character::Actor {
-        biped: r"objects\characters\hunter\hunter",
-        halo2_template: r"objects\characters\hunter\hunter",
-    },
+    HUNTER_ACTOR,
     Character::Actor {
         biped: r"objects\characters\bugger\bugger",
         halo2_template: r"objects\characters\bugger\bugger",

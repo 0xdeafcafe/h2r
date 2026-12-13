@@ -427,9 +427,10 @@ pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
 
 /// Kind 8 maps the input from its first value to its second. A scalar
 /// transition (kind 2) with the linear shape and a unit input interval
-/// represents the same ramp. Its payload follows the 0x20-byte header. `None`
+/// represents the same ramp, as does a unit sawtooth (kind 3, wave 6)
+/// on a looping clock. The payload follows the 0x20-byte header. `None`
 /// for a constant (kind 1: it holds still), a function that does not move
-/// (equal values) or a kind not read (periodic, spline, colour graphs:
+/// (equal values) or a kind not read (other waves, spline, colour graphs:
 /// drawn at their first values, named in [`APPROXIMATED`]).
 pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
     let at = |o: usize| function.get(o..o + 4).map(|b| f32::from_be_bytes(b.try_into().expect("4")));
@@ -440,6 +441,12 @@ pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
         2 if function.len() == 0x2c && function[1..4] == [0x34, 0, 0]
             && function[0x1c..0x20] == 12u32.to_be_bytes()
             && function[0x20] == 0 && at(0x24)? == 0.0 && at(0x28)? == 1.0 => {}
+        // Wave 6 is fract(x). h3_ramp already wraps t / period. The
+        // frequency, phase and output interval must leave it unchanged.
+        3 if function.len() == 0x34 && function[1..4] == [0x34, 0, 0]
+            && function[0x1c..0x20] == 20u32.to_be_bytes()
+            && function[0x20] == 6 && at(0x24)? == 1.0 && at(0x28)? == 0.0
+            && at(0x2c)? == 0.0 && at(0x30)? == 1.0 => {}
         _ => return None,
     }
     let (from, to) = (at(4)?, at(8)?);
@@ -1176,7 +1183,7 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
             let kind = a.int("type").unwrap_or(-1);
             // The renderer loops translations on its clock. An object
             // function or a ranged input would need a different driver.
-            if function.first() == Some(&2)
+            if matches!(function.first(), Some(2 | 3))
                 && (!matches!(kind, 5 | 6) || a.int("input_name") != Some(0) || a.int("range_name") != Some(0))
             {
                 continue;

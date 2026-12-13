@@ -871,7 +871,7 @@ fn convert_and_enter<R: Read + Seek>(
                 step.objects_failed += 1;
                 objects.losses.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
             } else {
-                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits the passenger Phantom’s turret and departure, the BFG carrier, allied migration, reinforcements and the Hunter encounter".into()));
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits the passenger Phantom’s turret command, BFG carrier, allied migration, reinforcements and the whole-area clearance gate".into()));
             }
             Ok(candidate)
         })();
@@ -929,7 +929,26 @@ fn convert_and_enter<R: Read + Seek>(
                                                     let path_b = h3_map::campaign::squads::read_path_b(&set.main, &campaign.mission)
                                                         .map_err(|e| e.to_string())
                                                         .and_then(|actors| squads::combine_path_b(&station, &actors).map_err(|e| e.to_string()))
-                                                        .and_then(|actors| schedule(&actors));
+                                                        .and_then(|actors| {
+                                                            if campaign.onward.iter().any(|s| s.to == 9 && s.to_mask == 0x7c0) {
+                                                                let ambush = h3_map::campaign::squads::read_ambush(&set.main, &campaign.mission)
+                                                                    .map_err(|e| e.to_string())
+                                                                    .and_then(|wave| squads::combine_ambush(&actors, &wave).map_err(|e| e.to_string()))
+                                                                    .and_then(|all| schedule(&all));
+                                                                match ambush {
+                                                                    Ok(pair) => {
+                                                                        objects.losses.push((losses_key(&path),
+                                                                            "Brute Ambush omits the Johnson vignette, sq_ba_cov_02, sq_ba_grunt_03, Phantom, task-based reinforcements, orders and chapter presentation".into()));
+                                                                        return Ok(pair);
+                                                                    }
+                                                                    Err(why) => {
+                                                                        step.objects_failed += 1;
+                                                                        objects.losses.push((losses_key(&path), format!("Brute Ambush squads not scheduled: {why}")));
+                                                                    }
+                                                                }
+                                                            }
+                                                            schedule(&actors)
+                                                        });
                                                     match path_b {
                                                         Ok(pair) => {
                                                             objects.losses.push((losses_key(&path),
@@ -2072,7 +2091,7 @@ fn character_step<R: Read + Seek>(
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
             if source.stem == "070_waste" {
                 for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter()
-                    .chain([h3_convert::characters::JACKAL_ACTOR])
+                    .chain([h3_convert::characters::JACKAL_ACTOR, h3_convert::characters::HUNTER_ACTOR])
                 {
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }

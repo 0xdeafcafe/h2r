@@ -26,7 +26,7 @@ fn bad() -> Error {
     invalid("unexpected Path B Jackal draw or start")
 }
 
-fn limits(mut test: &Expr, amounts: [i16; 3]) -> Result<()> {
+pub(super) fn limits(mut test: &Expr, slot: usize, global: &str, amounts: [i16; 3]) -> Result<()> {
     for ((op, value, label), amount) in [
         ("<=", 1, "normal"),
         ("=", 2, "heroic"),
@@ -46,7 +46,7 @@ fn limits(mut test: &Expr, amounts: [i16; 3]) -> Result<()> {
         let set = &test.args[1].args[0];
         if !set.builtin("set")
             || set.args.len() != 2
-            || !grunt::global(&set.args[0], 134, "g_pb_jackal_limit")
+            || !grunt::global(&set.args[0], slot, global)
             || set.args[1].short() != Some(amount)
         {
             return Err(bad());
@@ -95,8 +95,8 @@ pub(super) fn calls(p: &Program) -> Result<Vec<(usize, Condition, TagId)>> {
     {
         return Err(bad());
     }
-    limits(first, [1, 3, 5])?;
-    limits(second, [4, 5, 6])?;
+    limits(first, 134, "g_pb_jackal_limit", [1, 3, 5])?;
+    limits(second, 134, "g_pb_jackal_limit", [4, 5, 6])?;
     let enabled = |e: &Expr| grunt::global(e, 133, "g_pb_jackal_spawn");
     near.args
         .iter()

@@ -5,6 +5,8 @@ use super::super::scripts::{
     ark::{SECOND_PROGRESS, SECOND_THREADS},
 };
 use super::*;
+#[path = "squads_ark_hunters.rs"]
+pub mod hunters;
 
 /// Pilot, front and rear passenger squads.
 pub const SQUADS: [&str; 3] = ["cov_b2_phantom", "cov_b2_grunts_0", "cov_b2_brutes_0"];

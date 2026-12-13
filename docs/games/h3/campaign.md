@@ -234,17 +234,15 @@ The rear route sets `b_b1_combat_started`, waits for control 40, then checks the
 
 The alternative before rear control requires live membership of `obj_b1_cov/front` and placement of `cov_b1_wave_1`. It remains unlinked, as do patrols, wake and hold commands, turret boarding, allied migration and objective orders.
 
-The mission independently polls `vol_b2_cave_0` each tick. Insertion 3 also releases the wait and higher indices suppress the wake. Bowl 2 requests a save and wakes its player thread even with surviving Bowl 1 defenders.
+The mission polls `vol_b2_cave_0` each tick, even with surviving Bowl 1 defenders. Insertion 3 also releases the wait and higher indices suppress the wake. Bowl 2 requests a save and polls its three caves, middle, ramp base and ramps every ten ticks, setting `s_b2_progression` to 10, 20, 25, 26, 27, 30 and 40. The first ramp also satisfies middle and ramp base.
 
-The three cave volumes advance `s_b2_progression` through 10, 20 and 25. Middle and ramp base set 26 and 27, and the first ramp also satisfies both tests. The ramps set 30 and 40, with all gates polling every ten ticks.
-
-`h3-map/src/campaign/squads_ark_second.rs` binds Bowl 2's direct infantry orders. The encounter places three snipers at the cave save. Three ticks later, separate Halo 2 squads place four Grunts from nine starts and the Captain from his single start. Two Jackals follow one tick later.
-
-One tick after the cave save, `cs_b2_phantom` boards three Grunts and a Captain in front, two Brutes from three starts in back and two more Brutes on Heroic or Legendary. The pilot waits for control 20 or reduced passenger strength, then checks control 25 and player sight of the pilot within 30 degrees every 30 ticks for up to 300 ticks. Rear passengers unload first and front passengers follow 15 ticks later.
+`h3-map/src/campaign/squads_ark_second.rs` binds three snipers at the cave save, four Grunts from nine starts and their Captain at tick three, then two Jackals at tick four. At tick one the Phantom boards three Grunts and a Captain in front, two Brutes from three starts in back and two more Brutes on Heroic or Legendary. After control 20 or reduced passenger strength, its pilot checks control 25 and player sight within 30 degrees every 30 ticks for up to 300 ticks. Rear passengers unload first and front passengers follow 15 ticks later.
 
 At tick five the encounter protects `b2_bfg` and blinds the Jackals and passengers until combat, control 26, primary input or grenade input. Either pack fireteam reaching active status, both fireteams dying or control 40 starts combat. `h3-map/src/campaign/squads_ark_transport.rs` checks the entire `gr_cov_b2_initial` group before linking the ten-tick poll for seven or fewer survivors, then a second wait for six or fewer or both named Captains dead. Control 27 satisfies either wait and completing both sets `b_b2_elites_charge`.
 
-Missing transport dependencies leave the direct infantry active and omit both population waits. The passenger Phantom's turret and departure, BFG carrier, reinforcements, allied migration, Hunters, music and onward dispatch remain unlinked. The players start on foot. Pelican pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
+`h3-map/src/campaign/squads_ark_hunters.rs` binds the Hunter transport after the charge. It protects the carrier and pilot, requests a save after a safe window or 450 ticks, and waits for the hover point or a lost carrier. At the hover point the pilot waits 30 ticks, then boards and unloads each Hunter separately through the four centre seats. Both Phantom departures check the four players in `vol_b2_kill_players` after p1 and erase only their own squad after p3.
+
+After 300 ticks the encounter waits for one surviving Hunter or fewer, then none, before requesting a save with a 150-tick safety limit. Missing transport dependencies leave the preceding infantry active. The wider clearance waits require the BFG carrier and both reinforcement squads, which remain unlinked along with the turret order, allied migration, music and onward dispatch. The opening still omits Pelican pilots, passengers, seat transfers, shunts, passenger cleanup, dialogue and localised chapter artwork.
 
 `disc_campaign_source_scenarios` runs the timeout path and tests each arrival signal separately. It rewinds the serialised Halo 2 VM to the chapter save request and compares the remaining route on every tick.
 
@@ -476,17 +474,17 @@ Substation wakes independently on `tv_enc_substation`. Its ten triggers from `tv
 
 Before the airlift, the objective has an exclusive Phantom task and an unrestricted infantry root. The latter includes the live Covenant ground squads and nested Jackals. The first ground reinforcements wait for control 2, then for at most six infantry or control 4.
 
-Path B starts at `tv_enc_path_b` in the retained seventh zone set. The entry saves and wakes the two Jackal pools. Seven player triggers advance `g_pb_obj_control`, with saves after objectives 1, 3, 5 and 7.
+Path B starts at `tv_enc_path_b` in the retained seventh zone set. Entry saves and wakes two Jackal pools. Seven triggers advance `g_pb_obj_control`, saving after 1, 3, 5 and 7. The Grunt Camp shuffle in `campaign_squads_path_b.rs` uses separate checkpointed counters for each pool.
 
-`campaign_squads_path_b.rs` shares the Grunt Camp random selection code. Each draw consumes one attempt. The first group draws 1, 1, 3 or 5 times from Easy through Legendary and skips 02–04 below Heroic. The second draws 4, 4, 5 or 6 times.
+The first pool draws 1, 1, 3 or 5 times from Easy through Legendary and skips 02–04 below Heroic. The second draws 4, 4, 5 or 6 times. Jackals 06, 07 and 13 use separate lower and upper difficulty starts. Jackal 14 spends one attempt when drawn at any difficulty, but starts only on Heroic and Legendary.
 
-Jackals 06, 07 and 13 use separate lower and upper difficulty starts. Jackal 14 participates in the second draw at every difficulty but has a start only on Heroic and Legendary. The two counters are separate script globals so a checkpoint retains the progress of each draw.
+The mission thread wakes Brute Ambush at `tv_enc_brute_ambush` independently of Path B’s control. Five groups of overlapping volumes each request a save before assigning the next Ambush objective. The four Transition B gates on the same thread save after assignments two and four.
 
-The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
+`campaign_squads_ambush.rs` places the first captain and its Grunts, two more squads on Heroic and Legendary, and a Grunt squad with another on Easy and Normal. The fixed high-difficulty Jackal sits outside the eight-way draw of 2, 2, 4 or 6 other Jackals.
 
-Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
-The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.
-The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
+Brute Ambush omits the Johnson vignette, `sq_ba_cov_02`, the four-from-three `sq_ba_grunt_03` placement, Phantom and task-based reinforcements. The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
+
+Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`. The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame. The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
 
 The `--sierra-route` check uses the navigation sector inside Jungle Walk 02 because the centre of the volume can refuse the player. It records the requested position and the script control after each placement.
 

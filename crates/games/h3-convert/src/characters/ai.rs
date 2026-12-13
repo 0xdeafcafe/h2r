@@ -524,6 +524,10 @@ pub fn ark_bowl<R: Read + Seek>(
         (JACKAL_SNIPER, Some(JACKAL), None),
         (PHANTOM_PILOT, Some(BRUTE), None),
     ]);
+    // A missing Hunter model must not remove the previously linked infantry.
+    if units.contains(&key(prefix, BIPD, super::HUNTER_ACTOR.biped())) {
+        roles.push((HUNTER, Some(GENERIC), None));
+    }
     export(map, prefix, units, templates, "070_waste", &roles)
 }
 

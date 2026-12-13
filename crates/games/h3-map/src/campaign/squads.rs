@@ -29,6 +29,10 @@ pub use path_a::{PATH_A, read_path_a};
 mod substation;
 pub use substation::{SUBSTATION, read_substation};
 
+#[path = "squads_ambush.rs"]
+mod ambush;
+pub use ambush::{AMBUSH, read_ambush};
+
 #[path = "squads_path_b.rs"]
 mod path_b;
 pub use path_b::{PATH_B, read_path_b};
@@ -75,6 +79,8 @@ pub enum Condition {
     Solo,
     /// An inclusive upper bound on game_coop_player_count.
     AtMostPlayers(u32),
+    /// game_difficulty_get is at most normal.
+    NormalOrLower,
     /// game_difficulty_get is at least heroic.
     HeroicOrHigher,
 }

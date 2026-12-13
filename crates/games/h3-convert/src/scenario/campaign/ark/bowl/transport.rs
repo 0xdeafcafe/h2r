@@ -1,11 +1,13 @@
 //! The command belongs to the passenger Phantom's pilot. Its riders
 //! join group 17 through group 18. The pilot belongs to neither count.
 use super::*;
+mod hunters;
 use h3_map::campaign::squads::ark_transport::{CHARGE, COMMAND, SEATS, SQUADS};
 
 #[derive(Clone, Copy)]
 pub(super) struct Transport {
     pilot: i16,
+    hunters: Option<hunters::Hunters>,
     front: i16,
     rear: i16,
     initial: u32,
@@ -30,7 +32,29 @@ pub(super) fn blind(n: &mut Syntax, tail: usize, name: &str, target: u32, state:
     call
 }
 
+fn dispatch(
+    n: &mut Syntax,
+    tail: usize,
+    squad: i16,
+    name: &str,
+    command: &str,
+    script: u32,
+) -> usize {
+    let place = squads::place_count(n, squad, name, None);
+    let (run, head) = n.typed_call(365, "cs_run_command_script", 4);
+    let who = ai(n, &format!("{name}/pilot"), member(squad, 0));
+    let t = n.token(command);
+    let order = n.push(21, 21, 9, t, script);
+    n.link(tail, place);
+    n.link(place, run);
+    n.link(head, who);
+    n.link(who, order);
+    run
+}
 impl Transport {
+    pub(super) fn rows(self) -> usize {
+        if self.hunters.is_some() { 6 } else { 3 }
+    }
     pub(super) fn bind(bindings: &squads::Bindings<'_>) -> Result<Option<Self>> {
         let Some(&pilot) = bindings.squads.get(&222) else {
             return Ok(None);
@@ -48,6 +72,7 @@ impl Transport {
         let captain = member(front, *bindings.starts.get(&(223, 1, 0)).ok_or_else(bad)?);
         Ok(Some(Self {
             pilot,
+            hunters: hunters::Hunters::bind(bindings)?,
             front,
             rear,
             initial: group(17)?,
@@ -59,16 +84,7 @@ impl Transport {
         ai(n, "cov_b2_phantom/pilot", member(self.pilot, 0))
     }
     pub(super) fn dispatch(self, n: &mut Syntax, tail: usize, script: u32) -> usize {
-        let place = squads::place_count(n, self.pilot, SQUADS[0], None);
-        let (run, head) = n.typed_call(365, "cs_run_command_script", 4);
-        let who = self.pilot(n);
-        let t = n.token(COMMAND);
-        let order = n.push(21, 21, 9, t, script);
-        n.link(tail, place);
-        n.link(place, run);
-        n.link(head, who);
-        n.link(who, order);
-        run
+        dispatch(n, tail, self.pilot, SQUADS[0], COMMAND, script)
     }
     pub(super) fn blind_pilot(self, n: &mut Syntax, tail: usize, on: bool) -> usize {
         blind(n, tail, SQUADS[0], self.pilot as u32, on)
@@ -177,7 +193,8 @@ impl Transport {
         let wait = delay(n, front, 60);
         let token = n.token(BOWL_COMBAT);
         let active = n.push(5, 5, 13, token, combat);
-        bounded(n, wait, active, Some(30), Some(300));
+        let depart = bounded(n, wait, active, Some(30), Some(300));
+        hunters::depart(n, depart, self.pilot, SQUADS[0]);
         start
     }
     pub(super) fn population(
@@ -187,7 +204,8 @@ impl Transport {
         tail: usize,
         progress: u32,
         pack: i16,
-    ) -> Result<()> {
+        next: u32,
+    ) -> Result<Option<usize>> {
         let mut tail = self.blind_pilot(n, tail, false);
         for limit in [7, 6] {
             let (either, head) = n.typed_call(6, "or", 5);
@@ -207,7 +225,9 @@ impl Transport {
             n.link(few, base);
             tail = poll(n, tail, either, (limit == 7).then_some(10));
         }
-        mark(n, globals, tail, CHARGE)?;
-        Ok(())
+        let charge = mark(n, globals, tail, CHARGE)?;
+        self.hunters
+            .map(|h| h.install(n, globals, charge, next))
+            .transpose()
     }
 }

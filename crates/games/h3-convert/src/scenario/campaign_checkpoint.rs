@@ -245,7 +245,7 @@ pub(super) fn objective(
     }
 }
 
-fn volume_index(names: &[&str], name: &str) -> Result<u16> {
+pub(super) fn volume_index(names: &[&str], name: &str) -> Result<u16> {
     let mut hits = names.iter().enumerate().filter(|(_, n)| **n == name);
     let (Some((index, _)), None) = (hits.next(), hits.next()) else {
         return Err(invalid(format!(

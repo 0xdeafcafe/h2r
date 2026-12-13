@@ -941,9 +941,53 @@ fn only_a_moving_linear_function_is_a_ramp() {
     assert_eq!(ramp_of(&blob(8, 1.0, -1.0)), Some((1.0, -1.0)));
     assert_eq!(ramp_of(&blob(8, 2.0, 2.0)), None, "equal values hold still");
     assert_eq!(ramp_of(&blob(1, 0.0, 1.0)), None, "a constant holds still");
-    assert_eq!(ramp_of(&blob(3, 0.0, 1.0)), None, "a kind not read");
+    assert_eq!(ramp_of(&blob(3, 0.0, 1.0)), None, "no periodic payload");
     assert_eq!(ramp_of(&blob(8, f32::NAN, 1.0)), None);
     assert_eq!(ramp_of(&[8, 0, 0, 0, 0]), None, "short");
+}
+
+#[test]
+fn only_a_scalar_unit_sawtooth_is_a_looping_ramp() {
+    let mut saw = vec![3, 0x34, 0, 0];
+    saw.extend_from_slice(&1.0f32.to_be_bytes());
+    saw.resize(0x1c, 0);
+    saw.extend_from_slice(&20u32.to_be_bytes());
+    saw.extend_from_slice(&[6, 0xcd, 0xcd, 0xcd]);
+    for value in [1.0f32, 0.0, 0.0, 1.0] {
+        saw.extend_from_slice(&value.to_be_bytes());
+    }
+    assert_eq!(ramp_of(&saw), Some((1.0, 0.0)));
+    assert_eq!(ramp_of(&saw[..0x33]), None);
+    for (offset, byte) in [(2, 2), (0x1f, 16), (0x20, 2), (0x24, 0x40), (0x28, 0x3f), (0x2c, 0x3f), (0x30, 0)] {
+        let mut other = saw.clone();
+        other[offset] = byte;
+        assert_eq!(ramp_of(&other), None, "changed byte {offset:#x}");
+    }
+}
+
+#[test]
+#[ignore = "reads the owner's Halo 3 disc"]
+fn disc_narrows_plasma_noise_maps_scroll_in_opposite_directions() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("no Halo 3 disc");
+        return;
+    };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new),
+        "chill",
+    )
+    .unwrap();
+    for index in [8759, 8766] {
+        let id = set.main.tag_id(index).unwrap();
+        let m = read(&mut set.main, id).unwrap();
+        let shader = stored(family(&m.picks).unwrap(), &m.picks, &m.params, Chart::Page(0)).shader;
+        let back = Halo3Shader::parse(&shader.to_bytes()).unwrap();
+        let glow = back.self_illum.unwrap();
+        assert_eq!(glow.glow, h3_tags::shader::Glow::Plasma);
+        assert_eq!(glow.transforms, [[1.0, 1.0, 0.0, 1.0], [1.0, 1.0, 0.0, 0.0]]);
+        assert_eq!(glow.animation, [[0.0; 3], [1.0, 0.0, 2.0], [0.0; 3], [0.0, 1.0, 1.0], [0.0; 3]]);
+        assert_eq!(back.third, Some(h3_tags::shader::map_key(r"levels\solo\100_citadel\bitmaps\plasma_mask")));
+    }
 }
 
 /// A Halo 3 colour function blob (big-endian, 0x34 bytes): `kind`, `count`

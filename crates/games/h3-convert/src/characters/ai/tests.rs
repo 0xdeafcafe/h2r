@@ -145,7 +145,10 @@ fn disc_ark_bowl_characters() {
     units.insert(key(prefix, BIPD, crate::characters::JACKAL_ACTOR.biped()));
     let output = ark_bowl(&mut map, prefix, &units, &mut style_template).unwrap();
     assert_eq!(output.tags.len(), 15);
-    for path in [GRUNT, HEAVY, BRUTE, CAPTAIN, JACKAL, JACKAL_SNIPER, PHANTOM_PILOT] {
+    units.insert(key(prefix, BIPD, crate::characters::HUNTER_ACTOR.biped()));
+    let output = ark_bowl(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(output.tags.len(), 16);
+    for path in [GRUNT, HEAVY, BRUTE, CAPTAIN, JACKAL, JACKAL_SNIPER, PHANTOM_PILOT, HUNTER] {
         assert!(output.tags.iter().any(|t| t.key == key(prefix, CHAR, path)));
     }
 }

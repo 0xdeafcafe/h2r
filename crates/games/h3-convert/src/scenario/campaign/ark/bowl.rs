@@ -196,7 +196,7 @@ pub(super) fn append(
     if let Some(rows) = second_rows {
         let transport = actors.map(Transport::bind).transpose()?.flatten();
         let combat = (globals.bytes.len() / 0x28) as u32;
-        let blind = second_ground(n, globals, run, rows, slot + 1, script + 4, transport)?;
+        let (blind, drop) = second_ground(n, globals, run, rows, slot + 1, script + 4, transport)?;
         definitions.push((BOWL_BLINDNESS, 1, blind));
         if let Some(ship) = transport {
             definitions.push((
@@ -204,6 +204,13 @@ pub(super) fn append(
                 5,
                 ship.command(n, slot + 1, combat),
             ));
+            if let Some(root) = drop {
+                definitions.push((
+                    h3_map::campaign::squads::ark_transport::hunters::DROP,
+                    5,
+                    root,
+                ));
+            }
         }
     }
     append_scripts(scripts, definitions)
@@ -305,11 +312,11 @@ fn second_ground(
     progress: u32,
     blind_script: u32,
     ship: Option<Transport>,
-) -> Result<usize> {
+) -> Result<(usize, Option<usize>)> {
     let &[snipers, (pack, squad), jackals, ref extra @ ..] = rows else {
         return Err(invalid("incomplete Bowl 2 ground placements"));
     };
-    if extra.len() != if ship.is_some() { 3 } else { 0 }
+    if extra.len() != ship.map_or(0, Transport::rows)
         || squad.name != BOWL_PACK
         || jackals.1.name != "cov_b2_jackals"
         || jackals.0 != pack + 2
@@ -362,9 +369,10 @@ fn second_ground(
     let ready = poll(n, wake, any, None);
     let combat = (globals.bytes.len() / 0x28) as u32;
     let started = mark(n, globals, ready, BOWL_COMBAT)?;
-    if let Some(ship) = ship {
-        ship.population(n, globals, started, progress, pack)?;
-    }
+    let drop = match ship {
+        Some(ship) => ship.population(n, globals, started, progress, pack, blind_script + 2)?,
+        None => None,
+    };
     let (thread, head) = n.typed_call(0, "begin", 4);
     let blind = |n: &mut Syntax, mut tail: usize, state: bool| {
         if let Some(ship) = ship {
@@ -387,5 +395,5 @@ fn second_ground(
     n.link(primary, grenade);
     let release = poll(n, reset, either, Some(1));
     blind(n, release, false);
-    Ok(thread)
+    Ok((thread, drop))
 }

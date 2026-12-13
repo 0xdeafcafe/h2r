@@ -17,6 +17,8 @@ type Row<'a> = (i16, &'a Squad);
 
 pub(super) fn split(s: &Squad) -> Option<&'static str> {
     match s.name.as_str() {
+        "sq_ba_jackal_02" => Some("sq_ba_jackal_02_heroic"),
+        "sq_ba_jackal_03" => Some("sq_ba_jackal_03_heroic"),
         "sq_pb_jackal_06" => Some("sq_pb_jackal_06_heroic"),
         "sq_pb_jackal_07" => Some("sq_pb_jackal_07_heroic"),
         "sq_pb_jackal_13" => Some("sq_pb_jackal_13_heroic"),
@@ -76,7 +78,7 @@ pub fn combine_path_b(station: &Allies, path: &Allies) -> Result<Allies> {
 
 impl Bindings<'_> {
     pub fn has_path_b(&self) -> bool {
-        self.placements.len() == self.jungle_len() + PRIOR + PATH_B.len()
+        self.placements.len() == self.jungle_len() + PRIOR + PATH_B.len() || self.has_ambush()
     }
 }
 
@@ -115,7 +117,7 @@ pub(super) fn schedule(
     let control = grunt::counter(n, globals, CONTROL, 0)?;
     let slot = (scripts.bytes.len() / 0x28) as u32;
     let arrive = checkpoint::volume_wait(n, prev, names, "tv_enc_path_b", &route.path_b_entrance)?;
-    wake(n, arrive, "enc_path_b", slot);
+    let entered = wake(n, arrive, "enc_path_b", slot);
     let (entry, head) = n.typed_call(0, "begin", 4);
     let (save, _) = n.typed_call(588, "game_save", 4);
     n.link(head, save);
@@ -157,6 +159,9 @@ pub(super) fn schedule(
             .put_u16(at + 0x20, 1)
             .put_u16(at + 0x22, 4)
             .put_u32(at + 0x24, datum(root));
+    }
+    if bindings.has_ambush() {
+        ambush::schedule(n, entered, scripts, globals, bindings, route, names)?;
     }
     Ok(())
 }

@@ -26,6 +26,10 @@ pub(super) use substation::schedule_substation;
 mod path_b;
 pub use path_b::combine_path_b;
 
+#[path = "campaign_squads_ambush.rs"]
+mod ambush;
+pub use ambush::combine_ambush;
+
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
 pub(super) use jungle::{append_jungle_walk, heroic, heroic_test};
@@ -104,7 +108,7 @@ pub(super) fn append_selected(
         let branch = match squad.condition {
             Always => None,
             // Rejected by the exact predicate check before link.
-            h3_map::campaign::squads::Condition::HeroicOrHigher => {
+            Condition::HeroicOrHigher | Condition::NormalOrLower => {
                 return Err(invalid(
                     "unexpected difficulty predicate in squad placement",
                 ));
@@ -190,7 +194,7 @@ fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, Tag
         {
             if load.equipment.is_some()
                 || (load.vehicle.is_some() && !storm && !jungle::phantom(squad)
-                    && !(i == 0 && squad.name == ark_transport::SQUADS[0]
+                    && !(i == 0 && (squad.name == ark_transport::SQUADS[0] || squad.name == ark_transport::hunters::HUNTERS[0])
                         && load.vehicle.as_ref().is_some_and(|v| v.path == ark_transport::UNIT))
                     && !(i == 0 && h3_map::campaign::transition::AIRCRAFT.contains(&squad.name.as_str())
                         && load.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet"))
@@ -336,7 +340,7 @@ fn location(
     let carrier = encounter == Encounter::Bowl && team.loadout.vehicle.as_ref()
         .is_some_and(|v| v.path == ark_transport::UNIT);
     let valid_bsp = if encounter == Encounter::SierraGround {
-        matches!(s.bsp, -1 | 3..=6) && s.seat == 0 && s.script == -1
+        matches!(s.bsp, -1 | 3..=7) && s.seat == 0 && s.script == -1
     } else if storm {
         (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
     } else if encounter == Encounter::Summit {
@@ -687,18 +691,22 @@ fn write_rows<'a>(
                     if encounter == Encounter::SierraGround && !matches!(start.bsp, 3 | 4)
                         && !h3_map::campaign::squads::SUBSTATION.contains(&s.name.as_str())
                         && !h3_map::campaign::squads::PATH_B.contains(&s.name.as_str())
+                        && !h3_map::campaign::squads::AMBUSH.contains(&s.name.as_str())
                     {
                         return Err(invalid("start outside the Sierra ground encounter"));
                     }
                     // The dock's third fireteam chooses two Marines. Only
                     // its Heroic pool includes the turret start.
-                    let dock_common = substation::dock(s) && team.index == 2 && start.place_on == 0;
-                    if mask != 0 && !dock_common && start.place_on & mask == 0 {
+                    // The Ambush's first captain also has a common start
+                    // plus one high-only alternative.
+                    let common = start.place_on == 0 && ((substation::dock(s) && team.index == 2)
+                        || (s.name == "sq_ba_cov_01" && team.index == 0));
+                    if mask != 0 && !common && start.place_on & mask == 0 {
                         continue;
                     }
                     // The reinforcement captain's all-mode start belongs to
                     // both pools. Keep the first binding as the canonical one.
-                    let shared = encounter == Encounter::SierraGround && (dock_common || start.place_on == 15) && mask == 12;
+                    let shared = encounter == Encounter::SierraGround && (common || start.place_on == 15) && mask == 12;
                     if !shared && starts
                         .insert((s.index, team.index, start.index), index(locations.len())?)
                         .is_some()
