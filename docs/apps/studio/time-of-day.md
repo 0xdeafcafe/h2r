@@ -45,18 +45,18 @@ clock from when the cycle was put on the draft; the renderer's own hour is
 
 `env.get` groups the dials by name as `panels`
 (`environment::PANELS`): Sky & atmosphere (`sky.*`, `atmo.*`, `haze.*`),
-Clouds (`clouds.*`), Fog & volumetrics (`vol.*`, `fog.*`, `rays.*`,
+Clouds (`clouds.*`), Fog (`fog.*`, `rays.*`,
 `shafts.*`) and Lightmaps (`lightmap.*`).
 
 `environment::store` selects the `environment::EnvironmentStore` that saves
 the draft. It writes one JSON file per map,
 `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`:
-`cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`). The `clds` tag stores cloud fields separately.
+`cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`). The `clds` tag stores cloud fields separately.
 
 At map load the game reads the same file
 (`level_light::sky_light_package::ensure_for_match`, from the map load
 that installs the `content/sky` items) and puts its `Start` in force:
-`sun.time` and `sun.time.speed`, a dragged sun's angles and the strength.
+`sun.time` and `sun.time.speed`, a dragged sun's angles, the strength, night settings and exposure limits.
 
 A map with no file uses its own sky unless the match starts the clock.
 An unreadable file produces a warning and leaves the sky alone. `render.clouds`' `sky_light` answer carries the doc
@@ -67,7 +67,7 @@ in force as `environment`.
 Under the game's Lighting with a native world the viewport draws the time of
 day through the game's frame graph (`viewport/level.rs`, [frame.md](frame.md),
 "One World"): the sun at the hour or angles, the moon, the atmosphere, the
-clouds and the volumes are the game's passes, with the Lighting the Environment
+clouds are the game's passes, with the Lighting the Environment
 chose. The one-pass preview below remains the picture of a map with no
 native world and of a window with no device context.
 
@@ -89,11 +89,10 @@ set every ratio is 1 and the picture is the map's.
 | | Studio's preview | The game |
 |---|---|---|
 | Sun direction, rise and set | the map's world, as the game; a direction is always towards the sun, one conversion ([day-night.md](../../engine/native-render/lighting/day-night.md), "The convention") | the map's world |
-| Moon | casts at 0.3 of the sun (`PREVIEW_MOON`) so its direction reads | `moon.strength` (1/70) over the night floor and exposure |
-| Shadows | none: a facing term only | cascades |
+| Moon | casts at 0.3 of the sun (`PREVIEW_MOON`) so its direction reads | `moon.strength` (1/25) over the night floor and exposure |
+| Shadows | facing term only | static and moving shadow maps |
 | Sky and fog | a tint ratio (night 0.14, `PREVIEW_NIGHT`; warm twilight) | the atmosphere model, `SkyTint`, fog tint |
 | Clouds | the cover's weather over the light and the sky | the volumetric layer, lit by the tag's fields |
-| Bounce | none | the live solve |
 
 ## Sky, clouds and sun in the viewport
 

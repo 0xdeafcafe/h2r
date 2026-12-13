@@ -38,8 +38,8 @@ const MOUTH: MethodDef = def(
 );
 const PLAY: MethodDef = def(
     m::SOUND_PLAY,
-    "Play a permutation of a snd! tag through the host's audio output (opened on the first play; an error says why when there is none), from `from_ms` into it, replacing what plays. `loop` repeats it until sound.stop: true for the whole permutation, or [start_ms, end_ms] for a part (the Sound window's selection). `replacement` plays the last sound.replace of the permutation (after its trim) instead of the map's audio. A codec stream without the game's executable is refused by name. Returns at once; sound.read's `playback` follows it",
-    r#"{"tag":"string","range?":"integer","permutation?":"integer","from_ms?":"integer","loop?":"true|[start_ms,end_ms]","replacement?":"boolean"}"#,
+    "Play a map snd! permutation, or the current edited package WAV with `package` and `source`, through the host output. `loop` repeats until sound.stop; map sounds also accept [start_ms, end_ms]. A draft loop refreshes on sound.edit or sound.permutation, and a draft one-shot stops on change. Package drafts play from the start; permutation selects an additional package permutation. A codec stream without the game's executable is refused by name. Returns at once",
+    r#"{"tag?":"string","package?":"string","source?":"string","range?":"integer","permutation?":"integer","from_ms?":"integer","loop?":"boolean|[start_ms,end_ms]","replacement?":"boolean"}"#,
     r#"{"playing":"boolean","frames":"integer","rate":"integer","channels":"integer","duration_ms":"integer","from_ms":"integer","output":"device|headless"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster","from_ms":500}"#,
 );
@@ -162,6 +162,20 @@ fn read(app: &mut App, p: &P) -> Reply {
 }
 
 fn play(app: &mut App, p: &P) -> Reply {
+    if let Some(package) = p.opt_str("package")? {
+        for key in ["tag", "range", "from_ms", "replacement"] {
+            if p.get(key).is_some() {
+                return Err(err(code::INVALID_PARAMS, format!("{key} is not supported for a package draft")));
+            }
+        }
+        let source = p.str("source")?;
+        let looping = p.bool("loop")?;
+        let permutation = p.opt_usize("permutation")?;
+        let s = app.sound_play_draft(package, source, permutation, looping).map_err(failed)?;
+        return Ok(json!({"playing": true, "frames": s.frames, "rate": s.rate,
+            "channels": s.channels, "duration_ms": s.duration_ms, "from_ms": 0,
+            "output": s.output, "draft": true}));
+    }
     let id = sound_tag(app, p)?;
     let range = p.opt_usize("range")?.unwrap_or(0);
     let permutation = p.opt_usize("permutation")?.unwrap_or(0);

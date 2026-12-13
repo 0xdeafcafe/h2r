@@ -26,6 +26,11 @@
 //!   from the moment it takes the slot's frame until its GPU has finished
 //!   sampling it. The game never starts writing a held slot.
 //!
+//! - **A camera per slot** after the slots: the camera the frame was
+//!   drawn with ([`PictureCamera`]), and a word per slot saying whether it
+//!   has one. A block written without them (320 bytes) still opens, and
+//!   its frames read no camera.
+//!
 //! The writer marks the slot odd, then reads its hold count; the reader
 //! adds its hold, then reads the slot's sequence (both sequentially
 //! consistent). One of them sees the other: either the game backs off,
@@ -40,6 +45,8 @@
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering, fence};
+
+use crate::picture::{CAMERA_BYTES, CAMERA_WORDS, PictureCamera};
 
 /// Surfaces in a pair.
 pub const SURFACES: usize = 3;
@@ -79,17 +86,24 @@ const M_TICK: usize = 24;
 const M_PRESENT: usize = 32;
 const M_TIME_US: usize = 40;
 const M_SIZE: usize = 48;
+/// One word per slot: non-zero when the slot's frame has a camera.
+const AT_CAMERA_SET: usize = 104;
+/// The block's length without the cameras: a block written before them.
+const HEAD_LEN: usize = 320;
+/// Each slot's camera.
+const AT_CAMERAS: usize = HEAD_LEN;
 /// The block's length.
-pub const BLOCK_LEN: usize = 320;
+pub const BLOCK_LEN: usize = AT_CAMERAS + SURFACES * CAMERA_BYTES;
 const NO_TICK: u64 = u64::MAX;
 
 const _: () = assert!(AT_HELD + SURFACES * 8 <= AT_IDS2);
-const _: () = assert!(AT_IDS2 + 8 <= AT_META);
+const _: () = assert!(AT_IDS2 + 8 <= AT_CAMERA_SET);
+const _: () = assert!(AT_CAMERA_SET + SURFACES * 8 <= AT_META);
 const _: () = assert!(SURFACES <= 3);
-const _: () = assert!(AT_META + SURFACES * META_BYTES <= BLOCK_LEN);
+const _: () = assert!(AT_META + SURFACES * META_BYTES <= HEAD_LEN);
 
 /// A frame in a slot, besides its pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurfaceMeta {
     pub frame: u64,
     /// The pair it was written in ([`Pair::generation`]).
@@ -99,6 +113,8 @@ pub struct SurfaceMeta {
     pub time_us: u64,
     pub width: u32,
     pub height: u32,
+    /// The camera the frame was drawn with, when the source knows it.
+    pub camera: Option<PictureCamera>,
 }
 
 /// The pair of surfaces the frames are written to.
@@ -120,7 +136,7 @@ pub struct Writing {
 }
 
 /// A slot the reader holds ([`SurfaceBlock::take_newest`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Taken {
     pub slot: usize,
     pub meta: SurfaceMeta,
@@ -131,6 +147,9 @@ pub struct Taken {
 pub struct SurfaceBlock {
     _map: memmap2::MmapMut,
     ptr: *mut u8,
+    /// The mapping's length: [`BLOCK_LEN`], or `HEAD_LEN` for a block
+    /// written without cameras.
+    len: usize,
 }
 
 // SAFETY: every shared field is an atomic word in the mapping, which
@@ -156,7 +175,7 @@ impl SurfaceBlock {
         map[AT_VERSION..AT_VERSION + 4].copy_from_slice(&VERSION.to_le_bytes());
         map[AT_FORMAT..AT_FORMAT + 4].copy_from_slice(&FORMAT_RGBA8.to_le_bytes());
         let ptr = map.as_mut_ptr();
-        Ok(SurfaceBlock { _map: map, ptr })
+        Ok(SurfaceBlock { _map: map, ptr, len: BLOCK_LEN })
     }
 
     /// Maps an existing block to read it.
@@ -166,19 +185,20 @@ impl SurfaceBlock {
         // path; shared fields are atomics.
         let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
         let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, format!("not a picture surface block: {why}"));
-        if map.len() < BLOCK_LEN || map[AT_MAGIC..AT_MAGIC + 8] != MAGIC {
+        if map.len() < HEAD_LEN || map[AT_MAGIC..AT_MAGIC + 8] != MAGIC {
             return Err(bad("no header"));
         }
         let u32_at = |at: usize| u32::from_le_bytes(map[at..at + 4].try_into().expect("4 bytes"));
         if u32_at(AT_VERSION) != VERSION || u32_at(AT_FORMAT) != FORMAT_RGBA8 {
             return Err(bad("version or format"));
         }
+        let len = if map.len() >= BLOCK_LEN { BLOCK_LEN } else { HEAD_LEN };
         let ptr = map.as_mut_ptr();
-        Ok(SurfaceBlock { _map: map, ptr })
+        Ok(SurfaceBlock { _map: map, ptr, len })
     }
 
     fn word(&self, at: usize) -> &AtomicU64 {
-        assert!(at.is_multiple_of(8) && at + 8 <= BLOCK_LEN);
+        assert!(at.is_multiple_of(8) && at + 8 <= self.len);
         // SAFETY: in bounds, 8-aligned (the mapping is page aligned), and
         // only ever accessed atomically.
         unsafe { &*(self.ptr.add(at) as *const AtomicU64) }
@@ -187,6 +207,16 @@ impl SurfaceBlock {
     fn meta(&self, slot: usize, field: usize) -> &AtomicU64 {
         assert!(slot < SURFACES);
         self.word(AT_META + slot * META_BYTES + field)
+    }
+
+    /// Whether the block has room for cameras.
+    fn has_cameras(&self) -> bool {
+        self.len >= BLOCK_LEN
+    }
+
+    fn camera_word(&self, slot: usize, i: usize) -> &AtomicU64 {
+        assert!(slot < SURFACES && i < CAMERA_WORDS);
+        self.word(AT_CAMERAS + slot * CAMERA_BYTES + i * 8)
     }
 
     fn held(&self, slot: usize) -> &AtomicU64 {
@@ -249,6 +279,15 @@ impl SurfaceBlock {
         self.meta(slot, M_TIME_US).store(meta.time_us, Ordering::Relaxed);
         self.meta(slot, M_SIZE)
             .store(u64::from(meta.width) | u64::from(meta.height) << 32, Ordering::Relaxed);
+        if self.has_cameras() {
+            self.word(AT_CAMERA_SET + slot * 8)
+                .store(u64::from(meta.camera.is_some()), Ordering::Relaxed);
+            if let Some(camera) = meta.camera {
+                for (i, w) in camera.to_words().into_iter().enumerate() {
+                    self.camera_word(slot, i).store(w, Ordering::Relaxed);
+                }
+            }
+        }
         self.meta(slot, M_SEQ).store(writing.seq.wrapping_add(2), Ordering::Release);
         self.word(AT_NEWEST).store(meta.frame << 2 | slot as u64, Ordering::Release);
     }
@@ -334,6 +373,10 @@ impl SurfaceBlock {
             time_us: self.meta(slot, M_TIME_US).load(Ordering::Relaxed),
             width: size as u32,
             height: (size >> 32) as u32,
+            // Held and even: the game writes none of this until released.
+            camera: (self.has_cameras() && self.word(AT_CAMERA_SET + slot * 8).load(Ordering::Relaxed) != 0).then(|| {
+                PictureCamera::from_words(std::array::from_fn(|i| self.camera_word(slot, i).load(Ordering::Relaxed)))
+            }),
         };
         self.word(AT_READ).fetch_max(frame, Ordering::AcqRel);
         Some(Taken { slot, meta })
@@ -352,13 +395,15 @@ impl SurfaceBlock {
 }
 
 /// One frame copied into a surface ([`SurfaceWriter::write`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Written {
     /// The source's number of the frame (as [`super::picture::Grabbed::seq`]).
     pub seq: u64,
     /// The pair it went into; a new generation is set with
     /// [`SurfaceBlock::set_pair`] before the frame is published.
     pub pair: Pair,
+    /// The camera the frame was drawn with, when the source knows it.
+    pub camera: Option<PictureCamera>,
 }
 
 /// The game's GPU side of a surface picture: made by the platform layer
@@ -391,7 +436,7 @@ mod tests {
     }
 
     fn meta(frame: u64, generation: u64) -> SurfaceMeta {
-        SurfaceMeta { frame, generation, tick: Some(frame * 10), present: 100 + frame, time_us: frame * 16_000, width: 4, height: 2 }
+        SurfaceMeta { frame, generation, tick: Some(frame * 10), present: 100 + frame, time_us: frame * 16_000, width: 4, height: 2, camera: None }
     }
 
     fn pair(generation: u64) -> Pair {
@@ -419,6 +464,52 @@ mod tests {
         game.mark_closed();
         assert!(reader.closed());
         assert!(SurfaceBlock::create(&path).is_err(), "an existing file is refused");
+        drop((game, reader));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn camera(x: f32) -> PictureCamera {
+        PictureCamera { position: [x, 2.0, -3.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.25, near: 0.0625, far: 1024.0 }
+    }
+
+    #[test]
+    fn a_slots_frame_carries_its_camera_or_none() {
+        let dir = scratch("camera");
+        let path = dir.join("p.surf");
+        let game = SurfaceBlock::create(&path).unwrap();
+        let reader = SurfaceBlock::open(&path).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), BLOCK_LEN as u64);
+        game.set_pair(pair(1));
+        let with = SurfaceMeta { camera: Some(camera(1.0)), ..meta(1, 1) };
+        let w = game.begin_write().unwrap();
+        game.publish(w, with);
+        let taken = reader.take_newest(0).unwrap();
+        assert_eq!(taken.meta, with);
+        reader.release(taken.slot);
+        // Frame 2 goes to slot 1, frame 3 back to slot 0: its None hides
+        // the camera the slot held before.
+        for frame in 2..=3 {
+            let w = game.begin_write().unwrap();
+            game.publish(w, meta(frame, 1));
+        }
+        let taken = reader.take_newest(1).unwrap();
+        assert_eq!((taken.slot, taken.meta), (0, meta(3, 1)));
+        drop((game, reader));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_block_written_without_cameras_still_opens_and_reads_none() {
+        let dir = scratch("camera-old");
+        let path = dir.join("p.surf");
+        drop(SurfaceBlock::create(&path).unwrap());
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(HEAD_LEN as u64).unwrap();
+        let game = SurfaceBlock::open(&path).unwrap();
+        let reader = SurfaceBlock::open(&path).unwrap();
+        game.set_pair(pair(1));
+        let w = game.begin_write().unwrap();
+        game.publish(w, SurfaceMeta { camera: Some(camera(1.0)), ..meta(1, 1) });
+        assert_eq!(reader.take_newest(0).unwrap().meta, meta(1, 1));
         drop((game, reader));
         std::fs::remove_dir_all(dir).unwrap();
     }

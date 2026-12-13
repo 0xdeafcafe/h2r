@@ -66,6 +66,7 @@ A block's elements may lie anywhere in the tag image, and two blocks may name th
 
 | Need | Where |
 |---|---|
+| Sierra 117 allies | `char` parent, unit, style, promotion, variants, general, vitality, placement, perception, look and ready blocks from the retail Halo 3 layout. The `disc_sierra_characters` test checks each segment against disc bytes. See [Campaign characters](bipeds.md#campaign-characters). |
 | BSPs, skies | `scnr.structure_bsps` (`structure_bsp`, a `sbsp` reference), `scnr.skies` |
 | Spawns | `scnr.player_starting_locations`, `scnr.player_starting_profile` |
 | Placements, palettes | `scnr.scenery`, `scenery_palette`; the pair for `weapons`, `vehicles`, `equipment`, `crates`, `machines`, `controls`, `sound_scenery`, `light_volumes` |

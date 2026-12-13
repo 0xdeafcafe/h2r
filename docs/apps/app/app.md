@@ -568,20 +568,23 @@ logical time through `tick`, input through `InputManager`, frames through a
 
 ## Embedded hosts
 
-`app::embedded` (`embedded.rs`, built on Apple and Windows targets only) is
-the shell for a native host that owns the window and the run loop: the tvOS
-and iOS apps ([tvos.md](../h2host/tvos.md), [ios.md](../h2host/ios.md); the host crate is
-`crates/apps/h2host`), and later the UWP app for Xbox
-([windows.md](windows.md)). The host passes its surface (`host_surface`: a
-`CAMetalLayer` on Apple, a XAML `SwapChainPanel` on Windows) and calls
-`Embedded::redraw` from its display link on the main thread. The guest
-thread, frame handoff, compositor and pacing are the windowed shell's.
-Input is GameController (pads, the Apple TV remote, iOS's on-screen controls)
-behind player one's pad; no key or mouse events arrive, except text from the
-system keyboard through `Embedded::keyboard`
-([host-keyboard.md](../../platform/input/host-keyboard.md)). `device_config()` is the
-`AppConfig` the apps start from: fullscreen, mouse capture off, pads on,
-and `audio: false` (boot's output owns the device).
+`app::embedded` (`embedded.rs`) runs the guest, frame handoff, compositor
+and pacing for a native host that owns the window and run loop. Each host
+calls `Embedded::redraw` on the thread that owns its surface.
+
+| Host | Surface | Input |
+| --- | --- | --- |
+| [tvOS](../h2host/tvos.md), [iOS](../h2host/ios.md) | `CAMetalLayer` | GameController, Apple TV remote, on-screen controls, [system keyboard](../../platform/input/host-keyboard.md) |
+| [Xbox UWP](windows.md) | XAML `SwapChainPanel` | Gamepads |
+| [Quest](../h2host/quest.md) | Vulkan on an `ANativeWindow` from the OpenXR Android surface swapchain | `input_hands::headset` on player one |
+
+The Quest compositor retains the last submitted image. `Embedded::has_picture`
+signals the first present. At each XR frame, the shell presents a new guest
+sequence or a host loading picture. It retries a missed surface acquire
+even if the guest has published nothing else.
+
+`device_config()` selects fullscreen, mouse capture off, pads on, and
+`audio: false` because boot's DirectSound output owns the device.
 
 ## Known gaps
 

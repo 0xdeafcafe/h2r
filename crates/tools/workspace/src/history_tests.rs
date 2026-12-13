@@ -268,3 +268,195 @@ fn history_lists_the_commits_of_one_asset() {
     assert_eq!(repo.history("tags/other.yaml", Some(1)).unwrap().len(), 1);
     assert!(repo.history("never/there.yaml", None).unwrap().is_empty());
 }
+
+fn current(repo: &Repo) -> Option<String> {
+    repo.status().unwrap().branch
+}
+
+#[test]
+fn branches_and_recent_commits_list_the_project() {
+    let (root, repo) = project("branches");
+    let main = current(&repo).unwrap();
+    let first = repo.status().unwrap().head.unwrap();
+    put(&root, "tags/other.yaml", b"x: 1\n");
+    repo.stage(&[]).unwrap();
+    repo.commit("Second").unwrap();
+
+    // Forked at the first commit, not switched to.
+    let old = repo.fork("look/old", Some(first.as_str()), false).unwrap();
+    assert_eq!((old.head.as_str(), old.current), (first.as_str(), false));
+    assert_eq!(current(&repo).as_deref(), Some(main.as_str()));
+
+    let branches = repo.branches().unwrap();
+    assert!(branches[0].current && branches[0].name == main, "{branches:?}");
+    assert!(branches.iter().any(|b| b.name == "look/old" && b.subject == "First commit"));
+
+    let recent = repo.recent(None).unwrap();
+    let rows: Vec<(&str, Vec<String>)> = recent
+        .iter()
+        .map(|c| (c.subject.as_str(), c.branches.clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        [("Second", vec![main.clone()]), ("First commit", vec!["look/old".to_owned()])]
+    );
+    assert_eq!(repo.recent(Some(1)).unwrap().len(), 1);
+    // An asset's log names no branches.
+    assert!(repo.history("bitmaps/grip.png", None).unwrap()[0].branches.is_empty());
+}
+
+#[test]
+fn a_fork_is_refused_for_a_bad_or_taken_name_and_an_unknown_commit() {
+    let root = temp("fork-refusals");
+    let repo = history::init(&root).unwrap();
+    config(&root);
+    let e = repo.fork("early", None, false).unwrap_err().to_string();
+    assert!(e.contains("no commits yet"), "{e}");
+    put(&root, "a.yaml", b"a: 1\n");
+    repo.stage(&[]).unwrap();
+    repo.commit("A").unwrap();
+    let main = current(&repo).unwrap();
+    for bad in ["", "-f", "a b", "x..y", "@{-1}", "HEAD", "a~1"] {
+        let e = repo.fork(bad, None, false).unwrap_err();
+        assert!(matches!(e, Error::Refused(_)), "{bad}: {e}");
+    }
+    let e = repo.fork(&main, None, false).unwrap_err().to_string();
+    assert!(e.contains("already exists"), "{e}");
+    let e = repo.fork("x", Some("nope"), false).unwrap_err().to_string();
+    assert!(e.contains("names no commit"), "{e}");
+    let e = repo.fork("x", Some("--all"), false).unwrap_err().to_string();
+    assert!(e.contains("names no commit"), "{e}");
+    assert_eq!(repo.branches().unwrap().len(), 1);
+}
+
+#[test]
+fn forking_here_and_switching_keeps_pending_work() {
+    let (root, repo) = project("fork-here");
+    put(&root, "bitmaps/grip.yaml", b"kind: bitmap\nname: grip\nformat: dxt5\n");
+    put(&root, "notes.yaml", b"new: 1\n");
+    repo.stage(&["notes.yaml".into()]).unwrap();
+    let before = repo.status().unwrap().entries;
+
+    let b = repo.fork("try-dxt5", None, true).unwrap();
+    assert!(b.current);
+    let after = repo.status().unwrap();
+    assert_eq!(after.branch.as_deref(), Some("try-dxt5"));
+    assert_eq!(after.entries, before, "nothing pending is lost or moved");
+    assert!(
+        std::fs::read_to_string(root.join("bitmaps/grip.yaml"))
+            .unwrap()
+            .contains("dxt5")
+    );
+}
+
+#[test]
+fn a_switch_that_would_move_files_is_refused_with_pending_work() {
+    let (root, repo) = project("switch");
+    let main = current(&repo).unwrap();
+    repo.fork("side", None, true).unwrap();
+    put(&root, "side.yaml", b"side: 1\n");
+    repo.stage(&[]).unwrap();
+    repo.commit("Side work").unwrap();
+    assert!(repo.switch_moves(&main).unwrap());
+
+    // An edit to a tracked file: refused, nothing changes.
+    put(&root, "bitmaps/grip.yaml", b"edited\n");
+    let state = repo.status().unwrap();
+    let e = repo.switch(&main).unwrap_err();
+    assert!(matches!(e, Error::Refused(_)));
+    assert!(e.to_string().contains("1 changed file (bitmaps/grip.yaml)"), "{e}");
+    assert_eq!(repo.status().unwrap(), state);
+
+    // A staged change is pending work too.
+    repo.stage(&[]).unwrap();
+    assert!(repo.switch(&main).is_err());
+    repo.restore(&["bitmaps/grip.yaml".into()]).unwrap();
+
+    // Clean: the switch goes, and back again.
+    repo.switch(&main).unwrap();
+    assert_eq!(current(&repo).as_deref(), Some(main.as_str()));
+    assert!(!root.join("side.yaml").exists());
+    repo.switch("side").unwrap();
+    assert!(root.join("side.yaml").is_file());
+
+    // Already there; not a local branch; an option is never a branch.
+    assert!(repo.switch("side").unwrap_err().to_string().contains("already on"));
+    for bad in ["nope", "--force", "origin/side"] {
+        assert!(matches!(repo.switch(bad).unwrap_err(), Error::Refused(_)), "{bad}");
+    }
+}
+
+#[test]
+fn git_refusing_to_overwrite_an_untracked_file_changes_nothing() {
+    let (root, repo) = project("untracked");
+    let main = current(&repo).unwrap();
+    repo.fork("side", None, true).unwrap();
+    put(&root, "clash.yaml", b"committed\n");
+    repo.stage(&[]).unwrap();
+    repo.commit("Clash").unwrap();
+    repo.switch(&main).unwrap();
+    // An untracked file of the same name would be overwritten.
+    put(&root, "clash.yaml", b"mine, never committed\n");
+    let e = repo.switch("side").unwrap_err();
+    assert!(matches!(e, Error::Refused(_)), "{e}");
+    assert!(e.to_string().contains("nothing changed"), "{e}");
+    assert_eq!(current(&repo).as_deref(), Some(main.as_str()));
+    assert_eq!(
+        std::fs::read_to_string(root.join("clash.yaml")).unwrap(),
+        "mine, never committed\n"
+    );
+    // A fork elsewhere that switches checks first and makes no branch.
+    put(&root, "bitmaps/grip.yaml", b"edited\n");
+    let side = repo.branches().unwrap().into_iter().find(|b| b.name == "side").unwrap();
+    assert!(repo.fork("from-side", Some(side.head.as_str()), true).is_err());
+    assert!(!repo.branches().unwrap().iter().any(|b| b.name == "from-side"));
+}
+
+#[test]
+fn a_detached_head_with_unheld_commits_is_not_left_behind() {
+    let (root, repo) = project("detached");
+    let main = current(&repo).unwrap();
+    let head = repo.status().unwrap().head.unwrap();
+    let ok = Command::new("git")
+        .current_dir(&root)
+        .args(["switch", "-q", "--detach", &head])
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    put(&root, "loose.yaml", b"loose\n");
+    repo.stage(&[]).unwrap();
+    repo.commit("Loose").unwrap();
+    assert_eq!(current(&repo), None);
+    let e = repo.switch(&main).unwrap_err().to_string();
+    assert!(e.contains("no branch holds"), "{e}");
+    // Forking here keeps them; then the switch goes.
+    repo.fork("keep-loose", None, false).unwrap();
+    repo.switch(&main).unwrap();
+}
+
+#[test]
+fn a_stale_state_is_refused() {
+    let (root, repo) = project("stale");
+    let read = repo.status().unwrap();
+    assert_eq!(read.state.len(), 16);
+    // Reading again changes nothing.
+    assert_eq!(repo.status().unwrap().state, read.state);
+    repo.expect(&read.state).unwrap();
+
+    // Another edit to the file after it was read.
+    put(&root, "bitmaps/grip.yaml", b"first edit\n");
+    let edited = repo.status().unwrap();
+    assert_ne!(edited.state, read.state);
+    assert!(repo.expect(&read.state).unwrap_err().to_string().contains("changed since"));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    put(&root, "bitmaps/grip.yaml", b"second, longer edit\n");
+    assert!(repo.expect(&edited.state).is_err());
+
+    // Staging and a new branch change it too.
+    let now = repo.status().unwrap().state;
+    repo.stage(&[]).unwrap();
+    assert!(repo.expect(&now).is_err());
+    let now = repo.status().unwrap().state;
+    repo.fork("other", None, true).unwrap();
+    assert!(repo.expect(&now).is_err());
+}

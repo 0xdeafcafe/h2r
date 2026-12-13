@@ -480,11 +480,7 @@ fn geometry_want(app: &mut App, want: &mut Want, live: bool) {
     }
     // A portal polygon that grows is a block the game's copy has no room
     // for: it follows on a reload, the rest goes now.
-    for b in &p.grown {
-        let tag = edited.first().map_or(TagId(0), |t| t.tag);
-        let why = format!("the {} block grows; it takes effect on a reload", b.name);
-        want.rows.push(reload_row("geometry", tag, &format!("grown:{}:{:#010x}", b.name, b.pair), &why));
-    }
+    want.rows.extend(grown_rows(&p));
     for w in p.raw {
         let owner = Owner::section(w.owner);
         for (i, (n, f)) in w.bytes.iter().zip(&w.was).enumerate() {
@@ -513,6 +509,18 @@ fn geometry_want(app: &mut App, want: &mut Want, live: bool) {
             },
         );
     }
+}
+
+/// The Reload rows for the session's grown tag blocks, each under the tag
+/// that grew it: with several BSPs edited, a portal block grown in the
+/// second structure is that structure's row, not the first edited one's.
+fn grown_rows(p: &geometry_edit::Patches) -> Vec<Value> {
+    p.grown_owned()
+        .map(|(tag, b)| {
+            let why = format!("the {} block grows; it takes effect on a reload", b.name);
+            reload_row("geometry", tag, &format!("grown:{}:{:#010x}", b.name, b.pair), &why)
+        })
+        .collect()
 }
 
 impl PixelCache {

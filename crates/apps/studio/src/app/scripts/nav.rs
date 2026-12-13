@@ -1,0 +1,359 @@
+//! Finding and moving around the map's scripts, and the drafts being typed
+//! (docs/apps/studio/rich-editors.md, "Scripts"): the search over names and
+//! source, the steps back through the definitions shown, a definition's
+//! outline, and what a draft becomes when the map changes under it. All
+//! plain data; `ui::scripts` draws it.
+
+use std::collections::BTreeMap;
+
+use hs::Item;
+
+use super::{Entry, Link, LinkKind};
+use crate::app::rules_edit::Edit;
+
+#[path = "nav_code.rs"]
+pub mod code;
+
+/// Which definitions the list shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filter {
+    #[default]
+    All,
+    Scripts,
+    Globals,
+}
+
+impl Filter {
+    fn takes(self, item: Item) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Scripts => matches!(item, Item::Script(_)),
+            Filter::Globals => matches!(item, Item::Global(_)),
+        }
+    }
+}
+
+/// One definition the search found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hit {
+    /// The index into the entries searched.
+    pub entry: usize,
+    pub item: Item,
+    /// The first line of the source that matched, 0-based, and its text,
+    /// when the name did not.
+    pub line: Option<(usize, String)>,
+}
+
+/// The definitions that match `query`, any case: the name itself first,
+/// then names that start with it, names that hold it, and last the ones
+/// whose source does. Table order within each; every definition for an
+/// empty query.
+pub fn search(entries: &[Entry], query: &str, filter: Filter) -> Vec<Hit> {
+    let want = query.trim().to_lowercase();
+    let mut found: Vec<(u8, Hit)> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| filter.takes(e.source.item))
+        .filter_map(|(entry, e)| {
+            let name = e.source.name.to_lowercase();
+            let hit = |line| Hit {
+                entry,
+                item: e.source.item,
+                line,
+            };
+            if want.is_empty() || name == want {
+                Some((0, hit(None)))
+            } else if name.starts_with(&want) {
+                Some((1, hit(None)))
+            } else if name.contains(&want) {
+                Some((2, hit(None)))
+            } else {
+                e.source
+                    .source
+                    .lines()
+                    .enumerate()
+                    .find(|(_, l)| l.to_lowercase().contains(&want))
+                    .map(|(n, l)| (3, hit(Some((n, l.trim().to_owned())))))
+            }
+        })
+        .collect();
+    found.sort_by_key(|(rank, h)| (*rank, h.entry));
+    found.into_iter().map(|(_, h)| h).collect()
+}
+
+/// The hit `delta` rows from the selected one, held at the ends; the first
+/// (or, going up, the last) when the selection is not among them.
+pub fn step(hits: &[Hit], selected: Option<Item>, delta: i32) -> Option<Item> {
+    if hits.is_empty() {
+        return None;
+    }
+    let last = hits.len() as i32 - 1;
+    let at = match hits.iter().position(|h| Some(h.item) == selected) {
+        Some(i) => (i as i32 + delta).clamp(0, last),
+        None if delta < 0 => last,
+        None => 0,
+    };
+    Some(hits[at as usize].item)
+}
+
+/// One name a definition refers to: its first link and how often.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    pub kind: LinkKind,
+    pub name: String,
+    pub count: usize,
+    /// The first link's index in the entry's links.
+    pub link: usize,
+}
+
+/// A definition's outline: what it refers to, scripts and globals first,
+/// in the order the source first names them.
+pub fn references(links: &[Link]) -> Vec<Reference> {
+    let mut out: Vec<Reference> = Vec::new();
+    for (i, l) in links.iter().enumerate() {
+        match out
+            .iter_mut()
+            .find(|r| r.kind == l.kind && r.name == l.name)
+        {
+            Some(r) => r.count += 1,
+            None => out.push(Reference {
+                kind: l.kind,
+                name: l.name.clone(),
+                count: 1,
+                link: i,
+            }),
+        }
+    }
+    out.sort_by_key(|r| LinkKind::ALL.iter().position(|k| *k == r.kind));
+    out
+}
+
+/// The definitions shown before the one showing, for **Back**.
+#[derive(Clone, Debug, Default)]
+pub struct History {
+    at: Option<Item>,
+    back: Vec<Item>,
+}
+
+/// The most steps **Back** keeps.
+const HISTORY: usize = 32;
+
+impl History {
+    /// The selection as it is now, however it got there.
+    pub fn note(&mut self, shown: Option<Item>) {
+        let Some(shown) = shown else {
+            return;
+        };
+        if self.at == Some(shown) {
+            return;
+        }
+        if let Some(was) = self.at.replace(shown) {
+            self.back.push(was);
+            if self.back.len() > HISTORY {
+                self.back.remove(0);
+            }
+        }
+    }
+
+    /// Where **Back** goes, if anywhere.
+    pub fn last(&self) -> Option<Item> {
+        self.back.last().copied()
+    }
+
+    /// Takes the step back; the next [`Self::note`] of it adds nothing.
+    pub fn back(&mut self) -> Option<Item> {
+        let to = self.back.pop()?;
+        self.at = Some(to);
+        Some(to)
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// What a draft belongs to: the map, whether it is a global, and the name.
+/// Table indices are not part of it, since a compile may move them.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Key {
+    pub map: String,
+    pub global: bool,
+    pub name: String,
+}
+
+impl Key {
+    pub fn of(map: &str, entry: &Entry) -> Self {
+        Self {
+            map: map.to_owned(),
+            global: matches!(entry.source.item, Item::Global(_)),
+            name: entry.source.name.clone(),
+        }
+    }
+}
+
+/// A compile a draft asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asked {
+    /// `ScriptsTool::compiles` once it has run.
+    pub compile: u64,
+    /// The draft's revision that was sent.
+    pub revision: u64,
+    /// It writes the map (Save), rather than only checking.
+    pub apply: bool,
+}
+
+/// One definition's source being edited.
+#[derive(Clone, Debug)]
+pub struct Draft {
+    /// The map's source when the draft was started or last agreed with it.
+    pub base: String,
+    pub text: String,
+    /// Counts changes to `text`.
+    pub revision: u64,
+    /// Changes the text widget's id when Studio replaces the text.
+    pub widget: u64,
+    /// The map's version changed and the draft has its own changes.
+    pub conflict: bool,
+    pub asked: Option<Asked>,
+    pub caret: Caret,
+}
+
+/// Where the text widget's cursor is and what it is to do next.
+#[derive(Clone, Debug, Default)]
+pub struct Caret {
+    /// The cursor's byte, as the widget last reported it.
+    pub at: usize,
+    /// A change for the widget to take.
+    pub edit: Option<Edit>,
+    /// The completion list, when open.
+    pub menu: Option<code::Menu>,
+    /// The widget had the keyboard last frame.
+    pub typing: bool,
+    /// Scroll to the cursor when the text is next drawn.
+    pub reveal: bool,
+}
+
+impl Draft {
+    pub fn new(source: &str) -> Self {
+        Self {
+            base: source.to_owned(),
+            text: source.to_owned(),
+            revision: 0,
+            widget: 0,
+            conflict: false,
+            asked: None,
+            caret: Caret::default(),
+        }
+    }
+
+    pub fn changed(&self) -> bool {
+        self.text != self.base
+    }
+
+    /// Whether dropping the draft would lose text: its own changes, which
+    /// the map's source `now` (`None`: not read) does not hold.
+    pub fn unsaved(&self, now: Option<&str>) -> bool {
+        self.changed() && now != Some(self.text.as_str())
+    }
+
+    /// Takes `text` as the draft.
+    pub fn replace(&mut self, text: &str) {
+        self.text = text.to_owned();
+        self.revision += 1;
+        self.widget += 1;
+        self.caret = Caret::default();
+    }
+
+    /// Takes an edit (a completion, an insertion): the text changes now and
+    /// the widget takes the same edit, which its own undo then holds.
+    pub fn apply(&mut self, edit: Edit) {
+        self.text.clone_from(&edit.text);
+        self.revision += 1;
+        self.caret.at = edit.cursor;
+        self.caret.edit = Some(edit);
+        self.caret.menu = None;
+        self.caret.reveal = true;
+    }
+
+    /// Selects `from..to` and brings it into view.
+    pub fn select(&mut self, from: usize, to: usize) {
+        let clamp = |mut at: usize| {
+            at = at.min(self.text.len());
+            while !self.text.is_char_boundary(at) {
+                at -= 1;
+            }
+            at
+        };
+        let (from, to) = (clamp(from), clamp(to));
+        self.caret.edit = Some(Edit {
+            text: self.text.clone(),
+            cursor: to,
+            select: Some((from, to)),
+        });
+        self.caret.at = to;
+        self.caret.menu = None;
+        self.caret.reveal = true;
+    }
+
+    /// Takes the map's version, dropping the draft's changes.
+    pub fn take_map(&mut self, now: &str) {
+        self.replace(now);
+        self.base = now.to_owned();
+        self.conflict = false;
+        self.asked = None;
+    }
+
+    /// Keeps the draft's text over the map's new version.
+    pub fn keep(&mut self, now: &str) {
+        self.base = now.to_owned();
+        self.conflict = false;
+    }
+
+    /// Follows the map's source for this definition. `saved` is the compile
+    /// the draft asked for having written the map: the map's source is
+    /// then the draft as the compiler prints it, comments and layout gone.
+    pub fn follow(&mut self, now: &str, saved: bool) {
+        let sent = self
+            .asked
+            .is_some_and(|a| a.apply && a.revision == self.revision);
+        if saved && sent {
+            if self.text != now {
+                self.replace(now);
+            }
+            self.base = now.to_owned();
+            self.conflict = false;
+            // Taken once: a later change of the map's is not this save.
+            if let Some(a) = &mut self.asked {
+                a.apply = false;
+            }
+        } else if now == self.base {
+            self.conflict = false;
+        } else if self.text == now {
+            self.base = now.to_owned();
+            self.conflict = false;
+        } else if !self.changed() {
+            self.take_map(now);
+        } else {
+            self.conflict = true;
+        }
+    }
+}
+
+/// Where a compile problem's line and column (both 1-based, the column in
+/// UTF-16 units, `hs::Message`) are in `text`, as a byte offset.
+pub fn offset(text: &str, line: u32, column: u32) -> usize {
+    crate::app::rules_edit::byte_at(
+        text,
+        ::rules::ide::Position {
+            line: line.saturating_sub(1),
+            character: column.saturating_sub(1),
+        },
+    )
+}
+
+/// The drafts, one a definition, kept while other definitions are shown.
+pub type Drafts = BTreeMap<Key, Draft>;
+
+#[cfg(test)]
+#[path = "nav_tests.rs"]
+mod tests;

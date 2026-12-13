@@ -695,6 +695,40 @@ behind Allow growing full blocks as well). A `coll` BSP edit is always
 the last, named `grown_blocks`: the BSP is compiled whole, a block whose
 count holds is patched and one that changed is appended.
 
+### In the World
+
+The World is the paired game's picture, and Studio draws no second copy
+of the level over it. An edit shows there once `play/raw_sync.rs` (the
+mesh) or `play/collision_sync.rs` (a `coll` BSP, a structure's level
+collision) has sent it and the game has taken it. A changed count
+(extrude, inset, bevel, loop cut, delete) goes as a new block and an
+evict, so the level rebuilds for a moment before the section shows.
+
+The Modeling panel, under each open target's check line, and the whole
+BSP's strip say how far the edit has got (`App::modeling_in_game`,
+`App::geometry_in_game`, `app::modeling::in_game`). The state comes from
+what Play published (`edits_blocked`) and Pending's rows: the row whose
+path is the target's id, a cluster's `structure_collision` row, and for
+a cluster or instanced geometry the structure's `grown:<block>:<pair>`
+rows (by the row's `tag`). The strip shows the furthest-behind state of
+the whole BSP's own targets (`App::whole_targets`), not of other open
+targets.
+
+Pending lists what the game has not acknowledged. An edit with nothing
+pending was taken by the game; that is not proof the picture shows it,
+so the line says "Sent", not "shown".
+
+| State | When | Line, and what to do |
+|---|---|---|
+| Sent | paired, sending, nothing of it pending | green, "the game took it". A grown section shows once its block pages in and the level reloads; a `mode` section in each native copy of its model after that copy reloads |
+| Sending | a `now` row | dim; "the level rebuilds for a moment" for a grown section |
+| Partly after a reload | a structure's grown block row (a sculpted structure's portal) | amber, with the row's reason: the mesh went, the block waits; Reload map in Play's Pending list |
+| No game | Play has not paired | amber; Play the map, and Play sends the edit |
+| View mode | paired, edits off | amber; turn on Send edits to game |
+| Not sent | another reason Play sends nothing (another map, a refused game) | amber, with the reason |
+| After reload | a `reload` row: a bucket-lit section or a sky grown, a tag the game has not loaded, a grown section a Play copy holds, a refusal | amber, with the row's reason; Reload map in Play's Pending list, or undo. Until then the World shows what the game last took |
+| Conflict | a row marked `conflict` | amber; Send in Pending tries again, Reload map starts from the file |
+
 ## Texture editing (`bitmap-edit`)
 
 Status: built (`crates/tools/bitmap-edit`, `crates/platform/assets/src/{encode,write}.rs`,
@@ -1076,7 +1110,9 @@ What is built (Code): every Modeling command is
 list of `MeshOp`s as one undo step (or one merged step per `merge` key),
 seal, undo and redo, **Use for lower LODs** on a model section (and
 `AutoLowerLods`, which fills the lower levels' sections), and a collision box added to a structure's level
-collision or the structure's boxes cleared. The provider `api/geometry.rs`
+collision or the structure's boxes cleared.
+
+The provider `api/geometry.rs`
 answers `geometry.list {model?}`, `geometry.open`, `geometry.close`,
 `geometry.read`, `geometry.check`, `geometry.lower_lods {target?, on?, auto?}`, `geometry.collision.add_box
 {structure, lo, hi, material?}`, `geometry.collision.clear {structure}`,
@@ -1086,6 +1122,7 @@ merge?}`, `mesh.retopo {faces | edge_length, sharp?, iterations?}`,
 `mesh.uv.unwrap {angle?, margin?}`, `mesh.ops`, `mesh.apply` and `mesh.sculpt {brush, centre |
 points, radius, strength?, falloff?, height?, axis?, detail?}`, each with a target id
 `kind:tag:index` (`cluster:e1000004:0`) or the target in edit mode.
+
 There is no `geometry` document: while a target is in edit mode the
 map's undo (`doc.undo {"doc":"map"}`, Cmd+Z) is the geometry session's,
 and the edits save with the map, counted in its dirty mark. After every
@@ -1094,19 +1131,20 @@ command the session's writes go to the save
 grown section, a `RawAppend` (the new block, and the block info word that
 takes its raw pointer), which the save inserts with
 `MapEditor::append_raw`, and each level collision edit's patches and
-grown blocks (`LevelEdit::writes`). The collision boxes are not on the
-map's undo: clearing is their undo. With **Allow unverified geometry writes** off, or
+grown blocks (`LevelEdit::writes`).
+
+Use Clear to remove collision boxes. With **Allow unverified geometry writes** off, or
 an edit the format cannot hold (a bucket-lit structure section or a sky
 model's strips grown, a part or material the section does not have, a map
 whose metadata does not end the file), the save is refused with the reason
 (`geometry.check`'s `save_refusal`) and writes nothing.
+
 `geometry_edit::RawAppend` keeps a grown section's bytes, alignment,
 pointer word and dependent writes together, and `Patches::raw` the
 changed spans of an in-place edit, so the live path sends the same bytes
-([realtime-edits.md](../../apps/studio/realtime-edits.md), "Geometry"). The
-viewport redraws an open cluster, or each placement of an open
-definition, in the native world from `GeometrySession::previews`; a
-`mode` section has no live preview yet.
+([realtime-edits.md](../../apps/studio/realtime-edits.md), "Geometry"). Studio
+draws no copy of the edited mesh: the World can show an edit only once
+the paired game has taken it ("In the World").
 
 The design the rest of this section describes: every edit is an `Action` (`Action::Mesh(MeshOp)`,
 `Action::Geometry(..)`, `Action::Bitmap(BitmapOp)`), dispatched by the

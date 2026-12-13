@@ -146,7 +146,11 @@ pub fn acked(rtt: Option<Duration>) {
 /// arrives on it), anything else is the LAN. `None` (the peer is gone)
 /// clears the route.
 pub fn route(peer: Option<IpAddr>) {
-    acc().route = peer.map(|ip| if ip.is_loopback() { "usb" } else { "lan" });
+    let mut acc = acc();
+    // A new viewer starts with no display reports or carry-over inter-frame gap.
+    acc.client = Client::default();
+    acc.carry = None;
+    acc.route = peer.map(|ip| if ip.is_loopback() { "usb" } else { "lan" });
 }
 
 /// The picture the encoder is fed, both eyes side by side.
@@ -324,10 +328,7 @@ pub fn current(timing: &VrStreamTiming, sizes: &VrStreamSizes) -> VrStreamPerf {
     perf.transport.client_display_ms = timing.client_display_ms;
     perf.transport.pose_to_photon_ms = pose_to_photon(timing.total.p50, timing.client_decode_ms, timing.client_display_ms);
     if let Some(wire) = WIRE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        // Measured on the headset's clock: it replaces the estimate.
-        if wire.pose_to_photon_ms.p50.is_some() {
-            perf.transport.pose_to_photon_ms = wire.pose_to_photon_ms.p50;
-        }
+        // Keep the headset measurement independent of the transport estimate.
         perf.wire = wire;
     }
     perf.transport.client_fps = client.fps;
@@ -335,7 +336,9 @@ pub fn current(timing: &VrStreamTiming, sizes: &VrStreamSizes) -> VrStreamPerf {
     perf.transport.client_displayed = client.displayed;
     perf.transport.client_dropped = client.dropped;
     perf.frames.display_hz = client.display_hz;
-    if let Some(fps) = client.fps {
+    if !on {
+        perf.frames.headset_fps = None;
+    } else if let Some(fps) = client.fps {
         perf.frames.headset_fps = Some(fps);
     }
     let sample = process::sample();

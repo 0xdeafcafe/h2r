@@ -75,15 +75,6 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     declare_structure_toggles(hub);
     declare_light_toggles(hub);
     native_render::hot_params::declare(hub);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use native_render::contact_ao::{OVERRIDE_FILE, install_reload};
-        hub.declare_native_shader(OVERRIDE_FILE);
-        install_reload(
-            |seen| hot_render::global().native_candidate(OVERRIDE_FILE, seen),
-            |request, result| hot_render::global().report_native(OVERRIDE_FILE, request, result),
-        );
-    }
     agent::hot::add_render_methods(agent, hub);
     add_pass_methods(agent);
     if !watch {
@@ -161,11 +152,17 @@ fn add_pass_methods(agent: &agent::Agent) {
 }
 
 /// `render.environment` (docs/extensions/agent/agent-api-render-passes.md):
-/// puts the sky choice (`day_cycle::set_sky_3d`), the 3D sky's bodies
-/// (`sky_bodies::set_bodies`) and the cloud layer (`sky_clouds::set`) in
-/// force, each only when given, as a map load's saved environment does
-/// (`level_light::sky_light_package`). Every value is checked before any is
-/// put, so a refusal changes nothing. `clouds` is a layer's fields by
+/// puts the sky choice (`day_cycle::set_sky_3d`), the 3D sky, adaptive
+/// exposure and the cloud layer (`sky_clouds::set`) in force, each only when given, as a map load's
+/// saved environment does (`level_light::sky_light_package`). The 3D sky is
+/// one of: `bodies` (a list, or `"survey"`), or `preset` (a preset's name)
+/// with `edits` (the owner's per-body edits over it), or `edits` alone over
+/// the map's own preset: all resolved by the one selection
+/// (`level_light::sky_selection`) a map load and Studio use. A `preset`
+/// with no `sky` switches the 3D sky on. Every value is checked, and a
+/// preset resolved against the loaded sky, before any is put, so a refusal
+/// (a part the preset requires and the sky lacks, a preset that cannot be
+/// drawn) changes nothing. `clouds` is a layer's fields by
 /// `sky_clouds::FIELDS` name over the default layer, or null for no layer.
 #[cfg(feature = "gpu")]
 fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -176,24 +173,34 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         Value::Object(o) => o.clone(),
         _ => return Err("render.environment takes an object".into()),
     };
-    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "preset", "clouds"].contains(&k.as_str())) {
-        return Err(format!("unknown field {k} (sky, bodies, preset, clouds)"));
+    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "preset", "edits", "clouds", "exposure"].contains(&k.as_str())) {
+        return Err(format!("unknown field {k} (sky, bodies, preset, edits, clouds, exposure)"));
     }
-    if obj.contains_key("bodies") && obj.contains_key("preset") {
-        return Err("give bodies or preset, not both: a preset is the bodies".into());
+    if obj.contains_key("bodies") && (obj.contains_key("preset") || obj.contains_key("edits")) {
+        return Err("give bodies, or preset with edits, not both: a preset is the bodies".into());
     }
     let sky = match obj.get("sky") {
         None => None,
         Some(Value::String(s)) => Some(SkyChoice::parse(s).ok_or_else(|| format!("sky is original or 3d, not {s:?}"))?),
         Some(_) => return Err("sky is original or 3d".into()),
     };
-    let bodies = match (obj.get("bodies"), obj.get("preset")) {
-        (_, Some(Value::String(name))) => Some(preset_bodies(name)?),
-        (_, Some(_)) => return Err("preset is a preset's name (a sky-preset item of the content/sky package)".into()),
-        (None, None) => None,
-        (Some(Value::String(s)), _) if s == "survey" => Some(surveyed_bodies()?),
-        (Some(v), _) => Some(sky_light::sky3d::from_json(v)?),
+    let edits = match obj.get("edits") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(v) => sky_light::selection::edits_from_json(v)?,
     };
+    let pick = match obj.get("preset") {
+        None => None,
+        Some(Value::String(name)) if sky_light::environment::valid_preset_name(name) => Some(name.clone()),
+        Some(_) => return Err("preset is a preset's name (a sky-preset item of the content/sky package: lower case letters, digits and _)".into()),
+    };
+    // The 3D sky: a selection resolved on the loaded sky, or bodies of its own.
+    let selection = if pick.is_some() || obj.contains_key("edits") { Some(selected_sky(pick.as_deref(), &edits)?) } else { None };
+    let bodies = match (&selection, obj.get("bodies")) {
+        (Some(_), _) | (None, None) => None,
+        (None, Some(Value::String(s))) if s == "survey" => Some(surveyed_bodies()?),
+        (None, Some(v)) => Some(sky_light::sky3d::from_json(v)?),
+    };
+    let sky = sky.or_else(|| selection.as_ref().map(|_| SkyChoice::Threed));
     let clouds = match obj.get("clouds") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -210,10 +217,21 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         }
         Some(_) => return Err("clouds is an object of fields or null".into()),
     };
+    if let Some(v) = obj.get("exposure") {
+        let settings = sky_light::exposure::ExposureDoc::from_json(v)?;
+        native_render::exposure::set_settings(settings)?;
+    }
     if let Some(sky) = sky {
         native_render::day_cycle::set_sky_3d(sky == SkyChoice::Threed);
     }
-    if let Some(bodies) = &bodies {
+    if let Some((plan, hand)) = selection {
+        // The selection stays installed: the sky's parts that arrive later
+        // resolve it again, so an edit is never overwritten by a stale offer.
+        level_light::sky_preset_package::apply(hand);
+        native_render::sky_paint::set_preset(Some(native_render::sky_paint::Pending { preset: plan.preset, own: plan.own, edits: plan.edits, generation: None }));
+    } else if let Some(bodies) = &bodies {
+        level_light::sky_preset_package::apply(None);
+        native_render::sky_paint::set_preset(None);
         native_render::sky_bodies::set_bodies(bodies);
     }
     if let Some(layer) = clouds {
@@ -223,14 +241,19 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
     Ok(json!({
         "sky": if on { SkyChoice::Threed.name() } else { SkyChoice::Original.name() },
         "bodies": native_render::sky_bodies::placed().len(),
+        // Those asked for, of which a body whose part the camera's sky does
+        // not offer is not in force.
+        "bodies_wanted": native_render::sky_bodies::wanted_placed().len(),
         "clouds": sky_clouds::loaded().is_some(),
+        "exposure": native_render::exposure::settings().json(),
         "compose": native_render::sky_compose::report(),
     }))
 }
 
-/// The bodies the loaded level's own sky model reads as
-/// (`sky_paint::surveyed`, `sky3d::bodies_from_survey`), as Studio's
-/// `env.sky` survey reads them; `Err` naming why when it reads none.
+/// The bodies the camera's sky model of the loaded level reads as
+/// (`sky_paint::surveyed`: the parts of the sky model the last view drew, of
+/// this map load only; `sky3d::bodies_from_survey`), as Studio's `env.sky`
+/// survey reads them; `Err` naming why when it reads none.
 #[cfg(feature = "gpu")]
 fn surveyed_bodies() -> Result<Vec<sky_light::sky3d::Body>, String> {
     let parts = native_render::sky_paint::surveyed();
@@ -244,24 +267,33 @@ fn surveyed_bodies() -> Result<Vec<sky_light::sky3d::Body>, String> {
     Ok(bodies)
 }
 
-/// The bodies of sky preset `name` of the checkout's `content/sky` package,
-/// resolved against the loaded sky's survey (`SkyPreset::resolve`); `own`
-/// when the preset's maps take the map loaded. `Err` naming why when the
-/// package has no such preset or the preset draws no body on this sky.
+/// The selection of preset `pick` (else the map's own) with `edits`, resolved
+/// against the loaded sky's survey (`level_light::sky_selection::Plan`), and
+/// the air the pick hands. `Err` naming why when the package has no such
+/// preset, the preset cannot be drawn, or a part it requires is not in the
+/// loaded sky: nothing is put in force.
 #[cfg(feature = "gpu")]
-fn preset_bodies(name: &str) -> Result<Vec<sky_light::sky3d::Body>, String> {
+fn selected_sky(
+    pick: Option<&str>,
+    edits: &[sky_light::selection::BodyEdit],
+) -> Result<(level_light::sky_selection::Plan, Option<(level_light::sky_preset_package::Hand, bool)>), String> {
     let dir = crate::native_map::checkout_path(level_light::sky_light_package::DIR);
     let presets = level_light::sky_preset_package::load_dir(&dir);
     let state = level_light::sky_light_package::state();
     let map = state["map"].as_str().unwrap_or_default().to_owned();
-    let (listed, own) = level_light::sky_preset_package::pick_for(&presets, &map, Some(name))
+    let at = level_light::sky_preset_package::At { game: Some(crate::sandbox::game_word(&map)), slot: None };
+    let plan = level_light::sky_selection::plan_at(&presets, &map, at, pick, edits)
         .map_err(|why| format!("preset: {why}"))?
-        .ok_or_else(|| format!("preset: no sky preset {name:?}"))?;
-    let (bodies, said) = listed.preset.resolve(&native_render::sky_paint::surveyed(), own);
-    if bodies.is_empty() {
-        return Err(format!("preset {name:?} draws no body on the loaded sky ({})", said.join("; ")));
+        .ok_or_else(|| "preset: no preset is picked and none is this map's own".to_owned())?;
+    let resolved = plan.resolve(&native_render::sky_paint::surveyed());
+    if !resolved.complete() {
+        return Err(format!("preset {:?} needs parts the loaded sky lacks ({})", plan.label, resolved.failures.join("; ")));
     }
-    Ok(bodies)
+    if resolved.bodies.is_empty() && plan.preset.far.is_empty() && !plan.preset.bodies.is_empty() {
+        return Err(format!("preset {:?} draws no body on the loaded sky ({})", plan.label, resolved.said().join("; ")));
+    }
+    let hand = plan.hand(&dir);
+    Ok((plan, hand))
 }
 
 #[cfg(all(test, feature = "gpu"))]
@@ -273,8 +305,17 @@ mod environment_tests {
     #[test]
     fn the_environment_is_put_in_force_and_a_refusal_changes_nothing() {
         let was = (native_render::day_cycle::sky_3d(), sky_clouds::loaded());
+        let initial_exposure = native_render::exposure::settings();
         let ring = json!({"kind": "ring"});
         let a = environment_call(&json!({"sky": "3d", "bodies": [ring], "clouds": {"coverage": 0.7}})).unwrap();
+        let exposure = environment_call(&json!({"exposure": {"target": -3.5, "day_max": 0.75}})).unwrap();
+        assert_eq!(exposure["exposure"]["target"], -3.5);
+        assert_eq!(native_render::exposure::settings().day_max, 0.75);
+        let invalid = json!({"sky":"original", "exposure": {"day_max": 2.0, "night_max": 1.0}});
+        assert!(environment_call(&invalid).is_err());
+        assert!(native_render::day_cycle::sky_3d());
+        assert_eq!(native_render::exposure::settings().target, -3.5);
+        native_render::exposure::set_settings(initial_exposure).unwrap();
         let compose = a["compose"].clone();
         assert!(compose["luts"].is_object() && compose["seen"].is_object(), "the compose report: {compose}");
         assert_eq!((&a["sky"], &a["bodies"], &a["clouds"]), (&json!("3d"), &json!(1), &json!(true)));
@@ -287,6 +328,17 @@ mod environment_tests {
         assert!(native_render::day_cycle::sky_3d());
         assert!(environment_call(&json!({"sky": "flat"})).is_err());
         assert!(environment_call(&json!({"bogus": 1})).is_err());
+        // A selection is checked whole before any of it is put: a bodies list
+        // beside a preset, a name that is not one, an edit that changes
+        // nothing, and a sky switched with them all leave the sky as it was.
+        for bad in [
+            json!({"sky": "original", "bodies": [], "preset": "delta_halo"}),
+            json!({"sky": "original", "preset": "Not A Name"}),
+            json!({"sky": "original", "preset": "delta_halo", "edits": [{"kind": "moon"}]}),
+        ] {
+            assert!(environment_call(&bad).is_err(), "{bad}");
+            assert!(native_render::day_cycle::sky_3d(), "a refusal changes nothing: {bad}");
+        }
         // No sky loaded in the test: the survey reads nothing and says so.
         native_render::sky_paint::begin_survey();
         let none = environment_call(&json!({"bodies": "survey"}));

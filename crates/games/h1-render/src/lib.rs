@@ -29,6 +29,31 @@ pub mod world;
 /// draws (docs/engine/native-render/water.md, "Halo 1").
 pub use h1_contract::shaders::water as water_ripples;
 
+/// The ripples of Studio's Halo 1 water preset
+/// (docs/engine/native-render/water.md, "Presets"): what a converted `swat`
+/// carries, chosen rather than read (**S**: in the range of the disc's
+/// lakes and streams, not one shader's values).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PresetRipples {
+    /// The root ripple: angle (radians), velocity (tiles a second), scale
+    /// (the ripple map's tile on both axes).
+    pub root: [f32; 3],
+    /// The ripples block, at most [`water_ripples::MAX_RIPPLES`]: each
+    /// scrolls the ripple map again at its own angle, speed and repeats.
+    pub ripples: Vec<water_ripples::Ripple>,
+}
+
+/// [`PresetRipples`]: a slow root drift and four ripples whose angles fan
+/// round the compass and whose repeats climb, so the layers cross and
+/// never scroll as one sheet, the look Halo 1's four-layer water has.
+pub fn preset_water_ripples() -> PresetRipples {
+    let ripple = |contribution, angle, velocity, repeats| water_ripples::Ripple { contribution, angle, velocity, repeats };
+    PresetRipples {
+        root: [0.35, 0.03, 2.0],
+        ripples: vec![ripple(0.6, 1.9, 0.035, 1), ripple(0.45, 3.6, 0.05, 2), ripple(0.3, 5.1, 0.07, 3), ripple(0.2, 0.8, 0.11, 5)],
+    }
+}
+
 /// WGSL shared by every Halo 1 family program.
 pub const COMMON: &str = include_str!("common.wgsl");
 /// The placeholder program every group draws with until its family is built.
@@ -56,11 +81,46 @@ impl LiveCubeLevel for ConvertedLevel {
     }
 }
 
+/// Halo 1's source of Dynamic's cluster constants
+/// (`native_render::cluster_light`): a converted level is claimed by the
+/// marker its lightmap carries ([`engine::render::object_lighting::light::HALO1_MARKER`]).
+/// A Halo 1 sky is one colour with no ground gradient, so the lower
+/// hemisphere is half the upper; every light placement was baked.
+pub struct ConvertedClusters;
+
+impl native_render::cluster_light::ClusterSource for ConvertedClusters {
+    fn name(&self) -> &'static str {
+        "halo 1"
+    }
+
+    fn claims(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> bool {
+        facts.marker == Some(engine::render::object_lighting::light::HALO1_MARKER)
+    }
+
+    fn lights(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> Vec<native_render::cluster_light::PlacedLight> {
+        facts.lights.iter().map(|l| native_render::cluster_light::PlacedLight { bake_only: true, ..*l }).collect()
+    }
+
+    fn day(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> native_render::cluster_light::SkyFollow {
+        let mut day = native_render::cluster_light::SkyFollow {
+            light: facts.sky.sun,
+            hemisphere: facts.sky.hemisphere,
+            fog_tint: facts.sky.fog_tint,
+            exposure: 1.0,
+        };
+        day.hemisphere[1] = day.hemisphere[0].map(|c| c * 0.5);
+        day
+    }
+}
+
 /// Registers Halo 1's render seams. The app calls it at startup; a later
 /// call (a second boot in one process) registers nothing more.
 pub fn register() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| live_cubes::register(Box::new(ConvertedLevel)));
+    ONCE.call_once(|| {
+        live_cubes::register(Box::new(ConvertedLevel));
+        native_render::cluster_light::register(Box::new(ConvertedClusters));
+    });
 }
 
 #[cfg(test)]
@@ -76,6 +136,45 @@ mod tests {
         GuestMemory::write(&mut mem, 0x004e_0344, &0x0050_0000u32.to_le_bytes()).unwrap();
         GuestMemory::write(&mut mem, 0x0050_0038, &marker.to_le_bytes()).unwrap();
         mem
+    }
+
+    #[test]
+    fn a_converted_level_builds_its_own_cluster_inputs() {
+        use native_render::cluster_light::{AuthoredSky, ClusterGeom, ClusterSource, LevelFacts, PlacedLight};
+        let clusters = [ClusterGeom { bounds: Some([0.0, 10.0, 0.0, 10.0, 0.0, 4.0]), sees_sky: true }];
+        let live = PlacedLight { id: 1, position: [5.0, 5.0, 2.0], colour: [1.0; 3], range: 6.0, bake_only: false };
+        let facts = LevelFacts {
+            map: "a10",
+            marker: Some(HALO1_MARKER),
+            clusters: &clusters,
+            portals: &[],
+            lights: &[live],
+            sky: AuthoredSky { hemisphere: [[0.4, 0.5, 0.6], [0.2; 3]], fog_tint: [0.5; 3], sun: [1.0; 3] },
+        };
+        assert!(ConvertedClusters.claims(&facts));
+        assert!(!ConvertedClusters.claims(&LevelFacts { marker: None, ..facts.clone() }));
+        let inputs = ConvertedClusters.build(&facts);
+        assert_eq!(inputs.day.hemisphere[1], [0.2, 0.25, 0.3], "half the sky: no ground colour");
+        assert_eq!(inputs.clusters[0].lights.len(), 1, "every Halo 1 placement was baked");
+    }
+
+    /// Studio's Halo 1 water ripples fill the block, weigh in, scroll
+    /// apart and tile more as they go.
+    #[test]
+    fn the_preset_ripples_cross_and_climb() {
+        let p = preset_water_ripples();
+        assert_eq!(p, preset_water_ripples());
+        assert_eq!(p.ripples.len(), water_ripples::MAX_RIPPLES);
+        assert!(p.root.iter().all(|v| v.is_finite()) && p.root[2] > 0.0);
+        assert!(p.ripples.iter().all(|r| r.contribution > 0.0 && r.velocity > 0.0 && r.repeats >= 1));
+        assert!(p.ripples.windows(2).all(|w| w[1].repeats > w[0].repeats));
+        for (i, a) in p.ripples.iter().enumerate() {
+            for b in &p.ripples[i + 1..] {
+                assert!((a.angle - b.angle).abs() > 0.5, "ripples {} and {} scroll near alike", a.angle, b.angle);
+            }
+        }
+        // The converted shader's vectors carry them unchanged.
+        assert!(p.ripples.iter().all(|r| water_ripples::Ripple::from_vector(r.vector()) == *r));
     }
 
     #[test]

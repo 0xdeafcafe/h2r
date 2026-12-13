@@ -1,27 +1,28 @@
 //! `water.*` (docs/apps/studio/water.md): the Water tool of the World as
 //! socket calls, the same functions the pointer calls (`app::water`): the
-//! tool in hand and its look dialog, the placed surfaces, and the looks the
-//! open level offers.
+//! tool in hand and its look dialog, the placed surfaces, the level's own
+//! waters, the picked water's style, and the looks the open level offers.
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::water::{STYLES, placed_key};
 
 const TOOL: MethodDef = def(
     m::WATER_TOOL,
-    "Put the Water tool in hand or away, and pick its look or a surface. It also opens or closes the look dialog and picks the look new water takes (docs/apps/studio/water.md): what Content > Water, the tool's Done and the look picker do. `on` true follows the open level's water (the `water` item of the package edits go to) and asks the game which looks the level has; false puts the tool away and lets go of a gesture in hand. `picker` opens or closes the look dialog. `look` is the look new water takes, and the picked surface's too when one is picked (one undo step); `select` picks a surface by id (\"\" picks none). Answers the tool's state as water.list does. NO_DOCUMENT with no level open (`why` says so in the editor's words); INVALID_PARAMS for a look or a surface the level lacks",
-    r#"{"on?":"boolean","picker?":"boolean","look?":"string","select?":"string (a surface id; \"\" picks none)"}"#,
-    r#"{"on":"boolean","picker":"boolean","selected":"string|null","look":"string","looks":"[string]","map":"string|null","package":"string|null","file":"string|null","surfaces":"[{id,rect,height,look}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null (why water cannot be placed now)","can_undo":"boolean","can_redo":"boolean"}"#,
+    "Put the Water tool in hand or away, and pick its look or a surface. It also opens or closes the look dialog and picks the look new water takes (docs/apps/studio/water.md): what Content > Water, the tool's Done and the look picker do. `on` true follows the open level's water (the `water` item of the package edits go to) and asks the game which looks the level has; false puts the tool away and lets go of a gesture in hand. `picker` opens or closes the look dialog. `look` is the look new water takes, and the picked surface's too when one is picked (one undo step); `select` picks one water, a placed surface or one of the level's own (`built_in`) by id; \"\" picks none. `style` styles the picked water `original`, `halo1`, `halo2` or `halo3`, as one undo step that leaves its look alone. Answers the tool's state as water.list does. NO_DOCUMENT with no level open (`why` says so in the editor's words); INVALID_PARAMS for a look, a water or a style that is not there, or a style with nothing picked",
+    r#"{"on?":"boolean","picker?":"boolean","look?":"string","select?":"string (a surface or built-in id; \"\" picks none)","style?":"original|halo1|halo2|halo3"}"#,
+    r#"{"on":"boolean","picker":"boolean","selected":"string|null","builtin_selected":"string|null","source":"placed|built_in|null","style":"string|null","built_in":"[{id,look,centre,style}]","look":"string","looks":"[string]","map":"string|null","package":"string|null","file":"string|null","surfaces":"[{id,rect,height,look,style}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null (why water cannot be placed now)","can_undo":"boolean","can_redo":"boolean"}"#,
     r#"{"on":true}"#,
 );
 
 const LIST: MethodDef = def(
     m::WATER_LIST,
-    "List the water placed on the open level. Each surface (docs/apps/studio/water.md) with its id, rectangle (`rect` [x0, y0, x1, y1], world units), height (world units) and look, the picked one, the looks the level offers, the package and file the surfaces are written to and where the game stands on loading them (`reload`). Reads the open level's `water` item without putting the tool in hand. NO_DOCUMENT with no level open",
+    "List the water of the open level, placed and built in. Each surface (docs/apps/studio/water.md) with its id, rectangle (`rect` [x0, y0, x1, y1], world units), height (world units), look and style, the level's own waters (`built_in`, as the game listed them), the picked one and its source, the looks the level offers, the package and file the surfaces are written to and where the game stands on loading them (`reload`). Reads the open level's `water` item without putting the tool in hand. NO_DOCUMENT with no level open",
     r#"{}"#,
-    r#"{"on":"boolean","picker":"boolean","selected":"string|null","look":"string","looks":"[string]","map":"string","package":"string","file":"string","surfaces":"[{id,rect,height,look}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null","can_undo":"boolean","can_redo":"boolean"}"#,
+    r#"{"on":"boolean","picker":"boolean","selected":"string|null","builtin_selected":"string|null","source":"placed|built_in|null","style":"string|null","built_in":"[{id,look,centre,style}]","look":"string","looks":"[string]","map":"string","package":"string","file":"string","surfaces":"[{id,rect,height,look,style}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null","can_undo":"boolean","can_redo":"boolean"}"#,
     r#"{}"#,
 );
 
@@ -29,7 +30,7 @@ const ADD: MethodDef = def(
     m::WATER_ADD,
     "Place a water surface on the open level. A rectangle (docs/apps/studio/water.md) on the ground (`rect` [x0, y0, x1, y1], world units, any two opposite corners), its `height` (world units) and its `look` (one of water.looks; default the one new water takes). What the drag of the Water tool makes, as one undo step: the package's `water` item is written first, then the game is asked to load the level's world again, so the surface shows in the game's picture. `id` names it (default water-<n>). The new surface is picked. NO_DOCUMENT with no level open; INVALID_PARAMS for a rectangle under 0.05 world units a side, a number out of range, a repeated id or a look the level lacks; REFUSED when the package cannot be written",
     r#"{"rect":"[x0,y0,x1,y1]","height":"number","look?":"string","id?":"string"}"#,
-    r#"{"id":"string","surface":"{id,rect,height,look}","surfaces":"integer"}"#,
+    r#"{"id":"string","surface":"{id,rect,height,look,style}","surfaces":"integer"}"#,
     r#"{"rect":[0,0,8,6],"height":1.5,"look":"plain"}"#,
 );
 
@@ -37,7 +38,7 @@ const SET: MethodDef = def(
     m::WATER_SET,
     "Change a placed surface. Its `rect` (docs/apps/studio/water.md), `height` or `look`, as one undo step; what moving, resizing, raising its handle and picking another look do. A field not given stays. INVALID_PARAMS for a surface or a look the level lacks, or a rectangle under 0.05 world units a side",
     r#"{"id":"string","rect?":"[x0,y0,x1,y1]","height?":"number","look?":"string"}"#,
-    r#"{"surface":"{id,rect,height,look}"}"#,
+    r#"{"surface":"{id,rect,height,look,style}"}"#,
     r#"{"id":"water-1","height":2.0}"#,
 );
 
@@ -120,8 +121,8 @@ fn rect_of(k: &str, v: &Value) -> Result<[f32; 4], agent_proto::RpcError> {
     }
 }
 
-fn surface_json(s: &level_packs::water_authored::Placed) -> Value {
-    json!({"id": s.id, "rect": s.rect, "height": s.height, "look": s.look})
+fn surface_json(app: &App, s: &level_packs::water_authored::Placed) -> Value {
+    json!({"id": s.id, "rect": s.rect, "height": s.height, "look": s.look, "style": app.water_style_of(&placed_key(&s.id))})
 }
 
 /// The tool's state: what `water.tool` and `water.list` answer.
@@ -142,12 +143,16 @@ fn state(app: &App) -> Value {
         "on": w.on,
         "picker": w.picker,
         "selected": w.selected,
+        "builtin_selected": w.builtin_selected,
+        "source": w.selected.as_ref().map(|_| "placed").or(w.builtin_selected.as_ref().map(|_| "built_in")),
+        "style": app.water_selected_key().map(|k| app.water_style_of(&k).to_owned()),
+        "built_in": w.built_in.iter().map(|b| json!({"id": b.id, "look": b.look, "centre": b.centre, "style": app.water_style_of(&b.id)})).collect::<Vec<_>>(),
         "look": app.water_look(),
         "looks": app.water_looks(),
         "map": map,
         "package": package,
         "file": file,
-        "surfaces": w.doc().surfaces.iter().map(surface_json).collect::<Vec<_>>(),
+        "surfaces": w.doc().surfaces.iter().map(|s| surface_json(app, s)).collect::<Vec<_>>(),
         "reload": reload,
         "reload_why": why,
         "off": app.water_off(),
@@ -167,27 +172,42 @@ fn tool(app: &mut App, p: &P) -> Reply {
     };
     let look = p.opt_str("look")?;
     let select = p.opt_str("select")?;
+    let style = p.opt_str("style")?;
+    if let Some(s) = style
+        && !STYLES.iter().any(|(k, _)| *k == s)
+    {
+        return Err(invalid(format!("style: expected original, halo1, halo2 or halo3, not {s:?}")));
+    }
     if on == Some(false) {
         app.water_set_tool(false).map_err(failed)?;
         return Ok(state(app));
     }
-    if on == Some(true) || look.is_some() || select.is_some() || picker == Some(true) {
+    if on == Some(true) || look.is_some() || select.is_some() || style.is_some() || picker == Some(true) {
         level(app)?;
         if !app.water.on {
             app.water_set_tool(true).map_err(|why| err(code::NO_DOCUMENT, why))?;
         }
     }
+    if let Some(id) = select {
+        if id.is_empty() {
+            app.water_deselect();
+        } else if app.water.doc().get(id).is_some() {
+            app.water_select_placed(Some(id.to_owned()));
+        } else if app.water.built_in.iter().any(|b| b.id == id) {
+            app.water_select_builtin(id).map_err(failed)?;
+        } else {
+            return Err(invalid(format!(
+                "select: no water {id:?}; the level has {} placed and {} built in",
+                app.water.doc().surfaces.len(),
+                app.water.built_in.len()
+            )));
+        }
+    }
     if let Some(l) = look {
         app.water_pick_look(l).map_err(failed)?;
     }
-    if let Some(id) = select {
-        if id.is_empty() {
-            app.water.selected = None;
-        } else if app.water.doc().get(id).is_some() {
-            app.water.selected = Some(id.to_owned());
-        } else {
-            return Err(invalid(format!("select: no surface {id:?}; the level has {}", app.water.doc().surfaces.len())));
-        }
+    if let Some(s) = style {
+        app.water_set_style(s).map_err(failed)?;
     }
     if let Some(open) = picker {
         app.water.picker = open;
@@ -206,7 +226,7 @@ fn add(app: &mut App, p: &P) -> Reply {
     let rect = rect_of("rect", p.get("rect").ok_or_else(|| invalid("rect is required: [x0, y0, x1, y1]"))?)?;
     let height = p.opt_f32("height")?.ok_or_else(|| invalid("height is required: the surface's height in world units"))?;
     let id = app.water_add(p.opt_str("id")?, rect, height, p.opt_str("look")?).map_err(failed)?;
-    let surface = app.water.doc().get(&id).map(surface_json);
+    let surface = app.water.doc().get(&id).map(|s| surface_json(app, s));
     Ok(json!({"id": id, "surface": surface, "surfaces": app.water.doc().surfaces.len()}))
 }
 
@@ -215,7 +235,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     let id = p.str("id")?;
     let rect = p.get("rect").map(|v| rect_of("rect", v)).transpose()?;
     app.water_set(id, rect, p.opt_f32("height")?, p.opt_str("look")?).map_err(failed)?;
-    Ok(json!({"surface": app.water.doc().get(id).map(surface_json)}))
+    Ok(json!({"surface": app.water.doc().get(id).map(|s| surface_json(app, s))}))
 }
 
 fn remove(app: &mut App, p: &P) -> Reply {

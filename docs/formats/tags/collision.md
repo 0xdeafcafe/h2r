@@ -221,7 +221,7 @@ by the spacing of consecutive blocks across all 2,273 retail tags.
 | `+0xe8` | limited hinge constraints (constraint type 1) | 0x84 | E (`0x001eb1b0`, `0x001d7a4d`), V |
 | `+0xf0` | constraint type 4 (raw) | 0x78 | E (`0x001eb1b0`), V (span), 4 instances |
 | `+0xf8`, `+0x100` | constraint types 3 and 5 | 0x7c, 0x84 | E (`0x001eb1b0`) |
-| `+0x108` | type 6 shapes (raw) | 0x20 | E, V |
+| `+0x108` | type 6 shapes (phantom wrappers) | 0x20 | E, V |
 
 ### Shapes
 
@@ -259,7 +259,12 @@ Names for 5 and 6 are positional only.
 A phantom type (`+0x28`, 0x68 bytes) is a push volume's force: a material's
 `phantom_type` (`+0x40` element `+8`, `i16`, -1 for none) indexes it, and a
 shape of that material pushes what enters it. Gravity lifts and launchers
-are scenery whose model's shapes are phantoms.
+can use fixed crate bodies made entirely of phantoms.
+
+The component builder tests bit 0 of rigid body `+0x8e` for both single
+and compound bodies (`0x001d5fa8`, `0x001d6364`). A body containing a
+type 6 wrapper sets this bit. The component then carries mask `0x4000`,
+which enables the object's phantom update (`0x001c36a8`, `0x001d24a0`).
 
 | Offset | Field | Evidence |
 |---|---|---|
@@ -268,16 +273,21 @@ are scenery whose model's shapes are phantoms.
 | `+0x28`, `+0x2c` | axis acceleration, axis max velocity | D |
 | `+0x30`, `+0x34` | direction acceleration, direction max velocity (wu/s) | D |
 
-The engine reaches a type through a shape's key as a material index:
-`materials[key].phantom_type` (element `+8`) indexes this block, then
-`0x68 * index` into it (E, `0x001eb2a0`'s release, `havok_agent::phantom_release`).
-A phantom volume is a fixed rigid body of shape type 6 whose child
-(`+0xc`, a polyhedron or a list) holds shapes of that material. Halo 3's
-`phantom_types` have the same layout; the Halo 3 import writes them
-([objects.md](../../games/h3/objects.md), "Man cannons and lifts").
+A type 6 wrapper holds a child shape reference at `+0xc` and a callback at
+`+0x14`. The loader preserves the callback's material key at wrapper `+0x1c`
+(`0x001eae93..0x001eaefa`). A child shape holds the same material at `+4`
+and the wrapper index at `+0x1e` (V, [disc examples](../../games/h3/notes/2026-12-05-objects-evidence.md#2026-12-12)).
 
-The names follow the public Halo 2 phmo layout; no engine routine examined
-here reads the terms yet. Studio's launcher tool writes `direction_max_velocity`
+| Operation | Retail code (E) |
+|---|---|
+| Enter | `0x001eb229` reads callback `+8`. `0x001d1d78` selects `materials[key].phantom_type` to filter entrants. `0x001d2004` stores the key in the contact's first byte. |
+| Update | A crate calls `0x001d24a0` at `0x0011bd34`. The loop sign-extends the key at `0x001d259c`, then indexes `materials[key] +8` and multiplies that force index by 0x68 at `0x001d25ac..0x001d25b4`. |
+| Biped force | At `0x001d2765`, `0x000def30` sets bit 7 at body `+0x348`. The impulse at `0x001d30c0` goes to the rigid body through `0x001d1010`. The [movement host](../../games/h3/bipeds.md#the-engine-host) keeps the component's move for this tick. |
+| Leave | `0x001eb2a0` removes the contact through the same key (`havok_agent::phantom_release`). |
+
+Halo 3's [man cannons and lifts](../../games/h3/objects.md#man-cannons-and-lifts)
+use the same `phantom_types` layout. The field names follow the public Halo 2
+layout. Studio's launcher tool writes `direction_max_velocity`
 ([editor-scenario.md](../../apps/studio/editor-scenario.md), "Launchers").
 
 ### Rigid bodies (0x90 bytes)
@@ -443,12 +453,14 @@ groups; plane normals unit length; every polyhedron convex (no vertex outside a
 plane, each plane touches a vertex); external four-vector, plane, list-child and
 mopp-code cursors consume their blocks exactly; all numeric fields the model
 and exporter use (masses, transforms, extents, bounds, header floats) finite.
+
 Compound shapes are checked as one graph: lists, and mopps (which wrap a list),
 must not form a cycle, e.g. list -> mopp -> list. As the engine consumes them, a
 mopp's child must be a list with a valid index (`0x001eae11`..`0x001eae24` index
 the list block unconditionally) and each type-6 element's child `{type, index}`
-at `+0xc` must be a valid reference (`0x001eaeb6`..`0x001eaed3`). Each mopp code
-run is checked independently while decoding: at least `0x24` bytes and wholly
+at `+0xc` must be a valid reference (`0x001eaeb6`..`0x001eaed3`).
+
+Each mopp code run is checked independently while decoding: at least `0x24` bytes and wholly
 inside the remaining code block. Polyhedra are limited to 4,096 planes and
 vertices, and plane x vertex work is budgeted (`MAX_VALIDATE_WORK`); exported
 hull faces are deduplicated by vertex set and capped by `MAX_OBJ_TRIANGLES`.
@@ -491,7 +503,7 @@ differs); rings have at most 8 vertices. Halo 1's data meets all of it
 - `phmo`: what the engine does with each phantom-type term; node edge word `+0` and its strings;
   constraint types 0, 3, 4 and 5 beyond their strides, and the frames'
   leading float; who sets biped physics mode 3; the type-5/triangle layouts beyond stride and Havok offset
-  (no disc instance); the type-6 shape; rigid-body bytes `+0x18..+0x38` and
+  (no disc instance); type-6 callback filtering details, rigid-body bytes `+0x18..+0x38` and
   `+0x80..+0x90`; whether the stored rotations act on rows or columns (the OBJ
   export assumes `R * v`); the mass-distribution table.
 - Structure-BSP (`sbsp`) collision: the BSP at `sbsp+14` has the same eight

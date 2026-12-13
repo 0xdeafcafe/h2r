@@ -823,6 +823,64 @@ fn a_string_the_map_lacks_is_added_and_saved() {
     assert_eq!(app.tags.new_strings(), ["brand_new"]);
 }
 
+/// A string ID box's suggestions and `tag.choices` search the map's
+/// strings and those added; near misses are flagged, and new text is
+/// checked before it can be added.
+#[test]
+fn string_ids_are_suggested_and_new_ones_checked() {
+    let t = Temp::new("string-choices");
+    let (mut app, _, src) = app(&t.0);
+    let own = map::Map::from_reader(std::io::Cursor::new(src)).unwrap().strings().to_vec();
+    let n = own.len();
+    // A string the map has (if the fixture has one) is found exactly,
+    // and is not new.
+    if let Some(first) = own.iter().flatten().find(|s| !s.is_empty() && app.tags.string_id(s).is_some()) {
+        let found = app.tags.string_matches(first, 50);
+        assert_eq!(found.exact, app.tags.string_id(first));
+        assert_eq!(&found.matches[0].text, first);
+        assert!(!found.matches[0].added);
+        assert!(app.tags.check_new_string(first).is_err(), "already there");
+        let c = tag_api::string_choices(&app.tags, first, None);
+        assert!(c["new"].is_null() && c["exact"].is_string(), "{c}");
+    }
+
+    // New text: its value, or why not.
+    let want = n as u32 | 9 << 24;
+    assert_eq!(app.tags.check_new_string("brand_new"), Ok(want));
+    assert!(app.tags.check_new_string(" brand_new").is_err());
+    assert!(app.tags.check_new_string("brand\tnew").is_err());
+    let c = tag_api::string_choices(&app.tags, "brand_new", Some(5));
+    assert_eq!(c["new"]["value"], json!(format!("{want:#010x}")), "{c}");
+    let c = tag_api::string_choices(&app.tags, "brand_new ", Some(5));
+    assert!(c["new"]["refused"].is_string(), "{c}");
+
+    // Once added it is suggested, marked as added; another case of it is
+    // a near miss listed first.
+    tag(
+        &mut app,
+        TagAction::SetString { tag: weap_id(), address: WEAP + 0x2c, text: "brand_new".into(), label: "name".into() },
+    );
+    let c = tag_api::string_choices(&app.tags, "brand_new", None);
+    assert!(c["new"].is_null() && c["exact"].is_string(), "{c}");
+    assert!(app.tags.check_new_string("brand_new").is_err(), "already added");
+    let found = app.tags.string_matches("brand", 8);
+    assert_eq!(found.matches[0].text, "brand_new");
+    assert!(found.matches[0].added);
+    assert_eq!(found.matches[0].value, want);
+    let found = app.tags.string_matches("Brand_New", 8);
+    assert_eq!(found.exact, None);
+    assert!(found.matches[0].close, "{found:?}");
+    let c = tag_api::string_choices(&app.tags, "Brand-New", None);
+    assert_eq!(c["strings"][0]["text"], "brand_new", "{c}");
+    assert_eq!(c["strings"][0]["close"], true);
+    // The next new string comes after it.
+    assert_eq!(app.tags.check_new_string("other"), Ok((n as u32 + 1) | 5 << 24));
+
+    // Undo takes it out of the suggestions.
+    app.dispatch(Action::Undo);
+    assert!(app.tags.string_matches("brand", 8).matches.is_empty());
+}
+
 #[test]
 fn what_cannot_be_written_is_refused_with_why() {
     let t = Temp::new("refuse");

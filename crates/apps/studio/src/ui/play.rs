@@ -1,5 +1,6 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
+mod lab;
 mod toasts;
 mod vr_bench;
 mod vr_perf;
@@ -109,6 +110,8 @@ pub struct PlayUi {
     world_seen: Source,
     /// The VR workspace's scene picker: its search and tab.
     vr_picker: super::chain_row::LevelPicker,
+    /// **Pair over lab**'s fields.
+    lab: lab::LabPair,
 }
 
 impl Default for PlayUi {
@@ -123,6 +126,7 @@ impl Default for PlayUi {
             launch_search: String::new(),
             world_seen: Source::Draft,
             vr_picker: Default::default(),
+            lab: Default::default(),
         }
     }
 }
@@ -236,7 +240,7 @@ impl PlayUi {
             });
         }
         let first_others = rows.len();
-        if !held && view.paused && view.controls.step.is_none() {
+        if view.step.refusal().is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
             );
@@ -286,6 +290,7 @@ impl PlayUi {
             }
             _ => {}
         }
+        self.lab_pairing(ui, app);
 
         for note in view.notes.iter() {
             ui.text_wrapped(&note.line);
@@ -413,7 +418,7 @@ impl PlayUi {
     }
 
     /// What the empty pane says until the game's first frame of this
-    /// level: the one quiet line `Starting the game…` (`play::STARTING`),
+    /// level: the launch status or an explanation when Live World is off,
     /// or `None` once its picture is shown or when it failed or exited
     /// (`Self::world_note` says why).
     pub(super) fn world_loading(&self, app: &App) -> Option<String> {
@@ -421,10 +426,16 @@ impl PlayUi {
             return None;
         }
         app.session.map_name()?;
+        if !app.pairing.live_world && app.pairing.play_state == crate::play::warm::PlayState::Idle
+            && !self.play.is_paired()
+        {
+            return Some("Live World is off".to_owned());
+        }
         Some(play::STARTING.to_owned())
     }
 
-    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {
+    /// Both World and the cinematic stage show the same editor game.
+    pub(super) fn prepare_world(&mut self, app: &mut App, world_size: [f32; 2]) {
         let asked = app.frame.world.asked;
         if asked != self.world_seen {
             self.world_seen = asked;
@@ -434,18 +445,27 @@ impl PlayUi {
                 app.pairing.input.request_release();
             }
         }
+        let [w, h] = world_size;
+        self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
+    }
+
+    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {
+        self.prepare_world(app, world_size);
         if app.session.map_name().is_none() {
             return;
         }
         lighting_chip(ui, app);
+        {
+            let _scope = ui.push_id("world-play");
+            super::play_setup::button(ui, app);
+        }
+        super::controls::same_line_if_fits(ui, "Play");
         let revision = app.session.world_rev();
         if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
             let kind = app.session.source().and_then(|source| source.open().ok())
                 .map_or(map::CacheType::Unknown(u32::MAX), |source| source.header().cache_type);
             self.preview_kind = Some((revision, kind));
         }
-        let [w, h] = world_size;
-        self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
         let view = self.play.displayed_link(app);
         let on_scenario = matches!(app.game_at(), crate::app::world::GameAt::Here);
         let held = app.pairing.held && on_scenario && view.paired;
@@ -877,7 +897,14 @@ impl PlayUi {
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
         if let Some(text) = self.world_loading(app) {
-            toasts::loading(ui, [x, y, w, h], &text);
+            if text == play::STARTING {
+                toasts::loading(ui, [x, y, w, h], &text);
+            } else {
+                let [tw, th] = ui.calc_text_size(&text);
+                let at = [x + (w - tw) * 0.5, y + (h - th) * 0.5];
+                ui.get_window_draw_list().add_text(at, theme::TEXT, &text);
+                super::controls::record_overlay(&text, at, [tw, th]);
+            }
         }
         toasts::draw(ui, &self.play, [x, y, w, h]);
         self.world_note(ui, app, [x, y, w, h]);

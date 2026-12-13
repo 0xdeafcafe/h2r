@@ -57,7 +57,8 @@ fn imports_list_states_each_map_and_its_gaps() {
     // One of the source's two maps is in the store: the source is partly converted,
     // whatever the installer's own dry run says.
     assert_eq!((g["sources"][0]["state"].clone(), g["sources"][0]["converted"].clone(), g["sources"][0]["maps"].clone()), (json!("partial"), json!(1), json!(2)));
-    assert_eq!(g["sources"][0]["install"], "new");
+    // The installer also requires a Halo 1 disc, absent from this fixture.
+    assert_eq!(g["sources"][0]["install"], "probe_failed");
     // Both games answer by default; Halo 3's store is empty.
     let both = call(&mut api, &mut app, m::IMPORTS_LIST, json!({}));
     assert_eq!(both["games"].as_array().unwrap().len(), 2);
@@ -118,14 +119,20 @@ fn imports_view_opens_the_drawer_tab() {
 }
 
 /// `lighting.lightmaps` reads each BSP's bundle off the disk and the
-/// World's shadings, with no bake and no game.
+/// World's shadings, with no bake and no game; a map that is not custom
+/// has the shadings alone.
 #[test]
 fn lighting_lightmaps_reads_the_disk_and_the_shadings() {
     let t = Temp::new("lightmaps-status");
     let mut app = app(&t);
     let mut api = Api::new();
     let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({"map": "ascension"}));
-    assert_eq!((r["map"].clone(), r["baked"].clone()), (json!("ascension"), json!(0)));
+    assert_eq!((r["custom"].clone(), r["bsps"].clone(), r["bake"].clone()), (json!(false), json!([]), Value::Null));
+    assert!(r["refused"].as_str().unwrap().contains("not a custom map"), "{r}");
+    crate::app::light_bake::gate::studio_map(&t.path("data"), "ascension");
+    app.package_sets.changed();
+    let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({"map": "ascension"}));
+    assert_eq!((r["map"].clone(), r["baked"].clone(), r["custom"].clone()), (json!("ascension"), json!(0), json!(true)));
     assert_eq!(r["bsps"], json!([]));
     assert_eq!(r["view"]["shading"], "game");
     let ids: Vec<&str> = r["view"]["shadings"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
@@ -158,6 +165,16 @@ fn lighting_view_drives_the_lightmaps_window() {
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
     assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));
     assert_eq!(app.lighting.id(), "lightmap");
+    // The open map ships its own lighting: no Bake to confirm.
+    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
+    // Made a custom map (as File > New map writes one), it bakes.
+    let map = app.light_bake_map(None).unwrap_or_else(|| {
+        // No level named: the paired game's map is the window's.
+        app.pairing.engine.cloud_layer = Some(json!({"map": "courtyard"}));
+        "courtyard".to_owned()
+    });
+    crate::app::light_bake::gate::studio_map(&t.path("data"), &map);
+    app.package_sets.changed();
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"confirm": true}));
     assert_eq!(v["confirm"], true);
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
@@ -182,6 +199,11 @@ fn lighting_bake_asks_before_it_starts() {
     let mut app = app(&t);
     let mut api = Api::new();
     assert_eq!(code_of(api.call(&mut app, m::LIGHTING_BAKE, json!({"confirm": true}))), code::REFUSED, "nothing waits");
+    // A disc map is not baked: not even its confirm is armed.
+    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_BAKE, json!({"map": "ascension", "ask": true}))), code::REFUSED);
+    assert!(app.light_bake.confirm.is_none());
+    crate::app::light_bake::gate::studio_map(&t.path("data"), "ascension");
+    app.package_sets.changed();
     let v = call(&mut api, &mut app, m::LIGHTING_BAKE, json!({"map": "ascension", "all": true, "tier": "draft", "ask": true}));
     assert_eq!(v["asked"], true);
     assert_eq!(v["question"], "Bake every BSP of ascension at draft? About 6 seconds a BSP.");

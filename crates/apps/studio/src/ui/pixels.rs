@@ -1,10 +1,11 @@
 //! The Pixels bench (docs/apps/studio/pixels.md): a simple Photoshop for a
 //! bitmap tag, with the bitmap wrapped on an object beside it. The tool
-//! strip runs along the top; the image fills the left with the UV wires of
-//! the model in edit mode over it; **On an object** fills the right (below
-//! the image in a narrow window): the bitmap on an object of the map that
-//! uses it, or on a shape, turned by a drag; the layers, the mips and the
-//! file are folds under them. Every button calls the `App::pixels_*`
+//! strip runs along the top (the brush wraps to a second row when narrow);
+//! the image fills the pane with the UV wires of the model in edit mode
+//! over it, fitted until zoomed by hand; **In use** sits beside it (below
+//! it when the two cannot both keep their width, [`layout`]): the bitmap on
+//! an object of the map that uses it, or on a shape, turned by a drag; the
+//! layers, the mips and the file are folds under them. Every button calls the `App::pixels_*`
 //! method the `pixels.*` API calls, and the preview is `bitmap.preview`'s
 //! (`app::bitmap_preview`).
 //!
@@ -16,11 +17,11 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{MouseButton, Ui};
 
-use crate::app::App;
-use crate::app::bitmap_preview::{Shape, Subject, User};
+use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, User};
 use crate::app::map_pack::Picture;
 use crate::app::model_view::Orbit;
 use crate::app::pixels::{Pen, tag_text};
+use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::controls;
 use crate::ui::map_list::MapListUi;
@@ -30,12 +31,55 @@ use ::workspace::pixels::FORMATS;
 
 /// A bar's height, points.
 const BAR_H: f32 = 22.0;
-/// The narrowest a window is that puts the preview beside the image.
-const SIDE_BY_SIDE: f32 = 760.0;
-/// The preview's share of the width beside the image.
-const PREVIEW_SHARE: f32 = 0.42;
+/// The narrowest the image keeps beside **In use**.
+const CANVAS_MIN: f32 = 480.0;
+/// **In use**'s width beside the image, and its share of the room.
+const USE_MIN: f32 = 240.0;
+const USE_MAX: f32 = 360.0;
+const USE_SHARE: f32 = 0.3;
+/// The room under the panes for the folds' headers.
+const FOLDS_H: f32 = 110.0;
 /// A mip thumbnail's height, points.
 const THUMB: f32 = 40.0;
+
+/// The two panes' sizes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
+    beside: bool,
+    image: [f32; 2],
+    in_use: [f32; 2],
+}
+
+/// The panes in `avail`: **In use** beside the image while the image keeps
+/// [`CANVAS_MIN`], else under it, both in view.
+fn layout(avail: [f32; 2], gap: f32) -> Layout {
+    if avail[0] >= CANVAS_MIN + USE_MIN + gap {
+        let side = (avail[0] * USE_SHARE)
+            .clamp(USE_MIN, USE_MAX)
+            .min(avail[0] - CANVAS_MIN - gap)
+            .floor();
+        let height = (avail[1] - FOLDS_H).max(240.0);
+        Layout {
+            beside: true,
+            image: [avail[0] - side - gap, height],
+            in_use: [side, height],
+        }
+    } else {
+        let below = (avail[1] * 0.38).clamp(220.0, 300.0);
+        Layout {
+            beside: false,
+            image: [avail[0], (avail[1] - below - gap).max(240.0)],
+            in_use: [avail[0], below],
+        }
+    }
+}
+
+/// The zoom that shows all of a `w` x `h` image in `room`.
+fn fit_zoom(room: [f32; 2], w: u32, h: u32) -> f32 {
+    ((room[0] - 4.0) / w.max(1) as f32)
+        .min((room[1].max(96.0) - 4.0) / h.max(1) as f32)
+        .clamp(0.05, 32.0)
+}
 
 /// How the image shows its channels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +116,11 @@ pub struct PixelsUi {
     image: Option<((u64, usize, Channels), Arc<Picture>)>,
     /// The mip chain's pictures at a revision.
     mips: Option<(u64, Vec<Arc<Picture>>)>,
+    /// The zoom was set by hand: otherwise the image stays fitted as the
+    /// pane resizes.
+    manual_zoom: bool,
+    /// The **In use** picker's search.
+    find: String,
 }
 
 fn to_f32(c: [u8; 4]) -> [f32; 4] {
@@ -104,8 +153,9 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
         if let Err(e) = app.pixels_open(&want, None) {
             app.pixels.status = e;
         }
-        app.pixels.zoom = 0.0;
-        app.bitmap_preview.chosen = None;
+        app.bitmap_preview.recall(&want);
+        st.manual_zoom = false;
+        st.find.clear();
         st.image = None;
         st.mips = None;
     }
@@ -113,20 +163,15 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
         empty(ui, app, &want);
         return;
     }
+    // The panes start on a row of their own, so they get the whole width.
     tools(ui, app);
-    controls::strip_rule(ui);
-    let avail = ui.content_region_avail();
-    if avail[0] >= SIDE_BY_SIDE {
-        let right = (avail[0] * PREVIEW_SHARE).floor();
-        let left = avail[0] - right - ui.clone_style().item_spacing()[0];
-        let height = (avail[1] - 170.0).max(240.0);
-        theme::fixed_pane(ui, "##px-left", [left, height], || canvas(ui, app, gpu, st));
+    let gap = ui.clone_style().item_spacing()[0];
+    let panes = layout(ui.content_region_avail(), gap);
+    theme::fixed_pane(ui, "##px-left", panes.image, || canvas(ui, app, gpu, st));
+    if panes.beside {
         ui.same_line();
-        theme::fixed_pane(ui, "##px-right", [right, height], || on_object(ui, app, gpu, st));
-    } else {
-        theme::fixed_pane(ui, "##px-left", [avail[0], (avail[1] * 0.55).max(240.0)], || canvas(ui, app, gpu, st));
-        theme::fixed_pane(ui, "##px-right", [avail[0], 360.0], || on_object(ui, app, gpu, st));
     }
+    theme::fixed_pane(ui, "##px-right", panes.in_use, || in_use(ui, app, gpu, st));
     layers(ui, app);
     image(ui, app, gpu, st);
     file(ui, app);
@@ -292,6 +337,15 @@ fn tools(ui: &Ui, app: &mut App) {
     }
     let b = &mut app.pixels.brush;
     ui.same_line();
+    // The brush takes a second row when the first has no room for it.
+    let brush_width = if app.pixels.pen == Pen::Fill {
+        180.0
+    } else {
+        290.0
+    };
+    if ui.content_region_avail()[0] < brush_width {
+        ui.new_line();
+    }
     if app.pixels.pen == Pen::Fill {
         let mut t = f32::from(app.pixels.tolerance);
         if bar(ui, "px-tol", "Tolerance", &mut t, 0.0, 255.0, 140.0) {
@@ -323,23 +377,17 @@ fn tools(ui: &Ui, app: &mut App) {
 
 /// The image at its zoom: the texels, the UV wires, the pen's pointer.
 fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
-    let Some(d) = app.pixels.doc.as_ref() else {
+    if app.pixels.doc.is_none() {
         return;
-    };
-    // The view row: Fit and 1:1, the channels, the UV wires.
-    let avail = ui.content_region_avail();
-    let fit = ((avail[0] - 4.0) / d.width().max(1) as f32)
-        .min((avail[1] - 40.0).max(96.0) / d.height().max(1) as f32)
-        .clamp(0.05, 32.0);
-    if app.pixels.zoom <= 0.0 {
-        app.pixels.zoom = fit;
     }
+    // The view row: Fit and 1:1, the channels, the UV wires, the scale.
     if controls::ghost(ui, "Fit", "px-zoom-fit") {
-        app.pixels.zoom = fit;
+        st.manual_zoom = false;
     }
     ui.same_line();
     if controls::ghost(ui, "1:1", "px-zoom-1") {
         app.pixels.zoom = 1.0;
+        st.manual_zoom = true;
     }
     ui.same_line();
     let labels: Vec<&str> = Channels::ALL.iter().map(|c| c.label()).collect();
@@ -352,6 +400,12 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     }
     ui.same_line();
     controls::toggle(ui, "UV wires", "px-wires", &mut app.pixels.show_wires);
+    ui.same_line();
+    ui.text_disabled(format!(
+        "{:.0}%{}",
+        app.pixels.zoom * 100.0,
+        if st.manual_zoom { "" } else { " fit" }
+    ));
     if app.pixels.show_wires {
         app.pixels_wires();
     }
@@ -388,11 +442,14 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     }
     let Some((_, pic)) = &st.image else { return };
     let pic = pic.clone();
-    let zoom = app.pixels.zoom;
-    let size = [w as f32 * zoom, h as f32 * zoom];
     // The picture sits centred in a well (`INPUT`) that fills the room; a
     // zoom past the well grows it.
     let room = ui.content_region_avail();
+    if !st.manual_zoom {
+        app.pixels.zoom = fit_zoom(room, w, h);
+    }
+    let zoom = app.pixels.zoom;
+    let size = [w as f32 * zoom, h as f32 * zoom];
     let well = [room[0].max(size[0]), room[1].max(96.0).max(size[1])];
     let well_origin = ui.cursor_screen_pos();
     let origin = [
@@ -403,6 +460,7 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
     if hovered && ui.io().mouse_wheel() != 0.0 {
         app.pixels.zoom = (app.pixels.zoom * 1.1f32.powf(ui.io().mouse_wheel())).clamp(0.05, 32.0);
+        st.manual_zoom = true;
     }
     let dl = ui.get_window_draw_list();
     dl.add_rect(
@@ -474,16 +532,161 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     }
 }
 
-/// **On an object**: the bitmap on the subject, turned by a drag, with
-/// the users and the shapes to pick under it.
-fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
+/// The mode's tooltip: what it draws and what it leaves out.
+fn mode_tip(mode: Mode) -> String {
+    let what = match mode {
+        Mode::Mapping => "Mapping: where the bitmap lands, its colour on every face that uses it.",
+        Mode::Shaded => "Shaded: the draft in the slot it fills (base, detail or bump), lit by a key light.",
+    };
+    let left: Vec<String> = mode.limits().iter().map(|l| format!("\u{b7} {l}")).collect();
+    format!("{what}\nLeft out:\n{}\nJudge the final look in the game.", left.join("\n"))
+}
+
+/// What a subject is called.
+fn subject_name(subject: &Subject, users: &[User]) -> String {
+    match subject {
+        Subject::Shape(s) => format!("Test {}", s.label().to_lowercase()),
+        Subject::User(k) => users
+            .iter()
+            .find(|u| u.key() == *k)
+            .map_or_else(|| k.clone(), |u| u.label().to_owned()),
+    }
+}
+
+/// The user after `subject`, round to the first: the first when `subject`
+/// is a shape.
+fn next_user(subject: &Subject, users: &[User]) -> Option<Subject> {
+    let at = match subject {
+        Subject::User(k) => users.iter().position(|u| u.key() == *k),
+        Subject::Shape(_) => None,
+    };
+    let next = at.map_or(0, |i| (i + 1) % users.len().max(1));
+    users.get(next).map(|u| Subject::User(u.key()))
+}
+
+/// Whether `user` answers the picker's search.
+fn matches(user: &User, find: &str) -> bool {
+    let key = user.key().to_lowercase();
+    find.split_whitespace()
+        .all(|w| key.contains(&w.to_lowercase()))
+}
+
+/// The picker's list: the scenario's users, the other users, the test
+/// shapes. Gives what was clicked.
+fn picker(ui: &Ui, users: &[User], subject: &Subject, find: &mut String) -> Option<Subject> {
+    ui.set_next_item_width(320.0);
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    ui.input_text("##px-use-find", find)
+        .hint("Search users")
+        .build();
+    let mut pick = None;
+    let height = (ui.main_viewport().work_size()[1] * 0.4).max(160.0);
+    theme::fixed_pane(ui, "##px-use-list", [320.0, height], || {
+        for (title, in_scenario) in [("In this scenario", true), ("Elsewhere in the map", false)] {
+            let rows: Vec<(usize, &User)> = users
+                .iter()
+                .enumerate()
+                .filter(|(_, u)| u.in_scenario == in_scenario && matches(u, find))
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            ui.text_disabled(title);
+            for (i, u) in rows {
+                let group = u.key();
+                let group = group.split(':').next().unwrap_or_default();
+                if ui
+                    .selectable_config(format!("{}  {group}##px-user-{i}", u.label()))
+                    .selected(*subject == Subject::User(u.key()))
+                    .build()
+                {
+                    pick = Some(Subject::User(u.key()));
+                }
+                if ui.is_item_hovered() {
+                    ui.tooltip_text(format!(
+                        "{} \u{b7} {} \u{b7} through {}",
+                        u.key(),
+                        u.model,
+                        u.shaders.join(", ")
+                    ));
+                }
+            }
+        }
+        ui.text_disabled("Test shapes");
+        for s in Shape::ALL {
+            if ui
+                .selectable_config(format!("{}##px-shape-{}", s.label(), s.id()))
+                .selected(*subject == Subject::Shape(s))
+                .build()
+            {
+                pick = Some(Subject::Shape(s));
+            }
+        }
+    });
+    pick
+}
+
+/// **In use**: the bitmap on the subject, turned by a drag, with the user
+/// it shows, the picker over the others, and what the picture is not.
+fn in_use(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     let tag = app.pixels.tag.clone().unwrap_or_default();
     let users = app.bitmap_users(&tag);
     let list: &[User] = users.as_deref().unwrap_or(&[]);
-    let subject = app.bitmap_preview_subject(list);
+    let (subject, why) = app.bitmap_preview_choice(list);
+    let (role, _) = app.bitmap_role(&tag);
+    let mut pick = None;
+    let title = match &users {
+        Ok(u) if u.is_empty() => "In use \u{b7} nothing in the map".to_owned(),
+        Ok(u) => format!("In use \u{b7} {}", u.len()),
+        Err(_) => "In use \u{b7} no map open".to_owned(),
+    };
+    controls::readout(ui, &title, Some(theme::TEXT));
+    // How it draws: Mapping (fast, colour only) or Shaded (the draft in its
+    // slot, lit); Rendered stays off with its reason.
+    let labels: Vec<&str> = Mode::ALL.iter().map(|m| m.label()).chain(["Rendered"]).collect();
+    let mut off: Vec<Option<&str>> = vec![None; Mode::ALL.len()];
+    off.push(Some(RENDERED_UNAVAILABLE));
+    let at = Mode::ALL.iter().position(|m| *m == app.bitmap_preview.mode).unwrap_or(0);
+    if let Some(i) = controls::segmented_off(ui, &labels, &off, "px-use-mode", at)
+        && let Some(m) = Mode::ALL.get(i)
+    {
+        app.bitmap_preview.mode = *m;
+    }
+    controls::readout(ui, &role.describe(), None);
+    if ui.is_item_hovered() {
+        ui.tooltip(|| {
+            ui.text(mode_tip(app.bitmap_preview.mode));
+            ui.text_colored(theme::DIM, "Slot inferred from bitmap usage or name");
+        });
+    }
+    let name = subject_name(&subject, list);
+    if controls::action(ui, &format!("{name}\u{2026}"), "px-use-pick") {
+        st.find.clear();
+        ui.open_popup("##px-use-picker");
+    }
+    if let Some(why) = &why
+        && ui.is_item_hovered()
+    {
+        ui.tooltip_text(format!("Shown: {why}"));
+    }
+    if let Some(_popup) = ui.begin_popup("##px-use-picker") {
+        pick = picker(ui, list, &subject, &mut st.find);
+        if pick.is_some() {
+            ui.close_current_popup();
+        }
+    }
+    if list.len() > 1 {
+        ui.same_line();
+        if controls::ghost(ui, "Next", "px-use-next") {
+            pick = next_user(&subject, list);
+        }
+    }
+
     let avail = ui.content_region_avail();
-    let picks_h = 2.0 * (theme::control_h() + 6.0) + ui.text_line_height() + 8.0;
-    let view = [avail[0].max(64.0), (avail[1] - picks_h).max(120.0)];
+    let foot = theme::control_h() + ui.clone_style().item_spacing()[1];
+    let view = [avail[0].max(64.0), (avail[1] - foot).max(120.0)];
     let size = [view[0].round() as u32, view[1].round() as u32];
     let origin = ui.cursor_screen_pos();
     ui.invisible_button("##px-preview", view);
@@ -503,14 +706,6 @@ fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
             if let Some(id) = st.pictures.picture(gpu, "pixels-preview", &shown.picture) {
                 dl.add_image(id, origin, end, [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
             }
-            let name = match &shown.subject {
-                Subject::Shape(s) => s.label().to_owned(),
-                Subject::User(k) => list
-                    .iter()
-                    .find(|u| u.key() == *k)
-                    .map_or(k.clone(), |u| u.label().to_owned()),
-            };
-            dl.add_text([origin[0] + 10.0, origin[1] + 8.0], theme::TEXT, &name);
             for (i, note) in shown.notes.iter().enumerate() {
                 let y = end[1] - 8.0 - (shown.notes.len() - i) as f32 * ui.text_line_height();
                 dl.add_text([origin[0] + 10.0, y], theme::DIM, note);
@@ -536,53 +731,34 @@ fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
         *orbit = Orbit::default();
     }
-    // The users, then the shapes: one chip each, wrapped to the width.
-    let width = ui.content_region_avail()[0];
-    match &users {
-        Ok(u) if u.is_empty() => controls::readout(
-            ui,
-            "Nothing in the map uses this bitmap: shown on a shape",
-            None,
-        ),
-        Ok(u) => controls::readout(ui, &format!("Used by {}", u.len()), None),
-        Err(_) => controls::readout(ui, "Open a scenario to see the objects that use it", None),
-    }
-    let mut x = 0.0;
-    let mut chip =
-        |ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool| -> bool {
-            let w = controls::filter_chip_width(ui, glyph.map(|g| g.0), text);
-            if x > 0.0 && x + w <= width {
-                ui.same_line();
-            } else {
-                x = 0.0;
+    // What is shown: the share of the model the bitmap covers, and the
+    // way to the object itself.
+    if let Ok(shown) = &drawn {
+        match &shown.subject {
+            Subject::Shape(_) => controls::readout(ui, "A test shape, not a game object", None),
+            Subject::User(k) => {
+                controls::readout(
+                    ui,
+                    &format!("{} of {} triangles", shown.painted, shown.triangles),
+                    None,
+                );
+                if let Some(u) = list.iter().find(|u| u.key() == *k) {
+                    ui.same_line();
+                    if controls::ghost(ui, "Open", "px-use-open") {
+                        app.dispatch(Action::OpenTagBeside(u.tag));
+                    }
+                    if ui.is_item_hovered() {
+                        ui.tooltip_text(format!(
+                            "Open {} beside this bitmap (it draws the map's bitmaps, not this unsaved paint)",
+                            u.key()
+                        ));
+                    }
+                }
             }
-            x += w + ui.clone_style().item_spacing()[0];
-            controls::filter_chip(ui, glyph, text, id, on)
-        };
-    let mut pick = None;
-    for (i, u) in list.iter().enumerate() {
-        let on = subject == Subject::User(u.key());
-        if chip(
-            ui,
-            Some((theme::icon::BOX, theme::DIM)),
-            u.label(),
-            &format!("px-user-{i}"),
-            on,
-        ) {
-            pick = Some(Subject::User(u.key()));
-        }
-        if ui.is_item_hovered() {
-            ui.tooltip_text(format!("{} \u{b7} through {}", u.key(), u.shaders.join(", ")));
-        }
-    }
-    for s in Shape::ALL {
-        let on = subject == Subject::Shape(s);
-        if chip(ui, None, s.label(), &format!("px-shape-{}", s.id()), on) {
-            pick = Some(Subject::Shape(s));
         }
     }
     if let Some(p) = pick {
-        app.bitmap_preview.chosen = Some(p);
+        app.bitmap_preview.pick(&tag, p);
     }
 }
 
@@ -771,5 +947,77 @@ fn file(ui: &Ui, app: &mut App) {
             Ok((pkg, id)) => format!("saved: {id} in {pkg}"),
             Err(e) => e,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use map::{FourCC, TagId};
+
+    fn user(name: &str, n: u32) -> User {
+        User {
+            tag: TagId(n),
+            group: FourCC(*b"vehi"),
+            name: name.to_owned(),
+            mode: TagId(n),
+            model: name.to_owned(),
+            materials: vec![0],
+            shaders: Vec::new(),
+            in_scenario: false,
+        }
+    }
+
+    #[test]
+    fn the_image_keeps_its_width_or_takes_it_all() {
+        for width in [300.0, 600.0, 727.0, 728.0, 900.0, 1400.0, 2400.0] {
+            let l = layout([width, 700.0], 8.0);
+            if l.beside {
+                assert!(l.image[0] >= CANVAS_MIN, "{width}: {l:?}");
+                assert!((USE_MIN..=USE_MAX).contains(&l.in_use[0]), "{width}: {l:?}");
+                assert!(l.image[0] + l.in_use[0] + 8.0 <= width + 0.5);
+            } else {
+                assert_eq!(l.image[0], width);
+                assert_eq!(l.in_use[0], width);
+                assert!(
+                    l.image[1] + l.in_use[1] + 8.0 <= 700.5,
+                    "both in view: {l:?}"
+                );
+            }
+        }
+        assert!(!layout([727.0, 700.0], 8.0).beside);
+        assert!(layout([728.0, 700.0], 8.0).beside);
+    }
+
+    #[test]
+    fn fit_shows_the_whole_image_and_follows_the_room() {
+        for room in [[500.0, 300.0], [200.0, 900.0]] {
+            let z = fit_zoom(room, 256, 512);
+            assert!(256.0 * z <= room[0] && 512.0 * z <= room[1], "{room:?} {z}");
+        }
+        assert!(fit_zoom([900.0, 900.0], 256, 256) > fit_zoom([300.0, 900.0], 256, 256));
+        assert_eq!(fit_zoom([900.0, 900.0], 1, 1), 32.0);
+    }
+
+    #[test]
+    fn next_cycles_the_users_and_search_takes_every_word() {
+        let users = [user("a\\warthog", 1), user("b\\ghost", 2)];
+        let first = Subject::User(users[0].key());
+        let second = Subject::User(users[1].key());
+        assert_eq!(next_user(&first, &users), Some(second.clone()));
+        assert_eq!(next_user(&second, &users), Some(first.clone()));
+        assert_eq!(next_user(&Subject::Shape(Shape::Cube), &users), Some(first));
+        assert_eq!(next_user(&second, &[]), None);
+        assert!(matches(&users[0], "Wart vehi") && !matches(&users[0], "wart ghost"));
+        assert_eq!(subject_name(&second, &users), "ghost");
+    }
+
+    #[test]
+    fn each_mode_says_what_it_leaves_out() {
+        for m in Mode::ALL {
+            let tip = mode_tip(m);
+            assert!(tip.starts_with(m.label()), "{tip}");
+            assert!(m.limits().iter().all(|l| tip.contains(l)));
+        }
     }
 }

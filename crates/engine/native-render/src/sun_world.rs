@@ -1,26 +1,25 @@
 //! The live sun on the world (docs/engine/native-render/lighting/dynamic-lighting.md, "The
-//! frame"): the cascades the layer-3 passes read, and the block that tells
-//! a pass where a fragment is.
+//! frame"): the shadow maps the layer-3 passes read, and the block that
+//! tells a pass where a fragment is.
 //!
 //! The Lighting row's Dynamic value takes the sun out of the baked
 //! lightmap. The offline split ([`crate::lighting`], `h2 lighting split`)
 //! gives two pages per lightmap page: the indirect `I` and the unshadowed
 //! direct `D`. The world's layer-3 programs are translated with
 //! `shaders::psh::PixelOptions::sun_stage`, which fetches `I + D * S`,
-//! `S` the lit fraction this module's cascades give at the fragment.
+//! `S` the lit fraction this module's maps give at the fragment.
 //!
 //! | Piece | Where |
 //! |---|---|
-//! | Cascade fit: three spheres over the view's frustum slices, snapped to their texel grids | [`fit`] |
-//! | The block the programs read (fragment to world, splits, rows) | [`SunBlock`] |
+//! | The two maps' fit: a sphere snapped to its texel grid | [`fit_sphere`], [`fit`] |
+//! | Which frame draws what: the static map's keep, staged redraw and night skip | [`Planner`], [`SunDepth::plan`] |
+//! | The block the programs read (fragment to world, fade, rows) | [`SunBlock`] |
 //! | The depth array, the comparison sampler, the block's buffer | [`SunShared`] |
-//! | The depth pass: the static world, then the scene's casters | [`SunDepth`] |
+//! | The depth passes: the static world in bands, the scene's casters | [`SunDepth`] |
 //!
 //! The block is rebuilt for each view from that view's own constants
 //! ([`SunBlock::new`]), so the reconstruction agrees with whatever the
-//! vertex programs computed. Everything is a pure function of the camera
-//! and the view: at `alpha = 1` of the display-rate blend the frame is the
-//! 30 fps frame of that tick.
+//! vertex programs computed.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -32,39 +31,72 @@ use crate::program::ViewInputs;
 use crate::sun_tiles_gpu::SunMesh;
 use crate::world::WorldVertex;
 
-/// The cascades of the shader's lookup.
+/// The maps the lookup takes the least of: the static world's, and the
+/// moving casters'.
+pub const MAPS: usize = 2;
+/// The slots of the block's `cascade` and `info` arrays
+/// (`shaders::psh::SUN_CASCADES`): slot 0 is the static map, slot 1 the
+/// moving map and the last is empty (its rows put every point outside).
 pub const CASCADES: usize = shaders::psh::SUN_CASCADES;
-/// Each cascade's edge in texels.
-pub const EDGE: u32 = 2048;
+/// The depth array's layers: two static maps (the one the block reads and
+/// the one a redraw fills, swapped when it completes) and the moving map.
+pub const LAYERS: usize = 3;
+/// The layer of the moving map.
+pub const MOVING_LAYER: usize = 2;
+/// The edge of each layer in texels; the static map fills a layer.
+pub const EDGE: u32 = 1024;
+/// The moving map's edge: it fills the corner of its layer
+/// (`shaders::psh::SUN_MOVING_SCALE` of it).
+pub const MOVING_EDGE: u32 = 512;
 /// The cascades' texel format.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// How far from the eye the sun's shadow reaches, in world units.
-pub const DISTANCE: f32 = 150.0;
-/// How many steps of the depth anchor a world's `reach` is (`fit`).
+/// How far from the eye the sun's shadow ends, in world units: it fades
+/// out from [`FADE_START`] to here.
+pub const DISTANCE: f32 = 100.0;
+/// The view depth at which the sun's shadow starts to fade to light.
+pub const FADE_START: f32 = 70.0;
+/// Half the static map's width, in world units: the play space around
+/// the camera it was drawn at. It is drawn again when the camera is
+/// closer than [`DISTANCE`] to its edge.
+pub const STATIC_HALF: f32 = 128.0;
+/// Half the moving map's width, in world units, around the camera.
+pub const MOVING_HALF: f32 = 24.0;
+/// How far towards the sun a moving caster can be and still shadow the
+/// moving map's slice, at most.
+const MOVING_REACH: f32 = 64.0;
+/// How many steps of the depth anchor a world's `reach` is (`fit_sphere`).
 const ANCHOR_STEPS: f32 = 4.0;
-/// The weight of the logarithmic split in the practical split scheme.
-const SPLIT_LAMBDA: f32 = 0.7;
-/// The caster side of a cascade's depth, in world units, when the world's
+/// How far the sun may turn from the static map's, in degrees, before
+/// the map is drawn again (over [`STAGE_BANDS`] frames).
+pub const REDRAW_ANGLE_DEG: f32 = 0.25;
+/// A turn of the sun this large, in degrees (a teleport, a time skip), is
+/// drawn again at once, whole.
+pub const JUMP_ANGLE_DEG: f32 = 3.0;
+/// The bands a staged redraw of the static map is spread over, one a frame.
+pub const STAGE_BANDS: u32 = 4;
+/// The caster side of a map's depth, in world units, when the world's
 /// own extent is unknown.
 pub const DEFAULT_REACH: f32 = 400.0;
 
-/// One cascade: the world to its (x, y, depth, 1) rows and what the
-/// lookup needs of it.
+/// One map: the world to its (x, y, depth, 1) rows and what the lookup
+/// needs of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cascade {
-    /// Rows, x and y in `[-1, 1]` and depth in `[0, 1]` over the cascade.
+    /// Rows, x and y in `[-1, 1]` and depth in `[0, 1]` over the map.
     pub rows: [[f32; 4]; 4],
     /// World size of one texel.
     pub texel: f32,
     /// One texel as depth.
     pub bias: f32,
-    /// The view depth, in world units, at which the cascade ends.
+    /// The view depth, in world units, at which the shadow ends.
     pub end: f32,
-    /// The whole texels the rows' centre is snapped to across and down the
-    /// light's `u` and `v`: the depth the cascade draws moves by the
-    /// difference of two frames' cells and changes in no other way
-    /// ([`RowsKey`], [`scroll`]).
-    pub cell: [i64; 2],
+}
+
+impl Cascade {
+    /// Rows that put every point outside the map: its lookup reads light.
+    pub fn disabled() -> Self {
+        Self { rows: [[0.0, 0.0, 0.0, 2.0], [0.0, 0.0, 0.0, 2.0], [0.0, 0.0, 0.0, 2.0], [0.0, 0.0, 0.0, 1.0]], texel: 1.0, bias: 0.0, end: 0.0 }
+    }
 }
 
 /// The bundle arm's live direct strength for `light` at the live scale
@@ -73,22 +105,9 @@ pub struct Cascade {
 /// the bundle's fitted sun in the light's colour ([`SunBlock::tinted`]),
 /// so without it the moon lit the world as brightly as the noon sun
 /// (docs/engine/native-render/lighting/day-night.md, "The moon"). The tag's
-/// sun at the default scale is exactly 1. The clouds' cover is not in it:
-/// the arm reads the cloud shadow map by place.
+/// sun at the default scale is exactly 1.
 pub fn live_arm_strength(light: &crate::day_cycle::Light, scale: f32) -> f32 {
     scale * light.weight
-}
-
-/// Where the cascades end along the view depth: the practical split of
-/// `near` to the shorter of `far` and [`DISTANCE`] past it.
-pub fn split_ends(near: f32, far: f32) -> [f32; CASCADES] {
-    let far = far.min(near + DISTANCE).max(near * 1.01);
-    std::array::from_fn(|k| {
-        let t = (k + 1) as f32 / CASCADES as f32;
-        let log = near * (far / near).powf(t);
-        let linear = near + (far - near) * t;
-        SPLIT_LAMBDA * log + (1.0 - SPLIT_LAMBDA) * linear
-    })
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -104,18 +123,10 @@ fn unit(a: [f32; 3]) -> Option<[f32; 3]> {
     (l.is_finite() && l > 1e-6).then(|| [a[0] / l, a[1] / l, a[2] / l])
 }
 
-/// The four corners of the view's frustum at view depth `d`.
-fn corners(camera: &RenderCamera, d: f32) -> [[f32; 3]; 4] {
-    let (p, v) = (camera.projection(), camera.view());
-    let (xs, ys, dx, dy) = (p[0][0], p[1][1], p[2][0], p[2][1]);
-    let right = [v[0][0], v[1][0], v[2][0]];
-    let up = [v[0][1], v[1][1], v[2][1]];
-    let forward = [-v[0][2], -v[1][2], -v[2][2]];
-    let at = |nx: f32, ny: f32| {
-        let (x, y) = (d * (nx + dx) / xs, d * (ny + dy) / ys);
-        std::array::from_fn(|i| camera.position[i] + right[i] * x + up[i] * y + forward[i] * d)
-    };
-    [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]
+/// The angle between two directions, in degrees.
+pub fn turned(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let c = cross(a, b);
+    dot(c, c).sqrt().atan2(dot(a, b)).to_degrees()
 }
 
 /// The light's axes: `u` and `v` across the map, `w` away from the sun.
@@ -126,54 +137,67 @@ pub(crate) fn light_axes(to_sun: [f32; 3]) -> ([f32; 3], [f32; 3], [f32; 3]) {
     (u, cross(w, u), w)
 }
 
-/// The cascades over `camera`'s frustum for a sun towards `to_sun`. Each is
-/// the bounding sphere of its slice (so the fit does not change as the
-/// camera turns), its centre snapped to the texel grid across the map (so
-/// edges do not crawl as the camera moves). `reach` is how far towards the
-/// sun a caster can be and still shadow the slice.
-pub fn fit(camera: &RenderCamera, to_sun: [f32; 3], reach: f32) -> [Cascade; CASCADES] {
+/// A map `edge` texels across over the sphere (`centre`, `radius`) for a
+/// sun towards `to_sun`, its centre snapped to the texel grid across the
+/// map (so edges do not crawl as the centre moves) and its shadow ending
+/// at view depth `end`. `reach` is how far towards the sun a caster can
+/// be and still shadow the sphere.
+pub fn fit_sphere(centre: [f32; 3], radius: f32, to_sun: [f32; 3], reach: f32, edge: u32, end: f32) -> Cascade {
     let (u, v, w) = light_axes(to_sun);
-    let ends = split_ends(camera.near, camera.far);
-    std::array::from_fn(|k| {
-        let near = if k == 0 { camera.near } else { ends[k - 1] };
-        let pts: Vec<[f32; 3]> = corners(camera, near).into_iter().chain(corners(camera, ends[k])).collect();
-        let n = pts.len() as f32;
-        let centre = std::array::from_fn(|i| pts.iter().map(|p| p[i]).sum::<f32>() / n);
-        let radius = pts
-            .iter()
-            .map(|p| dot(std::array::from_fn(|i| p[i] - centre[i]), std::array::from_fn(|i| p[i] - centre[i])).sqrt())
-            .fold(0.0, f32::max);
-        // Steps of a sixteenth of a unit: a sphere that grows a little
-        // does not move every texel.
-        let radius = ((radius * 16.0).ceil() / 16.0).max(0.5);
-        let texel = 2.0 * radius / EDGE as f32;
-        let cell = |a: [f32; 3]| (dot(a, centre) / texel).round();
-        let (nu, nv) = (cell(u), cell(v));
-        let (cu, cv) = (nu * texel, nv * texel);
-        // The depth range is anchored to the world, not to the centre: its
-        // origin steps down to a multiple of a quarter of `reach` along the
-        // light, so while the centre stays inside one step the depth of a
-        // point does not change as the centre moves, and a move is a shift
-        // of whole texels across the layer. The range grows by the step so
-        // it still holds the slice and `reach` of casters towards the sun
-        // ([`ANCHOR_STEPS`]).
-        let step = (reach / ANCHOR_STEPS).max(1.0);
-        let anchor = (dot(w, centre) / step).floor() * step;
-        let depth = reach + radius + step;
-        let row = |a: [f32; 3], scale: f32, offset: f32| [a[0] * scale, a[1] * scale, a[2] * scale, offset];
-        Cascade {
-            rows: [
-                row(u, 1.0 / radius, -cu / radius),
-                row(v, 1.0 / radius, -cv / radius),
-                row(w, 1.0 / depth, (reach - anchor) / depth),
-                [0.0, 0.0, 0.0, 1.0],
-            ],
-            texel,
-            bias: texel / depth,
-            end: ends[k],
-            cell: [nu as i64, nv as i64],
-        }
-    })
+    // Steps of a sixteenth of a unit: a radius that grows a little does
+    // not move every texel.
+    let radius = ((radius * 16.0).ceil() / 16.0).max(0.5);
+    let texel = 2.0 * radius / edge as f32;
+    let cell = |a: [f32; 3]| (dot(a, centre) / texel).round();
+    let (cu, cv) = (cell(u) * texel, cell(v) * texel);
+    // The depth range is anchored to the world, not to the centre: its
+    // origin steps down to a multiple of a quarter of `reach` along the
+    // light, so while the centre stays inside one step the depth of a
+    // point does not change as the centre moves. The range grows by the
+    // step so it still holds the sphere and `reach` of casters towards
+    // the sun ([`ANCHOR_STEPS`]).
+    let step = (reach / ANCHOR_STEPS).max(1.0);
+    let anchor = (dot(w, centre) / step).floor() * step;
+    let depth = reach + radius + step;
+    let row = |a: [f32; 3], scale: f32, offset: f32| [a[0] * scale, a[1] * scale, a[2] * scale, offset];
+    Cascade {
+        rows: [
+            row(u, 1.0 / radius, -cu / radius),
+            row(v, 1.0 / radius, -cv / radius),
+            row(w, 1.0 / depth, (reach - anchor) / depth),
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        texel,
+        bias: texel / depth,
+        end,
+    }
+}
+
+/// The view depth the shadow ends at for `camera`.
+fn shadow_end(camera: &RenderCamera) -> f32 {
+    DISTANCE.min(camera.far)
+}
+
+/// The static map over the play space around `camera`'s eye, at
+/// `to_sun`: [`STATIC_HALF`] around it.
+fn static_fit(camera: [f32; 3], end: f32, to_sun: [f32; 3], reach: f32) -> Cascade {
+    fit_sphere(camera, STATIC_HALF, to_sun, reach, EDGE, end)
+}
+
+/// The moving map over the camera's near space, drawn with the casters
+/// only.
+fn moving_fit(camera: [f32; 3], end: f32, to_sun: [f32; 3], reach: f32) -> Cascade {
+    fit_sphere(camera, MOVING_HALF, to_sun, reach.min(MOVING_REACH), MOVING_EDGE, end)
+}
+
+/// The two maps over `camera` for a sun towards `to_sun`, drawn whole
+/// from nothing: the static map, then the moving map. `reach` is how far
+/// towards the sun a caster can be and still shadow the view. A frame in
+/// the game takes its maps from [`SunDepth::plan`], which keeps the static
+/// one while it holds.
+pub fn fit(camera: &RenderCamera, to_sun: [f32; 3], reach: f32) -> [Cascade; MAPS] {
+    let end = shadow_end(camera);
+    [static_fit(camera.position, end, to_sun, reach), moving_fit(camera.position, end, to_sun, reach)]
 }
 
 /// The block the programs read (`shaders::psh::SUN_WGSL`, `XpsSun`).
@@ -186,21 +210,27 @@ pub struct SunBlock {
     pub offset: [f32; 4],
     /// Clip x, y over w from the host's pixels: `position.xy * pix.xy + pix.zw`.
     pub pixel: [f32; 4],
-    /// The clip w (the W-buffer's scale) at which each cascade ends; `w` is
-    /// the live sun's strength less 1 (0 is retail's block), its own scalar
-    /// apart from the Glamour boost in `light.w`.
+    /// The clip w (the W-buffer's scale) at which the shadow starts to fade
+    /// (`x`) and ends (`y`); `z` the depth-array layer the static map is
+    /// in; `w` the live sun's strength less 1 (0 is retail's block), its
+    /// own scalar apart from the Glamour boost in `light.w`.
     pub split: [f32; 4],
     /// The unit vector towards the sun.
     pub light: [f32; 4],
-    /// Per cascade: the texel's world size, and its depth bias.
+    /// Per slot: the texel's world size, and its depth bias.
     pub info: [[f32; 4]; CASCADES],
-    /// Per cascade, its four rows.
+    /// Per slot, its four rows: the static map, the moving map, none.
     pub cascade: [[f32; 4]; 4 * CASCADES],
     /// The second eye's `inverse`, `offset` and `pixel` in a multiview
     /// pass ([`SunBlock::with_right`]); zero otherwise.
     pub right_inverse: [[f32; 4]; 3],
     pub right_offset: [f32; 4],
     pub right_pixel: [f32; 4],
+}
+
+/// The view depth the shadow's fade starts at, given where it ends.
+pub fn fade_start(end: f32) -> f32 {
+    end * (FADE_START / DISTANCE)
 }
 
 /// The inverse of a 3 by 3 matrix by rows, `None` when it has none.
@@ -219,7 +249,7 @@ impl SunBlock {
     /// target it draws), `camera` the lens the cascades were fitted to
     /// ([`fit`]) and the sun towards `to_sun`. `None` when the view's clip
     /// rows cannot be inverted: the sun is then not drawn for it.
-    pub fn new(view: &ViewInputs, camera: &RenderCamera, cascades: &[Cascade; CASCADES], to_sun: [f32; 3]) -> Option<Self> {
+    pub fn new(view: &ViewInputs, camera: &RenderCamera, cascades: &[Cascade; MAPS], to_sun: [f32; 3]) -> Option<Self> {
         let c = &view.constants;
         let (r0, r1, r3) = (c[0], c[1], c[3]);
         let inv = invert3([[r0[0], r0[1], r0[2]], [r1[0], r1[1], r1[2]], [r3[0], r3[1], r3[2]]])?;
@@ -234,15 +264,24 @@ impl SunBlock {
             inverse: inv.map(|r| [r[0], r[1], r[2], 0.0]),
             offset: [r0[3], r1[3], r3[3], 1.0],
             pixel: [1.0 / (scale[0] * sx), 1.0 / (scale[1] * sy), -cx / sx, -cy / sy],
-            split: [cascades[0].end * to_w, cascades[1].end * to_w, cascades[2].end * to_w, 0.0],
+            split: [fade_start(cascades[0].end) * to_w, cascades[0].end * to_w, 0.0, 0.0],
             light: [to_sun[0], to_sun[1], to_sun[2], 0.0],
             ..Default::default()
         };
-        for (k, cascade) in cascades.iter().enumerate() {
+        let empty = Cascade::disabled();
+        for (k, cascade) in cascades.iter().chain(std::iter::once(&empty)).enumerate() {
             b.info[k] = [cascade.texel, cascade.bias, 0.0, 0.0];
             b.cascade[4 * k..4 * k + 4].copy_from_slice(&cascade.rows);
         }
         Some(b)
+    }
+
+    /// The block with the static map in layer `layer` of the depth array
+    /// (`split.z`; 0 is the block itself): a staged redraw swaps layers when
+    /// it completes ([`SunPlan::layer`]).
+    pub fn static_layer(mut self, layer: u32) -> Self {
+        self.split[2] = layer as f32;
+        self
     }
 
     /// The block with Glamour's sun boost `boost` (`light.w`; 0 is retail's
@@ -335,19 +374,15 @@ impl SunBlock {
 pub struct SunShared {
     /// The block ([`SunBlock`]); written ahead of each view's passes.
     pub block: wgpu::Buffer,
-    /// The cascades as a depth array, for the programs.
+    /// The maps as a depth array, for the programs: [`LAYERS`] layers of
+    /// [`EDGE`] squared (12 MiB). The static map is kept in its layer across
+    /// frames ([`SunDepth::plan`], docs/engine/native-render/lighting/dynamic-lighting.md,
+    /// "The frame"): nothing is copied.
     pub map: wgpu::TextureView,
     layers: Arc<Vec<wgpu::TextureView>>,
-    /// The array `layers` are of: the copy's destination.
+    /// The array `layers` are of.
     texture: wgpu::Texture,
-    /// The static world's depth by cascade, kept across frames
-    /// ([`SunDepth::record`], docs/engine/native-render/lighting/dynamic-lighting.md,
-    /// "The frame"): a second array of the same shape (48 MiB), never sampled.
-    cache: wgpu::Texture,
-    cache_layers: Arc<Vec<wgpu::TextureView>>,
-    /// The cache as an array, for the scroll's copy ([`SunDepth::record`]).
-    cache_map: wgpu::TextureView,
-    /// Compares a depth with a cascade's, `LessEqual`, linear (2 by 2).
+    /// Compares a depth with a map's, `LessEqual`, linear (2 by 2).
     pub compare: wgpu::Sampler,
     /// A black page: the direct page of a batch the sun does not light,
     /// and of every batch while the row is not Dynamic.
@@ -362,76 +397,50 @@ pub struct SunShared {
 }
 
 impl SunShared {
-    /// The full cascade array (3 layers of `EDGE` squared, 48 MiB, and the
-    /// same again for the static cache), at the
-    /// current generation.
+    /// The full depth array ([`LAYERS`] layers of [`EDGE`] squared, 12 MiB),
+    /// at the current generation.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         Self::make(device, queue, EDGE, None, cascade_generation(), true)
     }
 
-    /// The same resources with a one-texel cascade array: what a holder
-    /// binds until [`sync_cascades`] builds the real one.
+    /// The same resources with a one-texel array: what a holder binds until
+    /// [`sync_cascades`] builds the real one.
     fn placeholder(device: &wgpu::Device, queue: &wgpu::Queue, generation: u64) -> Self {
         Self::make(device, queue, 1, None, generation, false)
     }
 
-    /// `kept`'s block, sampler and black page with a new cascade array.
+    /// `kept`'s block, sampler and black page with a new depth array.
     fn make(device: &wgpu::Device, queue: &wgpu::Queue, edge: u32, kept: Option<&SunShared>, generation: u64, built: bool) -> Self {
-        let make_array = |label: &'static str, usage: wgpu::TextureUsages| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: CASCADES as u32 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: FORMAT,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let layers_of = |texture: &wgpu::Texture| {
-            Arc::new(
-                (0..CASCADES as u32)
-                    .map(|k| {
-                        texture.create_view(&wgpu::TextureViewDescriptor {
-                            label: Some("sun cascade"),
-                            dimension: Some(wgpu::TextureViewDimension::D2),
-                            base_array_layer: k,
-                            array_layer_count: Some(1),
-                            ..Default::default()
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        };
-        let texture = make_array(
-            "sun cascades",
-            wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
-        );
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sun maps"),
+            size: wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: LAYERS as u32 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
         let map = texture.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("sun cascades"),
+            label: Some("sun maps"),
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let layers = layers_of(&texture);
-        let cache = make_array(
-            "sun cascades static",
-            wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::TEXTURE_BINDING,
+        let layers = Arc::new(
+            (0..LAYERS as u32)
+                .map(|k| {
+                    texture.create_view(&wgpu::TextureViewDescriptor {
+                        label: Some("sun map"),
+                        dimension: Some(wgpu::TextureViewDimension::D2),
+                        base_array_layer: k,
+                        array_layer_count: Some(1),
+                        ..Default::default()
+                    })
+                })
+                .collect::<Vec<_>>(),
         );
-        let cache_layers = layers_of(&cache);
-        let cache_map = cache.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("sun cascades static"),
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
         if let Some(k) = kept {
-            return Self { block: k.block.clone(), map, layers, texture, cache, cache_layers, cache_map, compare: k.compare.clone(), black: k.black.clone(), generation, built };
+            return Self { block: k.block.clone(), map, layers, texture, compare: k.compare.clone(), black: k.black.clone(), generation, built };
         }
         let block = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sun block"),
@@ -455,7 +464,7 @@ impl SunShared {
             &crate::gpu::Image::from_levels(vec![(1, 1, vec![0; 4])]).expect("one black texel"),
             "sun black page",
         );
-        Self { block, map, layers, texture, cache, cache_layers, cache_map, compare, black, generation, built }
+        Self { block, map, layers, texture, compare, black, generation, built }
     }
 
     /// The cascade array's texture (a test reads its layers back).
@@ -557,6 +566,10 @@ static CASCADES_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// on a map retire.
 pub fn set_cascades_live(on: bool) {
     CASCADES_LIVE.store(on, std::sync::atomic::Ordering::Relaxed);
+    // A frame with no sun shadow leaves no coverage behind.
+    if !on {
+        clear_coverage();
+    }
 }
 
 /// Whether the cascades shadow the objects, as of the last world stage
@@ -727,44 +740,6 @@ fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
 }
 "#;
 
-/// The scroll's copy of depth: one triangle over the layer whose fragments
-/// write the depth the cache array holds `(dx, -dy)` texels away. The
-/// instance index carries the layer and the shift (a copy of part of a
-/// depth texture is not allowed, a draw is): layer in bits 24 and up, then
-/// `dy + 2048` and `dx + 2048` in 12 bits each ([`blit_instance`]).
-const BLIT_WGSL: &str = r#"
-@group(0) @binding(0) var cache: texture_depth_2d_array;
-
-struct Out {
-    @builtin(position) p: vec4f,
-    @location(0) @interpolate(flat) at: vec3i,
-};
-
-@vertex
-fn vs_main(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> Out {
-    let x = f32((i << 1u) & 2u);
-    let y = f32(i & 2u);
-    var o: Out;
-    o.p = vec4f(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
-    o.at = vec3i(i32(n & 0xfffu) - 2048, i32((n >> 12u) & 0xfffu) - 2048, i32(n >> 24u));
-    return o;
-}
-
-struct Depth { @builtin(frag_depth) d: f32 };
-
-@fragment
-fn fs_main(o: Out) -> Depth {
-    let c = vec2i(o.p.xy) + vec2i(o.at.x, -o.at.y);
-    return Depth(textureLoad(cache, c, o.at.z, 0));
-}
-"#;
-
-/// The instance the scroll's draw is given for `layer` and a shift `d`
-/// (`d` under 2048 in each axis, [`scroll`] for an edge of 2048).
-pub(crate) fn blit_instance(layer: u32, d: [i64; 2]) -> u32 {
-    ((layer & 0xff) << 24) | (((d[1] + 2048) as u32 & 0xfff) << 12) | ((d[0] + 2048) as u32 & 0xfff)
-}
-
 /// The cascades' alpha-tested vertex stage: [`DEPTH_WGSL`]'s rows, and
 /// the texture coordinate through the cutout's transform, for the shared
 /// `fs_cut` (`sun_tiles_gpu::cut_wgsl`).
@@ -782,10 +757,10 @@ fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
 }
 "#;
 
-/// The cascades' depth pass: one pipeline over the world's vertices, one
-/// over a caster's mesh (positions and normals, [`SunMesh`]), and each
-/// again for alpha-tested parts, which discard the fragments whose alpha
-/// fails the material's test (docs/engine/native-render/lighting/native-shadows.md,
+/// The depth passes: one pipeline over the world's vertices, one over a
+/// caster's mesh (positions and normals, [`SunMesh`]), and each again for
+/// alpha-tested parts, which discard the fragments whose alpha fails the
+/// material's test (docs/engine/native-render/lighting/native-shadows.md,
 /// "Cutout casters").
 pub struct SunDepth {
     world: wgpu::RenderPipeline,
@@ -798,158 +773,267 @@ pub struct SunDepth {
     /// The local lights' face slots ([`Self::face_writes`],
     /// [`Self::record_faces`]).
     faces: std::sync::Mutex<Faces>,
-    /// What each cascade's cached static depth holds
-    /// ([`SunShared`]'s `cache`, [`Self::record`]).
-    kept: std::sync::Mutex<StaticCache>,
-    /// Moves a layer's depth to its neighbouring cell ([`BLIT_WGSL`]).
-    blit: wgpu::RenderPipeline,
-    blit_layout: wgpu::BindGroupLayout,
-    /// The blit's group over the cache array it was made for.
-    blit_group: std::sync::Mutex<Option<(wgpu::TextureView, wgpu::BindGroup)>>,
-    device: wgpu::Device,
+    /// What the static map holds and how far its redraw is ([`Self::plan`]).
+    kept: std::sync::Mutex<Planner<WorldKey>>,
 }
 
-/// The part of a cascade's rows the static depth depends on: all of them
-/// but the two offsets that follow the snapped centre (the `u` and `v`
-/// rows' fourth entries). The depth range is anchored ([`fit`]), so the rest
-/// changes with the sun's direction, the view's lens (the radius) and the
-/// anchor's step only. Compared bit for bit: a NaN equals itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct RowsKey([u32; 16]);
-
-impl RowsKey {
-    pub(crate) fn of(rows: &[[f32; 4]; 4]) -> Self {
-        let mut r = *rows;
-        r[0][3] = 0.0;
-        r[1][3] = 0.0;
-        Self(bytemuck::cast(r))
-    }
-}
-
-/// What a cascade's cached static depth was drawn with, bar where on the
-/// map it is centred: the cascade's [`RowsKey`] and the world (its
-/// vertices, ranges, cutouts and the edits made to it so far). The same
-/// again holds the same depth, shifted by the cells' difference.
+/// What the static map was drawn from: the world (its vertices, ranges,
+/// cutouts and the edits made to it so far). The same again holds the
+/// same depth.
 #[derive(Clone)]
-struct StaticDrawn {
-    layer: wgpu::TextureView,
-    rows: RowsKey,
+pub(crate) struct WorldKey {
     world: wgpu::Buffer,
     ranges: Arc<Vec<Range<u32>>>,
     cutouts: Arc<Vec<(Range<u32>, wgpu::BindGroup)>>,
     edits: u64,
 }
 
-impl PartialEq for StaticDrawn {
+impl PartialEq for WorldKey {
     fn eq(&self, o: &Self) -> bool {
-        self.layer == o.layer
-            && self.rows == o.rows
-            && self.world == o.world
-            && Arc::ptr_eq(&self.ranges, &o.ranges)
-            && Arc::ptr_eq(&self.cutouts, &o.cutouts)
-            && self.edits == o.edits
+        self.world == o.world && Arc::ptr_eq(&self.ranges, &o.ranges) && Arc::ptr_eq(&self.cutouts, &o.cutouts) && self.edits == o.edits
     }
 }
-
-/// What a frame does to a cascade's cached layer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Refresh {
-    /// It holds the depth for this centre.
-    Keep,
-    /// It holds the depth for a centre `[dx, dy]` cells away (`dx` along
-    /// `u`, `dy` along `v`), less than the layer's edge: the overlap is
-    /// moved and the strips that came into view drawn ([`scroll`]).
-    Scroll([i64; 2]),
-    /// Drawn whole.
-    Redraw,
-}
-
-/// What each cascade's cached layer holds: a key and the cell it is
-/// centred on.
-pub(crate) struct CascadeCache<K> {
-    held: [Option<(K, [i64; 2])>; CASCADES],
-    /// [`lost_count`] when the layers were last trusted.
-    lost: u64,
-}
-
-impl<K> Default for CascadeCache<K> {
-    fn default() -> Self {
-        Self { held: std::array::from_fn(|_| None), lost: 0 }
-    }
-}
-
-impl<K: PartialEq> CascadeCache<K> {
-    /// What cascade `k`'s layer, `edge` texels across, needs for `key` and
-    /// `cell`; it then holds them. A key that differs, or a shift of an
-    /// edge or more along either axis, redraws it whole. `lost` is the
-    /// frame's [`lost_count`]: a frame's writes and passes that never ran
-    /// leave every layer unknown.
-    pub(crate) fn plan(&mut self, k: usize, key: K, cell: [i64; 2], edge: u32, lost: u64) -> Refresh {
-        if self.lost != lost {
-            self.held = std::array::from_fn(|_| None);
-            self.lost = lost;
-        }
-        let refresh = match &self.held[k] {
-            Some((held, at)) if *held == key => {
-                let d = [cell[0] - at[0], cell[1] - at[1]];
-                if d == [0, 0] {
-                    Refresh::Keep
-                } else if d.iter().all(|n| n.unsigned_abs() < u64::from(edge)) {
-                    Refresh::Scroll(d)
-                } else {
-                    Refresh::Redraw
-                }
-            }
-            _ => Refresh::Redraw,
-        };
-        self.held[k] = Some((key, cell));
-        refresh
-    }
-}
-
-type StaticCache = CascadeCache<StaticDrawn>;
 
 /// A rectangle of texels: x, y, width and height.
 pub(crate) type Rect = [u32; 4];
 
-/// The moves that carry a layer's depth to a centre `d = [dx, dy]` cells
-/// away: what the new layer shares with the old, and the strips that were
-/// not in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Scroll {
-    /// The overlap in the new layer, and where it was in the old: the new
-    /// layer's `(x, y)` is the old one's `(x + dx, y - dy)` (the layer's
-    /// rows run down while `v` runs up).
-    pub overlap: Rect,
-    pub from: [u32; 2],
-    /// The rest of the new layer, in at most two rectangles that do not
-    /// meet: the full-height column the shift in `u` exposed, then the
-    /// rows the shift in `v` exposed beside the overlap.
-    pub strips: Vec<Rect>,
+/// One pass over the static map: the band of layer `layer` the world is
+/// drawn into with the fit `rows`. `clear` clears the layer first (the
+/// first band of a redraw, or the whole of an immediate one).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StaticDraw {
+    pub layer: u32,
+    pub rows: Cascade,
+    pub band: [u32; 4],
+    pub clear: bool,
 }
 
-/// [`Scroll`] for a shift of `d` in a layer `edge` across, or `None` where
-/// nothing is shared (a shift of the edge or more in either axis).
-pub(crate) fn scroll(d: [i64; 2], edge: u32) -> Option<Scroll> {
-    let e = i64::from(edge);
-    if d[0].abs() >= e || d[1].abs() >= e {
-        return None;
+/// What a frame draws and what its block reads ([`SunDepth::plan`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SunPlan {
+    /// The static map the block reads, then the moving map.
+    pub maps: [Cascade; MAPS],
+    /// The layer the static map is in.
+    pub layer: u32,
+    /// The pass over the static map this frame, if any: the whole map
+    /// (a first draw, a camera out of coverage, a sun that jumped) or the
+    /// next band of a staged redraw. The old map stays in `maps[0]` and
+    /// `layer` until the last band is drawn.
+    pub build: Option<StaticDraw>,
+    /// Whether any sun shadow is drawn: not at night.
+    pub casting: bool,
+}
+
+impl SunPlan {
+    /// No sun shadow: the sun is down. Nothing is drawn and the block's
+    /// maps put every point outside them.
+    pub fn night() -> Self {
+        Self { maps: [Cascade::disabled(); MAPS], layer: 0, build: None, casting: false }
     }
-    let (dx, dy) = (d[0], d[1]);
-    let (w, h) = (e - dx.abs(), e - dy.abs());
-    // New columns that came from the old layer: x from max(0, -dx).
-    let (ox, oy) = (0.max(-dx), 0.max(dy));
-    let from = [0.max(dx) as u32, 0.max(-dy) as u32];
-    let mut strips = Vec::new();
-    if dx != 0 {
-        let x = if dx > 0 { e - dx } else { 0 };
-        strips.push([x as u32, 0, dx.unsigned_abs() as u32, edge]);
+
+    /// `maps` drawn whole into layer 0 and the moving layer: what a test
+    /// or a one-shot draw (no kept map) takes from [`fit`].
+    pub fn whole(maps: [Cascade; MAPS]) -> Self {
+        Self { maps, layer: 0, build: Some(StaticDraw { layer: 0, rows: maps[0], band: [0, 0, EDGE, EDGE], clear: true }), casting: true }
     }
-    if dy != 0 {
-        let y = if dy > 0 { 0 } else { e + dy };
-        strips.push([ox as u32, y as u32, w as u32, dy.unsigned_abs() as u32]);
+
+    /// The render passes the frame records: the static map's band, if
+    /// any, and the moving map; none at night.
+    pub fn passes(&self) -> usize {
+        if self.casting { 1 + usize::from(self.build.is_some()) } else { 0 }
     }
-    Some(Scroll { overlap: [ox as u32, oy as u32, w as u32, h as u32], from, strips })
+}
+
+/// A static map the planner keeps: where and for which sun it was drawn.
+#[derive(Clone, Copy, Debug)]
+struct Mapped {
+    layer: u32,
+    cascade: Cascade,
+    to_light: [f32; 3],
+    centre: [f32; 3],
+}
+
+/// A redraw of the static map in progress: the bands done.
+#[derive(Clone, Copy, Debug)]
+struct Build {
+    mapped: Mapped,
+    done: u32,
+}
+
+/// What a frame asks of the planner ([`SunDepth::plan`]).
+pub(crate) struct PlanInput<K> {
+    /// The eye, and the view depth the shadow ends at.
+    pub camera: [f32; 3],
+    pub end: f32,
+    /// The direction towards the light that casts, and how far towards it
+    /// a caster can be and still shadow the view.
+    pub to_light: [f32; 3],
+    pub reach: f32,
+    /// What the static map is drawn from, and the frames' lost count.
+    pub key: K,
+    pub lost: u64,
+    /// Whether the light casts; the planner forgets its map when not.
+    pub casting: bool,
+    /// Whether this call advances a staged redraw (false: a later walk of
+    /// a two-eye draw, which reads what the first walk planned).
+    pub advance: bool,
+}
+
+/// Decides what each frame draws into the static map: nothing while it
+/// holds (the sun within [`REDRAW_ANGLE_DEG`] of the map's, the camera
+/// inside its coverage, the world the same), one of [`STAGE_BANDS`] bands a
+/// frame once the sun has turned past it (the old map in use until the new
+/// one is whole), the whole map at once for a first draw, a camera out of
+/// coverage, a world that changed or a sun that jumped ([`JUMP_ANGLE_DEG`]),
+/// and nothing at night.
+pub(crate) struct Planner<K> {
+    key: Option<K>,
+    lost: u64,
+    live: Option<Mapped>,
+    build: Option<Build>,
+}
+
+impl<K> Default for Planner<K> {
+    fn default() -> Self {
+        Self { key: None, lost: 0, live: None, build: None }
+    }
+}
+
+impl<K: PartialEq> Planner<K> {
+    pub(crate) fn plan(&mut self, i: PlanInput<K>) -> SunPlan {
+        if !i.casting {
+            *self = Self { lost: i.lost, ..Self::default() };
+            return SunPlan::night();
+        }
+        let moving = moving_fit(i.camera, i.end, i.to_light, i.reach);
+        if !i.advance {
+            return match &self.live {
+                Some(m) => SunPlan { maps: [m.cascade, moving], layer: m.layer, build: None, casting: true },
+                None => SunPlan { maps: [Cascade::disabled(), moving], layer: 0, build: None, casting: true },
+            };
+        }
+        if self.lost != i.lost || self.key.as_ref() != Some(&i.key) {
+            self.live = None;
+            self.build = None;
+            self.key = Some(i.key);
+            self.lost = i.lost;
+        }
+        let near = |m: &Mapped| {
+            let d = [m.centre[0] - i.camera[0], m.centre[1] - i.camera[1], m.centre[2] - i.camera[2]];
+            dot(d, d).sqrt() <= STATIC_HALF - i.end
+        };
+        let turn = self.live.as_ref().map(|m| turned(m.to_light, i.to_light));
+        let other = self.live.as_ref().map_or(0, |m| 1 - m.layer);
+        let fresh = |layer: u32| Mapped {
+            layer,
+            cascade: static_fit(i.camera, i.end, i.to_light, i.reach),
+            to_light: i.to_light,
+            centre: i.camera,
+        };
+        let at_once = match (&self.live, turn) {
+            (Some(m), Some(t)) => !near(m) || t > JUMP_ANGLE_DEG,
+            _ => true,
+        };
+        if at_once {
+            let m = fresh(other);
+            self.build = None;
+            self.live = Some(m);
+            let draw = StaticDraw { layer: m.layer, rows: m.cascade, band: [0, 0, EDGE, EDGE], clear: true };
+            return SunPlan { maps: [m.cascade, moving], layer: m.layer, build: Some(draw), casting: true };
+        }
+        let live = self.live.expect("held: not at once");
+        if self.build.is_none() && turn.is_some_and(|t| t > REDRAW_ANGLE_DEG) {
+            self.build = Some(Build { mapped: fresh(other), done: 0 });
+        }
+        let Some(b) = self.build.as_mut() else {
+            return SunPlan { maps: [live.cascade, moving], layer: live.layer, build: None, casting: true };
+        };
+        let h = EDGE / STAGE_BANDS;
+        let draw = StaticDraw { layer: b.mapped.layer, rows: b.mapped.cascade, band: [0, b.done * h, EDGE, h], clear: b.done == 0 };
+        b.done += 1;
+        if b.done < STAGE_BANDS {
+            return SunPlan { maps: [live.cascade, moving], layer: live.layer, build: Some(draw), casting: true };
+        }
+        // The last band is in this frame's pass, ahead of every draw that
+        // reads the map: the new map is the one the block names.
+        let done = b.mapped;
+        self.build = None;
+        self.live = Some(done);
+        SunPlan { maps: [done.cascade, moving], layer: done.layer, build: Some(draw), casting: true }
+    }
+
+    /// Where the static map is and how far its redraw is.
+    fn coverage(&self, moving: &Cascade, camera: [f32; 3]) -> Option<SunCoverage> {
+        let m = self.live.as_ref()?;
+        Some(SunCoverage {
+            centre: m.centre,
+            half: STATIC_HALF,
+            texel: m.cascade.texel,
+            to_light: m.to_light,
+            redraw: self.build.as_ref().map(|b| Redraw { bands_done: b.done, bands: STAGE_BANDS, to_light: b.mapped.to_light }),
+            moving_centre: camera,
+            moving_half: MOVING_HALF,
+            moving_texel: moving.texel,
+            fade: [fade_start(moving.end), moving.end],
+        })
+    }
+}
+
+/// The sun shadow's coverage as the last frame planned it
+/// ([`coverage`]): what Studio draws over the world. World units; the
+/// directions are unit vectors towards the light that casts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SunCoverage {
+    /// The point the static map was fitted over and its half-width: the
+    /// map covers this much of the world along the light's `u` and `v`.
+    pub centre: [f32; 3],
+    pub half: f32,
+    /// World size of one static texel.
+    pub texel: f32,
+    /// The light the static map was drawn for (at its last completed draw).
+    pub to_light: [f32; 3],
+    /// A staged redraw in progress, `None` when the map is whole.
+    pub redraw: Option<Redraw>,
+    /// The moving-caster map: around the camera, half-width and texel.
+    pub moving_centre: [f32; 3],
+    pub moving_half: f32,
+    pub moving_texel: f32,
+    /// The view depths at which the shadow starts to fade and ends.
+    pub fade: [f32; 2],
+}
+
+/// A staged redraw of the static map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Redraw {
+    /// Bands drawn of `bands`.
+    pub bands_done: u32,
+    pub bands: u32,
+    /// The light the new map is drawn for.
+    pub to_light: [f32; 3],
+}
+
+impl Redraw {
+    /// The share of the redraw drawn, `0..1`.
+    pub fn progress(&self) -> f32 {
+        self.bands_done as f32 / self.bands.max(1) as f32
+    }
+}
+
+static COVERAGE: std::sync::Mutex<Option<SunCoverage>> = std::sync::Mutex::new(None);
+
+/// Forgets the coverage: a frame that draws no sun shadow (Retail or
+/// Evolved lighting, no world, a map unload) calls it, so tooling never
+/// reads the last Dynamic frame's.
+pub fn clear_coverage() {
+    *COVERAGE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The sun shadow's coverage as of the last frame that planned one, `None`
+/// before the first, at night, after a frame that drew no sun shadow
+/// ([`clear_coverage`]: Retail lighting, no world, unload) and under a
+/// lighting that draws no sun shadow. For tooling ([`SunCoverage`]); it reads nothing back from the GPU.
+pub fn coverage() -> Option<SunCoverage> {
+    *COVERAGE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The indices of `spheres` that meet the clip volume of `rows`; a mesh
@@ -1152,51 +1236,7 @@ impl SunDepth {
                 Some(wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &uv }),
             ],
         );
-        let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("sun cascade scroll"),
-            source: wgpu::ShaderSource::Wgsl(BLIT_WGSL.into()),
-        });
-        let blit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sun cascade scroll"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
-        let blit_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sun cascade scroll"),
-            bind_group_layouts: &[Some(&blit_layout)],
-            immediate_size: 0,
-        });
-        let blit = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sun cascade scroll"),
-            layout: Some(&blit_pipeline_layout),
-            vertex: wgpu::VertexState { module: &blit_module, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &blit_module,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let rows: Vec<wgpu::Buffer> = (0..CASCADES)
+        let rows: Vec<wgpu::Buffer> = (0..LAYERS)
             .map(|_| {
                 device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("sun cascade rows"),
@@ -1219,134 +1259,77 @@ impl SunDepth {
         Self { world, mesh, world_cut, mesh_cut, layout, rows, groups,
             faces: Default::default(),
             kept: Default::default(),
-            blit,
-            blit_layout,
-            blit_group: Default::default(),
-            device: device.clone(),
         }
     }
 
-    /// The writes that put `cascades`' rows where the pass reads them, to
-    /// run ahead of it in the same submission.
-    pub fn writes(&self, cascades: &[Cascade; CASCADES]) -> Vec<(wgpu::Buffer, u64, Vec<u8>)> {
-        self.rows
-            .iter()
-            .zip(cascades)
-            .map(|(buffer, c)| (buffer.clone(), 0, bytemuck::bytes_of(&c.rows).to_vec()))
-            .collect()
-    }
-
-    /// Draws every cascade. Each keeps its static world's depth in the
-    /// cache array (`SunShared::cache`) and the cell its centre was snapped
-    /// to ([`Cascade::cell`]): the same rows and world keep the layer, a
-    /// centre a few cells away scrolls it ([`scroll`]: the overlap is
-    /// drawn from the cache by [`BLIT_WGSL`] and only the strips that came
-    /// into view are drawn from the world, then the layer is copied back
-    /// to the cache), and anything else draws it whole. Every frame the
-    /// cache layer is copied over the live layer and only the `casters`
-    /// meeting the cascade are drawn on top, with depth `Less` over the
-    /// copy: the layer holds what drawing the world and the casters
-    /// together would.
-    pub fn record(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        shared: &SunShared,
-        cascades: &[Cascade; CASCADES],
-        world: &SunGeometry,
-        casters: &[SunMesh],
-    ) {
+    /// The frame's plan for the sun's maps: what the static map holds and
+    /// how far its redraw is ([`Planner`]), and the moving map over
+    /// `camera` for `to_light`, the light that casts. `reach` is how far
+    /// towards it a caster can be and still shadow the view, `world` what
+    /// the static map is drawn from and `casting` whether the light casts at
+    /// all (the sun is up, or the moon is). `advance` false is a later walk
+    /// of a two-eye draw, which reads the map the first walk planned and
+    /// advances no redraw.
+    ///
+    /// Also publishes [`coverage`].
+    pub fn plan(&self, camera: &RenderCamera, to_light: [f32; 3], reach: f32, world: &SunGeometry, casting: bool, advance: bool) -> SunPlan {
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let lost = lost_count();
-        let edits = WORLD_EDITS.load(std::sync::atomic::Ordering::Relaxed);
-        let edge = shared.texture.width();
-        let size = wgpu::Extent3d { width: edge, height: shared.texture.height(), depth_or_array_layers: 1 };
-        fn layer_of(texture: &wgpu::Texture, z: u32) -> wgpu::TexelCopyTextureInfo<'_> {
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: 0, z },
-                aspect: wgpu::TextureAspect::All,
-            }
+        let key = WorldKey {
+            world: world.vertices.clone(),
+            ranges: Arc::clone(&world.ranges),
+            cutouts: Arc::clone(&world.cutouts),
+            edits: WORLD_EDITS.load(std::sync::atomic::Ordering::Relaxed),
+        };
+        let end = shadow_end(camera);
+        let plan = kept.plan(PlanInput { camera: camera.position, end, to_light, reach, key, lost: lost_count(), casting, advance });
+        if advance {
+            *COVERAGE.lock().unwrap_or_else(|e| e.into_inner()) = if casting { kept.coverage(&plan.maps[1], camera.position) } else { None };
         }
-        for (k, layer) in shared.layers.iter().enumerate() {
-            let cache = &shared.cache_layers[k];
-            let key = StaticDrawn {
-                layer: cache.clone(),
-                rows: RowsKey::of(&cascades[k].rows),
-                world: world.vertices.clone(),
-                ranges: Arc::clone(&world.ranges),
-                cutouts: Arc::clone(&world.cutouts),
-                edits,
-            };
-            let refresh = kept.plan(k, key, cascades[k].cell, edge, lost);
-            let (cache_to_live, live_to_cache) = (
-                (layer_of(&shared.cache, k as u32), layer_of(&shared.texture, k as u32)),
-                (layer_of(&shared.texture, k as u32), layer_of(&shared.cache, k as u32)),
-            );
-            match (refresh, if let Refresh::Scroll(d) = refresh { scroll(d, edge).map(|s| (d, s)) } else { None }) {
-                (Refresh::Keep, _) => encoder.copy_texture_to_texture(cache_to_live.0, cache_to_live.1, size),
-                (Refresh::Scroll(_), Some((d, moves))) => {
-                    let group = self.blit_group_for(&shared.cache_map);
-                    self.scroll_pass(encoder, layer, &self.groups[k], world, &group, blit_instance(k as u32, d), &moves);
-                    encoder.copy_texture_to_texture(live_to_cache.0, live_to_cache.1, size);
-                }
-                _ => {
-                    self.draw_pass(encoder, cache, &self.groups[k], Some(world), std::iter::empty::<&SunMesh>(), wgpu::LoadOp::Clear(1.0));
-                    encoder.copy_texture_to_texture(cache_to_live.0, cache_to_live.1, size);
-                }
-            }
-            let mine = meeting(&cascades[k].rows, casters.iter().map(|m| m.sphere));
-            if !mine.is_empty() {
-                self.draw_pass(encoder, layer, &self.groups[k], None, mine.iter().map(|&i| &casters[i]), wgpu::LoadOp::Load);
-            }
-        }
+        plan
     }
 
-    /// The scroll's group over `cache`, kept while it is the same array.
-    fn blit_group_for(&self, cache: &wgpu::TextureView) -> wgpu::BindGroup {
-        let mut held = self.blit_group.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((view, group)) = held.as_ref()
-            && view == cache
-        {
-            return group.clone();
+    /// The writes that put the rows of `plan`'s passes where they read
+    /// them, to run ahead of the passes in the same submission: the moving
+    /// map's, and the static band's.
+    pub fn writes(&self, plan: &SunPlan) -> Vec<(wgpu::Buffer, u64, Vec<u8>)> {
+        if !plan.casting {
+            return Vec::new();
         }
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sun cascade scroll"),
-            layout: &self.blit_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(cache) }],
-        });
-        *held = Some((cache.clone(), group.clone()));
-        group
+        let mut writes = vec![(self.rows[MOVING_LAYER].clone(), 0, bytemuck::bytes_of(&plan.maps[1].rows).to_vec())];
+        if let Some(d) = &plan.build {
+            writes.push((self.rows[d.layer as usize].clone(), 0, bytemuck::bytes_of(&d.rows.rows).to_vec()));
+        }
+        writes
     }
 
-    /// One pass over a live `layer` that holds the static depth of the
-    /// centre `moves` leads to: cleared, the overlap read back from the
-    /// cache array (one draw of `instance`, scissored to the overlap), and
-    /// the world drawn into each of the strips.
-    #[allow(clippy::too_many_arguments)]
-    fn scroll_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        layer: &wgpu::TextureView,
-        rows: &wgpu::BindGroup,
-        world: &SunGeometry,
-        cache: &wgpu::BindGroup,
-        instance: u32,
-        moves: &Scroll,
-    ) {
-        let mut pass = self.begin(encoder, layer, wgpu::LoadOp::Clear(1.0));
-        let [x, y, w, h] = moves.overlap;
-        if w > 0 && h > 0 {
-            pass.set_pipeline(&self.blit);
-            pass.set_bind_group(0, cache, &[]);
-            pass.set_scissor_rect(x, y, w, h);
-            pass.draw(0..3, instance..instance + 1);
+    /// Records the frame's passes, [`SunPlan::passes`] of them (the count
+    /// is returned): the world into the static map, whole or one band of a
+    /// staged redraw (the layer the block does not yet read), and the
+    /// `casters` meeting the moving map into the moving map's corner of its
+    /// layer, over a clear. Nothing is copied: the static map is read from
+    /// its own layer for as long as it holds, and the lookup takes the
+    /// lesser of the two maps. At night, nothing is recorded.
+    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, shared: &SunShared, plan: &SunPlan, world: &SunGeometry, casters: &[SunMesh]) -> usize {
+        if !plan.casting {
+            return 0;
         }
-        pass.set_bind_group(0, rows, &[]);
-        for &[x, y, w, h] in &moves.strips {
-            pass.set_scissor_rect(x, y, w, h);
-            self.draw_world(&mut pass, world);
+        if let Some(d) = &plan.build {
+            let load = if d.clear { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load };
+            self.draw_pass(encoder, &shared.layers[d.layer as usize], &self.groups[d.layer as usize], Some(world), std::iter::empty::<&SunMesh>(), load, None, Some(d.band));
         }
+        let mine = meeting(&plan.maps[1].rows, casters.iter().map(|m| m.sphere));
+        let corner = [0, 0, MOVING_EDGE, MOVING_EDGE];
+        self.draw_pass(
+            encoder,
+            &shared.layers[MOVING_LAYER],
+            &self.groups[MOVING_LAYER],
+            None,
+            mine.iter().map(|&i| &casters[i]),
+            wgpu::LoadOp::Clear(1.0),
+            Some(corner),
+            Some(corner),
+        );
+        plan.passes()
     }
 
     /// A face slot holding `rows`: its uniform and group, made with them.
@@ -1468,11 +1451,13 @@ impl SunDepth {
         world: &SunGeometry,
         casters: &[SunMesh],
     ) {
-        self.draw_pass(encoder, layer, group, Some(world), casters.iter(), wgpu::LoadOp::Clear(1.0));
+        self.draw_pass(encoder, layer, group, Some(world), casters.iter(), wgpu::LoadOp::Clear(1.0), None, None);
     }
 
     /// One depth pass over `layer`: `world`'s parts where given, then the
-    /// `casters`, over what `load` leaves in the layer.
+    /// `casters`, over what `load` leaves in the layer, in `viewport` and
+    /// `scissor` (the whole layer where `None`).
+    #[allow(clippy::too_many_arguments)]
     fn draw_pass<'a>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1481,8 +1466,16 @@ impl SunDepth {
         world: Option<&SunGeometry>,
         casters: impl Iterator<Item = &'a SunMesh> + Clone,
         load: wgpu::LoadOp<f32>,
+        viewport: Option<Rect>,
+        scissor: Option<Rect>,
     ) {
         let mut pass = self.begin(encoder, layer, load);
+        if let Some([x, y, w, h]) = viewport {
+            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+        }
+        if let Some([x, y, w, h]) = scissor {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         pass.set_bind_group(0, group, &[]);
         if let Some(world) = world {
             self.draw_world(&mut pass, world);
@@ -1516,14 +1509,14 @@ impl SunDepth {
     fn begin(&self, encoder: &mut wgpu::CommandEncoder, layer: &wgpu::TextureView, load: wgpu::LoadOp<f32>) -> wgpu::RenderPass<'static> {
         encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("sun cascade"),
+                label: Some("sun shadow map"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: layer,
                     depth_ops: Some(wgpu::Operations { load, store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: gfx::timing::pass_stamps("sun cascade").render(),
+                timestamp_writes: gfx::timing::pass_stamps("sun shadow map").render(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             })
@@ -1778,6 +1771,34 @@ pub fn coalesce(parts: impl IntoIterator<Item = (u32, u32)>) -> Vec<Range<u32>> 
 
 #[cfg(test)]
 mod tests {
+    /// The coverage is gone once a frame draws no sun shadow: a switch to
+    /// Retail (`set_cascades_live(false)`) or an explicit clear.
+    #[test]
+    fn coverage_is_forgotten_when_no_sun_shadow_is_drawn() {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let held = SunCoverage {
+            centre: [0.0; 3],
+            half: 10.0,
+            texel: 0.1,
+            to_light: [0.0, 0.0, 1.0],
+            redraw: None,
+            moving_centre: [0.0; 3],
+            moving_half: 5.0,
+            moving_texel: 0.05,
+            fade: [20.0, 30.0],
+        };
+        *COVERAGE.lock().unwrap() = Some(held);
+        assert_eq!(coverage(), Some(held));
+        set_cascades_live(true);
+        assert_eq!(coverage(), Some(held), "a live sun keeps it");
+        set_cascades_live(false);
+        assert_eq!(coverage(), None, "Retail or an unload clears it");
+        *COVERAGE.lock().unwrap() = Some(held);
+        clear_coverage();
+        assert_eq!(coverage(), None);
+    }
+
     /// Only Dynamic draws the cascades; a switch builds or frees them once.
     #[test]
     fn cascades_follow_the_mode() {
@@ -1853,228 +1874,279 @@ mod tests {
 
     const SUN: [f32; 3] = [0.3, -0.2, 0.93];
 
-    fn keys(camera: &RenderCamera, to_sun: [f32; 3]) -> [(RowsKey, [i64; 2]); CASCADES] {
-        let cascades = fit(camera, to_sun, 400.0);
-        std::array::from_fn(|k| (RowsKey::of(&cascades[k].rows), cascades[k].cell))
-    }
-
-    /// The key does not follow the snapped centre: a small move of the
-    /// camera changes the cascade's cell and the rows' offsets, and
-    /// nothing the static depth depends on.
+    /// The moving map draws only the casters that meet its own volume: a
+    /// caster at the eye is in it, one far down the view is not (the static
+    /// map's volume holds it), one far to the side is in neither, and one
+    /// with no bound is in both.
     #[test]
-    fn the_key_is_independent_of_the_centre() {
+    fn the_moving_map_culls_casters_to_its_own_volume() {
         let cam = camera();
-        let mut moved = cam;
-        moved.position = [3.5, -7.0, 2.2];
-        let (a, b) = (keys(&cam, SUN), keys(&moved, SUN));
-        assert_ne!(a[0].1, b[0].1, "the near cascade's cell follows the camera");
-        for k in 0..CASCADES {
-            assert_eq!(a[k].0, b[k].0, "cascade {k}: the same key at another centre");
-        }
-        // Turning in place moves the centres and keeps the lens.
-        let mut turned = cam;
-        turned.forward = [0.8, 0.6, -0.1];
-        let c = keys(&turned, SUN);
-        assert_ne!(a[0].1, c[0].1);
-        assert_eq!(a[0].0, c[0].0, "a turn is a shift too");
-    }
-
-    /// The depth range is anchored: a point in the world keeps its depth
-    /// when the centre moves inside an anchor step.
-    #[test]
-    fn the_depth_is_anchored_to_the_world() {
-        let cam = camera();
-        let mut moved = cam;
-        moved.position = [3.5, -7.0, 2.2];
-        let (a, b) = (fit(&cam, SUN, 400.0), fit(&moved, SUN, 400.0));
-        let depth = |rows: &[[f32; 4]; 4], p: [f32; 3]| dot([rows[2][0], rows[2][1], rows[2][2]], p) + rows[2][3];
-        for k in 0..CASCADES {
-            assert_eq!(a[k].rows[2], b[k].rows[2], "cascade {k}: the same depth row");
-            let p = [10.0, 5.0, 1.0];
-            assert_eq!(depth(&a[k].rows, p), depth(&b[k].rows, p));
-        }
-    }
-
-    /// The cache keeps a layer for the same key and cell, scrolls it for
-    /// a cell a few away, and draws it whole for another key, the edge's
-    /// distance, a new world or a lost frame.
-    #[test]
-    fn the_cache_keeps_scrolls_or_redraws() {
-        let cam = camera();
-        let mut cache: CascadeCache<(RowsKey, u32)> = CascadeCache::default();
-        let first = keys(&cam, SUN);
-        for k in 0..CASCADES {
-            assert_eq!(cache.plan(k, (first[k].0, 1), first[k].1, EDGE, 0), Refresh::Redraw, "cascade {k}: the first frame draws");
-            assert_eq!(cache.plan(k, (first[k].0, 1), first[k].1, EDGE, 0), Refresh::Keep, "cascade {k}: the same fit keeps its layer");
-        }
-        let mut moved = cam;
-        moved.position = [3.5, -7.0, 2.2];
-        let now = keys(&moved, SUN);
-        let d = [now[0].1[0] - first[0].1[0], now[0].1[1] - first[0].1[1]];
-        assert_eq!(cache.plan(0, (now[0].0, 1), now[0].1, EDGE, 0), Refresh::Scroll(d), "a move of the camera is a scroll");
-        assert_eq!(cache.plan(0, (now[0].0, 1), now[0].1, EDGE, 0), Refresh::Keep);
-        // A sun that moved: every cascade's rows change.
-        let sun = keys(&cam, [0.31, -0.2, 0.93]);
-        for k in 0..CASCADES {
-            assert_ne!(sun[k].0, first[k].0, "cascade {k}: a new sun is a new key");
-        }
-        assert_eq!(cache.plan(1, (sun[1].0, 1), sun[1].1, EDGE, 0), Refresh::Redraw);
-        // Another world, the same fit.
-        assert_eq!(cache.plan(2, (first[2].0, 2), first[2].1, EDGE, 0), Refresh::Redraw, "another world draws again");
-        // A shift of the edge or more shares nothing; less shares a column.
-        let far = [first[2].1[0] + i64::from(EDGE), first[2].1[1]];
-        assert_eq!(cache.plan(2, (first[2].0, 2), far, EDGE, 0), Refresh::Redraw);
-        assert_eq!(cache.plan(2, (first[2].0, 2), [far[0] - 1, far[1]], EDGE, 0), Refresh::Scroll([-1, 0]));
-        let wide = [far[0] - 1 + i64::from(EDGE) - 1, far[1]];
-        assert_eq!(cache.plan(2, (first[2].0, 2), wide, EDGE, 0), Refresh::Scroll([i64::from(EDGE) - 1, 0]));
-    }
-
-    /// A frame whose writes never ran leaves no layer trusted.
-    #[test]
-    fn lost_writes_draw_every_cached_layer_again() {
-        let mut cache: CascadeCache<u32> = CascadeCache::default();
-        assert_eq!(cache.plan(0, 7, [0, 0], EDGE, 0), Refresh::Redraw);
-        assert_eq!(cache.plan(0, 7, [0, 0], EDGE, 0), Refresh::Keep);
-        assert_eq!(cache.plan(0, 7, [0, 0], EDGE, 1), Refresh::Redraw, "a lost frame forgets the layer");
-        assert_eq!(cache.plan(0, 7, [0, 0], EDGE, 1), Refresh::Keep);
-    }
-
-    /// The rows key matches bit for bit and leaves out the two offsets that
-    /// follow the centre: a NaN row equals itself, one ulp in the depth
-    /// row differs.
-    #[test]
-    fn the_rows_key_is_bitwise_bar_the_centre() {
-        let rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-        let mut odd = rows;
-        odd[2][3] = f32::NAN;
-        assert_eq!(RowsKey::of(&odd), RowsKey::of(&odd));
-        let mut shifted = rows;
-        shifted[0][3] = 0.25;
-        shifted[1][3] = -3.0;
-        assert_eq!(RowsKey::of(&rows), RowsKey::of(&shifted), "the centre's offsets are not in the key");
-        let mut moved = rows;
-        moved[2][3] = f32::from_bits(moved[2][3].to_bits() + 1);
-        assert_ne!(RowsKey::of(&rows), RowsKey::of(&moved));
-    }
-
-    /// A shift moves the overlap and exposes strips that, with it, tile the
-    /// layer exactly once.
-    #[test]
-    fn a_scroll_is_an_overlap_and_the_strips_beside_it() {
-        // 8 texels across, the centre moved 3 along u and 2 along v.
-        let s = scroll([3, 2], 8).unwrap();
-        // The new layer's (x, y) was the old one's (x + 3, y - 2): the
-        // overlap starts at x 0, y 2 in the new and x 3, y 0 in the old.
-        assert_eq!(s.overlap, [0, 2, 5, 6]);
-        assert_eq!(s.from, [3, 0]);
-        assert_eq!(s.strips, vec![[5, 0, 3, 8], [0, 0, 5, 2]]);
-        // The other way: the column on the left, the rows at the bottom.
-        let s = scroll([-3, -2], 8).unwrap();
-        assert_eq!(s.overlap, [3, 0, 5, 6]);
-        assert_eq!(s.from, [0, 2]);
-        assert_eq!(s.strips, vec![[0, 0, 3, 8], [3, 6, 5, 2]]);
-        // A shift in one axis only is one strip.
-        let s = scroll([0, -1], 8).unwrap();
-        assert_eq!((s.overlap, s.from, s.strips), ([0, 0, 8, 7], [0, 1], vec![[0, 7, 8, 1]]));
-        // Nothing shared at the edge.
-        assert!(scroll([8, 0], 8).is_none() && scroll([0, -9], 8).is_none());
-        // Whatever the shift, the overlap and the strips cover the layer once.
-        for dx in -7..8 {
-            for dy in -7..8 {
-                let s = scroll([dx, dy], 8).unwrap();
-                let mut seen = [[0u8; 8]; 8];
-                for [x, y, w, h] in std::iter::once(s.overlap).chain(s.strips.iter().copied()) {
-                    for j in y..y + h {
-                        for i in x..x + w {
-                            seen[j as usize][i as usize] += 1;
-                        }
-                    }
-                }
-                assert!(seen.iter().flatten().all(|&n| n == 1), "shift {dx},{dy}: {seen:?}");
-                // The overlap reads where the old layer held those points.
-                let [x, y, ..] = s.overlap;
-                assert_eq!([i64::from(s.from[0]), i64::from(s.from[1])], [i64::from(x) + dx, i64::from(y) - dy]);
-            }
-        }
-    }
-
-    /// Where a world point lands in a cascade's layer, in texels (x across,
-    /// y down the rows): the rows' clip x and y, then the layer's own
-    /// orientation (clip y up, rows down).
-    fn texel_of(c: &Cascade, p: [f32; 3]) -> [f32; 2] {
-        let at = |r: [f32; 4]| dot([r[0], r[1], r[2]], p) + r[3];
-        [(at(c.rows[0]) + 1.0) * 0.5 * EDGE as f32, (1.0 - at(c.rows[1])) * 0.5 * EDGE as f32]
-    }
-
-    /// The convention `scroll` and the blit rely on: when the cell moves by
-    /// `(dx, dy)`, a world point's texel moves by `(-dx, +dy)` (the layer's
-    /// x grows with `u`, its rows run against `v`), so the overlap's new
-    /// `(x, y)` was the old `(x + dx, y - dy)`, and a cell move of +1 in `u`
-    /// exposes the last column and of +1 in `v` the first row.
-    #[test]
-    fn a_cell_move_moves_texels_the_other_way() {
-        let cam = camera();
-        let p = [12.0, -5.0, 3.0];
-        for da in [[0.05f32, 0.03], [-0.07, 0.11], [0.0, 0.0]] {
-            let mut moved = cam;
-            moved.position = [cam.position[0] + da[0], cam.position[1] + da[1], cam.position[2]];
-            let (a, b) = (fit(&cam, SUN, 400.0), fit(&moved, SUN, 400.0));
-            for k in 0..CASCADES {
-                let d = [b[k].cell[0] - a[k].cell[0], b[k].cell[1] - a[k].cell[1]];
-                let (t0, t1) = (texel_of(&a[k], p), texel_of(&b[k], p));
-                assert!(
-                    (t1[0] - (t0[0] - d[0] as f32)).abs() < 0.05 && (t1[1] - (t0[1] + d[1] as f32)).abs() < 0.05,
-                    "cascade {k}: cells {d:?} moved the point from {t0:?} to {t1:?}"
-                );
-                if let Some(s) = scroll(d, EDGE) {
-                    // The overlap's texel (x, y) of the new layer is the old
-                    // layer's (x + dx, y - dy): the point's old texel is there.
-                    let [ox, oy, w, h] = s.overlap;
-                    let (x, y) = (t1[0].floor() as i64, t1[1].floor() as i64);
-                    let inside = x >= i64::from(ox) && x < i64::from(ox + w) && y >= i64::from(oy) && y < i64::from(oy + h);
-                    if inside {
-                        assert_eq!([x + d[0], y - d[1]], [t0[0].floor() as i64, t0[1].floor() as i64], "cascade {k}");
-                    }
-                }
-            }
-        }
-        // +1 along u exposes the last column; +1 along v the first row.
-        assert_eq!(scroll([1, 0], 8).unwrap().strips, vec![[7, 0, 1, 8]]);
-        assert_eq!(scroll([0, 1], 8).unwrap().strips, vec![[0, 0, 8, 1]]);
-        assert_eq!(scroll([-1, 0], 8).unwrap().strips, vec![[0, 0, 1, 8]]);
-        assert_eq!(scroll([0, -1], 8).unwrap().strips, vec![[0, 7, 8, 1]]);
-    }
-
-    /// The scroll's draw carries its layer and shift in the instance.
-    #[test]
-    fn the_blit_instance_carries_the_layer_and_the_shift() {
-        let n = blit_instance(2, [-3, 5]);
-        assert_eq!((n >> 24, (n >> 12) & 0xfff, n & 0xfff), (2, 5 + 2048, 2048 - 3));
-        assert_eq!(blit_instance(0, [2047, -2047]) & 0xfff, 4095);
-    }
-
-    #[test]
-    fn the_scroll_program_validates() {
-        shaders::validate(BLIT_WGSL).expect("sun cascade scroll WGSL");
-    }
-
-    /// Each cascade draws only the casters that meet its own volume: a
-    /// caster at the eye is in the near cascade, one far down the view is
-    /// in the far cascade and not the near, one far to the side is in none,
-    /// and one with no bound is in all.
-    #[test]
-    fn each_cascade_culls_casters_to_its_own_volume() {
-        let cam = camera();
-        let cascades = fit(&cam, SUN, 400.0);
+        let maps = fit(&cam, SUN, 400.0);
         let at = |d: f32| std::array::from_fn::<f32, 3, _>(|i| cam.position[i] + cam.forward[i] * d);
         let (u, _, _) = light_axes(SUN);
         let aside: [f32; 3] = std::array::from_fn(|i| cam.position[i] + u[i] * 10_000.0);
         let spheres = [Some((at(1.0), 0.3)), Some((at(100.0), 0.5)), Some((aside, 1.0)), None];
-        let sets: Vec<Vec<usize>> = cascades.iter().map(|c| meeting(&c.rows, spheres)).collect();
-        assert!(sets[0].contains(&0) && !sets[0].contains(&1), "near cascade: {:?}", sets[0]);
-        assert!(sets[2].contains(&1), "far cascade: {:?}", sets[2]);
-        assert!(sets.iter().all(|s| !s.contains(&2)), "a caster far to the side is in none");
-        assert!(sets.iter().all(|s| s.contains(&3)), "an unbounded caster is in every cascade");
+        let sets: Vec<Vec<usize>> = maps.iter().map(|c| meeting(&c.rows, spheres)).collect();
+        assert!(sets[1].contains(&0) && !sets[1].contains(&1), "moving map: {:?}", sets[1]);
+        assert!(sets[0].contains(&0) && sets[0].contains(&1), "static map: {:?}", sets[0]);
+        assert!(sets.iter().all(|s| !s.contains(&2)), "a caster far to the side is in neither");
+        assert!(sets.iter().all(|s| s.contains(&3)), "an unbounded caster is in both");
+    }
+
+    /// The static map is the play space around the eye in 1024 texels; the
+    /// moving map is a smaller one in 512, finer in the texel.
+    #[test]
+    fn the_maps_cover_the_play_space_and_the_near_space() {
+        let cam = camera();
+        let [s, m] = fit(&cam, SUN, 400.0);
+        assert!((s.texel - 2.0 * STATIC_HALF / EDGE as f32).abs() < 1e-3, "{}", s.texel);
+        assert!((m.texel - 2.0 * MOVING_HALF / MOVING_EDGE as f32).abs() < 1e-3, "{}", m.texel);
+        assert!(m.texel < s.texel);
+        // The moving map is the corner of its layer the lookup scales to.
+        assert_eq!(MOVING_EDGE as f32 / EDGE as f32, shaders::psh::SUN_MOVING_SCALE);
+        // A point inside the shadow distance is in the static map, one at
+        // the fade's end in the moving map's space is in the moving map.
+        let inside = |c: &Cascade, p: [f32; 3]| {
+            let at = |r: [f32; 4]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+            at(c.rows[0]).abs() < 1.0 && at(c.rows[1]).abs() < 1.0
+        };
+        let near = std::array::from_fn::<f32, 3, _>(|i| cam.position[i] + cam.forward[i] * (DISTANCE - 1.0));
+        assert!(inside(&s, near), "the shadow's reach is in the static map");
+        assert!(!inside(&m, near), "and past the moving map");
+        assert_eq!(s.end, DISTANCE);
+    }
+
+    fn input(camera: [f32; 3], to_light: [f32; 3]) -> PlanInput<u32> {
+        PlanInput { camera, end: DISTANCE, to_light, reach: 300.0, key: 1, lost: 0, casting: true, advance: true }
+    }
+
+    /// The sun turned by `deg` degrees about a horizontal axis from `SUN`.
+    fn turned_by(deg: f32) -> [f32; 3] {
+        let a = deg.to_radians();
+        let s = unit(SUN).unwrap();
+        // About the horizontal axis perpendicular to the sun's azimuth.
+        let h = unit([s[0], s[1], 0.0]).unwrap();
+        let k = [-h[1], h[0], 0.0];
+        let cos = a.cos();
+        let sin = a.sin();
+        let c = cross(k, s);
+        std::array::from_fn(|i| s[i] * cos + c[i] * sin + k[i] * dot(k, s) * (1.0 - cos))
+    }
+
+    /// The angle in degrees is the angle between the directions.
+    #[test]
+    fn the_turn_is_measured_in_degrees() {
+        let s = unit(SUN).unwrap();
+        assert!(turned(s, s) < 1e-4);
+        for deg in [0.01f32, 0.25, 1.0, 5.0, 90.0] {
+            assert!((turned(s, turned_by(deg)) - deg).abs() < deg * 0.01 + 1e-3, "{deg}");
+        }
+    }
+
+    /// The first frame draws the static map whole, ahead of anything; with
+    /// the sun and the camera where they were, no later frame draws it: the
+    /// frame is the moving map's pass alone.
+    #[test]
+    fn a_held_map_is_not_drawn_again() {
+        let mut planner = Planner::<u32>::default();
+        let first = planner.plan(input(camera().position, SUN));
+        let draw = first.build.expect("the first frame draws the static map");
+        assert!(draw.clear && draw.band == [0, 0, EDGE, EDGE]);
+        assert_eq!(first.passes(), 2, "the static map and the moving map");
+        // The camera walks inside the coverage; the sun stands.
+        let slack = STATIC_HALF - DISTANCE;
+        for step in 0..100 {
+            let mut at = camera().position;
+            at[0] += slack * 0.9 * (step as f32 / 99.0);
+            let held = planner.plan(input(at, SUN));
+            assert!(held.build.is_none(), "frame {step}: nothing to redraw");
+            assert_eq!(held.passes(), 1, "frame {step}: the moving map alone");
+            assert_eq!(held.maps[0], first.maps[0], "the same static map");
+            assert_eq!(held.layer, first.layer);
+        }
+    }
+
+    /// A camera past the coverage's slack redraws the map at once, whole,
+    /// into the other layer.
+    #[test]
+    fn a_camera_out_of_coverage_redraws_whole() {
+        let mut planner = Planner::<u32>::default();
+        let first = planner.plan(input(camera().position, SUN));
+        let mut away = camera().position;
+        away[0] += STATIC_HALF - DISTANCE + 1.0;
+        let next = planner.plan(input(away, SUN));
+        let draw = next.build.expect("redrawn");
+        assert_eq!(draw.band, [0, 0, EDGE, EDGE]);
+        assert_ne!(draw.layer, first.layer, "into the layer the block does not read");
+        assert_eq!(next.layer, draw.layer);
+        assert_eq!(next.passes(), 2);
+        assert_eq!(planner.plan(input(away, SUN)).passes(), 1, "and then held");
+    }
+
+    /// The sun turned past the threshold redraws the map over
+    /// `STAGE_BANDS` frames, one band a frame, the old map in use until
+    /// the last band is in; below the threshold nothing is drawn.
+    #[test]
+    fn a_slow_sun_redraws_in_bands_behind_the_old_map() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        let first = planner.plan(input(at, SUN));
+        let small = turned_by(REDRAW_ANGLE_DEG * 0.9);
+        for frame in 0..10 {
+            assert!(planner.plan(input(at, small)).build.is_none(), "frame {frame}: under the threshold the map holds");
+        }
+        let big = turned_by(REDRAW_ANGLE_DEG * 1.1);
+        let h = EDGE / STAGE_BANDS;
+        for k in 0..STAGE_BANDS {
+            let frame = planner.plan(input(at, big));
+            let draw = frame.build.unwrap_or_else(|| panic!("band {k} is drawn"));
+            assert_eq!(draw.band, [0, k * h, EDGE, h]);
+            assert_eq!(draw.clear, k == 0, "the first band clears the layer");
+            assert_ne!(draw.layer, first.layer, "the band is in the layer the block does not read");
+            assert_eq!(frame.passes(), 2, "one band and the moving map");
+            if k + 1 < STAGE_BANDS {
+                assert_eq!(frame.layer, first.layer, "band {k}: the old map is still in use");
+                assert_eq!(frame.maps[0], first.maps[0]);
+            } else {
+                assert_eq!(frame.layer, draw.layer, "the last band swaps the maps in");
+                assert_eq!(frame.maps[0], draw.rows);
+            }
+        }
+        let done = planner.plan(input(at, big));
+        assert!(done.build.is_none(), "the new map holds for its own sun");
+        assert_ne!(done.layer, first.layer);
+        assert_eq!(done.passes(), 1);
+    }
+
+    /// A day's sun, a few seconds a step, redraws the map once per
+    /// threshold of turn, never every frame.
+    #[test]
+    fn a_day_cycle_sun_redraws_once_per_threshold() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        let mut bands = 0;
+        let frames = 1000;
+        // A full turn in a 24-minute day at 30 frames a second is
+        // 360 / (24 * 60 * 30) degrees a frame.
+        let per_frame = 360.0 / (24.0 * 60.0 * 30.0);
+        for f in 0..frames {
+            let plan = planner.plan(input(at, turned_by(f as f32 * per_frame)));
+            bands += usize::from(plan.build.is_some());
+        }
+        let degrees = frames as f32 * per_frame;
+        let redraws = (degrees / REDRAW_ANGLE_DEG).ceil() as usize + 1;
+        // The first frame and each staged redraw: STAGE_BANDS frames of bands.
+        assert!(bands <= 1 + redraws * STAGE_BANDS as usize, "{bands} band draws over {degrees} degrees");
+        assert!(bands < frames / 2, "far from a draw every frame: {bands}");
+    }
+
+    /// A sun that jumps (a time skip) is drawn at once, whole.
+    #[test]
+    fn a_sun_that_jumps_redraws_at_once() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        let first = planner.plan(input(at, SUN));
+        let jumped = planner.plan(input(at, turned_by(JUMP_ANGLE_DEG * 1.5)));
+        let draw = jumped.build.expect("redrawn");
+        assert_eq!(draw.band, [0, 0, EDGE, EDGE]);
+        assert!(draw.clear);
+        assert_eq!(jumped.layer, draw.layer);
+        assert_ne!(jumped.layer, first.layer);
+        // Even in the middle of a staged redraw.
+        let mut planner = Planner::<u32>::default();
+        planner.plan(input(at, SUN));
+        assert!(planner.plan(input(at, turned_by(REDRAW_ANGLE_DEG * 2.0))).build.is_some_and(|d| d.band[3] == EDGE / STAGE_BANDS));
+        let skip = planner.plan(input(at, turned_by(20.0)));
+        assert_eq!(skip.build.map(|d| d.band), Some([0, 0, EDGE, EDGE]));
+    }
+
+    /// When the sun is down no sun shadow pass is recorded at all, and
+    /// the map is forgotten: the sun's return draws it whole.
+    #[test]
+    fn a_sun_below_the_horizon_draws_no_pass() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        planner.plan(input(at, SUN));
+        let night = planner.plan(PlanInput { casting: false, ..input(at, SUN) });
+        assert_eq!(night, SunPlan::night());
+        assert_eq!(night.passes(), 0, "no static pass and no moving pass");
+        assert!(night.build.is_none() && !night.casting);
+        for _ in 0..5 {
+            assert_eq!(planner.plan(PlanInput { casting: false, ..input(at, SUN) }).passes(), 0);
+        }
+        let dawn = planner.plan(input(at, SUN));
+        assert_eq!(dawn.build.map(|d| d.band), Some([0, 0, EDGE, EDGE]), "the sun's return draws the map whole");
+        assert_eq!(dawn.passes(), 2);
+    }
+
+    /// Passes a frame records: the moving map's alone while the static map
+    /// holds, plus one more while it is drawn, none at night.
+    #[test]
+    fn the_shadow_passes_a_frame_are_counted() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        let mut counts = vec![planner.plan(input(at, SUN)).passes()];
+        counts.extend((0..3).map(|_| planner.plan(input(at, SUN)).passes()));
+        assert_eq!(counts, [2, 1, 1, 1]);
+        let big = turned_by(REDRAW_ANGLE_DEG * 2.0);
+        let staged: Vec<usize> = (0..STAGE_BANDS + 1).map(|_| planner.plan(input(at, big)).passes()).collect();
+        assert_eq!(staged, [2, 2, 2, 2, 1], "a pass a band, then the moving map's alone");
+        assert_eq!(planner.plan(PlanInput { casting: false, ..input(at, SUN) }).passes(), 0);
+    }
+
+    /// A later walk of a two-eye draw reads the first walk's map and
+    /// advances nothing.
+    #[test]
+    fn a_later_walk_advances_no_redraw() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        let first = planner.plan(input(at, SUN));
+        let big = turned_by(REDRAW_ANGLE_DEG * 2.0);
+        let walk = planner.plan(input(at, big));
+        assert!(walk.build.is_some_and(|d| d.band[1] == 0));
+        for _ in 0..8 {
+            let later = planner.plan(PlanInput { advance: false, ..input(at, big) });
+            assert!(later.build.is_none(), "it draws no band");
+            assert_eq!(later.maps[0], first.maps[0]);
+        }
+        let next = planner.plan(input(at, big));
+        assert_eq!(next.build.map(|d| d.band[1]), Some(EDGE / STAGE_BANDS), "the next band, not the ninth");
+    }
+
+    /// A changed world, or frames whose writes were lost, redraw whole.
+    #[test]
+    fn a_new_world_or_a_lost_frame_redraws_whole() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        planner.plan(input(at, SUN));
+        assert!(planner.plan(input(at, SUN)).build.is_none());
+        let other = planner.plan(PlanInput { key: 2, ..input(at, SUN) });
+        assert_eq!(other.build.map(|d| d.band), Some([0, 0, EDGE, EDGE]), "another world");
+        assert!(planner.plan(PlanInput { key: 2, ..input(at, SUN) }).build.is_none());
+        let lost = planner.plan(PlanInput { key: 2, lost: 1, ..input(at, SUN) });
+        assert_eq!(lost.build.map(|d| d.band), Some([0, 0, EDGE, EDGE]), "a lost frame");
+    }
+
+    /// The coverage tooling reads says where the map is and how far its
+    /// redraw is.
+    #[test]
+    fn the_coverage_reports_the_map_and_its_redraw() {
+        let at = camera().position;
+        let mut planner = Planner::<u32>::default();
+        assert!(planner.coverage(&moving_fit(at, DISTANCE, SUN, 300.0), at).is_none(), "nothing before the first frame");
+        planner.plan(input(at, SUN));
+        let moving = moving_fit(at, DISTANCE, SUN, 300.0);
+        let c = planner.coverage(&moving, at).expect("a map");
+        assert_eq!((c.centre, c.half, c.redraw), (at, STATIC_HALF, None));
+        assert!((c.texel - 2.0 * STATIC_HALF / EDGE as f32).abs() < 1e-3);
+        assert_eq!((c.moving_half, c.moving_centre), (MOVING_HALF, at));
+        assert_eq!(c.fade, [fade_start(DISTANCE), DISTANCE]);
+        planner.plan(input(at, turned_by(REDRAW_ANGLE_DEG * 2.0)));
+        let c = planner.coverage(&moving, at).unwrap();
+        assert_eq!(c.to_light, SUN, "the old map's sun until the new is whole");
+        let r = c.redraw.expect("a redraw in progress");
+        assert_eq!((r.bands_done, r.bands), (1, STAGE_BANDS));
+        assert_eq!(r.progress(), 1.0 / STAGE_BANDS as f32);
     }
 
     #[test]
@@ -2138,33 +2210,6 @@ mod tests {
     }
 
     #[test]
-    fn the_splits_rise_and_stop_at_the_shadow_distance() {
-        let e = split_ends(0.2, 500.0);
-        assert!(0.2 < e[0] && e[0] < e[1] && e[1] < e[2]);
-        assert!((e[2] - (0.2 + DISTANCE)).abs() < 1.0, "{e:?}");
-        let near = split_ends(0.2, 40.0);
-        assert!((near[2] - 40.0).abs() < 1e-3, "{near:?}");
-    }
-
-    #[test]
-    fn each_cascade_holds_its_slice_in_its_texture_and_depth_range() {
-        let cam = camera();
-        let cascades = fit(&cam, SUN, 300.0);
-        for (k, c) in cascades.iter().enumerate() {
-            let near = if k == 0 { cam.near } else { cascades[k - 1].end };
-            for d in [near, c.end] {
-                for p in corners(&cam, d) {
-                    let at = |row: [f32; 4]| row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3];
-                    let (x, y, z) = (at(c.rows[0]), at(c.rows[1]), at(c.rows[2]));
-                    assert!(x.abs() <= 1.0 + 1e-4 && y.abs() <= 1.0 + 1e-4, "cascade {k} depth {d}: {x} {y}");
-                    assert!((0.0..=1.0).contains(&z), "cascade {k}: depth {z}");
-                }
-            }
-            assert!(c.texel > 0.0 && c.bias > 0.0);
-        }
-    }
-
-    #[test]
     fn a_caster_towards_the_sun_is_in_front_of_the_receiver_in_depth() {
         let cam = camera();
         let c = fit(&cam, SUN, 300.0)[0];
@@ -2173,21 +2218,6 @@ mod tests {
         let z = |p: [f32; 3]| c.rows[2][0] * p[0] + c.rows[2][1] * p[1] + c.rows[2][2] * p[2] + c.rows[2][3];
         assert!(z(caster) < z(receiver), "a point nearer the sun has the smaller depth");
         assert!(z(caster) > 0.0, "and is inside the cascade's reach");
-    }
-
-    #[test]
-    fn a_camera_that_moves_less_than_a_texel_keeps_the_cascade_still() {
-        let mut cam = camera();
-        let a = fit(&cam, SUN, 300.0)[1];
-        let (u, ..) = light_axes(SUN);
-        // A thousandth of a texel along the map's axis.
-        let step = a.texel * 0.001;
-        for i in 0..3 {
-            cam.position[i] += u[i] * step;
-        }
-        let b = fit(&cam, SUN, 300.0)[1];
-        assert_eq!(a.rows[0][3], b.rows[0][3], "the snapped centre holds");
-        assert_eq!(a.rows[0][0], b.rows[0][0]);
     }
 
     #[test]

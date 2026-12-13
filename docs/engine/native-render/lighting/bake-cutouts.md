@@ -1,6 +1,6 @@
 # The light bake's cutouts
 
-Status: Built, with tests written but not yet run, nor a lab bake.
+Status: Built, with tests written but not yet run. The cutouts serve a custom map's bake ([gpu-lightmaps.md](gpu-lightmaps.md), "Retail is never rebaked") and the tracer bench.
 Code: `crates/tools/light-bake/src/mask.rs` (`Masks`), `trace.wgsl` (`covers`, `walk`), `bvh.rs` and `flat.rs` (the CPU walks), `lib.rs` (`World::is_card`), `paths.rs`, `gpu_paths.rs` and `gpu_paths.wgsl` (`shade`), `transport.rs` (`Tracer::take`); `crates/apps/cmd-live/src/lighting/solver/scene/mask.rs` (`Materials`, `through_palette`, `Mask::grid`), `solver/scene.rs` (`GiGeometry::sampled`), `lighting.rs` (`scene_palette`); `crates/formats/tags/src/lighting.rs` (`scene_palette`). Tests: `light-bake/src/sun.rs`, `paths.rs`, `cache.rs` via `tests.rs`; `cmd-live/src/lighting/solver/scene/mask.rs`; `tags/src/lighting_tests.rs`.
 Switch: none.
 
@@ -40,7 +40,6 @@ goes on, in the nearest-hit walk and in `first_hit`, on both devices:
 | placed lights' shadow rays | `placed.rs`, `transport::light_share` (`Bvh::closest`) |
 | receivers' push-out and footprints | `receivers::resolve` through the tracer |
 | transport links | `gpu::Tracer` with the cutout's grid (`Cutout::sampled`); a cutout that gives none is traced as solid, then tested on the CPU and the ray sent on past ([live-gi.md](live-gi.md)) |
-| the live bounce's sun map | `SunDepth`'s `world_cut` pipeline ([live-bounce.md](live-bounce.md)) |
 
 **Cards.** A cutout that varies is a card (`World::is_card`). A ray that
 meets a card's back face lights and bounces off the side it met, in the

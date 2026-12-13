@@ -204,7 +204,7 @@ pub static DISPLAY_HELP: [(&str, &str); 7] = [
     ),
     (
         "lighting.background_rebuild",
-        "Bakes new lighting for maps that need it and the map you are on. Off (the default) bakes nothing.",
+        "Imports missing lightmaps for converted levels. Off by default. Retail maps keep their lighting.",
     ),
 ];
 

@@ -366,6 +366,9 @@ impl Play {
         if !self.is_paired() {
             return Some("not paired".into());
         }
+        if self.own_game() && self.sandbox_preview {
+            return Some("The sandbox build uses a different tag index. Choose Map native in Setup to send live edits.".into());
+        }
         if self.own_game() && self.package_preview.is_some() {
             return Some("previewing the built package. Start the open scenario to send live edits.".into());
         }
@@ -1106,6 +1109,9 @@ impl Play {
         app: &mut App,
         route: playtest::Reload,
     ) -> Result<(), String> {
+        if self.own_game() && self.sandbox_preview {
+            return Err("Choose Map native in Setup to reload with edits".into());
+        }
         if route == playtest::Reload::Manual {
             return Err(playtest::MANUAL_RELOAD.into());
         }
@@ -1125,6 +1131,11 @@ impl Play {
         let id = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
         let dir = launch::scratch().join(format!("reload-{id}"));
         let file = launch::write_copy(&app.session, level, &dir)?;
+        // A reload's copy is exact too: the 3D sky's copied tags (its donor
+        // sky and far models, in the map's package) are applied to it.
+        if let Some(document) = app.session.map_name().map(crate::play::look::bare) {
+            app.sky_takes_into(&file, &document)?;
+        }
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()
             .map_err(|e| e.to_string())?;

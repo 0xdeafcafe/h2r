@@ -308,13 +308,13 @@ pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
 pub const TEXT: [f32; 4] = grey(236);
 /// Placeholders, disabled text, counts, units. Never a sentence.
 pub const FAINT: [f32; 4] = grey(144);
-/// Opaque grey background for selected tools, rows and views.
-pub const SELECT: [f32; 4] = grey(55);
+/// A low-chroma blue separates persistent selection from neutral hover.
+pub const SELECT: [f32; 4] = rgb(40, 55, 72);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
-pub const SELECT_HOVER: [f32; 4] = grey(65);
+pub const SELECT_HOVER: [f32; 4] = rgb(49, 65, 83);
 /// A selected tool or tab while it is held.
-pub const SELECT_PRESS: [f32; 4] = grey(48);
+pub const SELECT_PRESS: [f32; 4] = rgb(35, 48, 63);
 /// A hovered row, a ghost button under the pointer.
 pub const HOVER: [f32; 4] = grey(45);
 /// A pressed row or ghost button: a step darker than its hover.
@@ -569,6 +569,9 @@ pub const WARN: [f32; 4] = rgb(236, 194, 116);
 /// A neutral notice, running, the agent is working; a refusal that
 /// protects the owner.
 pub const INFO: [f32; 4] = rgb(142, 184, 232);
+/// The VR Performance tab's record stage segment, between the draw's blue
+/// and the GPU's accent.
+pub const STAGE_RECORD: [f32; 4] = [0.45, 0.72, 0.72, 1.0];
 /// The VR Performance tab's read-back stage segment, between the GPU's
 /// accent and the copy's grey.
 pub const STAGE_READBACK: [f32; 4] = [0.62, 0.55, 0.86, 1.0];
@@ -1175,10 +1178,28 @@ pub fn flagged_pane(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     ui.child_window(id).child_flags(flags).build(ui, body);
 }
 
+/// Keep the horizontal scrollbar with the script source, below its tools.
+pub fn code_pane(ui: &Ui, id: &str, height: f32, body: impl FnOnce()) {
+    ui.child_window(id)
+        .size([0.0, height])
+        .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
+        .build(ui, body);
+}
+
 /// A pane of a fixed `size` that scrolls on its own, in a popup that sizes
 /// itself (the Cmd+K bar's results, preview and argument form).
 pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
     ui.child_window(id).size(size).build(ui, body);
+}
+
+/// A control column owns one density-aware inset. Nested lists and canvases
+/// use fixed_pane so the edges line up without a second inset.
+pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(space().window_padding));
+    ui.child_window(id)
+        .size(size)
+        .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .build(ui, body);
 }
 
 /// A list with a scroll of its own, in a dialog or popup: `rows` rows of
@@ -1576,16 +1597,27 @@ pub enum ButtonKind {
     Danger,
 }
 
+/// Measure with the same face and insets used for painting a command.
+pub fn action_width(ui: &Ui, label: &str, kind: ButtonKind) -> f32 {
+    let _font = button_font(kind).map(|f| ui.push_font(f));
+    button_size(ui, label, kind).0
+}
+
+fn button_font(kind: ButtonKind) -> Option<FontId> {
+    (kind == ButtonKind::Primary).then(|| MEDIUM_FONT.with(Cell::get)).flatten()
+}
+
+fn button_size(ui: &Ui, label: &str, kind: ButtonKind) -> (f32, f32) {
+    let pad = if kind == ButtonKind::Secondary { space().raised_button_pad } else { space().bar_control_pad };
+    (ui.calc_text_size(shown(label))[0] + 2.0 * pad, pad)
+}
+
 /// A button, `control_h` high (26, or 22 compact), its width the text's and its padding. `label` may
 /// carry a `##` id.
 pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
     let text = shown(label);
-    let pad = if kind == ButtonKind::Secondary { space().raised_button_pad } else { space().bar_control_pad };
-    // The primary label is Medium (body strong); the others keep the body
-    // face, so widths callers measure in it still hold.
-    let medium = (kind == ButtonKind::Primary).then(|| MEDIUM_FONT.with(Cell::get)).flatten();
-    let _font = medium.map(|f| ui.push_font(f));
-    let width = ui.calc_text_size(text)[0] + 2.0 * pad;
+    let _font = button_font(kind).map(|f| ui.push_font(f));
+    let (width, pad) = button_size(ui, label, kind);
     let h = control_h();
     let (clicked, hovered, held) = press_box(ui, label, [width, h]);
     let colour = button_ink(kind, hovered, held);
@@ -1667,7 +1699,7 @@ pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): type_glyph::Glyph,
     {
         let _icon = icon_size(ui, ICON_BUTTON_SIZE);
         let w = ui.calc_text_size(glyph)[0];
-        let ink_colour = if selected || hovered || held { colour } else { faded(colour, 0.7) };
+        let ink_colour = if selected || hovered || held { colour } else { DIM };
         dl.add_text([x + ((size - w) * 0.5).round(), text_top(ui, y, size)], ink(ink_colour), glyph);
     }
     if selected {
@@ -1699,22 +1731,32 @@ pub fn search_button_width(ui: &Ui) -> f32 {
     search_button_parts(ui).0
 }
 
-/// A bare button that opens a search: the search glyph, then its shortcut
-/// (Cmd+K) on a raised key cap as [`key_hint`] draws one.
-pub fn search_button(ui: &Ui, id: &str, tip: &str) -> bool {
-    let (w, cap) = search_button_parts(ui);
+/// The command launcher expands to name the searchable content when
+/// the window has room. The compact form retains the same hit target.
+pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
+    let (minimum, cap) = search_button_parts(ui);
+    let w = width.max(minimum);
+    let wide = w >= minimum + ui.calc_text_size("Search")[0] + 12.0;
     let h = control_h();
     let (clicked, hovered, held) = press_box(ui, &format!("{}##{id}", icon::SEARCH), [w, h]);
     let colour = if hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: false, hovered, held });
+    paint_face(&dl, [x, y], [x + w, y + h], if wide { Face::Well } else { Face::Bare }, Press { selected: false, hovered, held });
     let glyph_w = {
         let _icon = icon_size(ui, ICON_BUTTON_SIZE);
         dl.add_text([x + 8.0, text_top(ui, y, h)], ink(colour), icon::SEARCH);
         ui.calc_text_size(icon::SEARCH)[0]
     };
-    let cx = x + 8.0 + glyph_w + 6.0;
+    let cx = x + w - cap - 4.0;
+    if wide {
+        let start = x + 8.0 + glyph_w + 6.0;
+        let hint = ["Search tags, maps and commands", "Search tags and commands", "Search"]
+            .into_iter()
+            .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
+            .unwrap_or("");
+        dl.add_text([start, text_top(ui, y, h)], ink(colour), hint);
+    }
     let top = y + ((h - BADGE_H) * 0.5).round();
     dl.add_rect([cx, top], [cx + cap, top + BADGE_H], ink(RAISED)).rounding(CONTROL_R).filled(true).build();
     dl.add_rect([cx + 0.5, top + 0.5], [cx + cap - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
@@ -3545,14 +3587,13 @@ mod tests {
     }
 
     #[test]
-    fn chrome_and_interaction_fills_are_grey() {
+    fn chrome_and_unselected_controls_stay_neutral() {
         let neutrals = [
             ("BG", BG), ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
             ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS), ("POPUP", POPUP),
             ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("CONTROL_BORDER", CONTROL_BORDER),
             ("BOX_HOVER", BOX_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
-            ("HOVER", HOVER), ("PRESS", PRESS), ("SELECT", SELECT), ("SELECT_HOVER", SELECT_HOVER),
-            ("SELECT_PRESS", SELECT_PRESS), ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER),
+            ("HOVER", HOVER), ("PRESS", PRESS), ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER),
             ("PRIMARY", PRIMARY), ("PRIMARY_HOVER", PRIMARY_HOVER), ("PRIMARY_PRESS", PRIMARY_PRESS),
             ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
             ("SCRIM", SCRIM), ("MODAL_DIM", MODAL_DIM),
@@ -3560,6 +3601,15 @@ mod tests {
         for (name, c) in neutrals {
             let [r, g, b] = bytes(c);
             assert_eq!([r, g, b], [r; 3], "{name} must be neutral");
+        }
+    }
+
+    #[test]
+    fn persistent_selection_is_distinct_from_neutral_hover() {
+        for fill in [SELECT, SELECT_HOVER, SELECT_PRESS] {
+            let [r, g, b] = bytes(fill);
+            assert!(r < g && g < b && b - r >= 24);
+            assert!(contrast(ACCENT, fill) >= 4.5);
         }
     }
 

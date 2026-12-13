@@ -138,7 +138,9 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         controls::mark_badge(ui, Mark::Font(theme::icon::ALERT_TRIANGLE), "Collision behind", theme::WARN);
         ui.set_item_tooltip(collision_line(&s));
     }
-    if let Some(line) = rebake_line(&s) {
+    // Only a custom map rebakes (`app::light_bake::gate`): a disc map's
+    // shipped lighting is kept, so it offers no rebake.
+    if let Some(line) = rebake_line(&s).filter(|_| app.light_bake_custom_map().is_some()) {
         if behind {
             ui.same_line();
         }
@@ -411,10 +413,13 @@ pub fn whole_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         "{} \u{b7} {} clusters \u{b7} {} faces \u{b7} {} selected",
         s.label, s.clusters, s.faces, s.selected
     ));
+    if let Some(state) = app.geometry_in_game() {
+        super::modeling::in_game_line(ui, &state);
+    }
     whole_tools(ui, &mut app.bsp.whole_tools.clone(), actions);
     material_row(ui, app, actions);
     paint_row(ui, app, actions);
-    if s.lightmap_stale > 0 {
+    if s.lightmap_stale > 0 && app.light_bake_custom_map().is_some() {
         controls::mark_badge(ui, Mark::Drawn(ToolGlyph::Sun), "Needs rebake", theme::WARN);
         ui.set_item_tooltip(format!("{} faces lit by the old surface: bake them in the Environment tool", s.lightmap_stale));
         ui.same_line();

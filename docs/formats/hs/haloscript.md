@@ -89,6 +89,13 @@ to decode their remaining fields semantically invents corrupt links/types.
 Observed live flag combinations are 8, 9, 10 and 13. Other supported combinations
 have the same lower bits without the retained bit; unknown combinations fail.
 
+For cache export and transplant, `tags::schema::Field::resolve` reads the
+source type at `+2` on live literal atoms (flags 1 or 9, result type other
+than 2). In the Xbox type table at `0x0046ff00`, type 11 is a string ID
+and types 32 through 43 name tags. Extraction stores their text or tag key
+so the builder can assign new indices and salts. Sibling and child links,
+function names, global indices, nulls and free slots retain their bits.
+
 A call node's child is a type-2 function-name atom; its sibling chain is the
 argument list. The call and its name atom both carry the opcode. For bit-1 calls
 that index selects the scenario script table, **not** the builtin table. Mapping
@@ -396,9 +403,13 @@ argument evaluation (flags bit 1) has no parameter list. Its arguments
 take the type this map's own calls of it give that position (first,
 middle, last, or only): the call's own type where every call seen agrees
 with it, else one type where every call seen has it, else the argument's
-own type. This is learned from the map, not recovered from the engine's
-compiler (**S**); the disc run below measures it. A value of another type
-than its node's is accepted only where `castable` has the cast.
+own type. The disc run below measures this inference (**S**).
+
+For a comparison without a learned right operand type, an enum on the left
+supplies that type to the resolver. The VM reads both operands as the
+left type (`0x002084c0`, `0x00208570`), so a new scenario can bind an
+enum name without any earlier use in its tables. A value of another
+type than its node's is accepted only where `castable` has the cast.
 
 **Literals.** `true`, `false`, `none`, integers (short where it fits,
 long otherwise, or the type the parent wants), reals and `#real-bits:`

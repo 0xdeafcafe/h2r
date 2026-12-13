@@ -72,14 +72,48 @@ pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[Str
 /// the draw ([`shader::Stored::framed`]): the pack holds each of their
 /// images.
 pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]) -> Result<(BTreeMap<String, Vec<String>>, BTreeSet<String>)> {
-    let mut by_path: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut framed = BTreeSet::new();
-    let mut methods = crate::structure::render_methods(set, bsp)?;
+    let plan = texture_plan(set, &[bsp], objects)?;
+    Ok((plan.by_path, plan.framed))
+}
+
+#[derive(Default)]
+struct TexturePlan {
+    by_path: BTreeMap<String, Vec<String>>,
+    framed: BTreeSet<String>,
+    layouts: BTreeMap<String, Layout>,
+}
+
+impl TexturePlan {
+    fn layout(&mut self, path: &str, layout: Layout) -> Result<()> {
+        if let Some(old) = self.layouts.get(path) {
+            if *old != layout {
+                return Err(crate::invalid(format!("{path}: incompatible texture layouts {old:?} and {layout:?}")));
+            }
+        } else {
+            self.layouts.insert(path.to_owned(), layout);
+        }
+        Ok(())
+    }
+}
+
+/// Collect all members before decoding any image. A method shared across
+/// structures is read once and an animated map keeps all requested frames.
+fn texture_plan<R: Read + Seek>(set: &mut MapSet<R>, bsps: &[usize], objects: &[String]) -> Result<TexturePlan> {
+    let mut plan = TexturePlan::default();
+    let mut seen = BTreeSet::new();
+    let mut methods = Vec::new();
+    for &bsp in bsps {
+        for (name, id) in crate::structure::render_methods(set, bsp)? {
+            if seen.insert(id.0) {
+                methods.push((name, id));
+            }
+        }
+    }
     for name in objects {
         if methods.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
             continue;
         }
-        if let Some(id) = shader::find(&set.main, name) {
+        if let Some(id) = shader::find(&set.main, name) && seen.insert(id.0) {
             methods.push((name.clone(), id));
         }
     }
@@ -88,8 +122,9 @@ pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]
         if set.main.tag_group(id).ok() == FourCc::new(crate::water::RMW) {
             has_water = true;
             let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) else { continue };
-            for (p, _) in maps {
-                let users = by_path.entry(p).or_default();
+            for (p, layout) in maps {
+                plan.layout(&p, layout)?;
+                let users = plan.by_path.entry(p).or_default();
                 if !users.contains(&name) {
                     users.push(name.clone());
                 }
@@ -99,9 +134,12 @@ pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]
         let Ok(family) = shader::family_of(&mut set.main, id) else { continue };
         let rm = shader::read(&mut set.main, id)?;
         let s = shader::stored(family, &rm.picks, &rm.params, Chart::None);
-        framed.extend(s.framed);
+        for cube in &s.cubes {
+            plan.layout(cube, Layout::Cube)?;
+        }
+        plan.framed.extend(s.framed);
         for p in s.bitmaps {
-            let users = by_path.entry(p).or_default();
+            let users = plan.by_path.entry(p).or_default();
             if !users.contains(&name) {
                 users.push(name.clone());
             }
@@ -110,19 +148,23 @@ pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]
     // A BSP with water also holds the ripple pass's pattern array
     // (`water::ripples`).
     if has_water {
-        by_path.entry(crate::water::RIPPLE_PATTERN.to_owned()).or_default().push("water ripples".to_owned());
+        plan.layout(crate::water::RIPPLE_PATTERN, Layout::Array)?;
+        plan.by_path.entry(crate::water::RIPPLE_PATTERN.to_owned()).or_default().push("water ripples".to_owned());
     }
     // The scenario's decals the decal family draws (docs/games/h3/decals.md).
     for (name, s) in crate::decals::methods(&mut set.main)? {
-        framed.extend(s.framed);
+        for cube in &s.cubes {
+            plan.layout(cube, Layout::Cube)?;
+        }
+        plan.framed.extend(s.framed);
         for p in s.bitmaps {
-            let users = by_path.entry(p).or_default();
+            let users = plan.by_path.entry(p).or_default();
             if !users.contains(&name) {
                 users.push(name.clone());
             }
         }
     }
-    Ok((by_path, framed))
+    Ok(plan)
 }
 
 /// The array and cube map bitmaps another output of the import reads, by
@@ -166,26 +208,6 @@ fn terrain_cubes<R: Read + Seek>(set: &mut MapSet<R>, id: h3_map::TagId) -> Vec<
     let Ok(family) = shader::family_of(&mut set.main, id) else { return Vec::new() };
     let Ok(rm) = shader::read(&mut set.main, id) else { return Vec::new() };
     shader::stored(family, &rm.picks, &rm.params, Chart::None).cubes
-}
-
-/// How the water methods of `bsp` lay out each map they name, and the
-/// terrain methods their environment cubes.
-fn water_layouts<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<BTreeMap<String, Layout>> {
-    let mut out = BTreeMap::new();
-    for (_, id) in crate::structure::render_methods(set, bsp)? {
-        if set.main.tag_group(id).ok() != FourCc::new(crate::water::RMW) {
-            // A terrain's environment cube is stacked as a water cube is.
-            for path in terrain_cubes(set, id) {
-                out.insert(path, Layout::Cube);
-            }
-            continue;
-        }
-        out.insert(crate::water::RIPPLE_PATTERN.to_owned(), Layout::Array);
-        if let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) {
-            out.extend(maps);
-        }
-    }
-    Ok(out)
 }
 
 /// Image 0 of the bitmap at `path` as a pack texture.
@@ -247,31 +269,155 @@ pub fn image<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str,
 /// `objects` names (the level's object materials, drawn while the BSP is
 /// loaded; docs/games/h3/materials.md, "Object materials").
 pub fn pack<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, checksum: u32, objects: &[String]) -> Result<Packed> {
-    let mut out = Packed { pack: Pack { structure_checksum: checksum, textures: Vec::new() }, ..Default::default() };
-    let mut pages = Pages::default();
-    let layouts = water_layouts(set, bsp)?;
-    let (by_path, framed) = paths(set, bsp, objects)?;
-    for (path, users) in by_path {
-        // A water method's stacked map; a framed bitmap's every image;
-        // another's image 0.
-        let count = if framed.contains(&path) { image_count(set, &path).unwrap_or(1).max(1) } else { 1 };
-        for index in 0..count {
-            let read = match layouts.get(&path) {
-                Some(&layout) if layout != Layout::Flat => crate::water::texture(set, &mut pages, &path, layout).map(|(t, f, _)| (t, f, None)),
-                _ => image(set, &mut pages, &path, index),
-            };
-            match read {
-                Ok((t, source, loss)) => {
-                    if let Some(why) = loss {
-                        out.losses.push(format!("{path}: {why}"));
+    let mut packs = BspPacks::new(set);
+    packs.build(bsp, checksum, objects)?;
+    Ok(packs.current)
+}
+
+/// Pack both source structures and the shared objects under the checksum
+/// used by the composed structure and its lighting bundle.
+pub fn pack_zone<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    zone: &crate::structure::zone::Geometry,
+    objects: &[String],
+) -> Result<Packed> {
+    let members = zone.members.each_ref().map(|m| m.source.bsp_index);
+    let mut packs = BspPacks::new(set);
+    packs.build_members(&members, zone.structure.checksum, objects)?;
+    Ok(packs.current)
+}
+
+/// A single map's sequence of packs. Retain the most recent successful
+/// pack until its successor takes the common mip buffers. Borrowing the
+/// map keeps identical paths in different maps from aliasing.
+pub struct BspPacks<'a, R> {
+    set: &'a mut MapSet<R>,
+    current: Packed,
+    frames: Vec<Frame>,
+}
+
+struct Frame {
+    path: String,
+    index: usize,
+    layout: Layout,
+    loss: Option<&'static str>,
+}
+
+type Decoded = (Texture, Format, Option<&'static str>);
+
+impl<'a, R: Read + Seek> BspPacks<'a, R> {
+    pub fn new(set: &'a mut MapSet<R>) -> Self {
+        Self { set, current: Packed::default(), frames: Vec::new() }
+    }
+
+    /// Each call builds its own material plan, checksum, order and diagnostics.
+    pub fn build(&mut self, bsp: usize, checksum: u32, objects: &[String]) -> Result<&Packed> {
+        self.build_members(&[bsp], checksum, objects)?;
+        Ok(&self.current)
+    }
+
+    fn build_members(&mut self, bsps: &[usize], checksum: u32, objects: &[String]) -> Result<()> {
+        let TexturePlan { layouts, by_path, framed } = texture_plan(self.set, bsps, objects)?;
+        let old = std::mem::take(&mut self.current);
+        let mut previous: BTreeMap<_, _> = self.frames.drain(..)
+            .zip(old.maps).zip(old.pack.textures)
+            .map(|((frame, (_, source, _)), texture)| {
+                ((frame.path, frame.index), (frame.layout, (texture, source, frame.loss)))
+            })
+            .collect();
+        let mut pages = Pages::default();
+        let mut out = Packed { pack: Pack { structure_checksum: checksum, textures: Vec::new() }, ..Default::default() };
+        let mut frames = Vec::new();
+        for (path, users) in by_path {
+            let layout = layouts.get(&path).copied().unwrap_or(Layout::Flat);
+            let count = if framed.contains(&path) { image_count(self.set, &path).unwrap_or(1).max(1) } else { 1 };
+            for index in 0..count {
+                let cached = previous.remove(&(path.clone(), index));
+                let read = reuse_or_decode(cached, layout, || {
+                    if layout == Layout::Flat {
+                        image(self.set, &mut pages, &path, index)
+                    } else {
+                        crate::water::texture(self.set, &mut pages, &path, layout).map(|(t, f, _)| (t, f, None))
                     }
-                    let name = if index == 0 { path.clone() } else { format!("{path} image {index}") };
-                    out.maps.push((name, source, t.bytes()));
-                    out.pack.textures.push(t);
+                });
+                match read {
+                    Ok((t, source, loss)) => {
+                        if let Some(why) = loss {
+                            out.losses.push(format!("{path}: {why}"));
+                        }
+                        let name = if index == 0 { path.clone() } else { format!("{path} image {index}") };
+                        frames.push(Frame { path: path.clone(), index, layout, loss });
+                        out.maps.push((name, source, t.bytes()));
+                        out.pack.textures.push(t);
+                    }
+                    Err(why) => out.losses.push(format!("{path} image {index} (for {}): {why}; drawn as the family's default", users.join(", "))),
                 }
-                Err(why) => out.losses.push(format!("{path} image {index} (for {}): {why}; drawn as the family's default", users.join(", "))),
             }
         }
+        self.current = out;
+        self.frames = frames;
+        Ok(())
     }
-    Ok(out)
+}
+
+fn reuse_or_decode(
+    cached: Option<(Layout, Decoded)>,
+    layout: Layout,
+    decode: impl FnOnce() -> std::result::Result<Decoded, String>,
+) -> std::result::Result<Decoded, String> {
+    match cached {
+        Some((old, image)) if old == layout => Ok(image),
+        _ => decode(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_water_image_requires_a_consistent_layout() {
+        let mut plan = TexturePlan::default();
+        plan.layout("water", Layout::Array).unwrap();
+        plan.layout("water", Layout::Array).unwrap();
+        assert_eq!(plan.layouts.len(), 1);
+        assert!(plan.layout("water", Layout::Cube).is_err());
+        assert_eq!(plan.layouts["water"], Layout::Array);
+    }
+
+    #[test]
+    fn only_matching_layouts_reuse_mips_and_curve_losses() {
+        let texture = Texture {
+            key: 1, width: 1, height: 1, format: PackFormat::Rgba8, curve: Curve::Linear,
+            levels: vec![vec![0, 1, 2, 3]],
+        };
+        let ptr = texture.levels[0].as_ptr();
+        let cached = (texture, Format::V8U8, Some("curve"));
+        let reused = reuse_or_decode(Some((Layout::Flat, cached)), Layout::Flat, || panic!("decoded twice")).unwrap();
+        assert_eq!(reused.0.levels[0].as_ptr(), ptr);
+        assert_eq!(reused.2, Some("curve"));
+        let changed = reuse_or_decode(Some((Layout::Flat, reused)), Layout::Cube, || Err("decode cube".into()));
+        assert_eq!(changed.unwrap_err(), "decode cube");
+    }
+
+    #[test]
+    #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+    fn disc_sierra_shared_mips_keep_the_next_pack_identical() {
+        let path = crate::tests::iso_path().expect("set H3_ISO");
+        let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+        let mut set = h3_map::disc::open_set(open, "010_jungle").unwrap();
+        let cold = pack(&mut set, 1, 42, &[]).unwrap();
+        let mut packs = BspPacks::new(&mut set);
+        let first = packs.build(0, 41, &[]).unwrap();
+        let buffers: BTreeMap<_, _> = first.pack.textures.iter().map(|t| (t.key, t.levels[0].as_ptr())).collect();
+        let reused = packs.build(1, 42, &[]).unwrap();
+        assert!(reused.pack.textures.iter().any(|t| buffers.get(&t.key) == Some(&t.levels[0].as_ptr())));
+        assert_eq!(reused.maps, cold.maps);
+        assert_eq!(reused.losses, cold.losses);
+        assert_eq!(reused.pack.structure_checksum, cold.pack.structure_checksum);
+        assert_eq!(reused.pack.textures.len(), cold.pack.textures.len());
+        for (a, b) in reused.pack.textures.iter().zip(&cold.pack.textures) {
+            assert!(a == b, "texture mismatch for key {}", b.key);
+        }
+    }
 }

@@ -276,7 +276,7 @@ mod tests {
     /// ship/platform/xbox/Assets holds exactly the images the manifest names.
     #[test]
     fn the_committed_images_are_the_ones_the_manifest_names() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../platform/xbox/Assets");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ship/platform/xbox/Assets");
         let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())

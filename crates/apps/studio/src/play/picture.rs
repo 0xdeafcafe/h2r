@@ -51,8 +51,10 @@ pub const SHOWN_FOR: Duration = Duration::from_millis(500);
 pub const REST_AFTER: Duration = Duration::from_secs(1);
 
 /// One frame taken from the picture.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
+    /// The single game camera that drew this slot, when supplied.
+    pub camera: Option<agent_proto::picture::PictureCamera>,
     pub width: u32,
     pub height: u32,
     /// Tightly packed RGBA8, top row first. Empty for a surface frame
@@ -571,7 +573,7 @@ impl Picture {
                     self.scratch = old.rgba;
                 }
                 rgba.truncate(meta.width as usize * meta.height as usize * 4);
-                (meta.frame, meta.width, meta.height, meta.tick, meta.present, rgba, None)
+                (meta.frame, meta.width, meta.height, meta.tick, meta.present, meta.camera, rgba, None)
             }
             Some(Source::Surface(surfaces)) => {
                 surfaces.release_overdue(now);
@@ -583,7 +585,7 @@ impl Picture {
                         surfaces.show(taken.slot, now);
                         let m = taken.meta;
                         let surface = SurfaceFrame { pair, slot: taken.slot };
-                        (m.frame, m.width, m.height, m.tick, m.present, Vec::new(), Some(surface))
+                        (m.frame, m.width, m.height, m.tick, m.present, m.camera, Vec::new(), Some(surface))
                     }
                     Ok(None) => {
                         surfaces.block.release(taken.slot);
@@ -597,7 +599,7 @@ impl Picture {
                 }
             }
         };
-        let (number, width, height, tick, present, rgba, surface) = taken;
+        let (number, width, height, tick, present, camera, rgba, surface) = taken;
         if number <= self.last_number {
             return false;
         }
@@ -615,6 +617,7 @@ impl Picture {
             self.tick_moved = Some(now);
         }
         self.frame = Some(Frame {
+            camera,
             width,
             height,
             rgba,
@@ -863,7 +866,7 @@ pub fn set_display_hz(hz: u32) {
     DISPLAY_HZ.store(hz, std::sync::atomic::Ordering::Relaxed);
 }
 
-fn display_hz() -> Option<u32> {
+pub(super) fn display_hz() -> Option<u32> {
     let hz = DISPLAY_HZ.load(std::sync::atomic::Ordering::Relaxed);
     (1..=wire::SURFACE_FPS).contains(&hz).then_some(hz)
 }

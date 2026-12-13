@@ -112,6 +112,25 @@ fn field_mark(kind: Kind) -> Option<(LinkTone, &'static str)> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TagScope<'a> {
+    ScenarioEditable,
+    ScenarioReadOnly(&'static str),
+    SharedPayload { map: &'a str, reason: &'static str },
+    Unavailable(&'static str),
+}
+
+fn tag_scope<'a>(access: &Access, elsewhere: Option<&'a str>) -> TagScope<'a> {
+    match access {
+        Access::Edit => TagScope::ScenarioEditable,
+        Access::Read(reason) => TagScope::ScenarioReadOnly(reason),
+        Access::None(reason) => match elsewhere {
+            Some(map) => TagScope::SharedPayload { map, reason },
+            None => TagScope::Unavailable(reason),
+        },
+    }
+}
+
 pub(super) fn marked_row<T>(
     ui: &Ui,
     label: String,
@@ -850,9 +869,20 @@ fn selected_tag(
         ui.label_text("Open scenario", map);
     }
     ui.label_text("Payload", format!("{} bytes", t.size));
-    match &t.access {
-        Access::Edit => ui.text_disabled("Editable in this scenario."),
-        Access::Read(why) | Access::None(why) => ui.text_disabled(why),
+    match tag_scope(&t.access, t.elsewhere.as_deref()) {
+        TagScope::ScenarioEditable => ui.label_text("Scope", "Scenario tag · editable"),
+        TagScope::ScenarioReadOnly(reason) => {
+            ui.label_text("Scope", "Scenario tag · read only");
+            ui.text_disabled(reason);
+        }
+        TagScope::SharedPayload { map, reason } => {
+            ui.label_text("Scope", format!("Shared payload · {map}"));
+            ui.text_disabled(reason);
+        }
+        TagScope::Unavailable(reason) => {
+            ui.label_text("Scope", "Scenario tag · unavailable");
+            ui.text_disabled(reason);
+        }
     }
     if let Some(uses) = used.get(&id) {
         ui.text_wrapped(shared_words(uses));
@@ -1258,6 +1288,26 @@ mod tests {
         assert!((degrees(3.0 * std::f32::consts::FRAC_PI_2) + 90.0).abs() < 1e-3);
         assert!((degrees(-std::f32::consts::PI) - 180.0).abs() < 1e-3);
         assert!((degrees(4.0 * std::f32::consts::PI)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn tag_scope_names_editability_and_shared_payload_source() {
+        assert_eq!(tag_scope(&Access::Edit, None), TagScope::ScenarioEditable);
+        assert_eq!(
+            tag_scope(&Access::Read("scenario-owned"), None),
+            TagScope::ScenarioReadOnly("scenario-owned")
+        );
+        assert_eq!(
+            tag_scope(&Access::None("no data"), Some("shared")),
+            TagScope::SharedPayload {
+                map: "shared",
+                reason: "no data",
+            }
+        );
+        assert_eq!(
+            tag_scope(&Access::None("no data"), None),
+            TagScope::Unavailable("no data")
+        );
     }
 
     #[test]

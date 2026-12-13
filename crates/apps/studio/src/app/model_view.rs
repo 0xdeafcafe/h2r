@@ -33,16 +33,18 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use geometry_edit::mesh_edit::Mesh;
 use map::{FourCC, TagId};
 use scenario_edit::geometry::{self, Camera};
 use scenario_edit::native_view::posed_nodes;
-use scenario_edit::native_view::preview::{self, Matrix, ModelMarker, ModelRegion, Pickable, Piece};
+use scenario_edit::native_view::preview::{self, Matrix, ModelMarker, ModelRegion, Pickable, Piece, SectionEdit};
 use serde_json::{Value, json};
 use tags::anim_sample::NodeDefault;
 use tags::object::Context;
 
 use super::anim::player::{self, Chain, Entry};
 use super::anim::{GraphKey, Transport};
+use super::modeling::section_edit;
 use super::tag_doc::{BlockOp, TagDoc};
 use super::{App, tag_api};
 
@@ -356,8 +358,28 @@ struct Source {
     markers: Vec<ModelMarker>,
     /// The graph chain, and how many session documents it listed.
     chain: Option<(usize, Result<Chain, String>)>,
-    /// The piece last built and the picks it was built with.
-    built: Option<(Vec<(String, Option<String>)>, Result<Arc<Piece>, String>)>,
+    /// The piece last built.
+    built: Option<Built>,
+}
+
+/// A built piece and what it was built from.
+struct Built {
+    picks: Vec<(String, Option<String>)>,
+    /// The open section meshes laid over the map's ([`same_meshes`]).
+    meshes: Vec<(usize, Arc<Mesh>)>,
+    /// What those meshes change.
+    edits: Vec<SectionEdit>,
+    piece: Result<Arc<Piece>, String>,
+    /// What of the unsaved geometry the picture shows, and what it cannot.
+    notes: Vec<String>,
+    /// The bounds the camera frames: kept while only the geometry changes,
+    /// so an edit does not move the view.
+    framing: Option<([f32; 3], [f32; 3])>,
+}
+
+/// Whether `a` and `b` are the same sections' same meshes.
+fn same_meshes(a: &[(usize, Arc<Mesh>)], b: &[(usize, Arc<Mesh>)]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && Arc::ptr_eq(&a.1, &b.1))
 }
 
 /// The tab's state and caches (`App::model_view`).
@@ -509,16 +531,25 @@ impl App {
         Ok(())
     }
 
-    /// A number that changes when a session document of the model's graph
-    /// changes (a key, a port): the window draws the pose again.
+    /// A number that changes when what the picture is drawn from does: a
+    /// session document of the model's graph (a key, a port) or an open
+    /// section's mesh (an edit, undo or redo).
     pub fn model_view_revision(&self) -> u64 {
-        let Some(graph) = self.model_view.source.as_ref().and_then(|s| s.target.graph) else {
+        let Some(source) = self.model_view.source.as_ref() else {
             return 0;
+        };
+        let mix = |h: u64, v: u64| h.wrapping_mul(1_000_003).wrapping_add(v);
+        let meshes = self
+            .model_section_meshes(source.target.mode, source.pickable.sections())
+            .iter()
+            .fold(0u64, |h, (i, m)| mix(h, mix(*i as u64, Arc::as_ptr(m) as u64)));
+        let Some(graph) = source.target.graph else {
+            return meshes;
         };
         self.anim_docs(graph)
             .into_iter()
             .filter_map(|d| self.anim_doc(d).ok().map(|doc| (d, doc.revision())))
-            .fold(0u64, |h, (d, r)| h.wrapping_mul(1_000_003).wrapping_add(d.wrapping_mul(31).wrapping_add(r)))
+            .fold(meshes, |h, (d, r)| mix(h, d.wrapping_mul(31).wrapping_add(r)))
     }
 
     /// The animation graph `tag` names: a `jmad` itself, else its model's
@@ -596,20 +627,53 @@ impl App {
         })
     }
 
-    /// The model drawn with `picks` (built again only when they change).
+    /// The model drawn with `picks` and the unsaved geometry of its open
+    /// sections, built again only when either changes.
     fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
-        if let Some((built, piece)) = &source.built
-            && built == picks
+        let meshes = self.model_section_meshes(source.target.mode, source.pickable.sections());
+        if let Some(built) = &source.built
+            && built.picks == picks
+            && same_meshes(&built.meshes, &meshes)
         {
-            return piece.clone();
+            return built.piece.clone();
         }
+        let edits: Vec<_> = meshes.iter().filter_map(|(i, m)| section_edit(*i, m)).collect();
+        // A selection gives a section another mesh and the same geometry.
+        if let Some(built) = self.model_view.source.as_mut().and_then(|s| s.built.as_mut())
+            && built.picks == picks
+            && built.edits == edits
+        {
+            built.meshes = meshes;
+            return built.piece.clone();
+        }
+        let framing = self
+            .model_view
+            .source
+            .as_ref()
+            .and_then(|s| s.built.as_ref())
+            .filter(|b| b.picks == picks)
+            .and_then(|b| b.framing);
         let mut map = self.open_shown_map()?;
         let mut files = self.shown_raw_files()?;
         let source = self.model_view.source.as_mut().expect("read above");
         let key = source.target.tag;
+        let refused = source.pickable.set_edits(&edits);
+        let mut notes = Vec::new();
+        if edits.len() > refused.len() {
+            notes.push("Showing unsaved geometry edits".to_owned());
+        }
+        notes.extend(refused);
         let piece = source.pickable.piece(&mut map, &mut files, key, picks).map(Arc::new);
-        source.built = Some((picks.to_vec(), piece.clone()));
+        let framing = framing.or_else(|| piece.as_ref().ok().and_then(|p| p.bounds()));
+        source.built = Some(Built {
+            picks: picks.to_vec(),
+            meshes,
+            edits,
+            piece: piece.clone(),
+            notes,
+            framing,
+        });
         piece
     }
 
@@ -683,7 +747,9 @@ impl App {
         let rest = defaults(&piece);
         let parents: Vec<i16> = rest.iter().map(|n| n.parent).collect();
         let names = piece.node_names.clone();
-        let mut notes = Vec::new();
+        let built = self.model_view.source.as_ref().and_then(|s| s.built.as_ref());
+        let mut notes = built.map(|b| b.notes.clone()).unwrap_or_default();
+        let framing = built.and_then(|b| b.framing);
         let mut entry = None;
         let frame = state.transport.frame;
         let mut pose = player::rest(rest.len());
@@ -728,7 +794,9 @@ impl App {
             }
         }
         let nodes = posed_nodes(&piece.skeleton, &pose, &Matrix::IDENTITY)?;
-        let bounds = piece.bounds().ok_or("the model has no visible bounds")?;
+        let bounds = framing
+            .or_else(|| piece.bounds())
+            .ok_or("the model has no visible bounds")?;
         let posed_bounds = preview::posed_bounds(&piece, &nodes);
         let source = self.model_view.source.as_ref().expect("read above");
         let markers = source
@@ -1157,6 +1225,16 @@ mod tests {
         for s in Shading::ALL {
             assert_eq!(Shading::parse(s.id()), Some(s));
         }
+    }
+
+    #[test]
+    fn a_mesh_replaced_by_an_edit_or_undo_is_stale() {
+        let mesh = Arc::new(Mesh::default());
+        let built = vec![(0, mesh.clone())];
+        assert!(same_meshes(&built, &[(0, mesh.clone())]));
+        assert!(!same_meshes(&built, &[(0, Arc::new(Mesh::default()))]));
+        assert!(!same_meshes(&built, &[(1, mesh)]));
+        assert!(!same_meshes(&built, &[]));
     }
 
     #[test]

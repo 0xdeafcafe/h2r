@@ -897,6 +897,7 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
     let now = Instant::now();
     let mut drawn = false;
     if let Some(picture) = app.pairing.picture.as_mut() {
+        picture.show(now);
         picture.poll(now);
         if let Some(tex) = game_view.upload(picture, gpu) {
             let frame = picture.frame().expect("uploaded frame");

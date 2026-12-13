@@ -6,8 +6,9 @@
 //! the Draft's depth test leaves it out on the GPU.
 //!
 //! The buffer holds the nearest view depth (clip w) per cell. It is made
-//! again only when the camera or the picture's size changes
-//! (`PictureMarks::refresh`). A point is behind the level when its depth
+//! again only when the camera, the picture's size or the level changes
+//! (`PictureMarks::refresh`), in the same memory: rasterising allocates
+//! nothing per triangle, and nothing at all unless the buffer grows. A point is behind the level when its depth
 //! is past the farthest of the 3 by 3 cells round it by more than a small
 //! margin, so a mark standing on a floor or against a wall stays.
 
@@ -32,14 +33,25 @@ pub struct Depth {
 }
 
 impl Depth {
-    /// Rasterises `tris` seen from `camera` into a buffer of the picture's
-    /// aspect (`aspect`, width over height).
+    /// A new buffer [`Self::redraw`]n, for the tests.
+    #[cfg(test)]
     pub fn draw(tris: &[Tri], camera: &Camera, aspect: f32) -> Depth {
+        let mut depth = Depth::default();
+        depth.redraw(tris, camera, aspect);
+        depth
+    }
+
+    /// Rasterises `tris` seen from `camera` into a buffer of the picture's
+    /// aspect (`aspect`, width over height), over what it held.
+    pub fn redraw(&mut self, tris: &[Tri], camera: &Camera, aspect: f32) {
         let aspect = if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 };
         let height = ((WIDTH as f32 / aspect).round() as usize).clamp(8, WIDTH * 4);
         let size = [WIDTH, height];
         let m = camera.view_proj(aspect);
-        let mut depth = Depth { m, size, w: vec![f32::INFINITY; WIDTH * height] };
+        self.m = m;
+        self.size = size;
+        self.w.clear();
+        self.w.resize(WIDTH * height, f32::INFINITY);
         for t in tris {
             let clip = t.p.map(|p| transform(&m, [p[0], p[1], p[2], 1.0]));
             // Wholly outside one side of the frustum: nothing to draw.
@@ -52,10 +64,9 @@ impl Depth {
                 continue;
             }
             for poly in clip_near(&clip) {
-                depth.fill(&poly);
+                self.fill(&poly);
             }
         }
-        depth
     }
 
     /// The buffer's cell of a clip-space point, and its depth (clip w).
@@ -69,8 +80,7 @@ impl Depth {
 
     /// Fills one triangle already in front of the near plane.
     fn fill(&mut self, clip: &[[f32; 4]; 3]) {
-        let Some(v) = clip.iter().map(|c| self.cell(*c)).collect::<Option<Vec<_>>>() else { return };
-        let [(a, wa), (b, wb), (c, wc)] = [v[0], v[1], v[2]];
+        let [Some((a, wa)), Some((b, wb)), Some((c, wc))] = clip.map(|c| self.cell(c)) else { return };
         let area = edge(a, b, c);
         if area.abs() < 1e-6 {
             return;
@@ -141,15 +151,8 @@ fn edge(a: [f32; 2], b: [f32; 2], p: [f32; 2]) -> f32 {
 }
 
 /// A triangle cut at the near plane: none, one or two triangles.
-fn clip_near(t: &[[f32; 4]; 3]) -> Vec<[[f32; 4]; 3]> {
-    let inside: Vec<bool> = t.iter().map(|c| c[3] >= NEAR).collect();
-    let n = inside.iter().filter(|i| **i).count();
-    if n == 3 {
-        return vec![*t];
-    }
-    if n == 0 {
-        return Vec::new();
-    }
+fn clip_near(t: &[[f32; 4]; 3]) -> impl ExactSizeIterator<Item = [[f32; 4]; 3]> + use<> {
+    let inside = t.map(|c| c[3] >= NEAR);
     let cut = |a: [f32; 4], b: [f32; 4]| {
         let s = (NEAR - a[3]) / (b[3] - a[3]);
         let mut point = std::array::from_fn::<f32, 4, _>(|i| a[i] + (b[i] - a[i]) * s);
@@ -158,17 +161,22 @@ fn clip_near(t: &[[f32; 4]; 3]) -> Vec<[[f32; 4]; 3]> {
         point[3] = NEAR;
         point
     };
-    let mut poly = Vec::with_capacity(4);
+    // One plane leaves at most four corners.
+    let mut poly = [[0.0; 4]; 4];
+    let mut n = 0;
     for i in 0..3 {
-        let (a, b) = (t[i], t[(i + 1) % 3]);
+        let next = (i + 1) % 3;
         if inside[i] {
-            poly.push(a);
+            poly[n] = t[i];
+            n += 1;
         }
-        if inside[i] != inside[(i + 1) % 3] {
-            poly.push(cut(a, b));
+        if inside[i] != inside[next] {
+            poly[n] = cut(t[i], t[next]);
+            n += 1;
         }
     }
-    (1..poly.len() - 1).map(|i| [poly[0], poly[i], poly[i + 1]]).collect()
+    let fan = [[poly[0], poly[1], poly[2]], [poly[0], poly[2], poly[3]]];
+    fan.into_iter().take(n.saturating_sub(2))
 }
 
 #[cfg(test)]
@@ -251,6 +259,22 @@ mod tests {
         assert!(!depth.visible(ahead(&cam, 30.0, 0.0)), "behind the cut wall");
     }
 
+    /// A buffer drawn over holds what a new one would: nothing of the last
+    /// camera, level or size is left, and it grows no memory it has.
+    #[test]
+    fn a_reused_buffer_matches_a_new_one() {
+        let cam = camera();
+        let mut depth = Depth::draw(&wall(&cam, 6.0, 40.0), &cam, 1.0);
+        let memory = depth.w.as_ptr();
+        let moved = Camera { distance: 14.0, ..cam };
+        for (tris, camera, aspect) in [(wall(&cam, 8.0, 1.0), moved, 16.0 / 9.0), (Vec::new(), cam, 2.0)] {
+            depth.redraw(&tris, &camera, aspect);
+            let new = Depth::draw(&tris, &camera, aspect);
+            assert_eq!((depth.size(), depth.m, &depth.w), (new.size(), new.m, &new.w));
+            assert_eq!(depth.w.as_ptr(), memory, "a smaller picture keeps the memory");
+        }
+    }
+
     #[test]
     fn the_near_cut_keeps_what_is_in_front() {
         let a = [0.0, 0.0, 0.0, 1.0];
@@ -258,7 +282,8 @@ mod tests {
         let behind = [0.0, 1.0, 0.0, -1.0];
         assert_eq!(clip_near(&[a, b, behind]).len(), 2);
         assert_eq!(clip_near(&[a, behind, behind]).len(), 1);
-        assert!(clip_near(&[behind; 3]).is_empty());
+        assert_eq!(clip_near(&[behind; 3]).len(), 0);
+        assert_eq!(clip_near(&[a, b, a]).collect::<Vec<_>>(), [[a, b, a]]);
         for t in clip_near(&[a, b, behind]) {
             assert!(t.iter().all(|c| c[3] >= NEAR - 1e-6));
         }

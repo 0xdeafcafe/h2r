@@ -603,7 +603,7 @@ fn a_light_draw_in_stereo_equals_two_single_eye_draws() {
 // single-eye draws read a block of that eye's rows alone, as the per-eye
 // walk writes it.
 
-/// The ground and a wall's quads, as the cascades' depth pass reads them.
+/// The ground and a wall's quads, as the sun maps' depth pass reads them.
 fn lit_world(ctx: &gfx::GfxContext) -> native_render::sun_world::SunGeometry {
     let mut p: Vec<[f32; 3]> = vec![[-20.0, -20.0, 0.0], [20.0, -20.0, 0.0], [20.0, 20.0, 0.0], [-20.0, 20.0, 0.0]];
     let mut i: Vec<u32> = vec![0, 1, 2, 0, 2, 3];
@@ -681,15 +681,16 @@ fn lit_stereo_and_mono(ctx: &gfx::GfxContext) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
     let device = &ctx.device;
     let cover = lit_camera(0.0);
     let views = [lit_camera(-1.0), lit_camera(1.0)].map(|c| ViewInputs::from_camera(&c, (SIZE, SIZE)));
-    let cascades = sun_world::fit(&cover, SUN, 100.0);
+    // Fitted over the ground the eyes look at, 30 units below them.
+    let plan = sun_world::SunPlan::whole(sun_world::fit(&native_render::camera::RenderCamera { position: [0.0; 3], ..cover }, SUN, 100.0));
     let shared = SunShared::new(device, &ctx.queue);
     let depth = SunDepth::new(device);
-    for (buffer, offset, bytes) in depth.writes(&cascades) {
+    for (buffer, offset, bytes) in depth.writes(&plan) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
     }
-    let blocks = views.each_ref().map(|v| SunBlock::new(v, &cover, &cascades, SUN).expect("the view's rows invert"));
+    let blocks = views.each_ref().map(|v| SunBlock::new(v, &cover, &plan.maps, SUN).expect("the view's rows invert").static_layer(plan.layer));
     let mut encoder = device.create_command_encoder(&Default::default());
-    depth.record(&mut encoder, &shared, &cascades, &lit_world(ctx), &[]);
+    depth.record(&mut encoder, &shared, &plan, &lit_world(ctx), &[]);
     ctx.queue.submit([encoder.finish()]);
 
     let source = format!("{}{}{LIT_SHADER}", shaders::psh::SUN_WGSL, eye_views_wgsl(0, 0));

@@ -4,17 +4,22 @@
 //! the tags tree with its imported Halo 1 (`halo1\`) and Halo 3 (`halo3\`)
 //! tags. "halo 3 elites" finds `bipd:halo3\objects\characters\elite\elite`:
 //! the game words pick the game, the type words the group, the rest match
-//! the tag's name and path (a plural matches its singular). Each hit says
-//! whether the open level holds it and the palette entry that places it,
-//! which `place.scatter {item: {tag}}` uses.
+//! the tag's name and path (a plural matches its singular). Converted
+//! tags also come from the tree's converted stores
+//! ([`crate::app::cross_game`]), which the Halo 2 manifests do not list.
+//! Each hit says whether the open level holds it, the palette entry that
+//! places it (which `place.scatter {item: {tag}}` uses) and whether it can
+//! be used, with the reason.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ::tags::repo::TagKey;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::cross_game::{Availability, Candidate, Converted, Discovery};
 use crate::app::kinds;
 
 /// Hits answered by default, and at most.
@@ -55,9 +60,9 @@ const STOP: &[&str] = &[
 
 const SEARCH: MethodDef = def(
     m::TAG_SEARCH,
-    "Find tags by plain words across every game Studio holds: the open level's tags, every mounted map's and the tags tree with its imported Halo 1 (halo1\\) and Halo 3 (halo3\\) tags, best first. `query` is words: game words (`halo 3`, `h3`, `halo 1`, `ce`, `halo 2`) pick the game, type words (biped, weapon, vehicle, scenery, equipment, machine, sound, bitmap, shader, model, effect) the group, and the rest must each match the tag's name or path (a plural matches its singular; numbers and words like place, some, around are ignored). `game` and `type` (a group such as bipd, or a type word) say the same as params. `placeable` keeps only tags the open level places now. Each hit: `tag` (tag:<group>:<path>, what place.scatter's item.tag, drop.apply and doc.open take), `game`, `maps` holding it (`here`: the open level does), and `palette` ({block, index}: the palette entry that places it here; null: this level cannot place it yet). Reads only",
+    "Find tags by plain words across every game Studio holds: the open level's tags, every mounted map's and the tags tree with its imported Halo 1 (halo1\\) and Halo 3 (halo3\\) tags and every converted level's, best first. `query` is words: game words (`halo 3`, `h3`, `halo 1`, `ce`, `halo 2`) pick the game, type words (biped, weapon, vehicle, scenery, equipment, machine, sound, bitmap, shader, model, effect) the group, and the rest must each match the tag's name or path (a plural matches its singular; numbers and words like place, some, around are ignored). `game` and `type` (a group such as bipd, or a type word) say the same as params. `placeable` keeps only tags the open level places now. Each hit: `tag` (tag:<group>:<path>, what place.scatter's item.tag, drop.apply and doc.open take), `game`, `maps` holding it (`here`: the open level does), and `palette` ({block, index}: the palette entry that places it here; null: this level cannot place it yet), `availability` (in_scenario, available: a Halo 2 map holds it and tag.take's preflight counts what it brings, check_required: a converted level holds it, blocked) with its `reason`, and `provenance` ({game, map, source, variant, converter}) of the converted levels holding it. A converted tag cannot be written into a Halo 2 package yet. Reads only",
     r#"{"query":"string","game?":"halo1|halo2|halo3","type?":"string","placeable?":"boolean","limit?":"integer (default 10, at most 50)"}"#,
-    r#"{"query":"string","game":"string|null","types":"[string]","terms":"[string]","total":"integer","hits":"[{tag,group,path,name,game,maps:[string],map_count,here,palette:{block,index}|null,score}]","problems":"[string]"}"#,
+    r#"{"query":"string","game":"string|null","types":"[string]","terms":"[string]","total":"integer","hits":"[{tag,group,path,name,game,maps:[string],map_count,here,palette:{block,index}|null,availability,reason,provenance:[{game,map,source,variant,converter}],score}]","problems":"[string]"}"#,
     r#"{"query":"blaster"}"#,
 );
 
@@ -224,6 +229,170 @@ pub fn score(w: &Wanted, group: &str, path: &str) -> Option<i32> {
 struct Found {
     maps: BTreeSet<String>,
     here: bool,
+    /// The extracted tree holds it: as main content, or only as variants.
+    main: bool,
+    variant_only: bool,
+}
+
+/// Whether a hit can be used in the open level, and why.
+fn availability(key: Option<&TagKey>, f: &Found, converted: &Converted) -> (Availability, String) {
+    if f.here {
+        return (Availability::InScenario, "the open level holds it".to_owned());
+    }
+    if f.main {
+        return (
+            Availability::Available,
+            "an extracted Halo 2 map holds it: tag.take's preflight counts what it brings".to_owned(),
+        );
+    }
+    if let Some(key) = key.filter(|k| converted.tags.contains_key(k)) {
+        return converted.judge(key);
+    }
+    let why = if f.variant_only {
+        "the extracted maps hold only variants of it: a take needs main content"
+    } else {
+        "not in the extracted tags tree (workspace.extract), so it cannot be taken"
+    };
+    (Availability::Blocked, why.to_owned())
+}
+
+/// Every tag `w` names across the open level, the mounted maps, the tags
+/// tree and the converted stores, best first.
+fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
+    // Every tag by (group, path), with the maps that hold it.
+    let mut found: BTreeMap<(String, String), Found> = BTreeMap::new();
+    let mut problems = Vec::new();
+    let open = app.loaded_map().or_else(|| app.session.map_name()).map(str::to_owned);
+    let mut ids = BTreeMap::new();
+    for t in app.tags.tags() {
+        if t.name.starts_with('#') {
+            continue;
+        }
+        let key = (kinds::group_id(t.group), t.name.clone());
+        ids.insert(key.clone(), t.id);
+        let f = found.entry(key).or_default();
+        f.here = true;
+        if let Some(map) = &open {
+            f.maps.insert(map.clone());
+        }
+    }
+    // Halo 1's and Halo 3's tags are in no Halo 2 manifest or mounted map:
+    // a query naming either game is answered without reading those, which
+    // costs every manifest of the tree per call.
+    let converted_only = matches!(w.game, Some("halo1" | "halo3"));
+    if !converted_only {
+        {
+            let mut cache = app.disc_index.borrow_mut();
+            let index = cache.index(app);
+            problems.extend(index.problems.iter().cloned());
+            for row in &index.rows {
+                let f = found.entry((row.group.clone(), row.path.clone())).or_default();
+                f.maps.insert(row.map.clone());
+            }
+        }
+        match crate::app::assets::tree(&app.tags_root()) {
+            Ok(tree) => {
+                for (key, versions) in tree {
+                    let f = found.entry((kinds::group_id(key.group), key.path.clone())).or_default();
+                    if versions.contains_key(&None) {
+                        f.main = true;
+                    } else {
+                        f.variant_only = true;
+                    }
+                    f.maps.extend(versions.into_values().flatten());
+                }
+            }
+            // No tree is no imported tags: the maps still answer.
+            Err(e) => problems.push(e),
+        }
+    }
+    // Nor is the converted stores' index read for Halo 2 alone.
+    let converted = if w.game == Some("halo2") {
+        Default::default()
+    } else {
+        app.converted_tags()
+    };
+    problems.extend(converted.problems.iter().cloned());
+    for (key, held) in &converted.tags {
+        let group = kinds::group_id(key.group);
+        if score(w, &group, &key.path).is_none() {
+            continue;
+        }
+        let f = found.entry((group, key.path.clone())).or_default();
+        f.maps.extend(held.iter().filter(|p| !p.source.is_empty()).map(|p| p.map_name()));
+    }
+
+    let mut hits: Vec<Candidate> = found
+        .into_iter()
+        .filter_map(|((group, path), f)| {
+            let mut s = score(w, &group, &path)?;
+            let palette = ids.get(&(group.clone(), path.clone())).and_then(|id| app.palette_slot(*id));
+            if palette.is_some() {
+                s += 100;
+            } else if placeable {
+                return None;
+            }
+            // `group_id` drops a code's trailing spaces (`sky `): put them back.
+            let key = ::workspace::edits::parse_key(&format!("{group:<4}:{path}")).ok()?;
+            let (availability, reason) = availability(Some(&key), &f, &converted);
+            let provenance = converted.tags.get(&key).cloned().unwrap_or_default();
+            Some(Candidate {
+                game: game_of(&path),
+                maps: f.maps,
+                here: f.here,
+                palette,
+                provenance,
+                availability,
+                reason,
+                score: s,
+                key,
+            })
+        })
+        .collect();
+    let total = hits.len();
+    hits.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then_with(|| (a.key.group.0, &a.key.path).cmp(&(b.key.group.0, &b.key.path)))
+    });
+    hits.truncate(limit);
+    Discovery { hits, total, problems }
+}
+
+impl App {
+    /// `tag.search` for the window's pickers: `query` read as [`parse`]
+    /// reads it.
+    pub fn cross_search(&mut self, query: &str, limit: usize) -> Result<Discovery, String> {
+        let w = parse(query);
+        if w.terms.is_empty() && w.groups.is_empty() && w.game.is_none() {
+            return Err(format!("{query:?} names nothing to find"));
+        }
+        self.sync_tags();
+        Ok(discover(self, &w, false, limit))
+    }
+}
+
+fn hit_json(c: &Candidate) -> Value {
+    let group = kinds::group_id(c.key.group);
+    let path = &c.key.path;
+    json!({
+        "tag": format!("tag:{group}:{path}"),
+        "group": group,
+        "path": path,
+        "name": crate::app::tag_tree::leaf(path),
+        "game": c.game,
+        "maps": c.maps.iter().take(5).collect::<Vec<_>>(),
+        "map_count": c.maps.len(),
+        "here": c.here,
+        "palette": c.palette.map(|(kind, index)| json!({
+            "block": super::params::block_name(kind),
+            "index": index,
+        })),
+        "availability": c.availability.id(),
+        "reason": c.reason,
+        "provenance": c.provenance.iter().take(5).map(|p| p.json()).collect::<Vec<_>>(),
+        "score": c.score,
+    })
 }
 
 fn search(app: &App, p: &P) -> Reply {
@@ -244,89 +413,15 @@ fn search(app: &App, p: &P) -> Reply {
         return Err(err(code::INVALID_PARAMS, format!("query: {query:?} names nothing to find")));
     }
     let limit = p.opt_usize("limit")?.unwrap_or(LIMIT).clamp(1, MAX_LIMIT);
-    let placeable = p.bool("placeable")?;
-
-    // Every tag by (group, path), with the maps that hold it.
-    let mut found: BTreeMap<(String, String), Found> = BTreeMap::new();
-    let mut problems = Vec::new();
-    let open = app.loaded_map().or_else(|| app.session.map_name()).map(str::to_owned);
-    let mut ids = BTreeMap::new();
-    for t in app.tags.tags() {
-        if t.name.starts_with('#') {
-            continue;
-        }
-        let key = (kinds::group_id(t.group), t.name.clone());
-        ids.insert(key.clone(), t.id);
-        let f = found.entry(key).or_default();
-        f.here = true;
-        if let Some(map) = &open {
-            f.maps.insert(map.clone());
-        }
-    }
-    {
-        let mut cache = app.disc_index.borrow_mut();
-        let index = cache.index(app);
-        problems.extend(index.problems.iter().cloned());
-        for row in &index.rows {
-            let f = found.entry((row.group.clone(), row.path.clone())).or_default();
-            f.maps.insert(row.map.clone());
-        }
-    }
-    match crate::app::assets::tree(&app.tags_root()) {
-        Ok(tree) => {
-            for (key, versions) in tree {
-                let f = found.entry((kinds::group_id(key.group), key.path.clone())).or_default();
-                f.maps.extend(versions.into_values().flatten());
-            }
-        }
-        // No tree is no imported tags: the maps still answer.
-        Err(e) => problems.push(e),
-    }
-
-    let mut ranked: Vec<(i32, &(String, String), &Found, Option<(scenario_edit::BlockKind, usize)>)> = found
-        .iter()
-        .filter_map(|(key, f)| {
-            let mut s = score(&w, &key.0, &key.1)?;
-            let slot = ids.get(key).and_then(|id| app.palette_slot(*id));
-            if slot.is_some() {
-                s += 100;
-            } else if placeable {
-                return None;
-            }
-            Some((s, key, f, slot))
-        })
-        .collect();
-    let total = ranked.len();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    ranked.truncate(limit);
-    let hits: Vec<Value> = ranked
-        .into_iter()
-        .map(|(s, (group, path), f, slot)| {
-            json!({
-                "tag": format!("tag:{group}:{path}"),
-                "group": group,
-                "path": path,
-                "name": crate::app::tag_tree::leaf(path),
-                "game": game_of(path),
-                "maps": f.maps.iter().take(5).collect::<Vec<_>>(),
-                "map_count": f.maps.len(),
-                "here": f.here,
-                "palette": slot.map(|(kind, index)| json!({
-                    "block": super::params::block_name(kind),
-                    "index": index,
-                })),
-                "score": s,
-            })
-        })
-        .collect();
+    let found = discover(app, &w, p.bool("placeable")?, limit);
     Ok(json!({
         "query": query,
         "game": w.game,
         "types": w.groups,
         "terms": w.terms,
-        "total": total,
-        "hits": hits,
-        "problems": problems,
+        "total": found.total,
+        "hits": found.hits.iter().map(hit_json).collect::<Vec<_>>(),
+        "problems": found.problems,
     }))
 }
 
@@ -369,4 +464,36 @@ mod tests {
         assert_eq!(game_of("halo1\\weapons\\assault rifle\\assault rifle"), "halo1");
         assert_eq!(game_of("objects\\weapons\\rifle\\battle_rifle\\battle_rifle"), "halo2");
     }
+
+    #[test]
+    fn a_converted_level_is_found_from_a_halo2_app_with_its_compatibility() {
+        use crate::app::graph::tests::Temp;
+        let t = Temp::new("cross-search");
+        let mut app = App::new();
+        app.set_data_root(t.path("data"));
+        let store = app.tags_root().join("halo3");
+        std::fs::create_dir_all(store.join("levels")).unwrap();
+        std::fs::write(
+            store.join("levels/guardian.toml"),
+            "stem = \"guardian\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = 'scnr:halo3\\levels\\multi\\guardian\\guardian'\n",
+        )
+        .unwrap();
+        std::fs::write(store.join("index"), "scen\thalo3\\objects\\minilift\t00\tdisc\tguardian\t61\t-\n").unwrap();
+
+        let found = app.cross_search("halo 3 minilift", 10).unwrap();
+        assert_eq!(found.total, 1, "{:?}", found.problems);
+        // The missing Halo 2 tree was not read.
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+        let hit = &found.hits[0];
+        assert_eq!((hit.game, hit.availability), ("halo3", Availability::CheckRequired));
+        assert_eq!(hit.maps.iter().collect::<Vec<_>>(), ["halo3_guardian"]);
+        assert_eq!(hit.provenance[0].source, "disc");
+        assert_eq!(hit_json(hit)["availability"], "check_required");
+        assert_eq!(app.cross_search("halo 1 minilift", 10).unwrap().total, 0);
+
+        // A three-letter group keeps its hit.
+        std::fs::write(store.join("index"), "736b7920\thalo3\\sky\\sky\t00\tdisc\tguardian\t61\t-\n").unwrap();
+        assert_eq!(app.cross_search("halo 3 sky", 10).unwrap().hits[0].key.group.0, *b"sky ");
+    }
+
 }

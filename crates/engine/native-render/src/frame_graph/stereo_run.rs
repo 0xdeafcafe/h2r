@@ -187,7 +187,6 @@ pub(super) fn walk(
     drawn: &Eyes,
     options: RenderOptions,
     source: gfx::timing::Source,
-    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
     runs: Vec<Range<usize>>,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     use crate::stereo::single_pass::{set_second_eye, stash_sun, write_both_sun, write_right_sun};
@@ -201,9 +200,9 @@ pub(super) fn walk(
     let targets = [scene(&mut *left), scene(&mut *right)];
     let size = targets[0].0.size;
     drawn.enter(0);
-    let mut first = Stepped::begin(gpu, &mut *left, frame, &drawn.cameras[0], options, gfx::timing::Source::Private, contact_pipes, false);
+    let mut first = Stepped::begin(gpu, &mut *left, frame, &drawn.cameras[0], options, gfx::timing::Source::Private, false);
     drawn.enter(1);
-    let mut second = Stepped::begin(gpu, &mut *right, frame, &drawn.cameras[1], options, source, contact_pipes, true);
+    let mut second = Stepped::begin(gpu, &mut *right, frame, &drawn.cameras[1], options, source, true);
     // The graph's own stages (the contact shadows, the reflections' copy,
     // the edge pass) are each eye's: a run ends at the first op one
     // follows.
@@ -269,7 +268,7 @@ pub(super) fn walk(
     first.finish(frame);
     if let Some((ring, zoomed)) = &drawn.scopes[0] {
         crate::immersive::set_walk_camera(Some(ring.camera(&drawn.pair[0])));
-        draw_scope(gpu, left, scope, frame, zoomed, options, ring, contact_pipes);
+        draw_scope(gpu, left, scope, frame, zoomed, options, ring);
     }
     // The stages that walk the right eye read the sun's block with that
     // eye's rows first: written after the left eye's submits, before the
@@ -281,7 +280,7 @@ pub(super) fn walk(
     let report = second.finish(frame);
     if let Some((ring, zoomed)) = &drawn.scopes[1] {
         crate::immersive::set_walk_camera(Some(ring.camera(&drawn.pair[1])));
-        draw_scope(gpu, right, scope, frame, zoomed, options, ring, contact_pipes);
+        draw_scope(gpu, right, scope, frame, zoomed, options, ring);
     }
     stash_sun(None);
     report

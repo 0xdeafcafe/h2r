@@ -32,9 +32,8 @@ font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }
 thiserror.workspace = true
 anyhow.workspace = true
 
-# winit has no tvOS backend; the tvOS app hosts the shell itself
-# (src/embedded.rs, ship/platform/tvos).
-[target.'cfg(not(any(target_os = "tvos", target_os = "ios")))'.dependencies]
+# The mobile and TV hosts own their window and event loop (src/embedded.rs).
+[target.'cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))'.dependencies]
 winit = "0.30"
 png = { workspace = true }
 

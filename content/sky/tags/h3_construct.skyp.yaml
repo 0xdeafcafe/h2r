@@ -1,0 +1,18 @@
+# Halo 3 Construct (`construct`; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): a planetoid, a nebula, a waypoint matte, an ocean and a storm.
+# The planetoid is a planet body (part `planetoid`, from the coverage review;
+# UNVERIFIED: no Halo 3 map is on the disc this lane could read). The sun's
+# ring is glare, not a sky part.
+format: 1
+family: halo3
+label: Halo 3 Construct
+about: A planetoid and a nebula over an ocean and a storm.
+seed: 'halo3\levels\multi\construct\sky\sky'
+bodies:
+  - kind: planet
+    art:
+      shader: 'planetoid'
+atmosphere:
+  eye: ground
+  rayleigh: 0.7
+  mie: 1.2

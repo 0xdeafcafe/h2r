@@ -604,7 +604,7 @@ mod tests {
             fps: 60,
         };
         writer.publish(
-            SlotMeta { frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
+            SlotMeta { camera: None, frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
             &[120; 32],
         );
         let reader = || Ring::open(&path).unwrap();
@@ -673,7 +673,7 @@ mod tests {
             let mut pixels = vec![value; 8 * 8 * 4];
             pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
             writer.publish(
-                SlotMeta { frame: 1, tick: Some(1), present: 1, time_us: 0, width: 8, height: 8 },
+                SlotMeta { camera: None, frame: 1, tick: Some(1), present: 1, time_us: 0, width: 8, height: 8 },
                 &pixels,
             );
             app.pairing.picture =
@@ -735,7 +735,7 @@ mod tests {
             fps: 60,
         };
         writer.publish(
-            SlotMeta { frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
+            SlotMeta { camera: None, frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
             &[120; 32],
         );
         app.pairing.picture =
@@ -1200,6 +1200,12 @@ mod tests {
             "viewport-placement-picker",
             "##outliner-body",
             "##placement-hierarchy",
+            // The scenario sidebar and the two independently scrolling tag panes.
+            "##map-tags-column",
+            // A group in that sidebar is a bounded list of up to eight rows.
+            "##sidebar-tags-table",
+            "##tag-form",
+            "##tag-aside",
             "##instances",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -2229,7 +2235,7 @@ mod tests {
         let opened = Opened { id: 1, transport: Transport::Ring, path: Some(path.clone()), size: [64, 64], format: "rgba8".into(), fps: 60 };
         let mut pixels = vec![90u8; 64 * 64 * 4];
         pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
-        writer.publish(SlotMeta { frame: 1, tick: Some(1), present: 1, time_us: 0, width: 64, height: 64 }, &pixels);
+        writer.publish(SlotMeta { camera: None, frame: 1, tick: Some(1), present: 1, time_us: 0, width: 64, height: 64 }, &pixels);
         app.pairing.picture = Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, std::time::Instant::now()));
         app.preview.focus_game = true;
         h.frames(app, 3).unwrap();
@@ -2466,7 +2472,7 @@ mod tests {
         assert!(h.scene.find("win:viewport").is_ok());
     }
 
-    /// The global bar begins with the command picker. Opening a level adds
+    /// The global menus lead into the command picker. Opening a level adds
     /// its tab beside the level menu in the strip immediately below the bar.
     #[test]
     fn opening_a_level_adds_a_tab_to_the_document_strip() {
@@ -2478,8 +2484,10 @@ mod tests {
             let mut bar: Vec<_> =
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+            let search = bar.iter().find(|i| i.label.ends_with("##bar-studio")).expect("command picker");
+            let content = bar.iter().find(|i| i.label.ends_with("###bar-content")).expect("content menu");
             assert!(
-                bar.first().is_some_and(|i| i.label.ends_with("##bar-studio")),
+                search.rect[0] >= content.rect[2] && search.rect[2] > search.rect[0],
                 "{:?}",
                 bar.iter().map(|i| &i.label).collect::<Vec<_>>()
             );
@@ -2829,7 +2837,8 @@ mod tests {
         let link = app.frame.chain.current().expect("a link in front");
         assert_eq!(link.address.to_string(), "tag:weap:objects\\weapons\\rifle");
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
-        assert_eq!(link.lens, "fields");
+        // A plain click opens the primary editor. Here that editor is the field form.
+        assert_eq!(link.lens, "primary");
         h.step(&mut app, &Step::Click("Reveal in tree".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));

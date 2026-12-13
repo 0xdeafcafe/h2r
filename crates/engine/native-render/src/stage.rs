@@ -348,11 +348,8 @@ pub trait Stage: Send {
     }
 
     /// The guest layer this stage draws, when it draws one: the frame
-    /// graph places Ambient Occlusion's stage after the last stage of
-    /// layers 3 to 5 and before the first of layer 7 or above
-    /// (docs/engine/native-render/post/graphics-options.md, "Ambient Occlusion"), and copies
-    /// the view's colour and depth before layer 8's first stage when
-    /// Reflections is Full ([`crate::frame_graph::reflections`]).
+    /// graph copies the view's colour and depth before layer 8's first
+    /// stage when Reflections is Full ([`crate::frame_graph::reflections`]).
     fn layer(&self) -> Option<u8> {
         None
     }
@@ -416,7 +413,7 @@ pub trait Stage: Send {
     }
 
     /// Whether the stage draws the view's own sky, which the 3D sky's
-    /// bodies follow (`crate::frame_graph::volumes::body_stages`) so the fog
+    /// bodies follow (`crate::frame_graph::sky_stage::body_stages`) so the fog
     /// the view lays after its sky lies over them as it lies over the
     /// painted sky. A sky-pass stage that mirrors is it (the sky model's
     /// draw, not the ocean's reflection of it); a game's sky stage that
@@ -428,10 +425,20 @@ pub trait Stage: Send {
     /// The 3D sky's bodies (bit `i` for body `i`) that draw right after
     /// this stage, because their painted parts came next in the sky's own
     /// order: a sky stage is a run of the sky's parts between two body
-    /// parts, and the bodies' own stage (`crate::frame_graph::volumes`)
+    /// parts, and the bodies' own stage (`crate::frame_graph::sky_stage`)
     /// follows it with the bodies of its mask alone. 0 for any other stage.
     fn bodies_after(&self) -> u32 {
         0
+    }
+
+    /// Whether the stage draws the 3D sky's far models
+    /// (`crate::sky_far_layer`): the walk draws it on a colour and depth of
+    /// their own, cleared for the view, where the models hide only one
+    /// another; the sky stage then lays the colour over the pixels the
+    /// level's depth leaves to the sky. Nothing of the level's depth,
+    /// colour or light is touched.
+    fn far_layer(&self) -> bool {
+        false
     }
 
     /// The stage's work for the mirror: [`Stage::record`] under the

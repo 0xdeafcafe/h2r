@@ -575,6 +575,17 @@ pub enum Request {
         #[serde(default)]
         stdin: Option<String>,
     },
+    /// `h2 lab studio`: after `ok` this connection is one `h2 agent`
+    /// session on one game, a line each way ([`studio_refusal`];
+    /// host/studio.rs). `target` is a running run's id or `player`, where
+    /// `pid` picks among several games. Not a job.
+    Studio {
+        target: String,
+        #[serde(default)]
+        pid: Option<u32>,
+        #[serde(default)]
+        act: bool,
+    },
     /// Store a recording's input (hex) under `recordings/<name>`, or a
     /// PGO profile under `pgo/<name>` with `kind: "pgo"`.
     Put {
@@ -710,6 +721,15 @@ pub fn validate(r: &Request) -> Result<()> {
                 AGENT_STDIN_MAX >> 10
             );
             Ok(())
+        }
+        Request::Studio { target, pid, .. } => {
+            if target == STUDIO_PLAYER {
+                ensure!(pid.is_none_or(|p| p > 0), "pid must be a process id");
+                Ok(())
+            } else {
+                ensure!(pid.is_none(), "--pid is for the player's game");
+                check_job_id(target)
+            }
         }
         Request::PlayerAgent {
             pid,
@@ -867,6 +887,61 @@ pub fn player_refusal(args: &[String]) -> Option<String> {
             args.join(" ")
         )
     })
+}
+
+/// The `studio` target that is the game the player started.
+pub const STUDIO_PLAYER: &str = "player";
+
+/// What a `studio` session calls without `act`: exact names, each of which
+/// only looks. `vr.capture` is here because the host chooses where its
+/// picture goes. `host.memory` is refused with `report`.
+const STUDIO_READS: &[&str] = &[
+    agent_proto::method::STATUS,
+    agent_proto::method::METHODS,
+    agent_proto::method::FEATURES,
+    agent_proto::method::LOAD_TIMELINE,
+    agent_proto::method::PROFILE_COUNTERS,
+    agent_proto::method::HOST_MEMORY,
+    agent_proto::method::VR_GRIP,
+    agent_proto::vr_headset::STATUS,
+    agent_proto_vr::method::VR_HANDS,
+    agent_proto_vr::method::VR_BODY,
+    agent_proto_vr::method::VR_RIG,
+    agent_proto_vr::method::VR_RECORD_STATUS,
+    agent_proto_vr::method::VR_RECORDINGS,
+    agent_proto_vr::method::VR_CULL_SNAPSHOT,
+    agent_proto_vr::method::VR_SCALE,
+    agent_proto_vr::method::VR_TUNING,
+    agent_proto_vr::method::VR_STREAM_STATUS,
+    agent_proto_vr::method::VR_STREAM_METRICS,
+    agent_proto_vr::method::VR_PROJECTION,
+    agent_proto_vr::method::VR_CAPTURE,
+    "render.head.current",
+    "settings.list",
+];
+
+/// Methods that turn the connection into an event or binary stream, which
+/// a `studio` session (a line each way) can't carry, with or without `act`.
+const STUDIO_STREAMS: &[&str] = &[
+    agent_proto::method::SUBSCRIBE,
+    agent_proto::live::SUBSCRIBE,
+    agent_proto::picture::OPEN,
+];
+
+/// Why a `studio` session does not make this call; `None` when it does.
+pub fn studio_refusal(method: &str, params: &serde_json::Value, act: bool) -> Option<String> {
+    if STUDIO_STREAMS.contains(&method) {
+        return Some(format!("{method} is a stream; h2 lab studio does not carry it"));
+    }
+    // Params by position would get past the checks on their names here
+    // and the host's own `vr.capture` path.
+    if !(params.is_null() || params.is_object()) {
+        return Some(format!("{method}: params must be an object"));
+    }
+    let report = method == agent_proto::method::HOST_MEMORY
+        && params.get("report").is_some_and(|r| r != &serde_json::Value::Bool(false));
+    (!act && (report || !STUDIO_READS.contains(&method)))
+        .then(|| format!("{method} may change the game; start h2 lab studio with --act to make it"))
 }
 
 /// Labels may include spaces and Unicode text. Use Rust's printable character
@@ -1564,6 +1639,33 @@ mod tests {
             run(r#"{"cmd":"run","name":"Fixture","h2":"/bin/sh"}"#).is_err(),
             "unknown fields are refused"
         );
+    }
+
+    #[test]
+    fn a_studio_session_reads_unless_it_acts_and_never_streams() {
+        use serde_json::{Value, json};
+        for read in ["session.status", "session.methods", "vr.stream.status", "vr.tuning", "vr.capture"] {
+            assert_eq!(studio_refusal(read, &Value::Null, false), None, "{read}");
+        }
+        for write in ["vr.stream.start", "vr.tuning.set", "vr.pose.set", "session.claim", "input.pad", "vr.app", "made.up"] {
+            assert!(studio_refusal(write, &Value::Null, false).unwrap().contains("--act"), "{write}");
+            assert_eq!(studio_refusal(write, &json!({}), true), None, "{write}");
+        }
+        for stream in ["session.subscribe", "live.subscribe", "render.picture.open"] {
+            assert!(studio_refusal(stream, &Value::Null, true).is_some(), "{stream}");
+        }
+        assert_eq!(studio_refusal("host.memory", &json!({}), false), None);
+        assert!(studio_refusal("host.memory", &json!({"report": true}), false).is_some());
+        assert!(studio_refusal("vr.capture", &json!(["eyes", "/tmp/x.png"]), true).is_some());
+    }
+
+    #[test]
+    fn studio_requests_name_a_job_or_the_player() {
+        assert!(run(r#"{"cmd":"studio","target":"0003"}"#).is_ok());
+        assert!(run(r#"{"cmd":"studio","target":"player","pid":4001,"act":true}"#).is_ok());
+        assert!(run(r#"{"cmd":"studio","target":"0003","pid":4001}"#).is_err());
+        assert!(run(r#"{"cmd":"studio","target":"player","pid":0}"#).is_err());
+        assert!(run(r#"{"cmd":"studio","target":"../x"}"#).is_err());
     }
 
     #[test]

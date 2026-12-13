@@ -3,7 +3,10 @@
 //! semantic tokens, with completion as you type, hover, signature help,
 //! underlined problems and their quick fixes, rename, go to definition,
 //! the uses of the name at the cursor, the check report, and the reload
-//! into the paired game. "Open in VS Code", "Open in Zed" and "Open in
+//! into the paired game. **Symbols** (Cmd+Shift+O) searches the outline and
+//! jumps, **Back** returns from a jump, F8 and Shift+F8 step through the
+//! problems, and the line under the toolbar says what is saved and
+//! reloaded where. "Open in VS Code", "Open in Zed" and "Open in
 //! editor" hand the script's file to an outside editor; [`poll`]
 //! (`App::poll_external`) brings its saves back and sends edits here to
 //! the file.
@@ -33,7 +36,7 @@ use dear_imgui_rs::{
 use agent_proto::rules::ReloadMode;
 
 use crate::app::App;
-use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, Pane, RulesEditor, Span};
+use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, Pane, RulesEditor, Span, outline};
 use crate::theme::{self, Fonts, icon};
 
 /// The most rows the list at the caret shows before it scrolls.
@@ -47,18 +50,18 @@ const POPUP_COLUMNS: f32 = 60.0;
 /// cursor move, takes the list's selected row on Enter or Tab, keeps the
 /// cursor still while Up and Down move the list, and reports the cursor
 /// and the last character typed.
-struct Caret<'a> {
-    want: &'a mut Option<usize>,
-    edit: &'a mut Option<Edit>,
-    cursor: &'a mut usize,
+pub(super) struct Caret<'a> {
+    pub(super) want: &'a mut Option<usize>,
+    pub(super) edit: &'a mut Option<Edit>,
+    pub(super) cursor: &'a mut usize,
     /// The edit the list's selected row makes, taken on Enter or Tab.
-    accept: Option<Edit>,
-    accepted: &'a mut bool,
+    pub(super) accept: Option<Edit>,
+    pub(super) accepted: &'a mut bool,
     /// Where to keep the cursor this frame (Up or Down moved the list).
-    hold: Option<usize>,
+    pub(super) hold: Option<usize>,
     /// A character a shortcut used this frame, not to be typed.
-    swallow: Option<char>,
-    typed: &'a mut Option<char>,
+    pub(super) swallow: Option<char>,
+    pub(super) typed: &'a mut Option<char>,
 }
 
 impl InputTextCallbackHandler for Caret<'_> {
@@ -137,12 +140,14 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     }
     sync_tags(app);
     toolbar(ui, app, fonts, dialogs);
+    target_row(ui, app);
     conflict_row(ui, app);
     rename_row(ui, app);
     let status = ui.frame_height_with_spacing();
     let pane_h = (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0);
     let mut notes = Vec::new();
-    theme::panel_body_above(ui, "##rules-body", pane_h + status, || {
+    let body = (ui.content_region_avail()[1] - pane_h - status).max(ui.text_line_height_with_spacing() * 4.0);
+    crate::theme::code_pane(ui, "##rules-body", body, || {
         notes.extend(editor(ui, &mut app.rules, fonts));
     });
     pane(ui, app, fonts, pane_h);
@@ -241,10 +246,13 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     }
 }
 
-/// One row of controls in groups: the file (New, Open, Save), the text
-/// (Format, Rename), where it goes (Export, Open in) and, at the right,
-/// the game (the reload mode, Reload in game, Reload on save).
+/// The controls in groups: the file (New, Open, Save), the text (Symbols,
+/// Back, Format, Rename), where it goes (Export, Open in) and the game (the
+/// reload mode, Reload in game, Reload on save). A narrow window puts
+/// Format, Rename, Export and Open in under **More**, and the game group
+/// takes the next line when it does not fit beside the rest.
 fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
+    let narrow = ui.content_region_avail()[0] < NARROW;
     new_picker(ui, app, fonts);
     ui.same_line();
     if controls::picker(ui, &format!("{} Open", icon::FOLDER_OPEN), "rules-open")
@@ -260,27 +268,36 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     ui.set_item_tooltip(if app.rules.reload_on_save { "Save the script and reload it into the game (Cmd+S)" } else { "Save the script (Cmd+S)" });
 
     controls::strip_rule(ui);
-    if controls::ghost(ui, "Format", "rules-format")
-        && let Err(why) = app.rules.format()
-    {
-        app.error(why);
+    symbols_picker(ui, app);
+    if app.rules.can_jump_back() {
+        ui.same_line();
+        if controls::ghost(ui, "Back", "rules-back") {
+            app.rules.jump_back();
+        }
+        ui.set_item_tooltip("Return to where the last jump left");
     }
-    ui.set_item_tooltip("Lay the script out the standard way (Shift+Alt+F)");
-    ui.same_line();
-    if controls::ghost(ui, "Rename", "rules-rename")
-        && let Err(why) = app.rules.start_rename()
-    {
-        app.info(why);
+    if narrow {
+        ui.same_line();
+        more_menu(ui, app, dialogs);
+    } else {
+        ui.same_line();
+        if controls::ghost(ui, "Format", "rules-format") {
+            format_script(app);
+        }
+        ui.set_item_tooltip("Lay the script out the standard way (Shift+Alt+F)");
+        ui.same_line();
+        if controls::ghost(ui, "Rename", "rules-rename") {
+            rename_at_cursor(app);
+        }
+        ui.set_item_tooltip("Rename the name at the cursor and every use of it (F2)");
+
+        controls::strip_rule(ui);
+        export_menu(ui, app, dialogs);
+        ui.same_line();
+        open_in_menu(ui, app);
     }
-    ui.set_item_tooltip("Rename the name at the cursor and every use of it (F2)");
 
-    controls::strip_rule(ui);
-    export_menu(ui, app, dialogs);
-    ui.same_line();
-    open_in_menu(ui, app);
-
-    // The game group, right-aligned when it fits: the reload mode as a
-    // segmented control, Reload in game, Reload on save.
+    // The game group, right-aligned when it fits.
     const MODES: [ReloadMode; 3] = [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart];
     let labels = MODES.map(mode_label);
     let go = format!("{} Reload in game", icon::PLAY);
@@ -292,6 +309,8 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     let right = x + ui.content_region_avail()[0];
     if right - group > x + controls::strip_rule_width() {
         ui.set_cursor_pos([right - group, ui.cursor_pos()[1]]);
+    } else {
+        ui.new_line();
     }
     let at = MODES.iter().position(|m| *m == app.rules.mode).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &labels, "rules-mode", at) {
@@ -321,6 +340,161 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         if ui.is_key_pressed(Key::S) && !io.key_shift() {
             app.dispatch(crate::app::Action::SaveRules);
         }
+    }
+    if ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed(Key::F8) {
+        step_problem(app, io.key_shift());
+    }
+}
+
+/// Under this window width the toolbar keeps its rarer verbs under More.
+const NARROW: f32 = 760.0;
+
+fn format_script(app: &mut App) {
+    if let Err(why) = app.rules.format() {
+        app.error(why);
+    }
+}
+
+fn rename_at_cursor(app: &mut App) {
+    if let Err(why) = app.rules.start_rename() {
+        app.info(why);
+    }
+}
+
+/// The verbs a narrow toolbar has no room for.
+fn more_menu(ui: &Ui, app: &mut App, dialogs: bool) {
+    let Some(_list) = controls::menu(ui, "More", "rules-more", "Format, rename, export and outside editors") else {
+        return;
+    };
+    if ui.selectable("Format") {
+        format_script(app);
+    }
+    if ui.selectable("Rename") {
+        rename_at_cursor(app);
+    }
+    ui.separator();
+    export_items(ui, app, dialogs);
+    ui.separator();
+    open_in_items(ui, app);
+}
+
+/// The cursor on the next (or previous) problem, with the pane showing it.
+fn step_problem(app: &mut App, back: bool) {
+    let r = &mut app.rules;
+    let rows = rules_edit::problems(&r.text, &r.analysis.diagnostics);
+    if let Some(at) = outline::next_problem(&rows, r.cursor, back) {
+        r.pane = Pane::Problems;
+        r.jump(at);
+    }
+}
+
+/// The symbol list's state: the search and the row picked.
+#[derive(Default)]
+struct SymbolPick {
+    query: String,
+    picked: usize,
+    focus: bool,
+}
+
+thread_local! {
+    static SYMBOL_PICK: std::cell::RefCell<SymbolPick> = std::cell::RefCell::new(SymbolPick::default());
+}
+
+const SYMBOLS: &str = "##rules-symbols";
+
+/// **Symbols**: a search over everything the script declares; Up, Down and
+/// Enter or a click jump there.
+fn symbols_picker(ui: &Ui, app: &mut App) {
+    let pressed = controls::picker(ui, "Symbols", "rules-symbols");
+    ui.set_item_tooltip("Find a name the script declares and go to it (Cmd+Shift+O)");
+    let io = ui.io();
+    let shortcut = (io.key_ctrl() || io.key_super())
+        && io.key_shift()
+        && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
+        && ui.is_key_pressed(Key::O);
+    if pressed || shortcut {
+        SYMBOL_PICK.with_borrow_mut(|p| {
+            *p = SymbolPick { focus: true, ..SymbolPick::default() };
+        });
+        ui.open_popup(SYMBOLS);
+    }
+    let Some(_popup) = ui.begin_popup(SYMBOLS) else {
+        return;
+    };
+    let items = &app.rules.analysis.outline;
+    let width = 420.0f32.min(ui.main_viewport().work_size()[0] * 0.8);
+    let mut go = None;
+    SYMBOL_PICK.with_borrow_mut(|st| {
+        if std::mem::take(&mut st.focus) {
+            ui.set_keyboard_focus_here();
+        }
+        ui.set_next_item_width(width);
+        let typed = ui
+            .input_text("##rules-symbols-search", &mut st.query)
+            .hint(format!("{} Search symbols", icon::SEARCH))
+            .build();
+        let shown = outline::matching(items, &st.query);
+        if typed {
+            st.picked = outline::best(items, &st.query).unwrap_or(0);
+        }
+        let mut moved = typed;
+        let at = shown.iter().position(|&i| i == st.picked).unwrap_or(0);
+        if ui.is_key_pressed(Key::DownArrow) {
+            st.picked = shown.get(at + 1).or(shown.last()).copied().unwrap_or(0);
+            moved = true;
+        }
+        if ui.is_key_pressed(Key::UpArrow) {
+            st.picked = shown.get(at.saturating_sub(1)).copied().unwrap_or(0);
+            moved = true;
+        }
+        if shown.is_empty() {
+            ui.text_disabled("Nothing matches.");
+            return;
+        }
+        let row = ui.text_line_height_with_spacing();
+        theme::bounded_list(ui, "##rules-symbols-list", width, row, shown.len(), 16, || {
+            for &i in &shown {
+                let s = &items[i];
+                let indent = "    ".repeat(s.depth);
+                if ui.selectable_config(format!("{indent}{}##symbol{i}", s.name)).selected(i == st.picked).build() {
+                    go = Some(s.at);
+                }
+                if moved && i == st.picked {
+                    ui.set_scroll_here_y(0.5);
+                }
+                if !s.detail.is_empty() {
+                    ui.same_line();
+                    ui.text_disabled(&s.detail);
+                }
+            }
+        });
+        if ui.is_key_pressed(Key::Enter) && shown.contains(&st.picked) {
+            go = Some(items[st.picked].at);
+        }
+    });
+    if let Some(at) = go {
+        app.rules.jump(at);
+        ui.close_current_popup();
+    }
+}
+
+/// What the buffer is, where Save writes it and where a reload goes.
+fn target_row(ui: &Ui, app: &App) {
+    let r = &app.rules;
+    let (file, state) = match &r.path {
+        Some(p) => (p.display().to_string(), if r.dirty() { "Unsaved draft" } else { "Saved" }),
+        None => ("no file yet".to_owned(), if r.dirty() { "Unsaved draft" } else { "Not saved" }),
+    };
+    let colour = if r.dirty() { theme::WARN } else { theme::DIM };
+    ui.text_colored(colour, format!("{} \u{b7} {state}", r.title));
+    let line = format!("Save: {file}  \u{b7}  Reload: Studio's game");
+    ui.same_line();
+    if ui.calc_text_size(&line)[0] > ui.content_region_avail()[0] {
+        ui.new_line();
+    }
+    ui.text_disabled(&line);
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip(&line);
     }
 }
 
@@ -460,6 +634,10 @@ fn export_menu(ui: &Ui, app: &mut App, dialogs: bool) {
     let Some(_list) = controls::menu(ui, "Export", "rules-export", "Write the script or its game variant to a file") else {
         return;
     };
+    export_items(ui, app, dialogs);
+}
+
+fn export_items(ui: &Ui, app: &mut App, dialogs: bool) {
     if ui.selectable("Script file\u{2026}")
         && let Some(path) = save_dialog(dialogs, &app.rules)
     {
@@ -487,6 +665,10 @@ fn open_in_menu(ui: &Ui, app: &mut App) {
     let Some(_list) = controls::menu(ui, "Open in", "rules-open-in", "Edit the script in an outside editor") else {
         return;
     };
+    open_in_items(ui, app);
+}
+
+fn open_in_items(ui: &Ui, app: &mut App) {
     if ui.selectable("VS Code") {
         open_in_editor(app, Some("code"));
     }
@@ -675,7 +857,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
         .map(|l| ui.calc_text_size(l)[0])
         .fold(0.0f32, f32::max);
     let gutter = gutter_width(ui, lines, pad[0]);
-    let width = (ui.content_region_avail()[0] - gutter).max(widest + 2.0 * pad[0] + ui.calc_text_size("MMMM")[0]);
+    let width = code_width(ui, gutter, widest, pad[0]);
     // At least the panel's height, and one line more than the text, so the
     // widget never scrolls itself: the panel scrolls, and the colouring
     // stays where the glyphs are.
@@ -736,6 +918,9 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
         }
     }
 
+    // A cursor put somewhere from outside the text (a problem, a symbol, a
+    // definition) is brought into view.
+    let reveal = std::mem::take(&mut r.reveal) || r.want_cursor.is_some();
     let pending = r.want_cursor.is_some() || r.edit.is_some();
     if pending && !r.typing && r.renaming.is_none() {
         ui.set_keyboard_focus_here();
@@ -794,26 +979,34 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
 
     r.refresh();
     frame(ui, [min[0] - gutter, min[1]], max);
-    current_line(ui, r, [min[0] - gutter, origin[1]], max[0], lh);
-    line_numbers(ui, r, [min[0] - gutter, origin[1]], gutter, pad[0], lh, lines);
+    current_line(ui, &r.text, r.cursor, [min[0] - gutter, origin[1]], max[0], lh);
+    let marked: Vec<(usize, &str)> = r
+        .analysis
+        .diagnostics
+        .iter()
+        .map(|d| (d.range.start.line as usize, rules_edit::severity_name(d.severity)))
+        .collect();
+    line_numbers(ui, &r.text, r.cursor, &marked, [min[0] - gutter, origin[1]], gutter, pad[0], lh);
     let marks = if r.typing { r.marks().to_vec() } else { Vec::new() };
     highlight(ui, &r.text, &marks, origin, lh);
     let spans = rules_edit::spans(&r.text, &r.analysis.tokens);
     paint(ui, &r.text, &spans, origin, lh);
-    underline(ui, r, origin, lh);
+    let under_lines: Vec<(usize, usize, &str)> = r
+        .analysis
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let at = rules_edit::byte_at(&r.text, d.range.start);
+            let end = rules_edit::byte_at(&r.text, d.range.end);
+            (at, end, rules_edit::severity_name(d.severity))
+        })
+        .collect();
+    underline(ui, &r.text, &under_lines, origin, lh);
 
-    // Keep the cursor's line in view when it moves (the panel scrolls,
-    // not the widget).
-    if r.typing && r.cursor != before_cursor {
-        let line = rules_edit::position_at(&r.text, r.cursor).line as f32;
-        let y = origin[1] + line * lh;
-        let top = ui.window_pos()[1];
-        let bottom = top + ui.window_size()[1];
-        if y < top {
-            ui.set_scroll_y(ui.scroll_y() - (top - y) - lh);
-        } else if y + lh > bottom {
-            ui.set_scroll_y(ui.scroll_y() + (y + lh - bottom) + lh);
-        }
+    // Keep the cursor in view when it moves (the panel scrolls, not the
+    // widget).
+    if reveal || (r.typing && r.cursor != before_cursor) {
+        follow_caret(ui, &r.text, r.cursor, origin, lh, reveal);
     }
 
     // Cmd+click goes to the declaration.
@@ -824,7 +1017,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
         }
     }
 
-    let caret = caret_point(ui, r, origin, lh);
+    let caret = caret_point(ui, &r.text, r.cursor, origin, lh);
     let under = (hovered && !ui.is_mouse_down(MouseButton::Left))
         .then(|| byte_under(ui, &r.text, origin, lh, ui.io().mouse_pos()));
     drop(code_font);
@@ -841,14 +1034,45 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
 
 /// The width of the line numbers' column: the last line's digits (two at
 /// least), padded.
-fn gutter_width(ui: &Ui, lines: usize, pad: f32) -> f32 {
+pub(super) fn gutter_width(ui: &Ui, lines: usize, pad: f32) -> f32 {
     let digits = lines.to_string().len().max(2);
     ui.calc_text_size("0")[0] * digits as f32 + 3.0 * pad + 4.0
 }
 
+/// How wide the text widget is in a body that scrolls sideways: the body,
+/// or the widest line when that is wider.
+pub(super) fn code_width(ui: &Ui, gutter: f32, widest: f32, pad: f32) -> f32 {
+    let style = ui.clone_style();
+    let body = ui.window_size()[0] - 2.0 * style.window_padding()[0] - style.scrollbar_size();
+    (body - gutter).max(widest + 2.0 * pad + ui.calc_text_size("MMMM")[0])
+}
+
+/// Scrolls the body so the cursor shows, both ways. A jump (`reveal`)
+/// lands a third of the way down.
+pub(super) fn follow_caret(ui: &Ui, text: &str, cursor: usize, origin: [f32; 2], lh: f32, reveal: bool) {
+    let [x, below] = caret_point(ui, text, cursor, origin, lh);
+    let y = below - lh - 2.0;
+    let [left, top] = ui.window_pos();
+    let [w, h] = ui.window_size();
+    let (bottom, right) = (top + h, left + w);
+    if reveal && (y < top || y + lh > bottom) {
+        ui.set_scroll_y((ui.scroll_y() + (y - top) - (bottom - top) / 3.0).max(0.0));
+    } else if y < top {
+        ui.set_scroll_y(ui.scroll_y() - (top - y) - lh);
+    } else if y + lh > bottom {
+        ui.set_scroll_y(ui.scroll_y() + (y + lh - bottom) + lh);
+    }
+    let margin = ui.calc_text_size("MMMM")[0];
+    if x > right - margin {
+        ui.set_scroll_x(ui.scroll_x() + x - (right - margin));
+    } else if x < left + margin && ui.scroll_x() > 0.0 {
+        ui.set_scroll_x((ui.scroll_x() - (left + margin - x)).max(0.0));
+    }
+}
+
 /// A faint band across the cursor's line.
-fn current_line(ui: &Ui, r: &RulesEditor, left: [f32; 2], right: f32, lh: f32) {
-    let line = rules_edit::position_at(&r.text, r.cursor).line as f32;
+pub(super) fn current_line(ui: &Ui, text: &str, cursor: usize, left: [f32; 2], right: f32, lh: f32) {
+    let line = rules_edit::position_at(text, cursor).line as f32;
     let y = left[1] + line * lh;
     ui.get_window_draw_list()
         .add_rect([left[0], y], [right, y + lh], theme::SCRIPT_LINE)
@@ -858,8 +1082,20 @@ fn current_line(ui: &Ui, r: &RulesEditor, left: [f32; 2], right: f32, lh: f32) {
 
 /// The line numbers, right-aligned in the column left of the text, the
 /// cursor's line brighter and a dot in its severity's colour beside a
-/// line with a problem. Only the lines in view are drawn.
-fn line_numbers(ui: &Ui, r: &RulesEditor, left: [f32; 2], gutter: f32, pad: f32, lh: f32, lines: usize) {
+/// line with a problem (`marked`: the 0-based line and the severity).
+/// Only the lines in view are drawn.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn line_numbers(
+    ui: &Ui,
+    source: &str,
+    cursor: usize,
+    marked: &[(usize, &str)],
+    left: [f32; 2],
+    gutter: f32,
+    pad: f32,
+    lh: f32,
+) {
+    let lines = source.split('\n').count().max(1);
     let list = ui.get_window_draw_list();
     let edge = left[0] + gutter - pad;
     list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::RULE)
@@ -868,15 +1104,13 @@ fn line_numbers(ui: &Ui, r: &RulesEditor, left: [f32; 2], gutter: f32, pad: f32,
     let bottom = top + ui.window_size()[1];
     let first = ((top - left[1]) / lh).floor().max(0.0) as usize;
     let last = (((bottom - left[1]) / lh).ceil().max(0.0) as usize).min(lines);
-    let current = rules_edit::position_at(&r.text, r.cursor).line as usize;
-    let mut worst: Vec<Option<&'static str>> = vec![None; lines];
-    for d in &r.analysis.diagnostics {
-        let l = d.range.start.line as usize;
-        if let Some(w) = worst.get_mut(l) {
-            let s = rules_edit::severity_name(d.severity);
-            if w.is_none() || s == "error" {
-                *w = Some(s);
-            }
+    let current = rules_edit::position_at(source, cursor).line as usize;
+    let mut worst: Vec<Option<&str>> = vec![None; lines];
+    for &(l, s) in marked {
+        if let Some(w) = worst.get_mut(l)
+            && (w.is_none() || s == "error")
+        {
+            *w = Some(s);
         }
     }
     for n in first..last {
@@ -894,7 +1128,7 @@ fn line_numbers(ui: &Ui, r: &RulesEditor, left: [f32; 2], gutter: f32, pad: f32,
 }
 
 /// The text area's frame, under the widget.
-fn frame(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
+pub(super) fn frame(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     let rounding = ui.clone_style().frame_rounding();
     ui.get_window_draw_list()
         .add_rect(min, max, theme::SCRIPT_FRAME)
@@ -928,7 +1162,7 @@ fn highlight(ui: &Ui, text: &str, marks: &[Mark], origin: [f32; 2], lh: f32) {
 
 /// Draws the text again in the token colours: each line's runs between
 /// tokens in plain text, each token in its kind's colour.
-fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f32) {
+pub(super) fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f32) {
     let list = ui.get_window_draw_list();
     if spans.is_empty() {
         for (row, line) in text.split('\n').enumerate() {
@@ -966,35 +1200,30 @@ fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f32) {
     }
 }
 
-/// A line under each diagnostic's range, in its severity's colour.
-fn underline(ui: &Ui, r: &RulesEditor, origin: [f32; 2], lh: f32) {
+/// A line under each problem's bytes (start, end, severity), to the end
+/// of the line it starts on.
+pub(super) fn underline(ui: &Ui, text: &str, problems: &[(usize, usize, &str)], origin: [f32; 2], lh: f32) {
     let list = ui.get_window_draw_list();
-    let lines: Vec<&str> = r.text.split('\n').collect();
-    for d in &r.analysis.diagnostics {
-        let Some(line) = lines.get(d.range.start.line as usize) else {
-            continue;
-        };
-        let start = rules_edit::byte_at(line, ::rules::ide::Position { line: 0, character: d.range.start.character });
-        let end = if d.range.end.line == d.range.start.line {
-            rules_edit::byte_at(line, ::rules::ide::Position { line: 0, character: d.range.end.character })
-        } else {
-            line.len()
-        };
-        let x0 = origin[0] + ui.calc_text_size(&line[..start])[0];
+    for &(at, end, severity) in problems {
+        let at = boundary(text, at);
+        let line = rules_edit::position_at(text, at).line as f32;
+        let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+        let end = boundary(text, end.min(line_end)).max(at);
+        let x0 = origin[0] + ui.calc_text_size(&text[start..at])[0];
         // An empty range still marks a character's width.
-        let x1 = if end > start {
-            origin[0] + ui.calc_text_size(&line[..end])[0]
+        let x1 = if end > at {
+            origin[0] + ui.calc_text_size(&text[start..end])[0]
         } else {
             x0 + ui.calc_text_size("M")[0]
         };
-        let y = origin[1] + (d.range.start.line as f32 + 1.0) * lh - 1.0;
-        let colour = theme::severity_colour(rules_edit::severity_name(d.severity));
-        list.add_line([x0, y], [x1, y], colour).thickness(1.5).build();
+        let y = origin[1] + (line + 1.0) * lh - 1.0;
+        list.add_line([x0, y], [x1, y], theme::severity_colour(severity)).thickness(1.5).build();
     }
 }
 
 /// The byte of the text under a screen point.
-fn byte_under(ui: &Ui, text: &str, origin: [f32; 2], lh: f32, at: [f32; 2]) -> usize {
+pub(super) fn byte_under(ui: &Ui, text: &str, origin: [f32; 2], lh: f32, at: [f32; 2]) -> usize {
     let line = ((at[1] - origin[1]) / lh).floor().max(0.0) as usize;
     let mut start = 0;
     for _ in 0..line {
@@ -1015,40 +1244,38 @@ fn byte_under(ui: &Ui, text: &str, origin: [f32; 2], lh: f32, at: [f32; 2]) -> u
 }
 
 /// The screen point under the cursor's line, where the list opens.
-fn caret_point(ui: &Ui, r: &RulesEditor, origin: [f32; 2], lh: f32) -> [f32; 2] {
-    let at = r.cursor.min(r.text.len());
-    let line_start = r.text[..at].rfind('\n').map_or(0, |i| i + 1);
-    let line = r.text[..at].matches('\n').count();
-    let x = origin[0] + ui.calc_text_size(&r.text[line_start..at])[0];
+pub(super) fn caret_point(ui: &Ui, text: &str, cursor: usize, origin: [f32; 2], lh: f32) -> [f32; 2] {
+    let at = boundary(text, cursor);
+    let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line = text[..at].matches('\n').count();
+    let x = origin[0] + ui.calc_text_size(&text[line_start..at])[0];
     [x, origin[1] + (line as f32 + 1.0) * lh + 2.0]
 }
 
 /// The list at the caret: a window of its own that never takes the
-/// keyboard from the text, kept in front. Up and Down move it, Enter or
-/// Tab takes the row (`Caret`), a click takes one, Escape closes it.
-fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, at: [f32; 2], follow: bool) {
-    let Some(m) = &r.menu else {
-        return;
-    };
+/// keyboard from the text, kept in front. `rows` are labels and details,
+/// `doc` the selected row's markdown. Returns the row clicked.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn caret_menu(
+    ui: &Ui,
+    fonts: &Fonts,
+    id: &str,
+    at: [f32; 2],
+    title: Option<&str>,
+    rows: &[(&str, &str)],
+    selected: usize,
+    follow: bool,
+    doc: &str,
+) -> Option<usize> {
     let row = ui.text_line_height_with_spacing();
     let gap = ui.calc_text_size("MM")[0];
-    let width = m
-        .choices
+    let width = rows
         .iter()
-        .map(|c| ui.calc_text_size(&c.label)[0] + gap + ui.calc_text_size(&c.detail)[0])
+        .map(|(label, detail)| ui.calc_text_size(label)[0] + gap + ui.calc_text_size(detail)[0])
         .fold(ui.calc_text_size("Nothing to complete")[0], f32::max)
         .min(ui.calc_text_size("M")[0] * 60.0)
         + gap;
-    let selected = m.selected;
-    let doc = m
-        .choices
-        .get(selected)
-        .map(|c| rules_edit::hover_blocks(&c.doc))
-        .unwrap_or_default();
-    let title = match m.kind {
-        MenuKind::Completions => None,
-        MenuKind::Fixes => Some("Quick fixes"),
-    };
+    let doc = rules_edit::hover_blocks(doc);
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::NO_DOCKING
         | WindowFlags::NO_MOVE
@@ -1057,20 +1284,20 @@ fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, at: [f32; 2], follow: bool)
         | WindowFlags::NO_NAV
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let mut chosen = None;
-    ui.window("##rules-menu")
+    ui.window(id)
         .flags(flags)
         .position(at, Condition::Always)
         .build(|| {
-            // In front of the script window, which a click on the text
+            // In front of the script's window, which a click on the text
             // brings forward.
             unsafe { sys::igBringWindowToDisplayFront(sys::igGetCurrentWindow()) };
             if let Some(title) = title {
                 ui.text_disabled(title);
             }
-            theme::bounded_list(ui, "##rules-choices", width, row, m.choices.len(), MENU_ROWS, || {
-                for (i, c) in m.choices.iter().enumerate() {
+            theme::bounded_list(ui, &format!("{id}-rows"), width, row, rows.len(), MENU_ROWS, || {
+                for (i, (label, detail)) in rows.iter().enumerate() {
                     if ui
-                        .selectable_config(format!("{}##choice{i}", c.label))
+                        .selectable_config(format!("{label}##choice{i}"))
                         .selected(i == selected)
                         .build()
                     {
@@ -1079,9 +1306,9 @@ fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, at: [f32; 2], follow: bool)
                     if follow && i == selected {
                         ui.set_scroll_here_y(0.5);
                     }
-                    if !c.detail.is_empty() {
+                    if !detail.is_empty() {
                         ui.same_line();
-                        ui.text_disabled(&c.detail);
+                        ui.text_disabled(detail);
                     }
                 }
             });
@@ -1090,7 +1317,22 @@ fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, at: [f32; 2], follow: bool)
                 doc_blocks(ui, fonts, std::slice::from_ref(first), width.max(popup_width(ui)));
             }
         });
-    if let Some(i) = chosen {
+    chosen
+}
+
+/// The rules editor's list: Up and Down move it, Enter or Tab takes the
+/// row (`Caret`), a click takes one, Escape closes it.
+fn menu(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, at: [f32; 2], follow: bool) {
+    let Some(m) = &r.menu else {
+        return;
+    };
+    let rows: Vec<(&str, &str)> = m.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect();
+    let title = match m.kind {
+        MenuKind::Completions => None,
+        MenuKind::Fixes => Some("Quick fixes"),
+    };
+    let doc = m.choices.get(m.selected).map_or("", |c| c.doc.as_str());
+    if let Some(i) = caret_menu(ui, fonts, "##rules-menu", at, title, &rows, m.selected, follow, doc) {
         r.choose(i);
     }
 }
@@ -1130,7 +1372,7 @@ fn hover(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, byte: usize) {
 
 /// The width a popup's text wraps at: [`POPUP_COLUMNS`] characters of
 /// the current font, an average letter's width each.
-fn popup_width(ui: &Ui) -> f32 {
+pub(super) fn popup_width(ui: &Ui) -> f32 {
     const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz";
     ui.calc_text_size(LETTERS)[0] / LETTERS.len() as f32 * POPUP_COLUMNS
 }
@@ -1140,7 +1382,7 @@ fn popup_width(ui: &Ui) -> f32 {
 /// The wrap is pushed here rather than through `Ui::text_wrapped`, which
 /// wraps at the window's edge: in a tooltip that sizes itself to its
 /// contents that edge is the text's own width, a word per line.
-fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f32) {
+pub(super) fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f32) {
     for b in blocks {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
         if b.code {
@@ -1179,9 +1421,10 @@ fn pane(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
     });
 }
 
-/// One row under everything: where the cursor is, the signature of the
-/// call around it while typing, the reload's outcome, and the file.
-fn status_row(ui: &Ui, app: &App) {
+/// One row under everything: where the cursor is and in what, the problem
+/// count (a press goes to the next), and the signature of the call around
+/// the cursor while typing or the reload's outcome.
+fn status_row(ui: &Ui, app: &mut App) {
     let r = &app.rules;
     let pos = r.cursor_position();
     let rule = || {
@@ -1189,16 +1432,30 @@ fn status_row(ui: &Ui, app: &App) {
         ui.text_colored(theme::RULE, "|");
         ui.same_line();
     };
-    controls::readout(ui, &format!("Ln {}, Col {}", pos.line + 1, pos.character + 1), None);
     let (errors, warnings) = r.analysis.diagnostics.iter().fold((0, 0), |(e, w), d| match rules_edit::severity_name(d.severity) {
         "error" => (e + 1, w),
         _ => (e, w + 1),
     });
+    controls::readout(ui, &format!("Ln {}, Col {}", pos.line + 1, pos.character + 1), None);
     rule();
+    let mut step = false;
     match (errors, warnings) {
         (0, 0) => controls::readout(ui, &format!("{} No problems", icon::CHECK), Some(theme::OK)),
-        (0, w) => controls::readout(ui, &format!("{} {w} warning{}", icon::ALERT_TRIANGLE, plural(w)), Some(theme::WARN)),
-        (e, _) => controls::readout(ui, &format!("{} {e} error{}", icon::ALERT, plural(e)), Some(theme::ERROR)),
+        (e, w) => {
+            let (glyph, n, what, colour) = if e == 0 {
+                (icon::ALERT_TRIANGLE, w, "warning", theme::WARN)
+            } else {
+                (icon::ALERT, e, "error", theme::ERROR)
+            };
+            let _c = ui.push_style_color(StyleColor::Text, colour);
+            step = controls::ghost(ui, &format!("{glyph} {n} {what}{}", plural(n)), "rules-next-problem");
+            ui.set_item_tooltip("Go to the next problem (F8, Shift+F8 back)");
+        }
+    }
+    let path = outline::path(&r.analysis.outline, r.cursor);
+    if !path.is_empty() {
+        rule();
+        controls::readout(ui, &path.join(" \u{203a} "), Some(theme::DIM));
     }
     if let Some(sig) = r.typing.then(|| r.signature()).flatten() {
         rule();
@@ -1207,19 +1464,8 @@ fn status_row(ui: &Ui, app: &App) {
         rule();
         controls::readout(ui, &line, Some(theme::reload_colour(tone)));
     }
-    let file = match &r.path {
-        Some(p) => p.display().to_string(),
-        None => "Not saved to a file".to_string(),
-    };
-    let file = if r.dirty() { format!("{file}  \u{2022} Unsaved") } else { file };
-    let w = ui.calc_text_size(&file)[0];
-    ui.same_line();
-    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
-    if right - w > ui.cursor_pos()[0] + 16.0 {
-        ui.set_cursor_pos([right - w, ui.cursor_pos()[1]]);
-        controls::readout(ui, &file, Some(if r.dirty() { theme::WARN } else { theme::FAINT }));
-    } else {
-        ui.new_line();
+    if step {
+        step_problem(app, false);
     }
 }
 
@@ -1238,12 +1484,17 @@ fn problems(ui: &Ui, r: &mut RulesEditor) {
         return;
     }
     let mut fix = None;
+    let mut go = None;
+    // A narrow pane shows the fixes under the message, not beside it.
+    let beside = ui.content_region_avail()[0] >= 520.0;
     let flags = dear_imgui_rs::TableFlags::ROW_BG | dear_imgui_rs::TableFlags::PAD_OUTER_X;
-    if let Some(_t) = ui.begin_table_with_flags("##rules-problems", 3, flags) {
+    if let Some(_t) = ui.begin_table_with_flags("##rules-problems", if beside { 3 } else { 2 }, flags) {
         use dear_imgui_rs::{TableColumnFlags, TableColumnWidth};
         ui.table_setup_column("Where", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(84.0)));
         ui.table_setup_column("Problem", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-        ui.table_setup_column("Fix", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(220.0)));
+        if beside {
+            ui.table_setup_column("Fix", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(220.0)));
+        }
         for (i, p) in rows.iter().enumerate() {
             ui.table_next_row();
             ui.table_next_column();
@@ -1259,12 +1510,13 @@ fn problems(ui: &Ui, r: &mut RulesEditor) {
                 ui.set_item_tooltip(p.code);
             }
             if clicked {
-                r.want_cursor = Some(p.at);
-                r.cursor = p.at;
+                go = Some(p.at);
             }
             ui.table_next_column();
             ui.text_wrapped(&p.message);
-            ui.table_next_column();
+            if beside {
+                ui.table_next_column();
+            }
             for (k, f) in p.fixes.iter().take(2).enumerate() {
                 if k > 0 {
                     ui.same_line();
@@ -1277,6 +1529,8 @@ fn problems(ui: &Ui, r: &mut RulesEditor) {
     }
     if let Some(f) = fix {
         r.apply_fix(&f);
+    } else if let Some(at) = go {
+        r.jump(at);
     }
 }
 

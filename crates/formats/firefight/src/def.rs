@@ -167,9 +167,8 @@ pub struct SquadSpec {
 }
 
 /// How a squad reaches its zone (docs/formats/firefight/firefight.md, "The drop ship"
-/// and "Drop pods"). Whatever the kit or the zone cannot do becomes the
-/// next arrival on this list: pod, then ship, then foot, so a wave never
-/// waits.
+/// and "Drop pods"). What the kit or the zone cannot do falls back to foot,
+/// so a wave never waits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Arrival {
@@ -178,11 +177,26 @@ pub enum Arrival {
     Auto,
     /// Placed standing at the zone.
     Foot,
+    /// By the ship its faction rides ([`ShipKind::for_faction`]).
     Ship,
     Pod,
+    /// By the Phantom, whatever the class's faction.
+    Phantom,
+    /// By the Pelican, whatever the class's faction.
+    Pelican,
 }
 
 impl Arrival {
+    /// Every arrival, in the order of [`Arrival::number`].
+    pub const ALL: [Self; 6] = [
+        Self::Auto,
+        Self::Foot,
+        Self::Ship,
+        Self::Pod,
+        Self::Phantom,
+        Self::Pelican,
+    ];
+
     pub fn is_auto(&self) -> bool {
         *self == Self::Auto
     }
@@ -194,6 +208,43 @@ impl Arrival {
             Self::Foot => 1,
             Self::Ship => 2,
             Self::Pod => 3,
+            Self::Phantom => 4,
+            Self::Pelican => 5,
+        }
+    }
+
+    /// The arrival a rules number names.
+    pub fn from_number(number: i32) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.number() == number)
+    }
+
+    /// The word the source format writes it as (`arrival: pelican`).
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Foot => "foot",
+            Self::Ship => "ship",
+            Self::Pod => "pod",
+            Self::Phantom => "phantom",
+            Self::Pelican => "pelican",
+        }
+    }
+
+    /// The ship an explicit arrival names; none for the others (`Ship`
+    /// and `Auto` take the faction's).
+    pub const fn ship(self) -> Option<ShipKind> {
+        match self {
+            Self::Phantom => Some(ShipKind::Phantom),
+            Self::Pelican => Some(ShipKind::Pelican),
+            _ => None,
+        }
+    }
+
+    /// The arrival that names `kind` explicitly.
+    pub const fn by(kind: ShipKind) -> Self {
+        match kind {
+            ShipKind::Phantom => Self::Phantom,
+            ShipKind::Pelican => Self::Pelican,
         }
     }
 }

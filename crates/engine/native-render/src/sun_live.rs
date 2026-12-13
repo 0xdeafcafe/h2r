@@ -598,6 +598,7 @@ pub fn answer(s: &Snapshot) -> Value {
             "colour": n.colour,
             "offset": n.offset,
             "floor": n.floor,
+            "dials": sky_light::night::DIALS.iter().map(|d| (d.name, n.dial(d.name).filter(|v| v.is_finite()))).collect::<std::collections::BTreeMap<_, _>>(),
         },
     })
 }
@@ -734,6 +735,9 @@ pub fn direction(tag_to_sun: [f32; 3]) -> [f32; 3] {
 /// ([`crate::day_cycle::light_of`]). A fixed world with a time set keeps
 /// the tag's sun and says so once.
 pub fn light(tag_to_sun: [f32; 3]) -> crate::day_cycle::Light {
+    // The ring's measured profile for the parts worn now, before the eclipse
+    // below cuts by it (and before the live sun's lock is taken).
+    crate::sky_bodies::publish_ring_profile();
     let world = crate::day_cycle::world();
     let l = live();
     if world.kind == crate::day_cycle::Kind::Fixed && l.clock.is_some() && !crate::sky_bodies::spins() {

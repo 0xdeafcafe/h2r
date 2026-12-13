@@ -3,15 +3,16 @@
 //!
 //! Halo 3 stores a collision BSP in a resource as eight 12-byte blocks
 //! (count, address, a word not read), elements big-endian. The trees are
-//! Halo 2's; only three element layouts differ:
+//! Halo 2's; four element layouts differ:
 //!
 //! | Block | Halo 3 element | Halo 2 element |
 //! |---|---|---|
 //! | 3D nodes | 8 bytes, one big-endian `u64`: plane in bits 0-15, back child 16-39, front child 40-63 | the same `u64`, little-endian |
 //! | leaves | 8 bytes: flags `u8`, a zero byte, reference count `u16`, first reference `u32` | 4 bytes: flags `u8` (bit 0; bits 1-7 the first reference's bits 16-22), count `u8`, first `u16` |
+//! | vertices | position, first edge `u16` at +12, auxiliary word `u16` at +14 | position, first edge `u32` at +12 |
 //! | surfaces | 12 bytes: plane, first edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, best plane vertex `u8` | 8 bytes: plane, first edge, flags `u8`, breakable surface `u8`, material `u16` |
 //!
-//! Planes, 2D references, 2D nodes, edges and vertices are the same fields
+//! Planes, 2D references, 2D nodes and edges are the same fields
 //! in the other byte order. A value Halo 2's narrower field cannot hold is
 //! an error, never a truncation.
 
@@ -206,7 +207,7 @@ pub fn decode_counted(
     let vertices = el(7)
         .map(|c| Vertex {
             point: [bef32(c, 0), bef32(c, 4), bef32(c, 8)],
-            edge: be32(c, 12),
+            edge: u32::from(be16(c, 12)),
         })
         .collect();
     let bsp = Bsp {

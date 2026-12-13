@@ -2,12 +2,59 @@
 
 ## References
 
-| Reference image | Detail to carry into Studio |
+| Reference | Detail to carry into Studio |
 |---|---|
-| Assembly, `assembly-sheet.webp`, panels 2, 5 and 6 | Flat near-black frame, active document tab, status strip, dense label/value/type columns and thin outlines around nested blocks |
+| Assembly, `assembly-sheet.webp`, panels 2, 5 and 6 | A quiet dark frame, a distinct active document, a narrow status strip and one aligned value column |
 | Baboon, `baboon-sheet.webp`, panels 2, 4 and 6 | A coloured shape beside each type name and path. Viewport title left, Camera and View menus right, layers in a checkbox list |
 | Foundation, `foundation-hr-foundation.jpg`, scenario inspector | Field help beside labels, units beside values, Open and Clear beside references, element commands on the block header, writable tags distinguished in the tree |
 | Reach Sapien, `hr-sapien.jpg`, hierarchy, properties and game window | Group instances by kind, put selection fields directly below the list and keep pointer and camera coordinates along the viewport edge |
+| [Guerilla blocks and elements](https://c20.reclaimers.net/general/intro/#blocks-and-elements) | Keep element commands on the expanded block. Identify the current element by name and zero-based index, including its parent path in a nested list |
+| [Bungie's world editor Grognok](https://www.bungie.net/7/en/News/article/10315) | Keep the scene central to authoring. Studio uses its running game for World and lets an author pin it alongside a tag |
+
+### What stays visible
+
+The document identifies the asset and where edits go. Its primary view
+keeps the space between navigation and the selected item's properties.
+Move occasional actions such as creation and retargeting into a menu
+before shrinking the work surface.
+
+In [Motion](animation-editor.md), the skeleton selects a node, the canvas
+shows the pose, and the inspector changes that node. The timeline stays
+under all three. When only one side column fits, switch it between
+Skeleton and Pose without moving the playhead.
+
+## Shared components
+
+Choose a density for the panel with `theme::density`. The panel owns the
+inset, controls own their hit areas and groups own the gaps between
+items. All dimensions are in logical points.
+
+| Component | Use | Examples |
+|---|---|---|
+| `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
+| `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
+| `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
+| `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
+| `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
+| `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
+| `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
+
+`theme::Space` supplies the sizes. Read them through `theme::space()` at
+draw time. For a list with thumbnails, give the row, height limit and
+clipper the same pitch. Leave the thumbnail column in place while images
+load.
+
+| Dimension | Comfortable | Compact |
+|---|---:|---:|
+| Pane inset, horizontal × vertical | 10 × 8 | 8 × 6 |
+| Row pitch and control height | 26 | 22 |
+| Horizontal × vertical gap | 6 × 4 | 6 × 2 |
+| Section gap | 14 | 8 |
+| Horizontal inset for a secondary button | 10 | 8 |
+
+`ui/controls/actions.rs`, `form.rs` and `list.rs` test wrapping, label
+widths, pane edges and row pitch. Use `shell.capture` at 1024 × 700 and
+at a wider size to check the whole editor, including its layout findings.
 
 ## Toolbar controls
 
@@ -15,11 +62,11 @@
 |---|---|
 | Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
-| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#303030` while pressed. See [Control states](#control-states) |
+| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#283748`, then `#314153` on hover and `#23303F` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
-| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This scenario**, **All scenarios**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep the **Documents** overflow at the end of the strip, using the same chevron as other menus; the level menu is on the bar |
-| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph 32 points square with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
-| Homes | The **Scenario** \| **Tags** switch leads the document strip, a divider after it. **Scenario** has the scenario glyph and shows while a scenario is open; **Tags** the library glyph. The home shown is raised with the 2 pt accent rule of a selected tab |
+| Documents | The active document uses a raised surface, Medium type and an accent underline. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
+| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
+| Homes | **World**, **Tags**, **Scripts** and **Cinematics** share one recessed switch before the map name and document tabs. Collapse inactive words to icons before cutting the active document name |
 | Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
 | Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
@@ -63,11 +110,11 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 |---|---|
 | Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, put the map header (picture, name, description and its facts) first, then level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console (with the Chat) only |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
-| Scenario tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. After the name, one caption mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited**, else **This scenario only**. Mark the tags of selected placements as selected rows |
+| Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |
-| Block | Thin square outline around the disclosure header and expanded body. Keep element navigation and **Add**, **Insert**, **Duplicate**, **Delete** with the block they affect |
+| Block | A filled header names the list. An open element has a leading rail and a line naming the nested selection. Keep **Add**, **Insert**, **Duplicate** and the destination index in the block toolbar |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
 | Colour | Type colours belong to glyphs. Axes and meters can use data colours. Labels, field wells and block outlines stay neutral |
 
@@ -92,8 +139,8 @@ Every tool and editor page is built from the controls below
 dense rows of name and typed value with number boxes, as Guerilla and
 Bonobo lay tags out. Rule 1 covers every other page. Its rows are tight:
 a value's box is as wide as its type needs (a number 120 pt), the unit
-follows the box and the type is in the tooltip; two short rows share a
-line on a wide page; an empty list is one quiet line, and three or more
+follows the box and the type is in the tooltip; one label column and one value
+column align the fields even on a wide page; an empty list is one quiet line, and three or more
 fold behind **Show empty (n)**; an open list has a strip of element
 chips whose menu inserts, copies, pastes, moves and deletes
 ([editor-tags.md](editor-tags.md), "The form").
@@ -194,7 +241,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | The word | Say | Keep **map** for |
 |---|---|---|
-| What is open in the editor | **Scenario**: the **Scenario** \| **Tags** switch and the Scenario tab, the Scenario home, **Scenario tags**, **Open editor: Scenario**, **Frame scenario**, **Open disc or scenario...**, **Return to scenario**, **New scenario tag…**, **Save to scenario…**, the scope chips **This scenario** and **All scenarios**, `no scenario is open`, `Open a scenario to get started` | the `.map` cache file and what it stores (**New map...**, **Export map...**, the HUD tool's **Save map as...**, `no data in this map`), the disc's map list (the Maps page, **Open maps folder...**, **Filter by map**, a playlist's **Map** column, a package's **Map** picker), **Map Pack**, **Custom Maps**, a map source (`Open a map source first`) |
+| What is open in the editor | **World** for the workspace and **Scenario** for the content being edited, as in **Scenario tags** and **New scenario tag…** | The `.map` cache file, a map source, the Maps page and the selected level |
 
 The agent API keeps its method and param names (`map.*`, `map`, `maps`).
 
@@ -209,7 +256,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 | Controls | 26 high, 8 horizontal padding. Compact data controls 22 high, 6 horizontal padding |
 | Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
 | Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
-| Focus | 1 pt inset accent outline, never a fill, at the control's radius. The blue document uses dark focus ink against its fill |
+| Focus | A 1 pt inset accent outline follows the control’s radius |
 | Radius | Controls, tabs, chips, wells and the focus ring 4; checkboxes 3; popups, menus, combo lists and tooltips 6; scrollbars 5. Panes and full-width list rows square |
 | Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
 
@@ -272,10 +319,10 @@ shows the hand.
 
 | Face | Rest | Hover | Held | Selected | Border |
 |---|---|---|---|---|---|
-| Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#373737`, hover `#414141`, held `#303030` | none |
+| Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#283748`, hover `#314153`, held `#23303F` | none |
 | Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
 | Primary (one per pane, Medium text) | `#424242` and the drop edge | `#4E4E4E` | `#363636` | as rest | `#585858`, `#696969` under the pointer |
-| Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#373737`, hover `#414141` | `#414141`, `#585858` under the pointer |
+| Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#283748`, hover `#314153` | `#414141`, `#585858` under the pointer |
 | Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
 
 Keyboard focus adds the 1 pt accent ring on any of them. Text inputs and

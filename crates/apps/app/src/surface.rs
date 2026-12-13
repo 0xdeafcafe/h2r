@@ -130,7 +130,7 @@ impl WindowSurface {
         }
     }
 
-    #[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+    #[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
     pub(crate) fn needs_configure(&self) -> bool {
         self.stale
     }
@@ -142,7 +142,7 @@ impl WindowSurface {
     }
 
     /// Waits for the display's vblank (`true`) or not, from the next frame.
-    #[cfg_attr(any(target_os = "tvos", target_os = "ios"), allow(dead_code))]
+    #[cfg_attr(any(target_os = "tvos", target_os = "ios", target_os = "android"), allow(dead_code))]
     pub(crate) fn set_vsync(&mut self, _ctx: &GfxContext, vsync: bool) {
         let mode = if vsync {
             wgpu::PresentMode::AutoVsync

@@ -202,8 +202,64 @@ const M_SIZE: usize = 40;
 /// Where slot 0's pixels start.
 pub const DATA_AT: usize = 256;
 const NO_TICK: u64 = u64::MAX;
+/// Where the cameras start, past the pixels and 8-aligned (0: a ring
+/// written without them; every frame reads `camera: None`).
+const AT_CAMERAS: usize = 208;
+/// One word per slot: non-zero when the slot's frame has a camera.
+const AT_CAMERA_SET: usize = 216;
 
-const _: () = assert!(AT_META + SLOTS * META_BYTES <= DATA_AT);
+const _: () = assert!(AT_META + SLOTS * META_BYTES <= AT_CAMERAS);
+const _: () = assert!(AT_CAMERA_SET + SLOTS * 8 <= DATA_AT);
+
+/// The camera a frame was drawn with, so a client can project world
+/// points onto that exact frame (`render.picture`'s overlays).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PictureCamera {
+    /// World units.
+    pub position: [f32; 3],
+    /// Unit vectors, world space.
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// Vertical field of view, radians.
+    pub fov: f32,
+    /// Clip planes, world units.
+    pub near: f32,
+    pub far: f32,
+}
+
+/// A camera's bytes in a ring or surface block: twelve little-endian
+/// `f32`s, two to a word.
+pub(crate) const CAMERA_BYTES: usize = 48;
+pub(crate) const CAMERA_WORDS: usize = CAMERA_BYTES / 8;
+
+impl PictureCamera {
+    pub(crate) fn to_words(self) -> [u64; CAMERA_WORDS] {
+        let f = [
+            self.position[0], self.position[1], self.position[2],
+            self.forward[0], self.forward[1], self.forward[2],
+            self.up[0], self.up[1], self.up[2],
+            self.fov, self.near, self.far,
+        ];
+        std::array::from_fn(|i| u64::from(f[2 * i].to_bits()) | u64::from(f[2 * i + 1].to_bits()) << 32)
+    }
+
+    pub(crate) fn from_words(w: [u64; CAMERA_WORDS]) -> PictureCamera {
+        let f = |i: usize| f32::from_bits((w[i / 2] >> (32 * (i % 2))) as u32);
+        PictureCamera {
+            position: [f(0), f(1), f(2)],
+            forward: [f(3), f(4), f(5)],
+            up: [f(6), f(7), f(8)],
+            fov: f(9),
+            near: f(10),
+            far: f(11),
+        }
+    }
+}
+
+/// Where the cameras go in a ring whose pixels end at `pixels_end`.
+fn cameras_at(pixels_end: usize) -> usize {
+    pixels_end.next_multiple_of(8)
+}
 
 /// What a slot holds besides its pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -214,6 +270,8 @@ pub struct SlotMeta {
     pub time_us: u64,
     pub width: u32,
     pub height: u32,
+    /// The camera the frame was drawn with, when the source knows it.
+    pub camera: Option<PictureCamera>,
 }
 
 /// A picture's ring, mapped: the game creates it ([`Ring::create`]), a
@@ -225,6 +283,8 @@ pub struct Ring {
     len: usize,
     cap: (u32, u32),
     slot_bytes: usize,
+    /// Where the cameras are; 0 in a ring written without them.
+    cameras: usize,
 }
 
 // SAFETY: the mapping lives as long as the Ring; every shared field is
@@ -238,7 +298,8 @@ impl Ring {
     /// 0600, holding [`SLOTS`] frames of up to `cap` pixels.
     pub fn create(path: &Path, cap: (u32, u32)) -> io::Result<Ring> {
         let slot_bytes = cap.0 as usize * cap.1 as usize * 4;
-        let len = DATA_AT + SLOTS * slot_bytes;
+        let cameras = cameras_at(DATA_AT + SLOTS * slot_bytes);
+        let len = cameras + SLOTS * CAMERA_BYTES;
         let mut options = std::fs::OpenOptions::new();
         options.read(true).write(true).create_new(true);
         #[cfg(unix)]
@@ -257,6 +318,7 @@ impl Ring {
         map[AT_CAP_H..AT_CAP_H + 4].copy_from_slice(&cap.1.to_le_bytes());
         map[AT_FORMAT..AT_FORMAT + 4].copy_from_slice(&FORMAT_RGBA8.to_le_bytes());
         map[AT_SLOT_BYTES..AT_SLOT_BYTES + 8].copy_from_slice(&(slot_bytes as u64).to_le_bytes());
+        map[AT_CAMERAS..AT_CAMERAS + 8].copy_from_slice(&(cameras as u64).to_le_bytes());
         let ptr = map.as_mut_ptr();
         Ok(Ring {
             _map: map,
@@ -264,6 +326,7 @@ impl Ring {
             len,
             cap,
             slot_bytes,
+            cameras,
         })
     }
 
@@ -303,6 +366,12 @@ impl Ring {
         {
             return Err(bad("size"));
         }
+        let cameras = u64::from_le_bytes(map[AT_CAMERAS..AT_CAMERAS + 8].try_into().expect("8 bytes")) as usize;
+        if cameras != 0
+            && (cameras != cameras_at(DATA_AT + SLOTS * slot_bytes) || map.len() < cameras + SLOTS * CAMERA_BYTES)
+        {
+            return Err(bad("cameras"));
+        }
         let len = map.len();
         let ptr = map.as_mut_ptr();
         Ok(Ring {
@@ -311,6 +380,7 @@ impl Ring {
             len,
             cap,
             slot_bytes,
+            cameras,
         })
     }
 
@@ -328,6 +398,16 @@ impl Ring {
 
     fn meta(&self, slot: usize, field: usize) -> &AtomicU64 {
         self.word(AT_META + slot * META_BYTES + field)
+    }
+
+    /// Word `i` of slot `slot`'s camera; only in a ring with cameras.
+    fn camera_word(&self, slot: usize, i: usize) -> &AtomicU64 {
+        assert!(self.cameras != 0 && slot < SLOTS && i < CAMERA_WORDS);
+        let at = self.cameras + slot * CAMERA_BYTES + i * 8;
+        assert!(at.is_multiple_of(8) && at + 8 <= self.len);
+        // SAFETY: in bounds, 8-aligned (checked above), and only ever
+        // accessed atomically.
+        unsafe { &*(self.ptr.add(at) as *const AtomicU64) }
     }
 
     fn data(&self, slot: usize) -> *mut u8 {
@@ -366,6 +446,15 @@ impl Ring {
             u64::from(meta.width) | u64::from(meta.height) << 32,
             Ordering::Relaxed,
         );
+        if self.cameras != 0 {
+            self.word(AT_CAMERA_SET + slot * 8)
+                .store(u64::from(meta.camera.is_some()), Ordering::Relaxed);
+            if let Some(camera) = meta.camera {
+                for (i, w) in camera.to_words().into_iter().enumerate() {
+                    self.camera_word(slot, i).store(w, Ordering::Relaxed);
+                }
+            }
+        }
         seq.store(s0.wrapping_add(2), Ordering::Release);
         self.word(AT_NEWEST).store(meta.frame, Ordering::Release);
     }
@@ -418,6 +507,13 @@ impl Ring {
                 time_us: self.meta(slot, M_TIME_US).load(Ordering::Relaxed),
                 width,
                 height,
+                camera: (self.cameras != 0
+                    && self.word(AT_CAMERA_SET + slot * 8).load(Ordering::Relaxed) != 0)
+                    .then(|| {
+                        PictureCamera::from_words(std::array::from_fn(|i| {
+                            self.camera_word(slot, i).load(Ordering::Relaxed)
+                        }))
+                    }),
             };
             let bytes = width as usize * height as usize * 4;
             if width > self.cap.0 || height > self.cap.1 {
@@ -493,13 +589,15 @@ pub fn write_stream_frame(w: &mut impl Write, event: &PictureEvent, jpeg: &[u8])
 // ---- the frame source ----
 
 /// A presented frame read back: tightly packed RGBA8, top row first.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Grabbed {
     /// The frame's number in its source: a grab asked with this number
     /// as `after` answers `None` until a newer frame is presented.
     pub seq: u64,
     pub size: (u32, u32),
     pub rgba: Vec<u8>,
+    /// The camera this frame was drawn with, when the source knows it.
+    pub camera: Option<PictureCamera>,
 }
 
 /// The frame handoff's counters (`app::FrameStats`): what the game
@@ -690,6 +788,7 @@ mod tests {
             time_us: 10,
             width: 4,
             height: 2,
+            camera: None,
         };
         ring.publish(meta, &[5u8; 32]);
         assert_eq!(reader.read_newest(&mut out), Some(meta));
@@ -710,6 +809,83 @@ mod tests {
             );
         }
         drop((ring, reader));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn camera(x: f32) -> PictureCamera {
+        PictureCamera {
+            position: [x, -2.5, 3.25],
+            forward: [0.0, 1.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.25,
+            near: 0.0625,
+            far: 1024.0,
+        }
+    }
+
+    #[test]
+    fn a_camera_packs_into_six_words_exactly() {
+        let c = PictureCamera { fov: f32::NAN, near: -0.0, ..camera(f32::MAX) };
+        let back = PictureCamera::from_words(c.to_words());
+        assert_eq!(back.position, c.position);
+        assert!(back.fov.is_nan());
+        assert_eq!(back.near.to_bits(), (-0.0f32).to_bits());
+        assert_eq!(PictureCamera::from_words(camera(1.5).to_words()), camera(1.5));
+    }
+
+    #[test]
+    fn a_rings_frames_carry_their_camera_or_none() {
+        let dir = scratch("camera");
+        // 3 x 1 pixels: the slots end off a word, the cameras start on one.
+        let path = dir.join("r.rgba");
+        let ring = Ring::create(&path, (3, 1)).unwrap();
+        let reader = Ring::open(&path).unwrap();
+        assert_eq!(reader.cameras, 296);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 296 + 3 * 48);
+        let meta = |frame, camera| SlotMeta { frame, tick: None, present: frame, time_us: 0, width: 3, height: 1, camera };
+        let mut out = Vec::new();
+        ring.publish(meta(1, Some(camera(1.0))), &[1u8; 12]);
+        assert_eq!(reader.read_newest(&mut out), Some(meta(1, Some(camera(1.0)))));
+        ring.publish(meta(2, Some(camera(2.0))), &[2u8; 12]);
+        assert_eq!(reader.read_newest(&mut out).unwrap().camera, Some(camera(2.0)));
+        // Frame 4 reuses frame 1's slot: its None hides the old camera.
+        ring.publish(meta(3, None), &[3u8; 12]);
+        ring.publish(meta(4, None), &[4u8; 12]);
+        assert_eq!(reader.read_newest(&mut out), Some(meta(4, None)));
+        drop((ring, reader));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_ring_written_without_cameras_still_opens_and_reads_none() {
+        let dir = scratch("camera-old");
+        let path = dir.join("r.rgba");
+        // A ring as written before the cameras: no camera offset, no tail.
+        let ring = Ring::create(&path, (4, 4)).unwrap();
+        drop(ring);
+        {
+            use std::io::{Seek, SeekFrom};
+            let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            f.seek(SeekFrom::Start(AT_CAMERAS as u64)).unwrap();
+            f.write_all(&0u64.to_le_bytes()).unwrap();
+            f.set_len((DATA_AT + SLOTS * 64) as u64).unwrap();
+        }
+        let ring = Ring::open(&path).unwrap();
+        let reader = Ring::open(&path).unwrap();
+        let meta = SlotMeta { frame: 1, tick: None, present: 1, time_us: 0, width: 4, height: 4, camera: Some(camera(1.0)) };
+        ring.publish(meta, &[9u8; 64]);
+        let mut out = Vec::new();
+        assert_eq!(reader.read_newest(&mut out), Some(SlotMeta { camera: None, ..meta }));
+        assert_eq!(out, vec![9u8; 64]);
+        // A camera offset that does not match the slots is refused.
+        drop((ring, reader));
+        {
+            use std::io::{Seek, SeekFrom};
+            let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            f.seek(SeekFrom::Start(AT_CAMERAS as u64)).unwrap();
+            f.write_all(&8u64.to_le_bytes()).unwrap();
+        }
+        assert!(Ring::open(&path).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -750,6 +926,7 @@ mod tests {
                 seq: 1,
                 size: (1, 1),
                 rgba: vec![0; 4],
+                camera: None,
             }))
         }));
         assert!(hub.attached());

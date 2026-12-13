@@ -148,7 +148,7 @@ fn stamp_with(xbe_bytes: &[u8], passes: &str, codegen: &str, flags: &[String]) -
 fn stamp_flags(target: emit::compile::Arch) -> Result<Vec<String>, emit::compile::Error> {
     let mut flags = emit::compile::cflags_for(target)?;
     flags.retain(|f| !emit::compile::DEBUG_FLAGS.contains(&f.as_str()));
-    if let Some(t) = emit::compile::Tiers::from_env()? {
+    if let Some(t) = emit::compile::Tiers::for_target(target)? {
         flags.push(format!("tiers {}", t.spec()));
     }
     Ok(flags)
@@ -160,10 +160,8 @@ fn stamp_target() -> emit::compile::Arch {
 }
 
 /// The stamp for a module compiled for `target`. A macOS stamp is the same
-/// as before targets existed; a tvOS, iOS or Windows one names its triple,
-/// so a module cross-built on a Mac with `H2_EMIT_TARGET=tvos` (or `ios`,
-/// `windows`) matches what the app computes on the device (where that is
-/// the host) and nothing else.
+/// as before targets existed. Other targets name their triple so a
+/// cross-built module matches only its own device.
 fn stamp_for(
     xbe_bytes: &[u8],
     passes: &str,
@@ -175,6 +173,7 @@ fn stamp_for(
     let target = match target {
         emit::compile::Arch::Arm64Tvos
         | emit::compile::Arch::Arm64Ios
+        | emit::compile::Arch::Arm64Android
         | emit::compile::Arch::X86_64Linux
         | emit::compile::Arch::X86_64Windows => {
             format!(" target {}", target.triple())
@@ -190,7 +189,42 @@ fn stamp_for(
     )
 }
 
+// Android installs the executable in nativeLibraryDir and keeps the data
+// files elsewhere. Register the paths before boot without changing the
+// environment underneath JVM, OpenXR or audio threads.
+#[cfg(any(target_os = "android", test))]
+#[derive(Debug, PartialEq, Eq)]
+struct AndroidPaths {
+    module: PathBuf,
+    stamp: PathBuf,
+    boot_cache: PathBuf,
+}
+
+#[cfg(any(target_os = "android", test))]
+static ANDROID_PATHS: std::sync::OnceLock<AndroidPaths> = std::sync::OnceLock::new();
+
+/// The installed game module, its separately packaged stamp and boot
+/// analysis cache. Activity restarts in one process reuse the same paths.
+#[cfg(any(target_os = "android", test))]
+pub fn set_android_paths(module: &Path, stamp: &Path, boot_cache: &Path) -> Result<()> {
+    let paths = AndroidPaths {
+        module: module.to_owned(),
+        stamp: stamp.to_owned(),
+        boot_cache: boot_cache.to_owned(),
+    };
+    if let Err(paths) = ANDROID_PATHS.set(paths) {
+        anyhow::ensure!(ANDROID_PATHS.get() == Some(&paths), "Android game paths changed after boot");
+    }
+    Ok(())
+}
+
 pub fn stamp_path(dylib: &Path) -> PathBuf {
+    #[cfg(any(target_os = "android", test))]
+    if let Some(paths) = ANDROID_PATHS.get()
+        && dylib == paths.module
+    {
+        return paths.stamp.clone();
+    }
     let mut p = dylib.as_os_str().to_owned();
     p.push(".stamp");
     PathBuf::from(p)
@@ -812,6 +846,25 @@ mod tests {
             ios.trim_end().ends_with(" target arm64-apple-ios17.0"),
             "{ios}"
         );
+    }
+
+    #[test]
+    fn android_stamp_identifies_an_arm64_elf_and_follows_only_its_installed_module() {
+        use emit::compile::Arch;
+        let stamp = build_stamp_for(b"synthetic", Arch::Arm64Android);
+        assert!(stamp.contains(" target aarch64-linux-android32"), "{stamp}");
+        assert_ne!(stamp, build_stamp_for(b"synthetic", Arch::X86_64Linux));
+
+        let module = Path::new("/app/lib/arm64/libh2game.so");
+        let sidecar = Path::new("/private/files/libh2game.so.stamp");
+        let cache = Path::new("/private/files/bootcache");
+        set_android_paths(module, sidecar, cache).unwrap();
+        set_android_paths(module, sidecar, cache).unwrap();
+        assert_eq!(stamp_path(module), sidecar);
+        assert_eq!(ANDROID_PATHS.get().unwrap().boot_cache, cache);
+        let other = Path::new("/different/libh2game.so");
+        assert!(set_android_paths(other, sidecar, cache).is_err());
+        assert_eq!(stamp_path(other), Path::new("/different/libh2game.so.stamp"));
     }
 
     #[test]

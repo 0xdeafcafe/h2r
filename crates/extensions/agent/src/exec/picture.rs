@@ -144,6 +144,7 @@ mod tests {
                 seq,
                 size: (8, 8),
                 rgba: vec![seq as u8; 8 * 8 * 4],
+                camera: None,
             }))
         }
     }

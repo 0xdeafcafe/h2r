@@ -402,9 +402,13 @@ impl App {
                     self.error(e);
                     return true;
                 }
-                self.frame.front_seen = Some(Doc::Tag(id));
-                self.open_doc(Doc::Tag(id));
-                self.frame.front_seen = self.front_doc();
+                // A link created by focusing a tab already has that document.
+                // Opening it again would turn a preview into a kept tab.
+                if self.front_doc() != Some(Doc::Tag(id)) {
+                    self.frame.front_seen = Some(Doc::Tag(id));
+                    self.open_doc(Doc::Tag(id));
+                    self.frame.front_seen = self.front_doc();
+                }
                 return true;
             }
         }

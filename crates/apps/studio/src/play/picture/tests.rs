@@ -43,6 +43,10 @@ impl Fake {
     fn publish(&self, n: u64) {
         self.game.publish(
             SlotMeta {
+                camera: Some(agent_proto::picture::PictureCamera {
+                    position: [n as f32, 0.0, 0.0], forward: [1.0, 0.0, 0.0],
+                    up: [0.0, 0.0, 1.0], fov: 1.0, near: 0.1, far: 100.0,
+                }),
                 frame: n,
                 tick: Some(10 * n),
                 present: 100 + n,
@@ -74,12 +78,14 @@ fn a_frame_is_taken_once_with_its_stamp() {
     assert_eq!((frame.width, frame.height), (4, 2));
     assert_eq!(frame.rgba, vec![1u8; 32]);
     assert_eq!((frame.number, frame.tick, frame.present), (1, Some(10), 101));
+    assert_eq!(frame.camera.unwrap().position[0], 1.0);
     assert_eq!(frame.rev, 1);
     assert!(!picture.poll(t0), "the same frame is not taken again");
     fake.publish(2);
     assert!(picture.poll(t0));
     assert_eq!(picture.frame().unwrap().rgba, vec![2u8; 32]);
     assert_eq!(picture.frame().unwrap().rev, 2);
+    assert_eq!(picture.frame().unwrap().camera.unwrap().position[0], 2.0);
     assert_eq!(picture.stats(t0).frames, 2);
     assert_eq!(picture.stats(t0).dropped, 0);
 }
@@ -223,7 +229,7 @@ impl FakeSurfaces {
         self.surfaces[w.slot].write_rgba(&[n as u8; 4 * 2 * 4]).unwrap();
         self.block.publish(
             w,
-            agent_proto::picture_surface::SurfaceMeta { frame: n, generation: 1, tick: Some(10 * n), present: 100 + n, time_us: 0, width: 4, height: 2 },
+            agent_proto::picture_surface::SurfaceMeta { camera: None, frame: n, generation: 1, tick: Some(10 * n), present: 100 + n, time_us: 0, width: 4, height: 2 },
         );
         true
     }
@@ -309,7 +315,7 @@ fn surfaces_studio_cannot_open_fall_back_once_with_the_reason() {
     let w = fake.block.begin_write().unwrap();
     fake.block.publish(
         w,
-        agent_proto::picture_surface::SurfaceMeta { frame: 1, generation: 2, tick: None, present: 1, time_us: 0, width: 4, height: 2 },
+        agent_proto::picture_surface::SurfaceMeta { camera: None, frame: 1, generation: 2, tick: None, present: 1, time_us: 0, width: 4, height: 2 },
     );
     let t0 = Instant::now();
     let mut picture = fake.picture(t0);

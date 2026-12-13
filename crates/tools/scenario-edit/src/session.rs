@@ -80,6 +80,9 @@ struct Doc {
     /// A new map (no disc base): `source.bytes` is its whole unedited file,
     /// and a package saved from it carries that file as its first layer.
     derived: bool,
+    /// Imported levels also open as whole files. They keep shipped lighting
+    /// unless saved as a separate Studio package.
+    imported: bool,
     /// The map's tag memory as opened: its limit and its `+0x1c`; none for
     /// a cache type with no known limit.
     tag_memory: Option<(u32, u32)>,
@@ -106,6 +109,15 @@ struct NativePlan {
 
 #[cfg(feature = "native-preview")]
 impl Doc {
+    fn lighting_origin(&self) -> level_light::relight::MapOrigin {
+        use level_light::relight::MapOrigin;
+        if self.package.is_some() || (self.derived && !self.imported) {
+            MapOrigin::Custom
+        } else {
+            MapOrigin::Shipped
+        }
+    }
+
     /// The native art, read on the first call: each BSP's world, its bake as
     /// the game's loader takes it, and the placed objects' models.
     fn native_art(&self) -> &NativeArt {
@@ -130,7 +142,7 @@ impl Doc {
             );
             if let Some(roots) = &self.native_plan.bakes {
                 for load in &mut loads {
-                    load.retake_bake(&mut map, roots);
+                    load.retake_bake(&mut map, self.lighting_origin(), roots);
                 }
             }
             let markers = geometry::markers(&self.scenario);
@@ -719,9 +731,8 @@ impl Session {
     }
 
     /// Takes each loaded native world's bake again from [`Self::bake_roots`]
-    /// (a background bake wrote a bundle and its live bounce): the Game mode
-    /// binds the new one at the next upload, and a world that drew the
-    /// no-bake path fades to it (`nobake::Fade`). Returns how many BSPs'
+    /// (a background bake wrote a bundle): the Game mode
+    /// binds the new one at the next upload. Returns how many BSPs'
     /// bakes changed; with any, [`Self::bake_rev`] moves on. With no native
     /// art read, nothing is held to retake: the first read takes the bake
     /// from the roots as they stand.
@@ -735,9 +746,10 @@ impl Session {
         }
         let mut level = doc.source.open().map_err(|e| format!("reading the map: {e}"))?;
         let mut changed = 0;
+        let origin = doc.lighting_origin();
         if let Some(art) = doc.native.get_mut() {
             for load in Arc::make_mut(&mut art.loads).iter_mut() {
-                if load.retake_bake(&mut level, &roots) {
+                if load.retake_bake(&mut level, origin, &roots) {
                     changed += 1;
                 }
             }

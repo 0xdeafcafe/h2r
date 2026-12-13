@@ -384,6 +384,7 @@ pub mod method {
     // The effects family's tabs (api/fx.rs; docs/apps/studio/rich-editors.md,
     // "Effects, particles, decals and sky").
     pub const FX_READ: &str = "fx.read";
+    pub const FX_RENDER: &str = "fx.render";
 
     // The Shader tab (api/shader.rs; slice S1 of
     // docs/apps/studio/rich-editors.md): a shad's slots read and written, and
@@ -559,6 +560,10 @@ pub mod method {
     pub const HISTORY_COMMIT: &str = "history.commit";
     pub const HISTORY_RESTORE: &str = "history.restore";
     pub const HISTORY_LOG: &str = "history.log";
+    pub const HISTORY_BRANCHES: &str = "history.branches";
+    pub const HISTORY_BRANCH: &str = "history.branch";
+    pub const HISTORY_SWITCH: &str = "history.switch";
+    pub const MAP_REVIEW: &str = "map.review";
     pub const PLAYTEST_STATIC: &str = "playtest.static";
     pub const PLAYTEST_SIMULATION: &str = "playtest.simulation";
     pub const PLAYTEST_RUN: &str = "playtest.run";
@@ -656,6 +661,7 @@ pub mod method {
     pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
+    pub const VR_EDITOR_PERF: &str = "vr.editor.perf";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
@@ -980,6 +986,10 @@ pub mod method {
     pub const ANIM_SAVE: &str = "anim.save";
     pub const ANIM_RETARGET: &str = "anim.retarget";
     pub const ANIM_IMPORT: &str = "anim.import";
+    // Rig and pose authoring on a document (docs/apps/studio/animation-editor.md).
+    pub const ANIM_NODES: &str = "anim.nodes";
+    pub const ANIM_KEY_POSE: &str = "anim.key_pose";
+    pub const ANIM_KEYS: &str = "anim.keys";
     // The Model tab (docs/apps/studio/model-tab.md): a model's variants
     // and picks, its animations (inherited ones too) played on it, and
     // clips ported from another graph.
@@ -1009,6 +1019,8 @@ pub mod method {
     pub const MODEL_READ: &str = "model.read";
     pub const MODEL_PHYSICS_SHAPES: &str = "model.physics.shapes";
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";
+    // The live physics inspector (api/physics_lab.rs; docs/apps/studio/physics-lab.md).
+    pub const PHYSICS_INSPECT: &str = "physics.inspect";
     pub const MODEL_COLLISION_FROM_RENDER: &str = "model.collision_from_render";
     pub const MODEL_RENDER: &str = "model.render";
     pub const MODEL_GRIP_DRAFT: &str = "model.grip_draft";

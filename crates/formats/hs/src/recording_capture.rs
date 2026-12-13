@@ -158,6 +158,10 @@ fn deltas(acc: &mut [[i16; 2]; 3], want: &[[i16; 2]; 3]) -> Vec<(u8, [i16; 2])> 
     out
 }
 
+/// Halo 2's streams only: the initial state is Halo 2's layout (Halo 1's
+/// control flags are two bytes), and [`crate::recording_curves`] refuses
+/// another game before it reads or writes one.
+///
 /// The stream of `samples` (one a tick, from the first), version 4 with
 /// unit control version `control_version` (1 to 4), and its length in
 /// ticks. Refused without a sample or for a control version the player

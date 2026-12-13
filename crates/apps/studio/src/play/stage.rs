@@ -572,12 +572,12 @@ impl Play {
             bots: None,
             sim_speed: 1,
             forge: false,
+            sandbox: Default::default(),
             map_variant_file: None,
             size: None,
             hold: false,
             walkthrough: false,
             audio: false,
-            live_only: false,
             film: None,
         })
     }

@@ -70,8 +70,8 @@ pub fn step_contacts(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, co
 
 /// The ground mode's tick, then its transitions in `0x82385508`'s order:
 /// the landing (`0x82385230`), the jump gate (`0x82385110`) and launch
-/// (`0x82384e48`), the leave test (`0x82385420`). The transitions after
-/// the landing run only with contacts: they read the move.
+/// (`0x82384e48`), then the leave test (`0x82385420`) if no jump launched.
+/// The transitions after the landing run only with contacts.
 fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
     let n = Numbers::of(bipd);
     let an = AirNumbers::of(bipd);
@@ -125,8 +125,10 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
     o.crouching = next.crouching;
     if contacts.is_some() {
         o.no_ground_ticks = if no_ground { air::count(o.no_ground_ticks) } else { 0 };
-        let launches = air::jump_gate(&mut o.since_jump, next.jump_held, next.jump_cooldown);
-        if launches && o.landing_kind != LandingKind::Hard && next.physics_ground {
+        let launched = air::jump_gate(&mut o.since_jump, next.jump_held, next.jump_cooldown)
+            && o.landing_kind != LandingKind::Hard
+            && next.physics_ground;
+        if launched {
             let ground = next.ground_velocity;
             next.velocity = air::launch(
                 &an,
@@ -149,8 +151,11 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
             fixed_velocity: next.fixed_velocity,
             physics_ground: next.physics_ground,
         };
-        if air::leaves_ground(&an, &leave) {
+        // A launch branches straight to the airborne transition (0x823855e0
+        // to 0x823855f8). Only walking off an edge gets the contact grace.
+        if launched || air::leaves_ground(&an, &leave) {
             enter_airborne(&mut o);
+            next.ground_normal = None;
         }
     }
     if let Some(c) = next.jump_cooldown {

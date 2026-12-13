@@ -293,6 +293,13 @@ tool counts the selected tag's raw pointers by map through its layout
 (`app::shared_refs::raw_homes`) and shows a line such as `raw data lives
 in a shared map: shared.map (3)` when any is outside this map.
 
+The selected tag's Overview (`ui/inspector.rs`, using `app::tag_doc::Access`
+and `TagEntry::elsewhere`) identifies its scope and write access: a tag
+editable in the open scenario, a read-only scenario tag with its reason, a
+payload supplied by a shared map, or a tag whose payload is unavailable.
+This reports where the bytes come from; it does not make shared payloads
+editable in the scenario.
+
 Saving never writes the installed files:
 
 - **Save** writes the edit target's package over the pack map (its base,

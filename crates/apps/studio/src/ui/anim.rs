@@ -1,27 +1,32 @@
 //! The Animation window shares the app's documents and pose pipeline with
 //! `anim.*`. The timeline, Curves tab, and viewport key the same channels.
+//! Layout (docs/apps/studio/animation-editor.md): the clip picker and the
+//! document's saved state; the transport; the skeleton (searchable,
+//! foldable) beside the posed model; the pose inspector; the timeline,
+//! whose rows are the skeleton's; the checks.
 
 use anim_edit::{AnimDoc, Gesture};
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::{FocusedFlags, Key, MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use map::TagId;
 use scenario_edit::geometry::{self, Camera, Mat4};
 use tags::anim_keys::{Kind, Tolerance};
-use tags::anim_sample::hamilton;
+use tags::anim_sample::{NodeDefault, hamilton};
 
+use super::controls;
 use crate::app::anim::{
-    AnimError, AnimInfo, AnimRead, DraftPlacement, GraphKey, HZ, PoseAnswer, PoseModel, PoseNode,
-    RetargetOptions, Transport,
+    AnimError, AnimInfo, AnimRead, DraftPlacement, GraphKey, HZ, PoseAnswer, PoseModel, PoseNode, RetargetOptions,
+    Transport,
 };
 use crate::app::{App, Doc, ToolKind};
-use super::controls;
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 
+mod checks;
 mod edit;
-
-pub(crate) const PICTURE: [u32; 2] = [480, 360];
+mod pose;
+mod skeleton;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
@@ -51,10 +56,7 @@ impl Preview {
         let texture = crate::app::anim::texture(gpu.device, gpu.queue, model, size);
         let view = texture.create_view(&Default::default());
         let id = gpu.renderer.register_external_texture(&view).ok()?;
-        Some(Self {
-            id,
-            _texture: texture,
-        })
+        Some(Self { id, _texture: texture })
     }
 }
 
@@ -71,8 +73,6 @@ struct Gizmo {
 }
 
 pub struct AnimUi {
-    /// The graph chosen in the level dock. Tag IDs are local to a loaded map.
-    pub(super) level_graph: Option<(u64, TagId)>,
     info: Option<(GraphKey, Result<AnimInfo, AnimError>)>,
     clip: Clip,
     model: usize,
@@ -86,13 +86,21 @@ pub struct AnimUi {
     gizmo: Option<Gizmo>,
     name: String,
     new_frames: i32,
+    clip_query: String,
+    show_pose: bool,
     problem: Option<String>,
+    skeleton: skeleton::Skeleton,
+    inspector: pose::Inspector,
+    checks: checks::Checks,
+    /// The selected model's rest pose for this graph, by graph and model.
+    rest: Option<(GraphKey, usize, RestPose)>,
 }
+
+type RestPose = Result<Option<(String, Vec<NodeDefault>)>, AnimError>;
 
 impl Default for AnimUi {
     fn default() -> Self {
         Self {
-            level_graph: None,
             info: None,
             clip: Clip::Retail(0),
             model: 0,
@@ -106,7 +114,13 @@ impl Default for AnimUi {
             gizmo: None,
             name: String::new(),
             new_frames: 30,
+            clip_query: String::new(),
+            show_pose: false,
             problem: None,
+            skeleton: Default::default(),
+            inspector: Default::default(),
+            checks: Default::default(),
+            rest: None,
         }
     }
 }
@@ -157,10 +171,9 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
         st.edit.end_pointer_edit();
         return;
     };
-    super::frame::pane(ui.window("Animation###animation"), dear_imgui_rs::WindowFlags::empty())
-        .build(|| {
-            draw_graph(ui, app, gpu, st, id);
-        });
+    super::frame::pane(ui.window("Animation###animation"), dear_imgui_rs::WindowFlags::empty()).build(|| {
+        draw_graph(ui, app, gpu, st, id);
+    });
 }
 
 pub(super) fn draw_graph(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
@@ -183,6 +196,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         }
         st.info = Some((key, info));
         st.model = 0;
+        st.clip_query.clear();
         st.read = None;
     }
     let info = match st.info.as_ref().map(|i| &i.1) {
@@ -228,17 +242,66 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         .cloned()
         .or_else(|| doc.and_then(|d| app.anim_doc_info(d).ok().cloned()))
     {
-        if animation.kind == "overlay" {
-            overlay_picker(ui, st, &info);
+        if let Some(doc) = doc
+            && let Ok(status) = app.anim_doc_status(doc)
+        {
+            let (label, colour) = match status.state() {
+                "source" => ("Source clip", theme::DIM),
+                "saved" => ("Saved", theme::OK),
+                "new" => ("New · unsaved", theme::WARN),
+                _ => ("Unsaved changes", theme::WARN),
+            };
+            controls::same_line_if_fits(ui, label);
+            ui.align_text_to_frame_padding();
+            ui.text_colored(colour, label);
+            ui.set_item_tooltip(status.text());
         }
-        transport(ui, st, animation.frames, animation.aim_grid);
+        if animation.kind == "overlay" || info.users.len() > 1 {
+            controls::same_line_if_fits(ui, "Preview     ");
+            if let Some(_menu) = controls::menu(ui, "Preview", "anim-preview-options", "Model and overlay base") {
+                if info.users.len() > 1 {
+                    theme::section(ui, "Preview model");
+                    let name = info.users.get(st.model).map_or("", |m| m.name.as_str());
+                    if let Some(_combo) = theme::combo(ui, "##anim-model", name, 310.0) {
+                        for (index, model) in info.users.iter().enumerate() {
+                            if ui
+                                .selectable_config(format!("{}##model-{index}", model.name))
+                                .selected(st.model == index)
+                                .build()
+                            {
+                                st.model = index;
+                                st.gizmo = None;
+                            }
+                        }
+                    }
+                }
+                if animation.kind == "overlay" {
+                    theme::section(ui, "Overlay base");
+                    overlay_picker(ui, st, &info);
+                }
+            }
+        }
         if let Some(doc) = doc {
             // The graph's tab is the document (docs/apps/studio/studio-flow.md,
             // "Shared patterns"): its steps are this document's keys and the
             // tag's own writes, taken newest first.
             let can = app.doc_can(Doc::Tag(id));
+            let width = ui.content_region_avail()[0];
+            controls::same_line_if_fits(ui, "Undo  Redo  Move   Rotate   Scale          ");
             if let Some(action) = st.edit.controls(ui, id, can) {
                 app.dispatch(action);
+            }
+            if width < 914.0 {
+                controls::same_line_if_fits(ui, "Skeleton    Pose     ");
+                if width >= 560.0 {
+                    if let Some(which) =
+                        controls::segmented(ui, &["Skeleton", "Pose"], "anim-side", usize::from(st.show_pose))
+                    {
+                        st.show_pose = which == 1;
+                    }
+                } else {
+                    compact_tools(ui, app, st, &info, doc);
+                }
             }
             if st.placement_doc != Some(doc) {
                 st.placement_doc = Some(doc);
@@ -247,33 +310,240 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
             let placement = if source.is_some() {
                 None
             } else {
-                let fields = [
-                    ("Mode", &mut st.placement.mode),
-                    ("Class", &mut st.placement.class),
-                    ("Weapon type", &mut st.placement.weapon_type),
-                    ("Action", &mut st.placement.action),
-                ];
-                for (label, value) in fields {
-                    ui.input_text(format!("{label}##anim-placement"), value).build();
+                controls::same_line_if_fits(ui, "Placement     ");
+                if let Some(_menu) =
+                    controls::menu(ui, "Placement", "anim-placement-menu", "Where Save puts the new clip")
+                {
+                    for (label, value) in [
+                        ("Mode", &mut st.placement.mode),
+                        ("Class", &mut st.placement.class),
+                        ("Weapon type", &mut st.placement.weapon_type),
+                        ("Action", &mut st.placement.action),
+                    ] {
+                        labelled(ui, label);
+                        ui.set_next_item_width(212.0);
+                        ui.input_text(format!("##anim-placement-{label}"), value).build();
+                    }
                 }
                 Some(st.placement.clone())
             };
             app.anim.save_selection = Some((id, doc, placement));
         }
-        picture(ui, app, gpu, st, id, &info, doc);
-        if let Some(doc) = doc
-            && let Ok(clip) = app.anim_doc_mut(doc)
-        {
-            let reduction = source.and_then(|animation| {
-                st.read
-                    .as_ref()
-                    .filter(|r| r.0 == animation.index)?
-                    .1
-                    .as_ref()
-                    .ok()
-            });
-            st.edit.draw(ui, clip, &mut st.transport, reduction);
+        transport(ui, st, animation.frames, animation.aim_grid);
+        let Some(doc) = doc else {
+            // An aim grid has no document: its picture alone.
+            picture(ui, app, gpu, st, id, &info, None);
+            return;
+        };
+        rig(ui, app, gpu, st, id, &info, doc);
+        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+        crate::theme::inset_pane(ui, "##anim-track-dock", [0.0, 0.0], || {
+            if let Ok(clip) = app.anim_doc_mut(doc) {
+                let reduction =
+                    source.and_then(|animation| st.read.as_ref().filter(|r| r.0 == animation.index)?.1.as_ref().ok());
+                let rows = st.skeleton.rows(clip);
+                st.edit.draw(ui, clip, &mut st.transport, reduction, &rows);
+            }
+            if st.edit.checking {
+                checks(ui, app, st, &info, doc);
+            }
+        });
+    }
+}
+
+fn checks(ui: &Ui, app: &mut App, st: &mut AnimUi, info: &AnimInfo, doc: u64) {
+    st.checks.keep_for(doc);
+    let (revision, nodes) = match app.anim_doc(doc) {
+        Ok(clip) => (clip.revision(), clip.nodes().to_vec()),
+        Err(_) => return,
+    };
+    let (run, jump) = st.checks.draw(ui, &nodes, revision, st.transport.looping);
+    if run {
+        let model = info.users.get(st.model).map(|m| m.name.as_str());
+        st.checks.set(doc, revision, app.anim_check(doc, model));
+    }
+    if let Some(jump) = jump {
+        st.edit.select_track(jump.node, st.edit.channel);
+        if let Ok(clip) = app.anim_doc(doc) {
+            st.skeleton.reveal(clip, jump.node);
+            if let Some(frame) = jump.frame {
+                st.transport.scrub(frame as f32, clip.frames());
+            }
         }
+    }
+}
+
+/// The model's rest pose for the selected model, read once per graph and
+/// model ([`App::anim_rest`]).
+fn rest_pose<'a>(app: &mut App, st: &'a mut AnimUi, info: &AnimInfo, doc: u64) -> &'a RestPose {
+    let key = app.anim_graph_key(app.anim_doc_tag(doc).unwrap_or(TagId(0)));
+    if st.rest.as_ref().map(|r| (&r.0, r.1)) != Some((&key, st.model)) {
+        let model = info.users.get(st.model).map(|m| m.name.as_str());
+        st.rest = Some((key, st.model, app.anim_rest(doc, model)));
+    }
+    &st.rest.as_ref().expect("set above").2
+}
+
+/// Reserve tracks before allocating the rest to the model. At laptop
+/// widths the two side panes share one column. A very narrow dock uses
+/// popovers so the canvas always has a usable width.
+#[derive(Debug, Clone, Copy)]
+struct RigLayout {
+    height: f32,
+    tree: f32,
+    pose: f32,
+    canvas: f32,
+}
+
+fn rig_layout([width, height]: [f32; 2], gap: f32, show_pose: bool) -> RigLayout {
+    let tracks = (height * 0.31).clamp(128.0, 288.0);
+    let both = width >= 914.0;
+    let tree = if both || (width >= 560.0 && !show_pose) {
+        (width * 0.18).clamp(186.0, 242.0)
+    } else {
+        0.0
+    };
+    let pose = if both || (width >= 560.0 && show_pose) {
+        292.0
+    } else {
+        0.0
+    };
+    let gaps = usize::from(tree > 0.0) + usize::from(pose > 0.0);
+    RigLayout {
+        height: (height - tracks - 6.0).max(145.0).floor(),
+        tree,
+        pose,
+        canvas: (width - tree - pose - gap * gaps as f32).floor().max(48.0),
+    }
+}
+
+fn tree(ui: &Ui, app: &App, st: &mut AnimUi, doc: u64) {
+    let Ok(clip) = app.anim_doc(doc) else { return };
+    let rows = st.skeleton.rows(clip);
+    if let Some(node) = st.skeleton.panel(ui, clip, &rows, st.edit.node) {
+        st.edit.select_track(node, st.edit.channel);
+    }
+}
+
+fn compact_tools(ui: &Ui, app: &mut App, st: &mut AnimUi, info: &AnimInfo, doc: u64) {
+    if let Some(_popup) = controls::menu(ui, "Skeleton", "anim-tree-pop", "Select a node") {
+        crate::theme::fixed_pane(ui, "##anim-small-tree", [232., 290.], || tree(ui, app, st, doc));
+    }
+    ui.same_line();
+    if let Some(_popup) = controls::menu(ui, "Pose", "anim-pose-pop", "Edit the selected node") {
+        let overlay = app.anim_doc_overlay(doc).unwrap_or(false);
+        let rest = rest_pose(app, st, info, doc)
+            .as_ref()
+            .ok()
+            .and_then(|r| r.as_ref().map(|(_, rest)| rest.clone()));
+        if let Ok(clip) = app.anim_doc_mut(doc)
+            && st.edit.node < clip.nodes().len()
+        {
+            let cx = pose::Context {
+                channel: st.edit.channel,
+                frame: (st.transport.frame.round() as usize).min(clip.frames().saturating_sub(1)),
+                overlay,
+                rest: rest.as_deref(),
+            };
+            crate::theme::fixed_pane(ui, "##anim-small-pose", [300., 320.], || {
+                if let Some(kind) = st.inspector.draw(ui, clip, st.edit.node, &cx) {
+                    st.edit.select_track(st.edit.node, kind);
+                }
+            });
+        }
+    }
+}
+
+fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, info: &AnimInfo, doc: u64) {
+    let Ok(clip) = app.anim_doc(doc) else {
+        return;
+    };
+    let nodes = clip.nodes().len();
+    if nodes == 0 {
+        return;
+    }
+    if st.edit.node >= nodes {
+        st.edit.select_track(0, st.edit.channel);
+    }
+    let overlay = app.anim_doc_overlay(doc).unwrap_or(false);
+    let rest = match rest_pose(app, st, info, doc) {
+        Ok(rest) => rest.as_ref().map(|(_, r)| r.clone()),
+        Err(e) => {
+            ui.text_colored(theme::WARN, format!("The model's rest pose: {e}"));
+            None
+        }
+    };
+
+    let avail = ui.content_region_avail();
+    let layout = rig_layout(avail, ui.clone_style().item_spacing()[0], st.show_pose);
+    let before = st.edit.node;
+    if layout.tree > 0.0 {
+        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+        crate::theme::inset_pane(ui, "##anim-rig-skeleton", [layout.tree, layout.height], || {
+            tree(ui, app, st, doc);
+        });
+        ui.same_line();
+    }
+    crate::theme::fixed_pane(ui, "##anim-rig-view", [layout.canvas, layout.height], || picture(ui, app, gpu, st, tag, info, Some(doc)));
+    if st.edit.node != before
+        && let Ok(clip) = app.anim_doc(doc)
+    {
+        st.skeleton.reveal(clip, st.edit.node);
+    }
+
+    let Ok(clip) = app.anim_doc_mut(doc) else {
+        return;
+    };
+    let cx = pose::Context {
+        channel: st.edit.channel,
+        frame: (st.transport.frame.round() as usize).min(clip.frames().saturating_sub(1)),
+        overlay,
+        rest: rest.as_deref(),
+    };
+    if layout.pose > 0.0 {
+        ui.same_line();
+        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+        crate::theme::inset_pane(ui, "##anim-rig-pose", [layout.pose, layout.height], || {
+            if let Some(kind) = st.inspector.draw(ui, clip, st.edit.node, &cx) {
+                st.edit.select_track(st.edit.node, kind);
+            }
+        });
+    }
+    shortcuts(ui, st, clip, &cx);
+}
+
+/// K keys the selected channel at the head and Shift+K the node; [ and ]
+/// step to the track's previous and next key; Delete removes the selected
+/// keys. Only while the window (or one of its panes) has focus and no
+/// text field is being typed in.
+fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context) {
+    // Cmd/Ctrl+K opens the command bar. It must never key a pose in the
+    // focused document, even on the frame before the bar takes focus.
+    let io = ui.io();
+    if !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
+        || io.want_text_input()
+        || io.key_super()
+        || io.key_ctrl()
+        || io.key_alt()
+    {
+        return;
+    }
+    let node = st.edit.node;
+    if ui.is_key_pressed(Key::K) {
+        if ui.io().key_shift() {
+            st.inspector.key_scope(clip, node, pose::Scope::Node, cx);
+        } else {
+            st.inspector.key_channel(clip, node, st.edit.channel, cx);
+        }
+    }
+    if ui.is_key_pressed(Key::LeftBracket) {
+        st.edit.step_key(clip, &mut st.transport, -1);
+    }
+    if ui.is_key_pressed(Key::RightBracket) {
+        st.edit.step_key(clip, &mut st.transport, 1);
+    }
+    if ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace) {
+        st.edit.delete_selection(clip);
     }
 }
 
@@ -283,10 +553,28 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
         Clip::Draft(id) => app.anim_doc(id).ok().map(AnimDoc::name),
     };
-    let combo_w = (ui.content_region_avail()[0] - LABEL_COL).max(96.0);
-    labelled(ui, "Clip");
-    if let Some(_combo) = crate::theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), combo_w) {
+    let width = ui.content_region_avail()[0];
+    let combo_w = (width * 0.32).clamp(128.0, 420.0).min((width - 148.0).max(90.0));
+    ui.align_text_to_frame_padding();
+    ui.text_disabled("Clip");
+    ui.same_line();
+    if let Some(_combo) = theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), combo_w) {
+        if ui.is_window_appearing() {
+            st.clip_query.clear();
+            ui.set_keyboard_focus_here();
+        }
+        theme::search(
+            ui,
+            "##anim-clip-search",
+            "Find clip",
+            &mut st.clip_query,
+            combo_w.max(250.0),
+        );
+        let query = st.clip_query.trim().to_lowercase();
         for row in &info.animations {
+            if !row.name.to_lowercase().contains(&query) {
+                continue;
+            }
             let clip = Clip::Retail(row.index);
             let grid = if row.aim_grid { " · aim grid" } else { "" };
             if ui
@@ -305,6 +593,9 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         }
         for id in drafts {
             if let Ok(row) = app.anim_doc_info(id) {
+                if !row.name.to_lowercase().contains(&query) {
+                    continue;
+                }
                 let clip = Clip::Draft(id);
                 if ui
                     .selectable_config(format!(
@@ -319,22 +610,15 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
             }
         }
     }
-    if info.users.len() > 1 {
-        let name = info.users.get(st.model).map_or("", |m| m.name.as_str());
-        labelled(ui, "Model");
-        if let Some(_combo) = crate::theme::combo(ui, "##anim-model", name, combo_w) {
-            for (index, model) in info.users.iter().enumerate() {
-                if ui
-                    .selectable_config(format!("{}##model-{index}", model.name))
-                    .selected(st.model == index)
-                    .build()
-                {
-                    st.model = index;
-                    st.gizmo = None;
-                }
-            }
-        }
+    ui.set_item_tooltip(title.unwrap_or("Choose a clip"));
+    ui.same_line();
+    if let Some(_menu) = controls::menu(ui, "Create", "anim-create", "New animation, duplicate or retarget") {
+        create_clip(ui, app, st, tag, info);
     }
+}
+
+fn create_clip(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) {
+    let combo_w = 240.0;
     labelled(ui, "Name");
     ui.set_next_item_width(combo_w);
     ui.input_text("##anim-draft", &mut st.name).build();
@@ -381,6 +665,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
             let overlay = app.anim_doc_info(id).is_ok_and(|row| row.kind == "overlay");
             st.pick(Clip::Draft(id), overlay, info);
             st.name.clear();
+            ui.close_current_popup();
         }
         Some(Err(e)) => st.problem = Some(e.to_string()),
         None => {}
@@ -406,9 +691,7 @@ fn retarget_picker(
             continue;
         }
         let from = map.map_or(String::new(), |m| format!(" · {m}"));
-        if ui
-            .selectable(format!("{name}{from}##retarget-draft-{id}"))
-        {
+        if ui.selectable(format!("{name}{from}##retarget-draft-{id}")) {
             source = Some((Ok(id), name));
         }
     }
@@ -455,7 +738,7 @@ fn overlay_picker(ui: &Ui, st: &mut AnimUi, info: &AnimInfo) {
         .base
         .and_then(|index| info.animations.get(index))
         .map_or("Rest pose", |row| row.name.as_str());
-    if let Some(_combo) = crate::theme::combo(ui, "##anim-overlay-base", label, ui.content_region_avail()[0]) {
+    if let Some(_combo) = crate::theme::combo(ui, "##anim-overlay-base", label, 310.0) {
         if ui
             .selectable_config("Rest pose##overlay-rest")
             .selected(st.base.is_none())
@@ -506,8 +789,14 @@ fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
     let cy = y + h * 0.5;
     let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(2.0).filled(true).build();
-    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(2.0).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT)
+        .rounding(2.0)
+        .filled(true)
+        .build();
+    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT)
+        .rounding(2.0)
+        .filled(true)
+        .build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
     (ui.is_item_active() && last > 0.0).then(|| {
         let f = ((ui.io().mouse_pos()[0] - x) / w).clamp(0.0, 1.0);
@@ -516,6 +805,7 @@ fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
 }
 
 fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
+    let width = ui.content_region_avail()[0];
     if aim_grid {
         ui.text_disabled("Aim grid · scrub the cells");
     } else {
@@ -551,6 +841,9 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
             }
         }
     }
+    if width >= 510.0 {
+        ui.same_line();
+    }
     let caption = format!(
         "frame {} of {} · {:.2} s",
         st.transport.frame.round() as usize,
@@ -574,19 +867,9 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
     st.transport.advance(ui.io().delta_time(), frames);
 }
 
-fn picture(
-    ui: &Ui,
-    app: &mut App,
-    gpu: &mut Gpu<'_>,
-    st: &mut AnimUi,
-    tag: TagId,
-    info: &AnimInfo,
-    doc: Option<u64>,
-) {
+fn picture(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, info: &AnimInfo, doc: Option<u64>) {
     let model = info.users.get(st.model).map(|m| m.name.as_str());
-    let revision = doc
-        .and_then(|id| app.anim_doc(id).ok())
-        .map_or(0, AnimDoc::revision);
+    let revision = doc.and_then(|id| app.anim_doc(id).ok()).map_or(0, AnimDoc::revision);
     let base = st.base.map(|index| {
         let revision = app
             .anim_opened(tag, index)
@@ -595,11 +878,10 @@ fn picture(
         (index, revision)
     });
     let at = st.transport.frame.round() as u32;
-    // The view takes the pane's width and the room left under the strip
-    // (at least 240 pt); two side by side share the width.
+    // The canvas fits its pane even when comparing an overlay to the base.
     let scale = ui.io().display_framebuffer_scale();
     let avail = ui.content_region_avail();
-    let mut view = [avail[0].max(64.0), avail[1].max(240.0)];
+    let mut view = [avail[0].max(32.0), avail[1].max(32.0)];
     if st.base.is_some() {
         view[0] = (view[0] - 12.0) * 0.5;
     }
@@ -629,6 +911,14 @@ fn picture(
         {
             if let Some(drag) = &st.gizmo {
                 posed.camera = drag.camera;
+            } else if let Some(bounds) = posed.bounds {
+                posed.camera = scenario_edit::native_view::preview::framing_fill(
+                    bounds,
+                    posed.camera.yaw,
+                    posed.camera.pitch,
+                    size,
+                    0.88,
+                );
             }
             main = Preview::render(gpu, posed, size);
             if let Some(index) = st.base {
@@ -645,12 +935,7 @@ fn picture(
             }
         }
         st.clear_picture(gpu);
-        st.picture = Some(Picture {
-            key,
-            main,
-            base,
-            pose,
-        });
+        st.picture = Some(Picture { key, main, base, pose });
     }
     let Some(picture) = &st.picture else {
         return;
@@ -697,7 +982,11 @@ fn picture(
             ui.text_disabled(note);
         }
         if answer.model.is_some() {
-            crate::ui::states::failed(ui, "The model texture could not be shown", "the GPU gave the preview no texture");
+            crate::ui::states::failed(
+                ui,
+                "The model texture could not be shown",
+                "the GPU gave the preview no texture",
+            );
         }
     }
 }
@@ -877,12 +1166,7 @@ pub(crate) fn key_gizmo(
     let value = match kind {
         Kind::Translation => {
             let delta = base.map_or([0.0; 3], |base| base.translation);
-            [
-                local[12] - delta[0],
-                local[13] - delta[1],
-                local[14] - delta[2],
-                0.0,
-            ]
+            [local[12] - delta[0], local[13] - delta[1], local[14] - delta[2], 0.0]
         }
         Kind::Rotation | Kind::Scale => {
             let x = [local[0], local[1], local[2]];
@@ -918,6 +1202,31 @@ mod tests {
     use tags::anim_sample::NodeTransform;
 
     #[test]
+    fn rig_reserves_the_timeline_and_shares_the_side_on_laptops() {
+        let big = super::rig_layout([1260., 680.], 6., false);
+        assert!(big.height >= 440. && big.canvas > 690.);
+        assert!(big.tree > 0. && big.pose > 0.);
+        for width in [400., 559., 560., 680., 914., 1260.] {
+            for pose in [false, true] {
+                let r = super::rig_layout([width, 350.], 6., pose);
+                let gaps = usize::from(r.pose > 0.) + usize::from(r.tree > 0.);
+                assert!(r.canvas + r.tree + r.pose + 6. * gaps as f32 <= width);
+                assert!(r.canvas > 250. && r.height + 128. <= 350.);
+                assert_eq!(
+                    gaps,
+                    if width < 560. {
+                        0
+                    } else if width < 914. {
+                        1
+                    } else {
+                        2
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
     fn gizmo_rotation_is_local_and_relative_to_the_overlay_base() {
         let basis = angles_to_rotation([10.0, 31.0, -15.0]);
         let delta = angles_to_rotation([20.0, 90.0, -18.0]);
@@ -937,15 +1246,7 @@ mod tests {
         .matrix();
         let world = geometry::flat(&geometry::mul(&parent, &local));
         let local = parent_local(world, Some(parent)).unwrap();
-        let mut clip = AnimDoc::new(
-            "invented".to_owned(),
-            1,
-            vec![Node {
-                name: None,
-                parent: -1,
-            }],
-        )
-        .unwrap();
+        let mut clip = AnimDoc::new("invented".to_owned(), 1, vec![Node { name: None, parent: -1 }]).unwrap();
         let base = PoseNode {
             name: None,
             parent: -1,

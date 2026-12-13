@@ -582,6 +582,14 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
     let level = match choose(&levels, data_root, name)? {
         Choice::Disc(l) => l,
         Choice::Store(level) => {
+            // The qualified filename selects the same start record as
+            // the picker, even for a level from another game's campaign.
+            if level.kind == Kind::Campaign
+                && let Some(r) = data_root.and_then(|d| installed_request(d, disc, level.map(), difficulty))
+                && r.scenario == level.open_scenario()
+            {
+                return Ok(r);
+            }
             let Some(r) = store_level_request(&level, difficulty) else {
                 bail!("{}: scenario path {:?} is longer than the game options hold", level.stem, level.scenario);
             };

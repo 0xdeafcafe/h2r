@@ -1250,6 +1250,12 @@ pub struct SkyPart {
     /// is drawn, not only where the card is (a sky's cards carry their art
     /// in alpha: Coagulation's ring is an atlas of cut-out strips).
     pub corners: Vec<([f32; 3], [f32; 2])>,
+    /// The bitmap tag its picture is read from: the first bitmap of the
+    /// shader that is no engine stand-in (`default_additive`,
+    /// `default_bitmaps`), as the game's own load picks its picture stage
+    /// (`game-render` `native_objects_glue::sky::choose_picture`), by its tag
+    /// name. `None` when the shader's bitmaps do not read.
+    pub bitmap: Option<String>,
 }
 
 /// `sky +0x10`: flags; bit 5 says the clear colour at [`SKY_CLEAR`]
@@ -1822,7 +1828,13 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
                 directions.dedup();
                 let name = self.map.tag(shader).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{shader}"));
                 let texture = self.look(shader).0.texture;
-                SkyPart { shader: name, directions, texture, corners }
+                let bitmap = shader_bitmaps(self.map, shader).ok().and_then(|(_, ids)| {
+                    ids.into_iter().find_map(|id| {
+                        let n = self.map.tag(id).ok().and_then(|t| t.name.clone())?;
+                        (!n.contains("default_additive") && !n.contains("default_bitmaps")).then_some(n)
+                    })
+                });
+                SkyPart { shader: name, directions, texture, corners, bitmap }
             })
             .collect()
     }

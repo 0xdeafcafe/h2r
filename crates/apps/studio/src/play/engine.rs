@@ -258,14 +258,6 @@ pub fn projection_of(mode: &str) -> usize {
 }
 
 /// What the bench holds of the game, as the last answers left it.
-/// What Dynamic's bounce-light bake says ([`Engine::dynamic_line`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DynamicLine {
-    pub text: String,
-    /// The bake failed: the line is a warning with Retry and the log.
-    pub failed: bool,
-}
-
 #[derive(Debug, Default)]
 pub struct Engine {
     /// The last `render.passes` answer with a tree.
@@ -304,18 +296,6 @@ pub struct Engine {
     /// Set by a read of the Environment tool, `light.params` or `clouds.params`,
     /// taken by the next pump: the values are read again.
     pub params_wanted: bool,
-    /// The game's last `lighting.state` `dynamic` answer: whether Dynamic
-    /// draws its live bounce, the bake that makes it and why not
-    /// ([`Self::dynamic_line`]).
-    pub dynamic: Option<Value>,
-    /// Set by a draw of the Lighting menu or the Environment tool under
-    /// Dynamic, taken by the next pump, which reads `lighting.state`.
-    pub dynamic_wanted: bool,
-    /// The bake's `log_tail` from the same answer ([`Self::bake_log`]).
-    bake_log: Vec<String>,
-    /// Set by Retry, taken by the next pump, which sends `lighting.rebake`.
-    rebake_wanted: bool,
-    dynamic_last: Option<Instant>,
     params_last: Option<Instant>,
     /// The `content/sky` package Save to map writes when the sky light's own
     /// (`local::layer`'s `package`) is not there; `None`: the checkout's
@@ -504,49 +484,6 @@ impl Engine {
         self.sky_package.clone().or_else(super::look::sky_dir_here)
     }
 
-    /// The one line Dynamic's bounce light gets in the Lighting menu and the
-    /// Environment tool, from `lighting.state`'s `dynamic.path`
-    /// (dynamic-live-gi.md, "No bake"). Dynamic draws its no-bake live sun
-    /// at once, so the bake only adds bounce light: `nobake` says nothing
-    /// unless a bake runs ("Bounce light baking · 40%", quietly), `failed`
-    /// says why and offers Retry and the job's log, `blending` and `ready`
-    /// say nothing. `None` when Dynamic is not chosen or there is nothing
-    /// to say.
-    pub fn dynamic_line(&self) -> Option<DynamicLine> {
-        if self.lighting_shown() != Lighting::Dynamic {
-            return None;
-        }
-        let d = self.dynamic.as_ref()?;
-        // Live light only: the game never bakes, so no line, whatever the
-        // last answer said before the option went on.
-        if d["live_only"] == true {
-            return None;
-        }
-        match d["path"].as_str()? {
-            "nobake" if d["state"] == "preparing" => {
-                let pct = d["percent"].as_u64().map(|n| format!(" \u{b7} {n}%")).unwrap_or_default();
-                Some(DynamicLine { text: format!("Bounce light baking{pct}"), failed: false })
-            }
-            "failed" => {
-                let why = d["why"].as_str().filter(|w| !w.is_empty()).unwrap_or("see the log");
-                Some(DynamicLine { text: format!("Bounce light bake failed: {why}"), failed: true })
-            }
-            _ => None,
-        }
-    }
-
-    /// The last lines of the game's bounce-light bake (its `log_tail`), for
-    /// the log a failed bake opens.
-    pub fn bake_log(&self) -> &[String] {
-        &self.bake_log
-    }
-
-    /// Asks the game to bake the bounce light again; the next pump sends it.
-    pub fn retry_bake(&mut self) {
-        self.rebake_wanted = true;
-        self.dynamic_wanted = true;
-    }
-
     /// Whether the sky light is read: its overrides and YAML are what the
     /// dials say.
     pub fn layer_fresh(&self) -> bool {
@@ -604,8 +541,6 @@ impl Play {
         if !self.engine_offered() {
             // A lighting choice is Studio's, kept for the next game.
             app.pairing.engine.asks.clear();
-            app.pairing.engine.dynamic = None;
-            app.pairing.engine.dynamic_last = None;
             return;
         }
         for ask in std::mem::take(&mut app.pairing.engine.asks) {
@@ -616,7 +551,6 @@ impl Play {
                 Ask::Lighting(choice) => self.send_lighting(app, choice),
             }
         }
-        self.dynamic_pump(app, now);
         // Each game Studio starts takes the chosen live lighting once.
         if let Some(choice) = app.pairing.engine.lighting
             && self.child.is_some()
@@ -633,19 +567,6 @@ impl Play {
         e.in_flight = true;
         self.call(method::RENDER_PASSES, Value::Null, Purpose::Engine);
         self.call("profile.capture", json!({"ticks": WINDOW_TICKS}), Purpose::Engine);
-    }
-
-    /// The game's Dynamic state, read for the Lighting menu and the
-    /// Environment tool's status line while one is drawn.
-    fn dynamic_pump(&mut self, app: &mut App, now: Instant) {
-        let e = &mut app.pairing.engine;
-        if std::mem::take(&mut e.dynamic_wanted) && e.dynamic_last.is_none_or(|t| now.duration_since(t) >= EVERY) {
-            e.dynamic_last = Some(now);
-            self.call(agent_proto::method::LIGHTING_STATE, Value::Null, Purpose::Engine);
-        }
-        if std::mem::take(&mut app.pairing.engine.rebake_wanted) {
-            self.call(agent_proto::rebake::REBAKE, json!({}), Purpose::Engine);
-        }
     }
 
     /// The renderer's state Studio holds, on the game Studio started: each
@@ -729,14 +650,6 @@ impl Play {
                 e.mode = v["mode"].as_str().filter(|m| *m != "lit").map(str::to_owned);
             }
             (method::RENDER_MODE, Err(why)) => e.note = Some(why.message),
-            (agent_proto::method::LIGHTING_STATE, Ok(v)) => {
-                e.dynamic = Some(v["dynamic"].clone());
-                e.bake_log = v["rebake"]["log_tail"]
-                    .as_array()
-                    .map(|a| a.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect())
-                    .unwrap_or_default();
-            }
-            (agent_proto::method::LIGHTING_STATE, Err(_)) => e.dynamic = None,
             (_, Err(why)) => {
                 e.in_flight = false;
                 e.note = Some(why.message);
@@ -850,17 +763,17 @@ mod tests {
         let mut e = Engine::default();
         assert_eq!(e.lighting, None, "the game's own lighting until one is chosen");
         // What a map's open puts in force with nothing saved.
-        e.set_param("gi.floor", None);
+        e.set_param("sky.cloud", None);
         e.sun.reset();
         e.pump_sun(Instant::now());
         assert!(e.game_out.is_empty(), "{:?}", e.game_out);
-        assert!(live_params(&crate::play::local::rows()).iter().all(|p| p["name"] != "gi.floor"));
+        assert!(live_params(&crate::play::local::rows()).iter().all(|p| p["name"] != "sky.cloud"));
 
-        e.set_param("gi.floor", Some(0.2));
-        assert_eq!(e.game_out, [(method::RENDER_PARAM, json!({"name": "gi.floor", "value": 0.2}))]);
+        e.set_param("sky.cloud", Some(0.2));
+        assert_eq!(e.game_out, [(method::RENDER_PARAM, json!({"name": "sky.cloud", "value": 0.2}))]);
         e.game_out.clear();
-        e.set_param("gi.floor", None);
-        assert_eq!(e.game_out, [(method::RENDER_PARAM, json!({"name": "gi.floor", "value": null}))]);
+        e.set_param("sky.cloud", None);
+        assert_eq!(e.game_out, [(method::RENDER_PARAM, json!({"name": "sky.cloud", "value": null}))]);
     }
 
     /// What Studio shows by default is the game's answer: the lighting is
@@ -894,44 +807,6 @@ mod tests {
         }
         assert_eq!(Lighting::parse("e3"), None);
         assert_eq!(Lighting::parse("Evolved"), Some(Lighting::Dynamic), "the removed name reads as Dynamic");
-    }
-
-    fn dynamic(path: &str, state: &str, percent: Option<u64>, why: Option<&str>) -> Engine {
-        Engine {
-            lighting: Some(Lighting::Dynamic),
-            dynamic: Some(json!({"path": path, "state": state, "percent": percent, "why": why, "map": "coagulation"})),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn dynamic_says_nothing_while_its_live_sun_draws_and_no_bake_runs() {
-        for (path, state) in [("nobake", "waiting"), ("nobake", "live_only"), ("nobake", "loading"), ("blending", "live"), ("ready", "live"), ("off", "off")] {
-            assert_eq!(dynamic(path, state, None, None).dynamic_line(), None, "{path}");
-        }
-        let other = Engine { lighting: Some(Lighting::Retail), ..dynamic("failed", "unavailable", None, Some("x")) };
-        assert_eq!(other.dynamic_line(), None, "only Dynamic has a line");
-    }
-
-    #[test]
-    fn a_running_bake_is_bounce_light_baking_with_its_percent() {
-        let line = dynamic("nobake", "preparing", Some(40), None).dynamic_line().unwrap();
-        assert_eq!(line, DynamicLine { text: "Bounce light baking \u{b7} 40%".into(), failed: false });
-        let line = dynamic("nobake", "preparing", None, None).dynamic_line().unwrap();
-        assert_eq!(line.text, "Bounce light baking");
-    }
-
-    #[test]
-    fn a_failed_bake_says_why_and_offers_retry() {
-        let line = dynamic("failed", "unavailable", None, Some("range 0x80186424 + 0xb0 is outside this tag's payload"))
-            .dynamic_line()
-            .unwrap();
-        assert!(line.failed);
-        assert_eq!(line.text, "Bounce light bake failed: range 0x80186424 + 0xb0 is outside this tag's payload");
-        let mut e = dynamic("failed", "unavailable", None, Some("x"));
-        assert!(!e.rebake_wanted);
-        e.retry_bake();
-        assert!(e.rebake_wanted && e.dynamic_wanted, "the next pump sends lighting.rebake and reads the state");
     }
 
     #[test]
@@ -1006,7 +881,7 @@ mod tests {
         let mut e = Engine::default();
         e.refresh(Instant::now());
         let names: Vec<&str> = e.params.iter().flatten().filter_map(|p| p["name"].as_str()).collect();
-        for want in ["sun.time", "sun.time.speed", "atmo.mie", "vol.density", "gi.sky", "moon.strength", "lightmap.scale"] {
+        for want in ["sun.time", "sun.time.speed", "atmo.mie", "moon.strength", "lightmap.scale"] {
             assert!(names.contains(&want), "{want} in {names:?}");
         }
         for d in super::super::look::dials(&e) {

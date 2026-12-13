@@ -39,7 +39,7 @@ fn world() -> World {
     add("05b", MapScope::Campaign, Some(Some("b")));
     add("01a", MapScope::Campaign, None);
     add("zanzibar", MapScope::Multiplayer, None);
-    World { maps }
+    World { maps, ..World::default() }
 }
 
 fn line(from: Option<f64>, value: f64) -> SetLine {

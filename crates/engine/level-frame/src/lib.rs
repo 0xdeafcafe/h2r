@@ -1,7 +1,7 @@
 //! The level frame builder, with no guest (docs/engine/native-render/notes/2026-12-07-level-frame-spike.md):
 //! a [`FrameScene`] and its [`FrameOp`]s made from a map document's typed
 //! data, drawn by [`native_render::Renderer`] so every pass the game's
-//! frame graph has (the sun's sky term, the clouds, the volumes, the
+//! frame graph has (the sun's sky term, the clouds, exposure, the
 //! shadows, the post) runs in the game's order with nothing copied.
 //!
 //! What the game's `native_*_glue` modules read from guest memory, a host
@@ -231,11 +231,6 @@ pub struct Look {
     /// (gamma-space RGBA).
     pub sky: [f32; 4],
     pub lighting: Lighting,
-    /// The level's bounds, `[min, max]`, for the cloud shadow map's square
-    /// and the low-cloud fog's ground when no live bounce has noted them (a
-    /// level with no baked bundle): the game's frame has them from the
-    /// bundle, so the host gives them or the clouds cast no shadow here.
-    pub bounds: Option<[[f32; 3]; 2]>,
     /// The game renderer's debug view the frame draws in
     /// (`native_render::debug_mode`: `lit` the game's picture, `flat`,
     /// `lightmap`, ...), as the game's `render.mode` sets it: in force for
@@ -253,7 +248,6 @@ impl Look {
             clouds: None,
             sky: [0.45, 0.6, 0.85, 1.0],
             lighting: Lighting::Dynamic,
-            bounds: None,
             debug: native_render::debug_mode::DebugMode::Lit,
         }
     }
@@ -294,9 +288,6 @@ impl Look {
         }
         sun_live::set_scale(self.sun_scale);
         sky_clouds::set(self.clouds);
-        if let Some(bounds) = self.bounds {
-            native_render::cloud_shadow::note_level(bounds);
-        }
     }
 }
 
@@ -394,20 +385,17 @@ mod tests {
         assert_eq!(debug_mode::current(), before);
     }
 
-    /// The look puts its layer and its level's bounds in force, and takes a
+    /// The look puts its layer in force, and takes a
     /// layer away with `None`: the frame draws the look, not what was there.
     #[test]
-    fn the_look_puts_its_clouds_and_bounds_in_force() {
-        let bounds = [[-10.0, -10.0, 4.0], [10.0, 10.0, 20.0]];
-        let look = Look { clouds: Some(sky_clouds::SkyClouds::default()), bounds: Some(bounds), ..Look::noon() };
+    fn the_look_puts_its_clouds_in_force() {
+        let look = Look { clouds: Some(sky_clouds::SkyClouds::default()), ..Look::noon() };
         look.put_in_force();
         assert_eq!(sky_clouds::loaded(), look.clouds);
-        assert_eq!(native_render::cloud_shadow::ground(), Some(4.0), "the fog stands on the level's floor");
         assert_eq!(look.options().clouds, Clouds::On);
         Look::noon().put_in_force();
         assert_eq!(sky_clouds::loaded(), None, "no layer in the look, none in force");
         assert_eq!(Look::noon().options().clouds, Clouds::Off);
-        native_render::cloud_shadow::note_bounds(None);
     }
 
     /// A frame of any shape draws with square pixels and the camera's

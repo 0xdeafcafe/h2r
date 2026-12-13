@@ -90,6 +90,59 @@ pub fn of_probe(probe: &Probe, exposure: f32) -> ObjectLight {
     }
 }
 
+/// Light imported parts from the same record as the host object's other
+/// parts when the loaded world has no directional lightmap probes.
+pub fn record_probe(record: Option<&frame_scene::Lighting>) -> Probe {
+    let Some(record) = record else { return crate::probe::white() };
+    let rgb = |at| record.vector(at).map(f32::from_bits);
+    let light = ObjectLight {
+        ambient: rgb(0x10),
+        primary: rgb(0x30),
+        primary_direction: rgb(0x3c),
+        secondary: rgb(0x48),
+        secondary_direction: rgb(0x54),
+    };
+    fit_record(light).unwrap_or_else(crate::probe::white)
+}
+
+// Convert the record's half-range display colours back through the object
+// camera's tone curve. For y = 1.5 x - 0.5 x³, x = 2 sin(asin(y) / 3).
+// Approximate each clamped cosine by (t + t²) / 2. The first band keeps
+// both directions. The shader reconstructs band two along their dominant
+// direction, so the fit is closest for a single key and a dim fill.
+fn fit_record(light: ObjectLight) -> Option<Probe> {
+    let exposure = Camera::of(None).exposure;
+    let energy = |c: f32| {
+        let y = (2.0 * c).clamp(0.0, 1.0).powi(2);
+        2.0 * (y.asin() / 3.0).sin() * std::f32::consts::PI / exposure
+    };
+    let valid = |rgb: [f32; 3]| rgb.iter().all(|v| v.is_finite() && *v >= 0.0);
+    if !valid(light.ambient) || !valid(light.primary) || !valid(light.secondary)
+        || [light.ambient, light.primary, light.secondary].into_iter().flatten().all(|c| c == 0.0)
+    {
+        return None;
+    }
+    let mut sh = [[0.0; 4]; 4];
+    for (k, ambient) in light.ambient.into_iter().enumerate() {
+        sh[0][k] = energy(ambient) / 0.886_227;
+    }
+    for (rgb, travel) in [(light.primary, light.primary_direction), (light.secondary, light.secondary_direction)] {
+        let length = travel.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !length.is_finite() || length < 1e-5 { continue; }
+        let [x, y, z] = travel.map(|v| -v / length);
+        for k in 0..3 {
+            let delta = energy(light.ambient[k] + rgb[k]) - energy(light.ambient[k]);
+            sh[0][k] += delta / (6.0 * 0.886_227);
+            let first = delta / (2.0 * 1.023_328);
+            sh[1][k] -= y * first;
+            sh[2][k] += z * first;
+            sh[3][k] -= x * first;
+            sh[k][3] += delta / (3.0 * 0.3125);
+        }
+    }
+    Some(sh)
+}
+
 /// Two unit vectors square to unit `d` and to each other.
 fn square_to(d: [f32; 3]) -> ([f32; 3], [f32; 3]) {
     let a = if d[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
@@ -115,6 +168,25 @@ mod tests {
 
     fn close(a: [f32; 3], b: [f32; 3]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+
+    #[test]
+    fn record_probe_matches_the_host_on_lit_side_and_back_faces() {
+        let mut light = ObjectLight {
+            ambient: [0.09, 0.12, 0.14],
+            primary: [0.24, 0.21, 0.18],
+            primary_direction: [0.0, 0.0, -1.0],
+            secondary: [0.03, 0.05, 0.07],
+            secondary_direction: [0.0, 0.0, 1.0],
+        };
+        let probe = fit_record(light).unwrap();
+        for n in [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]] {
+            let shown = display(&probe, Camera::of(None).exposure, n);
+            assert!(shown.into_iter().zip(drawn(&light, n)).all(|(a,b)| (a-b).abs() < 0.001));
+        }
+        light.ambient[0] = f32::NAN;
+        assert!(fit_record(light).is_none());
+        assert_eq!(record_probe(None), crate::probe::white());
     }
 
     /// A probe lit from above (positive `L10`) over a dim fill.

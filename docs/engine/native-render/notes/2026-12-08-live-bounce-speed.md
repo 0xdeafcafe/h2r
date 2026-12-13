@@ -1,6 +1,6 @@
 # The live bounce's passes: measured, then a gather pass and a 12-pass settle
 
-Supports [live-bounce.md](../lighting/live-bounce.md) ("The schedule",
+Supports live-bounce.md ("The schedule",
 "The pages", "Cost") and [dynamic-live-gi.md](../lighting/dynamic-live-gi.md)
 ("Bounces").
 

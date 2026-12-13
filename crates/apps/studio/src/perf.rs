@@ -488,6 +488,17 @@ mod tests {
     }
 
     #[test]
+    fn one_picture_requests_one_draw_without_extending_the_input_linger() {
+        let mut redraw = Redraw::default();
+        let now = Instant::now();
+        assert_eq!(redraw.next(now, Some("picture")), Next::Draw("picture"));
+        redraw.drew(now);
+        assert_eq!(redraw.next(now, None), Next::Idle(now + TICK));
+        redraw.wake(now, "input");
+        assert_eq!(redraw.next(now, None), Next::Draw("input"));
+    }
+
+    #[test]
     fn keep_drawing_is_read_once_and_keeps_the_first_reason() {
         assert_eq!(take_keep_drawing(), None);
         keep_drawing("clip");

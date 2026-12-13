@@ -8,7 +8,7 @@
 //! - [`texture_pack`]: the `.h2tp` texture pack of a BSP's Halo 3 materials
 //!   (docs/games/h3/materials.md).
 //! - [`water_pack`]: a BSP's water maps.
-//! - [`frame`]: the zstd frame the `.h2lm` and `.h2lb` files are written in.
+//! - [`frame`]: the zstd frame for `.h2lm` bundles.
 //! - [`water_authored`]: the water an author places on a level, a package
 //!   item laid into the level's water pack (docs/engine/native-render/water.md,
 //!   "Placed water").
@@ -18,7 +18,6 @@
 pub mod frame;
 pub mod lightmap_bundle;
 pub mod lightmap_recipe;
-pub mod live_bounce;
 pub mod relight;
 pub mod texture_pack;
 pub mod water_authored;

@@ -80,7 +80,7 @@ impl HostSky {
         };
         let mut lit = None;
         let mut h3 = None;
-        let sections = sky::load(&mut o, mode, None, device, queue, &mut lit, &mut h3)?;
+        let sections = sky::load(&mut o, mode, None, device, queue, &mut lit, &mut h3, None)?;
         queue.submit([]);
         let nodes = sections.iter().filter_map(|s| Some((s.index, geo.sections.get(usize::from(s.index))?.wire.rigid_node))).collect();
         let mut gaps = Vec::new();
@@ -164,6 +164,9 @@ pub(super) struct RestModel {
     /// The model's bounding sphere in model space: its box's centre and
     /// half diagonal (none drawn: the origin, 0).
     sphere: ([f32; 3], f32),
+    /// Half the model's bounding box along its x, y and z axes (none
+    /// drawn: 0), what a far model's silhouette is fitted by.
+    half: [f32; 3],
 }
 
 impl RestModel {
@@ -189,7 +192,8 @@ impl RestModel {
             let radius = (0..3).map(|k| (b.max[k] - b.min[k]).powi(2)).sum::<f32>().sqrt() * 0.5;
             (centre, radius)
         });
-        Self { sections, pose, sphere }
+        let half = built.model.bounds.map_or([0.0; 3], |b| std::array::from_fn(|k| (b.max[k] - b.min[k]) * 0.5));
+        Self { sections, pose, sphere, half }
     }
 
     /// The world node matrices of the model at rest under `placement`:
@@ -459,10 +463,22 @@ impl HostObjects {
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
         time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
     ) -> Result<ObjectsDraw, String> {
+        self.stage_as(scene, placements, defaults, time, target, false)
+    }
+
+    /// [`Self::stage`] for objects standing in the 3D sky (`sky`: the far
+    /// models, `native_objects_glue/far.rs`): they cast no object shadow on
+    /// the ground below and offer no caster models (the level's own are
+    /// the game's), and the stage keeps its look in the world debug views
+    /// as the sky's runs do ([`ObjectsPass::sky`]).
+    pub fn stage_as(
+        &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+        time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat), sky: bool,
+    ) -> Result<ObjectsDraw, String> {
         let placed = self.place(scene, placements, defaults);
         // The view's object shadows: the Dynamic cascades cast them
         // (`Stage::set_casters` hands them to the world's sun frame).
-        let shadows = scene.open().map(|(built, view)| (self.casters(placements, &view.camera), built.id.map_epoch));
+        let shadows = if sky { None } else { scene.open().map(|(built, view)| (self.casters(placements, &view.camera), built.id.map_epoch)) };
         if let Some((casters, epoch)) = shadows.filter(|(casters, _)| !casters.is_empty()) {
             self.offer_casters(epoch);
             scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
@@ -476,17 +492,27 @@ impl HostObjects {
             .map_err(|why| format!("objects plan: {why:?}"))?;
         let built = scene.scene().ok_or("objects: no scene is open")?;
         let (view, instances, inputs) = built.object_plan(index).ok_or("objects: the plan is not in the scene")?;
-        let (draws, states) = match plan::opaque(&self.models, built, view, instances, inputs, || target) {
+        let again = target.clone();
+        let (draws, mut states) = match plan::opaque(&self.models, built, view, instances, inputs, || target) {
             plan::Opaque::Draws(draws, states) => (draws, states),
             plan::Opaque::Dropped => return Err("objects: the mounted geometry is unavailable".into()),
         };
+        if sky && !draws.is_empty() {
+            // A far model of the 3D sky is part of the level: its variants
+            // are built (at the map's load, by [`Self::prewarm`], else here),
+            // never left warming for a later frame.
+            let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(lit) = lit.as_mut() {
+                states = lit.built_pipeline_states(&again.0, again.1, again.2, &draws);
+            }
+        }
         let held = plan::held_objects(draws.iter().zip(&states).map(|((_, d), s)| (3, d.instance, s)));
         let (draws, _, waits) = plan::issue(draws, &states, &held, 0);
         out.warming = waits;
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, mirror_extra: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky: false,
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky,
             }));
         }
         Ok(out)
@@ -591,9 +617,65 @@ impl HostObjects {
         self.rest.len()
     }
 
+    /// The bounding sphere (centre, radius) in model space of the rest
+    /// model of `definition`; `None` when it did not load.
+    pub fn sphere_of(&self, definition: TagId) -> Option<([f32; 3], f32)> {
+        self.rest.get(&definition.0).map(|(_, rest)| rest.sphere)
+    }
+
+    /// Half the bounding box along the model's x, y and z axes of the rest
+    /// model of `definition`; `None` when it did not load.
+    pub fn half_extent_of(&self, definition: TagId) -> Option<[f32; 3]> {
+        self.rest.get(&definition.0).map(|(_, rest)| rest.half)
+    }
+
     /// What of the objects does not draw here, each named.
     pub fn gaps(&self) -> &[String] {
         &self.gaps
+    }
+
+    /// Bytes the loaded models hold on the GPU as vertex and index
+    /// buffers (what a cache charges them).
+    pub fn geometry_bytes(&self) -> u64 {
+        self.models.lit.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |lit| lit.geometry_bytes())
+    }
+
+    /// Builds every pipeline `definition` draws, for the device and
+    /// formats of `target`, in a scene of its own that is thrown away: the
+    /// definition is placed at rest and planned as a far model of the 3D
+    /// sky is every frame ([`Self::stage_as`] with `sky`), with the
+    /// inputs' `defaults` and the material clock `time`. A map's load calls
+    /// it, so a frame's plan finds the variants built and the model never
+    /// waits on the first frame. Pipelines need the device and formats,
+    /// not the game's scene. `Err` names why nothing would draw.
+    pub fn prewarm(
+        &self, definition: TagId, defaults: frame_scene::Defaults, time: Option<f64>,
+        target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+    ) -> Result<usize, String> {
+        let mut scene = frame_scene::SceneBuilder::default();
+        scene.begin(frame_scene::SceneId { map_epoch: 0, frame: 0, tick: 0 });
+        let camera = frame_scene::Camera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let key = frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 };
+        scene.open_view(key, camera).map_err(|why| format!("prewarm: {why:?}"))?;
+        let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None };
+        let drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
+        if drawn.stage.is_none() {
+            return Err(if drawn.placed.left_out.is_empty() {
+                "no part of it has a draw".to_owned()
+            } else {
+                drawn.placed.left_out.join("; ")
+            });
+        }
+        Ok(drawn.placed.parts)
     }
 }
 
@@ -617,6 +699,7 @@ mod tests {
                 blends: Some(vec![([0, 1, 0xff, 0xff], [0.5, 0.5, 0.0])]),
             },
             sphere: ([0.0, 0.0, 0.5], 1.0),
+            half: [0.5, 0.5, 0.5],
         }
     }
 

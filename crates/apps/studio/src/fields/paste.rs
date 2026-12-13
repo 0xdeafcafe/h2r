@@ -2,7 +2,13 @@
 //! "Copying several fields"): which fields change, old to new, and which
 //! are skipped and why. **Paste** applies them as one undo step through
 //! `Action::Clipboard`; Esc or **Cancel** leaves the tag alone.
-use dear_imgui_rs::{Key, Ui, WindowFlags};
+//!
+//! The dialog has a set width: the tag identities are in **From** and
+//! **To**, a row names its field alone, and every column wraps, so old and
+//! new values stay in view.
+use dear_imgui_rs::{
+    Key, TableColumnFlags, TableColumnWidth, TableOptions, TableSizingPolicy, Ui, WindowFlags,
+};
 use map::TagId;
 use serde_json::Value;
 
@@ -32,6 +38,21 @@ fn show(v: &Value) -> String {
         format!("{}...", text.chars().take(40).collect::<String>())
     } else {
         text
+    }
+}
+
+/// The dialog's width in a viewport `room` wide.
+fn review_width(room: f32) -> f32 {
+    (room - 64.0).clamp(180.0, 760.0)
+}
+
+/// The field a row changes: one path when source and destination name it
+/// alike, else both.
+fn field_names(from: &str, to: &str) -> String {
+    if from == to {
+        to.to_owned()
+    } else {
+        format!("{from} -> {to}")
     }
 }
 
@@ -66,23 +87,47 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     else {
         return;
     };
-    let onto = if review.element.is_empty() {
-        "the tag".to_owned()
-    } else {
-        review.element.clone()
-    };
-    ui.text_disabled(format!("{} onto {onto}", review.clip.summary()));
+    // Recompute while open so the review reflects edits made since it opened.
+    review.plan = field_clip::plan(doc, review.tag, &review.element, &review.clip);
+    let source = review.clip.source().unwrap_or("Source unavailable (older clipboard)");
+    let destination = field_clip::tag_path(doc, review.tag, "");
+    let width = review_width(ui.main_viewport().work_size()[0]);
+    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+    ui.text_disabled(format!("From: {source}"));
+    ui.text_disabled(format!("To: {}", field_clip::tag_path(doc, review.tag, &review.element)));
+    ui.text_disabled(review.clip.summary());
     let mut apply = false;
     match &review.plan {
         Err(why) => {
             ui.text_colored(theme::WARN, why);
         }
         Ok(plan) => {
-            if let Some(_t) = ui.begin_table("##review-changes", 3) {
+            if !plan.changes.is_empty()
+                && let Some(_t) = ui.begin_table_with_sizing(
+                    "##review-changes",
+                    3,
+                    TableOptions::new().sizing_policy(TableSizingPolicy::StretchProp),
+                    [width, 0.0],
+                    0.0,
+                )
+            {
+                for (name, weight) in [("Field", 2.0), ("Old", 1.0), ("New", 1.0)] {
+                    ui.table_setup_column(name, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(weight)));
+                }
+                ui.table_headers_row();
+                // Each cell wraps at its own right edge.
+                let _wrap = ui.push_text_wrap_pos(0.0);
                 for c in &plan.changes {
                     ui.table_next_row();
                     ui.table_next_column();
-                    ui.text(&c.label);
+                    ui.text(field_names(&c.from, &c.to));
+                    if ui.is_item_hovered() {
+                        ui.set_item_tooltip(format!(
+                            "{} to {}",
+                            field_clip::display_field(source, &c.from),
+                            field_clip::display_field(&destination, &c.to)
+                        ));
+                    }
                     ui.table_next_column();
                     ui.text_disabled(show(&c.old));
                     ui.table_next_column();
@@ -99,7 +144,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                 ui.separator();
                 ui.text_disabled("Skipped");
                 for s in &plan.skipped {
-                    ui.bullet_text(format!("{}: {}", s.label, s.why));
+                    ui.bullet();
+                    ui.text(format!("{}: {}", s.from, s.why));
                 }
             }
             ui.separator();
@@ -111,6 +157,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
             ));
         }
     }
+    drop(wrap);
     ui.same_line();
     let cancel = ui.button("Cancel##review-cancel") || ui.is_key_pressed(Key::Escape);
     if apply {
@@ -123,5 +170,23 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
         ui.close_current_popup();
     } else {
         st.review = Some(review);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_names_its_field_once_when_both_sides_agree() {
+        assert_eq!(field_names("rounds", "rounds"), "rounds");
+        assert_eq!(field_names("rounds", "barrels[1].rounds"), "rounds -> barrels[1].rounds");
+    }
+
+    #[test]
+    fn the_review_fits_the_viewport() {
+        assert_eq!(review_width(1920.0), 760.0);
+        assert_eq!(review_width(600.0), 536.0);
+        assert_eq!(review_width(100.0), 180.0);
     }
 }

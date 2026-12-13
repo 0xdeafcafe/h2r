@@ -14,7 +14,8 @@
 //! whose variant the target holds reads its waves, home and supplies back,
 //! and places its marks on a map that has none.
 //!
-//! How a squad arrives (pod, Phantom, on foot) is the squad's `arrival`;
+//! How a squad arrives (its faction's ship or pod, a Phantom, a Pelican,
+//! a pod, on foot) is the squad's `arrival`;
 //! which drops a pod or the Phantom can reach is the kit's to find (a clear
 //! column above the drop), never the author's: the overlay marks each drop
 //! with the arrivals the squads aimed at it ask for.
@@ -27,6 +28,7 @@ use serde_json::{Value, json};
 
 use super::super::App;
 use super::super::package_doc::Refusal;
+use super::Check;
 use super::variant_doc::{self, FlagMark, Parts, SpawnerMark};
 
 /// The label a weapon crate carries.
@@ -179,6 +181,14 @@ pub enum FirefightEdit {
     AddRound,
     RemoveRound(usize),
     Lives { pool_start: Option<u16>, per_round_bonus: Option<u16> },
+    /// The gap before wave `wave` of round `round`, in ticks (30 a
+    /// second). A round has five waves, the fifth its boss: the format's
+    /// rule, so waves are not added, removed or made bosses.
+    WaveGap { round: usize, wave: usize, gap_ticks: u32 },
+    /// The set's rules: played again and again (`endless`; turning it off
+    /// drops the scale and the set's skulls, which need it), and how much
+    /// each set's squads grow (`scale`, thousandths a set, endless only).
+    SetRules { endless: Option<bool>, scale: Option<u16> },
     /// Arm or disarm the crate place tool.
     Arm(Option<SupplyKind>),
     Item(String),
@@ -284,6 +294,28 @@ impl FirefightTool {
                     waves.lives.per_round_bonus = n;
                 }
             }
+            FirefightEdit::WaveGap { round, wave, gap_ticks } => {
+                round_of(&waves, round)?;
+                let w = waves.rounds[round]
+                    .waves
+                    .get_mut(wave)
+                    .ok_or_else(|| format!("round {} has no wave {}", round + 1, wave + 1))?;
+                w.gap_ticks = gap_ticks;
+            }
+            FirefightEdit::SetRules { endless, scale } => {
+                if let Some(e) = endless {
+                    waves.set.endless = e;
+                    // A scale and set skulls need an endless set: a
+                    // finite one drops them.
+                    if !e {
+                        waves.set.scale = 0;
+                        waves.set.skulls.clear();
+                    }
+                }
+                if let Some(n) = scale {
+                    waves.set.scale = n;
+                }
+            }
             FirefightEdit::Arm(kind) => {
                 self.placing = kind;
                 return Ok(());
@@ -377,6 +409,55 @@ pub fn places(app: &App) -> Vec<(usize, LabelKind, [f32; 3], f32, u8)> {
     out
 }
 
+/// The Firefight editor's readiness list: a drop (Save waits on it), the
+/// home team's defend point, crates, the wave set's problems against the
+/// map, and whether the variant is saved. `bases` counts defend points by
+/// team; `saved` is whether the edit target holds the variant.
+pub fn checklist(drops: usize, bases: [usize; 2], home: u8, crates: usize, problems: usize, saved: bool, dirty: bool) -> Vec<Check> {
+    let team = if home == 0 { "red" } else { "blue" };
+    let home_bases = bases[usize::from(home.min(1))];
+    vec![
+        Check {
+            label: "Wave drop",
+            done: drops > 0,
+            note: if drops > 0 { format!("{drops} placed") } else { "Place one: squads land there".into() },
+            blocks: true,
+        },
+        Check {
+            label: "Home defend point",
+            done: home_bases > 0,
+            note: if home_bases > 0 { format!("{home_bases} for {team}") } else { format!("None for {team}, the home team") },
+            blocks: false,
+        },
+        Check {
+            label: "Crates",
+            done: crates > 0,
+            note: if crates > 0 { format!("{crates} placed") } else { "Optional: weapon and ammo resupply".into() },
+            blocks: false,
+        },
+        Check {
+            label: "Waves",
+            done: problems == 0,
+            note: match problems {
+                0 => "Every squad can spawn".into(),
+                1 => "1 problem".into(),
+                n => format!("{n} problems"),
+            },
+            blocks: false,
+        },
+        Check {
+            label: "Saved",
+            done: saved && !dirty,
+            note: match (saved, dirty) {
+                (_, true) => "Unsaved changes".into(),
+                (false, false) => "Not in the edit target yet".into(),
+                (true, false) => "Up to date".into(),
+            },
+            blocks: false,
+        },
+    ]
+}
+
 /// The item collections of the open map a crate may spawn, by path.
 pub fn item_collections(app: &App) -> Vec<String> {
     let Some(s) = app.session.scenario() else { return Vec::new() };
@@ -419,12 +500,7 @@ pub fn arrivals_at(def: &Def, zone: usize) -> Vec<Arrival> {
 }
 
 fn arrival_word(a: Arrival) -> &'static str {
-    match a {
-        Arrival::Auto => "auto",
-        Arrival::Foot => "foot",
-        Arrival::Ship => "ship",
-        Arrival::Pod => "pod",
-    }
+    a.word()
 }
 
 impl App {
@@ -539,6 +615,38 @@ impl App {
         variant_doc::compose(&map, sha256, &title, "Set up in Studio's Firefight tool.", &parts)
     }
 
+    /// **Test my waves**: boot the open map as a Forge session holding the
+    /// editor's setup as it is now, unsaved edits included (marks, crates,
+    /// the `ai_ground` recipe and the wave set: [`Self::firefight_document`]).
+    /// It goes the way Forge's own Play does: the document becomes Forge's
+    /// open variant and `Request::StartOwnForge` launches with it as
+    /// `--map-variant` (`play/forge.rs`). In the game, Forge's **Test
+    /// waves** (`forge.waves.test`) builds the AI ground when it is stale
+    /// and runs this set (docs/extensions/forge/forge-firefight.md, "Test
+    /// waves"). Refused while Forge is on, or while Forge's open variant has
+    /// edits a replacement would lose. Answers what was booted, in words.
+    pub fn firefight_playtest(&mut self) -> Result<String, String> {
+        use super::super::forge_variants::{Open, Origin};
+        if self.forge_mode_on() {
+            return Err("leave Forge first: the test opens these waves as Forge's map variant".into());
+        }
+        if let Some(open) = self.forge_variants.open.as_ref().filter(|o| o.dirty()) {
+            return Err(format!("Forge's open variant {} has unsaved edits: save or close it first", open.doc.title));
+        }
+        let sha = variant_doc::base_hash(self)?;
+        let doc = self.firefight_document(sha)?;
+        let what = if self.firefight_dirty() {
+            "your waves with their unsaved edits"
+        } else if self.game_setup.firefight.source.is_some() {
+            "your saved waves"
+        } else {
+            "your waves (not saved yet)"
+        };
+        self.forge_variants.open = Some(Open::new("firefight", Origin::Store, doc));
+        self.pairing.requests.push(crate::play::pair::Request::StartOwnForge);
+        Ok(format!("booting a Forge session with {what}: start them with Test waves in Forge's Waves screen"))
+    }
+
     /// Save the setup as the open map's Firefight variant in `package`.
     pub fn firefight_save(&mut self, package: &str) -> Result<String, Refusal> {
         let map = self.session.map_name().ok_or_else(|| Refusal::Refused("no map is open".into()))?.to_owned();
@@ -561,12 +669,28 @@ impl App {
         fw::problems(&t.waves, &t.built_classes(), drops)
     }
 
+    /// [`checklist`] for the open map.
+    pub fn firefight_checklist(&mut self) -> Vec<Check> {
+        let problems = self.firefight_problems().len();
+        let dirty = self.firefight_dirty();
+        let places = places(self);
+        let drops = places.iter().filter(|p| p.1 == LabelKind::Drop).count();
+        let mut bases = [0usize; 2];
+        for p in places.iter().filter(|p| p.1 == LabelKind::Base) {
+            bases[usize::from(p.4.min(1))] += 1;
+        }
+        let t = self.firefight_tool();
+        checklist(drops, bases, t.home, t.supplies.len(), problems, t.source.is_some(), dirty)
+    }
+
     /// What `firefight.status` answers.
     pub fn firefight_json(&mut self) -> Value {
         let problems = self.firefight_problems();
         let dirty = self.firefight_dirty();
         let places = places(self);
         let t = self.firefight_tool().clone();
+        let checks = self.firefight_checklist();
+        let blocked = self.map_mode_blocker();
         let mut zone = 0usize;
         let places: Vec<Value> = places
             .iter()
@@ -600,6 +724,8 @@ impl App {
                 "round": p.round, "wave": p.wave, "squad": p.squad, "what": p.what, "sentence": p.sentence(&t.waves),
             })).collect::<Vec<_>>(),
             "overlay": t.overlay,
+            "checklist": checks.iter().map(Check::json).collect::<Vec<_>>(),
+            "blocked": blocked,
         })
     }
 }
@@ -641,6 +767,50 @@ mod tests {
         assert_eq!(skull_of("black_eye"), Ok(Skull::BlackEye));
         assert!(skull_of("envy").is_err(), "Envy has no Firefight effect");
         assert!(t.apply(FirefightEdit::Home(2)).is_err());
+    }
+
+    #[test]
+    fn a_wave_gap_and_the_set_rules_are_edited_within_the_validators_bounds() {
+        let mut t = FirefightTool::default();
+        t.apply(FirefightEdit::WaveGap { round: 0, wave: 1, gap_ticks: 600 }).unwrap();
+        assert_eq!(t.waves.rounds[0].waves[1].gap_ticks, 600);
+        assert!(t.apply(FirefightEdit::WaveGap { round: 0, wave: 99, gap_ticks: 30 }).is_err());
+        assert!(t.apply(FirefightEdit::WaveGap { round: 0, wave: 0, gap_ticks: 99_999 }).is_err(), "at most 9,000 ticks");
+        // Holdout is one set, played once: a scale needs it endless.
+        assert!(!t.waves.set.endless);
+        assert!(t.apply(FirefightEdit::SetRules { endless: None, scale: Some(250) }).is_err(), "a scale needs an endless set");
+        t.apply(FirefightEdit::SetRules { endless: Some(true), scale: Some(250) }).unwrap();
+        assert!(t.waves.set.endless && t.waves.set.scale == 250);
+        assert!(t.apply(FirefightEdit::SetRules { endless: None, scale: Some(501) }).is_err());
+        t.apply(FirefightEdit::SetSkulls(vec![Skull::Iron])).unwrap();
+        t.apply(FirefightEdit::SetRules { endless: Some(false), scale: None }).unwrap();
+        assert!(t.waves.set.scale == 0 && t.waves.set.skulls.is_empty(), "finite drops what needs endless");
+    }
+
+    #[test]
+    fn the_checklist_waits_on_a_drop_and_names_the_home_team() {
+        let c = checklist(0, [0, 1], 0, 0, 2, false, false);
+        assert_eq!(c.iter().filter(|c| c.blocks && !c.done).count(), 1);
+        assert_eq!(c[0].label, "Wave drop");
+        assert_eq!(c[1].note, "None for red, the home team");
+        assert_eq!(c[3].note, "2 problems");
+        assert_eq!(c[4].note, "Not in the edit target yet");
+        let c = checklist(3, [0, 1], 1, 2, 0, true, false);
+        assert!(c.iter().all(|c| c.done), "{c:?}");
+        assert_eq!(c[1].note, "1 for blue");
+        assert_eq!(checklist(3, [1, 1], 0, 0, 0, true, true)[4].note, "Unsaved changes");
+    }
+
+    #[test]
+    fn every_arrival_is_set_by_its_word_and_read_back_at_its_drop() {
+        let mut t = FirefightTool::default();
+        for a in Arrival::ALL {
+            let set = json!({"arrival": a.word(), "drop": {"prefer_zone": 1}});
+            t.apply(FirefightEdit::Squad { round: 0, wave: 0, squad: Some(0), set }).unwrap();
+            assert_eq!(t.waves.rounds[0].waves[0].squads[0].arrival, a);
+            assert_eq!(arrival_word(a), a.word());
+        }
+        assert!(arrivals_at(&t.waves, 1).contains(&Arrival::Pelican));
     }
 
     #[test]

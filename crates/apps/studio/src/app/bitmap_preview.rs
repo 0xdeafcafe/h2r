@@ -12,7 +12,10 @@
 //!   draws one of those render models. [`users_of`] walks that chain over
 //!   a [`Graph`]; [`App::bitmap_users`] reads the graph from the shown map
 //!   once per map and bitmap. Each object is one user; a render model no
-//!   object draws (a first-person model) is a user of its own.
+//!   object draws (a first-person model) is a user of its own. Objects in
+//!   the open scenario's palettes come first, so the default is one the
+//!   level can show; the window remembers the pick per bitmap
+//!   ([`BitmapPreview::pick`]).
 //! - **Drawing.** The picture is drawn on the CPU ([`render`]) so it draws
 //!   on any machine and in tests. A face whose material names the bitmap
 //!   samples the document's composite (alpha ignored: in Halo 2 a
@@ -24,6 +27,15 @@
 //! - **Shapes.** A sphere (one wrap of the bitmap round its middle), a
 //!   cube (the whole bitmap on each face) and a plane (the bitmap once):
 //!   [`shape_mesh`].
+//! - **Mode.** [`Mode::Mapping`] is the drawing above. [`Mode::Shaded`]
+//!   ([`shading`]) puts the draft in the slot it fills (base, detail or
+//!   bump, [`Role`], read from the bitmap's usage and name), lit by a key
+//!   light. Neither is the game's material program; the API and the bench
+//!   say why Rendered is not offered ([`RENDERED_UNAVAILABLE`]).
+//! - **Which user.** An explicit pick, else the object, render model or
+//!   shader the bitmap was opened from (the frame chain's links before it,
+//!   [`choose`]), else the window's last pick for the bitmap, else the
+//!   first user.
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -37,6 +49,9 @@ use super::App;
 use super::anim::GraphKey;
 use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
+
+mod shading;
+pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
 
 /// The most users listed: a bitmap such as a shared detail map can be
 /// drawn by hundreds of objects.
@@ -101,12 +116,15 @@ pub struct User {
     pub tag: TagId,
     pub group: FourCC,
     pub name: String,
-    /// The render model drawn.
+    /// The render model drawn, and its path.
     pub mode: TagId,
+    pub model: String,
     /// The render model's materials whose shader names the bitmap.
     pub materials: Vec<u16>,
     /// Those materials' shaders, by name.
     pub shaders: Vec<String>,
+    /// The object is in a palette of the open scenario.
+    pub in_scenario: bool,
 }
 
 impl User {
@@ -125,6 +143,7 @@ impl User {
             "tag": self.key(),
             "group": tags::defs::fourcc_text(self.group),
             "name": self.label(),
+            "model": self.model,
             "materials": self.materials,
             "shaders": self.shaders,
         })
@@ -142,10 +161,13 @@ pub struct Graph {
     pub modes: Vec<(TagId, Vec<TagId>)>,
     /// Object to the render model its model draws.
     pub objects: Vec<(TagId, TagId)>,
+    /// The objects the open scenario's palettes name.
+    pub in_scenario: HashSet<TagId>,
 }
 
-/// The users of `bitmap` in `graph`, objects first (by path), then the
-/// render models no object draws, at most [`MAX_USERS`].
+/// The users of `bitmap` in `graph`, objects first (those of the open
+/// scenario before the rest, each by path), then the render models no
+/// object draws, at most [`MAX_USERS`].
 pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
     let shaders: HashSet<TagId> = graph
         .shaders
@@ -172,8 +194,10 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
             group,
             name: path,
             mode,
+            model: name(mode).map_or_else(|| format!("{:#010x}", mode.0), |(_, n)| n),
             materials: materials.clone(),
             shaders: shaders.iter().cloned().collect(),
+            in_scenario: graph.in_scenario.contains(&tag),
         })
     };
     let mut objects: Vec<User> = graph
@@ -181,7 +205,12 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
         .iter()
         .filter_map(|&(o, m)| row(o, m))
         .collect();
-    objects.sort_by(|a, b| a.name.cmp(&b.name).then(a.group.0.cmp(&b.group.0)));
+    objects.sort_by(|a, b| {
+        b.in_scenario
+            .cmp(&a.in_scenario)
+            .then_with(|| a.name.cmp(&b.name))
+            .then(a.group.0.cmp(&b.group.0))
+    });
     let drawn: HashSet<TagId> = objects.iter().map(|u| u.mode).collect();
     let mut alone: Vec<User> = modes
         .keys()
@@ -194,12 +223,14 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
     objects
 }
 
-/// A mesh to draw: positions, UVs and triangles, each with its material
-/// (`None`: a shape's face, the bitmap's).
+/// A mesh to draw: positions, UVs, normals (empty, or one per position:
+/// Shaded falls back to face normals) and triangles, each with its
+/// material (`None`: a shape's face, the bitmap's).
 #[derive(Clone, Debug, Default)]
 pub struct Mesh {
     pub positions: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+    pub normals: Vec<[f32; 3]>,
     pub triangles: Vec<([u32; 3], Option<u16>)>,
 }
 
@@ -217,8 +248,13 @@ impl Mesh {
 
     fn quad(&mut self, corners: [[f32; 3]; 4], uvs: [[f32; 2]; 4]) {
         let at = self.positions.len() as u32;
+        let n = geometry::normalize(geometry::cross(
+            geometry::sub(corners[1], corners[0]),
+            geometry::sub(corners[2], corners[0]),
+        ));
         self.positions.extend(corners);
         self.uvs.extend(uvs);
+        self.normals.extend([n; 4]);
         self.triangles.push(([at, at + 1, at + 2], None));
         self.triangles.push(([at, at + 2, at + 3], None));
     }
@@ -264,8 +300,9 @@ pub fn shape_mesh(shape: Shape) -> Mesh {
                     let u = i as f32 / ACROSS as f32;
                     let phi = u * std::f32::consts::TAU;
                     let r = 0.5 * theta.sin();
-                    m.positions
-                        .push([r * phi.cos(), r * phi.sin(), 0.5 * theta.cos()]);
+                    let p = [r * phi.cos(), r * phi.sin(), 0.5 * theta.cos()];
+                    m.positions.push(p);
+                    m.normals.push(geometry::normalize(p));
                     m.uvs.push([u, v]);
                 }
             }
@@ -290,6 +327,7 @@ pub fn piece_mesh(piece: &Piece) -> Mesh {
     let mut m = Mesh {
         positions: model.vertices.iter().map(|v| v.position).collect(),
         uvs: model.vertices.iter().map(|v| v.uv).collect(),
+        normals: model.vertices.iter().map(|v| v.normal).collect(),
         triangles: Vec::new(),
     };
     for d in model.draws.iter().chain(&model.transparents) {
@@ -414,14 +452,79 @@ pub fn render(
     }
 }
 
+/// The subject for `users`, and why when it was not picked by hand: the
+/// pick `chosen` while it is still a user (or a shape); else the first
+/// user that `from` (tags as `group:path`, nearest first: what the bitmap
+/// was opened from) names as the object, its render model or one of its
+/// shaders; else the window's `remembered` pick for the bitmap; else the
+/// first user; else the sphere.
+pub fn choose(
+    chosen: Option<&Subject>,
+    from: &[String],
+    remembered: Option<&Subject>,
+    users: &[User],
+) -> (Subject, Option<String>) {
+    let stands = |s: &Subject| match s {
+        Subject::Shape(_) => true,
+        Subject::User(k) => users.iter().any(|u| u.key() == *k),
+    };
+    if let Some(s) = chosen.filter(|s| stands(s)) {
+        return (s.clone(), None);
+    }
+    for key in from {
+        let (group, path) = key.split_once(':').unwrap_or(("", key.as_str()));
+        let hit = users
+            .iter()
+            .find(|u| u.key() == *key)
+            .or_else(|| match group {
+                "mode" => users.iter().find(|u| u.model == path),
+                "shad" => users.iter().find(|u| u.shaders.iter().any(|s| s == path)),
+                _ => None,
+            });
+        if let Some(u) = hit {
+            return (Subject::User(u.key()), Some(format!("opened from {key}")));
+        }
+    }
+    if let Some(s) = remembered.filter(|s| stands(s)) {
+        return (s.clone(), Some("the last pick for this bitmap".to_owned()));
+    }
+    match users.first() {
+        Some(u) => (
+            Subject::User(u.key()),
+            Some(
+                (if u.in_scenario {
+                    "the first user in this scenario"
+                } else {
+                    "the first user in the map"
+                })
+                .to_owned(),
+            ),
+        ),
+        None => (
+            Subject::Shape(Shape::Sphere),
+            Some("nothing in the map draws it".to_owned()),
+        ),
+    }
+}
+
 /// The preview's state and caches (`App::bitmap_preview`).
 #[derive(Default)]
 pub struct BitmapPreview {
-    /// What the picture shows; `None` is the first user, else the sphere.
+    /// What was picked by hand this visit; `None` lets [`choose`] decide.
     pub chosen: Option<Subject>,
     pub orbit: Orbit,
+    pub mode: Mode,
+    /// What the bitmap was opened from, as `group:path` nearest first, set
+    /// by `bitmap.preview {from}`; `None` reads the frame chain.
+    pub from: Option<Vec<String>>,
+    /// The window's last pick for the open bitmap ([`Self::recall`]).
+    remembered: Option<Subject>,
+    /// The window's last pick per bitmap (`bitm:<path>`).
+    picks: HashMap<String, Subject>,
     /// The users of a bitmap in a map, read once.
     users: Option<((GraphKey, String), Result<Vec<User>, String>)>,
+    /// The bitmap's usage (`bitm +0x4`) in a map, read once.
+    usage: Option<((GraphKey, String), Option<u16>)>,
     /// The piece last read, by user key.
     piece: Option<(String, Result<Arc<Piece>, String>)>,
     /// The last picture and what it was drawn from.
@@ -434,15 +537,38 @@ struct Stamp {
     map: GraphKey,
     tag: String,
     subject: Subject,
+    mode: Mode,
     rev: u64,
     orbit: [u32; 3],
     size: [u32; 2],
+}
+
+impl BitmapPreview {
+    /// Show `subject` on bitmap `tag`, and again the next time it opens.
+    pub fn pick(&mut self, tag: &str, subject: Subject) {
+        self.picks.insert(tag.to_owned(), subject.clone());
+        self.chosen = Some(subject);
+    }
+
+    /// A bitmap `tag` opens: nothing picked yet this visit, what the
+    /// window last picked for it remembered, the API's `from` dropped.
+    pub fn recall(&mut self, tag: &str) {
+        self.chosen = None;
+        self.from = None;
+        self.remembered = self.picks.get(tag).cloned();
+    }
 }
 
 /// One drawn picture, with what the API answers of it.
 pub struct Shown {
     pub picture: Arc<Picture>,
     pub subject: Subject,
+    /// Why this subject, when not picked by hand ([`choose`]).
+    pub why: Option<String>,
+    pub mode: Mode,
+    /// The slot the bitmap fills, and its usage when read.
+    pub role: Role,
+    pub usage: Option<u16>,
     pub triangles: usize,
     pub painted: usize,
     /// Pixels the subject covers.
@@ -461,12 +587,71 @@ impl App {
         {
             return users.clone();
         }
-        let users = self.read_bitmap_users(tag);
-        self.bitmap_preview.users = Some((key, users.clone()));
+        let (users, usage) = match self.read_bitmap_users(tag) {
+            Ok((u, usage)) => (Ok(u), usage),
+            Err(e) => (Err(e), None),
+        };
+        self.bitmap_preview.users = Some((key.clone(), users.clone()));
+        self.bitmap_preview.usage = Some((key, usage));
         users
     }
 
-    fn read_bitmap_users(&self, tag: &str) -> Result<Vec<User>, String> {
+    /// The `image_usage` of bitmap `tag` in the shown map (`bitm +0x4`),
+    /// read with its users; `None` with no map or no such bitmap.
+    pub fn bitmap_usage(&mut self, tag: &str) -> Option<u16> {
+        let key = (self.anim_graph_key(TagId::NULL), tag.to_owned());
+        if !matches!(&self.bitmap_preview.usage, Some((k, _)) if *k == key) {
+            let _ = self.bitmap_users(tag);
+        }
+        match &self.bitmap_preview.usage {
+            Some((k, u)) if *k == key => *u,
+            _ => None,
+        }
+    }
+
+    /// The slot bitmap `tag` fills ([`role_of`]): its usage in the shown
+    /// map, else its name.
+    pub fn bitmap_role(&mut self, tag: &str) -> (Role, Option<u16>) {
+        let usage = self.bitmap_usage(tag);
+        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+        (role_of(usage, path), usage)
+    }
+
+    /// What the open bitmap was opened from: the API's `from`, else the
+    /// tags of the frame chain's links before the bitmap's, nearest
+    /// first, as `group:path`. Empty when the link in front is not the
+    /// bitmap (it was opened by the API alone).
+    pub fn bitmap_preview_from(&self) -> Vec<String> {
+        if let Some(from) = &self.bitmap_preview.from {
+            return from.clone();
+        }
+        let Some(tag) = self.pixels.tag.as_deref() else {
+            return Vec::new();
+        };
+        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+        let chain = &self.frame.chain;
+        let Some(at) = chain.cursor else {
+            return Vec::new();
+        };
+        let text = |l: &super::frame::Link| match &l.address {
+            super::graph::Address::Tag { key, .. } => {
+                Some((tags::defs::fourcc_text(key.group), key.path.clone()))
+            }
+            _ => None,
+        };
+        match chain.links.get(at).and_then(text) {
+            Some((g, p)) if g == "bitm" && p.eq_ignore_ascii_case(path) => {}
+            _ => return Vec::new(),
+        }
+        chain.links[..at]
+            .iter()
+            .rev()
+            .filter_map(text)
+            .map(|(g, p)| format!("{g}:{p}"))
+            .collect()
+    }
+
+    fn read_bitmap_users(&self, tag: &str) -> Result<(Vec<User>, Option<u16>), String> {
         let path = tag
             .split_once(':')
             .map_or(tag, |(_, p)| p)
@@ -480,7 +665,21 @@ impl App {
             .find(|t| t.group.0 == *b"bitm" && t.name.as_deref() == Some(path.as_str()))
             .map(|t| t.id)
             .ok_or_else(|| format!("{path} is not a bitmap of the shown map"))?;
+        let usage = map
+            .read_tag_bytes(bitmap)
+            .ok()
+            .and_then(|b| b.get(4..6).map(|u| u16::from_le_bytes([u[0], u[1]])));
         let mut graph = Graph::default();
+        // A browsed map is not the scenario's: its ids do not compare.
+        if self.browsing().is_none()
+            && let Some(s) = self.session.scenario()
+        {
+            graph.in_scenario = s
+                .blocks
+                .iter()
+                .flat_map(|b| b.palette.iter().map(|r| r.id))
+                .collect();
+        }
         let all: Vec<(TagId, FourCC, Option<String>)> = ctx
             .catalog
             .tags
@@ -514,7 +713,7 @@ impl App {
             }
         }
         if graph.shaders.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), usage));
         }
         let obje = FourCC(*b"obje");
         for (id, group, _) in &all {
@@ -528,21 +727,23 @@ impl App {
                 graph.objects.push((*id, mode.id));
             }
         }
-        Ok(users_of(bitmap, &graph))
+        Ok((users_of(bitmap, &graph), usage))
     }
 
-    /// What the picture shows for `users`: the choice when it still
-    /// stands, else the first user, else the sphere.
+    /// What the picture shows for `users`, and why ([`choose`]).
+    pub fn bitmap_preview_choice(&self, users: &[User]) -> (Subject, Option<String>) {
+        let p = &self.bitmap_preview;
+        choose(
+            p.chosen.as_ref(),
+            &self.bitmap_preview_from(),
+            p.remembered.as_ref(),
+            users,
+        )
+    }
+
+    /// What the picture shows for `users` ([`choose`]).
     pub fn bitmap_preview_subject(&self, users: &[User]) -> Subject {
-        match &self.bitmap_preview.chosen {
-            Some(Subject::Shape(s)) => Subject::Shape(*s),
-            Some(Subject::User(k)) if users.iter().any(|u| u.key() == *k) => {
-                Subject::User(k.clone())
-            }
-            _ => users
-                .first()
-                .map_or(Subject::Shape(Shape::Sphere), |u| Subject::User(u.key())),
-        }
+        self.bitmap_preview_choice(users).0
     }
 
     /// The model of `user`, read once per user.
@@ -586,17 +787,20 @@ impl App {
                 Vec::new()
             }
         };
-        let subject = self.bitmap_preview_subject(&users);
+        let (subject, why) = self.bitmap_preview_choice(&users);
         if let Some(Subject::User(k)) = &self.bitmap_preview.chosen
             && subject != Subject::User(k.clone())
         {
             notes.push(format!("{k} does not draw this bitmap in the shown map"));
         }
+        let (role, usage) = self.bitmap_role(&tag);
+        let mode = self.bitmap_preview.mode;
         let o = self.bitmap_preview.orbit;
         let stamp = Stamp {
             map: self.anim_graph_key(TagId::NULL),
             tag: tag.clone(),
             subject: subject.clone(),
+            mode,
             rev: self.pixels.doc.as_ref().map_or(0, |d| d.rev()),
             orbit: [o.yaw.to_bits(), o.pitch.to_bits(), o.zoom.to_bits()],
             size,
@@ -649,14 +853,19 @@ impl App {
                             ))
                         })
                         .collect();
-                    drawn = Some(render(
-                        &piece_mesh(&piece),
-                        &user.materials,
-                        bitmap,
-                        &others,
-                        &o,
-                        size,
-                    ));
+                    let mesh = piece_mesh(&piece);
+                    drawn = Some(match mode {
+                        Mode::Mapping => render(&mesh, &user.materials, bitmap, &others, &o, size),
+                        Mode::Shaded => shading::render_shaded(
+                            &mesh,
+                            &user.materials,
+                            &role,
+                            bitmap,
+                            &others,
+                            &o,
+                            size,
+                        ),
+                    });
                 }
                 Err(e) => {
                     notes.push(format!("{}: {e}: drawn on the sphere", user.label()));
@@ -666,9 +875,18 @@ impl App {
         }
         let drawn = match (drawn, &subject) {
             (Some(d), _) => d,
-            (None, Subject::Shape(s)) => {
-                render(&shape_mesh(*s), &[], bitmap, &HashMap::new(), &o, size)
-            }
+            (None, Subject::Shape(s)) => match mode {
+                Mode::Mapping => render(&shape_mesh(*s), &[], bitmap, &HashMap::new(), &o, size),
+                Mode::Shaded => shading::render_shaded(
+                    &shape_mesh(*s),
+                    &[],
+                    &role,
+                    bitmap,
+                    &HashMap::new(),
+                    &o,
+                    size,
+                ),
+            },
             (None, Subject::User(_)) => unreachable!("a user drawn or fallen back to the sphere"),
         };
         let covered = drawn.canvas.covered(BACKGROUND);
@@ -679,6 +897,10 @@ impl App {
                 rgba: drawn.canvas.rgba,
             }),
             subject,
+            why,
+            mode,
+            role,
+            usage,
             triangles: drawn.triangles,
             painted: drawn.painted,
             covered,
@@ -743,6 +965,10 @@ mod tests {
         );
         assert_eq!(users[0].shaders, ["objects\\crate\\shaders\\crate"]);
         assert_eq!(
+            users[0].model, "objects\\crate\\crate",
+            "the render model's path"
+        );
+        assert_eq!(
             users[2].tag, users[2].mode,
             "a model no object draws is its own user"
         );
@@ -755,6 +981,98 @@ mod tests {
             users_of(id(99), &graph()).is_empty(),
             "a bitmap nothing names has no users"
         );
+    }
+
+    #[test]
+    fn the_scenarios_objects_come_first_and_the_pick_is_remembered() {
+        let mut g = graph();
+        g.in_scenario.insert(id(30));
+        let users = users_of(id(1), &g);
+        assert_eq!(users[0].key(), "bloc:objects\\crate\\crate_b");
+        assert!(users[0].in_scenario && !users[1].in_scenario);
+        assert_eq!(users[1].key(), "bloc:objects\\crate\\crate_a");
+
+        let mut p = BitmapPreview::default();
+        p.pick("bitm:a", Subject::Shape(Shape::Cube));
+        assert_eq!(p.chosen, Some(Subject::Shape(Shape::Cube)));
+        p.recall("bitm:b");
+        assert_eq!((&p.chosen, &p.remembered), (&None, &None));
+        p.from = Some(vec!["mode:x".into()]);
+        p.recall("bitm:a");
+        assert_eq!(p.chosen, None, "a new visit has picked nothing yet");
+        assert_eq!(p.from, None, "the API's from is for one visit");
+        assert_eq!(p.remembered, Some(Subject::Shape(Shape::Cube)));
+    }
+
+    #[test]
+    fn the_preview_starts_on_the_use_it_was_opened_from() {
+        let users = users_of(id(1), &graph());
+        let key = |u: &User| Subject::User(u.key());
+        let (a, b, fp) = (key(&users[0]), key(&users[1]), key(&users[2]));
+        // Nothing to go on: the first user.
+        assert_eq!(choose(None, &[], None, &users).0, a);
+        // Opened from the object itself, its render model or its shader.
+        let from = |k: &str| vec![k.to_owned()];
+        let (s, why) = choose(None, &from("bloc:objects\\crate\\crate_b"), None, &users);
+        assert_eq!(s, b);
+        assert_eq!(
+            why.as_deref(),
+            Some("opened from bloc:objects\\crate\\crate_b")
+        );
+        assert_eq!(
+            choose(None, &from("mode:objects\\crate\\fp\\crate"), None, &users).0,
+            fp
+        );
+        assert_eq!(
+            choose(
+                None,
+                &from("shad:objects\\crate\\shaders\\crate"),
+                None,
+                &users
+            )
+            .0,
+            a,
+            "a shader picks the first user drawing it"
+        );
+        // The nearest link that names a user wins; one that names none is passed over.
+        let chain = vec![
+            "scnr:levels\\a".to_owned(),
+            "mode:objects\\crate\\fp\\crate".to_owned(),
+            "bloc:objects\\crate\\crate_b".to_owned(),
+        ];
+        assert_eq!(choose(None, &chain, None, &users).0, fp);
+        // The context beats the window's memory; a pick by hand beats both.
+        let cube = Subject::Shape(Shape::Cube);
+        assert_eq!(choose(None, &chain, Some(&cube), &users).0, fp);
+        assert_eq!(
+            choose(None, &[], Some(&cube), &users),
+            (cube.clone(), Some("the last pick for this bitmap".into()))
+        );
+        assert_eq!(
+            choose(Some(&b), &chain, Some(&cube), &users),
+            (b.clone(), None)
+        );
+        // A pick that no longer draws the bitmap falls through.
+        let gone = Subject::User("bloc:objects\\gone".into());
+        assert_eq!(choose(Some(&gone), &[], None, &users).0, a);
+        assert_eq!(
+            choose(None, &[], None, &[]).0,
+            Subject::Shape(Shape::Sphere)
+        );
+    }
+
+    #[test]
+    fn shapes_carry_outward_normals_and_models_their_own() {
+        for s in Shape::ALL {
+            let m = shape_mesh(s);
+            assert_eq!(m.normals.len(), m.positions.len(), "{s:?}");
+            for (p, n) in m.positions.iter().zip(&m.normals) {
+                assert!((geometry::dot(*n, *n) - 1.0).abs() < 1e-3, "{s:?}: unit");
+                if s != Shape::Plane {
+                    assert!(geometry::dot(*n, *p) > 0.0, "{s:?}: outward at {p:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -859,6 +1177,7 @@ mod tests {
                 [0.0, 1.0, 1.0],
             ],
             uvs: vec![[0.5, 0.5]; 5],
+            normals: Vec::new(),
             triangles: vec![([0, 1, 2], Some(0)), ([1, 3, 4], Some(1))],
         };
         let red = [200u8, 0, 0, 255];

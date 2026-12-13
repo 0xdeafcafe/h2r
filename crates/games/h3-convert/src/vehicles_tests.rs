@@ -756,6 +756,7 @@ fn disc_riverworld_vehicles_convert_over_their_halo_2_kinds() {
             }
             let hlmt = c.object.tags.iter().find(|t| t.key.group == FourCC(*b"hlmt") && t.key.path.ends_with("warthog\\warthog")).unwrap();
             let h = defs::from_built(Defs::builtin().group(FourCC(*b"hlmt")).unwrap(), &hlmt.root).unwrap();
+            assert_eq!(h.at("lod_distances"), Some(&Val::floats(&[0.0, 0.0, 0.0, 0.0, 15.0])));
             let Some(Val::Block(variants)) = h.at("variants") else { panic!("variants") };
             assert!(variants.len() >= 4, "{}", variants.len());
         }

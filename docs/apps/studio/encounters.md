@@ -18,9 +18,7 @@ Sapien offers for the same work, from c20, and what is still missing:
 ```
  [people] [crosshair]  + Squad  + Zone  [x] Show  [zap]
  [search: squads, characters, weapons, areas]
- Check 3
-   [!] zone zone_a firing position 4 is not on a pathfinding sector
-   [!] squad grunts has no initial order
+ > Problems 3                                (closed until asked)
  Live AI 5                                  (while [zap] is on)
    [people] grunts  fight                      combat 4
  Squads 12
@@ -35,6 +33,8 @@ Sapien offers for the same work, from c20, and what is still missing:
  ──────────────────────────────────────────────────
  [people] grunts
  Squad #0 · 2 spawns
+ [Ask Agent]
+ [!] squad grunts has no initial order
  Name, Character, Weapon, Secondary, Normal, Legendary
  Team, Group, Zone, Order
  [Add spawn] [Remove] [Frame]
@@ -47,9 +47,9 @@ Sapien offers for the same work, from c20, and what is still missing:
 | Place firing position (crosshair) | Armed with an area or one of its positions selected: a click adds a position to that area |
 | + Squad, + Zone | A squad with no spawns; a zone with one empty area. Names are `squad_<n>` and `zone_<n>` |
 | Live AI (zap) | Reads the paired game's actors twice a second ([Live AI](#live-ai)). Off with no paired game |
-| Check | The [checks](#checks)' findings, errors first; open when there is an error. A click selects and frames the element. **Bind all to pathfinding** shows when a finding is bindable |
-| Outliner | Groups (at their parents' depth) > squads > spawns; zones > areas > positions; orders. Each squad and spawn shows its character and weapon with their glyphs (a spawn's own, else its squad's). Search keeps the rows with every word. A click selects, a second opens or closes; a double-click frames |
-| Inspector | The selection's main fields up front, the rest under **More**. Palette fields are value menus with glyphs; an area field lists the zone's areas with their colours. An edited field of a squad, group, zone, area or order shows the accent square that puts the map's value back |
+| Problems | The [checks](#checks)' findings, errors first, in one closed row with their count (the tooltip counts each severity). Open, six rows show and the rest scroll, so the squads stay in view. A click selects and frames the element. **Bind all to pathfinding** shows when a finding is bindable |
+| Outliner | Groups (at their parents' depth) > squads > spawns; zones > areas > positions; orders. The groups and zone holding the selection are open. Each squad and spawn shows its character and weapon with their glyphs (a spawn's own, else its squad's). Search keeps the rows with every word. A click selects, a second opens or closes; a double-click frames |
+| Inspector | The selection's main fields up front, the rest under **More**. Over them, the selection's findings (a squad's include its spawns', a zone's its areas' and positions'), at most three. A squad or spawn has **Ask Agent** ([studio-chat.md](studio-chat.md#ask-agent)) and the chip of its newest [Agent request](studio-chat.md#agent-requests): the Chat's `encounters.edit` calls on that squad only, gated against another map or package. Palette fields are value menus with glyphs; an area field lists the zone's areas with their colours. An edited field of a squad, group, zone, area or order shows the accent square that puts the map's value back |
 | Commands | Squad: Add spawn, Remove (squads added in the session). Spawn: Snap to ground, Remove. Zone: Add area, Bind. Area: Add firing position, Fill (count, spacing, on: Auto, Sectors, Ground). Position: Snap to ground, Remove. Order: each primary and secondary area with its remove, and **Primary area…** and **Secondary area…** pick another from every zone's areas. Every kind but a group: Frame |
 
 ### In the viewport

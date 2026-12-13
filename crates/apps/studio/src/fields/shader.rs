@@ -1,7 +1,8 @@
 //! The Shader tab of a `shad` (docs/apps/studio/rich-editors.md, "Shaders",
 //! slice S1): a header naming the template, the level of detail and
 //! every refusal of the preview; the preview on a sphere, a flat square
-//! or an object's model (a picker dialog chooses); then the slots in
+//! or an object's model (a picker dialog chooses), with **In use**, the
+//! objects of the map that draw the shader ([`in_use`]); then the slots in
 //! folding sections: **Bitmaps** with thumbnails and a bitmap picker that
 //! shows them, **Colours** as the panel's own colour rows (the C1 dialog),
 //! **Vectors** as four numbers, **Animation** as the preview clock and, per
@@ -40,6 +41,8 @@ use crate::app::shader_override as ovr;
 use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
+
+mod in_use;
 
 const BITM: FourCC = FourCC(*b"bitm");
 const OBJE: FourCC = FourCC(*b"obje");
@@ -104,6 +107,10 @@ pub struct ShaderUi {
     code: Option<(Key, HashMap<usize, Result<PassCode, String>>)>,
     /// The game's program id typed into the Override box (16 hex digits).
     program: String,
+    /// **In use**: the shown map's models and objects, read once per map,
+    /// and the objects drawing the shown shader.
+    graph: Option<(Option<String>, Result<in_use::Graph, String>)>,
+    users: Option<(TagId, Option<String>, Result<Vec<in_use::User>, String>)>,
 }
 
 /// The tab: [`super::rich::TagView::draw`] of the `shader` view.
@@ -505,6 +512,7 @@ fn preview(
             opening: true,
         });
     }
+    in_use_row(ui, app, read.tag, st);
     match st.preview.as_ref().map(|(_, _, p)| p) {
         Some(Ok(p)) => {
             let texture = p.surface.color();
@@ -522,6 +530,70 @@ fn preview(
         }
         Some(Err(e)) => ui.text_colored(theme::WARN, format!("{} No preview: {e}", icon::ALERT)),
         None => {}
+    }
+}
+
+/// **In use**: how many objects of the shown map draw the shader, the
+/// first a click away (the shape picker lists the rest).
+fn in_use_row(ui: &Ui, app: &App, shader: TagId, st: &mut ShaderUi) {
+    let map = app.shown_map_name().map(str::to_owned);
+    if st.graph.as_ref().is_none_or(|(m, _)| *m != map) {
+        st.graph = Some((map.clone(), in_use::graph(app)));
+        st.users = None;
+    }
+    if st.users.as_ref().is_none_or(|(t, m, _)| *t != shader || *m != map) {
+        let users = match st.graph.as_ref().map(|(_, g)| g) {
+            Some(Ok(g)) => Ok(in_use::users_of(shader, g)),
+            Some(Err(e)) => Err(e.clone()),
+            None => Ok(Vec::new()),
+        };
+        st.users = Some((shader, map, users));
+    }
+    let Some((_, _, users)) = &st.users else {
+        return;
+    };
+    match users {
+        Err(e) => ui.text_disabled(format!("In use \u{b7} not read: {e}")),
+        Ok(u) if u.is_empty() => ui.text_disabled("In use \u{b7} no object of this map draws it"),
+        Ok(u) => {
+            let first = &u[0];
+            ui.text(format!(
+                "In use \u{b7} {} {}",
+                u.len(),
+                if u.len() == 1 { "object" } else { "objects" }
+            ));
+            if !u.iter().any(|x| st.shape == Shape::Object(x.object)) {
+                ui.same_line();
+                if crate::ui::controls::ghost(ui, &format!("Show on {}", first.label()), "shader-in-use-first") {
+                    st.shape = Shape::Object(first.object);
+                }
+            }
+        }
+    }
+    if let Some((_, Shape::Object(_), Ok(p))) = &st.preview
+        && let Some(c) = &p.material.coverage
+    {
+        ui.text_disabled(coverage_words(c));
+    }
+}
+
+/// What an object preview draws the shader on: its own materials, or the
+/// whole model as a test shape when none of them is the shader.
+fn coverage_words(c: &material::Coverage) -> String {
+    if c.isolated() {
+        let list: Vec<String> = c.materials.iter().map(u16::to_string).collect();
+        format!(
+            "Only the shader's {} {} of this model: {} of {} triangles; the rest is not drawn",
+            if c.materials.len() == 1 { "material" } else { "materials" },
+            list.join(", "),
+            c.painted,
+            c.total
+        )
+    } else {
+        format!(
+            "Test shape: no material of this model is the shader, so it covers all {} triangles",
+            c.total
+        )
     }
 }
 
@@ -836,6 +908,30 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
             chosen = Some(s);
         }
     }
+    if let Some((_, _, Ok(users))) = &st.users
+        && !users.is_empty()
+    {
+        ui.separator();
+        ui.text_disabled("In use:");
+        let height = ui.text_line_height_with_spacing();
+        theme::bounded_list(ui, "##shader-in-use-list", PICK_WIDTH, height, users.len(), PICK_ROWS.min(8), || {
+            for (i, u) in users.iter().enumerate() {
+                let slots: Vec<String> = u.materials.iter().map(u16::to_string).collect();
+                let label = format!(
+                    "{}  (material {})##shape-u{i}",
+                    u.name,
+                    slots.join(", ")
+                );
+                if ui
+                    .selectable_config(label)
+                    .selected(st.shape == Shape::Object(u.object))
+                    .build()
+                {
+                    chosen = Some(Shape::Object(u.object));
+                }
+            }
+        });
+    }
     ui.separator();
     ui.text_disabled("Or an object's model:");
     ui.set_next_item_width(PICK_WIDTH);
@@ -872,4 +968,22 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
         return;
     }
     st.shape_pick = Some(pick);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coverage_words_name_the_materials_or_the_test_shape() {
+        let isolated = material::Coverage { materials: vec![1, 2], painted: 632, total: 2394 };
+        assert_eq!(
+            coverage_words(&isolated),
+            "Only the shader's materials 1, 2 of this model: 632 of 2394 triangles; the rest is not drawn"
+        );
+        let one = material::Coverage { materials: vec![3], painted: 10, total: 20 };
+        assert!(coverage_words(&one).starts_with("Only the shader's material 3 "));
+        let whole = material::Coverage { materials: Vec::new(), painted: 20, total: 20 };
+        assert!(coverage_words(&whole).starts_with("Test shape:"));
+    }
 }

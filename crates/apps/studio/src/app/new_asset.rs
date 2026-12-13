@@ -13,8 +13,12 @@
 //! sent (no references), and a brief steers it as it does `image.generate`.
 //! Keep is the owner's verdict (`scope::OWNER_ONLY`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use ::tags::repo::TagKey;
+use ::workspace::importer::{clean_tag, file_stem};
+use content::package::{MANIFEST_FILE, Manifest};
 use serde_json::{Value, json};
 
 use super::App;
@@ -150,6 +154,100 @@ pub struct Pending {
     pub kept: Option<Value>,
     /// When it was asked, ms since the epoch.
     pub started_ms: u64,
+}
+
+/// What a made file becomes in a package.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Made {
+    Bitmap,
+    Sound,
+}
+
+/// Where Keep writes in a local package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// `bitm textures\rust`.
+    pub tag: String,
+    /// The source file in the package, `bitmaps/rust.png`.
+    pub file: String,
+    /// The package's directory.
+    pub dir: PathBuf,
+}
+
+/// The directory of local package `package` when it can take a new item for
+/// `key` with its source at `file`. Refused when the package adds the tag
+/// already or the file is there (two tags with one last name share a file).
+pub(crate) fn package_room(data_root: &Path, package: &str, key: &TagKey, file: &str) -> Result<PathBuf, CopyRefusal> {
+    use CopyRefusal::{Failed, Refused};
+    let dir = super::sound_import::package_dir(data_root, package)?;
+    let path = dir.join(MANIFEST_FILE);
+    let fail = |e: String| Failed(format!("{}: {e}", path.display()));
+    let text = std::fs::read_to_string(&path).map_err(|e| fail(e.to_string()))?;
+    let manifest = Manifest::from_toml(&text).map_err(|e| fail(e.to_string()))?;
+    if manifest.items.iter().any(|i| ::workspace::added_tag(i).as_ref() == Some(key)) {
+        return Err(Refused(format!("package {package:?} adds {}:{} already", key.group, key.path)));
+    }
+    if dir.join(file).exists() {
+        return Err(Refused(format!("{} exists", dir.join(file).display())));
+    }
+    Ok(dir)
+}
+
+/// Checks `tag` against local package `package` as Keep will, writing
+/// nothing: the tag path, the package and [`package_room`].
+pub fn check_target(data_root: &Path, package: &str, made: Made, tag: &str) -> Result<Target, String> {
+    let tag = clean_tag(tag).map_err(|e| keep_words(&super::sound_import::refusal(e)))?;
+    let (group, folder, ext) = match made {
+        Made::Bitmap => (*b"bitm", "bitmap", "png"),
+        Made::Sound => (*b"snd!", "sound", "wav"),
+    };
+    let key = TagKey::new(map::FourCC(group), tag.clone());
+    let file = format!("{folder}s/{}.{ext}", file_stem(&tag, folder));
+    let dir = package_room(data_root, package, &key, &file).map_err(|e| keep_words(&e))?;
+    Ok(Target { tag: format!("{} {tag}", key.group), file, dir })
+}
+
+/// How long a [`check_target`] answer is shown before the disk is read again.
+const CHECK_EVERY: Duration = Duration::from_secs(2);
+
+/// [`check_target`] for a window that asks every frame: the last answer
+/// until the question changes or it is old.
+#[derive(Default)]
+pub struct TargetCheck {
+    asked: Option<(Instant, String, Made, String)>,
+    answer: Option<Result<Target, String>>,
+}
+
+impl TargetCheck {
+    pub fn get(&mut self, data_root: &Path, package: &str, made: Made, tag: &str) -> Result<Target, String> {
+        let same = self.asked.as_ref().is_some_and(|(at, p, m, t)| {
+            at.elapsed() < CHECK_EVERY && p == package && *m == made && t == tag
+        });
+        if !same {
+            self.asked = Some((Instant::now(), package.to_owned(), made, tag.to_owned()));
+            self.answer = None;
+        }
+        self.answer.get_or_insert_with(|| check_target(data_root, package, made, tag)).clone()
+    }
+
+    /// Ask again next time: something was written.
+    pub fn clear(&mut self) {
+        self.asked = None;
+        self.answer = None;
+    }
+}
+
+/// `made` (`folder\name`) under the name in the window's name field, when
+/// that holds one.
+pub fn keep_tag(made: &str, name: &str) -> Result<String, String> {
+    if name.trim().is_empty() {
+        return Ok(made.to_owned());
+    }
+    let name = clean_name(name)?;
+    Ok(match made.rsplit_once('\\') {
+        Some((folder, _)) => format!("{folder}\\{name}"),
+        None => name,
+    })
 }
 
 /// The window's fields.
@@ -387,6 +485,11 @@ impl App {
             .map_err(|e| format!("The art brief is gone: {}", e.message))
     }
 
+    /// The package asset `id` (the newest without) was asked to go in.
+    pub fn new_asset_package(&self, id: Option<u64>) -> Option<String> {
+        self.new_asset.find(id).and_then(|m| m.package.clone())
+    }
+
     /// The local packages a picture can be kept in, by id.
     pub fn new_asset_packages(&self) -> Vec<String> {
         let listed = super::package_doc::list(&self.data_root());
@@ -550,6 +653,13 @@ mod tests {
         assert!(clean_name("my-icon_2").is_ok());
         assert!(clean_name("my icon").is_err());
         assert!(clean_name("").is_err());
+    }
+
+    #[test]
+    fn keep_takes_the_name_field_over_the_made_name() {
+        assert_eq!(keep_tag(r"ui\icons\badge", "").unwrap(), r"ui\icons\badge");
+        assert_eq!(keep_tag(r"ui\icons\badge", " shield ").unwrap(), r"ui\icons\shield");
+        assert!(keep_tag(r"ui\icons\badge", "no spaces").is_err());
     }
 
     #[test]

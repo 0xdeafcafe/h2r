@@ -27,8 +27,9 @@ const intermission = 4
 const done = 5
 const bonus_round = 6
 
-// The drop ships' state, one ship out at a time (`ship_kind`: 0 the Phantom,
-// 1 the Pelican): away (or none), flying a squad in, unloading it over the
+// The drop ships' state, each kind on its own (0 the Phantom, 1 the
+// Pelican), so a Phantom and a Pelican can be out at once, never over the
+// same zone: away (or none), flying a squad in, unloading it over the
 // zone, flying out. Its flights take fly_time, which is the host's
 // `ship::FLY_TICKS`.
 const ship_parked = 0
@@ -45,6 +46,10 @@ const arrive_auto = 0
 const arrive_foot = 1
 const arrive_ship = 2
 const arrive_pod = 3
+// By the named ship whatever the class's faction: the kind is the number
+// less arrive_phantom.
+const arrive_phantom = 4
+const arrive_pelican = 5
 const fall_time = 3s
 // The game's first wave is not kept waiting: its warmup is at most
 // first_lead (the set's gap is the breather between waves). When that cuts
@@ -87,10 +92,12 @@ global var bonus_base_1: int = 0
 global var bonus_shift: int = 0
 global var iron: bool = false
 global var extra: int = 0
-global var ship_state: int = ship_parked
-global var ship_tick: int = 0
-global var ship_zone: int = 0
-global var ship_kind: int = 0
+global var phantom_state: int = ship_parked
+global var phantom_tick: int = 0
+global var phantom_zone: int = 0
+global var pelican_state: int = ship_parked
+global var pelican_tick: int = 0
+global var pelican_zone: int = 0
 // Pods this tick's placements have taken, past the free ones the host saw.
 global var pods_taken: int = 0
 global var flood_taken: int = 0
@@ -665,19 +672,48 @@ fn pick_zone(preferred: int, role: int, target: team, other: team) {
     }
 }
 
+// A ship out since `since` is due its next step: the unload when the flight
+// in is over, the flight out after the unload, parked after that.
+fn ship_due(state: int, since: int, tick: int) -> bool = (state == ship_inbound and tick >= since + ticks(fly_time)) or (state == ship_unloading and tick >= since + ticks(unload_time)) or (state == ship_outbound and tick >= since + ticks(fly_time))
+
+fn ship_move(kind: int, state: int, zone: int) {
+    if state == ship_inbound { ff_ship_unload(kind) }
+    else if state == ship_unloading { ff_ship_leave(kind, zone) }
+    else { ff_ship_hover(kind, false) }
+}
+
 fn ship_step(tick: int) {
-    if ship_state == ship_inbound and tick >= ship_tick + ticks(fly_time) {
-        ff_ship_unload(ship_kind)
-        ship_state = ship_unloading
-        ship_tick = tick
-    } else if ship_state == ship_unloading and tick >= ship_tick + ticks(unload_time) {
-        ff_ship_leave(ship_kind, ship_zone)
-        ship_state = ship_outbound
-        ship_tick = tick
-    } else if ship_state == ship_outbound and tick >= ship_tick + ticks(fly_time) {
-        ff_ship_hover(ship_kind, false)
-        ship_state = ship_parked
+    if ship_due(phantom_state, phantom_tick, tick) {
+        ship_move(0, phantom_state, phantom_zone)
+        if phantom_state == ship_outbound { phantom_state = ship_parked }
+        else { phantom_state = phantom_state + 1 }
+        phantom_tick = tick
     }
+    if ship_due(pelican_state, pelican_tick, tick) {
+        ship_move(1, pelican_state, pelican_zone)
+        if pelican_state == ship_outbound { pelican_state = ship_parked }
+        else { pelican_state = pelican_state + 1 }
+        pelican_tick = tick
+    }
+}
+
+// The ship of `kind` can take a squad to `zone`: it is in the world and
+// parked, the zone has a path for it, and the other kind is not over it.
+fn ship_free(kind: int, zone: int) -> bool = (kind == 0 and phantom_state == ship_parked and (pelican_state == ship_parked or pelican_zone != zone) and ship_ready(kind) and zone_path(zone, kind)) or (kind == 1 and pelican_state == ship_parked and (phantom_state == ship_parked or phantom_zone != zone) and ship_ready(kind) and zone_path(zone, kind))
+
+// Send the ship of `kind` to `zone` with its hover hold on; the caller
+// drops the squad into it.
+fn ship_send(kind: int, zone: int, tick: int) {
+    if kind == 0 {
+        phantom_state = ship_inbound
+        phantom_tick = tick
+        phantom_zone = zone
+    } else {
+        pelican_state = ship_inbound
+        pelican_tick = tick
+        pelican_zone = zone
+    }
+    ff_ship_hover(kind, true)
 }
 
 fn place_next(tick: int, players_in_match: int, cap: int, here_0: bool, here_1: bool) {
@@ -717,11 +753,13 @@ fn place_next(tick: int, players_in_match: int, cap: int, here_0: bool, here_1: 
                     s.squad_ally = 0
                     // A pod squad (a Flood or human class on auto, or a set's
                     // `pod`) falls to a zone with a fall while a pod is free,
-                    // else it is on foot. The ship of any other squad's
-                    // faction, when no ship is out, takes it to a zone that
-                    // ship can fly to; every other squad, and a wave's
-                    // others while a ship is out, arrive on foot.
+                    // else it is on foot. A `phantom` or `pelican` squad
+                    // rides that ship, and any other squad its faction's,
+                    // when that ship is parked and can fly to the zone;
+                    // every other squad, and a wave's others while its ship
+                    // is out, arrive on foot.
                     let by_pod = entry.arrival == arrive_pod or (entry.arrival == arrive_auto and pod_class(entry.kind))
+                    let named = entry.arrival == arrive_phantom or entry.arrival == arrive_pelican
                     let kind = squad_ship(entry.kind)
                     let opening = opening_cut and phase == spawning and round == 0 and wave == 0 and set_index == 0
                     if by_pod {
@@ -743,12 +781,11 @@ fn place_next(tick: int, players_in_match: int, cap: int, here_0: bool, here_1: 
                         } else {
                             place_squad_at(id, entry.kind, size, chosen_zone, entry.tier)
                         }
-                    } else if not opening and entry.arrival != arrive_foot and kind >= 0 and ship_state == ship_parked and ship_ready(kind) and zone_path(chosen_zone, kind) {
-                        ship_state = ship_inbound
-                        ship_tick = tick
-                        ship_zone = chosen_zone
-                        ship_kind = kind
-                        ff_ship_hover(kind, true)
+                    } else if not opening and named and ship_free(entry.arrival - arrive_phantom, chosen_zone) {
+                        ship_send(entry.arrival - arrive_phantom, chosen_zone, tick)
+                        ff_drop_squad(id, entry.kind, size, chosen_zone, entry.tier, arrive_ship, entry.arrival - arrive_phantom)
+                    } else if not opening and not named and entry.arrival != arrive_foot and kind >= 0 and ship_free(kind, chosen_zone) {
+                        ship_send(kind, chosen_zone, tick)
                         ff_drop_squad(id, entry.kind, size, chosen_zone, entry.tier, arrive_ship, kind)
                     } else {
                         place_squad_at(id, entry.kind, size, chosen_zone, entry.tier)

@@ -7,7 +7,7 @@
 //! header sizes that grow with it), and the header checksum at `+0x2d0`,
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
-use crate::scenario::Scenario;
+use crate::scenario::{Changes, Scenario};
 use crate::{Error, Result};
 use map::Map;
 use std::fs::File;
@@ -228,11 +228,51 @@ fn tail_len<R: Read + Seek>(r: &mut R, base: u64, len: u64) -> u64 {
     game_markers::record::tail_len(&mut region, len)
 }
 
+/// What a save reads of a [`Scenario`], taken at one moment: the scenario
+/// tag it was read from, its changes and its areas record. It owns its
+/// bytes and no more of the document, so a worker thread can write a
+/// preview copy while the document goes on being edited. Two snapshots of
+/// one map are equal when they write the same bytes from the same source.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PreviewSnapshot {
+    tag: map::TagId,
+    address: u32,
+    size: u32,
+    changes: Changes,
+    area_record: Option<Vec<u8>>,
+}
+
+impl PreviewSnapshot {
+    pub fn new(scenario: &Scenario) -> Self {
+        Self {
+            tag: scenario.tag,
+            address: scenario.address,
+            size: scenario.size,
+            changes: scenario.changes(),
+            area_record: scenario.area_record(),
+        }
+    }
+
+    /// Write the copy to `out` as [`save_preview`] does: the bytes of a
+    /// save, renamed into place without waiting for durable storage.
+    pub fn write(&self, source: &MapSource, out: &Path) -> Result<u64> {
+        write_file(source, self, out, false)
+    }
+}
+
 /// Stream `map` with the scenario's patches applied into `out` (at its
 /// current position), with the checksum repaired. Returns the bytes written.
 pub fn write_patched<R: Read + Seek>(
     map: &mut Map<R>,
     scenario: &Scenario,
+    out: &mut (impl Write + Seek),
+) -> Result<u64> {
+    write_snapshot(map, &PreviewSnapshot::new(scenario), out)
+}
+
+fn write_snapshot<R: Read + Seek>(
+    map: &mut Map<R>,
+    scenario: &PreviewSnapshot,
     out: &mut (impl Write + Seek),
 ) -> Result<u64> {
     let current = map.scenario().ok_or(Error::Save("map has no scenario"))?;
@@ -242,7 +282,7 @@ pub fn write_patched<R: Read + Seek>(
     if current.id != scenario.tag || loc.address != scenario.address || loc.size != scenario.size {
         return Err(Error::Save("the scenario was read from a different map"));
     }
-    let changes = scenario.changes();
+    let changes = &scenario.changes;
     // A geometry edit that cannot be written refuses the whole save,
     // before anything is written (docs/tools/mesh-edit/modeling.md, "Rules and
     // limits").
@@ -391,33 +431,70 @@ pub fn write_patched<R: Read + Seek>(
     let mut written = editor.write_to(out)?;
     // The areas go at the very end, outside the map the engine reads
     // (`game_markers::record`), and are read again at the next open.
-    if let Some(record) = scenario.area_record() {
-        out.write_all(&record)?;
+    if let Some(record) = &scenario.area_record {
+        out.write_all(record)?;
         written += record.len() as u64;
     }
     Ok(written)
 }
 
 /// Save to `out`, never over the source file. Writes a sibling temporary
-/// file and renames it into place, so a failed save leaves `out` as it was.
+/// file, syncs it and renames it into place, so a failed save leaves `out`
+/// as it was.
 pub fn save_as(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u64> {
-    if let (Ok(a), Ok(b)) = (source.path.canonicalize(), out.canonicalize())
-        && a == b
-    {
-        return Err(Error::Save("refusing to overwrite the source map"));
-    }
-    let mut map = source.open()?;
+    write_file(source, &PreviewSnapshot::new(scenario), out, true)
+}
+
+/// [`save_as`] for a copy that can be written again from the document (a
+/// play or reload copy). Flush and rename the same bytes without waiting
+/// for durable storage. Never for a map the user keeps.
+pub fn save_preview(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u64> {
+    PreviewSnapshot::new(scenario).write(source, out)
+}
+
+fn write_file(
+    source: &MapSource,
+    scenario: &PreviewSnapshot,
+    out: &Path,
+    sync: bool,
+) -> Result<u64> {
     let mut name = out
         .file_name()
         .ok_or(Error::Save("output has no file name"))?
         .to_owned();
     name.push(".partial");
-    let tmp = out.with_file_name(name);
+    let mut tmp = out.with_file_name(&name);
+    // Neither the destination nor the temporary file may be the source.
+    if let Ok(from) = source.path.canonicalize()
+        && [out, &tmp]
+            .iter()
+            .any(|p| p.canonicalize().is_ok_and(|p| p == from))
+    {
+        return Err(Error::Save("refusing to overwrite the source map"));
+    }
+    let mut map = source.open()?;
+    // A sibling may be a link or another writer's work. Only clean up
+    // a file we created. Most map data already arrives in 1 MiB chunks,
+    // large enough to go straight through the standard buffer.
+    let file = match File::create_new(&tmp) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            name.push(format!(".{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            tmp = out.with_file_name(name);
+            File::create_new(&tmp)?
+        }
+        Err(e) => return Err(e.into()),
+    };
     let result = (|| {
-        let mut w = BufWriter::new(File::create(&tmp)?);
-        let n = write_patched(&mut map, scenario, &mut w)?;
-        w.flush()?;
-        w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+        let mut w = BufWriter::new(file);
+        let n = write_snapshot(&mut map, scenario, &mut w)?;
+        let file = w.into_inner().map_err(|e| e.into_error())?;
+        if sync {
+            file.sync_all()?;
+        }
+        drop(file);
         std::fs::rename(&tmp, out)?;
         Ok(n)
     })();
@@ -426,3 +503,7 @@ pub fn save_as(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u6
     }
     result
 }
+
+#[cfg(test)]
+#[path = "save_tests.rs"]
+mod tests;

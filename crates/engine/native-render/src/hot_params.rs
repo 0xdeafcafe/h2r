@@ -1,9 +1,8 @@
 //! The renderer's tunable parameters on the hot-render hub
 //! (docs/platform/hot-render/hot-iteration.md): the live sun and the day's
-//! night dials, the lightmap knobs, Dynamic's live bounce and volumes, the
-//! atmosphere and the cloud fields. Each is declared with a setter that
+//! night dials, the lightmap knobs, the atmosphere and the cloud fields. Each is declared with a setter that
 //! writes the renderer's process-global state (`sun_live`, `day_cycle`,
-//! `options`, `live_bounce`, `volumes`, `atmosphere`, `sky_clouds`), which
+//! `options`, `atmosphere`, `sky_clouds`), which
 //! the passes read at their next frame.
 //!
 //! The game declares them for `render.param` (`game_core::hot_glue`);
@@ -41,25 +40,20 @@ pub fn declare_sun_params(hub: &Hub) {
     hub.declare_param_with("sun.time.speed", 0.0, "clock hours a game second (0: the time stands)", sun_live::set_speed);
     hub.declare_param_with("sun.time.real", 0.0, "1: the clock runs at the world's own day length", |v| sun_live::set_real(v > 0.5));
     use crate::day_cycle;
-    hub.declare_param_with("moon.on", 1.0, "the moon lights the night (1 on, 0 off)", |v| day_cycle::set_night(|n| n.moon = v > 0.5));
-    hub.declare_param_with("moon.strength", f32::NAN, "the moon's strength over the sun's (NaN: the world's, 1/70 a planet's)", |v| {
-        day_cycle::set_night(|n| n.strength = (v.is_finite() && v >= 0.0).then_some(v));
-    });
-    hub.declare_param_with("moon.colour", 1.0, "the moonlight's colour, 0 white to 1 blue-white (2 twice as blue)", |v| {
-        day_cycle::set_night(|n| n.colour = day_cycle::Night::colour_of(v));
-    });
-    hub.declare_param_with("moon.offset", 0.0, "the moon's degrees past the sun's opposite", |v| {
-        day_cycle::set_night(|n| n.offset = if v.is_finite() { v } else { 0.0 });
-    });
     hub.declare_param_with("sun.horizon", 0.0, "the skyline the sun sets behind, degrees over the level horizon all round (0 the sea's)", |v| {
         day_cycle::set_skyline(day_cycle::Skyline::level(if v.is_finite() { v } else { 0.0 }));
     });
-    hub.declare_param_with("ring.shine", 1.0, "the light the 3D sky's sunlit ring sends the level, over its own (0 off)", |v| {
-        day_cycle::set_night(|n| n.ring = if v.is_finite() { v.max(0.0) } else { 1.0 });
-    });
-    hub.declare_param_with("night.floor", 0.03, "the night sky's least light over the authored sky's", |v| {
-        day_cycle::set_night(|n| n.floor = if v.is_finite() { v.max(0.0) } else { 0.03 });
-    });
+    // The night's dials, one table (`sky_light::night::DIALS`): the moon,
+    // the night floor, the hemisphere colours, the fog and the
+    // dusk and dawn blends, each with its preset as the default.
+    for d in sky_light::night::DIALS {
+        let name = d.name;
+        hub.declare_param_with(name, d.default, d.doc, move |v| {
+            day_cycle::set_night(|n| {
+                n.set_dial(name, v);
+            });
+        });
+    }
 }
 
 /// The `lightmap.scale` param (docs/apps/studio/inspect.md, "Values"): a
@@ -90,25 +84,10 @@ pub fn declare_lightmap_params(hub: &Hub) {
         crate::options::set_shadows_source,
     );
     hub.declare_param_with(
-        "ao.source",
-        0.0,
-        "the ambient occlusion (0 the Lighting row's, 1 off, 2 contact)",
-        crate::options::set_ao_source,
-    );
-    hub.declare_param_with(
         "lightmap.view",
         0.0,
         "the bundle arm's term (0 light, 1 ambient+vectors, 2 sun, 3 shade, 4 baked V, 5 ambient)",
         crate::options::set_lightmap_view,
-    );
-    // The live sun's bounce under Dynamic (docs/engine/native-render/lighting/live-bounce.md,
-    // "The live sun's bounce"): on or off, and its bounce alone in the
-    // bundle's `ambient`.
-    hub.declare_param_with(
-        "gi.bounce",
-        1.0,
-        "the live sun's bounce under Dynamic (1 on, 0 off: the baked bounce)",
-        crate::live_bounce::set_enabled,
     );
     // The glowing objects' lights under Dynamic
     // (docs/engine/native-render/lighting/glow-lights.md):
@@ -142,32 +121,6 @@ pub fn declare_lightmap_params(hub: &Hub) {
         "a multiplier on the glow lights' colour (1: the glow's own; 2 by default, brighter than the glow)",
         crate::glow_lights::set_scale,
     );
-    hub.declare_param_with(
-        "gi.bounce.view",
-        0.0,
-        "1: the live sun's bounce alone where the bundle's ambient is (0: drawn)",
-        crate::live_bounce::set_view,
-    );
-    // Bright Dynamic, Lighting Dynamic's live light
-    // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
-    // every one a dial of the Studio Environment tool's Live bounce group.
-    let dials: [(&str, f32, &str, fn(f32)); 12] = [
-        ("gi.sky", 1.5, "Dynamic: the sky light's strength", crate::live_bounce::set_sky),
-        ("gi.lamps", 3.0, "Dynamic: the placed lights' strength", crate::live_bounce::set_lamps),
-        ("gi.glow", 2.5, "Dynamic: the glowing materials' strength", crate::live_bounce::set_glow),
-        ("gi.fill", 1.0, "Dynamic: the fill's share (the light of emitters the disc lacks)", crate::live_bounce::set_fill),
-        ("gi.floor", 0.03, "Dynamic: the least light, a dim sky colour (page units)", crate::live_bounce::set_floor),
-        ("gi.bounces", 3.0, "Dynamic: bounce passes a burst runs after a change", crate::live_bounce::set_bounces),
-        ("gi.bounce.gain", 1.0, "Dynamic: the bounce colour's scale", crate::live_bounce::set_gain),
-        ("gi.exposure", 1.0, "Dynamic: the light's exposure", crate::live_bounce::set_exposure),
-        ("gi.exposure.auto", 1.0, "Dynamic: auto exposure against the bake's meter (1 on, 0 off)", crate::live_bounce::set_auto),
-        ("gi.shoulder", 0.8, "Dynamic: where the light starts to roll off towards 1.5 (0: none)", crate::live_bounce::set_shoulder),
-        ("gi.water", 1.0, "Dynamic: the light water reflects onto its surroundings, the sun's glint and the sky's mirror image (0: none)", crate::live_bounce::set_water),
-        ("gi.attached", 1.0, "Dynamic: the attached lights' (flashlights') strength in the solve", crate::live_bounce::set_attached),
-    ];
-    for (name, default, about, set) in dials {
-        hub.declare_param_with(name, default, about, set);
-    }
     // Dynamic with no bake (dynamic-live-gi.md, "No bake"): the live sun
     // and the sky term where the BSP has no bundle of ours yet.
     hub.declare_param_with(
@@ -182,23 +135,6 @@ pub fn declare_lightmap_params(hub: &Hub) {
         "Dynamic with no bake: the sky term's gain before the bundle arrives",
         crate::nobake::set_sky,
     );
-    // Dynamic's volumetrics, the froxel grid (dynamic-live-gi.md, "Haze
-    // and shafts"): the Studio Environment tool's Volumetrics group.
-    let volumes: [(&str, f32, &str, fn(f32)); 10] = [
-        ("vol.on", 1.0, "Dynamic: the froxel grid's haze and shafts (1 on, 0 off)", crate::volumes::set_on),
-        ("vol.density", 1.0, "Dynamic: the haze's density, a scale of the base extinction", crate::volumes::set_density),
-        ("vol.g", 0.7, "Dynamic: the sun's scattering anisotropy g (0 even, towards 1 forward)", crate::volumes::set_g),
-        ("vol.sun", 1.0, "Dynamic: the sun's in-scatter strength", crate::volumes::set_sun),
-        ("vol.lamps", 150.0, "Dynamic: the lamps' and flashlights' in-scatter over the light they give a wall", crate::volumes::set_lamps),
-        ("vol.sky", 1.0, "Dynamic: the sky light's in-scatter strength", crate::volumes::set_sky),
-        ("vol.history", 0.1, "Dynamic: the sun and sky visibility history's time constant, seconds (0: one frame)", crate::volumes::set_history),
-        ("vol.height", 40.0, "Dynamic: the haze's height scale over the level's floor, world units (0: even)", crate::volumes::set_height),
-        ("vol.planar", 1.0, "Dynamic: the level's planar fog in the air (0: none)", crate::volumes::set_planar),
-        ("vol.vr", 0.0, "Dynamic: the froxel grid in VR (1 on, 0 off)", crate::volumes::set_vr),
-    ];
-    for (name, default, about, set) in volumes {
-        hub.declare_param_with(name, default, about, set);
-    }
     // The 3D sky's night stars: the cut under which the stars bitmap's
     // texels go dark (lighting/day-night.md, "Stars").
     hub.declare_param_with(
@@ -222,12 +158,6 @@ pub fn declare_lightmap_params(hub: &Hub) {
         crate::flare_debug::set_depth,
     );
     hub.declare_param_with("flare.sky", 1.0, "Lens flares: the sky's flares (1 on, 0 off)", crate::flare_debug::set_sky);
-    hub.declare_param_with(
-        "gi.view",
-        0.0,
-        "Dynamic: one term alone (0 all, 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey)",
-        crate::live_bounce::set_term,
-    );
     // The live sun on blended particles and their smoke's shadow
     // (docs/engine/native-render/objects/native-particles.md, "Sun and
     // smoke shadows").

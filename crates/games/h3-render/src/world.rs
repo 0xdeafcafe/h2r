@@ -90,13 +90,7 @@ pub fn exposure_of_stops(stops: f32) -> f32 {
 /// bounds as default.xex 0x8216b4b8 does it (a target at or past the
 /// maximum, or a minimum past it, takes the maximum).
 pub fn clamp_stops(target: f32, e: &Exposure) -> f32 {
-    if target.max(e.minimum) >= e.maximum {
-        e.maximum
-    } else if target > e.minimum {
-        target
-    } else {
-        e.minimum
-    }
+    native_render::exposure::clamp_stops(target, e.minimum, e.maximum)
 }
 
 /// The exposure a level starts at, `g_exposure.x`, from the camera
@@ -1708,8 +1702,11 @@ pub(crate) fn cube_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &I
 /// are not decoded (they would be about four times the blocks, held on the
 /// CPU and, were they uploaded, on the GPU).
 pub fn pack_image(pack: &level_packs::texture_pack::Pack, key: u64, bc: bool) -> Option<(Image, Curve)> {
+    texture_image(pack.get(key)?, bc)
+}
+
+pub(crate) fn texture_image(t: &level_packs::texture_pack::Texture, bc: bool) -> Option<(Image, Curve)> {
     use level_packs::texture_pack::Format;
-    let t = pack.get(key)?;
     let format = match t.format {
         Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
         Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),

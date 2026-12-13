@@ -13,6 +13,8 @@
 //! Halo 1 and Halo 3 looks are the game crates' families and stay the
 //! game's; a host with no game counts their materials as refused.
 
+pub mod clusters;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -165,6 +167,31 @@ impl Layer3Compiler {
     }
 }
 
+/// The sky tag a BSP is lit under: the BSP's own sky, else the scenario's
+/// first that reads (the order [`sky_sun`] takes). `None` where none reads.
+pub fn scenario_sky<R: std::io::Read + std::io::Seek>(level: &mut Map<R>, index: usize) -> Option<map::sky::Sky> {
+    let tag = level.scenario()?.clone();
+    let address = tag.location?.address;
+    let bytes = level.read_tag_bytes(tag.id).ok()?;
+    let view = tags::geometry::TagView::new(&bytes, address);
+    let root = view.at(0, 0x218).ok()?;
+    let skies: Vec<TagId> = view
+        .block(root, 0x8, 8)
+        .ok()?
+        .into_iter()
+        .map(|b| TagId(u32::from_le_bytes([b[4], b[5], b[6], b[7]])))
+        .collect();
+    let bsp_sky = view.block(root, 0x210, 0x44).ok().and_then(|refs| {
+        let e = refs.get(index)?;
+        (e[0x3c] & 1 != 0).then(|| usize::try_from(i16::from_le_bytes([e[0x40], e[0x41]])).ok()).flatten()
+    });
+    bsp_sky
+        .into_iter()
+        .chain(0..skies.len())
+        .filter_map(|i| skies.get(i).copied().filter(|id| *id != TagId::NULL))
+        .find_map(|id| map::sky::Sky::read_from_map(level, id).ok())
+}
+
 /// The sun BSP `index`'s sky names (dynamic-live-gi.md, "No bake"): the
 /// sky the scenario's structure entry picks (`+0x40` when `+0x3c` bit 0 is
 /// set, as the bake's `bsp_sky_lights` reads it), else the first of the
@@ -255,7 +282,7 @@ pub fn world_commands(
     let packets = clipped(draws.packets);
     let late = dispatch.as_ref().is_some_and(crate::cull_gpu::GuestDispatch::has_late).then(|| clipped(late));
     let count = packets.len() + late.as_ref().map_or(0, Vec::len) + sun.as_ref().map_or(0, SunFrame::draws);
-    let passes = 1 + usize::from(late.is_some()) + sun.as_ref().map_or(0, |_| crate::sun_world::CASCADES);
+    let passes = 1 + usize::from(late.is_some()) + sun.as_ref().map_or(0, SunFrame::passes);
     let draw = move |encoder: &mut wgpu::CommandEncoder, packets: &[gfx::RecordedDraw]| {
         fn keep<T>() -> wgpu::Operations<T> {
             wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
@@ -299,7 +326,7 @@ pub fn world_commands(
 /// The Lighting row's sun for one view, as the game's world stage takes
 /// it: under Dynamic the cascades and block (fitted to `camera`), and with
 /// no sun of ours the live sky term noted; under the other values only the
-/// world's sun direction is noted (and Evolved's bounce frame).
+/// world's sun direction is noted.
 pub fn sun_frame(
     gpu: &GpuWorld,
     (device, queue, lighting): (&wgpu::Device, &wgpu::Queue, crate::lighting::Lighting),
@@ -309,16 +336,17 @@ pub fn sun_frame(
     lights: &[crate::local_shadows::Candidate],
 ) -> Option<SunFrame> {
     if lighting != crate::lighting::Lighting::Dynamic {
+        // No sun shadow is drawn: its coverage is no one's.
+        crate::sun_world::clear_coverage();
         gpu.note_sun();
-        return gpu.bounce_frame();
+        return None;
     }
     let frame = gpu.sun_frame(view, camera, casters, lights);
     crate::sun_world::set_cascades_live(frame.is_some());
     if frame.is_none() {
         crate::local_shadows::withdraw(device);
         // No sun of ours: the live sky term still follows the time of day,
-        // to the night's floor (dynamic-live-gi.md, "Before the bounce
-        // exists").
+        // to the night's floor.
         if !gpu.has_sun() {
             gpu.sky_frame(device, queue);
         } else {
@@ -368,6 +396,8 @@ pub fn encode_debug(
 /// material's lit program, the parts that draw them and why the rest do
 /// not, with the images, pages and sky sun the upload binds.
 pub struct GameWorld {
+    /// Per-cluster lighting from the map. The bound sun is selected at upload.
+    pub clusters: crate::cluster_light::ClusterInputs,
     /// The drawn parts only, its batches over them; the loaded world's
     /// vertices and indices (the layers' sets draw from the same buffers).
     pub world: World,
@@ -501,16 +531,25 @@ impl GameWorld {
         let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
-        Self { world, programs, images, layered, pages, sky_sun, refused, parts, cutouts, layer3_cutouts }
+        let name = map.header().name.clone();
+        let clusters = crate::load::scenario_bsps(map)
+            .map_err(|e| e.to_string())
+            .and_then(|bsps| bsps.get(index).copied().ok_or_else(|| format!("missing BSP {index}")))
+            .and_then(|(bsp, _)| clusters::read(map, &name, bsp, index, None, [0.0; 3]))
+            .map(|(_, inputs)| inputs)
+            .unwrap_or_else(|why| {
+                refused.insert(format!("Dynamic uses open sky for the level ({why})"), 1);
+                clusters::open(&world, [0.0; 3])
+            });
+        Self { world, programs, images, layered, pages, sky_sun, clusters, refused, parts, cutouts, layer3_cutouts }
     }
 
     /// Uploads the world as the game's load does: the programs as a
-    /// [`ProgramSet`], its light ([`install_light`]: our bake's bundle and
-    /// live bounce when `bake` is given and binds, else Dynamic's sky groups
-    /// with the sky's sun), the cascades' world ([`GpuWorld::attach_sun`],
-    /// solid casters), and the static world's sky visibility field
-    /// published for the sky term. Returns the world and what its light
-    /// could not take, by cause.
+    /// [`ProgramSet`], its light ([`install_light`]: our bake's bundle
+    /// when `bake` is given and binds, else Dynamic's sky groups with the
+    /// sky's sun), and the cascades' world ([`GpuWorld::attach_sun`], solid
+    /// casters). Returns the world and what its light could not take, by
+    /// cause.
     pub fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, bake: Option<&Baked>) -> (GpuWorld, BTreeMap<String, usize>) {
         self.upload_maps(device, queue, bake, None)
     }
@@ -553,6 +592,10 @@ impl GameWorld {
             let unread = self.world.lightmap_keys().into_iter().filter(|k| !self.pages.contains_key(k)).count();
             let unread = (unread > 0).then(|| format!("{unread} lightmap pages did not decode"));
             let light = install_light(&mut set, device, queue, &self.world, bake, unread.as_deref(), || self.sky_sun);
+            let mut day = self.clusters.day;
+            day.light = light.cluster_sun(bake);
+            let records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            set.install_clusters(device, Arc::new(std::sync::Mutex::new(records)), day);
             if let Some(Err(why)) = &light.bundle {
                 refused.insert(format!("our bake is refused, the no-bake path draws ({why})"), 1);
             }
@@ -566,8 +609,6 @@ impl GameWorld {
                 }
             }
         }
-        let sky_field = crate::sky_visibility::RoofField::of_world(&self.world).map(Arc::new);
-        crate::sky_visibility::registered(device).publish(queue, sky_field);
         let mut gpu = match base_map {
             None => GpuWorld::with_programs(device, queue, self.world.clone(), set),
             Some(base_map) => GpuWorld::with_programs_and_debug_maps(
@@ -583,13 +624,11 @@ impl GameWorld {
 }
 
 /// Our bake of a BSP as the world binds it
-/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install";
-/// live-bounce.md): the bundle the loader took
-/// (`level_light::relight::level_bake`) and the live bounce beside it.
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install"): the
+/// bundle the loader took (`level_light::relight::level_bake`).
 #[derive(Clone)]
 pub struct Baked {
     pub bundle: Arc<level_packs::lightmap_bundle::Bundle>,
-    pub live: Option<Arc<level_packs::live_bounce::LiveBounce>>,
     /// The bundle's file (`level_light::relight::Chosen::path`): the program
     /// set keeps it and the bundle's state hash, not the bundle, and reads
     /// the baked layers 1 to 5 from it when a Lighting value that reads them
@@ -601,7 +640,6 @@ impl std::fmt::Debug for Baked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Baked")
             .field("state", &self.bundle.manifest.state_hash.to_string())
-            .field("live", &self.live.is_some())
             .finish()
     }
 }
@@ -618,13 +656,23 @@ pub struct LightInstalled {
     pub sky_sun: Option<crate::nobake::AuthoredSun>,
 }
 
+impl LightInstalled {
+    /// Follow the sun of the installed groups. A refused bundle cannot
+    /// supply the colour of the sun that the sky groups point at.
+    pub fn cluster_sun(&self, bake: Option<&Baked>) -> [f32; 3] {
+        match &self.bundle {
+            Some(Ok(())) => bake.and_then(|b| b.bundle.manifest.suns.first()).map(|s| s.colour),
+            _ => self.sky_sun.map(|s| s.k(crate::nobake::sun_strength())),
+        }
+        .unwrap_or([0.0; 3])
+    }
+}
+
 /// Binds a world's light as the game's world load does, for every host:
-/// our `bake` (`ProgramSet::install_bundle` with its first sun and its
-/// live bounce; refused while `unread_pages` says pages did not decode),
-/// else the no-bake path's sky groups with the sun the level's sky names
-/// (`sky_sun`, read only then; dynamic-live-gi.md, "No bake"). A world
-/// whose bundle arrives after a no-bake frame fades to it
-/// (`nobake::Fade`, in `GpuWorld::sun_frame`).
+/// our `bake` (`ProgramSet::install_bundle` with its first sun; refused
+/// while `unread_pages` says pages did not decode), else the no-bake
+/// path's sky groups with the sun the level's sky names (`sky_sun`, read
+/// only then; dynamic-live-gi.md, "No bake").
 pub fn install_light(
     set: &mut ProgramSet,
     device: &wgpu::Device,
@@ -638,7 +686,7 @@ pub fn install_light(
         Some(why) => Err(why.to_owned()),
         None => {
             let sun = b.bundle.manifest.suns.first();
-            set.install_bundle_kept(device, queue, world, &b.bundle, b.path.as_deref(), sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction), b.live.as_deref())
+            set.install_bundle_kept(device, queue, world, &b.bundle, b.path.as_deref(), sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction))
                 .map_err(str::to_owned)
         }
     });
@@ -729,8 +777,8 @@ impl GameWorldDraw<'_> {
         let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, meshes, &[]);
         // The sun frame's writes (the block the programs read: the
         // cascades, the sun's colour and strength, the no-bake sky gain; the
-        // cascades' depth rows, the sky term, the cloud shadow, the
-        // atmosphere) run ahead of the packets, as the game's world stage
+        // cascades' depth rows, the sky term, the clusters and atmosphere)
+        // run ahead of the packets, as the game's world stage
         // puts them (`native_world_glue::WorldPass::record`). Without them
         // the block stays as made and Dynamic draws no sun.
         if let Some(sun) = &sun {

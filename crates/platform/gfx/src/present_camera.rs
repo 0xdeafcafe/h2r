@@ -152,6 +152,8 @@ pub enum Present {
         /// source's, how to move the source's camera onto it. A view with
         /// none drew the source's own.
         shifts: Vec<ViewShift>,
+        /// The actual single view, even when there was no marks image.
+        drawn: Option<Camera>,
         /// The blend fraction: 0 is the frame before, 1 the newest.
         fraction: f32,
         reference: bool,
@@ -188,7 +190,7 @@ impl Present {
                 }
             }
         }
-        let present = Self::Synthetic { source, shifts, fraction, reference: false };
+        let present = Self::Synthetic { source, shifts, drawn: single(shown), fraction, reference: false };
         (present, counts)
     }
 }
@@ -204,6 +206,26 @@ pub fn guest_image() -> Option<Arc<Image>> {
 
 thread_local! {
     static CURRENT: RefCell<Option<Present>> = const { RefCell::new(None) };
+}
+
+fn single(cameras: &[Camera]) -> Option<Camera> {
+    match cameras {
+        [one] if one.is_usable() => Some(*one),
+        _ => None,
+    }
+}
+
+/// The single camera that produced the pixels being submitted. Reading
+/// the live camera again here would race the next editor input.
+pub fn drawn_camera() -> Option<Camera> {
+    CURRENT.with_borrow(|present| match present.as_ref()? {
+        Present::Synthetic { drawn, .. } => *drawn,
+        Present::Guest { image, .. } => {
+            let mut views = image.as_ref()?.views.iter().flatten();
+            let camera = views.next()?.camera;
+            (views.next().is_none() && camera.is_usable()).then_some(camera)
+        }
+    })
 }
 
 pub fn current() -> Option<Present> {
@@ -328,12 +350,22 @@ mod tests {
     }
 
     #[test]
+    fn picture_camera_is_bound_to_the_present_even_without_marks() {
+        let one = camera([0, 0, 480, 640], 0.2, 5.0);
+        let (present, _) = Present::display_frame(None, &[one], 1.0);
+        with(Some(present), || assert_eq!(drawn_camera(), Some(one)));
+        let (split, _) = Present::display_frame(None, &[one, one], 1.0);
+        with(Some(split), || assert_eq!(drawn_camera(), None));
+        assert_eq!(drawn_camera(), None);
+    }
+
+    #[test]
     fn a_display_frame_moves_each_view_drawn_with_another_camera() {
         let (top, bottom) = (camera(TOP, 0.3, 0.0), camera(BOTTOM, 1.0, 4.0));
         let turned = camera(TOP, 0.35, 0.0);
         let (present, counts) = Present::display_frame(Some(image(&[top, bottom])), &[turned, bottom], 0.25);
         assert_eq!(counts, MarkShifts { moved: 1, held: 0 });
-        let Present::Synthetic { source, shifts, fraction, reference } = present else { panic!() };
+        let Present::Synthetic { source, shifts, fraction, reference, .. } = present else { panic!() };
         assert!(source.is_some() && !reference);
         assert_eq!(fraction, 0.25);
         assert_eq!(shifts.len(), 1);

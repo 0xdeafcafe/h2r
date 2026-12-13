@@ -4769,18 +4769,20 @@ dependencies = [
  "h3-map",
  "h3-render",
  "h3-tags",
+ "hs",
  "level-light",
  "level-packs",
- "light-bake",
  "map",
  "mopp",
  "native-render",
+ "pathfind",
  "png",
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "weapon-glyph",
  "wgpu",
+ "xbe",
  "xiso",
 ]
 
@@ -4789,6 +4791,7 @@ name = "h3-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "font",
  "level-sources",
  "thiserror 2.0.21",
  "xenos-ucode",
@@ -8290,6 +8293,16 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "quest-host"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "h2host",
+ "input-hands",
+ "ndk-context",
+]
 
 [[package]]
 name = "quick-error"

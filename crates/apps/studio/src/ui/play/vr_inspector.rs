@@ -193,6 +193,9 @@ impl super::PlayUi {
         let mirror = self.play.bench.mirror;
         if controls::switch(ui, "Follow the body", "vr-body-mirror", mirror) {
             self.play.request(R::Bench(BenchOp::Mirror(!mirror)));
+            if !mirror {
+                super::vr_editor::show_view(super::vr_editor::View::Body);
+            }
         }
         ui.set_item_tooltip("A camera that follows the player round the body; it takes the game's picture while on");
         let o = self.play.bench.orbit;
@@ -232,7 +235,10 @@ impl super::PlayUi {
         }
         if self.play.bench.source == SourceMode::Replay {
             let file = self.play.bench.file.clone().or_else(|| self.play.vr.picked.clone());
-            controls::readout(ui, &file.map_or("Pick a recording from Rec above.".into(), |f| format!("Replaying {f} from Rec above.")), None);
+            let playing = self.play.bench.playing;
+            controls::readout(ui, &file.map_or("Pick a recording from Rec above.".into(), |f| {
+                if playing { format!("Replaying {f}.") } else { format!("Selected: {f}. Start replay from Rec above.") }
+            }), None);
         }
     }
 
@@ -240,16 +246,19 @@ impl super::PlayUi {
 
     pub(super) fn vr_controls(&mut self, ui: &Ui) {
         let listening = self.play.editor.keys.listening.clone();
+        let paired = self.play.is_paired();
+        controls::readout(ui, if paired { "Choose an action, then press a controller button to bind it." } else { "Start a VR test to listen for controller buttons. Reset and Save are available offline." }, None);
         let width = ui.content_region_avail()[0];
         // A column at the right holds each changed row's own Reset.
         let reset_w = 64.0;
-        let cell_w = (width - LABEL_W - 8.0 - reset_w - 6.0).max(120.0);
+        let label_w = LABEL_W.min((width - reset_w - 100.0).max(72.0));
+        let cell_w = (width - label_w - 8.0 - reset_w - 6.0).max(40.0);
         ui.dummy([0.0, 4.0]);
         {
             let [x, y] = ui.cursor_screen_pos();
             let dl = theme::paint();
             dl.add_text([x, y], theme::FAINT, "Action");
-            dl.add_text([x + LABEL_W + 8.0, y], theme::FAINT, "Binding");
+            dl.add_text([x + label_w + 8.0, y], theme::FAINT, "Binding");
             ui.dummy([width, ui.text_line_height() + 4.0]);
         }
         for slot in SLOTS {
@@ -258,24 +267,26 @@ impl super::PlayUi {
             let [x, y] = ui.cursor_screen_pos();
             let h = theme::control_h();
             let ty = y + ((h - ui.text_line_height()) * 0.5).round();
-            theme::paint().add_text([x, ty], if changed { theme::TEXT } else { theme::DIM }, theme::fit(ui, slot.name, LABEL_W));
-            ui.set_cursor_screen_pos([x + LABEL_W + 8.0, y]);
+            theme::paint().add_text([x, ty], if changed { theme::TEXT } else { theme::DIM }, theme::fit(ui, slot.name, label_w));
+            ui.set_cursor_screen_pos([x + label_w + 8.0, y]);
             let waiting = listening.as_deref() == Some(slot.id);
             let text = if waiting {
                 format!("Press a button{}", controls::ELLIPSIS)
             } else {
                 input.map_or("None".into(), |i| i.name.to_owned())
             };
+            let disabled = ui.begin_disabled_with_cond(!paired);
             if controls::capture_cell(ui, &format!("vr-key-{}", slot.id), &text, waiting, cell_w) {
                 let op = if waiting { KeysOp::Cancel } else { KeysOp::Listen(slot.id.to_owned()) };
                 self.play.request(R::VrEditor(EditorOp::Keys(op)));
             }
-            ui.set_item_tooltip(if waiting { "Press the button on the controller, or click to stop" } else { slot.does });
+            drop(disabled);
+            ui.set_item_tooltip(if !paired { "Start a VR test to listen" } else if waiting { "Press the button on the controller, or click to stop" } else { slot.does });
             if changed {
                 // The dot sits in the gap before the cell, clear of the name.
                 let [_, cy] = ui.item_rect_min();
-                theme::paint().add_circle([x + LABEL_W + 3.0, cy + h * 0.5], 2.5, theme::ACCENT).filled(true).build();
-                ui.set_cursor_screen_pos([x + LABEL_W + 8.0 + cell_w + 6.0, y]);
+                theme::paint().add_circle([x + label_w + 3.0, cy + h * 0.5], 2.5, theme::ACCENT).filled(true).build();
+                ui.set_cursor_screen_pos([x + label_w + 8.0 + cell_w + 6.0, y]);
                 if controls::ghost(ui, "Reset", &format!("vr-key-reset-{}", slot.id)) {
                     self.play.request(R::VrEditor(EditorOp::Keys(KeysOp::Reset(Some(slot.id.to_owned())))));
                 }

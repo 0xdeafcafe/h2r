@@ -1,7 +1,10 @@
-//! Bitmap and model previews shared by the library hover and tag form.
+//! Bitmap, model and sound previews shared by the tag form, the command bar
+//! and the hover card ([`Card`]) every tag list and reference row offers to
+//! (docs/apps/studio/frame.md, "Tag hover card").
+use std::cell::RefCell;
 use std::sync::Arc;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{ItemHoveredFlags, Key, MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
@@ -17,7 +20,22 @@ use crate::viewport::Gpu;
 
 use super::super::map_list::MapListUi;
 
-type PreviewKey = (Option<std::path::PathBuf>, Option<String>, TagKey);
+type PreviewKey = (Option<std::path::PathBuf>, Option<String>, TagKey, u64, Option<u64>);
+
+fn pixel_doc<'a>(app: &'a App, key: &TagKey) -> Option<&'a ::workspace::pixels::Doc> {
+    if key.group.0 != *b"bitm" || app.browsing().is_some() { return None; }
+    app.pixels.doc.as_ref().filter(|_| app.pixels.tag.as_deref() == Some(::workspace::edits::key_text(key).as_str()))
+}
+
+fn preview_key(app: &App, key: &TagKey) -> PreviewKey {
+    (
+        app.source().map(|source| source.path().to_path_buf()),
+        app.shown_map_name().map(str::to_owned),
+        key.clone(),
+        app.shown_tags().rev(),
+        pixel_doc(app, key).map(|d| d.rev()),
+    )
+}
 
 enum Media {
     Image(Arc<Picture>),
@@ -77,11 +95,7 @@ impl Visual {
     /// it (a render takes a moment), so a caller can show [`Self::loading`]
     /// for a frame first.
     pub(in crate::ui) fn is_cold(&self, app: &App, key: &TagKey) -> bool {
-        let cache_key = (
-            app.source().map(|source| source.path().to_path_buf()),
-            app.shown_map_name().map(str::to_owned),
-            key.clone(),
-        );
+        let cache_key = preview_key(app, key);
         self.current.as_ref().is_none_or(|(old, _)| old != &cache_key)
     }
 
@@ -153,11 +167,7 @@ impl Visual {
         {
             return;
         }
-        let cache_key = (
-            app.source().map(|source| source.path().to_path_buf()),
-            app.shown_map_name().map(str::to_owned),
-            key.clone(),
-        );
+        let cache_key = preview_key(app, key);
         if self
             .current
             .as_ref()
@@ -188,6 +198,8 @@ impl Visual {
                         self.current = Some((cache_key, read(app, key, bitmap, gpu, wanted)));
                     }
                     self.resize = None;
+                } else {
+                    crate::perf::keep_drawing("tag preview resize");
                 }
             }
         }
@@ -230,6 +242,10 @@ impl Visual {
 }
 
 fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
+    if let Some(draft) = pixel_doc(app, key) {
+        let picture = Picture { width: draft.width(), height: draft.height(), rgba: draft.composite() };
+        return Ok(Media::Image(Arc::new(crate::app::assets::shrink(&picture, 480))));
+    }
     let (mut map, mut files, id) = app.tag_preview_source(key)?;
     if bitmap {
         let picture = tag_browse::bitmap_picture(&mut map, &mut files, id, 0)?;
@@ -306,7 +322,11 @@ pub(in crate::ui) fn model_thumbnail(
     Ok(Picture { width: texture.width(), height: texture.height(), rgba })
 }
 
-type SoundKey = (Option<String>, TagId, u64);
+type SoundKey = (Option<std::path::PathBuf>, Option<String>, TagId, u64);
+
+fn sound_key(app: &App, id: TagId) -> SoundKey {
+    (app.source().map(|source| source.path().to_path_buf()), app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev())
+}
 
 struct Audio {
     id: TagId,
@@ -323,7 +343,7 @@ pub(crate) struct Sound {
 impl Sound {
     /// Whether the sound `id` is not read yet.
     pub(crate) fn is_cold(&self, app: &App, id: TagId) -> bool {
-        let key = (app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev());
+        let key = sound_key(app, id);
         self.current.as_ref().is_none_or(|(old, _)| old != &key)
     }
 
@@ -341,15 +361,16 @@ impl Sound {
         }
     }
 
-    pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
-        let key = (
-            app.shown_map_name().map(str::to_owned),
-            id,
-            app.shown_tags().rev(),
-        );
-        if self.current.as_ref().is_none_or(|(old, _)| old != &key) {
+    /// Read the sound `id` if it is not the one held.
+    fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
+        if self.is_cold(app, id) {
+            let key = sound_key(app, id);
             self.current = Some((key, audio(app, id, looping)));
         }
+    }
+
+    pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+        self.load(app, id, looping);
         let Some((_, current)) = self.current.as_ref() else {
             return;
         };
@@ -376,27 +397,48 @@ impl Sound {
         }
         ui.same_line();
         ui.align_text_to_frame_padding();
-        ui.text_disabled(format!("{:.2} s", audio.duration as f64 / 1000.0));
-        let width = ui.content_region_avail()[0].clamp(1.0, 480.0);
-        let origin = ui.cursor_screen_pos();
-        let height = 96.0;
-        ui.dummy([width, height]);
-        let dl = ui.get_window_draw_list();
-        let mid = origin[1] + height * 0.5;
-        let step = width / audio.waveform.len().max(1) as f32;
-        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
-            .rounding(6.0)
+        ui.text_disabled(seconds(audio.duration));
+        waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
+    }
+
+    /// The waveform and length with no button: the hover card takes no clicks.
+    fn still(&self, ui: &Ui, width: f32, playing: bool) {
+        match self.current.as_ref().map(|(_, value)| value) {
+            Some(Ok(audio)) => {
+                waveform(ui, &audio.waveform, width, 56.0);
+                let state = if ui.io().want_text_input() {
+                    "Leave search to use Space"
+                } else if playing { "Playing · Space stops" } else { "Silent · Space plays" };
+                ui.text_disabled(format!("{}  {state}", seconds(audio.duration)));
+            }
+            Some(Err(message)) => ui.text_disabled(message),
+            None => {}
+        }
+    }
+}
+
+fn seconds(ms: u64) -> String {
+    format!("{:.2} s", ms as f64 / 1000.0)
+}
+
+fn waveform(ui: &Ui, peaks: &[[i16; 2]], width: f32, height: f32) {
+    let origin = ui.cursor_screen_pos();
+    ui.dummy([width, height]);
+    let dl = ui.get_window_draw_list();
+    let mid = origin[1] + height * 0.5;
+    let step = width / peaks.len().max(1) as f32;
+    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
+        .rounding(6.0)
+        .filled(true)
+        .build();
+    dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::RULE).build();
+    for (i, [lo, hi]) in peaks.iter().enumerate() {
+        let x = origin[0] + i as f32 * step;
+        let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
+        let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
+        dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::DIM)
             .filled(true)
             .build();
-        dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::RULE).build();
-        for (i, [lo, hi]) in audio.waveform.iter().enumerate() {
-            let x = origin[0] + i as f32 * step;
-            let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
-            let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
-            dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::DIM)
-                .filled(true)
-                .build();
-        }
     }
 }
 
@@ -432,4 +474,354 @@ fn audio(app: &mut App, id: TagId, looping: bool) -> Result<Audio, String> {
         duration: clip.duration_ms(),
         waveform: clip.peaks(192),
     })
+}
+
+// ---- the hover card ----
+
+/// How long the pointer (or a list's cursor) rests on a tag before its
+/// picture or waveform is read. Its identity shows at once.
+pub(crate) const PEEK_DELAY: f32 = 0.27;
+/// The card's content width.
+const CARD_W: f32 = 320.0;
+/// The most tags walked, and hops, to find the bitmap an effect or decal uses.
+const TEXTURE_BUDGET: usize = 48;
+const TEXTURE_DEPTH: usize = 3;
+
+/// What the card can show for a tag of a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PeekKind {
+    /// A bitmap or a framed model.
+    Picture,
+    /// A waveform, silent until Space.
+    Sound { looping: bool },
+    Stage,
+    /// The first bitmap a shader or legacy particle reaches, labelled as
+    /// such: it is not the rendered result.
+    Texture,
+    /// Identity only.
+    Info,
+}
+
+pub(crate) fn peek_kind(group: map::FourCC) -> PeekKind {
+    match &group.0 {
+        b"bitm" | b"mode" => PeekKind::Picture,
+        b"snd!" => PeekKind::Sound { looping: false },
+        b"lsnd" => PeekKind::Sound { looping: true },
+        b"deca" | b"effe" | b"prt3" => PeekKind::Stage,
+        b"PRTM" | b"shad" => PeekKind::Texture,
+        _ if crate::app::kinds::kind(group).preview == crate::app::kinds::Preview::ModelRender => PeekKind::Picture,
+        _ => PeekKind::Info,
+    }
+}
+
+#[derive(Clone)]
+struct Offer {
+    key: TagKey,
+    /// The row's screen rectangle: the card stands beside it.
+    min: [f32; 2],
+    max: [f32; 2],
+    /// Lines under the identity (what a click does, what a field takes).
+    note: String,
+}
+
+thread_local! {
+    static OFFER: RefCell<Option<Offer>> = const { RefCell::new(None) };
+}
+
+fn put(ui: &Ui, key: &TagKey, note: &str) {
+    let offer = Offer { key: key.clone(), min: ui.item_rect_min(), max: ui.item_rect_max(), note: note.to_owned() };
+    OFFER.with(|o| *o.borrow_mut() = Some(offer));
+}
+
+/// Call right after an item that names the tag `key`: while the pointer is on
+/// it the card shows beside it. It never takes focus or a click.
+pub(crate) fn offer(ui: &Ui, key: &TagKey, note: &str) {
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        put(ui, key, note);
+    }
+}
+
+/// The same for the row a list's own keyboard cursor is on; the pointer wins
+/// when it offered first this frame.
+pub(crate) fn offer_keyboard(ui: &Ui, key: &TagKey, note: &str) {
+    if OFFER.with(|o| o.borrow().is_none()) {
+        put(ui, key, note);
+    }
+}
+
+/// Where the card stands: right of the row, else left of it, else inside the
+/// screen's left edge; raised as far as it must be to end on screen.
+fn card_pos(min: [f32; 2], max: [f32; 2], card: [f32; 2], origin: [f32; 2], screen: [f32; 2]) -> [f32; 2] {
+    const GAP: f32 = 12.0;
+    let right = origin[0] + screen[0];
+    let x = if max[0] + GAP + card[0] <= right {
+        max[0] + GAP
+    } else if min[0] - GAP - card[0] >= origin[0] {
+        min[0] - GAP - card[0]
+    } else {
+        (right - card[0]).max(origin[0])
+    };
+    let y = min[1].min(origin[1] + screen[1] - card[1]).max(origin[1]);
+    [x, y]
+}
+
+/// The first of the tags `start` reaches, breadth first in reference order,
+/// that `hit` accepts; `start` itself is not asked.
+fn first_reached<T: Copy + Eq + std::hash::Hash>(
+    start: T,
+    refs: impl Fn(T) -> Vec<T>,
+    hit: impl Fn(T) -> bool,
+) -> Option<T> {
+    let mut seen = std::collections::HashSet::from([start]);
+    let mut level = vec![start];
+    for _ in 0..TEXTURE_DEPTH {
+        let mut next = Vec::new();
+        for tag in level {
+            for to in refs(tag) {
+                if seen.len() >= TEXTURE_BUDGET {
+                    return None;
+                }
+                if !seen.insert(to) {
+                    continue;
+                }
+                if hit(to) {
+                    return Some(to);
+                }
+                next.push(to);
+            }
+        }
+        level = next;
+    }
+    None
+}
+
+/// The bitmap the shown map's `key` draws with, if it reaches one.
+pub(crate) fn texture_of(app: &App, key: &TagKey) -> Option<TagKey> {
+    let doc = app.shown_tags();
+    let id = tag_api::find_tag(doc, &::workspace::edits::key_text(key))?;
+    let bitmap = first_reached(
+        id,
+        |tag| doc.tag_refs(tag, app.session.scenario()).links.iter().map(|l| l.tag).collect(),
+        |tag| doc.tag(tag).is_some_and(|t| t.group.0 == *b"bitm"),
+    )?;
+    doc.tag(bitmap).map(|t| TagKey::new(t.group, &t.name))
+}
+
+/// What the card says at once: leaf, type and game, the literal path, and
+/// whether the shown map holds it.
+fn identity(app: &App, key: &TagKey) -> [String; 4] {
+    let leaf = crate::app::tag_tree::leaf(&key.path).to_owned();
+    let kind = crate::app::kinds::group_word(key.group)
+        .map_or_else(|| crate::app::kinds::group_id(key.group), str::to_owned);
+    let here = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)).is_some();
+    let maps = app
+        .index_now()
+        .and_then(|ix| ix.reach(&crate::app::graph::Address::tag(key)))
+        .map_or(0, |maps| maps.len());
+    let mut place = match app.shown_map_name() {
+        Some(map) if here => format!("In {map}"),
+        Some(map) => format!("Not in {map}"),
+        None => "No scenario open".to_owned(),
+    };
+    if maps > 0 {
+        place.push_str(&format!(" · {maps} {}", if maps == 1 { "map" } else { "maps" }));
+    }
+    [leaf, format!("{kind} · Halo 2"), key.path.clone(), place]
+}
+
+/// The one hover card. [`Card::draw`] runs once a frame, after every window
+/// has had its chance to [`offer`].
+#[derive(Default)]
+pub(crate) struct Card {
+    /// The tag offered and how long (s) it has been.
+    held: Option<(TagKey, f32)>,
+    visual: Visual,
+    sound: Sound,
+    fx: crate::fields::fx::FxUi,
+    /// The bitmap found for a [`PeekKind::Texture`] tag.
+    texture: Option<(PreviewKey, Option<TagKey>)>,
+    /// The tag whose picture has had its "Loading" frame.
+    loading: Option<TagKey>,
+    /// The tag Space started a sound for; leaving it stops the sound.
+    auditioning: Option<TagKey>,
+    /// The card's height last frame, to keep it on screen.
+    height: f32,
+}
+
+impl Card {
+    pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+        let offer = OFFER
+            .with(|o| o.borrow_mut().take())
+            .filter(|_| !ui.is_mouse_down(MouseButton::Left) && !ui.is_key_pressed(Key::Escape));
+        if self.auditioning.as_ref().is_some_and(|key| offer.as_ref().is_none_or(|o| o.key != *key)) {
+            app.sound_stop();
+            self.auditioning = None;
+        }
+        let Some(offer) = offer else {
+            self.held = None;
+            return;
+        };
+        let held = match &mut self.held {
+            Some((key, held)) if *key == offer.key => {
+                *held += ui.io().delta_time();
+                *held
+            }
+            _ => {
+                self.held = Some((offer.key.clone(), 0.0));
+                0.0
+            }
+        };
+        let kind = peek_kind(offer.key.group);
+        if let PeekKind::Sound { looping } = kind
+            && !ui.io().want_text_input()
+            && ui.is_key_pressed(Key::Space)
+        {
+            self.audition(app, &offer.key, looping);
+        }
+        let viewport = ui.main_viewport();
+        let pos = card_pos(
+            offer.min,
+            offer.max,
+            [CARD_W + 16.0, self.height],
+            viewport.work_pos(),
+            viewport.work_size(),
+        );
+        // SAFETY: a plain next-window request on the UI thread, read by the
+        // tooltip begun next (condition 1 is Always).
+        unsafe {
+            use dear_imgui_rs::sys;
+            sys::igSetNextWindowPos(sys::ImVec2 { x: pos[0], y: pos[1] }, 1, sys::ImVec2 { x: 0.0, y: 0.0 });
+        }
+        let Some(_tip) = ui.begin_tooltip() else { return };
+        ui.dummy([CARD_W, 0.0]);
+        let [leaf, kind_line, path, place] = identity(app, &offer.key);
+        let (glyph, colour) = theme::type_glyph::tag(offer.key.group);
+        ui.text_colored(colour, glyph);
+        ui.same_line();
+        ui.text(leaf);
+        ui.text_disabled(kind_line);
+        {
+            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + CARD_W);
+            ui.text_wrapped(path);
+            ui.text_disabled(place);
+            if !offer.note.is_empty() {
+                ui.text_disabled(&offer.note);
+            }
+        }
+        if held >= PEEK_DELAY {
+            self.media(ui, app, &offer.key, kind, gpu, pictures);
+        } else if kind != PeekKind::Info {
+            crate::perf::keep_drawing("tag hover delay");
+        }
+        self.height = ui.window_size()[1];
+    }
+
+    fn media(&mut self, ui: &Ui, app: &mut App, key: &TagKey, kind: PeekKind, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+        let picture = match kind {
+            PeekKind::Picture => key.clone(),
+            PeekKind::Stage => {
+                match tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) {
+                    Some(id) => self.fx.hover(ui, app, id, gpu, pictures, CARD_W),
+                    None => ui.text_disabled("Open a scenario containing this tag to preview it"),
+                }
+                return;
+            }
+            PeekKind::Texture => {
+                let cache_key = preview_key(app, key);
+                if self.texture.as_ref().is_none_or(|(old, _)| *old != cache_key) {
+                    self.texture = Some((cache_key, texture_of(app, key)));
+                }
+                let Some((_, Some(bitmap))) = &self.texture else {
+                    ui.text_disabled("No preview: no bitmap found in the open scenario");
+                    return;
+                };
+                ui.text_disabled("A texture it uses, not the rendered result");
+                bitmap.clone()
+            }
+            PeekKind::Sound { looping } => {
+                match tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) {
+                    Some(id) => {
+                        self.sound.load(app, id, looping);
+                        self.sound.still(ui, CARD_W, self.auditioning.as_ref() == Some(key) && app.audition.state().playing);
+                    }
+                    None => ui.text_disabled("Open a scenario that holds it to hear it"),
+                }
+                return;
+            }
+            PeekKind::Info => return,
+        };
+        // A render takes a moment: one frame says so before it.
+        if self.visual.is_cold(app, &picture) && self.loading.as_ref() != Some(&picture) {
+            self.loading = Some(picture);
+            crate::perf::keep_drawing("tag preview loading");
+            ui.text_disabled("Loading preview\u{2026}");
+            return;
+        }
+        self.visual.draw(ui, app, &picture, gpu, pictures, "tag-peek-card", CARD_W);
+    }
+
+    /// Space on an offered sound: play it, or stop it.
+    fn audition(&mut self, app: &mut App, key: &TagKey, looping: bool) {
+        // Space is Studio's peek key too; on a sound it auditions only.
+        app.frame.peek = None;
+        let Some(id) = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) else {
+            return;
+        };
+        self.sound.load(app, id, looping);
+        self.sound.toggle(app);
+        self.auditioning = app.audition.state().playing.then(|| key.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_group_previews_as_what_it_can_show() {
+        let kind = |g: &[u8; 4]| peek_kind(map::FourCC(*g));
+        assert_eq!(kind(b"bitm"), PeekKind::Picture);
+        assert_eq!(kind(b"mode"), PeekKind::Picture);
+        assert_eq!(kind(b"snd!"), PeekKind::Sound { looping: false });
+        assert_eq!(kind(b"lsnd"), PeekKind::Sound { looping: true });
+        assert_eq!(kind(b"deca"), PeekKind::Stage);
+        assert_eq!(kind(b"effe"), PeekKind::Stage);
+        assert_eq!(kind(b"prt3"), PeekKind::Stage);
+        assert_eq!(kind(b"unic"), PeekKind::Info);
+    }
+
+    #[test]
+    fn the_card_stands_beside_the_row_and_on_screen() {
+        let screen = [1000.0, 700.0];
+        let at = |min: [f32; 2], max: [f32; 2]| card_pos(min, max, [300.0, 400.0], [0.0, 0.0], screen);
+        // Room at the right.
+        assert_eq!(at([0.0, 100.0], [200.0, 120.0]), [212.0, 100.0]);
+        // Only room at the left; raised to end on screen.
+        assert_eq!(at([700.0, 600.0], [990.0, 620.0]), [388.0, 300.0]);
+        // Neither: inside the screen, never off it.
+        assert_eq!(at([100.0, 10.0], [900.0, 30.0]), [700.0, 10.0]);
+    }
+
+    #[test]
+    fn a_texture_is_found_breadth_first_within_its_bounds() {
+        let graph = |n: u32| match n {
+            0 => vec![1, 2],
+            1 => vec![3, 0],
+            2 => vec![10],
+            3 => vec![4],
+            4 => vec![11],
+            _ => Vec::new(),
+        };
+        assert_eq!(first_reached(0, graph, |n| n >= 10), Some(10));
+        // Four hops is past the depth, and the start is never a hit.
+        assert_eq!(first_reached(0, graph, |n| n == 11), None);
+        assert_eq!(first_reached(0, graph, |n| n == 0), None);
+    }
+
+    #[test]
+    fn texture_walk_stops_at_its_tag_budget() {
+        let refs = |n: usize| if n == 0 { (1..=TEXTURE_BUDGET).collect() } else { vec![] };
+        assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET - 1), Some(TEXTURE_BUDGET - 1));
+        assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET), None);
+    }
 }

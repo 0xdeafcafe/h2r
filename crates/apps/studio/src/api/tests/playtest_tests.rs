@@ -667,3 +667,33 @@ fn live_simulation_rejects_invalid_runs_before_launch() {
     assert_eq!(code_of(api.call(&mut app, m, json!({"action":"save"}))), code::REFUSED);
     assert_eq!(code_of(api.call(&mut app, m, json!({"action":"run","speed":4,"kind":"chains"}))), code::NO_DOCUMENT);
 }
+
+#[test]
+fn map_review_uses_the_draft_and_refuses_a_jump_after_an_edit() {
+    let t = Temp::new("map-review");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let bytes = fixture::fixture_with_pathfinding();
+    invented_mesh(&t.path("data"), &bytes);
+    open_map(&mut api, &mut app, &t, "playtest.map", bytes);
+    let [x, y, _] = fixture::ROOM_AT;
+    for i in 0..2 {
+        set(&mut api, &mut app, i, "position", json!([x + 2.0, y + 5.0, 0.0]));
+    }
+    let r = call(&mut api, &mut app, m::MAP_REVIEW, json!({"wait":true,"show":true}));
+    assert_eq!(r["show"], true);
+    assert_eq!(r["busy"], false);
+    assert_eq!(r["stale"], false);
+    let i = r["findings"].as_array().unwrap().iter().position(|f| f["kind"] == "overlapping_spawns").unwrap();
+    let jump = call(&mut api, &mut app, m::MAP_REVIEW, json!({"go":i}));
+    assert_eq!(jump["selected"], i);
+    let hidden = call(&mut api, &mut app, m::MAP_REVIEW, json!({"show":false}));
+    assert_eq!(hidden["show"], false);
+    assert_eq!(hidden["findings"], r["findings"]);
+    set(&mut api, &mut app, 1, "position", json!([x + 5.0, y + 5.0, 0.0]));
+    assert_eq!(code_of(api.call(&mut app, m::MAP_REVIEW, json!({"go":i}))), code::REFUSED);
+    let again = call(&mut api, &mut app, m::MAP_REVIEW, json!({"wait":true,"refresh":true}));
+    assert!(again["findings"].as_array().unwrap().iter().all(|f| f["kind"] != "overlapping_spawns"));
+    app.modeling.level_collision_rev += 1;
+    assert!(app.review_stale(), "collision edits invalidate a review independently of mesh edits");
+}

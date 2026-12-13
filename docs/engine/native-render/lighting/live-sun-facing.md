@@ -1,7 +1,7 @@
 # The live sun's facing on a lightmap bundle
 
-Status: Built. Under Lighting Dynamic the layer-3 arm lights each texel with the live sun's facing on the texel's smooth shading normal and the cascades' soft shade. Tests written, not yet run.
-Code: `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_live_sun`, `xps_lm_smooth`, `xps_sun_lit_soft`, `LightmapArmBlock::d`, `LightmapArmBlock::with_live_normal`), `crates/engine/native-render/src/program.rs` (`ProgramSet::install_bundle`, `BundleBatches::layers`), `live_bounce.rs` (`live_normal`, `normal_texels`), `gpu.rs` (`GpuWorld::sun_frame`), `sun_live.rs`; the normals in the `.h2lb` (`level_packs::live_bounce::normal_word`, `LiveBounce::texel_normal`, written by `light_bake::live::make`). Tests: `level_packs::lightmap_bundle::irradiance::live_sun_tests` (`facets_lit_on_the_smooth_normal_take_the_sun_alike`), `level-packs/src/live_bounce/tests.rs` (`normal_words_carry_a_unit_vector_and_none_is_zero`), `light-bake/src/tests/live_bounce.rs` (`each_gather_carries_its_receivers_shading_normal_not_the_facets`), `native-render/src/live_bounce.rs` (`the_normal_texels_cover_the_grid_with_each_gathers_normal`), `sun_world::tests` (`the_live_sun_param_turns_the_cascades_and_the_block`, `the_programs_find_the_eye_at_clip_w_zero`), `crates/formats/shaders/tests/lightmap_arm.rs` (`dynamic_lights_the_sun_on_the_smooth_normal_through_a_filtered_shadow`).
+Status: Built. The layer-3 arm lights a bundle texel with the live sun's facing and the cascades' soft shade. Dynamic's world stage is the cluster light ([dynamic-cluster-light.md](dynamic-cluster-light.md)), so these arm paths serve a program that draws the arm (a custom map's bundle). Tests written, not yet run.
+Code: `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_live_sun`, `xps_lm_smooth`, `xps_sun_lit_soft`, `LightmapArmBlock::d`, `LightmapArmBlock::with_live_normal`), `crates/engine/native-render/src/program.rs` (`ProgramSet::install_bundle`), `gpu.rs` (`GpuWorld::sun_frame`), `sun_live.rs`. Tests: `level_packs::lightmap_bundle::irradiance` (`live_sun`, `live_sun_on`), `sun_world::tests` (`the_live_sun_param_turns_the_cascades_and_the_block`), `crates/formats/shaders/tests/lightmap_arm.rs` (`dynamic_lights_the_sun_on_the_smooth_normal_through_a_filtered_shadow`).
 Switch: none (Lighting row Dynamic; `render.sun`, the `sun.yaw` and `sun.pitch` params).
 
 ```text
@@ -11,8 +11,8 @@ render.sun / sun.yaw, sun.pitch
 GpuWorld::sun_frame ── cascades fitted to it ──► S = xps_sun_lit_soft at the pixel
         │                                         │
         └── SunBlock.light ──► xps_lm_live_sun ───┤
-           .h2lb texel normals ─► (the sun in the ▼
-           (smooth, per texel)     texel's frame) ─► k · max(0, dot(sun, n)) · S
+                                 (the sun in the ▼
+                                   texel's frame) ─► k · max(0, dot(sun, n)) · S
 ```
 
 ## The facing
@@ -21,7 +21,7 @@ A bundle's sun layer stores the bake's sun in each texel's tangent frame,
 and `V` ([gpu-lightmaps.md](gpu-lightmaps.md), "What layer 3 draws"). The
 frame is about the texel's smooth shading normal: the structure's vertex
 normals interpolated at the texel. Lit with that vector, only `S` follows
-the live sun, so lit and shaded faces never swap. Under Dynamic the arm
+the live sun, so lit and shaded faces never swap. The arm's live path
 lights with the live sun turned into the texel's tangent frame instead,
 which it rebuilds:
 
@@ -36,23 +36,14 @@ CPU reference is `level_packs::lightmap_bundle::irradiance::live_sun_on`
 (`live_sun` is it with the geometric normal for both). At the bake's sun it
 gives the stored vector back.
 
-**The smooth normal.** The arm reads it per pixel from the page's normal
-texture: each receiver-grid texel's gather carries its receiver's shading
-normal in the `.h2lb` (`texel_normal`, a `normal_word`: three snorm8 and
-127, so an `Rgba8Snorm` texel reads `(n, 1)`). `live_bounce::live_normal`
-uploads it per page at the grid's size, zero where no gather covers a
-texel, and Dynamic's arm binds it in the `shade` layer's place (the shade
-layer is Retail's and Vibey's; Dynamic shades with the cascades). The
-block's `p.w` says the binding holds normals. The arm samples it at the
-page's coordinates with the lightmap's sampler, so it is bilinear across
-the grid. Where it reads no normal (`w` under 0.25: off every chart, no
-`.h2lb`, an older file, `explicit_lod`) the arm lights on the geometric
-normal.
-
-Lit on the geometric normal, each triangle of a faceted surface took the
-sun at its own cosine: Coagulation's field and cliff base drew each
-triangle one flat shade, lit or dark as a unit. On the smooth normal the
-facets take the sun as one surface, as the bake's own sun layer does.
+**The smooth normal.** The arm reads it per pixel from the normal texture
+bound in the `shade` layer's place (`xps_lm_smooth`), sampled at the page's
+coordinates with the lightmap's sampler, so it is bilinear across the grid.
+The block's `p.w` says the binding holds normals. Where it reads no normal
+(`w` under 0.25) the arm lights on the geometric normal. Dynamic binds the
+zero layer there, so it lights on the geometric normal, and Dynamic's world
+stage is the cluster light ([dynamic-cluster-light.md](dynamic-cluster-light.md)),
+which reads none of the bundle's layers.
 
 ## The shadow
 
@@ -73,19 +64,18 @@ with no lift.
 |---|---|
 | A mirrored chart (the bake's tangent sign `-1`) | the bump's response to the sun's azimuth about the normal is mirrored; the flat facing is exact |
 | The terminator of a coarse curved surface | a facet turned from the sun is lifted a world unit towards it: a caster nearer than that along the light, on such a facet, casts nothing there |
-| A level-1 receiver grid | the normal is the grid's, half the page's resolution, smoothed by the bilinear read |
 | An `explicit_lod` pass (no derivatives) | the stored vector: the facing does not move, `S` does |
 | The split (`I + D · S`, no bundle) | `D` holds the authored sun's facing: only `S` moves |
 | No bake direction (`d.w` 0) or no live sun in the block | the stored vector |
 
 ## Not verified
 
-- Nothing on this page has run on a GPU since the smooth normal and the
-  filtered lookup: the lab check is Coagulation under Dynamic at `sun.yaw`
+- Nothing on this page has run on a GPU since the filtered lookup: the lab
+  check is Coagulation under Dynamic at `sun.yaw`
   5 and 95, `sun.pitch` 35, the field and the cliff base, with
   `lightmap.view 2` (the sun term alone).
 - That 2.5 texels off the surface with the receiver's plane keeps steep
-  slopes free of acne in the far cascade, and that the lift clears the
+  slopes free of acne in the static map, and that the lift clears the
   cliff triangles that went dark as a unit.
 - How many of a BSP's charts are mirrored. Storing the tangent sign in
   the bundle would remove the first limit.

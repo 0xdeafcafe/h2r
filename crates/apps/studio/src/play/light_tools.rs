@@ -4,16 +4,18 @@
 //! Asks are left by the lens and `light.inspect` (`app::light_inspect`) and
 //! go out once a frame, so no caller holds the link. The dial sets and term
 //! views need no call of their own: they are `render.param` sets the Engine
-//! pump sends (`Engine::set_param`).
+//! pump sends (`Engine::set_param`). Cluster light's `render.cluster.*`
+//! calls go out here too, one at a time (docs/apps/studio/cluster-light.md).
 use std::time::{Duration, Instant};
 
 use agent_proto::method::SIM_LIGHTS;
-use agent_proto_render::method::RENDER_PICK;
+use agent_proto_render::method::{RENDER_CLUSTER_INFO, RENDER_PICK, RENDER_SUN_COVERAGE};
 use serde_json::{Value, json};
 
 use super::Play;
 use super::link::Purpose;
 use crate::app::App;
+use crate::app::environment::clusters;
 use crate::app::light_inspect::Ask;
 
 /// How often the list is read again while the inspector is looked at.
@@ -23,6 +25,21 @@ impl Play {
     /// Once a frame: the inspector's asks go to the game, and the list is
     /// read again when the lens or the API read it and the last read is old.
     pub(super) fn light_tools_pump(&mut self, app: &mut App, now: Instant) {
+        let shadows = &mut app.pairing.environment.shadows;
+        if !self.is_paired() || self.game_load().is_some() || self.map().is_none() || self.map() != app.session.map_name() {
+            shadows.off("Waiting for a game with this level");
+        } else if app.pairing.engine.lighting_shown() != super::engine::Lighting::Dynamic {
+            shadows.off("Select Dynamic to inspect sun shadows");
+        } else if shadows.wanted {
+            if !self.has_method(RENDER_SUN_COVERAGE) {
+                shadows.off("This game does not report shadow coverage");
+            } else if let Some(map) = app.session.map_name()
+                && shadows.request(now, self.pairing_id, map)
+            {
+                self.call(RENDER_SUN_COVERAGE, Value::Null, Purpose::LightTools);
+            }
+        }
+        self.clusters_pump(app, now);
         let t = &mut app.pairing.light_tools.inspect;
         if !self.is_paired() {
             t.forget();
@@ -80,7 +97,19 @@ impl Play {
 
     /// The game's answer to one of the inspector's calls.
     pub(super) fn light_tools_answer(&mut self, app: &mut App, method: &str, result: Result<Value, agent_proto::RpcError>) {
+        if method.starts_with("render.cluster.") {
+            let result = result.map_err(|e| (e.code, e.message));
+            app.pairing.environment.clusters.answer(self.pairing_id, result, Instant::now());
+            return;
+        }
         let t = &mut app.pairing.light_tools.inspect;
+        if method == RENDER_SUN_COVERAGE {
+            app.pairing.environment.shadows.answer(
+                self.pairing_id, app.session.map_name().unwrap_or_default(),
+                result.map_err(|e| e.message), Instant::now(),
+            );
+            return;
+        }
         match (method, result) {
             (SIM_LIGHTS, Ok(v)) => t.listed(&v),
             (SIM_LIGHTS, Err(why)) => {
@@ -98,6 +127,30 @@ impl Play {
             _ => {}
         }
         frame_if_known(app);
+    }
+}
+
+impl Play {
+    /// Cluster light's one call this frame, if any
+    /// (`app::environment::clusters`): writes to the game Studio started,
+    /// reads while the section or `env.get` looks.
+    fn clusters_pump(&mut self, app: &mut App, now: Instant) {
+        let root = app.data_root();
+        let open = app.session.map_name();
+        let g = clusters::Game {
+            paired: self.is_paired(),
+            pair: self.pairing_id,
+            map: self.map(),
+            open,
+            loading: self.game_load().is_some(),
+            own: self.own_game(),
+            offered: self.has_method(RENDER_CLUSTER_INFO),
+            dynamic: app.pairing.engine.lighting_shown() == super::engine::Lighting::Dynamic,
+            eye: app.session.camera().eye(),
+        };
+        if let Some((method, params)) = app.pairing.environment.clusters.next(&g, &root, now) {
+            self.call(method, params, Purpose::LightTools);
+        }
     }
 }
 

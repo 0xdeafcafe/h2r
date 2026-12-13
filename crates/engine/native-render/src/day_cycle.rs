@@ -275,16 +275,22 @@ pub fn disc_fade(d: [f32; 3]) -> f32 {
     smoothstep(-DISC_DEGREES, DISC_DEGREES, elevation)
 }
 
-/// The moon's and the night's dials (`moon.*`, `night.floor`).
+/// The moon's and the night's dials (`moon.*`, `night.*`, `ring.shine`).
+/// Every value's preset, range and reference is in one table,
+/// `sky_light::night::DIALS`; [`Night::default`] is that table's defaults,
+/// and a map's saved environment sets some of them over it
+/// ([`Night::from_set`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Night {
     /// `moon.on`: the moon lights the night.
     pub moon: bool,
     /// `moon.strength`: the moon's strength over the sun's; `None` the
-    /// world's (a planet's 1/70, a ring's planet-shine 1/150).
+    /// world's (a planet's 1/25, a ring's planet-shine 1/150).
     pub strength: Option<f32>,
     /// `moon.colour`: its light's colour.
     pub colour: [f32; 3],
+    /// `moon.colour` as the dial holds it: 0 white to 1 blue-teal.
+    pub cool: f32,
     /// `moon.offset`: degrees past the sun's opposite.
     pub offset: f32,
     /// `night.floor`: the least sky light, over the authored sky's mean,
@@ -292,22 +298,106 @@ pub struct Night {
     pub floor: f32,
     /// `ring.shine`: the ringshine's strength (1: the ring's own, 0 off).
     pub ring: f32,
+    /// `night.sky.up.*`: the open sky's light from above at full night.
+    pub sky_up: [f32; 3],
+    /// `night.sky.down.*`: the ground's bounce from below at full night.
+    pub sky_down: [f32; 3],
+    /// `night.fog.*`: the fog's colour at full night.
+    pub fog: [f32; 3],
+    /// `night.dusk.day`, `night.dusk.night`: the sun's elevation (degrees)
+    /// at which the evening's night begins to come, and is full.
+    pub dusk: [f32; 2],
+    /// `night.dawn.night`, `night.dawn.day`: the sun's elevation (degrees)
+    /// at which the morning's night begins to go, and is gone.
+    pub dawn: [f32; 2],
 }
 
-/// The moonlight's colour: blue-white.
-pub const MOON_COLOUR: [f32; 3] = [0.62, 0.74, 1.0];
+/// The moonlight's colour: blue-teal (`sky_light::night::MOON_COLOUR`).
+pub const MOON_COLOUR: [f32; 3] = sky_light::night::MOON_COLOUR;
 /// A planet's moon over its sun.
-pub const MOON_STRENGTH: f32 = 1.0 / 70.0;
+pub const MOON_STRENGTH: f32 = 1.0 / 25.0;
 /// A ring's planet-shine over its sun.
 pub const PLANET_SHINE: f32 = 1.0 / 150.0;
 
 impl Default for Night {
     fn default() -> Self {
-        Self { moon: true, strength: None, colour: MOON_COLOUR, offset: 0.0, floor: 0.03, ring: 1.0 }
+        Self::from_set(&sky_light::night::Set::new())
     }
 }
 
 impl Night {
+    /// The night with the dials `set` holds over the preset.
+    pub fn from_set(set: &sky_light::night::Set) -> Self {
+        let mut n = Self {
+            moon: true,
+            strength: None,
+            colour: MOON_COLOUR,
+            cool: 1.0,
+            offset: 0.0,
+            floor: 0.0,
+            ring: 1.0,
+            sky_up: [0.0; 3],
+            sky_down: [0.0; 3],
+            fog: [0.0; 3],
+            dusk: [0.0; 2],
+            dawn: [0.0; 2],
+        };
+        for d in sky_light::night::DIALS {
+            n.set_dial(d.name, set.get(d.name).copied().unwrap_or(d.default));
+        }
+        n
+    }
+
+    /// Sets the dial `name` (a `sky_light::night::DIALS` name) to `v`,
+    /// clamped to its range; NaN is the preset's (for `moon.strength`,
+    /// the world's). False for a name that is no dial.
+    pub fn set_dial(&mut self, name: &str, v: f32) -> bool {
+        let Some(d) = sky_light::night::dial(name) else { return false };
+        let v = if v.is_finite() { v.clamp(d.min, d.max) } else { d.default };
+        let channel = "rgb".find(name.rsplit('.').next().unwrap_or(""));
+        match name {
+            "moon.on" => self.moon = v > 0.5,
+            "moon.strength" => self.strength = v.is_finite().then_some(v),
+            "moon.colour" => {
+                self.cool = v;
+                self.colour = Self::colour_of(v);
+            }
+            "moon.offset" => self.offset = v,
+            "ring.shine" => self.ring = v,
+            "night.floor" => self.floor = v,
+            "night.dusk.day" => self.dusk[0] = v,
+            "night.dusk.night" => self.dusk[1] = v,
+            "night.dawn.night" => self.dawn[0] = v,
+            "night.dawn.day" => self.dawn[1] = v,
+            n if n.starts_with("night.sky.up.") => self.sky_up[channel.unwrap_or(0)] = v,
+            n if n.starts_with("night.sky.down.") => self.sky_down[channel.unwrap_or(0)] = v,
+            n if n.starts_with("night.fog.") => self.fog[channel.unwrap_or(0)] = v,
+            _ => return false,
+        }
+        true
+    }
+
+    /// What the dial `name` holds (`moon.strength`: NaN for the world's).
+    pub fn dial(&self, name: &str) -> Option<f32> {
+        let channel = "rgb".find(name.rsplit('.').next().unwrap_or("")).unwrap_or(0);
+        Some(match name {
+            "moon.on" => f32::from(u8::from(self.moon)),
+            "moon.strength" => self.strength.unwrap_or(f32::NAN),
+            "moon.colour" => self.cool,
+            "moon.offset" => self.offset,
+            "ring.shine" => self.ring,
+            "night.floor" => self.floor,
+            "night.dusk.day" => self.dusk[0],
+            "night.dusk.night" => self.dusk[1],
+            "night.dawn.night" => self.dawn[0],
+            "night.dawn.day" => self.dawn[1],
+            n if n.starts_with("night.sky.up.") => self.sky_up[channel],
+            n if n.starts_with("night.sky.down.") => self.sky_down[channel],
+            n if n.starts_with("night.fog.") => self.fog[channel],
+            _ => return None,
+        })
+    }
+
     /// The moon's strength over the sun's on `world`.
     pub fn strength_on(&self, world: &World) -> f32 {
         self.strength.unwrap_or(match world.kind {
@@ -320,7 +410,7 @@ impl Night {
     /// to 2, twice as far from white.
     pub fn colour_of(coolness: f32) -> [f32; 3] {
         let k = coolness.clamp(0.0, 2.0);
-        MOON_COLOUR.map(|c| (1.0 + (c - 1.0) * k).max(0.0))
+        MOON_COLOUR.map(|c| ((1.0 - k) + c * k).max(0.0))
     }
 
     /// The floor's radiance colour: `floor` times the moon's colour over
@@ -330,6 +420,90 @@ impl Night {
         let lum = if lum > 1e-6 { lum } else { 1.0 };
         self.colour.map(|c| self.floor.max(0.0) * c / lum)
     }
+
+    /// How much of the night the sun at `elevation` degrees leaves: 0 by
+    /// day, 1 at full night, along the dusk's blend while it falls and the
+    /// dawn's while it rises (`rate`: how fast it climbs over its mean
+    /// angular speed, -1 falling to 1 rising). Each blend is a smoothstep
+    /// between its two elevations; where the sun turns (noon, midnight)
+    /// the two are mixed by `rate` over [`TURN_RATE`], so the curve has no
+    /// step wherever the turn falls inside a blend.
+    pub fn weight_at(&self, elevation: f32, rate: f32) -> f32 {
+        let blend = |from: f32, to: f32| {
+            if (to - from).abs() < 1e-3 {
+                f32::from(u8::from(elevation < from))
+            } else {
+                smoothstep(from, to, elevation)
+            }
+        };
+        let dusk = 1.0 - blend(self.dusk[1], self.dusk[0]);
+        let dawn = 1.0 - blend(self.dawn[0], self.dawn[1]);
+        let rising = smoothstep(-TURN_RATE, TURN_RATE, rate);
+        dusk + (dawn - dusk) * rising
+    }
+
+    /// [`night_light`] on these dials, for a tag whose sun is `tag`.
+    pub fn light(&self, hour: f32, world: &World, tag: [f32; 3]) -> NightLight {
+        let elevation = |h: f32| angles(world.sun_at(tag, h).0).1.to_degrees();
+        let e = elevation(hour);
+        // How fast the sun climbs over its mean angular speed (a turn of
+        // the world in `day_length_hours`), seen over a 60th of an hour
+        // either side.
+        let speed = 360.0 / world.day_length_hours.max(1e-3);
+        let rate = (elevation(hour + 1.0 / 60.0) - elevation(hour - 1.0 / 60.0)) * 30.0 / speed;
+        let night = self.weight_at(e, rate);
+        let moon = if self.moon { self.colour.map(|c| c * self.strength_on(world) * night) } else { [0.0; 3] };
+        NightLight {
+            night,
+            moon,
+            sky_hemi: [self.sky_up, self.sky_down],
+            fog_tint: self.fog,
+        }
+    }
+}
+
+/// How fast the sun must climb or fall, over its mean angular speed, to
+/// count as rising or setting outright: slower than this, near noon or
+/// midnight, the dusk's and the dawn's curves are mixed.
+pub const TURN_RATE: f32 = 0.25;
+
+/// The tag sun [`night_light`] takes when the caller names none: a noon
+/// sun 45 degrees up, towards +x.
+pub const NEUTRAL_TAG: [f32; 3] = [0.707_106_8, 0.0, 0.707_106_8];
+
+/// What the night does to the lighting at one time of day. Lane 1's
+/// Dynamic (the per-cluster sky and ground ambient, the fog) mixes its day
+/// values towards these by `night`. The exposure is not here: it adapts on
+/// its own and may read `night` alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NightLight {
+    /// The share of night, 0 by day to 1 at full night, along the dusk's
+    /// and the dawn's blends.
+    pub night: f32,
+    /// The moonlight's radiance over the sun's (colour times strength),
+    /// times `night`: 0 by day, and 0 with the moon off.
+    pub moon: [f32; 3],
+    /// The night's sky and ground hemisphere colours, `[up, down]`: the
+    /// targets at full night, in the sky tag's fallback colour units
+    /// (`mix(day, target, night)`).
+    pub sky_hemi: [[f32; 3]; 2],
+    /// The fog's colour at full night, a target as `sky_hemi` is.
+    pub fog_tint: [f32; 3],
+}
+
+impl NightLight {
+    /// `day` mixed towards `night_value` by the share of night.
+    pub fn mix(&self, day: [f32; 3], night_value: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|k| day[k] * (1.0 - self.night) + night_value[k] * self.night)
+    }
+}
+
+/// The night's look at clock `hour` on `world` under the live dials
+/// ([`night`]), for a planet whose noon sun is [`NEUTRAL_TAG`]. Pure in
+/// its inputs and the dials: the same hour, world and dials give the same
+/// answer. A caller that has the level's sun uses [`Night::light`].
+pub fn night_light(hour: f32, world: &World) -> NightLight {
+    night().light(hour, world, NEUTRAL_TAG)
 }
 
 /// What lights the world this frame: the sun or the moon, never both.
@@ -714,5 +888,82 @@ mod tests {
         let above = line.disc_share(dir(90.0, 20.0));
         let behind = line.disc_share(dir(90.0, 3.0));
         assert!(above == 1.0 && behind == 0.0);
+    }
+
+    /// The most the night's weight moves between samples `dh` hours apart,
+    /// over a whole day on `world`.
+    fn max_jump(world: &World, night: &Night, dh: f32) -> f32 {
+        let mut worst: f32 = 0.0;
+        let mut last = night.light(0.0, world, NEUTRAL_TAG).night;
+        let mut h = dh;
+        while h <= 24.0 {
+            let now = night.light(h, world, NEUTRAL_TAG).night;
+            worst = worst.max((now - last).abs());
+            last = now;
+            h += dh;
+        }
+        worst
+    }
+
+    #[test]
+    fn the_night_curve_is_continuous_through_dusk_and_dawn() {
+        let night = Night::default();
+        let planet = World::default();
+        assert!(max_jump(&planet, &night, 0.002) < 0.01, "a planet's day");
+        let ring = World::of_kind(Kind::Ring);
+        assert!(max_jump(&ring, &night, 0.0002) < 0.02, "a ring's 1.25 hour day");
+        // A summer sun that never goes under -10 degrees turns inside the
+        // dusk's blend, where the dusk's and the dawn's curves differ.
+        let north = World { latitude: Some(70.0), day: 172.0, ..World::default() };
+        assert!(max_jump(&north, &night, 0.002) < 0.01, "a sun that turns inside a blend");
+        let odd = Night { dusk: [6.0, -2.0], dawn: [-8.0, 9.0], ..night };
+        assert!(max_jump(&north, &odd, 0.002) < 0.01, "and with the blends set apart");
+    }
+
+    #[test]
+    fn the_night_is_day_at_noon_and_full_at_midnight_and_follows_the_dials() {
+        let (planet, night) = (World::default(), Night::default());
+        let noon = night.light(12.0, &planet, NEUTRAL_TAG);
+        let midnight = night.light(0.0, &planet, NEUTRAL_TAG);
+        assert_eq!((noon.night, noon.moon), (0.0, [0.0; 3]));
+        assert_eq!(midnight.night, 1.0);
+        assert_eq!(midnight.sky_hemi, [night.sky_up, night.sky_down]);
+        assert_eq!(midnight.fog_tint, night.fog);
+        let moon = night.strength_on(&planet);
+        assert!((midnight.moon[2] - night.colour[2] * moon).abs() < 1e-9);
+        // Dusk is evening, dawn is morning: the same elevation, another weight.
+        let (evening, morning) = (night.light(18.0, &planet, NEUTRAL_TAG), night.light(6.0, &planet, NEUTRAL_TAG));
+        assert!(evening.night < 1.0 && morning.night < 1.0);
+        let mut off = night;
+        off.set_dial("moon.on", 0.0);
+        assert_eq!(off.light(0.0, &planet, NEUTRAL_TAG).moon, [0.0; 3]);
+        assert_eq!(night_light(12.0, &planet).night, 0.0);
+        assert_eq!(midnight.mix([1.0; 3], [0.0; 3]), [0.0; 3]);
+    }
+
+    #[test]
+    fn every_night_dial_sets_and_reads_back_and_the_preset_is_the_tables() {
+        let mut n = Night::default();
+        for d in sky_light::night::DIALS {
+            let got = n.dial(d.name).unwrap_or_else(|| panic!("{} has a getter", d.name));
+            assert!(got == d.default || (got.is_nan() && d.default.is_nan()), "{}: the preset", d.name);
+            let v = d.min + (d.max - d.min) * 0.25;
+            assert!(n.set_dial(d.name, v), "{}", d.name);
+            let back = n.dial(d.name).unwrap();
+            // A switch is on above one half.
+            let want = if d.name == "moon.on" { 0.0 } else { v };
+            assert!((back - want).abs() < 1e-6, "{}: set {v}, got {back}", d.name);
+            // Out of range clamps; NaN is the preset's.
+            n.set_dial(d.name, d.max + 5.0);
+            assert_eq!(n.dial(d.name), Some(d.max), "{}", d.name);
+            n.set_dial(d.name, f32::NAN);
+            let back = n.dial(d.name).unwrap();
+            assert!(back == d.default || back.is_nan(), "{}", d.name);
+        }
+        assert!(!n.set_dial("night.glow", 1.0) && n.dial("night.glow").is_none());
+        let set = sky_light::night::Set::from([("night.fog.b".to_owned(), 0.2), ("night.floor".to_owned(), 0.05)]);
+        let m = Night::from_set(&set);
+        assert_eq!((m.fog[2], m.floor), (0.2, 0.05));
+        assert_eq!(m.fog[0], Night::default().fog[0], "the rest is the preset");
     }
 }

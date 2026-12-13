@@ -1,5 +1,5 @@
 //! Which of a Halo 3 level's two lightmap bundles lights it
-//! (docs/games/h3/lighting.md, "Our bake"): the level's own, Halo 3's
+//! (docs/games/h3/lighting.md, "The bundle"): the level's own, Halo 3's
 //! converted bundle, or ours, our bake of the converted level fitted to
 //! it. Lighting Retail draws the level's own; Dynamic draw
 //! ours, and the level's own while ours is not baked. The world's
@@ -17,7 +17,7 @@ pub enum Pick {
 }
 
 /// The pick for the Lighting row: `rebaked` is
-/// `native_render::options::lightmaps_rebaked()` (Dynamic, or
+/// `native_render::options::lightmaps_rebaked()` (Lightmaps Rebaked, or
 /// `lightmap.source 2`); `ours` whether our bake of the level is loaded.
 pub fn pick(rebaked: bool, ours: bool) -> Pick {
     if rebaked && ours { Pick::Ours } else { Pick::Own }

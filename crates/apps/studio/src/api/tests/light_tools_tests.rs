@@ -24,25 +24,25 @@ fn a_dial_set_saves_applies_and_flips() {
     assert_eq!(v["ab"], json!({"a": {"lighting": "retail"}, "b": {"lighting": "dynamic"}, "on": "a"}));
 
     game_on(&mut app, "maps/Example.map");
-    app.pairing.engine.set_param("gi.sky", Some(1.5));
-    app.pairing.engine.set_param("gi.fill", Some(0.75));
+    app.pairing.engine.set_param("sky.authored", Some(0.5));
+    app.pairing.engine.set_param("atmo.rayleigh", Some(0.75));
     app.pairing.engine.lighting = Some(Lighting::Dynamic);
     let v = call(&mut api, &mut app, m::LIGHT_SETS, json!({"action": "save", "name": "warm"}));
     assert_eq!(v["map"], "example");
-    assert_eq!(v["saved"]["values"], json!({"gi.sky": 1.5, "gi.fill": 0.75}));
+    assert_eq!(v["saved"]["values"], json!({"sky.authored": 0.5, "atmo.rayleigh": 0.75}));
     assert_eq!(v["sets"].as_array().unwrap().len(), 1);
     assert!(v["place"].as_str().unwrap().ends_with("example.json"), "{v}");
 
     // The renderer now: the dials moved.
-    app.pairing.engine.set_param("gi.sky", None);
-    app.pairing.engine.set_param("gi.fill", None);
-    app.pairing.engine.set_param("gi.floor", Some(0.1));
+    app.pairing.engine.set_param("sky.authored", None);
+    app.pairing.engine.set_param("atmo.rayleigh", None);
+    app.pairing.engine.set_param("sky.cloud", Some(0.1));
     app.pairing.engine.lighting = Some(Lighting::Retail);
     app.pairing.engine.asks.clear();
     let v = call(&mut api, &mut app, m::LIGHT_SETS, json!({"action": "apply", "name": "warm"}));
     assert_eq!(v["applied"]["missing"], json!([]));
-    assert_eq!(hot_render::global().param("gi.sky"), Some(1.5));
-    assert_eq!(hot_render::global().param("gi.fill"), Some(0.75));
+    assert_eq!(hot_render::global().param("sky.authored"), Some(0.5));
+    assert_eq!(hot_render::global().param("atmo.rayleigh"), Some(0.75));
     assert_eq!(app.pairing.engine.asks, [Ask::Lighting(Lighting::Dynamic)]);
 
     // A is Retail, B the set: the flip puts B on, then A.

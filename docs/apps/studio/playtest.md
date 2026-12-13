@@ -15,6 +15,28 @@ the match file and the seeds it came from, and the same three give the
 same result, so a difference between two results is the edit's and not
 the dice's.
 
+## Play setup
+
+The **Setup** button in World and in **Playtests and Simulations** edits
+one choice per open map for the session. Pick [Map native](editor-play.md#sandbox)
+or a Halo 1, 2 or 3 sandbox. On multiplayer maps,
+choose a primary, secondary and starting grenades or leave each to the
+game mode. A script can replace these choices on spawn.
+
+**Apply** ends Studio's game for that map. With live World on, Studio
+prepares the new setup at rest. **Defaults** stages a reset and **Cancel**
+leaves the current setup alone. The source variant and player settings
+stay unchanged.
+
+These choices apply to interactive Play and Playtest launches. Recorded
+matches and the simulation panel keep their own match inputs.
+See [the agent interface](agent-api/agent-api-pairing.md) for `game.settings`.
+
+With World or Playtest visible, `shell.dialog {id:"play-setup"}` queues
+the popup. The host panel takes focus first and then opens the form
+beside Setup. Use `shell.capture` with the default settling frames to
+inspect the form without starting Play.
+
 ## How it works
 
 ### What a run is
@@ -165,11 +187,37 @@ A measure refused for too few events draws nothing and `view.layers`
 gives its text in `refused`. A result marked stale keeps its marks at
 40% strength.
 
-The **Playtests and Simulations** panel (a tab of the bottom dock) lists
+The **Playtests and Simulations** panel lists
 the run, its flags, each refusal, the spawn rows, the distance histogram
 per weapon and a summary of flow, items and stuck, with a switch for each
 layer. A layer's marks are the bins of the measure, not the game's
 polygons, so a bin off the mesh still draws at its mean place.
+
+### Map Review
+
+Open **Engine → Map Review** or **Playtest → Map Review** before a long simulation. The review runs
+without starting a game, writing a map or baking lightmaps. Choose **Go to**
+on a finding to frame it in World. When several checks have findings,
+filter by **Starts**, **BSP**, **Light** or **Nav**.
+
+**Check again** refreshes the results
+after an edit. **Back to Playtest** returns to readiness or the current run.
+
+| Check | What the result means |
+|---|---|
+| Player starts | The first 512 current placements are checked for overlap, missing or steep floors, a high drop, low ceilings and nearby walls. Rays test level collision. Objects such as scenery and crates can change the result in play. |
+| BSP | Collision surfaces with missing, invalid, degenerate or warped geometry are grouped by BSP. The review also flags unreadable sections and nonfinite render vertices. It uses the loaded BSP. Unsaved mesh edits need a save and reopen before measurement. |
+| Navigation | The [static checks](#static-checks) supply reachability and off-floor findings. A missing mesh leaves this check incomplete. Game type requirements remain on the readiness cards. |
+| Dark areas | Up to 50,000 floor samples use the stored lightmap pages. A patch needs at least four square world units and a brightness below both 0.06 and a quarter of the level median. A low median also gets a level warning. Starts use local floor samples. |
+
+Dark areas are places to inspect. These thresholds are heuristics.
+Dynamic lights, exposure, fog, custom bake bundles and object lighting
+can change what a player sees. **Not checked** lists missing inputs.
+
+The editor and `map.review` share `app/map_review.rs`.
+`map_review/geometry.rs` and `map_review/light.rs` run on a worker.
+Changing the map, placements, tag data or mesh revision invalidates jumps
+to old findings. The review never blocks Play.
 
 ### Static checks
 
@@ -228,7 +276,7 @@ are constants of `app::playtest_static`; none is measured yet.
 result on show, the **Playtests and Simulations** tab is the level check, in plain words:
 
 ```
- Walk here or press F5 to play; pick a game type below to launch it
+ F5 to play. Setup applies to every Play button below.
  ⚠ Ready for 6 of 9 game types · 4 things to look at     Checked 2 s ago ⟳
  Game types
  ┌──────────────────────────────┐ ┌──────────────────────────────┐
@@ -346,11 +394,11 @@ the same job number.
 ### How an edit gets in
 
 A sim match plays one build from its first tick, so an edit never goes
-into a running match. A save makes a new build key; the shown result is
-marked stale and keeps its layers, dimmed. With **Playtest on save** on,
+into a running match. A save changes the build key, marks the result stale
+and dims its layers. With **Playtest on save** on,
 a `probe` starts after the save's build, and a newer save cancels it.
 
-A hot edit to Studio’s game ([game-view.md](game-view.md)) changes no
+A live edit to Studio’s game ([game-view.md](game-view.md)) changes no
 result until it is saved. The static checks follow every edit, saved or
 not.
 
@@ -522,9 +570,8 @@ child's world stream as it takes a paired game's.
 | PT8 | Fresh maps: the readiness list, the mesh on a hand-made level, the stage as the test | `studio/src/app/playtest_static.rs`, the bots' mesh builder, `content-kit` (its `stage` module) (a playable bay) | the stage's ramps and ledges give the links the layout expects | a probe plays on the stage |
 
 PT1, PT2 and PT3 need nothing. PT4 needs PT2 and the workspace's W2.
-PT5 needs PT3. PT6 needs PT4 and PT5.
-
-PT7 needs PT4. PT8 needs PT1 and the stage's S2.
+PT5 needs PT3, PT6 needs PT4 and PT5, and PT7 needs PT4. PT8 needs PT1
+and the stage's S2.
 
 ## Related
 

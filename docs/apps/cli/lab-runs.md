@@ -96,6 +96,58 @@ like, `edit.*`, `theater.*`, `forge.*`, and the multi-call forms `-`, `run`,
 `world.*` reads, `profile.*`, `render.stats`, `render.frame`, `capture`
 (`render.capture`), `host.perf`, `host.metrics`, `ui.screen` and `session.wait`.
 
+### Studio over the lab
+
+`h2 lab studio` is one agent API session on a game on the host, held open
+for a tool on the driving Mac (`src/client/studio.rs`,
+`src/host/studio.rs`):
+
+```sh
+h2 lab studio --host laptop player              # reads only
+h2 lab studio --host laptop player --pid 4001 --act
+h2 lab studio --host laptop 0003                # a running run's game
+```
+
+`player` picks the game as `agent player` does; an id is a running run. The
+host opens one connection to that game and keeps it, so a `session.claim`
+lasts as long as the command.
+
+| Stream | Carries |
+|---|---|
+| stdin | One agent API request per line (`agent_proto::Request`). A line without an `id` is dropped. |
+| stdout | One response per request (`agent_proto::Response`), in order, with the request's `id`. Nothing else: no ready line. |
+| stderr | Why it stopped, with a non-zero exit: no such game, not paired, pairing revoked, or the game's connection ended. |
+
+It exits 0 when stdin closes. Send `session.status` first to learn it
+connected. The host re-checks the pairing on every request and on the
+heartbeat the client sends every 5 s of quiet; a game that has gone is
+noticed at the next request.
+
+Without `--act` only these are made (`proto::studio_refusal`):
+`session.status`, `session.methods`, `features.list`, `load.timeline`,
+`profile.counters`, `host.memory` (without `report`), `settings.list`, `render.head.current`,
+`vr.headset`, `vr.grip`, `vr.hands`, `vr.body`, `vr.rig`,
+`vr.record.status`, `vr.recordings`, `vr.cull_snapshot`, `vr.scale`,
+`vr.tuning`, `vr.projection`, `vr.stream.status`, `vr.stream.metrics` and
+`vr.capture`. Anything else gets an error response and the session goes on.
+`session.subscribe`, `live.subscribe` and `render.picture.open` are streams
+and are refused with `--act` too. `session.methods` lists only what the
+session makes. Params are an object or absent.
+
+**Captures.** `vr.capture` writes into the host's scratch directory whatever
+`out` asks. The reply is the game's, plus `lab_png_base64`: the PNG in
+standard base64, at most 16 MiB before encoding (`max_px` or `size` asks a
+smaller one). The file is removed, so `path` names nothing.
+
+**USB headset.** The headset plugs into the host, so after a
+`vr.stream.start` that opens a loopback service the host runs
+`adb reverse tcp:<port> tcp:<port>` there, and after `vr.stream.stop` removes
+the route if this session made it. A route already there stays, and one that
+goes to another port is left alone. Both replies carry `lab_usb`, a line to
+show: the route made, `LAN route: no USB mapping made`, or what `adb` needs.
+`adb` is found on the PATH, in the Android SDK or in Homebrew's directories.
+Ending the session leaves the route; no other request touches it.
+
 ### The player's sessions
 
 `h2 lab player-data --host H [--last N] [--to DIR]` fetches what the

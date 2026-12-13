@@ -143,6 +143,8 @@ fn shader_preview_follows_an_edit_and_counts_layer_1() {
         json!({"tag": SHADER, "size": [64, 48], "out": out("before")}),
     );
     assert_eq!(before["shape"], "sphere");
+    // Only an object's model has materials to cover.
+    assert_eq!(before.get("coverage"), Some(&Value::Null), "{before}");
     // Layer 5's pass, and the base look when the glue pass compiles.
     let drawn = before["passes_drawn"].as_u64().unwrap();
     assert!(drawn >= 1, "{before}");
@@ -188,6 +190,27 @@ fn shader_preview_follows_an_edit_and_counts_layer_1() {
     assert_eq!(one["shape"], "quad");
     assert_eq!(one["passes_drawn"].as_u64().unwrap(), drawn, "{one}");
     assert!(one["refusals"].as_array().unwrap().iter().all(|r| r["layer"] != 1), "{one}");
+}
+
+/// On an object the answer names the materials that are the shader and
+/// their share of the triangles; with none, it says the whole model is a
+/// test shape.
+#[test]
+fn shader_preview_reports_an_objects_matching_material_coverage() {
+    use crate::api::shader::coverage_json;
+    use scenario_edit::native_view::preview::Coverage;
+
+    let matching = Coverage { materials: vec![1, 2], painted: 2, total: 4 };
+    assert_eq!(
+        coverage_json(Some(&matching)),
+        json!({"materials": [1, 2], "painted": 2, "total": 4, "test_shape": false})
+    );
+    let none = Coverage { materials: Vec::new(), painted: 4, total: 4 };
+    assert_eq!(
+        coverage_json(Some(&none)),
+        json!({"materials": [], "painted": 4, "total": 4, "test_shape": true})
+    );
+    assert_eq!(coverage_json(None), Value::Null);
 }
 
 #[test]

@@ -71,6 +71,27 @@ workspace_test(
 )
 
 workspace_test(
+    name = "arrivals",
+    crate = "arrivals",
+    crate_root = "crates/formats/firefight/tests/arrivals.rs",
+    description = "Portable Firefight definitions and admission rules",
+    features = [],
+    manifest = "crates/formats/firefight",
+    package = "firefight",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
+        "//crates/formats/content:content",
+        "//crates/formats/rules:rules",
+        ":firefight",
+    ],
+)
+
+workspace_test(
     name = "definition",
     crate = "definition",
     crate_root = "crates/formats/firefight/tests/definition.rs",

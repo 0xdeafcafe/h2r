@@ -44,26 +44,6 @@ const PERMUTATION_RECORD: usize = 0x10;
 /// The sky tag's render model reference datum (`sky +0x4`).
 const SKY_MODEL_DATUM: usize = 0x4;
 
-/// One section the native world draws a structure target as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Drawn {
-    /// A cluster, by index in `sbsp+0x9c`.
-    Cluster(u32),
-    /// An instanced-geometry placement, by index in `sbsp+0x140`.
-    Instance(u32),
-}
-
-/// What the live preview redraws for one open target
-/// ([`GeometrySession::previews`]): positions per source vertex in the
-/// section's own space.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Preview {
-    pub bsp: TagId,
-    pub drawn: Vec<Drawn>,
-    pub positions: Vec<[f32; 3]>,
-    pub uvs: Vec<[f32; 2]>,
-}
-
 /// Why the session could not do something.
 #[derive(Debug)]
 pub enum Error {
@@ -201,9 +181,24 @@ pub struct Patches {
     /// Tag blocks with a new element count, appended to the ordinary
     /// metadata with their pairs pointed there (a recompiled `coll` BSP).
     pub grown: Vec<GrownBlock>,
+    /// The tag each `grown` block belongs to, index for index: the
+    /// structure whose portals or level grew, or the `coll` BSP's tag. A
+    /// session with several BSPs open grows blocks in more than one.
+    pub grown_tags: Vec<TagId>,
 }
 
 impl Patches {
+    /// Each grown block with the tag that owns it.
+    pub fn grown_owned(&self) -> impl Iterator<Item = (TagId, &GrownBlock)> {
+        debug_assert_eq!(self.grown.len(), self.grown_tags.len());
+        self.grown_tags.iter().copied().zip(&self.grown)
+    }
+
+    fn push_grown(&mut self, tag: TagId, grown: Vec<GrownBlock>) {
+        self.grown_tags.extend(std::iter::repeat_n(tag, grown.len()));
+        self.grown.extend(grown);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tags.is_empty() && self.raw.is_empty() && self.appended.is_empty() && self.grown.is_empty()
     }
@@ -1711,7 +1706,7 @@ impl GeometrySession {
                         .writes(*index, &collision_build::coll::polygons_from_mesh(mesh))
                         .map_err(|r| refuse(o.target, r))?;
                     out.tags.extend(w.patches);
-                    out.grown.extend(w.grown);
+                    out.push_grown(o.target.tag, w.grown);
                 }
                 Source::Model { model, .. } => {
                     if !models.iter().any(|m| Arc::ptr_eq(m, model)) {
@@ -1728,48 +1723,9 @@ impl GeometrySession {
             let Some(level) = self.structure_level(*tag) else { continue };
             let w = if live { level.portal_writes(change) } else { level.writes(change) };
             out.tags.extend(w.patches);
-            out.grown.extend(w.grown);
+            out.push_grown(*tag, w.grown);
         }
         Ok(out)
-    }
-
-    /// The positions a native preview draws for an open target, per
-    /// source vertex in section space, when its edit is in place (a
-    /// grown edit has no source vertex order to update).
-    pub fn preview_positions(&self, t: Target) -> Option<Vec<[f32; 3]>> {
-        let o = self.find(t)?;
-        let (class, _, export) = self.classify(o);
-        (!matches!(class, WriteClass::Grown | WriteClass::GrownBlocks)).then_some(export.positions)
-    }
-
-    /// The native previews of the open structure targets: a cluster
-    /// draws as its own section, a definition as each of its placements.
-    /// A render model's section has none (the native world does not draw
-    /// it), nor has a grown edit.
-    pub fn previews(&self) -> Vec<Preview> {
-        self.opened
-            .iter()
-            .filter_map(|o| {
-                let t = o.target;
-                let drawn = match t.kind {
-                    TargetKind::Cluster => vec![Drawn::Cluster(t.index)],
-                    TargetKind::InstanceDef => self
-                        .instances(t)
-                        .iter()
-                        .map(|(i, _)| Drawn::Instance(*i))
-                        .collect(),
-                    TargetKind::ModeSection | TargetKind::Coll => return None,
-                };
-                let (class, _, export) = self.classify(o);
-                if matches!(class, WriteClass::Grown | WriteClass::GrownBlocks) { return None; }
-                Some(Preview {
-                    bsp: t.tag,
-                    drawn,
-                    positions: export.positions,
-                    uvs: export.corners.iter().map(|c| c.uv).collect(),
-                })
-            })
-            .collect()
     }
 
     /// The write class of an open target.

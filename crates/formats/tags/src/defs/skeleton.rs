@@ -55,6 +55,7 @@ pub fn from_schema(name: &str, s: &Struct) -> StructDef {
             Field::Raw => (format!("raw_{o:x}"), Kind::Raw),
             Field::RawSize(of) => (format!("raw_size_{o:x}"), Kind::RawSize { of: *of }),
             Field::Word => (format!("word_{o:x}"), Kind::Word),
+            Field::NodeData => (format!("data_{o:x}"), Kind::NodeData),
             Field::Bsp => (format!("bsp_{o:x}"), Kind::Bsp),
         };
         let w = kind.width();

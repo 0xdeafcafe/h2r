@@ -3,17 +3,15 @@
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
 Switch: `H2_STUDIO` (the socket path).
 
-One game session per Studio instance, launched (the UI) or connected (agents only, no UI) ([game-view.md](../game-view.md), "The one session"): playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the session's game. The index is [agent-api.md](agent-api.md).
+One game session per Studio instance, launched or connected locally or through a paired lab Mac ([game-view.md](../game-view.md), "The one session"): playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the session's game. The index is [agent-api.md](agent-api.md).
 
   is full and the map editor can't grow it safely (the same
   `GROWTH_REFUSAL` the window shows; `data` has the count and capacity);
   `.delete` where something refers to entries by index. A new entry goes
   to `position`, else the camera focus, in one undo step.
 - **Session.** Studio holds one game session. It is obtained by launching
-  (`game.start`, F5) or, for an agent, by connecting (`game.list`,
-  `game.connect`, `game.disconnect`); the UI has no game list, Connect or
-  Disconnect, and there is no panel mode, no second game and no
-  auto-pairing. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
+  (`game.start`, F5) or connecting through the game link menu, the VR
+  headset list or `game.connect`. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
   `game.list` looks at the games now: the sockets in the agents directory
   where `h2 play` listens by default (`agent_proto::discover`), plus the
   default and `$H2_AGENT` sockets and Play's own, and never a batch
@@ -24,7 +22,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `game.connect {socket?}` takes the one game running (or the socket
   given) in View mode, and `game.disconnect` releases it, leaving the game
   running (`api/game_link.rs`, through `play::pair::Bridge` on the app).
-  Connecting is agent-only. `game.connect` is `REFUSED` while another session is live (disconnect it,
+  `game.connect` is `REFUSED` while another session is live (disconnect it,
   or `game.stop` Studio's own, first), for a batch playtest worker, and
   with none or several games running when no `socket` is given.
   The window runs it each frame and `h2-editor --serve` between requests
@@ -55,6 +53,15 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   A successful move or a change of scope clears the issue.
   A clear link reports
   an empty array. The pill shows the largest count. During reconnect, `link.elapsed_ms` counts from the drop.
+- **Pair over lab.** Use `game.connect {"socket":"lab://lab-mac/0001"}` for
+  a running job. `lab://lab-mac/player` selects the sole player game and
+  `lab://lab-mac/player/4321` selects a specific process. Player sessions
+  only read unless the address ends in `?act=1`. The relay allows controls
+  on run jobs. A dropped link needs a fresh connection.
+  `game.status` exposes `link.lab_read_only`. When true, `game.vr` refuses
+  enable, disable, pose and replay controls with `REFUSED` before queuing.
+  Status, performance, recordings and captures remain available.
+  [Pair over lab](../game-view.md#pair-over-lab) covers the relay and VR captures.
 - **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z],
   superbounce?: bool}` is
   **Walk here**: the Spartan in the game at rest at `at` (default the
@@ -86,18 +93,19 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   After connecting, poll `game.status.ask` and `game.status.prompt`
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
-  `game.settings` reads or sets `pause_while_editing` (default false),
+- **Play setup.** `game.settings` accepts `sandbox` (`native`, `halo1`,
+  `halo2` or `halo3`) and a multiplayer `loadout` with optional `primary`,
+  `secondary` and `grenades`. Read the allowed id and label pairs from
+  `loadout_choices`. A null slot restores the mode default and a null
+  loadout resets all three. Stop playing before changing setup through the API.
+  Applying a change ends the open map's held game
+  so [Play and Playtest](../playtest.md#play-setup) use the new choices.
+- **Session settings.** `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
   paused, for the next Play), `live_world` (default true: opening a map
   boots its game at rest so Play drops in at once, [game-view.md](../game-view.md#the-game-at-rest)),
   `game_audio` (default false: the own game opens its audio device; a game
-  at rest starts again with the change), `live_only` (default true: the own
-  game holds Lighting Dynamic on its live, no-bake path and never bakes
-  bounce light; a running game is told `lighting.live_only {on}` at once, a
-  new one starts with `--editor-live-only`; off, a game starts with
-  `lighting.background_rebuild` on for its run, so Dynamic bakes its bounce
-  light: a game at rest starts again with the change, a playing one bakes
-  from its next start; `play.state` reports it) and `spawn` (`auto`, `level`, `resume`, `camera` or
+  at rest starts again with the change), and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.
@@ -115,16 +123,26 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
 - **Edit and Play.** `game.mode {mode: "edit"|"play", here?: bool}` is the
   Play bar's Edit/Play button and `P`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.
-  `play` resumes a frozen Spartan, else stands him at the camera's ground
-  point (Walk here, so the game at rest must be ready); `here: true` is Spartan
-  to camera, a Walk here that replaces him. It answers `{mode, requested}`
-  with the mode asked for, and is refused as `game.pause` is when no game of
-  Studio's can switch. `play.state` reports the result. `game.stop` ends the
-  game; the Play bar has no Stop.
+  `play` resumes a frozen Spartan or the game's own session pause (which
+  moves nothing), else stands him at the camera's ground point (Walk here, so
+  the game at rest must be ready; `here: true` asks for it explicitly and
+  replaces him). A Walk is checked whole before the camera, the mount or the
+  view change: the pairing, the session's writes (co-op and client refuse),
+  the open map, the local unit and its latest sample; a refusal emits
+  nothing, and a Walk from the game kept after Stop ends in `play.state`
+  `playing` like any start. It answers `{mode, requested}` with the mode
+  asked for, and is refused as `game.pause` is when no game of Studio's can
+  switch. `play.state` reports the result. `game.stop` ends the game; the Play
+  bar has no Stop.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
   the game this editor launched. `game.control` accepts `pause`, `resume` or
-  `step` as `action`. Step requires a paused game and accepts `ticks`
-  from 1 to 600 (default 1). `game.edit {enabled}` grants or releases the solo edit
+  `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
+  It returns `via` as `cinematic.step` in Studio's held game or
+  `session.step` for a game paused through the session.
+- **Physics.** [Physics inspector](../physics-lab.md) describes `physics.inspect`.
+  Use `game.status.step` to follow a held step and read `physics.inspect`
+  again for the new tick, tracked body and contacts.
+- **Edit lease.** `game.edit {enabled}` grants or releases the solo edit
   lease on the session. A connected game opens read-only (View); Play
   starts its own game in Edit. The calls need the window
   or `--serve`, queue a request on the session and return `{"requested":true}`. Read
@@ -138,8 +156,23 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right|wide, fov_deg?, projection?, size?, level?, hud?}` (`vr.capture`; the wide settings are
   [`vr.capture`'s](../../../extensions/agent/agent-api-input.md#vrposeset-vrcapture-and-vrrig-the-rig-without-a-headset)),
   `recordings` (`vr.recordings`), `replay {file}` (`vr.replay`), `replay_stop`
-  (`vr.replay.stop`), `perf` (Studio's rolling 60 s window of `vr.stream.status` samples: `series`, `stats`, `latest`, `bottleneck`, `recording`; a read keeps it filling for 30 s, so ask twice; [game-view.md](../game-view.md#performance)) and `status`, which reads `{on, status, line, error, usb, busy, pose,
-  recordings, picked, replay, shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+  (`vr.replay.stop`), `perf` (Studio's rolling 60 s window of `vr.stream.status` samples: `series`, `stats`, `latest`, `latency`, `wire`, `bottleneck`, `recording`; a read keeps it filling for 30 s, so ask twice; [game-view.md](../game-view.md#performance)) and `status`, which reads `{on, status, line, error, usb, busy, pose,
+  recordings, picked, replay, shot, quest}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+- **Local Quest apps.** `game.vr {"op":"check_quest"}` queues a read-only
+  USB check with or without a game. Lab links return `REFUSED`. Read
+  `game.vr {"op":"status"}` at `quest` or `vr.editor.status` at `vr.quest`.
+  Both report the same snapshot. Status reads leave USB alone.
+  `state` is `idle`, `checking`, `checked` or `failed`. Completed checks give
+  `age_s` and either `error` or the booleans `viewer`, `standalone`, `files`,
+  the suggested `next` step and an optional `command` to copy.
+  `last_launch` is null without a report or `{state, elapsed_ms}` for the
+  latest standalone attempt. States are `starting`, `frame` and `failed`.
+  Elapsed time starts at local guest startup. A frame means the shell
+  presented a game image, excluding its loading screen.
+  See [Quest apps on USB](../vr-editor.md#quest-apps-on-usb).
+- **Saved performance.** `vr.editor.perf {}` lists Studio's local recordings.
+  Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with
+  no game connected. See [Saved Performance records](../vr-editor.md#saved-performance-records).
 - **VR editor.** `vr.editor.*` drive the VR editor page
   ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
   the key map's file steps are `REFUSED` with no game session.
@@ -247,8 +280,12 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   paired game's own frames, from the game's `render.picture` shared
   surfaces, else its ring ([game-view.md](../game-view.md#frames),
   `play/picture.rs`). `game.status` answers the session (above) with the link fields of
-  the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`,
-  `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
+  the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`
+  (the game's session pause or a pause in place), `session_paused` (the game's
+  own pause alone: an unmounted game still services calls), `stance` (the one
+  predicate for an owned, current, ready, writable game: `edit` is unmounted
+  and can be seeked, `playing`, `session_paused`, or `foreign` with
+  `stance_why`) and `resumable`, `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
   `ask`, `prompt`, `playtest_busy`, `link`), `camera` (`player`, `free` or
   `editor`, `game.camera`), `placement` (`docked` or `window`, with or
   without a session), `launched` and `picture`. `launched`
@@ -406,8 +443,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   resumes the paired game as `game.control` does (`op` is `pause`,
   `resume` or `step`; `ticks` 1 to 600) and returns
   `{requested, tick}`, `tick` being the store's latest game tick before
-  the request. Each step sends one frame per tick, so after a step of `n`
-  ticks `mirror.status.store.tick` is `tick + n`.
+  the request. A held step can span several ticks in one frame.
+  Read `game.status.step` for its progress.
 - **Viewport layers.** `view.layers {}` returns `{layers, solo, function, transparent_geometry, xray, all_labels, filter, diff}`. Each layer
   has a stable `name` for calls, a display `label`, a `group`, the visibility
   switch `on`, a `count` and its legend `color` (RGB, each channel 0 to 1).
@@ -545,6 +582,14 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   or `spot`, indices as the lists give them). The three layers
   (`pathfinding`, `bot_nav`, `bot_spots`) start hidden; the Navigation
   and Everything presets show them.
+- **Map Review.** `map.review` starts an offline [review](../playtest.md#map-review)
+  on first use. Read again while `busy` or use `wait: true`. The result
+  includes `map`, `source`, `stale`, `counts`, `skipped`, `selected` and
+  `findings` with severity, kind, message and an optional world position
+  `at`. Use `go` with a zero-based finding index to frame its location.
+  Set `show` to display or hide the report in Playtest.
+  Run `refresh: true` separately after edits. A stale report cannot move
+  the camera. No game, bake or simulation starts.
 - **Playtest's static checks.** (`studio::app::playtest_static`;
   [playtest.md](../playtest.md#static-checks).) `playtest.static` checks the
   open map as edited, saved or not, with no match. It starts the bots'
@@ -736,6 +781,10 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   second), `frames`, `dropped`, `size` and `fell_back` (why the surfaces
   are not used: the game's refusal or the surface Studio could not open;
   null on the surfaces) ([game-view.md](../game-view.md#frames)).
+  `frame_camera` identifies the frame and gives its eye, forward, up,
+  vertical field of view in radians, near and far planes. It is null for
+  older feeds and split views. For single-view editing Studio draws
+  overlays and picks from this camera, including the centre crop on resize.
   Reading it takes the newest frame, as `game.status` does. `world` is
   the World's `source` (`draft` outside Play and when the game asked
   for in Play failed or exited; `game` in Play), `why` no
@@ -843,10 +892,10 @@ PNG to, and `edits` (`send`, the default, or `skip`). `view` is `render`
 Pending edits reach the game first, through the pairing's own path. With
 edits waiting and the editor in View, the job queues `mirror.apply
 send`'s request. It is `sending` until the window has sent every waiting
-row (up to 15 s, else `failed`). A conflict, a refused write or an edit
-that needs a reload stays in Pending.
+row (up to 15 s, else `failed`).
 
-The result lists those rows under
+A conflict, a refused write or an edit
+that needs a reload stays in Pending. The result lists those rows under
 `edits.left`, with a warning. A preview of a paused game is `REFUSED`,
 except for `ui`.
 

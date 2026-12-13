@@ -7,6 +7,14 @@
 //! writing anything; [`App::bring_write`] writes the patch only when the
 //! closure of every such map can be written. The edit strip shows the
 //! preview (`ui::patches::bring_strip`).
+//!
+//! A take's donor may be a converted Halo 1 or Halo 3 level, named by its
+//! map name (`halo3_guardian`): its closure is the one the build reads
+//! (`workspace::donor::reach`, the level's own copies), with the store's
+//! named conversion errors added as blockers
+//! ([`crate::app::cross_game`]). The preview keeps the donor's store
+//! revision ([`cross_game::Donation`]), and a write after the store moved is
+//! refused, so what was counted is what is written.
 use std::collections::BTreeSet;
 
 use ::tags::repo::{TagKey, TagRepo};
@@ -17,6 +25,7 @@ use content::package::Maps;
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::app::cross_game;
 
 /// What was asked, before anything is written.
 #[derive(Clone, Debug)]
@@ -29,6 +38,8 @@ pub struct Preview {
     pub resolution: Resolution,
     /// The closure of each map it applies to, in map order.
     pub closure: Vec<(String, Reach)>,
+    /// A take's converted donor, as read.
+    pub donor: Option<cross_game::Donation>,
 }
 
 impl Preview {
@@ -72,6 +83,19 @@ impl Preview {
             self.patch.maps_word(),
             self.resolution.summary()
         );
+        if let Some(d) = &self.donor {
+            s.push_str(&format!(
+                "\n  {}; reads {}; {} sandbox",
+                d.label(),
+                d.copy.as_deref().map_or("the main file".to_owned(), |v| format!("variant {v}")),
+                d.sandbox
+            ));
+        }
+        for (m, r) in &self.closure {
+            for n in &r.notes {
+                s.push_str(&format!("\n  {m}: note: {n}"));
+            }
+        }
         for (m, r) in &self.closure {
             s.push_str(&format!("\n  {m}: {}", r.summary()));
         }
@@ -86,6 +110,7 @@ impl Preview {
             "package": self.package,
             "patch": {
                 "id": self.patch.id,
+                "label": self.patch.label,
                 "tag": self.patch.tag,
                 "op": self.patch.op().map_or("none", |o| o.word()),
                 "maps": serde_json::to_value(&self.patch.maps).unwrap_or(Value::Null),
@@ -104,6 +129,7 @@ impl Preview {
                 "notes": r.notes,
                 "tags": r.tags,
             })).collect::<Vec<_>>(),
+            "donor": self.donor.as_ref().map(cross_game::Donation::json),
             "ok": self.ok(),
             "problems": self.problems(),
             "text": self.text(),
@@ -152,7 +178,11 @@ impl App {
     }
 
     /// The map that holds `tag` as its main content, preferring `prefer`:
-    /// what a take comes from when none is named.
+    /// what a take comes from when none is named. A converted game's tag no
+    /// Halo 2 map holds comes from the converted level that holds it
+    /// cleanly, by its map name (`halo3_guardian`); `prefer` may name that
+    /// level by its stem. A level whose copy did not convert cleanly is the
+    /// error, with the converter's reason.
     pub fn bring_donor(&mut self, tag: &TagKey, prefer: Option<&str>) -> Result<String, String> {
         let world = self
             .tree_world()
@@ -163,18 +193,25 @@ impl App {
                 .get(m)
                 .is_some_and(|i| i.tags.get(tag).is_some_and(Option::is_none))
         };
+        let converted = cross_game::is_converted(tag).then(|| self.converted_tags());
         if let Some(p) = prefer {
+            let halo2 = world.maps.keys().any(|m| m.eq_ignore_ascii_case(p));
+            if !halo2 && let Some(c) = &converted {
+                return c.clean_donor(tag, Some(p)).map(cross_game::Provenance::map_name);
+            }
             return Ok(p.to_owned());
         }
-        world
-            .maps
-            .keys()
-            .find(|m| holds(m))
-            .cloned()
-            .ok_or_else(|| format!("no map holds {} as its main content", key_text(tag)))
+        if let Some(m) = world.maps.keys().find(|m| holds(m)) {
+            return Ok(m.clone());
+        }
+        match converted {
+            Some(c) if c.tags.contains_key(tag) => c.clean_donor(tag, None).map(cross_game::Provenance::map_name),
+            _ => Err(format!("no map holds {} as its main content", key_text(tag))),
+        }
     }
 
-    /// A take of `tag` from `from` into `maps`, previewed.
+    /// A take of `tag` from `from` into `maps`, previewed. A converted
+    /// donor's patch is labelled with where it comes from.
     pub fn bring_preview_take(
         &mut self,
         pkg: &str,
@@ -184,7 +221,11 @@ impl App {
     ) -> Result<Preview, String> {
         let id = patches::next_id(&self.patches_read(pkg)?);
         let patch = Patch::take(&id, &key_text(tag), from, None, maps)?;
-        self.bring_preview(pkg, patch)
+        let mut preview = self.bring_preview(pkg, patch)?;
+        if let Some(d) = &preview.donor {
+            preview.patch.label = Some(d.label());
+        }
+        Ok(preview)
     }
 
     /// A copy of `like` as new tag `to` (a path), previewed.
@@ -214,6 +255,22 @@ impl App {
             .ok_or_else(|| "the patch has no resolution".to_owned())?;
         let root = self.tags_root();
         let key = patch.key()?;
+        // A take from a converted level: the level read once, its fault
+        // named before anything is counted.
+        let donor = match &patch.take {
+            Some(t) if !world.maps.keys().any(|m| m.eq_ignore_ascii_case(&t.from)) => {
+                ::workspace::donor::find(&root, &t.from)?
+            }
+            _ => None,
+        };
+        let converted = donor.as_ref().map(|_| self.converted_tags());
+        let donation = match (&donor, &converted) {
+            (Some(d), Some(c)) => {
+                let from = c.clean_donor(&key, Some(&d.name))?.clone();
+                Some(cross_game::Donation::of(from, d, &key))
+            }
+            _ => None,
+        };
         let mut closure = Vec::new();
         for m in resolution.applying() {
             let held: BTreeSet<TagKey> = world
@@ -221,7 +278,12 @@ impl App {
                 .get(&m)
                 .map(|i| i.tags.keys().cloned().collect())
                 .unwrap_or_default();
-            let r = if let Some(t) = &patch.take {
+            let r = if let (Some(d), Some(c), Some(n)) = (&donor, &converted, &donation) {
+                let held = world.maps.get(&m).map(|i| i.tags.clone()).unwrap_or_default();
+                let mut r = ::workspace::donor::reach(&root, d, &key, &m, &held)?;
+                r.blockers.extend(c.closure_problems(&n.from, &r));
+                r
+            } else if let Some(t) = &patch.take {
                 let mut src = repo_for(&root, &t.from)?;
                 reach::reach(&mut src, std::slice::from_ref(&key), &held)?
             } else if let Some(like) = patch.new.as_ref().and_then(|n| n.like.as_deref()) {
@@ -238,6 +300,7 @@ impl App {
             patch,
             resolution,
             closure,
+            donor: donation,
         })
     }
 
@@ -276,6 +339,9 @@ impl App {
         let problems = preview.problems();
         if !problems.is_empty() {
             return Err(problems.join("; "));
+        }
+        if let Some(why) = preview.donor.as_ref().and_then(|d| d.stale(&self.tags_root())) {
+            return Err(why);
         }
         let patch = preview.patch.clone();
         self.patches_edit(&preview.package, |list| {

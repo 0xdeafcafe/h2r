@@ -17,7 +17,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{ListClipper, MouseButton, StyleVar, Ui};
 
 use super::chain_row::{crop, entry_glyph, open_action};
-use super::library::open_fields;
+use super::library::{open_editor, open_fields};
 use crate::app::graph::Address;
 use crate::app::level_catalog::OpenWith;
 use crate::app::map_pack::Picture;
@@ -203,6 +203,12 @@ impl super::Studio {
                 {
                     ui.set_item_tooltip(why);
                 }
+                if ui.is_item_hovered()
+                    && !matches!(app.frame.side.thumbs.get(address), Thumb::Failed(_))
+                    && let Ok(Address::Tag { key, .. }) = Address::parse(address)
+                {
+                    super::tags::preview::offer(ui, &key, "Double-click to open · Alt-double-click for Fields");
+                }
                 super::interact::drag_source(ui, leaf, || crate::app::interact::Payload::Tag(address.clone()));
                 if clicked {
                     picked = Some(address.clone());
@@ -219,7 +225,11 @@ impl super::Studio {
         if let Some(address) = opened {
             self.library.set_selected(&address);
             app.frame.side.clear_folder();
-            open_fields(app, &address, None);
+            if ui.io().key_alt() {
+                open_fields(app, &address, None);
+            } else {
+                open_editor(app, &address, None);
+            }
         } else if let Some(address) = picked {
             self.library.set_selected(&address);
         }

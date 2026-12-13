@@ -31,10 +31,11 @@ A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says s
 | Size | Small (half), Normal (the kind's size) or Large (double), each side 64 to 2048; the pixels are written under it |
 | Art brief | none, or one `reference.brief` cut (a searchable picker of the briefs on this machine and the checked-in ones); it opens the prompt and its stamp goes in the provenance |
 | Keep it in | the local package, a searchable picker when there is more than one |
+| Destination | under the package, the tag and source file Keep writes, checked before the picture is made: a package that adds the tag already, or holds a file of that name, turns Make picture off with the reason |
 | Make picture | starts the image job; while it runs a bar fills toward a minute with the seconds beside it |
-| The picture | a texture is shown twice over each way, so a seam shows; **Keep**, **Try again** (a new picture from the words as edited) and **Open the picture**. A failure is said in words with its fix |
+| The picture | a texture is shown twice over each way, so a seam shows; **Keep**, **Try again** (a new picture from the words as edited) and **Open the picture**. A failure is said in words with its fix. Keep takes the name in the name field, so a name in use is changed there without drawing again. Once kept: the tag, the package, that a build and a load show it, and **Show the package folder** |
 
-The window is a centred dialog that sizes to its content. `asset.new.open` shows it (with fields filled), `asset.new.close` closes it; a picture being made goes on.
+The window is a centred dialog that sizes to its content; on a small window the fields and the preview shrink. `asset.new.open` shows it (with fields filled), `asset.new.close` closes it; a picture being made goes on.
 
 ## How it works
 
@@ -43,9 +44,10 @@ The window is a centred dialog that sizes to its content. `asset.new.open` shows
 | Ask | `App::new_asset_start`: the kind's preface, then the user's words, as an ordinary image job (`app::image_gen`) made to a size with no slot and no reference. `brief` (a `reference.brief` sha256) opens the prompt and goes in the provenance, as for `image.generate` |
 | Check Codex first | When the source is Codex, a missing or signed-out CLI is refused with the fix before a job starts ([codex-link.md](codex-link.md)) |
 | Preview | `App::new_asset_report`: state, the fitted PNG's path and size, or why it failed and what to do. The window draws the picture |
+| Check | `check_target`: the tag path, the package, an item that adds the tag and a source file already there, writing nothing. `asset.new.result` reports it as `conflict` |
 | Keep | `App::new_asset_keep`: `import.bitmap` of the fitted picture into a local package (`<folder>\<name>` unless `tag`), then `<name>.provenance.json` beside the item's source: prompt, prompt as sent and as revised, generator, brief |
 
-The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; the window offers the local packages and has a default.
+The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then. The window offers the local packages and has a default.
 
 ## Rules
 
@@ -56,6 +58,10 @@ The name is the first four words of the prompt (lowercase, `_`), or the one give
 | Storage | One linear ARGB8888 image, no mips, as `import.bitmap` writes. A new tag is a Shape change: a game takes it by a build and a load |
 | One at a time | One image job runs at a time; a second `asset.new` while one runs is refused until it finishes |
 | Other sources | With `H2_IMAGEGEN=fake` or `openai` the same window and methods run on that source; the Codex checks are skipped |
+
+## New tag
+
+The New tag dialog (`src/ui/new_tag.rs`) makes a tag with every field at its default: type, path, then **Create**, which opens it in the editor. It names the package it goes to (with none chosen, the package picker comes after Create). `App::new_tag_check` (`src/app/assets/creation.rs`) checks the path, the open maps, the tag repository and the package as the path is typed; Create is off with the reason while one refuses.
 
 ## Methods
 

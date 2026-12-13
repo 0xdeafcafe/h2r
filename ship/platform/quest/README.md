@@ -1,4 +1,12 @@
-# h2 quest player
+# Quest apps
+
+**H2 Standalone** runs the game locally on a virtual screen. Build with
+`ship/platform/quest/build.sh --native disc/halo2.iso`, then install the APK and disc
+with `ship/platform/quest/push-game.sh --install`.
+The [standalone guide](../../../docs/apps/h2host/quest.md) covers the disc,
+controls and hardware checks. Both packages can stay installed.
+
+## h2 quest player
 
 The native Quest app for VR head look: a floating screen in passthrough
 playing the game's eye stream, one eye per lens, the head's motion
@@ -28,12 +36,12 @@ It is a plain client of the game's pose server
 - `POST /knock` to `127.0.0.1:8772` - the app is open and a controller
   button or trigger was pressed while the eye wire is not connected
   (`stream_knock` in `stream.c`, called from the frame loop in `xr.c`): one
-  short request, at most one per 3 s, nothing shown in the headset. With a
-  headset plugged in and VR off, `h2 play` listens on 8772 behind
-  `adb reverse tcp:8772 tcp:8772` and answers by asking "Switch to VR?" on
-  the monitor (`vr.on_headset`); plugging in alone asks nothing. Nobody
-  listening means the request just fails. With the eye wire live the app does
-  not knock.
+  short request, at most one per 3 s. With a headset plugged in and VR off,
+  `h2 play` listens on 8772 behind `adb reverse tcp:8772 tcp:8772`. The
+  headset shows whether the game acknowledged the request. The game's
+  `vr.on_headset` setting decides whether to ask "Switch to VR?" on the
+  monitor. Plugging in alone never asks. With the eye wire live the app
+  does not knock.
 
 Rendering is OpenXR (the vendored Khronos loader in `third_party/openxr`
 finds the Quest's runtime): one projection layer with both eyes drawn
@@ -41,14 +49,18 @@ into a two-eye-wide swapchain, each eye sampling its half of the
 side-by-side frame onto a world-space quad; an `XR_FB_passthrough` layer
 under it puts the screen in the room rather than in a void.
 
-The app has its own UI (`ui.c`; docs/extensions/game/vr-head-look.md,
-"The app's own menu"): the left Menu button's tap opens a menu panel pointed at
-with the laser (Pause or Resume game, Recenter, Reconnect, Stats, Quality,
-Game menu, Back to flat screen, Quit); without a stream a card says the app
-waits for h2 and that any button asks the game to switch to VR; the game is
-paused when the headset comes off or focus is lost, and never resumed but by
-the menu. Its requests are `POST /app` on the pose server (`app_link.c`).
-Host check: `test/ui_test.c` (command in its first line).
+The left Menu button opens the app menu (`ui.c`, "The app's own menu" in
+docs/extensions/game/vr-head-look.md). Point with the laser and squeeze a
+trigger. While offline, press A or select Ask to switch to VR. If the
+picture stops updating for five seconds, check for a level load on the
+Mac. Select Reconnect to restart the video connection.
+
+The menu also offers Pause or Resume game, Recenter, Stats, Quality, Game
+menu, Back to flat screen and Quit. The game pauses when the headset comes
+off or focus is lost. Use Resume game to continue. Menu requests use
+`POST /app` on the pose server (`app_link.c`). For host checks, see the first
+lines of `test/ui_test.c` and `test/stream_link_test.c`.
+
 An immersive frame is drawn by its render record (`record.c`), not by
 halves: each eye's rect is un-warped (foveated encoding) and, when the
 record names insets (inset foveation, the game's default), the eye's
@@ -61,11 +73,31 @@ so the layout can change with any frame
 `test/record_test.c` pins the record's parsing and the inset's weight
 against the game's fixture.
 
+A delta frame whose `FRAME` header finds no decoder input buffer free
+is not dropped there: its bytes wait on the heap, each slice asks again,
+and the last one waits up to 6 ms (`codec.c`, `take_input`). A frame
+with still no buffer is `DONE` busy and followed by `RECOVER`. A
+recovery that no key or refresh answers within 250 ms is asked for again,
+so a lost request cannot leave the decoder waiting indefinitely.
+A decoder that reports an error is deleted by the reader thread and the
+next key configures another. A frame whose slices do not add up to its
+size or arrive out of order is rejected. After draining any read-ahead,
+the reader receives bulk slices directly into the destination.
+
+The decoder output thread hands the newest ready picture to SurfaceTexture
+as soon as MediaCodec returns it. It allows at most two pictures awaiting
+a latch and wakes when the GL thread takes one. Shutdown and profile
+changes join the output thread before deleting the decoder.
+
+The feedback writer sends `STATS` once a second even during continuous
+acknowledgements. The display rate uses OpenXR’s predicted display period.
 The periodic `codec:` log reports received units, decoder outputs and
 texture updates. The `wire:` lines say when the eye wire opens and why it
-closed. `shown` counts every XR-loop observation of a record and
-can include repeats of the retained image. `fresh texture PTS` counts
-new SurfaceTexture timestamps per elapsed second. Its `last` and
+closed. The XR loop runs faster than the stream, so it latches the same
+picture repeatedly: `shown`, the stage times and `DONE` count a picture
+once, when its SurfaceTexture timestamp is new. A picture still queued in
+the surface behind an older one is latched in the same XR frame. `fresh
+texture PTS` counts new timestamps per elapsed second. Its `last` and
 `max complete` gaps measure completed intervals between fresh textures.
 `current` measures the time since the latest one. These timings end
 when the texture updates, before the XR frame submission.
@@ -109,7 +141,8 @@ truth (docs/extensions/game/vr-head-look.md, "Colour and the test card").
 
 The host tests build with the system `cc`; each file's first lines hold
 its command (`test/eye_wire_test.c` checks the wire's bytes against the
-same hex as `eye_wire.rs`'s tests).
+same hex as `eye_wire.rs`'s tests; `test/codec_test.c` runs `codec.c`
+against a fake decoder and surface, `test/codec_stubs/`).
 
 Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
 want it, and produces the same app with more ceremony.

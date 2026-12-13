@@ -1,12 +1,14 @@
 # Project history in Git
 
-Status: G1 built (create or open, status, diff, stage, commit, restore, per-asset log). Branches, merge, remotes and LFS hosting are not built.
-Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state), `ui/history.rs` (the History window).
-Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`.
+Status: G1 built (create or open, status, diff, stage, commit, restore, per-asset log) and G2 local branches (list, recent commits, fork, safe switch, stale-view refusal, Studio drafts shown apart). Merge, remotes and LFS hosting are not built.
+Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/history.rs` (the History window).
+Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, the window's checks in `ui/history.rs`.
 Switch: none.
 
 A project's authoring folder can be a Git repository. Studio runs the user's `git`, so the
-history is theirs and works with their terminal, hooks and credential helper.
+history is theirs and works with their terminal, hooks and credential helper. Studio works
+only in the repository opened or started in the History window: it never pushes, fetches,
+forces, or touches another repository.
 
 | Piece | Rule |
 |---|---|
@@ -16,27 +18,85 @@ history is theirs and works with their terminal, hooks and credential helper.
 | Ignored | `/maps/`, `/cache/`, `/out/`, `/workspace/generated/`, `*.map`, `*.h2package`, editor scratch (`history::IGNORE`): derived outputs are rebuilt from sources, never committed |
 | LFS | The attributes file sends PNG, JPG, TGA, DDS, WAV, OGG, FLAC, MP3, GLB and FBX through Git LFS (`history::ATTRIBUTES`). The user installs and configures LFS with the standard client; without it Git stores the bytes. Studio has no LFS host, remote or fetch |
 | Credentials, identity | Studio asks for neither. A commit without an author identity is refused with the `git config` lines to run |
+| Stale view | `Status::state` fingerprints the branch, `HEAD`, every changed path and each changed file's size and time. Every edit passes the state it was made from (`expect`); `Repo::expect` refuses it once anything moved, so a restore never discards an edit made after the diff was read |
+| Studio drafts | Unsaved edits held in Studio (`App::history_drafts`: dirty tabs, else dirty tools, and every HaloScript text draft with changes the map does not hold, shown or not) are not files, so no status, stage or commit sees them. The window names them apart; a commit answers with them; a switch that moves files is refused while any is held |
 
 ## Operations
 
 | Studio | Git |
 |---|---|
-| status | `status --porcelain=v1 -z -uall`, the branch from `symbolic-ref` |
+| status | `status --porcelain=v1 -z -uall`, the branch from `symbolic-ref`, `HEAD` from `rev-parse` |
 | diff | `diff --no-textconv` of the working copy, `--cached` when staged, `--no-index` for a new file; a binary file or an LFS pointer is `binary` with no text |
 | stage, unstage | `add -A --`, `reset -q --` (`rm --cached` before the first commit) |
 | commit | `commit -m`, after the staged, message and identity checks |
 | restore | `restore --source=HEAD --staged --worktree --`; a staged new file is only unstaged; an unstaged new file is refused |
 | history of an asset | `log --follow -- <path>`; ask for the bitmap and its sidecar each |
+| recent commits | `log HEAD --decorate-refs=refs/heads/`, each commit with the local branches at it |
+| branches | `for-each-ref refs/heads`, the current one first, then newest first |
+| fork | `branch --no-track <name> <commit>`; the name passes `check-ref-format --branch` and never starts with `-` or holds `@{` |
+| switch | `switch --no-guess <name>`, never `--force` or `--discard-changes`, after the checks below |
 
-The window (Browser, Packages: **History...**) lists the changed paths with their staged and
-unstaged marks, shows the selected path's diff (additions green, removals red), stages and
-unstages, commits staged files with a message, restores, and lists an asset's commits.
-Every control is a `history.*` call ([agent API](agent-api/agent-api-workspace.md), "Project history").
+### Switch safety
+
+```mermaid
+flowchart TD
+  A[switch to a local branch] --> B{merge, rebase, cherry-pick<br/>or revert under way?}
+  B -- yes --> R[refused]
+  B -- no --> C{conflicted path?}
+  C -- yes --> R
+  C -- no --> D{branch at HEAD's commit?}
+  D -- yes --> S[switch: no file moves,<br/>pending work stays]
+  D -- no --> E{tracked file changed or staged?}
+  E -- yes --> R
+  E -- no --> F{detached HEAD on commits<br/>no branch holds?}
+  F -- yes --> R
+  F -- no --> G{unsaved Studio drafts?}
+  G -- yes --> R
+  G -- no --> H[git switch]
+  H -- Git refuses: untracked file<br/>would be overwritten --> R
+```
+
+A fork that switches runs the same checks before the branch is made, so a refusal leaves no
+branch behind. Forking at `HEAD` and switching always goes: that is how pending work moves to
+a new branch. Studio switches only between local branches; a remote-looking or unknown name is
+refused.
+
+## The window
+
+Browser, Packages: **History...** opens it.
+
+| Pane | Shows | Controls |
+|---|---|---|
+| Header | branch, `HEAD`'s short id, root; unsaved Studio drafts in amber | Refresh |
+| Left | local branches (current marked `*`), the last 30 commits with their branches | pick a branch or commit; **Fork** a named branch from the pick (or `HEAD`), optionally switching; **Switch to** the picked branch, off with the reason when unsafe |
+| Right | changed paths with a staged and a working mark | a mark opens that side's diff; right-click to stage, unstage, see the asset's history or restore; Stage all, Unstage all; **Commit N staged** with a message |
+| Diff | additions green, removals red, hunks blue; binary named | none |
+
+Restore asks first (it discards work Studio cannot undo). Every control is a `history.*` call
+that carries the state shown.
+
+## Agent API
+
+| Method | Does | Refused when |
+|---|---|---|
+| `history.new` | a package folder, and with `git` its history | the folder exists, sits in a checkout, or holds the data root |
+| `history.start`, `history.open` | start or open the authoring repository | already a repository (start), none (open), data root |
+| `history.status` | root, branch, `head`, entries, `state`, `drafts` | none (`open: false` with none open) |
+| `history.diff` | a path's working or `staged` diff | the path leaves the repository |
+| `history.stage`, `history.unstage` | stage or unstage paths, all with none | stale `expect` |
+| `history.commit` | commit what is staged; answers `drafts` not in it | empty message, nothing staged, conflict, no identity, stale `expect` |
+| `history.restore` | put paths back as the last commit has them | an unstaged new file, stale `expect` or unsaved Studio drafts |
+| `history.log` | an asset's commits; with no `path`, the project's recent commits and their branches | none |
+| `history.branches` | the local branches | none |
+| `history.branch` | fork `name` at `from` (or `HEAD`), `switch` to it | no commit yet, bad or taken name, unknown `from`, stale `expect`, an unsafe switch |
+| `history.switch` | switch to a local branch; answers `moved` | see Switch safety, stale `expect` |
+
+`h2 studio methods` has each method's params, result and example.
 
 ## Not built
 
 | Item | Note |
 |---|---|
-| Branches, merge, worktree snapshots | G2 |
+| Merge, rebase, branch delete or rename | not started; Studio refuses a switch while one of the user's is under way |
 | Package saves and builds routed through the authoring root | the window works on any folder, but the package document still writes under `<data>/packages` |
 | Remotes, fetch, push, LFS object checks | not started |

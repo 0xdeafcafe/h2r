@@ -22,7 +22,7 @@
 //! list as it is, and so does a hand-written list of addresses or
 //! `h2fn_` names.
 
-use super::{Error, err};
+use super::{Arch, Error, err};
 use crate::fnv64;
 
 /// The default hot list: guest function entries from the profiles in
@@ -47,6 +47,12 @@ pub struct Tiers {
 impl Tiers {
     /// From `H2_OPT_COLD`, `H2_HOT` and `H2_OPT` ([`Tiers::from_settings`]).
     pub fn from_env() -> Result<Option<Tiers>, Error> {
+        Self::for_target(Arch::host())
+    }
+
+    /// The packaged Android app has no H2_OPT in its environment. Use the
+    /// same cold tier on the headset as an explicit H2_OPT=2 cross-build.
+    pub fn for_target(arch: Arch) -> Result<Option<Tiers>, Error> {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let hot = std::env::var_os("H2_HOT").filter(|v| !v.is_empty());
         let list = match &hot {
@@ -57,7 +63,9 @@ impl Tiers {
             }
             None => None,
         };
-        Tiers::from_settings(var("H2_OPT_COLD").as_deref(), list.as_deref(), var("H2_OPT").as_deref())
+        let opt = var("H2_OPT");
+        let opt = opt.as_deref().or_else(|| (arch == Arch::Arm64Android).then(|| arch.default_opt()));
+        Tiers::from_settings(var("H2_OPT_COLD").as_deref(), list.as_deref(), opt)
     }
 
     /// The tiers for `H2_OPT_COLD` = `cold`, a hot list `list` (the text of

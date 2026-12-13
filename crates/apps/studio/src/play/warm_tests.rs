@@ -546,6 +546,101 @@ fn stop_after_pause_keeps_the_paused_figure() {
     assert_eq!(app.pairing.play_state, PlayState::Warm);
 }
 
+#[test]
+fn changing_setup_cancels_a_pending_spawn_only_on_that_document() {
+    let (_t, _game, mut app, mut play) = playing("setup-pending");
+    play.own_document = Some("example".into());
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
+    play.spawn_deadline = Some(Instant::now());
+    play.warm_placed = true;
+    play.setup_changed(&mut app, "elsewhere");
+    assert!(play.pending_spawn.is_some());
+    play.setup_changed(&mut app, "example");
+    assert_eq!(play.waiting, Waiting::Idle);
+    assert!(play.pending_spawn.is_none());
+    assert!(play.spawn_deadline.is_none());
+    assert!(!play.warm_placed);
+    assert_eq!(app.pairing.play_state, PlayState::Idle);
+}
+
+#[test]
+fn a_sandbox_playtest_remounts_a_paused_simulation_without_moving_the_player() {
+    let (_t, game, mut app, mut play) = playing("sandbox-pause");
+    play.sandbox_preview = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Pause);
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused() && game.agent.is_unmounted());
+    play.play_store(&mut app).unwrap();
+    until(&mut play, &mut app, "playing", |p, _| !p.sim_paused() && !game.agent.is_unmounted());
+    assert!(game.calls("sim.state.set").is_empty());
+    assert!(app.pairing.figure.is_none());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+}
+
+#[test]
+fn a_sandbox_playtest_cannot_resume_after_a_save() {
+    let (t, _game, mut app, mut play) = playing("sandbox-saved-edits");
+    play.sandbox_preview = true;
+    let offer = play.offer(&app, &play.link_view(&app));
+    assert_eq!(offer.step, playtest::Step::Resume);
+    offer.check_setup(&app).unwrap();
+    move_flag(&mut app, [5.0, 6.0, 7.0]);
+    assert!(offer.check_setup(&app).unwrap_err().contains("unsaved"));
+    app.session.save_as(t.0.join("saved.map")).unwrap();
+    assert!(!app.session.is_dirty());
+    assert!(offer.check_setup(&app).unwrap_err().contains("saved from this session"));
+    assert!(play.play_store(&mut app).unwrap_err().contains("saved from this session"));
+}
+
+/// A copy for the game at rest that goes unused (live_world turned off, or
+/// a game attached, while it was written) leaves the map to be asked for
+/// again once the World can rest.
+#[test]
+fn a_dropped_rest_copy_is_asked_for_again() {
+    let t = super::testing::Temp::new("rest-copy-dropped");
+    let mut app = super::tests::editor(&t);
+    let mut play = Play::default();
+    app.pairing.live_world = true;
+    app.pairing.requests.clear();
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+    app.pairing.requests.clear();
+    play.begin_rest_copy(&mut app);
+    assert!(play.rest_copy.is_some(), "the copy is being written");
+    app.pairing.live_world = false;
+    play.poll_rest_copy(&mut app);
+    assert!(play.rest_copy.is_none(), "the copy goes unused");
+    play.drive_rest(&mut app, Instant::now());
+    assert!(app.pairing.requests.is_empty(), "live_world off");
+    app.pairing.live_world = true;
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest], "asked for again");
+}
+
+/// A lost link keeps its endpoint for the status, but no game is behind
+/// it: the open map's game boots at rest. A link being retried still holds
+/// the World.
+#[test]
+fn a_lost_link_does_not_hold_the_game_at_rest() {
+    let t = super::testing::Temp::new("rest-lost-link");
+    let mut app = super::tests::editor(&t);
+    let mut play = Play::default();
+    app.pairing.live_world = true;
+    app.pairing.requests.clear();
+    play.retry = Some(Endpoint::Unix(t.0.join("gone.sock")));
+    play.conn = Conn::Reconnecting {
+        backoff: super::auto::Backoff::new(Instant::now()),
+        why: "closed".into(),
+    };
+    play.drive_rest(&mut app, Instant::now());
+    assert!(app.pairing.requests.is_empty(), "a link being retried");
+    play.conn = Conn::Lost("closed".into());
+    assert!(play.endpoint().is_some(), "the lost link keeps its endpoint");
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+}
+
 /// The Edit/Play switch's rule (`play::mode_switch::decide`), whole.
 #[test]
 fn the_switch_rule_covers_every_state() {
@@ -631,4 +726,105 @@ fn spartan_to_camera_walks_again() {
     until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
     assert!(!play.sim_paused());
     assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+}
+
+/// Stop, then P, P, P: Walk finishes through the same transition to
+/// Playing as any start (the bar and P follow it), the second P pauses in
+/// place, the third resumes the same Spartan. No relaunch, one move.
+#[test]
+fn stop_then_p_p_p_walks_pauses_and_resumes() {
+    let (_t, game, mut app, mut play) = playing("mode-stop-p");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    let pid = play.child.as_ref().unwrap().id();
+    play.live_edits = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
+    assert!(app.pairing.held);
+    assert_eq!(play.rest(&app), super::mode_switch::Rest::Unmounted);
+
+    // P 1: Walk from the kept game.
+    play.request(Request::Mode { play: true, here: false });
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert_eq!(app.pairing.play_state, PlayState::Playing, "the walk is a transition to Playing");
+    assert!(!app.pairing.held);
+    assert_eq!(play.mode_name(&app), "play");
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    assert!(play.can_pause_sim(&app), "the bar and P can pause him");
+
+    // P 2: pause in place.
+    play.request(Request::Mode { play: false, here: false });
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert_eq!(play.mode_name(&app), "edit");
+
+    // P 3: the same Spartan resumes, nothing moves him.
+    play.request(Request::Mode { play: true, here: false });
+    until(&mut play, &mut app, "mounted", |_, _| !game.agent.is_unmounted());
+    assert_eq!(play.mode_name(&app), "play");
+    assert_eq!(game.calls("sim.state.set").len(), 1, "one move in all");
+    assert_eq!(play.child.as_ref().map(|c| c.id()), Some(pid), "no launch, the same game");
+}
+
+/// A walk that cannot be done (View mode here) is refused whole: no mount,
+/// no move, no view change, the kept game stays where it was.
+#[test]
+fn a_refused_walk_emits_nothing_and_changes_nothing() {
+    let (_t, game, mut app, mut play) = playing("mode-refused");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.live_edits = false;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    let mounts = game.calls(SIM_MOUNT).len();
+    let view = app.pairing.view.mode();
+    play.request(Request::Mode { play: true, here: false });
+    for _ in 0..5 {
+        play.update(&mut app);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(game.calls(SIM_MOUNT).len(), mounts, "no mount call");
+    assert!(game.calls("sim.state.set").is_empty(), "no move");
+    assert!(game.calls(method::RESUME).is_empty(), "no resume");
+    assert_eq!(app.pairing.view.mode(), view);
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
+    assert!(app.pairing.held && game.agent.is_unmounted());
+}
+
+/// A real session pause on a mounted game resumes through the game's own
+/// resume: no walk, no move.
+#[test]
+fn play_over_a_session_pause_resumes_it_and_moves_nothing() {
+    let (_t, game, mut app, mut play) = playing("mode-session-pause");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.live_edits = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.pause();
+    until(&mut play, &mut app, "the session paused", |p, _| p.paused);
+    assert_eq!(play.rest(&app), super::mode_switch::Rest::SessionPaused);
+    assert_eq!(play.mode_switch(&app, true, false), super::mode_switch::Switch::ResumeSession);
+    assert!(matches!(play.stance(&app), super::mode_switch::Stance::SessionPaused));
+    play.request(Request::Mode { play: true, here: false });
+    // The game's own resume ran: its session is no longer paused.
+    until(&mut play, &mut app, "resumed", |p, _| !p.paused && !game.agent.is_paused());
+    assert!(game.calls("sim.state.set").is_empty(), "he was not moved");
+}
+
+/// The one predicate: owned, current, ready and writable come first, then
+/// what the simulation is doing; a session pause is not the Edit state.
+#[test]
+fn the_stance_separates_edit_from_a_session_pause_and_a_foreign_game() {
+    use super::mode_switch::{Rest, Stance, rest_of, stance};
+    assert_eq!(rest_of(PlayState::Playing, true, false, false), Rest::Unmounted, "a held start");
+    assert_eq!(rest_of(PlayState::Playing, false, true, false), Rest::Unmounted, "paused in place");
+    assert_eq!(rest_of(PlayState::Warm, true, false, false), Rest::Unmounted, "stopped");
+    assert_eq!(rest_of(PlayState::Playing, false, false, true), Rest::SessionPaused);
+    assert_eq!(rest_of(PlayState::Playing, false, false, false), Rest::Playing);
+    assert_eq!(stance(Ok(()), Rest::Unmounted, false), Stance::Edit);
+    assert_eq!(stance(Ok(()), Rest::Unmounted, true), Stance::SessionPaused);
+    assert_eq!(stance(Ok(()), Rest::SessionPaused, true), Stance::SessionPaused);
+    assert_eq!(stance(Ok(()), Rest::Playing, false), Stance::Playing);
+    assert_eq!(stance(Err("not paired"), Rest::Unmounted, false), Stance::Foreign("not paired"));
+    assert!(matches!(stance(Ok(()), Rest::Gone, false), Stance::Foreign(_)));
 }

@@ -24,6 +24,7 @@ h2 lab run --name City ...    --TLS-->  h2 lab host (Aqua LaunchAgent)
 h2 lab fetch <id>              <--TLS--  archive of runs/<id>
 h2 lab logs current --follow   <--TLS--  job and LaunchAgent logs
 h2 lab agent <id> <call>        --TLS-->  h2 agent <call> --socket a/<id>.sock
+h2 lab studio <id|player>       --TLS-->  one agent session on that game
 ```
 
 ## Pages
@@ -277,7 +278,7 @@ omit image features and build variables. Older hosts reject the request.
 
 `h2 lab status` reports the configured Rust wrapper and its source,
 the target and object budgets and the disk floor. For a separate probe
-of the host user's Cargo installation, use `h2 lab kache status`.
+of the host user's installation, use `h2 lab kache status`.
 The probe reports the package version, daemon state, configured local
 size limit and whether an upgrade is supported. An unavailable daemon
 probe or implicit limit appears as `null`.
@@ -289,8 +290,11 @@ h2 lab kache update --host lab-mac
 ```
 
 The last two commands require an idle installed host and no player hold.
-The limit sets the host user's global kache budget in GiB and reads it
-back. The store can take time to shrink.
+Status and budget changes use a client in `~/.cargo/bin`, `~/.local/bin`
+or a standard Homebrew installation. The limit sets the host user's
+global kache budget in GiB and reads it back. The store can take time
+to shrink. A standalone client can report status and set a limit even
+when `update_supported` is false.
 
 An upgrade requires a
 verified Cargo receipt for both crates.io binaries. It runs a locked
@@ -518,6 +522,13 @@ one over the paired link. It is no job: no consent prompt, and it works while
 the queue is held for the player or the disk is under the floor. Calls that
 claim control or change the game need `--act`. Detail:
 [lab-runs.md](lab-runs.md#looking-at-the-players-own-game).
+
+### Studio over the lab
+
+`h2 lab studio --host H <ID|player>` relays agent API requests on stdin to
+one game on the host and prints the responses, so a tool on the driving Mac
+works with a headset game on the other one. Reads only, unless `--act`.
+Detail: [lab-runs.md](lab-runs.md#studio-over-the-lab).
 
 ### The player's sessions
 

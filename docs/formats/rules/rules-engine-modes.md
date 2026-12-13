@@ -362,7 +362,10 @@ Tests: `crates/formats/rules/tests/hud_marks.rs` (`siege_says_*`).
 
 A map plays ordered phases when its layout numbers its sites, names its
 final stand and labels its starts by side and phase ("Map layouts"
-above). These maps have a built-in layout
+above). The `siege_goal` of a layout is numbered with its count of site
+phases. A site numbered above 0, or a goal numbered above 0, makes the
+phases ordered, so a layout of one phase, its sites all numbered 0, is
+taken at any one of them (`siege.rules`, `round_start`). These maps have a built-in layout
 (`crates/formats/rules/src/builtin/layouts/siege/<map>.json`):
 
 | Map | Layout source | Sites (phase 0, phase 1) | Final stand | Barriers |

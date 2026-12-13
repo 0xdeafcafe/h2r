@@ -289,6 +289,10 @@ pub struct Targets {
     /// size ([`Self::lake`], `super::lake`), made at the first use.
     lake: Option<((u32, u32), [Target; 2], Target)>,
     lake_used: u64,
+    /// The 3D sky's far models' private colour and depth at the scene's
+    /// size ([`Self::far_layer`]), made at the first use.
+    far: Option<((u32, u32), Target, Target)>,
+    far_used: u64,
     /// The live environment probes (`super::probe`): each game view's cube,
     /// its face's colour and depth, made at the first draw, and the faces'
     /// schedules. Shared with the other eye's set in a two-eye draw on a
@@ -370,7 +374,7 @@ fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::Reflec
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -583,6 +587,24 @@ impl Targets {
         (colours[slot.min(colours.len() - 1)].clone(), depth.clone())
     }
 
+    /// The 3D sky's far models' own colour and depth at the scene's size
+    /// (`super::sky_stage`'s far layer): the models draw here, hidden only by
+    /// one another, and the sky composites the colour on the sky's own pixels
+    /// (`crate::sky_far_layer`). Made at the first use and again when the
+    /// scene's size changes.
+    pub(crate) fn far_layer(&mut self, device: &wgpu::Device) -> (Target, Target) {
+        let size = self.size();
+        self.far_used = self.tick;
+        self.last_used = self.tick;
+        if !self.far.as_ref().is_some_and(|(at, _, _)| *at == size) {
+            let colour = Target::new(device, "far layer", size, COLOUR_FORMAT, 1);
+            let depth = Target::new(device, "far layer depth", size, DEPTH_FORMAT, 1);
+            self.far = Some((size, colour, depth));
+        }
+        let (_, colour, depth) = self.far.as_ref().expect("far layer made");
+        (colour.clone(), depth.clone())
+    }
+
     /// The lake mirrors' colours as the layer-8 passes read them
     /// (`ReflectionCopies::mirrors`), when they are made at the scene's
     /// size.
@@ -758,6 +780,9 @@ impl Targets {
         }
         if !live(self.lake_used) {
             self.lake = None;
+        }
+        if !live(self.far_used) {
+            self.far = None;
         }
         {
             let mut set = self.probes.lock().unwrap_or_else(|e| e.into_inner());

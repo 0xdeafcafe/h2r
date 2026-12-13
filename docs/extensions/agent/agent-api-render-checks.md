@@ -27,7 +27,6 @@ h2 agent render.capture '{"pass": 3}'          # the next tick's frame, pass 3
 h2 agent render.capture '{"lighting":"retail"}' # latest sealed scene, private draw
 h2 agent render.capture '{"lighting":"dynamic","tick":42}' # use the first reply's tick
 h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
-h2 agent render.capture '{"gi":"converged"}'   # Lighting Dynamic: the frame after the live bounce's fixed point
 h2 agent render.scene '{"dump": true}'
 h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
 h2 agent render.particles '{"filter": "ripple"}'       # particle systems held, with ranges
@@ -243,7 +242,7 @@ h2 agent render.parity '{"arm": true}'
   "relight-on" | "relight-off"` (the lights alone; `evolved` and `vibey` read as
   `dynamic`) or `options: {lighting, reflections, anti_aliasing, ...}` (each a
   row's value name, `lighting` `retail` or `dynamic` with the
-  knobs it sets, and the knobs `shadows`, `lightmaps`, `ambient_occlusion`
+  knobs it sets, and the knobs `shadows`, `lightmaps`
   named apart over it, [graphics-options.md](../../engine/native-render/post/graphics-options.md),
   "Internal knobs"; a row left
   out is the setting's value, a bad name is `INVALID_PARAMS`, and `options`
@@ -329,17 +328,6 @@ h2 agent render.parity '{"arm": true}'
   uses. `digest` is the SHA-256 of the exact PNG the display writer saves.
   The Live CLI adds the capture permit when it submits the image.
   `game_id` cannot be combined with `pass` or `lighting`.
-
-  `gi: "converged"` is for Lighting Dynamic's live bounce
-  ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
-  "Bounces"). It calls `native_render::live_bounce::request_converged` when
-  armed and binds the frame to the first present at which `converged()` is
-  true, so the PNG shows the fixed point. After
-  `FrameCaptureParams::GI_WAIT_PRESENTS` (120) presents without it the call
-  answers `unavailable`, `gi converged: the live bounce had not converged...`.
-  With no live bounce drawn `converged()` is already true and the capture is
-  the next frame. It captures the displayed frame, so it cannot be combined
-  with `lighting` or `options`; any value but `"converged"` is refused.
 - **`render.object`.** Why one object is or is not drawn in the last
   sealed frame, by the stage of the native gather that decided it. Types
   in `crates/extensions/agent-proto-render/src/render.rs`
@@ -667,7 +655,9 @@ h2 agent render.parity '{"arm": true}'
   `loaded`, `pending`, `failed`, `worker`, `phase`, `tag`), `nodes` and
   `sections`. Each of its `parts` (layer 3) says whether the host kept it
   (`drawn`) and, when not, `why`. `layers` counts the items of the view's
-  other layers; `submitted` the draws pushed.
+  other layers. `submitted` counts all draws pushed, including resident
+  parts submitted by a native material family outside the layer lists.
+  Such parts count towards `drawn` even when the layer 3 list is empty.
 
   Arms that do not show: an instance whose `model_path` is the arms you
   expect (the Elite's `halo1\characters\elite\fp\fp`) with `load.failed`
