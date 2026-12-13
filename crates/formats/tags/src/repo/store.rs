@@ -767,6 +767,21 @@ impl TagRepo {
         }
     }
 
+    /// Decode the bytes returned by [`Self::file`], checking the requested
+    /// key just as [`TagSource::read`] does. This lets a caller fingerprint
+    /// and decode the same snapshot even during an atomic replacement.
+    pub fn decode_file(&self, key: &TagKey, bytes: &[u8]) -> Result<LooseTag> {
+        let tag = decode(bytes)?;
+        if tag.key != *key {
+            return Err(Error::Invalid(format!(
+                "{} holds {}, not {key}",
+                self.path_of(key, None).display(),
+                tag.key
+            )));
+        }
+        Ok(tag)
+    }
+
     /// Record a map's manifest and header.
     pub fn put_manifest(&mut self, m: &Manifest, header: &[u8]) -> Result<()> {
         // The header first: a map is extracted once its manifest exists.
@@ -1165,15 +1180,7 @@ impl TagSource for TagRepo {
         let Some(bytes) = self.file(key)? else {
             return Ok(None);
         };
-        let tag = decode(&bytes)?;
-        if tag.key != *key {
-            return Err(Error::Invalid(format!(
-                "{} holds {}, not {key}",
-                self.path_of(key, None).display(),
-                tag.key
-            )));
-        }
-        Ok(Some(tag))
+        self.decode_file(key, &bytes).map(Some)
     }
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {

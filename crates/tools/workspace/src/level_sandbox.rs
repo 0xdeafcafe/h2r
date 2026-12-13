@@ -367,9 +367,54 @@ fn canon_hash(tag: &LooseTag) -> Sha256 {
     Sha256::of(tags::repo::canonical(tag).join("\n").as_bytes())
 }
 
+/// Slot checks run on the game thread. Keep one successful conversion per
+/// resolved key, shared by all levels. Fingerprint the bytes every time so
+/// same-size edits, atomic replacements and read failures stay visible.
+/// The file digest is private to the cache. LevelId uses the canonical hash.
+#[derive(Default)]
+struct InputHashes {
+    rows: BTreeMap<TagKey, (Sha256, Sha256)>,
+    extract: Option<(Sha256, Sha256)>,
+}
+
+impl InputHashes {
+    fn row(&mut self, repo: &TagRepo, key: &TagKey) -> tags::repo::Result<Option<Sha256>> {
+        let Some(bytes) = repo.file(key)? else {
+            return Ok(None);
+        };
+        let file = Sha256::of(&bytes);
+        if let Some(&(previous, hash)) = self.rows.get(key)
+            && previous == file
+        {
+            return Ok(Some(hash));
+        }
+        let hash = canon_hash(&repo.decode_file(key, &bytes)?);
+        self.rows.insert(key.clone(), (file, hash));
+        Ok(Some(hash))
+    }
+
+    fn extract(&mut self, repo: &TagRepo) -> Option<Sha256> {
+        let text = std::fs::read_to_string(repo.root().join(tags::repo::store::EXTRACT_FILE)).ok()?;
+        let file = Sha256::of(text.as_bytes());
+        if let Some((previous, hash)) = self.extract
+            && previous == file
+        {
+            return Some(hash);
+        }
+        let record = tags::repo::ExtractRecord::parse(&text).ok()?;
+        let hash = Sha256::of(record.to_text().as_bytes());
+        self.extract = Some((file, hash));
+        Some(hash)
+    }
+}
+
 /// The hash of the resolved rows of every sandbox: each sandbox's rows and
 /// each row's tag by its content hash.
 pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
+    rows_hash_with(set, repo, &mut InputHashes::default())
+}
+
+fn rows_hash_with(set: &Resolved, repo: &TagRepo, hashes: &mut InputHashes) -> Result<Sha256, String> {
     let mut h = Hasher::default();
     for s in &set.sandboxes {
         h.update(format!("{s:?}").as_bytes());
@@ -377,23 +422,16 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
             if !set.uses_row(s, &row) {
                 continue;
             }
-            let tag = repo
-                .read(&key)
+            let hash = hashes
+                .row(repo, &key)
                 .map_err(|e| format!("{}: {row}: {key}: {e}", s.file))?
                 .ok_or_else(|| format!("{}: {row}: {key} is not in the store", s.file))?;
             h.update(row.as_bytes());
             h.update(key.to_string().as_bytes());
-            h.update(&canon_hash(&tag).0);
+            h.update(&hash.0);
         }
     }
     Ok(h.finish())
-}
-
-fn extract_identity(repo: &TagRepo) -> String {
-    match repo.extract_record() {
-        Ok(Some(r)) => Sha256::of(r.to_text().as_bytes()).to_string(),
-        _ => "none".to_owned(),
-    }
 }
 
 /// The inputs of the built image of `level` under sandbox `target`.
@@ -403,18 +441,28 @@ pub fn built_inputs(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltInputs, String> {
+    built_inputs_with(store, set, level, target, &mut InputHashes::default())
+}
+
+fn built_inputs_with(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+    hashes: &mut InputHashes,
+) -> Result<BuiltInputs, String> {
     let set = set.for_cache(level.cache_type);
-    let mut repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
+    let repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
     let mix = Mix::parse(target).map_err(|e| format!("level {}: {e}", level.stem))?;
     let revision = revision_of(store, level, &set.games_of(&mix));
     Ok(BuiltInputs {
         scenario: format!("{}:{}", level.scenario.group, level.scenario.path),
         sandbox: target.to_owned(),
-        rows: rows_hash(set, &mut repo)?,
+        rows: rows_hash_with(set, &repo, hashes)?,
         revision,
         extract: format!(
             "{}; build {SANDBOX_BUILD_VERSION}",
-            extract_identity(&repo)
+            hashes.extract(&repo).map_or_else(|| "none".to_owned(), |hash| hash.to_string())
         ),
     })
 }
@@ -924,10 +972,14 @@ fn apply_map_items(
 /// The image of `req.level` under `req.sandbox`: a hit, or built and kept.
 /// See the module docs.
 pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
-    assemble_strict(req, &BTreeSet::new())
+    assemble_strict(req, &BTreeSet::new(), &mut InputHashes::default())
 }
 
-fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assembled, String> {
+fn assemble_strict(
+    req: &Request<'_>,
+    strict: &BTreeSet<String>,
+    hashes: &mut InputHashes,
+) -> Result<Assembled, String> {
     // Only resource caches and files without a level manifest use the file backend.
     if retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
         let l = crate::level::assemble(req.store, req.images, req.packages, req.level)?;
@@ -953,7 +1005,7 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
     let level = level_ref(req.store, req.level)?;
     let target = target_of(req.sandbox, &level, req.sandboxes)?;
     let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
-    let inputs = built_inputs(req.store, req.sandboxes, &level, &target)?;
+    let inputs = built_inputs_with(req.store, req.sandboxes, &level, &target, hashes)?;
     let revision = inputs.revision.clone();
     let id = built_id(&level, inputs, req.packages);
     let raw_root = req.store.join("raw");
@@ -1104,6 +1156,7 @@ pub struct SandboxLevels {
     images: PathBuf,
     sandboxes: Resolved,
     packages: Arc<[Loaded]>,
+    hashes: InputHashes,
     strict: BTreeSet<String>,
     served: crate::Served,
     on_served: Option<OnServed>,
@@ -1122,6 +1175,7 @@ impl SandboxLevels {
             images,
             sandboxes,
             packages: packages.into(),
+            hashes: InputHashes::default(),
             strict: BTreeSet::new(),
             served: Default::default(),
             on_served: None,
@@ -1264,17 +1318,6 @@ impl SandboxLevels {
         vfs::level_map::SharedBuilds(Arc::new(std::sync::Mutex::new(self)))
     }
 
-    fn request<'a>(&'a self, level: &'a str, sandbox: &'a str) -> Request<'a> {
-        Request {
-            store: &self.store,
-            images: &self.images,
-            level,
-            sandbox,
-            sandboxes: &self.sandboxes,
-            packages: &self.packages,
-        }
-    }
-
     fn image_of(a: Assembled) -> Option<vfs::store_map::LevelImage> {
         a.image.map(|i| vfs::store_map::LevelImage {
             id: a.id.to_string(),
@@ -1291,7 +1334,7 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
         };
         let l = level_ref(&self.store, &stem)?;
         let target = target_of(sandbox, &l, &self.sandboxes)?;
-        let inputs = built_inputs(&self.store, &self.sandboxes, &l, &target)?;
+        let inputs = built_inputs_with(&self.store, &self.sandboxes, &l, &target, &mut self.hashes)?;
         Ok(Some(built_id(&l, inputs, &self.packages).to_string()))
     }
 
@@ -1304,7 +1347,15 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
             self.told(level, None);
             return Ok(None);
         };
-        let a = assemble_strict(&self.request(&stem, sandbox), &self.strict)?;
+        let req = Request {
+            store: &self.store,
+            images: &self.images,
+            level: &stem,
+            sandbox,
+            sandboxes: &self.sandboxes,
+            packages: &self.packages,
+        };
+        let a = assemble_strict(&req, &self.strict, &mut self.hashes)?;
         if let Some(mut record) = a.entry.as_ref().and_then(|e| e.map_items.clone()) {
             record.prepared = true;
             if !record.packages.is_empty() {
@@ -1347,7 +1398,7 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
                 sandbox: &sandbox,
                 sandboxes: &sandboxes,
                 packages: &packages,
-            }, &strict)
+            }, &strict, &mut InputHashes::default())
             .map(|_| ())
         })))
     }

@@ -829,17 +829,19 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         let Some(key) = self.key_of(path) else {
             return self.inner.map_changed(path);
         };
-        let now = self.target(&key);
-        let Some(checked) = self.checked.get_mut(&key) else {
+        // A slot inherited at boot may never have passed through this
+        // backend. There is no served id to compare in that case.
+        let Some(checked) = self.checked.get(&key) else {
             return self.inner.map_changed(path);
         };
+        let now = self.target(&key);
         if *checked == now {
             return self.is_native(&key) && self.inner.map_changed(path);
         }
         let refresh = self.held.get(&key).is_some_and(|h| {
             h.opens == 0 && (h.sandbox != now.0 || h.id != now.1)
         });
-        *checked = now;
+        self.checked.insert(key.clone(), now);
         if refresh {
             let held = self.load(&key);
             self.held.insert(key, held);

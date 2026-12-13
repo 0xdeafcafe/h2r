@@ -1379,6 +1379,64 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     assert!(levels.image("bad", "bb").is_err());
 }
 
+#[test]
+fn level_sandbox_slot_checks_follow_content_and_retry_failed_reads() {
+    use vfs::level_map::LevelBuilds as _;
+    let fx = fixture("vfs-hashes");
+    let repo = TagRepo::open(&fx.root).unwrap();
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(),
+        fx.images.clone(),
+        fx.set.clone(),
+        Vec::<crate::Loaded>::new(),
+    );
+    let id = |levels: &mut SandboxLevels| levels.id("a10", "bb").unwrap().unwrap();
+    let first = levels.image("a10", "bb").unwrap().unwrap().id;
+    assert_eq!(id(&mut levels), first);
+
+    // A same-length edit with the old modification time must reach both
+    // the slot check and the next open, even on coarse filesystems.
+    let key = k("weap", r"a\smg");
+    let path = repo.path_of(&key, None);
+    let old = std::fs::metadata(&path).unwrap();
+    let mut tag = plain(&key, &[]);
+    let Body::Tree(tree) = &mut tag.body else { unreachable!() };
+    tree.nodes[0].bytes[3] = 9;
+    let bytes = tags::repo::format::encode(&tag);
+    assert_eq!(bytes.len() as u64, old.len());
+    std::fs::write(&path, &bytes).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(old.modified().unwrap())
+        .unwrap();
+    let edited = id(&mut levels);
+    assert_ne!(first, edited);
+    assert_eq!(edited, fx.assemble("a10", "bb").unwrap().id.to_string());
+
+    std::fs::remove_file(&path).unwrap();
+    assert!(levels.id("a10", "bb").is_err());
+    std::fs::write(&path, b"broken").unwrap();
+    assert!(levels.id("a10", "bb").is_err());
+    let other = repo.file(&k("weap", r"a\extra")).unwrap().unwrap();
+    std::fs::write(&path, other).unwrap();
+    assert!(levels.id("a10", "bb").unwrap_err().contains("holds"));
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(id(&mut levels), edited);
+
+    let extract = fx.root.join(tags::repo::store::EXTRACT_FILE);
+    std::fs::write(&extract, "extractor = 7\n").unwrap();
+    let extracted = id(&mut levels);
+    assert_ne!(extracted, edited);
+    std::fs::write(&extract, "# comment\nextractor = 7\n").unwrap();
+    assert_eq!(id(&mut levels), extracted, "canonical extraction identity");
+    std::fs::write(&extract, "# comment\nextractor = 8\n").unwrap();
+    assert_ne!(id(&mut levels), extracted);
+    std::fs::remove_file(&extract).unwrap();
+    assert_eq!(id(&mut levels), edited);
+}
+
 /// `sandbox.apply`'s build ahead: run off the lock, it writes the image the
 /// level's next open hits, tells no one a level was served, and is `None`
 /// for a level the store does not build.
