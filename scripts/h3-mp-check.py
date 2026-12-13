@@ -749,6 +749,25 @@ def warehouse_route(call, case, captures, opening_doors=()):
 
     evidence["opening_doors"] = opening_doors
 
+    # Several trigger centres sit in solid leaves, below a floor, or over
+    # a deep drop. Use a retained H3 navigation sector inside the same box,
+    # raised 0.15 above it. Check the loaded collision before placing.
+    # Keep these separate from centres so a missing script wait still fails.
+    landings = {
+        "switch_0_1": [-76.675, -16.213, -0.35],       # BSP 0 sector 133, volume 4
+        "tv_enc_warehouse": [-66.933, -17.242, 0.15],  # BSP 1 sector 44
+        "switch_2_3": [-48.002, 26.736, 0.95],         # BSP 2 sector 51, volume 8
+        "tv_lb_01": [-43.76, 17.314, -1.35],           # BSP 3 sector 3684
+        "tv_lb_02": [-38.058, 12.836, -1.35],          # BSP 3 sector 3683
+        "tv_enc_factory_arm_b": [26.375, -15.966, -1.38],  # BSP 4 sector 230
+        "tv_fb_01": [31.521, -15.102, -1.35],          # BSP 4 sector 237
+        "tv_fb_03": [10.7, -19.2, -0.35],              # BSP 4 sector 1104
+        "switch_4_5": [-13.878, -18.736, -1.556],      # BSP 4 sector 1079, volume 12
+        "tv_la_01a": [-7.922, -40.606, -2.706],        # BSP 5 sector 10643, also LA2
+        "tv_la_02": [-7.922, -40.606, -2.706],
+        "tv_la_09": [20.208, -79.961, 0.034],          # BSP 5 sector 9192
+    }
+
     def sample(label):
         state = call("sim.view", roots=["player", "at"])
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
@@ -771,6 +790,13 @@ def warehouse_route(call, case, captures, opening_doors=()):
         return row
 
     def place(label, pos):
+        if label in landings:
+            pos = landings[label]
+            hit = call("collision.trace", start=pos, delta=[0, 0, -0.4], flags=1)
+            evidence.setdefault("landings", {})[label] = dict(pos=pos, hit=hit)
+            destination.write_text(json.dumps(evidence, indent=2) + "\n")
+            if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
+                raise ValueError(f"{label}: missing retained collision floor")
         call("sim.state.set", player="player.0", pos=pos)
         call("session.wait", until={"ticks": 60}, timeout_ms=90000)
         return sample(label)
@@ -1116,6 +1142,83 @@ def sierra_dam(call, case, captures, alternate, *, camp=False, station=False):
     print(f"{case}  Sierra 117 ground checks reached the dam via volume {gates[-1][0]}", flush=True)
 
 
+# (script gate or crossing, source BSP, navigation sector, floor + 0.15, from, to).
+# The last cavern gates overlap the first commit boxes. Enter the next
+# member in each paired zone before testing the next transfer.
+TSAVO_STEPS = (
+    ("tv_elev_oc1", 0, 0, [241.590, -169.371, -13.093], 0, 0),
+    ("tv_elev_oc2", 0, 51, [234.773, -171.378, -12.850], 0, 0),
+    ("tv_elev_oc3", 0, 20, [225.056, -166.988, -12.850], 0, 0),
+    ("tv_cav_oc1", 1, 2151, [212.782, -164.978, -12.850], 0, 0),
+    ("tv_cav_oc2", 1, 267, [189.321, -176.004, -13.274], 0, 0),
+    ("tv_cav_oc3", 1, 273, [155.213, -180.993, -18.820], 0, 0),
+    ("tv_cav_oc4", 1, 828, [161.774, -217.973, -28.056], 0, 0),
+    ("tv_cav_oc5", 1, 1244, [159.763, -237.454, -24.635], 0, 0),
+    ("tv_cav_oc6", 1, 2012, [178.864, -261.984, -26.984], 0, 0),
+    ("tv_cav_oc7", 1, 2104, [170.566, -274.515, -27.956], 0, 1),
+    ("tv_cav_oc8", 1, 731, [148.087, -278.691, -27.142], 1, 1),
+    ("bc_seam", 2, 1908, [130.103, -281.289, -27.181], 1, 2),
+    ("cd", 2, 2881, [-18.639, -201.215, -1.446], 2, 3),
+    ("cd_seam", 3, 1271, [-0.901, -157.626, 0.891], 3, 4),
+    ("de", 3, 67, [84.097, -55.524, -2.834], 4, 5),
+)
+
+
+def tsavo_route(call, case, captures):
+    """Exercise the scripted opening and the three forward zone changes on foot."""
+    route, crossing = retained_crossings(call, case, captures, "tsavo", (7,))
+    transfers = sorted((s["volume"], s["from"], s["to"], s.get("clusters"))
+                       for s in route["switches"] if s["centre"] is not None)
+    expected = [(v, 0, 1, [2, 8]) for v in (0, 1)]
+    expected += [(v, origin, 3, [6, 13]) for v in (2, 3) for origin in (1, 2)]
+    expected += [(4, origin, 5, [7, 23]) for origin in (3, 4)]
+    pairs = sorted((s["from"], s["to"]) for s in route["switches"]
+                   if s["centre"] is None and s.get("clusters"))
+    if transfers != expected or pairs != [(1, 2), (2, 1), (3, 4), (4, 3), (5, 6), (6, 5)]:
+        raise ValueError("incomplete Tsavo automatic switches")
+    waits = {item["trigger"] for item in route["route"]}
+    previous = None
+    for label, bsp, sector, pos, start, end in TSAVO_STEPS:
+        if label.startswith("tv_") and label not in waits:
+            raise ValueError(f"missing Tsavo script wait {label}")
+        row, save = crossing(label, pos, {start: (end,)})
+        row.update(source_bsp=bsp, sector=sector)
+        save()
+        if abs(row["before"] - (pos[2] - 0.15)) > 0.01:
+            raise ValueError(f"{label}: unexpected Tsavo floor")
+        if not label.startswith("tv_"):
+            continue
+        if label == "tv_elev_oc3":
+            # Remain outside tv_elev_nokill for the lineup and button
+            # delays. The title's independent save must settle before OC1.
+            call("session.wait", until={"ticks": 300}, timeout_ms=220000)
+            row["button"] = call("hs.calls", script="sc_elevator_start", builtin="device_set_power")["calls"]
+        controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
+        row.update(insertion=controls.get("s_insertion_index"), elevator=controls.get("s_elevator_obj_control"),
+                   cavern=controls.get("s_cavern_obj_control"), saves=call("hs.calls", builtin="game_save")["calls"],
+                   checkpoint=call("campaign.checkpoint"))
+        if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
+            call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+            row["checkpoint"] = call("campaign.checkpoint")
+        save()
+        n = int(label[-1])
+        goal = (n, 0) if label.startswith("tv_elev") else (3, n)
+        if row["insertion"] != 1 or (row["elevator"], row["cavern"]) != goal:
+            raise ValueError(f"{label}: unexpected Tsavo objective")
+        if label == "tv_elev_oc1" and not any(c["script"] == "sc_elevator_start" for c in row["saves"]):
+            raise ValueError("missing Tsavo elevator save request")
+        if label == "tv_elev_oc3" and (not row["button"] or row["checkpoint"]["saving"]
+                                       or row["checkpoint"]["save_level"]):
+            raise ValueError("Tsavo entrance or checkpoint did not settle")
+        if label in ("tv_cav_oc1", "tv_cav_oc5"):
+            prior = {c["seq"] for c in previous["saves"]}
+            requested = any(c["script"] == "sc_cavern_start" and c["seq"] not in prior for c in row["saves"])
+            if not requested or not checkpoint_written(previous, row):
+                raise ValueError(f"{label}: no new Tsavo cavern checkpoint")
+        previous = row
+    print(f"{case}  Tsavo opening controls, cavern checkpoints and transfers through de confirmed", flush=True)
+
+
 def covenant_route(call, case, captures):
     """Test the two automatic changes on retained ground, without selecting a BSP."""
     route, crossing = retained_crossings(call, case, captures, "covenant", range(6, 17))
@@ -1232,6 +1335,8 @@ def main():
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
                         help="check the Command Center, Cave A and Highway A via controlled placements")
+    parser.add_argument("--tsavo-route", action="store_true",
+                        help="check Tsavo Highway controls, cavern saves and automatic changes through de")
     parser.add_argument("--covenant-route", action="store_true",
                         help="check the beach and first tower changes on The Covenant")
     parser.add_argument("--floodgate-exit", action="store_true",
@@ -1258,6 +1363,11 @@ def main():
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/020_base", "halo3_020_base") for c in args.cases):
             parser.error("--crows-nest-route needs --captures and explicit sandbox:halo3/020_base cases")
+        args.campaign = True
+    if args.tsavo_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/030_outskirts", "halo3_030_outskirts") for c in args.cases):
+            parser.error("--tsavo-route needs --captures and explicit sandbox:halo3/030_outskirts cases")
         args.campaign = True
     if args.covenant_route:
         if not args.captures or not args.cases or any(
@@ -1310,6 +1420,8 @@ def main():
     for case in args.cases or CASES:
         try:
             z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
+            if args.tsavo_route:
+                tsavo_route(call, case, args.captures)
             if args.covenant_route:
                 covenant_route(call, case, args.captures)
             if args.sierra_dam:
