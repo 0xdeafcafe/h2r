@@ -754,7 +754,7 @@ fn strip(ui: &Ui, app: &mut App, tag: TagId, w: u32, hgt: u32, actions: &mut Vec
             match i {
                 0 => actions.push(Action::UndoDoc(Doc::Tag(tag))),
                 1 => actions.push(Action::RedoDoc(Doc::Tag(tag))),
-                _ => ui.open_popup(&revert),
+                _ => { ui.open_popup(&revert); }
             }
         }
     }
