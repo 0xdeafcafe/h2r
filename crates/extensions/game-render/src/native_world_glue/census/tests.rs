@@ -211,9 +211,10 @@ fn dynamic_clusters_measure_indoors_from_geometry() {
     assert!(mean["coagulation"].1 >= 15, "Coagulation's canyons are open: {:?}", mean["coagulation"]);
 }
 
-/// A placement in a shut room is lit as the room: Old Mombasa's slab
-/// (`Instance(381)`) and leaning pillar (`Instance(387)`) in the room the lab's
-/// first view looks into stand on clusters 31 and 32, not open sky.
+/// A placement in a shut room is lit as the room: Old Mombasa's broken
+/// wall piece (`Instance(381)`) and leaning pillar (`Instance(387)`) in the
+/// room the lab's first view looks into take clusters 31 and 32, not open
+/// sky. A placement in the open stays outdoors.
 #[test]
 #[ignore = "needs the disc (H2_DISC)"]
 fn a_placement_takes_the_cluster_it_stands_on() {
@@ -222,14 +223,16 @@ fn a_placement_takes_the_cluster_it_stands_on() {
     let mut raw = Raw(files);
     let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
     let started = std::time::Instant::now();
-    let mut owners: Vec<Owner> = loaded.world.draws.iter().map(|d| d.owner).filter(|o| matches!(o, Owner::Instance(_))).collect();
-    owners.dedup();
-    let placed = owners.iter().filter(|o| native_render::program::placement_cluster(&loaded.world, **o).is_some()).count();
+    let placed = native_render::program::placement_clusters(&loaded.world);
     let took = started.elapsed();
+    let mut owners: Vec<Owner> = loaded.world.draws.iter().map(|d| d.owner).filter(|o| matches!(o, Owner::Instance(_))).collect();
+    owners.sort();
+    owners.dedup();
     for i in [381, 387] {
-        let c = native_render::program::placement_cluster(&loaded.world, Owner::Instance(i));
-        assert!(matches!(c, Some(31 | 32)), "Instance({i}) stands in the room: {c:?}");
+        let c = placed.get(&Owner::Instance(i));
+        assert!(matches!(c, Some(31 | 32)), "Instance({i}) is lit as its room: {c:?}");
     }
-    assert!(placed * 10 > owners.len() * 9, "most placements stand on a cluster: {placed} of {}", owners.len());
-    assert!(took.as_secs_f32() < 5.0, "{} placements in {took:?}", owners.len());
+    let open = owners.len() - placed.len();
+    assert!(!placed.is_empty() && open > 0, "some placements are under cover and some in the open: {} and {open} of {}", placed.len(), owners.len());
+    assert!(took.as_secs_f32() < 2.0, "{} placements in {took:?}", owners.len());
 }

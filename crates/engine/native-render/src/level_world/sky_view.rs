@@ -31,16 +31,18 @@ struct Node {
     count: u32,
 }
 
-/// A bounding volume hierarchy over triangles, for occlusion rays.
+/// A bounding volume hierarchy over triangles, for occlusion rays. Each
+/// triangle carries a tag (its owner's index, say) a query can skip or ask
+/// for.
 pub struct Occluders {
-    tris: Vec<[[f32; 3]; 3]>,
+    tris: Vec<([[f32; 3]; 3], u32)>,
     nodes: Vec<Node>,
 }
 
-fn bounds(tris: &[[[f32; 3]; 3]]) -> ([f32; 3], [f32; 3]) {
+fn bounds(tris: &[([[f32; 3]; 3], u32)]) -> ([f32; 3], [f32; 3]) {
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];
-    for t in tris {
+    for (t, _) in tris {
         for v in t {
             for k in 0..3 {
                 lo[k] = lo[k].min(v[k]);
@@ -52,9 +54,14 @@ fn bounds(tris: &[[[f32; 3]; 3]]) -> ([f32; 3], [f32; 3]) {
 }
 
 impl Occluders {
-    /// The hierarchy over `tris` (degenerate and non-finite ones dropped).
-    pub fn new(mut tris: Vec<[[f32; 3]; 3]>) -> Self {
-        tris.retain(|t| t.iter().flatten().all(|v| v.is_finite()));
+    /// The hierarchy over `tris` (non-finite ones dropped), all tagged 0.
+    pub fn new(tris: Vec<[[f32; 3]; 3]>) -> Self {
+        Self::tagged(tris.into_iter().map(|t| (t, 0)).collect())
+    }
+
+    /// The hierarchy over tagged triangles (non-finite ones dropped).
+    pub fn tagged(mut tris: Vec<([[f32; 3]; 3], u32)>) -> Self {
+        tris.retain(|(t, _)| t.iter().flatten().all(|v| v.is_finite()));
         let mut nodes = Vec::with_capacity(tris.len() / 2 + 1);
         if !tris.is_empty() {
             let n = tris.len();
@@ -63,7 +70,7 @@ impl Occluders {
         Self { tris, nodes }
     }
 
-    fn build(tris: &mut [[[f32; 3]; 3]], nodes: &mut Vec<Node>, first: usize, end: usize) -> usize {
+    fn build(tris: &mut [([[f32; 3]; 3], u32)], nodes: &mut Vec<Node>, first: usize, end: usize) -> usize {
         let (min, max) = bounds(&tris[first..end]);
         let me = nodes.len();
         nodes.push(Node { min, max, at: first as u32, count: (end - first) as u32 });
@@ -72,7 +79,7 @@ impl Occluders {
         }
         let axis = (0..3).max_by(|&a, &b| (max[a] - min[a]).total_cmp(&(max[b] - min[b]))).unwrap_or(0);
         let mid = first + (end - first) / 2;
-        let c = |t: &[[f32; 3]; 3]| t[0][axis] + t[1][axis] + t[2][axis];
+        let c = |(t, _): &([[f32; 3]; 3], u32)| t[0][axis] + t[1][axis] + t[2][axis];
         tris[first..end].select_nth_unstable_by(mid - first, |a, b| c(a).total_cmp(&c(b)));
         Self::build(tris, nodes, first, mid);
         let right = Self::build(tris, nodes, mid, end);
@@ -83,23 +90,49 @@ impl Occluders {
 
     /// Whether a ray from `origin` along `dir` meets any triangle.
     pub fn blocked(&self, origin: [f32; 3], dir: [f32; 3]) -> bool {
+        self.walk(origin, dir, &|_| true, true).is_some()
+    }
+
+    /// Whether the ray meets any triangle whose tag `keep` accepts.
+    pub fn blocked_by(&self, origin: [f32; 3], dir: [f32; 3], keep: &dyn Fn(u32) -> bool) -> bool {
+        self.walk(origin, dir, keep, true).is_some()
+    }
+
+    /// The tag of the nearest triangle the ray meets among those `keep`
+    /// accepts.
+    pub fn first(&self, origin: [f32; 3], dir: [f32; 3], keep: &dyn Fn(u32) -> bool) -> Option<u32> {
+        self.walk(origin, dir, keep, false).map(|(_, tag)| tag)
+    }
+
+    /// The nearest hit (`any`: the first found) as (distance, tag).
+    fn walk(&self, origin: [f32; 3], dir: [f32; 3], keep: &dyn Fn(u32) -> bool, any: bool) -> Option<(f32, u32)> {
         if self.nodes.is_empty() {
-            return false;
+            return None;
         }
         let inv = dir.map(|d| if d.abs() > 1e-12 { 1.0 / d } else { f32::INFINITY.copysign(d) });
+        let mut best: Option<(f32, u32)> = None;
         let mut stack = [0u32; 64];
         let mut top = 1;
         while top > 0 {
             top -= 1;
             let at = stack[top] as usize;
             let node = self.nodes[at];
-            if !slab(origin, inv, node.min, node.max) {
+            if !slab(origin, inv, node.min, node.max, best.map_or(f32::INFINITY, |b| b.0)) {
                 continue;
             }
             if node.count > 0 {
-                let tris = &self.tris[node.at as usize..(node.at + node.count) as usize];
-                if tris.iter().any(|t| crate::world_pick::ray_triangle(origin, dir, *t).is_some_and(|d| d > 1e-4)) {
-                    return true;
+                for (t, tag) in &self.tris[node.at as usize..(node.at + node.count) as usize] {
+                    if !keep(*tag) {
+                        continue;
+                    }
+                    if let Some(d) = crate::world_pick::ray_triangle(origin, dir, *t).filter(|d| *d > 1e-4)
+                        && best.is_none_or(|b| d < b.0)
+                    {
+                        best = Some((d, *tag));
+                        if any {
+                            return best;
+                        }
+                    }
                 }
             } else if top + 2 <= stack.len() {
                 // The left subtree is laid out right after its node.
@@ -108,13 +141,13 @@ impl Occluders {
                 top += 2;
             }
         }
-        false
+        best
     }
 }
 
-fn slab(o: [f32; 3], inv: [f32; 3], min: [f32; 3], max: [f32; 3]) -> bool {
+fn slab(o: [f32; 3], inv: [f32; 3], min: [f32; 3], max: [f32; 3], far: f32) -> bool {
     let mut t0 = 0.0f32;
-    let mut t1 = f32::INFINITY;
+    let mut t1 = far;
     for k in 0..3 {
         let a = (min[k] - o[k]) * inv[k];
         let b = (max[k] - o[k]) * inv[k];

@@ -22,11 +22,12 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}` |
 
 A batch's cluster is its first cluster-owned draw's. A batch of
-placements takes the cluster most of its placements stand on
-(`program::placement_cluster`: the first opaque cluster surface straight
-down from a placement's centre, else straight up), so a slab or pillar in a
-shut room is lit as the room. A batch whose placements stand on no cluster
-takes the outdoor record (`OUTDOOR`, 511).
+placements takes the cluster most of its placements are lit as
+(`program::placement_clusters`, one BVH over the world's opaque triangles).
+From a placement's centre, over half the sky-view directions open means it
+is in the open (the outdoor record, `OUTDOOR`, 511). Otherwise it takes the
+first cluster surface straight down, else straight up: a broken wall or a
+pillar in a shut room is lit as the room.
 
 When lighting or texture filtering changes,
 `ProgramSet` reuses the cluster's draw block and keys each binding by
@@ -56,7 +57,8 @@ sky view  = share of rays that escape: 48 points a cluster, spread by area
             transparents let the sky through)
 openness  = min(1, sky view / SKY_VIEW_OPEN)       SKY_VIEW_OPEN = 0.5
 ambient   = mix(shut sky, open sky, openness)
-          + LIGHT_FILL * (sum of the record's light colours) * (1 - openness)
+          + LIGHT_FILL * (sum of the record's light colours) * (1 - openness),
+            at most LIGHT_FILL_MAX (0.08) luminance
 ```
 
 The shut sky leans to the sky light's hue (`level_world::clusters::authored_sky`): the light a bake bounces into rooms, purple on Midship and warm on Old Mombasa. A sky with a black fallback colour (Midship, in space) takes that hue for its upper hemisphere too.
