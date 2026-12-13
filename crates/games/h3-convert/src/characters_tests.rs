@@ -128,7 +128,7 @@ fn a_head_marker_binds_the_hunter_without_renaming_its_skeleton() {
     assert!(!losses.iter().any(|l| l.contains("head_node_index")));
 }
 
-fn check_character_chain(c: &Spartan, graph: &str) {
+fn check_character_chain(c: &Spartan, graph: &str) -> defs::Record {
     let find = |key: &TagKey| c.object.tags.iter().find(|t| t.key == *key).unwrap_or_else(|| panic!("missing {key}"));
     let hlmt = find(&c.biped.hlmt).to_store().unwrap();
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
@@ -142,6 +142,7 @@ fn check_character_chain(c: &Spartan, graph: &str) {
         assert!(key.path.starts_with("halo3\\"));
         find(key).to_store().unwrap();
     }
+    h
 }
 
 #[test]
@@ -156,9 +157,6 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
             .unwrap_or_else(|e| panic!("{}: {e}", unit.role));
         assert_eq!(c.biped.key, TagKey::new(FourCC(*b"bipd"), format!("halo3\\{}", unit.biped)));
         assert_eq!(c.biped.hud, None);
-        if matches!(unit.role, "brute" | "jackal") {
-            assert!(c.object.losses.iter().any(|(_, reason)| reason.contains("sandbox body uses the default variant")));
-        }
         assert!(!c.object.materials.is_empty(), "{}", unit.role);
         assert!(!c.object.tags.iter().any(|t| t.key.path.contains("\\fp\\")));
         let mut template = template_tag();
@@ -168,7 +166,17 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
         assert!(!losses.iter().any(|l| l.contains("node_index")), "{}: {losses:?}", unit.role);
         // Crewmen share the Marine rig on the disc.
         let graph = if unit.role == "crewman" { r"objects\characters\marine\marine" } else { unit.biped };
-        check_character_chain(&c, graph);
+        let model = check_character_chain(&c, graph);
+        let losses = &c.object.losses;
+        if unit.role == "brute" {
+            let Some(Val::Block(variants)) = model.at("variants") else { panic!("missing Brute variants") };
+            assert_eq!(variants.len(), 12);
+            assert_eq!(variants[11].get("name"), Some(&Val::text("captain_major")));
+            assert_eq!(losses.iter().filter(|(_, why)| why.contains("omitted with instanced meshes")).count(), 12);
+        } else if unit.role == "jackal" {
+            assert!(losses.iter().any(|(_, why)| why.contains("sandbox body uses the default variant")
+                && why.contains("unsupported state")), "Jackal losses: {losses:?}");
+        }
     }
 }
 
