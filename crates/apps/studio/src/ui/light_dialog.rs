@@ -205,7 +205,7 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
     });
     ui.separator();
     if active {
-        ui.text_disabled("Closing keeps the queue running; the console's jobs list shows it");
+        ui.text_disabled("The queue keeps running after you close this window. Follow it in Jobs.");
     }
     let mut close = false;
     if active {

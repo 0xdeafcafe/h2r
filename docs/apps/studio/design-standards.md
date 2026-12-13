@@ -32,7 +32,7 @@ items. All dimensions are in logical points.
 | Component | Use | Examples |
 |---|---|---|
 | `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
-| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Console jobs, Review, Playlists |
+| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
 | `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Game types and modes, sky presets, restore changes |
 | `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |

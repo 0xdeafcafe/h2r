@@ -176,7 +176,7 @@ fn result(ui: &Ui, app: &App, s: &BakeStatus) {
         ("success", _) => (success_line(map, s.seconds, app), theme::OK),
         ("stopped", _) => (format!("Cancelled after {:.1} s", s.seconds), theme::WARN),
         (_, Some(e)) => (format!("Failed: {e}"), theme::ERROR),
-        _ => ("Failed (see the console)".to_owned(), theme::ERROR),
+        _ => ("Failed (see Jobs)".to_owned(), theme::ERROR),
     };
     controls::note(ui, &head, Some(colour));
     if let Reload::Refused(why) = &app.light_bake.reload {

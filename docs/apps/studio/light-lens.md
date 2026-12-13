@@ -331,13 +331,13 @@ Retail maps use the shipped lightmaps for their game. `env.tab` omits
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it; a failure is one line and opens the console on its log); off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
+| **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it; a failure is one line and opens its log in Jobs); off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
 | **Lightmaps...** | opens the [Lightmaps](#lightmaps) window |
 
 ```text
-Bake ──> console job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>
+Bake ──> background job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>
            │ stdout and stderr lines (the job's log, job.log)
            └─> parse_log: "baking at" (a BSP starts), "phases, memory M: ..." (its steps),
                the .h2lm line, "<status> in S s, B bytes" (it ends), "failed in S s: why"
@@ -346,8 +346,8 @@ success ──> light_bake_settle ──> reload outbox ──> play: lighting.r
                                                          answered: the bake's `applied`
 ```
 
-Studio runs [`bake-lightmaps`](studio-console.md) as a console job. The
-Console shows its output, log and Problems. The job writes
+Studio runs [`bake-lightmaps`](studio-console.md) as a background job. The
+Jobs drawer shows its output and log. Problems lists its diagnostics. The job writes
 `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` in the paired game's data folder.
 
 Every completed bake sends [`lighting.reload`](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)
@@ -372,7 +372,7 @@ Bake section's **Generate lightmaps...** and the Lightmaps window's
 | **Generate**, **Cancel** | start the queue, or close the dialog |
 
 ```text
-Generate ──> Queue [map, map, ...] ──> one console job bake-lightmaps per map, in order
+Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps per map, in order
    frame ──> light_queue_tick: the running map's log ──> state, percent
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
@@ -383,7 +383,7 @@ percent while it runs, `baked`, `up to date` when every BSP was kept,
 queue, weighted by each map's BSPs. A map's percent is the BSPs ended of
 those expected, or the verb's own `progress` line when it prints one.
 **Cancel queue** stops the running map's job and drops the maps waiting. **Cancel** on a running bake of a queue does the same, and every Cancel holds the background bake: nothing starts again until a bake is asked for or `lighting.bake.auto {enabled: true}`.
-**Close** leaves the queue running: the Console's jobs list shows each
+**Close** leaves the queue running: the Jobs drawer shows each
 `bake-lightmaps` job. **New bake** returns to the form once the queue ended.
 
 One queue and one bake run at a time. Each map that bakes sends the

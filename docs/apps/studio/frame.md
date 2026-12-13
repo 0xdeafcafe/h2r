@@ -189,7 +189,7 @@ placement picked in Here is a hop to `place:` from Here; clearing the pick
 takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
-`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"imports"|"", tags?: {types?, text?, uses?}}`
+`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"patches"|"imports"|"", tags?: {types?, text?, uses?}}`
 sets the divider, the home, the Scenario home's tool, the drawer and the [Scenario tags](#map-tags) filters; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.

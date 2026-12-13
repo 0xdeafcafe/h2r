@@ -168,7 +168,7 @@ App::content() -> ui::content_home::draw
    when no Halo 2 source is open). The level reads on the worker
    ([loading.md](loading.md)).
 3. **Install.** **Install** and **Update** are
-   `Action::InstallContent(id)`: the console job `install-content`
+   `Action::InstallContent(id)`: the background job `install-content`
    (`app/jobs/catalog.rs`) with the source's id. The job runs
    `ark_install::Ark::for_source` with the selected row and its snapshot.
    The installer rechecks the inputs before writing on a
@@ -218,5 +218,5 @@ App::content() -> ui::content_home::draw
 
 - [import](../cli/import.md): the scan, the kinds and the installs.
 - [loading.md](loading.md): levels read off the UI thread.
-- [studio-console.md](studio-console.md): the console jobs.
+- [studio-console.md](studio-console.md): the background jobs.
 - [frame.md](frame.md): the frame Home leads into.

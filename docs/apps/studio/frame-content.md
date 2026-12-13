@@ -85,14 +85,17 @@ crowd the status. Hover to see counts or a full message. Clicking the
 message opens Console and its context menu copies the message.
 
 Drawer-only panels use the footer as their tab strip, with dragging
-and a context menu for docking. Mixed docks keep their own strip.
+and a context menu for docking. Imports stays in the footer. Mixed docks
+keep their own strip.
 
 **Pending edits** lists changes waiting for the game. **Console** has
-separate Terminal, Agent and Job output views. **Imports** tracks map
-conversions.
+Terminal and Agent views. **Jobs** lists background tasks and their
+logs. **Imports** tracks map conversions.
 
-The **Problems** badge counts errors and warnings. The panel also lists
-notes and groups identical messages by source, check and severity.
+The **Problems** badge counts errors and warnings. Use **Notes** to include
+informational rows. The panel groups repeated messages by source, check
+and severity.
+
 Expand a group to open an individual location. The panel totals and
 `problems.list` include every occurrence.
 
