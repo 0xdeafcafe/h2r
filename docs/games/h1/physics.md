@@ -144,7 +144,7 @@ A vehicle's tick through the seam (`h1_sim::seam`, `StepHost` in
 
 | Step | `StepHost` call | `h1-sim` |
 |---|---|---|
-| store | `store(h1_sim::store::KIND)` | `H1Store`, registered by `h1_sim::register` (`steps::register_store`); an object it does not hold is read through `definition` and `with_tags` (the definition's mark, then the entry) and starts at rest |
+| store | `store(h1_sim::store::KIND)` | `H1Store`, registered by `h1_sim::register` (`steps::register_store`); the live `definition` selects its marked entry through `with_tags` once per map epoch. A new object or a handle reused for another entry after a rewind starts at rest. A matching restored object keeps its state |
 | body | `body`, `control` | the host's origin, axes and velocities; the driver's unit control |
 | reconcile | | `h1_sim::reconcile::reconcile` |
 | step | `with_structure` | `h1_sim::vehicle::step` over `h1_sim::structure::Structure` built on the host's `StructureView`; the materials' Halo 1 types are mapped once per view generation (`h1_sim::seam::material_types`) |
@@ -285,15 +285,18 @@ analytic world (plane, slope, wall, step, water plane), so the port and the
 reference see the same answers.
 
 Halo 1 scales ground friction by the surface's material type through the
-`materials` rows. A Halo 1 structure keeps the type per collision surface; a
-Halo 2 structure maps its material to one through a table in `h1-contract`
-(**Design**, a data table in the sandbox content).
+`materials` rows. `h1_sim::structure::Structure` resolves a collision
+palette index through the types mapped by `h1-contract`. A surface with
+index `0xffff`, such as the c10 sky boundary, still blocks movement and rays
+but has no material (`None`, mass point record `-1`). An index outside the
+palette or a referenced row without a mapped type raises a named gap.
 
 ## Havok interplay
 
 | Concern | Owner |
 |---|---|
-| Vehicle against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
+| Vehicle with `phys` against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
+| Scripted seat or prop without `phys` | Havok keeps structure contacts. `h1_sim::seam::tick` reads the host pose and runs animation without writing a pose or corrective velocity. This lets `unit_open` move the cryotube door while its rider stays seated. |
 | Biped against structure | the Halo 1 step, stages 5 and 6 |
 | Two Halo 1 vehicles with positive `phys` radii | `Halo1Vehicles` rejects the contact. Neither vehicle runs the object pair pass. |
 | Other vehicle pairs, vehicle against crate, scenery or biped | Havok contacts on the converted `phmo` body |

@@ -121,9 +121,12 @@ impl<'a, G: GuestRead> Structure<'a, G> {
         None
     }
 
-    /// The Halo 1 type of a structure material index; an unmapped one is a
-    /// named gap and answers no type.
+    /// A surface can explicitly have no material (e.g. the sky boundary
+    /// in c10). Only a reference to a missing or unmapped row is a gap.
     fn material(&self, index: u16) -> Option<u16> {
+        if index == u16::MAX {
+            return None;
+        }
         match self.materials.get(usize::from(index)).copied().flatten() {
             Some(t) => Some(t),
             None => self.fail(Error::Gap("a structure material with no Halo 1 type")),
@@ -438,8 +441,7 @@ mod tests {
     use super::*;
     use sim_collision::synth::{Builder, CONSTS, Image, SOLID, leaf, surface};
 
-    #[test]
-    fn a_placed_floor_above_the_main_bsp_stops_a_falling_biped() {
+    fn floor_with_material(material: u16) -> Builder {
         let mut floor = Builder::default();
         floor.planes.push([0., 0., 1., 0.]);
         floor.nodes.push((0, SOLID, leaf(0)));
@@ -448,7 +450,35 @@ mod tests {
         floor.nodes_2d.push(([0., 0., -1.], [surface(0); 2]));
         let points = [[-4., -4., 0.], [4., -4., 0.], [4., 4., 0.], [-4., 4., 0.]];
         let first = floor.ring(0, &points, false);
-        floor.surfaces.push((0, first, 0, 0, 0));
+        floor.surfaces.push((0, first, 0, 0, material));
+        floor
+    }
+
+    #[test]
+    fn a_surface_without_a_material_still_blocks_rays_and_sweeps() {
+        let floor = floor_with_material(u16::MAX);
+        let mut g = Image::new(0x1000, 0x5000);
+        floor.write(0x1000, |at, bytes| g.put(at, bytes));
+        let bsp = Bsp::decode(&g, 0x1000, Bsp::read_header(&g, 0x1000).unwrap(), &CONSTS).unwrap();
+        let mut world = Structure::new(&bsp, &g, 0, &[0], &[None], ([-10.; 3], [10.; 3]));
+        let origin = [0., 0., 0.2];
+        let down = [0., 0., -0.5];
+        assert_eq!(world.ray(origin, down).unwrap().surface.material, None);
+        assert!(world.gather_move(0, origin, 0.5, 0.1, 0.4));
+        let (hit, feature) = world.sweep_feature(origin, down).unwrap();
+        assert_eq!(hit.surface.material, None);
+        assert_eq!(feature.material, u16::MAX);
+        assert_eq!(world.take_error(), None);
+
+        for index in [0, 1] {
+            assert_eq!(world.material(index), None);
+            assert_eq!(world.take_error(), Some(Error::Gap("a structure material with no Halo 1 type")));
+        }
+    }
+
+    #[test]
+    fn a_placed_floor_above_the_main_bsp_stops_a_falling_biped() {
+        let floor = floor_with_material(0);
         let mut g = Image::new(0x1000, 0x5000);
         floor.write(0x1000, |at, bytes| g.put(at, bytes));
         let bsp = Bsp::decode(&g, 0x1000, Bsp::read_header(&g, 0x1000).unwrap(), &CONSTS).unwrap();

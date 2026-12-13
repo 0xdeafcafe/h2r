@@ -1,7 +1,8 @@
 //! Halo 1's vehicles against the structure (docs/games/h1/physics.md,
 //! "Havok interplay"): the Halo 1 step owns a vehicle's contact with the
 //! level (stage 3). The listener ([`sim_havok::halo::contact_filter`])
-//! refuses that contact only while the step drives the vehicle. The match
+//! refuses that contact only while the step drives a vehicle with a
+//! `phys`. A fixed seat with no `phys` keeps host collision. The match
 //! chooses the movement model unless a recording or hover runs the
 //! vehicle's own model ([`vehicle::scripted_motion`]). Two such vehicles
 //! with positive `phys` radii also pass each other ([`single`]).
@@ -75,7 +76,11 @@ impl Halo1Vehicles {
         };
         match (a, b) {
             (Body::Structure, Body::Object { kind: VEHICLE, definition, address })
-            | (Body::Object { kind: VEHICLE, definition, address }, Body::Structure) => drives(definition, address),
+            | (Body::Object { kind: VEHICLE, definition, address }, Body::Structure) => {
+                // Both branches of 0x84d40 own the structure. With no
+                // phys the vehicle update skips that call altogether.
+                drives(definition, address) && single(j, definition).is_some()
+            }
             // Neither side calls 0x84c00. A staged vehicle can pair with a
             // single-routine one from its side (0x84ce0..0x84cf7).
             (
@@ -138,9 +143,20 @@ mod tests {
     const H2: u32 = 0x0000_0002;
 
     #[test]
-    fn a_halo_1_vehicle_against_the_structure_is_the_steps_in_either_order() {
-        assert!(refuses(Body::Structure, object(VEHICLE, H1)));
-        assert!(refuses(object(VEHICLE, H1), Body::Structure));
+    fn only_a_vehicle_with_physics_takes_structure_contacts_from_havok() {
+        let a = object(VEHICLE, H1);
+        let tags = vehicle_tags();
+        let mut j = Journal::new(&tags);
+        let pair = |x, y, j: &Journal| Halo1Vehicles::rejects_by(x, y, format, halo1, j);
+        for radius in [1.0f32, -1.0] {
+            j.put(0x5000, radius.to_bits()).unwrap();
+            assert!(pair(Body::Structure, a, &j) && pair(a, Body::Structure, &j));
+        }
+        // a10's cryotube has a valid entry, but no phys part.
+        j.put(0x4004, 0).unwrap();
+        j.put(0x4008, 0).unwrap();
+        assert!(!pair(Body::Structure, a, &j) && !pair(a, Body::Structure, &j));
+        assert!(!refuses(Body::Structure, a), "no entry");
     }
 
     #[test]
@@ -152,7 +168,7 @@ mod tests {
 
     #[test]
     fn gameplay_keeps_host_contacts_except_during_recordings_and_hover() {
-        let tags = Tags::default();
+        let tags = vehicle_tags();
         let mut j = Journal::new(&tags);
         let a = object(VEHICLE, H1);
         let wall = Body::Structure;
@@ -171,11 +187,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_two_single_routine_vehicles_pass_through_each_other() {
-        // Two definitions, each with its own h1mv and phys. Both planes
-        // in the b30 insertion actually share one definition.
-        const OTHER: u32 = 0x8000_0002;
+    const OTHER: u32 = 0x8000_0002;
+
+    /// Two definitions, each with its own h1mv and phys.
+    fn vehicle_tags() -> Tags {
         let mut tags = Tags::default();
         tags.0.extend([(0x0054_7f00, 0x1000), (0x1018, 5), (0x004e_3b44, 0x2000)]);
         for (id, def, root, data) in [(H1, 0x3000, 0x4000, 0x5000), (OTHER, 0x6000, 0x7000, 0x8000)] {
@@ -195,6 +210,13 @@ mod tests {
                 (data, 1.0f32.to_bits()),
             ]);
         }
+        tags
+    }
+
+    #[test]
+    fn only_two_single_routine_vehicles_pass_through_each_other() {
+        // Both planes in the b30 insertion share a definition.
+        let tags = vehicle_tags();
         let a = object(VEHICLE, H1);
         let b = object(VEHICLE, OTHER);
         let pair = |x, y, j: &Journal| Halo1Vehicles::rejects_by(x, y, format, halo1, j);

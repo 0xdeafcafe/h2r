@@ -489,6 +489,34 @@ fn the_seam_reads_a_vehicle_it_meets_first_into_the_hosts_store() {
 }
 
 #[test]
+fn a_rewound_handle_uses_its_live_definition_even_when_both_entries_are_cached() {
+    use sim_objects::movement::Kind;
+    use sim_objects::steps::{MovementStep, Step};
+    let step = crate::seam::Halo1Movement;
+    let mut host = Host::new(VEHI);
+    let handle = 0x000a_0001;
+    assert_eq!(step.step(Kind::Vehicle, handle, &mut host), Step::Unported(crate::seam::NO_STRUCTURE));
+    host.store.as_mut().unwrap().objects.get_mut(&handle).unwrap().flags = 0x20;
+    host.definition = BIPD;
+    assert_eq!(step.step(Kind::Biped, handle, &mut host), Step::Unported(crate::seam::NO_MOTION));
+    let crew = host.store.as_ref().unwrap().get(handle).unwrap();
+    assert_eq!((crew.entry, crew.flags, crew.pose), (BIPD_ENTRY, 0, None));
+    assert!(matches!(crew.body, Body::Biped(_)));
+
+    host.store.as_mut().unwrap().objects.get_mut(&handle).unwrap().flags = 0x20;
+    assert_eq!(step.step(Kind::Biped, handle, &mut host), Step::Unported(crate::seam::NO_MOTION));
+    assert_eq!(host.store.as_ref().unwrap().get(handle).unwrap().flags, 0x20);
+    host.definition = VEHI;
+    assert_eq!(step.step(Kind::Vehicle, handle, &mut host), Step::Unported(crate::seam::NO_STRUCTURE));
+    let vehicle = host.store.as_ref().unwrap().get(handle).unwrap();
+    assert_eq!((vehicle.entry, vehicle.flags), (ENTRY, 0));
+    assert!(matches!(vehicle.body, Body::Vehicle(_)));
+
+    host.definition = HALO2;
+    assert_eq!(step.step(Kind::Vehicle, handle, &mut host), Step::Unported(crate::seam::NO_ENTRY));
+}
+
+#[test]
 fn a_players_biped_whose_entry_holds_no_player_information_is_its_gap() {
     use sim_objects::movement::Kind;
     use sim_objects::steps::{Motion, MovementStep, Step};
@@ -506,7 +534,7 @@ fn a_players_biped_whose_entry_holds_no_player_information_is_its_gap() {
 }
 
 #[test]
-fn a_turret_tick_takes_the_hosts_body_and_hands_it_back() {
+fn a_fixed_seat_animates_without_driving_its_host_body() {
     let mut t = tags();
     t.entry(0xe900_0010, 0x80_0000, &vehicle_entry(6));
     let (_, read) = crate::lookup::entry(&t, 0xe900_0010).unwrap();
@@ -523,8 +551,19 @@ fn a_turret_tick_takes_the_hosts_body_and_hands_it_back() {
     let out = crate::outputs::read(0x000d_0001).expect("a tick publishes");
     assert_eq!((out.inputs, out.suspension, out.blur), ([0.0; 4], [0; 8], true));
     assert_eq!(o.pose.unwrap().position, head.position);
-    let placed = placed.expect("a vehicle on no parent is placed");
-    assert_eq!((placed.position, placed.velocity, placed.angular), (head.position, [0.0; 3], [0.0; 3]));
+    assert!(placed.is_none());
+
+    // The host moved the seat by less than the reconcile tolerance.
+    // Opening still runs, with no impulse back to the closed pose.
+    let mut read = read;
+    read.tail.graph = true;
+    let mut moved = head;
+    moved.position[2] -= 0.004635;
+    let (outcome, placed) = crate::seam::tick(&mut o, &read, &moved, &control, &[], &[], &mut Plane::ground(0.0));
+    let Outcome::Ran(tail) = outcome else { panic!("seat step did not run") };
+    assert!(!tail.physics && tail.events.contains(&StepEvent::Animate));
+    assert_eq!(o.pose.unwrap().position, moved.position);
+    assert!(placed.is_none());
 
     // An attached vehicle is its parent's to place.
     let attached = sim_objects::steps::Body { attached: true, ..head };

@@ -43,7 +43,7 @@ use crate::lookup::{self, LookupError};
 use crate::outputs::{self, Outputs};
 use crate::reconcile;
 use crate::state::{Body, H1Object, vehicle_flag};
-use crate::store::{self, Missing, run};
+use crate::store::{self, run};
 use crate::structure::Structure;
 use crate::vehicle::{Control, Input, Outcome, export};
 use crate::world::World;
@@ -108,44 +108,32 @@ fn h1(host: &mut dyn StepHost) -> Option<&mut H1Store> {
     host.store(store::KIND)?.as_any_mut()?.downcast_mut::<H1Store>()
 }
 
-/// The entry `object` needs, read from the host's tags: by the datum the
-/// store names, or by the mark of the object's definition.
-fn read_entry(host: &mut dyn StepHost, object: u32, missing: Missing) -> Result<Option<(u32, Read)>, &'static str> {
-    let datum = match missing {
-        Missing::Nothing => return Ok(None),
-        Missing::Entry(datum) => Some(datum),
-        Missing::Object => None,
-    };
-    let definition = match datum {
-        Some(_) => 0,
-        None => host.definition(object).ok_or(NO_DEFINITION)?,
-    };
-    let mut found: Option<Result<(u32, Read), LookupError>> = None;
+/// Check the live definition even for a known handle. A cinematic rewind
+/// can replay the same handle allocation with a different object.
+fn bind_object(host: &mut dyn StepHost, object: u32) -> Result<(), &'static str> {
+    let definition = host.definition(object).ok_or(NO_DEFINITION)?;
+    if h1(host).ok_or(NO_STORE)?.bind_cached(object, definition) {
+        return Ok(());
+    }
+    let mut found = None;
     let lent = host.with_tags(&mut |tags: &dyn TagBytes| {
-        found = Some(entry_from(tags, datum, definition));
+        found = entry_from(tags, definition).ok();
     });
     if !lent {
         return Err(NO_TAGS);
     }
-    match found {
-        Some(Ok(r)) => Ok(Some(r)),
-        _ => Err(NO_ENTRY),
-    }
+    let (datum, read) = found.ok_or(NO_ENTRY)?;
+    h1(host).ok_or(NO_STORE)?.bind_definition(object, definition, datum, read);
+    Ok(())
 }
 
-/// `datum`'s entry, or the one the definition `definition` (a full datum)
-/// marks.
-fn entry_from(tags: &dyn TagBytes, datum: Option<u32>, definition: u32) -> Result<(u32, Read), LookupError> {
-    let datum = match datum {
-        Some(d) => d,
-        None => {
-            let loc = tags
-                .locate(definition as u16)?
-                .filter(|l| l.datum == definition)
-                .ok_or(LookupError::NoTag { datum: definition })?;
-            lookup::marked(tags, loc.address)?.ok_or(LookupError::NoTag { datum: definition })?
-        }
-    };
+/// The entry marked by the full definition datum.
+fn entry_from(tags: &dyn TagBytes, definition: u32) -> Result<(u32, Read), LookupError> {
+    let loc = tags
+        .locate(definition as u16)?
+        .filter(|l| l.datum == definition)
+        .ok_or(LookupError::NoTag { datum: definition })?;
+    let datum = lookup::marked(tags, loc.address)?.ok_or(LookupError::NoTag { datum: definition })?;
     let (_, read) = lookup::entry(tags, datum)?;
     Ok((datum, read))
 }
@@ -191,10 +179,7 @@ pub fn material_types(view: &StructureView<'_>) -> Arc<[Option<u16>]> {
 /// One tick of the vehicle `object`, or the named gap that stops it.
 fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> {
     // The store, and the entry of an object it meets first.
-    let missing = h1(host).ok_or(NO_STORE)?.missing(object);
-    if let Some((datum, read)) = read_entry(host, object, missing)? {
-        h1(host).ok_or(NO_STORE)?.fill(object, datum, read);
-    }
+    bind_object(host, object)?;
     let head = host.body(object).ok_or(NO_BODY)?;
     let control = host.control(object).unwrap_or_default();
     let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
@@ -247,10 +232,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
 /// step ([`crate::host::step_object`]) over the structure the host lends,
 /// and the motion it left written back.
 fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> {
-    let missing = h1(host).ok_or(NO_STORE)?.missing(object);
-    if let Some((datum, read)) = read_entry(host, object, missing)? {
-        h1(host).ok_or(NO_STORE)?.fill(object, datum, read);
-    }
+    bind_object(host, object)?;
     let m = host.motion(object).ok_or(NO_MOTION)?;
     let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
     let mut frame = crate::host::frame(&m);
@@ -311,7 +293,7 @@ pub const JET_THRUSTERS: &str = "jet thrusters";
 /// the host's body `head` reconciled with its pose, the step with the
 /// driver's `control` and the thrusters' `markers`, the outputs published
 /// ([`publish`]), and the body the host is handed (`None` for an attached
-/// vehicle, whose parent places it).
+/// vehicle or a scripted prop with no `phys`).
 pub fn tick(
     h1o: &mut H1Object,
     read: &Read,
@@ -322,7 +304,11 @@ pub fn tick(
     world: &mut dyn World,
 ) -> (Outcome, Option<steps::Body>) {
     let phys = read.phys.as_ref();
-    if !head.attached {
+    if phys.is_none() {
+        // 0x39450 skips the integrator for these. Follow the host's
+        // animated seat instead of steering it back to its first pose.
+        h1o.pose = Some(reconcile::pose_of(head, None));
+    } else if !head.attached {
         let gap = h1o.pose.as_ref().map(|p| reconcile::gap(p, head, phys));
         let did = reconcile::reconcile(&mut h1o.pose, &mut h1o.flags, head, phys);
         reconcile::note(h1o.handle, did, gap);
@@ -366,8 +352,8 @@ pub fn tick(
     if let Outcome::Ran(_) = outcome {
         publish(h1o, read);
     }
-    let placed = match (&outcome, h1o.pose, head.attached) {
-        (Outcome::Ran(_), Some(target), false) => Some(reconcile::hand_off(head, &target, phys)),
+    let placed = match (&outcome, h1o.pose, head.attached, phys) {
+        (Outcome::Ran(_), Some(target), false, Some(_)) => Some(reconcile::hand_off(head, &target, phys)),
         _ => None,
     };
     (outcome, placed)
