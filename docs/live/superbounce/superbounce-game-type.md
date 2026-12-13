@@ -116,8 +116,8 @@ side for each of the recipe's steps and wipe back as the charge runs
 out ("The charge segments" in hud-kit.md); Assault's red arming bar
 over the readout's rows, filled by the recipe's steps, with a short
 ending when primed
-("The arming bar" in hud-kit.md); "Primed!" in the
-notification list, as Assault's "Bomb armed!";
+("The arming bar" in hud-kit.md); a live `Primed` heading with the
+target group until launch or charge loss;
 the step's verb on the game's prompt line ("Hold (crouch) and walk under", "Let go
 of (crouch)", "Walk out to stand up"); and the game's navpoint over a
 crouch spot while not primed, with the distance in metres, and over the
@@ -125,8 +125,8 @@ chosen strip while primed, with the drop in metres
 ([Floor marks](superbounce-landings.md#floor-marks)).
 `crates/extensions/game-superbounce/src/superbounce_hud.rs` registers it with the
 kit and feeds it each tick from the mode's state (`view`); with the mode
-off every element is hidden. Launch and drop are on the strips' labels
-in the world and in the agent API, not on the HUD.
+off every element is hidden. The readout gives the target drop on approach and
+launch speed after impact. A held Pogo has its own [trick battery](pogo-stick.md#phases-and-tricks).
 
 **The readout.** Three rows right of the motion tracker and a fourth
 over the arming bar, a second HUD on

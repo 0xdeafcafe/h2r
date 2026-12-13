@@ -32,7 +32,7 @@
 //!   view never reaches the screen.
 //! - **Framing and impact** ([`Feel`], from the followed rider). The
 //!   camera drops back by up to [`PULL`] of the boom for a trick, more for
-//!   one that turns the whole rider. During an aerial trick it arcs
+//!   one that turns the whole rider. Each trick makes one full orbit
 //!   around the rider, testing the rotated boom against the level each
 //!   frame. A landing knocks it down toward the eye's height, recovering at
 //!   [`DIP_RECOVER`] ([`Kick`]).
@@ -40,16 +40,16 @@
 //!   first-person arms and weapon (`points::FIRST_PERSON_RENDER`) are not
 //!   drawn over it, as the Blind skull leaves them out.
 
+use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use timeline::host_clock::Instant;
 
 use guest_layout::{GuestMemory, points};
 use engine::render_loop::views::VIEW_STRIDE;
 use hooks::Flow;
 use superbounce::Vec3;
 
-use crate::pogo::{Phase, Sample, Trick};
+use crate::pogo::{Sample, TICK_RATE, Trick};
 use crate::pogo_pose::trick_weight;
 use crate::spectator_view::{CHASE_DRAWN as DRAWN, Pose, draw_chase_view, retail_view};
 
@@ -89,7 +89,7 @@ pub struct Feel {
     pub reach: f32,
     /// How far down the camera is knocked.
     pub dip: f32,
-    /// Signed yaw around the rider in radians, relative to the player's aim.
+    /// Unwrapped yaw from the player's aim, zero to ±TAU over one trick.
     pub orbit: f32,
 }
 
@@ -105,13 +105,12 @@ impl Feel {
         let (pull, orbit) = s.trick.map_or((0.0, 0.0), |(t, p)| {
             let big = t.flips() != 0.0 || t.spins() != 0.0 || t == Trick::Superman;
             let pull = trick_weight(p) * if big { PULL } else { PULL * SMALL_PULL };
-            // A forced pose on the ground keeps the normal chase heading.
-            // Leave the last tenth of the trick for the camera to settle.
-            let orbit = if matches!(s.phase, Phase::Spring | Phase::Ride) && (0.0..0.9).contains(&p) {
-                let arc = if big { 68.0_f32 } else { 45.0_f32 };
-                let side = if t.flips() < 0.0 || t.spins() > 0.0 { -1.0 } else { 1.0 };
-                let wave = (std::f32::consts::PI * p / 0.9).sin();
-                side * arc.to_radians() * wave * wave
+            // Flight and pogo.test both supply progress with eased ends.
+            // Counter-rotate a spin so the rider doesn't turn with the lens.
+            // Mount weight and aim pitch must never scale a complete turn.
+            let side = if t.flips() < 0.0 || t.spins() > 0.0 { -1.0 } else { 1.0 };
+            let orbit = if mounted > 0.0 && p.is_finite() {
+                side * TAU * p.clamp(0.0, 1.0)
             } else {
                 0.0
             };
@@ -119,7 +118,7 @@ impl Feel {
         });
         Feel {
             reach: 1.0 + pull * mounted,
-            orbit: orbit * mounted,
+            orbit,
             dip: s.squash.clamp(0.0, 1.0) * DIP * mounted,
         }
     }
@@ -149,14 +148,10 @@ impl Kick {
             let step = REACH_RATE * dt;
             self.now.reach += (goal - self.now.reach).clamp(-step, step);
         }
-        // Smooth the tick samples in seconds, never integrate the angle
-        // into the player's yaw. Settle exactly behind for the approach.
+        // The renderer blends camera bases between samples. Filtering
+        // this scalar would lag the pose and rewind from ±TAU to zero.
         if goal.orbit.is_finite() {
-            let blend = 1.0 - (-dt * crate::pogo::TICK_RATE).exp();
-            self.now.orbit += (goal.orbit - self.now.orbit) * blend;
-            if goal.orbit == 0.0 && self.now.orbit.abs() < 0.001 {
-                self.now.orbit = 0.0;
-            }
+            self.now.orbit = goal.orbit;
         }
         if goal.dip.is_finite() {
             let goal = goal.dip.clamp(0.0, DIP);
@@ -214,18 +209,41 @@ fn clear_share(pivot: Vec3, offset: Vec3, clear: &dyn Fn(Vec3, Vec3) -> bool) ->
     lo * MARGIN
 }
 
-/// Rotate the private eye and its boom together. Fade near vertical aim,
-/// where yaw mostly rolls the picture. The tick's rear ray cannot protect
-/// a side view, so test the actual frame direction out to full extension.
+/// Rotate the private eye and its boom together. Ease steep aim toward
+/// level so the camera circles the rider even when looking straight down.
+/// Test the drawn direction since the rear ray cannot protect a side view.
 fn orbit_view(mut eye: Pose, angle: f32, clear: &dyn Fn(Vec3, Vec3) -> bool) -> (Pose, f32) {
-    eye.yaw += angle * eye.pitch.cos().clamp(0.0, 1.0);
+    eye.yaw += angle;
+    let weight = trick_weight(angle.abs() / TAU);
+    eye.pitch *= 1.0 - weight;
+    let room = orbit_room(eye, clear);
+
+    // Below this distance a level 50° lens can crop the tip or helmet.
+    // Trade horizontal radius for height along a wall, keeping the same
+    // azimuth. A low ceiling can rule out the raised boom too.
+    const FIT: f32 = 0.62;
+    if room < FIT && weight > 0.0 {
+        let lift = (FIT - room).atan2(room) * weight;
+        let raised = Pose {
+            pitch: (eye.pitch - lift).max(-crate::spectator_view::PITCH_LIMIT),
+            ..eye
+        };
+        let raised_room = orbit_room(raised, clear);
+        if raised_room > room {
+            return (raised, raised_room);
+        }
+    }
+    (eye, room)
+}
+
+fn orbit_room(eye: Pose, clear: &dyn Fn(Vec3, Vec3) -> bool) -> f32 {
     let ray = offset(eye.yaw, eye.pitch);
     // Sight ignores its last SIGHT_END. Probe past the lens and allow
     // the boom to retract fully if even NEAREST is across a side wall.
     let pad = superbounce::view::SIGHT_END / (BOOM - RISE);
     let far = ray.map(|v| v * (MAX_REACH + pad));
     let safe = clear_share(eye.position, far, clear);
-    (eye, (MAX_REACH * safe - pad * (1.0 - safe)).max(0.0))
+    (MAX_REACH * safe - pad * (1.0 - safe)).max(0.0)
 }
 
 /// The eye's pose moved back by `share` of its boom. The camera looks
@@ -261,14 +279,16 @@ pub fn back(eye: Pose, booms: f32, dip: f32) -> Pose {
     }
 }
 
-/// Look a little below the eye so the pegs stay in frame when a wall
-/// shortens the boom. Only the private view turns. Keep the tested camera
-/// position, ease the tilt in on mount and fade it out near vertical aim.
-fn frame_rider(mut view: Pose, booms: f32) -> Pose {
+/// Aim at the middle of the rider, including the boom's rise and the
+/// landing dip. This also centres the stick when a wall cuts the radius.
+/// Fade the correction at the eye as the chase camera first pulls out.
+fn frame_rider(mut view: Pose, eye: Pose, booms: f32) -> Pose {
     const BELOW: f32 = 0.24;
-    let tilt = BELOW.atan2(BOOM * booms).min(15.0_f32.to_radians());
-    view.pitch = (view.pitch - tilt * view.pitch.cos() * (booms * 2.0).clamp(0.0, 1.0))
-        .max(-crate::spectator_view::PITCH_LIMIT);
+    let horizontal = BOOM * booms * eye.pitch.cos();
+    let pitch = (eye.position[2] - BELOW - view.position[2]).atan2(horizontal);
+    view.pitch += (pitch - view.pitch) * (booms * 2.0).clamp(0.0, 1.0);
+    let limit = crate::spectator_view::PITCH_LIMIT;
+    view.pitch = view.pitch.clamp(-limit, limit);
     view
 }
 
@@ -323,8 +343,9 @@ static ON: AtomicBool = AtomicBool::new(false);
 /// The booms (up to [`MAX_REACH`]) the level leaves room for, as of the
 /// last tick (f32 bits).
 static ROOM: AtomicU32 = AtomicU32::new(0x3f80_0000);
-/// The eased boom and when it was last stepped.
-static BOOM_NOW: Mutex<(Boom, Option<Instant>)> = Mutex::new((Boom::new(), None));
+/// The eased boom and rider ticks since the last draw. A paused frame
+/// must not change zoom or wall recovery while the trick is held.
+static BOOM_NOW: Mutex<(Boom, u32)> = Mutex::new((Boom::new(), 0));
 /// The body's eye and aim, as of the last tick: the camera's eye when the
 /// game's view does not read as one.
 static BODY: Mutex<Option<Pose>> = Mutex::new(None);
@@ -356,7 +377,7 @@ pub struct View {
     /// The boom's length for the rider's trick, 1 without one, and the
     /// landing's knock, eased.
     pub feel: Feel,
-    /// The boom's share now, eased.
+    /// The fraction of the requested reach currently drawn, eased.
     pub share: f32,
     /// Frames placed from the body's eye because the game's view did not
     /// read as a camera.
@@ -379,7 +400,7 @@ pub fn reset() {
     ON.store(false, Ordering::Relaxed);
     DRAWN.store(false, Ordering::Relaxed);
     ROOM.store(1.0f32.to_bits(), Ordering::Relaxed);
-    *lock(&BOOM_NOW) = (Boom::new(), None);
+    *lock(&BOOM_NOW) = (Boom::new(), 0);
     *lock(&FEEL) = (Feel::STILL, Kick::new());
     *lock(&BODY) = None;
     FALLBACK.store(0, Ordering::Relaxed);
@@ -403,7 +424,7 @@ pub fn on_tick(
     if !held {
         if ON.swap(false, Ordering::Relaxed) {
             DRAWN.store(false, Ordering::Relaxed);
-            *lock(&BOOM_NOW) = (Boom::new(), None);
+            *lock(&BOOM_NOW) = (Boom::new(), 0);
             *lock(&FEEL) = (Feel::STILL, Kick::new());
             *lock(&BODY) = None;
         }
@@ -418,6 +439,8 @@ pub fn on_tick(
         (pull_in(e.position, far, clear) * MAX_REACH).max(NEAREST)
     });
     ROOM.store(room.to_bits(), Ordering::Relaxed);
+    let mut boom = lock(&BOOM_NOW);
+    boom.1 = boom.1.saturating_add(1);
     ON.store(true, Ordering::Relaxed);
 }
 
@@ -467,9 +490,8 @@ fn resolve(guest: &dyn GuestMemory, views: &[u32]) -> Option<Pose> {
             body.pose()
         }
     };
-    let now = Instant::now();
-    let previous = lock(&BOOM_NOW).1.replace(now);
-    let dt = previous.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+    let ticks = std::mem::take(&mut lock(&BOOM_NOW).1);
+    let dt = ticks as f32 / TICK_RATE;
     let feel = {
         let mut feel = lock(&FEEL);
         let goal = feel.0;
@@ -480,21 +502,18 @@ fn resolve(guest: &dyn GuestMemory, views: &[u32]) -> Option<Pose> {
     let (eye, room) = if feel.orbit != 0.0 {
         use superbounce::view::LineOfSight;
         let level = crate::superbounce_mode::current_room();
-        if level.is_empty() {
-            (eye, rear)
-        } else {
-            // Stay on the tested ray even if a short flight overlaps
-            // the tail of the launch rebound.
-            dip = 0.0;
-            orbit_view(eye, feel.orbit, &|from, to| level.view().clear(from, to))
-        }
+        // Sight treats an empty scan as open space. Keep the same
+        // heading in a preview while the level scan is being prepared.
+        dip = 0.0;
+        orbit_view(eye, feel.orbit, &|from, to| level.view().clear(from, to))
     } else {
         (eye, rear)
     };
-    let share = lock(&BOOM_NOW).0.step(room.min(1.0), dt);
-    // The reach never carries the camera past the room.
+    // Ease the fraction of the extended boom that fit. Otherwise the
+    // entire trick extension would pop back on the first clear frame.
+    let share = lock(&BOOM_NOW).0.step(room / feel.reach, dt);
     let booms = (share * feel.reach).min(room);
-    Some(frame_rider(back(eye, booms, dip), booms))
+    Some(frame_rider(back(eye, booms, dip), eye, booms))
 }
 
 /// The hook that draws the world from the chase camera.
@@ -546,6 +565,7 @@ fn hides_first_person() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pogo::Phase;
     use crate::spectator_view::blank_view;
     use guest_layout::testing::FakeGuest;
 
@@ -607,11 +627,11 @@ mod tests {
     #[test]
     fn a_shortened_boom_frames_the_pegs_without_moving_through_the_wall() {
         let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
-        assert_eq!(frame_rider(eye, 0.0), eye);
+        assert_eq!(frame_rider(eye, eye, 0.0), eye);
         // The wall beside the Ascension return shortens the boom to 53%.
         for booms in [0.53, 0.8, 1.0, MAX_REACH] {
             let pose = back(eye, booms, 0.0);
-            let view = frame_rider(pose, booms);
+            let view = frame_rider(pose, eye, booms);
             assert_eq!(view.position, pose.position);
             assert_eq!(view.yaw, eye.yaw);
             let bottom = view.position[2]
@@ -731,63 +751,118 @@ mod tests {
         assert_eq!(k.step(bad, 0.1), b);
     }
 
+    /// Measure the signed travel of the rendered boom. Summing short
+    /// arcs catches both a rewind on exit and a sweep that stops short.
+    fn check_turn(samples: impl Iterator<Item = Sample>, side: f32) {
+        let eye = Pose {
+            position: [0.0, 0.0, EYE],
+            yaw: 3.1,
+            pitch: 0.47,
+        };
+        let mut kick = Kick::new();
+        let mut previous = eye.yaw;
+        let mut total = 0.0;
+        for sample in samples {
+            let goal = Feel::of(&sample);
+            let mut slow = kick;
+            let feel = kick.step(goal, 1.0 / TICK_RATE);
+            assert_eq!(kick.step(goal, 0.0), feel, "paused draw");
+            assert_eq!(slow.step(goal, 0.25).orbit, feel.orbit, "slow capture");
+            let (turned, room) = orbit_view(eye, feel.orbit, &|_, _| true);
+            let booms = feel.reach.min(room);
+            let view = frame_rider(back(turned, booms, 0.0), turned, booms);
+            let heading = (-view.position[1]).atan2(-view.position[0]);
+            let delta = heading - previous;
+            let step = side * delta.sin().atan2(delta.cos());
+            assert!((-1e-5..0.4).contains(&step), "{step} at {sample:?}");
+            previous = heading;
+            total += step;
+
+            // Project the tip, feet and helmet into a 50° vertical lens.
+            let (forward, up) = view.axes();
+            for z in [-0.06, 0.1, 0.83] {
+                let v = [-view.position[0], -view.position[1], z - view.position[2]];
+                let dot = |a: Vec3| a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
+                assert!(dot(up).abs() < dot(forward) * 25.0_f32.to_radians().tan());
+            }
+        }
+        assert_eq!(kick.now.orbit, 0.0);
+        assert!((total - TAU).abs() < 1e-4, "travelled {total}");
+    }
+
     #[test]
-    fn an_actual_bounce_arcs_at_the_apex_and_settles_before_landing() {
-        use crate::pogo::{Bounce, Rider, RiderTick, TICK_RATE};
+    fn a_live_bounce_completes_one_turn_even_on_a_short_flight() {
+        use crate::pogo::{Bounce, Rider, RiderTick};
         use crate::superbounce_assist::GRAVITY;
 
-        for (chain, side) in [(1, 1.0), (5, 1.0), (8, -1.0)] {
+        for (chain, side, apex) in [(1, 1.0, 0.46), (5, 1.0, 1.0), (8, -1.0, 1.0)] {
             let mut rider = Rider::new();
-            let mut kick = Kick::new();
-            // One second to the apex, another back to launch height.
-            for tick in 0..60 {
+            let samples = (0..60).map(|tick| {
                 let input = RiderTick {
                     style: pogo::Style::Unsc,
                     airborne: true,
-                    vz: GRAVITY * (1.0 - tick as f32 / TICK_RATE),
+                    vz: GRAVITY * (apex - tick as f32 / TICK_RATE),
                     bounce: (tick == 0).then_some(Bounce { chain, monster: false }),
                 };
-                let sample = rider.step(Some(&input)).sample.unwrap();
-                let goal = Feel::of(&sample);
-                for _ in 0..2 {
-                    kick.step(goal, 0.5 / TICK_RATE);
-                }
-                if tick == 30 {
-                    assert!(kick.now.orbit * side > 0.65, "{chain}: {:?}", kick.now);
-                    let grounded = Sample { phase: Phase::Carried, ..sample };
-                    assert_eq!(Feel::of(&grounded).orbit, 0.0);
-                }
-                if tick == 0 || tick >= 57 {
-                    assert_eq!(kick.now.orbit, 0.0, "chain {chain}, tick {tick}");
-                }
-            }
+                rider.step(Some(&input)).sample.unwrap()
+            });
+            check_turn(samples, side);
         }
     }
 
     #[test]
-    fn the_orbit_faces_the_rider_and_checks_the_side_wall_at_the_eased_angle() {
-        let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
-        let goal = Feel { orbit: 1.2, ..Feel::STILL };
-        let mut kick = Kick::new();
-        let angle = kick.step(goal, 1.0 / 30.0).orbit;
-        assert!(angle > 0.0 && angle < goal.orbit);
-        let mut fast = Kick::new();
-        for _ in 0..4 {
-            fast.step(goal, 1.0 / 120.0);
+    fn pogo_test_on_the_ground_runs_the_same_full_orbit_for_every_trick() {
+        use crate::pogo::{Rider, RiderTick};
+
+        let input = RiderTick {
+            style: pogo::Style::Unsc,
+            airborne: false,
+            vz: 0.0,
+            bounce: None,
+        };
+        for trick in Trick::ALL {
+            let mut rider = Rider::new();
+            rider.force(trick);
+            let samples = (0..=60).map(|_| {
+                let sample = rider.step(Some(&input)).sample.unwrap();
+                assert_eq!(sample.phase, Phase::Carried);
+                sample
+            });
+            let side = match trick {
+                Trick::FrontFlip | Trick::ThreeSixty | Trick::Flair => -1.0,
+                _ => 1.0,
+            };
+            check_turn(samples, side);
         }
-        assert!((angle - fast.now.orbit).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_orbit_faces_the_rider_and_checks_the_side_wall_at_the_drawn_angle() {
+        let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
+        let angle = TAU * 0.25;
         let wall = |_: Vec3, to: Vec3| to[1] > -0.5;
         assert_eq!(pull_in(eye.position, offset(0.0, 0.0), &wall), 1.0);
         let (turned, room) = orbit_view(eye, angle, &wall);
         assert!(room > 0.0 && room < 1.0);
-        let view = back(turned, room, 0.0);
+        assert!(turned.pitch < 0.0, "lift beside the wall");
+        let view = frame_rider(back(turned, room, 0.0), turned, room);
+        for z in [-0.06, 0.1, 0.83] {
+            let pitch = (z - view.position[2]).atan2(-view.position[1]);
+            assert!((pitch - view.pitch).abs() < 25.0_f32.to_radians());
+        }
+        let ceiling = |from, to: Vec3| wall(from, to) && to[2] < EYE + 0.1;
+        let (low, short) = orbit_view(eye, angle, &ceiling);
+        assert_eq!(low.pitch, 0.0);
+        assert!(short < room && ceiling(eye.position, back(low, short, 0.0).position));
         assert!(wall(eye.position, view.position) && view.position[1] < -0.3);
         let (sy, cy) = view.yaw.sin_cos();
         assert!((view.position[0] * sy - view.position[1] * cy).abs() < 1e-6);
         assert_eq!(eye.yaw, 0.0);
         assert_eq!(orbit_view(eye, angle, &|_, _| false).1, 0.0);
         let up = Pose { pitch: crate::spectator_view::PITCH_LIMIT, ..eye };
-        assert!(orbit_view(up, angle, &|_, _| true).0.yaw.abs() < 0.02);
+        let (turned, _) = orbit_view(up, angle, &|_, _| true);
+        assert_eq!(turned.yaw, angle);
+        assert!(turned.pitch.abs() < 0.02);
     }
 
     #[test]
@@ -990,14 +1065,14 @@ mod tests {
         on_tick(true, None, None, &|_, _| false);
         assert_eq!(view().room, 1.0);
 
-        // The first frame starts at the eye; the boom then eases out.
+        // Repeated draws without another rider tick hold the same pose.
         let mut guest = FakeGuest::new();
         player_view(&mut guest, 0x2000, 0);
         let first = resolve(&guest, &[0x2000]).expect("one player's view");
-        assert_eq!(first.position, [1.0, 2.0, 3.0]);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(resolve(&guest, &[0x2000]), Some(first));
+        on_tick(true, None, None, &|_, _| true);
         let next = resolve(&guest, &[0x2000]).unwrap();
-        assert!(next.position[0] < 1.0, "behind: {:?}", next.position);
+        assert!(next.position[0] < first.position[0], "behind: {:?}", next.position);
         assert!(next.position[2] > 3.0, "and above");
         assert_eq!(next.position[1], 2.0);
         assert!(view().share > 0.0);

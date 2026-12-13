@@ -228,6 +228,7 @@ mod tests {
             local: true,
             unit: w.biped,
             weapon: w.stick,
+            charge: 0,
             sample: sample(mounted, 0.5, 1.0, None),
         }
     }

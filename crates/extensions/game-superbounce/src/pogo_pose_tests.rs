@@ -1,6 +1,6 @@
 //! The pose on a made-up skeleton: the contacts (feet on pegs, hands on
-//! grips), the piston, each trick's start, height and end, the flips as
-//! rigid turns, and what is left alone.
+//! grips), the piston, each trick's start, height and end, the turns and
+//! catches, and what is left alone.
 
 use pogo::{RIG, Style};
 
@@ -268,7 +268,9 @@ fn carry_keeps_the_stride_and_tucks_the_shaft_under_the_right_arm() {
         assert!((dist(elbow, p.biped[arm.end].position) - arm.l2).abs() < MM);
         let local = |v| m_vec(rz(-yaw), sub(v, shoulder));
         let shaft = local(p.stick[0].point([0.0, shaft_y(&RIG), -0.08]));
-        assert!(shaft[1] < 0.0 && shaft[1] > local(elbow)[1]);
+        assert!(shaft[1] < local(elbow)[1] - 0.045);
+        assert!(shaft[1] < -0.09);
+        assert!(p.stick[0].up[2] > 0.45);
         assert!(shaft[2] < 0.0 && shaft[2] > -0.12);
         assert!(local(p.stick[0].point(RIG.foot))[0] < -0.20);
         let compressed = carry(1.0);
@@ -276,6 +278,112 @@ fn carry_keeps_the_stride_and_tucks_the_shaft_under_the_right_arm() {
         assert_eq!(compressed.stick[0], p.stick[0]);
         let slid = dist(p.stick[1].position, compressed.stick[1].position);
         assert!((slid - RIG.travel).abs() < MM);
+    }
+}
+
+#[test]
+fn carry_wraps_the_indexed_digits_around_the_right_grip() {
+    let mut nodes = bones(&str::to_owned);
+    let hand = HANDS[RIGHT];
+    // An open hand with the distal links BEFORE the knuckles in the
+    // palette. Neither the row axes nor the node order give the curl.
+    let wrist = nodes[hand].rest.position;
+    let mut digit = |name: &str, along: f32, across: f32| {
+        let tip = nodes.len();
+        for (link, parent, d) in [
+            ("tip", tip + 1, 0.024),
+            ("mid", tip + 2, 0.014),
+            ("low", hand, 0.0),
+        ] {
+            nodes.push(Bone {
+                name: format!("r_{name}_{link}"),
+                parent: Some(parent),
+                rest: row(
+                    ry(nodes.len() as f32),
+                    add(wrist, [across, -along - d, 0.0]),
+                ),
+            });
+        }
+        tip
+    };
+    let thumb = digit("thumb", 0.009, 0.013);
+    let tips = [
+        digit("index", 0.032, 0.012),
+        digit("finger_2", 0.032, 0.004),
+        digit("finger3", 0.032, -0.004),
+        digit("pinky", 0.032, -0.012),
+    ];
+    let sk = Skeleton::new(nodes, keys());
+    let arm = sk.roles().unwrap().arms[RIGHT];
+    for yaw in [0.0, YAW, -2.7] {
+        let rows = standing(&sk, yaw, AT);
+        let run = |mount| {
+            pose(
+                &sk,
+                keys(),
+                &RIG,
+                &rows,
+                &carried_stick(AT),
+                &sample(mount, 0.0, 0.0, None),
+            )
+            .unwrap()
+        };
+        let p = run(0.0);
+        lengths_kept(&sk, &p);
+        assert!(p.biped.iter().chain(&p.stick).all(square));
+        let grip = p.stick[0].point(RIG.grip_r);
+        let bar = p.stick[0].left;
+        let at = |i: usize| p.biped[i].position;
+        let distal = unit(sub(
+            scale(add(at(tips[0] + 2), at(tips[3] + 2)), 0.5),
+            at(hand),
+        ))
+        .unwrap();
+        let inward = cross(bar, distal);
+        assert!(dist(grip, at(arm.mid)) > 0.095);
+        assert!(dist(grip, at(hand)) > 0.025);
+        assert!(dist(unit(sub(at(tips[0] + 2), at(tips[3] + 2))).unwrap(), bar) < 0.001);
+        for tip in tips {
+            let root = sub(at(tip + 2), grip);
+            let end = sub(at(tip), grip);
+            // Opposite sides of the cylinder, inside its rubber end caps.
+            assert!(dot(root, inward) < -0.010 && dot(end, inward) > 0.008);
+            for joint in [tip, tip + 1, tip + 2] {
+                let r = sub(at(joint), grip);
+                assert!(dot(r, bar).abs() < 0.015);
+                assert!((0.009..0.014).contains(&len(cross(r, bar))));
+            }
+            let pad = attach(&p.biped[tip], &sk.bones[tip].rest, [0.0, -0.008, 0.0]);
+            assert!(dot(sub(pad, at(tip)), distal) < -0.0075);
+        }
+        assert!(dot(sub(at(thumb), grip), inward) > 0.007);
+        assert!(dot(sub(at(thumb), grip), distal) < -0.008);
+        // Check the length of the shaft against both arm segments.
+        for step in 0..=20 {
+            let shaft = p.stick[0].point([0.0, shaft_y(&RIG), RIG.foot[2] * step as f32 / 20.0]);
+            assert!(m_vec(rz(-yaw), sub(shaft, at(PELVIS)))[1] < -0.14);
+            for (a, b) in [(arm.root, arm.mid), (arm.mid, hand)] {
+                let v = sub(at(b), at(a));
+                let t = clamp01(dot(sub(shaft, at(a)), v) / dot(v, v));
+                assert!(dist(shaft, lerp(at(a), at(b), t)) > 0.039);
+            }
+        }
+        for step in 1..10 {
+            let mount = step as f32 / 10.0;
+            let p = run(mount);
+            let offset = lerp(
+                [0.0, -0.027, -0.011],
+                mirror(keys().mounted.palm, RIGHT),
+                ease(mount),
+            );
+            let anchor = attach(&p.biped[hand], &sk.bones[hand].rest, offset);
+            assert!(dist(anchor, p.stick[0].point(RIG.grip_r)) < MM);
+            for tip in tips {
+                assert!(
+                    (dist(p.biped[tip].position, p.biped[tip + 1].position) - 0.010).abs() < MM
+                );
+            }
+        }
     }
 }
 
@@ -444,40 +552,24 @@ fn the_heel_clicker_brings_the_heels_together_over_the_bars() {
 #[test]
 fn the_360_and_the_flair_spin_the_whole_rider() {
     let m = mounted();
-    let pelvis = m.biped[PELVIS].position;
-    // Half way round: every row turned half about the upright through the
-    // pelvis.
-    let back = |x: &NodeMatrix| {
-        let r = rz(std::f32::consts::PI);
-        NodeMatrix {
-            scale: x.scale,
-            forward: m_vec(r, x.forward),
-            left: m_vec(r, x.left),
-            up: m_vec(r, x.up),
-            position: add(pelvis, m_vec(r, sub(x.position, pelvis))),
-        }
-    };
-    let spun = |p: &Posed| Posed {
-        biped: p.biped.iter().map(back).collect(),
-        stick: [back(&p.stick[0]), back(&p.stick[1])],
-    };
     let tall = at_trick(Trick::ThreeSixty, 0.5);
-    assert!(dist(tall.stick[0].left, spun(&m).stick[0].left) < MM);
+    assert!(dot(tall.stick[0].left, m.stick[0].left) < -0.95);
     assert!(tall.stick[0].position[2] < m.stick[0].position[2] - 0.015);
-    for side in [LEFT, RIGHT] {
-        assert!(hand_off(&spartan(), &tall, side) < MM);
-        assert!(foot_off(&spartan(), &tall, side) < MM);
-    }
-    // The Flair: a backflip, spun.
-    let flipped = at_trick(Trick::Backflip, 0.5);
-    let (place, turn) = apart(&at_trick(Trick::Flair, 0.5), &spun(&flipped));
-    assert!(place < 1e-4 && turn < 1e-4, "flair: {place}, {turn}");
+    let flair = at_trick(Trick::Flair, 0.5);
+    assert!(flair.stick[0].up[2] < -0.85);
+    assert!(dot(flair.stick[0].left, m.stick[0].left) < -0.5);
+    // The Flair corkscrews off-axis, distinct from the straight back tuck.
+    let back = at_trick(Trick::Backflip, 0.5);
+    assert!(flair.stick[0].up[2] > back.stick[0].up[2] + 0.02);
 }
 
 #[test]
 fn every_trick_starts_and_ends_on_the_mounted_pose_and_leaves_it_between() {
     let m = mounted();
     for trick in Trick::ALL {
+        for edge in [0.0, 1.0] {
+            assert_eq!(at_trick(trick, edge), m, "{trick:?} at {edge}");
+        }
         for edge in [0.001, 0.999] {
             let (place, turn) = apart(&at_trick(trick, edge), &m);
             assert!(place < 2e-3, "{trick:?} at {edge}: {place} from mounted");
@@ -523,16 +615,15 @@ fn flips_turn_about_the_pelvis_and_pull_the_rig_in_at_the_apex() {
     let m = mounted();
     let pelvis = m.biped[PELVIS].position;
     for trick in [Trick::Backflip, Trick::FrontFlip, Trick::DoubleBackflip] {
-        let mut last = 0.0;
         for progress in [0.25, 0.5] {
             let flipped = at_trick(trick, progress);
-            let angle = -std::f32::consts::TAU * ease(progress) * trick.flips();
-            let upright = turned(&flipped, -angle, pelvis);
-            assert!(dist(upright.biped[PELVIS].position, pelvis) < MM);
-            assert!(dist(upright.stick[0].up, m.stick[0].up) < MM);
-            let lift = upright.stick[0].position[2] - m.stick[0].position[2];
-            assert!(lift > last + 0.01);
-            last = lift;
+            assert!(dist(flipped.biped[PELVIS].position, pelvis) < MM);
+            if progress == 0.5 {
+                let upright = turned(&flipped, std::f32::consts::PI * trick.flips(), pelvis);
+                assert!(upright.stick[0].up[2] > 0.94);
+                let bar = |p: &Posed| p.stick[0].point([0.0, shaft_y(&RIG), 0.0]);
+                assert!(bar(&upright)[2] > bar(&m)[2] + 0.03);
+            }
             for side in [LEFT, RIGHT] {
                 assert!(foot_off(&sk, &flipped, side) < MM);
                 assert!(hand_off(&sk, &flipped, side) < MM);
@@ -604,7 +695,7 @@ fn the_bar_spin_turns_the_frame_once_about_the_shaft() {
         let grip = m.stick[0].point([RIG.grip_l, RIG.grip_r][side]);
         assert!(dist(palm, grip) > 0.05);
         let lift = p.biped[FEET[side]].position[2] - m.biped[FEET[side]].position[2];
-        assert!((lift - keys().tricks.bar_spin.hop).abs() < 1e-4, "{lift}");
+        assert!(lift > keys().tricks.bar_spin.hop, "{lift}");
     }
 }
 
@@ -625,6 +716,69 @@ fn the_superman_holds_the_grips_with_the_feet_out_behind() {
     // Laid out: the head ahead of the pelvis more than above it.
     let head = sub(p.biped[HEAD].position, p.biped[PELVIS].position);
     assert!(dot(head, forward) > head[2].abs());
+}
+
+#[test]
+fn every_trick_loads_and_absorbs_the_catch() {
+    let ride = mounted().biped[PELVIS].position[2];
+    for trick in Trick::ALL {
+        for u in [0.11, 0.89] {
+            let hip = at_trick(trick, u).biped[PELVIS].position[2];
+            assert!(hip < ride - 0.008, "{trick:?} at {u}");
+        }
+    }
+}
+
+#[test]
+fn tricks_keep_support_contacts_and_catch_before_the_end() {
+    let sk = spartan();
+    for trick in Trick::ALL {
+        for step in 0..=40 {
+            let u = step as f32 / 40.0;
+            let p = at_trick(trick, u);
+            let caught = u >= 0.95 || u <= 0.05;
+            for side in [LEFT, RIGHT] {
+                if caught || !matches!(trick, Trick::NoHander | Trick::BarSpin) {
+                    assert!(hand_off(&sk, &p, side) < MM, "{trick:?} palm {side} at {u}");
+                }
+                let free = matches!(trick, Trick::HeelClicker | Trick::Superman | Trick::BarSpin)
+                    || (trick == Trick::CanCan && side == RIGHT);
+                if caught || !free {
+                    assert!(foot_off(&sk, &p, side) < MM, "{trick:?} sole {side} at {u}");
+                }
+            }
+            let gap = dist(p.biped[FEET[LEFT]].position, p.biped[FEET[RIGHT]].position);
+            let minimum = if trick == Trick::HeelClicker {
+                0.043
+            } else {
+                0.065
+            };
+            assert!(gap > minimum, "{trick:?} ankle gap {gap} at {u}");
+        }
+    }
+}
+
+#[test]
+fn crossing_kicks_clear_the_shaft_and_the_bar() {
+    let left = m_vec(rz(YAW), [0.0, 1.0, 0.0]);
+    let forward = m_vec(rz(YAW), [1.0, 0.0, 0.0]);
+    for step in 0..=100 {
+        let u = step as f32 / 100.0;
+        let can = at_trick(Trick::CanCan, u);
+        let boot = sub(
+            can.biped[FEET[RIGHT]].position,
+            can.stick[0].point([0.0, shaft_y(&RIG), 0.0]),
+        );
+        if dot(boot, left).abs() < 0.03 {
+            assert!(dot(boot, forward) > 0.085, "crossing at {u}");
+        }
+        let click = at_trick(Trick::HeelClicker, u);
+        let ankle = click.biped[FEET[LEFT]].position;
+        if dist(ankle, click.biped[FEET[RIGHT]].position) < 0.06 {
+            assert!(ankle[2] > click.stick[0].position[2] + 0.055);
+            assert!(dot(sub(ankle, click.stick[0].position), forward) > 0.10);
+        }
+    }
 }
 
 #[test]

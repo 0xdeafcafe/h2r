@@ -10,9 +10,42 @@
 //! it says so. Until then nothing reads it, and Halo 2's HUD shows whatever
 //! it says.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use hooks::{BuildError, Builder, Manifest};
+
+/// One local rider's weapon panel. An empty battery still has a panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PogoPanel {
+    pub charge: u8,
+    pub trick: Option<String>,
+}
+
+const SEATS: usize = crate::hud_kit::USERS as usize;
+static POGO: Mutex<[Option<PogoPanel>; SEATS]> = Mutex::new([const { None }; SEATS]);
+
+/// Publish a local user's battery and optional display name. Unequipping
+/// the stick (`None`) returns the corner to the map's weapon widgets.
+pub fn set_pogo(user: u8, charge: Option<u8>, trick: Option<&str>) {
+    let mut panels = POGO.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = panels.get_mut(usize::from(user)) {
+        *slot = charge.map(|n| PogoPanel {
+            charge: n.min(9),
+            trick: trick.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
+        });
+    }
+}
+
+/// Discard the last roster when the mode or map ends.
+pub fn clear_pogo() {
+    POGO.lock().unwrap_or_else(|e| e.into_inner()).fill(None);
+}
+
+/// Snapshot once per HUD walk so replacement and suppression agree.
+pub fn pogo_panel(user: u32) -> Option<PogoPanel> {
+    POGO.lock().unwrap_or_else(|e| e.into_inner()).get(user as usize)?.clone()
+}
 
 /// A HUD style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +56,14 @@ pub enum HudStyle {
 }
 
 impl HudStyle {
+    pub fn layout(self) -> hud_kit_core::layout::Profile {
+        let name = match self {
+            HudStyle::Halo1 => "halo1",
+            HudStyle::Halo2 => "halo2",
+            HudStyle::Halo3 => "halo3",
+        };
+        hud_kit_core::layout::Profile::named(name).expect("built-in HUD layout")
+    }
     fn code(self) -> u8 {
         match self {
             HudStyle::Halo1 => 1,
@@ -74,6 +115,7 @@ pub fn style_of(built: Option<&crate::sandbox::Built>) -> HudStyle {
 
 /// A game is starting on map `name`: its style from now on.
 pub fn start(name: &str) -> HudStyle {
+    clear_pogo();
     let s = style_for_map(name);
     ACTIVE.store(s.code(), Ordering::SeqCst);
     s
@@ -170,6 +212,21 @@ mod tests {
         assert_eq!(style_for_map("hud_h3"), HudStyle::Halo3);
         assert_eq!(HudStyle::Halo3.name(), "Halo 3");
         crate::sandbox::record("hud_h3", None);
+    }
+
+    #[test]
+    fn pogo_is_per_user_and_empty_is_distinct_from_unequipped() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_pogo();
+        set_pogo(0, Some(0), None);
+        set_pogo(1, Some(10), Some("Flair"));
+        assert_eq!(pogo_panel(0), Some(PogoPanel { charge: 0, trick: None }));
+        assert_eq!(pogo_panel(1), Some(PogoPanel { charge: 9, trick: Some("Flair".into()) }));
+        set_pogo(0, None, Some("Flair"));
+        assert_eq!(pogo_panel(0), None);
+        assert!(pogo_panel(1).is_some());
+        clear_pogo();
+        assert_eq!(pogo_panel(1), None);
     }
 
     #[test]

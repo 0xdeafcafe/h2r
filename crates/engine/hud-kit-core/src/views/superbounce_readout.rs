@@ -26,7 +26,8 @@
 //! - `sbr.kinds`, over the arming bar: the kinds of seam the targets are
 //!   on, how many the map has of them, and the flashlight's glyph twice,
 //!   the double tap that switches them ([`KindsRow`]); it flashes after a
-//!   switch.
+//!   switch. During the first approach, the header reads `Primed` and
+//!   the info row carries the target drop or the live fall.
 //! - `sbr.tag`, `sbr.target.1` and `sbr.target.2`: the game's navpoint
 //!   over the tagged seam and over the two nearest seams the player can
 //!   reach.
@@ -214,11 +215,7 @@ pub fn air_text(a: &Air) -> String {
     }
     match a.edge {
         Some(e) => {
-            let e = if e.is_finite() {
-                e.clamp(0.0, STEER_MAX)
-            } else {
-                0.0
-            };
+            let e = magnitude(e, STEER_MAX);
             format!("Drop {drop} m  Edge {e:.2} m")
         }
         None => format!("Drop {drop} m"),
@@ -362,9 +359,16 @@ pub struct KindsRow {
 
 /// The targets row's text: `Targets: Likely (4)  (flashlight)(flashlight)`.
 pub fn kinds_text(r: &KindsRow) -> String {
+    target_line(r, false)
+}
+
+fn target_line(r: &KindsRow, primed: bool) -> String {
+    // Both leads fit the same eight-character space. Keep the selector
+    // and both bound glyphs visible even during a switch.
+    let lead = if primed { "Primed /" } else { "Targets:" };
     let b = r.button;
     format!(
-        "Targets: {} ({})  {b}{b}",
+        "{lead} {} ({})  {b}{b}",
         r.kinds.name(),
         r.count.min(COUNT_MAX)
     )
@@ -373,7 +377,11 @@ pub fn kinds_text(r: &KindsRow) -> String {
 /// The targets row's value: its text, after a switch flashing the help
 /// record from the switch's tick.
 pub fn kinds_value(r: &KindsRow) -> Value {
-    let v = Value::text(kinds_text(r));
+    target_value(r, false)
+}
+
+fn target_value(r: &KindsRow, primed: bool) -> Value {
+    let v = Value::text(target_line(r, primed));
     match r.switched {
         Some(tick) => Value {
             since_tick: tick,
@@ -395,12 +403,22 @@ pub const SAMPLE_KINDS: KindsRow = KindsRow {
 /// target navpoints ([`TARGETS`]).
 pub const NEXT: usize = 2;
 
+/// The first approach. A guide or charge warning supplies its own cue.
+/// A target drop is the marked strip's height in metres, before takeoff.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Prime {
+    Ready,
+    LineUp,
+    TargetDrop(f32),
+}
+
 /// What the readout shows. `None` hides a piece.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
     pub speed: Option<Speed>,
     pub fall: Option<Fall>,
     pub info: Option<Miss>,
+    pub prime: Option<Prime>,
     /// In a primed fall, the drop and the edge ([`air_text`]): the info
     /// row's, over a miss.
     pub air: Option<Air>,
@@ -432,13 +450,17 @@ fn change(v: f32) -> String {
     one(v.abs().max(0.1), SPEED_MAX)
 }
 
-fn one(v: f32, max: f32) -> String {
-    let v = if v.is_finite() {
-        v.clamp(0.0, max)
+// A clamp alone preserves negative zero, which the HUD would print as -0.0.
+fn magnitude(v: f32, max: f32) -> f32 {
+    if v.is_finite() && v > 0.0 {
+        v.min(max)
     } else {
         0.0
-    };
-    format!("{v:.1}")
+    }
+}
+
+fn one(v: f32, max: f32) -> String {
+    format!("{:.1}", magnitude(v, max))
 }
 
 /// The speed line: `(arrow) 7.2 m/s` on the ground, `(arrow) 2.1  (down)
@@ -465,11 +487,7 @@ pub fn steer_text(s: &Steer) -> String {
     match s {
         Steer::OnSeam => ON_SEAM.into(),
         Steer::Off { heading, metres } => {
-            let m = if metres.is_finite() {
-                metres.clamp(0.0, STEER_MAX)
-            } else {
-                0.0
-            };
+            let m = magnitude(*metres, STEER_MAX);
             format!("{} {m:.2} m", arrow(*heading))
         }
         Steer::Drift { heading } => format!("{} {DRIFT}", arrow(*heading)),
@@ -482,11 +500,7 @@ pub fn miss_text(m: &Miss) -> String {
     match m {
         Miss::NotPrimed => "Not primed: crouch under a lip".into(),
         Miss::Missed { by, side } => {
-            let by = if by.is_finite() {
-                by.clamp(0.0, STEER_MAX)
-            } else {
-                0.0
-            };
+            let by = magnitude(*by, STEER_MAX);
             match side {
                 Some(s) => format!("Landed {by:.2} m {}", s.word()),
                 None => format!("Missed seam by {by:.2} m"),
@@ -519,7 +533,7 @@ pub fn next_text(next: &[Option<Next>; NEXT]) -> Option<String> {
                 "{} {} {} m",
                 i + 1,
                 arrow(n.heading),
-                distance_text(n.metres)
+                distance_text(magnitude(n.metres, 999.0))
             )
         })
         .collect();
@@ -553,7 +567,19 @@ pub fn info_text(v: &View) -> Option<String> {
     }
     v.air
         .map(|a| air_text(&a))
-        .or_else(|| v.info.as_ref().map(miss_text))
+        .or_else(|| {
+            v.info
+                .filter(|m| v.prime.is_none() || *m != Miss::NotPrimed)
+                .as_ref()
+                .map(miss_text)
+        })
+        .or_else(|| match v.prime {
+            Some(Prime::TargetDrop(m)) if m.is_finite() && m >= 0.1 => {
+                Some(format!("Target drop {} m", one(m, SPEED_MAX)))
+            }
+            Some(Prime::LineUp | Prime::TargetDrop(_)) => Some("Line up with a seam".into()),
+            _ => None,
+        })
         .or_else(|| count.map(|c| format!("Chain x{c}")))
 }
 
@@ -567,7 +593,7 @@ pub fn hud() -> Hud {
 pub fn values(v: &View) -> Values {
     let mut out = Values::default();
     let text = |t: Option<String>| t.map_or_else(Value::hidden, Value::text);
-    let nav = |m: Option<f32>| text(m.map(distance_text));
+    let nav = |m: Option<f32>| text(m.map(|d| distance_text(magnitude(d, 999.0))));
     out.set(
         FALL,
         match v.fall {
@@ -579,9 +605,14 @@ pub fn values(v: &View) -> Values {
     out.set(SPEED, text(v.speed.as_ref().and_then(speed_text)));
     out.set(STEER, text(v.fall.map(|f| steer_text(&f.steer))));
     out.set(INFO, text(info_text(v)));
+    let primed = v.prime.is_some() && v.launch.is_none() && v.next.iter().all(Option::is_none);
     out.set(
         KINDS,
-        v.kinds.as_ref().map_or_else(Value::hidden, kinds_value),
+        match &v.kinds {
+            Some(row) => target_value(row, primed),
+            None if primed => Value::text("Primed"),
+            None => Value::hidden(),
+        },
     );
     out.set(TAG, nav(v.tag));
     out.set(TARGET_1, nav(v.targets[0]));
@@ -763,6 +794,11 @@ pub fn views() -> Vec<(&'static str, View)> {
         (
             "tagged",
             View {
+                prime: Some(Prime::LineUp),
+                segments: Some(segs::segments(Some(Charge {
+                    phase: Phase::Primed,
+                    fill: 1.0,
+                }))),
                 tag: Some(34.0),
                 targets: [Some(9.0), None],
                 ..View::default()
@@ -810,6 +846,7 @@ pub fn views() -> Vec<(&'static str, View)> {
             name,
             View {
                 guide: Some(g),
+                prime: Some(Prime::Ready),
                 // The guide shows on a seam while primed.
                 segments: Some(segs::segments(Some(Charge {
                     phase: Phase::Primed,
@@ -824,14 +861,19 @@ pub fn views() -> Vec<(&'static str, View)> {
         out.push((
             name,
             View {
+                prime: charge.filter(|c| c.phase == Phase::Primed).map(|c| {
+                    if c.fill <= super::superbounce::LOW_CHARGE {
+                        Prime::Ready
+                    } else {
+                        Prime::TargetDrop(7.4)
+                    }
+                }),
                 segments: Some(segs::segments(charge)),
                 ..View::default()
             },
         ));
     }
-    // In every other state but `idle` (a map with no strips: nothing of
-    // the readout shows) the ring is there, empty: not primed; and the
-    // targets row, at the variant's default kinds.
+    // Non-idle states default to the empty ring and the variant's targets.
     for (name, v) in &mut out {
         if *name != "idle" {
             v.segments.get_or_insert(segs::segments(None));
@@ -1055,6 +1097,67 @@ mod tests {
             "Drop 10.5 m  Edge 0.06 m"
         );
         assert_eq!(state("guide-too-high").get(FALL).unwrap().fill, 0.0);
+    }
+
+    #[test]
+    fn prime_shares_the_header_and_yields_to_launch() {
+        let v = View {
+            prime: Some(Prime::TargetDrop(7.4)),
+            kinds: Some(KindsRow {
+                kinds: Kinds::Common,
+                count: usize::MAX,
+                switched: Some(123),
+                ..SAMPLE_KINDS
+            }),
+            ..View::default()
+        };
+        let out = values(&v);
+        let header = out.get(KINDS).unwrap();
+        assert_eq!(header.text.chars().count(), KINDS_LONGEST.chars().count());
+        assert_eq!(header.since_tick, 123);
+        assert_eq!(header.style, Style::Flash(Pulse::Help));
+        assert_eq!(out.get(INFO).unwrap().text, "Target drop 7.4 m");
+        let launch = values(&View {
+            launch: Some(Launch {
+                speed: 41.4,
+                monster: false,
+            }),
+            ..v
+        });
+        assert!(launch.get(KINDS).unwrap().text.starts_with("Targets:"));
+        assert_eq!(launch.get(INFO).unwrap().text, "Launch 41.4 m/s");
+        assert_eq!(shown("segments-warning", INFO), None);
+        assert!(
+            shown("segments-warning", KINDS)
+                .unwrap()
+                .starts_with("Primed")
+        );
+        assert!(
+            shown("segments-lost", KINDS)
+                .unwrap()
+                .starts_with("Targets:")
+        );
+    }
+
+    #[test]
+    fn invalid_distances_never_print_negative_zero_or_a_negative_drop() {
+        for d in [-0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let v = values(&View {
+                prime: Some(Prime::TargetDrop(d)),
+                tag: Some(d),
+                ..View::default()
+            });
+            assert_eq!(v.get(INFO).unwrap().text, "Line up with a seam");
+            assert_eq!(v.get(TAG).unwrap().text, "0");
+            assert_eq!(
+                air_text(&Air {
+                    drop: d,
+                    edge: Some(d),
+                    off: 0.0
+                }),
+                "Drop 0.0 m  Edge 0.00 m"
+            );
+        }
     }
 
     /// The launch over the ranked seams, over the fall's drop, over the

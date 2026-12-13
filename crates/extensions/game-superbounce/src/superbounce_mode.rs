@@ -64,8 +64,7 @@ use crate::superbounce_targets::Marks;
 
 /// The feature's name.
 pub const FEATURE: &str = "superbounce";
-/// Metres in a world unit (10 feet).
-pub const METRES_PER_UNIT: f32 = 3.048;
+pub use crate::bounce_model::METRES_PER_UNIT;
 /// Where the bounding sphere's centre is in an object's body (`+0x30`):
 /// the frame the approach guide's depth rule was measured in
 /// (`superbounce_guide::depth`). The mode reads it only for the lift.
@@ -1164,6 +1163,12 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker::new());
 /// Every player's chain and medals this game.
 static MEDALS: Mutex<Medals> = Mutex::new(Medals::empty());
+
+/// The Party HUD reads the viewer's own measurements, including between lives.
+pub fn personal_bests(slot: u8) -> chain::Bests {
+    lock(&MEDALS).chain(slot).map(chain::Chain::bests).unwrap_or_default()
+}
+
 /// The first local player's off-spot bounces this game, oldest first.
 static OFF_SPOT: Mutex<Vec<OffSpot>> = Mutex::new(Vec::new());
 /// Off-spot bounces kept for `superbounce.state`; the oldest go first.

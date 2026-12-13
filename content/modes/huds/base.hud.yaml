@@ -16,3 +16,29 @@ elements:
     justify: end
     longest: "Time left 99:59"
     at: {anchor: bottom-right, full: [0, -100]}
+  # Superbounce replaces the two Party rows with personal records and
+  # keeps a timed variant's clock above them.
+  - id: base.chain
+    kind: text
+    font: hud
+    justify: end
+    longest: "Longest chain x88888"
+    at: {anchor: bottom-right, full: [0, -121]}
+  - id: base.launch
+    kind: text
+    font: hud
+    justify: end
+    longest: "Fastest launch 888.8 m/s"
+    at: {anchor: bottom-right, full: [0, -100]}
+  - id: base.climb
+    kind: text
+    font: hud
+    justify: end
+    longest: "Highest climb 8888.8 m"
+    at: {anchor: bottom-right, full: [0, -79]}
+  - id: base.bounce-time
+    kind: text
+    font: hud
+    justify: end
+    longest: "Time left 99:59"
+    at: {anchor: bottom-right, full: [0, -142]}

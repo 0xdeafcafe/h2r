@@ -264,7 +264,7 @@ its notification list:
 | `Prompt` | Find a crouch spot to charge again | for 150 ticks after a loss, from 60 ticks after it (the reason's notification shows first), until a crouch step begins |
 | `Prompt` | Press (X) to show ghost | with the `superbounce-ghost` feature on (off by default), looking at the chosen strip when it has a ghost run, and no recipe step is on the line (it replaces "Hold (crouch) and walk under"; [superbounce.md](../../live/superbounce/superbounce.md#ghost-runs)); (B) on the Bumper Jumper layout |
 | `Prompt` | Press (X) to stop ghost | while a ghost run plays, as above; (B) on Bumper Jumper |
-| `Message` | Primed! | the word becomes −3 |
+| `sbr.kinds` | Primed | live through the approach until launch or prime loss |
 | `Message` | Charge lost: you stood still / Charge lost: you crouched / Charge lost | lost, by its reason ([superbounce.md](../../live/superbounce/superbounce.md), "Charge"): the body slept, a crouch, another reason |
 | `Message` (`sb.medal`) | a medal line (below, "The medals") | a bounce, or a Bounced |
 
@@ -278,8 +278,8 @@ prompt of the game's own wins the line.
 A landing has no notification: a bounce's line is its medal, and why
 another did not bounce is the readout's line
 ("The superbounce readout"). A recipe step has no notification: the arming bar
-and the prompt say it. "Primed!" is the shape of Assault's "Bomb armed!" (V:
-`multiplayer\multiplayer_globals`), in the same list.
+and the prompt say it. The readout holds the primed state directly so the
+notification queue stays clear for awards and losses.
 
 ### The arming bar
 
@@ -332,8 +332,7 @@ The bar follows the charge's phase each tick
 | lost | 0 | `Blink`: the empty bar three times in 500 ms, beside the loss's notification, then gone |
 | no charge after the ending, the run out or the blink | as it was | the same: its curve has hidden it |
 
-The charge segments are all lit on the primed tick itself;
-"Primed!" is in the list a tick later. Without the effects hook
+The charge segments light on the primed tick alongside the live heading. Without the effects hook
 (`hud_kit::EFFECTS_SEEN` unset) the ending is the plain one: the sweep
 and the blink, gone at 430 ms. The bar is silent. Two reds mean two
 things: the bar's "charging", the world's lock-on "on course"
@@ -523,7 +522,7 @@ feeds it each tick from `superbounce_mode`'s state through one adapter,
 | `scan` | ready with spots, ready with none (`NoStrips`), failed, else scanning |
 | `charge` (phase, fill) | the charge, as it is; the arming bar from the phase tick to tick (`ArmTrack`: the run out when a step gives way to no charge) (`ArmTrack`), and the primed ending once per priming: after its 18 ticks the bar is hidden until the charge is next primed, in the air or on the ground (`EndingOnce`) |
 | `verb` | the prompt's verb (a crouch step, keep moving, charge again, held back for 60 ticks after a loss so its reason shows first: `after_reason`); in the near phase, not primed and with no verb, "Hold (crouch) and walk under" |
-| `word` | on its change to −3, one `Handle::notify` of "Primed!" |
+| `word` | −3 makes the approach eligible for the live primed heading |
 | the loss (`charge`'s while lost, `ChargeAgain`'s after) | its reason's message at its tick; the HUD keeps the last loss past the 150 ticks the state has it. One `Handle::notify` per loss, by its tick |
 | `nav_target` (point, kind, distance) | the navpoint's target and distance, world units to metres; its point goes to `Handle::navpoint` |
 | `medals` (the awards newer than the last sent) | `sb.medal`: the last local award's highest medal at its tick; one `Handle::notify` per award of a local player, to its user: the line of its highest medal ([superbounce.md](../../live/superbounce/superbounce.md#medals)). With the variant's `medals` option off no medal line is sent, and an award made then is not sent later |
@@ -539,7 +538,7 @@ newer than the last it saw (`superbounce_hud::watch`).
 What shows in the game: the arming bar through the recipe, the prompt
 verbs, the navpoint (the game's arrow and marker, no number) and, when
 asked for, the tutorial's training text, and in the notification list
-"Primed!", a loss's reason and the medals. The charge
+a loss's reason and the medals. The charge
 itself is on the readout's segments.
 `superbounce.state` has a loss's reason as `lost_reason` and the medals
 as `medals`.
