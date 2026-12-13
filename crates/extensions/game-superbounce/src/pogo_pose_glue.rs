@@ -326,6 +326,8 @@ mod tests {
 
     #[test]
     fn a_carried_stick_poses_both_objects_with_the_piston_out() {
+        use crate::pogo_pose::{RIGHT, attach, mirror};
+
         let sk = spartan();
         let mut w = world(&sk);
         let before = bodies(&w.m);
@@ -338,7 +340,20 @@ mod tests {
         assert_ne!(after[..split], before[..split]);
         assert_ne!(after[split..], before[split..]);
         let (_, rows) = read(&w.m, w.stick, objects::WEAPON).unwrap();
-        assert!(rows[0].up[2].abs() < 0.3);
+        // The shaft slopes back at 60 degrees from vertical. Check
+        // contact on the two objects as read back from the frame copy.
+        assert!((rows[0].up[2] - 0.5).abs() < 1e-5);
+        let (_, biped) = read(&w.m, w.biped, objects::BIPED).unwrap();
+        let hand = sk.roles().unwrap().arms[RIGHT].end;
+        let palm = attach(
+            &biped[hand],
+            &sk.bones()[hand].rest,
+            mirror(keys().mounted.palm, RIGHT),
+        );
+        let grip = rows[0].point(RIG.grip_r);
+        for (a, b) in palm.into_iter().zip(grip) {
+            assert!((a - b).abs() < 1e-5);
+        }
         assert_eq!(rows[1], crate::pogo_pose::piston_row(&rows[0], &RIG, 0.0));
     }
 

@@ -795,14 +795,23 @@ mod tests {
         use crate::pogo::{Bounce, Rider, RiderTick};
         use crate::superbounce_assist::GRAVITY;
 
-        for (chain, side, apex) in [(1, 1.0, 0.46), (5, 1.0, 1.0), (8, -1.0, 1.0)] {
+        for (charge, side, apex) in [(1, 1.0, 0.46), (5, 1.0, 1.0), (8, -1.0, 1.0)] {
             let mut rider = Rider::new();
+            let launch = RiderTick {
+                style: pogo::Style::Unsc,
+                airborne: true,
+                vz: GRAVITY * apex,
+                bounce: Some(Bounce { chain: 1, monster: false }),
+            };
+            // Each verdict adds one cell. The measured launch earns the last one.
+            for _ in 1..charge {
+                rider.step(Some(&launch));
+            }
             let samples = (0..60).map(|tick| {
                 let input = RiderTick {
-                    style: pogo::Style::Unsc,
-                    airborne: true,
                     vz: GRAVITY * (apex - tick as f32 / TICK_RATE),
-                    bounce: (tick == 0).then_some(Bounce { chain, monster: false }),
+                    bounce: if tick == 0 { launch.bounce } else { None },
+                    ..launch
                 };
                 rider.step(Some(&input)).sample.unwrap()
             });

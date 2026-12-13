@@ -862,6 +862,7 @@ fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
             p.flip -= std::f32::consts::TAU * trick.flips() * turn;
             p.whirl = std::f32::consts::TAU * trick.spins() * turn;
             let spot = beat(u, 0.55, 0.75, 0.80, 0.97);
+            let mut forward = 0.018 * show;
             let (lift, pitch, bank, curl, twist, spread) = match trick {
                 Trick::Backflip => {
                     // Throw the head back, draw knees in and open early.
@@ -875,6 +876,9 @@ fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
                     p.pelvis_pitch += 0.17 * squeeze;
                     p.head_pitch -= 0.49 * spot;
                     p.spine_pitch += 0.09 * squeeze;
+                    // Follow the shoulders through both curls. Otherwise
+                    // the raised grips pass inside the arms' folded reach.
+                    forward += 0.045 * squeeze;
                     (0.041 + 0.023 * squeeze, -6.0, -3.0, 8.0, -3.0, 1.04)
                 }
                 Trick::FrontFlip => {
@@ -904,7 +908,7 @@ fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
             p.spine_yaw += (twist * show).to_radians();
             p.move_rig(
                 rig,
-                [0.018 * show, 0.0, lift * show],
+                [forward, 0.0, lift * show],
                 pitch * show,
                 bank * show,
             );

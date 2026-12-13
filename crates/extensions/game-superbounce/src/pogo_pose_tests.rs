@@ -615,10 +615,19 @@ fn flips_turn_about_the_pelvis_and_pull_the_rig_in_at_the_apex() {
     let m = mounted();
     let pelvis = m.biped[PELVIS].position;
     for trick in [Trick::Backflip, Trick::FrontFlip, Trick::DoubleBackflip] {
-        for progress in [0.25, 0.5] {
-            let flipped = at_trick(trick, progress);
-            assert!(dist(flipped.biped[PELVIS].position, pelvis) < MM);
+        for progress in [0.25, 0.5, 0.89] {
+            let mut s = sample(1.0, 0.0, 1.0, Some((trick, progress)));
+            let flipped = posed(&s);
+            // The load and catch lower the pivot. An extra pitch must
+            // rotate every joint and both stick rows about that same hip.
+            let pivot = add(pelvis, [0.0, 0.0, plan(keys(), &RIG, &s).pelvis[2]]);
+            assert!(dist(flipped.biped[PELVIS].position, pivot) < MM);
+            s.lean = 1.0;
+            let expected = turned(&flipped, LEAN_PITCH.to_radians(), pivot);
+            let (place, turn) = apart(&posed(&s), &expected);
+            assert!(place < MM && turn < 1e-4, "{trick:?} at {progress}");
             if progress == 0.5 {
+                assert!(dist(flipped.biped[PELVIS].position, pelvis) < MM);
                 let upright = turned(&flipped, std::f32::consts::PI * trick.flips(), pelvis);
                 assert!(upright.stick[0].up[2] > 0.94);
                 let bar = |p: &Posed| p.stick[0].point([0.0, shaft_y(&RIG), 0.0]);

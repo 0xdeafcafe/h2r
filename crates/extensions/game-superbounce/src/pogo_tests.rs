@@ -151,9 +151,11 @@ fn a_takeoff_mounts_over_the_mount_ticks() {
 }
 
 #[test]
-fn a_touchdown_compresses_and_a_bounce_springs_with_the_chains_trick() {
+fn a_touchdown_compresses_and_a_bounce_springs_with_the_charged_trick() {
     let mut r = riding();
-    let steps = run(&mut r, &bounced(5, false, 12.0));
+    r.charge = 4;
+    let steps = run(&mut r, &bounced(1, false, 12.0));
+    assert_eq!(r.charge(), 5);
     assert_eq!(sample(&steps[0]).phase, Phase::Compress);
     assert_eq!(steps[0].cue, Some(Cue::Compress));
     // The piston is in by the second tick and stays in until the verdict.
@@ -377,7 +379,9 @@ fn a_bounce_filed_while_carried_still_springs() {
     assert_eq!(sample(&s).phase, Phase::Spring);
     assert_eq!(s.cue, Some(Cue::Spring));
     let at_apex = sample(&run(&mut r, &[tick(true, 6.0), tick(true, 0.0)])[1]);
-    assert_eq!(at_apex.trick.map(|t| t.0), Some(Trick::CanCan));
+    // The fresh stick earns its first cell even though the chain is at two.
+    assert_eq!(r.charge(), 1);
+    assert_eq!(at_apex.trick.map(|t| t.0), Some(Trick::NoHander));
 }
 
 #[test]
