@@ -1,7 +1,5 @@
-//! `campaign.route`: the default waypoints of the loaded campaign level,
-//! from its scripts (docs/extensions/agent/agent-api-sim.md,
-//! "`campaign.route`: the level's waypoints"; the reader is
-//! `agent::campaign_route`). Wire types only.
+//! Campaign waypoints and live checkpoint state. Wire types only.
+//! See docs/extensions/agent/agent-api-sim.md.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,8 +7,40 @@ use serde::{Deserialize, Serialize};
 /// script order. A read.
 pub const ROUTE: &str = "campaign.route";
 
+/// `campaign.checkpoint`: read the save request, both slot markers and
+/// the last revert stamp at a campaign tick.
+pub const CHECKPOINT: &str = "campaign.checkpoint";
+
 /// The methods above.
-pub const ALL: &[&str] = &[ROUTE];
+pub const ALL: &[&str] = &[ROUTE, CHECKPOINT];
+
+/// `campaign.checkpoint` accepts no arguments.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckpointParams {}
+
+/// One snapshot of the game's in-session checkpoint machinery.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointReply {
+    /// The script clock. It can move backwards on revert.
+    pub tick: i32,
+    /// 0 idle, 1 regular save, 2 no timeout, 3 immediate, 4 cinematic.
+    pub save_level: i32,
+    /// Tick recorded by the last request. It can outlive that request.
+    pub save_tick: i32,
+    /// The main loop's save-in-flight byte.
+    pub saving: bool,
+    /// Last slot selected for writing. None before the first save.
+    pub slot: Option<u16>,
+    /// Per-slot completion markers in slot order, independent of selection.
+    pub valid: [bool; 2],
+    /// The raw script-clock stamp used by game_reverted.
+    pub reverted_tick: i32,
+    /// The main loop has a request to revert now.
+    pub revert_requested: bool,
+    /// The engine's refusal flag when a revert cannot restore the slot.
+    pub revert_refused: bool,
+}
 
 /// `campaign.route`'s params, all optional.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -64,7 +94,20 @@ mod tests {
         let p: RouteParams = serde_json::from_value(json!({"saves": false})).unwrap();
         assert_eq!(p.saves, Some(false));
         assert!(serde_json::from_value::<RouteParams>(json!({"save": 1})).is_err());
-        assert_eq!(ALL, [ROUTE]);
+        assert_eq!(ALL, [ROUTE, CHECKPOINT]);
+        assert!(serde_json::from_value::<CheckpointParams>(json!({})).is_ok());
+        assert!(serde_json::from_value::<CheckpointParams>(json!({"revert": true})).is_err());
+    }
+
+    #[test]
+    fn checkpoint_keeps_both_markers_and_a_null_slot() {
+        let v = json!({
+            "tick": 7, "save_level": 0, "save_tick": -1, "saving": false,
+            "slot": null, "valid": [false, false], "reverted_tick": -1,
+            "revert_requested": false, "revert_refused": false,
+        });
+        let reply: CheckpointReply = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(serde_json::to_value(reply).unwrap(), v);
     }
 
     #[test]
