@@ -1093,7 +1093,11 @@ impl Play {
         let variant_file = variant
             .map(|text| launch::write_variant(&launch::scratch(), text))
             .transpose()?;
+        let disc_level = app.source().is_some_and(|source| {
+            launch::source_disc(source).as_deref() == Some(disc.as_path()) && source.location(&level).is_ok()
+        });
         Ok(launch::Launch {
+            disc_level,
             h2,
             disc,
             data,

@@ -383,9 +383,10 @@ main menu (`phase` `menu`) is handled at the status poll that shows it
 The live view follows the open **document** too: a game Studio started for
 a document ends, in any state, when another document opens
 (`Play::follow_document`, which also drops a spawn wait left from the old
-level), and the next frame boots the new level's game at rest from a play
-copy written for it (`drive_rest`, `launch::write_launch_copy`). There is
-one game, always on the open level. A game booted at rest (held) waits for
+level). The next frame starts the new level at rest from its pinned store
+layout or private copy (`drive_rest`). Studio keeps one game on the open level.
+
+A game booted at rest (held) waits for
 no spawn: its launch is done when the level is up. A spawn wait that times
 out leaves the game running and its boot over, never `booting`.
 
@@ -396,7 +397,7 @@ that dies before its link says `The live view closed before it showed
 
 `play::launch::Launch::editor` adds `--editor`; `game.start` sets it, and so does F5 (`Play::launch_copy` is `start_own`). The header's **In game** on a variant uses the same launch with its current record. On a script it reloads the own game, starting it if needed. The map is the open project's last
 build ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"): a package by its
-id, or a play copy for a disc level, as Play does now.
+id, or a pinned store layout or play copy for a disc level.
 
 **Which level the game opens.** `launch::write_launch_copy` resolves the
 open document against the disc's levels and the installed campaigns
@@ -596,9 +597,10 @@ Pack, Halo 1 or Halo 3 import, no "Finishing" step (store levels, nav
 meshes, variant port) and no built-in Firefight kit build run before the
 boot (`play_cmd::editor::boot_work`). It plays the store as it is. A store
 the current converter would call stale (a new converter version, a missing
-sheet) still boots; a level the store lacks is one line, `<level> is not in
-the store ...; run the import from Studio's Jobs` (`editor::missing_level`),
-and the import is Studio's `install-content` job, with its progress in Jobs.
+sheet) still boots. Studio qualifies disc filenames such as
+`halo2/zanzibar` while keeping `zanzibar` for the map override.
+Imported documents keep the game's prefix, such as `halo3_zanzibar`.
+An editor launch reports the resolver's actual reason for a failure.
 Studio opening a disc or map starts no import either: its content scan and
 tag extraction run on workers and an install is a job the owner starts.
 Theater's film, Live, telemetry and the host lobby start nothing in an

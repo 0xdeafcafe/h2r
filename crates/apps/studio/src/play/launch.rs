@@ -399,6 +399,11 @@ fn find_launch_level(
         if name.is_empty() || names[..i].iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
             continue;
         }
+        // Imported documents carry their game's prefix. Qualify a known
+        // disc file before trying aliases, even when both share a basename.
+        let qualified = levels.iter().find(|l| l.name.eq_ignore_ascii_case(name))
+            .map(|l| format!("halo2/{}", l.name));
+        let name = qualified.as_deref().unwrap_or(name);
         match boot::level_boot::resolve_from(disc, &levels, Some(data), name, Default::default()) {
             Ok(request) => {
                 if let Some(other) = &level
@@ -487,6 +492,9 @@ pub struct Launch {
     pub data: PathBuf,
     /// The level, by its map file name (`ascension`, `03a_oldmombasa`).
     pub level: String,
+    /// Qualify the argument only. The override, map identity and Forge
+    /// variant still use the bare filename.
+    pub disc_level: bool,
     /// The agent socket the game opens.
     pub socket: PathBuf,
     /// A directory holding `<level>.map`, the editor's bytes.
@@ -538,7 +546,7 @@ impl Launch {
             "--data".to_owned(),
             self.data.display().to_string(),
             "--level".to_owned(),
-            self.level.clone(),
+            if self.disc_level { format!("halo2/{}", self.level) } else { self.level.clone() },
             "--title".to_owned(),
             format!("Halo 2 - {} (h2-editor)", self.level),
         ];
@@ -1085,6 +1093,7 @@ mod tests {
             disc: "/discs/halo 2.iso".into(),
             data: "/tmp/data".into(),
             level: "ascension".into(),
+            disc_level: false,
             socket: "/c/editor-1-0.sock".into(),
             map_dir: Some("/tmp/play/maps".into()),
             editor: false,
@@ -1135,6 +1144,7 @@ mod tests {
             disc: "/d.iso".into(),
             data: "/data".into(),
             level: "ascension".into(),
+            disc_level: false,
             socket: "/c/editor-1-1.sock".into(),
             map_dir: None,
             editor: true,
@@ -1163,6 +1173,11 @@ mod tests {
             assert!(!a.contains("import") && !a.contains("halo1") && !a.contains("halo3") && !a.contains("mappack"), "{a}");
         }
         assert!(env.iter().all(|(k, _)| !k.starts_with("H2_IMPORT") && !k.starts_with("H2_HALO") && k != "H2_MAPPACK"));
+        let h2 = Launch { level: "zanzibar".into(), disc_level: true, ..l.clone() };
+        assert!(h2.command().1.windows(2).any(|p| p == ["--level", "halo2/zanzibar"]));
+        assert_eq!(h2.level, "zanzibar");
+        let h3 = Launch { level: "halo3_zanzibar".into(), ..l.clone() };
+        assert!(h3.command().1.windows(2).any(|p| p == ["--level", "halo3_zanzibar"]));
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
         let fps = l.command().1.iter().find(|a| a.starts_with("graphics.fps=")).cloned();
@@ -1202,6 +1217,7 @@ mod tests {
             disc: "/d.iso".into(),
             data: "/data".into(),
             level: "ascension".into(),
+            disc_level: false,
             socket: "/c/editor-1-4.sock".into(),
             map_dir: None,
             editor: true,
@@ -1231,6 +1247,7 @@ mod tests {
             disc: "/d.iso".into(),
             data: "/data".into(),
             level: "ascension".into(),
+            disc_level: false,
             socket: "/c/editor-1-3.sock".into(),
             map_dir: None,
             editor: true,
@@ -1269,6 +1286,7 @@ mod tests {
             disc: "/d.iso".into(),
             data: "/data".into(),
             level: "ascension".into(),
+            disc_level: false,
             socket: "/c/editor-1-2.sock".into(),
             map_dir: None,
             editor: true,
@@ -1316,6 +1334,7 @@ mod tests {
             disc: "/d.iso".into(),
             data: "/data".into(),
             level: "ascension".into(),
+            disc_level: false,
             socket: "/c/editor-1-3.sock".into(),
             map_dir: None,
             editor: true,
@@ -1347,6 +1366,7 @@ mod tests {
             disc: "/d.iso".into(),
             data: "/data".into(),
             level: "ascension".into(),
+            disc_level: false,
             socket: "/c/editor-1-2.sock".into(),
             map_dir: None,
             editor: true,
@@ -1416,6 +1436,7 @@ mod tests {
             disc: "/discs/halo2.iso".into(),
             data: "/tmp/data".into(),
             level: "lockout".into(),
+            disc_level: false,
             socket: "/c/film.sock".into(),
             map_dir: Some("/tmp/never".into()),
             editor: true,

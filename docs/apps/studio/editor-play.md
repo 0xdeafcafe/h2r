@@ -322,9 +322,12 @@ with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); i
 
 **Start mode.** The Game panel's **Start** has a mode button beside it
 (`ui/play.rs`, `start_bar`). It opens a select dialog on top of the panel
-that lists the map's default, the retail game types, the built-in rules
-scripts (Siege among them) and Firefight; a `.h2variant` or `.rules` file
-is typed into the dialog's box. The choice is kept per open map
+that lists the map's default and one alphabetical list of rules including
+Siege and Firefight. For Firefight, `game.start` accepts `script: "firefight"`
+or `mode: "firefight"`. For custom rules, a `.h2variant` or `.rules` file
+is typed into the dialog's box.
+
+The choice is kept per open map
 (`play::mode::Modes`) and is what **Start**, F5 and a `game.start` with no
 params start. A mode is a variant text (`Mode::variant_text`): a script's is
 the record **Save game variant** writes (`rules_edit::game_variant_of`),

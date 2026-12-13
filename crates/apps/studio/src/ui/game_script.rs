@@ -528,17 +528,21 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let size = ui.main_viewport().work_size();
     let dialog = [760.0f32.min(size[0] * 0.9), 520.0f32.min(size[1] * 0.85)];
     controls::next_popup_size(dialog, dialog);
-    let Some(_modal) = ui.begin_modal_popup_config(NEW_TITLE).begin() else {
+    let mut open = true;
+    let Some(_modal) = theme::dialog_surface(ui, NEW_TITLE, Some(&mut open), WindowFlags::NO_SAVED_SETTINGS) else {
         return;
     };
-    let starters = rules_edit::starters();
+    let mut starters = rules_edit::starters();
+    let mut seen = std::collections::HashSet::new();
+    starters.retain(|(_, src)| seen.insert(*src));
+    starters.sort_by_cached_key(|(label, _)| (label.ends_with("(example)"), label.to_lowercase()));
     let mut create: Option<Option<String>> = None;
     NEW_PICK.with_borrow_mut(|st| {
         ui.set_next_item_width(-1.0);
         if std::mem::take(&mut st.focus) {
             ui.set_keyboard_focus_here();
         }
-        ui.input_text("##rules-new-search", &mut st.query).hint(format!("{} Search game types and examples", icon::SEARCH)).build();
+        ui.input_text("##rules-new-search", &mut st.query).hint(format!("{} Search rules and examples", icon::SEARCH)).build();
         let q = st.query.trim().to_lowercase();
         let shown: Vec<&(String, &str)> = starters.iter().filter(|(l, _)| q.is_empty() || l.to_lowercase().contains(&q)).collect();
         if !q.is_empty() && st.pick.as_ref().is_none_or(|p| !shown.iter().any(|(l, _)| l == p)) {
@@ -558,7 +562,7 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
             let mut heading = "";
             for (label, _) in &shown {
                 let (name, kind) = starter_parts(label);
-                let group = if kind == "example" { "Examples" } else { "Built-in game types" };
+                let group = if kind == "example" { "Examples" } else { "Built-in rules" };
                 if group != heading {
                     theme::section(ui, group);
                     heading = group;
@@ -607,6 +611,11 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
         create = Some(NEW_PICK.with_borrow(|p| p.pick.clone()));
     }
     if let Some(pick) = create {
+        if app.rules.dirty() || app.rules.conflict.is_some() {
+            app.error("Save or resolve the open script before creating another.".to_owned());
+            ui.close_current_popup();
+            return;
+        }
         match pick {
             None => app.rules.new_blank(),
             Some(label) => {

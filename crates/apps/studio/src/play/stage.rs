@@ -564,6 +564,7 @@ impl Play {
             h2,
             disc,
             data: before.data,
+            disc_level: false,
             level,
             socket,
             map_dir: None,

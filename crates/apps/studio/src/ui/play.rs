@@ -174,7 +174,7 @@ impl PlayUi {
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
             ui.open_popup(ASK);
         }
-        if let Some(_modal) = ui.begin_modal_popup_config(ASK).begin() {
+        if let Some(_modal) = super::controls::auto_dialog(ui, ASK, None) {
             let Some(prompt) = app.pairing.prompt.clone() else {
                 ui.close_current_popup();
                 return;
@@ -191,11 +191,11 @@ impl PlayUi {
                 ),
             };
             ui.text(message);
-            let choice = if ui.button(yes) {
+            let choice = if super::controls::primary_action_off(ui, &yes, "play-confirm", None) {
                 Some(prompt.ask.name())
             } else {
                 ui.same_line();
-                ui.button(no).then_some(alternative)
+                super::controls::action(ui, &no, "play-other").then_some(alternative)
             };
             if let Some(choice) = choice {
                 self.play.request(Request::PlayAnswer(prompt, choice.into()));
@@ -537,32 +537,26 @@ impl PlayUi {
         self.launch_picker(ui, app);
     }
 
-    /// **Launch**'s game type dialog: the game types, scripts and Firefight
-    /// in their groups, searched by name, the last one chosen (else Slayer)
-    /// marked.
+    /// **Launch** searches rules by name and marks the last choice.
     fn launch_picker(&mut self, ui: &Ui, app: &mut App) {
         let Some(document) = app.session.map_name().map(str::to_owned) else { return };
-        let Some(_modal) = ui.begin_modal_popup_config(LAUNCH_POPUP).begin() else { return };
+        let mut open = true;
+        let Some(_modal) = super::controls::auto_dialog(ui, LAUNCH_POPUP, Some(&mut open)) else { return };
         let current = app.pairing.modes.launch_mode(&document);
-        theme::search(ui, "##launch-search", "Search game types", &mut self.launch_search, 320.0);
+        theme::search(ui, "##launch-search", "Search rules", &mut self.launch_search, 320.0);
         let entries = launch_entries(&self.launch_search);
         let mut chosen = None;
         theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
-            let mut group = "";
             for entry in &entries {
-                if entry.group != group {
-                    group = entry.group;
-                    ui.text_disabled(group);
-                }
                 if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == current).build() {
                     chosen = Some(entry.mode.clone());
                 }
             }
             if entries.is_empty() {
-                ui.text_disabled("No game type has that name");
+                ui.text_disabled("No matching rules");
             }
         });
-        if ui.button("Cancel##launch") {
+        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
             ui.close_current_popup();
         }
         if let Some(mode) = chosen {
@@ -665,8 +659,9 @@ impl PlayUi {
         if ui.button(format!("{}##start mode", mode.label())) {
             ui.open_popup(MODE_POPUP);
         }
-        ui.set_item_tooltip("What the game starts in: a game type, script, variant file or Firefight");
-        let Some(_modal) = ui.begin_modal_popup_config(MODE_POPUP).begin() else {
+        ui.set_item_tooltip("Choose rules or a variant file");
+        let mut open = true;
+        let Some(_modal) = super::controls::auto_dialog(ui, MODE_POPUP, Some(&mut open)) else {
             return;
         };
         let mut chosen = None;
@@ -698,8 +693,7 @@ impl PlayUi {
             });
         }
         disabled.end();
-        ui.same_line();
-        if ui.button("Close") {
+        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
             ui.close_current_popup();
         }
         if let Some(chosen) = chosen {
@@ -1129,11 +1123,11 @@ impl PlayUi {
         if app.pairing.leaving && !ui.is_popup_open(LEAVE) {
             ui.open_popup(LEAVE);
         }
-        if let Some(_modal) = ui.begin_modal_popup_config(LEAVE).begin() {
-            if ui.button("Keep the game as it is") {
+        if let Some(_modal) = super::controls::auto_dialog(ui, LEAVE, None) {
+            if super::controls::primary_action_off(ui, "Keep the game as it is", "leave-keep", None) {
                 action = Some(Apply::Keep);
             }
-            if ui.button("Restore journalled fields") {
+            if super::controls::action(ui, "Restore previous values", "leave-restore") {
                 action = Some(Apply::Restore);
             }
             if action.is_some() || !app.pairing.leaving {
