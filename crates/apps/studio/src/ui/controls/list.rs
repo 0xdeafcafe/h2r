@@ -10,6 +10,22 @@ pub fn list_row(ui: &Ui, label: &str, selected: bool) -> bool {
     ListRow::new(label, selected).draw(ui)
 }
 
+/// A menu or combo sizes itself from the full option text. Keep its
+/// natural width while using the same pitch and alignment as a list.
+/// Unlike truncated label text, the submitted ID never depends on width.
+pub fn option_row(ui: &Ui, label: impl AsRef<str>, selected: bool) -> bool {
+    let text = label.as_ref();
+    let clicked = ListRow::new(text, selected).draw_with_width(ui, 0.0);
+    if ui.is_item_hovered() {
+        let name = super::visible(text);
+        let width = ui.item_rect_max()[0] - ui.item_rect_min()[0];
+        if ui.calc_text_size(name)[0] > width {
+            ui.set_item_tooltip(name);
+        }
+    }
+    clicked
+}
+
 pub struct ListRow<'a> {
     label: &'a str,
     selected: bool,
@@ -46,12 +62,16 @@ impl<'a> ListRow<'a> {
     }
 
     pub fn draw(self, ui: &Ui) -> bool {
+        self.draw_with_width(ui, ui.content_region_avail()[0].max(1.0))
+    }
+
+    fn draw_with_width(self, ui: &Ui, width: f32) -> bool {
         // Selectable extends its hit box by half the item spacing on each
         // side. These rows already fill the column and include the gap.
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
         ui.selectable_config(self.label)
-            .size([ui.content_region_avail()[0].max(1.0), self.height])
+            .size([width, self.height])
             .selected(self.selected)
             .close_popups(self.close)
             .allow_double_click(self.double)

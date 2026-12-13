@@ -135,7 +135,7 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
         .map_or_else(|| format!("Day = {period:.0} min"), |(n, _)| (*n).to_owned());
     if let Some(_list) = controls::menu(ui, &speed, "sky-speed", "Real minutes one whole day lasts while it plays") {
         for (name, minutes) in speeds {
-            if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
+            if controls::option_row(ui, name, (minutes - period).abs() < 1e-3) {
                 said = env::set_speed(app, minutes).err().or(said);
             }
         }

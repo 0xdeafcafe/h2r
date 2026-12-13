@@ -263,6 +263,16 @@ impl Headless {
         read_texture(&self.device, &self.queue, texture)
     }
 
+    /// Render only the native kit. No app commands, live link or document
+    /// state participate in this capture.
+    pub(crate) fn components(&mut self, density: crate::theme::Density, frames: usize, path: &Path) -> Result<()> {
+        for _ in 0..frames {
+            self.draw(|ui| crate::ui::controls::catalogue::draw(ui, density))?;
+        }
+        let [w, h] = Self::pixels(self.size, self.scale);
+        write_png(path, &self.read(&self.target)?, w, h)
+    }
+
     /// Render `frames` frames and write the last to `path` as a PNG.
     pub fn screenshot(&mut self, app: &mut App, frames: usize, path: &Path) -> Result<()> {
         let (rgba, [w, h]) = self.capture(app, frames)?;

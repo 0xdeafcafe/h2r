@@ -111,7 +111,7 @@ fn slot_menu(ui: &Ui, app: &mut App, b: bool, sets: &[light_sets::DialSet]) -> O
     let mut picked = None;
     for l in Lighting::ALL {
         let s = Snapshot::Lighting(l);
-        if ui.selectable_config(l.label()).selected(s == now).build() {
+        if controls::option_row(ui, l.label(), s == now) {
             picked = Some(s);
         }
     }
@@ -120,7 +120,7 @@ fn slot_menu(ui: &Ui, app: &mut App, b: bool, sets: &[light_sets::DialSet]) -> O
     }
     for set in sets {
         let s = Snapshot::Set(set.name.clone());
-        if ui.selectable_config(format!("{}##set", set.name)).selected(s == now).build() {
+        if controls::option_row(ui, format!("{}##set", set.name), s == now) {
             picked = Some(s);
         }
     }

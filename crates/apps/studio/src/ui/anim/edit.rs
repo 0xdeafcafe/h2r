@@ -532,7 +532,7 @@ impl State {
         if let Some(_combo) = crate::theme::combo(ui, "##anim-interp", key.interp.name(), ui.content_region_avail()[0])
         {
             for mode in Interp::ALL {
-                if ui.selectable_config(mode.name()).selected(key.interp == mode).build() {
+                if crate::ui::controls::option_row(ui, mode.name(), key.interp == mode) {
                     self.record_result(doc.set_key(node, kind, frame, key.value, Some(mode)));
                 }
             }

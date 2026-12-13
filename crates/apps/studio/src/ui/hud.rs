@@ -781,7 +781,7 @@ fn field(ui: &Ui, s: &mut hud_edit::HudSession, w: &hud_edit::Widget, f: &Field)
             let _c = crate::theme::combo(ui, "##ref", &shown, ui.content_region_avail()[0])?;
             let mut out = None;
             for (t, name) in s.tags_of(group) {
-                if ui.selectable_config(&name).selected(t == id).build() {
+                if crate::ui::controls::option_row(ui, &name, t == id) {
                     out = Some(Value::Tag(t));
                 }
             }

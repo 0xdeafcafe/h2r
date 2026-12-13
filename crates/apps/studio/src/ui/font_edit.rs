@@ -92,7 +92,7 @@ fn head(ui: &Ui, app: &mut App) {
     let mut pick = None;
     if let Some(_combo) = theme::combo(ui, "##font-pick", &shown, ui.content_region_avail()[0].min(320.0)) {
         for (name, text) in &names {
-            if ui.selectable_config(format!("{text}##font-{name}")).selected(*name == shown).build() {
+            if crate::ui::controls::option_row(ui, format!("{text}##font-{name}"), *name == shown) {
                 pick = Some(name.clone());
             }
         }

@@ -1959,7 +1959,7 @@ fn image_tab(
     ui.group(|| {
         if let Some(_list) = controls::menu(ui, &format!("{format:?}"), "tex-resize-format", "The pixel format the save writes") {
             for f in FORMATS {
-                if ui.selectable_config(format!("{f:?}##tex-format-{f:?}")).selected(f == *format).build() {
+                if crate::ui::controls::option_row(ui, format!("{f:?}##tex-format-{f:?}"), f == *format) {
                     *format = f;
                 }
             }

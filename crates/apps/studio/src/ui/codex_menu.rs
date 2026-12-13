@@ -99,12 +99,12 @@ fn model(ui: &Ui, app: &mut App) {
     let shown = chosen.clone().unwrap_or_else(|| "Default".to_owned());
     let mut pick: Option<Option<&str>> = None;
     if let Some(_list) = controls::field_menu(ui, &shown, "bar-codex-model", "The model Codex draws pictures with") {
-        if ui.selectable_config("Default##bar-codex-model-default").selected(chosen.is_none()).build() {
+        if controls::option_row(ui, "Default##bar-codex-model-default", chosen.is_none()) {
             pick = Some(None);
         }
         ui.set_item_tooltip("Codex's own choice");
         for m in SUGGESTED_MODELS {
-            if ui.selectable_config(format!("{m}##bar-codex-model-{m}")).selected(chosen.as_deref() == Some(*m)).build() {
+            if controls::option_row(ui, format!("{m}##bar-codex-model-{m}"), chosen.as_deref() == Some(*m)) {
                 pick = Some(Some(*m));
             }
         }

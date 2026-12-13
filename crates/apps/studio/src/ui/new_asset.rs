@@ -295,7 +295,7 @@ pub(super) fn pick_dialog(ui: &Ui, popup: &str, id: &str, query: &mut String, ro
             continue;
         }
         shown += 1;
-        if ui.selectable_config(format!("{label}###{id}-{key}")).selected(key == current).build() {
+        if controls::option_row(ui, format!("{label}###{id}-{key}"), key == current) {
             picked = Some(key.clone());
         }
     }

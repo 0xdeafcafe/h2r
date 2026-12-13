@@ -377,7 +377,7 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
         ui.same_line();
         if let Some(_c) = theme::combo(ui, "##model-variant", &name(shown), 220.0) {
             for i in 0..setup.variants.len() {
-                if ui.selectable_config(format!("{}##model-variant-{i}", name(i))).selected(i == shown).build() {
+                if controls::option_row(ui, format!("{}##model-variant-{i}", name(i)), i == shown) {
                     edit(app, tag, st, SetupEdit::Select(Some(i)));
                 }
             }
@@ -470,7 +470,7 @@ fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st:
     let width = (ui.content_region_avail()[0] - 8.0).clamp(160.0, 520.0);
     if let Some(_c) = theme::combo(ui, "##model-animation", &preview, width) {
         theme::search(ui, "model-anim-search", "Search animations", &mut st.search, width - 20.0);
-        if ui.selectable_config("Rest pose##model-rest").selected(state.animation.is_none()).build() {
+        if controls::option_row(ui, "Rest pose##model-rest", state.animation.is_none()) {
             state.animation = None;
             state.transport = Transport { looping: state.transport.looping, ..Transport::default() };
         }
@@ -493,7 +493,7 @@ fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st:
                 let (_, _, label) = e.groups();
                 let from = if e.inherited { format!("  · {}", e.graph_name) } else { String::new() };
                 let text = format!("    {label}  {} f · {}{from}##model-anim-{}", e.frames, e.kind, e.name);
-                if ui.selectable_config(text).selected(state.animation.as_deref() == Some(e.name.as_str())).build() {
+                if controls::option_row(ui, text, state.animation.as_deref() == Some(e.name.as_str())) {
                     state.animation = Some(e.name.clone());
                     state.transport.frame = 0.0;
                 }
@@ -529,7 +529,7 @@ fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st:
     let t = &mut state.transport;
     if let Some(_c) = theme::combo(ui, "##model-speed", &format!("{:.2}x", t.speed), 96.0) {
         for speed in Transport::SPEEDS {
-            if ui.selectable_config(format!("{speed:.2}x##model-speed-{speed}")).selected(t.speed == speed).build() {
+            if controls::option_row(ui, format!("{speed:.2}x##model-speed-{speed}"), t.speed == speed) {
                 t.speed = speed;
             }
         }
@@ -552,12 +552,12 @@ fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st:
         ui.same_line();
         let shown = state.overlay.as_ref().map_or("None".to_owned(), |(n, _)| n.clone());
         if let Some(_c) = theme::combo(ui, "##model-overlay", &shown, 260.0) {
-            if ui.selectable_config("None##model-overlay-none").selected(state.overlay.is_none()).build() {
+            if controls::option_row(ui, "None##model-overlay-none", state.overlay.is_none()) {
                 state.overlay = None;
             }
             for e in &overlays {
                 let on = state.overlay.as_ref().is_some_and(|(n, _)| n == &e.name);
-                if ui.selectable_config(format!("{}##model-overlay-{}", e.name, e.name)).selected(on).build() {
+                if controls::option_row(ui, format!("{}##model-overlay-{}", e.name, e.name), on) {
                     state.overlay = Some((e.name.clone(), state.overlay.as_ref().map_or(1.0, |(_, w)| *w)));
                 }
             }
@@ -613,7 +613,7 @@ fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelForm) {
     ui.same_line();
     if let Some(_c) = theme::combo(ui, "##model-port-from", &from_name, 320.0) {
         for (id, name) in &graphs {
-            if ui.selectable_config(format!("{name}##model-port-from-{}", id.0)).selected(f.from == Some(*id)).build() {
+            if controls::option_row(ui, format!("{name}##model-port-from-{}", id.0), f.from == Some(*id)) {
                 f.from = Some(*id);
                 f.picked.clear();
                 f.map.clear();
@@ -763,11 +763,11 @@ fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelForm) {
                 let edited = f.map.contains_key(source);
                 let preview = if edited { format!("{shown} ·") } else { shown.to_owned() };
                 if let Some(_c) = theme::combo(ui, &format!("##model-port-target-{source}"), &preview, 200.0) {
-                    if ui.selectable_config(format!("(dropped)##model-port-drop-{source}")).selected(chosen.is_none()).build() {
+                    if controls::option_row(ui, format!("(dropped)##model-port-drop-{source}"), chosen.is_none()) {
                         f.map.insert(*source, None);
                     }
                     for (i, t) in targets.iter().enumerate() {
-                        if ui.selectable_config(format!("{t}##model-port-{source}-{i}")).selected(chosen == Some(i)).build() {
+                        if controls::option_row(ui, format!("{t}##model-port-{source}-{i}"), chosen == Some(i)) {
                             f.map.insert(*source, Some(i));
                         }
                     }

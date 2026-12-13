@@ -228,7 +228,7 @@ impl ConsoleUi {
             if let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0)) {
                 for job in rows.iter().rev() {
                     let Some(id) = job["id"].as_u64() else { continue };
-                    if ui.selectable_config(title(job)).selected(self.selected == Some(id)).build() {
+                    if controls::option_row(ui, title(job), self.selected == Some(id)) {
                         self.select_job(id, None);
                     }
                 }

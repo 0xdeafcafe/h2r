@@ -191,7 +191,7 @@ fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>, fonts
             "In steps of the grid",
         ) {
             for v in blockout_bench::size_options(s.grid, now) {
-                if ui.selectable_config(format!("{v} u")).selected(v == now).build() {
+                if controls::option_row(ui, format!("{v} u"), v == now) {
                     edit = Some(Edit::Size(axis, v));
                 }
             }
@@ -206,11 +206,11 @@ fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>, fonts
         "brush-group",
         "Grouped brushes are picked and moved as one",
     ) {
-        if ui.selectable_config("Ungrouped").selected(s.group.is_none()).build() {
+        if controls::option_row(ui, "Ungrouped", s.group.is_none()) {
             edit = Some(Edit::Group(None));
         }
         for g in &s.groups {
-            if ui.selectable_config(g.clone()).selected(s.group.as_ref() == Some(g)).build() {
+            if controls::option_row(ui, g.clone(), s.group.as_ref() == Some(g)) {
                 edit = Some(Edit::Group(Some(g.clone())));
             }
         }

@@ -526,7 +526,7 @@ impl PlayUi {
         let mut chosen = None;
         theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
             for entry in &entries {
-                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == current).build() {
+                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == current) {
                     chosen = Some(entry.mode.clone());
                 }
             }
@@ -653,7 +653,7 @@ impl PlayUi {
                     group = entry.group;
                     ui.text_disabled(group);
                 }
-                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == mode).build() {
+                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == mode) {
                     chosen = Some(entry.mode.clone());
                 }
             }
@@ -981,7 +981,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
     if let Some(_combo) = theme::combo(ui, "Bots", &shown(count).as_str(), 124.0) {
         for n in 0..=15u8 {
-            if ui.selectable_config(shown(n).as_str()).selected(n == count).build() {
+            if crate::ui::controls::option_row(ui, shown(n).as_str(), n == count) {
                 play.bots = Request::new(n, difficulty).ok();
             }
         }
@@ -998,7 +998,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     }
     if let Some(_combo) = theme::combo(ui, "Difficulty##bots", &difficulty.label(), 124.0) {
         for d in Difficulty::ALL {
-            if ui.selectable_config(d.label()).selected(d == difficulty).build() {
+            if crate::ui::controls::option_row(ui, d.label(), d == difficulty) {
                 play.bots = Request::new(count, d).ok();
             }
         }

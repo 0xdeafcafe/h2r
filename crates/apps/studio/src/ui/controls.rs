@@ -13,6 +13,7 @@ use dear_imgui_rs::{PopupToken, Ui};
 
 use crate::theme;
 
+pub(crate) mod catalogue;
 mod actions;
 pub use actions::*;
 mod list;
