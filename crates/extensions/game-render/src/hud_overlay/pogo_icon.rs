@@ -166,7 +166,15 @@ mod tests {
                 .all(|p| p[2] <= 127 && (133..=178).contains(&p[3]))
         );
         assert!(icon.rgba.chunks_exact(4).any(|p| p[2] > 64));
-        assert_eq!(icon.rgba[4 * (103 * 2 + 47) + 3], 133);
+        // The handlebar reaches into the first texel. Check uncovered
+        // pixels throughout the symbol, independent of the grip outline.
+        let background = (2..17)
+            .flat_map(|y| (47..98).map(move |x| 4 * (103 * y + x)))
+            .filter(|&i| icon.rgba[i + 2] == 0)
+            .map(|i| icon.rgba[i + 3])
+            .collect::<Vec<_>>();
+        assert!(!background.is_empty());
+        assert!(background.iter().all(|&alpha| alpha == 133));
     }
 
     #[test]
