@@ -18,6 +18,23 @@ def spawn():
 
 
 class FirstPerson(unittest.TestCase):
+    def test_capture_separates_live_and_configured_colours(self):
+        reply = dict(setting=dict(primary="steel", secondary="blue"),
+                     live=dict(look=dict(primary="white", secondary="blue")),
+                     pending=True, feature=True, profile=dict(name="private"))
+
+        def read(method):
+            self.assertEqual(method, "player.appearance")
+            return reply
+
+        colours = checks["arm_colours"](read)
+        self.assertEqual(colours["setting"]["primary"], "steel")
+        self.assertEqual(colours["live"]["primary"], "white")
+        self.assertTrue(colours["pending"])
+        self.assertNotIn("profile", colours)
+        reply["live"] = None
+        self.assertIsNone(checks["arm_colours"](read)["live"])
+
     def test_idle_timing_reads_the_active_level_globals(self):
         values = {"idle_time": [15, 45], "skip_fraction": 0.75}
 

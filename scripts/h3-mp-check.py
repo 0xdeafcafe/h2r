@@ -92,6 +92,18 @@ def check_scenario(call, level, actual):
     return path
 
 
+def arm_colours(call):
+    """Keep the render inputs without recording the player's profile name."""
+    answer = call("player.appearance")
+    live = (answer.get("live") or {}).get("look")
+    return {
+        "setting": {k: answer["setting"][k] for k in ("primary", "secondary")},
+        "live": {k: live[k] for k in ("primary", "secondary")} if live else None,
+        "pending": answer["pending"],
+        "feature": answer["feature"],
+    }
+
+
 def capture(call, case, path):
     # At spawn, geometry can be queued behind the level loader. Record
     # that state and give the loader one bounded interval before capture.
@@ -106,9 +118,10 @@ def capture(call, case, path):
     unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
     if not unit:
         raise ValueError("no player biped at capture")
+    colours = arm_colours(call)
     camera = call("render.view.current")
     frame = call("render.capture")
-    info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit,
+    info = dict(case=case, scenario=path, camera=camera, player=player, unit=unit, arm_colours=colours,
                 frame=frame, first_person=fp, first_person_at_spawn=early)
     return info
 

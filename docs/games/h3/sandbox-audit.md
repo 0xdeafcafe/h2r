@@ -22,7 +22,9 @@ For a shared map name, qualify the source game separately from the sandbox. For 
 
 Each case verifies the loaded scenario tag against the requested game and map. It also checks the Slayer script, live player, biped tag, starting weapon and movement model. The capture records eye height relative to the player.
 
-Use `--captures DIR` to capture the first-person load state, camera pose, player and frame before moving. If models or pipelines are still loading, the script takes a second reading after 180 ticks. It saves the frame and both readings only when the movement model, spawn stability and horizontal travel pass.
+Use `--captures DIR` to record the first-person load state, camera pose, player and frame before moving. If models or pipelines are still loading, the script takes a second reading after 180 ticks. The frame and readings stay available if a subsequent check fails.
+
+The `arm_colours` record comes from `player.appearance`. Compare its configured and live primary and secondary colours before evaluating the lighting on the arms. A missing live look is recorded as `null`.
 
 For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. It does not exercise mission progression.
 
