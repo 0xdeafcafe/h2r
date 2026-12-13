@@ -575,10 +575,13 @@ On a Forge panel, `under` uses the panel's visible rows. A footer
 command reports `kind: "button"`, the owning screen's widget and a null
 row. A primary click on that command sends Select, Back, Left or Right.
 
-`pointer.click` holds the button, waits for the tap to walk the focus to the
-widget and to press and release A (B for `secondary`), and answers then,
-the way `ui.press` does. `delivered` is false, with a `reason`, when the tap
-gave up (the focus did not reach the widget, or the screen changed). It is
+`pointer.click` waits for the tap to walk the focus to the widget and send
+the press. Each focus step has 500 ms to complete. A screen change after
+the first pad read releases the button and counts as delivery.
+
+If the tap gives up before sending the press, `delivered` is false and
+`reason` explains why. Check `ui.audit` to see the resulting selection.
+The call returns
 `GONE` when nothing is under the pointer (`primary`), `UNAVAILABLE` when no
 menu takes the pad or the game is paused, `BUSY` while an earlier pointer
 action is still in flight, and `INVALID_PARAMS` for `primary` with no `pos`

@@ -74,9 +74,9 @@ Forge keeps the world in focus and shows up to seven rows in a
 translucent right-hand panel. Moving between visible rows leaves
 the list in place. Moving beyond its edge scrolls the list.
 
-The count,
-scroll thumb and help follow the cursor. A child picker uses the same
-space and restores the parent's selection when the player goes back.
+The count, scroll thumb and help follow the cursor. A child picker
+uses the same space and restores the parent's selection when the
+player goes back.
 
 The highlight follows focus. **Current** stays beside the saved item
 while browsing a setting. An arrow on the right opens another list.
