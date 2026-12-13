@@ -2078,6 +2078,8 @@ pub const SENV_MICRO: usize = environment::MICRO;
 ///   ([`multiply_chain`]): [`TWO_ADD_CLOUDS`] (two maps, one scrolling,
 ///   the rest folded into the tint), falling back to [`ONE_ADD_ILLUM`].
 /// - Two masked waves with colour detail use the four UV sets of [program::waves].
+/// - An additive `sotr` whose only stage multiplies two textures
+///   ([`generic_product`]) uses [`TWO_ADD_CLOUDS`] with both maps.
 /// - `sotr` additive and one of Halo 1's plasma programs ([`is_plasma`]):
 ///   [`PLASMA_ALPHA`] ([`plasma_shader`]), falling back to the next rule's.
 /// - `schi`, `scex`, `sotr` otherwise: their least tiled map
@@ -2465,10 +2467,16 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
             {
                 return Some(chain.shader(&tag.name, &group, &chained, fade));
             }
-            let plasma = (s.additive && !s.chicago)
+            let generic = (s.additive && !s.chicago)
                 .then(|| generic_maps(h1, d))
-                .flatten()
-                .filter(|(maps, stages)| is_plasma(maps, *stages));
+                .flatten();
+            if let Some((maps, stages)) = &generic
+                && stages.count == 1
+                && let Ok(stage) = h1.block(*stages, SOTR_STAGE)
+                && let Some(chain) = generic_product(d, maps, stage)
+            {
+                return Some(chain.shader(&tag.name, &group, maps, fade));
+            }
             let mut out = H1Shader {
                 name: tag.name.clone(),
                 group,
@@ -2484,7 +2492,8 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
             if s.additive {
                 out.extras.tint = Some(Tint::faded([1.0; 3], fade));
             }
-            if let Some((maps, _)) = plasma
+            if let Some((maps, stages)) = generic
+                && is_plasma(&maps, stages.count as usize)
                 && let Some(hue) = h1_hue(h1, maps[3].bound.bitmap)
             {
                 let light = PlasmaLight {
@@ -2782,7 +2791,7 @@ pub struct ChainMap {
     pub mean: [f32; 3],
 }
 
-/// An additive chicago shader whose maps multiply together, as the two
+/// An additive shader whose maps multiply together, as the two
 /// maps [`TWO_ADD_CLOUDS`] draws: `tile` (bitmap 0, the scrolling slot)
 /// and `mask` (bitmap 1, unanimated), indices into the maps.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2956,13 +2965,13 @@ pub const SOTR_STAGES: usize = generic::STAGES;
 pub const SOTR_PLASMA_STAGES: usize = 7;
 
 /// A `sotr`'s maps (each as a [`ChainMap`], function 0) and its stage
-/// count, `d` its data. `None` when a map lacks a 2D bitmap or its mean
+/// block, `d` its data. `None` when a map lacks a 2D bitmap or its mean
 /// colour.
-fn generic_maps(h1: &h1_map::H1Map, d: &[u8]) -> Option<(Vec<ChainMap>, usize)> {
+fn generic_maps(h1: &h1_map::H1Map, d: &[u8]) -> Option<(Vec<ChainMap>, h1_map::Block)> {
     use crate::sky_shaders::{MAPS, SOTR_ANIMATION, SOTR_MAP};
     let f32_at =
         |b: &[u8], at: usize| Some(f32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?));
-    let stages = h1_map::Block::read(d, SOTR_STAGES)?.count as usize;
+    let stages = h1_map::Block::read(d, SOTR_STAGES)?;
     let (size, bitmap, scale) = SOTR_MAP;
     let bytes = h1.block(h1_map::Block::read(d, MAPS)?, size).ok()?;
     let maps = bytes
@@ -2990,6 +2999,45 @@ fn generic_maps(h1: &h1_map::H1Map, d: &[u8]) -> Option<(Vec<ChainMap>, usize)> 
         })
         .collect::<Option<Vec<_>>>()?;
     Some((maps, stages))
+}
+
+/// A single unscaled RGB product, t0 × t1 → r0 via AB. On a10's command
+/// display the first map is the atlas, the second a small patch of noise.
+/// Choosing the least tiled map alone fills every indicator quad with noise.
+/// Keep the atlas as the mask even when its partner's object-driven slide
+/// has no game-time equivalent. The stem can scroll only one map.
+fn generic_product(d: &[u8], maps: &[ChainMap], stage: &[u8]) -> Option<Chain> {
+    let [first, second] = maps else { return None };
+    if d.get(CHICAGO_FLAGS)? & CHICAGO_SCREENSPACE != 0
+        || d.get(CHICAGO_FIRST_MAP_TYPE..CHICAGO_FIRST_MAP_TYPE + 2)? != [0, 0]
+        || generic::Generic::read(d).ok()?.blend() != crate::sky_shaders::BLEND_ADD
+        || h1_map::Block::read(d, generic::LAYERS)?.count != 0
+        || stage.len() != SOTR_STAGE
+    {
+        return None;
+    }
+    let combiner = generic::Stage::read(stage).ok()?;
+    // +0x4c AB goes to r0, no dot products, CD, sum, bias or scaling.
+    if combiner.flags != 0
+        || combiner.inputs != [(5, 0), (6, 0), (0, 0), (0, 0)]
+        || stage[0x4c..0x4e] != 1u16.to_le_bytes()
+        || stage[0x4e..0x58] != [0; 10]
+    {
+        return None;
+    }
+    let tile = if first.scroll.iter().any(Option::is_some) {
+        if second.scroll.iter().any(Option::is_some) {
+            return None;
+        }
+        0
+    } else {
+        1
+    };
+    Some(Chain {
+        tile,
+        mask: 1 - tile,
+        factor: 1.0,
+    })
 }
 
 /// Whether an additive `sotr` is one of Halo 1's plasma programs: seven
@@ -4603,6 +4651,49 @@ mod tests {
             scroll: [scroll.then_some(s), None],
             mean: [mean, mean * 0.5, 0.0],
         }
+    }
+
+    #[test]
+    fn generic_product_requires_a_single_additive_texture_multiply() {
+        let mut d = [0; generic::ROOT_LEN];
+        d[generic::BLEND] = crate::sky_shaders::BLEND_ADD as u8;
+        let mut stage = [0; SOTR_STAGE];
+        stage[STAGE_INPUTS] = 5;
+        stage[STAGE_INPUTS + 4] = 6;
+        stage[0x4c] = 1;
+        stage[0x68] = 1;
+        let maps = [chain_map(1, 0, false, 0.6), chain_map(2, 0, false, 0.4)];
+        let chain = generic_product(&d, &maps, &stage).unwrap();
+        assert_eq!((chain.mask, chain.tile, chain.factor), (0, 1, 1.0));
+        let shader = chain.shader("indicators", "sotr", &maps, 0);
+        assert_eq!(shader.layout, &TWO_ADD_CLOUDS);
+        assert_eq!(shader.extras.tint.unwrap().color, [0.5; 3]);
+        assert_eq!(shader.fallback.unwrap().maps, [(Role::Base, maps[0].bound)]);
+        let moving = chain_map(3, 0, true, 0.5);
+        let scrolling = generic_product(&d, &[moving, maps[1]], &stage).unwrap();
+        assert_eq!((scrolling.mask, scrolling.tile), (1, 0));
+        assert!(generic_product(&d, &[moving, moving], &stage).is_none());
+        for at in [0, STAGE_INPUTS + 2, STAGE_INPUTS + 8, 0x4c, 0x4e, 0x54, 0x56] {
+            let mut other = stage;
+            other[at] ^= 1;
+            assert!(
+                generic_product(&d, &maps, &other).is_none(),
+                "stage +{at:#x}"
+            );
+        }
+        assert!(generic_product(&d, &maps[..1], &stage).is_none());
+        assert!(generic_product(&d, &maps, &[stage, stage].concat()).is_none());
+        for at in [CHICAGO_FIRST_MAP_TYPE, generic::LAYERS] {
+            let mut other = d;
+            other[at] = 1;
+            assert!(generic_product(&other, &maps, &stage).is_none());
+        }
+        d[CHICAGO_FLAGS] |= CHICAGO_SCREENSPACE;
+        assert!(generic_product(&d, &maps, &stage).is_none());
+        d[CHICAGO_FLAGS] = 0;
+        // The command display's perimeter grid has identical RGB inputs.
+        d[generic::BLEND] = 6;
+        assert!(generic_product(&d, &maps, &stage).is_none());
     }
 
     /// Fade when parallel: opaque facing the eye, gone at a grazing angle;

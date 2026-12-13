@@ -121,6 +121,12 @@ scenery. "Collision" (above) has how.
 
 **Additive chicago chains and plasma `sotr`.** An additive `schi` or `scex` whose maps multiply is rebuilt on `two_add_clouds`, a plasma `sotr` (seven stages over four maps) on `plasma_alpha`, and every additive transparent shader fades as Halo 1's fade mode says (`shad::Tint`). Stage programs, the disc inventory, brightness maths and tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#additive-chicago-chains-the-view-angle-fade-and-plasma-sotr).
 
+An additive `sotr` whose only stage multiplies two 2D textures also uses
+`two_add_clouds` (`shad::generic_product`). On a10's command display the
+atlas shapes the indicators and trajectories, and `static blue-v` supplies
+the noise. Its object-driven slide stays still. Without that template,
+`one_add_illum` draws the atlas tinted by the noise texture's mean colour.
+
 A model material with a null base uses the matching H1 shader rebuild ([role-audit.md](../objects/role-audit.md)); an unsupported material fails conversion with the map and source shader name. A material never names no shader (NONE): the draw reads past the tag table. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#materials-with-no-base-and-the-none-shader).
 
 ### Starting weapons (**Built**)

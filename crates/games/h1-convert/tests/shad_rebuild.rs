@@ -1170,6 +1170,42 @@ fn ammunition_counter_instances_share_one_tree() {
     }
 }
 
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn command_display_multiplies_the_atlas_by_the_noise() {
+    let path = std::env::var("H1_ISO").expect("set H1_ISO");
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
+    let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+    let h1 = disc.read_map(&mut iso, "a10").unwrap();
+    let read = |name: &str| {
+        let path = format!(r"levels\a10\devices\command display\shaders\{name}");
+        let tag = h1.tags().iter().find(|t| t.name == path).unwrap();
+        shad::read_h1(&h1, tag).unwrap()
+    };
+    for name in [
+        "indicators",
+        "trajectory a",
+        "trajectory b",
+        "trajectory c",
+        "trajectory d",
+        "trajectory e",
+    ] {
+        let s = read(name);
+        assert_eq!(s.layout, &shad::TWO_ADD_CLOUDS, "{name}");
+        let role = |r: Role| s.maps.iter().find(|(x, _)| *x == r).unwrap().1;
+        let (mask, tile) = (role(Role::Mask), role(Role::Tile));
+        assert_eq!(mask.scale, [1.0; 2]);
+        assert_eq!(tile.scale, [0.1; 2]);
+        let atlas = &h1.tag(mask.bitmap).unwrap().name;
+        let noise = &h1.tag(tile.bitmap).unwrap().name;
+        assert!(atlas.ends_with(r"\bitmaps\command display"));
+        assert!(noise.ends_with(r"\bitmaps\static blue-v"));
+        assert_eq!(s.fallback.unwrap().maps, [(Role::Base, mask)]);
+    }
+    assert_eq!(read("poa peremeter grid").layout, &shad::ONE_ALPHA_ENV);
+    assert_eq!(read("poa").layout, &shad::ONE_ADD_ILLUM);
+}
+
 /// Halo 1's additive chicago multiply chains: every one drawn by a model
 /// on the disc (D: seven, all fade when parallel) draws on
 /// `two_add_clouds`, two maps multiplied, scrolling and faded, the rest
