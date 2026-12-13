@@ -70,6 +70,7 @@ Studio if you switch pages.
 | none | `just ios maps=external` | Build without installing |
 | `-install` | `just ipad-install` | Build, sign, install and launch |
 | `-run` | `just tvos-run` | Launch an installed app |
+| `-check` | `just quest-check` | Check H2 Standalone files and its last launch over USB without starting the app |
 | `-debug` | `just xbox-debug` | Xbox diagnostics, Apple launch console, or logs from a running Quest app |
 | `-data` | `just ios-data` | Send a separate ISO and optional Map Pack to Apple, or sync an existing standalone Quest pack |
 | `-reload` | `just iphone-reload screen=content/ui/screens/skulls.mp.yaml` | Preview one menu screen in a running Apple or Xbox build |
@@ -161,7 +162,8 @@ a headset. For streaming only, `just quest-viewer-setup` skips Rust. The
 build recipes run setup automatically.
 
 `just quest-install` sends the signed APK and extracted game files
-separately. Close H2 Standalone and use `just quest-data`
+separately, then checks for the first local game frame.
+Close H2 Standalone and use `just quest-data`
 to resume an interrupted copy. The streaming viewer uses no disc.
 `just quest-kit` prepares a [private installer](../h2host/quest.md#install-from-another-mac)
 for use without a build toolchain on the receiving Mac.

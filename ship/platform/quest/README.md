@@ -16,6 +16,10 @@ For another Mac, use `just quest-viewer-kit` for streaming VR or
 whole output folder and double-click `install.command`. Only Python and
 ADB are needed there. The installer can get both from Homebrew.
 
+Keep the headset awake while the standalone installer checks for the
+first game frame. Open `check.command` in the standalone kit or run
+`make quest-check` to check the last launch without installing again.
+
 ## h2 quest player
 
 The native Quest app for VR head look: a floating screen in passthrough

@@ -58,6 +58,16 @@ on the Mac and headset. It recopies mismatches once and checks again.
 A failed check leaves the game locked until a successful transfer.
 Each successful transfer clears the launch report shown in Studio.
 
+Keep the headset awake after **Install**. The installer checks that the
+app is running and the Rust host recorded its first game frame. If the
+frame is pending, it waits up to 45 seconds for a process-specific log
+event, then reads the report again. The log alone cannot confirm a launch.
+
+For an unconfirmed launch, open H2 Standalone and run `make quest-check`.
+It checks the app, install stamp, executable and menu on the selected Quest,
+then reports the last launch time or failure, even after the app closes.
+Use `device=SERIAL` to select one of several headsets.
+
 Open **H2 Standalone**. The app reads the installation from the headset.
 It needs no stream, reverse route or paired computer.
 
@@ -101,6 +111,9 @@ APK signature, native libraries and disc identity before writing the receipt.
 The receiving Mac verifies the APK against the receipt and checks the
 module stamp against the disc before installing. The receipt detects
 corruption in transit. Only use a kit you built or trust.
+
+Open `check.command` in the standalone folder to read the same status as
+`make quest-check` over USB. This leaves the app and game data untouched.
 
 ### The emit target
 

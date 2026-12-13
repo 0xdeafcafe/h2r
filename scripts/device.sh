@@ -77,6 +77,9 @@ case "$action" in
       h2_die "invalid screen name"
     size=$(wc -c < "$screen")
     (( size > 0 && size + ${#name} + 1 <= 1048576 )) || h2_die "empty screen or over 1 MiB" ;;
+  check)
+    [ "$target" = quest ] || h2_die "check requires standalone Quest"
+    h2_args "device" "$@" ;;
   run|debug) h2_args "$selector" "$@" ;;
   data)
     case "$target" in
@@ -131,6 +134,7 @@ if [[ "$target" == quest* ]]; then
       *) h2_die "the selected device is not a Quest" ;;
     esac
   fi
+  if [ "$action" = check ]; then exec python3 -I "$dir/check_launch.py"; fi
   if [ "$action" = data ]; then exec "$dir/push-game.sh"; fi
   if [ "$action" = debug ]; then
     pid=$(adb shell pidof -s "$bundle" | tr -d '\r') || h2_die "start the app with just $target-run first"
@@ -143,6 +147,8 @@ if [[ "$target" == quest* ]]; then
       if [ "$action" = kit ]; then exec "$dir/kit.sh"; fi
       [ "$action" = install ] || exit 0
       "$dir/push-game.sh" --install
+      adb shell am start -W -n "$bundle/android.app.NativeActivity"
+      exec python3 -I "$dir/check_launch.py" --after-install
     else
       "$dir/build.sh"
       if [ "$action" = kit ]; then exec "$dir/kit.sh" --viewer; fi
