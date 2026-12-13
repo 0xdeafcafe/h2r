@@ -18,16 +18,14 @@ Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-re
                                                                                  └─ victim bipd·h3 ─► h3_sim::hit (aftermath)
 ```
 
-The native simulation runs Halo 3 movement in Rust using equations
-derived from the Xbox 360 `default.xex`. When the movement model is
-`halo3`, a biped marked for Halo 3 uses its own movement, shield and
-damage values on any map. Halo 2 handles damage calculations, input,
-seats, animation, networking and HUD display.
+The Rust simulation uses movement equations from the Xbox 360 `default.xex`.
+Under `halo3`, a marked biped uses its own movement, shield and damage values
+on any map. Halo 2 handles damage calculations, input, seats, animation,
+networking and the HUD.
 
 ## Which objects
 
-The match’s movement model and each definition’s format determine its step.
-See [Which objects](../h1/physics.md#which-objects) for the shared rules.
+The match and object format [select the movement step](../h1/physics.md#which-objects).
 
 | Step | Rule |
 |---|---|
@@ -38,16 +36,15 @@ See [Which objects](../h1/physics.md#which-objects) for the shared rules.
 | Shields and damage | the same `MovementModel` and the victim's data pick Halo 3's maths; the weapon's `jpt!` extension supplies Halo 3's damage fields (choice 3) |
 | Vehicles, weapons, projectiles, items from Halo 3 | Halo 2's update ([vehicles.md](vehicles.md)); not this system |
 
-If a biped lacks Halo 3 movement data, `MovementTable::applied_to` overlays
-the match’s movement values on its record. With `bipeds=halo2` and
-`gameplay=halo3`, the Spartan keeps Halo 2’s appearance and collision shape
-and moves like a Halo 3 Spartan. The host reads the selected globals tag
-through `BipedHost::step_match_movement` and `movement::Data::globals`.
+For bipeds without Halo 3 movement data, `MovementTable::applied_to` uses
+the match globals from `BipedHost::step_match_movement` and `movement::Data::globals`.
+With `bipeds=halo2` and `gameplay=halo3`, the Spartan keeps Halo 2’s appearance
+and collision shape and moves like a Halo 3 Spartan.
 
-Vehicles keep their own values. Halo 3 vehicles use their own behaviours with
-`gameplay=halo3` or native Gameplay on a Halo 3 level. Halo 1 and Halo 2 Gameplay
-run Halo 2’s update on the converted fields. See `movement::vehicle_game`,
-`vehicle_behaviour` and [vehicles.md](vehicles.md).
+Halo 3 vehicles use their own values and behaviour with `gameplay=halo3` or
+native Gameplay on a Halo 3 level. Halo 1 and Halo 2 Gameplay run Halo 2’s
+update on the converted fields. See `movement::vehicle_game`, `vehicle_behaviour`
+and [vehicles.md](vehicles.md).
 
 The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_elite`). Under `movement: halo2` they use Halo 2's update on their retail fields. Under `halo3` they use Halo 3's movement step.
 
