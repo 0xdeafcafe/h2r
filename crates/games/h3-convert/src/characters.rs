@@ -300,9 +300,9 @@ pub const CHIEF: Player = Player {
     ..SPARTAN
 };
 
-/// The Arbiter's player body in a co-op campaign seat (the AI Arbiter's biped,
-/// which the player seat shares).
-pub const ARBITER_SEAT_BIPED: &str = r"objects\characters\dervish\dervish_ai";
+/// The Arbiter's player body in a co-op campaign seat: the player biped
+/// `dervish`, not the AI Arbiter's `dervish_ai`.
+pub const ARBITER_SEAT_BIPED: &str = r"objects\characters\dervish\dervish";
 
 /// The body a retail Halo 3 co-op seat plays, as its biped tag path under the
 /// import prefix: seat 0 the Chief, seat 1 the Arbiter, seats 2 and 3 the
